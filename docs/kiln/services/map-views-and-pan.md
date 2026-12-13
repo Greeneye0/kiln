@@ -77,13 +77,16 @@ scope closes. The two full-screen paths bypass this link. A hidden HUD suppresse
 into the ordinary inventory, map and menu screens. For each live, visible canvas, in that frame only, when the frame records draws and the play
 HUD is the screen (or the canvas asks for every screen):
 
-1. it opens a UI scope of Kiln's own (one stable node per canvas, never a game widget's);
+1. it opens a UI scope of Kiln's own (one stable node per canvas and client session);
 2. saves that node's rectangle and sets the whole world map's rectangle for the canvas's scale and offset;
 3. checks the parent clip and scissor, pushes the rectangle and checks that both stacks grew by one;
 4. calls the game's map draw with a view block of Kiln's (the scale, the world's size, the game's fit) under a
    structured-exception guard, with kiln.map's own map-draw links told to ignore the call (no recursion into the map
    view, layers or control);
-5. pops only a complete pair on the same draw list, checks both depths and the rectangle restore, then closes the scope.
+5. checks that the terrain draw reached `ui/MapFogLayer`, the sub-layer pop immediately after the terrain quad.
+   A normal return before this point leaves the canvas waiting. The observation is local to this call and draw list.
+   Submission cannot guarantee that every tile has streamed or reached the screen.
+6. pops only a complete pair on the same draw list, checks both depths and the rectangle restore, then closes the scope.
    If the game faults midway through a stack operation, Kiln disables the feature. It cannot unwind an incomplete
    game operation safely.
 

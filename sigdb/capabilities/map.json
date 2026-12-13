@@ -83,6 +83,7 @@
         "symbols": [
           "ui/PlayStateUi",
           "ui/PlayHudClose",
+          "ui/MapFogLayer",
           "ui/UiScopeOpen",
           "ui/UiFrameEnd",
           "ui/MapCanvasDraw",
@@ -124,6 +125,11 @@
         ]
       },
       "hooks": [
+        {
+          "symbol": "ui/MapFogLayer",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_map_canvas.cpp:504"
+        },
         {
           "symbol": "ui/PlayHudClose",
           "mode": "observe",

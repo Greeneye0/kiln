@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.map v5 map canvases (dev.33 lane atlas, Q6; abi/services/kiln_map.h "v5"): the game's world map drawn by the
-// game's own map renderer into a rectangle of the play HUD a mod names (a minimap, a region view). One mid on the play
+// game's own map renderer into a rectangle of the play HUD a mod names (a minimap, a region view). A mid on the play
 // HUD path before its visibility scope closes (ui/PlayHudClose, inside PlayStateUi after the HUD screen, the loot log and every HUD widget),
 // so canvases draw over the HUD in the game's own UI pass. Per canvas, in a frame whose UI context records draws:
 //   UiScopeOpen(scope, Kiln's node name for the canvas)        the node belongs to the visible HUD scope
@@ -33,6 +33,7 @@ constexpr size_t kCanvasView = 0x400;
 constexpr size_t kCanvasScope = 0x40;  // kiln-game-value: UiScopeOpen fills 0x28 bytes (map menu scopes sit 0x28 apart)
 
 struct CanvasSites {
+    uintptr_t submitted = 0;
     uintptr_t close = 0, scope_open = 0, frame_end = 0, draw = 0, clip_push = 0, clip_pop = 0, frame_ctx = 0, fit_base = 0;
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
     int64_t scissor_depth = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
@@ -44,6 +45,13 @@ CanvasSites g_cs;                          // map_canvas_plan's (inst_mu), read 
 std::atomic<int> g_canvas_plan{0};         // 0 not planned, 1 planned, -1 off (CanvasState::why says why)
 std::atomic<bool> g_canvas_hooked{false};  // the mid is in
 thread_local bool t_canvas_call = false;
+// MapCanvasDraw can return normally before emitting terrain. Only its post-submit mid on our draw list counts.
+thread_local uintptr_t t_expected_list = 0;
+thread_local bool t_submitted = false;
+void KILN_CALL on_terrain_submitted(KilnRegisters* r, void*) {
+    if (t_canvas_call && r && t_expected_list && r->rbx == t_expected_list) t_submitted = true;
+}
+
 thread_local bool t_hud_seen = false, t_hud_drew = false;
 
 struct MapCanvas {
@@ -259,6 +267,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
     if (drawing) out = CanvasDrew::not_ready;
     if (drawing && canvas_window(ctx) && env().read(saved, rect_at, sizeof saved) && stack.ready()) {
         out = CanvasDrew::faulted;
+        bool submitted = false;
         alignas(16) uint8_t view[kCanvasView] = {};
         const float size[2] = {f.world_w, f.world_d};
         const float fit = mapcanvas::fit_of(f.fit_base, f.world_w, f.world_d);
@@ -274,9 +283,13 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
             } else if (!stack.at(1)) {
                 *fault = "the UI clip and scissor stacks did not both grow by one";
             } else {
+                t_expected_list = list;
+                t_submitted = false;
                 map_set_canvas_call(true);
                 const bool drew = canvas_call(g_cs.draw, at(scope), at(view));
                 map_set_canvas_call(false);
+                submitted = t_submitted;
+                t_expected_list = 0;
                 if (!drew) *fault = "MapCanvasDraw faulted";
             }
             if (stack.at(1)) {
@@ -292,7 +305,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
         if (!env().write || !env().write(rect_at, saved, sizeof saved)) {
             if (!*fault) *fault = "restoring the canvas node's rectangle failed";
         }
-        if (!*fault) out = CanvasDrew::drawn;
+        if (!*fault) out = submitted ? CanvasDrew::drawn : CanvasDrew::not_ready;
     }
     if (!canvas_call(g_cs.frame_end, at(scope)) && !*fault) {
         *fault = "UiFrameEnd faulted";
@@ -441,7 +454,8 @@ void map_canvas_plan() {
     struct Sym { const char* name; uintptr_t* out; };
     const Sym syms[] = {{"ui/PlayHudClose", &s.close},     {"ui/UiScopeOpen", &s.scope_open}, {"ui/UiFrameEnd", &s.frame_end},
                         {"ui/MapCanvasDraw", &s.draw},     {"ui/ClipPush", &s.clip_push},     {"ui/ClipPop", &s.clip_pop},
-                        {"menu/UiFrameCtx", &s.frame_ctx}, {"map/FitBase", &s.fit_base}};
+                        {"menu/UiFrameCtx", &s.frame_ctx}, {"map/FitBase", &s.fit_base},
+                        {"ui/MapFogLayer", &s.submitted}};
     struct Const { const char* name; int64_t* out; int64_t hi; };
     const Const consts[] = {{"ui/scope.node", &s.scope_node, 0x30},       {"ui/node.rect", &s.node_rect, 0x1000},
                             {"ui/ctx.kind", &s.ctx_kind, 0x1000},         {"ui/ctx.kind_draw", &s.kind_draw, 0xff},
@@ -486,12 +500,14 @@ void map_canvas_plan() {
 
 void map_canvas_hook() {
     if (g_canvas_plan.load(std::memory_order_acquire) != 1 || g_canvas_hooked.load()) return;
-    const KilnResult rc =
-        env().hook_mid ? env().hook_mid(g_cs.close, "map.canvas/PlayHudClose", &on_canvas_close) : KILN_ERR_UNAVAILABLE;
+    KilnResult rc = env().hook_mid
+        ? env().hook_mid(g_cs.submitted, "map.canvas/MapTerrainSubmitted", &on_terrain_submitted)
+        : KILN_ERR_UNAVAILABLE;
+    if (rc == KILN_OK) rc = env().hook_mid(g_cs.close, "map.canvas/PlayHudClose", &on_canvas_close);
     if (rc != KILN_OK) {
-        logf(KILN_LOG_ERROR, "kiln.map: hooking the play HUD's close failed (%d): map canvases are off", rc);
-        if (env().row_off) env().row_off(kCanvasRow, "hooking the play HUD's close failed (kiln.log)");
-        canvas_set_off("hooking the play HUD's close failed (kiln.log)");
+        logf(KILN_LOG_ERROR, "kiln.map: hooking the HUD or confirming map terrain submission failed (%d): map canvases are off", rc);
+        if (env().row_off) env().row_off(kCanvasRow, "hooking the HUD or confirming map terrain submission failed (kiln.log)");
+        canvas_set_off("hooking the HUD or confirming map terrain submission failed (kiln.log)");
         return;
     }
     g_canvas_hooked = true;

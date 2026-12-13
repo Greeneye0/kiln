@@ -208,6 +208,19 @@ def run(exe, h):
     pushes, pops = h['calls_to'](image, push), h['calls_to'](image, pop)
     check(pushes and pops, f'{build}: the game calls ClipPush ({len(pushes)} sites) and ClipPop ({len(pops)}) itself')
     draw = rva['ui/MapCanvasDraw']
+    # Only the terrain path reaches this pop. A normal return can mean streaming or shader inputs were absent.
+    submit = rva['ui/MapFogLayer']
+    check(h['root_of'](funcs, img, submit)[0] == draw and
+          img[submit:submit + 7] == bytes.fromhex('48 8d 8d 10 17 00 00') and
+          call_target(img, submit + 7) == rva['ui/SubLayerPop'] and
+          call_target(img, submit - 5) == call_target(img, draw + 0x14f4) and
+          img[submit - 0x15:submit - 0x12] == bytes.fromhex('48 8b cb'),
+          f'{build}: terrain draw precedes the sub-layer pop with the draw list in rbx')
+    check(call_target(img, draw + 0xab7) == rva['ui/GetUiDrawList'] and
+          img[draw + 0xac5:draw + 0xac8] == bytes.fromhex('48 8b d8') and
+          not any(submit <= t < submit + 7 for t in branch_targets(img, draw, submit + 0x40)) and
+          branch_targets(img, draw + 0xb2a, draw + 0xb3e) == {submit + 12},
+          f'{build}: the shader and material gates bypass the entire seven-byte terrain confirmation site')
     window = hits_of(image, canvas_doc['symbols']['@map/canvas.window']['find'][0]['pattern'])[0]
     check(call_target(img, draw + 0xb6) == window, f'{build}: MapCanvasDraw calls the measured window getter')
     for part in ('material', 'fog'):

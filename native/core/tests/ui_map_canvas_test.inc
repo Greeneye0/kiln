@@ -10,6 +10,8 @@
 namespace cnv {
 
 constexpr uintptr_t kClose = 0xb100, kOpen = 0xb200, kEnd = 0xb300, kPush = 0xb400, kPop = 0xb500, kDraw = 0x2000;
+constexpr uintptr_t kSubmitted = 0xb600;
+bool submit_terrain = true;
 constexpr uintptr_t kMerge = 0xc100, kMenuRet = 0xc3bf28, kSkillRet = 0xcd3999;
 constexpr int64_t kDepth = 0x48, kFramePlay = 0xd0, kFrameDraw = 0xc8, kPlayData = 0x38, kWorld = 0x108, kMaterial = 0x100;
 constexpr int64_t kPanFrame = 0x138;
@@ -129,6 +131,11 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         drawn.push_back(d);
         // the game's MapCanvasDraw is kiln.map's raw link: it must pass Kiln's own call straight through
         if (DrawHook h = draw_hook()) h(reinterpret_cast<void*>(a), reinterpret_cast<const void*>(b));
+        if (submit_terrain) {
+            KilnRegisters r{};
+            r.rbx = reinterpret_cast<uintptr_t>(g_ui.list);
+            if (auto mid = ctl::mid_at(kSubmitted)) mid(&r, nullptr);
+        }
         calls.push_back("draw " + open_node);
     } else if (fn == kEnd) {
         calls.emplace_back("close");
@@ -152,6 +159,7 @@ void measured() {
     fake::rows.insert({"map.canvas", "map.pan_bounds"});
     fake::symbols["ui/PlayHudClose"] = kClose;
     fake::symbols["ui/UiScopeOpen"] = kOpen;
+    fake::symbols["ui/MapFogLayer"] = kSubmitted;
     fake::symbols["ui/UiFrameEnd"] = kEnd;
     fake::symbols["ui/ClipPush"] = kPush;
     fake::symbols["ui/ClipPop"] = kPop;
@@ -183,7 +191,7 @@ void measured() {
 }
 
 void reset() {
-    live_world = true;
+    live_world = submit_terrain = true;
     lay::reset();  // the control's and the layers' measured clients, map_reset_for_tests
     measured();
     ctl::unqualified.clear();
@@ -557,6 +565,12 @@ void readiness_and_passes() {
                                            "draw kilnMapCanvas1.3", "pop", "close"};
     CHECK(calls == want && info(h).state == KILN_MAP_CANVAS_DRAWN,
           "a non-drawing pass opens and closes the scope only; the drawing pass draws (DRAWN stays)");
+    submit_terrain = false;
+    frame(g);
+    CHECK(info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && info(h).draws == 1 &&
+              g_ui.depth() == 1 && g_ui.list[11] == 1,
+          "MapCanvasDraw returning early while streamed resources load is not a successful draw");
+    submit_terrain = true;
     // a new session: the canvas lives on, its session follows
     fake::client.session = 4;
     frame(g);
@@ -793,14 +807,14 @@ void owner_race() {
 }
 
 void shared_install_gate() {
-    for (const auto site : {kClose, kMerge}) {
+    for (const auto site : {kClose, kSubmitted, kMerge}) {
         reset();
         fake::refused_mid = site;
         info();
         fake::tick();
         fake::refused_mid = 0;
-        const std::string row = site == kClose ? "map.canvas" : "map.pan_bounds";
-        CHECK((site == kClose ? info().state == KILN_MAP_CANVAS_OFF : pan_info().state == KILN_MAP_PAN_OFF) &&
+        const std::string row = site != kMerge ? "map.canvas" : "map.pan_bounds";
+        CHECK((site != kMerge ? info().state == KILN_MAP_CANVAS_OFF : pan_info().state == KILN_MAP_PAN_OFF) &&
                   std::find(lay::offs.begin(), lay::offs.end(), row) != lay::offs.end(),
               "failed mid installation lowers the matching service and capability");
     }

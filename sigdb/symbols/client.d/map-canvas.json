@@ -111,6 +111,7 @@
       "symbols": [
         "ui/PlayStateUi",
         "ui/PlayHudClose",
+        "ui/MapFogLayer",
         "ui/UiScopeOpen",
         "ui/UiFrameEnd",
         "ui/MapCanvasDraw",
