@@ -137,6 +137,17 @@ class Dependents(unittest.TestCase):
             self.assertTrue(row in caps, f"{row}: no manifest entry ({why})")
             self.assertTrue(reaches(row), f"{row} is held without the lifetime ledger ({why}) but does not depend on {FEATURE}")
 
+    def test_attachment_rows_say_the_ledger_holds_them(self):
+        """On a player-hosted world or an unqualified server, Capabilities.Why on each row attachments_ready holds names
+        the ledger's refusal, never an earlier placeholder such as a service still waiting."""
+        source = (ROOT / "native/services/world/attachments.cpp").read_text()
+        start = source.index("if (const char* reason = ::kw::lifetime_refusal()) {")
+        block = source[start:source.index("return;", start)]
+        rows = [row for row, why in self.GATED.items() if why.endswith("attachments_ready (lifetime_refusal)")]
+        self.assertIn("attachments.visuals", rows)
+        for row in rows:
+            self.assertIn(f'report("{row}", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);', block, row)
+
 
 class Builds(unittest.TestCase):
     def check(self, side):
