@@ -1045,6 +1045,7 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
     const size_t total = static_cast<size_t>(gc) + extra.size();
     if (out_count) *out_count = total;
     if (cap < total) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (!out && total) return KILN_ERR_INVALID_ARGUMENT;
     for (uint64_t i = 0; i < gc; ++i) {
         std::memcpy(out[i].guid, keys + i * 32, 16);
         std::memcpy(&out[i].type, keys + i * 32 + 16, 4);

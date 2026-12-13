@@ -1208,6 +1208,8 @@ int main() {
               "list: an unreadable game list is not an empty one");
         g_fake_type_list_readable = true;
         check(op_resource_list(list_type, listed, 4, &n) == KILN_OK && n == 2, "list: a readable list again");
+        check(op_resource_list(list_type, nullptr, 4, &n) == KILN_ERR_INVALID_ARGUMENT,
+              "list: a nonempty result needs a destination when the capacity is sufficient");
         g_game.erase(game_own);
         check(remove(161, added) == KILN_OK, "list: the new resource is taken off");
     }
