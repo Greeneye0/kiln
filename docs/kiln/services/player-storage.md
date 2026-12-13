@@ -308,7 +308,8 @@ before and is sent nothing):
   and a choice of the sheet the server last sent that player: view and seq must match, and the sender must be the
   same live session the sheet was made for. The server takes both cells from its own copy of that sheet, never from
   the game, runs one pick per player at a time, and moves the item with `Items.MoveChecked` only after the slot's own
-  checks (restored, paired, nothing parked or quarantined, the filter, both cells unchanged since the sheet). Any
+  checks (restored, paired or `PlayerStorageSource.New`, nothing parked or quarantined, the filter, both cells
+  unchanged since the sheet). Any
   other pick is dropped without a reply; an accepted pick's outcome comes back in the next sheet. An ammo Pick
   (message 3) is a wish too: it is read only for a storage whose own mod called `ProvideAmmo` on the server, at most
   4 a second per player (8 at once), and only when the item is in the sender's own storage and is ammunition of the picked kind; anything else is

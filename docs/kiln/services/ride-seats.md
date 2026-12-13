@@ -10,8 +10,8 @@ boarding distance. Root carry requires explicit scale inheritance. Call `RideSea
 usually from the owning mod's verified offer callback.
 
 The four-argument `RideSeat` constructor selects a ground root seat (`Flight = null`). A named point can be made explicit with
-`Target = AttachmentTarget.Point((byte)point.Slot)` and `InheritScale = false`, using the cooked point
-that matches the live body and its metre conversion for the offset. A joined or hosted player receives
+`Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
+from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A joined or hosted player receives
 `ProtectionUnavailable` before taking the seat or creature lease. A marked disposable server can
 exercise the point path with a matching synthetic connection, an initialized slot and the same
 protection and recovery checks used for root seats. Losing that connection, slot or protection ends

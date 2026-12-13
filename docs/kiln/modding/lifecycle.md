@@ -34,7 +34,7 @@ If no signal reaches Kiln (the game stops some other way) the game's own shutdow
 the next step, when the world still steps. The game's final save comes after ServerStopping (Kiln.Saves posts its
 shutdown save event right after it).
 
-### On a client (from the client-core work; not yet run in a client)
+### On a client
 **Mods load in the game's menu** (like Forge loading mods at start-up): kiln.ui's UI tick (`kiln.ui.tick`,
 the game's UI frame, which runs in every menu) makes Kiln.Host load the mods once the game's UI is up, before any world
 exists, so a mod can put entries into the main menu (`Ui.Menus`, docs/kiln/ui.md). On a client, **`OnLoad` can run
@@ -66,7 +66,10 @@ server); otherwise the client world does (main thread). Never both at once. A ho
 fires ServerStarting + ServerStarted (`Source` = `world-started`); its destruction fires ServerStopping
 (`Reason` = `world-stopping`, on the destroying thread, world intact). Side "server" mods load at each hosted world's
 first step and unload after its ServerStopping; client and both mods stay loaded (`Lifecycle.Phase` = `Idle` between
-sessions). See docs/kiln/client.md, "Mods and sides".
+sessions). Clear per-world handles and queued actions at `ServerStoppingEvent`. A `both` mod can serve several
+worlds without another `OnLoad` or `OnUnload`. If `world.lifecycle` is unavailable, Kiln can detect the stop late,
+after the world is gone. It unloads the old server mods on the next hosted start or a client step without a live
+server, without posting `ServerStoppingEvent`. Reset state on each new server start too. See [Mods and sides](../client.md).
 
 ### Which thread runs OnLoad
 | Where | `OnLoad` runs on | The server world steps there? |
@@ -75,7 +78,11 @@ sessions). See docs/kiln/client.md, "Mods and sides".
 | game client, mods loaded in the main menu (the default) | the game's UI (main) thread, before any world | no |
 | game client without the menu load (`KILN_NO_MENU_LOAD=1`, no kiln.ui) | the first world step's thread: the hosted server world's, or the client world's (the main thread) | only when that is the hosted world |
 | side `"server"` mod on a client | the hosted server world's thread, at its first step | yes |
-| hot reload | the thread that drives the mods at that step (a hosting client: the server world's) | as above |
+| hot reload | the thread processing the request, including the UI thread in the menu | only during a server step |
+
+A reload runs `OnUnload` on the same thread as the replacement's `OnLoad`. Register handlers in `OnLoad`.
+Use `ServerStartedEvent` or a running server tick for server work. A successful `Game.IsTickThread` check
+alone says nothing about whether a server world exists.
 
 `Game.IsTickThread` is true in all of them: Kiln.Host runs the mods there, so tick-thread APIs are allowed. But the game's
 hooks (Kiln's links into the server world's code) go in only on the server world's own thread. **Since 0.2.0-dev.32.37,
@@ -110,7 +117,7 @@ written for 0.2.0-dev.32.36 does not need to post its subscriptions with `Schedu
 
 ## OnBoot, before the game starts (since 0.2.0-dev.28)
 A mod whose `kiln.mod.json` says `"boot": true` (or `"required"`) gets `Mod.OnBoot(BootContext)` first, on a dedicated
-server: once per process, on Kiln's boot thread, before the game's entry point and so long before `OnLoad` and the
+server or a game client (since dev.29 on clients). It runs once on Kiln's boot thread before the game's entry point, long before `OnLoad` and the
 events above. It runs on a **throwaway copy**: Kiln loads the mod's assembly on its own, calls `OnBoot` on a fresh
 instance and unloads it again. The instance that then gets `OnLoad` is a new one; fields and statics set in `OnBoot` are
 gone. What `OnBoot` staged with `BootDefinitions` is in the game by then, and `Mods.BootState(id)` says how it went

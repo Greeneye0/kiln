@@ -4,7 +4,7 @@ Use the creature-control lease for movement and an attachment handle for a relat
 
 ## Check the running server
 
-Check `world.entity_incarnation` and the capability for the operation in the current world. Kiln tracks when a body appears and retires so that an old command cannot reach a new body with the same numeric ID. Capture a fresh key after a respawn or world change. If `OwnedEntityRecords.Restore` reports `OwnedLifetimeUnverified`, keep the saved record and wait for a supported build. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
+Check `world.entity_incarnation` and the capability for the operation in the current world. Kiln tracks when a body appears and retires so that an old command cannot reach a new body with the same numeric ID. Capture a fresh key after a respawn or world change. `OwnedEntityRecords.Restore` also requires a qualified transient spawn. Keep the saved record on `OwnedTransientSpawnUnavailable` (including hosted build 27234833) or `OwnedLifetimeUnverified`. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
 
 Player carry has a separate safety check. It stays off by default while rider recovery is being qualified. A server can support driving a creature and attaching a prop while refusing to board a player. Handle that refusal before starting the rider's pose or camera. The examples below report measurements from earlier disposable servers.
 
@@ -67,12 +67,27 @@ The sample's body maps its `Chest` slot to the authored `chest` joint. The named
 Read `creature.AttachmentPoints["badge"]` from the compiled `CreatureHandle`. The example spawns from that same handle to use the point's graph and skeleton. Verify the live rig when attaching to a body supplied by another mod. Live slot initialization is separate from having a matching cooked graph. Capture both `AttachmentEntity` keys in the current world. A pending result still needs `handle.Current.Status == AttachmentStatus.Active` before you report success.
 
 ```csharp
+// Resolve once for the current build when preparing this attachment.
+if (GameTypes.Find("keen::AttachmentSlot") is not { Kind: GameTypeKind.Enum, Size: 1 } slots ||
+    slots.EnumValues.Count != slots.FieldCount) return;
+var slotName = point.Slot.ToString();
+byte? resolved = null;
+foreach (var (name, value) in slots.EnumValues)
+{
+    if (name != slotName) continue;
+    if (resolved.HasValue || value is < 0 or >= 36) return;
+    resolved = (byte)value;
+}
+if (resolved is not { } serverSlot) return;
+
 var offset = new AttachmentOffset(point.OffsetMetres(parentScale), Quaternion.Identity);
-var relation = new AttachmentRelation(parent, prop, AttachmentTarget.Point((byte)point.Slot),
+var relation = new AttachmentRelation(parent, prop, AttachmentTarget.Point(serverSlot),
     offset, InheritScale: false);
 var pending = Attachments.Attach(relation);
 if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 ```
+
+`point.Slot` uses [Kiln's stable slot IDs](../services/vfx.md#attachment-slot-mapping-since-020-dev3215). `AttachmentTarget.Point` takes the running server's slot number. A direct cast assumes the two numberings agree. Skip the attachment if the name cannot be resolved uniquely.
 
 `parentScale` is the current uniform body scale. Multiply the point offset once through `OffsetMetres`. The animated point supplies a unit-scale frame, so the prop keeps its own scale. The engine applies the relation as it updates the parent. Keep the handle and request `End()` on teardown. Despawning an endpoint also forces teardown. The sample owns both transient entities and removes them on completion or unload. [Named attachment points](npc-blocks.md#named-attachment-points) · [Attachments](../services/attachments.md)
 
@@ -103,7 +118,7 @@ if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 | Script a ground body | `creature_control` and `creature_control.ground` on the authoritative server. A near, ready actor with ground locomotion data. | Check `Capabilities.Why("creature_control.ground")` and skip setup if unavailable. A Pending or Preempted lease grants no drive permission. On `UnsupportedBody` or `Unavailable`, stop feeding input and release. On `NoAuthority`, read the current snapshot and resume only after a new active transition. |
 | Attach a prop to the root | `attachments.root` and two live entity keys. Root carry inherits scale. | Skip setup if the capability is unavailable. Recheck stale keys or occupied relations. Get explicit scale consent from the prop's author. |
 | Attach a prop to an animated point | `attachments.slot`, a live initialized slot on the expected cooked rig and a nonplayer child. | Skip setup if the capability is unavailable. `PointUnavailable` can mean initialization is pending. Retry briefly with the same live keys. Recook a mismatched rig or choose another valid point. |
-| Restore a saved owned body | A current owned record, transient spawn and lifetime support, and full placement clearance on the authoritative server, or registered-collider clearance while collider registration is unqualified ([Owned body restoration](../services/character-data.md#restoring-the-body)). | For `OwnedLifetimeUnverified`, leave the saved record in place until lifetime support is qualified. Retry pending placement when the destination is loaded. |
+| Restore a saved owned body | A current owned record, transient spawn and lifetime support, and full placement clearance on the authoritative server, or registered-collider clearance while collider registration is unqualified ([Owned body restoration](../services/character-data.md#restoring-the-body)). | Keep the record if transient spawning or lifetime checks are unavailable. Retry pending placement when the destination is loaded. |
 | Carry or recover a player | Qualified rider protection, movement hold and recovery for the world and placement. | `RideReason.ProtectionUnavailable` means the seat did not have qualified protection or recovery. `RideReason.ActionsUnavailable` means the action hold could not be confirmed. Direct attachment reports `AttachmentReason.GuardUnavailable` when the rider safety provider is unavailable. |
 | Publish custom offer text | The clients must know the current verb text through their supported content channel, with content sync enabled. | Preserve a stock verb for a pack with no custom text requirement. A removed or replaced offer needs its current ID and live target checked when accepted. |
 | Show a pose, cooked graph or camera view | Match the required mod and boot content on the relevant clients. Check the camera capabilities for the requested endpoint. | Keep the stock view when the client declines an optional camera profile. A required cooked graph is a pack admission condition. |

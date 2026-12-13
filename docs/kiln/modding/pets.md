@@ -156,10 +156,10 @@ if (!r.Ok) Log.Info($"not released: {r.Refusal}");
 foreach (var p in Pets.Of(owner)) Log.Info($"{p.DisplayName}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");   // "Hound: Ready Live 80/100"
 ```
 
-A pet's `DisplayName` (never empty, the name to show players) is its definition's `Name`, else its creature's name
-(Kiln's creature catalog, a creature block's `Name`, else one made from the template or block name), else one made from
-the definition id; `DisplayNameSource` says which, and `Label` is the same name
-([display names](display-names.md)).
+A pet's `DisplayName` starts with the definition's `Name`. For an unnamed pet on a creature block, Kiln tries the
+block's `Name`, its game body's catalog name, then the block key in words. A direct game creature uses the catalog
+name, then the template name in words. Without a creature name Kiln derives one from the definition id.
+`Label` shows the same name. [DisplayNameSource](display-names.md) tells you where it came from.
 
 Every answer is a `PetResult` (`Ok`, `Reason`, the pet after it, cost receipts). Decide by `Refusal` (`PetRefusal.Capacity`,
 `PetRefusal.NotOwner`, ...), never by the `Reason` text, which is for logs. Requests run on the server's tick thread; `await`

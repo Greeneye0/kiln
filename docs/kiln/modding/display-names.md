@@ -178,7 +178,7 @@ other `DisplayName`:
 | `GemInfo` | a game gem's item name, a mod gem's name, derived from `Name` |
 | `SelectedEntity` | a player's name, Kiln's catalog, derived from `TemplateName` |
 | `PlacedProp`, `SchematicProp` | the name of the item it gives back, its template's `DisplayName`, derived from the template name |
-| `PetSnapshot`, `PetViewEntry` (since 0.2.0-dev.32) | a pet is a mod's thing: its definition's `Name` (Mod), else its creature's name (a game creature's `CreatureTemplate.DisplayName`: Kiln's catalog, else derived from the template name; for a creature block, the name resolved for that block), else derived from the definition id (`my-mod:hound` is "Hound"). `Label` is the same name. The owner's game gets the server's name and source on `kiln:pets` |
+| `PetSnapshot`, `PetViewEntry` (since 0.2.0-dev.32) | The pet definition's `Name` wins. Otherwise a creature block uses the block's `Name`, its game body's catalog name, then the block key in words. A direct game creature uses the catalog name, then the template name in words. If the creature has no name, Kiln uses the definition id in words (`my-mod:hound` gives “Hound”). `Label` matches. The owner's game gets the server's name and source on `kiln:pets`. |
 | `TamingItemChoice`, `TamingCostView`, `CostReceipt` (since 0.2.0-dev.32) | as `ItemInfo.DisplayName` ("Nothing" for no item); `TamingItemChoice.Label` leads with it ("Cat Food Bait x4") |
 | `PaidChangeResult` (since 0.2.0-dev.32.35) | the changed item's type (`Item`) as `ItemInfo.DisplayName` ("Nothing" for no item) |
 | `SpellCombatPreview` (`StaffDisplayName`, `SpellDisplayName`), `PreviewEffect` (since 0.2.0-dev.32.1) | the staff, the spell and the gem as `ItemInfo.DisplayName`; a perk as its `GameDataEntry` (the game's text, a clone's mod name); the inputs that are not game things (the caster's attributes, talents and effects, the neutral target) are words, always `Derived` |
@@ -187,6 +187,10 @@ other `DisplayName`:
 | Registry entries (since 0.2.0-dev.32 final): every `Kiln.Registry` entry type, `RegistryEntry` and `IRegistryEntry` | by the registry's rule, which [its page](registries/README.md) states under Ids ("Names"); the table below. An id the registry's service does not know: derived from the id |
 | `RegistryViewEntry`, `RegistryViewSnapshot` (since 0.2.0-dev.32 final) | a stable view's entry: its registry entry's name; the `template` view's (also an entry's `Template`): the template's; the `perk` view's: the perk's; another advanced view's: derived from its id |
 | `RegistryView` (since 0.2.0-dev.32 final) | the view's Kiln name as words ("Terrain Materials"), always `Derived` |
+
+When a host registers a pet or taming block before the creature catalog loads, an unnamed game-backed block
+can start with the block key in words. Kiln checks again once when content is ready. A custom body keeps its
+own block name or key. A pet definition's explicit name always takes precedence.
 
 Not given one, because they are already names for players or a mod's own text: `Player.Name` (the character's name),
 the definition types a mod fills in (`ItemDefinition`, `AbilityDefinition`, `RecipeDefinition`, `GemDefinition`,

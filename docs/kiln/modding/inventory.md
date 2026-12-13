@@ -683,6 +683,9 @@ private void RegisterCharm(ItemId charm)
   `await _charm.Equip(player, slot)` or call `await _charm.Unequip(player)`. Inspect the returned `MoveResult`.
   One item moves. Unequip before replacing it. A changed selection, unsuitable item or full destination leaves
   the original in place. Moves require checked moves, character persistence and, for gear, instance stamps.
+- A restored slot can still refuse a move. Check `_charm.Status(player)`. An unpaired restore from a saved copy
+  or any parked or quarantined records for this slot give `ItemsStatus.Refused`. A new empty storage
+  (`PlayerStorageSource.New`) needs no previous pair. Keep the item where it is and surface the reason.
 - On a Kiln client, `Items.LocalExtraEquipment` lists the local character's last server update. Drag between the
   matching backpack tiles and the extra slots, or right-click an item to equip or return it. Select an empty
   slot first when several fit. With a controller, press the right stick to focus, use the D-pad and A, then B
