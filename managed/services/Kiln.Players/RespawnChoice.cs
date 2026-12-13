@@ -133,7 +133,10 @@ internal static class RespawnChoiceCore
         if (veto != null) return Refused(veto, Current(w));
         if (w.Player(player) != p || w.Altar(altar) != a || w.Progress() != before)
             return Refused("the player, altar or world preference changed during the altar action");
-        if (before.BaseId == a.BaseId) return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
+        // The field can still read A while a change to B waits in the tracked writer. Queue A
+        // behind it as well, so the last accepted choice wins even within the same step.
+        if (before.BaseId == a.BaseId && replies?.PendingIn(session) != true)
+            return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
 
         if (ModContext.CurrentMod is { Alive: false } or { Unloading: true })
             return Refused("the calling mod unloaded during the altar action");

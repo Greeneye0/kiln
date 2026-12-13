@@ -28,6 +28,8 @@ internal sealed class RespawnChoiceReplies
         return replies;
     }
 
+    internal bool PendingIn(long session) => _waiting.Exists(p => p.Session == session);
+
     internal Task<RespawnChoiceResult> Track(long session, Task<RespawnChoiceWrite> write,
         Func<RespawnChoiceWrite, RespawnChoiceResult> read)
     {

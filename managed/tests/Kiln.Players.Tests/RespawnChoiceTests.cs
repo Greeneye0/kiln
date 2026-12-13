@@ -503,4 +503,25 @@ public sealed class RespawnChoiceTests
         Assert.Equal(BaseA, RespawnChoiceCore.Current(w)!.BaseId);
         Assert.Equal([(Progress, BaseA), (Progress, BaseB)], w.Writes);
     }
+
+    [Fact]
+    public async Task Choosing_A_while_B_is_queued_cannot_report_success_and_let_B_win()
+    {
+        var replies = new RespawnChoiceReplies();
+        var w = new World { Preferred = BaseA };
+        var first = new TaskCompletionSource<RespawnChoiceWrite>();
+        var last = new TaskCompletionSource<RespawnChoiceWrite>();
+        w.WriteBy = (_, id) => id == BaseB ? first.Task : last.Task;
+        var chooseB = RespawnChoiceCore.Set(w, Player, AltarB, replies);
+        var chooseA = RespawnChoiceCore.Set(w, Player, AltarA, replies);
+        Assert.Equal([(Progress, BaseB), (Progress, BaseA)], w.Writes);
+        Assert.False(chooseA.IsCompleted);
+        w.Preferred = BaseB;
+        first.SetResult(new(true, false, null));
+        w.Preferred = BaseA;
+        last.SetResult(new(true, false, null));
+        replies.Pump(w.Session);
+        Assert.True((await chooseB).Uncertain);
+        Assert.True((await chooseA).Ok);
+    }
 }
