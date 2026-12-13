@@ -410,8 +410,9 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var revisions = wanted.Select(w => w.Revision).ToHashSet();
             foreach (var m in all)
                 if (wanted.Contains((m.Revision, m.Unix)) || (m.Unix == 0 && revisions.Contains(m.Revision))) keep.Add(m.Path);
-            var newest = all.Where(m => !m.Pending).Select(m => m.Revision).DefaultIfEmpty(0u).Max();
-            foreach (var m in all.Where(m => m.Pending && m.Revision > newest)) keep.Add(m.Path);
+            // The writer prioritizes stagings over confirmations. After rollback a higher revision
+            // on disk can belong to the old timeline, even while this world's next write is pending.
+            foreach (var m in all.Where(m => m.Pending && m.Revision > job.Rev)) keep.Add(m.Path);
             int dropped = 0, blobsDropped = 0;
             foreach (var m in all.Where(m => !keep.Contains(m.Path)))
             {

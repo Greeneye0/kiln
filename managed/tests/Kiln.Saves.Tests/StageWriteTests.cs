@@ -39,6 +39,27 @@ public sealed class StageWriteTests : IDisposable
             [new SavesNative.Event { Kind = kind, Seq = seq, Revision = revision, SaveSeq = saveSeq, WorldUnix = unix, Reason = (uint)SaveReason.Autosave }]);
 
     [Fact]
+    public void PruningAfterRollbackKeepsTheNextSaveAlreadyStagedByTheWriter()
+    {
+        using var native = new FakeSavesTable();
+        _h.WriteCurrentWorld(1);
+        // A newer branch still has confirmations on disk. After rolling back, the writer
+        // drains queued stagings before confirmations, even across successive generations.
+        File.WriteAllText(WorldStore.CommittedPath(_h.Root, 50, 1050), "{\"bundles\":{}}");
+        FiveBundles(1);
+        _h.StageOnly(1);
+        FiveBundles(2);
+        _h.StageOnly(2);
+        Written();
+        Assert.True(File.Exists(Pending(2)));
+        Store.Commit(1, 1001, SaveReason.Autosave);
+        Written();
+        Assert.True(File.Exists(Pending(2)), "pruning deleted the next save before its confirmation");
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(0));
+    }
+
+    [Fact]
     public void AnAutosaveWithNothingChangedForcesNoWriteAndWritesNoFileInsidePost()
     {
         FiveBundles(1);
