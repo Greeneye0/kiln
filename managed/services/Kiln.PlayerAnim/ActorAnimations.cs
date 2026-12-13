@@ -212,7 +212,12 @@ public static unsafe partial class ActorAnimations
             var newIdle = desired.Idle ?? idle;
             var newMoving = desired.Moving ?? moving;
             if (newIdle != idle || newMoving != moving)
+            {
                 rc = table->Locomotion(&target, &idle, &moving, &newIdle, &newMoving);
+                // The layout moved after the read. Keep the original pair until the next read
+                // checks the spawn again and recomputes the write against the live values.
+                if (rc == StaleTarget) return;
+            }
             if (rc == 0) layers.Locomotion = layer;
         }
         if (Retry(rc)) return;
