@@ -27,8 +27,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pins.h `KilnPinsApi.create` @40 `0.2.35` — Both queue calls copy their inputs and return immediately.
 - kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`
 
+## services/kiln_player_action_holds.h — service `kiln.player_action_holds`
+### KilnPlayerActionHoldsApi — 40 bytes
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.status` @8 `upcoming`
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire` @16 `upcoming`
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.release` @24 `upcoming`
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.is_installed` @32 `upcoming` — True if this live hold is installed locally or confirmed by its current peer.
+
 ## services/kiln_playeranim.h — service `kiln.playeranim`
-### KilnPlayerAnimApi — 128 bytes
+### KilnPlayerAnimApi — 168 bytes
 - kiln_playeranim.h `KilnPlayerAnimApi.state` @8 `0.2.1` — KILN_PA_*
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_hash` @16 `0.2.1` — 16 hex digits: the first 8 bytes of SHA-256 over the served graph's bytes.
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state` @24 `0.2.1` — name: "State", "Machine/State", or "0x" plus eight hex digits (entry id).
@@ -36,14 +43,19 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.mod_state` @40 `0.2.1` — KILN_ERR_NOT_FOUND: the mod defines no such state.
 - kiln_playeranim.h `KilnPlayerAnimApi.state_count` @48 `0.2.1` — Every state mods define, by mod id, then name (UTF-8 bytes).
 - kiln_playeranim.h `KilnPlayerAnimApi.state_at` @56 `0.2.1`
-- kiln_playeranim.h `KilnPlayerAnimApi.define_json` @64 `0.2.1` — A definition from code: {"format": 1, "mod": "\<id>", "dir": "\<folder>", "states": {...}}, the states as in...
-- kiln_playeranim.h `KilnPlayerAnimApi.prune_pending` @72 `0.2.1` — A mod's code ran: states it kept from code for names other than these (a JSON array) are dropped from the...
+- kiln_playeranim.h `KilnPlayerAnimApi.define_json` @64 `0.2.1` — A transient OnBoot declaration: {"mod","generation","name","pose"} or...
+- kiln_playeranim.h `KilnPlayerAnimApi.prune_pending` @72 `0.2.1` — Reserved, currently returns KILN_ERR_UNAVAILABLE.
 - kiln_playeranim.h `KilnPlayerAnimApi.status_json` @80 `0.2.1` — JSON: state, hash, the states with status and reason, the machines touched, bytes before and after, the...
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state_at` @88 `0.2.1` — The index-th state with that name, in the graph's order (index \< the *out_matches game_state gives). name...
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state_ids_at` @96 `0.2.1` — Every id that enters the index-th state with that name (out_count is set even when capacity is too small).
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_state` @104 `0.2.30` — the villager graph (appended in 0.2.0-dev.31.33, villager combat; check header.size before calling) ----...
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_graph_hash` @112 `0.2.30` — 16 hex digits of the served villager graph (as graph_hash); "0000000000000000" when it is the game's own.
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_enters` @120 `0.2.30` — 1: the served villager graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a...
+- kiln_playeranim.h `KilnPlayerAnimApi.capture` @128 `upcoming` — Runtime actor animation.
+- kiln_playeranim.h `KilnPlayerAnimApi.locomotion` @136 `upcoming`
+- kiln_playeranim.h `KilnPlayerAnimApi.sequence_asset` @144 `upcoming` — Recognises a single animation-only event in a served resource; duration in game-clock units (60 Hz).
+- kiln_playeranim.h `KilnPlayerAnimApi.sequence_frame` @152 `upcoming`
+- kiln_playeranim.h `KilnPlayerAnimApi.sequence_change` @160 `upcoming` — Start a proven sequence when idle or when the given ticket still owns the actor.
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 120 bytes
@@ -63,7 +75,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_players.h `KilnPlayersApi.character_name` @112 `0.2.47` — Appended for mod API 0.2.47.
 
 ## services/kiln_playerstate.h — service `kiln.playerstate`
-### KilnPlayerStateApi — 192 bytes
+### KilnPlayerStateApi — 216 bytes
 - kiln_playerstate.h `KilnPlayerStateApi.status` @8 `0.2.9`
 - kiln_playerstate.h `KilnPlayerStateApi.source_info` @16 `0.2.9` — The sources (index 1..KILN_PLAYERSTATE_SOURCES-1) and the names of their values, as this build has them.
 - kiln_playerstate.h `KilnPlayerStateApi.enum_entry` @24 `0.2.9`
@@ -87,6 +99,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.client_action_interest` @168 `0.2.9` — since 0.2.0-dev.29: check header.size ---- A selective hold (kiln.decisions' typed equipment verdict)...
 - kiln_playerstate.h `KilnPlayerStateApi.attributes_field` @176 `0.2.56` — since 0.2.0-dev.32.37: check header.size ---- The game's Attributes screen...
 - kiln_playerstate.h `KilnPlayerStateApi.attributes_bytes` @184 `0.2.56`
+- kiln_playerstate.h `KilnPlayerStateApi.input_fields` @192 `upcoming` — Read-only server input. input_fields is the build's supported field mask (0 when intake is unavailable).
+- kiln_playerstate.h `KilnPlayerStateApi.input_session` @200 `upcoming`
+- kiln_playerstate.h `KilnPlayerStateApi.read_input` @208 `upcoming`
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 64 bytes
@@ -120,7 +135,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 176 bytes
+### KilnQueriesApi — 192 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -142,6 +157,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.door_release_owner` @152 `0.2.47`
 - kiln_queries.h `KilnQueriesApi.playable_bounds` @160 `0.2.51` — playable_bounds: any thread (a copy of what the game's setter last gave).
 - kiln_queries.h `KilnQueriesApi.shroud_sample` @168 `0.2.51`
+- kiln_queries.h `KilnQueriesApi.placement_origins_by` @176 `upcoming` — Since dev.33.
+- kiln_queries.h `KilnQueriesApi.placement_volume_by` @184 `upcoming` — Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live...
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes

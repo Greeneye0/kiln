@@ -19,7 +19,7 @@
         "PlayerStates.Buffs"
       ],
       "evidence": [
-        "managed/services/Kiln.Players/PlayerStates.cs:697",
+        "managed/services/Kiln.Players/PlayerStates.cs:717",
         "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:34"
       ],
       "confidence": "guess",
@@ -126,7 +126,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_players.h:35",
-        "native/services/players/players.cpp:913-940"
+        "native/services/players/players.cpp:916-943"
       ],
       "confidence": "guess",
       "note": "the table reads records, positions and the admin bit; kick and ban go through Kiln.Network (players.bans), not this table, as far as players.cpp shows"
@@ -156,7 +156,7 @@
             "abilities/TriggerSequence",
             "gameplay/DeliverEvents"
           ],
-          "at": "native/services/players/playerstate.cpp:1131-1150"
+          "at": "native/services/players/playerstate.cpp:1132-1151"
         }
       ],
       "api": [
@@ -165,8 +165,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:19",
-        "native/services/players/playerstate.cpp:1487-1503",
-        "native/services/players/playerstate.cpp:1150"
+        "native/services/players/playerstate.cpp:1492-1508",
+        "native/services/players/playerstate.cpp:1151"
       ],
       "confidence": "checked"
     },
@@ -220,16 +220,16 @@
           "via": [
             "players/ActionReset"
           ],
-          "at": "native/services/players/playerstate.cpp:1131"
+          "at": "native/services/players/playerstate.cpp:1132"
         }
       ],
       "api": [
         "PlayerStates.CancelAction"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1491",
-        "native/services/players/playerstate.cpp:537",
-        "native/services/players/playerstate.cpp:1131"
+        "native/services/players/playerstate.cpp:1496",
+        "native/services/players/playerstate.cpp:538",
+        "native/services/players/playerstate.cpp:1132"
       ],
       "confidence": "checked"
     },
@@ -251,8 +251,8 @@
         "Player.IsAdmin"
       ],
       "evidence": [
-        "native/services/players/players.cpp:929-932",
-        "native/services/players/players.cpp:354"
+        "native/services/players/players.cpp:932-935",
+        "native/services/players/players.cpp:356"
       ],
       "confidence": "checked",
       "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check); players/IsAdmin is only the pattern its constants are captured from (never called or hooked). Split 12-01 (owner: read vs write): this row only reads and reports the bit (Player.IsAdmin, Kiln.Admin's player list). A write the bit chooses waits for a write row that lists players.admin: players.admin_rights (class 3) for EMF's admin commands and mod messages and Kiln.Skills' /talents grant, which check it in code; kiln.gameplay and kiln.gameplay.protect for zones and protected objects that let admins in. Kick and ban are players.kick and players.bans (class 3) and do not read the bit."
@@ -283,8 +283,8 @@
             "players/info.max_index"
           ],
           "literals": [
-            "native/services/players/players.cpp:349 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
-            "native/services/players/players.cpp:353 the entry names its entity at +0 (not info.handle)"
+            "native/services/players/players.cpp:351 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:355 the entry names its entity at +0 (not info.handle)"
           ],
           "at": "native/plugins/emf/src/commands.cpp:242"
         },
@@ -297,8 +297,8 @@
             "players/info.max_index"
           ],
           "literals": [
-            "native/services/players/players.cpp:349 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
-            "native/services/players/players.cpp:353 the entry names its entity at +0 (not info.handle)"
+            "native/services/players/players.cpp:351 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:355 the entry names its entity at +0 (not info.handle)"
           ],
           "at": "managed/services/Kiln.Skills/TreeNet.cs:269"
         }
@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:1014",
-        "native/services/players/players.cpp:1082",
+        "native/services/players/players.cpp:1018",
+        "native/services/players/players.cpp:1086",
         "native/plugins/emf/src/commands.cpp:235",
         "native/plugins/emf/src/commands.cpp:414",
         "native/plugins/emf/src/commands.cpp:555",
@@ -400,10 +400,10 @@
         "KILN_PLAYER_IN_GAMEPLAY"
       ],
       "evidence": [
-        "native/services/players/players.cpp:369-381",
-        "native/services/players/players.cpp:529-530",
-        "native/services/players/playerstate.cpp:521-526",
-        "native/services/players/playerstate.cpp:603-611"
+        "native/services/players/players.cpp:371-383",
+        "native/services/players/players.cpp:531-532",
+        "native/services/players/playerstate.cpp:522-527",
+        "native/services/players/playerstate.cpp:604-612"
       ],
       "confidence": "checked",
       "note": "reads the one-byte bool PlayerInput.fromClientIsReadyForGameplay of each in-game player's entity (the game's reflection by name, width checked) in the server world's Pre; nothing is written"
@@ -485,14 +485,14 @@
         {
           "symbol": "players/InputApplied",
           "mode": "observe",
-          "at": "native/services/players/player_input.cpp:240-242"
+          "at": "native/services/players/player_input.cpp:242-244"
         }
       ],
       "api": [
         "PlayerStates.InputOf"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/players.json:152",
+        "sigdb/symbols/server.d/players.json:154",
         "docs/re/player-state.md:154-166"
       ],
       "confidence": "checked",
@@ -511,7 +511,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:264-265"
+        "native/services/players/player_input.cpp:268-269"
       ],
       "confidence": "checked",
       "note": "Typed server input reader in a dedicated or hosted server world."
@@ -529,7 +529,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:260-263"
+        "native/services/players/player_input.cpp:264-267"
       ],
       "confidence": "checked",
       "note": "Typed game-accepted packet reader in a dedicated or hosted server world."
@@ -547,7 +547,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:270"
+        "native/services/players/player_input.cpp:274"
       ],
       "confidence": "checked",
       "note": "Typed local movement axes in a dedicated or hosted server world."
@@ -565,7 +565,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:271"
+        "native/services/players/player_input.cpp:275"
       ],
       "confidence": "checked",
       "note": "Typed camera orientation in a dedicated or hosted server world."
@@ -583,7 +583,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:27"
+        "native/services/players/player_input.cpp:28"
       ],
       "confidence": "checked",
       "note": "Typed held Jump in a dedicated or hosted server world."
@@ -601,7 +601,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:28"
+        "native/services/players/player_input.cpp:29"
       ],
       "confidence": "checked",
       "note": "Typed held Sprint in a dedicated or hosted server world."
@@ -619,7 +619,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:29"
+        "native/services/players/player_input.cpp:30"
       ],
       "confidence": "checked",
       "note": "Typed held Sneak in a dedicated or hosted server world."
@@ -846,8 +846,8 @@
         "Players.Get"
       ],
       "evidence": [
-        "native/services/players/players.cpp:913-928",
-        "native/services/players/players.cpp:222-227"
+        "native/services/players/players.cpp:916-931",
+        "native/services/players/players.cpp:223-228"
       ],
       "confidence": "checked",
       "note": "reads the server's player records (copied, every read offset checked inside the copy and the stride); players/RegisterSingleton is detoured only to note the singleton (calls on, result unchanged: see players.singleton_map)"
@@ -864,7 +864,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1471-1486"
+        "native/services/players/playerstate.cpp:1476-1491"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name player-state fields"
@@ -881,8 +881,8 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1492",
-        "native/services/players/playerstate.cpp:1050"
+        "native/services/players/playerstate.cpp:1497",
+        "native/services/players/playerstate.cpp:1051"
       ],
       "confidence": "checked",
       "note": "SubSequence called to name an action sequence (a read)"
@@ -899,16 +899,16 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1070"
+          "at": "native/services/players/players.cpp:1074"
         }
       ],
       "api": [
         "Players"
       ],
       "evidence": [
-        "native/services/players/players.cpp:222-227",
-        "native/services/players/players.cpp:933-937",
-        "native/services/players/players.cpp:1069-1076"
+        "native/services/players/players.cpp:223-228",
+        "native/services/players/players.cpp:936-940",
+        "native/services/players/players.cpp:1073-1080"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"
@@ -1149,7 +1149,7 @@
           "via": [
             "playerHolds/Frame"
           ],
-          "at": "native/services/players/action_holds.cpp:237",
+          "at": "native/services/players/action_holds.cpp:274",
           "constants": [
             "playerHolds/frame.raw_slot",
             "playerHolds/frame.consumed_slot",
@@ -1175,7 +1175,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:20-78"
+        "native/services/players/tests/action_holds_sigdb_test.py:75-166"
       ],
       "confidence": "checked"
     },
@@ -1193,11 +1193,11 @@
           "via": [
             "playerHolds/Movement"
           ],
-          "at": "native/services/players/action_holds.cpp:266"
+          "at": "native/services/players/action_holds.cpp:305"
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:20-78"
+        "native/services/players/tests/action_holds_sigdb_test.py:75-166"
       ],
       "confidence": "checked"
     },
@@ -1222,7 +1222,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:50-74"
+        "native/services/players/tests/action_holds_sigdb_test.py:123-151"
       ],
       "confidence": "checked"
     },
@@ -1270,8 +1270,8 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:45-115",
-        "mods/tests/action-holds-test/ActionHoldsTestMod.cs:311-422"
+        "native/services/players/tests/action_holds_sigdb_test.py:65-149",
+        "mods/tests/action-holds-test/ActionHoldsTestMod.cs:312-441"
       ],
       "confidence": "checked"
     },
@@ -1289,11 +1289,11 @@
           "via": [
             "playerHolds/GliderHint"
           ],
-          "at": "native/services/players/action_holds.cpp:276"
+          "at": "native/services/players/action_holds.cpp:315"
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:20-78"
+        "native/services/players/tests/action_holds_sigdb_test.py:75-166"
       ],
       "confidence": "checked",
       "note": "This row identifies the hint hook. Suppression of actual glider deployment and stamina cost needs its dedicated runtime fixture."
@@ -1314,7 +1314,7 @@
       "writes": [
         {
           "what": "owner-scoped holds take effect at the corresponding game action gate",
-          "at": "native/services/players/action_holds.cpp:429"
+          "at": "native/services/players/action_holds.cpp:483"
         }
       ],
       "api": [
@@ -1323,7 +1323,7 @@
         "PlayerActionHold.IsInstalled"
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_test.cpp:8-59"
+        "native/services/players/tests/action_holds_test.cpp:8-74"
       ],
       "confidence": "checked"
     }

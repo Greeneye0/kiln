@@ -246,7 +246,7 @@
         "native/core/src/tick.cpp:628-645",
         "native/core/src/tick.cpp:839-854",
         "sigdb/symbols/server.json:38-47",
-        "native/services/saves/saves.cpp:1153",
+        "native/services/saves/saves.cpp:1151",
         "native/services/decisions/decisions.cpp:598"
       ],
       "confidence": "checked",
@@ -280,8 +280,8 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "native/services/world/world.cpp:67",
-        "native/services/queries/queries.cpp:298"
+        "native/services/world/world.cpp:80",
+        "native/services/queries/queries.cpp:304"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

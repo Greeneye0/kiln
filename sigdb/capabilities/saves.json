@@ -21,25 +21,25 @@
           "WaitWorldJobs"
         ],
         "literals": [
-          "native/services/saves/saves.cpp:188 world file header: magic SV2C, GUID +0x0C, revision +0x1C, UTC seconds +0x20 (read from disk)",
-          "native/services/saves/saves.cpp:664 save slot read at saves/inst.slot_valid - 2"
+          "native/services/saves/saves.cpp:186 world file header: magic SV2C, GUID +0x0C, revision +0x1C, UTC seconds +0x20 (read from disk)",
+          "native/services/saves/saves.cpp:662 save slot read at saves/inst.slot_valid - 2"
         ]
       },
       "hooks": [
         {
           "symbol": "saves/RequestServerSave",
           "mode": "steer",
-          "at": "native/services/saves/saves.cpp:1185"
+          "at": "native/services/saves/saves.cpp:1183"
         },
         {
           "symbol": "saves/Save2WriteWorld",
           "mode": "steer",
-          "at": "native/services/saves/saves.cpp:1164"
+          "at": "native/services/saves/saves.cpp:1162"
         },
         {
           "symbol": "saves/LoadSavegameStep",
           "mode": "observe",
-          "at": "native/services/saves/saves.cpp:1177"
+          "at": "native/services/saves/saves.cpp:1175"
         }
       ],
       "writes": [
@@ -54,9 +54,9 @@
             "saves/ss.flags"
           ],
           "literals": [
-            "native/services/saves/saves.cpp:858 save system state 0 = idle, flags bit 4 = world running, bit 1 = save pending"
+            "native/services/saves/saves.cpp:856 save system state 0 = idle, flags bit 4 = world running, bit 1 = save pending"
           ],
-          "at": "native/services/saves/saves.cpp:866"
+          "at": "native/services/saves/saves.cpp:864"
         },
         {
           "what": "inside the game's own save request: runs WaitWorldJobs and the managed save handlers synchronously before the game takes its snapshot",
@@ -69,20 +69,20 @@
             "saves/ss.state"
           ],
           "literals": [
-            "native/services/saves/saves.cpp:502 request accepted = ss.state 0 before and 1 after the original"
+            "native/services/saves/saves.cpp:500 request accepted = ss.state 0 before and 1 after the original"
           ],
-          "at": "native/services/saves/saves.cpp:549"
+          "at": "native/services/saves/saves.cpp:547"
         },
         {
           "what": "holds the game's Save2Thread (up to 6 s) before the world file write until Kiln.Saves' staging is on disk",
           "via": [
             "saves/Save2WriteWorld"
           ],
-          "at": "native/services/saves/saves.cpp:556"
+          "at": "native/services/saves/saves.cpp:554"
         },
         {
           "what": "a staged restore replaces the dedicated server's world files on disk before the game's entry point (refused on a client)",
-          "at": "native/services/saves/saves.cpp:737"
+          "at": "native/services/saves/saves.cpp:735"
         }
       ],
       "api": [
@@ -93,11 +93,11 @@
         "Saves.SnapshotStagingAvailable"
       ],
       "evidence": [
-        "native/services/saves/saves.cpp:1139-1215",
-        "native/services/saves/saves.cpp:452-551",
-        "native/services/saves/saves.cpp:553-571",
-        "native/services/saves/saves.cpp:853-873",
-        "native/services/saves/saves.cpp:737-773"
+        "native/services/saves/saves.cpp:1137-1213",
+        "native/services/saves/saves.cpp:450-549",
+        "native/services/saves/saves.cpp:551-569",
+        "native/services/saves/saves.cpp:851-871",
+        "native/services/saves/saves.cpp:735-771"
       ],
       "confidence": "checked",
       "note": "The RequestServerSave and Save2WriteWorld detours keep their arguments and results but change timing/control flow (an added WaitWorldJobs call and mod handlers inside the request; a bounded wait before the world write), so they are counted as steer."
@@ -128,14 +128,14 @@
       "class": 2,
       "inputs": {
         "literals": [
-          "native/services/saves/saves.cpp:664 save slot read at saves/inst.slot_valid - 2"
+          "native/services/saves/saves.cpp:662 save slot read at saves/inst.slot_valid - 2"
         ]
       },
       "hooks": [
         {
           "symbol": "saves/LoadSavegameStep",
           "mode": "observe",
-          "at": "native/services/saves/saves.cpp:1177"
+          "at": "native/services/saves/saves.cpp:1175"
         }
       ],
       "api": [
@@ -143,8 +143,8 @@
         "Saves.WorldDataReady"
       ],
       "evidence": [
-        "native/services/saves/saves.cpp:1142-1143",
-        "native/services/saves/saves.cpp:655-707"
+        "native/services/saves/saves.cpp:1140-1141",
+        "native/services/saves/saves.cpp:653-705"
       ],
       "confidence": "checked"
     },
@@ -197,8 +197,8 @@
         "Saves.Status"
       ],
       "evidence": [
-        "native/services/saves/saves.cpp:1148-1152",
-        "native/services/saves/saves.cpp:442-450"
+        "native/services/saves/saves.cpp:1146-1150",
+        "native/services/saves/saves.cpp:440-448"
       ],
       "confidence": "checked",
       "note": "Compares the request hook's return address with RetAutosave/RetShutdown/RetPlayerLeave; a shutdown reason only shortens Kiln's own waits."
@@ -215,7 +215,7 @@
         {
           "symbol": "saves/RequestServerSave",
           "mode": "steer",
-          "at": "native/services/saves/saves.cpp:1185"
+          "at": "native/services/saves/saves.cpp:1183"
         }
       ],
       "writes": [
@@ -230,9 +230,9 @@
             "saves/ss.flags"
           ],
           "literals": [
-            "native/services/saves/saves.cpp:858 save system state 0 = idle, flags bit 4 = world running, bit 1 = save pending"
+            "native/services/saves/saves.cpp:856 save system state 0 = idle, flags bit 4 = world running, bit 1 = save pending"
           ],
-          "at": "native/services/saves/saves.cpp:866"
+          "at": "native/services/saves/saves.cpp:864"
         }
       ],
       "api": [
@@ -240,9 +240,9 @@
         "Saves.Backup"
       ],
       "evidence": [
-        "native/services/saves/saves.cpp:1144-1147",
-        "native/services/saves/saves.cpp:452-551",
-        "native/services/saves/saves.cpp:853-873"
+        "native/services/saves/saves.cpp:1142-1145",
+        "native/services/saves/saves.cpp:450-549",
+        "native/services/saves/saves.cpp:851-871"
       ],
       "confidence": "checked",
       "note": "saves/inst.save_block and saves/inst.last_request are required by the binder but never read."
@@ -259,7 +259,7 @@
         {
           "symbol": "saves/Save2WriteWorld",
           "mode": "steer",
-          "at": "native/services/saves/saves.cpp:1164"
+          "at": "native/services/saves/saves.cpp:1162"
         }
       ],
       "api": [
@@ -267,8 +267,8 @@
         "Saves.SnapshotStagingAvailable"
       ],
       "evidence": [
-        "native/services/saves/saves.cpp:1139-1141",
-        "native/services/saves/saves.cpp:553-648"
+        "native/services/saves/saves.cpp:1137-1139",
+        "native/services/saves/saves.cpp:551-646"
       ],
       "confidence": "checked",
       "note": "The detour writes nothing of the game; it is steer because it holds the game's Save2Thread (stage barrier, up to 6 s) before the original runs. The s2 fields are only read."

@@ -75,6 +75,12 @@ internal static partial class KilnApis
         "M:Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategoryDefault(WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
         "M:Kiln.ActionSpeed.SetDefault(Kiln.ActionKind,System.Double)", // ActionSpeed.SetDefault(ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
         "M:Kiln.ActionSpeed.SetItem(Kiln.ItemId,System.Double)", // ActionSpeed.SetItem(ItemId, double): via ActionSpeedState.WriteItem(string, ItemId, double?)
+        "M:Kiln.ActorAnimations.OverrideLocomotion(Kiln.EntityId,System.Nullable{System.Guid},System.Nullable{System.Guid},System.Int32)", // ActorAnimations.OverrideLocomotion(EntityId, Guid?, Guid?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
+        "M:Kiln.ActorAnimations.OverrideLocomotionStates(Kiln.EntityId,System.Nullable{System.UInt32},System.Nullable{System.UInt32},System.Int32)", // ActorAnimations.OverrideLocomotionStates(EntityId, uint?, uint?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
+        "M:Kiln.ActorAnimations.Play(Kiln.EntityId,System.String,System.Int32)", // ActorAnimations.Play(EntityId, string, int): via ActorAnimations.Caller()
+        "M:Kiln.ActorAnimations.Release(Kiln.AnimationLease)", // ActorAnimations.Release(AnimationLease): via ActorAnimations.TryOwn(AnimationLease, out ActorAnimations.Request)
+        "M:Kiln.ActorAnimations.SetLocomotion(Kiln.AnimationLease,System.Nullable{System.Guid},System.Nullable{System.Guid})", // ActorAnimations.SetLocomotion(AnimationLease, Guid?, Guid?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
+        "M:Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease,System.Nullable{System.UInt32},System.Nullable{System.UInt32})", // ActorAnimations.SetLocomotionStates(AnimationLease, uint?, uint?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.AffixPoolHandle.Roll(Kiln.ItemInstanceRef,System.Random,System.Boolean)", // AffixPoolHandle.Roll(ItemInstanceRef, Random?, bool): via Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)
         "M:Kiln.Affixes.Active(Kiln.EntityId)", // Affixes.Active(EntityId): Services.RequireTickThread
         "M:Kiln.Affixes.Add(Kiln.ItemInstanceRef,System.String,System.Int32,System.Nullable{System.Double},System.Random)", // Affixes.Add(ItemInstanceRef, string, int, double?, Random?): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)
@@ -128,6 +134,12 @@ internal static partial class KilnApis
         "M:Kiln.Arsenals.JobHandler(System.UInt32,System.IntPtr,System.IntPtr)", // Arsenals.JobHandler(uint, nint, nint): via Creatures.Tick(string)
         "M:Kiln.Arsenals.Refresh", // Arsenals.Refresh(): via Creatures.Tick(string)
         "M:Kiln.Arsenals.SelfTest", // Arsenals.SelfTest(): via Creatures.Tick(string)
+        "M:Kiln.AttachmentHandle.End", // AttachmentHandle.End(): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
+        "M:Kiln.AttachmentHandle.Update(Kiln.AttachmentOffset)", // AttachmentHandle.Update(AttachmentOffset): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
+        "M:Kiln.AttachmentHandle.get_Current", // AttachmentHandle.Current.get: via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
+        "M:Kiln.Attachments.Attach(Kiln.AttachmentRelation)", // Attachments.Attach(AttachmentRelation): via Attachments.Caller(string)
+        "M:Kiln.Attachments.Capture(Kiln.EntityRef)", // Attachments.Capture(EntityRef): via Attachments.Caller(string)
+        "M:Kiln.Attachments.Watch(System.Func{Kiln.AttachmentNotice,System.Boolean})", // Attachments.Watch(Func<AttachmentNotice, bool>): via Attachments.Caller(string)
         "M:Kiln.AttackControl.Allow(System.Int32[])", // AttackControl.Allow(params int[]): via AttackControl.Set(int, uint)
         "M:Kiln.AttackControl.Clear", // AttackControl.Clear(): via Creatures.Tick(string)
         "M:Kiln.AttackControl.Force(System.Guid)", // AttackControl.Force(Guid): via Arsenals.AttackIndexOf(EntityId, Guid)
@@ -368,6 +380,10 @@ internal static partial class KilnApis
         "M:Kiln.CreatureControl.NewRequestId", // CreatureControl.NewRequestId(): via CreatureControl.Table(string)
         "M:Kiln.CreatureControl.Release(Kiln.ControlLeaseId)", // CreatureControl.Release(ControlLeaseId): via CreatureControl.Table(string)
         "M:Kiln.CreatureControl.WaitActive(Kiln.ControlLeaseId,System.Double)", // CreatureControl.WaitActive(ControlLeaseId, double): via CreatureControl.Table(string)
+        "M:Kiln.CreatureGaitDriver.Reset", // CreatureGaitDriver.Reset(): via CreatureGaitDriver.RequireOwner()
+        "M:Kiln.CreatureGaitDriver.Stop", // CreatureGaitDriver.Stop(): via CreatureGaitDriver.RequireOwner()
+        "M:Kiln.CreatureHandle.StartGaits(Kiln.ControlLeaseId,System.Int32)", // CreatureHandle.StartGaits(ControlLeaseId, int): Game.AssertTickThread
+        "M:Kiln.CreatureHandle.StartGaits(Kiln.RideSessionId,System.Int32)", // CreatureHandle.StartGaits(RideSessionId, int): Game.AssertTickThread
         "M:Kiln.CreatureRef.FeatureAccess.Disable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Disable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Enable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.FeatureAccess.Reset", // CreatureRef.FeatureAccess.Reset(): via CreatureRef.ResetField(uint, uint)
@@ -733,6 +749,13 @@ internal static partial class KilnApis
         "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.Who(ModContext?, string)
         "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.Who(ModContext?, string)
         "M:Kiln.Overrides.RestoreAll", // Overrides.RestoreAll(): via Overrides.Who(ModContext?, string)
+        "M:Kiln.OwnedEntityRecords.Create(Kiln.CharacterKey,System.String,System.String,System.UInt32,System.String,System.Boolean)", // OwnedEntityRecords.Create(CharacterKey, string, string, uint, string, bool): via OwnedEntityRecords.Access(string)
+        "M:Kiln.OwnedEntityRecords.DefineBody(Kiln.OwnedEntityBodyDefinition)", // OwnedEntityRecords.DefineBody(OwnedEntityBodyDefinition): via WorldStore.CallerMod(string)
+        "M:Kiln.OwnedEntityRecords.Delete(Kiln.OwnedEntityRecord)", // OwnedEntityRecords.Delete(OwnedEntityRecord): via OwnedEntityRecords.Access(string)
+        "M:Kiln.OwnedEntityRecords.Find(Kiln.CharacterKey,System.Guid)", // OwnedEntityRecords.Find(CharacterKey, Guid): via OwnedEntityRecords.Access(string)
+        "M:Kiln.OwnedEntityRecords.For(Kiln.CharacterKey)", // OwnedEntityRecords.For(CharacterKey): via OwnedEntityRecords.Access(string)
+        "M:Kiln.OwnedEntityRecords.Restore(Kiln.OwnedEntityRecord,Kiln.WorldPosition)", // OwnedEntityRecords.Restore(OwnedEntityRecord, WorldPosition): via OwnedEntityRecords.Access(string)
+        "M:Kiln.OwnedEntityRecords.Update(Kiln.OwnedEntityRecord,System.String,System.UInt32,System.String,System.Boolean)", // OwnedEntityRecords.Update(OwnedEntityRecord, string, uint, string, bool): via OwnedEntityRecords.Access(string)
         "M:Kiln.Pacing.CapTaskWorkers(Kiln.TaskWorkerCaps)", // Pacing.CapTaskWorkers(TaskWorkerCaps): Game.AssertTickThread
         "M:Kiln.Pacing.OnLoopWait(Kiln.LoopWaitHandler)", // Pacing.OnLoopWait(LoopWaitHandler): via Pacing.Add(PacingSites, Delegate)
         "M:Kiln.Pacing.OnServerWait(Kiln.ServerWaitHandler)", // Pacing.OnServerWait(ServerWaitHandler): via Pacing.Add(PacingSites, Delegate)
@@ -762,6 +785,7 @@ internal static partial class KilnApis
         "M:Kiln.Player.Attribute(Kiln.AttributeId)", // Player.Attribute(AttributeId): via AttributeValues.Read(EntityId, AttributeId)
         "M:Kiln.Player.Attributes", // Player.Attributes(): via PlayerAttributeSheet.ReadNow(EntityId)
         "M:Kiln.Player.get_Aim", // Player.Aim.get: via PlayerStates.AimOf(EntityId)
+        "M:Kiln.PlayerAnimStates.RequestPose(Kiln.EntityId,System.String,System.Int32)", // PlayerAnimStates.RequestPose(EntityId, string, int): via ActorAnimations.RequestPose(EntityId, string, int)
         "M:Kiln.PlayerData.Contains(System.UInt64,System.String)", // PlayerData.Contains(ulong, string): via PlayerData.Bundle(ulong, string)
         "M:Kiln.PlayerData.Get``1(System.UInt64,System.String)", // PlayerData.Get<T>(ulong, string): via PlayerData.Bundle(ulong, string)
         "M:Kiln.PlayerData.Keys(System.UInt64)", // PlayerData.Keys(ulong): via PlayerData.Bundle(ulong, string)
@@ -779,6 +803,8 @@ internal static partial class KilnApis
         "M:Kiln.PlayerRef.Resolve", // PlayerRef.Resolve(): Game.AssertTickThread
         "M:Kiln.PlayerRef.get_IsOnline", // PlayerRef.IsOnline.get: via EntityRef.IsAlive.get
         "M:Kiln.PlayerStates.AimOf(Kiln.EntityId)", // PlayerStates.AimOf(EntityId): Game.AssertTickThread
+        "M:Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession)", // PlayerStates.InputOf(PlayerInputSession): Game.AssertTickThread
+        "M:Kiln.PlayerStates.InputSessionOf(Kiln.EntityId)", // PlayerStates.InputSessionOf(EntityId): Game.AssertTickThread
         "M:Kiln.PlayerStorage.Activate(Kiln.EntityId,System.Int32)", // PlayerStorage.Activate(EntityId, int): via PlayerStorage.Slot(EntityId, int)
         "M:Kiln.PlayerStorage.EntityOf(Kiln.EntityId)", // PlayerStorage.EntityOf(EntityId): via PlayerStorageRuntime.HolderOf(PlayerStorage, EntityId, string)
         "M:Kiln.PlayerStorage.Read(Kiln.EntityId)", // PlayerStorage.Read(EntityId): via PlayerStorage.EntityOf(EntityId)
@@ -884,6 +910,9 @@ internal static partial class KilnApis
         "M:Kiln.ReplicationLab.ForceRelevant(System.Int32,Kiln.EntityId)", // ReplicationLab.ForceRelevant(int, EntityId): Services.RequireTickThread
         "M:Kiln.ReplicationLab.LoopbackStats", // ReplicationLab.LoopbackStats(): Services.RequireTickThread
         "M:Kiln.ReplicationLab.RemoveFakePeers", // ReplicationLab.RemoveFakePeers(): Services.RequireTickThread
+        "M:Kiln.RideSeats.Board(Kiln.RideSeat,Kiln.EntityId)", // RideSeats.Board(RideSeat, EntityId): via RideSeats.Caller()
+        "M:Kiln.RideSeats.End(Kiln.RideSessionId)", // RideSeats.End(RideSessionId): via RideSeats.Caller()
+        "M:Kiln.RideSeats.Inspect(Kiln.RideSessionId)", // RideSeats.Inspect(RideSessionId): via RideSeats.Caller()
         "M:Kiln.Routines.Assign(Kiln.Villager,Kiln.BlockHandle{Kiln.RoutineBlock})", // Routines.Assign(Villager, BlockHandle<RoutineBlock>): via Routines.Table(string)
         "M:Kiln.Routines.Inspect(Kiln.Villager)", // Routines.Inspect(Villager): via Routines.Table(string)
         "M:Kiln.Routines.Remove(Kiln.Villager)", // Routines.Remove(Villager): via Routines.Table(string)
@@ -1233,6 +1262,7 @@ internal static partial class KilnApis
         "P:Kiln.Animals.CanRead=animals.read", // [CapabilityGuard("animals.read")]
         "P:Kiln.Animals.CanWrite=animals.write", // [CapabilityGuard("animals.write")]
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
+        "P:Kiln.Attachments.RootAvailable=attachments.root", // Is("attachments.root")
         "P:Kiln.BaseMembers.Available=bases.members,stations.read", // Is("bases.members"); via Kiln.Bases.Available
         "P:Kiln.Bases.Available=stations.read", // [CapabilityGuard("stations.read")]
         "P:Kiln.Bases.MayBuildAvailable=bases.may_build,stations.read", // Is("bases.may_build"); via Kiln.Bases.Available

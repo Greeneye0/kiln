@@ -142,6 +142,19 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets_vfx.h `KilnAssetsVfxApi.set_capacity` @16 `0.2.4` — Records an installed capacity (2048 or 4096), boot only, before resources-ready starts or S exists.
 - kiln_assets_vfx.h `KilnAssetsVfxApi.resource_put` @24 `0.2.4` — Cooker registration: retains mod with the resource under the store lock, for late omission reports.
 
+## services/kiln_attachments.h — service `kiln.attachments`, `kiln.attachment_points`
+### KilnAttachmentsApi — 72 bytes
+- kiln_attachments.h `KilnAttachmentsApi.open` @8 `upcoming`
+- kiln_attachments.h `KilnAttachmentsApi.attach` @16 `upcoming` — Creates or replaces a relation owned by owner.
+- kiln_attachments.h `KilnAttachmentsApi.update` @24 `upcoming`
+- kiln_attachments.h `KilnAttachmentsApi.query` @32 `upcoming` — Exact owned receipt.
+- kiln_attachments.h `KilnAttachmentsApi.end` @40 `upcoming`
+- kiln_attachments.h `KilnAttachmentsApi.watch` @48 `upcoming`
+- kiln_attachments.h `KilnAttachmentsApi.unwatch` @56 `upcoming`
+- kiln_attachments.h `KilnAttachmentsApi.force_end` @64 `upcoming` — Optional tail.
+### KilnAttachmentPointsApi — 16 bytes
+- kiln_attachments.h `KilnAttachmentPointsApi.observe_point` @8 `upcoming` — Read-only, tick thread.
+
 ## services/kiln_attributes.h — service `kiln.attributes`
 ### KilnAttributesApi — 32 bytes
 - kiln_attributes.h `KilnAttributesApi.status` @8 `0.2.56` — Any thread.
@@ -409,7 +422,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_component_changes.h `KilnComponentChangesApiV1.watched` @136 `0.2.4`
 
 ## services/kiln_content.h — service `kiln.content`
-### KilnContentApi — 312 bytes
+### KilnContentApi — 320 bytes
 - kiln_content.h `KilnContentApi.status` @8 — any thread
 - kiln_content.h `KilnContentApi.count` @16 — Registries. count() is 0 until ready. find: debug name (exact, then case-insensitive), "0x1234abcd" /...
 - kiln_content.h `KilnContentApi.entry_at` @24
@@ -448,9 +461,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.text_language` @288 `0.2.45` — text_language: the selected, effective and fallback languages of the game's texts and whether their tables...
 - kiln_content.h `KilnContentApi.item_name` @296 `0.2.45` — item_name: the name of an item of the client world's item registry (its ItemInfo.name tag's text) as the...
 - kiln_content.h `KilnContentApi.own_text` @304 `0.2.56` — own_text: the text Kiln itself gives a loca tag id: the names and descriptions of new content...
+- kiln_content.h `KilnContentApi.replace_offer_texts` @312 `upcoming` — dev.33: replace the active custom-offer text snapshot in the client process (thread-safe).
 
 ## services/kiln_creature_control.h — service `kiln.creature_control`
-### KilnCreatureControlApi — 96 bytes
+### KilnCreatureControlApi — 152 bytes
 - kiln_creature_control.h `KilnCreatureControlApi.bind_body` @8 `0.2.3` — One binding reference of 'owner' to the body (idempotent per owner; other owners may share the key).
 - kiln_creature_control.h `KilnCreatureControlApi.acquire_control` @16 `0.2.3` — Admission.
 - kiln_creature_control.h `KilnCreatureControlApi.query_control` @24 `0.2.3` — The complete state of a lease (any owner may read).
@@ -462,6 +476,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.root_policy` @72 `0.2.3` — 1: deny every outgoing effect of hits whose root is this entity (a quarantined or retired body of this...
 - kiln_creature_control.h `KilnCreatureControlApi.next_request` @80 `0.2.3` — A new request id for the owner (unique, increasing; allocate just before acquire_control).
 - kiln_creature_control.h `KilnCreatureControlApi.release_body` @88 `0.2.3` — Drops the owner's binding reference.
+- kiln_creature_control.h `KilnCreatureControlApi.drive_ground` @96 `upcoming` — Queues a command under the caller's exact winning input lease.
+- kiln_creature_control.h `KilnCreatureControlApi.spawn_mover` @104 `upcoming` — Spawn and bind a transient ground mover as the owner's exclusive body, then request its Vehicle lease.
+- kiln_creature_control.h `KilnCreatureControlApi.retire_mover` @112 `upcoming` — Revoke authority now, retire the exact owned body at the next safe Pre.
+- kiln_creature_control.h `KilnCreatureControlApi.start_flight` @120 `upcoming` — Flight operations are tick-thread only.
+- kiln_creature_control.h `KilnCreatureControlApi.drive_flight` @128 `upcoming`
+- kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `upcoming`
+- kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `upcoming` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
 ### KilnCreaturesApi — 416 bytes
@@ -542,10 +563,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_decisions.h `KilnDecisionsApiV1.window_faulted` @168 `0.2.4` — Core only: a window call of this service faulted ('code' is the exception code); the core makes no further...
 - kiln_decisions.h `KilnDecisionsApiV1.is_stopped` @176 `0.2.4` — Any thread, lock-free.
 - kiln_decisions.h `KilnDecisionsApiV1.answer_by` @184 `0.2.33` — ======== appended since 0.2.0-dev.32 (the Gate, lane G10).
-
-## services/kiln_eml.h — service `kiln.eml`
-### KilnEmlApi — 40 bytes
-- kiln_eml.h `KilnEmlApi.add_mod` @8 `0.2.0` — Adds one EML mod folder (with mod.json) or .zip to this start's run, from an engine plugin that owns the...
-- kiln_eml.h `KilnEmlApi.phase` @16 `0.2.0` — KILN_EML_*
-- kiln_eml.h `KilnEmlApi.state_json` @24 `0.2.0` — The run's result as JSON, the same text as \<game>/kiln/state/eml.json (format 1: mods[] with id, version...
-- kiln_eml.h `KilnEmlApi.stand_aside` @32 `0.2.0` — v2: reserve the startup data writer for a runtime that runs EML itself.

@@ -51,7 +51,7 @@
     "native/core/abi/services/kiln_ui_tints.h:16": "#define KILN_UI_TINTS_SERVICE",
     "native/core/abi/services/kiln_ui_values.h:73": "#define KILN_UI_VALUES_SERVICE",
     "native/core/abi/services/kiln_ui_widgets.h:35": "#define KILN_UI_WIDGETS_SERVICE",
-    "native/core/src/api.cpp:392-395": "constexpr std::string_view kHudPanelsHostService",
+    "native/core/src/api.cpp:393-396": "constexpr std::string_view kHudPanelsHostService",
     "native/core/src/services/ui_gamehud_core.h:1": "// SPDX-License-Identifier",
     "native/core/src/services/ui_native_damagenumbers.cpp:274-371": "bool read_sigdb_and_types",
     "native/core/src/services/ui_native_damagenumbers.cpp:363": "if (l.entry_id <= 0 ||",

@@ -4,6 +4,7 @@ pub mod kiln_abilities;
 pub mod kiln_action_speed;
 pub mod kiln_assets;
 pub mod kiln_assets_vfx;
+pub mod kiln_attachments;
 pub mod kiln_attributes;
 pub mod kiln_audio;
 pub mod kiln_base_count;

@@ -29,6 +29,39 @@ enum: None, Blocked, NoGround, OutOfBounds, NotKnown, NotMoved
 - `Refusal { get; init; } -> BlinkRefusal` — Why it was refused; `BlinkRefusal.None` when it was not.
 - `Teleport { get; init; } -> TeleportResult?` — The game's teleport, when `Blink.To` got that far: where the entity ended.
 
+## BodyPlacementCandidate `upcoming` — A placement observation bound to one server world and tick.
+- `Body { get; } -> ConcurrentEntity` — The body generation used in the check, or default for a proposed new body.
+- `Coverage { get; } -> BodyPlacementCoverage` — The checks that passed.
+- `HalfDepth { get; } -> double` — The tested Z half extent.
+- `HalfWidth { get; } -> double` — The tested X half extent.
+- `Height { get; } -> double` — The tested body height.
+- `Origin { get; } -> WorldPosition` — The tested feet position.
+- `Realm { get; } -> byte` — The tested voxel realm.
+- `Step { get; } -> ulong` — The server step in which the checks were done.
+
+## BodyPlacementCoverage `upcoming` — The checks that passed for a body at the requested position.
+enum: None, VoxelSupportSamples, VoxelHeadroomSamples, EntityOrigins, VoxelVolume, EntityColliders, FullClearance, Sampled
+
+## BodyPlacementRequest `upcoming` — The upright, axis-aligned space a body would occupy at one proposed site.
+- `BodyPlacementRequest(WorldPosition Origin, double HalfWidth, double HalfDepth, double Height)`
+- `Body { get; init; } -> ConcurrentEntity` — Current generation of the body, if it already exists.
+- `Exclusions { get; init; } -> ReadOnlyMemory<ConcurrentEntity>` — Up to `Queries.MaxBodyPlacementExclusions` other current server entity generations to exclude from the origin check.
+- `HalfDepth { get; init; } -> double` — Extent from the centre in either Z direction, 0.05 to 8 m.
+- `HalfWidth { get; init; } -> double` — Extent from the centre in either X direction, 0.05 to 8 m.
+- `Height { get; init; } -> double` — Height measured from the feet, 0.05 to 16 m.
+- `Origin { get; init; } -> WorldPosition` — Centre of the body's feet, in world metres.
+- `Realm { get; init; } -> byte` — Voxel realm of the proposed body.
+- `RequiredCoverage { get; init; } -> BodyPlacementCoverage` — Minimum coverage for a candidate.
+
+## BodyPlacementResult `upcoming` — The status and positive coverage of a bounded placement check.
+- `Candidate { get; } -> BodyPlacementCandidate?` — The placement observation, if the requested coverage passed.
+- `Coverage { get; } -> BodyPlacementCoverage` — The groups of checks that finished and passed in this call.
+- `Reason { get; } -> string?` — The reason for a noncandidate result.
+- `Status { get; } -> BodyPlacementStatus` — The outcome.
+
+## BodyPlacementStatus `upcoming` — The answer of a single placement query.
+enum: Unresolved, Blocked, PendingBudget, Candidate
+
 ## CropPart `0.2.50` — What an entity is to a planted crop (`Crops.Of`).
 enum: Unknown, None, Stage, Crop
 
@@ -121,11 +154,14 @@ enum: Voxels, Doors
 ## Queries `0.2.3` — Questions about the server world, answered at once on the tick thread.
 - `static CancelPath(ulong request) -> QueryCancelResult` — Cancels a request of the calling mod that has not ended.
 - `static CanReach(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryReachabilityResult>` — Whether `To` can be walked to from `From`: the same search as `Queries.FindPath`, its route thrown away.
+- `static CheckBodyPlacement(BodyPlacementRequest request) -> BodyPlacementResult` `upcoming` — Checks one body destination in the current server world.
 - `static EntitiesInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is inside the box around `center` that reaches `halfExtents` along each world axis...
 - `static EntitiesInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is at most `radius` metres from `center`, nearest first.
 - `static FindPath(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryPathResult>` — `Queries.RequestPath` as a task.
 - `static GroundBelow(WorldPosition from, double maxDown = 100, byte realm = 0) -> VoxelRayResult` — The first voxel surface below `from`, at most `maxDown` metres down: a roof or a floor above the terrain is that...
 - `static LineOfSightBetween(WorldPosition from, WorldPosition to, LineOfSight sight = LineOfSight.Voxels, byte realm = 0) -> VoxelSightResult` `0.2.56` — Whether anything of `sight` stands between two points, and how far along (since 0.2.0-dev.32.37).
+- `const MaxBodyPlacementExclusions = 8 -> int` `upcoming` — The maximum number of explicit entity exclusions, in addition to the body.
+- `const MaxBodyPlacementRays = 10 -> int` `upcoming` — The maximum number of voxel rays asked by one placement check.
 - `const MaxEntities = 4096 -> int` — The most entities an overlap returns.
 - `const MaxPathDistance = 200 -> double` — The farthest apart `From` and `To` of a path request may be, in metres.
 - `const MaxRayLength = 256 -> double` — The longest ray, in metres.
@@ -133,6 +169,7 @@ enum: Voxels, Doors
 - `const MaxWaterRise = 16 -> double` `0.2.42` — The former water rise limit, no longer enforced.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
+- `static RevalidateBodyPlacement(BodyPlacementCandidate candidate, BodyPlacementRequest request) -> BodyPlacementResult` `upcoming` — Repeats the checks with the supplied current request.
 - `static VoxelLineOfSight(EntityId from, EntityId to, VoxelSightOptions? options = null) -> VoxelSightResult` — Whether voxels stand between two entities: a voxel ray from one's position to the other's, each with its offset...
 - `static VoxelLineOfSightBetween(WorldPosition from, WorldPosition to, VoxelSightOptions? options = null) -> VoxelSightResult` `0.2.56` — Whether voxels stand between two points (since 0.2.0-dev.32.37): the point-to-point form of...
 - `static WaterArea(WorldPosition center, double halfExtent, double spacing, double maxRise = 0) -> WaterAreaReading` `0.2.42` — The server's water over the square of half side `halfExtent` round `center`, every `spacing` metres along X and Z at...

@@ -39,7 +39,7 @@
       "col": 67,
       "file": "unknown-key/assets/player-states.json",
       "line": 4,
-      "message": "\"colour\" is not allowed here (allowed: blendIn, clip, like, loop, speed)",
+      "message": "\"colour\" is not allowed here (allowed: blendIn, clip, kind, like, loop, speed)",
       "severity": "error"
     },
     {

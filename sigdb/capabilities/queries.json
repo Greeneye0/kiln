@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:446-472",
+        "native/services/queries/queries.cpp:632-658",
         "native/services/queries/path.cpp:137-157"
       ],
       "confidence": "checked",
@@ -68,9 +68,9 @@
         "Queries.GroundBelow"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:52",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:53",
         "managed/services/Kiln.Queries/Queries.cs:39-43",
-        "native/services/queries/queries.cpp:96"
+        "native/services/queries/queries.cpp:101"
       ],
       "confidence": "checked",
       "note": "A downward voxel ray; nothing beyond queries.voxel_ray. Reported by Kiln.Queries (ServiceCaps.Static); kiln.queries lowers it with the ray. ServerOnly in the API."
@@ -97,7 +97,7 @@
         "NpcPerception"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:53",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:54",
         "managed/services/Kiln.Queries/Queries.cs:58-92",
         "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61"
       ],
@@ -207,9 +207,9 @@
         "Queries.EntitiesInBox"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:54",
-        "native/services/queries/queries.cpp:298-322",
-        "native/services/queries/queries.cpp:424-427"
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
+        "native/services/queries/queries.cpp:304-328",
+        "native/services/queries/queries.cpp:610-613"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -338,7 +338,7 @@
         "Queries.CanReach"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:54",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
         "managed/services/Kiln.Queries/Paths.cs:51-62",
         "native/services/queries/path.cpp:60-63"
       ],
@@ -358,7 +358,7 @@
         ],
         "literals": [
           "native/services/queries/ray.h:13 kRayMinLengthBits 0x1e3ce508 (compared with the sigdb constant and the game's bytes)",
-          "native/services/queries/queries.cpp:242 VoxelRay options {realm,0,1,1}",
+          "native/services/queries/queries.cpp:248 VoxelRay options {realm,0,1,1}",
           "native/services/queries/ray.h:65 hit record flags at +0x12/+0x13/+0x14",
           "native/services/queries/ray.h:70 hit material +0x0c, voxel +0x10",
           "native/services/queries/ray.h:14 kHitBytes 32"
@@ -368,11 +368,11 @@
         "Queries.RaycastVoxels"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:109-128",
-        "native/services/queries/queries.cpp:242-247",
+        "native/services/queries/queries.cpp:114-133",
+        "native/services/queries/queries.cpp:248-253",
         "native/services/queries/ray.h:13-14",
         "native/services/queries/ray.h:64-75",
-        "native/services/queries/queries.cpp:246"
+        "native/services/queries/queries.cpp:252"
       ],
       "confidence": "checked",
       "note": "Calls the game's VoxelRay, which reads the voxel grid and fills Kiln's own 32-byte hit buffer; the grid box is read through the captured grid constants. The hit record offsets and the options bytes are compiled in."
@@ -671,8 +671,8 @@
       "evidence": [
         "native/services/queries/queries.cpp:367-384",
         "native/services/queries/queries.cpp:402",
-        "native/services/queries/queries.cpp:482",
-        "native/services/queries/queries.cpp:562-575",
+        "native/services/queries/queries.cpp:486",
+        "native/services/queries/queries.cpp:566-579",
         "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",

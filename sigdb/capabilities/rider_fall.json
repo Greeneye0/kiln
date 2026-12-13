@@ -48,7 +48,7 @@
             "keen::ecs::Velocity@size",
             "keen::ecs::Velocity.velocity"
           ],
-          "at": "native/services/world/rider_fall.cpp:121"
+          "at": "native/services/world/rider_fall.cpp:120"
         },
         {
           "what": "Settles a positive percentage before native fall damage infliction for the armed rider's current record and step only",
@@ -88,7 +88,7 @@
       "writes": [
         {
           "what": "See world.rider_fall; acquire and release the core-owned guard",
-          "at": "native/services/world/rider_fall.cpp:150"
+          "at": "native/services/world/rider_fall.cpp:149"
         }
       ],
       "evidence": [

@@ -316,34 +316,6 @@ enum: Set, Removed, Moved, Gone
 - `Match { get; } -> InstanceMatch` — How its record found this item.
 - `Uid { get; } -> ItemUid` — The id.
 
-## PaidChangeRecoveredEvent `0.2.54` — A paid change that was running when the world was saved was decided after a load (Recovered, Uncertain or Refused), or a recovered one's item data was lost before it...
-- `Result { get; } -> PaidChangeResult` — What became of it.
-
-## PaidChangeRefusal `0.2.54` — Why a paid change was refused.
-enum: None, Cost, RequestConflict, NotKept
-
-## PaidChangeResult `0.2.54` — A paid change's outcome.
-- `Cost { get; } -> CostReceipt?` — The cost's receipt (null while `PaidChangeState.Pending`, or when no receipt is known).
-- `DisplayName { get; } -> string` — The name players see for `PaidChangeResult.Item`, as `ItemInfo.DisplayName` gives it; "Nothing" for no item.
-- `DisplayNameSource { get; } -> DisplayNameSource` — Which source answered `PaidChangeResult.DisplayName`.
-- `Item { get; } -> ItemId` — The item type of `PaidChangeResult.Target`.
-- `Keys { get; } -> IReadOnlyList<string>` — The keys it changes, as `"mod:name"`.
-- `Mod { get; } -> string` — The id of the mod that asked for it.
-- `Ok { get; } -> bool` — True when the cost was taken and the changes are made (`PaidChangeState.Applied` or `PaidChangeState.Recovered`).
-- `Reason { get; } -> string?` — Why not `PaidChangeResult.Ok`; null when `PaidChangeResult.Ok`.
-- `Refusal { get; } -> PaidChangeRefusal` — Why it was refused (`PaidChangeRefusal.None` when not refused).
-- `RequestId { get; } -> Guid` — The request id the change was made under.
-- `State { get; } -> PaidChangeState` — Where it is.
-- `Target { get; } -> ItemInstanceRef` — The item the changes are for, as of this session; `ItemInstanceRef.None` for a change of before a restart whose item...
-
-## PaidChanges `0.2.54` — One exact cost and instance data changes on one item, as one operation (kiln#248).
-- `static Apply(ItemSelection cost, int amount, Guid requestId, ItemInstanceRef target, InstanceChanges changes, bool allowBreak = false) -> Task<PaidChangeResult>` — Pays `amount` of `cost` and, once the cost is committed, makes `changes` on `target` in the same tick.
-- `static Find(Guid requestId) -> PaidChangeResult?` — What became of the paid change made under `requestId` (this world, this process or a save that came back); null when...
-- `static Recovered() -> IReadOnlyList<PaidChangeResult>` — The paid changes the last load of the world decided (each also raised `PaidChangeRecoveredEvent`), as they are now.
-
-## PaidChangeState `0.2.54` — Where a paid change is.
-enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
-
 ## OwnedEntityBodyDefinition `upcoming` — Declares the world body of an owned definition and the upright bounds it occupies at yaw zero.
 - `OwnedEntityBodyDefinition(string Id, TemplateInfo Template, uint PayloadVersion, double HalfWidth, double HalfDepth, double Height)`
 - `DisplayName { get; } -> string` — The template's name for players.
@@ -395,6 +367,34 @@ enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 - `Body { get; init; } -> EntityRef` — The live generation of this record, or `EntityRef.None` when no body was published.
 - `Ok { get; } -> bool` — True when the record has a live binding now.
 - `Reason { get; init; } -> string?` — The reason a body could not be published.
+
+## PaidChangeRecoveredEvent `0.2.54` — A paid change that was running when the world was saved was decided after a load (Recovered, Uncertain or Refused), or a recovered one's item data was lost before it...
+- `Result { get; } -> PaidChangeResult` — What became of it.
+
+## PaidChangeRefusal `0.2.54` — Why a paid change was refused.
+enum: None, Cost, RequestConflict, NotKept
+
+## PaidChangeResult `0.2.54` — A paid change's outcome.
+- `Cost { get; } -> CostReceipt?` — The cost's receipt (null while `PaidChangeState.Pending`, or when no receipt is known).
+- `DisplayName { get; } -> string` — The name players see for `PaidChangeResult.Item`, as `ItemInfo.DisplayName` gives it; "Nothing" for no item.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Which source answered `PaidChangeResult.DisplayName`.
+- `Item { get; } -> ItemId` — The item type of `PaidChangeResult.Target`.
+- `Keys { get; } -> IReadOnlyList<string>` — The keys it changes, as `"mod:name"`.
+- `Mod { get; } -> string` — The id of the mod that asked for it.
+- `Ok { get; } -> bool` — True when the cost was taken and the changes are made (`PaidChangeState.Applied` or `PaidChangeState.Recovered`).
+- `Reason { get; } -> string?` — Why not `PaidChangeResult.Ok`; null when `PaidChangeResult.Ok`.
+- `Refusal { get; } -> PaidChangeRefusal` — Why it was refused (`PaidChangeRefusal.None` when not refused).
+- `RequestId { get; } -> Guid` — The request id the change was made under.
+- `State { get; } -> PaidChangeState` — Where it is.
+- `Target { get; } -> ItemInstanceRef` — The item the changes are for, as of this session; `ItemInstanceRef.None` for a change of before a restart whose item...
+
+## PaidChanges `0.2.54` — One exact cost and instance data changes on one item, as one operation (kiln#248).
+- `static Apply(ItemSelection cost, int amount, Guid requestId, ItemInstanceRef target, InstanceChanges changes, bool allowBreak = false) -> Task<PaidChangeResult>` — Pays `amount` of `cost` and, once the cost is committed, makes `changes` on `target` in the same tick.
+- `static Find(Guid requestId) -> PaidChangeResult?` — What became of the paid change made under `requestId` (this world, this process or a save that came back); null when...
+- `static Recovered() -> IReadOnlyList<PaidChangeResult>` — The paid changes the last load of the world decided (each also raised `PaidChangeRecoveredEvent`), as they are now.
+
+## PaidChangeState `0.2.54` — Where a paid change is.
+enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 
 ## `ParkedInstance<T>` — A saved value that is not on an item now (`InstanceData.Parked`).
 - `Character { get; } -> CharacterKey` — The character, for a record of a player's inventory; `CharacterKey.None` otherwise.

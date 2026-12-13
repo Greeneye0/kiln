@@ -19,9 +19,9 @@
     }
   },
   "declared": {
-    "symbols": 2171,
-    "constants": 2291,
-    "features": 466
+    "symbols": 2198,
+    "constants": 2324,
+    "features": 478
   },
   "features": {
     "abilities.attributes": true,
@@ -132,6 +132,7 @@
     "crafting.respec_sources": true,
     "crafting.source_ui": true,
     "crafting.sources": true,
+    "creature_flight.velocity_stores": true,
     "creatures.ai": true,
     "creatures.arsenal_writer": true,
     "creatures.arsenals": true,
@@ -264,8 +265,14 @@
     "pacing.server_wait": true,
     "pacing.task_workers": true,
     "players.action_cancel": true,
+    "players.action_hold_building": true,
+    "players.action_hold_dodge": true,
+    "players.action_hold_glider": true,
+    "players.action_hold_input": true,
+    "players.action_hold_movement": true,
     "players.admin": true,
     "players.client_action_hold": true,
+    "players.input_capture": true,
     "players.jump_type": true,
     "players.knowledge_points_wide": true,
     "players.progression": true,
@@ -277,6 +284,8 @@
     "players.skill_knowledge": true,
     "players.skills": true,
     "players.xp_gained": true,
+    "queries.collider_residency": true,
+    "queries.collider_volume": true,
     "queries.path": true,
     "queries.playable_bounds": true,
     "queries.shroud": true,
@@ -474,6 +483,7 @@
     "world.component_bits": true,
     "world.dead_check": true,
     "world.entities": true,
+    "world.entity_incarnation": true,
     "world.find": true,
     "world.keep_area.cells": true,
     "world.keep_area.creatures": true,
@@ -485,6 +495,8 @@
     "world.programs": true,
     "world.queue": true,
     "world.read_other": true,
+    "world.rider_fall_guard": true,
+    "world.rider_teleport": true,
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
@@ -753,6 +765,10 @@
     "content/UiApp": "0x287c4c8",
     "content/UiTextureGet": "0xa554c0",
     "crafting/PlayerPermissions": "0x3bd770",
+    "creature-flight/ActiveVelocityStore": "0x437d5c",
+    "creature-flight/FlyingStep": "0x4371d0",
+    "creature-flight/NeutralVelocityStore": "0x437c5a",
+    "creature-flight/WriteVelocityRecord": "0x327df0",
     "creatures/ActionExec": "0x3638e0",
     "creatures/ArsenalFind": "0x126b520",
     "creatures/AttackAvailable": "0x36b880",
@@ -1061,6 +1077,19 @@
     "pins/RegistryTarget": "0x3af650",
     "pins/Remove": "0xed1660",
     "pins/RemoveTarget": "0xed1660",
+    "playerHolds/BuildBlueprint": "0x2db600",
+    "playerHolds/BuildBlueprintNext": "0x2dbf7d",
+    "playerHolds/BuildDismantle": "0x2dc120",
+    "playerHolds/BuildDismantleNext": "0x2dd362",
+    "playerHolds/BuildProp": "0x2dd4d1",
+    "playerHolds/BuildPropNext": "0x2ddee2",
+    "playerHolds/BuildUndo": "0x2de010",
+    "playerHolds/BuildUndoNext": "0x2de70b",
+    "playerHolds/DodgeQuery": "0x2e360b",
+    "playerHolds/Frame": "0x2eeedd",
+    "playerHolds/GliderDeployQuery": "0x2e3287",
+    "playerHolds/GliderHint": "0x2dea45",
+    "playerHolds/Movement": "0x2e48f3",
     "players/ActionReset": "0x219690",
     "players/AttrFind": "0x1269ff0",
     "players/AttrRecompute": "0x2c36a0",
@@ -1068,6 +1097,7 @@
     "players/EmitEvent": "0x967f80",
     "players/HandleToEntity": "0x3bb430",
     "players/InfoHandle": "0x3bd740",
+    "players/InputApplied": "0x96c39f",
     "players/InputApply": "0x96bfc0",
     "players/IsAdmin": "0x3bfe50",
     "players/JobEventBuffer": "0x9cbfd0",
@@ -1150,6 +1180,7 @@
     "preview/VulkanBackendInit": "0xfe7890",
     "preview/VulkanBackendVtable": "0x1e047c0",
     "preview/VulkanCreateTexture": "0x1009f50",
+    "queries/ColliderVolume": "0x9ac1a0",
     "queries/CreatePathQuery": "0x966510",
     "queries/DestroyPathQuery": "0x966e20",
     "queries/FogSample": "0x1251660",
@@ -1850,10 +1881,13 @@
     "world/DespawnCheck": "0x3365f0",
     "world/DespawnGather": "0x9e6280",
     "world/DespawnGatherReturn": "0x336660",
+    "world/EntityMapEmplace": "0x9d5fd0",
+    "world/EntityRetire": "0x9c1f50",
     "world/FinalizePrograms": "0xa2ca30",
     "world/GetComponentByHash": "0x9b9ad0",
     "world/GetComponentByHashWrite": "0x9b9790",
     "world/GetComponentByType": "0x9b9920",
+    "world/GuardedTeleportUpdate": "0x282120",
     "world/IterBegin": "0x9ce800",
     "world/IterNext": "0x9c93e0",
     "world/JobCmdBuf": "0x9c4130",
@@ -2318,6 +2352,9 @@
     "crafting/bases.players": "0x10",
     "crafting/player.permissions": "0x9d",
     "crafting/player.stride": "0xa0",
+    "creature-flight/iterator.dynamic": "0xc8",
+    "creature-flight/iterator.template": "0x8",
+    "creature-flight/iterator.velocity": "0x158",
     "creatures/actor.ready_bit": "0x32",
     "creatures/actor.state": "0xbf8",
     "creatures/archetype.tpl_columns": "0x584",
@@ -2801,6 +2838,11 @@
     "pins/registry.slot_stride": "0x6c",
     "pins/registry.tail": "0x88",
     "pins/ui.registry": "0x469e00",
+    "playerHolds/context.job": "0x0",
+    "playerHolds/frame.consumed_slot": "0x1f",
+    "playerHolds/frame.cursor_slot": "0x17",
+    "playerHolds/frame.raw_slot": "0x7",
+    "playerHolds/job.slice_storage": "0x0",
     "players/attr.level": "0x724bf568",
     "players/attr.need": "0x4723f62",
     "players/attr.pending": "0x1d7dd102",
@@ -2820,6 +2862,8 @@
     "players/info.handle": "0x4",
     "players/info.max_index": "0x3fe",
     "players/info.stride": "0xa0",
+    "players/input_applied.packet_clock": "0x4",
+    "players/input_applied.stack_destination": "0x30",
     "players/know.block_capacity": "0x10",
     "players/know.block_stride": "0x90",
     "players/know.block_valid": "0x8a",
@@ -2977,12 +3021,19 @@
     "preview/vulkan.dispatch": "0x7e8",
     "queries/bounds.world_max": "0x20",
     "queries/bounds.world_min": "0x8",
+    "queries/box.bytes": "0x60",
+    "queries/box.half": "0x50",
+    "queries/box.mask": "0x4",
+    "queries/box.max_skin_um": "0x4e20",
+    "queries/box.rotation_w": "0x20",
     "queries/fog.mapping": "0x10",
     "queries/fog.out_tail": "0x48",
     "queries/fog.weights": "0x8",
     "queries/fog.world": "0x8",
     "queries/grid.realm_count": "0x1c00",
     "queries/grid.realms": "0x1bf8",
+    "queries/hit.entity": "0x4",
+    "queries/hit.stride": "0x68",
     "queries/job.pathgrid": "0x28",
     "queries/job.realm": "0xbb",
     "queries/pathgrid.hash_capacity": "0x148",
@@ -3014,6 +3065,21 @@
     "queries/ray_grid.shift": "0x10",
     "queries/ray_grid.vertical_count": "0x18",
     "queries/realm.stride": "0x3870",
+    "queries/residency.block_bytes": "0x40",
+    "queries/residency.block_count": "0x10",
+    "queries/residency.block_records": "0x8",
+    "queries/residency.record_bytes": "0x50",
+    "queries/residency.record_lock": "0x4c",
+    "queries/residency.record_state": "0x48",
+    "queries/residency.resource_block_count": "0x198",
+    "queries/residency.resource_blocks": "0x190",
+    "queries/residency.resource_mask": "0x1c8",
+    "queries/residency.resource_shift": "0x1b8",
+    "queries/residency.storage_workers": "0x528",
+    "queries/residency.tile_handles": "0x18",
+    "queries/residency.worker_count": "0x530",
+    "queries/residency.worker_scene": "0xa8",
+    "queries/volume.physics": "0x1a0",
     "queries/water.add_added": "0x8",
     "queries/water.origin": "0x84",
     "queries/water.origin_z": "0x8c",
@@ -4103,6 +4169,7 @@
     "world/job.write_count": "0x4ba",
     "world/layout.offsets": "0x84",
     "world/layout.strides": "0xa84",
+    "world/lifetime.emplace_inserted": "0x8",
     "world/programs.count": "0xe18b50",
     "world/programs.max": "0x380",
     "world/programs.names": "0x746360",
@@ -5879,6 +5946,25 @@
         "crafting.sources": "static"
       }
     },
+    "creature-flight": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "creature-flight/ActiveVelocityStore": "static",
+        "creature-flight/FlyingStep": "static",
+        "creature-flight/NeutralVelocityStore": "static",
+        "creature-flight/WriteVelocityRecord": "static"
+      },
+      "constants": {
+        "creature-flight/iterator.dynamic": "static",
+        "creature-flight/iterator.template": "static",
+        "creature-flight/iterator.velocity": "static"
+      },
+      "features": {
+        "creature_flight.velocity_stores": "static"
+      }
+    },
     "creature-stats": {
       "level": "static",
       "date": "2026-12-09",
@@ -6112,6 +6198,24 @@
       },
       "features": {
         "emf.net_client": "static"
+      }
+    },
+    "entity-lifetime": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/EntityMapEmplace.calls": "static",
+        "@world/EntityMapEmplace.result": "static",
+        "@world/EntityRetire.calls": "static",
+        "world/EntityMapEmplace": "static",
+        "world/EntityRetire": "static"
+      },
+      "constants": {
+        "world/lifetime.emplace_inserted": "static"
+      },
+      "features": {
+        "world.entity_incarnation": "static"
       }
     },
     "equip-tooltips": {
@@ -7552,6 +7656,76 @@
         "markers.personal_pins": "static"
       }
     },
+    "placement-colliders": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "queries/ColliderVolume": "static"
+      },
+      "constants": {
+        "queries/box.bytes": "static",
+        "queries/box.half": "static",
+        "queries/box.mask": "static",
+        "queries/box.max_skin_um": "static",
+        "queries/box.rotation_w": "static",
+        "queries/hit.entity": "static",
+        "queries/hit.stride": "static",
+        "queries/residency.block_bytes": "static",
+        "queries/residency.block_count": "static",
+        "queries/residency.block_records": "static",
+        "queries/residency.record_bytes": "static",
+        "queries/residency.record_lock": "static",
+        "queries/residency.record_state": "static",
+        "queries/residency.resource_block_count": "static",
+        "queries/residency.resource_blocks": "static",
+        "queries/residency.resource_mask": "static",
+        "queries/residency.resource_shift": "static",
+        "queries/residency.storage_workers": "static",
+        "queries/residency.tile_handles": "static",
+        "queries/residency.worker_count": "static",
+        "queries/residency.worker_scene": "static",
+        "queries/volume.physics": "static"
+      },
+      "features": {
+        "queries.collider_residency": "static",
+        "queries.collider_volume": "static"
+      }
+    },
+    "player-holds": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "playerHolds/BuildBlueprint": "static",
+        "playerHolds/BuildBlueprintNext": "static",
+        "playerHolds/BuildDismantle": "static",
+        "playerHolds/BuildDismantleNext": "static",
+        "playerHolds/BuildProp": "static",
+        "playerHolds/BuildPropNext": "static",
+        "playerHolds/BuildUndo": "static",
+        "playerHolds/BuildUndoNext": "static",
+        "playerHolds/DodgeQuery": "static",
+        "playerHolds/Frame": "static",
+        "playerHolds/GliderDeployQuery": "static",
+        "playerHolds/GliderHint": "static",
+        "playerHolds/Movement": "static"
+      },
+      "constants": {
+        "playerHolds/context.job": "static",
+        "playerHolds/frame.consumed_slot": "static",
+        "playerHolds/frame.cursor_slot": "static",
+        "playerHolds/frame.raw_slot": "static",
+        "playerHolds/job.slice_storage": "static"
+      },
+      "features": {
+        "players.action_hold_building": "static",
+        "players.action_hold_dodge": "static",
+        "players.action_hold_glider": "static",
+        "players.action_hold_input": "static",
+        "players.action_hold_movement": "static"
+      }
+    },
     "player-jump": {
       "level": "static",
       "date": "2026-12-09",
@@ -7659,6 +7833,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@players/AddPlayer.fields": "static",
+        "@players/InputApply.clock": "static",
         "@players/RegisterSingleton.fields": "static",
         "@players/ServerPlayersSingleton": "static",
         "@players/SimStep.input": "static",
@@ -7666,6 +7841,7 @@
         "players/ActionReset": "static",
         "players/HandleToEntity": "static",
         "players/InfoHandle": "static",
+        "players/InputApplied": "static",
         "players/InputApply": "static",
         "players/IsAdmin": "static",
         "players/MachineLoggedIn": "static",
@@ -7684,6 +7860,8 @@
         "players/info.handle": "static",
         "players/info.max_index": "static",
         "players/info.stride": "static",
+        "players/input_applied.packet_clock": "static",
+        "players/input_applied.stack_destination": "static",
         "players/rec.account": "static",
         "players/rec.count": "static",
         "players/rec.entity": "static",
@@ -7718,6 +7896,7 @@
         "players.action_cancel": "static",
         "players.admin": "static",
         "players.client_action_hold": "static",
+        "players.input_capture": "static",
         "players.records": "static",
         "players.reflection": "static",
         "players.sequence_names": "static",
@@ -8166,6 +8345,29 @@
       },
       "features": {
         "crafting.respec_sources": "static"
+      }
+    },
+    "rider-fall": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {},
+      "constants": {},
+      "features": {
+        "world.rider_fall_guard": "static"
+      }
+    },
+    "rider-teleport": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/GuardedTeleportRemoveOnly": "static",
+        "world/GuardedTeleportUpdate": "static"
+      },
+      "constants": {},
+      "features": {
+        "world.rider_teleport": "static"
       }
     },
     "routines": {

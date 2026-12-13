@@ -29,12 +29,12 @@
         {
           "symbol": "labbot/SessionPublish",
           "mode": "steer",
-          "at": "native/services/labbot/labbot.cpp:766"
+          "at": "native/services/labbot/labbot.cpp:830"
         },
         {
           "symbol": "net/ServerReceive",
           "mode": "observe",
-          "at": "native/services/labbot/labbot.cpp:769"
+          "at": "native/services/labbot/labbot.cpp:833"
         }
       ],
       "writes": [
@@ -49,7 +49,7 @@
             "saves/RequestServerSave"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:852 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
+            "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
           ],
           "at": "native/services/labbot/labbot.cpp:129-206"
         },
@@ -61,7 +61,7 @@
             "keen::WorldPosition@size",
             "keen::Quaternion@size"
           ],
-          "at": "native/services/labbot/labbot.cpp:659"
+          "at": "native/services/labbot/labbot.cpp:691"
         }
       ],
       "api": [
@@ -69,9 +69,9 @@
         "LabBot"
       ],
       "evidence": [
-        "native/services/labbot/labbot.cpp:694",
-        "native/services/labbot/labbot.cpp:751-780",
-        "native/services/labbot/bot.cpp:300-332"
+        "native/services/labbot/labbot.cpp:757",
+        "native/services/labbot/labbot.cpp:815-844",
+        "native/services/labbot/bot.cpp:322-354"
       ],
       "confidence": "checked",
       "note": "lab servers only; PlayerInput's camera member type is found by name at run time (fromClient.camera.position/orientation/distance)"
@@ -103,14 +103,14 @@
           "labbot/store.peers_capacity_at"
         ],
         "literals": [
-          "native/services/labbot/labbot.cpp:852 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
+          "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
         ]
       },
       "hooks": [
         {
           "symbol": "net/ServerReceive",
           "mode": "observe",
-          "at": "native/services/labbot/labbot.cpp:769"
+          "at": "native/services/labbot/labbot.cpp:833"
         }
       ],
       "writes": [
@@ -176,8 +176,8 @@
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
         "native/services/labbot/labbot.cpp:129-132",
-        "native/services/labbot/labbot.cpp:462-486",
-        "native/services/labbot/labbot.cpp:787-857",
+        "native/services/labbot/labbot.cpp:494-518",
+        "native/services/labbot/labbot.cpp:857-927",
         "native/services/labbot/bot.cpp:90-105"
       ],
       "confidence": "checked",
@@ -199,7 +199,7 @@
         {
           "symbol": "labbot/SessionPublish",
           "mode": "steer",
-          "at": "native/services/labbot/labbot.cpp:766"
+          "at": "native/services/labbot/labbot.cpp:830"
         }
       ],
       "writes": [
@@ -227,7 +227,7 @@
             "labbot/minfo.players"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:852 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
+            "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
             "native/services/labbot/bot.cpp:185 machine entry's remote byte set to 1"
           ],
           "at": "native/services/labbot/labbot.cpp:178-206"
@@ -241,7 +241,7 @@
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
         "native/services/labbot/labbot.cpp:156-206",
-        "native/services/labbot/labbot.cpp:787-857"
+        "native/services/labbot/labbot.cpp:857-927"
       ],
       "confidence": "checked",
       "note": "lab servers only: hooks go in only with kiln.json policy any and kiln.net's lab port; labbot/ArrayReserve is a capture of @labbot/MachineInfoCopy.fields, named here by that symbol. The service needs labbot.join too (labbot.cpp resolve() checks both); that edge is kiln.labbot's, not this feature's"

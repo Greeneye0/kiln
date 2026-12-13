@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "area": "creature_flight",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/creature_flight.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "docs/re/current-build-riding.md:1": "# Riding qualification",
+    "mods/tests/current-build-riding-test/ProductionFlight.cs:1": "// SPDX-License-Identifier",
+    "native/services/creature_control/flight.cpp:1": "// SPDX-License-Identifier",
+    "native/services/creature_control/tests/flight_test.cpp:1": "// SPDX-License-Identifier",
+    "schema/registry/kiln/movementProfiles.json:1": "{\n\"registrySchema\": 1,",
+    "sigdb/symbols/server.d/creature-flight.json:1": "{\n\"format\": 1,",
+    "tools/sigport/tests/test_creature_flight.py:34": "\n\nclass CreatureFlightDefinitions(unittest.TestCase):"
+  }
+}

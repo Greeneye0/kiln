@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "area": "rider_fall",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/rider_fall.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "docs/re/rider-fall.md:21": "The dedicated fixture",
+    "native/services/combat/combat.cpp:852": "// a Kiln request (Combat",
+    "native/services/world/rider_fall.cpp:120": "Velocity* velocity;",
+    "native/services/world/rider_fall.cpp:149": "KilnResult KILN_CALL begin",
+    "native/services/world/rider_fall_internal.h:1": "// SPDX-License-Identifier",
+    "native/services/world/rider_fall_internal.h:11": "struct KilnRiderFallApi",
+    "native/services/world/rider_fall_internal.h:25": "KilnServiceHeader header;\n// Tick thread. True only after the installed infliction hook has bound the production guard.",
+    "native/services/world/tests/rider_fall_test.cpp:1": "// SPDX-License-Identifier",
+    "sigdb/symbols/server.d/rider-fall.json:5": "\"features\": {"
+  }
+}

@@ -70,7 +70,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:276-282",
+        "native/services/world/attachments.cpp:279-285",
         "native/services/world/attachments.cpp:471-477",
         "native/services/world/attachments.cpp:564-569"
       ],

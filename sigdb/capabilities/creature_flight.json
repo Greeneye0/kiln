@@ -9,7 +9,7 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/creature-flight.json:1",
-        "tools/sigport/tests/test_creature_flight.py:30",
+        "tools/sigport/tests/test_creature_flight.py:34",
         "docs/re/current-build-riding.md:1"
       ],
       "confidence": "checked",

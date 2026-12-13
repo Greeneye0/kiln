@@ -7,9 +7,18 @@
     "native/core/abi/services/kiln_creature_control.h:1-12": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_pets.h:1-12": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_pets.h:32": "#define KILN_PETS_SERVICE",
-    "native/services/creature_control/control.cpp:300-330": "logf(guard.broker_ok",
-    "native/services/creature_control/control.cpp:305": "sl.size = g_layout.steering_size",
+    "native/services/creature_control/control.cpp:316-346": {"text": "return g_broker->body_retired", "offset": 1},
+    "native/services/creature_control/control.cpp:321": "TICK_ONLY();\nreturn g_broker->next_request(owner, out);",
+    "native/services/creature_control/control.cpp:440-468": "char why[192] = \"\";",
+    "native/services/creature_control/ground.cpp:57-75": "const auto* actor = world->read_other",
+    "native/services/creature_control/ground.cpp:101-170": "if (world->register_program",
+    "native/services/creature_control/ground_jump.cpp:46-89": "incompatible_slice.compare_exchange_strong",
+    "native/services/creature_control/ground_jump.cpp:132-195": {"text": "bool slice_has_intent", "offset": 3},
     "native/services/creature_control/pets_safety.cpp:1": "// SPDX-License-Identifier",
+    "native/services/creature_control/registry.cpp:479": "return still(key.entity",
+    "native/services/creature_control/registry.cpp:498": "if (!still(key.entity",
+    "native/services/creature_control/tests/ground_test.cpp:12-37": "KilnControlBodyKey body",
+    "native/services/creature_control/tests/ground_test.cpp:40-49": "assert(next.empty() && desired_x == 0",
     "native/services/creature_control/types_guard.h:35-65": "// guard-table-begin"
   }
 }

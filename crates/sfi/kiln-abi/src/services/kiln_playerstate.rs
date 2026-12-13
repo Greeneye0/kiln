@@ -17,6 +17,17 @@ pub const KILN_PLAYERSTATE_WANT_EXTRA: i32 = 2;
 pub const KILN_PLAYERSTATE_WANT_INPUT: i32 = 32;
 pub const KILN_PLAYERSTATE_WANT_MOTION: i32 = 16;
 pub const KILN_PLAYERSTATE_WANT_VITALS: i32 = 4;
+pub const KILN_PLAYER_INPUT_FRESH: i32 = 2;
+pub const KILN_PLAYER_INPUT_JUMP: i32 = 4;
+pub const KILN_PLAYER_INPUT_LOOK: i32 = 2;
+pub const KILN_PLAYER_INPUT_MOVE: i32 = 1;
+pub const KILN_PLAYER_INPUT_NONE: i32 = 0;
+pub const KILN_PLAYER_INPUT_REPLICATED: i32 = 1;
+pub const KILN_PLAYER_INPUT_SNEAK: i32 = 16;
+pub const KILN_PLAYER_INPUT_SPRINT: i32 = 8;
+pub const KILN_PLAYER_INPUT_STALE: i32 = 1;
+pub const KILN_PLAYER_INPUT_SYNTHETIC: i32 = 2;
+pub const KILN_PLAYER_INPUT_UNAVAILABLE: i32 = 0;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -157,6 +168,33 @@ pub struct KilnPlayerAim {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnPlayerInputSession {
+    pub world_session: u64,
+    pub joined_step: u64,
+    pub entity: KilnEntity,
+    pub connection: u32,
+    pub peer: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnPlayerInputSample {
+    pub size: u32,
+    pub status: u32,
+    pub source: u32,
+    pub fields: u32,
+    pub sample_step: u64,
+    pub read_step: u64,
+    pub r#move: [f32; 2],
+    pub look: [f32; 3],
+    pub held: u32,
+    pub pressed: u32,
+    pub released: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnPlayerClientAction {
     pub size: u32,
     pub index: u32,
@@ -232,4 +270,7 @@ pub struct KilnPlayerStateApi {
     pub client_action_interest: Option<unsafe extern "C" fn(KilnOwner, *const KilnEntity, u32, *const u32, u32) -> KilnResult>,
     pub attributes_field: Option<unsafe extern "C" fn(u32, *mut KilnPlayerAttributeField) -> KilnResult>,
     pub attributes_bytes: Option<unsafe extern "C" fn(KilnEntity, *mut core::ffi::c_void, u32, *mut u32, *mut u32) -> KilnResult>,
+    pub input_fields: Option<unsafe extern "C" fn() -> u32>,
+    pub input_session: Option<unsafe extern "C" fn(KilnEntity, *mut KilnPlayerInputSession) -> KilnResult>,
+    pub read_input: Option<unsafe extern "C" fn(*const KilnPlayerInputSession, *mut KilnPlayerInputSample) -> KilnResult>,
 }

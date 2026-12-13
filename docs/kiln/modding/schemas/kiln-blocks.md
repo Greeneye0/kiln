@@ -459,6 +459,7 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `attachmentPoints` | array of [bodyPoint](#bodypoint) |  | Case-sensitive names for slots on an authored body's skeleton. max items 36 |
 | `chains` | array of [modelChain](#modelchain) |  | Joint chains of the model's skeleton the game swings, cooked into it when the mod builds. Needs the cook feature modelcook.chains2 (on) and scale 1. |
 | `cloth` | array of [modelCloth](#modelcloth) |  | Primitives of the model the game simulates as cloth, cooked into it when the mod builds (assets/physics.json's form). Needs the cook feature modelcook.cloth (on) and scale 1. max items 255 |
 | `colliders` | array of [collider](#collider) |  | max items 2 |
@@ -479,11 +480,14 @@ A body part, or what is worn in a slot. Hidden, it is not drawn.
 
 Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"` \| `"chest"` \| `"waist"` \| `"crotch"` \| `"upperArms"` \| `"lowerArms"` \| `"hands"` \| `"upperLegs"` \| `"lowerLegs"` \| `"feet"` \| `"armorHead"` \| `"armorUpperBody"` \| `"armorArms"` \| `"armorLowerBody"` \| `"armorFeet"` \| `"ringLeft"` \| `"ringRight"` \| `"shield"` \| `"mainHand"`
 
-## buffTag
+## bodyPoint
 
-A kind of buff: poison, fire, frost, slow, bleed, shroud, stun, wet, or a mod's own (lower-case letters, digits, -). max length 64 Pattern `^[a-z0-9-]*[a-z][a-z0-9-]*$`.
-
-Type: string
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | Pattern `^[A-Za-z0-9_.-]{1,64}$`. |
+| `offset` | array of number |  | Unscaled joint-local [x, y, z] metres in game axes, default [0, 0, 0]. min items 3 max items 3 |
+| `seat` | object |  | Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps. |
+| `slot` | string | yes | The engine slot declared on a named joint in this body's slots object. |
 
 ## bodyVisualBounds
 
@@ -493,6 +497,12 @@ Visual extents relative to the body's root in unscaled game-space metres. Indepe
 |---|---|---|---|
 | `max` | array of number | yes | Maximum [x, y, z] on the body's local axes. Every axis must be at least its minimum, with a positive extent on one or more axes. min items 3 max items 3 |
 | `min` | array of number | yes | Minimum [x, y, z] on the body's local axes. min items 3 max items 3 |
+
+## buffTag
+
+A kind of buff: poison, fire, frost, slow, bleed, shroud, stun, wet, or a mod's own (lower-case letters, digits, -). max length 64 Pattern `^[a-z0-9-]*[a-z][a-z0-9-]*$`.
+
+Type: string
 
 ## buildingMaterial
 
