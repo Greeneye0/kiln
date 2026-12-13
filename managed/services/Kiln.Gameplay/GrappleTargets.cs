@@ -169,7 +169,7 @@ public static unsafe class GrappleTargets
     internal static Subscription[] Subscriptions => Volatile.Read(ref _subs);
 
     /// <summary>The game side (the native link, the session role and the local player); tests and Kiln.TestKit set it.</summary>
-    internal static IGrappleWorld? WorldOverride;
+    internal static volatile IGrappleWorld? WorldOverride;
 
     internal static IGrappleWorld World => WorldOverride ?? NativeGrappleWorld.Instance;
 
@@ -254,13 +254,14 @@ public static unsafe class GrappleTargets
     internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy) =>
         Decide(player, target, original, flyingEnemy, out _);
 
-    internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy, out bool fault)
+    internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy, out bool fault,
+        IGrappleWorld? expected = null)
     {
         fault = false;
         var subs = Volatile.Read(ref _subs);
         if (subs.Length == 0 || !player.IsPlayer || target.IsNone) return GrappleDecision.Original;  // unknown identity: the game's
         var world = World;
-        if (!world.DispatchEnabled) return GrappleDecision.Original;
+        if ((expected is not null && !ReferenceEquals(expected, world)) || !world.DispatchEnabled) return GrappleDecision.Original;
         var role = world.Role;
         var local = world.LocalPlayer;
         var peers = world.Peers;

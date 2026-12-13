@@ -97,6 +97,18 @@ public sealed class GrappleHarnessTests
     }
 
     [Fact]
+    public void ADisposedHarnessCannotOfferCandidatesToTheNextHarness()
+    {
+        var first = new KilnHarness();
+        var stale = first.Grapple;
+        first.Dispose();
+        using var second = new KilnHarness();
+        using var sub = second.Run(() => GrappleTargets.Subscribe("x", "1", GrappleFacts.None, _ => GrappleDecision.Accept));
+        Assert.Throws<ObjectDisposedException>(() => stale.Offer(Host, Wolf));
+        Assert.Equal(0, second.Grapple.Offers);
+    }
+
+    [Fact]
     public void AFreshHarnessStartsWithoutTheLastOnesSubscriptions()
     {
         using (var first = new KilnHarness())

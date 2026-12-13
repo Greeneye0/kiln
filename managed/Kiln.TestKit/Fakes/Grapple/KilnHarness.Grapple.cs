@@ -98,14 +98,18 @@ public sealed class HarnessGrapple
     /// <param name="target">The candidate actor.</param>
     /// <param name="original">The game's own answer (its skill rule).</param>
     /// <param name="flyingEnemy">The game sees a flying enemy (<c>GrappleCandidate.FlyingEnemy</c> true).</param>
+    /// <exception cref="ObjectDisposedException">This harness has ended.</exception>
     public GrappleDecision Offer(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false)
     {
+        if (GrappleTargets.WorldOverride is not GrappleFake.World world || !ReferenceEquals(world.Harness, _harness))
+            throw new ObjectDisposedException(nameof(KilnHarness));
         lock (State.Lock) State.Offers++;
-        return GrappleTargets.Decide(player, target, original, flyingEnemy);
+        return GrappleTargets.Decide(player, target, original, flyingEnemy, out _, world);
     }
 
     /// <summary>Whether the game would treat <paramref name="target"/> as a pull target for <paramref name="player"/>
     /// after the subscriptions (<see cref="Offer"/>, then the game's own answer where it stands).</summary>
+    /// <exception cref="ObjectDisposedException">This harness has ended.</exception>
     public bool Eligible(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) =>
         Offer(player, target, original, flyingEnemy) switch
         {
