@@ -40,7 +40,7 @@ fn the_fixture_parses() {
     assert_eq!(b.assemblies.len(), 2);
     assert!(b.types.iter().any(|t| t.name == "ActionSpeed" && t.members.len() == 5));
     assert!(b.caps.iter().any(|r| r.name == "combat.heal" && r.server.as_deref() == Some("unavailable")));
-    assert_eq!(b.reasons.len(), 6);
+    assert_eq!(b.reasons.len(), 7);
     assert_eq!(b.released.len(), 3);
     assert!(b.notes.contains_key("0.2.0-dev.31.30"));
     assert!(b.schemas.contains_key("kiln.mod.schema.json") && b.schemas.contains_key("registry/loot.json"));
@@ -129,6 +129,11 @@ fn capabilities_rows_reasons_and_queries() {
     let t = ok("kiln_capabilities", json!({"reason": "not-applicable"}));
     assert!(t.contains("unavailable") && t.contains("never reads") && t.contains("code 12"), "{t}");
     assert!(knowledge::reason_fix("other-13").contains("no name for"));
+    for (registry, reason) in [("items", "wrong-side"), ("perks", "service-older"), ("buffs", "service-older")] {
+        let name = format!("registry.{registry}.game_texts");
+        let t = ok("kiln_capabilities", json!({"name": name}));
+        assert!(t.contains(&name) && t.contains(reason), "{t}");
+    }
 }
 
 #[test]

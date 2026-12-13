@@ -712,8 +712,9 @@ not passed yet for a row that is on.
 | `registry.<name>.<field>` | native, static | kiln.content, after the registry stage loads its regmap at resources-ready | — | This field has a mapped, verified row for this executable and side. The text includes `applies: now`, `applies: worldLoad` or `applies: restart`. |
 
 Registry rows use `wrong-side` for fields limited to the other side, `policy` when a field needs a verified build record,
-and `symbol-missing` for unmapped or unverified field mappings. The text distinguishes those last two cases. Query these
-rows at runtime after resources-ready. The host resolves manifest features earlier.
+and `symbol-missing` for unmapped or unverified field mappings. When the exact build has evidence that no game code
+reads the field, the row reports `not-applicable` and edits stay refused. Query these rows at runtime after
+resources-ready. The host resolves manifest features earlier.
 [Registry capability names and list-field aliases](../modding/registries/README.md#capabilities)
 
 Kiln.ModValues ([mod-values.md](mod-values.md)), managed rows reported at its start (the first service tick) and every 25
@@ -1015,3 +1016,5 @@ mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.m
 | `queries.collider_residency` | sigdb feature (`server.d/placement-colliders.json`) | core (sigdb); `kiln.queries` | dedicated lab and static hosted qualification | Scene-chunk and level-6 terrain residency check bracketing collider overlap queries ([queries.md](queries.md#body-placement)). |
 | `queries.placement_exclusions` | service row | `kiln.queries` | dedicated lab and static hosted qualification | Incarnation-checked entity exclusions on `Queries.CheckBodyPlacement` and `Queries.RevalidateBodyPlacement`: requires `world.entity_incarnation` ([queries.md](queries.md#body-placement)). |
 | `world.rider_fall`, `world.rider_fall_guard`, `world.rider_realm`, `world.rider_teleport` | sigdb features / service rows | core (sigdb); `kiln.world` | dedicated lab and static hosted qualification; mortal carry refused by default | Core rider fall protection, realm proof publication, and guarded stock teleport prerequisites for mortal rider recovery (`docs/re/rider-recovery.md`, `docs/re/rider-fall.md`, `docs/re/rider-realm.md`). |
+| `registry.items.game_texts` | native, static | kiln.content | real client UI and joins | A Kiln client can give one stock item a localized name or description at GameStart. Each requested slot needs a verified mapping. A dedicated server reports `wrong-side`. |
+| `registry.perks.game_texts`, `registry.buffs.game_texts` | native, static | kiln.content | stock edits unavailable | Stock perk and buff text edits report `service-older`. Registry additions still accept their own texts. |

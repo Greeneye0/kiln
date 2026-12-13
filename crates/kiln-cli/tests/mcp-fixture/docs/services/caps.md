@@ -18,3 +18,10 @@
 | `kiln.combat` | service | core | | kiln.combat's table is here |
 | `combat.action_speed` | sigdb feature | core (sigdb); Kiln.Combat lowers it | not yet observed in a running game | `ActionSpeed` scales the sequence clock of a player's classified action |
 | `combat.heal` | managed | Kiln.Combat | | `Health.Heal` works |
+
+## Rows added in 0.2.0-dev.33
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `registry.items.game_texts` | native, static | kiln.content | real client UI and joins | A Kiln client can give one stock item a localized name or description at GameStart. Each requested slot needs a verified mapping. A dedicated server reports `wrong-side`. |
+| `registry.perks.game_texts`, `registry.buffs.game_texts` | native, static | kiln.content | stock edits unavailable | Stock perk and buff text edits report `service-older`. Registry additions still accept their own texts. |
