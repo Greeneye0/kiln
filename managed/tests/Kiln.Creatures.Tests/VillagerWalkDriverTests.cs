@@ -93,6 +93,10 @@ public sealed unsafe class VillagerWalkDriverTests
             t->Inspect = &Inspect;
             t->TemplateGet = &Template;
             t->AiSwitchGet = &Switch;
+            w.Order = new VillagerFightOrder.Hold(new WorldPosition(8, 0, 0));
+            Assert.False(VillagerWalkDriver.Queue(w));
+            Assert.Empty(Calls); // another owner has changed the effective home
+            w.Order = new VillagerFightOrder.Hold(new WorldPosition(18, 0, 0));
             Assert.Equal(rc == 0, VillagerWalkDriver.Queue(w));
             VillagerWalkDriver.Release(w, sameOrder: false);
             Assert.All(Calls, call => Assert.Equal(w.NativeOwner.Native, call.Owner));

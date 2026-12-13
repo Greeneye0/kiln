@@ -259,7 +259,7 @@ internal sealed class VillagerWalks
     internal Func<EntityId, int?> TeleportsOf = static e => World.TryRead<byte>(e, "TeleportCount", out var c) ? c : null;
     internal Func<EntityId, Fight?> FightOf = static e => VillagerCombat.Fights.WalkView(e);
     internal Action<uint, WorldPosition> SendGoTo = static (npc, at) => Villagers.Send(1, npc, at, 0);
-    internal Func<EntityId, bool> CanSteer = VillagerWalkDriver.CanSteer;
+    internal Func<VillagerWalk, bool> CanSteer = VillagerWalkDriver.CanSteer;
     internal Func<VillagerWalk, bool> FighterWalk = VillagerWalkDriver.Queue;
     internal Action<VillagerWalk, bool> FighterRelease = VillagerWalkDriver.Release;
     internal Action<EntityId> FighterResume = static e => VillagerCombat.Fights.AfterWalk(e);
@@ -374,6 +374,8 @@ internal sealed class VillagerWalks
                 return Done(walk, VillagerWalkState.Busy, at, "another mod owns his combat order");
             if (f.Order is VillagerFightOrder.Escort or VillagerFightOrder.Attack)
                 return Done(walk, VillagerWalkState.Busy, at, $"his {f.Order.GetType().Name} order steers him");
+            walk.Order = f.Order;
+            walk.OrderGeneration = f.Generation;
             switch (f.Mode)
             {
                 case VillagerCombatMode.Downed:
@@ -382,13 +384,11 @@ internal sealed class VillagerWalks
                     if (!Can(Villagers.WalkFightingCapability))
                         return Done(walk, VillagerWalkState.Unavailable, at, $"{Villagers.WalkFightingCapability} is off: {Why(Villagers.WalkFightingCapability)}");
                     if (!f.Target.IsNone) return Done(walk, VillagerWalkState.Busy, at, "he is fighting");
-                    if (!f.Ready || !CanSteer(e))
+                    if (!f.Ready || !CanSteer(walk))
                         return Done(walk, VillagerWalkState.Busy, at, "his worker or enemy brain is not ready to walk");
                     walk.Fighter = true;
                     break;
             }
-            walk.Order = f.Order;
-            walk.OrderGeneration = f.Generation;
         }
         if (!CanPause(e, walk.Mod))
             return Done(walk, VillagerWalkState.Busy, at, "his current order cannot be suspended");
@@ -539,7 +539,7 @@ internal sealed class VillagerWalks
             if (live.Mode == VillagerCombatMode.Downed) return (VillagerWalkState.Interrupted, "he was downed", false);
             if (live.Mode != VillagerCombatMode.Fighting) return (VillagerWalkState.Interrupted, "his Watch calmed down", false);
             if (!live.Target.IsNone) return (VillagerWalkState.Interrupted, "a fight", false);
-            if (!live.Ready || !CanSteer(e)) return (VillagerWalkState.Interrupted, "the enemy brain is no longer free to walk", false);
+            if (!live.Ready || !CanSteer(w)) return (VillagerWalkState.Interrupted, "the enemy brain is no longer free to walk", false);
         }
         else if (f is { } live)
         {

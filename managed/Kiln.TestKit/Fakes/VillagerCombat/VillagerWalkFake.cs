@@ -41,7 +41,7 @@ internal sealed class VillagerWalkFake : IKitFake
             IncarnationOf = e => state.Villagers.ContainsKey(e) ? e.Value : 0,
             NpcOf = e => state.Villagers.GetValueOrDefault(e)?.Villager.NpcId,
             StateOf = state.StateOf, TeleportsOf = _ => 0,
-            CanSteer = e => state.Villagers.GetValueOrDefault(e) is { BrainOn: true, WorkerSkipped: true },
+            CanSteer = w => state.Villagers.GetValueOrDefault(w.Villager.Entity) is { BrainOn: true, WorkerSkipped: true },
             FighterWalk = w => { state.Calls.Add($"{w.Villager.Entity}: walk fighter {w.Target}"); return true; },
             FighterRelease = (w, _) => state.Calls.Add($"{w.Villager.Entity}: release walk"),
             SendGoTo = (npc, to) => state.Calls.Add($"{npc}: walk worker {to}"),

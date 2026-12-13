@@ -25,11 +25,18 @@ internal static unsafe class VillagerWalkDriver
         }
     }
 
-    internal static bool CanSteer(EntityId e)
+    private static WorldPosition Post(VillagerWalk walk) => walk.Order is VillagerFightOrder.Hold h
+        ? h.Post : ((VillagerFightOrder.Watch)walk.Order!).Post;
+
+    private static bool ExpectedHome(VillagerWalk walk, WorldPosition home) =>
+        home.DistanceTo(Post(walk)) <= 0.05 || (walk.Sent && home.DistanceTo(walk.Target) <= 0.05);
+
+    internal static bool CanSteer(VillagerWalk walk)
     {
+        var e = walk.Villager.Entity;
         if (!FighterHere || !Villagers.Holds.SkipsWorker(e) || Guarding.Orders.ContainsKey(e)) return false;
         var c = new CreatureRef(e, GameVillagerCombat.Owner);
-        return c.Inspect() is { HasAi: true, Dead: false } i && i.Target.IsNone && c.AiEnabled &&
+        return c.Inspect() is { HasAi: true, Dead: false } i && i.Target.IsNone && c.AiEnabled && ExpectedHome(walk, i.Home) &&
             AllowsReturn(i.State, i.Guard, (i.TemplateFeatures | i.EnabledFeatures) & ~i.DisabledFeatures);
     }
 
@@ -54,6 +61,7 @@ internal static unsafe class VillagerWalkDriver
             // directly to the component. Popping this layer restores the winning order, even during combat.
             var home = new CreaturesNative.Value();
             if (t->Get(e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok ||
+                !ExpectedHome(walk, new WorldPosition(home.Vec.X, home.Vec.Y, home.Vec.Z)) ||
                 t->Set(owner, e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok) return false;
             // ReturnHome copies the template radius every update. Leave room for the grid endpoint
             // to differ from the requested position. The final decision always uses real 3D distance.
@@ -83,8 +91,7 @@ internal static unsafe class VillagerWalkDriver
             // Only stop our active destination. A pending request only needs ReleaseOwner.
             var e = walk.Villager.Entity;
             if (sameOrder && walk.Sent && FighterHere && new CreatureRef(e, walk.NativeOwner).Inspect() is { } info &&
-                ShouldStop(info.State, info.Home, walk.Target, walk.Order is VillagerFightOrder.Hold h
-                    ? h.Post : ((VillagerFightOrder.Watch)walk.Order!).Post))
+                ShouldStop(info.State, info.Home, walk.Target, Post(walk)))
                 VillagerPostNative.Clear(owner, e);
         }
         finally { t->ReleaseOwner(owner); }
