@@ -6865,11 +6865,10 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.1",
+      "version": "0.2.0-dev.33",
       "status": "next",
       "title": "Riding framework, equipment slots and creature models",
       "summary": "Kiln provides the framework for riding, mount, controlled-creature and flight mods, and mods can add equipment slots and fit models to creatures. Player riding and flight stay off until they are checked in a real game. EMF commands join Kiln's command system, and inventory rules stay on during transfers.",
-      "patch": true,
       "features": [
         {
           "title": "Riding framework",
