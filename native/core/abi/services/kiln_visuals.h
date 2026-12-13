@@ -3,7 +3,7 @@
  * registry and hooks for armor/shield/mainhand transmog, mask recomputation, and glider spawn template substitution.
  * v2 (since 0.2.0-dev.32.35): custom tint colours (KilnVisualColors, set_ex / set_batch_ex / get_effective_ex at the
  * table's tail), KILN_VISUAL_KEEP (keep the worn item, change only its dye or colours) and KILN_VISUAL_FLAG_BASE_LAYER.
- * Since 0.2.0-dev.33 (version still 2; check header.size): creature_attachments lists a creature's rigid
+ * Since 33.x (version still 2; check header.size): creature_attachments lists a creature's rigid
  * attachment children (weapons, lanterns) for Kiln.Visuals' CreatureAttachments.
  *
  * Results:
@@ -97,7 +97,7 @@ typedef struct KilnVisualsStatus {
     char     detail[128];
 } KilnVisualsStatus;
 
-/* ---- since 0.2.0-dev.33 (api-geometry): creature attachments ---- */
+/* ---- since 33.x (api-geometry): creature attachments ---- */
 /* KilnVisualsAttachment.flags */
 enum KilnVisualsAttachmentFlags {
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
@@ -168,7 +168,7 @@ typedef struct KilnVisualsApi {
     KilnResult (KILN_CALL* get_effective_ex)(uint32_t entity_id, uint32_t slot, KilnVisualOverride* out,
                                              KilnVisualColors* out_colors);
 
-    /* ---- since 0.2.0-dev.33 (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +
+    /* ---- since 33.x (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +
      * sizeof(void*)): a creature's rigid attachment children, see KilnVisualsAttachment ----
      * creature_attachments: the server world's direct children of `creature` that are rigid visual attachments, ascending
      *   child id. Tick thread (KILN_ERR_WRONG_THREAD otherwise). KILN_ERR_INVALID_ARGUMENT: a bad size, result NULL, or
