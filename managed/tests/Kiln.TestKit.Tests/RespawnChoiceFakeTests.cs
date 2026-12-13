@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+using Xunit;
+
+namespace Kiln.TestKit.Tests;
+
+public sealed class RespawnChoiceFakeTests
+{
+    [Fact]
+    public async Task The_shared_preference_checks_the_caller_and_is_scoped_to_one_world()
+    {
+        var altar = new EntityId(700);
+        var denied = new EntityId(701);
+        var id = Guid.NewGuid();
+        using (var kiln = new KilnHarness())
+        {
+            kiln.Boot();
+            var visitor = kiln.Players.Join("Visitor");
+            var builder = kiln.Players.Join("Builder", rights: PlayerPermissions.ExtendBase);
+            kiln.AddRespawnAltar(altar, id, new WorldPosition(2, 3, 4));
+            kiln.AddRespawnAltar(denied, Guid.NewGuid(), new WorldPosition(5, 3, 4), denyChanges: true);
+            kiln.Step(2);
+            Assert.Null(kiln.Run(Players.PreferredRespawnAltar));
+            Assert.False((await kiln.Run(() => Players.SetRespawnAltar(visitor.Entity, altar))).Ok);
+            var result = await kiln.Run(() => Players.SetRespawnAltar(builder.Entity, altar));
+            Assert.True(result.Ok, result.Reason);
+            Assert.Equal(id, result.Current!.BaseId);
+            Assert.False((await kiln.Run(() => Players.SetRespawnAltar(builder.Entity, denied))).Ok);
+            Assert.Equal(altar, kiln.Run(Players.PreferredRespawnAltar)!.Altar);
+        }
+
+        using var next = new KilnHarness();
+        next.Boot();
+        Assert.Null(next.Run(Players.PreferredRespawnAltar));
+    }
+}

@@ -258,6 +258,8 @@ public static partial class Players
     /// <summary>The sigdb feature for the field (static evidence: base_player_action's write of the preferred base id).</summary>
     internal const string PreferredAltarCapability = "players.preferred_altar";
 
+    internal static IRespawnChoiceWorld? ScriptedRespawnWorld;  // TestKit's one active harness
+
     /// <summary>The change: the field, the player records, the altar action's layout and kiln.players' tracked write.</summary>
     internal const string RespawnChoiceCapability = "players.respawn_choice";
 
@@ -329,7 +331,7 @@ public static partial class Players
     {
         Services.RequireTickThread("Players.PreferredRespawnAltar");
         ServiceCaps.Require(PreferredAltarCapability);
-        return RespawnChoiceCore.Current(GameRespawnChoiceWorld.Instance);
+        return RespawnChoiceCore.Current(ScriptedRespawnWorld ?? GameRespawnChoiceWorld.Instance);
     }
 
     /// <summary>Makes <paramref name="altar"/> the world's preferred spawn altar on behalf of <paramref name="player"/>, as the
@@ -353,6 +355,7 @@ public static partial class Players
     {
         Services.RequireTickThread("Players.SetRespawnAltar");
         ServiceCaps.Require(RespawnChoiceCapability);
+        if (ScriptedRespawnWorld is { } fake) return RespawnChoiceCore.Set(fake, player, altar);
         var world = GameRespawnChoiceWorld.Instance;
         return RespawnChoiceCore.Set(world, player, altar, world.OnTickThread ? world.Replies.Value : null);
     }
@@ -361,6 +364,7 @@ public static partial class Players
     /// (the change) in the capability registry (from PlayersCaps.Report).</summary>
     internal static void ReportRespawnChoiceCapability()
     {
+        if (ScriptedRespawnWorld != null) return;  // the kit owns its two capability rows
         if (!World.Available)
         {
             ServiceCaps.LowerOff(PreferredAltarCapability, CapabilityReason.ServiceMissing, "kiln.world is not loaded");
