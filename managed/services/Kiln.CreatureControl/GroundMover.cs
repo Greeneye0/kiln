@@ -10,7 +10,7 @@ public sealed class GroundMover
         Initial = initial;
     }
 
-    /// <summary>The name set by the mod that created this mover.</summary>
+    /// <summary>The name set by the mod that created this mover, without surrounding white space.</summary>
     public string DisplayName { get; }
 
     /// <summary>The admission snapshot. Observe <see cref="Lease"/> for a current transition.</summary>
@@ -88,7 +88,7 @@ public static unsafe partial class CreatureControl
         var snapshot = Convert(in state);
         if (state.Lease == 0) return new(null, snapshot.Reason);
         Track(state.Lease, owner, state.Body, ModContext.CurrentMod, mine: false, snapshot);
-        return new(new GroundMover(displayName, snapshot), null);
+        return new(new GroundMover(displayName.Trim(), snapshot), null);
     }
 
     internal static bool RetireGroundMover(ControlBodyKey body)
