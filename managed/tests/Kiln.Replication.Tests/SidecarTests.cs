@@ -200,6 +200,29 @@ public sealed class SidecarTests : IDisposable
     }
 
     [Fact]
+    public void A_point_for_a_newer_create_can_arrive_before_the_old_destroy_list()
+    {
+        var point = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        var early = new SidecarWire.Value(5000, 104, point.Id, new byte[point.Size]);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 100);
+        client.OnUpdate([early], 1, 105);
+        client.OnTrack(ReplNetNative.TrackDestroyed, 5000, 103);
+        Assert.Null(client.Get(point.Id, 5000));
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 104);
+        Assert.Equal(104u, client.Get(point.Id, 5000)?.Ct);
+
+        // The same ordering must retain a newer clear's watermark against a late update.
+        client.OnClear([new(5000, 110, point.Id)], 112);
+        client.OnTrack(ReplNetNative.TrackLeft, 5000, 109);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 110);
+        client.OnUpdate([early with { CreateTick = 110 }], 2, 111);
+        Assert.Null(client.Get(point.Id, 5000));
+    }
+
+    [Fact]
     public void A_full_gap_replay_leaves_other_expired_requests_for_the_next_batch()
     {
         var (water, client, _) = ClientWith(tracking: true);

@@ -151,8 +151,13 @@ internal sealed class SidecarClientCore
                 _createdAfterGap?.Remove(entity);
                 _resyncOnCreate.Remove(entity);
                 foreach (var ext in _values.Keys.ToList()) Drop(ext, entity);
-                foreach (var key in _pending.Keys.Where(k => k.Entity == entity).ToList()) _pending.Remove(key);
-                foreach (var key in _ordered.Keys.Where(k => k.Entity == entity).ToList()) _ordered.Remove(key);
+                // Sidecar frames can precede the native destroy list for the previous occupant. Keep
+                // a newer create's waiting value and ordering watermark until its own create arrives.
+                foreach (var (key, pending) in _pending)
+                    if (key.Entity == entity && (tick == 0 || pending.CreateTick <= tick || !_ordered.ContainsKey(key)))
+                        _pending.Remove(key);
+                foreach (var (key, order) in _ordered)
+                    if (key.Entity == entity && (tick == 0 || order.Create <= tick)) _ordered.Remove(key);
                 break;
             case ReplNetNative.TrackPeerGone:
                 _live.Clear();
