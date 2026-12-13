@@ -222,6 +222,8 @@ internal sealed class VillagerWalks
     internal Func<long> Clock = static () => Environment.TickCount64;
     internal Func<long> Session = static () => Lifecycle.ServerSession;
     internal Func<bool> OnTickThread = static () => Game.IsTickThread;
+    internal Func<bool> ServerThread = static () => Backend.Current.OnServerWorldThread;
+    internal Func<bool> ServerLive = static () => Lifecycle.Phase is ServerPhase.Starting or ServerPhase.Running && World.Status.WorldLive;
     internal Func<string, bool> Can = static name => Capabilities.Is(name);
     internal Func<string, string> Why = static name => Capabilities.Why(name);
     internal Func<ModContext?> CurrentMod = static () => ModContext.CurrentMod;
@@ -257,7 +259,9 @@ internal sealed class VillagerWalks
     private readonly Dictionary<EntityId, VillagerWalk> _walks = [];
     // An old walk's completion can issue a command synchronously, even one that completes immediately.
     private readonly Dictionary<EntityId, VillagerWalk> _replacing = [];
-    private readonly HashSet<ModContext> _hooked = [];
+    private sealed class Retirement { public volatile bool Retired; }
+    private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
+    private long _stoppingSession = -1;
     private int _stopHooked;
     private bool _narrowAll;
 
@@ -282,6 +286,9 @@ internal sealed class VillagerWalks
         if (!OnTickThread()) throw new InvalidOperationException("Villager.WalkTo: call it on the tick thread");
         var e = v.Entity;
         var walk = new VillagerWalk(this, v, point, arriveRadius, CurrentMod(), Session()) { NpcId = v.NpcId };
+        if (!ServerThread() || !ServerLive() || walk.Session == _stoppingSession)
+            return Done(walk, VillagerWalkState.Unavailable, null, "a live server step is required");
+        if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
         if (!Can(Villagers.WalkCapability))
             return Done(walk, VillagerWalkState.Unavailable, null, $"{Villagers.WalkCapability} is off: {Why(Villagers.WalkCapability)}");
         _replacing.Remove(e);
@@ -294,6 +301,9 @@ internal sealed class VillagerWalks
             if (!_replacing.Remove(e, out var pending) || !ReferenceEquals(pending, walk))
                 return Done(walk, VillagerWalkState.Superseded, null, "a command during the previous walk's completion");
         }
+        if (walk.Session != Session() || walk.Session == _stoppingSession || !ServerLive())
+            return Done(walk, VillagerWalkState.Interrupted, null, "the server world changed");
+        if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
         if (PositionOf(e) is not { } at || NpcOf(e) != v.NpcId) return Done(walk, VillagerWalkState.Gone, null, "he is not in the world");
         if (FightOf(e) is { } f)
         {
@@ -341,14 +351,14 @@ internal sealed class VillagerWalks
 
     internal void Cancel(VillagerWalk walk)
     {
-        if (walk.Settled) return;
         walk.CancelRequested = true;
-        if (OnTickThread()) End(walk, VillagerWalkState.Canceled, "cancelled");
+        if (OnTickThread() && ServerThread()) End(walk, VillagerWalkState.Canceled, "cancelled");
     }
 
     /// <summary>A public command on the villager takes him: his walk ends <see cref="VillagerWalkState.Superseded"/> first.</summary>
     internal void Supersede(EntityId e, string by)
     {
+        if (!OnTickThread() || !ServerThread()) return;
         _replacing.Remove(e);
         if (_walks.TryGetValue(e, out var w)) End(w, VillagerWalkState.Superseded, by, stop: false);
     }
@@ -356,6 +366,7 @@ internal sealed class VillagerWalks
     // Called from Villagers.Pump (tick thread, Pre), before Follow's and HoldAt's pumps.
     internal void Pump()
     {
+        if (!OnTickThread() || !ServerThread()) return;
         if (_narrowAll)
         {
             _narrowAll = false;
@@ -368,7 +379,7 @@ internal sealed class VillagerWalks
         {
             if (w.Settled) continue;
             var e = w.Villager.Entity;
-            if (w.CancelRequested)
+            if (w.CancelRequested || Retired(w.Mod))
             {
                 End(w, VillagerWalkState.Canceled, "cancelled");
                 continue;
@@ -576,7 +587,7 @@ internal sealed class VillagerWalks
         var e = w.Villager.Entity;
         if (_walks.TryGetValue(e, out var cur) && ReferenceEquals(cur, w)) _walks.Remove(e);
         DropPath(w);
-        var sameWorld = w.Session == Session();
+        var sameWorld = w.Session == Session() && ServerThread() && ServerLive();
         var at = sameWorld ? PositionOf(e) : null;
         if (w.Widened && (!sameWorld || !Narrow(w.Villager))) _narrowAll = true;
         if (w.Held) Unhold(e);
@@ -602,15 +613,20 @@ internal sealed class VillagerWalks
         return w;
     }
 
+    private bool Retired(ModContext? mod) => mod != null &&
+        (!mod.Alive || mod.Unloading || (_hooked.TryGetValue(mod, out var retirement) && retirement.Retired));
+
     private void HookRetired(ModContext? mod)
     {
-        if (mod is null || !_hooked.Add(mod)) return;
+        if (mod is null || _hooked.TryGetValue(mod, out _)) return;
+        var retirement = new Retirement();
+        _hooked.Add(mod, retirement);
         WhenRetired(mod, () =>
         {
-            _hooked.Remove(mod);
+            retirement.Retired = true;
+            if (!OnTickThread() || !ServerThread()) return;  // the pump observes retirement on the server
             foreach (var w in _walks.Values.Where(w => ReferenceEquals(w.Mod, mod)).ToList())
-                if (OnTickThread()) End(w, VillagerWalkState.Canceled, "the mod unloaded");
-                else w.CancelRequested = true;
+                End(w, VillagerWalkState.Canceled, "the mod unloaded");
         });
     }
 
@@ -627,6 +643,8 @@ internal sealed class VillagerWalks
     /// <summary>The world stops: every walk ends Interrupted (kiln.routines forgets its holds with the world).</summary>
     internal void Clear()
     {
+        _stoppingSession = Session();
+        _replacing.Clear();
         foreach (var w in _walks.Values.ToList()) End(w, VillagerWalkState.Interrupted, "the server world stopped", stop: false);
     }
 

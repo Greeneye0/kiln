@@ -39,6 +39,8 @@ public sealed class VillagerWalkTests
                 Clock = () => Now,
                 Session = () => Session,
                 OnTickThread = () => Tick,
+                ServerThread = () => Tick,
+                ServerLive = () => true,
                 Can = name => name switch
                 {
                     Villagers.WalkCapability => WalkOn,
@@ -648,5 +650,48 @@ public sealed class VillagerWalkTests
         Assert.Equal(Result(w).State, w.State);
         Assert.Equal([70ul], s.Cancels);
         Assert.Empty(s.GoTos);
+    }
+
+    [Fact]
+    public void A_disposed_mod_cannot_restart_from_its_unload_callback()
+    {
+        var s = new Script { Mod = TestMod("retired") };
+        var first = s.W.Start(Ann, Far, 1);
+        VillagerWalk? again = null;
+        first.Completion.ContinueWith(_ => again = s.W.Start(Ann, Post, 1), TaskContinuationOptions.ExecuteSynchronously);
+        s.Retired[0]();
+        Assert.NotNull(again);
+        Assert.Equal(VillagerWalkState.Canceled, Result(again!).State);
+        Assert.Equal(0, s.W.Count);
+    }
+
+    [Fact]
+    public void World_stop_does_not_accept_a_walk_from_completion()
+    {
+        var s = new Script();
+        var first = s.W.Start(Ann, Far, 1);
+        VillagerWalk? again = null;
+        first.Completion.ContinueWith(_ => again = s.W.Start(Ann, Post, 1), TaskContinuationOptions.ExecuteSynchronously);
+        s.W.Clear();
+        Assert.NotNull(again);
+        Assert.Equal(VillagerWalkState.Unavailable, Result(again!).State);
+        Assert.Equal(0, s.W.Count);
+    }
+
+    [Fact]
+    public void Host_client_ticks_and_background_retirement_leave_all_mutation_to_the_server()
+    {
+        var s = new Script { Mod = TestMod("a") };
+        var w = s.W.Start(Ann, Far, 1);
+        s.W.ServerThread = () => false;
+        Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Far, 1)).State);
+        s.W.Supersede(Ann.Entity, "GoTo");
+        s.Retired.Single()();
+        s.Step();
+        Assert.False(w.Completion.IsCompleted);
+        s.W.ServerThread = () => true;
+        s.Step();
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+        Assert.Single(s.Cancels);
     }
 }
