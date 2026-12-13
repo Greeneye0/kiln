@@ -482,7 +482,7 @@ void declare_state_refs() {
         j["asset"] = std::string("game:animation/") + kPlayerGraph;
         j["mod"] = st.mod;
         j["label"] = st.mod + ": player state " + st.name;
-        j["source"] = std::string("file:assets/") + kFileName;
+        j["source"] = st.from_boot ? "code" : std::string("file:assets/") + kFileName;
         j["state"] = live ? std::string("registered") : "refused: " + (st.reason ? *st.reason : std::string("not merged"));
         const std::string text = j.dump(-1, ' ', false, ojson::error_handler_t::replace);
         if (g_assets->ref_declare(g_self, KilnStr{text.data(), text.size()}) != KILN_OK) ++refused;
@@ -785,6 +785,7 @@ void merge_boot_poses() {
             PA_W("playeranim: %s/%s: OnBoot pose rejected: %s", mod.c_str(), name.c_str(), e.what());
             continue;
         }
+        for (State& st : loaded.states) st.from_boot = true;
         if (file_counts[mod] > 1) {
             const auto [slot, inserted] = boot_slots.emplace(mod, g_mods.size());
             if (inserted) g_mods.push_back(std::move(loaded));

@@ -53,6 +53,7 @@ struct State {
     std::optional<double> blend_in, speed;  // float32 values
     std::optional<bool> loop;
     bool pose = false;
+    bool from_boot = false;  // a mod may also supply states in its file
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
 

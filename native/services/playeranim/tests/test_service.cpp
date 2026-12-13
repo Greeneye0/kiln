@@ -939,6 +939,20 @@ int main(int argc, char** argv) {
     merge_boot_poses();
     multi_pose = multi_pose && g_mods.size() == 1 && g_mods[0].states.size() == 2 &&
         g_mods[0].states[0].name == "wave" && g_mods[0].states[1].name == "saddle";
+    refs.clear();
+    g_assets = &assets;
+    g_states = merge(GraphSource{}, TypeDb{}, g_mods, no_facts).states;
+    declare_state_refs();
+    const auto source_for = [](const char* id) {
+        for (const auto& text : refs) {
+            const auto entry = ojson::parse(text);
+            if (entry.at("id") == id) return entry.at("source").get<std::string>();
+        }
+        return std::string{};
+    };
+    const bool origins = source_for("kiln-warhorse:animation/wave") == "file:assets/player-states.json" &&
+                         source_for("kiln-warhorse:animation/saddle") == "code";
+    std::cout << (origins ? "PASS" : "FAIL") << " asset references keep file and OnBoot origins within one mod" << std::endl;
     // Coexistence with a malformed player-states.json (<file> sentinel): file refusal stays, OnBoot poses are not refused as duplicates.
     g_mods.clear(); g_boot_poses.clear();
     g_mods.push_back(refused_file("{ broken json", "kiln-warhorse", "not strict JSON"));
@@ -1003,5 +1017,5 @@ int main(int argc, char** argv) {
     const bool watched = g_changes.size() == 1 && g_changes[0].starts_with("mod kiln-warhorse is gone");
     std::cout << (watched ? "PASS" : "FAIL") << " OnBoot-only pose author unload is reported" << std::endl;
     fs::remove_all(root);
-    return no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && mixed && revoked && multi_pose ? 0 : 1;
+    return no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && mixed && revoked && origins && multi_pose ? 0 : 1;
 }
