@@ -5,6 +5,7 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <vector>
 
 #include "attachment_safety.h"
@@ -162,6 +163,10 @@ private:
     Row* child_row(KilnEntity child);
     bool unchanged(KilnEntity child, KilnHandle handle, uint64_t revision);
 
+    // The tick thread owns the graph. During a step the program worker also
+    // reads it in can_execute. Serialize tick-side mutations with that read,
+    // keeping mod callbacks outside the lock. Pre and STOPPING run after jobs drain.
+    std::mutex graph_mutex_;
     Game& game_;
     std::map<KilnEntity, Row> rows_;
     std::map<KilnHandle, State> terminal_;

@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -193,6 +194,20 @@ void graph_and_changes() {
     check(w.notices.back() == std::pair<uint32_t, KilnHandle>{KILN_ATTACH_ATTACHED, replacement.handle}, "new handle becomes active");
     check(f.service.end(12, h).reason == KILN_ATTACH_STALE, "delayed end cannot detach replacement");
     check(f.service.query(12, replacement.handle).state == KILN_ATTACH_ACTIVE, "replacement remains active");
+}
+
+// A system hook on the tick thread may end a relation while the program worker
+// checks its permit. The first check can win or lose, but must not race (TSan).
+void concurrent_cancellation() {
+    Fixture f;
+    const auto handle = f.service.attach(12, root(f.a, f.b)).handle;
+    const auto work = f.step();
+    check(work.size() == 1, "the pending relation has a worker permit");
+    std::thread worker([&] { (void)f.service.can_execute(work.front()); });
+    const auto result = f.service.force_end(12, handle);
+    worker.join();
+    check(result.state == KILN_ATTACH_ENDING && !f.service.can_execute(work.front()),
+          "cancellation withdraws the worker permit");
 }
 
 void cancel_replacement() {
@@ -830,6 +845,7 @@ int main() {
     point_lifecycle();
     graph_and_changes();
     validation_and_retirement();
+    concurrent_cancellation();
     cancel_replacement();
     stale_work_and_unknown_bytes();
     guarded_child();
