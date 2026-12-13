@@ -524,6 +524,22 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.NotEmpty(c.Reason);
         FakeMapV5.SetInfo(1, uint.MaxValue);
         Assert.Contains("state", c.Reason);
+        // kiln_map.h: the reason is "" when DRAWN. A drawn reply carrying a failure is not success.
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn, "a game call faulted while drawing a canvas", 1920, 1080);
+        Assert.False(c.Ready);
+        Assert.Contains("inconsistent", c.Reason);
+        Assert.Null(c.UiCanvasSize);
+        FakeMapV5.ServiceState = MapCanvasNative.StateDrawn;
+        FakeMapV5.ServiceReason = "map canvases are off";
+        Assert.False(Map.CanvasesAvailable);
+        Assert.Contains("inconsistent", Map.CanvasesUnavailableReason);
+        // WAITING keeps its diagnostic, for the service and for a canvas
+        FakeMapV5.ServiceState = MapCanvasNative.StateWaiting;
+        FakeMapV5.ServiceReason = "waiting for the game's UI frames";
+        Assert.True(Map.CanvasesAvailable);
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateWaiting, "the play HUD is hidden or covered by another screen");
+        Assert.False(c.Ready);
+        Assert.Equal("the play HUD is hidden or covered by another screen", c.Reason);
     }
 
     [Fact]

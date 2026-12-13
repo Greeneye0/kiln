@@ -104,9 +104,16 @@ internal static unsafe class MapPanRuntime
             why = "kiln.map returned incomplete pan limit information";
             return false;
         }
+        var reason = MapNative.TextOf(i.Reason, MapNative.ReasonBytes);
         if (i.State == MapCanvasNative.PanOff)
         {
-            why = MapNative.TextOf(i.Reason, MapNative.ReasonBytes) is { Length: > 0 } r ? r : "pan limits are off";
+            why = reason.Length > 0 ? reason : "pan limits are off";
+            return false;
+        }
+        // kiln_map.h: the reason is "" unless the state is OFF
+        if (reason.Length > 0)
+        {
+            why = $"kiln.map returned an inconsistent pan limit state ({i.State}: \"{reason}\")";
             return false;
         }
         if (i.State == MapCanvasNative.PanIdle && i.Limits == 0) return true;

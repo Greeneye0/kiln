@@ -160,6 +160,26 @@ public sealed unsafe class MapPanTests : MapTestBase, IDisposable
     }
 
     [Theory]
+    [InlineData(MapCanvasNative.PanIdle)]
+    [InlineData(MapCanvasNative.PanActive)]
+    public void AWorkingStateWithAFailureTextIsInconsistent(uint state)
+    {
+        if (state == MapCanvasNative.PanActive)
+        {
+            Map.LimitPan(Island);
+            FakeMapV5.PanBounds = new MapLayersNative.Bounds { MinX = 1000, MinZ = 1000, MaxX = 4000, MaxZ = 3000 };
+        }
+        FakeMapV5.PanState = state;
+        Assert.True(Map.PanLimitsAvailable);
+        // kiln_map.h: the reason is "" unless the state is OFF
+        FakeMapV5.PanState = state;
+        FakeMapV5.PanReason = "writing the world map's centre failed";
+        Assert.False(Map.PanLimitsAvailable);
+        Assert.Contains("inconsistent", Map.PanLimitsUnavailableReason);
+        Assert.Null(Map.PanBounds);
+    }
+
+    [Theory]
     [InlineData("old-core")]
     [InlineData("server")]
     [InlineData("off")]
