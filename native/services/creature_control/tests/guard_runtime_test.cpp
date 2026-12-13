@@ -53,7 +53,26 @@ KilnTypesApi recorded_types() {
 }
 }
 
+bool complete_log(const kcc::GuardResult& guard) {
+    static std::string line;
+    static int32_t level;
+    KilnApi sink{};
+    sink.log = [](KilnOwner, int32_t severity, KilnStr msg) {
+        level = severity;
+        line.assign(msg.ptr, msg.len);
+    };
+    line.clear();
+    kcc::log_guard(&sink, 1, guard);
+    const auto prefix = "guard: " + std::to_string(guard.matched) + " of " + std::to_string(guard.total) +
+                        " field paths matched (broker " + (guard.broker_ok ? "ok" : "MISMATCH") +
+                        ", footprint " + (guard.footprint_ok ? "ok" : "MISMATCH") + "): ";
+    if (line == prefix + guard.line && level == (guard.broker_ok ? KILN_LOG_INFO : KILN_LOG_WARN)) return true;
+    std::cerr << "expected the complete guard log (" << prefix.size() + guard.line.size() << " bytes), got " << line.size() << '\n';
+    return false;
+}
+
 int main(int argc, char** argv) {
+    if (!complete_log(kcc::run_guard(nullptr, nullptr))) return 1;
     const auto api = recorded_types();
     auto check = [&] { return kcc::run_guard(&api, nullptr); };
     int checked = 0;
@@ -67,6 +86,7 @@ int main(int argc, char** argv) {
             std::cerr << argv[i] << " " << good.line << '\n';
             return 1;
         }
+        if (!complete_log(good)) return 1;
         ++checked;
         auto& values = types.at("keen::actor::JumpType").row.at("values");
         values.push_back({{"name", "Other"}, {"value", 1}});

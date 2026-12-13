@@ -377,9 +377,7 @@ void KILN_CALL on_ready(void*) {
     // 1. the layout guard: every path the broker reads or writes, by the game's own reflection
     const auto* types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, 1));
     const GuardResult guard = run_guard(types, &g_layout);
-    logf(guard.broker_ok ? KILN_LOG_INFO : KILN_LOG_WARN, "guard: %u of %u field paths matched (broker %s, footprint %s): %s",
-         guard.matched, guard.total, guard.broker_ok ? "ok" : "MISMATCH", guard.footprint_ok ? "ok" : "MISMATCH",
-         guard.line.c_str());
+    log_guard(g_api, g_owner, guard);
     if (!guard.broker_ok) return go_off(KILN_CAP_REASON_SYMBOL_MISSING, "layout guard: " + guard.why);
     SteeringLayout sl;
     sl.size = g_layout.steering_size;

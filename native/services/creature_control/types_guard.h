@@ -113,5 +113,6 @@ struct GuardResult {
 
 // Runs the guard against kiln.types (any thread; the type table is immutable). types NULL: nothing matches.
 GuardResult run_guard(const KilnTypesApi* types, Layout* out);
+void log_guard(const KilnApi* api, KilnOwner owner, const GuardResult& guard);
 
 }  // namespace kcc

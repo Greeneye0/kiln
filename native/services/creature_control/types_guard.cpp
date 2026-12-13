@@ -164,4 +164,13 @@ GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
     return r;
 }
 
+void log_guard(const KilnApi* api, KilnOwner owner, const GuardResult& guard) {
+    // The path list alone exceeds logf's 1 KiB buffer, even on a matching build.
+    char prefix[128];
+    std::snprintf(prefix, sizeof prefix, "guard: %u of %u field paths matched (broker %s, footprint %s): ",
+                  guard.matched, guard.total, guard.broker_ok ? "ok" : "MISMATCH", guard.footprint_ok ? "ok" : "MISMATCH");
+    const auto message = prefix + guard.line;
+    api->log(owner, guard.broker_ok ? KILN_LOG_INFO : KILN_LOG_WARN, ks(message));
+}
+
 }  // namespace kcc
