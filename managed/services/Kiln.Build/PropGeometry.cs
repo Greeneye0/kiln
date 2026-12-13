@@ -120,6 +120,7 @@ public static partial class Build
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
     /// <exception cref="BuildException">No server world runs in this process (a joined client or the menu).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe PropGeometry? PropBounds(EntityId entity)
@@ -154,6 +155,7 @@ public static partial class Build
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
     /// <exception cref="BuildException">No server world runs in this process (a joined client or the menu).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe PropOverlap PropsOverlapping(WorldPosition min, WorldPosition max, PropExtent extent = PropExtent.Model,

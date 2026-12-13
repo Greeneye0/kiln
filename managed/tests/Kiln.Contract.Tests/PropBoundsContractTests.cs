@@ -36,6 +36,8 @@ public sealed class PropBoundsContractTests : ContractTest
         var overlap = Method(typeof(Build), "PropsOverlapping", typeof(WorldPosition), typeof(WorldPosition), typeof(PropExtent), typeof(PropFilter));
         AssertHas<TickThreadOnlyAttribute>(bounds);
         AssertHas<TickThreadOnlyAttribute>(overlap);
+        AssertHas<ServerOnlyAttribute>(bounds);  // a joined client has no server world to read
+        AssertHas<ServerOnlyAttribute>(overlap);
         AssertRequires(bounds, "kiln.build");
         AssertRequires(overlap, "kiln.build");
         Assert.Equal(PropExtent.Model, (PropExtent)overlap.GetParameters()[2].DefaultValue!);
