@@ -71,6 +71,23 @@ public sealed class GrappleHarnessTests
     }
 
     [Fact]
+    public void ReusingPlayerSlotsAcrossWorldsRequiresFreshMatches()
+    {
+        using var kiln = new KilnHarness();
+        using var sub = kiln.Run(() => GrappleTargets.Subscribe("x", "1", GrappleFacts.None, _ => GrappleDecision.Accept));
+        kiln.Grapple.ConnectClient(Guest);
+        kiln.Grapple.Role = ClientState.Menu;
+        kiln.Grapple.Role = ClientState.Remote;
+        kiln.Grapple.ServerMatches = true;
+        Assert.Equal(GrappleDecision.Accept, kiln.Grapple.Offer(Host, Wolf));
+        kiln.Grapple.Role = ClientState.Hosting;
+        Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(Guest, Wolf));
+        Assert.Equal(GrappleDecision.Accept, kiln.Grapple.Offer(Host, Wolf));
+        kiln.Grapple.Role = ClientState.Remote;
+        Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(Host, Wolf));
+    }
+
+    [Fact]
     public void ALinkThatIsOffRefusesSubscribing()
     {
         using var kiln = new KilnHarness();

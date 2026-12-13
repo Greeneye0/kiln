@@ -41,11 +41,22 @@ public sealed class HarnessGrapple
     }
 
     /// <summary>What runs: <see cref="ClientState.Hosting"/> (default), <see cref="ClientState.DedicatedServer"/>,
-    /// <see cref="ClientState.Remote"/> (a joined client) or <see cref="ClientState.Menu"/> (no world: nobody is asked).</summary>
+    /// <see cref="ClientState.Remote"/> (a joined client) or <see cref="ClientState.Menu"/> (no world: nobody is asked).
+    /// Changing roles clears client and server matches.</summary>
     public ClientState Role
     {
         get { lock (State.Lock) return State.Role; }
-        set { lock (State.Lock) State.Role = value; }
+        set
+        {
+            var state = State;
+            lock (state.Lock)
+            {
+                if (state.Role == value) return;
+                state.Role = value;
+                state.ServerMatches = false;
+                state.Clients.Clear();
+            }
+        }
     }
 
     /// <summary>This client's own player while hosting or joined (default player 1). A host's subscriptions are asked about
