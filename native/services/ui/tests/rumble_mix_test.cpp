@@ -94,7 +94,7 @@ int main() {
         CHECK(!s.differs(1, {}));  // 0 failed and 0 asked: nothing to stop
         CHECK(!s.differs(7, {1.f, 1.f}));
     }
-    {  // a controller plugged in again: what runs is sent again; 0 is not (a pad starts at 0)
+    {  // a slot change while a pass can already write to its new owner
         Sent s;
         s.sent(2, {0.4f, 0.2f}, true);
         CHECK(!s.differs(2, {0.4f, 0.2f}));
@@ -103,9 +103,23 @@ int main() {
         s.complete(2, previous, {0.4f, 0.2f}, true);  // the old slot's delayed write must not mask the new owner's first send
         CHECK(s.generation(2) != previous);
         CHECK(s.differs(2, {0.4f, 0.2f}));
+        CHECK(s.differs(2, {})); // stop can race with notification of an already writable replacement
+        s.sent(2, {}, true);
         CHECK(!s.differs(2, {}));
         CHECK(!s.any_running());
         CHECK(s.last(2) == Motors{});
+        s.sent(2, {0.5f, 0.f}, true);
+        s.forget(2);  // the mix reached the new occupant before the change notification
+        CHECK(s.differs(2, {}));
+        s.forget(2);
+        CHECK(s.differs(2, {}));  // a second notification cannot erase the owed stop
+        s.forget(0);
+        CHECK(!s.differs(0, {}));  // still no output to a slot we never drove
+        Sent fresh;
+        const auto previous_fresh = fresh.generation(0);
+        fresh.forget(0);
+        fresh.complete(0, previous_fresh, {1.f, 0.f}, true);
+        CHECK(fresh.differs(0, {}));  // no earlier send, only a late completion
         s.forget(9);  // out of range: nothing
     }
     CHECK(speed(0.f) == 0 && speed(1.f) == 65535 && speed(2.f) == 65535 && speed(-1.f) == 0 && speed(0.5f) == 32768);
