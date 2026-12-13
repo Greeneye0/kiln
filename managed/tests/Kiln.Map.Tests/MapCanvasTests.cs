@@ -28,6 +28,7 @@ internal static unsafe class FakeMapV5
     internal static readonly List<ulong> Removed = new();
     internal static int CreateRc, UpdateRc, LimitRc, RemoveRc, InfoRc;
     internal static bool ShortInfo;
+    internal static Action? Destroying, Removing;
     internal static uint ServiceState, PanState;
     internal static string ServiceReason = "", PanReason = "";
     internal static MapLayersNative.Bounds PanBounds;
@@ -39,6 +40,7 @@ internal static unsafe class FakeMapV5
         Created.Clear(); Updates.Clear(); Destroyed.Clear(); Canvases.Clear(); InfoOf.Clear(); Limits.Clear(); LiveLimits.Clear();
         Removed.Clear();
         ShortInfo = false;
+        Destroying = Removing = null;
         CreateRc = UpdateRc = LimitRc = RemoveRc = InfoRc = MapNative.Ok;
         ServiceState = MapCanvasNative.StateWaiting;
         PanState = MapCanvasNative.PanIdle;
@@ -98,6 +100,7 @@ internal static unsafe class FakeMapV5
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Destroy(ulong h)
     {
+        Destroying?.Invoke();
         if (!Canvases.Remove(h)) return MapNative.NotFound;
         Destroyed.Add(h);
         return MapNative.Ok;
@@ -155,6 +158,7 @@ internal static unsafe class FakeMapV5
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Remove(ulong h)
     {
+        Removing?.Invoke();
         if (RemoveRc != MapNative.Ok) return RemoveRc;
         if (!LiveLimits.Remove(h)) return MapNative.NotFound;
         Removed.Add(h);
@@ -405,6 +409,19 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
             ModContext.CurrentMod = _mod;
             load.Unload();
         }
+    }
+
+    [Fact]
+    public void ConcurrentDisposeCannotReturnBeforeNativeRemoval()
+    {
+        var c = Draw();
+        var l = Assert.IsType<MapPanLimit>(Map.LimitPan(Around));
+        bool lockedCanvas = false, lockedLimit = false;
+        FakeMapV5.Destroying = () => lockedCanvas = System.Threading.Monitor.IsEntered(c.Gate);
+        FakeMapV5.Removing = () => lockedLimit = System.Threading.Monitor.IsEntered(l.Gate);
+        c.Dispose();
+        l.Dispose();
+        Assert.True(lockedCanvas && lockedLimit);
     }
 
     [Fact]

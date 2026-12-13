@@ -288,13 +288,16 @@ internal static unsafe class MapCanvasRuntime
 
     internal static void Dispose(MapCanvas canvas)
     {
-        if (!canvas.MarkGone()) return;
-        Mine.Forget(canvas.Mod, canvas);
-        var h = canvas.Handle;
-        canvas.Handle = 0;
-        var t = MapCanvasNative.T5;
-        if (h == 0 || t == null) return;
-        var rc = t->CanvasDestroy(h);  // never blocks: no UI frame that starts after this draws it
+        int rc = MapNative.Ok;
+        lock (canvas.Gate)
+        {
+            if (!canvas.MarkGone()) return;
+            var h = canvas.Handle;
+            canvas.Handle = 0;
+            var t = MapCanvasNative.T5;
+            if (h != 0 && t != null) rc = t->CanvasDestroy(h);
+            Mine.Forget(canvas.Mod, canvas);
+        }
         if (rc != MapNative.Ok && rc != MapNative.NotFound)
             MapCalls.Log(LogLevel.Warn, $"ending map canvas '{canvas.DisplayName}' answered {rc}");
     }
@@ -334,12 +337,16 @@ internal static unsafe class MapCanvasRuntime
     /// <summary>The canvas's native state now, or null with why there is none.</summary>
     internal static MapCanvasNative.Info? StateOf(MapCanvas canvas, out string why)
     {
-        if (canvas.IsDisposed)
+        ulong h;
+        lock (canvas.Gate)
         {
-            why = "the canvas was disposed (or its mod unloaded)";
-            return null;
+            if (canvas.IsDisposed)
+            {
+                why = "the canvas was disposed (or its mod unloaded)";
+                return null;
+            }
+            h = canvas.Handle;
         }
-        var h = canvas.Handle;
         if (h == 0)
         {
             why = canvas.Dormant is { Length: > 0 } d ? d

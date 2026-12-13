@@ -50,7 +50,7 @@ public static partial class Map
 internal sealed class MapPanLimit : IDisposable
 {
     internal readonly object Gate = new();
-    private bool _disposed;
+    private volatile bool _disposed;
 
     internal MapPanLimit(ModContext? mod, MapWorldBounds bounds)
     {
@@ -167,13 +167,16 @@ internal static unsafe class MapPanRuntime
 
     internal static void Remove(MapPanLimit limit)
     {
-        if (!limit.MarkGone()) return;
-        Mine.Forget(limit.Mod, limit);
-        var h = limit.Handle;
-        limit.Handle = 0;
-        var t = MapCanvasNative.T5;
-        if (h == 0 || t == null) return;
-        var rc = t->PanLimitRemove(h);  // NOT_FOUND: ended already (its owner retired, or another world)
+        int rc = MapNative.Ok;
+        lock (limit.Gate)
+        {
+            if (!limit.MarkGone()) return;
+            var h = limit.Handle;
+            limit.Handle = 0;
+            var t = MapCanvasNative.T5;
+            if (h != 0 && t != null) rc = t->PanLimitRemove(h);
+            Mine.Forget(limit.Mod, limit);
+        }
         if (rc != MapNative.Ok && rc != MapNative.NotFound) MapCalls.Log(LogLevel.Warn, $"ending {limit} answered {rc}");
     }
 
