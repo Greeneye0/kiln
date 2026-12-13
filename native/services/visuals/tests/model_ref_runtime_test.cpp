@@ -21,6 +21,8 @@ uint64_t session = 7, content_generation = 1;
 uint32_t incarnation = 9;
 uint8_t model = 6;
 bool end_during_read = false;
+uint32_t row_state = 0;
+std::string row_text;
 const void* service(KilnStr key, uint32_t) {
     std::string_view name(key.ptr, key.len);
     if (name == KILN_WORLD_SERVICE) return &world;
@@ -129,5 +131,14 @@ int main() {
         return KILN_ERR_NOT_FOUND;
     };
     assert(resolver->resolve(&ref, &d) == KILN_OK && (d.flags & KILN_MODEL_NO_RESOURCE));
+    // A dedicated server keeps identity but its row text names the boxes it cannot give.
+    KilnCapsApi caps{};
+    caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t, KilnStr text) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) == "visuals.model_ref") row_state = state, row_text.assign(text.ptr, text.len);
+        return KILN_OK;
+    };
+    api.side = [] { return uint32_t{KILN_SIDE_SERVER}; };
+    kmr::model_ref_report(&caps);
+    assert(row_state == KILN_CAP_AVAILABLE && row_text.find("dedicated server") != std::string::npos);
     std::puts("model-ref runtime: PASS");
 }

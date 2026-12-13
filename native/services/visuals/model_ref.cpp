@@ -426,6 +426,11 @@ void model_ref_report(const KilnCapsApi* caps) {
                      ks("kiln.gamedata is not loaded: no template or item model can be named"));
         return;
     }
+    if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
+        caps->report(g_owner, ks("visuals.model_ref"), KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                     ks("a dedicated server has no RenderModel resources: models resolve to their GUIDs without boxes"));
+        return;
+    }
     const bool layout = ensure_layout();
     if (!layout && g_layout_state.load() == 2) {
         std::string why;
