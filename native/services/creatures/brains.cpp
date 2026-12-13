@@ -339,8 +339,10 @@ bool apply_return_pre(KilnEntity e, const float post[3]) {
         return false;
     const uint8_t ret = kStateReturnHome, one = 1;
     const uint64_t zero_time = 0;
-    if (!seh_write(d + g_off_home, post, 12) || !seh_write(d + g_off_move_target, post, 12) ||
-        !seh_write(d + g_off_target_valid, &one, 1) || !seh_write(d + g_off_return_start, &zero_time, 8) ||
+    // A retarget is already in ReturnHome. Publish the new destination only after the start time has
+    // landed, or a retry can mistake a partial update for a walk already under way.
+    if (!seh_write(d + g_off_return_start, &zero_time, 8) || !seh_write(d + g_off_home, post, 12) ||
+        !seh_write(d + g_off_move_target, post, 12) || !seh_write(d + g_off_target_valid, &one, 1) ||
         !seh_write(d + g_off_state, &ret, 1))
         return false;
     return true;

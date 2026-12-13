@@ -1361,6 +1361,16 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
     pre();
     CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].walker_state() == kWalkerStateUnknown);
     CHECK(g.ents[10].request_reset() && g.ents[10].max_arrive() == 1.0f);
+    // Retargeting a walk that is already in ReturnHome must retry a failed write to its start time.
+    const KilnVec3 next{42, 10, 15};
+    g.ents[10].set_return_start(999999);
+    CHECK(villager_return_to_post_api(42, 10, &next) == KILN_OK);
+    kcr::fail_write_at = g.ents[10].dyn + kDynReturnStart;
+    pre();
+    CHECK(!kcr::g_returns.empty() && !g.ents[10].move_target_is(42, 10, 15));
+    kcr::fail_write_at = nullptr;
+    pre();
+    CHECK(kcr::g_returns.empty() && g.ents[10].move_target_is(42, 10, 15) && g.ents[10].return_start() == 0);
     stop_world();
 }
 
