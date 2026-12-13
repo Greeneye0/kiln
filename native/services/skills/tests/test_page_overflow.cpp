@@ -1245,6 +1245,32 @@ void test_changes() {
         k.frame();
         CHECK(k.pager->served() == 1 && !k.pager->faulted());
     }
+    {  // An in-place edit can leave every pointer and count unchanged.
+        Tree t = tree_264();
+        World k(t, &l);
+        k.in.view_half = 1e9f;
+        k.frame();
+        const auto before = k.order();
+        const uint32_t old = before.back(), replacement = 0x20000;
+        put<uint32_t>(k.rec_of(old), replacement);
+        put<uint32_t>(k.links + G::L_FROM, before.front());
+        put<uint32_t>(k.links + G::L_TO, replacement);
+        const Frame f = k.frame();
+        CHECK(f.nodes.back().id == replacement);
+        CHECK(f.links.front() == std::make_pair(before.front(), replacement));
+        // A link alone changes in place, with the nodes unchanged.
+        put<uint32_t>(k.links + G::L_FROM, before[1]);
+        CHECK(k.frame().links.front() == std::make_pair(before[1], replacement));
+    }
+    {  // An inline tree grows a 33rd root without allocating or changing its node count.
+        Tree t = make_tree(100, 32, 0, 53);
+        World k(t, &l);
+        k.frame();
+        CHECK(k.pager->served() == 0);
+        put<uint8_t>(k.rec_at(t.nodes.back().slot) + G::R_TYPE, 0);
+        k.frame();
+        CHECK(k.pager->served() == 1 && !k.pager->faulted());
+    }
     {  // rebuild by id, then back to the game's own page when it fits
         Tree t = tree_264();
         World k(t, &l);
@@ -1295,6 +1321,18 @@ void test_changes() {
                 if (nd.id == all[i]) k.write_node(nd);
         const Frame g1 = k.frame();
         CHECK(g1.nodes.size() == 264 && g1.active == x && k.pager->served() == 1);
+    }
+    for (uint32_t n : {4096u, 4097u}) {
+        Tree t = make_tree(n, 3, 0, 274);
+        World k(t, &l);
+        k.in.view_half = 1e9f;
+        const uint32_t last = t.nodes[4095].id;
+        k.in.mouse = last;
+        CHECK(k.frame().nodes.size() == 4096);
+        k.frame();
+        CHECK(k.frame().active == last && !k.pager->faulted());
+        std::vector<KilnSkillsCanvasNode> nodes;
+        CHECK(k.pager->snapshot(k.page, &nodes) && nodes.size() == 4096 && nodes.back().id == last);
     }
     {  // more links than Kiln keeps: the first kMaxPageLinks are served (as the first kMaxPageNodes nodes), no fault
         Tree t = make_tree(300, 3, 40, 21);

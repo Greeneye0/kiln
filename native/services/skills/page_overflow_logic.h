@@ -131,11 +131,18 @@ struct Link {
     uint32_t from = 0, to = 0;  // sidecar indices
 };
 
-// What identifies one records map: its storage and its size. A change rebuilds the sidecar.
+// A reload can reuse both arrays and their counts. Compare the actual slots, ids, root types and link endpoints.
+// Positions, costs and learned levels are live fields read each frame and do not change the topology.
 struct RecordsSig {
-    uintptr_t ui_records = 0, bits_ptr = 0, values_ptr = 0, links_ptr = 0;
-    uint64_t map_cap = 0, links_count = 0;
-    uint32_t occupied = 0;
+    struct NodeSlot {
+        uintptr_t rec;
+        uint32_t id;
+        uint8_t type;
+        bool operator==(const NodeSlot&) const = default;
+    };
+    uintptr_t ui_records = 0;
+    std::vector<NodeSlot> nodes;
+    std::vector<std::pair<uint32_t, uint32_t>> links;
 
     bool operator==(const RecordsSig& o) const = default;
 };
@@ -194,68 +201,58 @@ inline void init_entry(uint8_t* dst, uint32_t id, uintptr_t rec, int64_t unlock_
     std::memcpy(dst + L.entry_record, &rec, sizeof rec);
 }
 
-// The records map's header and occupied-slot count (the bitset masked to its size; its words into *words_out when
-// given). False: a read failed or the map's size is past Kiln's bound. Links past kMaxPageLinks are not an error: the
-// sidecar keeps the first kMaxPageLinks of them, as it keeps the first kMaxPageNodes nodes.
-inline bool read_records_sig(Mem& m, uintptr_t ui_records, const PageLayout& L, RecordsSig* out,
-                             std::vector<uint64_t>* words_out) {
+// Keep the first kMaxPageNodes occupied slots and the first kMaxPageLinks link records in page order.
+// Reuse the update's buffers on the UI thread. A snapshot can run independently with its own buffers.
+inline bool read_records_sig(Mem& m, uintptr_t ui_records, const PageLayout& L, RecordsSig& s) {
     if (!ui_records) return false;
-    RecordsSig s{};
     s.ui_records = ui_records;
-    if (!m.rd(at(ui_records, L.map_bits), &s.bits_ptr) || !m.rd(at(ui_records, L.map_cap), &s.map_cap) ||
-        !m.rd(at(ui_records, L.map_values), &s.values_ptr) || !m.rd(at(ui_records, L.links_ptr), &s.links_ptr) ||
-        !m.rd(at(ui_records, L.links_count), &s.links_count))
+    s.nodes.clear();
+    s.links.clear();
+    uintptr_t bits = 0, values = 0, links = 0;
+    uint64_t cap = 0, count = 0;
+    if (!m.rd(at(ui_records, L.map_bits), &bits) || !m.rd(at(ui_records, L.map_cap), &cap) ||
+        !m.rd(at(ui_records, L.map_values), &values) || !m.rd(at(ui_records, L.links_ptr), &links) ||
+        !m.rd(at(ui_records, L.links_count), &count) || cap > kMaxMapCap || (cap && (!bits || !values)) ||
+        (count && !links))
         return false;
-    if (s.map_cap > kMaxMapCap) return false;
-    const size_t nwords = static_cast<size_t>((s.map_cap + 63ull) / 64ull);
-    if (words_out) words_out->assign(nwords, 0);
-    if (nwords > 0 && (!s.bits_ptr || !s.values_ptr)) return false;
-    const uint32_t rem = static_cast<uint32_t>(s.map_cap & 63ull);
-    for (size_t i = 0; i < nwords; ++i) {
+    for (uint64_t base = 0; base < cap && s.nodes.size() < kMaxPageNodes; base += 64) {
         uint64_t w = 0;
-        if (!m.rd(s.bits_ptr + i * sizeof(uint64_t), &w)) return false;
-        if (i + 1 == nwords && rem != 0) w &= (uint64_t{1} << rem) - 1ull;
-        s.occupied += static_cast<uint32_t>(std::popcount(w));
-        if (words_out) (*words_out)[i] = w;
-    }
-    *out = s;
-    return true;
-}
-
-// Reads the whole tree of G38UiPlayData::records into *out (unlock times carried over by id from `prev`). *needs is true
-// when the game's page arrays cannot hold it (nodes, links, roots or one node's neighbours past their caps). False: a
-// read failed.
-inline bool inspect_and_build(Mem& m, uintptr_t ui_records, const PageLayout& L, const Sidecar* prev, Sidecar* out,
-                              bool* needs) {
-    *needs = false;
-    RecordsSig sig{};
-    std::vector<uint64_t> words;
-    if (!read_records_sig(m, ui_records, L, &sig, &words)) return false;
-
-    Sidecar sc;
-    sc.sig = sig;
-    sc.entry_size = L.entry_size;
-    const uint32_t n_max = sig.occupied < kMaxPageNodes ? sig.occupied : kMaxPageNodes;
-    sc.node_ids.reserve(n_max);
-    sc.node_recs.reserve(n_max);
-    sc.by_id.reserve(n_max);
-
-    for (size_t wi = 0; wi < words.size() && sc.node_ids.size() < n_max; ++wi) {
-        uint64_t w = words[wi];
-        while (w && sc.node_ids.size() < n_max) {
-            const uint32_t bit = static_cast<uint32_t>(std::countr_zero(w));
-            w &= w - 1ull;
-            const uint64_t slot = static_cast<uint64_t>(wi) * 64ull + bit;
-            const uintptr_t rec = sig.values_ptr + static_cast<uintptr_t>(slot * static_cast<uint64_t>(L.rec_size));
+        if (!m.rd(bits + (base / 64) * sizeof w, &w)) return false;
+        if (cap - base < 64) w &= (uint64_t{1} << (cap - base)) - 1;
+        while (w && s.nodes.size() < kMaxPageNodes) {
+            const uint64_t slot = base + std::countr_zero(w);
+            w &= w - 1;
+            const uintptr_t rec = values + static_cast<uintptr_t>(slot * static_cast<uint64_t>(L.rec_size));
             uint32_t id = 0;
             uint8_t type = 0;
             if (!m.rd(rec, &id) || !m.rd(at(rec, L.rec_type), &type)) return false;
-            const uint32_t idx = static_cast<uint32_t>(sc.node_ids.size());
-            sc.node_ids.push_back(id);
-            sc.node_recs.push_back(rec);
-            sc.by_id.emplace_back(id, idx);
-            if (type == 0) sc.roots.push_back(idx);
+            s.nodes.push_back({rec, id, type});
         }
+    }
+    const uint64_t n = std::min<uint64_t>(count, kMaxPageLinks);
+    s.links.reserve(static_cast<size_t>(n));
+    for (uint64_t i = 0; i < n; ++i) {
+        const uintptr_t lp = links + static_cast<uintptr_t>(i * static_cast<uint64_t>(L.link_stride));
+        uint32_t from = 0, to = 0;
+        if (!m.rd(at(lp, L.link_from), &from) || !m.rd(at(lp, L.link_to), &to)) return false;
+        s.links.emplace_back(from, to);
+    }
+    return true;
+}
+
+// Build from the same records we compared. True if the game would drop any nodes, roots, links or neighbours.
+inline bool inspect_and_build(const RecordsSig& sig, const PageLayout& L, const Sidecar* prev, Sidecar* out) {
+    Sidecar sc;
+    sc.entry_size = L.entry_size;
+    sc.node_ids.reserve(sig.nodes.size());
+    sc.node_recs.reserve(sig.nodes.size());
+    sc.by_id.reserve(sig.nodes.size());
+    for (const auto& node : sig.nodes) {
+        const uint32_t idx = sc.node_count();
+        sc.node_ids.push_back(node.id);
+        sc.node_recs.push_back(node.rec);
+        sc.by_id.emplace_back(node.id, idx);
+        if (node.type == 0) sc.roots.push_back(idx);
     }
     std::sort(sc.by_id.begin(), sc.by_id.end());
     sc.entry_bytes.resize(sc.node_ids.size() * static_cast<size_t>(L.entry_size));
@@ -268,17 +265,11 @@ inline bool inspect_and_build(Mem& m, uintptr_t ui_records, const PageLayout& L,
         init_entry(sc.entry_ptr(i), sc.node_ids[i], sc.node_recs[i], anim, L);
     }
 
-    // the links between two known, different nodes (the game's Init skips the others too; the first kMaxPageLinks of
-    // them), in the records' order: the page draws each one, a link the records list twice twice
-    if (sig.links_count > 0 && !sig.links_ptr) return false;
-    const uint64_t n_links = std::min<uint64_t>(sig.links_count, kMaxPageLinks);
-    sc.links.reserve(static_cast<size_t>(n_links));
+    // Draw every valid link in record order, including repeated links.
+    sc.links.reserve(sig.links.size());
     std::vector<uint64_t> pairs;  // each link's two nodes, (lower index << 32) | higher index
-    pairs.reserve(static_cast<size_t>(n_links));
-    for (uint64_t i = 0; i < n_links; ++i) {
-        const uintptr_t lp = sig.links_ptr + static_cast<uintptr_t>(i * static_cast<uint64_t>(L.link_stride));
-        uint32_t from_id = 0, to_id = 0;
-        if (!m.rd(at(lp, L.link_from), &from_id) || !m.rd(at(lp, L.link_to), &to_id)) return false;
+    pairs.reserve(sig.links.size());
+    for (const auto& [from_id, to_id] : sig.links) {
         const uint64_t a = sc.index_of(from_id), b = sc.index_of(to_id);
         if (a == kNoIdx || b == kNoIdx || a == b) continue;
         sc.links.push_back(Link{static_cast<uint32_t>(a), static_cast<uint32_t>(b)});
@@ -305,8 +296,10 @@ inline bool inspect_and_build(Mem& m, uintptr_t ui_records, const PageLayout& L,
     for (uint32_t i = 0; i < sc.node_count(); ++i) max_deg = std::max(max_deg, sc.adj_off[i + 1] - sc.adj_off[i]);
     sc.visited.assign(sc.node_ids.size(), 0);
 
-    *needs = sc.node_ids.size() > static_cast<size_t>(L.node_cap) || sc.links.size() > static_cast<size_t>(L.link_cap) ||
-             sc.roots.size() > static_cast<size_t>(L.root_cap) || max_deg > static_cast<uint64_t>(L.neighbor_cap);
+    if (sc.node_ids.size() <= static_cast<size_t>(L.node_cap) && sc.links.size() <= static_cast<size_t>(L.link_cap) &&
+        sc.roots.size() <= static_cast<size_t>(L.root_cap) && max_deg <= static_cast<uint64_t>(L.neighbor_cap))
+        return false;
+    sc.sig = sig;
     *out = std::move(sc);
     return true;
 }
@@ -833,7 +826,7 @@ public:
         uintptr_t records = 0;
         RecordsSig sig{};
         if (!m_.rd(at(state, L_.ui_records), &records) || records != sc->sig.ui_records ||
-            !read_records_sig(m_, records, L_, &sig, nullptr) || sig != sc->sig)
+            !read_records_sig(m_, records, L_, sig) || sig != sc->sig)
             return false;
         return export_canvas_nodes(m_, *sc, L_, out);
     }
@@ -846,14 +839,17 @@ public:
             reinit_.erase(state);
         }
         if (!serving() || !ui_records) return drop(state);
-        auto sc = std::make_shared<Sidecar>();
-        bool needs = false;
-        if (!inspect_and_build(m_, ui_records, L_, nullptr, sc.get(), &needs)) {
+        if (!read_records_sig(m_, ui_records, L_, scratch_)) {
             drop(state);
             return fail("reading the skill tree's records");
         }
         drop_idle(state);
-        if (!needs) return drop(state);
+        if (scratch_ == last_fit_) return drop(state);
+        auto sc = std::make_shared<Sidecar>();
+        if (!inspect_and_build(scratch_, L_, nullptr, sc.get())) {
+            last_fit_ = scratch_;
+            return drop(state);
+        }
         sc->last_update = tick_;
         store(state, std::move(sc));
     }
@@ -869,17 +865,15 @@ public:
             drop(state);
             return ops_.update(state);
         }
-        RecordsSig sig{};
-        if (!read_records_sig(m_, records, L_, &sig, nullptr)) return fail_update(state, "reading the skill tree's records");
+        auto& sig = scratch_;
+        if (!read_records_sig(m_, records, L_, sig)) return fail_update(state, "reading the skill tree's records");
         if (sc && sc->sig != sig) {
             // the records changed under an open page: rebuild, keeping what the page points at by node
             Picks picks{};
             if (!current_picks(m_, state, L_, *sc, &picks)) return fail_update(state, "reading the page's picks");
             auto rebuilt = std::make_shared<Sidecar>();
-            bool needs = false;
-            if (!inspect_and_build(m_, records, L_, sc.get(), rebuilt.get(), &needs))
-                return fail_update(state, "rebuilding the skill tree's page nodes");
-            if (!needs) {  // it fits now: the game's own page again
+            if (!inspect_and_build(sig, L_, sc.get(), rebuilt.get())) {  // it fits now: the game's own page again
+                last_fit_ = sig;
                 drop(state);
                 ops_.init(state, records);
                 if (!project_inline(m_, state, L_)) return fail_update(state, "projecting the page's nodes");
@@ -892,13 +886,12 @@ public:
             store(state, sc);
         } else if (!sc) {
             // the game's Init saw a tree that fit; one that grew past the page's caps since gets a sidecar now
-            if (sig.occupied <= static_cast<uint64_t>(L_.node_cap) && sig.links_count <= static_cast<uint64_t>(L_.link_cap))
-                return ops_.update(state);
+            if (sig == last_fit_) return ops_.update(state);
             auto built = std::make_shared<Sidecar>();
-            bool needs = false;
-            if (!inspect_and_build(m_, records, L_, nullptr, built.get(), &needs))
-                return fail_update(state, "reading the skill tree's records");
-            if (!needs) return ops_.update(state);
+            if (!inspect_and_build(sig, L_, nullptr, built.get())) {
+                last_fit_ = sig;
+                return ops_.update(state);
+            }
             Picks picks{};
             if (!read_picks(m_, state, L_, [&](uint64_t i) { return inline_id(m_, state, L_, i); }, &picks))
                 return fail_update(state, "reading the page's picks");
@@ -1063,6 +1056,7 @@ private:
     std::unordered_map<uintptr_t, std::shared_ptr<Sidecar>> map_;
     std::unordered_set<uintptr_t> reinit_;
     // UI thread only
+    RecordsSig scratch_, last_fit_;  // last_fit_ is compared only, never dereferenced
     uint64_t tick_ = 0;
     Draw draw_;
 };
