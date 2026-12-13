@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: MIT
+// Creature attack speed on kiln:speed (ActionSpeedRelay's channel, v1, required: false): message CreatureInstances (7,
+// since 0.2.0-dev.33). The authority sends the attack instances it plays at a rate (entity, sequence id, trigger time:
+// the sequence runtime id the game replicates, and the rate), never its local serials or incarnations:
+//  - a snapshot (every instance now) to each client when its Kiln handshake is done (a client still on its loading screen
+//    keeps it: the instances match nothing until the creature's replica plays them) and every 50 steps while any exist;
+//  - in between, the changes of each step (an instance at rate 1 is one that ended), numbered 1, 2, 3 ... in a session: a
+//    client applies a change message only right after the one before it, and otherwise waits for the next snapshot. A
+//    snapshot carries the number of the last change it includes (it takes no number of its own), so a snapshot sent to
+//    one joining client leaves the others' numbering whole; a client applies a snapshot that is not older than what it
+//    has.
+// Every message carries the server world session; a client that sees another session, or leaves its server, drops what
+// it kept. A client keeps an ended instance a few seconds (its own playback is behind the server's), then drops it.
+// A host shares its authority's instances with its own client world here once (in process) and ignores its own copies.
+// A client of an older Kiln drops message 7 and plays creatures at the game's timing; the server's hits stay the
+// server's (presentation never decides a hit).
+namespace Kiln;
+
+internal static unsafe class CreatureAttackSpeedRelay
+{
+    public const ushort MsgCreatures = 7;
+    internal const int MaxRows = CreatureSpeedNative.MaxInstances;
+    internal const long LingerMs = 3000;   // a client keeps an ended instance this long
+    internal const ulong SnapshotEvery = 50;
+
+    internal readonly record struct Row(uint Entity, uint Sequence, long Trigger, float Rate);
+    internal sealed record CreatureMsg(byte Version, uint Session, uint Seq, bool Snapshot, Row[] Rows);
+
+    private static readonly object Lock = new();
+    private static readonly uint Salt = (uint)Random.Shared.Next();
+    // server side: what the clients were told last, and the numbering
+    private static Dictionary<(uint, uint, long), float> _sent = new();
+    private static uint _seq;
+    private static long _sentSession = -1;
+    // a client (or a host's own client world): the instances it may play, with the time an ended one ended
+    private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt)> Kept = new();
+    private static uint _session, _lastSeq;
+    private static bool _haveSession, _gap, _dirty;
+    private static long _received, _sentCount;
+
+    // ---- seams (tests) ----
+    internal static Func<long> Now = static () => Environment.TickCount64;
+    internal static Func<bool> IsOwnCopy = static () =>
+    {
+        try
+        {
+            return ActionSpeedState.IsHosting();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    };
+    internal static Func<bool> IsServerSide = static () =>
+    {
+        try
+        {
+            return !ActionSpeedState.IsJoinedClient();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    };
+    internal static Func<CreatureMsg, int>? SendToAllHook;  // tests: what the server broadcasts
+
+    public static long Received => Interlocked.Read(ref _received);
+    public static long Sent => Interlocked.Read(ref _sentCount);
+
+    /// <summary>The session id on the wire: the server world session of this process, salted per process (a restarted
+    /// server's first session is not the last one's).</summary>
+    internal static uint WireSession() => (uint)CreatureAttackSpeedState.Session() ^ Salt;
+
+    // ---- the wire ----
+
+    internal static void Encode(NetWriter w, CreatureMsg m)
+    {
+        w.Byte(m.Version).UInt32(m.Session).UInt32(m.Seq).Byte(m.Snapshot ? (byte)0 : (byte)1);
+        w.UInt16((ushort)m.Rows.Length);
+        foreach (var r in m.Rows) w.UInt32(r.Entity).UInt32(r.Sequence).Int64(r.Trigger).Single(r.Rate);
+    }
+
+    internal static CreatureMsg Decode(ref NetReader r)
+    {
+        var version = r.Byte();
+        if (version != ActionSpeedRelay.WireVersion)
+            throw new NetFormatException($"{ActionSpeedRelay.ChannelName}: creature instances version {version}, this Kiln reads {ActionSpeedRelay.WireVersion}");
+        var session = r.UInt32();
+        var seq = r.UInt32();
+        var kind = r.Byte();
+        if (kind > 1) throw new NetFormatException($"{ActionSpeedRelay.ChannelName}: creature instances kind {kind}");
+        int n = r.UInt16();
+        if (n > MaxRows) throw new NetFormatException($"{ActionSpeedRelay.ChannelName}: {n} creature instances (at most {MaxRows})");
+        var rows = new Row[n];
+        for (var i = 0; i < n; i++) rows[i] = new Row(r.UInt32(), r.UInt32(), r.Int64(), r.Single());
+        return new CreatureMsg(version, session, seq, kind == 0, rows);
+    }
+
+    // ---- server side (tick thread) ----
+
+    /// <summary>The authority's instances now (kiln.combat.speed's creature_instances).</summary>
+    internal static Func<Row[]> Poll = static () =>
+    {
+        var m = CreatureSpeedNative.M;
+        if (m == null || m->CreatureInstances == null) return [];
+        uint n = 0;
+        if (m->CreatureInstances(null, 0, &n) != CreatureSpeedNative.Ok || n == 0) return [];
+        var buf = new CreatureSpeedNative.Instance[Math.Min(n, (uint)MaxRows)];
+        fixed (CreatureSpeedNative.Instance* p = buf)
+            if (m->CreatureInstances(p, (uint)buf.Length, &n) != CreatureSpeedNative.Ok) return [];
+        return buf.Take((int)Math.Min(n, (uint)buf.Length)).Select(i => new Row(i.Entity, i.Sequence, i.TriggerTime, i.Rate)).ToArray();
+    };
+
+    /// <summary>Every step (ActionSpeedRelay's sweep): on the server side the changes go out and, every 50 steps while any
+    /// exist, a snapshot; a host's own client world gets its authority's instances; a client drops instances that ended
+    /// a while ago.</summary>
+    internal static void Tick(ulong step)
+    {
+        if (IsServerSide())
+        {
+            ServerTick(step);
+            if (IsOwnCopy()) Expire();  // a host's client world
+        }
+        else
+        {
+            Expire();
+        }
+    }
+
+    private static void ServerTick(ulong step)
+    {
+        var rated = CreatureAttackSpeedState.Applied.Count > 0;
+        lock (Lock)
+            if (_sent.Count == 0 && !rated) return;
+        var now = Poll();
+        CreatureMsg? changes = null, snapshot = null;
+        lock (Lock)
+        {
+            var session = CreatureAttackSpeedState.Session();
+            if (session != _sentSession)
+            {
+                _sentSession = session;
+                _sent = new Dictionary<(uint, uint, long), float>();
+                _seq = 0;
+            }
+            var next = new Dictionary<(uint, uint, long), float>();
+            foreach (var r in now) next[(r.Entity, r.Sequence, r.Trigger)] = r.Rate;
+            var diff = new List<Row>();
+            foreach (var (k, rate) in next)
+                if (!_sent.TryGetValue(k, out var was) || was != rate) diff.Add(new Row(k.Item1, k.Item2, k.Item3, rate));
+            foreach (var k in _sent.Keys)
+                if (!next.ContainsKey(k)) diff.Add(new Row(k.Item1, k.Item2, k.Item3, 1.0f));  // ended
+            var hadAny = _sent.Count > 0;
+            _sent = next;
+            if (diff.Count > 0) changes = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), ++_seq, false, diff.Take(MaxRows).ToArray());
+            if (step % SnapshotEvery == 17 && (next.Count > 0 || hadAny))
+                snapshot = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(next));
+        }
+        // a host: its own client world plays the authority's instances, kept a while after they end (once, in process)
+        if (IsOwnCopy())
+        {
+            if (changes is not null) Apply(changes, own: true);
+            if (snapshot is not null) Apply(snapshot, own: true);
+        }
+        if (changes is not null) Broadcast(changes);
+        if (snapshot is not null) Broadcast(snapshot);
+    }
+
+    private static Row[] Snapshot(Dictionary<(uint, uint, long), float> list) =>
+        list.OrderBy(kv => kv.Key.Item1).ThenBy(kv => kv.Key.Item2).ThenBy(kv => kv.Key.Item3).Take(MaxRows)
+            .Select(kv => new Row(kv.Key.Item1, kv.Key.Item2, kv.Key.Item3, kv.Value)).ToArray();
+
+    private static void Broadcast(CreatureMsg m)
+    {
+        try
+        {
+            if (SendToAllHook is { } hook)
+            {
+                Interlocked.Add(ref _sentCount, hook(m));
+                return;
+            }
+            if (ActionSpeedRelay.Channel is { } ch) Interlocked.Add(ref _sentCount, ch.SendToAll(m));
+        }
+        catch (Exception e)
+        {
+            SpeedLog.Warn($"sending creature attack instances failed: {e.Message}");
+        }
+    }
+
+    /// <summary>A client's handshake is done: it gets every instance now (a snapshot, also an empty one: a new join knows
+    /// the session).</summary>
+    internal static CreatureMsg? InitialFor()
+    {
+        lock (Lock)
+        {
+            if (_sent.Count == 0 && _seq == 0) return null;
+            return new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(_sent));
+        }
+    }
+
+    /// <summary>The server world stopped: the next session numbers anew, and a host's own client world forgets.</summary>
+    internal static void ServerReset()
+    {
+        lock (Lock)
+        {
+            _sent = new Dictionary<(uint, uint, long), float>();
+            _seq = 0;
+            _sentSession = -1;
+        }
+        if (IsOwnCopy()) ClearRemote();
+    }
+
+    // ---- client side (main thread) ----
+
+    internal static void OnMessage(CreatureMsg m)
+    {
+        Interlocked.Increment(ref _received);
+        if (IsOwnCopy()) return;  // a host plays its authority's instances already
+        Apply(m, own: false);
+    }
+
+    private static void Apply(CreatureMsg m, bool own)
+    {
+        var now = Now();
+        lock (Lock)
+        {
+            if (!_haveSession || m.Session != _session)
+            {
+                // another server world (or the first message): nothing kept belongs to it
+                Kept.Clear();
+                _session = m.Session;
+                _haveSession = true;
+                _lastSeq = 0;
+                _gap = false;
+                _dirty = true;
+            }
+            if (m.Snapshot)
+            {
+                if (m.Seq < _lastSeq) return;  // older than what was applied
+                var present = new HashSet<(uint, uint, long)>();
+                foreach (var r in m.Rows)
+                {
+                    if (!Playable(r)) continue;
+                    var k = (r.Entity, r.Sequence, r.Trigger);
+                    present.Add(k);
+                    Kept[k] = (r.Rate, 0);
+                }
+                foreach (var (k, v) in Kept.ToList())
+                    if (!present.Contains(k) && v.EndedAt == 0) Kept[k] = (v.Rate, now);
+                _lastSeq = m.Seq;
+                _gap = false;
+                _dirty = true;
+            }
+            else
+            {
+                if (_gap || m.Seq != _lastSeq + 1)
+                {
+                    // a change message out of order (or after a missed one): wait for the next snapshot
+                    if (m.Seq > _lastSeq) _gap = true;
+                    return;
+                }
+                foreach (var r in m.Rows)
+                {
+                    if (r.Entity == 0 || r.Sequence == 0) continue;
+                    var k = (r.Entity, r.Sequence, r.Trigger);
+                    if (r.Rate == 1.0f || !Playable(r))
+                    {
+                        if (Kept.TryGetValue(k, out var v) && v.EndedAt == 0) Kept[k] = (v.Rate, now);
+                    }
+                    else
+                    {
+                        Kept[k] = (r.Rate, 0);
+                    }
+                }
+                _lastSeq = m.Seq;
+                _dirty = true;
+            }
+        }
+        _ = own;
+        PushIfDirty();
+    }
+
+    private static bool Playable(Row r) =>
+        r.Entity != 0 && r.Sequence != 0 && float.IsFinite(r.Rate) && r.Rate > 0 && r.Rate != 1.0f;
+
+    /// <summary>Drops instances that ended more than <see cref="LingerMs"/> ago.</summary>
+    internal static void Expire()
+    {
+        var now = Now();
+        lock (Lock)
+            foreach (var (k, v) in Kept.ToList())
+                if (v.EndedAt != 0 && now - v.EndedAt > LingerMs)
+                {
+                    Kept.Remove(k);
+                    _dirty = true;
+                }
+        PushIfDirty();
+    }
+
+    private static void PushIfDirty()
+    {
+        CreatureSpeedNative.Instance[] list;
+        lock (Lock)
+        {
+            if (!_dirty) return;
+            _dirty = false;
+            list = Kept.OrderBy(kv => kv.Key.Entity).Take(MaxRows).Select(kv => new CreatureSpeedNative.Instance
+            {
+                Entity = kv.Key.Entity, Sequence = kv.Key.Sequence, TriggerTime = kv.Key.Trigger, Rate = kv.Value.Rate,
+            }).ToArray();
+        }
+        var m = CreatureSpeedNative.M;
+        if (m == null || m->SetRemoteCreatureInstances == null) return;
+        fixed (CreatureSpeedNative.Instance* p = list) m->SetRemoteCreatureInstances(p, (uint)list.Length);
+    }
+
+    /// <summary>A client left its server (or a host's world stopped): everything kept goes.</summary>
+    internal static void ClearRemote()
+    {
+        lock (Lock)
+        {
+            Kept.Clear();
+            _haveSession = false;
+            _lastSeq = 0;
+            _gap = false;
+            _dirty = true;
+        }
+        PushIfDirty();
+    }
+
+    /// <summary>What this process may play now (tests, the status).</summary>
+    internal static IReadOnlyDictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt)> Playing
+    {
+        get
+        {
+            lock (Lock) return new Dictionary<(uint, uint, long), (float, long)>(Kept);
+        }
+    }
+
+    /// <summary>Tests: forget everything.</summary>
+    internal static void Reset()
+    {
+        lock (Lock)
+        {
+            _sent = new Dictionary<(uint, uint, long), float>();
+            _seq = 0;
+            _sentSession = -1;
+            Kept.Clear();
+            _session = _lastSeq = 0;
+            _haveSession = _gap = _dirty = false;
+        }
+    }
+
+    /// <summary>Tests: the client's handling of a received message.</summary>
+    internal static void Receive(CreatureMsg m) => OnMessage(m);
+}

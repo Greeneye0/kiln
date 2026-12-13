@@ -1,0 +1,711 @@
+// SPDX-License-Identifier: MIT
+// Kiln.CreatureAttackSpeed (kiln.combat.speed's creature members, since 0.2.0-dev.33) on a fake table: the mirror of the
+// header, each mod's value and their product, bodies (the lifetime ledger's incarnation), unload, refused values, missing
+// parts, worlds, the capability rows, and the kiln:speed CreatureInstances relay (snapshot, ordered changes, sessions, a
+// host's own copy, menu -> host A -> menu -> join -> host B -> A in one process).
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+/// <summary>kiln.combat.speed as a fake: the players' eleven members (only get_status, with no player part) and the
+/// creature members after them, answering as action_speed.cpp does.</summary>
+internal static unsafe class CreatureSpeedFake
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table
+    {
+        public SpeedNative.Table Players;
+        public CreatureSpeedNative.Members Creatures;
+    }
+
+    public static uint Parts;
+    public static string Detail = "";
+    public static readonly Dictionary<uint, uint> Bodies = new();  // entity -> the ledger's incarnation now
+    public static int IncarnationRc;                                // != 0: the ledger answers this (busy 103, unavailable 3)
+    public static int SetRc;                                        // != 0: set_creature_rates refuses with this
+    public static readonly List<(uint Entity, uint Incarnation, float Rate)[]> Pushed = [];
+    public static CreatureSpeedNative.Instance[] Instances = [];
+    public static readonly List<(uint Entity, uint Sequence, long Trigger, float Rate)[]> Remote = [];
+
+    public static void Reset()
+    {
+        Parts = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger;
+        Detail = "";
+        Bodies.Clear();
+        IncarnationRc = 0;
+        SetRc = 0;
+        Pushed.Clear();
+        Instances = [];
+        Remote.Clear();
+    }
+
+    /// <summary>The last table pushed, or none.</summary>
+    public static (uint Entity, uint Incarnation, float Rate)[] Last => Pushed.Count == 0 ? [] : Pushed[^1];
+
+    /// <summary>The fake table, as the wrapper's pointer type (its header's size covers the creature members or not).</summary>
+    public static SpeedNative.Table* Make(bool creatures = true)
+    {
+        var t = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));  // left allocated: a wrapper may keep the pointer
+        t->Players.Header = new ServiceHeader { Size = creatures ? (uint)sizeof(Table) : (uint)sizeof(SpeedNative.Table), Version = 1 };
+        t->Players.GetStatus = &PlayerStatus;
+        if (creatures)
+        {
+            t->Creatures.SetCreatureRates = &SetCreatureRates;
+            t->Creatures.CreatureIncarnation = &CreatureIncarnation;
+            t->Creatures.CreatureInstances = &CreatureInstances;
+            t->Creatures.SetRemoteCreatureInstances = &SetRemote;
+            t->Creatures.CreatureStatus = &Status;
+        }
+        return (SpeedNative.Table*)t;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayerStatus(SpeedNative.Status* s)
+    {
+        s->Parts = 0;  // no player part: the players' rows are not what these tests read
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetCreatureRates(CreatureSpeedNative.Rate* rows, uint count)
+    {
+        if (count > CreatureSpeedNative.MaxRows || (count > 0 && rows == null)) return CreatureSpeedNative.ErrInvalidArgument;
+        if (SetRc != 0) return SetRc;
+        var list = new (uint, uint, float)[count];
+        var seen = new HashSet<uint>();
+        for (var i = 0; i < count; i++)
+        {
+            var r = rows[i];
+            // what native refuses: no entity, a player, no body, bad arithmetic, two rows of one creature
+            if (r.Entity == 0 || r.Entity <= 1023 || r.Incarnation == 0 || !float.IsFinite(r.Value) || r.Value <= 0 || !seen.Add(r.Entity))
+                return CreatureSpeedNative.ErrInvalidArgument;
+            list[i] = (r.Entity, r.Incarnation, r.Value);
+        }
+        if ((Parts & CreatureSpeedNative.Authority) == 0 && count > 0) return CreatureSpeedNative.ErrUnavailable;
+        Pushed.Add(list);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CreatureIncarnation(uint entity, uint* incarnation)
+    {
+        if (incarnation == null) return CreatureSpeedNative.ErrInvalidArgument;
+        *incarnation = 0;
+        if (entity == 0 || entity <= 1023) return CreatureSpeedNative.ErrInvalidArgument;
+        if (IncarnationRc != 0) return IncarnationRc;
+        if (!Bodies.TryGetValue(entity, out var inc)) return CreatureSpeedNative.ErrNotFound;
+        *incarnation = inc;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CreatureInstances(CreatureSpeedNative.Instance* out_, uint capacity, uint* count)
+    {
+        if (count == null || (capacity > 0 && out_ == null)) return CreatureSpeedNative.ErrInvalidArgument;
+        *count = (uint)Instances.Length;
+        for (var i = 0; i < capacity && i < Instances.Length; i++) out_[i] = Instances[i];
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetRemote(CreatureSpeedNative.Instance* rows, uint count)
+    {
+        if ((count > 0 && rows == null) || count > CreatureSpeedNative.MaxInstances) return CreatureSpeedNative.ErrInvalidArgument;
+        if ((Parts & CreatureSpeedNative.Presentation) == 0) return CreatureSpeedNative.ErrUnavailable;
+        var list = new (uint, uint, long, float)[count];
+        for (var i = 0; i < count; i++) list[i] = (rows[i].Entity, rows[i].Sequence, rows[i].TriggerTime, rows[i].Rate);
+        Remote.Add(list);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Status(CreatureSpeedNative.Status* s)
+    {
+        if (s == null || s->Size < (uint)sizeof(CreatureSpeedNative.Status)) return CreatureSpeedNative.ErrInvalidArgument;
+        s->Parts = Parts;
+        s->Rows = (uint)Last.Length;
+        var text = System.Text.Encoding.UTF8.GetBytes(Detail);
+        for (var i = 0; i < text.Length && i < 255; i++) s->Detail[i] = text[i];
+        return 0;
+    }
+}
+
+/// <summary>The managed mirrors of kiln_action_speed.h's creature structs and members (sizes and offsets the header's
+/// static_asserts pin).</summary>
+public sealed unsafe class CreatureSpeedLayoutTests
+{
+    [Fact]
+    public void The_mirrors_match_the_header()
+    {
+        Assert.Equal(16, sizeof(CreatureSpeedNative.Rate));
+        Assert.Equal(24, sizeof(CreatureSpeedNative.Instance));
+        var i = new CreatureSpeedNative.Instance();
+        Assert.Equal(8, (int)((byte*)&i.TriggerTime - (byte*)&i));
+        Assert.Equal(16, (int)((byte*)&i.Rate - (byte*)&i));
+        Assert.Equal(344, sizeof(CreatureSpeedNative.Status));
+        var s = new CreatureSpeedNative.Status();
+        Assert.Equal(32, (int)((byte*)&s.AuthorityScaled - (byte*)&s));
+        Assert.Equal(88, (int)((byte*)s.Detail - (byte*)&s));
+        Assert.Equal(5 * sizeof(nint), sizeof(CreatureSpeedNative.Members));
+        // the creature members start right after the players' eleven: SpeedNative.Table keeps its shipped size
+        Assert.Equal(sizeof(ServiceHeader) + CreatureSpeedNative.PlayerMembers * sizeof(nint), sizeof(SpeedNative.Table));
+        var t = new CreatureSpeedFake.Table();
+        Assert.Equal(sizeof(SpeedNative.Table), (int)((byte*)&t.Creatures - (byte*)&t));
+        Assert.Equal((1u, 2u, 4u), (CreatureSpeedNative.Authority, CreatureSpeedNative.Presentation, CreatureSpeedNative.Ledger));
+        Assert.Equal((1024, 4096), (CreatureSpeedNative.MaxRows, CreatureSpeedNative.MaxInstances));
+    }
+
+    [Fact]
+    public void The_public_surface_has_a_display_name_and_its_capabilities()
+    {
+        Assert.Equal("Creature attack speed", CreatureAttackSpeed.DisplayName);
+        Assert.Equal("combat.creature_speed", CreatureAttackSpeedState.Capability);
+        Assert.Equal("combat.creature_speed.client", CreatureAttackSpeedState.ClientCapability);
+        Assert.True(Capabilities.ValidName(CreatureAttackSpeedState.Capability));
+        Assert.True(Capabilities.ValidName(CreatureAttackSpeedState.ClientCapability));
+        var set = typeof(CreatureAttackSpeed).GetMethod(nameof(CreatureAttackSpeed.Set))!;
+        Assert.Contains(set.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false).Cast<RequiresCapabilityAttribute>(),
+            a => a.Name == "combat.creature_speed");
+    }
+}
+
+/// <summary>The values, their product and their lifetime, on a server (or a host's server world).</summary>
+public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
+{
+    private const uint Wolf = 5000, Troll = 0x80000005;  // creature ids: above the players' 1..1023
+    private readonly ModContext _other;
+    private bool _joined;
+    private long _session = 1;
+
+    public CreatureSpeedStateTests()
+    {
+        CreatureSpeedFake.Reset();
+        CreatureSpeedFake.Bodies[Wolf] = 3;
+        CreatureSpeedFake.Bodies[Troll] = 9;
+        Serve("kiln.combat.speed", CreatureSpeedFake.Make(), typeof(SpeedNative), "_t");
+        CreatureAttackSpeedState.Reset();
+        Swap(typeof(CreatureAttackSpeedState), nameof(CreatureAttackSpeedState.Session), (Func<long>)(() => _session));
+        Swap(typeof(CreatureAttackSpeedState), nameof(CreatureAttackSpeedState.IsJoinedClient), (Func<bool>)(() => _joined));
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.IsServerSide), (Func<bool>)(() => !_joined));
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.IsOwnCopy), (Func<bool>)(() => false));
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.SendToAllHook), (Func<CreatureAttackSpeedRelay.CreatureMsg, int>)(_ => 0));
+        _other = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", "."), 78, ".");
+    }
+
+    public override void Dispose()
+    {
+        CreatureAttackSpeedState.Reset();
+        base.Dispose();
+    }
+
+    private void As(ModContext mod) => HostAccess.Current = mod;
+    private static EntityRef C(uint id) => new(new EntityId(id), 0);
+
+    [Fact]
+    public void Two_mods_values_multiply_and_each_replaces_only_its_own()
+    {
+        Assert.True(CreatureAttackSpeed.Available);
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        As(_other);
+        CreatureAttackSpeed.Set(C(Wolf), 1.5);
+        Assert.Equal(3.0, CreatureAttackSpeed.Get(C(Wolf)), 6);
+        Assert.Equal([(Wolf, 3u, 3.0f)], CreatureSpeedFake.Last);
+
+        As(Mod);
+        CreatureAttackSpeed.Set(C(Wolf), 4.0);  // replaces this mod's 2.0
+        Assert.Equal(6.0, CreatureAttackSpeed.Get(C(Wolf)), 6);
+        Assert.Equal([(Wolf, 3u, 6.0f)], CreatureSpeedFake.Last);
+
+        CreatureAttackSpeed.Clear(C(Wolf));      // this mod's only
+        Assert.Equal(1.5, CreatureAttackSpeed.Get(C(Wolf)), 6);
+        Assert.Equal([(Wolf, 3u, 1.5f)], CreatureSpeedFake.Last);
+        CreatureAttackSpeed.Clear(C(Troll));     // nothing to clear: fine, nothing pushed
+        Assert.Equal(4, CreatureSpeedFake.Pushed.Count);  // 2.0, then 3.0, 6.0, 1.5: none for the troll
+    }
+
+    [Fact]
+    public void Values_that_multiply_to_one_leave_no_row_and_the_arithmetic_saturates()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        As(_other);
+        CreatureAttackSpeed.Set(C(Wolf), 0.5);
+        Assert.Empty(CreatureSpeedFake.Last);  // 2.0 x 0.5: the game's timing, no row
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+
+        CreatureAttackSpeed.Set(C(Troll), 1e5);
+        As(Mod);
+        CreatureAttackSpeed.Set(C(Troll), 1e5);
+        Assert.Equal(CreatureSpeedNative.RateCeil, CreatureAttackSpeed.Get(C(Troll)));
+        Assert.Equal([(Troll, 9u, 1e6f)], CreatureSpeedFake.Last);
+        CreatureAttackSpeed.Set(C(Troll), 1e-5);
+        As(_other);
+        CreatureAttackSpeed.Set(C(Troll), 1e-5);
+        Assert.Equal(CreatureSpeedNative.RateFloor, CreatureAttackSpeed.Get(C(Troll)));
+        Assert.All(CreatureSpeedFake.Last, r => Assert.True(float.IsFinite(r.Rate) && r.Rate > 0));
+    }
+
+    [Fact]
+    public void A_mod_that_unloads_takes_its_values_along()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        As(_other);
+        CreatureAttackSpeed.Set(C(Wolf), 3.0);
+        CreatureAttackSpeed.Set(C(Troll), 0.25);
+        _other.Retire();
+        Assert.Equal([(Wolf, 3u, 2.0f)], CreatureSpeedFake.Last);
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Troll)));
+        Mod.Retire();
+        Assert.Empty(CreatureSpeedFake.Last);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-1.0)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-0.0)]
+    public void A_bad_multiplier_is_refused_and_changes_nothing(double bad)
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        var pushes = CreatureSpeedFake.Pushed.Count;
+        Assert.Throws<ArgumentOutOfRangeException>(() => CreatureAttackSpeed.Set(C(Wolf), bad));
+        Assert.Equal(pushes, CreatureSpeedFake.Pushed.Count);
+        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));
+    }
+
+    [Fact]
+    public void Players_and_no_creature_are_refused_and_read_one()
+    {
+        Assert.Throws<ArgumentException>(() => CreatureAttackSpeed.Set(EntityRef.None, 2.0));
+        Assert.Throws<ArgumentException>(() => CreatureAttackSpeed.Set(C(1), 2.0));     // a player: ActionSpeed's
+        Assert.Throws<ArgumentException>(() => CreatureAttackSpeed.Set(C(1023), 2.0));
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(1)));
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(EntityRef.None));
+        CreatureAttackSpeed.Clear(C(1));  // nothing: fine
+        Assert.Empty(CreatureSpeedFake.Pushed);
+    }
+
+    [Fact]
+    public void A_value_belongs_to_the_body_and_an_id_reused_by_another_body_has_none()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        Assert.Equal([(Wolf, 3u, 2.0f)], CreatureSpeedFake.Last);
+        CreatureSpeedFake.Bodies[Wolf] = 4;  // the wolf died; its id came back for another creature
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+        Step(7);                             // the body check (every 30 steps, at 7)
+        Assert.Empty(CreatureSpeedFake.Last);
+        Assert.Empty(CreatureAttackSpeedState.Applied);
+        CreatureAttackSpeed.Set(C(Wolf), 0.5);  // the new body's own value
+        Assert.Equal([(Wolf, 4u, 0.5f)], CreatureSpeedFake.Last);
+
+        CreatureSpeedFake.Bodies.Remove(Wolf);  // gone
+        Step(30);
+        Assert.Empty(CreatureSpeedFake.Last);
+    }
+
+    [Fact]
+    public void An_id_the_ledger_does_not_know_is_ignored_and_a_busy_ledger_throws()
+    {
+        CreatureAttackSpeed.Set(C(777777), 2.0);  // no body: ignored, no throw
+        Assert.Empty(CreatureSpeedFake.Pushed);
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(777777)));
+
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        CreatureSpeedFake.IncarnationRc = CreatureSpeedNative.ErrBusy;
+        var e = Assert.Throws<KilnUnavailableException>(() => CreatureAttackSpeed.Set(C(Troll), 2.0));
+        Assert.Contains("combat.creature_speed", e.Message);
+        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));  // busy: the values kept read as they are
+        CreatureSpeedFake.IncarnationRc = 0;
+        CreatureAttackSpeed.Set(C(Troll), 2.0);
+        Assert.Equal(2, CreatureSpeedFake.Last.Length);
+    }
+
+    [Fact]
+    public void A_joined_client_cannot_set_and_reads_one()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        _joined = true;
+        Assert.False(CreatureAttackSpeed.Available);
+        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Clear(C(Wolf)));
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+        Assert.StartsWith("a joined client", CreatureAttackSpeed.Reason);
+    }
+
+    [Fact]
+    public void Off_the_tick_thread_is_refused()
+    {
+        Backend.TickThread = false;
+        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+        Assert.Empty(CreatureSpeedFake.Pushed);
+    }
+
+    [Fact]
+    public void Without_the_authority_part_or_a_server_world_a_set_throws_naming_the_row()
+    {
+        CreatureSpeedFake.Parts = CreatureSpeedNative.Presentation;
+        CreatureSpeedFake.Detail = "kiln.creatures: no arsenals (older kiln-creatures.dll)";
+        Assert.False(CreatureAttackSpeed.Available);
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+        Assert.Contains("kiln.creatures", CreatureAttackSpeed.Reason);
+
+        CreatureSpeedFake.Parts = CreatureSpeedNative.Authority;  // no server world: the ledger has nothing
+        CreatureSpeedFake.Detail = "";
+        CreatureSpeedFake.IncarnationRc = CreatureSpeedNative.ErrUnavailable;
+        Assert.True(CreatureAttackSpeed.Available);
+        var e = AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+        Assert.Contains("no server world", e.Message);
+        Assert.Contains("no server world", CreatureAttackSpeed.Reason);
+        Assert.Empty(CreatureSpeedFake.Pushed);
+    }
+
+    [Fact]
+    public void An_older_kiln_combat_without_the_members_is_a_missing_dependency()
+    {
+        Serve("kiln.combat.speed", CreatureSpeedFake.Make(creatures: false), typeof(SpeedNative), "_t");
+        Assert.False(CreatureAttackSpeed.Available);
+        Assert.False(CreatureAttackSpeed.PresentationAvailable);
+        Assert.Contains("update Kiln", CreatureAttackSpeed.Reason);
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+        CreatureAttackSpeed.Clear(C(Wolf));  // nothing to clear
+
+        Serve("kiln.combat.speed", (SpeedNative.Table*)null, typeof(SpeedNative), "_t");
+        Backend.Tables.Remove("kiln.combat.speed");
+        Assert.False(CreatureAttackSpeed.Available);
+        Assert.Contains("not loaded", CreatureAttackSpeed.Reason);
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+    }
+
+    [Fact]
+    public void A_refused_table_is_pushed_again_at_the_next_check()
+    {
+        CreatureSpeedFake.SetRc = CreatureSpeedNative.ErrUnavailable;
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);  // kept; the native refusal is logged once
+        Assert.Empty(CreatureSpeedFake.Pushed);
+        Assert.Empty(CreatureAttackSpeedState.Applied);
+        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));
+        CreatureSpeedFake.SetRc = 0;
+        Step(7);
+        Assert.Equal([(Wolf, 3u, 2.0f)], CreatureSpeedFake.Last);
+    }
+
+    [Fact]
+    public void Another_server_world_starts_without_the_last_ones_values()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        As(_other);
+        CreatureAttackSpeed.Set(C(Troll), 3.0);
+        _session = 2;            // the world stopped unseen and another one booted: the same ids and incarnations come back
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));  // at once, before Kiln's tick drops them
+        Step(1);
+        Assert.Empty(CreatureSpeedFake.Last);
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Troll)));
+
+        CreatureAttackSpeed.Set(C(Troll), 3.0);
+        _session = 3;
+        As(Mod);
+        CreatureAttackSpeed.Set(C(Wolf), 0.5);  // a set in the new session drops the old session's values first
+        Assert.Equal([(Wolf, 3u, 0.5f)], CreatureSpeedFake.Last);
+    }
+
+    [Fact]
+    public void The_world_stopping_clears_every_value()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        As(_other);
+        CreatureAttackSpeed.Set(C(Troll), 3.0);
+        Events.Post(new ServerStoppingEvent(0, "test"));
+        Assert.Empty(CreatureSpeedFake.Last);
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+    }
+
+    [Fact]
+    public void The_capability_rows_follow_the_parts_and_the_side()
+    {
+        CreatureSpeedCaps.Rows.Ensure();
+        CreatureSpeedCaps.Rows.Refresh();
+        Assert.True(Capabilities.Is("combat.creature_speed"));
+        // a dedicated server (the tests' side) shows nothing
+        Assert.Equal(CapabilityReason.WrongSide, Capabilities.Get("combat.creature_speed.client").Reason);
+
+        CreatureSpeedFake.Parts = CreatureSpeedNative.Authority;  // no server world
+        CreatureSpeedCaps.Rows.Refresh();
+        Assert.Equal((CapabilityState.Pending, CapabilityReason.Session),
+            (Capabilities.Get("combat.creature_speed").State, Capabilities.Get("combat.creature_speed").Reason));
+
+        CreatureSpeedFake.Parts = 0;
+        CreatureSpeedFake.Detail = "the sequence site is missing";
+        CreatureSpeedCaps.Rows.Refresh();
+        Assert.Equal(CapabilityReason.Faulted, Capabilities.Get("combat.creature_speed").Reason);
+        Assert.Contains("the sequence site is missing", Capabilities.Why("combat.creature_speed"));
+
+        CreatureSpeedFake.Parts = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger;
+        _joined = true;
+        CreatureSpeedCaps.Rows.Refresh();
+        Assert.Equal(CapabilityReason.WrongSide, Capabilities.Get("combat.creature_speed").Reason);
+    }
+}
+
+/// <summary>The kiln:speed CreatureInstances message: the wire, a server's changes and snapshots, a client's ordering,
+/// sessions and linger, a host's own copy.</summary>
+public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
+{
+    private const uint Wolf = 5000, Bat = 1024, Seq1 = 0x9E3779B9, Seq2 = 0x12345678;
+    private bool _joined, _hosting;
+    private long _session = 1, _now = 100_000;
+    private readonly List<CreatureAttackSpeedRelay.CreatureMsg> _sent = [];
+
+    public CreatureSpeedRelayTests()
+    {
+        CreatureSpeedFake.Reset();
+        CreatureSpeedFake.Parts |= CreatureSpeedNative.Presentation;
+        CreatureSpeedFake.Bodies[Wolf] = 3;
+        CreatureSpeedFake.Bodies[Bat] = 1;
+        Serve("kiln.combat.speed", CreatureSpeedFake.Make(), typeof(SpeedNative), "_t");
+        CreatureAttackSpeedState.Reset();
+        Swap(typeof(CreatureAttackSpeedState), nameof(CreatureAttackSpeedState.Session), (Func<long>)(() => _session));
+        Swap(typeof(CreatureAttackSpeedState), nameof(CreatureAttackSpeedState.IsJoinedClient), (Func<bool>)(() => _joined));
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.IsServerSide), (Func<bool>)(() => !_joined));
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.IsOwnCopy), (Func<bool>)(() => _hosting));
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.Now), (Func<long>)(() => _now));
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.SendToAllHook),
+            (Func<CreatureAttackSpeedRelay.CreatureMsg, int>)(m =>
+            {
+                _sent.Add(m);
+                return 1;
+            }));
+    }
+
+    public override void Dispose()
+    {
+        CreatureAttackSpeedState.Reset();
+        base.Dispose();
+    }
+
+    private static EntityRef C(uint id) => new(new EntityId(id), 0);
+    private static CreatureSpeedNative.Instance I(uint e, uint s, long t, float r) => new() { Entity = e, Sequence = s, TriggerTime = t, Rate = r };
+    private static CreatureAttackSpeedRelay.CreatureMsg Msg(uint session, uint seq, bool snapshot, params CreatureAttackSpeedRelay.Row[] rows) =>
+        new(ActionSpeedRelay.WireVersion, session, seq, snapshot, rows);
+    private static CreatureAttackSpeedRelay.Row R(uint e, uint s, long t, float r) => new(e, s, t, r);
+
+    private static (uint, uint, long, float)[] LastRemote => CreatureSpeedFake.Remote.Count == 0 ? [] : CreatureSpeedFake.Remote[^1];
+
+    [Fact]
+    public void The_message_round_trips_and_bad_input_is_refused()
+    {
+        var m = Msg(0xA1B2C3D4, 42, false, R(Wolf, Seq1, 123456789012, 0.5f), R(Bat, Seq2, -5, 1.0f));
+        var w = new NetWriter();
+        CreatureAttackSpeedRelay.Encode(w, m);
+        var bytes = w.WrittenSpan.ToArray();
+        Assert.Equal(1 + 4 + 4 + 1 + 2 + 2 * 20, bytes.Length);
+        var r = new NetReader(bytes);
+        var back = CreatureAttackSpeedRelay.Decode(ref r);
+        Assert.Equal((m.Version, m.Session, m.Seq, m.Snapshot), (back.Version, back.Session, back.Seq, back.Snapshot));
+        Assert.Equal(m.Rows, back.Rows);
+
+        var bad = (byte[])bytes.Clone();
+        bad[0] = 9;  // another version
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var br = new NetReader(bad);
+            CreatureAttackSpeedRelay.Decode(ref br);
+        });
+        bad = (byte[])bytes.Clone();
+        bad[9] = 2;  // a kind that is neither snapshot nor changes
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var br = new NetReader(bad);
+            CreatureAttackSpeedRelay.Decode(ref br);
+        });
+        bad = (byte[])bytes.Clone();
+        BitConverter.TryWriteBytes(bad.AsSpan(10), (ushort)(CreatureSpeedNative.MaxInstances + 1));
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var br = new NetReader(bad);
+            CreatureAttackSpeedRelay.Decode(ref br);
+        });
+    }
+
+    [Fact]
+    public void A_server_sends_numbered_changes_and_snapshots_that_take_no_number()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 0.5);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 0.5f)];
+        CreatureAttackSpeedRelay.Tick(1);
+        var first = Assert.Single(_sent);
+        Assert.False(first.Snapshot);
+        Assert.Equal(1u, first.Seq);
+        Assert.Equal([R(Wolf, Seq1, 1000, 0.5f)], first.Rows);
+
+        CreatureAttackSpeedRelay.Tick(2);  // nothing changed: nothing sent
+        Assert.Single(_sent);
+
+        CreatureSpeedFake.Instances = [I(Wolf, Seq2, 2000, 0.5f)];  // the first swing ended, the next began
+        CreatureAttackSpeedRelay.Tick(3);
+        Assert.Equal(2u, _sent[^1].Seq);
+        Assert.Equal([R(Wolf, Seq2, 2000, 0.5f), R(Wolf, Seq1, 1000, 1.0f)], _sent[^1].Rows);
+
+        CreatureAttackSpeedRelay.Tick(17);  // the snapshot step: the last change's number, none of its own
+        var snap = _sent[^1];
+        Assert.True(snap.Snapshot);
+        Assert.Equal(2u, snap.Seq);
+        Assert.Equal([R(Wolf, Seq2, 2000, 0.5f)], snap.Rows);
+
+        var initial = CreatureAttackSpeedRelay.InitialFor()!;  // a client's handshake: the same view, the same number
+        Assert.Equal((true, 2u), (initial.Snapshot, initial.Seq));
+        Assert.Equal(snap.Rows, initial.Rows);
+        CreatureSpeedFake.Instances = [];
+        CreatureAttackSpeedRelay.Tick(18);
+        Assert.Equal(3u, _sent[^1].Seq);  // numbering stays whole for the other clients
+    }
+
+    [Fact]
+    public void A_server_with_no_rates_sends_nothing_and_a_join_before_any_gets_no_snapshot()
+    {
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 0.5f)];  // (not this process's: nothing set)
+        for (ulong s = 1; s <= 60; s++) CreatureAttackSpeedRelay.Tick(s);
+        Assert.Empty(_sent);
+        Assert.Null(CreatureAttackSpeedRelay.InitialFor());
+    }
+
+    [Fact]
+    public void A_handshake_before_the_player_keeps_the_snapshot_for_the_replica()
+    {
+        _joined = true;
+        // the client's Kiln handshake is done while it still loads (no player, no creature replica yet)
+        CreatureAttackSpeedRelay.Receive(Msg(77, 4, true, R(Wolf, Seq1, 1000, 0.5f), R(Bat, Seq2, 50, 2.0f)));
+        Assert.Equal(2, CreatureAttackSpeedRelay.Playing.Count);
+        Assert.Equal([(Bat, Seq2, 50L, 2.0f), (Wolf, Seq1, 1000L, 0.5f)], LastRemote);
+        // the next change continues the snapshot's numbering
+        CreatureAttackSpeedRelay.Receive(Msg(77, 5, false, R(Bat, Seq2, 50, 1.0f)));
+        Assert.Equal(0L, CreatureAttackSpeedRelay.Playing[(Wolf, Seq1, 1000)].EndedAt);
+        Assert.NotEqual(0L, CreatureAttackSpeedRelay.Playing[(Bat, Seq2, 50)].EndedAt);  // ended, kept a while
+    }
+
+    [Fact]
+    public void A_change_out_of_order_waits_for_the_next_snapshot_and_a_reordered_clear_leaves_nothing_stale()
+    {
+        _joined = true;
+        CreatureAttackSpeedRelay.Receive(Msg(77, 1, true));                                  // the join: nothing yet
+        CreatureAttackSpeedRelay.Receive(Msg(77, 3, false, R(Wolf, Seq1, 1000, 1.0f)));      // the clear came first
+        CreatureAttackSpeedRelay.Receive(Msg(77, 2, false, R(Wolf, Seq1, 1000, 0.5f)));      // then the set: a gap, ignored
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+        CreatureAttackSpeedRelay.Receive(Msg(77, 3, true));                                  // the snapshot heals it
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+        CreatureAttackSpeedRelay.Receive(Msg(77, 4, false, R(Wolf, Seq2, 2000, 0.5f)));
+        Assert.Single(CreatureAttackSpeedRelay.Playing);
+        CreatureAttackSpeedRelay.Receive(Msg(77, 2, true, R(Wolf, Seq1, 1000, 0.5f)));       // an older snapshot: ignored
+        Assert.False(CreatureAttackSpeedRelay.Playing.ContainsKey((Wolf, Seq1, 1000)));
+    }
+
+    [Fact]
+    public void Another_session_drops_what_was_kept_and_leaving_the_server_clears()
+    {
+        _joined = true;
+        CreatureAttackSpeedRelay.Receive(Msg(77, 9, true, R(Wolf, Seq1, 1000, 0.5f)));
+        CreatureAttackSpeedRelay.Receive(Msg(78, 1, false, R(Bat, Seq2, 50, 2.0f)));  // a restarted server: numbering anew
+        Assert.Equal([(Bat, Seq2, 50L)], CreatureAttackSpeedRelay.Playing.Keys);
+        CreatureAttackSpeedRelay.ClearRemote();
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+        Assert.Empty(LastRemote);
+    }
+
+    [Fact]
+    public void An_ended_instance_lingers_then_goes()
+    {
+        _joined = true;
+        CreatureAttackSpeedRelay.Receive(Msg(77, 1, false, R(Wolf, Seq1, 1000, 0.5f)));
+        CreatureAttackSpeedRelay.Receive(Msg(77, 2, false, R(Wolf, Seq1, 1000, 1.0f)));
+        _now += CreatureAttackSpeedRelay.LingerMs;
+        CreatureAttackSpeedRelay.Tick(5);
+        Assert.Single(CreatureAttackSpeedRelay.Playing);  // its own playback is behind the server's
+        _now += 1;
+        CreatureAttackSpeedRelay.Tick(6);
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+        Assert.Empty(LastRemote);
+    }
+
+    [Fact]
+    public void Bad_rows_are_never_played()
+    {
+        _joined = true;
+        CreatureAttackSpeedRelay.Receive(Msg(77, 1, true,
+            R(0, Seq1, 1, 0.5f), R(Wolf, 0, 1, 0.5f), R(Wolf, Seq1, 1, float.NaN), R(Wolf, Seq1, 2, 0f), R(Wolf, Seq1, 3, -1f),
+            R(Wolf, Seq1, 4, float.PositiveInfinity), R(Wolf, Seq1, 5, 1.0f), R(Wolf, Seq1, 6, 0.5f)));
+        Assert.Equal([(Wolf, Seq1, 6L)], CreatureAttackSpeedRelay.Playing.Keys);
+    }
+
+    [Fact]
+    public void A_host_plays_its_authority_once_and_ignores_its_own_copies()
+    {
+        _hosting = true;
+        CreatureAttackSpeed.Set(C(Wolf), 0.5);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 0.5f)];
+        CreatureAttackSpeedRelay.Tick(1);
+        Assert.Single(_sent);  // its joined clients get it
+        Assert.Equal([(Wolf, Seq1, 1000L, 0.5f)], LastRemote);  // its own client world: in process
+        var pushes = CreatureSpeedFake.Remote.Count;
+        CreatureAttackSpeedRelay.Receive(_sent[^1]);  // the copy kiln.net would echo: ignored
+        Assert.Equal(pushes, CreatureSpeedFake.Remote.Count);
+        Assert.Single(CreatureAttackSpeedRelay.Playing);
+        Assert.Equal(1, CreatureAttackSpeedRelay.Playing.Count(p => p.Value.Rate == 0.5f));
+    }
+
+    [Fact]
+    public void Menu_host_A_menu_join_host_B_and_A_again_in_one_process()
+    {
+        // host A
+        _hosting = true;
+        _session = 1;
+        CreatureAttackSpeed.Set(C(Wolf), 0.5);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 0.5f)];
+        CreatureAttackSpeedRelay.Tick(1);
+        Assert.Equal(1u, _sent[^1].Seq);
+        Assert.Single(CreatureAttackSpeedRelay.Playing);
+
+        // back to the menu: A's world stops
+        Events.Post(new ServerStoppingEvent(0, "test"));
+        CreatureSpeedFake.Instances = [];
+        Assert.Empty(CreatureSpeedFake.Last);
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+        _hosting = false;
+
+        // join someone's server
+        _joined = true;
+        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+        CreatureAttackSpeedRelay.Receive(Msg(0xBEEF, 5, true, R(Bat, Seq2, 50, 2.0f)));
+        Assert.Equal([(Bat, Seq2, 50L)], CreatureAttackSpeedRelay.Playing.Keys);
+        CreatureAttackSpeedRelay.ClearRemote();  // leaving it (kiln.net's Disconnected)
+        _joined = false;
+
+        // host B: a new server world session
+        _hosting = true;
+        _session = 2;
+        CreatureSpeedFake.Bodies[Wolf] = 3;  // the same id and incarnation as in A
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+        CreatureAttackSpeed.Set(C(Bat), 4.0);
+        CreatureSpeedFake.Instances = [I(Bat, Seq2, 70, 4.0f)];
+        CreatureAttackSpeedRelay.Tick(2);
+        Assert.Equal(1u, _sent[^1].Seq);  // numbering anew
+        Assert.Equal([(Bat, Seq2, 70L)], CreatureAttackSpeedRelay.Playing.Keys);
+        Assert.Equal([(Bat, 1u, 4.0f)], CreatureSpeedFake.Last);
+        Events.Post(new ServerStoppingEvent(0, "test"));
+        CreatureSpeedFake.Instances = [];
+
+        // A again
+        _session = 3;
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Bat)));
+        CreatureAttackSpeed.Set(C(Wolf), 0.5);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 9000, 0.5f)];
+        CreatureAttackSpeedRelay.Tick(3);
+        Assert.Equal(1u, _sent[^1].Seq);
+        Assert.Equal([(Wolf, Seq1, 9000L)], CreatureAttackSpeedRelay.Playing.Keys);
+        Assert.Equal([(Wolf, 3u, 0.5f)], CreatureSpeedFake.Last);
+    }
+}
