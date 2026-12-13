@@ -10,3 +10,25 @@ mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$here/../../../core/abi" \
     -I"$here/../../../third_party/imgui/vulkan-headers/include" "$here/render_texture_test.cpp" -o "$out/render_texture_test"
 "$out/render_texture_test"
+# The glue's world-capture wiring (render_texture.cpp is not host-compilable: it records into the game's command buffer).
+python3 -I - "$here/../render_texture.cpp" <<'PY'
+import pathlib, sys
+src = pathlib.Path(sys.argv[1]).read_text()
+n = 0
+def check(ok, what):
+    global n
+    assert ok, what
+    n += 1
+def body(signature):
+    i = src.index(signature)
+    return src[i:src.index('\n}\n', i)]
+due, rec = body('bool due() {'), body('bool record(const Frame& f) {')
+# a world copy is published only by a submitted overlay frame: a frame with nothing else to draw (no Kiln window, no
+# presented capture, no face or surface) is still submitted for it, and for a retired record's copy in flight
+check('bool world_submit_locked() {' in src, 'no world_submit_locked: nothing asks for a frame that publishes a world copy')
+submit = body('bool world_submit_locked() {')
+check('g_core.world_unpublished()' in submit and 'copy_guard' in submit, 'world_submit_locked misses a publication or a copy in flight')
+check('world_submit_locked()' in due, 'no overlay frame is asked for a world copy waiting for its publication')
+check('return any || world_submit_locked();' in rec, 'an overlay frame that only publishes a world copy is not submitted')
+print(f'render texture glue: {n} checks passed')
+PY

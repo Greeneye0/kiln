@@ -185,8 +185,23 @@ bool world_needs_frame_locked() {
         if (g->world && g->writing >= 0 && !g->copy_guard) need = true;
     return need;
 }
+// A world copy waits for a submitted overlay frame: its publication (frame_end, after a later present), or the guard of
+// a retired record's copy in flight (its images go only after it). vk.cpp submits an overlay frame only when something
+// was recorded into it, so due() asks for one and record() says it must go even when it draws nothing else (no Kiln
+// window, no presented capture, face or surface): an empty command buffer that waits for the game's present.
+bool world_submit_locked() {
+    if (g_core.world_unpublished()) return true;
+    bool need = false;
+    g_core.each_live([&](krtex::Texture& t) {
+        const auto* g = static_cast<const Gpu*>(t.gpu);
+        if (g && g->world && g->writing >= 0 && !t.world_pending) need = true;  // a stopped copy: its slot's guard
+    });
+    for (const Gpu* g : g_retired)
+        if (g->world && g->writing >= 0 && !g->copy_guard) need = true;
+    return need;
+}
 void sync_demand_locked() {
-    kui::g_texture_due_ms.store(world_needs_frame_locked() ? 0 : g_core.next_due(), std::memory_order_relaxed);
+    kui::g_texture_due_ms.store(world_needs_frame_locked() || world_submit_locked() ? 0 : g_core.next_due(), std::memory_order_relaxed);
     g_has_retired.store(!g_retired.empty(), std::memory_order_relaxed);
     g_world_due.store(g_core.world_due(), std::memory_order_relaxed);
 }
@@ -578,7 +593,7 @@ namespace kui::rtex {
 
 bool due() {
     std::lock_guard lk(g_rt_mu);
-    return g_core.any_due(now_ms());
+    return g_core.any_due(now_ms()) || world_submit_locked();
 }
 
 void frame_begin(const Frame& f) {
@@ -751,7 +766,7 @@ bool record(const Frame& f) {
                       VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
     retired_locked(ended);
     sync_demand_locked();
-    return any;
+    return any || world_submit_locked();
 }
 
 void frame_end(uint64_t serial, bool submitted) {
