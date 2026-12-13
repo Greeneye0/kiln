@@ -152,13 +152,15 @@ public sealed class ModelParticleTests
             ("texture", m with { Texture = "vfx/spark.png" }), ("sampler", m with { Sampler = Sampler.Clamp }), ("flipbook", m with { Flipbook = new Flipbook { Columns = 2, Rows = 2 } }),
             ("mesh", m with { Mesh = ParticleMesh.Quad }), ("shader", m with { Shader = new ParticleShader("shaders/build/swirl.spv") }), ("blend", m with { Blend = Blend.Additive }),
             ("lit", m with { Lit = true }), ("faceCamera", m with { FaceCamera = true }), ("depthFade", m with { DepthFade = 0.2f }), ("emissive", m with { Emissive = 0.5f }),
-            ("align", m with { Align = ParticleAlign.Camera }),
+            ("align", m with { Align = ParticleAlign.Camera }), ("material", m with { Material = new MaterialRef("glow") }),
         };
         foreach (var (field, particle) in look)
         {
             var e = Refused(particle, $"particles[0].{field}");
             Assert.Contains("own materials", e.Message);
         }
+        // stretch needs align: velocity, and C# says that first (the builder says both): refused at its field either way
+        Refused(m with { Stretch = 2f }, "particles[0].stretch");
     }
 
     [Fact]
