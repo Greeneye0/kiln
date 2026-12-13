@@ -190,18 +190,16 @@ internal static class PetCompiler
         var template = info.TemplateGuid != Guid.Empty ? info.TemplateGuid : catalog?.Id ?? Guid.Empty;
         var gameMax = catalog?.LevelMax ?? 0;
         var (shown, source) = handle.PlayerName;
-        void Register(string label, DisplayNameSource origin) =>
-            PetCreatures.RegisterBlock(id, info.Variant, template, id, gameMax, label, origin);
         low.AfterCommit(() =>
         {
-            Register(shown, source);
+            var registered = PetCreatures.RegisterBlock(id, info.Variant, template, id, gameMax, shown, source);
             // A host can define pets and tamings in the main menu before the creature catalog is ready.
             // Refresh once with content, keeping catalog reads off the snapshot path.
             if (source == DisplayNameSource.Derived && info.TemplateGuid == Guid.Empty && catalog is null)
                 BlockRuntime.AddReady(ctx.Mod, _ =>
                 {
                     var name = handle.PlayerName;
-                    if (name.Source != DisplayNameSource.Derived) Register(name.Name, name.Source);
+                    if (name.Source != DisplayNameSource.Derived) PetCreatures.RefreshBlockName(registered, name.Name, name.Source);
                 });
         });
         return (id, new PetCreatureInfo(id, template, info.Variant, gameMax, shown, NameSource: source));

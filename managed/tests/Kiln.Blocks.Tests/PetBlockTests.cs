@@ -170,6 +170,26 @@ public sealed class PetBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_late_catalog_refresh_does_not_replace_a_newer_creature_registration()
+    {
+        var mod = Mod("pets-refresh");
+        var id = $"{mod.Id}:wolf-pet";
+        Compiler.Define(mod, "wolf-pet", new CreatureBlock { Body = Bodies.Vukah });
+        Compiler.Lower(mod, "wolf", new PetBlock { Creature = "wolf-pet" }).Low.CommitAfter();
+        var replacement = Guid.NewGuid();
+        PetCreatures.RegisterBlock(id, id, replacement, id, 20, "New wolf");
+        CreatureHandle.GameNameOverride = _ => ("Old wolf", DisplayNameSource.Catalog);
+        try
+        {
+            foreach (var check in mod.ReadyChecks.ToList()) check(problem => Assert.Fail(problem));
+            var current = PetCreatures.Resolve(id, out _)!;
+            Assert.Equal((replacement, 20, "New wolf", DisplayNameSource.Mod),
+                (current.Template, current.LevelMax, current.DisplayName, current.NameSource));
+        }
+        finally { CreatureHandle.GameNameOverride = null; }
+    }
+
+    [Fact]
     public void A_name_that_is_no_creature_is_refused()
     {
         var mod = Mod("pets-f");

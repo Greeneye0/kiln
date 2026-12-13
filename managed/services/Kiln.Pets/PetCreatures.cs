@@ -63,10 +63,20 @@ internal static class PetCreatures
     /// <summary>Kiln.Blocks: a creature block a pet may name, by its Kiln id <c>&lt;mod&gt;:&lt;block&gt;</c>.
     /// <paramref name="displayName"/> is its name for players, from <paramref name="source"/> (the block's own <c>Name</c>:
     /// <see cref="DisplayNameSource.Mod"/>, a game body's name from the catalog, or the block key in words).</summary>
-    internal static void RegisterBlock(string id, string variant, Guid template, string templateName, int levelMax, string displayName,
+    internal static PetCreatureInfo RegisterBlock(string id, string variant, Guid template, string templateName, int levelMax, string displayName,
         DisplayNameSource source = DisplayNameSource.Mod)
     {
-        lock (Gate) Blocks[id] = new PetCreatureInfo(id, template, variant, levelMax, displayName, NameSource: source);
+        var block = new PetCreatureInfo(id, template, variant, levelMax, displayName, NameSource: source);
+        lock (Gate) Blocks[id] = block;
+        return block;
+    }
+
+    // A later registration for this id owns its own name, template and level limit.
+    internal static void RefreshBlockName(PetCreatureInfo registered, string name, DisplayNameSource source)
+    {
+        lock (Gate)
+            if (Blocks.TryGetValue(registered.Id, out var current) && ReferenceEquals(current, registered))
+                Blocks[registered.Id] = registered with { DisplayName = name, NameSource = source };
     }
 
     internal static void ResetForTests()
