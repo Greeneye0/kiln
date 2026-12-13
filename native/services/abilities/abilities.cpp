@@ -80,12 +80,19 @@ static_assert(offsetof(KilnAbilitiesApi, impact_pool) == 328 && offsetof(KilnAbi
               offsetof(KilnAbilitiesApi, impact_get) == 344 && offsetof(KilnAbilitiesApi, impact_release) == 352 &&
               offsetof(KilnAbilitiesApi, impact_track) == 360 && offsetof(KilnAbilitiesApi, impact_untrack) == 368 &&
               offsetof(KilnAbilitiesApi, impact_notes) == 376 && offsetof(KilnAbilitiesApi, impact_self) == 384 &&
-              sizeof(KilnAbilitiesApi) == 392 &&
               sizeof(KilnImpactInstance) == 88 && offsetof(KilnImpactInstance, fate) == 32 &&
               offsetof(KilnImpactInstance, has_template) == 48 && offsetof(KilnImpactInstance, program) == 56 &&
               offsetof(KilnImpactInstance, template_guid) == 72 && sizeof(KilnImpactPool) == 48 && sizeof(KilnImpactTrack) == 32 &&
               offsetof(KilnImpactTrack, guid) == 8 && offsetof(KilnImpactTrack, release_after_ms) == 24 &&
               sizeof(KilnImpactNote) == 120 && offsetof(KilnImpactNote, step) == 24 && offsetof(KilnImpactNote, instance) == 32);
+// since 0.2.0-dev.33 (ask S): sequence_play_used appended after impact_self
+static_assert(offsetof(KilnAbilitiesApi, sequence_play_used) == 392 && sizeof(KilnAbilitiesApi) == 400 &&
+              sizeof(KilnSequenceUse) == 64 && offsetof(KilnSequenceUse, used_slot) == 8 &&
+              offsetof(KilnSequenceUse, used_item) == 16 && offsetof(KilnSequenceUse, sequence) == 20 &&
+              offsetof(KilnSequenceUse, trigger) == 24 && offsetof(KilnSequenceUse, flags) == 28 &&
+              offsetof(KilnSequenceUse, ammo_slot) == 32 && offsetof(KilnSequenceUse, ammo_item) == 40 &&
+              offsetof(KilnSequenceUse, status) == 44 && offsetof(KilnSequenceUse, count) == 48 &&
+              offsetof(KilnSequenceUse, ammo_count) == 52 && offsetof(KilnSequenceUse, trigger_time) == 56);
 
 namespace {
 
@@ -3627,6 +3634,96 @@ KilnResult KILN_CALL t_item_use(KilnItemUse* u) {
     return KILN_OK;
 }
 
+// ---- sequence_play_used (since 0.2.0-dev.33, ask S; item_use.h, docs/re/villager-ranged.md) ----
+// A sequence with a real used item (and its ammunition) from the actor's own inventory, any actor with an inventory: a
+// villager's bow shot. The slots are checked through kiln.items at the call, as item_use checks a player's; then
+// TriggerSequence, and the used item, the cost item (flag) and the ammunition into the trigger context, guarded, a fault
+// taking the trigger back. The game's consume path then finds real items (and a slot emptied since is a clean failure of
+// its own removal: no spawn). Holds as sequence_play.
+bool guarded_used_ammo(void* ai, const KilnSequenceUse* u, bool cost, bool ammo) {
+    __try {
+        kab::use::write_used(static_cast<uint8_t*>(ai), g_use, u->used_slot, u->used_item, cost);
+        if (ammo) kab::use::write_ammo(static_cast<uint8_t*>(ai), g_use, u->ammo_slot, u->ammo_item);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+KilnResult KILN_CALL t_sequence_play_used(KilnSequenceUse* u) {
+    if (const KilnResult rc = kab::use::check_sequence_use(u); rc != KILN_OK) return rc;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (t_slot >= 0 || t_ctx) return KILN_ERR_WRONG_THREAD;  // Pre or Post only (t_item_use's reason)
+    const uintptr_t world = g_api->server_world();
+    if (!world) return KILN_ERR_WRONG_THREAD;
+    if (!g_have_sequences || !use_ready()) return KILN_ERR_UNAVAILABLE;
+    const bool cost = (u->flags & KILN_SEQUENCE_USE_COST_ITEM) != 0, ammo = (u->flags & KILN_SEQUENCE_USE_AMMUNITION) != 0;
+    if ((cost && g_use.cost_slot < 0) || (ammo && g_use.ammo_slot < 0)) return KILN_ERR_UNAVAILABLE;
+    const uint32_t trigger = u->trigger & 0xffffu;
+    const bool hold = (u->trigger & kSeqFlagHold) != 0;
+    if (hold && !g_actor_hold.ok()) return KILN_ERR_UNAVAILABLE;
+    if (!sequence_key(u->sequence) && !g_sequence_keys.empty()) return KILN_ERR_NOT_FOUND;
+    const KilnEntity e = u->entity;
+    uint64_t ai_size = 0, a_size = 0;
+    void* ai = component(world, kActorInput, e, &ai_size);
+    auto* a = static_cast<const uint8_t*>(component(world, kActor, e, &a_size));
+    const uint64_t ai_need = static_cast<uint64_t>(std::max({g_use.used_slot + 8, g_use.used_item + 4, g_use.pending + 4,
+                                                             g_use.context + static_cast<int64_t>(g_use.context_size),
+                                                             E.trigger_counter + 1, cost ? g_use.cost_slot + 8 : 0,
+                                                             cost ? g_use.cost_item + 4 : 0, ammo ? g_use.ammo_slot + 8 : 0,
+                                                             ammo ? g_use.ammo_item + 4 : 0}));
+    const uint64_t a_need = static_cast<uint64_t>(g_use.state + 8);
+
+    kab::use::ActorFacts f;
+    f.with_ammo = ammo;
+    f.used.expected = u->used_item;
+    f.ammo.expected = u->ammo_item;
+    f.actor = ai && a && ai_size >= ai_need && a_size >= a_need;
+    KilnItemsInventory info{};
+    info.size = sizeof info;
+    KilnItemsSlot slots[KILN_ITEMS_MAX_INVENTORIES * 8];
+    uint32_t n = 0;
+    const KilnResult rr = g_use_items->read(e, &info, slots, KILN_ITEMS_MAX_INVENTORIES * 8, &n);
+    if (rr == KILN_OK || rr == KILN_ERR_BUFFER_TOO_SMALL) {
+        for (uint32_t i = 0; i < n; ++i) {
+            if (slots[i].slot == u->used_slot) f.used.own_slot = true, f.used.item = slots[i].item, f.used.count = slots[i].count;
+            if (ammo && slots[i].slot == u->ammo_slot) f.ammo.own_slot = true, f.ammo.item = slots[i].item, f.ammo.count = slots[i].count;
+        }
+    } else if (rr != KILN_ERR_NOT_FOUND) {
+        return rr;  // kiln.items off or not on its thread: the slots cannot be checked
+    }
+    if (f.actor && (!read_bytes(a + g_use.state, &f.state, 8) ||
+                    !read_bytes(static_cast<const uint8_t*>(ai) + g_use.pending, &f.pending, 4)))
+        return KILN_ERR_INTERNAL;
+    u->count = f.used.count;
+    u->ammo_count = ammo ? f.ammo.count : 0;
+    u->status = kab::use::actor_verdict(f, g_use);
+    if (u->status != KILN_ITEM_USE_STARTED) return KILN_OK;
+
+    const int64_t now = ecs_now(world);
+    std::shared_ptr<const HoldSeq> spec = hold ? hold_spec(u->sequence) : nullptr;
+    if (!trigger_sequence(ai, e, u->sequence, now, static_cast<uint16_t>(trigger)))
+        return use_failed(ai, e, u->sequence, "sequence_play_used: TriggerSequence faulted");
+    if (!guarded_used_ammo(ai, u, cost, ammo))
+        return use_failed(ai, e, u->sequence, "sequence_play_used: writing the used item or ammunition faulted after the trigger");
+    g_seq_holds.erase(std::remove_if(g_seq_holds.begin(), g_seq_holds.end(), [&](const SeqHold& h) { return h.entity == e; }),
+                      g_seq_holds.end());
+    if (spec && spec->gates && g_seq_holds.size() < 512) {
+        SeqHold h;
+        h.entity = e;
+        h.sequence = u->sequence;
+        h.time = now;
+        h.spec = spec;
+        g_seq_holds.push_back(std::move(h));
+        c_holds.fetch_add(1);
+    }
+    u->trigger_time = now;
+    logi("kiln.abilities: sequence 0x%08x triggered on %u with item 0x%08x from slot %u:%u%s (trigger %u, time %lld%s)",
+         u->sequence, e, u->used_item, KILN_SLOT_INVENTORY(u->used_slot), KILN_SLOT_INDEX(u->used_slot),
+         ammo ? " and its ammunition" : "", trigger, static_cast<long long>(now), cost ? ", also the cost item" : "");
+    return KILN_OK;
+}
+
 // ---- item-aware buff request: VM/native and owned spawn services, no synthetic inventory events ----
 const char *buff_item_unavailable() {
     if (!g_have_programs || !g_have_instances || !g_have_natives)
@@ -3822,6 +3919,7 @@ const KilnAbilitiesApi kTable = {
     &iw::t_impact_untrack,
     &iw::t_impact_notes,
     &t_impact_self,  // since 0.2.0-dev.32.37 (attr-custom), after kiln#116's impact members
+    &t_sequence_play_used,  // since 0.2.0-dev.33 (ask S)
 };
 
 // ------------------------------------------------------------------------------------------- boot --------------

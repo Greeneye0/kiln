@@ -357,6 +357,37 @@ enum {
     KILN_ITEM_USE_NOT_READY = 6,    /* not StateFlag.IsReadyForGameplay (joining, loading, respawning) */
     KILN_ITEM_USE_BUSY = 7,         /* a sequence plays (an attack, another use, an emote), a trigger already waits for this
                                        step (another item_use or sequence_play), or a state no use starts from */
+    /* since 0.2.0-dev.33 (sequence_play_used only): the same checks on KilnSequenceUse's ammunition slot */
+    KILN_ITEM_USE_AMMO_NOT_OWN_SLOT = 8,
+    KILN_ITEM_USE_AMMO_EMPTY_SLOT = 9,
+    KILN_ITEM_USE_AMMO_OTHER_ITEM = 10,
+};
+
+/* sequence_play_used() (since 0.2.0-dev.33, ask S): a sequence played with a real used item, and optionally its ammunition,
+ * from the actor's own inventory, as the game's own hand use of a ranged weapon writes them (usedItem = the weapon,
+ * usedAmmunition = the arrows): for any actor with an Actor, an ActorInput and an inventory (a villager, a player). */
+typedef struct KilnSequenceUse {
+    uint32_t size;          /* in: sizeof(KilnSequenceUse) */
+    KilnEntity entity;      /* in: the actor */
+    uint64_t used_slot;     /* in: the used item's slot, as kiln.items names it (inventory entity | index << 32) */
+    uint32_t used_item;     /* in: the item expected in used_slot */
+    uint32_t sequence;      /* in: FNV-1a of the ActorSequenceResource GUID */
+    uint32_t trigger;       /* in: KILN_SEQUENCE_TRIGGER_*, may carry KILN_SEQUENCE_FLAG_HOLD (as sequence_play) */
+    uint32_t flags;         /* in: KILN_SEQUENCE_USE_* */
+    uint64_t ammo_slot;     /* in, with KILN_SEQUENCE_USE_AMMUNITION: the ammunition's slot */
+    uint32_t ammo_item;     /* in, with KILN_SEQUENCE_USE_AMMUNITION: the item expected in ammo_slot */
+    uint32_t status;        /* out: KILN_ITEM_USE_* (STARTED, NOT_OWN_SLOT, EMPTY_SLOT, OTHER_ITEM, NOT_A_PLAYER for an
+                               entity without an Actor or ActorInput, DEAD, BUSY, AMMO_*) */
+    uint32_t count;         /* out: the used item's stack at the call */
+    uint32_t ammo_count;    /* out: the ammunition's stack at the call (0 without KILN_SEQUENCE_USE_AMMUNITION) */
+    int64_t trigger_time;   /* out, STARTED: the trigger's ECS time */
+} KilnSequenceUse;
+
+/* KilnSequenceUse.flags */
+enum {
+    KILN_SEQUENCE_USE_COST_ITEM = 1u << 0,   /* the used slot and item also as the trigger context's costItem (as
+                                                KILN_ITEM_USE_COST_ITEM): PayUsageCost pays the item's own costs */
+    KILN_SEQUENCE_USE_AMMUNITION = 1u << 1,  /* ammo_slot and ammo_item into the trigger context's usedAmmunition */
 };
 
 /* ---- since 0.2.0-dev.32.37 (kiln#116): the server world's impact instances for mods (impact_pool .. impact_notes) ----
@@ -716,6 +747,27 @@ typedef struct KilnAbilitiesApi {
      * no lookup on this build. Appended after kiln#116's impact members: old tables end at 384 (328
      * before those). */
     KilnResult(KILN_CALL* impact_self)(uint32_t impact_id, KilnEntity* self);
+
+    /* Appended since 0.2.0-dev.33 (ask S; old tables end at 392): sequence_play with a real used item (and ammunition)
+     * from the actor's own inventory, for sequences whose events consume one (a bow shot's SpawnEntityEvent: its
+     * consume path looks the trigger context's ammunition, else its used item, up in the item registry and reads the
+     * result without a check, so a consuming sequence with no item takes the server down; docs/re/villager-ranged.md).
+     * Pre or Post of the server world only (WRONG_THREAD inside a Kiln native or on a joined client).
+     * Checked first, in this order (use->status; KILN_OK either way): used_slot is in the entity's own inventories
+     * (kiln.items read: NOT_OWN_SLOT), holds something (EMPTY_SLOT) and holds used_item (OTHER_ITEM); the same for the
+     * ammunition with KILN_SEQUENCE_USE_AMMUNITION (AMMO_*); the entity has an Actor and an ActorInput (NOT_A_PLAYER);
+     * it is not dead (StateFlag.Dead: DEAD) and no trigger waits for this step (BUSY). A running sequence is the
+     * trigger's business, as for sequence_play (ABORT_OVERRIDE aborts it). Not a player check: villagers and other
+     * actors with an inventory are fine. Then TriggerSequence and, guarded, the used item, the cost item (flag) and the
+     * ammunition into ActorInput.triggerContext; a fault after the trigger takes it back (KILN_ERR_INTERNAL).
+     * The game then plays the sequence as for its own hand use: its consume events take from those slots and fail
+     * cleanly (no spawn) once the slot no longer holds the item.
+     * KILN_ERR_INVALID_ARGUMENT: NULL, size, entity, used slot, used item or sequence 0, a trigger other than
+     * EXTERNAL / ABORT_OVERRIDE (with HOLD), an unknown flag, AMMUNITION with ammo slot or item 0. KILN_ERR_NOT_FOUND:
+     * a sequence the game does not have. KILN_ERR_UNAVAILABLE: sequences off, item_use's reflection or kiln.items not
+     * here, COST_ITEM without triggerContext.costItem or AMMUNITION without triggerContext.usedAmmunition in this
+     * build's reflection, HOLD without the hold fields. */
+    KilnResult(KILN_CALL* sequence_play_used)(KilnSequenceUse* use);
 } KilnAbilitiesApi;
 enum { KILN_NATIVE_ECS_ATTRIBUTE = 1u << 0 };
 
