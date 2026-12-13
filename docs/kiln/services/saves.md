@@ -130,7 +130,7 @@ data (objects are serialized when the mod unloads and read into the new instance
   is written to them goes, instance data throws `KilnUnavailableException`), nothing is staged or confirmed over it (that
   save's world file gets no generation of its own; loading it later takes the newest one on disk, the data this world
   had), and it is read at the first pump (about once a second) after the writer is done; `WorldLoadedEvent` waits for
-  that. A backup fails if the writer is still busy, the latest staging failed or no usable manifest matches
+  that, and so do character sessions (carried progress imports and player storage restores). A backup fails if the writer is still busy, the latest staging failed or no usable manifest matches
   the save. The latest staging's bundle list prevents an earlier confirmation with the same date from being
   backed up in its place. If only the pending manifest survived confirmation, the restored generation loads as
   `Staged`. See [Saves](#saves) for restore checks and rollback.

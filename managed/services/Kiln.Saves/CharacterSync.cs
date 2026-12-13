@@ -187,6 +187,9 @@ internal static class CharacterSync
                 Sessions.Remove(p.Entity.Value);
             }
             if (key.IsNone) continue;
+            // A session imports progress and decides storage. Before the world's data is read (a hosted world before its
+            // load or first save, or a deferred load) that would land in records the load then replaces.
+            if (!SavesRuntime.WorldDataReady) continue;
             CharacterStore.RememberLast(key, CharacterStore.LegacyIds(p));
             if (key.IsAccountOnly) continue;  // no character id on this build: nothing can travel
             _settings = CharacterSettings.Load();

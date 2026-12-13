@@ -237,7 +237,9 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         string? name = null)
     {
         owner.EnsureOpen();
-        if (character.IsNone || character.IsAccountOnly || owner.LoadDeferred) return null;
+        if (character.IsNone || character.IsAccountOnly) return null;
+        // The world's records are not read yet. A null answer would end this session's restore for good.
+        if (owner.LoadDeferred) throw new StorageRestoreDeferredException("the world's mod data is not read yet; player storage restore deferred");
         _committed.Remove(character); // A travelling offer must never be overwritten by this world's old carried update.
         if (ServerCharacters.Enabled)
         {
