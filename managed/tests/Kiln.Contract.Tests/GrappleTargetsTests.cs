@@ -1013,6 +1013,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         foreach (var f in new[] { GrappleFacts.None, GrappleFacts.FlyingEnemy, (GrappleFacts)7 })
             Assert.False(string.IsNullOrWhiteSpace(f.DisplayName()));
         Assert.Equal("Pull target 5 for player 1", new GrappleCandidate(P1, new EntityId(5), false, true, null, "").DisplayName);
+        var derived = new GrappleCandidate(P1, new EntityId(5), false, true, null, "  ");
+        Assert.Equal("Pull target 6 for player 2", (derived with { Player = P2, Target = new EntityId(6) }).DisplayName);
+        Assert.Equal("Bat", (derived with { DisplayName = "Bat", Target = new EntityId(6) }).DisplayName);
         var r = new GrappleReadiness(GrappleFacts.None, GrappleFacts.None, GrappleFacts.None, " ", null!);
         Assert.False(string.IsNullOrWhiteSpace(r.Reason));
         Assert.False(string.IsNullOrWhiteSpace(r.DisplayName));

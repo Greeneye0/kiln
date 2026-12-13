@@ -68,20 +68,17 @@ public static class GrappleNames
 public sealed record GrappleCandidate(EntityId Player, EntityId Target, bool Original, bool HasPullAnchor,
     bool? FlyingEnemy, string DisplayName)
 {
-    private readonly string _displayName = Name(DisplayName, Player, Target);
+    private readonly string? _displayName = string.IsNullOrWhiteSpace(DisplayName) ? null : DisplayName;
 
     /// <summary>A never-empty label (a derived one when null or empty was given).</summary>
     public string DisplayName
     {
-        get => _displayName;
-        init => _displayName = Name(value, Player, Target);
+        get => _displayName ?? $"Pull target {Target.Value} for player {Player.Value}";
+        init => _displayName = string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     /// <summary>The facts known for this candidate.</summary>
     public GrappleFacts Facts => FlyingEnemy is null ? GrappleFacts.None : GrappleFacts.FlyingEnemy;
-
-    private static string Name(string? given, EntityId player, EntityId target) =>
-        string.IsNullOrWhiteSpace(given) ? $"Pull target {target.Value} for player {player.Value}" : given;
 }
 
 /// <summary>Where one registration of <see cref="GrappleTargets.Subscribe"/> stands: which of its required facts this
