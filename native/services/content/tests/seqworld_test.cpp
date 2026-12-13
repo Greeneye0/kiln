@@ -102,6 +102,13 @@ int main() {
     api.world = [](uint32_t kind) -> uintptr_t { return kind == KILN_WORLD_CLIENT ? 2 : 1; };
     auto& animation = g_animation_sequences.at(generated_id);
     if (animation_sequence_ready(generated_id, 2)) throw std::runtime_error("asset registration is not world readiness");
+    // Client pre can run for many steps before build_sections has any source entries.
+    for (int attempt = 0; attempt < 25; ++attempt) register_animation_sequences(3);
+    if (animation.sequence_failures.contains(3)) throw std::runtime_error("loading spent the animation retry budget");
+    registry.entries.emplace_back();
+    g_seq_maps.push_back({3, reinterpret_cast<uintptr_t>(header)});
+    register_animation_sequences(3);
+    if (!animation_sequence_ready(generated_id, 3)) throw std::runtime_error("late registry never received the animation");
     register_animation_sequences(2);
     if (!animation_sequence_ready(generated_id, 2) || animation_sequence_ready(generated_id, 1))
         throw std::runtime_error("generated animation readiness crosses worlds");

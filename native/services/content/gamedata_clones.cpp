@@ -701,6 +701,9 @@ const kiln::animation::Bridge kAnimationBridge{
 };
 
 void register_animation_sequences(uintptr_t world) {
+    // Client Pre can precede build_sections. Without reference entries, discovery cannot
+    // match the action registry and must not consume any of the world's bounded retries.
+    if (g_animation_sequences.empty() || greg(KILN_GD_SEQUENCES).entries.empty()) return;
     for (auto& [id, definition] : g_animation_sequences)
         ensure_seq(definition, world, false);
 }
@@ -2440,11 +2443,10 @@ bool attach_sequence(Def& d, uintptr_t world) {
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (tick->step % 25 != 11) return;
     const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT);
-    if (!cw) return;
+    if (!cw || !g_api->world(KILN_WORLD_SERVER)) return;  // joined clients already run clones_tick
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
     register_animation_sequences(cw);
-    if (!g_api->world(KILN_WORLD_SERVER)) return;
     for (Def& d : g_defs) {
         if (d.section == KILN_GD_SEQUENCES && d.data) {
             attach_sequence(d, cw);
