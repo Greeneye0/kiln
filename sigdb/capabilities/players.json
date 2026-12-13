@@ -156,7 +156,7 @@
             "abilities/TriggerSequence",
             "gameplay/DeliverEvents"
           ],
-          "at": "native/services/players/playerstate.cpp:1133-1152"
+          "at": "native/services/players/playerstate.cpp:1138-1157"
         }
       ],
       "api": [
@@ -165,8 +165,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:19",
-        "native/services/players/playerstate.cpp:1496-1512",
-        "native/services/players/playerstate.cpp:1152"
+        "native/services/players/playerstate.cpp:1498-1514",
+        "native/services/players/playerstate.cpp:1157"
       ],
       "confidence": "checked"
     },
@@ -220,16 +220,16 @@
           "via": [
             "players/ActionReset"
           ],
-          "at": "native/services/players/playerstate.cpp:1133"
+          "at": "native/services/players/playerstate.cpp:1138"
         }
       ],
       "api": [
         "PlayerStates.CancelAction"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1500",
-        "native/services/players/playerstate.cpp:539",
-        "native/services/players/playerstate.cpp:1133"
+        "native/services/players/playerstate.cpp:1502",
+        "native/services/players/playerstate.cpp:540",
+        "native/services/players/playerstate.cpp:1138"
       ],
       "confidence": "checked"
     },
@@ -251,7 +251,7 @@
         "Player.IsAdmin"
       ],
       "evidence": [
-        "native/services/players/players.cpp:936-939",
+        "native/services/players/players.cpp:937-940",
         "native/services/players/players.cpp:356"
       ],
       "confidence": "checked",
@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:1025",
-        "native/services/players/players.cpp:1093",
+        "native/services/players/players.cpp:1026",
+        "native/services/players/players.cpp:1094",
         "native/plugins/emf/src/commands.cpp:288",
         "native/plugins/emf/src/commands.cpp:505",
         "native/plugins/emf/src/commands.cpp:721",
@@ -402,8 +402,8 @@
       "evidence": [
         "native/services/players/players.cpp:371-383",
         "native/services/players/players.cpp:531-532",
-        "native/services/players/playerstate.cpp:523-528",
-        "native/services/players/playerstate.cpp:605-613"
+        "native/services/players/playerstate.cpp:524-529",
+        "native/services/players/playerstate.cpp:610-618"
       ],
       "confidence": "checked",
       "note": "reads the one-byte bool PlayerInput.fromClientIsReadyForGameplay of each in-game player's entity (the game's reflection by name, width checked) in the server world's Pre; nothing is written"
@@ -457,7 +457,7 @@
         "native/services/players/gear_visibility.cpp:431-466",
         "native/services/players/gear_visibility.cpp:487-488",
         "native/services/players/gear_visibility.cpp:545",
-        "native/services/players/players.cpp:960",
+        "native/services/players/players.cpp:961",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:142-143",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:815-887",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:889-963"
@@ -921,7 +921,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1480-1495"
+        "native/services/players/playerstate.cpp:1482-1497"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name player-state fields"
@@ -938,8 +938,8 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1501",
-        "native/services/players/playerstate.cpp:1052"
+        "native/services/players/playerstate.cpp:1503",
+        "native/services/players/playerstate.cpp:1057"
       ],
       "confidence": "checked",
       "note": "SubSequence called to name an action sequence (a read)"
@@ -956,7 +956,7 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1081"
+          "at": "native/services/players/players.cpp:1082"
         }
       ],
       "api": [
@@ -964,8 +964,8 @@
       ],
       "evidence": [
         "native/services/players/players.cpp:223-228",
-        "native/services/players/players.cpp:940-944",
-        "native/services/players/players.cpp:1080-1087"
+        "native/services/players/players.cpp:941-945",
+        "native/services/players/players.cpp:1081-1088"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"
@@ -1328,7 +1328,7 @@
       ],
       "evidence": [
         "native/services/players/tests/action_holds_sigdb_test.py:65-149",
-        "mods/tests/action-holds-test/ActionHoldsTestMod.cs:326-455"
+        "mods/tests/action-holds-test/ActionHoldsTestMod.cs:334-463"
       ],
       "confidence": "checked"
     },

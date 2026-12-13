@@ -18,7 +18,7 @@
       },
       "evidence": [
         "native/services/playeranim/playback.cpp:55-85",
-        "native/services/playeranim/playback.cpp:400-416"
+        "native/services/playeranim/playback.cpp:409-425"
       ],
       "confidence": "checked",
       "note": "Nonplayer animation capture and recapture run only while kiln.internal.world.lifetime covers the server world (world.entity_incarnation): a capture without an incarnation refuses, and every write recaptures and compares it."

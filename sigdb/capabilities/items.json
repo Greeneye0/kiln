@@ -3994,7 +3994,7 @@
         {
           "symbol": "gameplay/DeliverEvents",
           "mode": "steer",
-          "at": "native/services/players/playerstate.cpp:1504"
+          "at": "native/services/players/playerstate.cpp:1506"
         }
       ],
       "writes": [
@@ -4004,14 +4004,14 @@
             "gameplay/DeliverEvents",
             "players/InputApply"
           ],
-          "at": "native/services/players/playerstate.cpp:1502-1507"
+          "at": "native/services/players/playerstate.cpp:1504-1509"
         }
       ],
       "api": [
         "PlayerStates.HoldClientActions"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1502-1507"
+        "native/services/players/playerstate.cpp:1504-1509"
       ],
       "confidence": "checked"
     },
@@ -4937,15 +4937,15 @@
         {
           "symbol": "WorldDestroy",
           "mode": "observe",
-          "at": "native/core/src/tick.cpp:918"
+          "at": "native/core/src/tick.cpp:930"
         }
       ],
       "api": [
         "World lifecycle events"
       ],
       "evidence": [
-        "native/core/src/tick.cpp:829-840",
-        "native/core/src/tick.cpp:916-920"
+        "native/core/src/tick.cpp:831-842",
+        "native/core/src/tick.cpp:928-932"
       ],
       "confidence": "checked",
       "note": "the WorldDestroy detour waits for the world's jobs, then calls on with the same argument (it reads the world's kind byte only)"

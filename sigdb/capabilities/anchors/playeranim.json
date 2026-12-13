@@ -5,7 +5,7 @@
   "anchors": {
     "native/core/abi/services/kiln_playeranim.h:38": "#define KILN_PLAYERANIM_SERVICE",
     "native/services/playeranim/playback.cpp:55-85": "// Nonplayer actors:",
-    "native/services/playeranim/playback.cpp:400-416": {"text": "KilnResult KILN_CALL capture", "offset": 1},
+    "native/services/playeranim/playback.cpp:409-425": {"text": "KilnResult KILN_CALL capture", "offset": 1},
     "native/services/playeranim/playeranim.cpp:107": "constexpr const char* kVillagerRow",
     "native/services/playeranim/playeranim.cpp:363": "const char* name = \"",
     "native/services/playeranim/playeranim.cpp:406": "o[\"capability\"] = {{\""

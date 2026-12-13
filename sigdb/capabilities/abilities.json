@@ -651,7 +651,7 @@
       ],
       "evidence": [
         "native/services/abilities/impact_watch.cpp:1208-1227",
-        "native/core/src/tick.cpp:233-235",
+        "native/core/src/tick.cpp:234-236",
         "native/services/abilities/impact_watch.cpp:1279-1294"
       ],
       "confidence": "checked",

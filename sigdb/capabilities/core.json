@@ -1980,7 +1980,7 @@
         "native/core/src/tickstats_internal.h:47",
         "native/core/src/api.cpp:299",
         "native/core/src/api.cpp:406",
-        "native/core/src/tick.cpp:325-330"
+        "native/core/src/tick.cpp:326-331"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.17: Kiln.Host names its slowest handler of a step for that world's worst step in tick-stats.jsonl (worst.hostSlow), and since 0.2.0-dev.32.25 kiln.content a slow part of its Pre; the managed host's and the services' views, never the plugins', a copy into the step's thread-local note: Kiln bookkeeping, no game access of its own"
@@ -2692,14 +2692,14 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/core/src/tick.cpp:821 storage.kind byte compared with 0 server, 1 prediction, 2 client (KILN_WORLD_*, kiln_api.h:77-80)"
+          "native/core/src/tick.cpp:823 storage.kind byte compared with 0 server, 1 prediction, 2 client (KILN_WORLD_*, kiln_api.h:77-80)"
         ]
       },
       "hooks": [
         {
           "symbol": "SimStep",
           "mode": "steer",
-          "at": "native/core/src/tick.cpp:906"
+          "at": "native/core/src/tick.cpp:918"
         }
       ],
       "writes": [
@@ -2713,15 +2713,15 @@
             "storage.kind",
             "storage.clock"
           ],
-          "at": "native/core/src/tick.cpp:616"
+          "at": "native/core/src/tick.cpp:618"
         }
       ],
       "evidence": [
-        "native/core/src/tick.cpp:885-910",
-        "native/core/src/tick.cpp:819-825",
-        "native/core/src/tick.cpp:744-778",
-        "native/core/src/tick.cpp:616",
-        "native/core/src/tick.cpp:624"
+        "native/core/src/tick.cpp:897-922",
+        "native/core/src/tick.cpp:821-827",
+        "native/core/src/tick.cpp:746-780",
+        "native/core/src/tick.cpp:618",
+        "native/core/src/tick.cpp:626"
       ],
       "confidence": "checked",
       "note": "the detour passes SimStep its own arguments and returns its result, but it inserts every Pre/Post subscriber and the Gate's writes into the step: steer (the subscribers' own writes are their rows). storage.clock is read unguarded; storage.clock_period optional"
@@ -4577,7 +4577,7 @@
         "native/core/src/services/caps.cpp:438-447",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
-        "native/core/src/tick.cpp:934-936"
+        "native/core/src/tick.cpp:946-948"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the client world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"
@@ -4601,7 +4601,7 @@
         "native/core/src/services/caps.cpp:438-447",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
-        "native/core/src/tick.cpp:934-936"
+        "native/core/src/tick.cpp:946-948"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the prediction world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"
@@ -4625,7 +4625,7 @@
         "native/core/src/services/caps.cpp:438-447",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
-        "native/core/src/tick.cpp:934-936"
+        "native/core/src/tick.cpp:946-948"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the server world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"

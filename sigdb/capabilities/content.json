@@ -1211,11 +1211,11 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2480",
-        "native/services/content/gamedata_clones.cpp:1976-2001",
-        "native/services/players/playerstate.cpp:1044-1050",
-        "native/services/players/playerstate.cpp:1499",
-        "native/services/content/gamedata_clones.cpp:1976-2001"
+        "native/services/content/gamedata_clones.cpp:2497",
+        "native/services/content/gamedata_clones.cpp:1979-2004",
+        "native/services/players/playerstate.cpp:1049-1055",
+        "native/services/players/playerstate.cpp:1501",
+        "native/services/content/gamedata_clones.cpp:1979-2004"
       ],
       "confidence": "checked",
       "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
@@ -1245,7 +1245,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2474-2479"
+          "at": "native/services/content/gamedata_clones.cpp:2491-2496"
         }
       ],
       "api": [
@@ -1254,8 +1254,8 @@
       ],
       "evidence": [
         "native/services/content/gamedata_api.cpp:590-595",
-        "native/services/content/gamedata_clones.cpp:1721-1729",
-        "native/services/content/gamedata_clones.cpp:1721-1729"
+        "native/services/content/gamedata_clones.cpp:1724-1732",
+        "native/services/content/gamedata_clones.cpp:1724-1732"
       ],
       "confidence": "checked"
     },
@@ -1281,12 +1281,12 @@
           "constants": [
             "gamedata/buffreg.collection"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:1725"
+          "at": "native/services/content/gamedata_clones.cpp:1728"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1721-1732",
-        "native/services/content/gamedata_clones.cpp:1721-1732"
+        "native/services/content/gamedata_clones.cpp:1724-1735",
+        "native/services/content/gamedata_clones.cpp:1724-1735"
       ],
       "confidence": "guess",
       "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
@@ -1311,15 +1311,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2474-2479"
+          "at": "native/services/content/gamedata_clones.cpp:2491-2496"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2469-2479",
-        "native/services/content/gamedata_clones.cpp:2469-2479"
+        "native/services/content/gamedata_clones.cpp:2486-2496",
+        "native/services/content/gamedata_clones.cpp:2486-2496"
       ],
       "confidence": "checked"
     },
@@ -1408,7 +1408,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2474-2479"
+          "at": "native/services/content/gamedata_clones.cpp:2491-2496"
         }
       ],
       "api": [

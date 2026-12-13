@@ -393,12 +393,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1557"
+          "at": "native/services/assets/assets.cpp:1594"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1508-1556"
+        "native/services/assets/assets.cpp:1545-1593"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -432,7 +432,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
-        "native/services/assets/assets.cpp:1134-1136",
+        "native/services/assets/assets.cpp:1171-1173",
         "native/services/assets/store.cpp:901-905",
         "native/services/assets/hooks.cpp:187-203"
       ],
@@ -450,7 +450,7 @@
       "game": false,
       "evidence": [
         "native/services/assets/kiln_assets_internal.h:32-44",
-        "native/services/assets/assets.cpp:1561"
+        "native/services/assets/assets.cpp:1598"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."
