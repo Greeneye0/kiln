@@ -826,6 +826,8 @@
     "names_more": {
       "other": "{names} et {count} de plus"
     },
+    "template_risk": "Dès {count} nouveaux modèles, le monde risque de ne pas se charger",
+    "template_action": "Si vous utilisez des packs de créatures, désactivez-en quelques-uns et redémarrez le jeu avant de charger le monde.",
     "where": "Voir Mods dans le menu Kiln, ou la page Jouer du lanceur."
   },
   "changelog": {

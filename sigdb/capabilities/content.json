@@ -1708,7 +1708,7 @@
       ],
       "evidence": [
         "regmap/common/abilities.json:1-445",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -1741,7 +1741,7 @@
       ],
       "evidence": [
         "regmap/common/arsenals.json:1-68",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -1803,7 +1803,7 @@
       ],
       "evidence": [
         "regmap/common/balance.json:1-686",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -1838,7 +1838,7 @@
       ],
       "evidence": [
         "regmap/common/buffs.json:1-104",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -1881,7 +1881,7 @@
       ],
       "evidence": [
         "regmap/common/creatures.json:1-454",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -1914,7 +1914,7 @@
       ],
       "evidence": [
         "regmap/common/difficulty.json:1-525",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -1946,7 +1946,7 @@
       ],
       "evidence": [
         "regmap/common/difficultyPresets.json:1-411",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -1978,7 +1978,7 @@
       ],
       "evidence": [
         "regmap/common/difficultyUi.json:1-336",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2014,7 +2014,7 @@
       ],
       "evidence": [
         "regmap/common/drops.json:1-62",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2052,7 +2052,7 @@
       ],
       "evidence": [
         "regmap/common/fog.json:1-187",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2087,7 +2087,7 @@
       ],
       "evidence": [
         "regmap/common/impacts.json:1-77",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2119,7 +2119,7 @@
       ],
       "evidence": [
         "regmap/common/intro.json:1-53",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2164,7 +2164,7 @@
       ],
       "evidence": [
         "regmap/common/items.json:1-884",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2194,7 +2194,7 @@
       ],
       "evidence": [
         "regmap/common/limits.json:1-30",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "guess",
       "note": "the registry's values are Kiln hooks, not game resource members (entries kind \"hooks\"); which hook steers what is not traced here"
@@ -2232,7 +2232,7 @@
       ],
       "evidence": [
         "regmap/common/loot.json:1-84",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2264,7 +2264,7 @@
       ],
       "evidence": [
         "regmap/common/lootRules.json:1-57",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2296,7 +2296,7 @@
       ],
       "evidence": [
         "regmap/common/mapMarkerLooks.json:1-24",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2329,7 +2329,7 @@
       ],
       "evidence": [
         "regmap/common/mapZoom.json:1-33",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2364,7 +2364,7 @@
       ],
       "evidence": [
         "regmap/common/materials.json:1-72",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2400,7 +2400,7 @@
       ],
       "evidence": [
         "regmap/common/movement.json:1-162",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2434,7 +2434,7 @@
       ],
       "evidence": [
         "regmap/common/perks.json:1-259",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2467,7 +2467,7 @@
       ],
       "evidence": [
         "regmap/common/randomLoot.json:1-213",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2507,7 +2507,7 @@
       ],
       "evidence": [
         "regmap/common/recipes.json:1-114",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2542,7 +2542,7 @@
       ],
       "evidence": [
         "regmap/common/skills.json:1-102",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2574,7 +2574,7 @@
       ],
       "evidence": [
         "regmap/common/spawns.json:1-106",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2598,7 +2598,7 @@
       },
       "evidence": [
         "regmap/common/stations.json:1-35",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "every row of regmap/common/stations.json has backend \"none\" on this tree: nothing is written into the game, the rows only report. one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2630,7 +2630,7 @@
       ],
       "evidence": [
         "regmap/common/storage.json:1-57",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2665,7 +2665,7 @@
       ],
       "evidence": [
         "regmap/common/terrainMaterials.json:1-72",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2702,7 +2702,7 @@
       ],
       "evidence": [
         "regmap/common/world.json:1-142",
-        "native/services/content/registry/regmap.cpp:577-584"
+        "native/services/content/registry/regmap.cpp:582-589"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."

@@ -742,6 +742,33 @@ struct Runner::Impl {
         }
         return all.empty() ? json(nullptr) : saves::notes_json(all);
     }
+    // #272: on client 27234833 a reported 72 creature-heavy additions left 317
+    // of 340,000 span slots free. 85 failed. The journal knows the creators, not
+    // the component cost, so this is an early warning, never an admission rule.
+    bool template_pressure(const ArchiveJournal& j) const {
+        return env.side == "client" && rm.verified() && rm.build.template_advisory_at &&
+               j.state == "read" && j.template_creators.size() >= rm.build.template_advisory_at;
+    }
+    void warn_templates(const ArchiveJournal& j) {
+        std::map<std::string, size_t> counts;
+        for (const auto& [guid, id] : j.template_creators)
+            if (!id.empty()) ++counts[id];
+        std::vector<std::string> ids;
+        for (const auto& [id, count] : counts) ids.push_back(id);
+        std::stable_sort(ids.begin(), ids.end(), [&](const auto& a, const auto& b) { return counts.at(a) > counts.at(b); });
+        const size_t n = j.template_creators.size();
+        meta.base.template_advisory = {{"count", n}, {"packages", ids}};
+        std::string line = "registry: world load may fail with many creature templates. Startup packs added at least " +
+                           std::to_string(n) + " templates. Reduce creature packs before loading, then restart.";
+        for (const auto& id : ids) {
+            if (line.size() > 700) {
+                log(1, line);
+                line = "registry: additional template creators";
+            }
+            line += " " + id + " (" + std::to_string(counts.at(id)) + ")";
+        }
+        log(1, line);
+    }
     // the archive writer's change journal, read once per start (archive_journal.h)
     std::optional<ArchiveJournal> journal;
     const ArchiveJournal& load_journal() {
@@ -752,6 +779,7 @@ struct Runner::Impl {
             if (text) *journal = parse_archive_journal(*text, generation, env.archive_journal_writer);
             else journal->text = why.empty() ? "this start's archive writer keeps no change journal: what it changed is part of the base and not named" : why;
             if (journal->state == "stale" || journal->state == "unreadable") log(1, "registry: " + journal->text);
+            if (template_pressure(*journal)) warn_templates(*journal);
         }
         return *journal;
     }
@@ -784,8 +812,8 @@ struct Runner::Impl {
                 replay_rows.push_back({"", "refused", opt.error, 0, "", false});
             }
         }
-        // what the journal lists, as it names itself (Env::archive_journal_text: no hash of the archive); the proven one only
-        // when something is to be recorded or replayed
+        // Peek without hashing the archive. Verify its generation before recording,
+        // replaying or naming contributors in a template warning.
         ArchiveJournal peeked;
         const ArchiveJournal* seen = nullptr;
         if (env.archive_journal_text) {
@@ -811,7 +839,8 @@ struct Runner::Impl {
         const bool replay_asked = std::any_of(seen->not_applied.begin(), seen->not_applied.end(),
                                               [&](const ArchiveJournal::NotApplied& n) { return opt.on(archive_writer_who(n.kind, n.id, writer)); });
         const ArchiveJournal* j = seen;
-        if ((!unrecorded.empty() || replay_asked) && seen == &peeked) {
+        // Even on a cached start, never display a name from a peek alone.
+        if ((!unrecorded.empty() || replay_asked || template_pressure(*seen)) && seen == &peeked) {
             j = &load_journal();
             if (j->state != "read") return none_for_opted("this start's change journal is not this start's (" + j->text + "): nothing is recorded or replayed");
         }

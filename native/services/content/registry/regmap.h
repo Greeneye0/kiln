@@ -189,6 +189,7 @@ struct BuildRecord {
     std::map<std::string, std::string> meaning; // dev.32 R2d: "<registry>.<field>" -> a raw map's "unproven: <why>" (its meaning)
     std::map<std::string, uint32_t> layouts;   // root type -> the reflection's layout hash on this build
     Aliases aliases;
+    uint64_t template_advisory_at = 0;  // optional client warning, never a limit on template creation
 };
 
 struct RegMap {

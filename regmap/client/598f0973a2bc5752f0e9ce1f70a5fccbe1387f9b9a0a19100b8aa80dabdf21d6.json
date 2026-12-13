@@ -685,5 +685,9 @@
   },
   "side": "client",
   "steamBuild": "27234833",
+  "templateAdvisory": {
+    "measuredExeSha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+    "warnAt": 72
+  },
   "verified": true
 }

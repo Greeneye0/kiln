@@ -59,7 +59,7 @@ bool member_path(const std::string& p) {
 
 // One package (or the unattributed bucket): its written and created resources, each GUID once; format 2: each written
 // resource's member paths (1 to kArchiveJournalPaths, as the schema writes them). false + *why: malformed.
-bool changes_of(const json& c, ArchiveJournal::Package* p, int format, std::string* why) {
+bool changes_of(const json& c, ArchiveJournal::Package* p, ArchiveJournal& journal, std::string* why) {
     if (!c.is_object()) return *why = "a package is not an object", false;
     if (c.contains("truncated") && c["truncated"].is_boolean()) p->truncated = c["truncated"].get<bool>();
     if (c.contains("contents") && c["contents"].is_array()) p->contents = c["contents"].size();
@@ -72,7 +72,12 @@ bool changes_of(const json& c, ArchiveJournal::Package* p, int format, std::stri
         for (const json& k : c[list]) {
             std::string g;
             if (!guid_of(k, &g)) return *why = std::string("a \"") + list + "\" row of " + who + " has no resource GUID", false;
-            if (changed && format == 2) {
+            // Only newly created roots can add template infos. Edits, auxiliary parts and
+            // other resource types must never be counted, even if they share the GUID.
+            if (!changed && k.contains("typeHash") && k["typeHash"] == "39768775" &&  // FNV-1a("keen::ecs::TemplateResource")
+                k.contains("part") && k["part"].is_number_unsigned() && k["part"] == 0)
+                journal.template_creators.try_emplace(g, p->id);
+            if (changed && journal.format == 2) {
                 if (!k.contains("paths") || !k["paths"].is_array() || k["paths"].empty() || k["paths"].size() > kArchiveJournalPaths)
                     return *why = "a \"changed\" row of " + who + " has no list of 1 to " + std::to_string(kArchiveJournalPaths) + " member paths", false;
                 std::vector<std::string> paths;
@@ -243,10 +248,10 @@ ArchiveJournal parse_doc(const json& doc, const std::string& given_generation, c
         if (format == 2 && j.dialect == "eml" && p["kind"] != "eml") return unreadable("the package " + pkg.id + " of an EML pass is not kind eml");
         pkg.kind = p["kind"].get<std::string>();
         if (!digest_of(p, "contentSha256", &pkg.content)) return unreadable("the package " + pkg.id + " has a content digest that is not one");
-        if (!changes_of(p, &pkg, format, &why)) return unreadable(why);
+        if (!changes_of(p, &pkg, j, &why)) return unreadable(why);
         j.packages.push_back(std::move(pkg));
     }
-    if (doc.contains("unattributed") && !changes_of(doc["unattributed"], &j.unattributed, format, &why)) return unreadable(why);
+    if (doc.contains("unattributed") && !changes_of(doc["unattributed"], &j.unattributed, j, &why)) return unreadable(why);
     j.unattributed.kind = format == 2 && j.dialect == "eml" ? "eml" : "shroudforge";
     // the packages whose Lua the committed run did not apply (format 2, optional): one line each, never a package that ran
     if (doc.contains("notApplied")) {

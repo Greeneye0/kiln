@@ -1430,6 +1430,8 @@
       "one": "{names} e {count} altra",
       "other": "{names} e altre {count}"
     },
+    "template_risk": "Il mondo potrebbe non caricarsi con almeno {count} nuovi modelli",
+    "template_action": "Se usi pacchetti di creature, disattivane alcuni e riavvia il gioco prima di caricare il mondo.",
     "where": "Vedi Mod nel menu di Kiln o la pagina Gioca del launcher."
   },
   "changelog": {

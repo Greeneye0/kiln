@@ -130,6 +130,16 @@
           "type": "string",
           "description": "The archive writer's publication token, when it has one."
         },
+        "templateAdvisory": {
+          "description": "A world-load advisory. Count of distinct new template roots recorded for this start and the packages that created them, largest contributor first. The count is a lower bound, not a measurement of space used.",
+          "type": "object",
+          "required": ["count", "packages"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 1 },
+            "packages": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,80}$" } }
+          },
+          "additionalProperties": false
+        },
         "archive": {
           "type": "object",
           "description": "What Kiln knows the archive writer did this start and what that rests on (since 0.2.0-dev.31.18): kiln-eml's state (kiln/state/eml.json, through kiln.eml) and the names of kiln-eml's ownership receipt and ShroudForge's record of its pass, never their contents.",

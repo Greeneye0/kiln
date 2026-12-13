@@ -1443,6 +1443,8 @@
       "one": "{names} and {count} more",
       "other": "{names} and {count} more"
     },
+    "template_risk": "World load may fail with {count}+ new templates",
+    "template_action": "If you use creature packs, disable some and restart before loading a world.",
     "where": "See Mods in the Kiln menu, or the launcher's Play page."
   },
   "changelog": {
