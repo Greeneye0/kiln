@@ -99,6 +99,17 @@ int main() {
     CHECK(table.dispatch(7, spec.name, &req, on_reply, nullptr) == KILN_ERR_INTERNAL);
     CHECK(table.dispatch(7, spec.name, &req, on_reply, nullptr) == KILN_ERR_NOT_FOUND);
     CHECK(table.dispatch(8, spec.name, &req, on_reply, reinterpret_cast<void*>(0x55)) == KILN_OK);
+    // Replacing a command inside an active dispatch leaves its argument strings
+    // valid. A subsequent fault belongs to the old registration alone.
+    CHECK(table.set(7, &spec, [](const KilnChatCommandRequest* r, KilnChatCommandReplyFn, void*, void* user) {
+        const auto* replacement = static_cast<const KilnChatCommandSpec*>(user);
+        CHECK(table.set(7, replacement, cb, nullptr) == KILN_OK);
+        CHECK(view(r->name) == "Heal");
+        throw std::runtime_error("fault after replacement");
+    }, &plain) == KILN_OK);
+    CHECK(table.dispatch(7, spec.name, &req, on_reply, nullptr) == KILN_ERR_INTERNAL);
+    CHECK(table.dispatch(7, spec.name, &req, on_reply, reinterpret_cast<void*>(0x55)) == KILN_OK);
+    CHECK(last_name == "heal");
     // owner retirement
     CHECK(table.set(7, &spec, cb, nullptr) == KILN_OK);
     table.visit(nullptr, nullptr, &rev);
