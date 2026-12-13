@@ -5771,7 +5771,8 @@ void game_text_originals(uint32_t id, uintptr_t info, uint8_t* copy) {
         if (it == g_game_text_applied.end()) continue;
         const auto& a = it->second;
         const auto off = slot == 0 ? L.i_name : L.i_desc;
-        if (a.addr == info + off && !std::memcmp(copy + off, a.written, 16)) std::memcpy(copy + off, a.original, 16);
+        if (a.addr == info + off && !std::memcmp(copy + L.i_guid, a.item, 16) && !std::memcmp(copy + off, a.written, 16))
+            std::memcpy(copy + off, a.original, 16);
     }
 }
 
@@ -5839,6 +5840,7 @@ bool write_game_tag(uintptr_t addr, const uint8_t bytes[16]) {
 // Resolve through the current map before touching a record. Never revert another writer or a recycled address.
 // A failed undo keeps both the original bytes and the lookup alive for a retry.
 bool game_texts_restore(const WorldState& ws) {
+    if (!game_texts_here(ws)) return false;
     for (auto it = g_game_text_applied.begin(); it != g_game_text_applied.end();) {
         const auto& [key, a] = *it;
         const auto info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, key.first));
@@ -5846,8 +5848,10 @@ bool game_texts_restore(const WorldState& ws) {
         uint8_t item[16], now[16];
         if (!info && ws.session == a.session) { ++it; continue; }
         if (info && info + off == a.addr) {
-            if (!rd(info + L.i_guid, item, 16) || !rd(a.addr, now, 16) ||
-                (!std::memcmp(item, a.item, 16) && !std::memcmp(now, a.written, 16) && !write_game_tag(a.addr, a.original))) {
+            uint32_t id = 0;
+            if (!rdv(info + L.i_id, id) || !rd(info + L.i_guid, item, 16) || !rd(a.addr, now, 16) ||
+                (!std::memcmp(now, a.written, 16) &&
+                 (id != key.first || std::memcmp(item, a.item, 16) || !write_game_tag(a.addr, a.original)))) {
                 ++it;
                 continue;
             }
@@ -5866,18 +5870,31 @@ void game_texts_stop(WorldState& ws) {
 }
 
 void game_texts_sync(uint32_t kind, WorldState& ws) {
-    if (kind != KILN_WORLD_CLIENT || ws.game_text_done == g_game_text_gen.load() || !game_texts_here(ws)) return;
+    static thread_local bool syncing = false;
+    if (kind != KILN_WORLD_CLIENT || syncing || !g_game_text_gen.load() || !g_api || !g_api->on_world_thread ||
+        !g_api->on_world_thread(KILN_WORLD_CLIENT)) return;
     std::lock_guard lock(store_mutex());
+    const auto generation = g_game_text_gen.load();
+    if (ws.game_text_done == generation || !game_texts_here(ws)) return;
+    struct Guard {
+        bool& active;
+        explicit Guard(bool& flag) : active(flag) { active = true; }
+        ~Guard() { active = false; }
+    } guard(syncing);
     if (!game_texts_restore(ws)) return;
-    if (ws.game_text_search != g_game_text_gen.load()) {
-        ws.game_text_search = g_game_text_gen.load();
+    if (ws.game_text_search != generation) {
+        ws.game_text_search = generation;
         ws.game_text_attempts.clear();
     }
     std::unordered_set<uint32_t> reserved;
     void* pool = g_loca_pool.load(std::memory_order_acquire);
     if (!g_game_text_want.empty() && (!pool || !on_main_thread() || !game_text_references(ws.ireg, &reserved))) return;
     g_game_text_failed.clear();
-    for (const GameTextWant& w : g_game_text_want) {
+    // The lookup runs downstream subscribers, which can replace the plan or end the world reentrantly.
+    const auto want = g_game_text_want;
+    const auto world = ws.world, registry = ws.ireg;
+    const auto session = ws.session;
+    for (const GameTextWant& w : want) {
         const std::string key = w.registry + "|" + w.id;
         auto fail = [&](const std::string& why) {
             auto& was = g_game_text_failed[key];
@@ -5924,7 +5941,10 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
             const uint32_t tag = fnv1a(applied.written, 16);
             if (!tag || tag == original || reserved.count(tag)) continue;
             LocaResult r{};
-            if (!call_lookup(pool, tag, &r) || (r.error && r.error != 0x1f)) {
+            const bool looked_up = call_lookup(pool, tag, &r);
+            if (world != ws.world || session != ws.session || registry != ws.ireg || generation != g_game_text_gen.load() ||
+                !game_texts_here(ws)) return;
+            if (!looked_up || (r.error && r.error != 0x1f)) {
                 game_texts_restore(ws);
                 return;
             }
@@ -5942,7 +5962,9 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
         if (!applied.tag) { fail("no free text tag for it"); continue; }
         auto [it, inserted] = g_game_text_applied.emplace(GameTextKey{w.num, w.slot}, applied);
         uint8_t now[16];
-        if (!inserted || !rd(addr, now, 16) || std::memcmp(now, applied.original, 16) || !write_game_tag(addr, applied.written)) {
+        if (!inserted || map_get(ws.ireg + E.items_map, w.num) != info || !rdv(info + L.i_id, id) || id != w.num ||
+            !rd(info + L.i_guid, now, 16) || std::memcmp(now, applied.item, 16) || store_game_original(addr, 16, under) ||
+            !rd(addr, now, 16) || std::memcmp(now, applied.original, 16) || !write_game_tag(addr, applied.written)) {
             if (inserted) g_game_text_applied.erase(it);
             drop_game_text(applied);
             fail("the item's tag changed or could not be written");
@@ -6007,7 +6029,7 @@ uint32_t nc_registry_game_text_reason(const std::string& registry, std::string* 
     if (!N.on || !layouts()) return *why = "content definitions are unavailable on this build", KILN_CAP_REASON_SYMBOL_MISSING;
     KilnSessionInfo si{};
     si.size = sizeof si;
-    if (!g_game_text_linked || !g_api->session || g_api->session(&si) != KILN_OK || !si.lifecycle)
+    if (!g_game_text_linked || !g_api->on_world_thread || !g_api->session || g_api->session(&si) != KILN_OK || !si.lifecycle)
         return *why = "client world steps and stops are required to restore item texts", KILN_CAP_REASON_SYMBOL_MISSING;
     for (int slot : {0, 2})
         if (const Field* f = L.item.find(kTextPaths[slot]); !f || f->bytes != 16 || f->vt != KILN_CV_GUID ||

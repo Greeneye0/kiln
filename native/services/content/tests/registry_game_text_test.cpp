@@ -55,6 +55,7 @@ bool client_world_live = false;    // world(KILN_WORLD_CLIENT) answers the clien
 unsigned long ui_thread = 7;       // kiln.ui's screen().ui_thread (0: kiln.ui does not know it)
 bool ui_loaded = true;
 bool loading = false;              // the game's English table is not loaded yet (error 3)
+void (*during_lookup)() = nullptr;
 int lookups = 0;                   // calls that reached the game's own lookup
 std::vector<std::string> lines;
 std::map<KilnOwner, std::string> owner_labels;
@@ -92,6 +93,7 @@ std::map<uint32_t, std::map<uint32_t, std::string>> tables = {
 
 kc::LocaResult* game_lookup(kc::LocaResult* out, void* p, uint32_t id) {
     ++lookups;
+    if (during_lookup) std::exchange(during_lookup, nullptr)();
     std::memset(out, 0, sizeof *out);
     if (!id) { out->error = 0x12; return out; }
     if (loading) { out->error = 3; return out; }
@@ -631,6 +633,36 @@ Rows frost_lance(const std::map<std::string, std::string>& name = {{"en", "Frost
     return {{"items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "name", name, "frost-mod", kLvl5Guid}};
 }
 
+void case_identity_undo() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto own = tag_at(g_lvl5, 0x48);
+    std::memcpy(g_lvl5, &kLvl6, 4);  // stale map still resolves kLvl5, address and GUID unchanged
+    kc::nc_registry_game_texts({}, &failed);
+    check(own != kNameTag && fake::puts == 1 && tag_at(g_lvl5, 0x48) == own, "undo cannot write to a different item number");
+}
+
+void case_identity_lookup() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    fake::during_lookup = [] { g_lvl5[4] ^= 1; };
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "recheck the item after invoking downstream subscribers");
+}
+
+void case_new_plan_lookup() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    fake::during_lookup = [] {
+        std::map<std::string, std::string> nested;
+        kc::nc_registry_game_texts({}, &nested);
+    };
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "a withdrawn plan cannot resume after a nested lookup");
+}
+
 void case_shared_tag() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -936,6 +968,9 @@ void case_no_field() {
 
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
+        {"identity during undo", &case_identity_undo},
+        {"identity after the downstream lookup", &case_identity_lookup},
+        {"withdrawn during the downstream lookup", &case_new_plan_lookup},
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},
