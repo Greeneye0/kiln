@@ -72,7 +72,10 @@ public sealed partial class LabBotTestMod
 
     private void ObserveOfferResult(EntityId host, EntityId guest, uint offer, ulong step, bool accepted, string source)
     {
-        if (!LabBots.All().Any(b => b.InGame && b.Entity == guest)) return;
+        IReadOnlyList<LabBotInfo> bots;
+        try { bots = LabBots.All(); }
+        catch (KilnUnavailableException) { return; }
+        if (!bots.Any(b => b.InGame && b.Entity == guest)) return;
         _interactionResults.Enqueue((host, guest, offer, step, accepted, source));
         if (_interactionResults.Count > 32) _interactionResults.Dequeue();
     }
