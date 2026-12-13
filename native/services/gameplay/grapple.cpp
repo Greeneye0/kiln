@@ -195,7 +195,7 @@ KilnResult grapple_register(KilnOwner owner) {
                           g_api->constant(kstr("gameplay/grapple.ctx"), &ctx) == KILN_OK;
     const KilnHooksApi* h = kiln::hooks_v2(g_api);
     KilnHandle sub = 0;
-    if (!resolved) {
+    if (!resolved || !select || !check || !site) {
         KG_I("kiln.gameplay.grapple: unavailable: sigdb %s is not resolved on this game build", kFeature);
     } else if (site <= select || site - select > 0x1400 || ctx <= 0 || ctx > 0x4000) {
         set_reason("sigdb gameplay.grapple_pull_check resolved out of range");
@@ -204,10 +204,10 @@ KilnResult grapple_register(KilnOwner owner) {
     } else if (!gf::bound() || !gf::world::currentEntityId::is_resolved()) {
         set_reason("kiln.gate.functions has no world.currentEntityId on this build");
         KG_W("kiln.gameplay.grapple: not bound: world.currentEntityId is unavailable");
-    } else if (!h || h->header.size < offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) ||
+    } else if (!h || h->header.size < offsetof(KilnHooksApi, mid2_checked) + sizeof(void*) || !h->mid2_checked ||
                !h->subscribe_owner_retiring || h->subscribe_owner_retiring(owner, &on_owner_retiring, nullptr, &sub) != KILN_OK) {
         set_reason("kiln.hooks has no checked mid installation or owner retirement notifications");
-        KG_W("kiln.gameplay.grapple: not bound: kiln.hooks lacks owner retirement notifications");
+        KG_W("kiln.gameplay.grapple: not bound: kiln.hooks lacks checked installation or retirement notifications");
     } else {
         g_site = site;
         g_predicate = reinterpret_cast<Predicate>(check);
