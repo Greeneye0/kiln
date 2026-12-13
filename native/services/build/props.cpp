@@ -108,8 +108,14 @@ void build_template_map() {
 
 #endif
 
+struct RootPose {
+    KilnTransform transform{};
+    bool placed = false;
+};
+
 bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* captured = nullptr,
-               bool* classified = nullptr, bool* save_known = nullptr) {
+               bool* classified = nullptr, bool* save_known = nullptr, RootPose* pose = nullptr,
+               const uint32_t* placed_item = nullptr) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
@@ -125,12 +131,19 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* c
     bool readable = true;
     if (g_world) {
         KilnTransform t{};
-        if (g_world->transform(e, &t) == KILN_OK) std::memcpy(out->scale, t.scale, sizeof out->scale);
-        uint32_t sz = 0;
-        if (const void* u = g_world->component(e, kUsedItem, &sz); u && sz >= 4) {
-            readable = seh_copy(&out->item_id, u, 4);
-            if (out->item_id) out->flags |= KILN_BUILD_PROP_PLACED;
+        if (g_world->transform(e, &t) == KILN_OK) {
+            std::memcpy(out->scale, t.scale, sizeof out->scale);
+            if (pose) {
+                *pose = {t, true};
+                out->position = t.position;
+                std::memcpy(out->rotation, t.rotation, sizeof out->rotation);
+            }
         }
+        uint32_t sz = 0;
+        if (placed_item) out->item_id = *placed_item;
+        else if (const void* u = g_world->component(e, kUsedItem, &sz); u && sz >= 4)
+            readable = seh_copy(&out->item_id, u, 4);
+        if (out->item_id) out->flags |= KILN_BUILD_PROP_PLACED;
         if (g_world->component(e, kBaseId, &sz)) out->flags |= KILN_BUILD_PROP_ALTAR;
     }
     KilnTemplateInfo ti{};
@@ -476,7 +489,9 @@ struct Scan {
 };
 
 KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const KilnEntitySnapshot* known = nullptr) {
-    std::vector<KilnEntity> ids(8192);
+    // Size the first call from the world map. A stale hint is harmless, and growth still retries.
+    const auto hint = g_world->entity_count ? g_world->entity_count() : 0u;
+    std::vector<KilnEntity> ids(std::clamp(hint, 8192u, 1u << 20));
     size_t n = 0;
     const KilnVec3 zero{0, 0, 0};
     KilnResult rc = g_spawn->find(nullptr, KilnStr{"", 0}, zero, 0, ids.data(), ids.size(), &n);
@@ -487,9 +502,10 @@ KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const KilnEntitySnapshot*
     if (rc != KILN_OK) return rc;
     if (n > ids.size()) return KILN_ERR_UNAVAILABLE;
     ids.resize(n);
-    std::sort(ids.begin(), ids.end());
+    if (!std::is_sorted(ids.begin(), ids.end())) std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     out->rows.reserve(ids.size());
+    out->order.reserve(ids.size());
     for (KilnEntity e : ids) {
         Row r{};
         r.snap.size = sizeof r.snap;
@@ -581,7 +597,8 @@ void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::
     part->geometry = (d.flags & KILN_MODEL_HAS_GEOMETRY) != 0;
 }
 
-kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const Row& row) {
+kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const Row& row,
+                    const RootPose* root) {
     kpb::Part p{};
     if (row.snap.has_template) {
         std::array<uint8_t, 16> key{};
@@ -594,13 +611,14 @@ kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const R
     }
     if (p.model != kpb::PartModel::Bounds) return p;
     KilnTransform t{};
-    if (g_world && g_world->transform(e, &t) == KILN_OK) {
+    if (root) t = root->transform;
+    if (root ? root->placed : g_world->transform(e, &t) == KILN_OK) {
         p.placed = true;
         p.pose.pos[0] = t.position.x, p.pose.pos[1] = t.position.y, p.pose.pos[2] = t.position.z;
         std::memcpy(p.pose.rot, t.rotation, sizeof p.pose.rot);
         std::memcpy(p.pose.scale, t.scale, sizeof p.pose.scale);
     }
-    if (p.model == kpb::PartModel::Bounds) p.hidden = hidden_of(e);
+    p.hidden = hidden_of(e);
     return p;
 }
 
@@ -611,14 +629,15 @@ uint32_t core_reason(uint32_t r) {
 }
 
 // Measures one prop (root and its loaded parts) into out (out->prop already filled). Returns the model extent.
-kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, KilnEntity root, KilnBuildPropGeometry* out) {
+kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, KilnEntity root, const RootPose& pose,
+                         KilnBuildPropGeometry* out) {
     std::vector<KilnEntity> ids;
     const bool whole = parts_of(scan, root, &ids);
     std::vector<kpb::Part> parts;
     parts.reserve(ids.size());
     for (KilnEntity e : ids) {
         const auto it = scan.rows.find(e);
-        if (it != scan.rows.end()) parts.push_back(read_part(scan, mr, e, it->second));
+        if (it != scan.rows.end()) parts.push_back(read_part(scan, mr, e, it->second, e == root ? &pose : nullptr));
     }
     kpb::Geometry g = kpb::measure(parts.data(), parts.size());
     if (!whole) g.model = kpb::Extent{false, false, {}, KILN_BUILD_GEO_REASON_PARTS};
@@ -717,7 +736,8 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     KilnEntitySnapshot snapshot{};
     snapshot.size = sizeof snapshot;
     if (const auto rc = g_spawn->entity_info(e, &snapshot); rc != KILN_OK) return rc;
-    if (!fill_info(e, &out->prop, &snapshot, &classified)) return KILN_ERR_UNAVAILABLE;
+    RootPose pose;
+    if (!fill_info(e, &out->prop, &snapshot, &classified, nullptr, &pose)) return KILN_ERR_UNAVAILABLE;
     out->prop.size = sizeof out->prop;
     if (out->prop.kind == KILN_TEMPLATE_CREATURE || out->prop.kind == KILN_TEMPLATE_NPC) return KILN_ERR_INVALID_ARGUMENT;
     const auto* mr = model_ref_api();
@@ -728,7 +748,7 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     if (const KilnResult rc = scan_loaded(&scan, e, &snapshot); rc != KILN_OK) return rc;
     if (!scan.rows.count(e)) return scan.incomplete ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     if (scan.unreadable || (snapshot.parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
-    else measure_into(scan, mr, e, out);
+    else measure_into(scan, mr, e, pose, out);
     if (!current_world(session)) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
@@ -766,16 +786,21 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
         KilnBuildPropGeometry g{};
         g.size = sizeof g;
         geometry_init(&g, e);
-        if (q->filter & KILN_BUILD_PROPS_PLACED) {
+        uint32_t item = 0;
+        const bool placed_only = (q->filter & KILN_BUILD_PROPS_PLACED) != 0;
+        if (placed_only) {
             uint32_t size = 0;
-            if (!g_world->component(e, kUsedItem, &size)) continue;
-            if (size < sizeof(uint32_t)) {
+            const void* used = g_world->component(e, kUsedItem, &size);
+            if (!used) continue;
+            if (size < sizeof item || !seh_copy(&item, used, sizeof item)) {
                 incomplete |= KILN_BUILD_OVERLAP_PARTS;
                 continue;
             }
         }
         bool classified = false, save_known = false;
-        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known) || !classified) {
+        RootPose pose;
+        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known, &pose, placed_only ? &item : nullptr) ||
+            !classified) {
             incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
             continue;
         }
@@ -786,7 +811,7 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
             if (!(g.prop.flags & KILN_BUILD_PROP_SAVED)) continue;
         }
         ++result->scanned;
-        const kpb::Extent model = measure_into(scan, mr, e, &g);
+        const kpb::Extent model = measure_into(scan, mr, e, pose, &g);
         if (!seen.insert(e, g.incarnation)) continue;
         const kpb::Decision d = kpb::decide(model, qmin, qmax);
         if (d.undecided) {

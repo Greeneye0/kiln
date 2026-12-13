@@ -46,8 +46,9 @@ int main() {
     world.header = {sizeof world, KILN_WORLD_VERSION};
     world.game_world_session = [](uint32_t k) { return k == KILN_WORLD_SERVER ? session : uint64_t{0}; };
     world.in_program = [] { return uint32_t(midstep); };
+    world.entity_count = [] { return 200u; };
     world.find = [](uint32_t, KilnEntity* out, uint32_t cap, uint32_t* count) -> KilnResult {
-        assert(cap > 0);
+        assert(cap >= 200);
         *count = child ? 1 : 0;
         out[0] = 6000;  // both slot queries see it
         return KILN_OK;

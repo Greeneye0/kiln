@@ -15,7 +15,8 @@ uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
 uintptr_t storage_world = 100;
 bool entities = true;
-uint32_t template_flags = 0;
+uint32_t template_flags = 0, transforms = 0;
+uint32_t walks = 0, item_reads = 0;
 bool helper = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
@@ -50,12 +51,15 @@ int main() {
     world.header = {sizeof world, KILN_WORLD_VERSION};
     world.in_program = [] { return uint32_t(midstep); };
     world.game_world_session = [](uint32_t) { return session; };
+    world.entity_count = [] { return count; };
     world.transform = [](KilnEntity e, KilnTransform* t) -> KilnResult {
+        ++transforms;
         t->position = {e == 5000 ? 500.0 : 1000.0, 5, 5};
         t->rotation[3] = t->scale[0] = t->scale[1] = t->scale[2] = 1;
         return KILN_OK;
     };
     world.component = [](KilnEntity id, uint32_t hash, uint32_t* n) -> const void* {
+        if (hash == kb::kUsedItem) ++item_reads;
         if (helper && hash == kb::kUsedItem && id == 5001) return nullptr;
         static uint32_t item = 1;
         *n = sizeof item;
@@ -63,6 +67,12 @@ int main() {
     };
     spawn.header = {sizeof spawn, KILN_SPAWN_VERSION};
     spawn.find = [](const KilnGuid*, KilnStr, KilnVec3, double radius, KilnEntity* out, size_t cap, size_t* n) -> KilnResult {
+        ++walks;
+        if (count > 8192) {
+            *n = count;
+            for (size_t i = 0; i < cap && i < count; ++i) out[i] = static_cast<KilnEntity>(5000 + i);
+            return KILN_OK;
+        }
         assert(radius == 0 && cap >= 3);
         out[0] = 5001;
         out[1] = 5000;
@@ -108,6 +118,7 @@ int main() {
     auto query = [&] { return kb::props_overlapping(&q, &hit, 1, &r); };
     assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 2 && hit.prop.entity == 5000);
     assert(reads == 2 && resolves == 1);
+    assert(transforms == 2 && item_reads == 2);
     q.filter = KILN_BUILD_PROPS_SAVED;
     // An absent FLAG_KNOWN means save status is unverified, not that the template is unsaved.
     assert(query() == KILN_OK && !r.complete && !r.count && (r.incomplete & KILN_BUILD_OVERLAP_FILTER));
@@ -160,5 +171,9 @@ int main() {
     session = 12;
     count = 3;
     assert(query() == KILN_OK && r.complete && r.count == 1);
+    count = 9001;
+    walks = transforms = reads = item_reads = resolves = 0;
+    assert(query() == KILN_OK && r.complete && r.scanned == count && r.count == 1);
+    assert(walks == 1 && reads == count && transforms == count && item_reads == count && resolves == 1);
     std::puts("prop bounds runtime: PASS");
 }

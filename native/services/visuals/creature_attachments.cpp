@@ -208,7 +208,8 @@ KilnResult refuse(KilnVisualsAttachmentList* r, uint32_t reason) {
 // Two component map walks. Only matching children need entity snapshots and model reads.
 bool slotted(const KilnWorldApi* w, const Layout& l, std::vector<KilnEntity>* ids) {
     bool registered = false;
-    std::vector<KilnEntity> found(128);
+    const auto hint = w->entity_count ? w->entity_count() : 0u;
+    std::vector<KilnEntity> found(std::clamp(hint, 128u, 65536u));
     for (auto hash : {l.server_slot_hash, l.slot_hash}) {
         uint32_t n = 0;
         auto rc = w->find(hash, found.data(), static_cast<uint32_t>(found.size()), &n);
