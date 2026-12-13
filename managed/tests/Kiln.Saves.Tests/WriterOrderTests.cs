@@ -702,15 +702,15 @@ public class WriterOrderTests : IDisposable
     [InlineData("close")]
     [InlineData("failed")]
     [InlineData("timeout")]
-    public void ABackupCannotFollowTheHostIntoAnotherWorld(string ending)
+    public async Task ABackupCannotFollowTheHostIntoAnotherWorld(string ending)
     {
         using var native = new FakeSavesTable(hosted: true, requests: true);
         var (world, file) = BackupSetup();
         FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
         FiveBundles(1);
         _h.Save(1);
-        var save = Saves.Request();
-        var backup = Saves.Backup("first");
+        var save = SavesRuntime.Request(SaveReason.Request);
+        var backup = SavesRuntime.Backup("first");
         Assert.False(save.IsCompleted);
         Assert.False(backup.IsCompleted);
         if (ending == "close") SavesRuntime.LabCloseWorld();
@@ -721,7 +721,7 @@ public class WriterOrderTests : IDisposable
             typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [ev]);
         }
         Assert.True(save.IsCompletedSuccessfully);
-        Assert.False(save.GetAwaiter().GetResult().Success);
+        Assert.False((await save).Success);
         Assert.True(backup.IsFaulted);
         Assert.IsType<InvalidOperationException>(backup.Exception!.InnerException);
         Assert.Empty(SavesBackups.List());
