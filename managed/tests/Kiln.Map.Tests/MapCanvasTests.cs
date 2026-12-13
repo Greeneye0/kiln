@@ -542,6 +542,22 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal("the play HUD is hidden or covered by another screen", c.Reason);
     }
 
+    [Theory]
+    [InlineData(float.PositiveInfinity, 1080f)]
+    [InlineData(2560f, float.PositiveInfinity)]
+    [InlineData(float.NaN, 1080f)]
+    [InlineData(2560f, float.NaN)]
+    public void TheUiCanvasSizeIsFiniteOrUnknown(float width, float height)
+    {
+        using var c = Draw();
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn, canvasW: width, canvasH: height);
+        Assert.True(c.Ready);
+        Assert.Null(c.UiCanvasSize);
+        // the size of the last draw stays known while the canvas waits
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateWaiting, "the play HUD is hidden", 3440, 1440);
+        Assert.Equal(new Vector2(3440, 1440), c.UiCanvasSize);
+    }
+
     [Fact]
     public void RefuseUnknownServiceStatesAndZeroHandles()
     {

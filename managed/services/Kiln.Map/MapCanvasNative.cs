@@ -377,8 +377,12 @@ internal static unsafe class MapCanvasRuntime
         return i;
     }
 
+    // Finite and positive on both axes (kiln.map reports 0 for an unknown canvas).
     internal static Vector2? UiCanvasSizeOf(MapCanvas canvas) =>
-        StateOf(canvas, out _) is { } i && i.CanvasWidth > 0 && i.CanvasHeight > 0 ? new Vector2(i.CanvasWidth, i.CanvasHeight) : null;
+        StateOf(canvas, out _) is { } i && float.IsFinite(i.CanvasWidth) && float.IsFinite(i.CanvasHeight) &&
+        i.CanvasWidth > 0 && i.CanvasHeight > 0
+            ? new Vector2(i.CanvasWidth, i.CanvasHeight)
+            : null;
 
     internal static void ResetForTests()
     {
