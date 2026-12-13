@@ -11,9 +11,11 @@
 #include <map>
 #include <unordered_map>
 
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #include "game_functions/content.g.h"
 #include "game_functions/spawn.g.h"
 #include "game_functions/world.g.h"
+#endif
 #include "../world/kiln_world_lifetime_internal.h"
 #include "internal.h"
 #include "prop_bounds.h"
@@ -30,6 +32,7 @@ namespace {
 constexpr uint32_t kCurrentTransform = 0x027ac564u, kUsedItem = 0x0b02361du, kDisableLoot = 0x72462ce1u,
                    kBaseId = 0x4927f4e2u;
 
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #pragma pack(push, 1)
 struct WorldTransform {
     int64_t pos[3];
@@ -103,14 +106,17 @@ void build_template_map() {
     KB_I("props: %u of %u items place a template", mapped, n);
 }
 
-bool fill_info(KilnEntity e, KilnBuildPropInfo* out) {
+#endif
+
+bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* captured = nullptr) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
     out->entity = e;
     KilnEntitySnapshot snap{};
     snap.size = sizeof snap;
-    if (!g_spawn || g_spawn->entity_info(e, &snap) != KILN_OK) return false;
+    if (captured) snap = *captured;
+    else if (!g_spawn || g_spawn->entity_info(e, &snap) != KILN_OK) return false;
     if (snap.has_template) out->template_guid = snap.template_guid;
     out->position = snap.position;
     std::memcpy(out->rotation, snap.rotation, sizeof out->rotation);
@@ -139,6 +145,7 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out) {
 
 }  // namespace
 
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
 void props_resolve() {
     namespace gf = kiln::gate::functions;
     g_items = static_cast<const KilnItemsApi*>(g_api->service(kstr(KILN_ITEMS_SERVICE), 1));
@@ -384,6 +391,8 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
     return out && hits > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
 
+#endif
+
 // ---- prop extents (33.x, api-geometry; kiln_build.h "Prop extents", prop_bounds_core.h) --------------------------------
 // One walk over the loaded entities of the server world (kiln.spawn find, anywhere) per call: each entity's parent and
 // template (entity_info), its pose (kiln.world transform: CurrentTransform in metres, the world frame for parts too),
@@ -453,12 +462,13 @@ uint32_t geo_reason(uint32_t model_reason) {
 // One loaded entity, as read once per call.
 struct Row {
     KilnEntitySnapshot snap{};
-    bool listed = false;
 };
 
 struct Scan {
     std::unordered_map<KilnEntity, Row> rows;
     std::unordered_map<KilnEntity, std::vector<KilnEntity>> children;
+    // Only immutable local model facts, scoped to this synchronous call. Pose and Hide remain per entity.
+    std::map<std::array<uint8_t, 16>, kpb::Part> models;
     std::vector<KilnEntity> order;  // ascending id
 };
 
@@ -480,12 +490,10 @@ KilnResult scan_loaded(Scan* out) {
         Row r{};
         r.snap.size = sizeof r.snap;
         if (g_spawn->entity_info(e, &r.snap) != KILN_OK) continue;  // gone since the list: not loaded now
-        r.listed = true;
         out->rows.emplace(e, r);
         out->order.push_back(e);
         if (r.snap.parent) out->children[r.snap.parent].push_back(e);
     }
-    for (auto& [parent, kids] : out->children) std::sort(kids.begin(), kids.end());
     return KILN_OK;
 }
 
@@ -493,6 +501,7 @@ KilnResult scan_loaded(Scan* out) {
 bool parts_of(const Scan& scan, KilnEntity root, std::vector<KilnEntity>* out) {
     out->clear();
     out->push_back(root);
+    if (!scan.children.count(root)) return true;
     std::vector<std::pair<KilnEntity, uint32_t>> queue{{root, 0}};
     std::unordered_map<KilnEntity, bool> seen{{root, true}};
     for (size_t i = 0; i < queue.size(); ++i) {
@@ -547,9 +556,18 @@ void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::
     part->geometry = (d.flags & KILN_MODEL_HAS_GEOMETRY) != 0;
 }
 
-kpb::Part read_part(const KilnModelRefApi* mr, KilnEntity e, const Row& row) {
+kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const Row& row) {
     kpb::Part p{};
-    part_model(mr, row.snap, &p);
+    if (row.snap.has_template) {
+        std::array<uint8_t, 16> key{};
+        std::memcpy(key.data(), row.snap.template_guid.b, key.size());
+        auto [it, added] = scan.models.try_emplace(key);
+        if (added) part_model(mr, row.snap, &it->second);
+        p = it->second;
+    } else {
+        part_model(mr, row.snap, &p);
+    }
+    if (p.model != kpb::PartModel::Bounds) return p;
     KilnTransform t{};
     if (g_world && g_world->transform(e, &t) == KILN_OK) {
         p.placed = true;
@@ -568,14 +586,14 @@ uint32_t core_reason(uint32_t r) {
 }
 
 // Measures one prop (root and its loaded parts) into out (out->prop already filled). Returns the model extent.
-kpb::Extent measure_into(const Scan& scan, const KilnModelRefApi* mr, KilnEntity root, KilnBuildPropGeometry* out) {
+kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, KilnEntity root, KilnBuildPropGeometry* out) {
     std::vector<KilnEntity> ids;
     const bool whole = parts_of(scan, root, &ids);
     std::vector<kpb::Part> parts;
     parts.reserve(ids.size());
     for (KilnEntity e : ids) {
         const auto it = scan.rows.find(e);
-        if (it != scan.rows.end()) parts.push_back(read_part(mr, e, it->second));
+        if (it != scan.rows.end()) parts.push_back(read_part(scan, mr, e, it->second));
     }
     kpb::Geometry g = kpb::measure(parts.data(), parts.size());
     if (!whole) g.model = kpb::Extent{false, false, {}, KILN_BUILD_GEO_REASON_PARTS};
@@ -680,7 +698,11 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
         KilnBuildPropGeometry g{};
         g.size = sizeof g;
         geometry_init(&g, e);
-        if (!fill_info(e, &g.prop)) continue;
+        if (q->filter & KILN_BUILD_PROPS_PLACED) {
+            uint32_t size = 0;
+            if (!g_world->component(e, kUsedItem, &size)) continue;
+        }
+        if (!fill_info(e, &g.prop, &row.snap)) continue;
         g.prop.size = sizeof g.prop;
         if (!candidate_kind(g.prop, q->filter)) continue;
         ++result->scanned;

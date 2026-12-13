@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace kpb {
@@ -208,14 +209,10 @@ inline Decision decide(const Extent& model, const double qmin[3], const double q
 // Distinct props by (entity, incarnation): an entity id the engine reused for a new incarnation is a different prop;
 // the same incarnation reached twice (a child and its parent both in the scan) is one.
 struct Seen {
-    std::vector<uint64_t> keys;
+    std::unordered_set<uint64_t> keys;
     static uint64_t key(uint32_t entity, uint32_t incarnation) { return (uint64_t{incarnation} << 32) | entity; }
     bool insert(uint32_t entity, uint32_t incarnation) {
-        const uint64_t k = key(entity, incarnation);
-        auto it = std::lower_bound(keys.begin(), keys.end(), k);
-        if (it != keys.end() && *it == k) return false;
-        keys.insert(it, k);
-        return true;
+        return keys.insert(key(entity, incarnation)).second;
     }
 };
 
