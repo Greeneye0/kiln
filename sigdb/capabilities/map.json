@@ -133,7 +133,7 @@
         {
           "symbol": "ui/PlayHudClose",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:395"
+          "at": "native/core/src/services/ui_map_canvas.cpp:506"
         }
       ],
       "writes": [
@@ -143,7 +143,7 @@
             "ui/scope.node",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:215"
+          "at": "native/core/src/services/ui_map_canvas.cpp:278"
         },
         {
           "what": "the play state's UI draw list: one scope per drawn canvas, inside it the clip rectangle pushed, the game's map drawn with a view block of Kiln's (zoom, world size, fit), the clip popped and the scope closed, before the play state's root frame closes",
@@ -163,7 +163,7 @@
             "map/view.size",
             "map/view.fit"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:182-246"
+          "at": "native/core/src/services/ui_map_canvas.cpp:238-315"
         }
       ],
       "api": [
@@ -176,14 +176,14 @@
         "kiln.map canvas_info"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-canvas.json:77",
-        "native/core/src/services/ui_map_canvas.cpp:249-310",
-        "native/core/src/services/ui_map_canvas.cpp:349-390",
+        "sigdb/symbols/client.d/map-canvas.json:110",
+        "native/core/src/services/ui_map_canvas.cpp:317-390",
+        "native/core/src/services/ui_map_canvas.cpp:450-499",
         "native/core/tests/map_canvas_pan_sigdb_test.py:166",
-        "native/core/tests/ui_map_canvas_test.inc:357"
+        "native/core/tests/ui_map_canvas_test.inc:402"
       ],
       "confidence": "checked",
-      "note": "dev.33 Q6: a mod's clipped view of the game's world map (a HUD minimap): kiln.map's link before the play HUD visibility scope closes draws each canvas with the game's own MapCanvasDraw inside the canvas's clip, on the plain in-game HUD or opted-in HUD menus, never the two full-screen paths. The game's calls under structured-exception guards; a fault turns the row off for the session. Kiln's map layers and markers are not drawn on canvases. Qualified static for client 27234833 only; not yet seen on a real client."
+      "note": "dev.33 Q6: a mod's clipped view of the game's world map (a HUD minimap): kiln.map's link before the play HUD visibility scope closes draws each canvas with the game's own MapCanvasDraw inside the canvas's clip, on the plain in-game HUD or opted-in HUD menus, never the two full-screen paths. The game's calls under structured-exception guards; a fault turns the row off for the process. Kiln's map layers and markers are not drawn on canvases. Qualified static for client 27234833 only; not yet seen on a real client."
     },
     "map.pan_bounds": {
       "kind": "sigdb-feature",
@@ -216,7 +216,7 @@
         {
           "symbol": "ui/MapViewUpdateMerge",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_pan.cpp:181"
+          "at": "native/core/src/services/ui_map_pan.cpp:188"
         }
       ],
       "writes": [
@@ -226,7 +226,7 @@
             "map/view.centre",
             "map/view.base"
           ],
-          "at": "native/core/src/services/ui_map_pan.cpp:123-124"
+          "at": "native/core/src/services/ui_map_pan.cpp:124-131"
         }
       ],
       "api": [
@@ -237,10 +237,10 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-pan.json:51",
-        "native/core/src/services/ui_map_pan.cpp:96-135",
-        "native/core/src/services/ui_map_pan.cpp:145-175",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:229",
-        "native/core/tests/ui_map_canvas_test.inc:601"
+        "native/core/src/services/ui_map_pan.cpp:93-142",
+        "native/core/src/services/ui_map_pan.cpp:152-182",
+        "native/core/tests/map_canvas_pan_sigdb_test.py:263",
+        "native/core/tests/ui_map_canvas_test.inc:669"
       ],
       "confidence": "checked",
       "note": "dev.33 Q7: temporary pan bounds for the world map menu: a mid link where MapViewUpdate's paths merge, taken only when the call returns into the map menu (other map views, such as the skill tree's, are left alone). A limit lasts for the client world it was set in and ends with its owner. Qualified static for client 27234833 only; not yet seen on a real client."
