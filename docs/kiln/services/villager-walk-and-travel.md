@@ -144,7 +144,7 @@ An unfinished worker command can be stopped at the current position. New orders 
 
 | Row | Inputs |
 |---|---|
-| `villagers.walk` | `kiln.creatures`, `villagers.hold`, `queries.path`, `world.entity_incarnation` |
+| `villagers.walk` | `kiln.creatures`, `villagers.hold`, `queries.path`, `world.ecs_read`, `world.entity_incarnation` |
 | `villagers.walk.fighting` | `villagers.walk`, `villagers.combat`, the native return-to-post entry |
 
 ### Evidence and limits

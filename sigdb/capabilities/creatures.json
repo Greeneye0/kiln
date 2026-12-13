@@ -448,6 +448,7 @@
           "kiln.creatures",
           "villagers.hold",
           "queries.path",
+          "world.ecs_read",
           "world.entity_incarnation"
         ]
       },

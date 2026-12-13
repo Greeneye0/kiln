@@ -808,7 +808,7 @@ internal sealed class VillagerWalks
     /// <summary>Why villagers.walk is off; null when on. Pure.</summary>
     internal static string? WalkOff(Func<string, bool> on, Func<string, string> why)
     {
-        foreach (var need in (string[])["kiln.creatures", Villagers.HoldCapability, "queries.path", "world.entity_incarnation"])
+        foreach (var need in (string[])["kiln.creatures", Villagers.HoldCapability, "queries.path", WorldConcurrent.Capability, "world.entity_incarnation"])
             if (!on(need)) return $"needs {need}: {why(need)}";
         return null;
     }

@@ -1188,4 +1188,10 @@ public sealed class VillagerWalkTests
         Assert.Empty(s.GoTos);
         Assert.Empty(s.FighterWalks);
     }
+
+    [Fact]
+    public void The_walk_row_requires_the_entity_open_service()
+    {
+        Assert.Equal("needs world.ecs_read: off", VillagerWalks.WalkOff(n => n != WorldConcurrent.Capability, _ => "off"));
+    }
 }
