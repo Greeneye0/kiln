@@ -139,6 +139,7 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : "size"), $"a game body has its own; this is for a model of yours");
         foreach (var (c, i) in (b.Colliders ?? []).Select((c, i) => (c, i)))
         {
+            if (c is null) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a capsule or sphere is required");
             if (c.Shape is not ("capsule" or "sphere")) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}].shape"), $"\"{c.Shape}\": capsule or sphere");
             if (!double.IsFinite(c.Radius) || !double.IsFinite(c.Height) || c.Radius <= 0 || c.Height < c.Radius * 2 && c.Shape == "capsule")
                 throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a finite radius above 0, a finite height of 0 or more, and a capsule at least as high as it is wide");

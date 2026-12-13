@@ -149,7 +149,8 @@ public sealed class NpcBodyLoweringTests
     [InlineData("sizeHeight", "body.size")]
     [InlineData("radius", "body.colliders[0]")]
     [InlineData("height", "body.colliders[0]")]
-    public void Authored_creature_refuses_nonfinite_geometry_before_lowering(string input, string field)
+    [InlineData("null", "body.colliders[0]")]
+    public void Authored_creature_refuses_invalid_geometry_before_lowering(string input, string field)
     {
         using var fixture = new CookedBody();
         var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
@@ -160,6 +161,7 @@ public sealed class NpcBodyLoweringTests
             "widthOverflow" => body with { Size = new BodySize(double.MaxValue, 2) },
             "sizeHeight" => body with { Size = new BodySize(0.5, double.PositiveInfinity) },
             "radius" => body with { Colliders = [Sphere.Of(double.PositiveInfinity)] },
+            "null" => body with { Colliders = [null!] },
             _ => body with { Colliders = [Capsule.Of(0.5, double.NaN)] },
         };
         var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, AIs.Vukah with { Moves = false }));
