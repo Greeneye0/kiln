@@ -287,7 +287,7 @@ internal static unsafe class NativeCommands
             {
                 NotFound => $"{Commands.Prefix}{c.Name} is not available any more",
                 Unavailable or WrongThread => $"{Commands.Prefix}{c.Name} can not run now: no world is running here",
-                Revoked => $"{Commands.Prefix}{c.Name} is not available: {c.OwnerId} is gone",
+                Revoked => $"{Commands.Prefix}{c.Name} is not available: {Commands.NativeOwnerName(c.OwnerId)} is gone",
                 _ => $"{Commands.Prefix}{c.Name} failed (see the server log)",
             });
         }

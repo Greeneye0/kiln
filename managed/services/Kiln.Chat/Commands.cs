@@ -985,11 +985,43 @@ public static class Commands
     // The command browser needs the owning mod's display name, never its id as a UI fallback.
     internal static string OwnerDisplayName(CommandInfo command)
     {
+        string? native;
+        string? name;
         lock (Lock)
         {
             var e = All.FirstOrDefault(e => ReferenceEquals(e.Info, command));
-            return e is { Native: true } ? e.Info.Owner : e?.Owner?.Info.Name ?? "Kiln";
+            native = e is { Native: true } ? e.Info.Owner : null;
+            name = e?.Owner?.Info.Name;
         }
+        return native is not null ? NativeOwnerName(native) : name ?? "Kiln";
+    }
+
+    /// <summary>Tests: the name of the mod Kiln knows by an id, instead of <see cref="Mods.Get"/>.</summary>
+    internal static Func<string, string?>? KnownModNameOverride;
+
+    /// <summary>A native owner's name for players (sweep s4 D1): a native command declares only its owner's id
+    /// (<c>emf:alpha</c>, kiln.chat.commands has no name field). The name of the mod Kiln knows by that id, else one made from
+    /// the id: the name in words and the loader it came through ("Alpha (EMF)"). Never the id as it stands.</summary>
+    internal static string NativeOwnerName(string ownerId)
+    {
+        var id = ownerId.Trim();
+        string? known = null;
+        if (id.Length > 0)
+        {
+            try { known = KnownModNameOverride is { } over ? over(id) : Mods.Get(id)?.Name; }
+            catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { }  // no mod list: made from the id
+        }
+        if (DisplayNames.Clean(known) is { } name && !name.Equals(id, StringComparison.OrdinalIgnoreCase)) return name;
+        var colon = id.IndexOf(':');
+        if (colon <= 0 || colon == id.Length - 1) return DisplayNames.FromKilnName(id);
+        var loader = id[..colon].ToLowerInvariant() switch
+        {
+            "emf" => "EMF",
+            "eml" or "kiln-eml" => "EML",
+            "shroudforge" or "shroudforge-hosted" or "sfi" => "ShroudForge",
+            var other => DisplayNames.FromKilnName(other),
+        };
+        return $"{DisplayNames.FromKilnName(id[(colon + 1)..])} ({loader})";
     }
 
     /// <summary>Every command (visible to <paramref name="visibleTo"/>) as JSON: name, usage lines, node, tree.</summary>
