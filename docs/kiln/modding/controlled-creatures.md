@@ -67,12 +67,27 @@ The sample's body maps its `Chest` slot to the authored `chest` joint. The named
 Read `creature.AttachmentPoints["badge"]` from the compiled `CreatureHandle`. The example spawns from that same handle to use the point's graph and skeleton. Verify the live rig when attaching to a body supplied by another mod. Live slot initialization is separate from having a matching cooked graph. Capture both `AttachmentEntity` keys in the current world. A pending result still needs `handle.Current.Status == AttachmentStatus.Active` before you report success.
 
 ```csharp
+// Resolve once for the current build when preparing this attachment.
+if (GameTypes.Find("keen::AttachmentSlot") is not { Kind: GameTypeKind.Enum, Size: 1 } slots ||
+    slots.EnumValues.Count != slots.FieldCount) return;
+var slotName = point.Slot.ToString();
+byte? resolved = null;
+foreach (var (name, value) in slots.EnumValues)
+{
+    if (name != slotName) continue;
+    if (resolved.HasValue || value is < 0 or >= 36) return;
+    resolved = (byte)value;
+}
+if (resolved is not { } serverSlot) return;
+
 var offset = new AttachmentOffset(point.OffsetMetres(parentScale), Quaternion.Identity);
-var relation = new AttachmentRelation(parent, prop, AttachmentTarget.Point((byte)point.Slot),
+var relation = new AttachmentRelation(parent, prop, AttachmentTarget.Point(serverSlot),
     offset, InheritScale: false);
 var pending = Attachments.Attach(relation);
 if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 ```
+
+`point.Slot` uses [Kiln's stable slot IDs](../services/vfx.md#attachment-slot-mapping-since-020-dev3215). `AttachmentTarget.Point` takes the running server's slot number. A direct cast assumes the two numberings agree. Skip the attachment if the name cannot be resolved uniquely.
 
 `parentScale` is the current uniform body scale. Multiply the point offset once through `OffsetMetres`. The animated point supplies a unit-scale frame, so the prop keeps its own scale. The engine applies the relation as it updates the parent. Keep the handle and request `End()` on teardown. Despawning an endpoint also forces teardown. The sample owns both transient entities and removes them on completion or unload. [Named attachment points](npc-blocks.md#named-attachment-points) · [Attachments](../services/attachments.md)
 
