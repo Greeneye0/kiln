@@ -9,7 +9,7 @@ public sealed class AttachmentLifecycleTestMod : Mod
     private const string Test = "attachment-lifecycle-test";
     private const string Saber = "Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed";
     private const string Prop = "Prop_Furniture_Comfort5_Desert_Chair_01";
-    private readonly List<EntityId> _bodies = [];
+    private readonly List<EntityRef> _bodies = [];
     private readonly SpawnOptions _spawn = new() { Tag = Test, Flags = SpawnFlags.Transient };
     private readonly List<AttachmentNotice> _notices = [];
     private AttachmentPhase _veto;
@@ -48,7 +48,7 @@ public sealed class AttachmentLifecycleTestMod : Mod
         }
         finally
         {
-            foreach (var entity in _bodies) _ = Spawn.Destroy(entity);
+            foreach (var entity in _bodies) _ = Spawn.DestroyIfAlive(entity);
             Log.Info($"{Test} done: {failed} FAIL");
         }
 
@@ -224,13 +224,14 @@ public sealed class AttachmentLifecycleTestMod : Mod
     {
         var entity = await Spawn.Entity(template, position, 0, _spawn);
         Require(!entity.IsNone, $"{template} did not spawn");
-        _bodies.Add(entity);
+        _bodies.Add(EntityRef.Of(entity));
         return entity;
     }
 
     private async Task KillBody(EntityId entity)
     {
         Require(Spawn.Destroy(entity), "could not remove stock parent");
+        _bodies.RemoveAll(b => b.Id == entity);
         await Until(() => !World.Exists(entity), 100, "parent did not despawn");
     }
 

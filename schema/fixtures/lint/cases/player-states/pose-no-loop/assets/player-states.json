@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "states": {
+    "ride": { "clip": "ride", "like": "Block_FullBody", "kind": "pose", "loop": false }
+  }
+}

@@ -150,7 +150,10 @@ public sealed partial class LabBotTestMod
         var actor = GameTypes.Find("ActorInput");
         var move = actor?.Field("desiredWorldMoveInput")?.Offset ?? throw new InvalidOperationException("no world movement field");
         var speed = actor?.Field("locomotionSpeed")?.Offset ?? throw new InvalidOperationException("no locomotion speed field");
-        var request = CreatureControl.Acquire(new EntityRef(target, 0), ControlRole.PetFollow, CreatureControl.NewRequestId());
+        var runSpeed = checked((byte)(GameTypes.Find("LocomotionSpeedSelector") is { } speedEnum &&
+            speedEnum.EnumValues.FirstOrDefault(v => v.Name == "Run") is { Name: not null } runValue
+            ? runValue.Value : throw new InvalidOperationException("no LocomotionSpeedSelector.Run enum value")));
+        var request = CreatureControl.Acquire(EntityRef.Of(target), ControlRole.PetFollow, CreatureControl.NewRequestId());
         if (!request.Ok) return Error(request.Reason ?? "no creature control");
         _ = Run();
         return new JsonObject { ["pending"] = true };
@@ -167,7 +170,7 @@ public sealed partial class LabBotTestMod
                 {
                     if (CreatureControl.Inspect(request.Lease) is not { CanDrive: true } ||
                         !World.WriteRaw(target, "ActorInput", move, direction) ||
-                        !World.WriteRaw(target, "ActorInput", speed, (byte)3))
+                        !World.WriteRaw(target, "ActorInput", speed, runSpeed))
                         throw new InvalidOperationException("creature drive lost authority or inputs");
                     await Context.Scheduler.NextTick();
                 }

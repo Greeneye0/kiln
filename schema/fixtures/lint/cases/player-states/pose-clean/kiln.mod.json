@@ -1,0 +1,9 @@
+{
+  "id": "fixture-ps-pose-clean",
+  "name": "Fixture: player states, pose-clean",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT"
+}

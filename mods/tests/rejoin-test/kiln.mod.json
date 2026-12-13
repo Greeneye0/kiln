@@ -2,7 +2,7 @@
   "id": "rejoin-test",
   "name": "Dedicated lab rejoin observations",
   "version": "0.1.0",
-  "apiVersion": "0.1",
+  "apiVersion": "0.2",
   "entryAssembly": "RejoinTest.dll",
   "side": "server"
 }

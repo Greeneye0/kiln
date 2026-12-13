@@ -52,10 +52,12 @@ class BodyPoints(unittest.TestCase):
         for field, value, diagnostic in (
             ("slots", {"Generic00": "absent"}, "absent"),
             ("slots", {"Generic00": "head", "generic00": "crest"}, "duplicate slot"),
+            ("slots", [], "at most 36 slot-to-joint"),
             ("slots", {}, "not declared in slots"),
             ("attachmentPoints", [{"name": "badge", "slot": "Generic20"}], "known attachment slot"),
             ("attachmentPoints", [{"name": "badge", "slot": "Generic00"}] * 2, "duplicate name"),
             ("attachmentPoints", [{"name": f"badge{i}", "slot": "Generic00"} for i in range(37)], "at most 36"),
+            ("attachmentPoints", [{"name": "badge", "slot": "Generic00", "seat": {"radius": 1e-46, "height": 1}}], "positive radius"),
         ):
             with self.subTest(field=field, diagnostic=diagnostic):
                 self.blocks(dict(self.body, **{field: value}))

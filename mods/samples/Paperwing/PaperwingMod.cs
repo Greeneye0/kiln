@@ -38,9 +38,14 @@ public sealed class PaperwingMod : Mod
             if (space.Status != BodyPlacementStatus.Candidate)
                 throw new CommandException($"Takeoff site unavailable ({space.Reason ?? space.Status.ToString()}).");
             var entity = await creature.Spawn(spawn, 0, FlightRun.SpawnOptions);
-            if (_flights.Current != run || !Spawn.Available || Spawn.Inspect(entity)?.Template != creature.Guid)
+            var body = EntityRef.Of(entity);
+            if (!_flights.AttachBody(run, body))
+            {
+                DestroyBody(body);
+                throw new CommandException("The Paperwing flight was stopped during spawn.");
+            }
+            if (!Spawn.Available || Spawn.Inspect(entity)?.Template != creature.Guid)
                 throw new CommandException("The spawned body could not be identified as Paperwing.");
-            run.Body = EntityRef.Of(entity);
             for (int tick = 0; tick < 180; ++tick)
             {
                 RequireBody(run);
@@ -179,10 +184,16 @@ public sealed class PaperwingMod : Mod
     private void RemoveBody(FlightRun run)
     {
         if (!_flights.Finish(run) || !run.Body.HasSerial) return;
+        DestroyBody(run.Body);
+    }
+
+    private void DestroyBody(EntityRef body)
+    {
+        if (!body.HasSerial) return;
         try
         {
             if (Game.IsTickThread && Capabilities.Is("spawn.destroy") && Capabilities.Is("identity.entities"))
-                _ = Spawn.DestroyIfAlive(run.Body);
+                _ = Spawn.DestroyIfAlive(body);
             else
                 Log.Warn("Paperwing cleanup unavailable. The transient body may remain until world shutdown.");
         }

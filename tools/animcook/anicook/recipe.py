@@ -432,8 +432,12 @@ class Run:
     def flight_roles(self, graph, states, clips):
         name, mapping = graph["name"], graph["flightRoles"]
         where = f"graph {name}"
-        B.check_flight_roles(mapping, graph["states"], clips, where)
-        roles = {}
+        try:
+            B.check_flight_roles(mapping, graph["states"], clips, where)
+        except B.BlocksError as e:
+            raise RecipeError(str(e)) from e
+        roles, pending = {}, []
+        event_type = "keen::actor::SetAnimationEvent"
         for role, loop in B.FLIGHT_ROLES.items():
             state = mapping[role]
             identity = states[state]
@@ -451,7 +455,6 @@ class Run:
                 if not 1 <= nanos < 2**63:
                     raise RecipeError(f"{where}, flightRoles.{role}: clip duration is outside native time range")
                 duration = {"value": round(nanos)}
-                event_type = "keen::actor::SetAnimationEvent"
                 if not self.t.get(ACTOR_SEQUENCE) or not self.t.get(event_type):
                     raise RecipeError(f"{where}, flightRoles.{role}: game actor sequence reflection is required")
                 event = {"animationName": identity["guid"], "duration": duration, "retriggerAnimation": True,
@@ -459,9 +462,11 @@ class Run:
                 data = {"resourceId": seq, "subSequences": [{"name": f"{name}.{role}", "length": duration,
                         "sourceSubSequenceId": seq, "majorDirection": "Invalid", "loop": loop,
                         "events": [{"$type": event_type, "value": event}]}]}
-                self.emit(f"flight_{name}.{role}", ACTOR_SEQUENCE, seq, self.encode(ACTOR_SEQUENCE, data))
+                pending.append((role, seq, data))
                 entry["sequence"] = seq
             roles[role] = entry
+        for role, seq, data in pending:
+            self.emit(f"flight_{name}.{role}", ACTOR_SEQUENCE, seq, self.encode(ACTOR_SEQUENCE, data))
         return roles
 
     def run(self, update_manifest=False, game_info=None, types_info=None):

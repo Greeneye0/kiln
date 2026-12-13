@@ -29,6 +29,7 @@ public sealed partial class CreatureControlSampleMod : Mod
             if (_held.Contains(e.Lease.Value))
                 Log.Info($"lease {e.Lease.Value}: {e.Before?.State.ToString() ?? "-"} -> {e.After.State} ({e.After.Reason})");
         });
+        Events.On<ServerStoppingEvent>(_ => StopStroll());
     }
 
     [Command("hold", Description = "a Vukah 8 m from you, held still by a creature-control lease for a while (default 10 s)", Permission = CommandPermission.Admin)]
