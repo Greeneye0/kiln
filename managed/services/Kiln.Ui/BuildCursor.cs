@@ -113,25 +113,33 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     public ulong Applied => Ok ? BuildCursor.Host.Status(UiModCalls.OwnerId(_mod), Id).Applied : 0;
 
     /// <summary>Aims the building cursor at <paramref name="position"/> with surface normal <paramref name="normal"/>.
-    /// The game's current valid hit supplies the voxel material only at the exact same position. A moved target has
-    /// no material unless you supply one. Any thread.</summary>
+    /// The game's current valid hit supplies the voxel material at an exact position match; otherwise Kiln reads the
+    /// terrain material (1–127) at the target from the live client world so items with <c>allowedVoxels</c> (such as
+    /// seedlings) see real soil automatically (since 0.2.0-dev.33.1; an older host reports no material for a moved
+    /// target). Falls back to no material (0) when no terrain lies within 0.375 m below the target along the normal (in
+    /// the air, or on top of a tall prop), the target is on a building block, the tile is not loaded, or the voxel grid
+    /// is unavailable. Any thread.</summary>
     /// <returns>True if the session accepted the target.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate is nonfinite or outside the open range
     /// ±2^31 metres, or the normal is nonfinite or too short to normalise.</exception>
     public bool SetTarget(WorldPosition position, Vector3 normal) => SetTargetWithMaterial(position, normal, null);
 
-    /// <summary>Aims the building cursor at a surface, including its voxel material for placements such as seedlings.
-    /// Any thread. Since 0.2.0-dev.32.38.</summary>
+    /// <summary>Aims the building cursor at a surface with an explicit or automatic voxel material for placements such
+    /// as seedlings. Any thread. Since 0.2.0-dev.32.38.</summary>
     /// <param name="position">The target in world metres.</param>
     /// <param name="normal">The surface normal. Kiln normalises it.</param>
-    /// <param name="material">The voxel material byte sampled at this target. For a ground ray hit, use
-    /// <c>(byte)(surface.Voxel &amp; 0xff)</c>. The ray's separate <c>surface.Material</c> is a 32-bit ID.
-    /// Zero explicitly means no material.
-    /// Null keeps the game's current valid hit material only at an exact position match and otherwise uses zero.</param>
+    /// <param name="material">The voxel material byte for this target. A non-null value overrides world sampling
+    /// (for a ground ray hit, use <c>(byte)(surface.Voxel &amp; 0xff)</c>; the ray's separate <c>surface.Material</c>
+    /// is a 32-bit ID). Zero explicitly means no material even over terrain.
+    /// Null matches <see cref="SetTarget(WorldPosition, Vector3)"/>: keeps an exact valid hit's material, otherwise
+    /// samples the live client voxel world for terrain material (1–127), falling back to zero when unreadable,
+    /// unloaded, in the air or on top of a tall prop, or on a building block.</param>
     /// <returns>True if accepted. False if the session ended or the host refused the target, including an explicit
     /// material on an older host. A refusal can leave a previous target in place.</returns>
-    /// <remarks>The target applies from the next cursor step until replaced, cleared or ended. Refresh the sample
-    /// when the surface changes. Call <see cref="ClearTarget"/> if it goes stale. The game still checks placement.</remarks>
+    /// <remarks>The target applies from the next cursor step until replaced, cleared or ended. With an explicit
+    /// material, refresh the sample when the surface changes; with null or <see cref="SetTarget(WorldPosition, Vector3)"/>,
+    /// Kiln samples the live client world on each cursor step. Call <see cref="ClearTarget"/> if the target goes stale.
+    /// The game still checks placement.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate is nonfinite or outside the open range
     /// ±2^31 metres, or the normal is nonfinite or too short to normalise.</exception>
     public bool SetTargetWithMaterial(WorldPosition position, Vector3 normal, byte? material)

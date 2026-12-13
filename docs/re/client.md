@@ -450,14 +450,23 @@ Not yet observed in a running client.
   the call). After checking the original hit, Kiln clears the set byte before replacing a target's fields.
   It sets the byte to 1 only after the position, normal and material are complete and the session is still
   active. A fault partway through leaves a miss, so a moved target cannot inherit soil from the old hit.
-- **Hovered material since 0.2.0-dev.32.38.** Previously Kiln always wrote 0, so even a seedling on farm soil could
-  fail the game's terrain-material check. The session now carries an optional material in the same snapshot as the
-  position and normal. An explicit byte replaces the material, including 0 for none. Without one, Kiln first checks
-  the original set byte for 1 and compares the three original 32.32 words with the target. Only an exact match
-  preserves the game's material byte. A miss, failed read or moved target gets 0. This reads only the completed
-  query in the current frame. A snapped row needs a sample at its new destination. The voxel ray in `kiln.queries`
-  runs on the server tick and cannot be called here. Use the low byte of the [raw voxel](queries.md#the-ray)
-  at hit +0x10. The separate 32-bit material at +0x0c was `0x2f2607aa` in a natural ground sample.
+- **Hovered material.** Previously Kiln always wrote 0 (and in 0.2.0-dev.32.38 added an explicit material override while
+  keeping moved targets without an explicit byte at 0), so a seedling snapped with `SetTarget` on farm soil failed
+  `AltarCursorMain`'s `allowedVoxels` check (`0x800`, `TerrainMaterialUnsuited`). The session carries an optional
+  explicit material in the same seqlock snapshot as the position and normal: an explicit byte always wins (including 0
+  for none). Without an explicit byte, Kiln first checks the current frame's valid hit for an exact 32.32 position
+  match (preserving the game's byte without reading voxels). Since 0.2.0-dev.33.1, for a moved target (or miss), Kiln reads a tiny box (at
+  most 4x4x4 cells on the stack, zero heap allocations) from the live client world's `ecs::VoxelGrid` interface
+  (`build.read`, verified on all reviewed clients; `GameClient` populates `ecs::VoxelGrid + build/grid.interface` via
+  `build/SetVoxelInterface` with the same `build/VoxelGridRead` and `build/VoxelGridReady` slots as `GameServer`, both
+  acquiring the engine's own reader locks on `VoxelWorld` and its store). Tile residency is checked first via
+  `build/VoxelGridReady` so unloaded tiles never trigger streaming. Probing along `-normal` returns the first occupied
+  terrain voxel (`1..127`, fill `>= 9` matching `queries/VoxelRay`'s thin-terrain filter), stops with 0 on an occupied
+  building block (`128..255`), and falls back to 0 for air, props above terrain, unloaded tiles, out-of-bounds targets,
+  or builds without `build.read`. Unlike `queries/VoxelRay`, this path never mutates the realm cell cache, so it is
+  safe to call from `client_cursor` on both hosted worlds and remote clients. The voxel ray in `kiln.queries` remains
+  available on the server tick (low byte of the [raw voxel](queries.md#the-ray) at hit +0x10; the separate 32-bit
+  material at +0x0c was `0x2f2607aa` in a natural ground sample).
 - **Not verified without a live game:** how the ghost and the game's own verdicts ("too far", "not enough free
   space", surface angle, terrain material) look for a target in the air; what the server answers to a target past the
   player's reach without a Kiln.Rules waiver (it is the server's ordinary rule); whether a terrain tool that also reads
