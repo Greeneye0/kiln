@@ -169,3 +169,5 @@ static Kiln.FlightRolesBlock.operator !=(Kiln.FlightRolesBlock? left, Kiln.Fligh
 static Kiln.FlightRolesBlock.operator ==(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
 ~override Kiln.CreatureFlightStates.Equals(object obj) -> bool
 ~override Kiln.CreatureFlightStates.ToString() -> string
+Kiln.CreatureHandle.DisplayName.get -> string!
+Kiln.CreatureHandle.DisplayNameSource.get -> Kiln.DisplayNameSource

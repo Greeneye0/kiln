@@ -35,6 +35,22 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void A_record_never_has_a_null_or_blank_display_name()
+    {
+        // sweep s6: the public constructor took any name; a null or blank one becomes one made from the definition.
+        var id = Guid.NewGuid();
+        var unnamed = new OwnedEntityRecord(id, Hero, "sword-mod:war_horse", null!, 1, "{}", true, 1);
+        Assert.Equal("War Horse", unnamed.DisplayName);
+        Assert.Equal("War Horse", (unnamed with { DisplayName = " \t" }).DisplayName);
+        Assert.Equal("Ash", (unnamed with { DisplayName = "Ash" }).DisplayName);
+        Assert.Equal(" Ash ", new OwnedEntityRecord(id, Hero, "sword-mod:war_horse", " Ash ", 1, "{}", true, 1).DisplayName);
+        Assert.False(string.IsNullOrWhiteSpace(new OwnedEntityRecord(id, Hero, "", "", 1, "{}", true, 1).DisplayName));
+        Assert.Equal(unnamed, new OwnedEntityRecord(id, Hero, "sword-mod:war_horse", "", 1, "{}", true, 1));
+        var (_, _, _, name, _, _, _, _) = unnamed;
+        Assert.Equal("War Horse", name);
+    }
+
+    [Fact]
     public void Character_mod_and_world_scope_survive_the_same_save()
     {
         var horse = Create(Hero);

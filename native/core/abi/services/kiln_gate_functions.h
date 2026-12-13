@@ -15,6 +15,13 @@
  *    AFTER (priority ASC, LIFO nesting) -> OBSERVE (priority DESC on a read-only snapshot copy of the call frame).
  *    Chain order is priority DESC, then subscription order (seq ASC): a BEFORE runs on the way in, an AFTER on the way
  *    out in exactly the reverse order, as the before- and after-parts of nested kiln.hooks links do.
+ *  - Engine boundary: INT32_MIN, the innermost position, is reserved for Kiln's own observers (the entity lifetime
+ *    ledger's, for one), so they see the arguments the game function actually receives and the result it actually
+ *    returned. At INT32_MIN a subscription of a Kiln service or trusted plugin sits below every other one, whatever
+ *    the subscription order: its BEFORE runs after every editor's BEFORE, its AFTER before every other AFTER. An
+ *    advanced mod's, or one from an owner made through KilnApi.owner_create, may still subscribe at INT32_MIN, but
+ *    runs above Kiln's there. Kiln subscribes at INT32_MIN only to observe; among its own subscriptions there the
+ *    usual subscription order holds.
  *  - Cancel (KILN_GF_CALL_CANCELLED set by a BEFORE on a function with KILN_GF_MODE_CANCEL): the BEFOREs after the
  *    cancelling one, every OVERRIDE and the original do not run. AFTER runs only for the subscribers the call reached,
  *    as only the links above a link that skipped the call ran their after-parts in a kiln.hooks chain:
@@ -22,7 +29,7 @@
  *        cancelling one included): then all its AFTERs run, else none of them (a pair never runs half);
  *      - any other AFTER (an owner with no BEFORE here, and every owner-0 subscription: owner 0 is shared) was reached
  *        when it sits above the cancelling BEFORE in chain order: a higher priority, or the same priority and
- *        subscribed earlier.
+ *        subscribed earlier (at INT32_MIN: or not Kiln's own when the cancelling one is, see engine boundary).
  *    The AFTERs that run see KILN_GF_CALL_CANCELLED. OBSERVE runs for every call, cancelled or not. call_ex
  *    DOWNSTREAM applies the same rules to the subscribers below its priority.
  *  - Unwind: when the original, a fake or an override's call_original unwinds (a C++ exception, or a structured
@@ -233,7 +240,7 @@ typedef struct KilnGameFuncSubDesc {
     uint32_t size;                      /* sizeof(KilnGameFuncSubDesc) (56; 48 before on_disabled) */
     uint32_t func_id;                   /* stable_id of target function */
     uint32_t phase;                     /* KILN_GF_PHASE_* */
-    int32_t priority;                   /* higher runs first */
+    int32_t priority;                   /* higher runs first; INT32_MIN is the engine boundary (above) */
     uint32_t flags;                     /* KILN_GF_SUB_* */
     uint32_t pad;                       /* 0 */
     KilnStr label;                      /* diagnostic label (copied by Kiln; may be empty) */

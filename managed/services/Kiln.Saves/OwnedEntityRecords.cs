@@ -13,7 +13,21 @@ namespace Kiln;
 public sealed record OwnedEntityRecord(Guid Id, CharacterKey Owner, string Definition, string DisplayName,
     uint PayloadVersion, string PayloadJson, bool DesiredPresence, ulong Revision)
 {
+    private readonly string _displayName = Named(DisplayName, Definition);
+
+    /// <summary>The saved, nonempty name for this record. A null or blank name given to the constructor (or a
+    /// <c>with</c>) becomes one made from <see cref="Definition"/> (<c>my-mod:war_horse</c> is "War Horse"), never null or
+    /// empty (docs/kiln/modding/display-names.md).</summary>
+    public string DisplayName
+    {
+        get => _displayName;
+        init => _displayName = Named(value, Definition);
+    }
+
     internal int Session { get; init; }
+
+    private static string Named(string? name, string? definition) =>
+        string.IsNullOrWhiteSpace(name) ? DisplayNames.FromId(definition) : name;
 }
 
 /// <summary>Confirmation that the game wrote a world file and Kiln confirmed the sidecar containing this record revision.</summary>
@@ -39,7 +53,7 @@ public static partial class OwnedEntityRecords
 {
     /// <summary>Lists this mod's active records for the character. Unavailable definitions keep their records.</summary>
     [RequiresCapability("kiln.saves")]
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public static IReadOnlyList<OwnedEntityRecord> For(CharacterKey owner)
     {
         var (store, mod) = Access("OwnedEntityRecords.For");
@@ -48,7 +62,7 @@ public static partial class OwnedEntityRecords
 
     /// <summary>Finds one of this mod's active records for the character by its stable ID.</summary>
     [RequiresCapability("kiln.saves")]
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public static OwnedEntityRecord? Find(CharacterKey owner, Guid id)
     {
         var (store, mod) = Access("OwnedEntityRecords.Find");
@@ -59,7 +73,7 @@ public static partial class OwnedEntityRecords
     /// <remarks>The name must contain 1–128 characters after trimming. Payloads are limited to 8 KiB of UTF-8 JSON,
     /// 16 nested levels and a positive payload version.</remarks>
     [RequiresCapability("kiln.saves")]
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public static OwnedEntityChange Create(CharacterKey owner, string definition, string displayName,
         uint payloadVersion, string payloadJson, bool desiredPresence)
     {
@@ -70,7 +84,7 @@ public static partial class OwnedEntityRecords
     /// <summary>Updates the record if the supplied snapshot is current in this world session and the payload version
     /// stays the same or increases. Returns null if the record, revision, session or payload version is ineligible.</summary>
     [RequiresCapability("kiln.saves")]
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public static OwnedEntityChange? Update(OwnedEntityRecord expected, string displayName, uint payloadVersion,
         string payloadJson, bool desiredPresence)
     {
@@ -82,7 +96,7 @@ public static partial class OwnedEntityRecords
     /// <summary>Deletes the current revision in this world session. Returns null for a stale or inaccessible record.
     /// The receipt confirms the saved tombstone, which prevents reuse of this ID.</summary>
     [RequiresCapability("kiln.saves")]
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public static OwnedEntityChange? Delete(OwnedEntityRecord expected)
     {
         ArgumentNullException.ThrowIfNull(expected);

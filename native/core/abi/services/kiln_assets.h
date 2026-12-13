@@ -306,7 +306,9 @@ typedef struct KilnAssetsApi {
      *   is taken off, from any owner).
      * resource_read: the bytes the game gets for `key` now (an override if any, else the game's own). out_len is set
      *   even when the buffer is too small (KILN_ERR_BUFFER_TOO_SMALL). KILN_ERR_NOT_FOUND: no such resource.
-     * resource_list: every key of a type (the game's plus new ones), out_count set even when cap is too small. */
+     * resource_list: every key of a type (the game's plus new ones), out_count set even when cap is too small.
+     *   KILN_ERR_UNAVAILABLE (out_count 0): the game's list of the type cannot be read now (resources off, the
+     *   resource system not up yet, or the game's enumeration failed); a readable list without keys is KILN_OK, 0. */
     KilnResult(KILN_CALL* resource_put)(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len,
                                         uint32_t flags);
     KilnResult(KILN_CALL* resource_remove)(KilnOwner owner, const KilnAssetKey* key);

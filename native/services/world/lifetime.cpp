@@ -35,6 +35,8 @@ namespace retire = kiln::gate::functions::world::entityRetire;
 namespace emplace = kiln::gate::functions::world::entityMapEmplace;
 // BEFORE runs high to low, AFTER low to high. Observe the arguments after
 // other subscribers have edited them and the result before any postprocessing.
+// The core keeps Kiln's own INT32_MIN subscriptions innermost, below a tied
+// mod's or external owner's registered later (kiln_gate_functions.h).
 constexpr int32_t kEngineBoundary = INT32_MIN;
 uintptr_t g_map = 0;        // spawn/storage.entity_map: the entity map inside a storage
 uintptr_t g_record_id = 0;  // spawn/record.id
