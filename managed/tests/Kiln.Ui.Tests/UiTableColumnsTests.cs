@@ -174,12 +174,33 @@ public sealed unsafe class UiTableColumnsTests : IDisposable
         ], Calls);
     }
 
-    [Fact]
-    public void A_kiln_ui_without_the_label_slot_draws_the_header_row_as_before()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(40)]
+    [InlineData(48)]
+    [InlineData(55)]
+    [InlineData(56)]
+    public void A_kiln_ui_without_the_label_slot_draws_the_header_row_as_before(int bytes)
     {
-        Blocks(withLabels: false);
+        Assert.Equal(48, sizeof(UiNative.BlocksTable));
+        Assert.Equal(56, sizeof(UiDraw.BlocksTableTables));
+        Assert.Equal(48, (int)Marshal.OffsetOf<UiDraw.BlocksTableTables>(nameof(UiDraw.BlocksTableTables.TableHeaderLabel)));
+        if (bytes != 0)
+        {
+            // Old tables have a callable canary just outside the advertised prefix. A missing size guard must fail.
+            Blocks(withLabels: bytes < 56);
+            _blocks->Base.Header.Size = (uint)bytes;
+        }
         Assert.True(Ui.BeginTable("t", true, new UiTableColumn("Count", HeaderAlign: TextAlign.Right)));
         Assert.Equal(["begin t 1 " + LegacyTableFlags, $"column 'Count' {Stretch} 0", "headers"], Calls);
+    }
+
+    [Fact]
+    public void Without_the_main_ui_service_the_new_overload_is_inactive()
+    {
+        FakeUiTable.Free();
+        Assert.False(Ui.BeginTable("t", true, new UiTableColumn("Count", HeaderAlign: TextAlign.Right)));
+        Assert.Empty(Calls);
     }
 
     [Fact]
