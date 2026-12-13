@@ -13,7 +13,7 @@ import math
 import time
 
 from labbot import Lab, LabBotError
-from verify_ride_inputs import horizontal, near, report, wait_for
+from verify_ride_inputs import fixture_bot, horizontal, near, report, wait_for
 
 
 def spawn_height(template):
@@ -203,7 +203,7 @@ def main():
     args = parser.parse_args()
 
     with Lab(args.port, name="flight-seat") as lab:
-        rider = lab.spawn("Air Alder", group="least")
+        rider = fixture_bot(lab, "Air Alder")
         admin = None
         try:
             rider.ready()
@@ -214,7 +214,7 @@ def main():
                     run_closed(lab, rider, args.template, mode)
                 return
 
-            admin = lab.spawn("Air Marshal", group="admin")
+            admin = fixture_bot(lab, "Air Marshal", group="admin")
             admin.ready()
             wait_bot_ready(admin)
 

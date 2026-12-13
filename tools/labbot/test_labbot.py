@@ -406,6 +406,29 @@ class LabBotTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
             connect.assert_not_called()
 
+    def test_riding_setup_releases_bots_on_partial_join(self):
+        import verify_ride_inputs as ride
+        for failure in ("first ready", "second join", "second wait", "second ready"):
+            with self.subTest(failure=failure), mock.patch.object(ride, "Lab") as connect, \
+                    mock.patch.object(sys, "argv", ["verify_ride_inputs.py", "1"]):
+                a, b = mock.Mock(), mock.Mock()
+                lab = connect.return_value.__enter__.return_value
+                error = labbot.LabBotError(failure)
+                lab.join.side_effect = [a, error if failure == "second join" else b]
+                if failure == "first ready":
+                    a.ready.side_effect = error
+                elif failure == "second wait":
+                    b.wait_ready.side_effect = error
+                elif failure == "second ready":
+                    b.ready.side_effect = error
+                with self.assertRaisesRegex(labbot.LabBotError, failure):
+                    ride.main()
+                a.leave.assert_called_once()
+                if failure.startswith("second ") and failure != "second join":
+                    b.leave.assert_called_once()
+                else:
+                    b.leave.assert_not_called()
+
     def test_16_drive_motion_and_accept(self):
         f = self.fake()
         lab = labbot.Lab(f.port, timeout=3)

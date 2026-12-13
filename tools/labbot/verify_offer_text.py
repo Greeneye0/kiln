@@ -7,7 +7,7 @@ import time
 import zlib
 
 from labbot import Lab, LabBotError, nt
-from verify_ride_inputs import report, wait_for, near
+from verify_ride_inputs import fixture_bot, near, report, wait_for
 
 CHANNEL = "kiln:content"
 MSG_PART = 0
@@ -80,7 +80,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("port", type=int)
     with Lab(args.parse_args().port, name="offer-text-driver") as lab, peer(lab.port, "offer-text-existing") as existing:
-        bot = lab.spawn("Text Visitor", group="least")
+        bot = fixture_bot(lab, "Text Visitor")
         bodies = []
         try:
             p = bot.position()

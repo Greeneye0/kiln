@@ -14,6 +14,20 @@ def report(name, **fields):
     print(json.dumps(dict(check=name, **fields), sort_keys=True), flush=True)
 
 
+def fixture_bot(lab, name, group="least"):
+    bot = lab.join(name, group=group)
+    try:
+        bot.wait_ready()
+        return bot
+    except BaseException:
+        # The caller has no handle to clean up until the join completes.
+        try:
+            bot.leave(drop=True, wait=False)
+        except LabBotError:
+            pass
+        raise
+
+
 def wait_for(sample, predicate, description, *, seconds=12):
     end = time.monotonic() + seconds
     while True:
@@ -135,11 +149,12 @@ def main():
     parser.add_argument("--offers-only", action="store_true", help="skip movement checks but require guarded offers")
     args = parser.parse_args()
     with Lab(args.port, name="ride-evidence") as lab:
-        a = lab.spawn("Ride Alder", group="least")
-        a.ready()
-        b = lab.spawn("Ride Birch", group="least")
-        b.ready()
+        a = fixture_bot(lab, "Ride Alder")
+        b = None
         try:
+            a.ready()
+            b = fixture_bot(lab, "Ride Birch")
+            b.ready()
             report("bots joined", a=a.info(), b=b.info())
             input_failure = None
             if args.baseline or args.offers_only:
@@ -160,7 +175,8 @@ def main():
             try:
                 a.leave()
             finally:
-                b.leave(drop=True)
+                if b is not None:
+                    b.leave(drop=True)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 import argparse
 
 from labbot import Lab, LabBotError
-from verify_ride_inputs import near, report, wait_for
+from verify_ride_inputs import fixture_bot, near, report, wait_for
 
 
 def main():
@@ -12,13 +12,13 @@ def main():
     parser.add_argument("port", type=int)
     args = parser.parse_args()
     with Lab(args.port, name="seat-rollback") as lab:
-        a = lab.spawn("Seat Alder", group="least")
+        a = fixture_bot(lab, "Seat Alder")
         b = None
         target = None
         fixture_installed = False
         try:
             a.ready()
-            b = lab.spawn("Seat Birch", group="least")
+            b = fixture_bot(lab, "Seat Birch")
             b.ready()
             for bot in (a, b):
                 bot.look(yaw=180, pitch=0)
