@@ -443,9 +443,12 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var stamps = files.ToDictionary(m => m.Name.Path, m => (m.Size, m.Written), StringComparer.Ordinal);
             var keep = new HashSet<string>(StringComparer.Ordinal);
             var confirmed = all.Where(m => !m.Pending && !m.Displaced).OrderByDescending(m => m.Revision).ToList();
-            foreach (var m in confirmed.Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
-            // After rollback, higher revisions on a previous branch must not crowd the active window out.
-            foreach (var m in confirmed.Where(m => m.Revision <= job.Rev).Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
+            // A replay can have many dates for one revision. Count each revision once
+            // and keep all of its dates, including in the active rollback window.
+            var generations = confirmed.Select(m => m.Revision).Distinct().ToArray();
+            var window = generations.Take(WorldStore.KeepGenerations).ToHashSet();
+            window.UnionWith(generations.Where(r => r <= job.Rev).Take(WorldStore.KeepGenerations));
+            foreach (var m in confirmed.Where(m => window.Contains(m.Revision))) keep.Add(m.Path);
             // Reusing an unchanged header is fine until a manifest could actually be deleted.
             // A backup slot can rotate in place, including on a coarse or reset clock.
             var retiring = all.Any(m => !keep.Contains(m.Path) && (!m.Pending || m.Revision <= job.Rev));

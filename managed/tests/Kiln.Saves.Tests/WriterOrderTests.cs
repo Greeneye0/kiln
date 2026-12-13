@@ -728,6 +728,24 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void RetentionCountsDistinctRevisionsEvenWhenTheClockRepeats()
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        var first = Confirmed(1, 1001);
+        for (uint time = 100; time < 140; ++time)
+            File.WriteAllText(Confirmed(2, time), """{"bundles":{}}""");
+        typeof(WorldStore).GetField("_commits", Hidden)!.SetValue(Store, 10);
+        _h.WriteCurrentWorld(3);
+        _h.Save(3);
+        Assert.True(File.Exists(first));
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
+    [Fact]
     public void ACompletedBackupNamedPartialCanBeListedAndRestored()
     {
         using var native = new FakeSavesTable();
