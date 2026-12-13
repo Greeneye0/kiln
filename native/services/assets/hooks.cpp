@@ -433,6 +433,7 @@ extern std::atomic<HANDLE> g_port;  // below: the IOCP Kiln's container joined (
 extern std::atomic<bool> g_disk_on;      // below: this start's disk container (hk_CreateFileW lets the game share it)
 extern std::wstring g_disk_path;
 extern std::atomic<HANDLE> g_disk_open;  // the game's open of it
+std::atomic<bool> g_disk_admitting{false};  // only a read handle opened while creating this queue can qualify it
 struct IoCfg {
     IoPath* paths;
     uint64_t count;
@@ -497,8 +498,15 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     cfg->paths = paths.data();
     cfg->count = paths.size();
     // Never publish the disk index while the game can still refuse the queue or skip the open.
-    if (!disk) g_container_index = static_cast<uint16_t>(old_count);
+    if (disk) {
+        g_container_index = 0xFFFF;
+        g_disk_open.store(nullptr);
+        g_disk_admitting.store(true);
+    } else {
+        g_container_index = static_cast<uint16_t>(old_count);
+    }
     const KilnResult orig_rc = ev.call_original();
+    if (disk) g_disk_admitting.store(false);
     restore_cfg.restore();
     void* q = orig_rc == KILN_OK ? ev.result() : nullptr;
     if (!q) {
@@ -512,10 +520,14 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
         return;
     }
     if (disk) {
-        const bool opened = g_disk_open.load(std::memory_order_acquire) != nullptr;
-        g_container_index = opened ? static_cast<uint16_t>(old_count) : 0xFFFF;
-        disk_report_queue(opened);
-        if (!opened) {
+        if (g_disk_open.load()) {
+            g_container_index = static_cast<uint16_t>(old_count);
+            disk_report_queue(true);
+        }
+        // A close racing the transition must win even if it preceded the index store.
+        if (!g_disk_open.load()) {
+            g_container_index = 0xFFFF;
+            disk_report_queue(false);
             LOGW("assets: the game's async IO did not open Kiln's content file %s: content blobs are off", disk_utf8.c_str());
             return;
         }
@@ -608,8 +620,9 @@ HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY
     // violation). Every other file opens as the game asked.
     if (g_disk_on.load(std::memory_order_acquire) && same_path(name, g_disk_path)) {
         HANDLE d = g_CreateFileW(name, access, share | FILE_SHARE_WRITE, sa, disp, flags, tmpl);
-        if (d && d != INVALID_HANDLE_VALUE && (flags & FILE_FLAG_OVERLAPPED) && (access & GENERIC_READ)) {
-            g_disk_open.store(d, std::memory_order_release);
+        HANDLE expected = nullptr;
+        if (d && d != INVALID_HANDLE_VALUE && disp == OPEN_EXISTING && (flags & FILE_FLAG_OVERLAPPED) &&
+            (access & GENERIC_READ) && g_disk_admitting.load() && g_disk_open.compare_exchange_strong(expected, d)) {
             if (g_disk_opens.fetch_add(1, std::memory_order_relaxed) == 0)
                 LOGI("assets: the game opened Kiln's content file (handle %p, flags 0x%lx)", d, flags);
         }

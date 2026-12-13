@@ -86,6 +86,7 @@ int main() {
         int reentries = 0;
         bool fail_with_kiln_container = false;
         bool fail_all = false;
+        bool open_disk = false;
         bool fault_initial_with_stale_rax = false;
         void* ok_queue = reinterpret_cast<void*>(0x123400);
         void* fallback_queue = reinterpret_cast<void*>(0x567800);
@@ -101,6 +102,7 @@ int main() {
             seen_paths.push_back(snap);
             if (cfg && cfg->count == 3 && !ka::g_disk_test_path.empty() && ka::g_container_index != 0xFFFF)
                 log_line('E', "published before open");
+            if (open_disk) ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));
             if (fail_all) return nullptr;
             if (fail_with_kiln_container && cfg && cfg->count > 1) return nullptr;
             return (fail_with_kiln_container && cfg && cfg->count == 1) ? fallback_queue : ok_queue;
@@ -337,7 +339,7 @@ int main() {
         ka::g_disk_test_path = "C:\\kiln\\data\\assets\\kiln-content-4242-1f.dat";
         ka::IoPath p[2] = {{"enshrouded_000.dat", 18}, {"enshrouded_001.dat", 18}};
         ka::IoCfg cfg{p, 2};
-        ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));  // the game opened it inside its AsyncIoCreate
+        game.open_disk = true;
         void* q = invoke_live(reinterpret_cast<void*>(1), &cfg);
         check(q == game.ok_queue && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 &&
                   game.seen_paths[0][2] == ka::g_disk_test_path && ka::g_container_index == 2 && cfg.paths == p && cfg.count == 2,
@@ -350,8 +352,8 @@ int main() {
         // the game did not open it: said, so a missing open is never a silent success
         g_logs.clear();
         game.seen_paths.clear();
-        ka::g_container_index = 0xFFFF;
-        ka::g_disk_open.store(nullptr);
+        // A previous queue's read handle is still open. It cannot qualify the replacement.
+        game.open_disk = false;
         (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
         check(log_has('W', "did not open Kiln's content file"), "io_create.disk: a queue that never opened the file is warned");
         check(ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: no map entries without a game read handle");
