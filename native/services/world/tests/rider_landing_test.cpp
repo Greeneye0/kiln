@@ -129,7 +129,20 @@ bool KILN_CALL fake_realm_current(const KilnAttachmentKey*, uint32_t, uint64_t) 
 const KilnRiderRealmApi fake_realm{{sizeof(KilnRiderRealmApi), KILN_RIDER_REALM_VERSION}, &fake_realm_resolve,
                                    &fake_realm_current};
 
-KilnResult KILN_CALL fake_pad_target(const KilnAttachmentKey*, const KilnAttachmentKey*, int64_t[3]) {
+KilnEntity fake_pad_entities[4]{};
+uint32_t fake_pad_count = 0;
+KilnVec3 fake_pad_pos[4]{};
+bool fake_pad_valid[4]{};
+int64_t fake_pad_targets[4][3]{};
+
+KilnResult KILN_CALL fake_pad_target(const KilnAttachmentKey*, const KilnAttachmentKey* pad, int64_t out[3]) {
+    for (uint32_t i = 0; i < fake_pad_count; ++i) {
+        if (pad && pad->entity == fake_pad_entities[i]) {
+            if (!fake_pad_valid[i]) return KILN_ERR_UNAVAILABLE;
+            std::copy(std::begin(fake_pad_targets[i]), std::end(fake_pad_targets[i]), out);
+            return KILN_OK;
+        }
+    }
     return KILN_ERR_UNAVAILABLE;
 }
 bool KILN_CALL fake_stock_ready() { return true; }
@@ -365,12 +378,20 @@ const void* component(KilnEntity, uint32_t kind, uint32_t* out_size) {
     }
     return nullptr;
 }
-KilnResult position(KilnEntity, KilnVec3* out) {
+KilnResult position(KilnEntity entity, KilnVec3* out) {
+    for (uint32_t i = 0; i < fake_pad_count; ++i) {
+        if (entity == fake_pad_entities[i]) {
+            *out = fake_pad_pos[i];
+            return KILN_OK;
+        }
+    }
     *out = fake_rider_pos;
     return KILN_OK;
 }
-KilnResult find(uint32_t, KilnEntity*, uint32_t, uint32_t* out_count, uint32_t) {
-    if (out_count) *out_count = 0;
+KilnResult find(uint32_t, KilnEntity* out, uint32_t cap, uint32_t* out_count, uint32_t) {
+    const uint32_t n = std::min(fake_pad_count, cap);
+    for (uint32_t i = 0; i < n; ++i) out[i] = fake_pad_entities[i];
+    if (out_count) *out_count = fake_pad_count;
     return KILN_OK;
 }
 }  // namespace kw
@@ -638,6 +659,56 @@ static void control3_landing_regressions() {
         fake_rider_width = 0.55f;
         fake_rider_height = 1.95f;
         setup_rider_components();
+    }
+
+    // Regression 5 (safety bounds): non-finite rider position, non-finite ground_distance, and unusable closer spawn pad.
+    {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        RiderLandingProofRequest bad_env{};
+        assert(!envelope({nan, 905.0, 0.0}, 0.55, 1.82, &bad_env));
+        assert(!envelope({0.0, nan, 0.0}, 0.55, 1.82, &bad_env));
+        assert(!envelope({0.0, 905.0, nan}, 0.55, 1.82, &bad_env));
+
+        const char* why = "";
+        assert(line_of_sight(rider, {nan, 905.0, 0.0}, {1.0, 905.0, 0.0}, &why) == Verdict::Unresolved);
+
+        // Non-finite ground_distance must never bypass the penetration check in verify().
+        fake_rider_pos = {3037.362, 902.494, 1569.300};
+        fake_collider_hit = false;
+        fake_uncertain_below_y = 903.0;
+        fake_solid_torso = false;
+        setup_rider_components();
+        const float nan_f = std::numeric_limits<float>::quiet_NaN();
+        std::memcpy(fake_move.data() + 4 + 4, &nan_f, sizeof(float));
+        Probe p{};
+        assert(verify(rider, nullptr, &why, &p) == Verdict::Blocked);
+        setup_rider_components();
+
+        // Non-finite rider position must fail closed in verify(), even with a target candidate.
+        Candidate target{};
+        target.rider = rider;
+        target.route = kw::recover::Destination::Nearby;
+        target.feet[0] = m_fixed(3037.362);
+        target.feet[1] = m_fixed(902.571);
+        target.feet[2] = m_fixed(1569.300);
+        fake_rider_pos = {nan, 902.494, 1569.300};
+        assert(verify(rider, &target, &why, &p) != Verdict::Clear);
+        fake_rider_pos = {3037.362, 902.494, 1569.300};
+
+        // pad_near() skips an unusable closer spawn pad and selects the nearest valid pad.
+        fake_pad_count = 2;
+        fake_pad_entities[0] = 500;
+        fake_pad_pos[0] = {3047.0, 902.5, 1569.3};  // 10 m away, invalid pad_target
+        fake_pad_valid[0] = false;
+        fake_pad_entities[1] = 501;
+        fake_pad_pos[1] = {3087.0, 902.5, 1569.3};  // 50 m away, valid pad_target
+        fake_pad_valid[1] = true;
+        fake_pad_targets[1][0] = m_fixed(3087.0);
+        fake_pad_targets[1][1] = m_fixed(902.6);
+        fake_pad_targets[1][2] = m_fixed(1569.3);
+        Candidate pad{};
+        assert(pad_near(rider, &pad, &why) && pad.pad.entity == 501 && pad.feet[0] == fake_pad_targets[1][0]);
+        fake_pad_count = 0;
     }
 
     std::puts("PASS landing regressions: self-head slab, 0.5 m surface boundary, mount rings, Euclidean reach, Nearby voxel LOS, and sloped hillside");

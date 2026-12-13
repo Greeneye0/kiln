@@ -26,7 +26,7 @@ uint64_t fake_world_session = 54;
 uint64_t fake_step = 918;
 uintptr_t fake_server_world = 0x20000;
 bool fake_on_tick = true;
-bool fake_in_slice = false;
+bool fake_in_slice = false, fake_contracts_ok = true;
 KilnAttachmentKey fake_open_key{};
 KilnResult fake_open_rc = KILN_OK;
 
@@ -161,8 +161,8 @@ int32_t KILN_CALL game_program_find(uint32_t kind, KilnStr name) {
 KilnResult KILN_CALL game_program_contract(uint32_t, int32_t index, uint32_t* out_contract, char*, uint32_t,
                                            uint32_t* out_size) {
     if (out_size) *out_size = 0;
-    if (index == 1) return *out_contract = 0x1111, KILN_OK;
-    if (index == 2) return *out_contract = 0x2222, KILN_OK;
+    if (index == 1) return *out_contract = fake_contracts_ok ? 0x1111 : 0xdead, KILN_OK;
+    if (index == 2) return *out_contract = fake_contracts_ok ? 0x2222 : 0xdead, KILN_OK;
     return KILN_ERR_NOT_FOUND;
 }
 }  // namespace kw
@@ -350,4 +350,18 @@ int main() {
     std::puts("PASS rider identity: exact attachment key; lab player check only while attachments are held");
 
     service_pre_order();
+
+    // After stopping(), program contracts must be re-verified even if the world session number repeats.
+    fake_open_key = rider;
+    fake_contracts_ok = false;
+    fake_window = {};
+    fake_window.size = sizeof(fake_window);
+    fake_window.step = 921;
+    fake_window.phase = KILN_WINDOW_PRE;
+    fake_step = 921;
+    uint32_t realm_after = 99;
+    assert(!realm_api->resolve(&rider, &realm_after));
+    fake_contracts_ok = true;
+    assert(realm_api->resolve(&rider, &realm_after) && realm_after == 0);
+    kw::rider_realm::stopping();
 }

@@ -41,7 +41,8 @@ inline constexpr double kSupportHeightSpread = 0.12;
 inline constexpr double kMaxSupportSlope = 0.70;
 
 inline bool envelope(const KilnVec3& feet, double width, double height, RiderLandingProofRequest* out) {
-    if (!(width >= 0.15 && width <= 2.0 && height >= 0.7 && height <= 4.0)) return false;
+    if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z) ||
+        !(width >= 0.15 && width <= 2.0 && height >= 0.7 && height <= 4.0)) return false;
     const double radius = width * 0.5 + 0.05;
     const double body = height * 0.5 + 0.025;
     out->center = {feet.x, feet.y + body, feet.z};

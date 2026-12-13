@@ -145,6 +145,11 @@ bool KILN_CALL update(KilnHandle token, const KilnAttachmentRequest* req) {
     return providers_present(game, last_clock) && recovery.valid(token, game) && game.destinations->seat(req);
 }
 
+bool terminal_rider_loss(uint32_t reason) {
+    return reason == KILN_ATTACH_CHILD_DIED || reason == KILN_ATTACH_CHILD_GONE ||
+           reason == KILN_ATTACH_DISCONNECTED || reason == KILN_ATTACH_WORLD_ENDED;
+}
+
 KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     if (!edge()) return KILN_ERR_WRONG_THREAD;
     KilnTickInfo tick{};
@@ -153,6 +158,8 @@ KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     const bool clock_ready = now(tick);
     const auto clock = clock_ready ? tick.clock : last_clock;
     const bool present = providers_present(game, clock);
+    if (terminal_rider_loss(reason) && present)
+        return recovery.end_terminal(token, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
     if (!forced && (!clock_ready || !present)) return KILN_ERR_UNAVAILABLE;
     return recovery.prepare(token, forced, clock, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }

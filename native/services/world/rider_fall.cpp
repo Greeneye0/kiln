@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include <cmath>
-#include <cstddef>
 #include <initializer_list>
 
 #include "../../core/src/entity_stamp.h"
@@ -15,10 +14,6 @@ namespace {
 constexpr std::string_view row = "world.rider_fall";
 constexpr std::string_view fall_type = "keen::ecs::DynamicFallDamage";
 constexpr std::string_view velocity_type = "keen::ecs::Velocity";
-constexpr std::string_view attr_component_type = "keen::ecs::AttributeComponent";
-constexpr std::string_view attr_flags_type = "keen::ecs::AttributeFlags";
-constexpr std::string_view float_attr_type = "keen::ecs::FloatAttribute";
-constexpr std::string_view target_bonus_type = "keen::ecs::EnemyTargetSelectionBonus";
 
 struct Fall {
     uint8_t was_falling;
@@ -29,19 +24,6 @@ struct Fall {
     float percentage;
 };
 struct Velocity { float x, y, z; };
-struct TargetBonus {
-    uint32_t root_id;
-    uint16_t storage_offset;
-    uint8_t flags;
-    uint8_t storage_count;
-    float value;
-};
-static_assert(sizeof(TargetBonus) == 12 && alignof(TargetBonus) == 4 &&
-              offsetof(TargetBonus, root_id) == 0 &&
-              offsetof(TargetBonus, storage_offset) == 4 &&
-              offsetof(TargetBonus, flags) == 6 &&
-              offsetof(TargetBonus, storage_count) == 7 &&
-              offsetof(TargetBonus, value) == 8);
 
 Book book;
 std::mutex book_mutex;
@@ -52,8 +34,6 @@ const KilnCapsApi* caps = nullptr;
 const KilnRiderFallCombatApi* combat = nullptr;
 uint32_t fall_hash = 0;
 uint32_t velocity_hash = 0;
-uint32_t target_bonus_hash = 0;
-uint8_t target_bonus_init_mask = 0;
 bool permitted_build = false;
 uint64_t step = 0;
 std::string_view reported = "not reported";
@@ -86,31 +66,6 @@ bool layout_matches(const KilnTypesApi* types, std::string_view name, size_t wid
     return true;
 }
 
-bool base_is(const KilnTypesApi* types, std::string_view derived, std::string_view expected_base) {
-    const auto* type = types->type_by_name(kstr(derived));
-    KilnTypeInfo info{};
-    info.size = sizeof info;
-    if (!type || types->type_info(type, &info) != KILN_OK || !info.inner) return false;
-    KilnTypeInfo base{};
-    base.size = sizeof base;
-    return types->type_info(info.inner, &base) == KILN_OK && sv(base.qualified_name) == expected_base;
-}
-
-uint8_t enum_bit_mask(const KilnTypesApi* types, std::string_view enum_name, std::string_view value_name) {
-    if (!types->type_enum) return 0;
-    const auto* type = types->type_by_name(kstr(enum_name));
-    KilnTypeInfo info{};
-    info.size = sizeof info;
-    if (!type || types->type_info(type, &info) != KILN_OK) return 0;
-    for (uint32_t i = 0; i < info.field_count; ++i) {
-        KilnStr name{};
-        int64_t val = -1;
-        if (types->type_enum(type, i, &name, &val) != KILN_OK) continue;
-        if (sv(name) == value_name) return val >= 0 && val < 8 ? static_cast<uint8_t>(1u << val) : 0;
-    }
-    return 0;
-}
-
 bool resolve_layouts() {
     const auto* types = service<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!types || !types->type_by_name || !types->type_info || !types->type_field) return false;
@@ -123,21 +78,6 @@ bool resolve_layouts() {
         !layout_matches(types, velocity_type, sizeof(Velocity), {{"velocity", 0, sizeof(Velocity)}})) return false;
     fall_hash = component_hash(fall_type);
     velocity_hash = component_hash(velocity_type);
-    // Best-effort: target bonus redirection never blocks rider fall protection.
-    const uint8_t init_mask = enum_bit_mask(types, attr_flags_type, "Initialized");
-    if (init_mask &&
-        layout_matches(types, attr_component_type, offsetof(TargetBonus, value), {
-            {"rootId", offsetof(TargetBonus, root_id), sizeof(uint32_t)},
-            {"storageOffset", offsetof(TargetBonus, storage_offset), sizeof(uint16_t)},
-            {"flags", offsetof(TargetBonus, flags), sizeof(uint8_t)},
-            {"storageCount", offsetof(TargetBonus, storage_count), sizeof(uint8_t)}}) &&
-        base_is(types, target_bonus_type, float_attr_type) &&
-        base_is(types, float_attr_type, attr_component_type) &&
-        layout_matches(types, target_bonus_type, sizeof(TargetBonus),
-                       {{"dataStorage", offsetof(TargetBonus, value), sizeof(float)}})) {
-        target_bonus_init_mask = init_mask;
-        target_bonus_hash = component_hash(target_bonus_type);
-    }
     return true;
 }
 
@@ -194,83 +134,24 @@ Sample sample(const Key& key) {
 }
 
 bool reset(const Sample& state) {
+#ifdef _WIN32
     __try {
+#endif
         state.fall->was_falling = 0;
         state.fall->reset_apex = 0;
         state.fall->altitude = state.altitude;
-        state.fall->distance = 0;
-        *state.velocity = {};
-        return true;
-    } __except (1) {
-        return false;
-    }
-}
-
-TargetBonus* sample_target_bonus(const Key& key) {
-    if (!target_bonus_hash || !target_bonus_init_mask || !F.entities) return nullptr;
-    uint32_t n = 0;
-    const void* comp = component(key.entity, target_bonus_hash, &n);
-    const auto addr = reinterpret_cast<uintptr_t>(comp);
-    if (!comp || n != sizeof(TargetBonus) || (addr & (alignof(TargetBonus) - 1)) != 0 ||
-        !region_writable(addr, n))
-        return nullptr;
-    return static_cast<TargetBonus*>(const_cast<void*>(comp));
-}
-
-bool target_bonus_ready(const TargetBonus* bonus) {
-    return (bonus->flags & target_bonus_init_mask) != 0 &&
-           bonus->storage_offset == offsetof(TargetBonus, value) &&
-           bonus->storage_count >= 1;
-}
-
-bool read_target_bonus(const TargetBonus* bonus, float* out) {
-    if (!bonus || !out || !target_bonus_init_mask) return false;
-    __try {
-        if (!target_bonus_ready(bonus)) return false;
-        *out = bonus->value;
-        return true;
-    } __except (1) {
-        return false;
-    }
-}
-
-bool write_target_bonus(TargetBonus* bonus, float value) {
-    if (!bonus || !target_bonus_init_mask) return false;
-    __try {
-        if (!target_bonus_ready(bonus)) return false;
-        bonus->value = value;
-        return true;
-    } __except (1) {
-        return false;
-    }
-}
-
-void maintain_target_bonus(Hold hold) {
-    if (hold.target_bonus.active) return;
-    TargetBonus* bonus = sample_target_bonus(hold.key);
-    float current = 0.0f;
-    if (!read_target_bonus(bonus, &current)) return;
-    TargetBonusState next = hold.target_bonus;
-    float desired = 0.0f;
-    if (!next.apply(current, desired)) return;
-    if (write_target_bonus(bonus, desired)) book.set_target_bonus(hold.handle, hold.key, next);
-}
-
-void restore_target_bonus(Hold hold) {
-    if (!hold.target_bonus.active) return;
-    TargetBonus* bonus = sample_target_bonus(hold.key);
-    float current = 0.0f;
-    if (!read_target_bonus(bonus, &current)) return;
-    TargetBonusState next = hold.target_bonus;
-    float restored = 0.0f;
-    if (next.restore(current, restored)) write_target_bonus(bonus, restored);
+        state.fall->distance = 0; *state.velocity = {}; return true;
+#ifdef _WIN32
+    } __except (1) { return false; }
+#endif
 }
 
 KilnResult KILN_CALL begin(uint64_t world, KilnEntity child, uint32_t gen, uint64_t session, KilnHandle* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (!blocked().empty() || !step) return KILN_ERR_UNAVAILABLE;
+    const auto world_ptr = g_world.load(std::memory_order_acquire);
+    if (!blocked().empty() || !step || !world_ptr) return KILN_ERR_UNAVAILABLE;
     const Key key{world, child, gen, session};
     if (!child || child > MaxPlayer || !session || identity(key) != Identity::same) return KILN_ERR_NOT_FOUND;
     const auto state = sample(key);
@@ -281,18 +162,15 @@ KilnResult KILN_CALL begin(uint64_t world, KilnEntity child, uint32_t gen, uint6
         token = book.begin(key);
         if (!token) return KILN_ECS_ERR_CONFLICT;
         book.arm(token, key, &state.fall->percentage, step);
-        armed_world.store(g_world.load(std::memory_order_acquire), std::memory_order_release);
+        armed_world.store(world_ptr, std::memory_order_release);
         armed_count.fetch_add(1, std::memory_order_release);
     }
     // Combat Pre may already have run. Publish interest before requesting taps, outside the worker's lock.
     if (!combat->arm()) {
         std::lock_guard lock(book_mutex);
-        if (book.release(token)) armed_count.fetch_sub(1, std::memory_order_release);
+        if (book.release(token) && armed_count.fetch_sub(1, std::memory_order_acq_rel) == 1)
+            armed_world.store(0, std::memory_order_release);
         return KILN_ERR_UNAVAILABLE;
-    }
-    {
-        std::lock_guard lock(book_mutex);
-        if (const auto* hold = book.find(token)) maintain_target_bonus(*hold);
     }
     *out = token;
     return KILN_OK;
@@ -300,22 +178,19 @@ KilnResult KILN_CALL begin(uint64_t world, KilnEntity child, uint32_t gen, uint6
 
 bool KILN_CALL valid(KilnHandle handle) {
     if (!handle || !on_tick()) return false;
+    const auto world_ptr = g_world.load(std::memory_order_acquire);
     std::lock_guard lock(book_mutex);
     const auto& hold = book.at(static_cast<uint32_t>(handle & MaxPlayer));
-    return hold.handle == handle && hold.fall_record && hold.step == step && blocked().empty() &&
+    return hold.handle == handle && hold.fall_record && hold.step == step && world_ptr &&
+           world_ptr == armed_world.load(std::memory_order_acquire) && blocked().empty() &&
            identity(hold.key) == Identity::same;
 }
 
 KilnResult KILN_CALL release(KilnHandle handle) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     std::lock_guard lock(book_mutex);
-    if (const auto* hold = book.find(handle)) {
-        const auto world = g_world.load(std::memory_order_acquire);
-        if (hold->target_bonus.active && world && world == armed_world.load(std::memory_order_acquire) &&
-            identity(hold->key) == Identity::same)
-            restore_target_bonus(*hold);
-    }
-    if (book.release(handle)) armed_count.fetch_sub(1, std::memory_order_release);
+    if (book.release(handle) && armed_count.fetch_sub(1, std::memory_order_acq_rel) == 1)
+        armed_world.store(0, std::memory_order_release);
     return KILN_OK;
 }
 
@@ -347,13 +222,18 @@ void init() {
 }
 
 void pre(const KilnTickInfo* tick) {
+    if (!tick) return;
     step = tick->step;
     const auto why = blocked();
     report(why);
     if (!armed()) return;
     const auto world = g_world.load(std::memory_order_acquire);
-    if (world != armed_world.load(std::memory_order_acquire)) {
-        stopping();
+    if (!world || world != armed_world.load(std::memory_order_acquire)) {
+        std::lock_guard lock(book_mutex);
+        book.clear();
+        armed_count.store(0, std::memory_order_release);
+        armed_world.store(0, std::memory_order_release);
+        if (!world) step = 0;
         return;
     }
     std::lock_guard lock(book_mutex);
@@ -362,34 +242,18 @@ void pre(const KilnTickInfo* tick) {
         if (!hold.handle) continue;
         const auto same = identity(hold.key);
         if (same == Identity::gone) {
-            book.release(hold.handle);
-            armed_count.fetch_sub(1, std::memory_order_release);
+            if (book.release(hold.handle) && armed_count.fetch_sub(1, std::memory_order_acq_rel) == 1)
+                armed_world.store(0, std::memory_order_release);
             continue;
         }
         const auto state = why.empty() && same == Identity::same ? sample(hold.key) : Sample{};
         const bool applied = state.fall && reset(state);
         book.arm(hold.handle, hold.key, applied ? &state.fall->percentage : nullptr, step);
-        if (why.empty() && same == Identity::same) maintain_target_bonus(hold);
     }
 }
 
 void stopping() {
     std::lock_guard lock(book_mutex);
-    const auto world = g_world.load(std::memory_order_acquire);
-    if (armed_count.load(std::memory_order_acquire) != 0 && on_tick() &&
-        world && world == armed_world.load(std::memory_order_acquire)) {
-        // world.cpp advances game_world_session() and invalidates lifetime::ledger() before
-        // calling rider_fall::stopping(), so identity() cannot match here; verify the player
-        // session stamp directly against this still-intact world before WorldDestroy runs.
-        for (uint32_t child = 1; child <= MaxPlayer; ++child) {
-            const auto hold = book.at(child);
-            if (!hold.handle || !hold.target_bonus.active) continue;
-            uint64_t stamp = 0;
-            if (players.now(hold.key.entity, kiln::entitystamp::kPlayers, &stamp) &&
-                stamp == hold.key.session)
-                restore_target_bonus(hold);
-        }
-    }
     book.clear();
     armed_count.store(0, std::memory_order_release);
     armed_world.store(0, std::memory_order_release);

@@ -135,8 +135,18 @@ bool marker_present() {
 
 bool lab_admission_open() { return lab_marker && lab_available(); }
 
+bool finite_offset(const KilnAttachmentOffset& o) {
+    return std::isfinite(o.position[0]) && std::isfinite(o.position[1]) && std::isfinite(o.position[2]) &&
+           std::isfinite(o.orientation[0]) && std::isfinite(o.orientation[1]) &&
+           std::isfinite(o.orientation[2]) && std::isfinite(o.orientation[3]);
+}
+
 bool KILN_CALL seat(const KilnAttachmentRequest* r) {
-    return r && r->size >= sizeof *r && phase_ok() && lab_admission_open();
+    return r && r->size >= sizeof *r && phase_ok() && lab_admission_open() &&
+           r->target == KILN_ATTACH_TARGET_ROOT && r->point == 0 &&
+           r->flags == KILN_ATTACH_INHERIT_SCALE &&
+           r->parent.entity && r->child.entity && r->parent.world && r->parent.world == r->child.world &&
+           finite_offset(r->offset);
 }
 
 Live KILN_CALL live(const KilnAttachmentKey* r) {
@@ -189,6 +199,19 @@ bool KILN_CALL can_place(const KilnAttachmentKey* r, Destination route, uint32_t
     return false;
 }
 
+bool positive_contact(const char* why) {
+    return why && (!std::strcmp(why, "ColliderInBody") || !std::strcmp(why, "VoxelInBody") ||
+                   !std::strcmp(why, "EntityOriginInBody"));
+}
+
+bool blocker_refusal(const char* why) {
+    if (!why || !*why) return true;
+    if (positive_contact(why)) return true;
+    return std::strcmp(why, "PathBlocked") != 0 && std::strcmp(why, "NoGround") != 0 &&
+           std::strcmp(why, "NoSupport") != 0 && std::strcmp(why, "RouteChanged") != 0 &&
+           std::strcmp(why, "Abandoned") != 0;
+}
+
 void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
     auto* a = static_cast<Agent*>(user);
     if (!a || !a->key.entity || result->request != a->ticket || a->move != Agent::Move::Moving) return;
@@ -202,19 +225,25 @@ void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
         log_move("moved", *a, "");
         return;
     }
+    const char* why = landing::last_refusal();
     // A refusal for lack of budget did not find the destination blocked: check and submit it again (bounded).
-    if (landing::transient_refusal(landing::last_refusal()) && a->retries < landing::kSameDestinationRetries) {
+    if (landing::transient_refusal(why) && a->retries < landing::kSameDestinationRetries) {
         ++a->retries;
+        a->slab = false;
         a->move = Agent::Move::Retry;
-        a->reason = landing::last_refusal();
+        a->reason = why;
         log_move("move retried", *a, a->reason);
         return;
     }
-    // The final revalidation or the worker proof refused the destination: rise above it next.
+    // The final revalidation or the worker proof refused the destination: only seed Escape above a blocked
+    // destination (never behind a wall on PathBlocked or when abandoned/route changed).
+    a->slab = false;
     a->move = Agent::Move::Failed;
-    a->reason = "StockMoveRefused";
-    a->have_blocker = true;
-    std::copy(std::begin(a->target.feet), std::end(a->target.feet), a->blocker);
+    a->reason = (why && *why) ? why : "StockMoveRefused";
+    if (blocker_refusal(why)) {
+        a->have_blocker = true;
+        std::copy(std::begin(a->target.feet), std::end(a->target.feet), a->blocker);
+    }
     log_move("move refused", *a, a->reason);
 }
 
@@ -225,6 +254,7 @@ bool budget_wait(const char* why) {
 
 // One more verified step; restarts the count when the body moved since the previous one.
 uint32_t still(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
+    if (!std::isfinite(here.x) || !std::isfinite(here.y) || !std::isfinite(here.z)) return 0;
     const bool moved = clears && (!(std::abs(here.x - last.x) <= kStill) || !(std::abs(here.y - last.y) <= kStill) ||
                                   !(std::abs(here.z - last.z) <= kStill));
     last = here;
@@ -234,14 +264,10 @@ uint32_t still(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
 // In-place standing after stranding allows horizontal walking across safe walkable ground while still rejecting
 // vertical motion (falling or the stock resolver lifting a shallow penetration step by step).
 uint32_t still_vertical(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
+    if (!std::isfinite(here.y)) return 0;
     const bool moved = clears && !(std::abs(here.y - last.y) <= kStill);
     last = here;
     return moved ? 1 : clears + 1;
-}
-
-bool positive_contact(const char* why) {
-    return why && (!std::strcmp(why, "ColliderInBody") || !std::strcmp(why, "VoxelInBody") ||
-                   !std::strcmp(why, "EntityOriginInBody"));
 }
 
 // Builds the route's candidate list. Rays only; no volume query. For Nearby, resumes across RayBudget (Pending) from
@@ -383,28 +409,52 @@ Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t, K
     return Place::Refused;
 }
 
-// A transient refusal: the same destination, checked in full again and resubmitted (one check per step).
+// A transient refusal: the same destination, checked in full again (including slab support when not voxel-supported)
+// and resubmitted (one volume check per step).
 void retry(Agent& a) {
     if (landing::moving() || !phase_ok()) return;
     const char* why = "";
-    const auto v = landing::check(a.target, &why);
-    if (v == Verdict::Pending) return;
-    if (v == Verdict::Clear) {
+    const auto submit_retry = [&] {
         uint64_t ticket = 0;
         const auto rc = landing::move(a.target, a.protection, &moved, &a, &ticket);
-        if (rc == KILN_ERR_UNAVAILABLE) return;
+        if (rc == KILN_ERR_UNAVAILABLE) {
+            a.slab = false;
+            return true;
+        }
         if (rc == KILN_OK) {
+            a.slab = false;
             a.ticket = ticket;
             a.move = Agent::Move::Moving;
             log_move("move resubmitted", a, "");
-            return;
+            return true;
         }
         why = "MoveRefused";
+        return false;
+    };
+    if (a.slab) {
+        const auto v = landing::slab_support(a.target, &why);
+        if (v == Verdict::Pending) return;
+        if (v == Verdict::Clear && submit_retry()) return;
+    } else {
+        a.target.prop_support = false;
+        const auto v = landing::check(a.target, &why);
+        if (v == Verdict::Pending) return;
+        if (v == Verdict::Clear) {
+            if ((a.target.route == Destination::Escape || a.target.route == Destination::EngineDestination) &&
+                !a.target.voxel_support) {
+                a.slab = true;
+                return;
+            }
+            if (submit_retry()) return;
+        }
     }
+    a.slab = false;
     a.move = Agent::Move::Failed;
     a.reason = why;
-    a.have_blocker = true;
-    std::copy(std::begin(a.target.feet), std::end(a.target.feet), a.blocker);
+    if (blocker_refusal(why)) {
+        a.have_blocker = true;
+        std::copy(std::begin(a.target.feet), std::end(a.target.feet), a.blocker);
+    }
     log_move("retry refused", a, why);
 }
 

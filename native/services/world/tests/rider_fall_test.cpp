@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "../rider_fall_book.h"
 #include <cassert>
-#include <cmath>
-#include <limits>
 
 using namespace kw::rider_fall;
 
-namespace {
-
-bool approx(float a, float b) { return std::fabs(a - b) <= 1e-6f; }
-
-void test_book_fall_holds() {
+static void test_book_fall_holds() {
     Book book;
     const Key first{4, 16, 0, 101};
     const Key same_slot{4, 16, 8, 102};
@@ -40,264 +34,362 @@ void test_book_fall_holds() {
     assert(book.begin(same_slot) != second);
 }
 
-void test_target_bonus_initial_and_idempotent() {
-    TargetBonusState state;
-    float out = 123.0f;
-    assert(!state.active && approx(state.delta, 0.0f));
-    assert(!state.restore(0.0f, out));
-    assert(approx(out, 123.0f));
+#include "../rider_fall_internal.h"
+#include "../world_internal.h"
+#include "../wraps.h"
+#include "../../core/src/entity_stamp.h"
+#include "services/kiln_caps.h"
+#include "services/kiln_players.h"
 
-    // Initial mount from default 0.0f baseline.
-    assert(state.apply(0.0f, out));
-    assert(state.active && approx(state.delta, MountedTargetBonusDelta) && approx(out, -2.0f));
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string_view>
 
-    // Subsequent ticks are idempotent no-ops and never re-apply or overwrite out.
-    out = 321.0f;
-    assert(!state.apply(-2.0f, out));
-    assert(!state.apply(-1.5f, out));
-    assert(!state.apply(0.0f, out));
-    assert(state.active && approx(state.delta, MountedTargetBonusDelta) && approx(out, 321.0f));
+namespace {
 
-    // Restore on dismount subtracts the exact applied delta.
-    assert(state.restore(-2.0f, out));
-    assert(!state.active && approx(state.delta, 0.0f) && approx(out, 0.0f));
+struct FakeFall {
+    uint8_t was_falling;
+    uint8_t reset_apex;
+    uint8_t padding[2];
+    float altitude;
+    float distance;
+    float percentage;
+};
+struct FakeVelocity { float x, y, z; };
+struct FakeTargetBonus {
+    uint32_t root_id;
+    uint16_t storage_offset;
+    uint8_t flags;
+    uint8_t storage_count;
+    float value;
+};
 
-    // Second restore is a no-op.
-    out = 456.0f;
-    assert(!state.restore(0.0f, out));
-    assert(approx(out, 456.0f));
+struct FakeField {
+    const char* name;
+    uint64_t offset;
+    uint32_t size;
+};
+struct FakeType {
+    const char* name;
+    uint8_t kind;
+    uint32_t size;
+    const FakeField* fields;
+    uint32_t field_count;
+};
+
+constexpr FakeType kU8{"u8", KILN_TYPE_U8, 1, nullptr, 0};
+constexpr FakeType kF32{"f32", KILN_TYPE_F32, 4, nullptr, 0};
+constexpr FakeType kVec3f{"vec3f", KILN_TYPE_STRUCT, 12, nullptr, 0};
+
+constexpr FakeField kFallFields[] = {
+    {"wasFalling", 0, 1},
+    {"resetFallAltitudeOnApex", 1, 1},
+    {"fallStartAltitude", 4, 4},
+    {"detectedFallDistance", 8, 4},
+    {"detectedFallDamagePercentage", 12, 4},
+};
+constexpr FakeField kVelFields[] = {{"velocity", 0, 12}};
+
+constexpr FakeType kTypes[] = {
+    {"keen::ecs::DynamicFallDamage", KILN_TYPE_STRUCT, sizeof(FakeFall), kFallFields, 5},
+    {"keen::ecs::Velocity", KILN_TYPE_STRUCT, sizeof(FakeVelocity), kVelFields, 1},
+};
+
+const KilnType* type_for_size(uint32_t sz) {
+    if (sz == 1) return reinterpret_cast<const KilnType*>(&kU8);
+    if (sz == 4) return reinterpret_cast<const KilnType*>(&kF32);
+    return reinterpret_cast<const KilnType*>(&kVec3f);
 }
 
-void test_target_bonus_overlapping_buffs_no_stacking() {
-    // Scenario A: buff starts (+0.5f) and expires (-0.5f) during ride (Enshrouded simpleAttributeBuff += / -=).
-    {
-        TargetBonusState state;
-        float live = 0.0f;
-        float out = 0.0f;
-        assert(state.apply(live, out));
-        live = out;
-        assert(approx(live, -2.0f));
+const KilnType* KILN_CALL fake_type_by_name(KilnStr name) {
+    const std::string_view sv(name.ptr, name.len);
+    for (const auto& t : kTypes)
+        if (sv == t.name) return reinterpret_cast<const KilnType*>(&t);
+    return nullptr;
+}
+KilnResult KILN_CALL fake_type_info(const KilnType* ty, KilnTypeInfo* out) {
+    const auto* t = reinterpret_cast<const FakeType*>(ty);
+    out->kind = t->kind;
+    out->type_size = t->size;
+    out->field_count = t->field_count;
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_type_field(const KilnType* ty, uint32_t idx, KilnTypeField* out) {
+    const auto* t = reinterpret_cast<const FakeType*>(ty);
+    if (idx >= t->field_count) return KILN_ERR_NOT_FOUND;
+    const auto& f = t->fields[idx];
+    out->name = {f.name, std::strlen(f.name)};
+    out->offset = static_cast<uint32_t>(f.offset);
+    out->type = type_for_size(f.size);
+    return KILN_OK;
+}
+KilnTypesApi make_types() {
+    KilnTypesApi a{};
+    a.header = {sizeof a, KILN_TYPES_VERSION};
+    a.type_by_name = &fake_type_by_name;
+    a.type_info = &fake_type_info;
+    a.type_field = &fake_type_field;
+    return a;
+}
+const KilnTypesApi fake_types = make_types();
 
-        // Buff applies += 0.5f mid-ride; next Pre must not re-subtract -2.0f.
-        live += 0.5f;
-        assert(!state.apply(live, out));
-        assert(approx(live, -1.5f));
+const KilnRiderFallApi* svc_fall = nullptr;
+bool fake_on_tick = true;
+bool fake_in_slice = false;
+bool fake_combat_ready = true;
+bool fake_combat_arm_ok = true;
+bool fake_combat_saw_armed = false;
+uint32_t fake_combat_arm_calls = 0;
+uint64_t fake_world_session = 7;
 
-        // Buff expires -= 0.5f mid-ride; next Pre must not re-subtract -2.0f.
-        live -= 0.5f;
-        assert(!state.apply(live, out));
-        assert(approx(live, -2.0f));
+struct FakePlayerSlot {
+    bool in_game = false;
+    uint32_t generation = 0;
+    uint32_t handle = 0;
+    uint64_t joined_step = 0;
+    KilnVec3 pos{10.0, 50.0, 10.0};
+    FakeFall fall{};
+    FakeVelocity velocity{};
+    FakeTargetBonus target_bonus{1, 8, 1, 1, 0.25f};
+    bool has_fall = true;
+};
 
-        // Dismount restores cleanly to 0.0f.
-        assert(state.restore(live, out));
-        live = out;
-        assert(!state.active && approx(live, 0.0f));
-    }
+FakePlayerSlot fake_slots[32]{};
+uint32_t fake_target_bonus_reads = 0;
 
-    // Scenario B: buff starts BEFORE mount (+0.5f), expires DURING mount (-0.5f).
-    {
-        TargetBonusState state;
-        float live = 0.5f;
-        float out = 0.0f;
-        assert(state.apply(live, out));
-        live = out;
-        assert(approx(live, -1.5f));
+bool KILN_CALL fake_combat_is_ready() { return fake_combat_ready; }
+bool KILN_CALL fake_combat_arm() {
+    ++fake_combat_arm_calls;
+    fake_combat_saw_armed = svc_fall && svc_fall->armed && svc_fall->armed();
+    return fake_combat_ready && fake_combat_arm_ok;
+}
+const KilnRiderFallCombatApi fake_combat{
+    {sizeof(KilnRiderFallCombatApi), KILN_RIDER_FALL_VERSION},
+    &fake_combat_is_ready,
+    &fake_combat_arm,
+};
 
-        live -= 0.5f;
-        assert(!state.apply(live, out));
-        assert(approx(live, -2.0f));
+KilnResult KILN_CALL fake_players_get(KilnEntity entity, KilnPlayer* out) {
+    if (!entity || entity >= 32 || !fake_slots[entity].in_game) return KILN_ERR_NOT_FOUND;
+    const auto& s = fake_slots[entity];
+    out->entity = entity;
+    out->slot = entity - 1;
+    out->handle = s.handle;
+    out->joined_step = s.joined_step;
+    out->state = KILN_PLAYER_IN_GAME;
+    out->flags = KILN_PLAYER_FROM_RECORDS;
+    return KILN_OK;
+}
+KilnPlayersApi make_players() {
+    KilnPlayersApi p{};
+    p.header = {sizeof p, KILN_PLAYERS_VERSION};
+    p.get = &fake_players_get;
+    return p;
+}
+const KilnPlayersApi fake_players = make_players();
 
-        assert(state.restore(live, out));
-        live = out;
-        assert(!state.active && approx(live, 0.0f));
-    }
-
-    // Scenario C: buff starts DURING mount (+0.5f), expires AFTER dismount (-0.5f).
-    {
-        TargetBonusState state;
-        float live = 0.0f;
-        float out = 0.0f;
-        assert(state.apply(live, out));
-        live = out;
-        assert(approx(live, -2.0f));
-
-        live += 0.5f;
-        assert(!state.apply(live, out));
-        assert(approx(live, -1.5f));
-
-        // Dismount removes only our -2.0f delta, keeping the active +0.5f buff.
-        assert(state.restore(live, out));
-        live = out;
-        assert(!state.active && approx(live, 0.5f));
-
-        // Buff expires after dismount, returning cleanly to 0.0f.
-        live -= 0.5f;
-        assert(approx(live, 0.0f));
-    }
-
-    // Scenario D: buff applies on the same tick as dismount (between Pre and release).
-    {
-        TargetBonusState state;
-        float live = 0.0f;
-        float out = 0.0f;
-        assert(state.apply(live, out));
-        live = out;
-        live += 0.75f;
-        assert(state.restore(live, out));
-        live = out;
-        assert(!state.active && approx(live, 0.75f));
-        live -= 0.75f;
-        assert(approx(live, 0.0f));
-    }
-
-    // Scenario E: multiple overlapping buffs on top of a passive stealth baseline (-0.5f).
-    {
-        TargetBonusState state;
-        float live = -0.5f;
-        float out = 0.0f;
-        assert(state.apply(live, out));
-        live = out;
-        assert(approx(live, -2.5f));
-
-        live += 1.0f;
-        assert(!state.apply(live, out));
-        live -= 0.25f;
-        assert(!state.apply(live, out));
-        live -= 1.0f;
-        assert(!state.apply(live, out));
-        assert(approx(live, -2.75f));
-
-        assert(state.restore(live, out));
-        live = out;
-        assert(!state.active && approx(live, -0.75f));
-
-        // Second buff expires after dismount -> back to -0.5f stealth baseline.
-        live += 0.25f;
-        assert(approx(live, -0.5f));
-    }
+KilnResult KILN_CALL fake_build_info(KilnBuildInfo* out) {
+    out->side = KILN_SIDE_SERVER;
+    out->verified = 1;
+    return KILN_OK;
+}
+bool KILN_CALL fake_feature(KilnStr name) {
+    const std::string_view sv(name.ptr, name.len);
+    return sv == "qualified/world.rider_fall_guard" || sv == "world.lifecycle";
+}
+bool KILN_CALL fake_on_tick_fn() { return fake_on_tick; }
+const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    const std::string_view sv(name.ptr, name.len);
+    if (sv == KILN_TYPES_SERVICE) return &fake_types;
+    if (sv == KILN_RIDER_FALL_COMBAT_SERVICE) return &fake_combat;
+    if (sv == KILN_PLAYERS_SERVICE) return &fake_players;
+    return nullptr;
+}
+KilnResult KILN_CALL fake_register_service(KilnOwner, KilnStr name, const void* table) {
+    if (std::string_view(name.ptr, name.len) == KILN_RIDER_FALL_SERVICE)
+        svc_fall = static_cast<const KilnRiderFallApi*>(table);
+    return KILN_OK;
 }
 
-void test_target_bonus_negative_stealth_baseline() {
-    TargetBonusState state;
-    float out = 0.0f;
-    assert(state.apply(-1.25f, out));
-    assert(state.active && approx(state.delta, MountedTargetBonusDelta) && approx(out, -3.25f));
-    assert(!state.apply(-3.25f, out));
-    assert(state.restore(-3.25f, out));
-    assert(!state.active && approx(out, -1.25f));
+KilnApi make_api() {
+    KilnApi a{};
+    a.size = sizeof a;
+    a.build_info = &fake_build_info;
+    a.feature = &fake_feature;
+    a.on_tick_thread = &fake_on_tick_fn;
+    a.service = &fake_service;
+    a.register_service = &fake_register_service;
+    return a;
 }
+const KilnApi fake_api = make_api();
 
-void test_target_bonus_non_finite_rejection() {
-    const float nan = std::numeric_limits<float>::quiet_NaN();
-    const float pos_inf = std::numeric_limits<float>::infinity();
-    const float neg_inf = -std::numeric_limits<float>::infinity();
+constexpr uint32_t kFallHash = 0x11111111u;
+constexpr uint32_t kVelHash = 0x22222222u;
+constexpr uint32_t kTargetBonusHash = 0x33333333u;
 
-    // Inactive state rejects non-finite inputs without activating.
-    TargetBonusState inactive;
-    float out = 42.0f;
-    for (float bad : {nan, pos_inf, neg_inf}) {
-        assert(!inactive.apply(bad, out));
-        assert(!inactive.active && approx(inactive.delta, 0.0f) && approx(out, 42.0f));
-    }
-
-    // Active state rejects non-finite inputs without corrupting delta.
-    TargetBonusState active;
-    assert(active.apply(0.5f, out) && approx(out, -1.5f));
-    out = 84.0f;
-    for (float bad : {nan, pos_inf, neg_inf}) {
-        assert(!active.apply(bad, out));
-        assert(active.active && approx(active.delta, MountedTargetBonusDelta) && approx(out, 84.0f));
-    }
-
-    // Non-finite current value on restore deactivates and clears delta without writing.
-    for (float bad : {nan, pos_inf, neg_inf}) {
-        TargetBonusState s;
-        assert(s.apply(0.0f, out));
-        out = 55.0f;
-        assert(!s.restore(bad, out));
-        assert(!s.active && approx(s.delta, 0.0f) && approx(out, 55.0f));
-    }
-}
-
-void test_book_target_bonus_integration() {
-    Book book;
-    const Key first{4, 16, 0, 101};
-    const Key same_slot{4, 16, 8, 102};
-    const Key another{4, 15, 7, 103};
-
-    assert(book.find(0) == nullptr);
-    const auto h1 = book.begin(first);
-    const auto h2 = book.begin(another);
-    assert(h1 && h2);
-
-    const auto* hold1 = book.find(h1);
-    assert(hold1 && !hold1->target_bonus.active);
-
-    // Simulate delayed activation (e.g. component uninitialized at begin(), initialized at first Pre).
-    float live_bonus_1 = -0.5f;
-    TargetBonusState st1 = hold1->target_bonus;
-    float desired = 0.0f;
-    assert(st1.apply(live_bonus_1, desired));
-    live_bonus_1 = desired;
-    assert(approx(live_bonus_1, -2.5f));
-
-    // Wrong handle or wrong key cannot mutate hold1's target bonus.
-    assert(!book.set_target_bonus(0, first, st1));
-    assert(!book.set_target_bonus(h1, same_slot, st1));
-    assert(!book.set_target_bonus(h2, first, st1));
-    assert(!book.find(h1)->target_bonus.active);
-
-    // Matching handle and key commits state; other rider's slot stays independent.
-    assert(book.set_target_bonus(h1, first, st1));
-    assert(book.find(h1)->target_bonus.active);
-    assert(approx(book.find(h1)->target_bonus.delta, MountedTargetBonusDelta));
-    assert(!book.find(h2)->target_bonus.active);
-
-    // Mid-ride buff adds +0.5f; Pre does not re-apply; release restores exact delta leaving +0.5f buff intact.
-    live_bonus_1 += 0.5f;
-    TargetBonusState pre_st = book.find(h1)->target_bonus;
-    assert(!pre_st.apply(live_bonus_1, desired));
-
-    TargetBonusState restore_st = book.find(h1)->target_bonus;
-    float restored = 0.0f;
-    assert(restore_st.restore(live_bonus_1, restored));
-    live_bonus_1 = restored;
-    assert(approx(live_bonus_1, 0.0f));
-    assert(book.release(h1));
-    assert(book.find(h1) == nullptr);
-    assert(!book.at(first.entity).target_bonus.active);
-
-    // Reusing the same player slot starts with a fresh inactive TargetBonusState; stale h1 cannot touch h3.
-    const auto h3 = book.begin(same_slot);
-    assert(h3 && h3 != h1);
-    assert(book.find(h1) == nullptr);
-    assert(book.find(h3) && !book.find(h3)->target_bonus.active);
-    assert(!book.set_target_bonus(h1, first, st1));
-    assert(!book.set_target_bonus(h1, same_slot, st1));
-    assert(!book.find(h3)->target_bonus.active);
-
-    // Activate on h3, then verify clear() wipes target bonus state and reuse starts fresh.
-    TargetBonusState st3;
-    assert(st3.apply(0.0f, desired) && approx(desired, -2.0f));
-    assert(book.set_target_bonus(h3, same_slot, st3));
-    assert(book.find(h3)->target_bonus.active);
-    book.clear();
-    assert(book.find(h3) == nullptr);
-    assert(!book.at(same_slot.entity).target_bonus.active);
-    const auto h4 = book.begin(same_slot);
-    assert(h4 && h4 != h3);
-    assert(book.find(h4) && !book.find(h4)->target_bonus.active);
-    assert(approx(book.find(h4)->target_bonus.delta, 0.0f));
+void reset_slot(uint32_t entity, uint32_t gen, uint32_t handle, uint64_t joined_step) {
+    fake_slots[entity] = {};
+    fake_slots[entity].in_game = true;
+    fake_slots[entity].generation = gen;
+    fake_slots[entity].handle = handle;
+    fake_slots[entity].joined_step = joined_step;
+    fake_slots[entity].pos = {10.0, 50.0, 10.0};
+    fake_slots[entity].fall = {1, 1, {}, 75.0f, 25.0f, 0.0f};
+    fake_slots[entity].velocity = {3.0f, -29.0f, -4.0f};
+    fake_slots[entity].target_bonus = {1, 8, 1, 1, 0.25f};
+    fake_slots[entity].has_fall = true;
 }
 
 }  // namespace
 
+namespace kw {
+const KilnApi* g_api = &fake_api;
+KilnOwner g_owner = 7;
+Features F{};
+std::atomic<uintptr_t> g_world{0};
+
+uint32_t component_hash(std::string_view name) {
+    if (name == "keen::ecs::DynamicFallDamage") return kFallHash;
+    if (name == "keen::ecs::Velocity") return kVelHash;
+    if (name == "keen::ecs::EnemyTargetSelectionBonus") return kTargetBonusHash;
+    return 0;
+}
+bool game_in_slice() { return fake_in_slice; }
+uint64_t KILN_CALL game_world_session(uint32_t kind) {
+    return kind == KILN_WORLD_SERVER ? fake_world_session : 0;
+}
+KilnResult KILN_CALL t_entity_open(KilnOwner, uint64_t, uint32_t kind, uint64_t world, KilnEntity entity,
+                                   KilnObjectRef* out) {
+    if (kind != KILN_WORLD_SERVER || world != fake_world_session || !entity || entity >= 32 ||
+        !fake_slots[entity].in_game)
+        return KILN_ERR_NOT_FOUND;
+    out->entity = entity;
+    out->generation = fake_slots[entity].generation;
+    out->session = world;
+    return KILN_OK;
+}
+const void* component(KilnEntity entity, uint32_t hash, uint32_t* out_size) {
+    if (!entity || entity >= 32 || !fake_slots[entity].in_game) return nullptr;
+    if (hash == kFallHash && fake_slots[entity].has_fall) {
+        if (out_size) *out_size = sizeof(FakeFall);
+        return &fake_slots[entity].fall;
+    }
+    if (hash == kVelHash) {
+        if (out_size) *out_size = sizeof(FakeVelocity);
+        return &fake_slots[entity].velocity;
+    }
+    if (hash == kTargetBonusHash) {
+        ++fake_target_bonus_reads;
+        if (out_size) *out_size = sizeof(FakeTargetBonus);
+        return &fake_slots[entity].target_bonus;
+    }
+    return nullptr;
+}
+bool region_writable(uintptr_t addr, size_t size) { return addr != 0 && size > 0; }
+KilnResult position(KilnEntity entity, KilnVec3* out) {
+    if (!entity || entity >= 32 || !fake_slots[entity].in_game) return KILN_ERR_NOT_FOUND;
+    *out = fake_slots[entity].pos;
+    return KILN_OK;
+}
+}  // namespace kw
+
+static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
+    kw::F.entities = true;
+    kw::rider_fall::init();
+    assert(svc_fall && svc_fall->begin && svc_fall->valid && svc_fall->release && svc_fall->suppress && svc_fall->armed);
+
+    reset_slot(16, 2, 0x100, 5);
+    reset_slot(17, 4, 0x200, 9);
+    const uint64_t s16 = kiln::entitystamp::player(0x100, 5);
+    const uint64_t s17 = kiln::entitystamp::player(0x200, 9);
+
+    // Before first Pre (step == 0) or with g_world == 0, admission refuses cleanly.
+    KilnHandle h = 0;
+    kw::g_world.store(0);
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h) == KILN_ERR_UNAVAILABLE && !h && !svc_fall->armed());
+
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    tick.world_kind = KILN_WORLD_SERVER;
+    tick.step = 100;
+    kw::rider_fall::pre(&tick);
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h) == KILN_ERR_UNAVAILABLE && !h && !svc_fall->armed());
+
+    // Failed lazy tap arm rolls back the reservation, count and armed_world without mutating any component.
+    kw::g_world.store(0x40000);
+    fake_combat_arm_ok = false;
+    fake_combat_arm_calls = 0;
+    fake_combat_saw_armed = false;
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h) == KILN_ERR_UNAVAILABLE);
+    assert(!h && !svc_fall->armed() && fake_combat_arm_calls == 1 && fake_combat_saw_armed);
+    assert(fake_slots[16].target_bonus.value == 0.25f && fake_target_bonus_reads == 0);
+
+    // Stale generation and stale session are refused without calling combat->arm().
+    fake_combat_arm_ok = true;
+    assert(svc_fall->begin(fake_world_session, 16, 3, s16, &h) == KILN_ERR_NOT_FOUND && !h);
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16 + 1, &h) == KILN_ERR_NOT_FOUND && !h);
+    assert(fake_combat_arm_calls == 1);
+
+    // Successful admission arms combat taps with reservation published, and never touches EnemyTargetSelectionBonus.
+    KilnHandle h16 = 0, h17 = 0;
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h16) == KILN_OK && h16 && svc_fall->valid(h16));
+    assert(svc_fall->armed() && fake_combat_arm_calls == 2 && fake_combat_saw_armed);
+    assert(svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 100));
+    assert(!svc_fall->suppress(16, 0x50000, &fake_slots[16].fall.percentage, 100));
+    assert(!svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 101));
+    assert(!svc_fall->suppress(17, 0x40000, &fake_slots[17].fall.percentage, 100));
+    assert(fake_slots[16].target_bonus.value == 0.25f && fake_target_bonus_reads == 0);
+
+    // Second rider boards concurrently; Pre resets DynamicFallDamage + Velocity only, never EnemyTargetSelectionBonus.
+    assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h17) == KILN_OK && h17 && svc_fall->valid(h17));
+    tick.step = 101;
+    fake_slots[16].pos.y = 62.5;
+    kw::rider_fall::pre(&tick);
+    assert(fake_slots[16].fall.was_falling == 0 && fake_slots[16].fall.reset_apex == 0);
+    assert(fake_slots[16].fall.distance == 0.0f && std::fabs(fake_slots[16].fall.altitude - 62.5f) < 1e-6f);
+    assert(fake_slots[16].velocity.x == 0.0f && fake_slots[16].velocity.y == 0.0f && fake_slots[16].velocity.z == 0.0f);
+    assert(fake_slots[16].target_bonus.value == 0.25f && fake_slots[17].target_bonus.value == 0.25f &&
+           fake_target_bonus_reads == 0);
+    assert(svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 101));
+    assert(svc_fall->suppress(17, 0x40000, &fake_slots[17].fall.percentage, 101));
+
+    // Releasing rider 16 immediately allows its next normal fall (suppress == false) while rider 17 stays protected.
+    assert(svc_fall->release(h16) == KILN_OK);
+    assert(!svc_fall->valid(h16) && !svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 101));
+    assert(svc_fall->armed() && svc_fall->valid(h17) && svc_fall->suppress(17, 0x40000, &fake_slots[17].fall.percentage, 101));
+    // Double release is idempotent; a stale handle cannot release a replacement hold on the same entity slot.
+    assert(svc_fall->release(h16) == KILN_OK);
+    KilnHandle h16_next = 0;
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h16_next) == KILN_OK && h16_next != h16);
+    assert(svc_fall->release(h16) == KILN_OK && svc_fall->valid(h16_next));
+
+    // Releasing all holds drops armed() cleanly so the next normal fall on both riders is unsuppressed.
+    assert(svc_fall->release(h16_next) == KILN_OK && svc_fall->release(h17) == KILN_OK);
+    assert(!svc_fall->armed());
+    assert(!svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 101));
+    assert(!svc_fall->suppress(17, 0x40000, &fake_slots[17].fall.percentage, 101));
+
+    // World pointer change in Pre clears old holds without zeroing step for the new world.
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h) == KILN_OK && svc_fall->armed());
+    kw::g_world.store(0x50000);
+    ++fake_world_session;
+    tick.step = 102;
+    kw::rider_fall::pre(&tick);
+    assert(!svc_fall->armed() && !svc_fall->valid(h));
+    KilnHandle h_new_world = 0;
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h_new_world) == KILN_OK && svc_fall->valid(h_new_world));
+
+    // stopping() clears holds and resets step until the next world's Pre runs.
+    kw::rider_fall::stopping();
+    assert(!svc_fall->armed() && !svc_fall->valid(h_new_world));
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h) == KILN_ERR_UNAVAILABLE && !h);
+    assert(fake_target_bonus_reads == 0);
+    std::puts("PASS rider fall lifecycle, lazy tap handshake rollback, release -> normal fall, and zero hidden target bonus");
+}
+
 int main() {
     test_book_fall_holds();
-    test_target_bonus_initial_and_idempotent();
-    test_target_bonus_overlapping_buffs_no_stacking();
-    test_target_bonus_negative_stealth_baseline();
-    test_target_bonus_non_finite_rejection();
-    test_book_target_bonus_integration();
+    test_service_lifecycle_handshake_and_no_global_target_bonus();
     return 0;
 }

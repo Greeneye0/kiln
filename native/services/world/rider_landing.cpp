@@ -201,6 +201,9 @@ Verdict ray(const Frame& frame, uint32_t realm, const KilnVec3& from, double bot
 // Prevents multi-metre Nearby rings from teleporting riders through solid terrain or building walls while staying
 // transparent to dynamic creature/mount colliders (ray_voxels_by queries terrain and building voxels only).
 Verdict los_clear(const Frame& frame, uint32_t realm, const KilnVec3& at, const KilnVec3& feet, const char** why) {
+    if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z) ||
+        !std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z))
+        return *why = "InvalidPosition", Verdict::Unresolved;
     const double dx = feet.x - at.x, dz = feet.z - at.z;
     if (dx * dx + dz * dz <= 0.01 * 0.01) return Verdict::Clear;
     KilnQueryRayRequest request{sizeof request, realm, {at.x, at.y + 0.5, at.z}, {feet.x, feet.y + 1.0, feet.z}};
@@ -355,8 +358,14 @@ bool exact_request(const RiderRecoveryTeleportRequest& q, const Candidate& c) {
 bool KILN_CALL revalidate(const RiderRecoveryTeleportRequest* request, uint64_t step) {
     const Frame frame;
     flight.proof_step.store(0, std::memory_order_release);
-    if (!flight.ticket || !exact_request(*request, flight.candidate) || frame.realm != flight.realm ||
-        !flight.fall->valid(flight.protection)) return false;
+    if (!flight.ticket || !exact_request(*request, flight.candidate) || frame.realm != flight.realm) {
+        flight.refusal = "GuardMismatch";
+        return false;
+    }
+    if (!flight.fall || !flight.fall->valid || !flight.fall->valid(flight.protection)) {
+        flight.refusal = "ProtectionLost";
+        return false;
+    }
     if (flight.abandoned) {
         flight.refusal = "Abandoned";
         KW_I("rider landing: final revalidation refused the destination (the recovery stopped placing this rider)");
@@ -475,20 +484,29 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
     if (rc != KILN_OK || !found) return *why = "NoSpawnPad", false;
     double best = 2000.0 * 2000.0;
     KilnAttachmentKey chosen{};
+    int64_t chosen_feet[3]{};
+    bool any_in_range = false;
     for (uint32_t i = 0; i < found && i < kPadMax; ++i) {
         KilnVec3 p{};
         KilnObjectRef ref{};
         if (position(pads[i], &p) != KILN_OK || core_entity_open(rider.world, pads[i], &ref) != KILN_OK) continue;
         const double d = (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) + (p.z - at.z) * (p.z - at.z);
-        if (d < best) best = d, chosen = {pads[i], ref.generation, rider.world, 0};
+        if (!(d < best)) continue;
+        any_in_range = true;
+        const KilnAttachmentKey candidate{pads[i], ref.generation, rider.world, 0};
+        int64_t feet[3]{};
+        if (frame.stock->pad_target(&rider, &candidate, feet) != KILN_OK) continue;
+        best = d;
+        chosen = candidate;
+        std::copy(std::begin(feet), std::end(feet), chosen_feet);
     }
-    if (!chosen.entity) return *why = "NoSpawnPadInRange", false;
+    if (!chosen.entity) return *why = any_in_range ? "PadTargetUnavailable" : "NoSpawnPadInRange", false;
     *out = {};
     out->rider = rider;
     out->pad = chosen;
     out->route = recover::Destination::EngineDestination;
-    if (frame.stock->pad_target(&rider, &chosen, out->feet) != KILN_OK) return *why = "PadTargetUnavailable", false;
-    std::copy(std::begin(out->feet), std::end(out->feet), out->base);
+    std::copy(std::begin(chosen_feet), std::end(chosen_feet), out->feet);
+    std::copy(std::begin(chosen_feet), std::end(chosen_feet), out->base);
     return true;
 }
 
@@ -526,8 +544,11 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     std::copy(std::begin(c.feet), std::end(c.feet), request.target);
     const auto rc = frame.stock->submit(&request, &flight.ticket);
     if (rc != KILN_OK) {
+        flight.candidate = {};
         flight.ticket = 0;
         flight.result = nullptr;
+        flight.user = nullptr;
+        flight.protection = 0;
         return rc;
     }
     *ticket = flight.ticket;
@@ -564,17 +585,19 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
     std::memcpy(&p.attachment, movement.data() + l.attachment, sizeof p.attachment);
     std::memcpy(&p.stuck_timer, movement.data() + l.stuck_timer, sizeof p.stuck_timer);
     const auto& here = p.here;
+    if (!std::isfinite(here.x) || !std::isfinite(here.y) || !std::isfinite(here.z))
+        return *why = "InvalidPosition", Verdict::Blocked;
     if (at) {
         const auto target = position_of(at->feet);
-        if (std::abs(here.x - target.x) > kHorizontal || std::abs(here.z - target.z) > kHorizontal ||
-            here.y < target.y - kBelow) return *why = "Displaced", Verdict::Blocked;
-        if (here.y > target.y + kLift) return *why = "Lifted", Verdict::Blocked;
+        if (!(std::abs(here.x - target.x) <= kHorizontal) || !(std::abs(here.z - target.z) <= kHorizontal) ||
+            !(here.y >= target.y - kBelow)) return *why = "Displaced", Verdict::Blocked;
+        if (!(here.y <= target.y + kLift)) return *why = "Lifted", Verdict::Blocked;
     }
     if (p.state & l.dead) return *why = "Dead", Verdict::Blocked;
     if (!movement[l.ready] || !movement[l.enabled] || !p.result_set) return *why = "NoCollisionResults", Verdict::Pending;
     if (p.spheroid) return *why = "SpheroidCollision", Verdict::Blocked;
     if (p.emergency) return *why = "EmergencyGround", Verdict::Blocked;
-    if (std::isfinite(p.ground_distance) && p.ground_distance < kPenetration) return *why = "GroundAboveFeet", Verdict::Blocked;
+    if (!std::isfinite(p.ground_distance) || p.ground_distance < kPenetration) return *why = "GroundAboveFeet", Verdict::Blocked;
     if (!p.contact) return *why = "NoGroundContact", Verdict::Pending;
     if (!p.walkable) return *why = "GroundNotWalkable", Verdict::Pending;
     if (!(p.state & l.grounded)) return *why = "NotGrounded", Verdict::Pending;

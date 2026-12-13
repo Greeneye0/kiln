@@ -293,6 +293,50 @@ static void drill_service_guards() {
         svc_standing_here_answer = false;
     }
 
+    // Target loss (PARENT_DIED / PARENT_GONE) keeps the living rider on forced recovery until standing;
+    // terminal rider/world loss (CHILD_DIED / CHILD_GONE / DISCONNECTED / WORLD_ENDED) in prepare_end closes
+    // immediately so an immediate same-session respawn never inherits protection or recovery moves.
+    {
+        svc_place_answer = kw::recover::Place::Pending;
+        svc_standing_here_answer = false;
+        const KilnAttachmentKey rider_key{16, 3, svc_world_session, 123};
+        KilnAttachmentRequest r{};
+        r.size = sizeof r;
+        r.child = rider_key;
+
+        for (uint32_t target_loss : {KILN_ATTACH_PARENT_DIED, KILN_ATTACH_PARENT_GONE}) {
+            KilnHandle tok = 0;
+            assert(svc_safety->begin(7, 20 + target_loss, &r, &tok) == KILN_OK && tok != 0);
+            assert(svc_safety->prepare_end(tok, target_loss) == KILN_OK);
+            assert(!svc_safety->valid(tok));
+            assert(svc_drill->rider_token(&r.child) == tok);
+            assert(svc_drill->outcome(tok, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::None));
+            svc_world_event(&ev, svc_world_event_user);
+            ++svc_world_session;
+            r.child.world = svc_world_session;
+        }
+
+        for (uint32_t terminal_reason : {KILN_ATTACH_CHILD_DIED, KILN_ATTACH_CHILD_GONE, KILN_ATTACH_DISCONNECTED,
+                                         KILN_ATTACH_WORLD_ENDED}) {
+            KilnHandle tok = 0;
+            assert(svc_safety->begin(7, 40 + terminal_reason, &r, &tok) == KILN_OK && tok != 0);
+            assert(svc_safety->prepare_end(tok, terminal_reason) == KILN_OK);
+            assert(!svc_safety->valid(tok));
+            assert(svc_drill->rider_token(&r.child) == 0);
+            assert(svc_drill->outcome(tok, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Ended));
+            assert(!svc_drill->faulted());
+            // Late detached confirmation after terminal close is a safe no-op and does not disturb a successor.
+            svc_safety->complete_end(tok, terminal_reason);
+            KilnHandle next_life = 0;
+            assert(svc_safety->begin(7, 60 + terminal_reason, &r, &next_life) == KILN_OK && next_life != 0 &&
+                   next_life != tok);
+            assert(svc_safety->valid(next_life));
+            svc_world_event(&ev, svc_world_event_user);
+            ++svc_world_session;
+            r.child.world = svc_world_session;
+        }
+    }
+
     std::filesystem::remove_all(svc_data_dir, ec);
     std::cout << "rider recovery drill guards: PASS\n";
 }
@@ -728,6 +772,23 @@ int main() {
         service.detached(token);
         for (uint32_t clock = 102; clock <= 100 + DeadlineClocks + SettleGraceClocks + 10; ++clock) service.tick(clock, game);
         assert(game.moves.empty() && game.releases == 1 && !service.faulted() && service.empty());
+    }
+    // Immediate terminal end (e.g. CHILD_DIED/DISCONNECTED during prepare_end) releases protection and forgets provider
+    // state right away, and failed begin() (unqualified or failed acquire) leaves zero slots/holds behind.
+    {
+        Recovery service;
+        Game game;
+        game.qualification = false;
+        assert(service.begin(rider, 1, game) == 0 && service.empty() && game.releases == 0);
+        game.qualification = true;
+        const auto token = service.begin(rider, 1, game);
+        assert(token != 0 && service.worker_valid(token));
+        assert(service.end_terminal(token, game));
+        assert(!service.worker_valid(token) && service.empty() && service.outcome(token) == Outcome::Ended &&
+               game.releases == 1 && !service.faulted());
+        assert(!service.end_terminal(token, game));
+        const auto next = service.begin(rider, 2, game);
+        assert(next != 0 && next != token && service.worker_valid(next));
     }
     drill_service_guards();
     std::cout << "rider recovery: PASS\n";

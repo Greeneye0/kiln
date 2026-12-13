@@ -225,6 +225,16 @@ public:
         return true;
     }
 
+    // Terminal rider or world loss (rider died/gone/disconnected or world ended): release fall protection and
+    // abandon any placement state immediately so a same-session respawn never inherits protection or moves.
+    template <typename Game>
+    bool end_terminal(KilnHandle token, Game& game) {
+        auto* slot = find(token);
+        if (!slot) return false;
+        finish(*slot, game, Outcome::Ended);
+        return true;
+    }
+
     // The provider may fail before attachment receives its forced end or confirms removal. Seal the worker permits
     // immediately and record a deadline while retaining the core fall tokens. Provider restoration cannot reopen them.
     bool provider_lost(uint32_t clock) {

@@ -126,7 +126,10 @@ void pre(const KilnTickInfo* tick) {
     else book.stop();
 }
 
-void stopping() { book.stop(); }
+void stopping() {
+    programs_world = 0;
+    book.stop();
+}
 
 // Lab drill only: the rider's player identity while kiln.attachments is held by the entity lifetime hold.
 void set_lab_player(bool (*check)(const KilnAttachmentKey&)) { lab_player = check; }

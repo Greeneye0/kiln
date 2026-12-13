@@ -304,7 +304,12 @@ static uint32_t pres(int n) {
 static void lab_admission_gating() {
     KilnAttachmentRequest request{};
     request.size = sizeof request;
+    request.target = KILN_ATTACH_TARGET_ROOT;
+    request.flags = KILN_ATTACH_INHERIT_SCALE;
+    request.point = 0;
+    request.parent = {8000, 1, rider.world, 0};
     request.child = rider;
+    request.offset.orientation[3] = 1.0f;
 
     // A player's server: no kiln.labbot at all.
     labbot_present = false, labbot_available = 0, guard_installed = false;
@@ -345,6 +350,21 @@ static void lab_admission_gating() {
     KilnAttachmentRequest short_request = request;
     short_request.size = 4;
     assert(!provider->seat(&short_request));
+    // Alternate / non-root or non-finite requests stay refused even when lab admission is open.
+    KilnAttachmentRequest point_request = request;
+    point_request.target = KILN_ATTACH_TARGET_POINT;
+    point_request.flags = 0;
+    point_request.point = 5;
+    assert(!provider->seat(&point_request));
+    KilnAttachmentRequest bad_scale = request;
+    bad_scale.flags = 0;
+    assert(!provider->seat(&bad_scale));
+    KilnAttachmentRequest bad_point = request;
+    bad_point.point = 1;
+    assert(!provider->seat(&bad_point));
+    KilnAttachmentRequest nan_offset = request;
+    nan_offset.offset.position[1] = std::numeric_limits<float>::quiet_NaN();
+    assert(!provider->seat(&nan_offset));
     // kiln.labbot becoming unavailable closes it again at once.
     labbot_available = 0;
     assert(!provider->seat(&request));
@@ -602,6 +622,64 @@ int main() {
         const double ez = static_cast<double>(last_submitted.feet[2]) / 4294967296.0;
         assert(std::abs(ex - 100.0) < 1e-4 && std::abs(ez - 100.0) < 1e-4);
         std::puts("PASS PathBlocked does not seed Escape blocker behind a wall");
+    }
+
+    // Final-revalidation PathBlocked refusal on Nearby must NOT seed Escape's blocker behind a wall.
+    {
+        reset();
+        mount_collider_radius = 0.5;
+        Place p = Place::Pending;
+        for (int i = 0; i < 10 && p == Place::Pending; ++i) {
+            p = provider->place(&rider, Destination::Nearby, 0, 9);
+            advance();
+        }
+        assert(p == Place::Accepted && flight.ticket != 0);
+        refuse_next = true;
+        refusal = "PathBlocked";
+        advance();
+        advance();
+        assert(provider->placement_refused(&rider));
+        mount_collider_radius = 0.0;
+        voxel_support = false;
+        p = Place::Pending;
+        for (int i = 0; i < 10 && p == Place::Pending; ++i) {
+            p = provider->place(&rider, Destination::Escape, 0, 9);
+            advance();
+        }
+        assert(p == Place::Accepted);
+        const double ex = static_cast<double>(last_submitted.feet[0]) / 4294967296.0;
+        const double ez = static_cast<double>(last_submitted.feet[2]) / 4294967296.0;
+        assert(std::abs(ex - 100.0) < 1e-4 && std::abs(ez - 100.0) < 1e-4);
+        std::puts("PASS final-revalidation PathBlocked does not seed Escape blocker behind a wall");
+    }
+
+    // Transient budget retry of a prop-supported Escape candidate must re-verify slab_support before resubmitting:
+    // if the supporting prop disappeared in the meantime, retry fails instead of teleporting into thin air.
+    {
+        reset();
+        voxel_support = false;
+        slab = {Verdict::Clear};
+        Place p = Place::Pending;
+        for (int i = 0; i < 8 && p == Place::Pending; ++i) {
+            p = provider->place(&rider, Destination::Escape, 0, 9);
+            advance();
+        }
+        assert(p == Place::Accepted && flight.ticket != 0);
+        refuse_next = true;
+        refusal = "OriginBudget";
+        advance();
+        advance();
+        assert(!flight.ticket && moves == 0);
+        // Supporting prop disappeared before the retry runs.
+        slab = {Verdict::Blocked};
+        bool failed = false;
+        for (int i = 0; i < 8 && !failed; ++i) {
+            assert(!provider->settled(&rider));
+            failed = provider->placement_refused(&rider);
+            advance();
+        }
+        assert(failed && !flight.ticket && moves == 0);
+        std::puts("PASS prop-supported retry re-verifies slab support before resubmitting");
     }
 
     // After stranding, walking horizontally on level walkable ground counts as standing (standing_here),
