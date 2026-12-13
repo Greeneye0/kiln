@@ -9,13 +9,14 @@ a world loaded turned the hooks off ("its Fuel accessor word is null"). What thi
 
 - items/QuickStack, items/AreaDeposit (the Quick Stack Station's deposit), items/MoveAll and items/InventoryTxInit resolve
   (feature items.transfer) at the build's addresses; InventoryTxInit copies the setup's +0x70 (Fuel) to tx+0x38 (tx[7]);
-- quick stack has exactly two callers: the deposit and the player's transfer handler (inventory_actions);
+- quick stack has two direct callers: the deposit and the player's transfer handler (inventory_actions);
 - the deposit has one caller, the station's program, which builds its own transaction (InventoryTxInit on the setup at
   its lea rdx) and hands that transaction to the deposit; the deposit keeps it in r15 and passes it to quick stack as is;
 - the station's setup +0x70 is stored from a register zeroed at the top of the function and never written again before
   the deposit: the station's transaction has no Fuel accessor;
-- the player's own quick stack and move all (the handler's two branches) are set up the same way: +0x70 from a zeroed
-  register, so every game-built quick stack and move all lacks a Fuel accessor, not only the station's.
+- the player's quick stack and move all also leave +0x70 zero (a register or an earlier constructor). All three
+  paths copy the six required accessors. The other direct calls to move all are inside equip and unequip, which
+  receive their transaction from their caller. This test does not trace those callers.
 
 Usage: transfer_fuel_sigdb_test.py --exe <enshrouded.exe or enshrouded_server.exe> [--exe ...]
 (or KILN_SERVER_EXE / KILN_CLIENT_EXE / KILN_SERVER_NEW_EXE / KILN_CLIENT_NEW_EXE); without any exe it says so and exits 0.
@@ -62,6 +63,18 @@ BUILDS = {
         side='client', build=27093864, qs=0x418f70, ad=0x4181b0, ma=0x4196f0, init=0x41e420, copy=0x41e48f,
         station=0x279070, station_call=0x2794c0, station_fuel=0x279340,
         branch=0x402a11, handler=0x402830, qs_call=0x402bd9, qs_fuel=0x402b13, ma_call=0x402fa9, ma_fuel=0x402f09),
+    'd6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605': dict(
+        side='server', build=27054986, qs=0x1b6a70, ad=0x1b5cb0, ma=0x1b71f0, init=0x1bc540, copy=0x1bc5af,
+        station=0x89990, station_call=0x89de0, station_fuel=0x89c60,
+        branch=0x1a1c61, handler=0x1a1a80, qs_call=0x1a1e29, qs_fuel=0x1a1d63, ma_call=0x1a21f9, ma_fuel=0x1a2159),
+    '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': dict(
+        side='client', build=27054636, qs=0x418e40, ad=0x418080, ma=0x4195c0, init=0x41e2f0, copy=0x41e35f,
+        station=0x278f40, station_call=0x279390, station_fuel=0x279210,
+        branch=0x4028e1, handler=0x402700, qs_call=0x402aa9, qs_fuel=0x4029e3, ma_call=0x402e79, ma_fuel=0x402dd9),
+    '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': dict(
+        side='client', build=27063612, qs=0x418e40, ad=0x418080, ma=0x4195c0, init=0x41e2f0, copy=0x41e35f,
+        station=0x278f40, station_call=0x279390, station_fuel=0x279210,
+        branch=0x4028e1, handler=0x402700, qs_call=0x402aa9, qs_fuel=0x4029e3, ma_call=0x402e79, ma_fuel=0x402dd9),
     'f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2': dict(
         side='server', build=26430253, qs=0x1b3830, ad=0x1b2a70, ma=0x1b3fb0, init=0x1b9300, copy=0x1b936f,
         station=0x88a50, station_call=0x88ea1, station_fuel=0x88d3d,
@@ -107,13 +120,15 @@ def frame_delta(ins):
     """rbp - rsp after the prologue: `lea rbp, [rsp - A]` then `mov eax, B; call __chkstk; sub rsp, rax` (B - A)."""
     lea = next(i for i in ins if i.mnemonic == 'lea' and i.op_str.startswith('rbp, [rsp - '))
     size = next(i for i in ins if i.address > lea.address and i.mnemonic == 'mov' and i.op_str.startswith('eax, '))
-    sub = next(i for i in ins if i.address > size.address and i.mnemonic == 'sub' and i.op_str == 'rsp, rax')
-    del sub
-    return size.operands[1].imm - (-lea.operands[1].mem.disp)
+    if not any(i.address > size.address and i.mnemonic == 'sub' and i.op_str == 'rsp, rax' for i in ins):
+        raise AssertionError(f'unknown stack allocation at {lea.address:#x}')
+    return size.operands[1].imm + lea.operands[1].mem.disp
 
 
 def rbp_offset(op, delta):
     """A memory operand [rbp + d] or [rsp + d] as an offset from rbp."""
+    if op.type != x86.X86_OP_MEM or op.mem.index:
+        return None
     base = op.mem.base
     if base == x86.X86_REG_RBP:
         return op.mem.disp
@@ -169,14 +184,27 @@ def fuel_word_is_zero(raw, fn, start, call, init, name):
     base = rbp_offset(setup.operands[1], delta)
     fuel = base + 0x70
 
-    def covers(op):
-        off = rbp_offset(op, delta) if op.type == x86.X86_OP_MEM else None
-        return off is not None and off <= fuel < off + op.size
+    def stores(i, offset):
+        if not i.operands or not (i.operands[0].access & capstone.CS_AC_WRITE):
+            return False
+        op = i.operands[0]
+        off = rbp_offset(op, delta)
+        return off is not None and off < offset + 8 and offset < off + op.size
+
+    # A zero Fuel word alone would not explain why the transaction now passes. Check that each other
+    # setup word is loaded from memory and stored whole. Its actual type is checked at run time.
+    for off in (0x28, 0x30, 0x38, 0x40, 0x48, 0x58):
+        last = next((k for k in reversed(range(k_init)) if stores(ins[k], base + off)), None)
+        load = next((i for i in reversed(ins[:last]) if i.mnemonic == 'call' or writes(i, x86.X86_REG_RAX)), None)
+        check(last is not None and ins[last].mnemonic == 'mov' and
+              rbp_offset(ins[last].operands[0], delta) == base + off and ins[last].op_str.endswith(', rax') and
+              load is not None and load.mnemonic == 'mov' and load.op_str.startswith('rax, qword ptr ['),
+              f'{name}: setup +{off:#x} is copied from an accessor slot')
 
     # the writes of +0x70 on the path: a store, or a call with rcx = the setup to a constructor that zeroes it
     events = []
     for k, i in enumerate(ins[:k_init]):
-        if i.operands and i.mnemonic != 'lea' and i.mnemonic != 'cmp' and covers(i.operands[0]):
+        if stores(i, fuel):
             events.append((k, 'store'))
         elif i.mnemonic == 'call' and i.operands[0].type == x86.X86_OP_IMM:
             rcx = next((j for j in reversed(ins[:k]) if j.op_str.startswith('rcx, ')), None)
@@ -190,13 +218,14 @@ def fuel_word_is_zero(raw, fn, start, call, init, name):
               f'{name}: the setup is made by {last.operands[0].imm:#x} (at {last.address:#x}), which zeroes all of it: Fuel is 0')
         return last.address
     src = last.operands[1] if len(last.operands) == 2 else None
-    check(last.mnemonic == 'mov' and src is not None and src.type == x86.X86_OP_REG and last.operands[0].size == 8,
+    check(last.mnemonic == 'mov' and src is not None and src.type == x86.X86_OP_REG and last.operands[0].size == 8 and
+          rbp_offset(last.operands[0], delta) == fuel,
           f'{name}: +0x70 is stored from a 64-bit register (at {last.address:#x})')
     reg = {x86.X86_REG_R13: x86.X86_REG_R13, x86.X86_REG_R14: x86.X86_REG_R14}.get(src.reg)
     check(reg is not None, f'{name}: from r13 or r14')
     zero = [k for k, i in enumerate(ins[:k_last]) if i.mnemonic == 'xor' and len(i.operands) == 2 and
             i.operands[0].type == x86.X86_OP_REG and i.operands[1].type == x86.X86_OP_REG and
-            i.operands[0].reg == i.operands[1].reg and writes(i, reg)]
+            i.operands[0].size >= 4 and i.operands[0].reg == i.operands[1].reg and writes(i, reg)]
     check(bool(zero), f'{name}: that register is zeroed (xor) on the path before the store')
     k_zero = zero[-1]
     check(not any(writes(i, reg) for i in ins[k_zero + 1:k_last + 1]),
@@ -229,7 +258,10 @@ def main():
         image = Image(path)
         raw = image.img
         if side not in docs:
-            docs[side] = merged(ROOT / f'sigdb/symbols/{side}.json')
+            doc = merged(ROOT / f'sigdb/symbols/{side}.json')
+            feature = doc['features']['items.transfer']
+            needed = [*feature['symbols'], 'items/InventoryTxInit', 'items/EquipItem', 'items/UnequipItem']
+            docs[side] = {'symbols': {s: doc['symbols'][s] for s in needed}, 'features': {'items.transfer': feature}}
         found, _, features = Resolver(image, docs[side]).run()
         check(features['items.transfer'], f'{tag}: items.transfer resolves')
         for sym, key in (('items/QuickStack', 'qs'), ('items/AreaDeposit', 'ad'), ('items/MoveAll', 'ma'),
@@ -240,7 +272,7 @@ def main():
         qs = callers(image, b['qs'])
         in_deposit = [c for c in qs if b['ad'] < c < b['ad'] + 0x800]
         check(len(qs) == 2 and len(in_deposit) == 1 and b['qs_call'] in qs,
-              f'{tag}: quick stack has two callers, the station\'s deposit ({in_deposit[0]:#x}) and the transfer handler ({b["qs_call"]:#x})')
+              f'{tag}: quick stack has two callers, the deposit and the transfer handler ({b["qs_call"]:#x})')
         check(callers(image, b['ad']) == [b['station_call']], f'{tag}: the deposit\'s one caller is the station program ({b["station_call"]:#x})')
         dep = code(raw, b['ad'], in_deposit[0])
         keep = [i for i in dep if writes(i, x86.X86_REG_R15)]
@@ -253,8 +285,12 @@ def main():
         check(raw[br:br + 6] == bytes.fromhex('40F6C7020F84') and b['handler'] < br < b['qs_call'],
               f'{tag}: the transfer handler tests RefillStacks (0x02) at {br:#x}')
         other = br + 10 + struct.unpack_from('<i', raw, br + 6)[0]
-        check(b['qs_call'] < other < b['ma_call'] and b['ma_call'] in callers(image, b['ma']),
+        ma = callers(image, b['ma'])
+        check(b['qs_call'] < other < b['ma_call'] and b['ma_call'] in ma,
               f'{tag}: quick stack is its fall-through, move all ({b["ma_call"]:#x}) lies in the branch it jumps to ({other:#x})')
+        equip, unequip = (found[s]['rva'] for s in ('items/EquipItem', 'items/UnequipItem'))
+        check(sorted(ma) == sorted([b['ma_call'], equip + 0x5e7, equip + 0x61a, unequip + 0x2a1]),
+              f'{tag}: the other move all calls are two in equip and one in unequip')
         at = fuel_word_is_zero(raw, b['handler'], br + 10, b['qs_call'], b['init'], f'{tag}: the player\'s quick stack')
         check(at == b['qs_fuel'], f'{tag}: its Fuel word is written at {b["qs_fuel"]:#x}')
         at = fuel_word_is_zero(raw, b['handler'], other, b['ma_call'], b['init'], f'{tag}: the player\'s move all')
