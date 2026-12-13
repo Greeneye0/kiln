@@ -24,7 +24,8 @@ namespace kmr {
 struct ModelLayout {
     uint32_t model_size = 0;                 // sizeof(keen::RenderModel)
     uint32_t bounds = 0;                     // RenderModel.boundingBox (AxisAlignedBox: min float3, max float3)
-    uint32_t bounds_min = 0, bounds_max = 12;  // AxisAlignedBox.min / .max inside it
+    uint32_t bounds_size = 0, vector_size = 0;  // Vector3 may have a fourth lane of padding
+    uint32_t bounds_min = 0, bounds_max = 0;    // AxisAlignedBox.min / .max inside it
     uint32_t materials = 0, meshes = 0, lods = 0, hierarchy = 0;
     uint32_t material_size = 0;
     uint32_t hierarchy_bytes = 16;           // ObjectReference: a 16-byte GUID
@@ -32,8 +33,9 @@ struct ModelLayout {
     uint32_t lod_size = 0, lod_mesh_offset = 0, lod_mesh_count = 0;  // RenderModelLod
     bool ok() const {
         auto in = [&](uint32_t off, uint32_t w, uint32_t size) { return size >= w && off <= size - w; };
-        return model_size > 0 && in(bounds, 24, model_size) && in(bounds_min, 12, 24) && in(bounds_max, 12, 24) &&
-               bounds_min != bounds_max && material_size > 0 && hierarchy_bytes == 16 &&
+        return (vector_size == 12 || vector_size == 16) && in(bounds, bounds_size, model_size) &&
+               in(bounds_min, vector_size, bounds_size) && in(bounds_max, vector_size, bounds_size) &&
+               bounds_min + vector_size <= bounds_max && material_size > 0 && hierarchy_bytes == 16 &&
                in(materials, 8, model_size) && in(meshes, 8, model_size) && in(lods, 8, model_size) &&
                in(hierarchy, hierarchy_bytes, model_size) && mesh_size >= 4 && in(mesh_index_count, 4, mesh_size) &&
                lod_size >= 8 && in(lod_mesh_offset, 4, lod_size) && in(lod_mesh_count, 4, lod_size);

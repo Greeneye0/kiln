@@ -104,9 +104,11 @@ bool ensure_layout() {
     l.mesh_size = kiln::game_enum::type_size(t, "keen::RenderModelMesh");
     l.lod_size = kiln::game_enum::type_size(t, "keen::RenderModelLod");
     need(l.model_size && l.mesh_size && l.lod_size, "keen::RenderModel, RenderModelMesh or RenderModelLod");
-    need(take("keen::RenderModel", "boundingBox", &l.bounds, 24), "keen::RenderModel.boundingBox (24 bytes)");
-    need(take("keen::AxisAlignedBox", "min", &l.bounds_min, 12), "keen::AxisAlignedBox.min");
-    need(take("keen::AxisAlignedBox", "max", &l.bounds_max, 12), "keen::AxisAlignedBox.max");
+    l.bounds_size = kiln::game_enum::type_size(t, "keen::AxisAlignedBox");
+    l.vector_size = kiln::game_enum::type_size(t, "keen::Vector3");
+    need(take("keen::RenderModel", "boundingBox", &l.bounds, l.bounds_size), "keen::RenderModel.boundingBox");
+    need(take("keen::AxisAlignedBox", "min", &l.bounds_min, l.vector_size), "keen::AxisAlignedBox.min");
+    need(take("keen::AxisAlignedBox", "max", &l.bounds_max, l.vector_size), "keen::AxisAlignedBox.max");
     need(take("keen::RenderModel", "materials", &l.materials, 8), "keen::RenderModel.materials");
     need(take("keen::RenderModel", "meshes", &l.meshes, 8), "keen::RenderModel.meshes");
     need(take("keen::RenderModel", "lods", &l.lods, 8), "keen::RenderModel.lods");

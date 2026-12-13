@@ -27,8 +27,10 @@ kmr::ModelLayout layout() {
     kmr::ModelLayout l;
     l.model_size = 352;
     l.bounds = 0x10;
+    l.bounds_size = 32;
+    l.vector_size = 16;
     l.bounds_min = 0;
-    l.bounds_max = 12;
+    l.bounds_max = 16;
     l.materials = 0x5c;
     l.material_size = 20;
     l.meshes = 0x6c;
@@ -170,6 +172,15 @@ int main() {
     // Layout validation: a field past the struct is no layout.
     {
         kmr::ModelLayout bad = layout();
+        bad.bounds_max = 12;  // two padded vectors cannot overlap
+        CHECK(!bad.ok());
+        bad.vector_size = 12;
+        bad.bounds_size = 24;
+        CHECK(bad.ok());
+        bad = layout();
+        bad.bounds_size = 28;
+        CHECK(!bad.ok());
+        bad = layout();
         bad.lods = 350;
         CHECK(!bad.ok());
         bad = layout();
