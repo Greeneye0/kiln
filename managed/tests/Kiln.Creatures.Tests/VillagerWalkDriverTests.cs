@@ -169,7 +169,7 @@ public sealed unsafe class VillagerWalkDriverTests
             {
                 case "cancel": walk.Cancel(); break;
                 case "command": walks.ChangeOrder(v.Entity, "GoTo", stop: false)?.Dispose(); break;
-                case "task": state = VillagerState.Sleep; now += VillagerWalks.PumpMs; walks.Pump(); break;
+                case "task": state = VillagerState.Sleep; now++; walks.Pump(); break;
                 case "retire": retire!(); break;
             }
             Assert.True(walk.Completion.IsCompleted);

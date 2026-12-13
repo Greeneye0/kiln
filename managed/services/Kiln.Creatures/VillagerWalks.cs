@@ -468,8 +468,9 @@ internal sealed class VillagerWalks
         if (w.CancelRequested) return new(VillagerWalkState.Canceled, "cancelled", true);
         if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
             return new(VillagerWalkState.Gone, "he left the world");
-        if (now < w.NextMs) return null;
-        w.NextMs = now + PumpMs;
+        // A queued destination can be emitted on any step. Once sent, loss of authority
+        // must withdraw it immediately, even between progress samples.
+        if (!w.Sent && now < w.NextMs) return null;
         if (!Can(Villagers.WalkCapability)) return new(VillagerWalkState.Unavailable, "the walk driver is no longer available", true);
         if (CheckDriver(w, starting: false) is { } end) return end;
         var teleports = TeleportsOf(e);
@@ -481,6 +482,8 @@ internal sealed class VillagerWalks
         w.LastAtMs = now;
         if (Arrived(w, at))
             return new(VillagerWalkState.Arrived, null, at.DistanceTo(w.Target) > Villagers.HoldRadius);
+        if (now < w.NextMs) return null;
+        w.NextMs = now + PumpMs;
         if (w.State == VillagerWalkState.PathPending)
         {
             if (w.Path is { IsCompleted: false })
