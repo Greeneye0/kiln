@@ -6,8 +6,8 @@
 //
 // What it draws, in UI units at UiGameLook.Scale (the game's pixels per unit times the player's Kiln size):
 //  - the header (112, full width): Kiln's mark and KILN, a gold thread with diamonds, the connection on the right;
-//  - the section rail (254 wide, 30 before the work area): Game menu / Mods, Settings, Keys, Server, Commands (in a world
-//    only: PageCommands.Listed), Conflicts; Mods / the
+//  - the section rail (254 wide, 30 before the work area): Game menu / Mods, Settings, Keys, HUD (in a world only:
+//    PageHud.Listed), Server, Commands (in a world only: PageCommands.Listed), Conflicts; Mods / the
 //    sections mods added (Ui.AddMenuSection, UiMenuSections.cs; the caption only with one); Developer / Tools; the active
 //    profile at its foot;
 //  - the page's work area (IKilnPage; today's page for a section no page lane has replaced yet, ShellLegacyPages.cs);
@@ -148,6 +148,7 @@ internal static partial class KilnShell
     static partial void ConflictsPage(ref IKilnPage? page);
     static partial void ToolsPage(ref IKilnPage? page);
     static partial void CommandsPage(ref IKilnPage? page);  // PR #169's command browser (PageCommands.cs)
+    static partial void HudPage(ref IKilnPage? page);  // the player's HUD editor (PageHud.cs)
     // lane C5: the confirmation drawn inside the shell (PLAN.md 5.2)
     static partial void ShellModal(ref IShellModal? modal);
 
@@ -271,7 +272,7 @@ internal static partial class KilnShell
         lock (PagesLock)
         {
             if (_pages is { } made) return made;
-            IKilnPage? mods = null, settings = null, keys = null, server = null, conflicts = null, tools = null, commands = null;
+            IKilnPage? mods = null, settings = null, keys = null, server = null, conflicts = null, tools = null, commands = null, hud = null;
             ModsPage(ref mods);
             SettingsPage(ref settings);
             KeysPage(ref keys);
@@ -279,7 +280,8 @@ internal static partial class KilnShell
             ConflictsPage(ref conflicts);
             ToolsPage(ref tools);
             CommandsPage(ref commands);
-            IKilnPage?[] pages = [mods, settings, keys, server, conflicts, tools, commands];
+            HudPage(ref hud);
+            IKilnPage?[] pages = [mods, settings, keys, server, conflicts, tools, commands, hud];
             Volatile.Write(ref _pages, pages);
             return pages;
         }
@@ -323,15 +325,19 @@ internal static partial class KilnShell
         Nav.SetModSections(order, reset);
     }
 
-    /// <summary>Puts Commands on the rail while the game is in a world (<see cref="PageCommands.Listed"/>; a server's commands mean
-    /// nothing in the main menu, whose rail stays the six) and takes it off again; the shell shows Mods when it goes while
-    /// shown. Render thread, at each frame's start (tests call it).</summary>
+    /// <summary>Puts Commands (<see cref="PageCommands.Listed"/>; a server's commands mean nothing in the main menu, whose rail
+    /// stays the six) and HUD (<see cref="PageHud.Listed"/>: there is no HUD to arrange outside a world) on the rail while the
+    /// game is in a world and takes them off again; the shell shows Mods when the section shown goes. Render thread, at each
+    /// frame's start (tests call it).</summary>
     internal static void SyncListed()
     {
         bool listed;
         try { listed = PageCommands.Listed(); }
         catch (Exception) { listed = false; }  // Kiln.Client not started (an early main menu)
         if (listed != Nav.IsListed(ShellSection.Commands)) Nav.SetListed(ShellSection.Commands, listed);
+        try { listed = PageHud.Listed(); }
+        catch (Exception) { listed = false; }
+        if (listed != Nav.IsListed(ShellSection.Hud)) Nav.SetListed(ShellSection.Hud, listed);
     }
 
     /// <summary>The shell is open on <paramref name="s"/>. Closing motion draws it but must not request data. Render thread.</summary>
@@ -387,6 +393,7 @@ internal static partial class KilnShell
         MenuSections.ResetForTests();
         SyncMenuSections();
         Nav.SetListed(ShellSection.Commands, false);  // the main menu's rail
+        Nav.SetListed(ShellSection.Hud, false);
         SetForTests(open: true, section: ShellSection.Mods);
         SetForTests(open: false);
         Motion.Stop();
@@ -445,7 +452,7 @@ internal static partial class KilnShell
         var now = Clock.Elapsed.TotalMilliseconds;
         _t = UiGameLook.Tokens;
         SyncMenuSections();  // the mods' sections on the rail, before an open or a request names one
-        SyncListed();  // Commands: on the rail in a world
+        SyncListed();  // Commands and HUD: on the rail in a world
         if (!_started)
         {
             _started = true;
@@ -934,13 +941,13 @@ internal static partial class KilnShell
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
 
     // The game's icons the shell draws (its configuration's fields: the reference pack's INDEX.md, the mock's ui.js): the
-    // rail's sections in ShellSection order (Commands: the game's chat-text bubble), then the header's connection and world,
-    // the profile's.
+    // rail's sections in ShellSection order (Commands: the game's chat-text bubble; Hud: its location marker), then the header's
+    // connection and world, the profile's.
     private static readonly string[] IconPaths =
     [
         "icons.crafting.essentials", "icons.genericIcons.settings", "icons.genericIcons.edit", "icons.genericIcons.dedicatedServer",
         "icons.genericIcons.protectionShield", "icons.journal.questIconBlacksmith", "icons.genericIcons.textEnabled",
-        "icons.genericIcons.networkGood", "icons.baseInfo.iconFlameAltar", "icons.genericIcons.privateGame",
+        "icons.statusIcons.location", "icons.genericIcons.networkGood", "icons.baseInfo.iconFlameAltar", "icons.genericIcons.privateGame",
     ];
 
     private const int IconNetwork = ShellNav.Count, IconWorld = ShellNav.Count + 1, IconProfile = ShellNav.Count + 2;
@@ -1005,6 +1012,11 @@ internal static partial class KilnShell
                 ui.DrawRect(UiLayer.Window, x + 6 * u, y + 18 * u, x + 6 * u + t, y + 23 * u, tint);
                 ui.DrawRect(UiLayer.Window, x + 8 * u, y + 9 * u, x + 18 * u, y + 9 * u + t, tint);
                 ui.DrawRect(UiLayer.Window, x + 8 * u, y + 13 * u, x + 15 * u, y + 13 * u + t, tint);
+                return;
+            case (int)ShellSection.Hud:  // the screen with a panel moved into its corner
+                ui.DrawRect(UiLayer.Window, x + 3 * u, y + 5 * u, x + 23 * u, y + 21 * u, tint, 2 * u, t);
+                ui.DrawRect(UiLayer.Window, x + 6 * u, y + 8 * u, x + 12 * u, y + 12 * u, tint);
+                ui.DrawRect(UiLayer.Window, x + 15 * u, y + 15 * u, x + 20 * u, y + 18 * u, tint);
                 return;
             default:  // Tools, the profile: a square with a diamond inside
                 ui.DrawRect(UiLayer.Window, x + 4 * u, y + 4 * u, x + 22 * u, y + 22 * u, tint, 2 * u, t);
@@ -1190,7 +1202,7 @@ internal static partial class KilnShell
     private static readonly string[] RailIds =
     [
         "##kiln.shell.mods", "##kiln.shell.settings", "##kiln.shell.keys", "##kiln.shell.server", "##kiln.shell.conflicts", "##kiln.shell.tools",
-        "##kiln.shell.commands",
+        "##kiln.shell.commands", "##kiln.shell.hud",
     ];
 
     internal static string SectionName(ShellSection s) => s switch
@@ -1202,6 +1214,7 @@ internal static partial class KilnShell
         ShellSection.Server => KilnText.T("shell.sections.server"),
         ShellSection.Conflicts => KilnText.T("shell.sections.conflicts"),
         ShellSection.Commands => KilnText.T("shell.sections.commands"),
+        ShellSection.Hud => KilnText.T("shell.sections.hud"),
         _ => KilnText.T("shell.sections.tools"),
     };
 

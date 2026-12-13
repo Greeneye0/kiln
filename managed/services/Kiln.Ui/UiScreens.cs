@@ -125,6 +125,9 @@ public sealed class UiScreen : IDisposable
     internal ModContext? Owner { get; }
     internal string Id { get; }
     internal bool Disposed;
+    /// <summary>Kiln's own screen over the play view that is no full-screen window but still shows Kiln's confirmation over the
+    /// whole display (ConfirmPanel.Frame; the HUD arrange mode's "discard?").</summary>
+    internal bool HostsConfirm;
     internal long OpenedAt;
     internal bool FocusNext;
     internal UiPlacer Placer { get; }

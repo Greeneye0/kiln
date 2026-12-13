@@ -357,7 +357,7 @@ internal static class ConfirmPanel
         try
         {
             var screens = false;
-            foreach (var s in UiEngine.OpenScreens()) screens |= s.Options.FullScreen;
+            foreach (var s in UiEngine.OpenScreens()) screens |= s.Options.FullScreen || s.HostsConfirm;
             var shell = KilnShell.Usable(ui) && KilnShell.Nav.IsOpen;
             Observe(screens ? ConfirmHost.Screens : shell ? ConfirmHost.Shell : ConfirmHost.None, shell);
             if (!screens || Current is not { } r) return;
