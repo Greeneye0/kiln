@@ -84,6 +84,8 @@
           "ui/PlayStateUi",
           "ui/PlayHudClose",
           "ui/MapFogLayer",
+          "ui/UiGlobal",
+          "ui/SubLayerPop",
           "ui/MapTerrainQuad",
           "ui/UiScopeOpen",
           "ui/UiFrameEnd",
@@ -101,6 +103,10 @@
           "map/canvas.commands",
           "map/canvas.command_count",
           "map/layer.terrain",
+          "map/canvas.active_command",
+          "map/canvas.layer_depth",
+          "map/canvas.layer",
+          "ui/owner.ctx",
           "map/canvas.windows",
           "map/canvas.window_count",
           "map/canvas.window_node",
@@ -144,6 +150,12 @@
         }
       ],
       "writes": [
+        {
+          "what": "restore the HUD texture, shader, flags and material binding after the map pass and unwind a verified outstanding sub-layer after a fault",
+          "via": ["ui/SubLayerPop"],
+          "constants": ["ui/owner.ctx", "map/canvas.layer_depth", "map/canvas.layer", "map/canvas.active_command"],
+          "at": "native/core/src/services/ui_map_canvas.cpp:333"
+        },
         {
           "what": "the canvas widget node's rectangle (the map's projection into the canvas) for the length of its own draw, put back before the scope closes",
           "constants": [

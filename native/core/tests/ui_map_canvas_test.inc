@@ -41,6 +41,10 @@ MapCtx g_mc;
 struct UiCtx {
     std::vector<uint8_t> ctx = std::vector<uint8_t>(0x6d00);
     uint64_t list[12] = {};
+    uintptr_t global = 0, owner[4] = {};
+    uint16_t current[16] = {};
+    uint16_t layers[2] = {};
+    bool leave_layer = false;
     uint16_t commands[64][16] = {};
     bool skip_command = false, wrong_scissor = false, unbound = false;
     uintptr_t windows[3] = {}, window[11] = {};
@@ -59,6 +63,16 @@ struct UiCtx {
         FakeGame::put(ctx.data(), 0x4698, uint64_t{1});
         FakeGame::put(ctx.data(), kDepth - 8, reinterpret_cast<uintptr_t>(parent));
         FakeGame::put(ctx.data(), kDepth, int64_t{1});
+        global = reinterpret_cast<uintptr_t>(owner);
+        owner[3] = reinterpret_cast<uintptr_t>(ctx.data());
+        current[0] = 0x42;
+        current[4] = 21;
+        current[10] = 23;
+        current[13] = 24;
+        current[14] = 25;
+        FakeGame::put(ctx.data(), 0x18, reinterpret_cast<uintptr_t>(layers));
+        FakeGame::put(ctx.data(), 0x20, uint64_t{0});
+        FakeGame::put(ctx.data(), 0x6ce8, current[0]);
         list[0] = reinterpret_cast<uintptr_t>(root);
         list[1] = reinterpret_cast<uintptr_t>(root);
         list[3] = reinterpret_cast<uintptr_t>(commands);
@@ -158,7 +172,24 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
             r.rbx = reinterpret_cast<uintptr_t>(g_ui.list);
             if (auto mid = ctl::mid_at(kSubmitted)) mid(&r, nullptr);
         }
+        // The game selects a texture, resets its shader to the default and drops the binding.
+        ++g_ui.current[1];  // draw ordering advances even when the surrounding state is restored
+        g_ui.current[4] = 1;
+        g_ui.current[10] = 2;
+        g_ui.current[13] = 0;
+        g_ui.current[14] = 0;
+        if (g_ui.leave_layer) {
+            g_ui.layers[0] = g_ui.current[0];
+            g_ui.current[0] = 0x180;
+            FakeGame::put(g_ui.ctx.data(), 0x6ce8, g_ui.current[0]);
+            FakeGame::put(g_ui.ctx.data(), 0x20, uint64_t{1});
+        }
         calls.push_back("draw " + open_node);
+    } else if (fn == 0xb700) {
+        g_ui.current[0] = g_ui.layers[0];
+        FakeGame::put(g_ui.ctx.data(), 0x6ce8, g_ui.current[0]);
+        FakeGame::put(g_ui.ctx.data(), 0x20, uint64_t{0});
+        calls.emplace_back("layer pop");
     } else if (fn == kEnd) {
         calls.emplace_back("close");
     } else {
@@ -188,6 +219,11 @@ void measured() {
     fake::symbols["menu/UiFrameCtx"] = reinterpret_cast<uintptr_t>(&g_mc.frame_ctx);
     fake::symbols["map/FitBase"] = reinterpret_cast<uintptr_t>(&g_mc.fit_base);
     fake::constants["ui/ctx.clip_depth"] = kDepth;
+    fake::symbols["ui/UiGlobal"] = reinterpret_cast<uintptr_t>(&g_ui.global);
+    fake::symbols["ui/SubLayerPop"] = 0xb700;
+    fake::constants["map/canvas.active_command"] = offsetof(UiCtx, current) - offsetof(UiCtx, list);
+    fake::constants["map/canvas.layer_depth"] = 0x20;
+    fake::constants["map/canvas.layer"] = 0x6ce8;
     fake::constants["map/canvas.commands"] = 0x18;
     fake::constants["map/canvas.command_count"] = 0x20;
     fake::constants["map/canvas.scissor_depth"] = 0x58;
@@ -1120,6 +1156,24 @@ void skipped_hud() {
     g_passes = {true};
 }
 
+void caller_state() {
+    for (bool fail : {false, true}) {
+        reset();
+        FakeGame g;
+        KilnHandle h = 0;
+        auto d = desc("State", {0, 0, 10240, 10240}, 20, 20, 50, 50);
+        map_table()->canvas_create(9, &d, &h);
+        fake::tick();
+        if (fail) fault_at = kDraw;
+        g_ui.leave_layer = fail;
+        frame(g);
+        CHECK(g_ui.current[4] == 21 && g_ui.current[10] == 23 && g_ui.current[13] == 24 &&
+                  g_ui.current[14] == 25 && g_ui.current[1] == 1 && g_ui.current[0] == 0x42 &&
+                  count("layer pop") == int(fail) && g_ui.depth() == 1,
+              "restore the caller's layer, shader, texture and bindings while preserving command order (fault %d)", fail);
+    }
+}
+
 void actual_submission() {
     reset();
     FakeGame g;
@@ -1220,6 +1274,7 @@ void run() {
     faults_and_owners();
     pan();
     focus_and_glide();
+    caller_state();
     actual_submission();
     scissor_entries();
     clip_failures();

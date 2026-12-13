@@ -33,7 +33,8 @@ constexpr size_t kCanvasView = 0x400;
 constexpr size_t kCanvasScope = 0x40;  // kiln-game-value: UiScopeOpen fills 0x28 bytes (map menu scopes sit 0x28 apart)
 
 struct CanvasSites {
-    uintptr_t submitted = 0;
+    uintptr_t submitted = 0, ui_global = 0, layer_pop = 0;
+    int64_t active_command = 0, owner_ctx = 0, layer_depth = 0, layer = 0;
     uintptr_t close = 0, scope_open = 0, frame_end = 0, draw = 0, clip_push = 0, clip_pop = 0, frame_ctx = 0, fit_base = 0;
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
     int64_t scissor_depth = 0, scissor_count = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
@@ -299,6 +300,60 @@ struct CanvasClip {
     }
 };
 
+// The game's epilogue resets to its defaults, even if the HUD had a different binding.
+// Preserve only these fields. ClipPop restores the scissor and breaks batching. Rewinding
+// the command order or the geometry and material tables would invalidate submitted draws.
+struct CanvasBindings {
+    uintptr_t ctx, list;
+    CanvasCommand saved{};
+    uint64_t depth = 0;
+
+    bool active(uint64_t* n) const {
+        uintptr_t global = 0, current = 0, draws = 0;
+        return game_read(g_cs.ui_global, &global) && global &&
+               game_read(global + g_cs.owner_ctx, &current) && current == ctx &&
+               game_read(ctx + g_cs.draw_list, &draws) && draws == list &&
+               game_read(ctx + g_cs.layer_depth, n);
+    }
+
+    bool save() {
+        uint16_t layer = 0;
+        return active(&depth) && depth < (1 << 20) &&
+               game_read(list + g_cs.active_command, &saved) &&
+               game_read(ctx + g_cs.layer, &layer) && layer == saved.layer;
+    }
+
+    bool restore() const {
+        uint64_t n = 0;
+        if (!active(&n)) return false;
+        // A fault between the map's push and pop can strand one sub-layer. Only pop
+        // our own entry on the same list, with the caller's exact layer on top.
+        bool balanced = n == depth;
+        if (n == depth + 1) {
+            uintptr_t entries = 0;
+            uint16_t previous = 0;
+            balanced = game_read(ctx + g_cs.layer_depth - sizeof(uintptr_t), &entries) && entries &&
+                       game_read(entries + depth * sizeof previous, &previous) && previous == saved.layer &&
+                       canvas_call(g_cs.layer_pop, 0);
+            if (!active(&n)) return false;
+        }
+        CanvasCommand now{};
+        uint16_t layer = 0;
+        const uintptr_t command = list + g_cs.active_command;
+        if (!game_read(command, &now)) return false;
+        bool ok = balanced && n == depth && game_read(ctx + g_cs.layer, &layer) &&
+                  layer == saved.layer && now.layer == saved.layer;
+        const auto put = [&](size_t offset, const auto& before, const auto& after) {
+            if (before != after && !env().write(command + offset, &before, sizeof before)) ok = false;
+        };
+        put(offsetof(CanvasCommand, texture), saved.texture, now.texture);
+        put(offsetof(CanvasCommand, shader), saved.shader, now.shader);
+        put(offsetof(CanvasCommand, flags), saved.flags, now.flags);
+        put(offsetof(CanvasCommand, binding), saved.binding, now.binding);
+        return ok;
+    }
+};
+
 // One canvas in the game's UI pass (the UI thread, inside the play state's root frame).
 CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const char** fault) {
     alignas(16) uint8_t scope[kCanvasScope] = {};
@@ -329,6 +384,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
     float saved[4] = {};
     const uintptr_t rect_at = node + static_cast<uintptr_t>(g_cs.node_rect);
     CanvasClip stack{ctx, list};
+    CanvasBindings bindings{ctx, list};
     if (drawing) out = CanvasDrew::not_ready;
     if (drawing && canvas_window(ctx) && env().read(saved, rect_at, sizeof saved) && stack.ready()) {
         out = CanvasDrew::faulted;
@@ -347,7 +403,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
                 *fault = "ClipPush faulted";
             } else if (!stack.at(1)) {
                 *fault = "the UI clip and scissor stacks did not both grow by one";
-            } else if (stack.has_area() && canvas_session() == f.session) {
+            } else if (stack.has_area() && bindings.save() && canvas_session() == f.session) {
                 t_expected_list = list;
                 t_scissor = static_cast<uint16_t>(stack.rectangles);
                 t_shader = f.shader;
@@ -357,7 +413,8 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
                 map_set_canvas_call(false);
                 submitted = t_submitted;
                 t_expected_list = 0;
-                if (!drew) *fault = "MapCanvasDraw faulted";
+                if (!bindings.restore()) *fault = "restoring the HUD's map draw state failed";
+                else if (!drew) *fault = "MapCanvasDraw faulted";
             }
             if (stack.at(1)) {
                 if (!canvas_call(g_cs.clip_pop, ctx)) {
@@ -523,11 +580,15 @@ void map_canvas_plan() {
     const Sym syms[] = {{"ui/PlayHudClose", &s.close},     {"ui/UiScopeOpen", &s.scope_open}, {"ui/UiFrameEnd", &s.frame_end},
                         {"ui/MapCanvasDraw", &s.draw},     {"ui/ClipPush", &s.clip_push},     {"ui/ClipPop", &s.clip_pop},
                         {"menu/UiFrameCtx", &s.frame_ctx}, {"map/FitBase", &s.fit_base},
+                        {"ui/UiGlobal", &s.ui_global},     {"ui/SubLayerPop", &s.layer_pop},
                         {"ui/MapFogLayer", &s.submitted}};
     struct Const { const char* name; int64_t* out; int64_t hi; };
     const Const consts[] = {{"ui/scope.node", &s.scope_node, 0x30},       {"ui/node.rect", &s.node_rect, 0x1000},
                             {"ui/ctx.kind", &s.ctx_kind, 0x1000},         {"ui/ctx.kind_draw", &s.kind_draw, 0xff},
                             {"ui/ctx.draw_list", &s.draw_list, 0x100000}, {"ui/ctx.clip_depth", &s.clip_depth, 0x100000},
+                            {"ui/owner.ctx", &s.owner_ctx, 0x1000}, {"map/canvas.layer", &s.layer, 0x100000},
+                            {"map/canvas.layer_depth", &s.layer_depth, 0x1000},
+                            {"map/canvas.active_command", &s.active_command, 0x100000},
                             {"map/canvas.commands", &s.commands, 0x100000},
                             {"map/canvas.command_count", &s.command_count, 0x100000},
                             {"map/layer.terrain", &s.terrain_layer, 0xff},
@@ -557,7 +618,7 @@ void map_canvas_plan() {
         for (const Const& x : consts)
             if (why.empty() && (!env().constant(x.name, x.out) || !small(*x.out, x.hi)))
                 why = std::string("map.canvas: ") + x.name + " did not resolve or looks wrong";
-        if (why.empty() && (s.clip_depth < 8 || s.scissor_depth < 8 || s.fog < 8))
+        if (why.empty() && (s.layer_depth < 8 || s.clip_depth < 8 || s.scissor_depth < 8 || s.fog < 8))
             why = "map.canvas: invalid UI stack offsets";
         if (why.empty() && (!env().call_map_canvas || !env().write))
             why = "map.canvas: this kiln-core cannot call the game's UI from a canvas";

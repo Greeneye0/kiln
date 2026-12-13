@@ -33,8 +33,16 @@
       "comment": "The terrain quad appends a 32-byte command copied in two halves. Resolve from the append rather than the fallible return from the quad call.",
       "find": [
         {
-          "pattern": "48 8B 4B {map/canvas.command_count:d8} 48 8B 43 {map/canvas.commands:d8} 0F 10 83 14 52 03 00 48 C1 E1 05 0F 11 04 01 0F 10 8B 24 52 03 00 0F 11 4C 01 10 48 FF 43 20",
+          "pattern": "48 8B 4B {map/canvas.command_count:d8} 48 8B 43 {map/canvas.commands:d8} 0F 10 83 {map/canvas.active_command:d32} 48 C1 E1 05 0F 11 04 01 0F 10 8B 24 52 03 00 0F 11 4C 01 10 48 FF 43 20",
           "scope": {"symbol": "ui/MapTerrainQuad", "size": 640}
+        }
+      ]
+    },
+    "@map/canvas.layers": {
+      "comment": "SubLayerPop's tail target on 27234833 restores the previous layer from the stack to the context and active draw command. See map_canvas_pan_sigdb_test.py.",
+      "find": [
+        {
+          "pattern": "48 8B 51 {map/canvas.layer_depth:d8} 48 8B 41 18 44 0F B7 44 50 FE 48 FF 49 20 83 79 08 04 66 44 89 81 {map/canvas.layer:d32} 75 20 48 8B 81 E0 6C 00 00 66 44 39 80 14 52 03 00"
         }
       ]
     },
@@ -127,6 +135,9 @@
   "constants": {
     "map/canvas.commands": {"min_votes": 1},
     "map/canvas.command_count": {"min_votes": 1},
+    "map/canvas.active_command": {"min_votes": 1},
+    "map/canvas.layer_depth": {"min_votes": 1},
+    "map/canvas.layer": {"min_votes": 1},
     "map/canvas.windows": {"min_votes": 1},
     "map/canvas.window_count": {"min_votes": 1},
     "map/canvas.window_node": {"min_votes": 1},
@@ -163,6 +174,9 @@
         "@map/canvas.quad_call",
         "ui/MapTerrainQuad",
         "@map/canvas.commands",
+        "@map/canvas.layers",
+        "ui/UiGlobal",
+        "ui/SubLayerPop",
         "@map/canvas.window",
         "@map/canvas.scissors",
         "@map/canvas.fog",
@@ -180,6 +194,10 @@
         "map/canvas.commands",
         "map/canvas.command_count",
         "map/layer.terrain",
+        "map/canvas.active_command",
+        "map/canvas.layer_depth",
+        "map/canvas.layer",
+        "ui/owner.ctx",
         "map/canvas.windows",
         "map/canvas.window_count",
         "map/canvas.window_node",
@@ -224,6 +242,10 @@
               "map/canvas.commands": 24,
               "map/canvas.command_count": 32,
               "map/layer.terrain": 128,
+              "map/canvas.active_command": 217620,
+              "map/canvas.layer_depth": 32,
+              "map/canvas.layer": 27880,
+              "ui/owner.ctx": 24,
               "map/canvas.windows": 18064,
               "map/canvas.window_count": 18072,
               "map/canvas.window_node": 80,
