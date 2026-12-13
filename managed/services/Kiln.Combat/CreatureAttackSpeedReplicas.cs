@@ -28,7 +28,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
     private const uint Send = 1, ReceiveTrack = 2;
     private const byte Created = 1, Destroyed = 2, Left = 3, PeerGone = 4, Gap = 5;
     private static ulong _trackOwner, _sendTrack, _receiveTrack;
-    private static readonly Dictionary<uint, Dictionary<uint, uint>> Generations = new();
+    private static readonly Dictionary<uint, Dictionary<uint, (uint Tick, uint Incarnation)>> Generations = new();
     private static bool _replicaChanged;
     private static long _trackSession = -1;
     private static readonly HashSet<uint> SentEntities = new();
@@ -100,7 +100,15 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 if (e.Kind == Created && e.Tick != 0)
                 {
                     if (!Generations.TryGetValue(peer, out var bodies)) Generations[peer] = bodies = new();
-                    bodies[e.Entity] = e.Tick;
+                    // A new authority body can attack before the peer receives its replacement
+                    // CREATE. A peer generation belongs only to the body seen at that CREATE.
+                    uint incarnation = 0;
+                    if (send && CreatureAttackSpeedState.Incarnation(e.Entity, out incarnation) != CreatureSpeedNative.Ok)
+                    {
+                        bodies.Remove(e.Entity);
+                        continue;
+                    }
+                    bodies[e.Entity] = (e.Tick, incarnation);
                     // A create can trail the Kiln handshake or arrive during a swing.
                     if (send && SentEntities.Contains(e.Entity)) _replicaChanged = true;
                 }
@@ -112,9 +120,14 @@ internal static unsafe partial class CreatureAttackSpeedRelay
         if (!send) PushIfDirty();
     }
 
-    private static uint Generation(uint peer, uint entity) =>
-        (peer == 0 || _trackSession == CreatureAttackSpeedState.Session()) && Generations.TryGetValue(peer, out var bodies)
-            ? bodies.GetValueOrDefault(entity) : 0;
+    private static uint Generation(uint peer, uint entity)
+    {
+        if (!Generations.TryGetValue(peer, out var bodies) || !bodies.TryGetValue(entity, out var create)) return 0;
+        if (peer == 0) return create.Tick;
+        return _trackSession == CreatureAttackSpeedState.Session() &&
+            CreatureAttackSpeedState.Incarnation(entity, out var current) == CreatureSpeedNative.Ok &&
+            current == create.Incarnation ? create.Tick : 0;
+    }
 
     internal static CreatureMsg ForPeer(CreatureMsg message, uint peer)
     {
