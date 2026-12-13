@@ -707,6 +707,46 @@ void case_collision() {
     check(std::memcmp(a, b, 16) == 0 && (a[7] & 0xF0) == 0x40, "a derivation is the same every time (another client, another start) and v4-shaped");
 }
 
+void case_other_language_collision() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    uint8_t guid[16];
+    kc::game_text_guid(g_lvl5 + 4, 0, 0, guid);
+    std::memcpy(g_lvl6 + 0x48, guid, 16);
+    const auto taken = tag_at(g_lvl6, 0x48);
+    fake::tables[3][taken] = "Eisbolzen";
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    fake::set_language(3);
+    check(tag_at(g_lvl5, 0x48) != taken && fake::ui_draws(taken) == "Eisbolzen", "a tag only used in German still belongs to its item");
+    const auto own = tag_at(g_lvl5, 0x48);
+    kc::set_texts(own, kc::TextSet{{"*", "Later writer"}});
+    kc::nc_registry_game_texts({}, &failed);
+    check(fake::ui_draws(own) == "Later writer", "release leaves a later writer's lookup intact");
+}
+
+void case_wait_for_table() {
+    client_world();
+    auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    std::map<std::string, std::string> failed;
+    kc::g_loca_pool.store(nullptr);
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(!fake::puts, "no pool is not proof that a tag is free");
+    fake::ui_draws(kNameTag);
+    fake::loading = true;
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    check(!fake::puts, "a loading table is not proof that a tag is free");
+    fake::loading = false;
+    uint8_t guid[16];
+    for (int i = 0; i < 70; ++i) {
+        kc::game_text_guid(g_lvl5 + 4, 0, i, guid);
+        fake::tables[1][kc::fnv1a(guid, 16)] = "Existing";
+    }
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    check(!fake::puts, "a long collision chain yields to the next step");
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    check(fake::puts == 1 && !fake::tables[1].count(tag_at(g_lvl5, 0x48)), "retry on readiness checks every collision before publishing");
+}
+
 void case_new_session() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -801,6 +841,11 @@ void case_guarded_undo() {
     kc::nc_registry_game_texts({}, &failed);
     check(tag != kNameTag && tag_at(g_lvl5, 0x48) == tag && fake::ui_draws(tag) == "Frost Lance", "failed undo keeps the lookup");
     fake::refuse_puts = false;
+    const auto bits = fake::bits[0];
+    fake::bits[0] = 0;
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    check(kc::text_for(tag, fake::pool), "missing map data cannot discard an outstanding undo");
+    fake::bits[0] = bits;
     kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
     check(tag_at(g_lvl5, 0x48) == kNameTag && !kc::text_for(tag, fake::pool), "a later client step retries undo");
     kc::nc_registry_game_texts(frost_lance(), &failed);
@@ -877,6 +922,8 @@ int main() {
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},
+        {"a tag in another language", &case_other_language_collision},
+        {"a loading lookup table", &case_wait_for_table},
         {"a new world session", &case_new_session},
         {"the handoff on another thread", &case_other_thread},
         {"a failed join and a new host", &case_join_stop},

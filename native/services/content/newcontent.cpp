@@ -594,10 +594,9 @@ std::atomic<uint64_t> g_text_gen{0};  // +1 per changed tag text (item_name()'s 
 // Sets the texts of one tag (empty set: nothing). Unchanged texts keep their entry. Texts in some languages only, with no "en" or "*" (a German
 // description alone): those languages get theirs; the rest show the text of the tag this one stands in for (set_text_fallback: a clone's
 // base's, so a registry add named in German alone shows its like item's own name elsewhere), else none (the game has no text for the tag).
-void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
+void set_texts_locked(uint32_t tag, const TextSet& texts, KilnOwner boot_owner) {
     if (!tag || texts.empty()) return;
     PhaseTimer pt(PH_TEXTS);
-    std::lock_guard lock(g_text_mu);
     load_languages();
     const std::string* all = pick_text(texts, "");  // the fallback; null: none
     // No language table (a dedicated server without keen::LanguageId) or no game language picking these keys: the entry is kept
@@ -639,6 +638,11 @@ void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
     g_text_gen.fetch_add(1, std::memory_order_release);
 }
 
+void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
+    std::lock_guard lock(g_text_mu);
+    set_texts_locked(tag, texts, boot_owner);
+}
+
 void set_text(uint32_t tag, const std::string& text, KilnOwner boot_owner = 0) {
     if (!text.empty()) set_texts(tag, TextSet{{"*", text}}, boot_owner);
 }
@@ -653,9 +657,8 @@ std::atomic<const FallbackMap*> g_text_fallback[kShards] = {};
 std::atomic<const FallbackMap*>& fallback_shard(uint32_t tag) { return g_text_fallback[tag & (kShards - 1)]; }
 constexpr int kMaxTextHops = 4;
 
-void set_text_fallback(uint32_t tag, uint32_t fallback) {
+void set_text_fallback_locked(uint32_t tag, uint32_t fallback) {
     if (!tag || fallback == tag) return;
-    std::lock_guard lock(g_text_mu);
     std::atomic<const FallbackMap*>& shard = fallback_shard(tag);
     const FallbackMap* cur = shard.load();
     if (cur) {
@@ -668,6 +671,11 @@ void set_text_fallback(uint32_t tag, uint32_t fallback) {
     if (fallback) (*next)[tag] = fallback;
     else next->erase(tag);
     shard.store(next.release(), std::memory_order_release);
+}
+
+void set_text_fallback(uint32_t tag, uint32_t fallback) {
+    std::lock_guard lock(g_text_mu);
+    set_text_fallback_locked(tag, fallback);
 }
 
 uint32_t text_fallback(uint32_t tag) {
@@ -1062,6 +1070,8 @@ struct WorldState {
     uintptr_t world = 0;
     uint32_t session = 0;
     uint64_t game_text_done = 0;  // last text plan applied on this client session
+    uint64_t game_text_search = 0;
+    std::map<std::pair<uint32_t, int>, uint64_t> game_text_attempts;
     uint64_t done = 0;  // the definition version fully handled in this world
     uintptr_t ireg = 0, rreg = 0;
     bool names_built = false;
@@ -5741,7 +5751,8 @@ struct GameTextWant {
 using GameTextKey = std::pair<uint32_t, int>;  // item, slot
 struct GameTextApplied {
     uintptr_t addr = 0;
-    uint32_t tag = 0;
+    uint32_t tag = 0, fallback = 0, session = 0;
+    const TextEntry* entry = nullptr;
     uint8_t item[16] = {}, original[16] = {}, written[16] = {};
 };
 std::vector<GameTextWant> g_game_text_want;
@@ -5762,21 +5773,18 @@ void game_text_originals(uint32_t id, uintptr_t info, uint8_t* copy) {
     }
 }
 
-// Takes a Kiln tag's texts out (copy on write, as set_texts): a tag no record names any more. Old maps stay (a reader may hold one).
-void drop_texts(uint32_t tag) {
-    if (!tag) return;
-    {
-        std::lock_guard lock(g_text_mu);
-        std::atomic<const TextMap*>& shard = text_shard(tag);
-        const TextMap* cur = shard.load();
-        if (cur && cur->count(tag)) {
-            auto next = std::make_unique<TextMap>(*cur);
-            next->erase(tag);
-            shard.store(next.release());
-            g_text_gen.fetch_add(1, std::memory_order_release);
-        }
+// A later writer owns its entry even if it reused the same numeric tag. Old maps stay alive for readers.
+void drop_game_text(const GameTextApplied& a) {
+    std::lock_guard lock(g_text_mu);
+    auto& shard = text_shard(a.tag);
+    const TextMap* cur = shard.load();
+    if (cur && cur->count(a.tag) && cur->at(a.tag) == a.entry) {
+        auto next = std::make_unique<TextMap>(*cur);
+        next->erase(a.tag);
+        shard.store(next.release());
+        g_text_gen.fetch_add(1, std::memory_order_release);
     }
-    set_text_fallback(tag, 0);
+    if (text_fallback(a.tag) == a.fallback) set_text_fallback_locked(a.tag, 0);
 }
 
 // The tag GUID Kiln gives a game item's slot: from the item's GUID, the slot and an attempt (a collision takes the next), v4-shaped.
@@ -5794,17 +5802,21 @@ void game_text_guid(const uint8_t item[16], int slot, uint32_t attempt, uint8_t 
     out[7] = static_cast<uint8_t>((out[7] & 0x0F) | 0x40);
 }
 
-// Whether a derived tag is free for (item, slot): not the record's own tag, not another Kiln text (a definition's, a clone's), not
-// another item's. The game's own tables are checked where they can be (the game client's main thread with its text pool): a tag the
-// game knows would show this item's text for every entry naming it.
-bool game_text_tag_free(uint32_t tag, uint32_t original) {
-    if (!tag || tag == original) return false;
-    if (const TextMap* m = text_shard(tag).load(std::memory_order_acquire); m && m->count(tag)) return false;
-    if (g_text_on && on_main_thread())
-        if (void* pool = g_loca_pool.load(std::memory_order_acquire)) {
-            LocaResult r{};
-            if (call_lookup(pool, tag, &r) && r.error == 0) return false;  // the game has a text of that tag
+// The current language cannot tell us which other records use a tag. Collect those references once per plan.
+bool game_text_references(uintptr_t ireg, std::unordered_set<uint32_t>* tags) {
+    std::vector<uint32_t> keys;
+    std::vector<uint64_t> values;
+    if (!map_read(ireg + E.items_map, &keys, &values)) return false;
+    for (const char* path : kTextPaths) {
+        const Field* f = L.item.find(path);
+        if (!f || f->bytes != 16 || f->vt != KILN_CV_GUID) continue;
+        if (f->offset > L.item.size || L.item.size - f->offset < 16) return false;
+        for (const auto info : values) {
+            uint8_t guid[16];
+            if (!info || !rd(info + f->offset, guid, sizeof guid)) return false;
+            tags->insert(fnv1a(guid, sizeof guid));
         }
+    }
     return true;
 }
 
@@ -5830,6 +5842,7 @@ bool game_texts_restore(const WorldState& ws) {
         const auto info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, key.first));
         const auto off = key.second == 0 ? L.i_name : L.i_desc;
         uint8_t item[16], now[16];
+        if (!info && ws.session == a.session) { ++it; continue; }
         if (info && info + off == a.addr) {
             if (!rd(info + L.i_guid, item, 16) || !rd(a.addr, now, 16) ||
                 (!std::memcmp(item, a.item, 16) && !std::memcmp(now, a.written, 16) && !write_game_tag(a.addr, a.original))) {
@@ -5837,7 +5850,7 @@ bool game_texts_restore(const WorldState& ws) {
                 continue;
             }
         }
-        drop_texts(a.tag);
+        drop_game_text(a);
         it = g_game_text_applied.erase(it);
     }
     return g_game_text_applied.empty();
@@ -5854,7 +5867,13 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
     if (kind != KILN_WORLD_CLIENT || ws.game_text_done == g_game_text_gen.load() || !game_texts_here(ws)) return;
     std::lock_guard lock(store_mutex());
     if (!game_texts_restore(ws)) return;
-    ws.game_text_done = g_game_text_gen.load();
+    if (ws.game_text_search != g_game_text_gen.load()) {
+        ws.game_text_search = g_game_text_gen.load();
+        ws.game_text_attempts.clear();
+    }
+    std::unordered_set<uint32_t> reserved;
+    void* pool = g_loca_pool.load(std::memory_order_acquire);
+    if (!g_game_text_want.empty() && (!pool || !on_main_thread() || !game_text_references(ws.ireg, &reserved))) return;
     g_game_text_failed.clear();
     for (const GameTextWant& w : g_game_text_want) {
         const std::string key = w.registry + "|" + w.id;
@@ -5883,26 +5902,48 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
         }
         static const uint8_t none[16] = {};
         const uint32_t original = std::memcmp(applied.original, none, 16) ? fnv1a(applied.original, 16) : 0;
-        uint8_t tag_guid[16];
-        uint32_t tag = 0;
-        for (uint32_t attempt = 0; attempt < 8 && !tag; ++attempt) {
-            game_text_guid(applied.item, w.slot, attempt, tag_guid);
-            const uint32_t t = fnv1a(tag_guid, 16);
-            if (game_text_tag_free(t, original)) tag = t;
+        applied.session = ws.session;
+        applied.fallback = original;
+        // A loading table, a failed call or an unknown status cannot establish that the tag is free.
+        // Retry at the next client step without exposing any unbacked reference.
+        // Bound work per step if a lookup provider answers every query. Resume the search next step.
+        auto& attempt = ws.game_text_attempts[{w.num, w.slot}];
+        const auto start = attempt;
+        for (; attempt <= UINT32_MAX; ++attempt) {
+            if (attempt - start == 64) {
+                game_texts_restore(ws);
+                return;
+            }
+            game_text_guid(applied.item, w.slot, static_cast<uint32_t>(attempt), applied.written);
+            const uint32_t tag = fnv1a(applied.written, 16);
+            if (!tag || tag == original || reserved.count(tag)) continue;
+            LocaResult r{};
+            if (!call_lookup(pool, tag, &r) || (r.error && r.error != 0x1f)) {
+                game_texts_restore(ws);
+                return;
+            }
+            if (!r.error) continue;
+            std::lock_guard text_lock(g_text_mu);
+            const auto& shard = text_shard(tag);
+            const auto* cur = shard.load();
+            if ((cur && cur->count(tag)) || text_fallback(tag)) continue;
+            set_texts_locked(tag, w.texts, 0);
+            set_text_fallback_locked(tag, original);
+            applied.entry = shard.load()->at(tag);
+            applied.tag = tag;
+            break;
         }
-        if (!tag) { fail("no free text tag for it (eight derived tags were taken)"); continue; }
-        applied.tag = tag;
-        std::memcpy(applied.written, tag_guid, 16);
-        set_texts(tag, w.texts);
-        set_text_fallback(tag, original);
+        if (!applied.tag) { fail("no free text tag for it"); continue; }
         auto [it, inserted] = g_game_text_applied.emplace(GameTextKey{w.num, w.slot}, applied);
         uint8_t now[16];
-        if (!inserted || !rd(addr, now, 16) || std::memcmp(now, applied.original, 16) || !write_game_tag(addr, tag_guid)) {
+        if (!inserted || !rd(addr, now, 16) || std::memcmp(now, applied.original, 16) || !write_game_tag(addr, applied.written)) {
             if (inserted) g_game_text_applied.erase(it);
-            drop_texts(tag);
+            drop_game_text(applied);
             fail("the item's tag changed or could not be written");
         }
     }
+    ws.game_text_attempts.clear();
+    ws.game_text_done = ws.game_text_search;
 }
 }  // namespace
 
@@ -5931,7 +5972,7 @@ void nc_registry_game_texts(const std::vector<std::tuple<std::string, std::strin
         if (index != 0 && index != 2) { (*failed)[key] = "items " + id + ": its " + slot + " is not a text an item takes"; continue; }
         TextSet t;
         for (const auto& [lang, text] : texts) t[lang_key(lang)] = text;
-        want.push_back({registry, id, num, index, std::move(t), mods});
+        if (!t.empty()) want.push_back({registry, id, num, index, std::move(t), mods});
     }
     if (want != g_game_text_want) {
         g_game_text_write = &write_batch;
