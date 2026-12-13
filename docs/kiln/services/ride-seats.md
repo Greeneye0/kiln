@@ -36,10 +36,12 @@ Set `RideSeat.Flight` to a `RideFlight` value to bind a confirmed protected seat
 
 **Ridden flight is lab-only until S4 real-character restart recovery is verified.** Hosted, joined and real players
 receive `RideReason.ProtectionUnavailable` before reserving the seat or acquiring a creature lease. A positive flying
-seat requires a matching synthetic lab session, qualified rider protection and recovery, `creature_control.flight`,
-`creature_control.flight.landing` (see [controlled landing](creature-control.md#controlled-landing); builds without
-verified collider registration keep this unavailable), `creature_control.flight.profiles` for declared defaults, the
-native disposable ridden-flight lab switch, and fresh `Move`, `Jump` and `Sneak` input fields. A controller refusal at
+seat requires a matching synthetic lab session pinned to its exact bot identity (connection, peer, slot, bot ID, and
+join/in-game steps) and player session stamp, qualified rider protection and recovery, `creature_control`,
+`creature_control.flight`, `creature_control.flight.landing` (see [controlled landing](creature-control.md#controlled-landing);
+builds without verified collider registration, including server build `27235125`, keep this unavailable),
+`creature_control.flight.profiles` for declared defaults, `attachments.slot` for an animated point frame, the native
+disposable ridden-flight lab switch, and supported `Move`, `Jump` and `Sneak` input fields. A controller refusal at
 start (such as a closed native ridden-flight gate or a non-flying body) unwinds the lease, attachment and action hold
 without publishing `Active`.
 
@@ -47,20 +49,21 @@ Once `Active`, native takeoff runs undisturbed until `FlightPhase.Airborne` and 
 armed. Fresh player `Move` axes rotate into world space using camera `Look` (falling back to the body's captured
 heading when `Look` is absent), held `Jump` climbs, and held `Sneak` descends. Fresh neutral input sends zero
 movement (braking hover or coasting momentum); stale or unavailable input submits no flight command so native input
-expiry brakes or coasts while authority monitoring continues. Controller refusal, takeoff or witness timeout,
-capability drop, or transition-sequence/authority loss immediately triggers forced teardown.
+expiry brakes or coasts while authority monitoring continues. Controller refusal, takeoff, touchdown or witness timeout,
+capability drop, unexpected grounding, or transition-sequence/authority loss immediately triggers forced teardown.
 
 `RideSeats.End` on an airborne flying seat requests controlled landing (`CreatureControl.LandFlight`) onto the loaded
 surface directly below the body before voluntary attachment release. While landing runs, `RideSeats.Inspect` stays
 `Active` with reason `Voluntary`, rider steering is suspended, and the lease, attachment and action hold remain in
-place. When native landing confirms `FlightPhase.Grounded`, Kiln requests voluntary attachment teardown and closes with
-`RideReason.Voluntary`. If controlled landing cannot start (unloaded floor, altitude above 32 m, takeoff in progress,
-or unready velocity store) or aborts (`LandingAborted`), the session stays `Active` with the rider still seated,
-protected and back in flight control. If voluntary attachment release is vetoed after touchdown, the rider stays
-safely seated on the grounded flyer and may retry `RideSeats.End` or hold `Jump` to take off again in the same locked
-flight mode. Forced exits (`rides end`, preemption, disconnect, owner unload, hold loss or target loss) cancel any
-pending landing, revoke the flight lease immediately without emitting `StopFlyingEvent` at altitude, and force-end the
-attachment into core bounded mandatory recovery.
+place. When native landing confirms `FlightPhase.Grounded` (`FlightResult.Accepted`), Kiln requests voluntary attachment
+teardown and closes with `RideReason.Voluntary`. If controlled landing cannot start (unloaded floor, altitude above
+32 m, takeoff in progress, or unready velocity store) or aborts (`LandingAborted`), the session stays `Active` with
+the rider still seated, protected and back in flight control. If voluntary attachment release is vetoed or refused by
+recovery lookahead (`RideReason.ProtectionUnavailable`) after touchdown, the rider stays safely seated on the grounded
+flyer and may retry `RideSeats.End` or hold `Jump` to take off again in the same locked flight mode. Forced exits
+(`rides end`, preemption, disconnect, owner unload, hold loss, target loss, or a fatal controller timeout/outage)
+cancel any pending landing, revoke the flight lease immediately without emitting `StopFlyingEvent` at altitude, and
+force-end the attachment into core bounded mandatory recovery.
 
 ## Seat lifecycle and operator control
 

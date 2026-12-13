@@ -98,8 +98,13 @@ public sealed class RideSeatTests
         public List<string> Trace { get; } = [];
         public Action? DuringAttach { get; set; }
         public int Drives { get; private set; }
+        public int ValidateCalls { get; private set; }
         public bool SameRider(IRideBinding other) => other.Candidate.Rider == Candidate.Rider;
-        public RideReason Validate(bool checkRange) => Reason;
+        public RideReason Validate(bool checkRange)
+        {
+            ValidateCalls++;
+            return Reason;
+        }
         public IDisposable? Lease() => LoanLease ? new Tracked(() => Trace.Add("lease")) : null;
         public IRideActionHold? HoldActions() => CanHold ? new HoldBinding(this) : null;
         public IRideAttachment? Attach(out RideReason reason)
@@ -147,6 +152,9 @@ public sealed class RideSeatTests
         binding.Attachment.Status = AttachmentStatus.Ending;
         Assert.Null(seats.ActiveGaitLease(id, 5, 2));
         binding.Attachment.Status = AttachmentStatus.Active;
+        binding.Authority = RideAuthority.Lost;
+        Assert.Null(seats.ActiveGaitLease(id, 5, 2));
+        binding.Authority = RideAuthority.Ready;
         binding.OwnerAlive = false;
         Assert.Null(seats.ActiveGaitLease(id, 5, 2));
     }
@@ -1045,5 +1053,70 @@ public sealed class RideSeatTests
             public bool IsInstalled => true;
             public void Dispose() => onHold();
         }
+    }
+
+    [Theory]
+    [InlineData(AttachmentReason.CapabilityLost, RideReason.Unavailable)]
+    [InlineData(AttachmentReason.NotOwner, RideReason.OwnerUnloaded)]
+    [InlineData(AttachmentReason.WorldMismatch, RideReason.Stale)]
+    [InlineData(AttachmentReason.Forced, RideReason.Forced)]
+    [InlineData(AttachmentReason.EngineConflict, RideReason.AttachmentRefused)]
+    public void VoluntaryEndClosesImmediatelyWhenNativeRetiresAttachmentForLossOrConflict(
+        AttachmentReason endResult, RideReason expected)
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var ride = seats.Board(binding);
+        Step(seats);
+        binding.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+
+        binding.Attachment.VoluntaryEndRefusal = endResult;
+        var result = seats.End(ride.Id, 5);
+        Assert.Equal(RideStatus.Exiting, result.Status);
+        Assert.Equal(expected, result.Reason);
+        Assert.Equal(["voluntary", "lease", "force"], binding.Trace);
+
+        binding.Attachment.Status = AttachmentStatus.Ended;
+        Step(seats);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(ride.Id, 5).Status);
+        Assert.Equal(expected, seats.Inspect(ride.Id, 5).Reason);
+        Assert.True(seats.Idle);
+    }
+
+    [Fact]
+    public void ReentrantEndOfAnotherEntryDuringAdvanceDoesNotStepEndedSession()
+    {
+        var seats = new RideSeatCoordinator();
+        var first = new Binding(rider: 16, body: 8000);
+        var second = new Binding(rider: 17, body: 8001);
+        var id1 = seats.Board(first).Id;
+        var id2 = seats.Board(second).Id;
+        var validatesBeforeStep = second.ValidateCalls;
+        first.DuringAttach = () => seats.End(id2, 0, forced: true);
+
+        Step(seats);
+
+        Assert.Equal(RideStatus.Boarding, seats.Inspect(id1, 5).Status);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(id2, 5).Status);
+        Assert.Equal(RideReason.Forced, seats.Inspect(id2, 5).Reason);
+        Assert.Equal(validatesBeforeStep, second.ValidateCalls);
+        Assert.Null(second.Attachment);
+        Assert.Equal(0, second.Drives);
+    }
+
+    [Fact]
+    public void GroundSteeringIgnoresSprintAndJumpBitsWhenTheirInputFieldsAreAbsent()
+    {
+        var steering = new RideSeats.RideSteering();
+        steering.ResetHeading(Vector2.UnitY);
+
+        var cmd = steering.Step(
+            Input(Vector2.UnitY, step: 1, held: PlayerInputButtons.Sprint, pressed: PlayerInputButtons.Jump,
+                fields: PlayerInputFields.Move | PlayerInputFields.Look),
+            1.0 / 60.0);
+
+        Assert.Equal(GroundGait.Run, cmd.Gait);
+        Assert.False(cmd.Jump);
     }
 }

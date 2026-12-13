@@ -12,8 +12,12 @@ import argparse
 import math
 import time
 
-from labbot import Lab
+from labbot import Lab, LabBotError
 from verify_ride_inputs import horizontal, near, report, wait_for
+
+
+def spawn_height(template):
+    return 0.2 if "Dragon" in template else 4.0
 
 
 def wait_bot_ready(bot):
@@ -32,10 +36,21 @@ def speed_of(velocity):
 
 
 def run_closed(lab, rider, template, mode):
-    target = lab.spawn_entity(template, *near(rider.position(), x=2, y=4.0))
+    target = lab.spawn_entity(template, *near(rider.position(), x=2, y=spawn_height(template)))
+    fixture_installed = False
     try:
-        assert lab.call("seat_fixture", target=target, flight=mode, range=12,
-                        horizontal=6, climb=4, acceleration=20, ceiling=20)["added"]
+        installed = lab.call(
+            "seat_fixture",
+            target=target,
+            flight=mode,
+            range=12,
+            horizontal=6,
+            climb=4,
+            acceleration=20,
+            ceiling=20,
+        )
+        assert installed["added"], installed
+        fixture_installed = True
         offer = lambda: lab.call("offer_state", target=target)
         wait_for(offer, lambda s: s.get("offered"), "Sit offer installed for closed flight check")
         rider.accept(target)
@@ -47,17 +62,20 @@ def run_closed(lab, rider, template, mode):
         )
         attempt = current["attempts"][-1]
         assert attempt["reason"] in ("Unavailable", "AuthorityLost", "ProtectionUnavailable"), attempt
-        assert not current["attachmentInstalled"] and current["held"] == "None", current
+        assert not current["attachmentInstalled"] and not current["slotInstalled"] and current["held"] == "None", current
         report("closed flight seat", mode=mode, attempt=attempt, state=current)
     finally:
-        lab.call("seat_fixture", target=target, remove=True)
-        lab.destroy(target)
+        try:
+            if fixture_installed:
+                lab.call("seat_fixture", target=target, remove=True)
+        finally:
+            lab.destroy(target)
 
 
 def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_exit):
     base = rider.position()
-    spawn_y = 0.2 if "Dragon" in template else 4.0
-    target = lab.spawn_entity(template, *near(base, x=2.0, y=spawn_y))
+    target = lab.spawn_entity(template, *near(base, x=2.0, y=spawn_height(template)))
+    fixture_installed = False
     try:
         fixture = {"target": target, "flight": mode, "range": 12}
         if not defaults:
@@ -66,6 +84,7 @@ def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_
                 fixture.update(deceleration=2, turnRate=90)
         installed = lab.call("seat_fixture", **fixture)
         assert installed["added"], installed
+        fixture_installed = True
 
         offer = lambda: lab.call("offer_state", target=target)
         wait_for(offer, lambda s: s.get("offered"), f"Sit offer installed for {mode} flyer")
@@ -145,7 +164,7 @@ def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_
                 seconds=25,
             )
             assert ended["attempts"][-1]["reason"] == "Forced", ended
-            assert not ended["attachmentInstalled"] and ended["held"] == "None", ended
+            assert not ended["attachmentInstalled"] and not ended["slotInstalled"] and ended["held"] == "None", ended
             motion = wait_for(rider.motion, lambda m: m["hp"] > 0 and m["grounded"], "rider survived forced air exit", seconds=20)
             report(f"{mode} forced exit", session=session_id, ended=ended["attempts"][-1], motion=motion)
         else:
@@ -159,14 +178,17 @@ def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_
                 seconds=40,
             )
             assert ended["attempts"][-1]["reason"] == "Voluntary", ended
-            assert not ended["attachmentInstalled"] and ended["held"] == "None", ended
+            assert not ended["attachmentInstalled"] and not ended["slotInstalled"] and ended["held"] == "None", ended
             assert ended.get("bodyGrounded") is True, ended
             motion = wait_for(rider.motion, lambda m: m["hp"] > 0 and m["grounded"], "rider safe on foot after landing", seconds=15)
             report(f"{mode} voluntary landing", session=session_id, endReply=end_reply, ended=ended["attempts"][-1], motion=motion)
     finally:
-        rider.drive()
-        lab.call("seat_fixture", target=target, remove=True)
-        lab.destroy(target)
+        try:
+            rider.drive()
+            if fixture_installed:
+                lab.call("seat_fixture", target=target, remove=True)
+        finally:
+            lab.destroy(target)
 
 
 def main():
@@ -205,4 +227,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (AssertionError, LabBotError) as exc:
+        raise SystemExit(str(exc)) from exc

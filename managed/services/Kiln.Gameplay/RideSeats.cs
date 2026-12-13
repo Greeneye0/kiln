@@ -12,6 +12,10 @@ public static class RideSeats
     private static readonly RideSeatCoordinator Seats = new();
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
+    private static int _tickGeneration = -1;
+
+    internal readonly record struct LabRiderIdentity(
+        int Id, int Slot, uint Connection, uint Machine, ulong JoinedStep, ulong InGameStep);
 
     /// <summary>Reserves the seat and starts boarding. Poll <see cref="Inspect"/> until the result is active or ended.
     /// Use from an offer's callback with the player it identifies.</summary>
@@ -26,22 +30,20 @@ public static class RideSeats
         if (frame == RideReason.InvalidSeat || flight == RideReason.InvalidSeat)
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         var session = PlayerStates.InputSessionOf(player);
-        if ((frame == RideReason.ProtectionUnavailable || flight == RideReason.ProtectionUnavailable) &&
-            session is { } candidate)
-        {
-            var labRider = IsLabRider(candidate);
-            if (frame == RideReason.ProtectionUnavailable) frame = ValidateFrame(seat, labRider);
-            if (flight == RideReason.ProtectionUnavailable) flight = ValidateFlight(seat.Flight, labRider);
-        }
+        LabRiderIdentity? labIdentity = session is { } candidate && TryResolveLabRider(candidate, out var resolvedLab)
+            ? resolvedLab : null;
+        if (frame == RideReason.ProtectionUnavailable) frame = ValidateFrame(seat, labIdentity.HasValue);
+        if (flight == RideReason.ProtectionUnavailable) flight = ValidateFlight(seat.Flight, labIdentity.HasValue);
         if (frame != RideReason.None)
             return new(default, player, owner.Info.Id, RideStatus.Refused, frame);
         if (flight != RideReason.None)
             return new(default, player, owner.Info.Id, RideStatus.Refused, flight);
-        if (session is not { } input ||
-            Attachments.Capture(EntityRef.Of(player)) is not { } rider || rider.World != seat.Body.World)
+        if (session is not { } input || input.Native.WorldSession != seat.Body.World || input.Entity != player ||
+            Attachments.Capture(EntityRef.Of(player)) is not { } rider || rider.World != seat.Body.World ||
+            rider.Key.PlayerSession != ExpectedPlayerStamp(input))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.Stale);
 
-        var result = Seats.Board(new LiveRide(owner, seat, rider, input));
+        var result = Seats.Board(new LiveRide(owner, seat, rider, input, labIdentity));
         if (result.Status is RideStatus.Boarding or RideStatus.Active)
         {
             if (!Owners.ContainsKey(owner))
@@ -55,7 +57,11 @@ public static class RideSeats
                 Owners.Add(owner, OnUnload);
                 owner.UnloadStarting += OnUnload;
             }
-            _tick ??= ServiceTick.Add("kiln rides", Pump);
+            if (_tick is null || _tickGeneration != ServiceTick.Generation)
+            {
+                _tickGeneration = ServiceTick.Generation;
+                _tick = ServiceTick.Add("kiln rides", Pump);
+            }
         }
         return result;
     }
@@ -105,11 +111,49 @@ public static class RideSeats
         momentum.DecelerationMetresPerSecondSquared is >= 0.1f and <= 60f &&
         momentum.TurnDegreesPerSecond is >= 5f and <= 720f;
 
+    internal static ulong ExpectedPlayerStamp(PlayerInputSession session)
+    {
+        const ulong valueMark = 1UL << 59;
+        const int stepBits = 34;
+        const ulong stepMask = (1UL << stepBits) - 1;
+        const ulong generationMask = (1UL << 25) - 1;
+        var value = valueMark | ((((ulong)session.Connection >> 6) & generationMask) << stepBits) |
+                    (session.Native.JoinedStep & stepMask);
+        return IdentitySources.Stamp(EntitySourceOrder.Players, value);
+    }
+
 #pragma warning disable KILNX001
-    private static bool IsLabRider(PlayerInputSession session) =>
-        Capabilities.Is(LabBots.Capability) && LabBots.Status().Available &&
-        LabBots.All().Any(b => b.InGame && b.Entity == session.Entity &&
-            b.Machine == session.Peer && b.Connection == session.Connection);
+    internal static bool TryResolveLabRider(PlayerInputSession session, out LabRiderIdentity identity)
+    {
+        identity = default;
+        if (session.Native.WorldSession == 0 || !session.Entity.IsPlayer ||
+            session.Connection == 0 || session.Peer == 0 ||
+            (session.Connection & 63u) != session.Entity.Value - 1)
+            return false;
+        if (!Capabilities.Is(LabBots.Capability)) return false;
+        try
+        {
+            if (!LabBots.Status().Available) return false;
+            var expectedSlot = checked((int)(session.Entity.Value - 1));
+            foreach (var b in LabBots.All())
+            {
+                if (!b.InGame || b.Id <= 0 || b.Entity != session.Entity || b.Slot != expectedSlot ||
+                    b.Machine != session.Peer || b.Connection != session.Connection ||
+                    b.JoinedStep == 0 || b.InGameStep < b.JoinedStep)
+                    continue;
+                identity = new(b.Id, b.Slot, b.Connection, b.Machine, b.JoinedStep, b.InGameStep);
+                return true;
+            }
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            return false;
+        }
+        return false;
+    }
+
+    private static bool MatchesLabRider(PlayerInputSession session, LabRiderIdentity expected) =>
+        TryResolveLabRider(session, out var current) && current == expected;
 #pragma warning restore KILNX001
 
     internal static bool ValidateOffset(AttachmentOffset offset)
@@ -155,6 +199,7 @@ public static class RideSeats
         if (!Seats.Idle) return;
         _tick?.Dispose();
         _tick = null;
+        _tickGeneration = -1;
     }
 
     private static void ForgetOwner(ModContext owner)
@@ -329,8 +374,9 @@ public static class RideSeats
                 if (MathF.Abs(throttle) <= InputDeadzone) throttle = 0f;
             }
 
-            var sprintHeld = (sample.Held & PlayerInputButtons.Sprint) != 0;
-            var jump = sample.SampleStep != _lastSample && (sample.Pressed & PlayerInputButtons.Jump) != 0;
+            var sprintHeld = (sample.Fields & PlayerInputFields.Sprint) != 0 && (sample.Held & PlayerInputButtons.Sprint) != 0;
+            var jump = (sample.Fields & PlayerInputFields.Jump) != 0 && sample.SampleStep != _lastSample &&
+                       (sample.Pressed & PlayerInputButtons.Jump) != 0;
             _lastSample = sample.SampleStep;
 
             // While aiming a bow or charging a staff, pressing forward (W+A/W+D) keeps trotting or galloping along a smooth arc
@@ -440,19 +486,23 @@ public static class RideSeats
         private readonly RideSeat _seat;
         private readonly AttachmentEntity _rider;
         private readonly PlayerInputSession _input;
+        private readonly LabRiderIdentity? _labRider;
         private readonly RideSteering _steering = new();
         private readonly RideSeatFlightController? _flight;
         private ControlLeaseId _lease;
+        private ulong _groundTransitionSequence;
         private bool _hasCapturedHeading;
         private bool _headingInitialized;
         private WorldPosition? _lastPosition;
 
-        public LiveRide(ModContext owner, RideSeat seat, AttachmentEntity rider, PlayerInputSession input)
+        public LiveRide(ModContext owner, RideSeat seat, AttachmentEntity rider, PlayerInputSession input,
+            LabRiderIdentity? labRider)
         {
             _owner = owner;
             _seat = seat;
             _rider = rider;
             _input = input;
+            _labRider = labRider;
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
             _hasCapturedHeading = CaptureBodyHeading();
             if (seat.Flight is { } flight)
@@ -468,9 +518,12 @@ public static class RideSeats
         public bool IsFlight => _flight is not null;
         public bool OwnerAlive => _owner.Alive;
         public ControlLeaseId ControlLease => _lease;
-        public bool SameRider(IRideBinding other) => other is LiveRide ride && ride.Input == Input && ride.Seat == Seat;
+        public bool SameRider(IRideBinding other) =>
+            other is LiveRide ride && ride.Input == Input && ride._labRider == _labRider && ride.Seat == Seat;
         private PlayerInputSession Input => _input;
         private RideSeat Seat => _seat;
+
+        private bool ExactLabRider() => _labRider is { } expected && MatchesLabRider(_input, expected);
 
         private bool CaptureBodyHeading()
         {
@@ -493,12 +546,13 @@ public static class RideSeats
                 return RideReason.Stale;
             if (_seat.Target.Kind != AttachmentTarget.Root.Kind)
             {
-                if (!Capabilities.Is("attachments.slot") || !IsLabRider(_input)) return RideReason.ProtectionUnavailable;
+                if (!Capabilities.Is("attachments.slot") || !ExactLabRider()) return RideReason.ProtectionUnavailable;
             }
             if (_seat.Flight is { } flight)
             {
-                if (!IsLabRider(_input)) return RideReason.ProtectionUnavailable;
+                if (!ExactLabRider()) return RideReason.ProtectionUnavailable;
                 if (!Attachments.RootAvailable || !Attachments.CanForceEnd ||
+                    !CreatureControl.Available || !Capabilities.Is("creature_control") ||
                     !Capabilities.Is("creature_control.flight") ||
                     !Capabilities.Is("creature_control.flight.landing") ||
                     (flight.Profile is null && !Capabilities.Is("creature_control.flight.profiles")) ||
@@ -508,7 +562,9 @@ public static class RideSeats
             else
             {
                 if (_seat.Target.Kind == AttachmentTarget.Root.Kind && !Eligible()) return RideReason.Ineligible;
-                if (!Attachments.RootAvailable || !Attachments.CanForceEnd || !Capabilities.Is("creature_control.ground") ||
+                if (!Attachments.RootAvailable || !Attachments.CanForceEnd ||
+                    !CreatureControl.Available || !Capabilities.Is("creature_control") ||
+                    !Capabilities.Is("creature_control.ground") ||
                     (PlayerStates.InputFields & PlayerInputFields.Move) != PlayerInputFields.Move)
                     return RideReason.Unavailable;
             }
@@ -524,7 +580,7 @@ public static class RideSeats
             if (Network.PeerOf(_rider.Id) is { State: NetPeerState.Ready } peer && peer.Id == _input.Peer &&
                 peer.Mods.Any(m => m.Id == _owner.Info.Id && m.Version == _owner.Info.Version)) return true;
             // A synthetic player exists only in a dedicated lab. It has no game client or manifest.
-            return IsLabRider(_input);
+            return ExactLabRider();
         }
 
         public IDisposable? Lease()
@@ -546,8 +602,10 @@ public static class RideSeats
         public IRideActionHold? HoldActions()
         {
             if (Players.Find(_rider.Id) is not { InGame: true } player ||
+                player.Handle != _input.Connection || player.JoinedStep != _input.Native.JoinedStep ||
                 (player.GetActionHoldAvailability(RequiredActions).Available & RequiredActions) != RequiredActions) return null;
-            return new ActionBinding(AsOwner(() => player.HoldActions(RequiredActions)));
+            try { return new ActionBinding(AsOwner(() => player.HoldActions(RequiredActions))); }
+            catch (KilnUnavailableException) { return null; }
         }
 
         public IRideAttachment? Attach(out RideReason reason)
@@ -559,7 +617,8 @@ public static class RideSeats
 
         public RideReason Drive(double seconds)
         {
-            if (CurrentAuthority() is not { CanDrive: true } authority) return RideReason.AuthorityLost;
+            if (CurrentAuthority() is not { CanDrive: true } authority || authority.TransitionSequence == 0)
+                return RideReason.AuthorityLost;
             if (_flight is not null)
             {
                 if (!_hasCapturedHeading && CaptureBodyHeading())
@@ -569,6 +628,8 @@ public static class RideSeats
                 }
                 return _flight.Drive(authority, PlayerStates.InputOf(_input), seconds);
             }
+            if (_groundTransitionSequence == 0) _groundTransitionSequence = authority.TransitionSequence;
+            else if (authority.TransitionSequence != _groundTransitionSequence) return RideReason.AuthorityLost;
             if (!_headingInitialized && CaptureBodyHeading())
             {
                 _hasCapturedHeading = true;
@@ -643,8 +704,12 @@ public static class RideSeats
             return _flight.StepLanding(CurrentAuthority(), seconds, out reason);
         }
 
-        private ControlLeaseSnapshot? CurrentAuthority() =>
-            _lease.Value != 0 ? CreatureControl.Inspect(_lease) : null;
+        private ControlLeaseSnapshot? CurrentAuthority()
+        {
+            if (_lease.Value == 0 || !CreatureControl.Available) return null;
+            try { return CreatureControl.Inspect(_lease); }
+            catch (KilnUnavailableException) { return null; }
+        }
 
         private T AsOwner<T>(Func<T> operation)
         {

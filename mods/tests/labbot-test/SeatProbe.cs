@@ -58,6 +58,9 @@ public sealed partial class LabBotTestMod
             else
                 return Error("flight must be 'hover' or 'momentum'");
 
+            if (mode == RideFlightMode.Hover && (request["deceleration"] != null || request["turnRate"] != null))
+                return Error("deceleration and turnRate apply only to momentum flight");
+
             FlightProfile? profile = null;
             if (request["horizontal"] != null || request["climb"] != null ||
                 request["acceleration"] != null || request["ceiling"] != null)
@@ -157,17 +160,18 @@ public sealed partial class LabBotTestMod
                 GameTypes.Find("keen::actor::StateFlag") is { } stateEnum)
             {
                 var flags = actor.Get<ulong>("currentState");
-                if (stateEnum.EnumValues.FirstOrDefault(v => v.Name == "Flying") is { } flyingBit)
-                    result["bodyFlying"] = (flags & (1UL << checked((int)flyingBit.Value))) != 0;
-                if (stateEnum.EnumValues.FirstOrDefault(v => v.Name == "Grounded") is { } groundedBit)
-                    result["bodyGrounded"] = (flags & (1UL << checked((int)groundedBit.Value))) != 0;
+                if (stateEnum.EnumValues.FirstOrDefault(v => v.Name == "Flying") is { Name: not null, Value: >= 0 and < 64 } flyingBit)
+                    result["bodyFlying"] = (flags & (1UL << (int)flyingBit.Value)) != 0;
+                if (stateEnum.EnumValues.FirstOrDefault(v => v.Name == "Grounded") is { Name: not null, Value: >= 0 and < 64 } groundedBit)
+                    result["bodyGrounded"] = (flags & (1UL << (int)groundedBit.Value)) != 0;
             }
             if (Reflected.Component(_seatBody, "Velocity") is { } velocity)
             {
-                result["bodyVelocity"] = new JsonArray(
-                    velocity.Get<float>("velocity.x"),
-                    velocity.Get<float>("velocity.y"),
-                    velocity.Get<float>("velocity.z"));
+                var vx = velocity.Get<float>("velocity.x");
+                var vy = velocity.Get<float>("velocity.y");
+                var vz = velocity.Get<float>("velocity.z");
+                if (float.IsFinite(vx) && float.IsFinite(vy) && float.IsFinite(vz))
+                    result["bodyVelocity"] = new JsonArray(vx, vy, vz);
             }
         }
         return result;

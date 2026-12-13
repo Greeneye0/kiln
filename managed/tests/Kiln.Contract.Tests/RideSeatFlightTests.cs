@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Numerics;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln.Contract.Tests;
@@ -705,6 +706,206 @@ public sealed class RideSeatFlightTests
         Assert.False(RideSeatFlightController.TryLandingSite(body, float.NaN, out _));
         Assert.False(RideSeatFlightController.TryLandingSite(new WorldPosition(double.NaN, 50, 0), 5f, out _));
     }
+
+    [Fact]
+    public void DriveFlightNotReadyAfterLandingAbortedTimesOutInsteadOfResettingUnreadyTimer()
+    {
+        var api = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.LandingAborted, 2, Vector3.Zero, 8f),
+            NextDriveResult = FlightResult.NotReady,
+        };
+        var (seats, binding, id) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), api);
+        binding.CurrentInput = Input(Vector2.UnitY, Vector3.UnitZ, step: 3);
+
+        // Native fill() overwrites NotReady with latched LandingAborted; repeated NotReady from DriveFlight must still bound the wait.
+        for (var i = 0; i < 3; i++)
+        {
+            Step(seats, 0.6);
+            Assert.Equal(RideStatus.Active, seats.Inspect(id, 5).Status);
+        }
+        Step(seats, 0.3);
+        Assert.Equal(RideStatus.Exiting, seats.Inspect(id, 5).Status);
+        Assert.Equal(RideReason.TimedOut, seats.Inspect(id, 5).Reason);
+        Assert.Equal(["lease", "force"], binding.Trace);
+
+        binding.Attachment!.Status = AttachmentStatus.Ended;
+        Step(seats);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(id, 5).Status);
+        Assert.Equal(["lease", "force", "hold"], binding.Trace);
+        Assert.True(seats.Idle);
+
+        // Once DriveFlight returns Accepted, accumulated NotReady time resets cleanly so later brief NotReady does not trip early.
+        var recoverApi = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.Accepted, 2, Vector3.Zero, 8f),
+            NextDriveResult = FlightResult.NotReady,
+        };
+        var (seats2, binding2, id2) = ActivateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, ValidMomentum), recoverApi);
+        binding2.CurrentInput = Input(Vector2.UnitY, Vector3.UnitZ, step: 4);
+        Step(seats2, 1.5);
+        Assert.Equal(RideStatus.Active, seats2.Inspect(id2, 5).Status);
+        recoverApi.NextDriveResult = FlightResult.Accepted;
+        Step(seats2, 0.2);
+        Assert.Equal(RideStatus.Active, seats2.Inspect(id2, 5).Status);
+        recoverApi.NextDriveResult = FlightResult.NotReady;
+        Step(seats2, 1.5);
+        Assert.Equal(RideStatus.Active, seats2.Inspect(id2, 5).Status);
+        Step(seats2, 0.6);
+        Assert.Equal(RideStatus.Exiting, seats2.Inspect(id2, 5).Status);
+        Assert.Equal(RideReason.TimedOut, seats2.Inspect(id2, 5).Reason);
+    }
+
+    [Fact]
+    public void InspectAndLandingOfflineOrNotStartedStatesReportUnavailableAndForceRecovery()
+    {
+        // 1. Native flight_inspect returns (LostAuthority, Unavailable) when !available() -> must report Unavailable.
+        var offlineInspectApi = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.LostAuthority, FlightResult.Unavailable, 0, Vector3.Zero, null),
+        };
+        var (seats1, binding1, id1) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), offlineInspectApi);
+        Step(seats1);
+        Assert.Equal(RideStatus.Exiting, seats1.Inspect(id1, 5).Status);
+        Assert.Equal(RideReason.Unavailable, seats1.Inspect(id1, 5).Reason);
+        Assert.Equal(["lease", "force"], binding1.Trace);
+
+        // 2. Native flight_inspect returns (LostAuthority, NotStarted) when flights map was cleared -> must report Unavailable.
+        var clearedInspectApi = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.LostAuthority, FlightResult.NotStarted, 0, Vector3.Zero, null),
+        };
+        var (seats2, binding2, id2) = ActivateFlight(new RideFlight(RideFlightMode.Momentum), clearedInspectApi);
+        Step(seats2);
+        Assert.Equal(RideStatus.Exiting, seats2.Inspect(id2, 5).Status);
+        Assert.Equal(RideReason.Unavailable, seats2.Inspect(id2, 5).Reason);
+        Assert.Equal(["lease", "force"], binding2.Trace);
+
+        // 3. Native flight_land returns (LostAuthority, Unavailable) when !available() -> must force immediate teardown with Unavailable.
+        var offlineLandApi = new FakeFlightApi
+        {
+            Position = new WorldPosition(10, 12, 20),
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.Accepted, 2, Vector3.Zero, 10f),
+            NextLandState = new(FlightPhase.LostAuthority, FlightResult.Unavailable, 0, Vector3.Zero, null),
+        };
+        var (seats3, binding3, id3) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), offlineLandApi);
+        var offlineEnd = seats3.End(id3, 5);
+        Assert.Equal(RideStatus.Exiting, offlineEnd.Status);
+        Assert.Equal(RideReason.Unavailable, offlineEnd.Reason);
+        Assert.Equal(["lease", "force"], binding3.Trace);
+
+        // 4. Native flight_land returns (Airborne, Unavailable) when !landing_ready while flight stays airborne -> Refused / Unavailable.
+        var noLandingReadyApi = new FakeFlightApi
+        {
+            Position = new WorldPosition(10, 12, 20),
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.Accepted, 2, Vector3.Zero, 10f),
+            NextLandState = new(FlightPhase.Airborne, FlightResult.Unavailable, 2, Vector3.Zero, 10f),
+        };
+        var (seats4, binding4, id4) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), noLandingReadyApi);
+        var refusedEnd = seats4.End(id4, 5);
+        Assert.Equal(RideStatus.Active, refusedEnd.Status);
+        Assert.Equal(RideReason.Unavailable, refusedEnd.Reason);
+        Assert.Empty(binding4.Trace);
+
+        // 5. Genuine LostAuthority + NoAuthority still reports AuthorityLost.
+        var lostApi = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.LostAuthority, FlightResult.NoAuthority, 0, Vector3.Zero, null),
+        };
+        var (seats5, binding5, id5) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), lostApi);
+        Step(seats5);
+        Assert.Equal(RideStatus.Exiting, seats5.Inspect(id5, 5).Status);
+        Assert.Equal(RideReason.AuthorityLost, seats5.Inspect(id5, 5).Reason);
+        Assert.Equal(["lease", "force"], binding5.Trace);
+    }
+
+    [Fact]
+    public void UnlandedGroundedOrUnconfirmedTouchdownFailsClosedAndStuckTouchdownTimesOut()
+    {
+        // 1. Unexpected Grounded before controlled landing must NOT trigger voluntary detach on End().
+        var unexpectedGroundedApi = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.Grounded, FlightResult.Accepted, 1, Vector3.Zero, 0f),
+        };
+        var (seats1, binding1, id1) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), unexpectedGroundedApi);
+        var end1 = seats1.End(id1, 5);
+        Assert.Equal(RideStatus.Exiting, end1.Status);
+        Assert.Equal(RideReason.Unavailable, end1.Reason);
+        Assert.Equal(["lease", "force"], binding1.Trace);
+
+        // 2. Unconfirmed Grounded (Result != Accepted) during StepLanding must NOT voluntarily detach.
+        var unconfirmedTouchdownApi = new FakeFlightApi
+        {
+            Position = new WorldPosition(10, 10, 10),
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.Accepted, 2, Vector3.Zero, 8f),
+            NextLandState = new(FlightPhase.Landing, FlightResult.Accepted, 2, Vector3.Zero, 8f),
+        };
+        var (seats2, binding2, id2) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), unconfirmedTouchdownApi);
+        Assert.Equal(RideReason.Voluntary, seats2.End(id2, 5).Reason);
+        unconfirmedTouchdownApi.NextInspectState = new(FlightPhase.Grounded, FlightResult.NotReady, 2, Vector3.Zero, 0f);
+        Step(seats2);
+        Assert.Equal(RideStatus.Exiting, seats2.Inspect(id2, 5).Status);
+        Assert.Equal(RideReason.Unavailable, seats2.Inspect(id2, 5).Reason);
+        Assert.Equal(["lease", "force"], binding2.Trace);
+
+        // 3. Stuck touchdown timeout (Phase == TimedOut, latched Result == LandingAborted) forces recovery with TimedOut.
+        var stuckTouchdownApi = new FakeFlightApi
+        {
+            Position = new WorldPosition(10, 10, 10),
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.Accepted, 2, Vector3.Zero, 8f),
+            NextLandState = new(FlightPhase.Landing, FlightResult.Accepted, 2, Vector3.Zero, 8f),
+        };
+        var (seats3, binding3, id3) = ActivateFlight(new RideFlight(RideFlightMode.Momentum), stuckTouchdownApi);
+        Assert.Equal(RideReason.Voluntary, seats3.End(id3, 5).Reason);
+        stuckTouchdownApi.NextInspectState = new(FlightPhase.TimedOut, FlightResult.LandingAborted, 2, Vector3.Zero, -1f);
+        Step(seats3);
+        Assert.Equal(RideStatus.Exiting, seats3.Inspect(id3, 5).Status);
+        Assert.Equal(RideReason.TimedOut, seats3.Inspect(id3, 5).Reason);
+        Assert.Equal(["lease", "force"], binding3.Trace);
+
+        // 4. Zero TransitionSequence on an active grant is treated as lost authority.
+        var zeroSeqApi = new FakeFlightApi();
+        var (seats4, binding4, id4) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), zeroSeqApi);
+        binding4.Snapshot = RiddenGrant(transition: 0);
+        Step(seats4);
+        Assert.Equal(RideStatus.Exiting, seats4.Inspect(id4, 5).Status);
+        Assert.Equal(RideReason.AuthorityLost, seats4.Inspect(id4, 5).Reason);
+        Assert.Equal(["lease", "force"], binding4.Trace);
+    }
+
+    [Fact]
+    public void VoluntaryEndDuringBrokenSessionOrLostAuthorityForcesTeardownInsteadOfLanding()
+    {
+        // 1. Disconnected active airborne ride calling End() before Step must not invoke LandFlight.
+        var api1 = new FakeFlightApi();
+        var (seats1, binding1, id1) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), api1);
+        binding1.ValidationFailure = RideReason.Disconnected;
+        var end1 = seats1.End(id1, 5);
+        Assert.Equal(0, api1.LandCalls);
+        Assert.Equal(RideStatus.Exiting, end1.Status);
+        Assert.Equal(RideReason.Disconnected, end1.Reason);
+        Assert.Equal(["lease", "force"], binding1.Trace);
+
+        // 2. Authority loss while LandingPending calling End() before Step must cancel landing and force teardown now.
+        var api2 = new FakeFlightApi();
+        var (seats2, binding2, id2) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), api2);
+        Assert.Equal(RideReason.Voluntary, seats2.End(id2, 5).Reason);
+        binding2.Authority = RideAuthority.Lost;
+        var end2 = seats2.End(id2, 5);
+        Assert.Equal(RideStatus.Exiting, end2.Status);
+        Assert.Equal(RideReason.AuthorityLost, end2.Reason);
+        Assert.Equal(["cancel-landing", "lease", "force"], binding2.Trace);
+
+        // 3. Action hold loss while LandingPending calling End() before Step must cancel landing and force teardown now.
+        var api3 = new FakeFlightApi();
+        var (seats3, binding3, id3) = ActivateFlight(new RideFlight(RideFlightMode.Momentum), api3);
+        Assert.Equal(RideReason.Voluntary, seats3.End(id3, 5).Reason);
+        binding3.ActionsInstalled = false;
+        var end3 = seats3.End(id3, 5);
+        Assert.Equal(RideStatus.Exiting, end3.Status);
+        Assert.Equal(RideReason.ActionsUnavailable, end3.Reason);
+        Assert.Equal(["cancel-landing", "lease", "force"], binding3.Trace);
+    }
 }
 
 public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
@@ -726,10 +927,60 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
     private static LabBotNative.Info _bot;
     private static bool _hasBot;
     private static int _openCalls;
+    private static ulong? _overridePlayerStamp;
+    private static double _bodyX = 50;
+    private static ulong _nextReq = 1;
+    private static ulong _nextLease = 100;
+    private static int _releaseControlCalls;
+    private static bool _leaseReleased;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeControlBodyKey
+    {
+        public ulong WorldEpoch, BodyGeneration;
+        public uint Entity, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeControlRequest
+    {
+        public uint Size, Role;
+        public FakeControlBodyKey Body;
+        public ulong RequestId;
+        public uint Flags, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeControlState
+    {
+        public uint Size, LeaseState, Result, RequestedRole, EffectiveRole, ChangedMask;
+        public FakeControlBodyKey Body;
+        public ulong Lease, WinningLease, RequestId, TransitionSequence, NoticeSequence;
+        public fixed byte Reason[160];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeControlTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, FakeControlBodyKey*, int> BindBody;
+        public delegate* unmanaged[Cdecl]<ulong, FakeControlRequest*, FakeControlState*, int> AcquireControl;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, FakeControlState*, int> QueryControl;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, FakeControlBodyKey, ulong, uint*, int> CanDrive;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> ReleaseControl;
+        public delegate* unmanaged[Cdecl]<ulong, FakeControlState*, uint, uint*, uint*, int> Notices;
+        public delegate* unmanaged[Cdecl]<FakeControlBodyKey, uint, int> Quarantine;
+        public delegate* unmanaged[Cdecl]<ulong, FakeControlBodyKey, int> BodyRetired;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint> RootPolicy;
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> NextRequest;
+        public delegate* unmanaged[Cdecl]<ulong, FakeControlBodyKey, int> ReleaseBody;
+    }
 
     public override void Dispose()
     {
         IdentitySources.Entities = _prevEntities;
+        _overridePlayerStamp = null;
+        _bodyX = 50;
         base.Dispose();
     }
 
@@ -775,7 +1026,10 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
     private static int FakeAttachOpen(ulong owner, uint entity, AttachmentNative.Key* key)
     {
         _openCalls++;
-        *key = new AttachmentNative.Key { Entity = entity, Generation = 7, World = 99, PlayerSession = entity <= 1023 ? 555UL : 0UL };
+        var stamp = entity <= 1023
+            ? (_overridePlayerStamp ?? RideSeats.ExpectedPlayerStamp(new PlayerInputSession(_session)))
+            : 0UL;
+        *key = new AttachmentNative.Key { Entity = entity, Generation = 7, World = 99, PlayerSession = stamp };
         return 0;
     }
 
@@ -785,7 +1039,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeWorldPosition(uint entity, WorldNative.Vec3* pos)
     {
-        *pos = entity <= 1023 ? new WorldNative.Vec3 { X = 0, Y = 0, Z = 0 } : new WorldNative.Vec3 { X = 50, Y = 0, Z = 0 };
+        *pos = entity <= 1023 ? new WorldNative.Vec3 { X = 0, Y = 0, Z = 0 } : new WorldNative.Vec3 { X = _bodyX, Y = 0, Z = 0 };
         return WorldNative.Ok;
     }
 
@@ -793,15 +1047,77 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
     private static int FakeWorldTransform(uint entity, WorldNative.Transform* xform)
     {
         *xform = default;
-        xform->Position = entity <= 1023 ? new WorldNative.Vec3 { X = 0, Y = 0, Z = 0 } : new WorldNative.Vec3 { X = 50, Y = 0, Z = 0 };
+        xform->Position = entity <= 1023 ? new WorldNative.Vec3 { X = 0, Y = 0, Z = 0 } : new WorldNative.Vec3 { X = _bodyX, Y = 0, Z = 0 };
         xform->Rotation[3] = 1f;
         xform->Scale[0] = xform->Scale[1] = xform->Scale[2] = 1f;
         return WorldNative.Ok;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeNextRequest(ulong owner, ulong* id)
+    {
+        *id = ++_nextReq;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeBindBody(ulong owner, uint entity, uint kind, uint retire, FakeControlBodyKey* key)
+    {
+        *key = new FakeControlBodyKey { WorldEpoch = 99, BodyGeneration = 7, Entity = entity };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeAcquireControl(ulong owner, FakeControlRequest* req, FakeControlState* state)
+    {
+        _leaseReleased = false;
+        *state = new FakeControlState
+        {
+            Size = (uint)sizeof(FakeControlState),
+            LeaseState = (uint)ControlLeaseState.Pending,
+            Result = (uint)ControlResultCode.None,
+            RequestedRole = req->Role,
+            Body = req->Body,
+            Lease = ++_nextLease,
+            RequestId = req->RequestId,
+        };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeQueryControl(ulong owner, ulong lease, FakeControlState* state)
+    {
+        *state = new FakeControlState
+        {
+            Size = (uint)sizeof(FakeControlState),
+            LeaseState = (uint)(_leaseReleased ? ControlLeaseState.Released : ControlLeaseState.Pending),
+            Result = (uint)(_leaseReleased ? ControlResultCode.Canceled : ControlResultCode.None),
+            RequestedRole = (uint)ControlRole.Ridden,
+            Body = new FakeControlBodyKey { WorldEpoch = 99, BodyGeneration = 7, Entity = 4096 },
+            Lease = lease,
+            RequestId = _nextReq,
+        };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeReleaseControl(ulong owner, ulong lease)
+    {
+        _leaseReleased = true;
+        _releaseControlCalls++;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeReleaseBody(ulong owner, FakeControlBodyKey key) => 0;
+
     private void InstallFakeTables()
     {
         _openCalls = 0;
+        _overridePlayerStamp = null;
+        _bodyX = 50;
+        _releaseControlCalls = 0;
+        _leaseReleased = false;
         IdentitySources.Entities = new FakeSerials();
         var ps = Alloc<PlayerStates.Native.Table>();
         ps->Header = new ServiceHeader { Size = (uint)sizeof(PlayerStates.Native.Table), Version = 1 };
@@ -824,6 +1140,20 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         attach->ForceEnd = &FakeAttachForceEnd;
         Backend.Tables["kiln.attachments"] = (nint)attach;
 
+        var cc = Alloc<FakeControlTable>();
+        cc->Header = new ServiceHeader { Size = (uint)sizeof(FakeControlTable), Version = 1 };
+        cc->BindBody = &FakeBindBody;
+        cc->AcquireControl = &FakeAcquireControl;
+        cc->QueryControl = &FakeQueryControl;
+        cc->ReleaseControl = &FakeReleaseControl;
+        cc->NextRequest = &FakeNextRequest;
+        cc->ReleaseBody = &FakeReleaseBody;
+        var ccNative = typeof(CreatureControl).Assembly.GetType("Kiln.CreatureControlNative")!;
+        var ccField = ccNative.GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(ccNative, "_table", Pointer.Box(null, ccField.FieldType));
+        Swap(ccNative, "_tableOverridden", false);
+        Backend.Tables["kiln.creature_control"] = (nint)cc;
+
         var world = Alloc<WorldNative.Table>();
         world->Header = new ServiceHeader { Size = (uint)sizeof(WorldNative.Table), Version = WorldNative.Version };
         world->GetPosition = &FakeWorldPosition;
@@ -845,7 +1175,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         // 1. Real joined/hosted player (valid input session, no matching lab bot) is refused with ProtectionUnavailable
         //    before Attachments.Capture or any seat/lease work.
         _hasSession = true;
-        _session = new PlayerStates.Native.InputSessionData { WorldSession = 99, JoinedStep = 10, Entity = 1, Connection = 55, Peer = 77 };
+        _session = new PlayerStates.Native.InputSessionData { WorldSession = 99, JoinedStep = 10, Entity = 1, Connection = 64, Peer = 77 };
         _inputFields = (uint)(PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump | PlayerInputFields.Sneak);
         _labAvailable = false;
         _hasBot = false;
@@ -880,7 +1210,9 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
             Slot = 0,
             Entity = 1,
             Machine = 77,
-            Player = 999, // mismatched connection!
+            Player = 128, // mismatched connection!
+            JoinedStep = 10,
+            InGameStep = 12,
         };
 #pragma warning restore KILNX001
         var mismatched = RideSeats.Board(hoverSeat, rider);
@@ -904,9 +1236,10 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Assert.Equal(RideReason.ProtectionUnavailable, pointRefused.Reason);
         Assert.Equal(0, _openCalls);
 
-        // 6. Matching synthetic lab bot with all flight capabilities reaches range check (OutOfRange without world positions).
-        _bot.Player = 55;
+        // 6. Matching synthetic lab bot with all flight capabilities reaches range check (OutOfRange without nearby positions).
+        _bot.Player = 64;
         Backend.Features.Add("attachments.root");
+        Backend.Features.Add("creature_control");
         Backend.Features.Add("creature_control.flight");
         Backend.Features.Add("creature_control.flight.landing");
         Backend.Features.Add("creature_control.flight.profiles");
@@ -914,7 +1247,11 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Assert.Equal(RideReason.OutOfRange, RideSeats.Board(defaultMomentumSeat, rider).Reason);
         Assert.True(_openCalls > 0);
 
-        // 7. Dropping each required flight gate individually fails closed with Unavailable!
+        // 7. Dropping each required gate individually fails closed with Unavailable!
+        Backend.Features.Remove("creature_control");
+        Assert.Equal(RideReason.Unavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        Backend.Features.Add("creature_control");
+
         Backend.Features.Remove("creature_control.flight");
         Assert.Equal(RideReason.Unavailable, RideSeats.Board(hoverSeat, rider).Reason);
         Backend.Features.Add("creature_control.flight");
@@ -932,5 +1269,102 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         // Missing vertical flight input field (Sneak) fails closed with Unavailable.
         _inputFields = (uint)(PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump);
         Assert.Equal(RideReason.Unavailable, RideSeats.Board(hoverSeat, rider).Reason);
+    }
+
+    [Fact]
+    public void BoardEnforcesExactLabRiderIdentityStampWorldBrokerAndPinsReplacementBot()
+    {
+        InstallFakeTables();
+        var body = new AttachmentEntity(new AttachmentNative.Key { Entity = 4096, Generation = 7, World = 99 });
+        var rider = new EntityId(1);
+        var hoverSeat = new RideSeat(body, new AttachmentOffset(new Vector3(0, 2, 0), Quaternion.Identity), 10f, true)
+            { Flight = new RideFlight(RideFlightMode.Hover, new FlightProfile(6f, 4f, 20f, 24f)) };
+
+#pragma warning disable KILNX001
+        Backend.Features.Add(LabBots.Capability);
+        Backend.Features.Add("attachments.root");
+        Backend.Features.Add("creature_control");
+        Backend.Features.Add("creature_control.flight");
+        Backend.Features.Add("creature_control.flight.landing");
+        Backend.Features.Add("creature_control.flight.profiles");
+        _labAvailable = true;
+        _hasSession = true;
+        _hasBot = true;
+        _inputFields = (uint)(PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump | PlayerInputFields.Sneak);
+
+        // Connection low-6-bit slot mismatch (55 & 63 != 0 for Entity 1) must fail closed before capture.
+        _session = new PlayerStates.Native.InputSessionData { WorldSession = 99, JoinedStep = 10, Entity = 1, Connection = 55, Peer = 77 };
+        _bot = new LabBotNative.Info
+        {
+            Size = (uint)sizeof(LabBotNative.Info),
+            Id = 1,
+            Phase = (uint)LabBotPhase.InGame,
+            Slot = 0,
+            Entity = 1,
+            Machine = 77,
+            Player = 55,
+            JoinedStep = 10,
+            InGameStep = 12,
+        };
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        Assert.Equal(0, _openCalls);
+
+        // Wrong slot, zero Id, zero JoinedStep, InGameStep < JoinedStep, or zero Peer all refuse ProtectionUnavailable.
+        _session = new PlayerStates.Native.InputSessionData { WorldSession = 99, JoinedStep = 10, Entity = 1, Connection = 64, Peer = 77 };
+        _bot.Player = 64;
+
+        _bot.Slot = 1;
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        _bot.Slot = 0;
+
+        _bot.Id = 0;
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        _bot.Id = 1;
+
+        _bot.JoinedStep = 0;
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        _bot.JoinedStep = 10;
+
+        _bot.InGameStep = 9;
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        _bot.InGameStep = 12;
+
+        _session.Peer = 0;
+        _bot.Machine = 0;
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        _session.Peer = 77;
+        _bot.Machine = 77;
+        Assert.Equal(0, _openCalls);
+
+        // Cross-world InputSession fails closed with Stale before capture.
+        _session.WorldSession = 98;
+        Assert.Equal(RideReason.Stale, RideSeats.Board(hoverSeat, rider).Reason);
+        Assert.Equal(0, _openCalls);
+        _session.WorldSession = 99;
+
+        // Torn capture whose PlayerSession stamp does not match InputSession fails closed with Stale.
+        _overridePlayerStamp = 555UL;
+        Assert.Equal(RideReason.Stale, RideSeats.Board(hoverSeat, rider).Reason);
+        _overridePlayerStamp = null;
+
+        // Missing operational broker capability ("creature_control") fails closed with Unavailable even when in range.
+        _bodyX = 2;
+        Backend.Features.Remove("creature_control");
+        Assert.Equal(RideReason.Unavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        Backend.Features.Add("creature_control");
+
+        // Exact bot boards cleanly, then a replacement bot reusing (Entity, Slot, Machine, Connection) with a new Id
+        // must immediately fail Validate and roll back the lease with ProtectionUnavailable!
+        var boarding = RideSeats.Board(hoverSeat, rider);
+        Assert.Equal(RideStatus.Boarding, boarding.Status);
+        Assert.Equal(0, _releaseControlCalls);
+
+        _bot.Id = 2;
+        Step();
+        var afterReplacement = RideSeats.Inspect(boarding.Id);
+        Assert.Equal(RideStatus.Ended, afterReplacement.Status);
+        Assert.Equal(RideReason.ProtectionUnavailable, afterReplacement.Reason);
+        Assert.Equal(1, _releaseControlCalls);
+#pragma warning restore KILNX001
     }
 }

@@ -196,7 +196,7 @@ internal sealed class RideSeatFlightController
 
     internal RideReason Drive(ControlLeaseSnapshot authority, PlayerInputSample sample, double seconds)
     {
-        if (!authority.CanDrive) return RideReason.AuthorityLost;
+        if (!authority.CanDrive || authority.TransitionSequence == 0) return RideReason.AuthorityLost;
 
         if (!_started)
             return Start(authority);
@@ -210,6 +210,7 @@ internal sealed class RideSeatFlightController
 
         if (state.Phase == FlightPhase.Grounded)
         {
+            if (state.Result != FlightResult.Accepted) return RideReason.Unavailable;
             _unreadyTime = 0;
             return RideFlightSteering.WantsClimb(sample) ? RestartGrounded(authority) : RideReason.None;
         }
@@ -226,14 +227,21 @@ internal sealed class RideSeatFlightController
         if (state.Result == FlightResult.NotReady)
             return AdvanceUnready(seconds);
 
-        _unreadyTime = 0;
         var step = _steering.Step(sample);
-        if (!step.HasCommand) return RideReason.None;
+        if (!step.HasCommand)
+        {
+            if (state.Result == FlightResult.Accepted) _unreadyTime = 0;
+            return RideReason.None;
+        }
 
         var drove = _api.DriveFlight(authority, step.Move, step.Look);
+        if (drove == FlightResult.Accepted)
+        {
+            _unreadyTime = 0;
+            return RideReason.None;
+        }
         return drove switch
         {
-            FlightResult.Accepted => RideReason.None,
             FlightResult.NoAuthority => RideReason.AuthorityLost,
             FlightResult.NotReady => AdvanceUnready(seconds),
             _ => RideReason.Unavailable,
@@ -247,26 +255,31 @@ internal sealed class RideSeatFlightController
             reason = RideReason.None;
             return VoluntaryLandingStart.ReadyToDetach;
         }
-        if (authority is not { CanDrive: true } || authority.TransitionSequence != _transitionSequence)
+        if (authority is not { CanDrive: true } || authority.TransitionSequence == 0 ||
+            authority.TransitionSequence != _transitionSequence)
         {
             reason = RideReason.AuthorityLost;
             return VoluntaryLandingStart.Fatal;
         }
 
         var state = _api.InspectFlight(authority);
-        if (state.Phase == FlightPhase.Grounded && state.Result == FlightResult.Accepted)
-        {
-            _landed = true;
-            _unreadyTime = 0;
-            reason = RideReason.None;
-            return VoluntaryLandingStart.ReadyToDetach;
-        }
-
-        var failure = InspectFailure(state, allowGrounded: true);
+        var failure = InspectFailure(state, allowGrounded: _landed);
         if (failure != RideReason.None)
         {
             reason = failure;
             return VoluntaryLandingStart.Fatal;
+        }
+
+        if (state.Phase == FlightPhase.Grounded)
+        {
+            if (state.Result != FlightResult.Accepted)
+            {
+                reason = RideReason.Unavailable;
+                return VoluntaryLandingStart.Fatal;
+            }
+            _unreadyTime = 0;
+            reason = RideReason.None;
+            return VoluntaryLandingStart.ReadyToDetach;
         }
 
         if (state.Phase == FlightPhase.Landing)
@@ -294,7 +307,22 @@ internal sealed class RideSeatFlightController
         }
 
         var landing = _api.LandFlight(authority, site);
-        if (landing.Result == FlightResult.NoAuthority || landing.Phase == FlightPhase.LostAuthority)
+        if (landing.Result == FlightResult.NoAuthority)
+        {
+            reason = RideReason.AuthorityLost;
+            return VoluntaryLandingStart.Fatal;
+        }
+        if (landing.Result is FlightResult.NotStarted or FlightResult.UnsupportedBody)
+        {
+            reason = RideReason.Unavailable;
+            return VoluntaryLandingStart.Fatal;
+        }
+        if (landing.Result == FlightResult.Unavailable)
+        {
+            reason = RideReason.Unavailable;
+            return landing.Phase == FlightPhase.Airborne ? VoluntaryLandingStart.Refused : VoluntaryLandingStart.Fatal;
+        }
+        if (landing.Phase == FlightPhase.LostAuthority)
         {
             reason = RideReason.AuthorityLost;
             return VoluntaryLandingStart.Fatal;
@@ -302,16 +330,6 @@ internal sealed class RideSeatFlightController
         if (landing.Phase == FlightPhase.TimedOut)
         {
             reason = RideReason.TimedOut;
-            return VoluntaryLandingStart.Fatal;
-        }
-        if (landing.Result == FlightResult.Unavailable)
-        {
-            reason = RideReason.Unavailable;
-            return VoluntaryLandingStart.Refused;
-        }
-        if (landing.Result is FlightResult.NotStarted or FlightResult.UnsupportedBody)
-        {
-            reason = RideReason.Unavailable;
             return VoluntaryLandingStart.Fatal;
         }
         if (landing.Result is FlightResult.LandingAborted or FlightResult.NotReady)
@@ -344,7 +362,8 @@ internal sealed class RideSeatFlightController
             reason = RideReason.None;
             return VoluntaryLandingStep.Landed;
         }
-        if (authority is not { CanDrive: true } || authority.TransitionSequence != _transitionSequence)
+        if (authority is not { CanDrive: true } || authority.TransitionSequence == 0 ||
+            authority.TransitionSequence != _transitionSequence)
         {
             reason = RideReason.AuthorityLost;
             return VoluntaryLandingStep.Fatal;
@@ -360,6 +379,11 @@ internal sealed class RideSeatFlightController
 
         if (state.Phase == FlightPhase.Grounded)
         {
+            if (state.Result != FlightResult.Accepted)
+            {
+                reason = RideReason.Unavailable;
+                return VoluntaryLandingStep.Fatal;
+            }
             _landed = true;
             _unreadyTime = 0;
             reason = RideReason.None;
@@ -403,8 +427,11 @@ internal sealed class RideSeatFlightController
     {
         // Always reuse the locked boarding mode and profile; active rides never switch flight modes.
         var restarted = _api.StartFlight(authority, _config);
-        if (restarted.Result == FlightResult.NoAuthority || restarted.Phase == FlightPhase.LostAuthority)
+        if (restarted.Result == FlightResult.NoAuthority)
             return RideReason.AuthorityLost;
+        if (restarted.Result is FlightResult.Unavailable or FlightResult.UnsupportedBody or FlightResult.NotStarted)
+            return RideReason.Unavailable;
+        if (restarted.Phase == FlightPhase.LostAuthority) return RideReason.AuthorityLost;
         if (restarted.Phase == FlightPhase.TimedOut) return RideReason.TimedOut;
         if (restarted.Result == FlightResult.NotReady) return RideReason.None;
         if (restarted.Result != FlightResult.Accepted || restarted.Phase is not (FlightPhase.TakingOff or FlightPhase.Airborne))
@@ -424,12 +451,14 @@ internal sealed class RideSeatFlightController
 
     private static RideReason InspectFailure(FlightState state, bool allowGrounded)
     {
-        if (state.Result == FlightResult.NoAuthority || state.Phase == FlightPhase.LostAuthority)
+        if (state.Result == FlightResult.NoAuthority)
+            return RideReason.AuthorityLost;
+        if (state.Result is FlightResult.Unavailable or FlightResult.UnsupportedBody or FlightResult.NotStarted)
+            return RideReason.Unavailable;
+        if (state.Phase == FlightPhase.LostAuthority)
             return RideReason.AuthorityLost;
         if (state.Phase == FlightPhase.TimedOut)
             return RideReason.TimedOut;
-        if (state.Result is FlightResult.Unavailable or FlightResult.UnsupportedBody or FlightResult.NotStarted)
-            return RideReason.Unavailable;
         if (state.Phase == FlightPhase.Grounded && !allowGrounded)
             return RideReason.Unavailable;
         return RideReason.None;

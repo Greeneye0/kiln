@@ -101,6 +101,7 @@ internal sealed class RideSeatCoordinator
             !_rides.TryGetValue(id, out var entry) || entry.Binding.Candidate.Owner != owner ||
             entry.Binding.IsFlight || entry.LandingPending ||
             entry.Status != RideStatus.Active || entry.Lease is null || !entry.Binding.OwnerAlive ||
+            entry.Binding.Authority != RideAuthority.Ready ||
             entry.Hold is not { IsInstalled: true } || entry.Attachment?.Current.Status != AttachmentStatus.Active)
             return null;
         var lease = entry.Binding.ControlLease;
@@ -124,7 +125,9 @@ internal sealed class RideSeatCoordinator
     private static bool IsTerminalAttachmentLoss(AttachmentReason reason) => reason is
         AttachmentReason.ParentDied or AttachmentReason.ParentGone or AttachmentReason.ChildDied or
         AttachmentReason.ChildGone or AttachmentReason.Disconnected or AttachmentReason.WorldEnded or
-        AttachmentReason.OwnerUnloaded or AttachmentReason.Stale or AttachmentReason.Replaced;
+        AttachmentReason.OwnerUnloaded or AttachmentReason.NotOwner or AttachmentReason.WorldMismatch or
+        AttachmentReason.CapabilityLost or AttachmentReason.EngineConflict or AttachmentReason.Forced or
+        AttachmentReason.Stale or AttachmentReason.Replaced;
 
     internal RideSnapshot End(RideSessionId id, ulong owner, bool forced = false)
     {
@@ -145,8 +148,15 @@ internal sealed class RideSeatCoordinator
         {
             var current = attachment.Current;
             if (current.Status is AttachmentStatus.Ending or AttachmentStatus.Ended ||
-                current is { Status: AttachmentStatus.Refused, Reason: AttachmentReason.Stale })
+                (current.Status == AttachmentStatus.Refused && IsTerminalAttachmentLoss(current.Reason)))
                 return Close(entry, ReasonFromAttachment(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
+        }
+        if (entry.Status == RideStatus.Active)
+        {
+            var validation = entry.Binding.Validate(checkRange: false);
+            if (validation != RideReason.None) return Close(entry, validation, detach: true);
+            if (entry.Binding.Authority != RideAuthority.Ready) return Close(entry, RideReason.AuthorityLost, detach: true);
+            if (entry.Hold is not { IsInstalled: true }) return Close(entry, RideReason.ActionsUnavailable, detach: true);
         }
         if (entry.LandingPending) return entry.Snapshot;
         if (entry.Status == RideStatus.Active)
@@ -173,7 +183,7 @@ internal sealed class RideSeatCoordinator
         {
             var current = attachment.Current;
             if (current.Status is AttachmentStatus.Ending or AttachmentStatus.Ended ||
-                current is { Status: AttachmentStatus.Refused, Reason: AttachmentReason.Stale })
+                (current.Status == AttachmentStatus.Refused && IsTerminalAttachmentLoss(current.Reason)))
                 return Close(entry, ReasonFromAttachment(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
             var endReason = attachment.End(false);
             if (entry.Status is RideStatus.Exiting or RideStatus.Ended) return entry.Snapshot;
@@ -215,6 +225,7 @@ internal sealed class RideSeatCoordinator
 
     private void Advance(Entry entry, double seconds)
     {
+        if (entry.Status == RideStatus.Ended) return;
         if (entry.Status == RideStatus.Exiting)
         {
             FinishExit(entry);
