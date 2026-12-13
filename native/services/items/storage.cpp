@@ -99,6 +99,9 @@ struct Return {
     std::array<uint16_t, 64> original_indices{};
     KilnStorageReturnResult result{};
     bool all_moved = false, equipment_return = false;
+    // An automatic equipment return that rebuilt nothing, and the item registry's size when it found that out.
+    bool unbuildable = false;
+    uint32_t registry = 0;
 };
 std::deque<Return> returns;
 struct ReturnDone {
@@ -1160,16 +1163,27 @@ void finish_return(Return& q, Player* p, uint32_t status_code, const char* messa
             items_log(KILN_LOG_INFO, "equipment: returned %u item(s) from %s to the backpack", q.result.done, q.key.c_str());
         if (!q.result.kept)
             p->equipment_retry.erase(q.key);
+        else if (q.unbuildable) {
+            // No temporary inventory again until the registry changes: a definition can only arrive with it.
+            auto& retry = p->equipment_retry[q.key];
+            if (!retry.registry)
+                items_log(KILN_LOG_WARN,
+                          "equipment: %s: %u record(s) stay parked: their items cannot be rebuilt in this world (a "
+                          "missing item definition); trying again when the item registry changes",
+                          q.key.c_str(), q.result.kept);
+            retry.registry = q.registry;
+        }
     } else if (!q.equipment_return)
         returned.push_back({q.owner, q.done, q.user, q.result});
     q.phase = 3;
 }
+bool registered_key(const std::string& key) { return model.registrations.count(key) != 0; }
 // Run after registrations have had their turn to restore. Queue at most one per player,
 // using the same temporary holder, capture and transaction as an explicit orphan return.
-void return_equipment(Player& p) {
+template <class Registry> void return_equipment(Player& p, Registry registry) {
     if (!stage_point || std::any_of(returns.begin(), returns.end(), [&](const Return& q) { return q.slot == p.witness.slot; }))
         return;
-    schedule_equipment_return(p, step, [&](const std::string& key, bool first) {
+    schedule_equipment_return(p, step, &registered_key, registry, [&](const std::string& key, bool first) {
         uint64_t ticket = 0;
         if (return_parked(items_owner(), p.witness.player, str(key.c_str()), p.witness.player, nullptr, nullptr, &ticket) != KILN_OK)
             return false;
@@ -1277,6 +1291,12 @@ void return_post(const Access& a, std::unique_lock<std::recursive_mutex>& lock) 
         if (!inserted) {
             destroy_holder(a, &q.holder);
             q.holder = {};
+            if (q.equipment_return) {
+                uint32_t count = 0;
+                unsigned long code = 0;
+                q.unbuildable = true;
+                q.registry = a.items && registry_count(a.items, &count, &code) ? count : 0;
+            }
             finish_return(q, &p, q.result.done ? KILN_ITEMS_PARTIAL : KILN_ITEMS_NO_ROOM,
                           "remaining parked records cannot be rebuilt");
             continue;
@@ -1720,7 +1740,7 @@ void post_body() {
             found->build_pass_completed = true;
             if (regroup) // idle parked bags are already bounded, avoid copying all their records every Post
                 settle(*found);
-            return_equipment(*found);
+            return_equipment(*found, item_count);
         }
     }
     return_post(a, lock);
@@ -2117,7 +2137,9 @@ bool storage_work() {
                 const auto& player = row.second;
                 return player.restored && player.applied && !player.locked && !(player.witness.flags & KIS_WITNESS_LEFT) &&
                        (!player.build_pass_completed || (stage_point && std::any_of(player.entries.begin(), player.entries.end(),
-                           [&](const Entry& e) { return equipment_return_due(player, e, step); })));
+                           [&](const Entry& e) {
+                               return equipment_return_due(player, e, step, registered_key(e.row.key));
+                           })));
             }));
 }
 void storage_program(const Access& a) {
