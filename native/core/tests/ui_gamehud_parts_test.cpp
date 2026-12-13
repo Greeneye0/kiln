@@ -812,6 +812,54 @@ static void engine_tests() {
         close(n, &hid);
         CHECK(near(eng.live(1).rect[0], 30.0f) && near(eng.live(1).rect[1], 30.0f));
     }
+    {  // a part inside another reads its rectangle without the outer part's edit too (buffs inside vitals, shroud inside compass)
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, 0, 300, 200);                       // vitals moved
+        set_edit(s, 3, 0, 0, 1.0f, true);               // compass hidden
+        set_edit(s, 1, 10, 5);                          // buffs: edited itself, inside vitals
+        Node outer, inner, outer2, inner2;
+        auto frame = [&](float ox, float oy, float ix, float iy, float o2x, float o2y, float i2x, float i2y) {
+            outer.set_pos(20, 20), inner.set_pos(20, 87.8f), outer2.set_pos(500, 20), inner2.set_pos(704, 56);
+            outer.set_rect(ox, oy, 341, 188), inner.set_rect(ix, iy, 100, 40);
+            outer2.set_rect(o2x, o2y, 512, 68), inner2.set_rect(i2x, i2y, 90, 30);
+            open(outer, "playerStatusParent", &s);
+            open(inner, "buffRow", &s);
+            close(inner, &s);
+            close(outer, &s);
+            open(outer2, "compassSurvivalMeterParent", &s);
+            open(inner2, "meterParent", &s);
+            close(inner2, &s);
+            close(outer2, &s);
+        };
+        frame(20, 20, 20, 87.8f, 500, 20, 704, 56);  // the first frame: nothing was written before
+        CHECK(near(eng.live(1).rect[0], 20) && near(eng.live(1).rect[1], 87.8f));
+        // the next frames: the layout holds last frame's offsets (vitals 300,200 and buffs' own 10,5; compass -20000)
+        frame(320, 220, 330, 292.8f, 500 - 20000, 20 - 20000, 704 - 20000, 56 - 20000);
+        CHECK(near(eng.live(0).rect[0], 20) && near(eng.live(0).rect[1], 20));
+        CHECK(near(eng.live(1).rect[0], 20) && near(eng.live(1).rect[1], 87.8f));  // not 320.0, 287.8 (the outer's) nor 330, 292.8
+        CHECK(near(eng.live(3).rect[0], 500) && near(eng.live(3).rect[1], 20));
+        CHECK(near(eng.live(4).rect[0], 704) && near(eng.live(4).rect[1], 56));  // not -19296, -19944
+        // only the outer is edited: the inner rectangle still has the outer's offset taken out
+        pt::EditSnapshot only = active();
+        set_edit(only, 0, 300, 200);
+        s = only;
+        frame(320, 220, 320, 287.8f, 500, 20, 704, 56);
+        frame(320, 220, 320, 287.8f, 500, 20, 704, 56);
+        CHECK(near(eng.live(1).rect[0], 20) && near(eng.live(1).rect[1], 87.8f));
+        // an outer part that is not edited takes nothing out; an outer scale takes nothing out either
+        engine_start(false);
+        pt::EditSnapshot none = active();
+        set_edit(none, 3, 0, 0, 1.0f, false);
+        Node a, b;
+        a.set_pos(1, 1), b.set_pos(1, 1);
+        a.set_rect(0, 0, 100, 100), b.set_rect(704, 56, 90, 30);
+        open(a, "compassSurvivalMeterParent", &none);
+        open(b, "meterParent", &none);
+        close(b, &none);
+        close(a, &none);
+        CHECK(near(eng.live(4).rect[0], 704) && near(eng.live(4).rect[1], 56));
+    }
     {  // DRAWN: closed in the latest completed UI frame
         engine_start(false);
         Node n;

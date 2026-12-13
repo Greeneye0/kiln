@@ -27,7 +27,9 @@
  * about the point of its rectangle nearest a screen edge (or the centre). After EMF's HUD editor (MIT, EMF contributors).
  * Units are the game's UI units (a pixel of a 1920x1080 screen; the HUD's own space is reported by `parts`). set_part_edits
  * replaces the whole set of edits kiln-core keeps (one call from one mod's editor; the last call wins); parts returns what
- * the game laid out last, without the edits.
+ * the game laid out last, without the edits: with Kiln's own offset taken out, and for a part inside another part (buffs in
+ * vitals, shroud in the compass) the outer part's offset too; an outer part's scale is a transform, not a layout number, so
+ * it is nothing to take out. The rectangle is in the game's own layout space, not checked to be one screen space for all parts.
  * Fail safe: the hooks read one immutable copy of the edits (no lock, no allocation, no log line while the game draws), and
  * every read and write of the game's memory is guarded: a failed one turns the parts off (prepare then reports them off, one
  * kiln.log line), a transform stack that does not match turns scale off alone (moving and hiding go on). A pushed transform
@@ -111,7 +113,8 @@ typedef struct KilnUiGameHudState {
 } KilnUiGameHudState;
 
 /* One HUD part as `parts` reports it. x, y, w, h: the part's rectangle in UI units as the game laid it out last (the
- * previous layout's, so one frame old), with Kiln's own move and hide taken out again; 0 until the part was drawn once.
+ * previous layout's, so one frame old), with Kiln's own move and hide, and those of the parts it sits inside, taken out
+ * again; 0 until the part was drawn once.
  * Scale is not in it: it is the part's own size, the scale shows on screen. name: the part's id word, a static string. */
 typedef struct KilnUiGameHudPart {
     uint32_t size;      /* sizeof(KilnUiGameHudPart): set by kiln-core */

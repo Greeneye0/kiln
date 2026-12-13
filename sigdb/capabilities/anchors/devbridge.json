@@ -24,6 +24,6 @@
     "native/spikes/devbridge/src/menu_start.h:31": "constexpr uint8_t kNoCharacterSelected",
     "native/spikes/devbridge/src/menu_start.h:75": "constexpr uint16_t local_slot_id",
     "native/spikes/devbridge/src/menu_wire.cpp:61-73": "char t[8];",
-    "native/spikes/devbridge/src/plugin.cpp:1006-1015": "// load_world and state.character need"
+    "native/spikes/devbridge/src/plugin.cpp:1014-1023": "// load_world and state.character need"
   }
 }

@@ -371,6 +371,7 @@ public:
         return c;
     }
     int depth() const { return depth_; }
+    const OpenScope& at(int i) const { return stack_[i]; }  // 0 <= i < depth(): the outermost first
     void clear() { depth_ = 0; }
 
 private:
@@ -564,8 +565,16 @@ public:
         float r[4];
         if (!read_rect(node, r)) return fail();
         Live& v = live_[part];
-        // The rectangle is the last layout's: it holds what was written at the last close. Without Kiln's edit.
-        const auto w = wrote_[static_cast<size_t>(part)];
+        // The rectangle is the last layout's: it holds what was written at the last close. Without Kiln's edit:
+        // A part inside other parts is laid out inside them: their offsets, written at their own closes (after this one) in the
+        // last frame, are in this rectangle too. An outer part's scale is a transform, not a layout number: nothing to take out.
+        auto w = wrote_[static_cast<size_t>(part)];
+        for (int i = 0; i < tr.depth(); ++i) {
+            const int outer = tr.at(i).part;
+            if (outer < 0 || static_cast<size_t>(outer) >= KILN_UI_GAMEHUD_PART_COUNT) continue;
+            w[0] += wrote_[static_cast<size_t>(outer)][0];
+            w[1] += wrote_[static_cast<size_t>(outer)][1];
+        }
         r[0] -= w[0];
         r[1] -= w[1];
         if (all_finite(r, 4)) {

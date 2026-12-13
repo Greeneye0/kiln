@@ -125,7 +125,12 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
 - **`parts`** gives, for every part in id order, three flags (`SEEN`: the game opened its scope since Kiln hooked it;
   `DRAWN`: it closed in the latest completed UI frame; `EDITED`: an edit that moves, hides or scales it is set), the
   rectangle `x, y, w, h` and a name. The rectangle is the game's last layout of the part, one frame old, with Kiln's own move
-  and hide taken out again. It is 0 until the part was drawn once.
+  and hide taken out again, and for a part inside another part (buffs in vitals, shroud in the compass) the outer part's move
+  and hide too. An outer part's scale is a transform on the layer, not a layout number, so the inner rectangle does not show
+  it and nothing is taken out. The rectangle is 0 until the part was drawn once. It is in the game's own layout units for
+  that part's node. Whether `ui/node.rect` is relative to the node's parent or absolute is not determined from the code: the
+  crosshair reported `-50, -50, 100 x 100` while the other parts report screen positions, so do not assume one space for all
+  13 parts; compare a part with its own earlier values.
 - **Move and hide.** Just before the game closes the part's scope, Kiln adds the edit to the position of the scope's layout
   node (the game takes the position at the close). The game resets the position at the first touch of the next frame, so
   Kiln writes once after each reset. Hide moves the part 20000 units up and to the left.
@@ -145,15 +150,27 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
   The layout is measured on client 27234833 only so far (`sigdb/builds/README.md`: only the newest record of a side is
   checked, the older ones do not list the new names).
 
-Not verified in a running game. Nothing of this was run in a game. Read from the game's code (client 27234833) and EMF's
-reading of it:
+Seen in a real game on client 27234833 (local test world, 2560x1440; the maintainer's test of the debug bridge):
 
-- whether a part moves, hides and scales as intended on screen, with a controller, at other UI scales and in the game's
-  hosted and co-op worlds;
+- `prepare` with both kinds from the pipe thread turns the hooks on, and the parts are `SEEN` with their rectangles one call later;
+- move (vitals +300,+200; quests -400,+300), hide (compass), scale (hotbar 1.4, quests 0.7, the text stays sharp) and the
+  outline (chat) show on screen, and an empty edit set puts every part back;
+- the rectangle of a part that is edited itself is the same with and without its edit. A part inside another part read the outer
+  part's edit in its rectangle (buffs `320.0, 287.8` instead of `20.0, 87.8` with vitals moved; shroud `-19296, -19944`
+  instead of `704, 56` with the compass hidden); that is fixed since, and the fix is checked by a host test only.
+
+Not verified:
+
+- `LOOT`, `BOSS`, `NOTIFICATIONS` and `MULTITOOL` never showed in that test (a boss, a notification and a loot line were not
+  on screen; `LOOT` and `MULTITOOL` are also not opened through `UiScopeOpen` with their hash on this build, see below);
+- a controller, and any resolution other than 2560x1440;
+- the older client builds (no exe here to resolve the definitions on);
+- the fixed nested rectangle in the game;
 - that `lootLogRoot` and `multiToolRoot` can be told by their hash on this build. They are not: the game opens those two
   nodes by wrapping an existing node (`0xa43910`) and names them afterwards (`0x11fdef0`), so their hash is not passed to
   `UiScopeOpen` and is not in the exe. On this build `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other eleven
   parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
+- whether `ui/node.rect` is parent-relative for the crosshair (not determined, above);
 - the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
 - whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
 - that no other mod's hook on the same two game functions changes what Kiln sees.
