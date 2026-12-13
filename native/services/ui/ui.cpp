@@ -34,6 +34,7 @@
 #include "character_preview.h"
 #include "render_texture.h"
 #include "faces.h"
+#include "scene_surface.h"
 #include "gpu_frames.h"
 #include "native_images.h"
 #include "load_hook.h"
@@ -1061,6 +1062,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
+        scene::ready(g_api, g_owner);
     };
     // the process exits with code 0 (kiln_api.h on_unload: under Wine, and on Windows where kiln.json turns it on): the
     // scrolling pause menu's crash guard knows the game did not end in its calls (menu_scroll.cpp), and the overlay's

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# kiln.render's scene surfaces (scene_surface_core.h, 0.2.0-dev.33): the request checks, the records and their ends, the
+# frame plan and its clip-space corners, what a frame did, the capability rows; and the wiring the overlay's frame
+# depends on (vk.cpp's order, the shared depth test, the table). Host only, no game, GPU or Wine. World captures (Q8)
+# are render_texture_test.sh and faces_depth_gate_test.sh; their sigdb pattern is scene_capture_sigdb_test.py.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+: "${KILN_OUT:=$here/../../../build}"
+out=$KILN_OUT/scene-test
+mkdir -p "$out"
+ui=$here/..
+python3 -I - "$ui/vk.cpp" "$ui/faces.cpp" "$ui/render.cpp" "$ui/render_texture.cpp" "$ui/shaders/scene_surface.frag" \
+    "$ui/shaders/scene_surface.vert" "$ui/shaders/faces.frag" "$ui/scene_surface.cpp" <<'PY'
+import pathlib, re, sys
+vk, faces, render, rtex, frag, vert, faces_frag, glue = (pathlib.Path(p).read_text() for p in sys.argv[1:])
+n = 0
+def check(ok, what):
+    global n
+    assert ok, what
+    n += 1
+# the surfaces' textures are picked (their use marked) before the overlay reads whether an external image is sampled
+check(vk.index('scene::plan(ff)') < vk.index('const bool external = g_ext.sampled();'), 'surfaces planned after the sampled check')
+check(vk.index('scene::prepare(ff)') > vk.index('ff.commands = cb;'), 'surfaces prepared before the command buffer began')
+check(vk.index('scene::record(cb') < vk.index('faces::record(cb') < vk.index('ImGui_ImplVulkan_RenderDrawData(dd, cb)'),
+      'surfaces not drawn first in the pass')
+check('external || faces_read_depth || surfaces_read_depth' in vk, 'the submit does not wait at the fragment stage for surfaces')
+check('!captures && !faces_due && !surfaces' in vk and '!faces_drawn && !surfaces_drawn' in vk, 'a surfaces-only frame is dropped')
+check(vk.count('scene::after_present();') == 2 and 'scene::device_gone(dev);' in vk, 'surfaces miss a present or device end')
+check('g_overlay_listener[8]' in vk, 'the overlay listener table has no room for scene surfaces')
+# the scene depth is faces' own pick of this frame
+body = faces[faces.index('bool surface_depth('):faces.index('void record(VkCommandBuffer cb')]
+check('follow_size_locked(g, f.presents)' in body and 'pick_locked(g, f.presents)' in body, 'surface_depth picks differently')
+check('r.marker = f.serial' in body, 'surface_depth leaves retired depth images unmarked')
+# the depth test is world faces' (same planes, bias and sky rule); the push block matches on both stages
+test = 'if (v_dist > z + p.depth.z + p.depth.w * v_dist)'
+check(test in frag and test in faces_frag, 'the surfaces depth test differs from world faces')
+check('float z = n * f / (n + d * (f - n));' in frag and 'if (d > 0.0) {' in frag, 'reverse-Z decode differs')
+block = lambda s: re.sub(r'//[^\n]*', '', s[s.index('uniform P {'):s.index('} p;')]).split()
+check(block(frag) == block(vert), 'vertex and fragment push blocks differ')
+check('static_assert(sizeof(Push) == 128' in glue, 'the push block is not 128 bytes')
+check('(set = 0, binding = 0, r32f) uniform readonly image2D scene' in frag and '(set = 1, binding = 0) uniform sampler2D tex' in frag,
+      'descriptor sets differ from faces draw_dsl / ImGui texture layout')
+# the table and the texture lookup
+check('&kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status' in render,
+      'kiln.render table misses the surface members')
+check('sizeof(kTable) == 352' in render, 'kiln.render table size')
+src = rtex[rtex.index('bool surface_source('):]
+check('g_core.find(texture)' in src and 'external_sample(ext, &tex_id)' in src, 'surface_source does not take the texture handle')
+print(f'scene surface wiring: {n} checks passed')
+PY
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$here/../../../core/abi" \
+    -I"$here/../../../third_party/imgui/vulkan-headers/include" "$here/scene_surface_test.cpp" -o "$out/scene_surface_test"
+"$out/scene_surface_test"

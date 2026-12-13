@@ -49,6 +49,7 @@
 #include "display_scale.h"
 #include "image_budget.h"
 #include "render_texture_vk.h"
+#include "scene_surface.h"
 #include "faces.h"
 #include "fog_shader.h"
 #include "chat_setting.h"
@@ -93,7 +94,7 @@ std::atomic<VkDevice> g_overlay_device{VK_NULL_HANDLE};
 std::mutex g_overlay_why_mu;
 char g_overlay_why[160] = "";
 std::atomic<uint64_t> g_overlay_changes{0}, g_overlay_told{0};
-std::atomic<void (*)()> g_overlay_listener[4]{};  // kiln.preview, render textures (render_texture.cpp)
+std::atomic<void (*)()> g_overlay_listener[8]{};  // kiln.preview, render textures, world faces, scene surfaces
 
 void overlay_state(uint32_t state, VkDevice device, const char* why) {
     {
@@ -811,6 +812,20 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     const bool empty = !dd || dd->CmdListsCount == 0;
     const bool captures = rtex::due();  // a render texture's capture is due: a frame goes in for it alone if need be
     const bool faces_due = faces::due();  // world face batches draw at each frame (kiln.render v7)
+    // kiln.render's scene surfaces: this frame's plan, the scene depth and their textures (their use marked in this frame,
+    // so before the external images' sampled state is read below)
+    faces::Frame ff;
+    ff.instance = capture.instance;
+    ff.physical = capture.physical;
+    ff.device = capture.device;
+    ff.gipa = capture.gipa;
+    ff.gdpa = capture.gdpa;
+    ff.pass = s->pass;
+    ff.extent = s->extent;
+    ff.output_mode = s->output_mode;
+    ff.serial = capture.serial;
+    ff.presents = capture.presents;
+    const bool surfaces = scene::due() && scene::plan(ff);
     if (empty) {
         // nothing visible this frame, but new or freed textures still go to the GPU, as RenderDrawData would do first:
         // an image is drawn only once uploaded (image_budget.h), so an image that is all a frame would draw (the main
@@ -818,7 +833,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         if (dd && dd->Textures)
             for (ImTextureData* tex : *dd->Textures)
                 if (tex->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(tex);
-        if (!captures && !faces_due) return false;
+        if (!captures && !faces_due && !surfaces) return false;
     }
     if (g_failed.load(std::memory_order_acquire)) return false;  // ImGui's backend failed building it (check_vk)
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: frame built (%d lists), recording", empty ? 0 : dd->CmdListsCount);
@@ -865,32 +880,25 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     const bool captured = captures && rtex::record(capture);
     // kiln.render's world faces: this frame's plan, their buffers, the depth copy's barrier (faces.cpp), before the pass
     bool faces_drawn = false, faces_read_depth = false;
+    ff.commands = cb;
     if (faces_due) {
-        faces::Frame ff;
-        ff.instance = capture.instance;
-        ff.physical = capture.physical;
-        ff.device = capture.device;
-        ff.gipa = capture.gipa;
-        ff.gdpa = capture.gdpa;
-        ff.commands = cb;
-        ff.pass = s->pass;
-        ff.extent = s->extent;
-        ff.output_mode = s->output_mode;
-        ff.serial = capture.serial;
-        ff.presents = capture.presents;
         faces_drawn = faces::prepare(ff);
         faces_read_depth = faces_drawn && faces::samples_depth();
     }
-    if (empty && !captured && !faces_drawn) {
+    // scene surfaces: their pipeline and barriers (scene_surface.cpp), before the pass
+    const bool surfaces_drawn = surfaces && scene::prepare(ff);
+    const bool surfaces_read_depth = surfaces_drawn && scene::samples_depth();
+    if (empty && !captured && !faces_drawn && !surfaces_drawn) {
         d.fn.vkEndCommandBuffer(cb);  // nothing to submit after all (budget, refusals): the fence stays signalled
         return false;
     }
-    if (!empty || faces_drawn) {
+    if (!empty || faces_drawn || surfaces_drawn) {
         VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         rp.renderPass = s->pass;
         rp.framebuffer = s->framebuffers[index];
         rp.renderArea.extent = s->extent;
         d.fn.vkCmdBeginRenderPass(cb, &rp, VK_SUBPASS_CONTENTS_INLINE);
+        if (surfaces_drawn) scene::record(cb, s->pass, s->extent);  // first: under world faces and every ImGui draw list
         if (faces_drawn) faces::record(cb, s->pass, s->extent);  // under every ImGui draw list (Kiln's windows on top)
         if (!empty) ImGui_ImplVulkan_RenderDrawData(dd, cb);
         d.fn.vkCmdEndRenderPass(cb);
@@ -904,7 +912,8 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     // output for the swapchain image, at the fragment stage too when an external image is sampled or world faces read
     // the scene depth's copy, and at TRANSFER when a render texture copies the picture
     std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                             (external || faces_read_depth ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VkPipelineStageFlags{0}) |
+                                             (external || faces_read_depth || surfaces_read_depth ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+                                                                                                   : VkPipelineStageFlags{0}) |
                                              (captured ? VK_PIPELINE_STAGE_TRANSFER_BIT : VkPipelineStageFlags{0}));
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = info->waitSemaphoreCount;
@@ -1272,6 +1281,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
                 }
                 rtex::device_gone(dev);  // render textures on it end; their images go now (the device is idle)
                 faces::device_gone(dev);  // world faces' GPU objects on it go now (their batches stay)
+                scene::device_gone(dev);  // scene surfaces' GPU objects on it go now (the surfaces stay)
                 notify_gone(dev, nullptr);
                 for (auto it = g_swaps.begin(); it != g_swaps.end();) {
                     if (it->second.device == dev) {
@@ -1705,6 +1715,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         if (!failed) {
             rtex::after_present();  // no polling or driver calls of the overlay after a failure
             faces::after_present();
+            scene::after_present();
         }
         // Kiln's frame cap: the frame is shown as soon as it is done, then the game waits for its next slot before it
         // starts the next one, as a limiter in the game would (one relaxed load while off). No lock is held here.
@@ -1744,6 +1755,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     if (!g_failed.load(std::memory_order_acquire)) {
         rtex::after_present();
         faces::after_present();
+        scene::after_present();
     }
     graphics_after_present();  // Kiln's frame cap after the present (g_mu was released by guarded_draw)
     fog_shader_after_present();

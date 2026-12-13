@@ -59,13 +59,14 @@ void world_source(bool feature, bool ok, const char* why);
 
 // ---- scene surfaces (scene_surface.cpp, the overlay's frame on the present thread) ----
 struct SurfaceSource {
-    VkImageView view = VK_NULL_HANDLE;  // Kiln's sampled view of the picture shown (SHADER_READ_ONLY_OPTIMAL)
+    uint64_t tex_id = 0;  // the overlay's sampled set of the picture shown (binding 0: combined image sampler, FRAGMENT;
+                          // SHADER_READ_ONLY_OPTIMAL, clamped linear sampler: ImGui's texture layout)
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR colorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     uint32_t width = 0, height = 0;
 };
-// A READY render texture's picture by its kiln.ui image handle, its use marked in this overlay frame (its images stay until
-// that frame completed). False: nothing to draw (not a render texture, not ready, no view).
-bool surface_source(KilnHandle image, SurfaceSource* out);
+// A READY render texture's picture by its handle (texture_create's), its use marked in this overlay frame (its images stay
+// until that frame completed). False: nothing to draw (not a render texture, not ready, no picture yet).
+bool surface_source(KilnHandle texture, SurfaceSource* out);
 
 }  // namespace kui::rtex

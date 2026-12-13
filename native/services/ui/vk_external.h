@@ -413,7 +413,7 @@ uint64_t external_generation();         // moves when textures were dropped (swa
 // on the game's device), 2 off for the session (why says why).
 uint32_t overlay_vk_state(char (*why)[160] = nullptr);
 VkDevice overlay_device();              // the device ImGui's Vulkan backend draws with (null before it started)
-// Called (outside the overlay's locks) after overlay_vk_state changed. Up to four listeners (kiln.preview, render
-// textures); setting one twice keeps one.
+// Called (outside the overlay's locks) after overlay_vk_state changed. Up to eight listeners (kiln.preview, render
+// textures, world faces, scene surfaces); setting one twice keeps one.
 void set_overlay_listener(void (*fn)());
 }  // namespace kui::vk

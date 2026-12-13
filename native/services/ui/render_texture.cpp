@@ -1081,10 +1081,10 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
 
 // ---- scene surfaces ----
 
-bool surface_source(KilnHandle image, SurfaceSource* out) {
+bool surface_source(KilnHandle texture, SurfaceSource* out) {
     if (!out) return false;
     std::lock_guard lk(g_rt_mu);
-    krtex::Texture* t = g_core.by_image(image);
+    krtex::Texture* t = g_core.find(texture);
     if (!t || t->state != KILN_RENDER_TEXTURE_READY || !t->gpu) return false;
     auto* g = static_cast<Gpu*>(t->gpu);
     uint64_t ext = 0;
@@ -1100,7 +1100,7 @@ bool surface_source(KilnHandle image, SurfaceSource* out) {
     }
     uint64_t tex_id = 0;
     if (!ext || !view || !kui::vk::external_sample(ext, &tex_id)) return false;  // marks this overlay frame's use
-    out->view = view;
+    out->tex_id = tex_id;
     out->format = g->format;
     out->colorspace = g->colorspace;
     out->width = g->width;

@@ -517,6 +517,86 @@ typedef struct KilnRenderGpuFrames {
     char detail[128];          /* why, in words, NUL-terminated; "" when available */
 } KilnRenderGpuFrames;         /* 168 bytes */
 
+/* ---- scene surfaces (0.2.0-dev.33; render.surface_pass, render.surface_depth) ----
+ * A render texture's picture on a flat four-cornered surface in the world, drawn by Kiln's overlay under its other drawing
+ * and, by depth_mode, tested against the scene depth world faces read (ui.world_faces.depth): a part behind terrain, a
+ * wall or a character is not drawn. The surface is center +/- right * width/2 +/- up * height/2; the texture's top left
+ * is at center - right * width/2 + up * height/2. Texture coordinates: q * uv.xy + uv.zw, q 0..1 from that corner
+ * (clamped to the texture's edge outside 0..1). A surface's placement and pass never change: surface_create again with
+ * `replaces` (the old one ends in the same step, no frame shows both or neither). Captures never include the overlay's
+ * drawing, so a surface showing a capture cannot feed back into it. Threads: any. */
+/* KilnRenderSurface.flags */
+enum {
+    KILN_RENDER_SURFACE_HIDDEN = 1u, /* kept but not drawn */
+};
+/* KilnRenderSurfaceInfo.state */
+enum {
+    KILN_RENDER_SURFACE_LIVE = 0,        /* drawn at each overlay frame (why_not says what the last one did) */
+    KILN_RENDER_SURFACE_ENDED = 1,       /* terminal: released, replaced, its owner retired, the world changed */
+    KILN_RENDER_SURFACE_UNAVAILABLE = 3, /* no scene surfaces here (a server, the overlay off): detail says why */
+};
+/* KilnRenderSurfaceInfo.reason */
+enum {
+    KILN_RENDER_SURFACE_OK = 0,
+    KILN_RENDER_SURFACE_NO_BACKEND = 1,  /* a dedicated server or a process without Kiln's overlay */
+    KILN_RENDER_SURFACE_OVERLAY_OFF = 2, /* Kiln's overlay does not draw with Vulkan in this session */
+    KILN_RENDER_SURFACE_RELEASED = 3,    /* ENDED: surface_release or surface_clear */
+    KILN_RENDER_SURFACE_OWNER = 4,       /* ENDED: the owner retired (its mod unloaded) */
+    KILN_RENDER_SURFACE_WORLD = 5,       /* ENDED: the client world it was made in stopped, or another started */
+    KILN_RENDER_SURFACE_REPLACED = 6,    /* ENDED: a surface_create with `replaces` took its place */
+};
+/* KilnRenderSurfaceInfo.why_not: what the last overlay frame did with it */
+enum {
+    KILN_RENDER_SURFACE_SHOWN = 0,         /* drawn */
+    KILN_RENDER_SURFACE_SHOWN_WAITING = 1, /* no overlay frame since it was made */
+    KILN_RENDER_SURFACE_SHOWN_HIDDEN = 2,  /* the HIDDEN flag */
+    KILN_RENDER_SURFACE_SHOWN_NO_TEXTURE = 3, /* its render texture has no picture (not READY, ended, unknown) */
+    KILN_RENDER_SURFACE_SHOWN_OUT_OF_VIEW = 4, /* behind the camera, or a projection that is not finite */
+    KILN_RENDER_SURFACE_SHOWN_NO_DEPTH = 5,   /* TESTED and the frame had no scene depth: omitted */
+    KILN_RENDER_SURFACE_SHOWN_NO_CAMERA = 6,  /* no camera this frame (feature render.camera, a menu) */
+    KILN_RENDER_SURFACE_SHOWN_ENDED = 7,      /* not live */
+    KILN_RENDER_SURFACE_SHOWN_GPU = 8,        /* the surfaces' pipeline could not be made on this device */
+};
+
+typedef struct KilnRenderSurface {
+    uint32_t size;          /* sizeof(KilnRenderSurface) */
+    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN */
+    double center[3];       /* world metres (finite, within 1e9 m) */
+    float right[3];         /* the texture's +x direction in the world (normalized by Kiln; not 0, not parallel to up) */
+    float up[3];            /* the texture's -y direction (its top) in the world (normalized by Kiln) */
+    float width, height;    /* metres, > 0 and <= 65,536 */
+    KilnHandle texture;     /* a render texture (texture_create's handle) */
+    float tint[4];          /* RGBA multiplier of each texel, 0..1 (1, 1, 1, 1: as captured) */
+    float uv[4];            /* texture coordinates: scale x, y and offset x, y (finite) */
+    uint32_t depth_mode;    /* KILN_RENDER_DEPTH_* (as world faces): TESTED is omitted in a frame without depth */
+    float depth_bias;       /* 0..1000 m a part may lie behind the scene and still count as in front */
+    float depth_bias_rel;   /* 0..1: plus this share of its distance */
+    int32_t priority;       /* drawn in order of priority (higher later: on top), then of creation */
+    KilnHandle replaces;    /* 0, or a live surface of the same owner that ends as this one starts (REPLACED) */
+} KilnRenderSurface;        /* 128 bytes */
+
+typedef struct KilnRenderSurfaceInfo {
+    uint32_t size;          /* set to sizeof(KilnRenderSurfaceInfo) before calling */
+    uint32_t state;         /* KILN_RENDER_SURFACE_LIVE .. _UNAVAILABLE */
+    uint32_t reason;        /* KILN_RENDER_SURFACE_* reason (0 while live) */
+    uint32_t why_not;       /* KILN_RENDER_SURFACE_SHOWN_* */
+    uint32_t tested;        /* 1: the last frame tested it against the scene depth */
+    uint32_t reserved;
+    uint64_t frame;         /* the overlay frame (kiln.ui present count) that last drew it; 0: none yet */
+    char detail[128];       /* why, in words, NUL-terminated; "" when nothing is wrong */
+} KilnRenderSurfaceInfo;    /* 160 bytes */
+
+typedef struct KilnRenderSurfaceStatus {
+    uint32_t size;          /* set to sizeof(KilnRenderSurfaceStatus) before calling */
+    uint32_t available;     /* 1: surfaces draw here (a game client with Kiln's overlay drawing with Vulkan) */
+    uint32_t live;          /* live surfaces, all owners */
+    uint32_t drawn;         /* surfaces drawn in the last overlay frame */
+    uint32_t depth;         /* 1: the last overlay frame had the scene depth */
+    uint32_t reserved;
+    uint64_t frames;        /* overlay frames that drew surfaces */
+    char detail[128];       /* why surfaces (or their depth) are off; "" when nothing is */
+} KilnRenderSurfaceStatus;  /* 160 bytes */
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -643,6 +723,21 @@ typedef struct KilnRenderApi {
      * gpu_frames: the GPU frame clock (KilnRenderGpuFrames above). KILN_OK with available 1 or 0 (detail says why);
      *   KILN_ERR_INVALID_ARGUMENT: out NULL or out->size short. Any thread. */
     KilnResult(KILN_CALL* gpu_frames)(KilnRenderGpuFrames* out);
+    /* ---- scene surfaces (0.2.0-dev.33, appended without a version bump: check header.size >= offsetof(KilnRenderApi,
+     * surface_status) + sizeof(void*) and the members non-NULL) ----
+     * surface_create: a surface (KilnRenderSurface above). KILN_OK with a handle also where there are no surfaces here:
+     *   surface_info says UNAVAILABLE and why (owner 0: Kiln's own). With `replaces`, that surface ends (REPLACED) in the
+     *   same step. KILN_ERR_INVALID_ARGUMENT: out or surface NULL, a short record, an unknown flag or depth mode, a value
+     *   out of its range, right or up zero or parallel, texture 0. KILN_ERR_NOT_FOUND: `replaces` is no live surface of
+     *   the owner. KILN_ERR_REVOKED: the owner is retiring.
+     * surface_info: KILN_ERR_NOT_FOUND for an unknown handle; KILN_ERR_INVALID_ARGUMENT for a short record.
+     * surface_release: ends one (idempotent). surface_clear: ends every surface of the owner and forgets them all.
+     * surface_status: counts and why surfaces or their depth are off; KILN_ERR_INVALID_ARGUMENT for a short record. */
+    KilnResult(KILN_CALL* surface_create)(KilnOwner owner, const KilnRenderSurface* surface, KilnHandle* out);
+    KilnResult(KILN_CALL* surface_info)(KilnHandle surface, KilnRenderSurfaceInfo* out);
+    KilnResult(KILN_CALL* surface_release)(KilnHandle surface);
+    KilnResult(KILN_CALL* surface_clear)(KilnOwner owner);
+    KilnResult(KILN_CALL* surface_status)(KilnRenderSurfaceStatus* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -662,8 +757,15 @@ static_assert(offsetof(KilnRenderApi, image_quad) == 176, "v6 image_quad and ren
 static_assert(offsetof(KilnRenderApi, texture_status) == 240, "kiln.render v6 ends at 248 bytes");
 static_assert(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296,
               "kiln.render v7 world faces are appended at 248 (v7 ends at 304 bytes)");
-static_assert(offsetof(KilnRenderApi, gpu_frames) == 304 && sizeof(KilnRenderApi) == 312,
-              "kiln.render v8's GPU frame clock is appended at 304 (312 bytes)");
+static_assert(offsetof(KilnRenderApi, gpu_frames) == 304, "kiln.render v8's GPU frame clock is appended at 304 (312 bytes)");
+static_assert(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344 &&
+              sizeof(KilnRenderApi) == 352, "scene surfaces (0.2.0-dev.33) are appended at 312 (352 bytes)");
+static_assert(offsetof(KilnRenderSurface, center) == 8 && offsetof(KilnRenderSurface, texture) == 64 &&
+              offsetof(KilnRenderSurface, depth_mode) == 104 && offsetof(KilnRenderSurface, replaces) == 120 &&
+              sizeof(KilnRenderSurface) == 128, "KilnRenderSurface is 128 bytes");
+static_assert(offsetof(KilnRenderSurfaceInfo, frame) == 24 && sizeof(KilnRenderSurfaceInfo) == 160, "KilnRenderSurfaceInfo is 160 bytes");
+static_assert(offsetof(KilnRenderSurfaceStatus, frames) == 24 && sizeof(KilnRenderSurfaceStatus) == 160,
+              "KilnRenderSurfaceStatus is 160 bytes");
 static_assert(offsetof(KilnRenderGpuFrames, next) == 8 && offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 &&
               offsetof(KilnRenderGpuFrames, detail) == 40 && sizeof(KilnRenderGpuFrames) == 168,
               "KilnRenderGpuFrames is 168 bytes");
