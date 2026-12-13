@@ -19,8 +19,14 @@ internal static class NpcBodyRig
         if (modelSkeleton != graph.Skeleton)
             throw new BlockError(ctx.Block, "body.model", $"the model is cooked on skeleton {modelSkeleton} and the graph on {graph.Skeleton}: the client would draw it unposed. Cook both from the same skeleton");
         foreach (var (slot, joint) in body.Slots ?? new Dictionary<Slot, string>())
-            if (!graph.Slots.ContainsKey(slot.ToString()))
+        {
+            var name = slot.ToString();
+            if (!graph.Slots.TryGetValue(name, out var index))
                 throw new BlockError(ctx.Block, $"body.slots[{slot}]", $"the cooked graph {graph.Name} has no slot {slot} (joint {joint}): cook again");
+            if (index is < 0 or >= 255 || (graph.JointCount > 0 && index >= graph.JointCount) ||
+                (graph.SlotJoints != null && graph.SlotJoints.TryGetValue(name, out var cooked) && cooked != joint))
+                throw new BlockError(ctx.Block, $"body.slots[{slot}]", $"the cooked graph {graph.Name} has an invalid joint for {slot} ({joint}), cook again");
+        }
     }
 
     internal static void Geometry(BlockContext ctx, BodyBlock body, JsonNode? box = null)

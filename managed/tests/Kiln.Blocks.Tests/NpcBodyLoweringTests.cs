@@ -130,6 +130,36 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData(true, "missing")]
+    [InlineData(false, "missing")]
+    [InlineData(true, "negative")]
+    [InlineData(false, "negative")]
+    [InlineData(true, "overflow")]
+    [InlineData(false, "overflow")]
+    [InlineData(true, "joint")]
+    [InlineData(false, "joint")]
+    public void Required_slots_must_match_the_cooked_graph_even_without_renderer_output(bool client, string fault)
+    {
+        using var fixture = new CookedBody { Client = client };
+        var graph = fixture.Vector["graph"]!;
+        graph["jointCount"] = 3;
+        switch (fault)
+        {
+            case "missing": graph["slots"]!.AsObject().Remove("HandR"); break;
+            case "negative": graph["slots"]!["HandR"] = -1; break;
+            case "overflow": graph["slots"]!["HandR"] = 3; break;
+            case "joint": graph["slotJoints"] = JsonNode.Parse("""{"HandR":"head"}"""); break;
+        }
+        fixture.Write();
+        if (!client)
+        {
+            File.Delete(fixture.PathOf("model"));
+            File.WriteAllText(fixture.PathOf("manifest"), Manifest().ToJsonString());
+        }
+        Assert.Equal("body.slots[HandR]", Assert.Throws<BlockError>(() => fixture.Lower()).Field);
+    }
+
+    [Theory]
     [InlineData(true, true)]    // a game client always has the sidecar its renderer cooked
     [InlineData(false, false)]  // a server row that is not renderer-skipped: the sidecar is missing, not skipped
     public void Without_the_sidecar_a_client_or_an_unskipped_row_still_says_not_cooked(bool client, bool skipped)
@@ -228,6 +258,8 @@ public sealed class NpcBodyLoweringTests
 
     [Theory]
     [InlineData("slot")]
+    [InlineData("slotJoints")]
+    [InlineData("jointCount")]
     [InlineData("id")]
     [InlineData("guid")]
     [InlineData("states")]
@@ -236,6 +268,7 @@ public sealed class NpcBodyLoweringTests
         using var fixture = new CookedBody();
         var graph = fixture.Vector["graph"]!;
         if (badField == "slot") graph["slots"]!["HandR"] = null;
+        else if (badField == "jointCount") graph["jointCount"] = 256;
         else if (badField == "id") graph["states"]!["Idle"]!["id"] = "zz1490bed7";
         else graph[badField] = 42;
         fixture.Write();

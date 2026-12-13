@@ -380,9 +380,23 @@ internal static class NpcCompiler
             if (value is not JsonValue index || !index.TryGetValue<int>(out var slot)) throw Invalid($"slot {key}");
             slots[key] = slot;
         }
-        var slotJoints = (j["slotJoints"] as JsonObject)?.Where(x => x.Value is JsonValue v && v.TryGetValue<string>(out _))
-            .ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
-        var jointCount = j["jointCount"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
+        // Older cooks omit the joint metadata. If present it must describe a real skeleton.
+        Dictionary<string, string>? slotJoints = null;
+        if (j.AsObject().TryGetPropertyValue("slotJoints", out var names))
+        {
+            if (names is not JsonObject joints) throw Invalid("slotJoints");
+            slotJoints = new(StringComparer.Ordinal);
+            foreach (var (key, value) in joints)
+            {
+                var joint = Text(value);
+                if (string.IsNullOrWhiteSpace(joint)) throw Invalid($"joint for {key}");
+                slotJoints[key] = joint;
+            }
+        }
+        var jointCount = 0;
+        if (j.AsObject().TryGetPropertyValue("jointCount", out var size) &&
+            (size is not JsonValue count || !count.TryGetValue(out jointCount) || jointCount is < 1 or > 255))
+            throw Invalid("jointCount");
         return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
     }
 
@@ -1016,6 +1030,7 @@ internal static class NpcCompiler
             // A dedicated server's cook makes no renderer output (no <stem>.model.json): its model GUID is in the body manifest, and
             // the bounds are the client's to check (a game client always has the sidecar its cook made)
             Guid model, skeleton;
+            JsonNode? box = null;
             if (ServerModel(ctx, mod, ModelName(body.Block.Model!)) is { } serverModel)
             {
                 model = serverModel;
@@ -1023,11 +1038,11 @@ internal static class NpcCompiler
             }
             else
             {
-                (model, skeleton, var box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block);
-                NpcBodyRig.Cooked(ctx, body.Block, graph, skeleton);
+                (model, skeleton, box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block);
                 if (box == null) throw new BlockError(ctx.Block, "body.size", "the cooked model has no bounds; cook again");
-                NpcBodyRig.Geometry(ctx, body.Block, box);
             }
+            NpcBodyRig.Cooked(ctx, body.Block, graph, skeleton);
+            if (box != null) NpcBodyRig.Geometry(ctx, body.Block, box);
             ownBody = new JsonObject
             {
                 ["model"] = model.ToString(), ["graph"] = graph.Guid.ToString(), ["skeleton"] = skeleton.ToString(),
