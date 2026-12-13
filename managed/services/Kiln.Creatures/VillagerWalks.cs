@@ -368,31 +368,7 @@ internal sealed class VillagerWalks
         walk.Incarnation = IncarnationOf(e);
         if (walk.Incarnation == 0)
             return Done(walk, VillagerWalkState.Unavailable, at, "the server cannot identify this villager's incarnation");
-        if (FightOf(e) is { } f)
-        {
-            if (!ReferenceEquals(f.Owner, walk.Mod))
-                return Done(walk, VillagerWalkState.Busy, at, "another mod owns his combat order");
-            if (f.Order is VillagerFightOrder.Escort or VillagerFightOrder.Attack)
-                return Done(walk, VillagerWalkState.Busy, at, $"his {f.Order.GetType().Name} order steers him");
-            walk.Order = f.Order;
-            walk.OrderGeneration = f.Generation;
-            switch (f.Mode)
-            {
-                case VillagerCombatMode.Downed:
-                    return Done(walk, VillagerWalkState.Busy, at, "he is downed");
-                case VillagerCombatMode.Fighting:
-                    if (!Can(Villagers.WalkFightingCapability))
-                        return Done(walk, VillagerWalkState.Unavailable, at, $"{Villagers.WalkFightingCapability} is off: {Why(Villagers.WalkFightingCapability)}");
-                    if (!f.Target.IsNone) return Done(walk, VillagerWalkState.Busy, at, "he is fighting");
-                    if (!f.Ready || !CanSteer(walk))
-                        return Done(walk, VillagerWalkState.Busy, at, "his worker or enemy brain is not ready to walk");
-                    walk.Fighter = true;
-                    break;
-            }
-        }
-        if (!CanPause(e, walk.Mod))
-            return Done(walk, VillagerWalkState.Busy, at, "his current order cannot be suspended");
-        if (!walk.Fighter && BusyWith(StateOf(e)) is { } busy) return Done(walk, VillagerWalkState.Busy, at, busy);
+        if (CheckDriver(walk, starting: true) is { } no) return Done(walk, no.State, at, no.Why);
         if (!(at.DistanceTo(point) <= Queries.MaxPathDistance))
             return Done(walk, VillagerWalkState.Unreachable, at,
                 $"{at.DistanceTo(point):F0} m away: one path query covers {Queries.MaxPathDistance:F0} m (walks in legs are not built)");
@@ -471,52 +447,7 @@ internal sealed class VillagerWalks
             if (w.Settled) continue;
             try
             {
-                var e = w.Villager.Entity;
-                if (w.CancelRequested || Retired(w.Mod))
-                {
-                    End(w, VillagerWalkState.Canceled, "cancelled");
-                    continue;
-                }
-                if (w.Session != Session() || !ServerLive())
-                {
-                    End(w, VillagerWalkState.Interrupted, "the server world changed", stop: false);
-                    continue;
-                }
-                if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
-                {
-                    End(w, VillagerWalkState.Gone, "he left the world", stop: false);
-                    continue;
-                }
-                if (now < w.NextMs) continue;
-                w.NextMs = now + PumpMs;
-                if (Look(w, at, now) is { } end)
-                {
-                    End(w, end.State, end.Why, end.Stop);
-                    continue;
-                }
-                if (Arrived(w, at))
-                {
-                    // On a large acceptance radius the worker can still have most of a GoTo left.
-                    End(w, VillagerWalkState.Arrived, null, stop: at.DistanceTo(w.Target) > Villagers.HoldRadius);
-                    continue;
-                }
-                if (w.State == VillagerWalkState.PathPending)
-                {
-                    if (w.Path is { IsCompleted: false })
-                    {
-                        if (now - w.PathSinceMs >= PathWaitMs)
-                        {
-                            // Cancellation can run other code. Revalidate the whole lease on
-                            // the next step before making a movement decision.
-                            w.State = VillagerWalkState.Walking;
-                            DropPath(w);
-                        }
-                        continue;
-                    }
-                    if (PathAnswer(w) is { } no) End(w, no.State, no.Why, stop: false);
-                }
-                if (w.Settled) continue;
-                if (Drive(w, at, now) is { } stall) End(w, VillagerWalkState.Stalled, stall);
+                if (Step(w, now) is { } end) End(w, end.State, end.Why, end.Stop);
             }
             catch (Exception ex) when (VillagerFights.Refusal(ex))
             {
@@ -525,42 +456,82 @@ internal sealed class VillagerWalks
         }
     }
 
-    // What else happened to him since the last look: an end, or null to go on.
-    private (VillagerWalkState State, string Why, bool Stop)? Look(VillagerWalk w, WorldPosition at, long now)
+    // One decision per step. Only the pump commits the resulting terminal state.
+    private readonly record struct Exit(VillagerWalkState State, string? Why, bool Stop = false);
+
+    private Exit? Step(VillagerWalk w, long now)
     {
         var e = w.Villager.Entity;
-        if (!Can(Villagers.WalkCapability) || (w.Fighter && !Can(Villagers.WalkFightingCapability)))
-            return (VillagerWalkState.Unavailable, "the walk driver is no longer available", true);
-        var f = FightOf(e);
-        if (w.Fighter)
-        {
-            if (f is not { } live) return (VillagerWalkState.Superseded, "his fight order ended", false);
-            if (!SameOrder(w, live)) return (VillagerWalkState.Superseded, "a new fight order", false);
-            if (live.Mode == VillagerCombatMode.Downed) return (VillagerWalkState.Interrupted, "he was downed", false);
-            if (live.Mode != VillagerCombatMode.Fighting) return (VillagerWalkState.Interrupted, "his Watch calmed down", false);
-            if (!live.Target.IsNone) return (VillagerWalkState.Interrupted, "a fight", false);
-            if (!live.Ready || !CanSteer(w)) return (VillagerWalkState.Interrupted, "the enemy brain is no longer free to walk", false);
-        }
-        else if (f is { } live)
-        {
-            if (w.Order is null || !SameOrder(w, live)) return (VillagerWalkState.Superseded, "a fight order", false);
-            if (live.Mode != VillagerCombatMode.Civilian) return (VillagerWalkState.Interrupted, "his Watch was alarmed", false);
-        }
-        else if (w.Order is not null) return (VillagerWalkState.Superseded, "his Watch order ended", false);
-        if (!w.Fighter && !HeldForWalk(e))
-            return (VillagerWalkState.Unavailable, "his home and worker could no longer be held", true);
-        if (!CanPause(e, w.Mod))
-            return (VillagerWalkState.Interrupted, "his current order or its target changed", true);
-        if (!w.Fighter && BusyWith(StateOf(e)) is { } task)
-            return (VillagerWalkState.Interrupted, task, false);
+        if (w.Session != Session() || !ServerLive())
+            return new(VillagerWalkState.Interrupted, "the server world changed");
+        if (w.CancelRequested || Retired(w.Mod)) return new(VillagerWalkState.Canceled, "cancelled", true);
+        if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
+            return new(VillagerWalkState.Gone, "he left the world");
+        if (now < w.NextMs) return null;
+        w.NextMs = now + PumpMs;
+        if (!Can(Villagers.WalkCapability)) return new(VillagerWalkState.Unavailable, "the walk driver is no longer available", true);
+        if (CheckDriver(w, starting: false) is { } end) return end;
         var teleports = TeleportsOf(e);
         var jumped = w.LastAt is { } last && now - w.LastAtMs <= JumpMs && last.DistanceTo(at) > JumpMetres;
         if ((teleports is { } t && w.Teleports is { } seen && t != seen) || jumped)
-            return (VillagerWalkState.Interrupted, "a teleport moved him", false);
+            return new(VillagerWalkState.Interrupted, "a teleport moved him");
         w.Teleports = teleports;
         w.LastAt = at;
         w.LastAtMs = now;
-        return null;
+        if (Arrived(w, at))
+            return new(VillagerWalkState.Arrived, null, at.DistanceTo(w.Target) > Villagers.HoldRadius);
+        if (w.State == VillagerWalkState.PathPending)
+        {
+            if (w.Path is { IsCompleted: false })
+            {
+                if (now - w.PathSinceMs >= PathWaitMs)
+                {
+                    // Cancellation can run other code. Revalidate before any steering.
+                    w.State = VillagerWalkState.Walking;
+                    DropPath(w);
+                }
+                return null;
+            }
+            if (PathAnswer(w) is { } no) return new(no.State, no.Why);
+        }
+        return Drive(w, at, now);
+    }
+
+    // Admission and every drive use the same ownership, order, task and brain rules.
+    // Only admission binds an order. An accepted walk never changes drivers.
+    private Exit? CheckDriver(VillagerWalk w, bool starting)
+    {
+        var e = w.Villager.Entity;
+        var fight = FightOf(e);
+        var busy = starting ? VillagerWalkState.Busy : VillagerWalkState.Interrupted;
+        if (!starting && (fight is { } current ? !SameOrder(w, current) : w.Order != null))
+            return new(VillagerWalkState.Superseded, "his combat order changed");
+        if (fight is { } f)
+        {
+            if (!ReferenceEquals(f.Owner, w.Mod)) return new(busy, "another mod owns his combat order");
+            if (f.Order is VillagerFightOrder.Escort or VillagerFightOrder.Attack)
+                return new(busy, $"his {f.Order.GetType().Name} order steers him");
+            if (f.Mode == VillagerCombatMode.Downed) return new(busy, "he is downed");
+            if (starting)
+            {
+                w.Order = f.Order;
+                w.OrderGeneration = f.Generation;
+                w.Fighter = f.Mode == VillagerCombatMode.Fighting;
+            }
+            else if (w.Fighter != (f.Mode == VillagerCombatMode.Fighting))
+                return new(busy, "his Watch changed mode");
+            if (w.Fighter)
+            {
+                if (!Can(Villagers.WalkFightingCapability))
+                    return new(VillagerWalkState.Unavailable, $"{Villagers.WalkFightingCapability} is off: {Why(Villagers.WalkFightingCapability)}");
+                if (!f.Target.IsNone) return new(busy, "he is fighting");
+                if (!f.Ready || !CanSteer(w)) return new(busy, "his worker, enemy brain or home zone is not ready to walk");
+            }
+        }
+        if (!CanPause(e, w.Mod)) return new(busy, "his current order or target cannot be suspended", true);
+        if (w.Fighter) return null;
+        if (!starting && !HeldForWalk(e)) return new(VillagerWalkState.Unavailable, "his home and worker could no longer be held", true);
+        return BusyWith(StateOf(e)) is { } task ? new(busy, task) : null;
     }
 
     private void AskPath(VillagerWalk w, WorldPosition from, long now)
@@ -623,8 +594,7 @@ internal sealed class VillagerWalks
         }
     }
 
-    // One drive look; a reason when he made no headway StallLimit times.
-    private string? Drive(VillagerWalk w, WorldPosition at, long now)
+    private Exit? Drive(VillagerWalk w, WorldPosition at, long now)
     {
         var e = w.Villager.Entity;
         if (w.Fighter)
@@ -632,23 +602,16 @@ internal sealed class VillagerWalks
             if (now < w.NextReturnMs) return null;
             var away = at.DistanceTo(w.Target);
             w.Stalls = w.LastAway >= 0 && w.LastAway - away < ProgressMetres ? w.Stalls + 1 : 0;
-            if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({away:F1} m away)";
+            if (w.Stalls >= StallLimit) return new(VillagerWalkState.Stalled, $"no headway in {StallLimit} walks ({away:F1} m away)");
             w.LastAway = away;
-            if (!FighterWalk(w))
-            {
-                End(w, VillagerWalkState.Unavailable, "the enemy brain refused the walk");
-                return null;
-            }
+            if (!FighterWalk(w)) return new(VillagerWalkState.Unavailable, "the enemy brain refused the walk");
             w.Sent = true;
             w.NextReturnMs = now + FighterRetryMs;
             return null;
         }
-        if (!Reach(w, at))
-        {
-            End(w, VillagerWalkState.Unavailable, "his walking range could not be held");
-            return null;
-        }
+        if (!Reach(w, at)) return new(VillagerWalkState.Unavailable, "his walking range could not be held", true);
         var state = StateOf(e);
+        if (BusyWith(state) is { } task) return new(VillagerWalkState.Interrupted, task);
         if (w.TryFrom is { } from && now - w.TryMs >= StallMs)
         {
             // A worker can stay in Roam while blocked. Sample progress without restarting an active path.
@@ -656,7 +619,7 @@ internal sealed class VillagerWalks
             w.TryFrom = at;
             w.TryMs = now;
         }
-        if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({at.DistanceTo(w.Target):F1} m away)";
+        if (w.Stalls >= StallLimit) return new(VillagerWalkState.Stalled, $"no headway in {StallLimit} walks ({at.DistanceTo(w.Target):F1} m away)", true);
         // the first GoTo goes at once (a roam of his own is not the walk); later ones while he is not walking any more
         if (w.Sent && (now < w.ResendAtMs || state == VillagerState.Roam)) return null;
         SendGoTo(w, w.Target);

@@ -1444,4 +1444,15 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Gone, Result(w).State);
         Assert.Empty(s.GoTos);
     }
+
+    [Fact]
+    public void A_second_worker_read_that_observes_a_task_never_issues_movement()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.W.Widen = (_, _) => { s.State = VillagerState.Eating; return true; };
+        s.Step();
+        Assert.Empty(s.GoTos);
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+    }
 }
