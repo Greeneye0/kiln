@@ -3655,7 +3655,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                        !g_tap_subs.unloading.load(std::memory_order_acquire);
             },
             []() -> bool {
-                sync_mid_hooks(false, true);
+                // A listener removal can be between dropping the taps and publishing its flags.
+                // Serialize admission with that decision before promising protection to a rider.
+                sync_mid_hooks(false, false);
                 return table.ready() && g_tap_subs.fall_armed.load(std::memory_order_acquire) &&
                        g_tap_subs.fall_store_armed.load(std::memory_order_acquire);
             }};
