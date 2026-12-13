@@ -124,7 +124,10 @@ public:
         ov.hEvent = wev_;
         ResetEvent(wev_);
         DWORD done = 0;
-        if (WriteFile(h_, p, static_cast<DWORD>(n), nullptr, &ov)) return GetOverlappedResult(h_, &ov, &done, TRUE) ? 0 : GetLastError();
+        if (WriteFile(h_, p, static_cast<DWORD>(n), nullptr, &ov)) {
+            if (!GetOverlappedResult(h_, &ov, &done, TRUE)) return GetLastError();
+            return done == n ? 0 : ERROR_WRITE_FAULT;
+        }
         DWORD e = GetLastError();
         if (e != ERROR_IO_PENDING) return e;
         if (WaitForSingleObject(wev_, kWriteWaitMs) != WAIT_OBJECT_0) {
@@ -132,7 +135,8 @@ public:
             GetOverlappedResult(h_, &ov, &done, TRUE);
             return ERROR_TIMEOUT;
         }
-        return GetOverlappedResult(h_, &ov, &done, FALSE) ? 0 : GetLastError();
+        if (!GetOverlappedResult(h_, &ov, &done, FALSE)) return GetLastError();
+        return done == n ? 0 : ERROR_WRITE_FAULT;
     }
     void stop() override {
         if (!thread_) return;

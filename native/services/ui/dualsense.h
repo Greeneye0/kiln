@@ -393,6 +393,7 @@ public:
     // One look at the devices: XInput's connected slots (bit c), Steam Input's presence, now.
     void rescan(uint32_t xinput, bool steam, uint64_t now) {
         std::vector<Device> devs = t_->enumerate();
+        std::unique_lock output(output_);  // finish a previously routed write before retiring its slot
         std::vector<std::shared_ptr<Port>> close;
         std::vector<std::pair<Device, uint64_t>> open;
         std::vector<int> changed;
@@ -427,6 +428,8 @@ public:
                     it = ports_.erase(it);
                 } else {
                     if (c != it->slot && it->running) zero_.push_back(it->port), it->running = false;
+                    if (it->retry_stop && c == it->slot) zero_.push_back(it->port);
+                    it->retry_stop = false;
                     it->slot = c;
                     ++it;
                 }
@@ -441,6 +444,7 @@ public:
             }
         }
         flush_zero();
+        output.unlock();  // never join a reader that could be waiting to report failure under output_
         for (auto& p : close) p->stop();
         for (auto& [d, token] : open) {
             uint32_t err = 0;
@@ -486,11 +490,13 @@ public:
     // The reader of `token` ended with an error (unplugged, a failed read): the slot is Disconnected, what it held is let
     // go, and the device is not opened again before kRetryMs. Its port is stopped at the next rescan.
     void on_failed(uint64_t token, uint32_t err, uint64_t now) {
+        std::unique_lock output(output_);
         int c = -1;
         {
             std::lock_guard lk(mu_);
             PortRec* p = port_by_token(token);
             if (!p || p->failed) return;
+            if (p->running) zero_.push_back(p->port);  // a failed read need not mean the motors are gone
             p->failed = true;
             last_error_ = err;
             failed_at_[p->path] = now;
@@ -498,12 +504,15 @@ public:
             if (c >= 0) feed_.forget(c, now);
             slots_.failed(p->path);
         }
+        flush_zero();
+        output.unlock();
         if (c >= 0 && on_slot_changed) on_slot_changed(c);
     }
 
     // Sets slot c's motors when a DualSense is Ready there: true (and *result: 0 or the write's error) when it was routed
     // here, false when slot c is not a DualSense's (the caller uses XInput).
     bool rumble(int c, float low, float high, uint32_t* result) {
+        std::lock_guard output(output_);
         std::shared_ptr<Port> port;
         {
             std::lock_guard lk(mu_);
@@ -513,11 +522,21 @@ public:
                 *result = 1167;  // ERROR_DEVICE_NOT_CONNECTED: Ready, its port not open yet
                 return true;
             }
-            p->running = low > 0.f || high > 0.f;
+            if (low > 0.f || high > 0.f) p->running = true;
+            p->retry_stop = false;
             port = p->port;
         }
         const auto r = usb_rumble(motor_byte(low), motor_byte(high));
         *result = port->write(r.data(), r.size());
+        if (!r[3] && !r[4]) {
+            // A transient error on the final zero has no later mixer change to retry it.
+            if (*result) *result = port->write(r.data(), r.size());
+            std::lock_guard lk(mu_);
+            if (auto* p = port_of(slots_.path(c))) {
+                p->retry_stop = *result != 0;
+                if (!p->retry_stop) p->running = false;
+            }
+        }
         return true;
     }
 
@@ -568,6 +587,7 @@ public:
 
     // Every open device's motors to 0, then every port stopped (Kiln's exit).
     void shutdown() {
+        std::unique_lock output(output_);
         std::vector<std::shared_ptr<Port>> close;
         {
             std::lock_guard lk(mu_);
@@ -579,6 +599,7 @@ public:
             ports_.clear();
         }
         flush_zero();
+        output.unlock();
         for (auto& p : close) p->stop();
     }
 
@@ -604,6 +625,7 @@ private:
         bool failed = false;
         bool running = false;  // the last report set a motor above 0
         int slot = -1;         // the slot it had at the last rescan
+        bool retry_stop = false;
     };
     PortRec* port_of(const std::string& path) {
         for (auto& p : ports_)
@@ -622,10 +644,18 @@ private:
             z.swap(zero_);
         }
         const auto r = usb_rumble(0, 0);
-        for (auto& p : z) p->write(r.data(), r.size());
+        for (auto& p : z) {
+            const bool failed = p->write(r.data(), r.size()) && p->write(r.data(), r.size());
+            std::lock_guard lk(mu_);
+            for (auto& live : ports_) {
+                if (live.port != p) continue;
+                live.running = live.retry_stop = failed;
+            }
+        }
     }
 
     Transport* t_;
+    std::mutex output_;  // device writes and routing changes only, before mu_. No UI poll or mixer lock waits on it.
     mutable std::mutex mu_;
     Slots slots_;
     Feed feed_;

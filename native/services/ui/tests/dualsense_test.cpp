@@ -5,6 +5,7 @@
 // and X; no Y, no second contact), slot assignment (path order, XInput first, sticky, moves, Steam Input), the touch
 // feed's edges, merges, resets and gaps, hotplug, failed I/O and retry, remapping, two pads, focus, a world change,
 // shutdown and the crash stop. Built and run by tests/dualsense_test.sh (g++, sanitizers).
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -98,7 +99,9 @@ struct FakePort final : Port {
     uint32_t start() override { return start_result; }
     bool stopped = false;
     int stops = 0;
+    std::function<void()> before_write;
     uint32_t write(const uint8_t* p, size_t n) override {
+        if (before_write) before_write();
         writes.emplace_back(p, p + n);
         return write_result;
     }
@@ -359,6 +362,27 @@ int main() {
         CHECK(m.open_ports() == 0 && t.opened.size() == 1 && m.status(0) != Slot::Ready);
     }
 
+    // A motor command in flight cannot arrive after the zero at slot retirement.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("race")};
+        m.rescan(0, false, 1);
+        auto p = t.ports["race"];
+        std::latch writing(1), resume(1);
+        std::atomic<bool> first{true};
+        p->before_write = [&] { if (first.exchange(false)) { writing.count_down(); resume.wait(); } };
+        uint32_t result = 1;
+        std::thread send([&] { m.rumble(0, 1, 0, &result); });
+        writing.wait();
+        std::thread move([&] { m.rescan(1, false, 2); });
+        resume.count_down();
+        move.join();
+        send.join();
+        CHECK(result == 0 && p->writes.size() == 2 && is_zero_report(p->writes.back()));
+        m.shutdown();
+    }
+
     // ---- the manager over a fake transport ----
     {
         // no DualSense at all: an XInput controller coming and going is XInput's own business (input.cpp re-sends its
@@ -402,6 +426,9 @@ int main() {
         t.ports[ds1]->write_result = 31;  // a failed write is its answer
         CHECK(m.rumble(1, 0.f, 0.f, &res) && res == 31);
         t.ports[ds1]->write_result = 0;
+        const auto before_retry = t.ports[ds1]->writes.size();
+        m.rescan(0, false, 1001);
+        CHECK(t.ports[ds1]->writes.size() == before_retry + 1 && is_zero_report(t.ports[ds1]->writes.back()));
         CHECK(m.rumble(1, 0.2f, 0.f, &res) && res == 0);  // running again
         // reports: the feed (by token) and the active controller
         auto r = touch(true, true, 500);
@@ -486,7 +513,10 @@ int main() {
         CHECK(m.status(0) == Slot::Ready && t.opened.size() == 1);
         auto held = touch(true, false, 0);
         m.on_report(t.tokens[p], held.data(), held.size(), 1001);
+        uint32_t motor = 0;
+        CHECK(m.rumble(0, 1.f, 0.f, &motor));
         m.on_failed(t.tokens[p], 1167, 1002);
+        CHECK(is_zero_report(t.ports[p]->writes.back()));
         CHECK(m.status(0) == Slot::Disconnected && m.last_error() == 1167);
         Sample out[8];
         const size_t n = m.read(0, out, 8);
