@@ -32,6 +32,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
     private static bool _replicaChanged;
     private static long _trackSession = -1;
     private static readonly HashSet<uint> SentEntities = new();
+    // Includes swings awaiting their first CREATE, not just those already published.
+    private static readonly HashSet<uint> ViewedEntities = new();
 
     internal static bool TrackingViewer => Volatile.Read(ref _receiveTrack) != 0;
 
@@ -96,7 +98,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                     // A server-side tracking gap can leave a client holding a rate
                     // even if its own decoder did not lose the CREATE.
                     if (send && e.Kind == Gap && (SentEntities.Count != 0 || Ended.Count != 0)) _replicaChanged = true;
-                    Generations.Remove(peer);
+                    if (Generations.Remove(peer) && !send && ViewedEntities.Count > 0) _dirty = true;
                     continue;
                 }
                 if (e.Entity <= 1023) continue;
@@ -112,15 +114,19 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                             _replicaChanged = true;
                         continue;
                     }
+                    if (bodies.TryGetValue(e.Entity, out var existing) && existing == (e.Tick, incarnation)) continue;
                     bodies[e.Entity] = (e.Tick, incarnation);
+                    if (!send && ViewedEntities.Contains(e.Entity)) _dirty = true;
                     // A create can trail the Kiln handshake or arrive during a swing.
                     if (send && SentEntities.Contains(e.Entity)) _replicaChanged = true;
                 }
                 else if ((e.Kind is Destroyed or Left or Created) && Generations.TryGetValue(peer, out var known) &&
-                         known.Remove(e.Entity) && send && (SentEntities.Contains(e.Entity) || Ended.ContainsKey(e.Entity)))
-                    _replicaChanged = true;
+                         known.Remove(e.Entity))
+                {
+                    if (send && (SentEntities.Contains(e.Entity) || Ended.ContainsKey(e.Entity))) _replicaChanged = true;
+                    if (!send && ViewedEntities.Contains(e.Entity)) _dirty = true;
+                }
             }
-            if (!send && Kept.Count > 0 && !_ownView) _dirty = true;
         }
         if (!send) PushIfDirty();
     }

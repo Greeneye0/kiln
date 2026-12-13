@@ -856,6 +856,21 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void Unrelated_replica_churn_does_not_rewrite_an_unchanged_graph_generation()
+    {
+        _joined = true;
+        CreatureAttackSpeedRelay.Receive(Msg(77, 1, true, R(Wolf, Seq1, 1000, 2)));
+        Assert.Single(LastRemote);
+        var pushes = CreatureSpeedFake.Remote.Count;
+        Replica(Bat, 63);
+        Replica(Bat, 0, kind: 3);
+        Replica(Wolf, 42);
+        Assert.Equal(pushes, CreatureSpeedFake.Remote.Count);
+        Replica(Wolf, 52);
+        Assert.Empty(LastRemote);
+    }
+
+    [Fact]
     public void A_failed_idle_recovery_snapshot_is_retried()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2);

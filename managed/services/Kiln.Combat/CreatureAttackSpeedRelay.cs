@@ -380,6 +380,9 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 foreach (var key in Kept.OrderByDescending(kv => kv.Value.EndedAt == 0).ThenByDescending(kv => kv.Value.EndedAt)
                              .Skip(MaxRows).Select(kv => kv.Key).ToArray())
                     Kept.Remove(key);
+            ViewedEntities.Clear();
+            if (!_ownView)
+                foreach (var key in Kept.Keys) ViewedEntities.Add(key.Entity);
             list = Kept.Where(kv => _ownView ? kv.Value.LocalIncarnation != 0 : (kv.Value.CreateTick != 0 && kv.Value.CreateTick == Generation(0, kv.Key.Entity)))
                 .OrderBy(kv => kv.Key.Entity).Select(kv => new CreatureSpeedNative.Instance
             {
@@ -434,6 +437,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
             _session = _lastSeq = 0;
             Ended.Clear();
             Generations.Clear();
+            ViewedEntities.Clear();
             SentEntities.Clear();
             _trackSession = -1;
             _replicaChanged = _ownView = _haveSession = _gap = _dirty = false;
