@@ -221,8 +221,7 @@ Verdict los_clear(const Frame& frame, uint32_t realm, const KilnVec3& at, const 
 }
 
 // Any entity origin in the box, through the integrated kiln.queries origin check (one scan per server step for
-// everyone). It takes no exclusions on this build (they need a qualified entity lifetime stamp), so callers keep the
-// rider's own origin out of the box.
+// everyone). Recovery requests no exclusions, so callers keep the rider's own origin out of the box.
 Verdict origins(const Frame& frame, const RiderLandingProofRequest& box, const char** why) {
     KilnQueryEntityRequest request{sizeof request, KILN_QUERY_SHAPE_BOX, box.center, box.half_extents};
     KilnQueryEntityResult result{};
@@ -314,7 +313,7 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     RiderLandingProofRequest body{}, self{};
     if (!envelope(feet, width, height, &body) || !envelope(at, width, height, &self))
         return *why = "BodyEnvelope", Verdict::Unresolved;
-    // The integrated queries take no exclusions: the candidate must not overlap the rider's own body (its collider)
+    // Recovery passes no exclusions. The candidate must not overlap the rider's own body (its collider)
     // and the origin box, which reaches below the feet to catch props standing on the same ground, must not hold
     // the rider's own origins.
     RiderLandingProofRequest reach{}, own{};
