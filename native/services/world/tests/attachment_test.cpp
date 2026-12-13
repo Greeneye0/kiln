@@ -23,7 +23,12 @@ struct FakeGame final : Game {
     bool on = true, owner = true;
     bool allow_exit = true, guard_valid = true;
     Key qualified_rider{};
-    bool player_point_ready(Key key) override { return same(qualified_rider, key); }
+    uint32_t bot_id = 1;
+    bool rider_ready(Key key, LabRider& binding, bool worker) override {
+        if (!same(qualified_rider, key) || (worker && !binding.id)) return false;
+        if (!binding.id) binding.id = bot_id;
+        return binding.id == bot_id;
+    }
     std::map<KilnEntity, uint64_t> slots;
     unsigned begun = 0, preparing = 0, completed = 0;
     uint32_t final_reason = 0;
@@ -55,6 +60,7 @@ struct FakeGame final : Game {
 
     Key spawn(KilnEntity id, bool player = false) {
         const Key key{id, 1, session, player ? 123u : 0u};
+        if (player && !qualified_rider.entity) qualified_rider = key;
         entities[id] = {key, Body{Identity::Alive, true, player, false, true, false, Component::Absent, {}}};
         return key;
     }
@@ -156,6 +162,10 @@ void graph_and_changes() {
     const auto h = f.attach(f.a, f.b);
     check(f.service.attach(12, root(f.b, f.a)).reason == KILN_ATTACH_CYCLE, "refuse reverse edge");
     check(f.service.attach(20, root(f.c, f.b)).reason == KILN_ATTACH_NOT_OWNER, "one owner per child");
+    auto untracked = f.c;
+    untracked.generation = 0;
+    check(f.service.attach(12, root(untracked, f.b)).reason == KILN_ATTACH_STALE, "unenrolled parent is not a seat");
+    check(f.service.attach(12, root(f.b, untracked)).reason == KILN_ATTACH_STALE, "unenrolled child cannot be carried");
     auto foreign_world = f.c;
     ++foreign_world.world;
     check(f.service.attach(12, root(foreign_world, f.b)).reason == KILN_ATTACH_WORLD_MISMATCH, "refuse another world");
@@ -608,6 +618,7 @@ void point_lifecycle() {
           "loss of initialized slot retires relation");
     const auto player = f.game.spawn(10, true);
     request.child = player;
+    f.game.qualified_rider = {};
     FakeGame::current = &f.game;
     check(f.service.attach(12, request).reason == KILN_ATTACH_GUARD_UNAVAILABLE && !f.game.begun,
           "player point remains closed even if the root guard exists");
@@ -639,9 +650,47 @@ void point_lifecycle() {
     FakeGame::current = nullptr;
 }
 
+void synthetic_binding() {
+    for (bool point : {false, true}) {
+        Fixture f;
+        const auto rider = f.game.spawn(10, true);
+        FakeGame::current = &f.game;
+        auto request = root(f.a, rider);
+        if (point) {
+            request.target = KILN_ATTACH_TARGET_POINT;
+            request.flags = 0;
+            request.point = 3;
+            f.game.slots[f.a.entity] = 1 << 3;
+        }
+        f.game.qualified_rider = rider;
+        const auto attempt = f.service.attach(12, request);
+        const auto work = f.step();
+        check(work.size() == 1 && f.service.can_execute(work.front()), "exact bot may board");
+        ++f.game.bot_id;
+        check(!f.service.can_execute(work.front()), "a replacement bot cannot consume pending work");
+        f.step();
+        check(f.service.query(12, attempt.handle).state == KILN_ATTACH_ENDED, "replacement before write revokes admission");
+        const auto handle = f.service.attach(12, request).handle;
+        f.apply(f.step());
+        f.step();
+        ++f.game.bot_id;
+        KilnAttachmentPointObservation observed{};
+        check(!f.service.observed_point(rider.entity, observed), "a replacement cannot inherit the confirmed point");
+        check(f.service.update(12, handle, request.offset).reason == KILN_ATTACH_GUARD_UNAVAILABLE,
+              "offset cannot switch the bot using the same stamp");
+        f.apply(f.step());
+        f.step();
+        check(f.service.query(12, handle).reason == KILN_ATTACH_CAPABILITY_LOST, "lost bot retires the old relation");
+        FakeGame::current = nullptr;
+    }
+}
+
 void lab_session_matching() {
     static KilnLabBotInfo row{};
     static KilnPlayerInputSession live{37, 91, 2, 65, 35, 0};
+    row.id = 1;
+    row.joined_step = 40; // Lab step and player join step use different clocks.
+    row.in_game_step = 50;
     row.entity = live.entity;
     row.phase = KILN_LABBOT_IN_GAME;
     row.slot = live.entity - 1;
@@ -659,7 +708,23 @@ void lab_session_matching() {
     KilnPlayerStateApi input{};
     input.header.size = sizeof input;
     input.input_session = [](KilnEntity, KilnPlayerInputSession* out) -> KilnResult { *out = live; return KILN_OK; };
-    check(lab_rider(key, &bots, &input), "exact live lab session");
+    LabRider pinned{};
+    check(lab_rider(key, &bots, &input, &pinned), "exact live lab session");
+    check(lab_rider(key, &bots, nullptr, &pinned, true), "worker checks roster without tick-only input");
+    ++row.id;
+    check(!lab_rider(key, &bots, nullptr, &pinned, true), "worker rejects another bot with the same handles");
+    --row.id;
+    ++row.joined_step;
+    check(!lab_rider(key, &bots, &input, &pinned), "different bot join at the same player stamp");
+    --row.joined_step;
+    ++row.machine;
+    ++live.peer;
+    check(!lab_rider(key, &bots, &input, &pinned), "changing bot and roster together cannot transfer the seat");
+    --row.machine;
+    --live.peer;
+    row.id = 0;
+    check(!lab_rider(key, &bots, &input), "unassigned lab identity");
+    row.id = 1;
     ++row.machine;
     check(!lab_rider(key, &bots, &input), "reused connection with a different peer");
     --row.machine;
@@ -680,6 +745,7 @@ void lab_session_matching() {
 }
 
 int main() {
+    synthetic_binding();
     lab_session_matching();
     point_lifecycle();
     graph_and_changes();

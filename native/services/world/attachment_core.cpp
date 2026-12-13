@@ -18,14 +18,6 @@ State answer(uint32_t reason) {
     return state;
 }
 
-bool valid_offset(const Offset& offset) {
-    double norm = 0;
-    for (float n : offset.position)
-        if (!std::isfinite(n) || std::abs(n) > 1000000.0f) return false;
-    for (float q : offset.orientation) norm += static_cast<double>(q) * q;
-    return std::abs(norm - 1.0) <= 0.001;
-}
-
 Root encode(const Request& request) {
     const auto& p = request.offset.position;
     const auto& q = request.offset.orientation;
@@ -117,9 +109,10 @@ uint32_t Lifecycle::check_parent(const Request& request) {
     return KILN_ATTACH_NONE;
 }
 
-uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, bool guarded_worker) {
+uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, LabRider& rider, bool worker) {
     if (request.size < sizeof(Request) || request.reserved || !request.child.entity || !request.parent.entity ||
         !valid_offset(request.offset)) return KILN_ATTACH_INVALID;
+    if (!request.child.generation || !request.parent.generation) return KILN_ATTACH_STALE;
     const bool point = animated(request);
     if (point ? request.point >= kSlotCount || request.flags != 0 :
         request.target != KILN_ATTACH_TARGET_ROOT || request.point || request.flags != KILN_ATTACH_INHERIT_SCALE)
@@ -135,11 +128,8 @@ uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* playe
                                              child.component(point) != Component::Absent))
         return KILN_ATTACH_ENGINE_CONFLICT;
     *player = child.player;
+    if (child.player && !game_.rider_ready(request.child, rider, worker)) return KILN_ATTACH_GUARD_UNAVAILABLE;
     if (point) {
-        // A worker may only use an already issued guard. The tick checks the roster
-        // before issuing it and again on confirmation, update and each active step.
-        if (child.player && !guarded_worker && !game_.player_point_ready(request.child))
-            return KILN_ATTACH_GUARD_UNAVAILABLE;
         if (child.moving_platform || !game_.point_ready(request.parent, request.point))
             return KILN_ATTACH_POINT_UNAVAILABLE;
     }
@@ -155,7 +145,8 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
         return answer(KILN_ATTACH_BUSY);
     if (!old && rows_.size() >= kMaxLinks) return answer(KILN_ATTACH_BUSY);
     bool player = false;
-    if (const auto reason = validate(request, old, &player)) return answer(reason);
+    LabRider rider{};
+    if (const auto reason = validate(request, old, &player, rider)) return answer(reason);
     if (player && (old || !game_.safety())) return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
 
     const KilnHandle old_id = old ? old->current.state.handle : 0;
@@ -173,9 +164,10 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
     if (!unchanged(request.child.entity, old_id, old_revision)) return answer(KILN_ATTACH_STALE);
     old = child_row(request.child.entity);
     if (!old && rows_.size() >= kMaxLinks) return answer(KILN_ATTACH_BUSY);
-    if (const auto reason = validate(request, old, &player)) return answer(reason);
+    if (const auto reason = validate(request, old, &player, rider)) return answer(reason);
 
     Link link{proposal, encode(request)};
+    link.rider = rider;
     if (player) {
         if (old || !(link.safety = game_.safety()) ||
             link.safety->begin(owner, handle, &request, &link.guard) != KILN_OK || !link.guard)
@@ -197,7 +189,7 @@ State Lifecycle::update(KilnOwner owner, KilnHandle handle, const Offset& offset
     Link next = row->current;
     next.state.relation.offset = offset;
     bool player = false;
-    if (const auto reason = validate(next.state.relation, row, &player)) {
+    if (const auto reason = validate(next.state.relation, row, &player, next.rider)) {
         if (terminal_loss(reason)) retire(*row, reason);
         return answer(reason);
     }
@@ -215,6 +207,7 @@ bool Lifecycle::observed_point(KilnEntity child_entity, KilnAttachmentPointObser
     const Row* row = child_row(child_entity);
     if (!row) return false;
     const auto& link = row->current;
+    auto rider = link.rider;
     const auto& state = link.state;
     const auto& request = state.relation;
     if (state.state != KILN_ATTACH_ACTIVE || !link.confirmed || !animated(request) ||
@@ -222,7 +215,7 @@ bool Lifecycle::observed_point(KilnEntity child_entity, KilnAttachmentPointObser
     const Body child = game_.inspect(request.child);
     if (problem(child, true) || child.moving_platform || !exclusive(child, true) ||
         child.player != (link.guard != 0) ||
-        (child.player && (!game_.player_point_ready(request.child) || !link.safety->valid(link.guard))) ||
+        (child.player && (!game_.rider_ready(request.child, rider) || !link.safety->valid(link.guard))) ||
         !matches(child, link.bytes, request) || problem(game_.inspect(request.parent), false) ||
         !game_.point_ready(request.parent, request.point)) return false;
     out = {sizeof(out), request.point, request.parent, request.child, request.offset, 0, state.handle, link.confirmed};
@@ -259,6 +252,11 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
         return answer(reason);
     }
     if (const auto reason = problem(game_.inspect(relation.parent), false)) return answer(reason);
+    auto rider = link.rider;
+    if (link.guard && !game_.rider_ready(relation.child, rider)) {
+        retire(*row, KILN_ATTACH_CAPABILITY_LOST);
+        return row->current.state;
+    }
     if (link.guard && link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY) != KILN_OK)
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     retire(*row, KILN_ATTACH_VOLUNTARY);
@@ -369,7 +367,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         if (!reason && !available) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && child.player && !current.guard) reason = KILN_ATTACH_GUARD_UNAVAILABLE;
         if (!reason && current.guard && !current.safety->valid(current.guard)) reason = KILN_ATTACH_CAPABILITY_LOST;
-        if (!reason && point && current.guard && (!child.player || !game_.player_point_ready(child_key)))
+        if (!reason && current.guard && (!child.player || !game_.rider_ready(child_key, current.rider)))
             reason = KILN_ATTACH_CAPABILITY_LOST;
 
         if (!reason && current.state.state != KILN_ATTACH_ENDING) {
@@ -411,7 +409,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                                 point ? child.slot.root() : child.bytes, {}, false, row.revision, point, child.slot.slot});
         } else if (current.state.state == KILN_ATTACH_PENDING && child.component(point) != Component::Unknown) {
             bool player = false;
-            const auto refused = validate(current.state.relation, nullptr, &player);
+            const auto refused = validate(current.state.relation, nullptr, &player, current.rider);
             if (refused || (player && !current.guard)) {
                 retire(row, refused ? refused : static_cast<uint32_t>(KILN_ATTACH_GUARD_UNAVAILABLE));
             } else {
@@ -421,7 +419,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             }
         } else if (pending.state.handle && child.component(point) != Component::Unknown) {
             bool player = false;
-            const auto refused = validate(pending.state.relation, &row, &player);
+            const auto refused = validate(pending.state.relation, &row, &player, pending.rider);
             if (refused || (player && !current.guard)) {
                 finish_pending(refused ? refused : static_cast<uint32_t>(KILN_ATTACH_GUARD_UNAVAILABLE));
                 row.submitted = false;
@@ -467,7 +465,8 @@ bool Lifecycle::can_execute(const Work& work) {
     const bool replacing = work.operation == Operation::Write;
     bool player = false;
     const Link& link = replacing ? row->pending : row->current;
-    if (link.state.handle != work.handle || validate(link.state.relation, replacing ? row : nullptr, &player, true) ||
+    auto rider = link.rider;
+    if (link.state.handle != work.handle || validate(link.state.relation, replacing ? row : nullptr, &player, rider, true) ||
         player != work.player) return false;
     return !player || (link.safety && link.guard && link.safety->valid(link.guard));
 }

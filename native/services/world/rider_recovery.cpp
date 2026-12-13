@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "attachment_safety.h"
+#include "attachment_lab_rider.h"
 #include "rider_fall_internal.h"
 #include "rider_recovery_destinations.h"
 #include "rider_recovery_drill.h"
@@ -45,6 +46,10 @@ Key of(const KilnAttachmentKey& key) {
 
 KilnAttachmentKey of(const Key& key) {
     return {key.child, key.generation, key.world, key.player_session};
+}
+
+recover::Seat seat_of(const KilnAttachmentRequest& request) {
+    return {of(request.parent), request.target, request.flags, request.point};
 }
 
 struct Frame {
@@ -136,14 +141,14 @@ KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentR
     if (!edge()) return KILN_ERR_WRONG_THREAD;
     auto game = frame();
     if (!providers_present(game, last_clock) || !game.destinations->seat(req)) return KILN_ERR_UNAVAILABLE;
-    *result = recovery.begin(of(req->child), relation, game);
+    *result = recovery.begin(of(req->child), relation, game, seat_of(*req));
     return *result ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 bool KILN_CALL valid(KilnHandle token) { return recovery.worker_valid(token); }
 
 bool KILN_CALL update(KilnHandle token, const KilnAttachmentRequest* req) {
-    if (!edge() || !req || req->size < sizeof *req || !recovery.owns(token, of(req->child))) return false;
+    if (!edge() || !req || req->size < sizeof *req || !recovery.owns(token, of(req->child), seat_of(*req))) return false;
     auto game = frame();
     return providers_present(game, last_clock) && recovery.valid(token, game) && game.destinations->seat(req);
 }
@@ -262,7 +267,10 @@ KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_
     if (!edge()) return KILN_ERR_WRONG_THREAD;
     KilnTickInfo tick{};
     auto game = frame();
-    if (!lab_available() || !now(tick) || !providers_present(game, tick.clock)) return KILN_ERR_UNAVAILABLE;
+    if (!now(tick) || !providers_present(game, tick.clock) ||
+        !attachments::lab_rider(*rider, table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+                                table<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION)))
+        return KILN_ERR_UNAVAILABLE;
     // A relation handle no attachment can produce: the drill's high bit.
     const auto handle = recovery.begin(of(*rider), (1ull << 63) | ++drill_relation, game);
     if (!handle) {

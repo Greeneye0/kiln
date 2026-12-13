@@ -137,22 +137,16 @@ bool marker_present() {
 
 bool lab_admission_open() { return lab_marker && lab_available(); }
 
-bool finite_offset(const KilnAttachmentOffset& o) {
-    return std::isfinite(o.position[0]) && std::isfinite(o.position[1]) && std::isfinite(o.position[2]) &&
-           std::isfinite(o.orientation[0]) && std::isfinite(o.orientation[1]) &&
-           std::isfinite(o.orientation[2]) && std::isfinite(o.orientation[3]);
-}
-
 bool KILN_CALL seat(const KilnAttachmentRequest* r) {
     if (!r || r->size < sizeof *r || !phase_ok() || !lab_admission_open() ||
         !r->parent.entity || !r->child.entity || !r->parent.world || r->parent.world != r->child.world ||
-        !finite_offset(r->offset)) return false;
-    if (r->target == KILN_ATTACH_TARGET_ROOT)
-        return !r->point && r->flags == KILN_ATTACH_INHERIT_SCALE;
-    // Never infer point safety from a root seat or from a joined peer on a lab server.
-    return r->target == KILN_ATTACH_TARGET_POINT && r->point < attachments::kSlotCount && !r->flags &&
-           attachments::lab_rider(r->child, service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
-                                  service<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION));
+        r->parent.world != game_world_session(kServer) || r->parent.entity == r->child.entity || r->reserved ||
+        !r->parent.generation || !r->child.generation || !attachments::valid_offset(r->offset)) return false;
+    const bool root = r->target == KILN_ATTACH_TARGET_ROOT && !r->point && r->flags == KILN_ATTACH_INHERIT_SCALE;
+    const bool point = r->target == KILN_ATTACH_TARGET_POINT && r->point < attachments::kSlotCount && !r->flags;
+    return (root || point) && attachments::lab_rider(r->child,
+        service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+        service<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION));
 }
 
 Live KILN_CALL live(const KilnAttachmentKey* r) {

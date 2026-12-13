@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "attachment_safety.h"
+#include "attachment_lab_rider.h"
 
 namespace kw::attachments {
 
@@ -19,6 +20,14 @@ using Offset = KilnAttachmentOffset;
 inline bool same(const Key& a, const Key& b) {
     return a.entity == b.entity && a.generation == b.generation && a.world == b.world &&
            a.player_session == b.player_session;
+}
+
+inline bool valid_offset(const Offset& offset) {
+    double norm = 0;
+    for (float n : offset.position)
+        if (!std::isfinite(n) || std::abs(n) > 1000000.0f) return false;
+    for (float q : offset.orientation) norm += static_cast<double>(q) * q;
+    return std::abs(norm - 1.0) <= 0.001;
 }
 
 // Byte-for-byte form of the qualified root component. Reflected names, sizes and offsets are checked before use.
@@ -77,8 +86,7 @@ struct Game {
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
     virtual bool point_ready(Key, uint32_t) { return false; }
-    // Main thread only. A root carry guard alone never admits an animated rider.
-    virtual bool player_point_ready(Key) { return false; }
+    virtual bool rider_ready(Key, LabRider&, bool worker = false) = 0;
     virtual bool owner_alive(KilnOwner owner) = 0;
     virtual Body inspect(Key key) = 0;
     virtual const KilnAttachmentSafetyApi* safety() = 0;
@@ -129,6 +137,7 @@ private:
         const KilnAttachmentSafetyApi* safety = nullptr;
         KilnHandle guard = 0;
         uint64_t confirmed = 0;
+        LabRider rider{};
     };
     struct Row {
         Link current;
@@ -144,7 +153,7 @@ private:
         void* user;
     };
 
-    uint32_t validate(const Request& request, const Row* old, bool* player, bool guarded_worker = false);
+    uint32_t validate(const Request& request, const Row* old, bool* player, LabRider& rider, bool worker = false);
     uint32_t check_parent(const Request& request);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);

@@ -121,10 +121,10 @@ public:
         return (initialized & (uint64_t{1} << index)) != 0;
     }
 
-    bool player_point_ready(Key rider) override {
-        return rider_recovery_lab_admission() && lab_rider(rider,
+    bool rider_ready(Key key, LabRider& rider, bool worker) override {
+        return rider_recovery_lab_admission() && lab_rider(key,
             table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
-            table<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION));
+            worker ? nullptr : table<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION), &rider, worker);
     }
 
     bool owner_alive(KilnOwner owner) override { return attachments::owner_alive(owner); }

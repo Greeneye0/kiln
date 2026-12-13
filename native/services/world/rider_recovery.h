@@ -24,6 +24,13 @@ struct Key {
     bool operator==(const Key&) const = default;
 };
 
+// An offset update may not transfer protection to a different parent, component kind or point.
+struct Seat {
+    Key parent{};
+    uint32_t target{}, flags{}, point{};
+    bool operator==(const Seat&) const = default;
+};
+
 enum class Live : uint32_t { Unknown, Same, Replaced, Dead, WorldEnded };
 // Nearby: a fresh same-world candidate around the rider. Escape: straight above whatever blocked the last
 // destination (or the rider's own position before any move). EngineDestination: the stock spawn pad.
@@ -66,6 +73,7 @@ class Recovery {
         uint32_t moves = 0;
         bool detached = false;
         bool voluntary = false;
+        Seat seat{};
     };
 
     struct Finished {
@@ -185,7 +193,7 @@ public:
     }
 
     template <typename Game>
-    KilnHandle begin(const Key& rider, KilnHandle relation, Game& game) {
+    KilnHandle begin(const Key& rider, KilnHandle relation, Game& game, Seat seat = {}) {
         if (faulted() || !rider.child || !rider.world || !rider.player_session || !relation || next_ == UINT64_MAX)
             return 0;
         Slot* free = nullptr;
@@ -198,6 +206,7 @@ public:
         const auto protection = game.acquire(rider);
         if (!protection) return 0;
         *free = Slot{rider, ++next_, relation, protection};
+        free->seat = seat;
         writable(*free).store(free->token, std::memory_order_release);
         return free->token;
     }
@@ -213,9 +222,9 @@ public:
         return false;
     }
 
-    bool owns(KilnHandle token, const Key& rider) {
+    bool owns(KilnHandle token, const Key& rider, const Seat& seat) const {
         const auto* slot = find(token);
-        return slot && slot->rider == rider;
+        return slot && slot->rider == rider && slot->seat == seat;
     }
 
     template <typename Game>

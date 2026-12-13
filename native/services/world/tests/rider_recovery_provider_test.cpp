@@ -70,6 +70,9 @@ KilnLabBotApi make_labbot() {
     t.status = &labbot_status;
     t.list = [](KilnLabBotInfo* rows, uint32_t capacity, uint32_t* n) -> KilnResult {
         assert(capacity && rows[0].size == sizeof(KilnLabBotInfo));
+        rows[0].id = 1;
+        rows[0].joined_step = 12;
+        rows[0].in_game_step = 90;
         rows[0].phase = KILN_LABBOT_IN_GAME;
         rows[0].entity = 1;
         rows[0].slot = 0;
@@ -360,7 +363,18 @@ static void lab_admission_gating() {
     guard_installed = true;
     assert(pres(1) == 1);
     assert(pres(5) == 0);
+    assert(!provider->seat(&request)); // a marked lab is insufficient, even on a root
+    request.child.player_session = kiln::entitystamp::player(lab_session.connection, lab_session.joined_step);
     assert(provider->seat(&request));
+    ++lab_session.peer;
+    assert(!provider->seat(&request));
+    --lab_session.peer;
+    auto stale = request;
+    stale.child.world = stale.parent.world = 10;
+    assert(!provider->seat(&stale));
+    auto invalid = request;
+    invalid.offset.orientation[3] = 0;
+    assert(!provider->seat(&invalid));
     assert(!provider->seat(nullptr));
     // seat() obeys the same phase_ok() rule as every sibling provider entry point.
     on_tick = false;
@@ -378,6 +392,7 @@ static void lab_admission_gating() {
     point_request.target = KILN_ATTACH_TARGET_POINT;
     point_request.flags = 0;
     point_request.point = 5;
+    point_request.child = rider;
     assert(!provider->seat(&point_request));
     point_request.child.player_session = kiln::entitystamp::player(lab_session.connection, lab_session.joined_step);
     assert(provider->seat(&point_request));

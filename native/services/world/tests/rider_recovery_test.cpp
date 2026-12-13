@@ -225,9 +225,27 @@ static void drill_service_guards() {
     KilnAttachmentRequest req{};
     req.size = sizeof req;
     req.child = active;
+    req.target = KILN_ATTACH_TARGET_POINT;
+    req.point = 3;
+    req.parent = {8000, 1, active.world, 0};
     KilnHandle token = 0;
+    assert(svc_drill->start(&active, 0, &token) == KILN_ERR_UNAVAILABLE && !token); // no matching bot roster
     assert(svc_safety->begin(7, 1, &req, &token) == KILN_OK && token != 0);
     assert(svc_drill->rider_token(&active) == token);
+    auto updated = req;
+    updated.offset.position[1] = 2.5f;
+    assert(svc_safety->update(token, &updated));
+    ++updated.point;
+    assert(!svc_safety->update(token, &updated));
+    updated = req;
+    ++updated.parent.generation;
+    assert(!svc_safety->update(token, &updated));
+    updated = req;
+    updated.target = KILN_ATTACH_TARGET_ROOT;
+    updated.point = 0;
+    updated.flags = KILN_ATTACH_INHERIT_SCALE;
+    assert(!svc_safety->update(token, &updated));
+    assert(svc_safety->valid(token));
 
     auto wrong_gen = active;
     wrong_gen.generation = 4;
