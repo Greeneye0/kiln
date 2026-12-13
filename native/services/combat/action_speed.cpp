@@ -134,6 +134,7 @@ namespace cs = kc::speed::creature;
 cs::CreatureTable g_ctable;                // the authority's rows (tick thread writes, hooks read)
 cs::Records g_crec_auth, g_crec_pres;      // per-run records: the server world's, the client world's
 cs::RemoteInstances g_cremote;             // a client's playable instances (the relay's, or a host's own kept a while)
+cs::CreatureBindings g_cbindings;
 cs::CCounters g_ccounters;
 cs::CLayout g_clayout;                     // set at on_ready, before any hook
 std::atomic<uint32_t> g_cparts{0};         // KILN_CREATURE_SPEED_AUTHORITY | _PRESENTATION
@@ -159,6 +160,7 @@ int ledger_alive(uint32_t entity, uint32_t incarnation) {
 
 cs::CEnv cenv_now() {
     cs::CEnv e;
+    e.bindings = &g_cbindings;
     e.table = &g_ctable, e.authority = &g_crec_auth, e.presentation = &g_crec_pres, e.remote = &g_cremote;
     e.alive = &ledger_alive;
     e.L = g_clayout;

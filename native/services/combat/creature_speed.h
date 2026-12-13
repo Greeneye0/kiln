@@ -587,7 +587,11 @@ struct CCounters {
 };
 
 // What a creature hook needs from the process (action_speed.cpp binds them; tests fake them).
+// Keep all 512 player slots available. Allow both worlds' graphs plus churn, with bounded miss cost.
+using CreatureBindings = GraphBindings<8192, 64>;
+
 struct CEnv {
+    CreatureBindings* bindings = nullptr;
     const CreatureTable* table = nullptr;
     Records* authority = nullptr;             // the authority's records (server world)
     Records* presentation = nullptr;          // the client world's records
@@ -720,21 +724,21 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
     if (!slot || !r.rbp) return;
     uint32_t actor = 0;
     std::memcpy(&actor, reinterpret_cast<const uint8_t*>(r.rbp) + slot, 4);
-    float rate = 1.0f;
-    if (is_player(actor))
-        rate = env.rates->scaling() && run_allows(env.mark.scope, actor, env.local_player)
-                   ? env.records->recent(env.mark.scope, actor, env.mark.step)
-                   : 1.0f;
-    else
-        rate = graph_rate(env.mark.scope, actor, env.mark.step, ce);
-    env.bindings->put(r.rax, rate, env.now_ms);  // 1 clears a reused instance's entry
+    // Rebinding the pointer to the other kind of actor clears its old entry, without allocating a slot.
+    const bool player = is_player(actor);
+    const float rate = player && env.rates->scaling() && run_allows(env.mark.scope, actor, env.local_player)
+                           ? env.records->recent(env.mark.scope, actor, env.mark.step)
+                           : 1.0f;
+    env.bindings->put(r.rax, rate, env.now_ms);
+    ce.bindings->put(r.rax, player ? 1.0f : graph_rate(env.mark.scope, actor, env.mark.step, ce), env.now_ms);
 }
 
 // Site 09.
 inline void graph_eval_all(KilnRegisters& r, const Env& env, Counters& c, const CEnv& ce) {
     if (!ce.active()) return graph_eval(r, env, c);
     if ((r.r8 & 0xFF) != 0) return;
-    const float rate = env.bindings->get(r.rcx, env.now_ms);
+    float rate = env.rates->scaling() ? env.bindings->get(r.rcx, env.now_ms) : 1.0f;
+    if (rate == 1.0f) rate = ce.bindings->get(r.rcx, env.now_ms);
     if (rate == 1.0f) return;
     float s;
     std::memcpy(&s, r.xmm3.bytes, 4);

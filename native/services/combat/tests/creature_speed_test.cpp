@@ -84,6 +84,7 @@ struct World {
     cs::CreatureTable table;
     cs::Records authority, presentation;
     cs::RemoteInstances remote;
+    cs::CreatureBindings creature_bindings;
     cs::CCounters cc;
     cs::CLayout CL;
     World() {
@@ -110,6 +111,7 @@ struct World {
     }
     cs::CEnv cenv(bool presentation_on = true) {
         cs::CEnv e;
+        e.bindings = &creature_bindings;
         e.table = &table, e.authority = &authority, e.presentation = &presentation, e.remote = &remote;
         e.alive = &fake_alive;
         e.L = CL;
@@ -551,6 +553,20 @@ static void graphs() {
     }
     bind(kAuthority, 5000, inst, 91, 6030);
     CHECK(eval(inst, 0.02f, 6031) == 0.02f);
+    // Creature graphs must not spend the players' binding budget, even after a burst of short-lived instances.
+    SeqFrame burst(5000, seq_of(1), 32);
+    seq_clock_all(burst.r, w.L, w.env(kAuthority, kProgSim, 92), w.counters, w.cenv(), w.cc);
+    for (uintptr_t p = 1; p <= Bindings::kSlots + 1; ++p) {
+        auto* graph = reinterpret_cast<uint8_t*>(p << 8);
+        bind(kAuthority, 5000, graph, 92, 6100);
+        CHECK(eval(graph, 0.02f, 6101) == 0.04f);
+    }
+    auto* player = reinterpret_cast<uint8_t*>(0x400000);
+    w.records.put(kAuthority, 3, 2.5f, 92);
+    bind(kAuthority, 3, player, 92, 6102);
+    CHECK(eval(player, 0.02f, 6103) == 0.02f * 2.5f);
+    for (uintptr_t p = 1; p < Bindings::kSlots - 1; ++p)
+        CHECK(w.bindings.put(0x400000 + (p << 8), 2.5f, 6103));
     // every creature row cleared and no player rate: graph_bind_all / graph_eval_all are the players' bodies again
     w.rows({});
     const float ones[3] = {1, 1, 1};
