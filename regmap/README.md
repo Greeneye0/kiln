@@ -519,8 +519,8 @@ Some fields are mapped onto a game member that no game code reads (`movement.sli
 A row applies on one exe only when all of these hold (kiln.content's `RegMap::not_read_here`): the row names that exe's SHA-256;
 the exe's record is verified on the deployed `regmap/common`; the common row and the record's row are both `unproven`. A mapped,
 unmapped or changed row, an unverified build, another side and an exe the row does not name keep their own reason. Rows are exact
-`<registry>.<field>` names, never patterns: `perks.damage.*` mixes eight shares the hit reads with five it never reads, so each
-needs evidence of its own. A registry reports `not-applicable` only when every field it has on that side is one. Evidence for a new
+`<registry>.<field>` names. For example, a hit reads eight `perks.damage` shares, and a client tooltip also reads healing.
+Each share needs its own evidence. A registry reports `not-applicable` only when every field on that side qualifies. Evidence for a new
 build comes from the RE notes or `tools/registrygen/notread_scan.py <exe>` (a static scan; it never runs the exe), compared with the
 build the notes were made on.
 

@@ -194,7 +194,7 @@ struct BuildRecord {
 
 // 0.2.0-dev.33 J1: Kiln's explicit evidence that a game build never reads a field (regmap/notread.json, beside common/ and
 // outside its digest, so it never changes which rows a record enables). One row per exact "<registry>.<field>" (never a
-// pattern: perks.damage.* is eight read shares and five unread ones), naming the exes (SHA-256, either side) whose own
+// pattern: hits and tooltips read different perks.damage shares), naming the exes (SHA-256, either side) whose own
 // static evidence found no reader. It only explains a refusal: the field stays unproven and every edit of it is refused.
 struct NotRead {
     std::vector<std::string> exes;  // lower-case SHA-256 of each exe the evidence holds for
