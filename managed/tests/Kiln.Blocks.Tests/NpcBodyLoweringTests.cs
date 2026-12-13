@@ -168,6 +168,17 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData("empty")]
+    [InlineData("unknown")]
+    public void Authored_slots_are_validated_even_without_named_points(string fault)
+    {
+        var mod = new ModBlocks("rig-test", 1) { ManifestClients = "mod" };
+        var slot = fault == "empty" ? Slot.Head : (Slot)255;
+        var body = new BodyBlock { Model = "body.glb", Slots = new Dictionary<Slot, string> { [slot] = fault == "empty" ? " " : "head" } };
+        Assert.Equal($"slots[{slot}]", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "rig", body)).Field);
+    }
+
+    [Theory]
     [InlineData("short")]
     [InlineData("missing")]
     [InlineData("inverted")]
