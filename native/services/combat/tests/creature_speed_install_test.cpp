@@ -65,6 +65,16 @@ int main() {
         assert(!g_cremote.any());
     }
     g_graph_on = g_seq_on = true;
+    api.size = sizeof api;
+    api.on_world_thread = [](uint32_t) { return false; };
+    api.on_tick_thread = [] { return false; };
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_WRONG_THREAD);
+    assert(!g_cremote.any());
+    api.on_world_thread = [](uint32_t kind) { return kind == KILN_WORLD_CLIENT; };
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK);
+    api.on_world_thread = [](uint32_t) { return false; };
+    assert(t_set_remote_creature_instances(nullptr, 0) == KILN_OK && !g_cremote.any());
+    api.on_tick_thread = [] { return true; };
     api.server_world = [] { return uintptr_t{0}; };
     assert(t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE && !g_ctable.any());
     api.server_world = [] { return uintptr_t{1}; };

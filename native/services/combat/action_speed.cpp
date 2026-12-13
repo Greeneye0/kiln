@@ -1173,7 +1173,11 @@ KilnResult KILN_CALL t_creature_instances(KilnCreatureInstance* out, uint32_t ca
 }
 
 KilnResult KILN_CALL t_set_remote_creature_instances(const KilnCreatureInstance* rows, uint32_t count) {
-    if (in_program_now()) return KILN_ERR_WRONG_THREAD;
+    // A nonempty publication can install hooks. Only a world thread can do that.
+    // Disconnect and teardown may discard the table on the destroying thread.
+    if (in_program_now() || (count && !(g_api->on_tick_thread && g_api->on_tick_thread()) &&
+        !(g_api->size >= offsetof(KilnApi, on_world_thread) + sizeof(void*) && g_api->on_world_thread &&
+          g_api->on_world_thread(KILN_WORLD_CLIENT)))) return KILN_ERR_WRONG_THREAD;
     if ((count && !rows) || count > KILN_CREATURE_SPEED_INSTANCES_MAX) return KILN_ERR_INVALID_ARGUMENT;
     if (count && (!(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION) ||
                   (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
