@@ -106,3 +106,73 @@ static Kiln.RideSnapshot.operator ==(Kiln.RideSnapshot left, Kiln.RideSnapshot r
 ~override Kiln.RideSessionId.Equals(object obj) -> bool
 ~override Kiln.RideSnapshot.Equals(object obj) -> bool
 ~override Kiln.RideSnapshot.ToString() -> string
+Kiln.GrappleCandidate
+Kiln.GrappleCandidate.<Clone>$() -> Kiln.GrappleCandidate!
+Kiln.GrappleCandidate.Deconstruct(out Kiln.EntityId Player, out Kiln.EntityId Target, out bool Original, out bool HasPullAnchor, out bool? Grounded, out bool? Hostile, out bool? Wild, out bool? Tamed, out string! DisplayName) -> void
+Kiln.GrappleCandidate.DisplayName.get -> string!
+Kiln.GrappleCandidate.DisplayName.init -> void
+Kiln.GrappleCandidate.Equals(Kiln.GrappleCandidate? other) -> bool
+Kiln.GrappleCandidate.Facts.get -> Kiln.GrappleFacts
+Kiln.GrappleCandidate.GrappleCandidate(Kiln.EntityId Player, Kiln.EntityId Target, bool Original, bool HasPullAnchor, bool? Grounded, bool? Hostile, bool? Wild, bool? Tamed, string! DisplayName) -> void
+Kiln.GrappleCandidate.Grounded.get -> bool?
+Kiln.GrappleCandidate.Grounded.init -> void
+Kiln.GrappleCandidate.HasPullAnchor.get -> bool
+Kiln.GrappleCandidate.HasPullAnchor.init -> void
+Kiln.GrappleCandidate.Hostile.get -> bool?
+Kiln.GrappleCandidate.Hostile.init -> void
+Kiln.GrappleCandidate.Original.get -> bool
+Kiln.GrappleCandidate.Original.init -> void
+Kiln.GrappleCandidate.Player.get -> Kiln.EntityId
+Kiln.GrappleCandidate.Player.init -> void
+Kiln.GrappleCandidate.Tamed.get -> bool?
+Kiln.GrappleCandidate.Tamed.init -> void
+Kiln.GrappleCandidate.Target.get -> Kiln.EntityId
+Kiln.GrappleCandidate.Target.init -> void
+Kiln.GrappleCandidate.Wild.get -> bool?
+Kiln.GrappleCandidate.Wild.init -> void
+Kiln.GrappleDecision
+Kiln.GrappleDecision.Accept = 1 -> Kiln.GrappleDecision
+Kiln.GrappleDecision.Original = 0 -> Kiln.GrappleDecision
+Kiln.GrappleDecision.Reject = 2 -> Kiln.GrappleDecision
+Kiln.GrappleFacts
+Kiln.GrappleFacts.FactionAndTame = 2 -> Kiln.GrappleFacts
+Kiln.GrappleFacts.Grounded = 1 -> Kiln.GrappleFacts
+Kiln.GrappleFacts.None = 0 -> Kiln.GrappleFacts
+Kiln.GrappleNames
+Kiln.GrappleReadiness
+Kiln.GrappleReadiness.<Clone>$() -> Kiln.GrappleReadiness!
+Kiln.GrappleReadiness.Authority.get -> Kiln.GrappleFacts
+Kiln.GrappleReadiness.Authority.init -> void
+Kiln.GrappleReadiness.Deconstruct(out Kiln.GrappleFacts Local, out Kiln.GrappleFacts Authority, out Kiln.GrappleFacts Matched, out string! Reason, out string! DisplayName) -> void
+Kiln.GrappleReadiness.DisplayName.get -> string!
+Kiln.GrappleReadiness.DisplayName.init -> void
+Kiln.GrappleReadiness.Equals(Kiln.GrappleReadiness? other) -> bool
+Kiln.GrappleReadiness.GrappleReadiness(Kiln.GrappleFacts Local, Kiln.GrappleFacts Authority, Kiln.GrappleFacts Matched, string! Reason, string! DisplayName) -> void
+Kiln.GrappleReadiness.Local.get -> Kiln.GrappleFacts
+Kiln.GrappleReadiness.Local.init -> void
+Kiln.GrappleReadiness.Matched.get -> Kiln.GrappleFacts
+Kiln.GrappleReadiness.Matched.init -> void
+Kiln.GrappleReadiness.Ready.get -> bool
+Kiln.GrappleReadiness.Ready.init -> void
+Kiln.GrappleReadiness.Reason.get -> string!
+Kiln.GrappleReadiness.Reason.init -> void
+Kiln.GrappleTargets
+const Kiln.GrappleTargets.EligibilityCapability = "gameplay.grapple_eligibility" -> string!
+const Kiln.GrappleTargets.FactionAndTameCapability = "gameplay.grapple_faction_tame" -> string!
+const Kiln.GrappleTargets.GroundedCapability = "gameplay.grapple_grounded" -> string!
+override Kiln.GrappleCandidate.Equals(object? obj) -> bool
+override Kiln.GrappleCandidate.GetHashCode() -> int
+override Kiln.GrappleCandidate.ToString() -> string!
+override Kiln.GrappleReadiness.Equals(object? obj) -> bool
+override Kiln.GrappleReadiness.GetHashCode() -> int
+override Kiln.GrappleReadiness.ToString() -> string!
+static Kiln.GrappleCandidate.operator !=(Kiln.GrappleCandidate? left, Kiln.GrappleCandidate? right) -> bool
+static Kiln.GrappleCandidate.operator ==(Kiln.GrappleCandidate? left, Kiln.GrappleCandidate? right) -> bool
+static Kiln.GrappleNames.DisplayName(this Kiln.GrappleDecision decision) -> string!
+static Kiln.GrappleNames.DisplayName(this Kiln.GrappleFacts facts) -> string!
+static Kiln.GrappleReadiness.operator !=(Kiln.GrappleReadiness? left, Kiln.GrappleReadiness? right) -> bool
+static Kiln.GrappleReadiness.operator ==(Kiln.GrappleReadiness? left, Kiln.GrappleReadiness? right) -> bool
+static Kiln.GrappleTargets.Available.get -> bool
+static Kiln.GrappleTargets.DisplayName.get -> string!
+static Kiln.GrappleTargets.Readiness(string! id) -> Kiln.GrappleReadiness!
+static Kiln.GrappleTargets.Subscribe(string! id, string! revision, Kiln.GrappleFacts requires, System.Func<Kiln.GrappleCandidate!, Kiln.GrappleDecision>! decide) -> System.IDisposable!

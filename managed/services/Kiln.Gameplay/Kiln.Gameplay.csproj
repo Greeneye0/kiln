@@ -20,6 +20,8 @@
     <!-- 0.2.0-dev.32.37: Explosions and Terrain.Damage let their own terraform impact through Kiln's zones on request
          (ExemptTerraform, kiln.gameplay's terraform_exempt) -->
     <InternalsVisibleTo Include="Kiln.Abilities" />
+    <!-- 33.x: Kiln.TestKit's GrappleFake puts its scripted world behind GrappleTargets (GrappleTargets.WorldOverride) -->
+    <InternalsVisibleTo Include="Kiln.TestKit" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />

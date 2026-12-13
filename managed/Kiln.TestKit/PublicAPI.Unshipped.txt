@@ -31,3 +31,19 @@ override Kiln.TestKit.FakeExplosion.GetHashCode() -> int
 static Kiln.TestKit.FakeExplosion.operator !=(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool
 static Kiln.TestKit.FakeExplosion.operator ==(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool
 ~override Kiln.TestKit.FakeExplosion.Equals(object obj) -> bool
+Kiln.TestKit.HarnessGrapple
+Kiln.TestKit.HarnessGrapple.ConnectClient(Kiln.EntityId player, bool sameMods = true) -> void
+Kiln.TestKit.HarnessGrapple.DisconnectClient(Kiln.EntityId player) -> bool
+Kiln.TestKit.HarnessGrapple.DisplayName.get -> string!
+Kiln.TestKit.HarnessGrapple.Eligible(Kiln.EntityId player, Kiln.EntityId target, bool original = false, bool flyingEnemy = false) -> bool
+Kiln.TestKit.HarnessGrapple.Linked.get -> bool
+Kiln.TestKit.HarnessGrapple.Linked.set -> void
+Kiln.TestKit.HarnessGrapple.LocalPlayer.get -> Kiln.EntityId
+Kiln.TestKit.HarnessGrapple.LocalPlayer.set -> void
+Kiln.TestKit.HarnessGrapple.Offer(Kiln.EntityId player, Kiln.EntityId target, bool original = false, bool flyingEnemy = false) -> Kiln.GrappleDecision
+Kiln.TestKit.HarnessGrapple.Offers.get -> int
+Kiln.TestKit.HarnessGrapple.Role.get -> Kiln.ClientState
+Kiln.TestKit.HarnessGrapple.Role.set -> void
+Kiln.TestKit.HarnessGrapple.ServerMatches.get -> bool
+Kiln.TestKit.HarnessGrapple.ServerMatches.set -> void
+Kiln.TestKit.KilnHarness.Grapple.get -> Kiln.TestKit.HarnessGrapple!

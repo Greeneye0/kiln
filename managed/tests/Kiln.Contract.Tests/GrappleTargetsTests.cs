@@ -1,0 +1,825 @@
+// SPDX-License-Identifier: MIT
+// GrappleTargets (kiln.gameplay.grapple, 33.x): decisions, order, faults, facts, identity, the handshake's rules per role,
+// readiness, unload, nesting, the native mirror and the capability rows. The game side is a fake IGrappleWorld; the
+// native table is a fake table under a fake backend.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+public sealed unsafe class GrappleTargetsTests : IDisposable
+{
+    private readonly IKilnBackend _previousBackend = Backend.Current;
+    private readonly ModContext? _previousMod = ModContext.CurrentMod;
+    private readonly List<ModContext> _mods = [];
+    private readonly List<(ulong Owner, LogLevel Level, string Text)> _logs = [];
+    private readonly FakeWorld _world = new();
+    private static readonly EntityId P1 = new(1), P2 = new(2), P3 = new(3), Wolf = new(0x4100), Bat = new(0x4200);
+
+    private sealed class FakeBackend(GrappleTargetsTests test) : IKilnBackend
+    {
+        public string Version => "0.2.0-dev.33.0";
+        public bool IsTickThread => false;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            lock (test._logs) test._logs.Add((owner, level, text));
+        }
+        public nint Service(string name, uint minVersion) => name == GrappleNative.Name && _table != null ? (nint)_table : 0;
+        public ulong OwnerCreate(string id) => 0x6700;
+    }
+
+    internal sealed class FakeWorld : IGrappleWorld
+    {
+        public int State { get; set; } = GrappleNative.StateReady;
+        public string Reason { get; set; } = "the Grounding Hook's pull-target check resolves on this build";
+        public bool Refuse;
+        public int Sets, Clears;
+        public bool Linked;
+        public ClientState Role { get; set; } = ClientState.DedicatedServer;
+        public EntityId LocalPlayer { get; set; }
+        public GrapplePeers Peers { get; set; } = GrapplePeers.Empty;
+
+        public bool SetDecider(out string why)
+        {
+            Sets++;
+            why = Refuse ? "linking was refused (test)" : "";
+            if (Refuse) return false;
+            Linked = true;
+            if (State == GrappleNative.StateReady) State = GrappleNative.StateInstalled;
+            return true;
+        }
+
+        public void ClearDecider()
+        {
+            Clears++;
+            Linked = false;
+        }
+    }
+
+    public GrappleTargetsTests()
+    {
+        Backend.Current = new FakeBackend(this);
+        ModContext.CurrentMod = null;
+        Capabilities.Reset();
+        GrappleTargets.WorldOverride = _world;
+    }
+
+    public void Dispose()
+    {
+        foreach (var mod in _mods) mod.Retire();
+        foreach (var sub in GrappleTargets.Subscriptions) sub.Dispose();
+        GrappleTargets.WorldOverride = null;
+        GrappleTargets.Publish(GrapplePeers.Empty);
+        ModContext.CurrentMod = _previousMod;
+        Backend.Current = _previousBackend;
+        Capabilities.Reset();
+        FreeTable();
+    }
+
+    private ModContext Mod(string id, ulong owner)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1", Path.GetTempPath()), owner, Path.GetTempPath());
+        _mods.Add(mod);
+        return mod;
+    }
+
+    private static IDisposable Sub(ModContext? mod, string id, Func<GrappleCandidate, GrappleDecision> decide,
+        GrappleFacts requires = GrappleFacts.None, string revision = "1")
+    {
+        var outer = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            return GrappleTargets.Subscribe(id, revision, requires, decide);
+        }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    private static GrappleReadiness Readiness(ModContext? mod, string id)
+    {
+        var outer = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            return GrappleTargets.Readiness(id);
+        }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    private static GrappleDecision Ask(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) =>
+        GrappleTargets.Decide(player, target, original, flyingEnemy);
+
+    private static GrappleReg Reg(string key, string revision = "1", GrappleFacts requires = GrappleFacts.None,
+        GrappleFacts supplied = GrappleFacts.Grounded) => new(key, revision, (int)requires, (int)supplied);
+
+    /// <summary>The authority's snapshot: each player's client declared <paramref name="regs"/>.</summary>
+    private static GrapplePeers Clients(params (EntityId Player, GrappleReg[] Regs)[] clients)
+    {
+        var hs = new GrappleHandshake();
+        uint peer = 100;
+        var peers = new List<(uint, uint)>();
+        foreach (var (player, regs) in clients)
+        {
+            Assert.True(hs.FromClient(++peer, new GrappleHello(1, 7, 1, regs)));
+            peers.Add((peer, player.Value));
+        }
+        return hs.Snapshot(peers);
+    }
+
+    private static GrapplePeers Server(params GrappleReg[] regs)
+    {
+        var hs = new GrappleHandshake();
+        Assert.True(hs.FromServer(new GrappleHello(1, 9, 1, regs)));
+        return hs.Snapshot([]);
+    }
+
+    // ---- decisions ----
+
+    [Fact]
+    public void WithoutSubscribersTheGameAnswersAndNothingIsLinked()
+    {
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf, original: true));
+        Assert.Equal(0, _world.Sets);
+        Assert.Empty(GrappleTargets.Subscriptions);
+    }
+
+    [Fact]
+    public void FirstSubscriptionLinksAndTheLastUnlinks()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
+        var a = Mod("a", 11);
+        var b = Mod("b", 12);
+        var x = Sub(a, "x", _ => GrappleDecision.Accept);
+        Assert.Equal((1, 0, true), (_world.Sets, _world.Clears, _world.Linked));
+        var y = Sub(b, "y", _ => GrappleDecision.Reject);
+        Assert.Equal(1, _world.Sets);
+        x.Dispose();
+        Assert.True(_world.Linked);
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        y.Dispose();
+        y.Dispose();  // twice: no-op
+        Assert.Equal((1, 1, false), (_world.Sets, _world.Clears, _world.Linked));
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf, original: true));
+    }
+
+    [Fact]
+    public void TwoModsTheLastExplicitAnswerWinsAndOriginalKeepsTheOneBefore()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
+        var a = Mod("a", 21);
+        var b = Mod("b", 22);
+        var answerA = GrappleDecision.Accept;
+        var answerB = GrappleDecision.Original;
+        var order = new List<string>();
+        using var x = Sub(a, "x", c => { order.Add("a"); return answerA; });
+        using var y = Sub(b, "y", c => { order.Add("b"); return answerB; });
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        Assert.Equal(["a", "b"], order);
+        answerB = GrappleDecision.Reject;
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        answerA = GrappleDecision.Reject;
+        answerB = GrappleDecision.Accept;
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        answerA = GrappleDecision.Original;
+        answerB = (GrappleDecision)77;  // not a decision: counts as Original
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+    }
+
+    [Fact]
+    public void OneModsSubscriptionsRunInTheOrderItMadeThem()
+    {
+        _world.Peers = Clients((P1, [Reg("a/one"), Reg("a/two")]));
+        var a = Mod("a", 23);
+        var order = new List<string>();
+        using var two = Sub(a, "two", _ => { order.Add("two"); return GrappleDecision.Reject; });
+        using var one = Sub(a, "one", _ => { order.Add("one"); return GrappleDecision.Accept; });
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf, original: false));
+        Assert.Equal(["two", "one"], order);
+    }
+
+    [Fact]
+    public void TheCandidateCarriesTheGamesFacts()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.Grounded)]));
+        var seen = new List<GrappleCandidate>();
+        using var x = Sub(Mod("a", 24), "x", c => { seen.Add(c); return GrappleDecision.Original; }, GrappleFacts.Grounded);
+        Ask(P1, Wolf, original: true, flyingEnemy: false);
+        Ask(P1, Bat, original: false, flyingEnemy: true);
+        Assert.Equal(2, seen.Count);
+        Assert.Equal((P1, Wolf, true, true, (bool?)true), (seen[0].Player, seen[0].Target, seen[0].Original, seen[0].HasPullAnchor, seen[0].Grounded));
+        Assert.Equal((Bat, false, (bool?)false), (seen[1].Target, seen[1].Original, seen[1].Grounded));
+        Assert.All(seen, c => Assert.Equal((null, null, null), (c.Hostile, c.Wild, c.Tamed)));
+        Assert.All(seen, c => Assert.Equal(GrappleFacts.Grounded, c.Facts));
+        Assert.All(seen, c => Assert.False(string.IsNullOrWhiteSpace(c.DisplayName)));
+    }
+
+    [Fact]
+    public void AThrowingSubscriberKeepsTheGamesAnswerForItselfAndIsLoggedOnce()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
+        var a = Mod("a", 31);
+        using var x = Sub(Mod("b", 32), "y", _ => throw new InvalidOperationException("boom"));
+        using var y = Sub(a, "x", _ => GrappleDecision.Accept);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));  // b's fault (asked first) keeps the game's; a's answer stands
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        Assert.Single(_logs, l => l.Level == LogLevel.Error && l.Text.Contains("boom") && l.Owner == 32);
+    }
+
+    [Fact]
+    public void AThrowingLastSubscriberDoesNotOverrideTheAnswerBeforeIt()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
+        using var x = Sub(Mod("a", 33), "x", _ => GrappleDecision.Reject);
+        using var y = Sub(Mod("b", 34), "y", _ => throw new InvalidOperationException("late"));
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+    }
+
+    [Fact]
+    public void AMissingRequiredFactSkipsTheSubscriber()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.FactionAndTame), Reg("a/y", requires: GrappleFacts.Grounded)]));
+        var a = Mod("a", 35);
+        var asked = 0;
+        using var x = Sub(a, "x", _ => { asked++; return GrappleDecision.Accept; }, GrappleFacts.FactionAndTame);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.Equal(0, asked);
+        using var y = Sub(a, "y", _ => GrappleDecision.Reject, GrappleFacts.Grounded);
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        Assert.Equal(0, asked);
+        Assert.False(Readiness(a, "x").Ready);
+        Assert.Contains("not supplied here", Readiness(a, "x").Reason);
+    }
+
+    [Fact]
+    public void AnUnknownPlayerOrTargetKeepsTheGamesAnswer()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x")]));
+        var asked = 0;
+        using var x = Sub(Mod("a", 36), "x", _ => { asked++; return GrappleDecision.Reject; });
+        Assert.Equal(GrappleDecision.Original, Ask(EntityId.None, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Original, Ask(P1, EntityId.None, original: true));
+        Assert.Equal(0, asked);
+    }
+
+    // ---- roles and the handshake's rule ----
+
+    [Fact]
+    public void ADedicatedServerAsksOnlyForPlayersWhoseClientsMatch()
+    {
+        _world.Role = ClientState.DedicatedServer;
+        _world.Peers = Clients(
+            (P1, [Reg("a/x")]),
+            (P2, [Reg("a/x", revision: "2")]),                                   // another revision
+            (P3, [Reg("a/x", requires: GrappleFacts.Grounded)]));               // other facts
+        var askedFor = new List<EntityId>();
+        using var x = Sub(Mod("a", 41), "x", c => { askedFor.Add(c.Player); return GrappleDecision.Accept; });
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+        Assert.Equal(GrappleDecision.Original, Ask(P3, Wolf));
+        Assert.Equal(GrappleDecision.Original, Ask(new EntityId(9), Wolf));  // no client declared anything (vanilla)
+        Assert.Equal([P1], askedFor);
+    }
+
+    [Fact]
+    public void AClientThatDoesNotSupplyARequiredFactIsUnmatched()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.Grounded, supplied: GrappleFacts.None)]));
+        using var x = Sub(Mod("a", 42), "x", _ => GrappleDecision.Accept, GrappleFacts.Grounded);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+    }
+
+    [Fact]
+    public void AHostAsksForItsOwnPlayerWithoutAPeerAndForOthersOnlyWhenTheyMatch()
+    {
+        _world.Role = ClientState.Hosting;
+        _world.LocalPlayer = P1;
+        _world.Peers = Clients((P2, [Reg("a/x")]));
+        var askedFor = new List<EntityId>();
+        var a = Mod("a", 43);
+        using var x = Sub(a, "x", c => { askedFor.Add(c.Player); return GrappleDecision.Reject; });
+        // the host's own player: the server world and the client world's prediction both ask (local acknowledgement)
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Reject, Ask(P2, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Original, Ask(P3, Wolf, original: true));
+        Assert.Equal([P1, P1, P2], askedFor);
+        Assert.True(Readiness(a, "x").Ready);
+    }
+
+    [Fact]
+    public void AJoinedClientPredictsOnlyWhenTheServerDeclaredTheSameRegistration()
+    {
+        _world.Role = ClientState.Remote;
+        _world.LocalPlayer = P2;
+        var a = Mod("a", 44);
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept);
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));  // nothing from the server yet
+        Assert.Contains("declared no registration", Readiness(a, "x").Reason);
+        _world.Peers = Server(Reg("a/x", revision: "0"));
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+        Assert.Contains("revision \"0\"", Readiness(a, "x").Reason);
+        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.Grounded));
+        Assert.Contains("the server requires Grounded", Readiness(a, "x").Reason);
+        _world.Peers = Server(Reg("a/x"));
+        Assert.Equal(GrappleDecision.Accept, Ask(P2, Wolf));
+        var r = Readiness(a, "x");
+        Assert.True(r.Ready);
+        Assert.Equal((GrappleFacts.None, GrappleFacts.None, GrappleFacts.None), (r.Local, r.Authority, r.Matched));
+    }
+
+    [Fact]
+    public void JoinedClientReadinessReportsTheFactsBothSidesSupply()
+    {
+        _world.Role = ClientState.Remote;
+        var a = Mod("a", 45);
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept, GrappleFacts.Grounded);
+        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.Grounded, supplied: GrappleFacts.None));
+        var r = Readiness(a, "x");
+        Assert.False(r.Ready);
+        Assert.Equal((GrappleFacts.Grounded, GrappleFacts.None, GrappleFacts.None), (r.Local, r.Authority, r.Matched));
+        Assert.Contains("lacks Grounded", r.Reason);
+        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.Grounded));
+        r = Readiness(a, "x");
+        Assert.True(r.Ready);
+        Assert.Equal((GrappleFacts.Grounded, GrappleFacts.Grounded, GrappleFacts.Grounded), (r.Local, r.Authority, r.Matched));
+    }
+
+    [Fact]
+    public void TheMenuAsksNoOneAndReadinessSaysWhy()
+    {
+        _world.Role = ClientState.Menu;
+        _world.Peers = Clients((P1, [Reg("a/x")]));
+        var a = Mod("a", 46);
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        var r = Readiness(a, "x");
+        Assert.False(r.Ready);
+        Assert.Contains("No world runs", r.Reason);
+        Assert.Contains("No live subscription", Readiness(a, "nope").Reason);
+        Assert.False(string.IsNullOrWhiteSpace(Readiness(a, "").DisplayName));
+    }
+
+    [Fact]
+    public void AuthorityReadinessCountsTheMatchingClients()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x")]), (P2, []), (P3, [Reg("a/x", revision: "9")]));
+        var a = Mod("a", 47);
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept);
+        var r = Readiness(a, "x");
+        Assert.True(r.Ready);
+        Assert.Contains("1 of 3", r.Reason);
+    }
+
+    // ---- the handshake ----
+
+    [Fact]
+    public void HandshakeEveryJoinOrderEndsMatched()
+    {
+        var regs = new[] { Reg("a/x") };
+        // (a) the hello before the player has an id, (b) after, (c) the player id first then a re-sent hello
+        foreach (var order in new[] { "hello-then-id", "id-then-hello", "both-twice" })
+        {
+            var hs = new GrappleHandshake();
+            GrapplePeers snap;
+            switch (order)
+            {
+                case "hello-then-id":
+                    Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));
+                    Assert.Empty(hs.Snapshot([(5u, 0u)]).ByPlayer);          // no player id yet
+                    snap = hs.Snapshot([(5u, P1.Value)]);
+                    break;
+                case "id-then-hello":
+                    Assert.Empty(hs.Snapshot([(5u, P1.Value)]).ByPlayer);
+                    Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));
+                    snap = hs.Snapshot([(5u, P1.Value)]);
+                    break;
+                default:
+                    Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));
+                    Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));  // the same again: stale, kept
+                    snap = hs.Snapshot([(5u, P1.Value)]);
+                    break;
+            }
+            Assert.True(snap.ByPlayer.ContainsKey(P1.Value), order);
+            Assert.Equal(1, snap.Connected);
+        }
+    }
+
+    [Fact]
+    public void HandshakeAStaleDeclarationIsDroppedAndANewSessionIsTaken()
+    {
+        var hs = new GrappleHandshake();
+        Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 3, [Reg("a/x", revision: "2")])));
+        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 2, [Reg("a/x", revision: "1")])));  // late, older
+        Assert.Equal("2", hs.Snapshot([(5u, 1u)]).ByPlayer[1][0].Revision);
+        Assert.True(hs.FromClient(5, new GrappleHello(1, 2, 1, [])));  // the client restarted: its own new session
+        Assert.Empty(hs.Snapshot([(5u, 1u)]).ByPlayer[1]);
+        // the server side of a client
+        Assert.True(hs.FromServer(new GrappleHello(1, 50, 10, [Reg("a/x")])));
+        Assert.False(hs.FromServer(new GrappleHello(1, 50, 9, [])));
+        Assert.Single(hs.Snapshot([]).Server!);
+        Assert.True(hs.FromServer(new GrappleHello(1, 51, 1, [])));  // another server (session): taken
+        Assert.Empty(hs.Snapshot([]).Server!);
+    }
+
+    [Fact]
+    public void HandshakeRefusesMalformedDeclarations()
+    {
+        var hs = new GrappleHandshake();
+        Assert.False(hs.FromClient(5, null));
+        Assert.False(hs.FromClient(5, new GrappleHello(2, 1, 1, [])));  // another format
+        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, null!)));
+        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, [new GrappleReg("", "1", 0, 0)])));
+        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, [new GrappleReg("a/x", new string('r', 65), 0, 0)])));
+        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, Enumerable.Repeat(Reg("a/x"), 257).ToArray())));
+        Assert.False(hs.FromServer(new GrappleHello(1, 1, 1, [null!])));
+        Assert.Empty(hs.Snapshot([(5u, 1u)]).ByPlayer);
+    }
+
+    [Fact]
+    public void HandshakeAGoneConnectionLosesItsDeclarationAndAReusedSlotStartsUnmatched()
+    {
+        var hs = new GrappleHandshake();
+        Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, [Reg("a/x")])));
+        Assert.True(hs.Snapshot([(5u, 1u)]).ByPlayer.ContainsKey(1));
+        // player 1 leaves; another connection gets the same player slot and has not declared yet
+        var after = hs.Snapshot([(6u, 1u)]);
+        Assert.False(after.ByPlayer.ContainsKey(1));
+        Assert.Equal(1, after.Connected);
+        // the old connection does not come back from the dead
+        Assert.False(hs.Snapshot([(6u, 1u), (7u, 2u)]).ByPlayer.ContainsKey(1));
+        Assert.True(hs.FromClient(6, new GrappleHello(1, 3, 1, [Reg("a/x")])));
+        Assert.True(hs.Snapshot([(6u, 1u)]).ByPlayer.ContainsKey(1));
+    }
+
+    [Fact]
+    public void SessionsMenuHostAMenuJoinHostBThenAStartClean()
+    {
+        // one process: what each session declared never decides for the next
+        var hs = new GrappleHandshake();
+        var a = Mod("a", 51);
+        var askedFor = new List<(ClientState, EntityId)>();
+        using var x = Sub(a, "x", c => { askedFor.Add((_world.Role, c.Player)); return GrappleDecision.Reject; });
+
+        // menu
+        _world.Role = ClientState.Menu;
+        _world.Peers = hs.Snapshot([]);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf, original: true));
+
+        // host A: player 1 is the host, a matched client joins as player 2
+        _world.Role = ClientState.Hosting;
+        _world.LocalPlayer = P1;
+        Assert.True(hs.FromClient(10, new GrappleHello(1, 100, 1, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([(10u, P2.Value)]);
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Reject, Ask(P2, Wolf, original: true));
+
+        // back to the menu: the clients are gone
+        _world.Role = ClientState.Menu;
+        _world.LocalPlayer = EntityId.None;
+        _world.Peers = hs.Snapshot([]);
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf, original: true));
+
+        // join a server that never declared: the prediction keeps the game's answer
+        _world.Role = ClientState.Remote;
+        _world.LocalPlayer = P3;
+        _world.Peers = hs.Snapshot([]);
+        Assert.Equal(GrappleDecision.Original, Ask(P3, Wolf, original: true));
+        // it declares, then the connection ends (Disconnected)
+        Assert.True(hs.FromServer(new GrappleHello(1, 200, 40, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([]);
+        Assert.Equal(GrappleDecision.Reject, Ask(P3, Wolf, original: true));
+        hs.ForgetServer();
+
+        // host B: the joined server's declaration does not count here; player 2 is someone else now
+        _world.Role = ClientState.Hosting;
+        _world.LocalPlayer = P1;
+        _world.Peers = hs.Snapshot([(11u, P2.Value)]);
+        Assert.Null(_world.Peers.Server);
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+
+        // and A again: the earlier client of A (connection 10) is not remembered
+        _world.Peers = hs.Snapshot([(12u, P2.Value)]);
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf, original: true));
+        Assert.True(hs.FromClient(12, new GrappleHello(1, 100, 2, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([(12u, P2.Value)]);
+        Assert.Equal(GrappleDecision.Reject, Ask(P2, Wolf, original: true));
+
+        Assert.Equal(
+            [(ClientState.Hosting, P1), (ClientState.Hosting, P2), (ClientState.Remote, P3), (ClientState.Hosting, P1), (ClientState.Hosting, P2)],
+            askedFor);
+    }
+
+    [Fact]
+    public void TheDeclarationListsLiveRegistrationsOnlyWhileTheLinkIsUsable()
+    {
+        var a = Mod("a", 52);
+        var x = Sub(a, "x", _ => GrappleDecision.Accept, GrappleFacts.Grounded, revision: "r1");
+        using var y = Sub(a, "y", _ => GrappleDecision.Accept);
+        var hello = GrappleNet.Declaration(77, 3);
+        Assert.Equal((1, 77L, 3L), (hello.Format, hello.Session, hello.Seq));
+        Assert.Equal([Reg("a/x", "r1", GrappleFacts.Grounded), Reg("a/y")], hello.Regs);
+        x.Dispose();
+        Assert.Equal([Reg("a/y")], GrappleNet.Declaration(77, 4).Regs);
+        _world.State = GrappleNative.StateFailed;
+        Assert.Empty(GrappleNet.Declaration(77, 5).Regs);
+    }
+
+    [Fact]
+    public void ChangesAreAnnounced()
+    {
+        var changes = 0;
+        void Count() => changes++;
+        GrappleTargets.Changed += Count;
+        try
+        {
+            var x = Sub(Mod("a", 53), "x", _ => GrappleDecision.Accept);
+            x.Dispose();
+            Assert.Equal(2, changes);
+        }
+        finally { GrappleTargets.Changed -= Count; }
+    }
+
+    // ---- lifetime, nesting ----
+
+    [Fact]
+    public void UnloadClosesAdmissionAndRetireRemovesEverySubscription()
+    {
+        _world.Peers = Clients((P1, [Reg("u/x"), Reg("u/y")]));
+        var mod = Mod("u", 61);
+        var asked = 0;
+        Sub(mod, "x", _ => { asked++; return GrappleDecision.Reject; });
+        Sub(mod, "y", _ => { asked++; return GrappleDecision.Reject; });
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        Assert.Equal(2, asked);
+        Assert.Null(mod.BeginUnload());
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf, original: true));
+        Assert.Equal(2, asked);
+        Assert.Throws<InvalidOperationException>(() => Sub(mod, "z", _ => GrappleDecision.Accept));
+        mod.Retire();
+        Assert.Empty(GrappleTargets.Subscriptions);
+        Assert.False(_world.Linked);
+    }
+
+    [Fact]
+    public void AnInflightCallbackDefersTheUnloadUntilItReturns()
+    {
+        _world.Peers = Clients((P1, [Reg("u/x")]));
+        var mod = Mod("u", 62);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        Sub(mod, "x", _ =>
+        {
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            return GrappleDecision.Accept;
+        });
+        var result = GrappleDecision.Original;
+        var worker = new Thread(() => result = Ask(P1, Wolf)) { IsBackground = true };
+        worker.Start();
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.Contains("kiln.gameplay.grapple", mod.BeginUnload());
+            Assert.Contains("kiln.gameplay.grapple", mod.UnloadWaitsFor());
+            Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));  // closed: a new call does not enter
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
+        }
+        Assert.Equal(GrappleDecision.Accept, result);
+        Assert.Null(mod.UnloadWaitsFor());
+        mod.Retire();
+        Assert.Empty(GrappleTargets.Subscriptions);
+    }
+
+    [Fact]
+    public void ACallbackThatDisposesItselfFinishesAndIsNotAskedAgain()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x")]));
+        var asked = 0;
+        IDisposable? self = null;
+        self = Sub(Mod("a", 63), "x", _ =>
+        {
+            asked++;
+            self!.Dispose();
+            return GrappleDecision.Reject;
+        });
+        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf, original: true));
+        Assert.Equal(1, asked);
+        Assert.False(_world.Linked);
+    }
+
+    [Fact]
+    public void NestedCallsSeeTheirOwnModAndRestoreTheCallers()
+    {
+        _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
+        var a = Mod("a", 71);
+        var b = Mod("b", 72);
+        var outer = Mod("outer", 73);
+        var seen = new List<(string, string?)>();
+        var depth = 0;
+        using var x = Sub(a, "x", c =>
+        {
+            seen.Add(("a-before", ModContext.CurrentMod?.Info.Id));
+            if (depth++ == 0)
+            {
+                // the game's targeting runs again on this thread (another world, or a mod that asks Kiln)
+                var inner = Ask(P1, Bat);
+                seen.Add(("inner=" + inner, ModContext.CurrentMod?.Info.Id));
+            }
+            seen.Add(("a-after", ModContext.CurrentMod?.Info.Id));
+            return GrappleDecision.Accept;
+        });
+        using var y = Sub(b, "y", c =>
+        {
+            seen.Add(("b", ModContext.CurrentMod?.Info.Id));
+            return c.Target == Bat ? GrappleDecision.Reject : GrappleDecision.Original;
+        });
+        ModContext.CurrentMod = outer;
+        try
+        {
+            Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+            Assert.Same(outer, ModContext.CurrentMod);
+        }
+        finally { ModContext.CurrentMod = null; }
+        Assert.Equal([("a-before", "a"), ("a-before", "a"), ("a-after", "a"), ("b", "b"), ("inner=Reject", "a"), ("a-after", "a"), ("b", "b")], seen);
+    }
+
+    // ---- arguments, capability rows ----
+
+    [Fact]
+    public void SubscribeChecksItsArguments()
+    {
+        var a = Mod("a", 81);
+        Assert.Throws<ArgumentNullException>(() => Sub(a, "x", null!));
+        Assert.Throws<ArgumentException>(() => Sub(a, "", _ => GrappleDecision.Accept));
+        Assert.Throws<ArgumentException>(() => Sub(a, "a b", _ => GrappleDecision.Accept));
+        Assert.Throws<ArgumentException>(() => Sub(a, new string('x', 65), _ => GrappleDecision.Accept));
+        Assert.Throws<ArgumentException>(() => Sub(a, "x", _ => GrappleDecision.Accept, revision: ""));
+        Assert.Throws<ArgumentException>(() => Sub(a, "x", _ => GrappleDecision.Accept, (GrappleFacts)8));
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept, revision: "v1.2+cfg=3");
+        Assert.Throws<ArgumentException>(() => Sub(a, "x", _ => GrappleDecision.Reject));
+        using var other = Sub(Mod("b", 82), "x", _ => GrappleDecision.Reject);  // another mod may use the same id
+        Assert.Equal(2, GrappleTargets.Subscriptions.Length);
+    }
+
+    [Fact]
+    public void AnUnusableOrRefusedLinkThrowsUnavailable()
+    {
+        var a = Mod("a", 83);
+        _world.State = GrappleNative.StateUnbound;
+        _world.Reason = "sigdb gameplay.grapple_pull_check does not resolve on this game build";
+        Assert.False(GrappleTargets.Available);
+        var e = Assert.Throws<KilnUnavailableException>(() => Sub(a, "x", _ => GrappleDecision.Accept));
+        Assert.Contains("grapple_pull_check", e.Message);
+        _world.State = GrappleNative.StateReady;
+        _world.Refuse = true;
+        Assert.True(GrappleTargets.Available);
+        Assert.Throws<KilnUnavailableException>(() => Sub(a, "x", _ => GrappleDecision.Accept));
+        Assert.Empty(GrappleTargets.Subscriptions);
+        _world.Refuse = false;
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept);
+        Assert.Single(GrappleTargets.Subscriptions);
+    }
+
+    [Fact]
+    public void TheRowsFollowTheLink()
+    {
+        GrappleTargets.ReportRows();
+        Assert.Equal(CapabilityState.Available, Capabilities.Get(GrappleTargets.EligibilityCapability).State);
+        Assert.Equal(CapabilityState.Available, Capabilities.Get(GrappleTargets.GroundedCapability).State);
+        var ft = Capabilities.Get(GrappleTargets.FactionAndTameCapability);
+        Assert.Equal(CapabilityState.Unavailable, ft.State);
+        Assert.Contains("faction", ft.ReasonText);
+        _world.State = GrappleNative.StateFailed;
+        _world.Reason = "linking the Grounding Hook's pull-target check failed";
+        GrappleTargets.ReportRows();
+        Assert.Equal(CapabilityState.Unavailable, Capabilities.Get(GrappleTargets.EligibilityCapability).State);
+        Assert.Equal(CapabilityState.Unavailable, Capabilities.Get(GrappleTargets.GroundedCapability).State);
+    }
+
+    [Fact]
+    public void DisplayNamesAreNeverEmpty()
+    {
+        Assert.False(string.IsNullOrWhiteSpace(GrappleTargets.DisplayName));
+        foreach (var d in Enum.GetValues<GrappleDecision>().Append((GrappleDecision)9)) Assert.False(string.IsNullOrWhiteSpace(d.DisplayName()));
+        foreach (var f in new[] { GrappleFacts.None, GrappleFacts.Grounded, GrappleFacts.FactionAndTame, (GrappleFacts)7 })
+            Assert.False(string.IsNullOrWhiteSpace(f.DisplayName()));
+        Assert.Equal("Pull target 5 for player 1", new GrappleCandidate(P1, new EntityId(5), false, true, null, null, null, null, "").DisplayName);
+        var r = new GrappleReadiness(GrappleFacts.None, GrappleFacts.None, GrappleFacts.None, " ", null!);
+        Assert.False(string.IsNullOrWhiteSpace(r.Reason));
+        Assert.False(string.IsNullOrWhiteSpace(r.DisplayName));
+    }
+
+    // ---- the native mirror ----
+
+    private static GrappleNative.Table* _table;
+    private static readonly List<(ulong Handle, ulong Owner, nint Fn)> Deciders = [];
+    private static uint _state = GrappleNative.StateReady;
+
+    private static void MakeTable()
+    {
+        _table = (GrappleNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(GrappleNative.Table));
+        _table->Header.Size = (uint)sizeof(GrappleNative.Table);
+        _table->Header.Version = 1;
+        _table->SetDecider = &SetDecider;
+        _table->Clear = &Clear;
+        _table->GetStatus = &Status;
+        Deciders.Clear();
+        _state = GrappleNative.StateReady;
+    }
+
+    private static void FreeTable()
+    {
+        if (_table == null) return;
+        NativeMemory.Free(_table);
+        _table = null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetDecider(ulong owner, delegate* unmanaged[Cdecl]<GrappleNative.Candidate*, void*, uint> fn, void* user, ulong* handle)
+    {
+        var h = (ulong)Deciders.Count + 40;
+        Deciders.Add((h, owner, (nint)fn));
+        *handle = h;
+        _state = GrappleNative.StateInstalled;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Clear(ulong handle) => Deciders.RemoveAll(d => d.Handle == handle) > 0 ? 0 : GrappleNative.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Status(GrappleNative.Status* s)
+    {
+        if (s->Size < (uint)sizeof(GrappleNative.Status)) return GrappleNative.InvalidArgument;
+        s->State = _state;
+        s->Deciders = (uint)Deciders.Count;
+        var text = "the Grounding Hook's pull-target check resolves on this build"u8;
+        for (var i = 0; i < text.Length; i++) s->Reason[i] = text[i];
+        return 0;
+    }
+
+    [Fact]
+    public void TheMirrorMatchesTheAbi()
+    {
+        Assert.Equal(20, sizeof(GrappleNative.Candidate));
+        Assert.Equal(304, sizeof(GrappleNative.Status));
+        Assert.Equal(32, sizeof(GrappleNative.Table));
+        Assert.Equal(4, (int)Marshal.OffsetOf<GrappleNative.Candidate>(nameof(GrappleNative.Candidate.Player)));
+        Assert.Equal(16, (int)Marshal.OffsetOf<GrappleNative.Candidate>(nameof(GrappleNative.Candidate.Original)));
+        Assert.Equal(17, (int)Marshal.OffsetOf<GrappleNative.Candidate>(nameof(GrappleNative.Candidate.FlyingEnemy)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<GrappleNative.Status>(nameof(GrappleNative.Status.Reason)));
+    }
+
+    [Fact]
+    public void TheNativeWorldSetsOneDeciderThatAnswersThroughTheSubscribers()
+    {
+        MakeTable();
+        var native = NativeGrappleWorld.Instance;
+        Assert.Equal(GrappleNative.StateReady, native.State);
+        Assert.Contains("resolves", native.Reason);
+        Assert.True(native.SetDecider(out _));
+        Assert.True(native.SetDecider(out _));  // idempotent
+        Assert.Single(Deciders);
+        Assert.Equal(0x6700ul, Deciders[0].Owner);
+        Assert.Equal(GrappleNative.StateInstalled, native.State);
+
+        // the decider answers through GrappleTargets (here on the fake world's roles and peers)
+        _world.Peers = Clients((P1, [Reg("a/x")]));
+        using var x = Sub(Mod("a", 91), "x", c => c.Grounded == true ? GrappleDecision.Reject : GrappleDecision.Accept);
+        var fn = (delegate* unmanaged[Cdecl]<GrappleNative.Candidate*, void*, uint>)Deciders[0].Fn;
+        var c = new GrappleNative.Candidate { Size = 20, Player = P1.Value, Target = Wolf.Value, Anchor = 0x9000, Original = 1 };
+        Assert.Equal(GrappleNative.Reject, fn(&c, null));
+        c.FlyingEnemy = 1;
+        Assert.Equal(GrappleNative.Accept, fn(&c, null));
+        c.Player = 0;
+        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        c.Size = 8;  // short: refused
+        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        Assert.Equal(GrappleNative.Original, fn(null, null));
+
+        native.ClearDecider();
+        native.ClearDecider();
+        Assert.Empty(Deciders);
+    }
+
+    [Fact]
+    public void TheNativeWorldWithoutTheTableSaysWhy()
+    {
+        FreeTable();
+        var native = NativeGrappleWorld.Instance;
+        Assert.Equal(GrappleNative.StateNoTable, native.State);
+        Assert.Contains("kiln.gameplay.grapple is not loaded", native.Reason);
+        Assert.False(native.SetDecider(out var why));
+        Assert.Contains("not loaded", why);
+        Assert.Equal(ClientState.Menu, native.Role);  // no kiln.client here
+        Assert.True(native.LocalPlayer.IsNone);
+    }
+}

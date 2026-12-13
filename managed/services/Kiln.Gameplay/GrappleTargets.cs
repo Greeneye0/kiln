@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: MIT
+// GrappleTargets (33.x): a mod's say in the Grounding Hook's pull-target eligibility, through kiln.gameplay.grapple
+// (native/core/abi/services/kiln_grapple.h). docs/kiln/services/blast-and-grapple.md, "Grapple eligibility".
+//  - The native link asks one decider (this file's, through GrappleNative) about every pull-target candidate, on the
+//    game's worker thread that runs the targeting; this file asks the subscriptions in order, the last explicit answer wins.
+//  - A subscription is asked only about a candidate with a known player and target, whose required facts are known, and
+//    only where the other side matches its registration (GrappleNet's handshake): on the authority for a player whose
+//    client declared the same id, revision and facts (a host's own player: always), on a joined client when the server
+//    declared them. Anything else keeps the game's answer.
+using System.Runtime.CompilerServices;
+
+namespace Kiln;
+
+/// <summary>
+/// A mod's say in the Grounding Hook's pull-target eligibility: which actors a player may pull to them. The game's own
+/// rule asks the player's skills (one skill for a flying enemy, another otherwise); a subscriber may accept a candidate
+/// the rule refuses or reject one it accepts. The game's range, line of sight, prompt, pull, swing, input and stamina rules
+/// still run on their own route. Only pull-target anchors are asked about (swing points and pull-self anchors never).
+/// </summary>
+/// <remarks>
+/// <para>Where it runs: the game picks targets on the authority (a dedicated server, a host's server world) for every
+/// player and on a game client for its own player (the prediction that shows the prompt). A subscriber is asked on both,
+/// with the same facts, only where both sides declared the same registration (<see cref="Readiness"/>): the authority
+/// for a player whose client runs the same mod with the same id, revision and required facts (a host's own player
+/// always); a joined client when its server declared it. A client's answer never decides for the server: the
+/// authority asks its own subscribers. An unmatched peer, an unknown player or target, a missing required fact or a
+/// subscriber that throws keeps the game's answer.</para>
+/// <para>Threads: <see cref="Subscribe"/>, <see cref="Readiness"/> and disposing a subscription: any thread. The callback
+/// runs on the game's worker thread inside its targeting, possibly on several at once: it reads only its
+/// <see cref="GrappleCandidate"/> (no world reads, no waiting) and returns fast.</para>
+/// <para>Capability rows: <see cref="EligibilityCapability"/> (the native link resolves on this build),
+/// <see cref="GroundedCapability"/> (<see cref="GrappleCandidate.Grounded"/>) and <see cref="FactionAndTameCapability"/>
+/// (off: the game's check reads no faction, wildlife or tame data on the supported builds).</para>
+/// </remarks>
+public static unsafe class GrappleTargets
+{
+    /// <summary>Capability row: the native link resolves on this build and is not failed (kiln-gameplay).</summary>
+    public const string EligibilityCapability = "gameplay.grapple_eligibility";
+
+    /// <summary>Capability row: <see cref="GrappleCandidate.Grounded"/> is supplied (the game's own fact for the check).</summary>
+    public const string GroundedCapability = "gameplay.grapple_grounded";
+
+    /// <summary>Capability row: <see cref="GrappleCandidate.Hostile"/>, <see cref="GrappleCandidate.Wild"/> and
+    /// <see cref="GrappleCandidate.Tamed"/> are supplied. Off on the supported builds.</summary>
+    public const string FactionAndTameCapability = "gameplay.grapple_faction_tame";
+
+    /// <summary>A never-empty name of this API.</summary>
+    public static string DisplayName => "Grounding Hook pull targets";
+
+    /// <summary>The native link resolves here and is not failed (<see cref="EligibilityCapability"/>). Any thread.</summary>
+    [CapabilityGuard(EligibilityCapability)]
+    public static bool Available => Usable(World, out _);
+
+    /// <summary>
+    /// Asks <paramref name="decide"/> about every pull-target candidate whose <paramref name="requires"/> facts are known,
+    /// where the other side matches this registration (see <see cref="GrappleTargets"/>). Subscriptions are asked in the
+    /// order they were made (a mod that subscribes in OnLoad: in load order); the last <see cref="GrappleDecision.Accept"/>
+    /// or <see cref="GrappleDecision.Reject"/> wins, <see cref="GrappleDecision.Original"/> keeps the answer before it.
+    /// Dispose the result to stop; the subscription also ends when the mod unloads. Any thread.
+    /// </summary>
+    /// <param name="id">The registration's id within the mod (1 to 64 characters: letters, digits, '.', '_', '-').
+    /// The handshake pairs it with the mod's id: both sides must run the same mod.</param>
+    /// <param name="revision">The mod's own revision of its criteria and configuration (1 to 64 characters). Change it
+    /// whenever the answer for the same candidate could change: a peer with another revision keeps the game's answer.</param>
+    /// <param name="requires">The facts <paramref name="decide"/> reads. A candidate lacking one is not asked about.</param>
+    /// <param name="decide">The answer for one candidate. Runs on the game's worker thread; must not read the world.</param>
+    /// <exception cref="ArgumentException">A bad id, revision or facts value, or the mod already has this id.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="EligibilityCapability"/> is off here.</exception>
+    [RequiresCapability(EligibilityCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static IDisposable Subscribe(string id, string revision, GrappleFacts requires, Func<GrappleCandidate, GrappleDecision> decide)
+    {
+        ArgumentNullException.ThrowIfNull(decide);
+        CheckText(id, nameof(id), allowPunctuation: false);
+        CheckText(revision, nameof(revision), allowPunctuation: true);
+        if ((requires & ~AllFacts) != 0) throw new ArgumentException($"GrappleTargets.Subscribe: unknown facts 0x{(int)requires:x}", nameof(requires));
+        var world = World;
+        if (!Usable(world, out var why)) throw ServiceCaps.Unavailable(EligibilityCapability, why);
+        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(decide) ?? ModContext.OwnerOfAssembly(System.Reflection.Assembly.GetCallingAssembly());
+        var state = mod is null ? NoMod : States.GetValue(mod, _ => new ModState());
+        var sub = new Subscription(KeyOf(mod, id), id, revision, requires, decide, mod, state);
+        string? linkWhy = null;
+        lock (Gate)
+        {
+            if (mod is not null && !state.Watched)
+            {
+                state.Watched = true;
+                mod.UnloadStarting += () => Close(state);
+                mod.Retiring += () => Retire(mod, state);
+            }
+            if (mod is { Alive: false } or { Unloading: true } || Volatile.Read(ref state.Closed) != 0)
+                throw new InvalidOperationException("GrappleTargets.Subscribe: the calling mod is unloading");
+            if (_subs.Any(s => s.Key == sub.Key)) throw new ArgumentException($"GrappleTargets.Subscribe: \"{id}\" is already subscribed by this mod; dispose it first", nameof(id));
+            if (_subs.Length > 0 || world.SetDecider(out linkWhy))
+            {
+                sub.Seq = ++_seq;
+                sub.LoadIndex = LoadIndexOf(mod);
+                // load order (Kiln's own first), a mod's own in the order it subscribed: the same on every side that
+                // loads the same mods
+                Volatile.Write(ref _subs, [.. _subs.Append(sub).OrderBy(s => s.LoadIndex).ThenBy(s => s.Seq)]);
+                linkWhy = null;
+            }
+        }
+        if (linkWhy is not null)
+        {
+            ReportRows();  // a refused link turns the rows off (outside the lock: a row change reaches listeners)
+            throw ServiceCaps.Unavailable(EligibilityCapability, linkWhy);
+        }
+        Changed?.Invoke();
+        return sub;
+    }
+
+    /// <summary>Where this mod's registration <paramref name="id"/> stands here (see <see cref="GrappleReadiness"/>):
+    /// on the authority its own facts (and how many connected clients match, in the reason); on a joined client what the
+    /// server declared for it. Any thread.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static GrappleReadiness Readiness(string id)
+    {
+        var mod = ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(System.Reflection.Assembly.GetCallingAssembly());
+        var key = KeyOf(mod, id ?? "");
+        var sub = Volatile.Read(ref _subs).FirstOrDefault(s => s.Key == key);
+        var world = World;
+        return ReadinessOf(sub, world, world.Peers, $"Grapple readiness of {(string.IsNullOrEmpty(id) ? "(no id)" : id)}");
+    }
+
+    // ---- internals ----
+
+    internal const GrappleFacts AllFacts = GrappleFacts.Grounded | GrappleFacts.FactionAndTame;
+
+    /// <summary>The facts this build supplies: <see cref="GrappleFacts.Grounded"/> with the link; never faction and tame.</summary>
+    internal const GrappleFacts Supplied = GrappleFacts.Grounded;
+
+    internal sealed class ModState
+    {
+        public bool Watched;
+        public int Closed, Inflight, Warned;
+    }
+
+    internal sealed class Subscription(string key, string id, string revision, GrappleFacts requires,
+        Func<GrappleCandidate, GrappleDecision> decide, ModContext? mod, ModState state) : IDisposable
+    {
+        public readonly string Key = key, Id = id, Revision = revision;
+        public readonly GrappleFacts Requires = requires;
+        public readonly Func<GrappleCandidate, GrappleDecision> Decide = decide;
+        public readonly ModContext? Mod = mod;
+        public readonly ModState State = state;
+        public long Seq;
+        public int LoadIndex, Active = 1, Warned;
+
+        public void Dispose() => Remove(this);
+
+        public override string ToString() => $"{Key} r{Revision} ({Requires.DisplayName()})";
+    }
+
+    internal static readonly object Gate = new();
+    private static readonly ConditionalWeakTable<ModContext, ModState> States = new();
+    private static readonly ModState NoMod = new();
+    private static Subscription[] _subs = [];
+    private static long _seq;
+    [ThreadStatic] private static int _inside;
+
+    /// <summary>A subscription came or went (GrappleNet sends the new list to the peers).</summary>
+    internal static event Action? Changed;
+
+    internal static Subscription[] Subscriptions => Volatile.Read(ref _subs);
+
+    /// <summary>The game side (the native link, the session role and the local player); tests and Kiln.TestKit set it.</summary>
+    internal static IGrappleWorld? WorldOverride;
+
+    internal static IGrappleWorld World => WorldOverride ?? NativeGrappleWorld.Instance;
+
+    /// <summary>What the peers declared, through the world (a game: what GrappleNet published; read on workers).</summary>
+    internal static GrapplePeers Peers => World.Peers;
+
+    private static GrapplePeers _published = GrapplePeers.Empty;
+
+    /// <summary>GrappleNet's latest snapshot (<see cref="NativeGrappleWorld.Peers"/>).</summary>
+    internal static GrapplePeers Published => Volatile.Read(ref _published);
+
+    internal static void Publish(GrapplePeers peers) => Volatile.Write(ref _published, peers);
+
+    internal static string KeyOf(ModContext? mod, string id) => $"{mod?.Info.Id ?? "kiln"}/{id}";
+
+    internal static bool Usable(IGrappleWorld world, out string why)
+    {
+        var usable = world.State is GrappleNative.StateReady or GrappleNative.StateInstalled;
+        why = usable ? "" : world.Reason;  // the reason only when it is needed (a native status copy)
+        return usable;
+    }
+
+    private static void CheckText(string? value, string name, bool allowPunctuation)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 64)
+            throw new ArgumentException($"GrappleTargets.Subscribe: {name} is 1 to 64 characters", name);
+        foreach (var ch in value)
+            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-' || (allowPunctuation && ch is > ' ' and < (char)127)))
+                throw new ArgumentException(allowPunctuation
+                    ? $"GrappleTargets.Subscribe: {name} has a space or a character outside printable ASCII"
+                    : $"GrappleTargets.Subscribe: {name} has a character other than letters, digits, '.', '_' or '-'", name);
+    }
+
+    private static void Remove(Subscription sub)
+    {
+        if (Interlocked.Exchange(ref sub.Active, 0) == 0) return;
+        lock (Gate)
+        {
+            Volatile.Write(ref _subs, _subs.Where(s => !ReferenceEquals(s, sub)).ToArray());
+            // under the lock: a Subscribe racing this one sets the decider again after this clears it, never before
+            if (_subs.Length == 0) World.ClearDecider();
+        }
+        Changed?.Invoke();
+    }
+
+    private static int LoadIndexOf(ModContext? mod)
+    {
+        if (mod is null) return -1;  // Kiln's own first
+        try
+        {
+            return Mods.Get(mod.Info.Id) is { LoadIndex: >= 0 } e ? e.LoadIndex : int.MaxValue;
+        }
+        catch (Exception)
+        {
+            return int.MaxValue;
+        }
+    }
+
+    private static string? Close(ModState state)
+    {
+        Interlocked.Exchange(ref state.Closed, 1);
+        // a bounded wait for calls inside this mod's callbacks, never for our own (the host defers OnUnload while busy)
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (_inside == 0 && Volatile.Read(ref state.Inflight) != 0 && timer.ElapsedMilliseconds < 2) Thread.Yield();
+        var inside = Volatile.Read(ref state.Inflight);
+        return inside == 0 ? null : $"kiln.gameplay.grapple: {inside} call(s) still inside GrappleTargets callbacks";
+    }
+
+    private static void Retire(ModContext mod, ModState state)
+    {
+        Interlocked.Exchange(ref state.Closed, 1);
+        foreach (var sub in Volatile.Read(ref _subs).Where(s => ReferenceEquals(s.Mod, mod)).ToArray()) Remove(sub);
+    }
+
+    /// <summary>The answer for one candidate: the native link's question, on the game's worker thread. Never throws.</summary>
+    internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy)
+    {
+        var subs = Volatile.Read(ref _subs);
+        if (subs.Length == 0 || player.IsNone || target.IsNone) return GrappleDecision.Original;  // unknown identity: the game's
+        var world = World;
+        var role = world.Role;
+        var local = world.LocalPlayer;
+        var peers = world.Peers;
+        GrappleCandidate? candidate = null;
+        var running = GrappleDecision.Original;
+        foreach (var sub in subs)
+        {
+            if (Volatile.Read(ref sub.Active) == 0 || (sub.Requires & Supplied) != sub.Requires) continue;
+            if (!Allowed(sub, player, role, local, peers)) continue;
+            candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, Grounded: !flyingEnemy,
+                Hostile: null, Wild: null, Tamed: null, DisplayName: "");
+            var answer = Call(sub, candidate);
+            if (answer is GrappleDecision.Accept or GrappleDecision.Reject) running = answer;
+        }
+        return running;
+    }
+
+    /// <summary>The handshake's rule for one subscription and player: see <see cref="GrappleTargets"/>.</summary>
+    internal static bool Allowed(Subscription sub, EntityId player, ClientState role, EntityId local, GrapplePeers peers) => role switch
+    {
+        ClientState.DedicatedServer => peers.PeerMatches(player.Value, sub),
+        ClientState.Hosting => (!local.IsNone && player == local) || peers.PeerMatches(player.Value, sub),
+        ClientState.Remote => peers.ServerMatches(sub),
+        _ => false,
+    };
+
+    private static GrappleDecision Call(Subscription sub, GrappleCandidate candidate)
+    {
+        var state = sub.State;
+        Interlocked.Increment(ref state.Inflight);
+        var outer = ModContext.CurrentMod;
+        try
+        {
+            if (Volatile.Read(ref state.Closed) != 0 || Volatile.Read(ref sub.Active) == 0 || sub.Mod is { Alive: false })
+                return GrappleDecision.Original;
+            ModContext.CurrentMod = sub.Mod;
+            _inside++;
+            try
+            {
+                var answer = sub.Decide(candidate);
+                return answer is GrappleDecision.Accept or GrappleDecision.Reject ? answer : GrappleDecision.Original;
+            }
+            catch (Exception error)
+            {
+                if (Interlocked.Exchange(ref sub.Warned, 1) == 0)
+                    Backend.Current.Log(sub.Mod?.Owner ?? 0, LogLevel.Error,
+                        $"gameplay: GrappleTargets \"{sub.Id}\" threw {error.GetType().Name}: {error.Message}; that candidate keeps the game's answer");
+                return GrappleDecision.Original;
+            }
+            finally { _inside--; }
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            Interlocked.Decrement(ref state.Inflight);
+        }
+    }
+
+    internal static GrappleReadiness ReadinessOf(Subscription? sub, IGrappleWorld world, GrapplePeers peers, string name)
+    {
+        if (sub is null || Volatile.Read(ref sub.Active) == 0)
+            return new GrappleReadiness(GrappleFacts.None, GrappleFacts.None, GrappleFacts.None, "No live subscription of this id in this mod", name);
+        var req = sub.Requires;
+        var usable = Usable(world, out var why);
+        var local = usable ? req & Supplied : GrappleFacts.None;
+        var missing = req & ~local;
+        var missingText = missing == GrappleFacts.None ? "" : $"; not supplied here: {missing.DisplayName()} (the game's answer stays)";
+        switch (world.Role)
+        {
+            case ClientState.DedicatedServer:
+            case ClientState.Hosting:
+            {
+                var (matched, total) = peers.CountMatches(sub);
+                var who = world.Role == ClientState.Hosting ? "the host's own player, and joined players whose clients match" : "players whose clients match";
+                var reason = !usable ? why
+                    : missing != GrappleFacts.None ? $"Authority{missingText}"
+                    : $"Authority: asked for {who} ({matched} of {total} connected client(s) match)";
+                return new GrappleReadiness(local, local, local, reason, name) { Ready = usable && missing == GrappleFacts.None };
+            }
+            case ClientState.Remote:
+            {
+                var server = peers.ServerDeclared(sub);
+                // the facts the server supplies for the same registration (same revision and requirement), else none
+                var authority = server is { } s && s.Revision == sub.Revision && s.Requires == (int)req
+                    ? req & (GrappleFacts)s.Supplied
+                    : GrappleFacts.None;
+                var matched = local & authority;
+                var ready = usable && missing == GrappleFacts.None && peers.ServerMatches(sub);
+                var reason = !usable ? why
+                    : missing != GrappleFacts.None ? $"Joined client{missingText}"
+                    : ready ? "Joined client: matched with the server; the prediction asks this subscriber"
+                    : server is null ? "Joined client: the server declared no registration of this id (no Kiln, no kiln:grapple, not this mod, or its link is off): the game's answer stays"
+                    : server.Revision != sub.Revision ? $"Joined client: the server runs revision \"{server.Revision}\" of it (here \"{sub.Revision}\"): the game's answer stays"
+                    : server.Requires != (int)req ? $"Joined client: the server requires {((GrappleFacts)server.Requires).DisplayName()} (here {req.DisplayName()}): the game's answer stays"
+                    : $"Joined client: the server lacks {(req & ~(GrappleFacts)server.Supplied).DisplayName()}: the game's answer stays";
+                return new GrappleReadiness(local, authority, matched, reason, name) { Ready = ready };
+            }
+            default:
+                return new GrappleReadiness(local, GrappleFacts.None, GrappleFacts.None,
+                    usable ? "No world runs: the subscription is kept and matched when one starts" : why, name);
+        }
+    }
+
+    /// <summary>The rows of <see cref="EligibilityCapability"/>, <see cref="GroundedCapability"/> and
+    /// <see cref="FactionAndTameCapability"/>, reported again under a new registry binding or when a missing service appears.</summary>
+    internal static readonly ServiceCapRows Rows = new(GrappleNative.Name, ReportRows);
+
+    /// <summary>Kiln.Gameplay's start (GameplayStartup): the rows before a mod asks, and the handshake's channel.</summary>
+    internal static void Start()
+    {
+        Rows.Ensure();
+        GrappleNet.Start();
+    }
+
+    /// <summary>Reports the rows now.</summary>
+    internal static void ReportRows()
+    {
+        var world = World;
+        var usable = Usable(world, out var why);
+        var failed = world.State == GrappleNative.StateFailed;
+        var missing = world.State == GrappleNative.StateNoTable;
+        var reason = missing ? CapabilityReason.ServiceOlder : failed ? CapabilityReason.Faulted : CapabilityReason.SymbolMissing;
+        ServiceCaps.Static(EligibilityCapability, usable, reason, why, Gameplay.Caps.Service);
+        ServiceCaps.Static(GroundedCapability, usable, reason, why, Gameplay.Caps.Service, EligibilityCapability);
+        // off for its own reason on every build Kiln knows (not for a missing service): no needs
+        ServiceCaps.Static(FactionAndTameCapability, false, CapabilityReason.SymbolMissing,
+            "the game's pull-target check reads no faction, wildlife or tame data on this build; Kiln supplies none");
+    }
+}
