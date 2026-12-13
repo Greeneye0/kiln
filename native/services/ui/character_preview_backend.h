@@ -239,7 +239,7 @@ inline CapabilityRow capability_row(const CapabilityInput& in) {
     return r;
 }
 
-// ui.character_preview.entity (0.2.0-dev.33): a preview of an entity other than the local player. Off on every build for now:
+// ui.character_preview.entity (33.x): a preview of an entity other than the local player. Off on every build for now:
 // where the client keeps another character's appearance, skeleton, dyes, hidden slots and equipment for the preview renderer
 // is not proved, and Kiln never copies an inventory or changes an actor to stage a picture. Ui.CreateCharacterPreview(EntityId,
 // ...) previews the local player's own entity through ui.character_preview and gives any other subject an Unavailable preview.

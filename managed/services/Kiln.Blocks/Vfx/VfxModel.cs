@@ -120,7 +120,7 @@ public sealed record ParticleBlock
     /// the game's transparent shaders, so the rest of a material doesn't apply.</summary>
     public MaterialRef? Material { get; init; }
 
-    /// <summary>A game model to draw for each particle instead of a quad (since 0.2.0-dev.33): an item's model (<see cref="GameModelRef.Item"/>) or a
+    /// <summary>A game model to draw for each particle instead of a quad (since 33.x): an item's model (<see cref="GameModelRef.Item"/>) or a
     /// template's (<see cref="GameModelRef.Prop"/>), drawn with the game's own materials. A data file gives its key: <c>"model": "item:0x1234abcd"</c> or
     /// <c>"model": "prop:Prop_Lantern_01"</c>. <see cref="Size"/> scales the model (default 1, its own size), <see cref="Color"/> tints it, <see cref="Alpha"/>
     /// fades it out if its material can dissolve (other models draw whole until alpha reaches 0), <see cref="Spin"/> and <see cref="Roll"/> turn it about
@@ -151,7 +151,7 @@ public sealed record ParticleBlock
     public JsonElement Comment { init { } }
 }
 
-/// <summary>A circle that a model particle moves around (since 0.2.0-dev.33): <see cref="ParticleBlock.Orbit"/>. The circle is centred on
+/// <summary>A circle that a model particle moves around (since 33.x): <see cref="ParticleBlock.Orbit"/>. The circle is centred on
 /// the particle's simulated path, so speed, gravity and drag still move it. The circle lies in the effect's space and turns with the effect.</summary>
 /// <param name="Axis">The circle's axis, in the effect's space. Any length but zero. A positive rate goes round right-handed: counter-clockwise,
 /// seen from the tip of the axis.</param>

@@ -44,7 +44,7 @@ public sealed class LanternRing : Mod
         c.Reply(played.IsNone ? "no VFX here (a dedicated server with no Kiln client nearby)" : $"playing {played}");
     }
 
-    [Command("portrait", Description = "preview an entity (only your own character works in dev.33)")]
+    [Command("portrait", Description = "preview an entity (only your own character works for now)")]
     private void Portrait(CommandContext c, int entity)
     {
         if (entity <= 0) throw new CommandException("give an entity id");
@@ -54,7 +54,7 @@ public sealed class LanternRing : Mod
         c.Reply($"{portrait.DisplayName}: {portrait.State} {portrait.Detail}");
     }
 
-    [Command("ghost", Description = "a faint silhouette of your own pose (off in dev.33)")]
+    [Command("ghost", Description = "a faint silhouette of your own pose (off for now)")]
     private void Ghost(CommandContext c)
     {
         if (!Capabilities.Is(Ui.World.LocalSilhouetteCapability))

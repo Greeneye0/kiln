@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Model particles (api-appearance D, since 0.2.0-dev.33): ParticleBlock.Model, UsePlaybackModel, SpinAxis and Orbit reach the builder in the JSON a data
+// Model particles (api-appearance D, since 33.x): ParticleBlock.Model, UsePlaybackModel, SpinAxis and Orbit reach the builder in the JSON a data
 // file has, a data file reads back to the same block, and the checks here say what the builder says. The builder's side:
 // native/services/vfx/tests/test_model_particle.cpp; the module's: native/services/vfx/shaders/test/test_model_particle.py.
 using System.Numerics;

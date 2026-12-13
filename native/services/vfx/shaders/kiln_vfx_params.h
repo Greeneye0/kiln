@@ -110,7 +110,7 @@
 #define KS_S_AUX           60   // f32 a mod module's own (KilnSprite.aux); Kiln's sprite keeps it 0
 #define KS_STATE_SIZE      64
 
-// ---- kiln_model: the child entry (depth 1) of a ParticleBlock with a Model (since 0.2.0-dev.33, api-appearance D). Draws one game
+// ---- kiln_model: the child entry (depth 1) of a ParticleBlock with a Model (since 33.x, api-appearance D). Draws one game
 // RenderModel per particle through the game's own model-particle path (keen::RenderInstanceData, docs/re/vfx.md 3.3.1), not a quad. Its
 // block is the KS_* block above with the same meaning for every simulation field (life, speed, spread, shape, acceleration, drag, spin,
 // roll, size, alpha, colour, user words); KS_DRAW_FLAGS, KS_FLAGS, KS_IMAGE, KS_SAMPLER, KS_MESH, KS_DEPTH_FADE, KS_FLIPBOOK*,

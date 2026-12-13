@@ -1,13 +1,13 @@
 # Model presentation: model particles, entity previews and the local silhouette
 
-Since 0.2.0-dev.33 a VFX particle can be a real game model instead of a flat quad: a sword or a lantern can spin, drift and
+Since 33.x, a VFX particle can be a real game model instead of a flat quad: a sword or a lantern can spin, drift and
 circle like any other particle. This page also covers two related calls that are in the API but **not available yet**: a
 character preview of another entity, and a faint silhouette that only the local player sees while their body is hidden.
 For the contract, capability rows and edge cases, see [services/model-presentation.md](../services/model-presentation.md).
 
 List `Blocks` and `Vfx` (and `Ui` for the preview and the silhouette) in your mod's `KilnServices`.
 
-**What works in dev.33**
+**What works in 33.x**
 
 | What | Capability | State |
 |---|---|---|
@@ -84,7 +84,7 @@ public sealed class LanternRing : Mod
         c.Reply(played.IsNone ? "no VFX here (a dedicated server with no Kiln client nearby)" : $"playing {played}");
     }
 
-    [Command("portrait", Description = "preview an entity (only your own character works in dev.33)")]
+    [Command("portrait", Description = "preview an entity (only your own character works for now)")]
     private void Portrait(CommandContext c, int entity)
     {
         if (entity <= 0) throw new CommandException("give an entity id");
@@ -94,7 +94,7 @@ public sealed class LanternRing : Mod
         c.Reply($"{portrait.DisplayName}: {portrait.State} {portrait.Detail}");
     }
 
-    [Command("ghost", Description = "a faint silhouette of your own pose (off in dev.33)")]
+    [Command("ghost", Description = "a faint silhouette of your own pose (off for now)")]
     private void Ghost(CommandContext c)
     {
         if (!Capabilities.Is(Ui.World.LocalSilhouetteCapability))

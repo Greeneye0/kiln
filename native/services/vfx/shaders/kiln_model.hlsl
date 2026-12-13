@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln's model particle (since 0.2.0-dev.33, api-appearance D): the child entry of a ParticleBlock with a Model. It simulates like Kiln's
+// Kiln's model particle (since 33.x, api-appearance D): the child entry of a ParticleBlock with a Model. It simulates like Kiln's
 // sprite (the same KS_* fields: life, speed, spread, shape, acceleration, drag, spin, roll, size, alpha, colour), then draws one game
 // RenderModel per particle through the game's own model-particle path instead of a transparent quad:
 //  - the model is the u32 handle the game writes at KMP_MODEL through a `models` patch point (VfxModelPatchPoint, docs/re/vfx.md 2.4);

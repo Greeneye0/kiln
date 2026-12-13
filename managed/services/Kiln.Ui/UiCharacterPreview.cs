@@ -66,10 +66,10 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     }
     /// <summary>The entity this preview shows, fixed at creation. For <see cref="Ui.CreateCharacterPreview(EntityId, int, int)"/>, the subject it was
     /// given. For <see cref="Ui.CreateCharacterPreview(int, int)"/>, the local player's entity when the preview was created, or
-    /// <see cref="EntityId.None"/> where Kiln can't tell. Since 0.2.0-dev.33.</summary>
+    /// <see cref="EntityId.None"/> where Kiln can't tell. Since 33.x.</summary>
     public EntityId Subject { get; }
     /// <summary>A readable name, never null or empty: "Local character preview", or "Character preview of entity 1234" for another
-    /// entity. Since 0.2.0-dev.33.</summary>
+    /// entity. Since 33.x.</summary>
     public string DisplayName => _local ? "Local character preview" : $"Character preview of entity {Subject.Value}";
     /// <summary>The current state, also after disposal. Since 0.2.0-dev.32.2.</summary>
     public UiCharacterPreviewState State => (UiCharacterPreviewState)Read().State;
@@ -186,7 +186,7 @@ public static unsafe partial class Ui
     /// (<see cref="CreateCharacterPreview(EntityId, int, int)"/>): a villager or NPC drawn wearing its own visible gear. Off on this
     /// build (reason policy): Kiln has not yet proved where the game keeps another character's appearance, skeleton, dyes, hidden
     /// slots and equipment for its preview renderer, and it never copies an inventory or changes an actor to stage a picture.
-    /// The local player's own entity is previewed under <see cref="CharacterPreviewCapability"/>. Since 0.2.0-dev.33.</summary>
+    /// The local player's own entity is previewed under <see cref="CharacterPreviewCapability"/>. Since 33.x.</summary>
     public const string CharacterPreviewEntityCapability = "ui.character_preview.entity";
 
     internal const string EntityPreviewOff = "ui.character_preview.entity is off: Kiln previews the local player's own character only; " +
@@ -197,7 +197,7 @@ public static unsafe partial class Ui
     /// (<see cref="CharacterPreviewCapability"/>), and it ends when that player or the session changes. For any other entity the preview is
     /// <see cref="UiCharacterPreviewState.Unavailable"/> while <see cref="CharacterPreviewEntityCapability"/> is off, and its
     /// <see cref="UiCharacterPreview.Detail"/> says so. It never shows another character in the local player's place. A dedicated
-    /// server's preview is Unavailable too. Dispose it when finished; mod unload also disposes it. Any thread. Since 0.2.0-dev.33.</summary>
+    /// server's preview is Unavailable too. Dispose it when finished; mod unload also disposes it. Any thread. Since 33.x.</summary>
     /// <param name="subject">The entity to show: a player, villager or NPC in this client's world.</param>
     /// <param name="width">Pixels, 1..4096.</param>
     /// <param name="height">Pixels, 1..4096.</param>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.World.LocalSilhouette (api-appearance S, since 0.2.0-dev.33): refused while ui.local_silhouette is off (always, on this build), and the
+// Ui.World.LocalSilhouette (api-appearance S, since 33.x): refused while ui.local_silhouette is off (always, on this build), and the
 // leases' rules for when a pass exists: load order, newest first within a mod, disposal shows the layer below, a mod's unload and a new client
 // world end its leases, and no lease means no extra pass. The native row: native/services/ui/tests/local_silhouette_test.cpp.
 using Xunit;

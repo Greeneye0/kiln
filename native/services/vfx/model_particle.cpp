@@ -151,10 +151,10 @@ void report(const KilnApi* api, KilnOwner owner, const char* row, bool on, uint3
 void report_rows(const KilnApi* api, KilnOwner owner) {
     const kvb::ModuleInfo m = kvb::starter_module(kvb::Module::Model);
     const std::string bad = kvb::check_module(m.data, m.size);
-    const std::string on = "kiln.vfx model particles (0.2.0-dev.33): a model learned while a world ran draws; one named for the first time draws from the next start";
+    const std::string on = "kiln.vfx model particles (33.x): a model learned while a world ran draws; one named for the first time draws from the next start";
     const std::string off = "Kiln's model particle module failed its check (" + bad + "): model particles draw nothing this session";
     report(api, owner, kRowModels, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? on : off);
-    report(api, owner, kRowMotion, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? "kiln.vfx model particles (0.2.0-dev.33): spinAxis and orbit" : off);
+    report(api, owner, kRowMotion, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? "kiln.vfx model particles (33.x): spinAxis and orbit" : off);
     report(api, owner, kRowBinding, false, KILN_CAP_REASON_POLICY,
            "held: a play's own model (VfxParams.WithModel, usePlaybackModel) needs a qualified per-viewer source of a live model; the block's model draws");
 }

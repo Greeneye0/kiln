@@ -249,7 +249,7 @@ public sealed class VfxParams
     }
 
     /// <summary>The model that this play draws for its particles with <c>UsePlaybackModel</c> (Kiln.Blocks' <c>ParticleBlock.UsePlaybackModel</c>),
-    /// for example the model a creature holds (since 0.2.0-dev.33). Not available yet: capability <c>vfx.model_particle_binding</c> is off
+    /// for example the model a creature holds (since 33.x). Not available yet: capability <c>vfx.model_particle_binding</c> is off
     /// until Kiln has a source of a live model for each player who sees the effect, so this always throws. Until then a particle with
     /// <c>UsePlaybackModel</c> draws its block's <c>Model</c>.</summary>
     /// <param name="model">The model: an item's, a template's, or a live visual reference a Kiln service gave.</param>

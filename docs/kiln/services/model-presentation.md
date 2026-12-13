@@ -1,10 +1,10 @@
-# Model presentation (0.2.0-dev.33)
+# Model presentation (33.x)
 
 Three surfaces that put game models and characters on screen: model particles (kiln.vfx), a character preview of an entity
 (kiln.preview) and the local silhouette (Kiln.Ui). How to use them: [modding/model-presentation.md](../modding/model-presentation.md).
 The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-attachments.md](prop-geometry-and-attachments.md)).
 
-| Row | Producer | State in dev.33 |
+| Row | Producer | State in 33.x |
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available in a client while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |

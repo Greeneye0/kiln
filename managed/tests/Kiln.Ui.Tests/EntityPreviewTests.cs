@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.CreateCharacterPreview(EntityId, ...) (api-appearance G, since 0.2.0-dev.33): the local player's own entity is the local-character preview,
+// Ui.CreateCharacterPreview(EntityId, ...) (api-appearance G, since 33.x): the local player's own entity is the local-character preview,
 // any other entity an Unavailable preview that says why (ui.character_preview.entity is held), and nothing native is created for it.
 // The native row: native/services/ui/tests/character_preview_backend_test.cpp (entity_capability_row).
 using System.Runtime.CompilerServices;

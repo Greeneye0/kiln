@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.World.LocalSilhouette (api-appearance S, since 0.2.0-dev.33): a faint, tinted copy of the local player's animated pose that only this player
+// Ui.World.LocalSilhouette (api-appearance S, since 33.x): a faint, tinted copy of the local player's animated pose that only this player
 // sees while the body is hidden (to everyone, by ui.self_invisible or the game). The leases compose here, in load order. The pass that would draw
 // the top one is not in this build: kiln-ui reports ui.local_silhouette off (native/services/ui/local_silhouette_core.h) until the hidden body's
 // evaluated pose and skin palette, and a mask drawn from them, are proved. Without a lease there is no extra pass. Nothing here writes the
@@ -12,7 +12,7 @@ public static partial class Ui
     {
         /// <summary>The capability row of <see cref="LocalSilhouette"/>. Off on this build (reason policy): Kiln has not yet proved where
         /// the game keeps the hidden local body's evaluated pose and skin palette, or a way to draw a material-independent mask from them
-        /// without touching the game's Hide, materials or dissolve. On a dedicated server it is off as wrong-side. Since 0.2.0-dev.33.</summary>
+        /// without touching the game's Hide, materials or dissolve. On a dedicated server it is off as wrong-side. Since 33.x.</summary>
         public const string LocalSilhouetteCapability = "ui.local_silhouette";
 
         /// <summary>Shows this player a faint silhouette of their own character's animated pose, tinted <paramref name="tint"/>,
@@ -20,7 +20,7 @@ public static partial class Ui
         /// and the game's Hide are not touched, and nothing is sent. It lasts until you dispose the handle, your mod unloads or
         /// the client world ends (a new hosted or joined game). Several leases compose in the mods' load order, the newest
         /// first within a mod: the top one draws, and disposing it shows the one below. Without a lease nothing extra is drawn.
-        /// Client only. Since 0.2.0-dev.33.</summary>
+        /// Client only. Since 33.x.</summary>
         /// <param name="tint">The silhouette's colour; its alpha is how strong it is (1 to 255).</param>
         /// <returns>The lease: dispose it to take this silhouette away. Disposing twice does nothing.</returns>
         /// <exception cref="ArgumentException"><paramref name="tint"/> has alpha 0 (it would never show).</exception>

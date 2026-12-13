@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# The appearance lane's native UI tests (api-appearance G and S, 0.2.0-dev.33), the part of run.sh they touch: kiln.preview's
+# The appearance lane's native UI tests (api-appearance G and S, 33.x), the part of run.sh they touch: kiln.preview's
 # lifetime core, its engine backend over fakes with ui.character_preview's and ui.character_preview.entity's rows, invisible
 # players' client side, and the local silhouette's rules. Linux host only: no game, GPU or Wine.
 #   KILN_OUT=<dir> native/services/ui/tests/appearance_test.sh

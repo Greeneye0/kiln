@@ -111,7 +111,7 @@ private:
 };
 
 // ---- the starter modules: shaders/build/*.spv, embedded as they are ---------------------------------------------------------------
-// Model (since 0.2.0-dev.33): a ParticleBlock with a Model draws one game RenderModel per particle (shaders/kiln_model.hlsl).
+// Model (since 33.x): a ParticleBlock with a Model draws one game RenderModel per particle (shaders/kiln_model.hlsl).
 enum class Module { Emitter, Sprite, Light, Model };
 constexpr int kModuleCount = 4;
 struct ModuleInfo {
@@ -278,7 +278,7 @@ struct ParticleDef {
     bool additive = false, lit = false, face_camera = true;
     std::string mesh = "quad";
     float depth_fade = 0, emissive = 0;
-    // A model particle (api-appearance D, since 0.2.0-dev.33): "model" names a game model as Kiln.GameModelRef's portable key
+    // A model particle (api-appearance D, since 33.x): "model" names a game model as Kiln.GameModelRef's portable key
     // ("item:0x0000abcd", "prop:<template name>"); the particle draws it through kiln_model instead of a quad. model_guid is the
     // keen::RenderModel GUID the cook's model_of lookup gave (zero: not known on this start, the particle draws nothing).
     std::string model;
