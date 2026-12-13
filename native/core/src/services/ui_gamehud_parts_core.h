@@ -481,7 +481,8 @@ public:
     // ---- the edits ----
     KilnResult set_edits(const KilnUiGameHudPartEdit* edits, uint32_t count, uint64_t now_ms) {
         EditSnapshot snap;
-        const KilnResult r = validate_edits(edits, count, scale_ok_, &snap);
+        // scale as it is now: off where it was never configured and where it turned itself off (prepare no longer reports it)
+        const KilnResult r = validate_edits(edits, count, scale_on(), &snap);
         if (r != KILN_OK) return r;
         std::lock_guard lk(set_mu_);
         snap.serial = ++serial_;

@@ -1112,6 +1112,21 @@ static void review_tests() {
         g_read_fails_at = 0;
         CHECK(!eng.on() && f.pops == 1 && f.count() == 0 && pt::Engine::tracker().depth() == 0);
     }
+    {  // after scale turned itself off, a new edit's scale is applied as 1 and does not count as an edit (as where scale was
+       // never ready: prepare no longer reports it)
+        Layer f;
+        Node n;
+        f.attach(n);
+        n.set_rect(20, 20, 341.5f, 187.8f);
+        engine_start(true, &f);
+        const pt::ScalePush p = eng.scale_open(n.n(), 1.5f);
+        f.set_count(f.count() + 1);  // someone else pushed: a mismatch
+        eng.scale_close(p);
+        CHECK(!eng.scale_on() && eng.on());
+        KilnUiGameHudPartEdit e = edit(0, 0, 0, 1.5f);
+        CHECK(eng.set_edits(&e, 1, 500) == KILN_OK && eng.snapshot()->edits[0].scale == 1.0f &&
+              !eng.snapshot()->edits[0].edited());
+    }
 }
 
 int main() {
