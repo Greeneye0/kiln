@@ -344,7 +344,7 @@ bool sample_terrain_material(const int64_t fixed[3], const float normal[3], uint
     // Probe from the target point inward along -normal:
     //   0         : target already inside a surface cell
     //   s / 50    : 1 cm inward (crosses exact cell boundary such as a flat bed's top face)
-    //   s / 4 ..  : gentle slope dip along a snapped row while staying clear of >= 0.5 m props above soil
+    //   s / 4 ..  : gentle slope dip along a snapped row (a low prop can still have soil in reach)
     const double inward_t[5] = {0.0, -s / 50.0, -s / 4.0, -s / 2.0, -3.0 * s / 4.0};
     // Optional outward points used only when the target cell itself is full solid (fill 255): handles a
     // slightly rising 1-cell soil layer over deeper dirt without latching onto an overhang above air.

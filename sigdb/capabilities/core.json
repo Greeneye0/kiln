@@ -220,7 +220,7 @@
       ],
       "writes": [
         {
-          "what": "while the active session of the live client world has a target: the cursor query's result in client_cursor's frame (the 32.32 position, the surface normal, hovered material from the explicit target or exact current hit, otherwise 0, set 1), which the game's building cursor, ghost and sent cursor input are made of; the server judges the placement as always",
+          "what": "while the active session of the live client world has a target: the cursor query's result in client_cursor's frame (the 32.32 position, the surface normal, hovered material from the explicit target, exact current hit or sampled terrain voxel, otherwise 0, set 1), which the game's building cursor, ghost and sent cursor input are made of; the server judges the placement as always",
           "via": [
             "client/CursorQueryObserved",
             "client/CursorQuery"
@@ -236,7 +236,7 @@
           "literals": [
             "native/core/src/services/client_build_cursor.cpp:14 the result's position: 3 x i64 at +0 (24 bytes)",
             "native/core/src/services/client_build_cursor.cpp:15 kFixedOne=2^32 (the game's WorldPosition is 32.32 fixed point)",
-            "native/core/src/services/client_build_cursor.cpp:460-479 set 1 and hovered material from the explicit target, the exact current hit, the live terrain voxel sampled at a moved target, or 0 (no voxel)"
+            "native/core/src/services/client_build_cursor.cpp:460-480 set 1 and hovered material from the explicit target, the exact current hit, the live terrain voxel sampled at a moved target, or 0 (no voxel)"
           ]
         }
       ],
@@ -252,7 +252,7 @@
         "native/core/src/services/client_build_cursor_service.cpp:91",
         "native/core/src/services/client_build_cursor_service.cpp:80-146",
         "native/core/src/services/client_build_cursor.cpp:198-216",
-        "native/core/src/services/client_build_cursor.cpp:440-477",
+        "native/core/src/services/client_build_cursor.cpp:440-489",
         "sigdb/symbols/client.d/client-build-cursor.json:6-60"
       ],
       "confidence": "checked",
