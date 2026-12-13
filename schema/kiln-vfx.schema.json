@@ -87,7 +87,6 @@
           "pattern": "^(item:(0[xX][0-9a-fA-F]{1,8}|[0-9]+)|prop:[^\\s].{0,126})$",
           "description": "Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start."
         },
-        "usePlaybackModel": { "type": "boolean", "description": "Draw the model a play passes (VfxParams.WithModel) instead of model. Not available yet (vfx.model_particle_binding): model draws." },
         "spinAxis": { "$ref": "#/$defs/vec3", "description": "With model: the axis spin and roll turn the model about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). Default [0, 1, 0]." },
         "orbit": {
           "type": "object",

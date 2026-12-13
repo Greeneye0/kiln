@@ -132,11 +132,6 @@ public sealed record ParticleBlock
     /// entity and is refused here. Capability <c>vfx.model_particles</c>.</summary>
     [JsonConverter(typeof(ModelKeyConverter))]
     public GameModelRef? Model { get; init; }
-    /// <summary>Draw the model a play passes (<c>VfxParams.WithModel</c>) instead of <see cref="Model"/>. Not available yet: capability
-    /// <c>vfx.model_particle_binding</c> is off until Kiln has a source of a live model for each player who sees the effect. For now the particle
-    /// draws <see cref="Model"/>, or nothing without one, and the build warns. Default false.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool UsePlaybackModel { get; init; }
     /// <summary>A circle the model moves around, centred on the particle's path. Needs <see cref="Model"/>. Capability
     /// <c>vfx.model_particle_motion</c>.</summary>
     public ParticleOrbit? Orbit { get; init; }

@@ -177,8 +177,6 @@ Kiln.ParticleBlock.Orbit.get -> Kiln.ParticleOrbit?
 Kiln.ParticleBlock.Orbit.init -> void
 Kiln.ParticleBlock.SpinAxis.get -> System.Numerics.Vector3?
 Kiln.ParticleBlock.SpinAxis.init -> void
-Kiln.ParticleBlock.UsePlaybackModel.get -> bool
-Kiln.ParticleBlock.UsePlaybackModel.init -> void
 Kiln.ParticleOrbit
 Kiln.ParticleOrbit.<Clone>$() -> Kiln.ParticleOrbit!
 Kiln.ParticleOrbit.Axis.get -> System.Numerics.Vector3

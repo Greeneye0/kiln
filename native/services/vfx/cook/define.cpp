@@ -273,8 +273,8 @@ private:
 const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "delay", "loop",       "maxCount",   "lifetime",  "speed",   "spread",
                                              "spawnRadius", "gravity", "acceleration", "drag",    "spin",  "roll",  "size",  "alpha",  "color",
                                              "intensity",   "texture", "sampler",  "flipbook",    "blend", "lit",   "mesh",  "faceCamera", "depthFade",
-                                             "emissive", "material", "shape", "align", "stretch", "shader", "model",  "usePlaybackModel",
-                                             "spinAxis", "orbit", "comment"};
+                                             "emissive", "material", "shape", "align", "stretch", "shader", "model",  "spinAxis",
+                                             "orbit", "comment"};
 
 // A portable Kiln.GameModelRef key, read as GameModelRef.TryParse reads it: "item:0x1234abcd" or "item:305441741" (a nonzero
 // ItemId) or "prop:<template name>" (1 to 127 UTF-8 bytes, no surrounding spaces, no control characters). *canonical is the form
@@ -413,8 +413,8 @@ void parse_shader(P& p, const ojson& v, const std::string& path, ParticleDef* d)
         p.err(path, "expected the path of a compiled .spv in your mod (build it with kiln-vfxcook shader build), got " + v.dump());
 }
 
-// The model particle's fields (api-appearance D): "model", "usePlaybackModel", "spinAxis" and "orbit". A model particle draws the
-// game's own RenderModel with the game's own materials, so the quad's look fields are refused with it.
+// The model particle's fields (api-appearance D): "model", "spinAxis" and "orbit". A model particle draws the game's own
+// RenderModel with the game's own materials, so the quad's look fields are refused with it.
 void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) {
     auto at = [&](const char* k) { return path + "." + k; };
     auto it = find(v, "model");
@@ -426,10 +426,6 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
         else if (!model_key(it->get<std::string>(), &key, &why)) p.err(at("model"), why + ", got " + it->dump());
         else d->model = key;
     }
-    if ((it = find(v, "usePlaybackModel")) != v.end() && p.boolean(*it, at("usePlaybackModel"), &d->use_playback_model) && d->use_playback_model)
-        p.warn(at("usePlaybackModel"), d->model.empty()
-                                           ? "a play's own model (vfx.model_particle_binding) is not available on this build: this particle draws nothing"
-                                           : "a play's own model (vfx.model_particle_binding) is not available on this build: the particle draws \"model\"");
     const bool model = d->is_model();
     auto axis = [&](const ojson& j, const std::string& where, float out[3]) {
         float a[3] = {0, 0, 0};

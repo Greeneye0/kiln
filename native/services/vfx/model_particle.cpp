@@ -133,9 +133,9 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
     }
 }
 
-// The rows (sigdb/capabilities/vfx.json). Motion is the same module as the particles, so it follows them. The binding (a play's own
-// model, VfxParams.WithModel) is held: no per-recipient source of a live model is qualified (api-appearance REPORT).
-constexpr char kRowModels[] = "vfx.model_particles", kRowMotion[] = "vfx.model_particle_motion", kRowBinding[] = "vfx.model_particle_binding";
+// The rows (sigdb/capabilities/vfx.json). Motion is the same module as the particles, so it follows them. A play's own model (a
+// per-play binding) is not built: no per-recipient source of a live model is qualified, so it has no API and no row.
+constexpr char kRowModels[] = "vfx.model_particles", kRowMotion[] = "vfx.model_particle_motion";
 
 void report(const KilnApi* api, KilnOwner owner, const char* row, bool on, uint32_t reason, const std::string& text) {
     const auto* caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
@@ -151,8 +151,6 @@ void report_rows(const KilnApi* api, KilnOwner owner) {
     const std::string off = "Kiln's model particle module failed its check (" + bad + "): model particles draw nothing this session";
     report(api, owner, kRowModels, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? on : off);
     report(api, owner, kRowMotion, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? "kiln.vfx model particles (33.x): spinAxis and orbit" : off);
-    report(api, owner, kRowBinding, false, KILN_CAP_REASON_POLICY,
-           "held: a play's own model (VfxParams.WithModel, usePlaybackModel) needs a qualified per-viewer source of a live model; the block's model draws");
 }
 
 }  // namespace

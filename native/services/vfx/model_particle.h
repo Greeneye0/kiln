@@ -10,7 +10,7 @@
 namespace kvx::mp {
 // At boot, before the cook: read <data>/vfx/cache/model-particles.json for this game build and side. Any problem: an empty table
 // (every model is "not known yet"). Safe to call again (a prepare retry): it reads the file again. Reports the rows
-// vfx.model_particles, vfx.model_particle_motion (on with a usable kiln_model module) and vfx.model_particle_binding (held).
+// vfx.model_particles and vfx.model_particle_motion (on with a usable kiln_model module).
 void load(const KilnApi* api, KilnOwner owner);
 // kvb::CookOptions::model_of: the carried answer for a canonical key. Records the key, so this session learns it again.
 kvb::CookOptions::ModelAnswer model_of(const std::string& key, kvb::Guid* model, std::string* why);

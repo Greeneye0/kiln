@@ -154,28 +154,6 @@
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
     },
-    "vfx.model_particle_binding": {
-      "kind": "service-row",
-      "sides": [
-        "client"
-      ],
-      "producer": "kiln.vfx",
-      "class": 1,
-      "inputs": {
-        "capabilities": [
-          "vfx.model_particles"
-        ]
-      },
-      "api": [
-        "VfxParams.WithModel",
-        "ParticleBlock.UsePlaybackModel"
-      ],
-      "evidence": [
-        "native/services/vfx/model_particle.cpp:158-159"
-      ],
-      "confidence": "guess",
-      "note": "held (reported off, policy): a play's own model needs a qualified live-model source per recipient (no client-world incarnation source exists); usePlaybackModel draws the block's model meanwhile"
-    },
     "vfx.model_particle_motion": {
       "kind": "service-row",
       "sides": [
@@ -230,8 +208,7 @@
         }
       ],
       "api": [
-        "ParticleBlock.Model",
-        "VfxParams.WithModel"
+        "ParticleBlock.Model"
       ],
       "evidence": [
         "native/services/vfx/cook/pack.cpp:345-363",

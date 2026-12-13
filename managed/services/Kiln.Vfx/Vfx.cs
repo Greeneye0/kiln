@@ -248,22 +248,6 @@ public sealed class VfxParams
         return this;
     }
 
-    /// <summary>The model that this play draws for its particles with <c>UsePlaybackModel</c> (Kiln.Blocks' <c>ParticleBlock.UsePlaybackModel</c>),
-    /// for example the model a creature holds (since 33.x). Not available yet: capability <c>vfx.model_particle_binding</c> is off
-    /// until Kiln has a source of a live model for each player who sees the effect, so this always throws. Until then a particle with
-    /// <c>UsePlaybackModel</c> draws its block's <c>Model</c>.</summary>
-    /// <param name="model">The model: an item's, a template's, or a live visual reference a Kiln service gave.</param>
-    /// <returns>This, to chain.</returns>
-    /// <exception cref="ArgumentException"><paramref name="model"/> is <see cref="GameModelRef.None"/>.</exception>
-    /// <exception cref="KilnUnavailableException">On this build, always: <c>vfx.model_particle_binding</c> is off.</exception>
-    [RequiresCapability("vfx.model_particle_binding")]
-    public VfxParams WithModel(GameModelRef model)
-    {
-        if (model.IsNone) throw new ArgumentException("a play's model needs a model: GameModelRef.None names none", nameof(model));
-        throw VfxCaps.Off("vfx.model_particle_binding", "a play's own model is not available on this build; a particle with UsePlaybackModel draws its block's Model");
-    }
-
-
     /// <summary>How many values are set.</summary>
     public int Count => Items.Count;
 }

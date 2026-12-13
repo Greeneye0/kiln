@@ -303,9 +303,6 @@ void cook_tests() {
         CHECK(has(d.r.warnings, "a skinned model: this particle draws nothing"));
         const Cooked e = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen"}]})", kvb::CookOptions{});  // no table at all
         CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0 && !has(e.r.warnings, "next start"));  // a server: quiet
-        const Cooked f = cook(R"({"particles":[{"burst":1,"usePlaybackModel":true}]})", known);  // binding held: draws nothing
-        CHECK(f.r.errors.empty() && f.r.blocks.size() == 1 && f.models.second == 0 && has(f.r.warnings, "vfx.model_particle_binding"));
-        CHECK(u32(f.data, KE_CHILD_STATE) == KMP_STATE_SIZE);
     }
     // a quad is as before: no models array, the sprite's child state
     {
@@ -337,7 +334,9 @@ void cook_tests() {
         {R"({"burst":1,"model":"prop:a\u0001b"})", "particles[0].model"},
         {R"({"burst":1,"model":"Prop_Lantern_01"})", "particles[0].model"},
         {R"({"burst":1,"model":7})", "particles[0].model"},
-        {R"({"burst":1,"usePlaybackModel":"yes"})", "particles[0].usePlaybackModel"},
+        // a per-play model is not built: no key for it (a data file that names one is refused, not quietly drawn without it)
+        {R"({"burst":1,"model":"item:0xABCD","usePlaybackModel":true})", "particles[0].usePlaybackModel"},
+        {R"({"burst":1,"usePlaybackModel":true})", "particles[0].usePlaybackModel"},
     };
     for (const auto& [particle, field] : bad) {
         const Cooked c = cook(std::string(R"({"particles":[)") + particle + "]}", known);

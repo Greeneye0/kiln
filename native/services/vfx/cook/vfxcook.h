@@ -283,14 +283,13 @@ struct ParticleDef {
     // keen::RenderModel GUID the cook's model_of lookup gave (zero: not known on this start, the particle draws nothing).
     std::string model;
     Guid model_guid;
-    bool use_playback_model = false;    // "usePlaybackModel": a per-play model (vfx.model_particle_binding; held, the static model draws)
     float spin_axis[3] = {0, 1, 0};     // "spinAxis": unit, instance space; what spin and roll turn a model about
     bool orbit = false;                 // "orbit": circle the simulated position
     float orbit_axis[3] = {0, 1, 0};    // unit, instance space
     float orbit_radius = 0;             // metres
     Rangef orbit_rate;                  // radians per second
     float orbit_phase = 0;              // radians
-    bool is_model() const { return !model.empty() || use_playback_model; }  // drawn by kiln_model, not the sprite
+    bool is_model() const { return !model.empty(); }  // drawn by kiln_model, not the sprite
     ParticleDef();
 };
 struct LightDef {

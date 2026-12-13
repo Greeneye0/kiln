@@ -305,7 +305,7 @@ internal static partial class Compiler
             if (model.IsNone) fail($"{at}.model", "names no model: leave \"model\" out for a quad");
             if (!model.IsPortable) fail($"{at}.model", "a live model belongs to one entity and is never stored: give an item: or prop: key (GameModelRef.Item, GameModelRef.Prop)");
         }
-        var isModel = p.Model != null || p.UsePlaybackModel;
+        var isModel = p.Model != null;
         if (p.SpinAxis is { } spinAxis)
         {
             if (!isModel) fail($"{at}.spinAxis", "turns a model: it needs \"model\" (a quad rolls in its own plane)");

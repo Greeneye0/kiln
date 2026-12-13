@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Model particles (api-appearance D, since 33.x): ParticleBlock.Model, UsePlaybackModel, SpinAxis and Orbit reach the builder in the JSON a data
+// Model particles (api-appearance D, since 33.x): ParticleBlock.Model, SpinAxis and Orbit reach the builder in the JSON a data
 // file has, a data file reads back to the same block, and the checks here say what the builder says. The builder's side:
 // native/services/vfx/tests/test_model_particle.cpp; the module's: native/services/vfx/shaders/test/test_model_particle.py.
 using System.Numerics;
@@ -34,15 +34,14 @@ public sealed class ModelParticleTests
             [
                 Burst with { Model = Sword, SpinAxis = new Vector3(0, 0, 1), Spin = (90f, 180f),
                              Orbit = new ParticleOrbit(Vector3.UnitY, 1.5f, (180f, 360f), PhaseDegrees: 45) },
-                Burst with { Model = Lantern, UsePlaybackModel = true },
+                Burst with { Model = Lantern },
             ],
         }).GetProperty("particles");
         Assert.Equal("item:0x0000abcd", p[0].GetProperty("model").GetString());
         Assert.Equal("[0,0,1]", p[0].GetProperty("spinAxis").GetRawText());
         Assert.Equal("""{"axis":[0,1,0],"radius":1.5,"degreesPerSecond":[180,360],"phaseDegrees":45}""", p[0].GetProperty("orbit").GetRawText());
-        Assert.False(p[0].TryGetProperty("usePlaybackModel", out _), "false is the default and is left out");
         Assert.Equal("prop:Prop_Lantern_01", p[1].GetProperty("model").GetString());
-        Assert.True(p[1].GetProperty("usePlaybackModel").GetBoolean());
+        Assert.False(p[1].TryGetProperty("spinAxis", out _) || p[1].TryGetProperty("orbit", out _), "unset motion is left out");
     }
 
     [Fact]
@@ -50,7 +49,7 @@ public sealed class ModelParticleTests
     {
         // an existing block's JSON (and so its id and the boot build's comparison) is unchanged by the new fields
         var quad = Json(new VfxBlock { Particles = [Burst] }).GetProperty("particles")[0];
-        foreach (var field in new[] { "model", "usePlaybackModel", "orbit", "spinAxis" })
+        foreach (var field in new[] { "model", "orbit", "spinAxis" })
             Assert.False(quad.TryGetProperty(field, out _), field);
         Assert.Equal("""{"burst":4,"lifetime":1}""", quad.GetRawText());
     }
@@ -61,7 +60,7 @@ public sealed class ModelParticleTests
         var data = Read("""
             {"particles": [{"burst": 4, "lifetime": 1, "model": "item:43981", "spinAxis": [0, 0, 1], "spin": [90, 180],
                             "orbit": {"axis": [0, 1, 0], "radius": 1.5, "degreesPerSecond": [180, 360], "phaseDegrees": 45, "comment": "a ring"}},
-                           {"burst": 4, "lifetime": 1, "model": "prop:Prop_Lantern_01", "usePlaybackModel": true}]}
+                           {"burst": 4, "lifetime": 1, "model": "prop:Prop_Lantern_01"}]}
             """);
         var code = new VfxBlock
         {
@@ -69,7 +68,7 @@ public sealed class ModelParticleTests
             [
                 Burst with { Model = Sword, SpinAxis = new Vector3(0, 0, 1), Spin = (90f, 180f),
                              Orbit = new ParticleOrbit(new Vector3(0, 1, 0), 1.5f, (180f, 360f), 45) },
-                Burst with { Model = Lantern, UsePlaybackModel = true },
+                Burst with { Model = Lantern },
             ],
         };
         Assert.Equal(code.Particles![0], data.Particles![0]);
@@ -111,8 +110,6 @@ public sealed class ModelParticleTests
     {
         Refused(Burst with { SpinAxis = Vector3.UnitX }, "particles[0].spinAxis");
         Refused(Burst with { Orbit = new ParticleOrbit(Vector3.UnitY, 1f, 90f) }, "particles[0].orbit");
-        // usePlaybackModel alone is a model particle: it builds (and draws nothing while the binding is held, a builder warning)
-        Lower(new VfxBlock { Particles = [Burst with { UsePlaybackModel = true, SpinAxis = Vector3.UnitX, Orbit = new ParticleOrbit(Vector3.UnitY, 1f, 90f) }] });
         Lower(new VfxBlock { Particles = [Burst with { Model = Lantern, SpinAxis = new Vector3(3, 0, 4), Orbit = new ParticleOrbit(Vector3.UnitZ, 0f, (-90f, 90f), -720f) }] });
     }
 
@@ -157,13 +154,12 @@ public sealed class ModelParticleTests
     }
 
     [Fact]
-    public void A_plays_own_model_is_held_and_says_so()
+    public void A_plays_own_model_is_not_in_the_api()
     {
-        var e = Assert.Throws<KilnUnavailableException>(() => new VfxParams().WithModel(Lantern));
-        Assert.Equal("vfx.model_particle_binding", e.Capability);
-        Assert.Contains("UsePlaybackModel", e.Reason);
-        Assert.Throws<ArgumentException>(() => new VfxParams().WithModel(GameModelRef.None));
-        var method = typeof(VfxParams).GetMethod(nameof(VfxParams.WithModel))!;
-        Assert.Equal("vfx.model_particle_binding", Assert.Single(method.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false).Cast<RequiresCapabilityAttribute>()).Name);
+        // held with no public surface (no qualified per-recipient source of a live model): a data file that names one is refused
+        var e = Assert.ThrowsAny<JsonException>(() => Read("""{"particles": [{"burst": 1, "model": "prop:P", "usePlaybackModel": true}]}"""));
+        Assert.Contains("usePlaybackModel", e.Message);
+        Assert.Null(typeof(ParticleBlock).GetProperty("UsePlaybackModel"));
+        Assert.Null(typeof(VfxParams).GetMethod("WithModel"));
     }
 }
