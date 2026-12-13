@@ -129,8 +129,8 @@ and then your Yes in the launcher.
 | `library_remove` | Removes a mod version from the Library (`id`, `kind`, `version`, `settings`), past exactly the profiles the popup named; one more since then is a conflict |
 | `pack_uninstall` | Uninstalls a Crucible pack's profile |
 | `server_mods_remove` | Takes mods off a server into the launcher's backups (`mods`: their folder names; `by_hand`, `skill_costs`). A task |
-| `doctor_repair` | Runs Kiln Doctor's repair of one finding (`game_id`, `finding_id`; only a fix of kind `doctor`), as the Doctor page's Fix; the popup lists each change and the repair runs exactly that plan. Refused while the game runs |
-| `doctor_undo` | Puts back what a Kiln Doctor repair changed (`game_id`, `record_id`), as the Doctor page's Undo; only while the files are as the repair left them |
+| `doctor_repair` | With `game_id` and `finding_id`, previews a fresh `doctor` fix and runs only that confirmed plan. The launcher supplies the token. Runtime and Play fixes use their own pages. |
+| `doctor_undo` | With `game_id` and `record_id`, previews each restore and checks the saved record, files and chain targets again before Undo. Both Doctor writes require `confirm: true`, the player's Yes, complete names in the popup, the game closed and Steam idle. |
 
 ### Packages
 
