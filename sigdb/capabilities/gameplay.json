@@ -653,8 +653,8 @@
         "Kiln.GrappleTargets.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GrappleTargets.cs:257-288",
-        "managed/services/Kiln.Gameplay/GrappleNet.cs:139-185",
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs:267-300",
+        "managed/services/Kiln.Gameplay/GrappleNet.cs:195-243",
         "managed/services/Kiln.Gameplay/GrappleNative.cs:118-135"
       ],
       "confidence": "checked",
@@ -677,7 +677,7 @@
         "Kiln.GrappleCandidate.FlyingEnemy"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GrappleTargets.cs:279",
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs:290",
         "native/services/gameplay/grapple.cpp:98"
       ],
       "confidence": "checked",

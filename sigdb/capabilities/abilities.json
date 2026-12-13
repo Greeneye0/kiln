@@ -722,10 +722,10 @@
       "evidence": [
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:29-46",
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:62-70",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:282-298",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:186-204",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:283-299",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:187-205",
         "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp:85-89",
-        "tools/impact/tests/test_explosion_program.py:283-331"
+        "tools/impact/tests/test_explosion_program.py:283-332"
       ],
       "confidence": "checked",
       "note": "applyDamage args[19] canBeBlocked: a guarding target may block when it is unconnected or not 0 (server 27235125 0x180c08, client 27234833 0x3e1c48; docs/kiln/services/blast-and-grapple.md 'Guard input evidence'); the row needs the registered applyDamage with 25 arguments and, once registered, the program's shipped variable layout. An explicit choice also verifies the registered bytes"
@@ -761,7 +761,7 @@
       "evidence": [
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:50-60",
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:72-96",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:186-204"
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:187-205"
       ],
       "confidence": "checked",
       "note": "all 21 carrier templates run program 80a2448f (kfc template decode, servers 27235125 / clients 27234833); decided apart from abilities.explosion_guard.exact"
