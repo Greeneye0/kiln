@@ -73,8 +73,8 @@ public enum CapabilityReason
     /// <summary><c>not-applicable</c> (since 0.2.0-dev.33) means Kiln has explicit evidence that this game build never
     /// reads what the row names, for example a registry field no game code reads, so a value set there would change
     /// nothing. The row stays <see cref="CapabilityState.Unavailable"/> and an edit of it is still refused. Only a
-    /// structured per-build no-reader record gives this reason: a field that is unmapped, unproven or on an unverified
-    /// build keeps <see cref="SymbolMissing"/> or <see cref="Policy"/>.</summary>
+    /// per-build record of the absent reader gives this reason. Unproven rows without that evidence keep
+    /// <see cref="SymbolMissing"/> or <see cref="Policy"/>. A pending capability cannot have this reason.</summary>
     NotApplicable = 12,
 }
 
@@ -695,6 +695,8 @@ public static unsafe class Capabilities
             throw new ArgumentException("Unknown is never reported: it is what Capabilities.Get answers for a name with no row", nameof(reason));
         if (reason is < CapabilityReason.None or > CapabilityReason.NotApplicable)
             throw new ArgumentException($"{(int)reason} is not a capability reason", nameof(reason));
+        if (state == CapabilityState.Pending && reason == CapabilityReason.NotApplicable)
+            throw new ArgumentException("NotApplicable requires an unavailable capability", nameof(reason));
         if ((state == CapabilityState.Available) != (reason == CapabilityReason.None))
             throw new ArgumentException(state == CapabilityState.Available
                 ? $"an available capability has reason None, not {reason}"

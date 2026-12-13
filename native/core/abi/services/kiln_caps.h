@@ -118,8 +118,8 @@ enum {
     KILN_CAP_REASON_NOT_APPLICABLE = 12,   /* "not-applicable" (since 0.2.0-dev.33): the game build has, by Kiln's explicit
                                               per-build evidence, no reader of what the row names (a registry field no game code
                                               reads on this exe), so a value set there would change nothing. Only a structured
-                                              no-reader record of the running exe gives it (regmap/notread.json); an unverified,
-                                              unmapped or unproven row keeps its own reason. The state stays UNAVAILABLE and an
+                                              no-reader record of the running exe gives it (regmap/notread.json). Without that
+                                              proof the usual reasons apply. Only UNAVAILABLE accepts this code and an
                                               edit is still refused. A reader that does not know 12 treats it as "unavailable for
                                               another reason" and shows the text. */
 };

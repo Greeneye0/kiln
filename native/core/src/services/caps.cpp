@@ -882,6 +882,7 @@ KilnResult KILN_CALL c_report(KilnOwner owner, KilnStr name, uint32_t state, uin
     const std::string_view n = sv(name);
     if (!name_ok(n) || state > KILN_CAP_PENDING || reason == KILN_CAP_REASON_UNKNOWN) return KILN_ERR_INVALID_ARGUMENT;
     if ((state == KILN_CAP_AVAILABLE) != (reason == KILN_CAP_REASON_NONE)) return KILN_ERR_INVALID_ARGUMENT;
+    if (reason == KILN_CAP_REASON_NOT_APPLICABLE && state != KILN_CAP_UNAVAILABLE) return KILN_ERR_INVALID_ARGUMENT;
     try {
         refresh_tick();
         const std::string source = reg::owner_name(owner);

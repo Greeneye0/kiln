@@ -1358,8 +1358,10 @@ void json_file() {
               KILN_CAP_REASON_NOT_APPLICABLE == 12 && KILN_CAP_REASON_CONFLICT == 11,
           "json: reason 12 is not-applicable, appended after conflict, with its text as reported");
     CHECK(get("z.unread").reason == KILN_CAP_REASON_NOT_APPLICABLE && get("z.unread").state == U &&
-              rep(o, "z.unread2", A, KILN_CAP_REASON_NOT_APPLICABLE, "x") == KILN_ERR_INVALID_ARGUMENT,
-          "caps: a not-applicable row is stored unavailable with its reason; available with it is refused");
+              rep(o, "z.unread2", A, KILN_CAP_REASON_NOT_APPLICABLE, "x") == KILN_ERR_INVALID_ARGUMENT &&
+              rep(o, "z.unread2", KILN_CAP_PENDING, KILN_CAP_REASON_NOT_APPLICABLE, "x") == KILN_ERR_INVALID_ARGUMENT &&
+              get("z.unread2").rc == KILN_ERR_NOT_FOUND,
+          "caps: a not-applicable row can only be stored unavailable");
     // Since 0.2.0-dev.32.17: the boot the report belongs to, as boot.json says it. boot.cpp names it before anything is
     // written; without it (a host test, an older core) the fields are left out, never empty.
     CHECK(!doc.contains("bootId") && !doc.contains("bootStarted"), "json: no boot named, no bootId or bootStarted");

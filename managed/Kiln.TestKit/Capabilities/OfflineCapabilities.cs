@@ -123,6 +123,8 @@ internal sealed class OfflineCapabilities : ICapabilityRegistry
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
         ArgumentException.ThrowIfNullOrEmpty(name);
+        if (reason == CapReason.NotApplicable && state != CapState.Unavailable)
+            throw new ArgumentException("NotApplicable requires an unavailable capability", nameof(reason));
         if (state == CapState.Available) reason = CapReason.None;
         else if (reason == CapReason.None) throw new ArgumentException($"{name}: a row that is not available needs a reason", nameof(reason));
         if (reason == CapReason.Unknown) throw new ArgumentException("Unknown is never reported, it is the answer for a name with no row", nameof(reason));

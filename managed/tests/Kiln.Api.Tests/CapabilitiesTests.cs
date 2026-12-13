@@ -567,6 +567,8 @@ public sealed class CapabilitiesTests : KilnTest
         // an available row never carries it, and the older codes keep their values
         Assert.Contains("reason None", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("registry.x", CapabilityState.Available, CapabilityReason.NotApplicable)).Message);
+        Assert.Throws<ArgumentException>(() =>
+            Capabilities.Report("registry.x", CapabilityState.Pending, CapabilityReason.NotApplicable));
         Assert.Equal(1, (int)CapabilityReason.SymbolMissing);
         Assert.Equal(11, (int)CapabilityReason.Conflict);
     }
