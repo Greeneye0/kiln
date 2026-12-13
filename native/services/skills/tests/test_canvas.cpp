@@ -136,14 +136,21 @@ int main() {
     CHECK(offsetof(KilnSkillsCanvasState, draws) == 64 && offsetof(KilnSkillsCanvasState, detail) == 96);
     const Layout l = layout();
     CHECK(l.ok());
-    {  // kiln#274: the page has its own limit, independent of which nodes use the shadow table.
+    {  // kiln#274: the game's page holds 256; with skills.page_overflow on, up to 4096 show; a server notes both
+        using R = PageReach;
         CHECK(l.node_capacity() == 256);
-        CHECK(page_warning(l, 243 + 13).empty());
+        CHECK(page_warning(l, 243 + 13).empty() && page_warning(l, 243 + 13, R::Game).empty());
         CHECK(!page_warning(l, 243 + 14).empty());
         const auto warning = page_warning(l, 243 + 21);
         CHECK(warning.find("264 nodes") != std::string::npos && warning.find("holds 256") != std::string::npos);
         CHECK(warning.find("At least 8 ") != std::string::npos && warning.find("game nodes") != std::string::npos);
-        CHECK(warning.find("skills.shadow_ui") != std::string::npos);
+        CHECK(warning.find("skills.page_overflow is off") != std::string::npos);
+        CHECK(warning.find("at or below 256 nodes") != std::string::npos);  // the author's guidance stays
+        CHECK(page_warning(l, 243 + 21, R::Expanded).empty());
+        CHECK(page_warning(l, KILN_SKILLS_CANVAS_MAX_NODES, R::Expanded).empty());
+        const auto over4k = page_warning(l, KILN_SKILLS_CANVAS_MAX_NODES + 5, R::Expanded);
+        CHECK(over4k.find("4101 nodes") != std::string::npos && over4k.find("holds 4096") != std::string::npos &&
+              over4k.find("At least 5 ") != std::string::npos && over4k.find("at or below 4096") != std::string::npos);
         Layout larger = l;
         larger.tree_count += 8 * l.tree_entry_size;
         CHECK(larger.ok() && page_warning(larger, 264).empty() && !page_warning(larger, 265).empty());
@@ -152,6 +159,13 @@ int main() {
         CHECK(!invalid.ok() && invalid.node_capacity() == 0);
         CHECK(page_warning(Layout{}, 256).empty());
         CHECK(page_warning(Layout{}, 264).find("known clients") != std::string::npos);
+        // a dedicated server: silent up to the game's 256, then a note for clients without the feature
+        CHECK(page_warning(Layout{}, 256, R::Server).empty());
+        const auto server = page_warning(Layout{}, 264, R::Server);
+        CHECK(server.find("up to 4096") != std::string::npos && server.find("without it show 256") != std::string::npos &&
+              server.find("at least 8 ") != std::string::npos && server.find("every client") == std::string::npos);
+        const auto server4k = page_warning(Layout{}, KILN_SKILLS_CANVAS_MAX_NODES + 1, R::Server);
+        CHECK(server4k.find("At least 1 are missing on every client") != std::string::npos);
     }
     {  // a layout whose canvas field lies past its block, or without a hash, does not check out
         Layout bad = l;
