@@ -710,3 +710,57 @@ fn a_file_in_use_rolls_back_earlier_moves() {
     assert_eq!(history(&fx.game)[0].state, RecordState::Failed);
     for file in ["dbghelp.dll", "winmm.dll"] { assert_eq!(std::fs::read(fx.game.join(file)).unwrap(), eml_loader()); }
 }
+
+#[test]
+fn steam_wire_fixture_is_independent_of_the_writer() {
+    // One mixed-case file, size 2^32, flags, both hashes, a nested chunk, depot 7, gid 42,
+    // creation time, unencrypted names and a signature section. Literal little-endian framing.
+    let wire = b"\xd0\x17\xf6\x71\x4d\0\0\0\x0a\x4b\x0a\x0eEnshrouded.KFC\x10\x80\x80\x80\x80\x10\x18\x00\
+                 \x22\x14abcdefghijklmnopqrst\x2a\x1401234567890123456789\x32\x05\x10\xff\x01\x18\x00\
+                 \xbe\x12\x48\x1f\x08\0\0\0\x08\x07\x10\x2a\x18\x7f\x20\x00\
+                 \x17\xb8\x81\x1b\x03\0\0\0\x0a\x01x\xab\x15\xc4\x32";
+    let m = depot::parse(wire).unwrap();
+    let entry = &m.files["enshrouded.kfc"];
+    assert_eq!(entry.size, 1 << 32);
+    assert_eq!(entry.sha1, Some(*b"01234567890123456789"));
+    for cut in 0..wire.len() { assert!(depot::parse(&wire[..cut]).is_err()); }
+    let mut overflow = b"\xd0\x17\xf6\x71\x0b\0\0\0\x08".to_vec();
+    overflow.extend_from_slice(&[0xff; 9]);
+    overflow.push(2);
+    overflow.extend_from_slice(&wire[85..]);
+    assert!(depot::parse(&overflow).is_err());
+    let mut extra = wire.to_vec();
+    extra.push(0);
+    assert!(depot::parse(&extra).is_err());
+    let deep = format!("{}{}", "v { ".repeat(100), "}".repeat(100));
+    assert!(depot::installed_depots(&deep).is_empty());
+}
+
+#[test]
+fn depot_lookup_checks_identity_and_tries_the_next_library() {
+    let mut fx = Fx::new("libraries", Platform::Proton);
+    let name = format!("{DEPOT}_{MANIFEST}.manifest");
+    let cache = fx.root.join("steam/depotcache");
+    let other = fx.root.join("other");
+    std::fs::create_dir_all(other.join("depotcache")).unwrap();
+    std::fs::write(other.join("depotcache").join(&name), b"damaged cache").unwrap();
+    fx.roots = vec![SteamRoot { path: other.clone(), flavor: SteamFlavor::Native }];
+    fx.steam_lists(b"steam", 9);
+    fx.write("ENSHROUDED.KFC", b"other");
+    let f = fx.finding("game-data-not-steam").unwrap();
+    fx.write("ENSHROUDED.KFC", b"still");
+    assert_eq!(repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap_err().code, ErrorCode::Conflict);
+    fx.write("ENSHROUDED.KFC.BAK", b"steam");
+    fx.write("Enshrouded.KFC_RESOURCES.Bak", &[0; 9]);
+    assert!(fx.finding("game-data-not-steam").is_none());
+    std::fs::remove_file(fx.game.join("ENSHROUDED.KFC.BAK")).unwrap();
+    std::fs::rename(cache.join(&name), other.join("depotcache").join("1203621_42.manifest")).unwrap();
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let original = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(&acf, original.replace(MANIFEST, "42")).unwrap();
+    assert!(fx.finding("game-data-not-steam").is_none(), "the file name alone does not identify a depot");
+    std::fs::write(&acf, original.replace("Enshrouded", "AnotherGame")).unwrap();
+    assert!(fx.finding("game-data-not-steam").is_none());
+    fx.install.app_id = crate::SERVER_APP_ID;
+    assert!(fx.finding("game-data-not-steam").is_none());
+}

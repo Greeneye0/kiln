@@ -35,6 +35,8 @@ pub struct Manifest {
     pub files: BTreeMap<String, Listed>,
     /// The names are encrypted (a manifest straight from Steam's servers): nothing can be matched by name.
     pub encrypted: bool,
+    depot: Option<u32>,
+    gid: Option<u64>,
 }
 
 /// The key a file name is listed under: lower case, '/' separated, no leading separator.
@@ -60,42 +62,49 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest> {
     let bad = |why: &str| Error::new(ErrorCode::Parse, format!("Steam depot manifest: {why}"));
     let mut out = Manifest::default();
     let mut at = 0usize;
-    let mut payload_seen = false;
+    if bytes.len() as u64 > MAX_MANIFEST {
+        return Err(bad("too large"));
+    }
+    let mut sections = [PAYLOAD, METADATA, SIGNATURE].into_iter().peekable();
     loop {
         let magic = u32_at(bytes, at).ok_or_else(|| bad("ends before its end mark"))?;
         at += 4;
         if magic == END {
+            if sections.peek().is_some_and(|&m| m != SIGNATURE) || at != bytes.len() {
+                return Err(bad("missing section or trailing data"));
+            }
             break;
+        }
+        if sections.next() != Some(magic) {
+            return Err(bad("unexpected section"));
         }
         let len = u32_at(bytes, at).ok_or_else(|| bad("a section has no length"))? as usize;
         at += 4;
         let body = bytes.get(at..at.checked_add(len).ok_or_else(|| bad("a section is too long"))?).ok_or_else(|| bad("a section is cut"))?;
         at += len;
         match magic {
-            PAYLOAD => {
-                payload_seen = true;
-                for (field, value) in fields(body).map_err(|e| bad(&e))? {
-                    if let (1, Value::Bytes(m)) = (field, value) {
-                        let (name, listed) = mapping(m).map_err(|e| bad(&e))?;
-                        if let Some(name) = name {
-                            out.files.insert(key(&name), listed);
-                        }
+            PAYLOAD => visit(body, |field, value| {
+                if field == 1 {
+                    let Value::Bytes(m) = value else { return Err("invalid file mapping".into()) };
+                    let (name, listed) = mapping(m)?;
+                    if out.files.len() >= 250_000 || out.files.insert(key(&name), listed).is_some() {
+                        return Err("too many or duplicate files".into());
                     }
                 }
-            }
-            METADATA => {
-                for (field, value) in fields(body).map_err(|e| bad(&e))? {
-                    if let (4, Value::Varint(v)) = (field, value) {
-                        out.encrypted = v != 0;
-                    }
+                Ok(())
+            }),
+            METADATA => visit(body, |field, value| {
+                match (field, value) {
+                    (1, Value::Varint(v)) if out.depot.is_none() => out.depot = Some(v.try_into().map_err(|_| "invalid depot")?),
+                    (2, Value::Varint(v)) if out.gid.is_none() => out.gid = Some(v),
+                    (4, Value::Varint(v)) => out.encrypted |= v != 0,
+                    (1 | 2 | 4, _) => return Err("invalid metadata".into()),
+                    _ => {}
                 }
-            }
-            SIGNATURE => {}
-            other => return Err(bad(&format!("unknown section {other:#010x}"))),
-        }
-    }
-    if !payload_seen {
-        return Err(bad("no file list"));
+                Ok(())
+            }),
+            _ => Ok(()), // Signature contents are opaque. This is a local comparison, not a signature check.
+        }.map_err(|e| bad(&e))?;
     }
     Ok(out)
 }
@@ -111,11 +120,14 @@ enum Value<'a> {
 }
 
 /// The top-level fields of one protobuf message: (field number, value). Groups are refused.
-fn fields(mut b: &[u8]) -> std::result::Result<Vec<(u64, Value<'_>)>, String> {
-    let mut out = Vec::new();
+// Consume fields in place. A stream of tiny unknown fields must not allocate a Vec per field.
+fn visit(mut b: &[u8], mut accept: impl FnMut(u64, Value<'_>) -> std::result::Result<(), String>) -> std::result::Result<(), String> {
     while !b.is_empty() {
         let k = varint(&mut b)?;
         let (field, wire) = (k >> 3, k & 7);
+        if !(1..=0x1fff_ffff).contains(&field) {
+            return Err("invalid field number".into());
+        }
         let v = match wire {
             0 => Value::Varint(varint(&mut b)?),
             1 => {
@@ -134,15 +146,18 @@ fn fields(mut b: &[u8]) -> std::result::Result<Vec<(u64, Value<'_>)>, String> {
             }
             w => return Err(format!("wire type {w} is not read")),
         };
-        out.push((field, v));
+        accept(field, v)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 fn varint(b: &mut &[u8]) -> std::result::Result<u64, String> {
     let mut v: u64 = 0;
     for i in 0..10 {
         let (&byte, rest) = b.split_first().ok_or("a number is cut")?;
+        if i == 9 && byte > 1 {
+            return Err("number exceeds 64 bits".into());
+        }
         *b = rest;
         v |= u64::from(byte & 0x7f) << (7 * i);
         if byte & 0x80 == 0 {
@@ -152,22 +167,22 @@ fn varint(b: &mut &[u8]) -> std::result::Result<u64, String> {
     Err("a number is too long".into())
 }
 
-fn mapping(m: &[u8]) -> std::result::Result<(Option<String>, Listed), String> {
-    let mut name = None;
-    let mut listed = Listed { size: 0, sha1: None };
-    for (field, value) in fields(m)? {
+fn mapping(m: &[u8]) -> std::result::Result<(String, Listed), String> {
+    let (mut name, mut size, mut sha1) = (None, None, None);
+    visit(m, |field, value| {
         match (field, value) {
-            (1, Value::Bytes(n)) => name = Some(String::from_utf8_lossy(n).into_owned()),
-            (2, Value::Varint(s)) => listed.size = s,
-            (5, Value::Bytes(h)) if h.len() == 20 => {
-                let mut a = [0u8; 20];
-                a.copy_from_slice(h);
-                listed.sha1 = Some(a);
+            (1, Value::Bytes(n)) if name.is_none() && !n.is_empty() && n.len() <= 32768 => {
+                name = Some(std::str::from_utf8(n).map_err(|_| "invalid file name")?.to_owned());
             }
+            (2, Value::Varint(s)) if size.is_none() => size = Some(s),
+            (5, Value::Bytes(h)) if sha1.is_none() => sha1 = Some(h.try_into().map_err(|_| "invalid content hash")?),
+            (1 | 2 | 5, _) => return Err("invalid file entry".into()),
             _ => {}
         }
-    }
-    Ok((name, listed))
+        Ok(())
+    })?;
+    // Directories can omit their length. An empty file cannot be one of the data files.
+    Ok((name.ok_or("missing file name")?, Listed { size: size.unwrap_or(0), sha1 }))
 }
 
 /// Steam's word about the files of one installed app.
@@ -184,7 +199,8 @@ pub fn depotcache_dirs(library: &Path, roots: &[SteamRoot]) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = roots.iter().map(|r| r.path.join("depotcache")).collect();
     v.push(library.join("depotcache"));
     v.push(library.join("steamapps").join("depotcache"));
-    v.dedup();
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|p| seen.insert(p.clone()));
     v
 }
 
@@ -195,7 +211,10 @@ pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed 
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) => return Installed::Unknown(format!("Steam's appmanifest_{app_id}.acf could not be read ({e})")),
     };
-    let build = crate::steam::app_manifest_from_text(library, &text).ok().and_then(|m| m.build_id);
+    let Some(app) = crate::steam::app_manifest_from_text(library, &text).ok().filter(|a| a.app_id == app_id) else {
+        return Installed::Unknown("The app record does not match this game.".into());
+    };
+    let build = app.build_id;
     let depots = installed_depots(&text);
     if depots.is_empty() {
         return Installed::Unknown(format!("appmanifest_{app_id}.acf names no installed depot"));
@@ -205,18 +224,28 @@ pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed 
     let mut read_any = false;
     for (depot, manifest) in &depots {
         let name = format!("{depot}_{manifest}.manifest");
-        let Some(path) = dirs.iter().map(|d| d.join(&name)).find(|p| p.is_file()) else { continue };
-        if std::fs::metadata(&path).map(|m| m.len() > MAX_MANIFEST).unwrap_or(true) {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else { continue };
-        match parse(&bytes) {
-            Ok(m) if m.encrypted => continue,
-            Ok(m) => {
-                read_any = true;
-                files.extend(m.files);
+        for dir in &dirs {
+            let path = dir.join(&name);
+            let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+            if !meta.is_file() || crate::hash::is_reparse_point(&meta) || meta.len() > MAX_MANIFEST {
+                continue;
             }
-            Err(_) => continue,
+            use std::io::Read;
+            let Ok(file) = std::fs::File::open(&path) else { continue };
+            let mut bytes = Vec::new();
+            if file.take(MAX_MANIFEST + 1).read_to_end(&mut bytes).is_err() { continue; }
+            let Ok(m) = parse(&bytes) else { continue };
+            if m.encrypted || m.depot != depot.parse().ok() || m.gid != manifest.parse().ok() || m.gid.is_none() || m.depot.is_none() {
+                continue;
+            }
+            read_any = true;
+            for key in super::DATA_FILES {
+                if let Some(record) = m.files.get(key)
+                    && files.insert(key.to_string(), record.clone()).is_some_and(|prior| prior != *record)
+                {
+                    return Installed::Unknown("Steam's depots disagree about the installed files.".into());
+                }
+            }
         }
     }
     if !read_any {
@@ -226,8 +255,8 @@ pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed 
 }
 
 /// Test fixtures: a depot manifest's bytes with these files (name, size, SHA-1).
-#[doc(hidden)]
-pub fn build_manifest(files: &[(&str, u64, Option<[u8; 20]>)], encrypted: bool) -> Vec<u8> {
+#[cfg(test)]
+pub(super) fn build_manifest(files: &[(&str, u64, Option<[u8; 20]>)], encrypted: bool) -> Vec<u8> {
     fn var(mut v: u64, out: &mut Vec<u8>) {
         loop {
             let b = (v & 0x7f) as u8;
@@ -260,6 +289,8 @@ pub fn build_manifest(files: &[(&str, u64, Option<[u8; 20]>)], encrypted: bool) 
     let mut meta = Vec::new();
     var(1 << 3, &mut meta);
     var(1_203_621, &mut meta);
+    var(2 << 3, &mut meta);
+    var(5_550_001_112_223_334_445, &mut meta);
     var(4 << 3, &mut meta);
     var(u64::from(encrypted), &mut meta);
     let mut out = Vec::new();
