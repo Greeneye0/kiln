@@ -179,7 +179,7 @@
         "ParticleOrbit"
       ],
       "evidence": [
-        "native/services/vfx/cook/define.cpp:444-472",
+        "native/services/vfx/cook/define.cpp:440-468",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
       "confidence": "guess",
@@ -214,8 +214,8 @@
       ],
       "evidence": [
         "native/services/vfx/cook/pack.cpp:345-363",
-        "native/services/vfx/model_particle.cpp:76",
-        "native/services/vfx/model_particle.cpp:151-160",
+        "native/services/vfx/model_particle.cpp:87",
+        "native/services/vfx/model_particle.cpp:157-166",
         "native/services/vfx/tests/test_model_particle.cpp:1",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
