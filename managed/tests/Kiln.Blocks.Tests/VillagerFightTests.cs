@@ -905,6 +905,28 @@ public sealed class VillagerFightTests
         Assert.True(GameVillagerCombat.PostArriveRadius < VillagerFights.PostReturnDistance);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShortFightOrArrivalEndsThePreviousWalkBackoff(bool fight)
+    {
+        var (g, f, mod) = Setup();
+        var post = Home with { X = Home.X + 30 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 2, Leash: 4), new VillagerFightOptions(), mod).Ok);
+        Assert.Contains($"return to post {post}", g.Calls);
+        g.Calls.Clear();
+        if (fight) g.Targets[Gunther] = Vukah;
+        else g.Positions[Gunther] = post;
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("return to post "));
+        g.Targets.Remove(Gunther);
+        g.Positions[Gunther] = Home;
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Contains($"return to post {post}", g.Calls);
+    }
+
     [Fact]
     public void HoldStillFightsWhenAHostileShowsUpAndWalksBackAfterward()
     {

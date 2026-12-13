@@ -708,27 +708,20 @@ internal sealed class VillagerFights
 
     // His walk to a held post (a Hold, or a Watch while alarmed). The game's enemy brain walks a fighter to his home zone
     // only when a fight ends (enemy01 enters ReturnHome from Combat or Investigate, never from Idle), so with no target and
-    // away from the post Kiln starts that walk (kiln.creatures' villager_return_to_post), and looks again after the wait:
-    // a walk still under way to the same post is left alone there. In a fight he goes where the fight takes him; the
-    // game's own ReturnHome brings him back when it ends.
+    // away from the post Kiln starts that walk (kiln.creatures' villager_return_to_post). A walk still under way to
+    // the same post is left alone. Only retries wait. Arrival or a fight ends that walk even during the wait.
     private void MaybeReturnToPost(Entry f, WorldPosition post, long now, WorldPosition? current = null)
     {
         var e = f.V.Entity;
-        if (now < f.NextReturnMs) return;
-        if (!_game.Target(e).IsNone)
-        {
-            f.ReturnAway = -1;  // a fight moves him: the next walk starts afresh
-            return;
-        }
         WorldPosition at;
         if (current is { } p) at = p;
         else if (!_game.TryGetPosition(e, out at)) return;
-        if (AtPost(at, post))
+        if (AtPost(at, post) || !_game.Target(e).IsNone)
         {
-            f.ReturnAway = -1;
-            f.ReturnWaitMs = 0;
+            ForgetReturn(f);
             return;
         }
+        if (now < f.NextReturnMs) return;
         var away = at.DistanceTo(post);
         f.ReturnWaitMs = f.ReturnAway >= 0 && f.ReturnAway - away < PostReturnProgress
             ? Math.Min(Math.Max(f.ReturnWaitMs, PostReturnRetryMs) * 2, PostReturnMaxRetryMs)
