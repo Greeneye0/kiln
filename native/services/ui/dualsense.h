@@ -574,8 +574,13 @@ public:
                 *result = 1167;  // XInput took precedence before this write
                 return true;
             }
-            // output_ keeps the port live until the write completes.
+            // The mixer may have sampled the effects before focus loss and then waited on output_.
+            // A refused send must remain eligible for replay when focus returns.
             std::lock_guard lk(mu_);
+            if (quiet_) {
+                *result = 995;  // ERROR_OPERATION_ABORTED
+                return true;
+            }
             auto* p = port_of(slots_.path(c));
             p->running = true;
             p->retry_stop = false;

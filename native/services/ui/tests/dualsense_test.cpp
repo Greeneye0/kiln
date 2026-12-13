@@ -294,6 +294,19 @@ int main() {
         kui::dualsense_exit();
         kui::g_mgr = nullptr;
     }
+    // A pass can have captured a nonzero mix before focus loss and still be waiting on output_.
+    {
+        FakeTransport t;
+        t.devices = {usb("background")};
+        Manager m(&t);
+        m.rescan(0, false, 1);
+        m.focus(false, 2);
+        uint32_t result = 0;
+        CHECK(m.rumble(0, 1, 0, &result) && result != 0 && t.ports["background"]->writes.empty());
+        m.focus(true, 3);
+        CHECK(m.rumble(0, 1, 0, &result) && !result && t.ports["background"]->writes.size() == 1);
+        m.shutdown();
+    }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
         CHECK(usb_product("usb\\vid_054c&pid_0ce6&mi_03\\id") == kDualSense);
