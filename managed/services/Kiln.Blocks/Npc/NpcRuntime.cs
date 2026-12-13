@@ -269,14 +269,14 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The creature's name as players read it: never null or empty, and never the <c>mod:name</c> id
     /// (docs/kiln/modding/display-names.md). The first of: <see cref="CreatureBlock.Name"/>; on a game body, the name of
     /// the game's creature it is (<see cref="CreatureTemplate.DisplayName"/>, when the game or Kiln's catalog names it);
-    /// a name made from the block's name (<c>"war-horse"</c> is "War Horse"). Since 0.2.0-dev.33.1.</summary>
+    /// a name made from the block's name (<c>"war-horse"</c> is "War Horse"). Since 0.2.0-dev.33.</summary>
     /// <remarks>Any thread. Read again at each call: the game's name is there once the creature catalog is.</remarks>
     public string DisplayName => PlayerName.Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from: <see cref="DisplayNameSource.Mod"/> for
     /// <see cref="CreatureBlock.Name"/>, the game creature's source (<see cref="DisplayNameSource.Game"/> or
     /// <see cref="DisplayNameSource.Catalog"/>), or <see cref="DisplayNameSource.Derived"/> for a name made from the
-    /// block's name. Since 0.2.0-dev.33.1.</summary>
+    /// block's name. Since 0.2.0-dev.33.</summary>
     public DisplayNameSource DisplayNameSource => PlayerName.Source;
 
     internal (string Name, DisplayNameSource Source) PlayerName => NameOf(Block.Name, Name, GameTemplate);

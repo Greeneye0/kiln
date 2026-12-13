@@ -291,7 +291,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 |---|---|---|---|
 | `enterAt` | number | yes | Enter at this speed or above, in metres per second. |
 | `leaveBelow` | number | yes | Leave below this speed, in metres per second. Each threshold increases with gait speed. |
-| `state` | string | yes | Case-sensitive state name on the cooked graph. min length 1 |
+| `state` | string | yes | Case-sensitive state name on the cooked graph. min length 1 Pattern `\S`. |
 
 ## applies
 
@@ -486,7 +486,7 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 |---|---|---|---|
 | `name` | string | yes | Pattern `^[A-Za-z0-9_.-]{1,64}$`. |
 | `offset` | array of number |  | Unscaled joint-local [x, y, z] metres in game axes, default [0, 0, 0]. min items 3 max items 3 |
-| `seat` | object |  | Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps. |
+| `seat` | object |  | Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps and must be at least twice the radius. |
 | `slot` | string | yes | The engine slot declared on a named joint in this body's slots object. |
 
 ## bodyVisualBounds

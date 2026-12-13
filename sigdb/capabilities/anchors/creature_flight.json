@@ -5,7 +5,7 @@
   "anchors": {
     "docs/re/current-build-riding.md:1": "# Riding qualification",
     "mods/tests/current-build-riding-test/ProductionFlight.cs:1": "// SPDX-License-Identifier",
-    "native/services/creature_control/control.cpp:569-574": "void refresh_lab_gates() {",
+    "native/services/creature_control/control.cpp:567-572": "void refresh_lab_gates() {",
     "native/services/creature_control/flight.cpp:117-128": "bool collider_ready(",
     "native/services/creature_control/flight.cpp:156-176": "bool declared_profile",
     "native/services/creature_control/flight.cpp:164-176": "bool body_defaults(KilnEntity",
