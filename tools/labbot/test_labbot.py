@@ -349,7 +349,7 @@ class LabBotTests(unittest.TestCase):
         f = self.fake()
         lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
-        game = labbot.Lab(f.port, name="bot-game", timeout=3, channels=[("kiln:pets", "1")])
+        game = self.client(f.port, name="bot-game", timeout=3, channels=[("kiln:pets", "1")])
         self.assertIn("kiln:pets", game.peer.channels)
         self.assertNotIn("kiln:pets", lab.peer.channels)
         self.assertEqual(game.stand_in(b)["entity"], 16)
