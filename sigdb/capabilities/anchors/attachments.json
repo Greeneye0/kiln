@@ -16,7 +16,7 @@
     "native/services/world/attachments.cpp:325": "submitted = queue_add(context, op.child.entity, hash, &data",
     "native/services/world/attachments.cpp:382-388": "bool qualified_root_program",
     "native/services/world/attachments.cpp:566-587": {"text": "bool point_layout(const", "offset": 2},
-    "native/services/world/attachments.cpp:598-604": "if (!lifetime_qualified",
+    "native/services/world/attachments.cpp:596-602": "if (!lifetime_qualified",
     "native/services/world/attachments.cpp:702-715": "bool visual_layout(const",
     "native/services/world/attachments.cpp:737-742": "if (const char* reason",
     "native/services/world/creature_visual.h:20-27": {"text": "struct VisualApi {", "offset": 1}
