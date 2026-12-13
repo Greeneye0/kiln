@@ -36,6 +36,18 @@ public sealed class ExtraEquipmentTests : IDisposable
     });
 
     [Fact]
+    public void CheckingAnEmptyEquipmentListDoesNotAllocateEachTick()
+    {
+        _kit.Run(() =>
+        {
+            Assert.Empty(PlayerStorageRuntime.EquipmentSlots());
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; ++i) PlayerStorageRuntime.EquipmentSlots();
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
+    }
+
+    [Fact]
     public void DeclarationAndFilterBelongToOneMod()
     {
         Assert.Throws<ArgumentException>(() => Register("_bag"));

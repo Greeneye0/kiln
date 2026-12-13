@@ -138,12 +138,22 @@ internal static unsafe class PlayerStorageRuntime
                 Returns.Remove(k);
     }
 
+    private static bool LiveEquipment(PlayerStorage s) => s.Equipment != null && s.Handle != 0 && s.Mod is { Alive: true };
+
+    internal static bool HasEquipmentSlots
+    {
+        get { lock (Gate) return Registered.Exists(LiveEquipment); }
+    }
+
     internal static ExtraEquipmentSlot[] EquipmentSlots()
     {
         lock (Gate)
-            return [.. Registered.Where(s => s.Equipment != null && s.Handle != 0 && s.Mod is { Alive: true })
+        {
+            if (!Registered.Exists(LiveEquipment)) return [];
+            return [.. Registered.Where(LiveEquipment)
                 .Select(s => s.Equipment!).OrderBy(s => s.Group, StringComparer.Ordinal).ThenBy(s => s.Order)
                 .ThenBy(s => s.FullId, StringComparer.Ordinal)];
+        }
     }
 
     // ---- reads ----

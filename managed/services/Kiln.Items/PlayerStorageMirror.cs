@@ -696,7 +696,7 @@ internal static partial class PlayerStorageMirror
         if (!Game.IsTickThread) return;
         if (link == null)
         {
-            if (!LocalSheet.Hosting || (Sheet == null && PlayerStorageRuntime.EquipmentSlots().Length == 0)) return;
+            if (!LocalSheet.Hosting || (Sheet == null && !PlayerStorageRuntime.HasEquipmentSlots)) return;
             link = LocalSheet;
         }
         while (LocalPicks.TryDequeue(out var p)) HandlePick(p.Player, p.Pick);
