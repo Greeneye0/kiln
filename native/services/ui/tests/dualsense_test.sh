@@ -9,7 +9,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/ui-dualsense-test
 mkdir -p "$out"
 flags=(-pthread -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined)
-# Compile the actual rumble_state writer against the portable mixer and fake device status.
+# Compile the production motor pass, effect calls and state writer with fake OS calls and synchronous dispatch.
+sed -n -e '/^void pass() {/,/^}/p' -e '/^KilnResult rumble_play(/,/^}/p' -e '/^KilnResult rumble_stop(/,/^}/p' \
+       -e '/^uint32_t rumble_stop_owner(/,/^}/p' -e '/^void rumble_owner_retired(/p' -e '/^void rumble_focus(/,/^}/p' \
+       -e '/^void rumble_window_gone(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_pass.inc"
 sed -n '/^KilnResult rumble_state(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_state.inc"
 sed -n '/^void dualsense_attached(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_attached.inc"
 flags+=(-I"$out")

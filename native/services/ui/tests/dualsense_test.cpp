@@ -27,12 +27,39 @@ static rumble::Sent g_sent;
 static uint64_t g_sets[4] = {11};
 static uint32_t g_last_result[4] = {};
 static uint64_t GetTickCount64() { return 100; }
-static void* set_state_fn() { return nullptr; }
+static bool xinput_loaded = false;
+static void* set_state_fn() { return xinput_loaded ? &g_mix : nullptr; }
 static void dualsense_start() {}
 static bool dualsense_served() { return true; }
-static uint32_t dualsense_slot(uint32_t) { return KILN_UI_PAD_SLOT_READY; }
+static Manager* active_manager = nullptr;
+static uint32_t dualsense_slot(uint32_t c) {
+    return active_manager ? static_cast<uint32_t>(active_manager->status(c)) : static_cast<uint32_t>(KILN_UI_PAD_SLOT_READY);
+}
 static uint32_t input_xinput_connected_mask() { return 0; }
 #include "rumble_state.inc"
+
+using DWORD = uint32_t;
+using SetStateFn = void*;
+static constexpr DWORD ERROR_SUCCESS = 0, ERROR_GEN_FAILURE = 31, ERROR_DEVICE_NOT_CONNECTED = 1167;
+static std::mutex g_io;
+static std::atomic<SetStateFn> g_last_fn{};
+static std::atomic<bool> g_any_running{};
+static bool g_muted = false, g_failed_said = false, g_exited = false;
+static unsigned xinput_writes = 0;
+static DWORD call_set(SetStateFn, uint32_t, rumble::Motors) { return ++xinput_writes, 0; }
+static bool dualsense_rumble(uint32_t c, float low, float high, uint32_t* result) {
+    return active_manager->rumble(c, low, high, result);
+}
+static void dualsense_focus(bool fg) { active_manager->focus(fg, GetTickCount64()); }
+static void schedule_locked(uint64_t) {}
+static void make_crash_filter() {}
+static bool owner_gone(KilnOwner) { return false; }
+static uint32_t input_rumble_active_pad() { return 0; }
+void pass();
+static void kick() { pass(); }
+#define logf(...) ((void)0)
+#include "rumble_pass.inc"
+#undef logf
 
 // Capability changes synchronously invoke native subscribers. A subscriber can start discovery.
 static constexpr unsigned KILN_CAP_PENDING = 0, KILN_CAP_REASON_SESSION = 1;
@@ -186,6 +213,42 @@ int main() {
         }
         CHECK(kui::rumble_state(0, &s) == KILN_OK && s.backend == KILN_UI_PAD_BACKEND_DUALSENSE_USB &&
               s.slot == KILN_UI_PAD_SLOT_READY);
+    }
+    {
+        // Production entry points -> mixer pass -> live Manager -> fake HID, with XInput also loaded.
+        FakeTransport t;
+        t.devices = {usb("wired")};
+        Manager m(&t);
+        m.rescan(0, false, 1);
+        auto port = t.ports["wired"];
+        kui::active_manager = &m;
+        kui::xinput_loaded = true;
+        KilnUiRumble effect{};
+        effect.size = sizeof effect;
+        effect.low = 1;
+        KilnHandle a{}, b{};
+        CHECK(kui::rumble_play(17, &effect, &a) == KILN_OK && port->writes.size() == 1 && port->writes.back()[4] == 255);
+        effect.low = .5f;
+        CHECK(kui::rumble_play(18, &effect, &b) == KILN_OK && port->writes.size() == 1);
+        CHECK(kui::rumble_stop(a) == KILN_OK && port->writes.size() == 2 && port->writes.back()[4] == motor_byte(.5f));
+        kui::rumble_focus(false);
+        CHECK(is_zero_report(port->writes.back()));
+        kui::rumble_focus(true);
+        CHECK(port->writes.back()[4] == motor_byte(.5f));
+        kui::rumble_owner_retired(18);
+        CHECK(is_zero_report(port->writes.back()) && kui::rumble_stop(b) == KILN_ERR_NOT_FOUND);
+        // A hotplug announcement invalidates the in-flight pass. Stop before the next pass still owes a zero.
+        port->before_write = [] { kui::g_sent.forget(0); };
+        CHECK(kui::rumble_play(17, &effect, &a) == KILN_OK && !is_zero_report(port->writes.back()));
+        port->before_write = {};
+        CHECK(kui::rumble_stop(a) == KILN_OK && is_zero_report(port->writes.back()));
+        CHECK(kui::rumble_play(18, &effect, &b) == KILN_OK);
+        kui::rumble_window_gone();
+        CHECK(is_zero_report(port->writes.back()) && kui::xinput_writes == 0);
+        kui::rumble_owner_retired(18);
+        m.shutdown();
+        kui::active_manager = nullptr;
+        kui::xinput_loaded = false;
     }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
