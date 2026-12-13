@@ -141,24 +141,26 @@ constexpr uintptr_t kClientWorld = 0x7000;
 
 KilnGameFuncFn loca_before_fn = nullptr;
 void* loca_before_user = nullptr;
+KilnGameFuncFn loca_after_fn = nullptr;  // dev.33: custom offer texts answer the game's "not found" after its lookup
+void* loca_after_user = nullptr;
+// The hooked entry, as the gate runs it: Before (may cancel or change the arguments), the game's lookup unless cancelled,
+// then After (it sees the cancel flag and the result).
 kc::LocaResult* entry(kc::LocaResult* out, void* p, uint32_t id) {
-    if (loca_before_fn) {
-        KilnCallFrame frame{};
-        frame.gpr[0] = reinterpret_cast<uint64_t>(out);
-        frame.gpr[1] = reinterpret_cast<uint64_t>(p);
-        frame.gpr[2] = static_cast<uint64_t>(id);
-        KilnGameFuncCall call{};
-        call.size = sizeof call;
-        call.func_id = kiln::gate::functions::content::locaLookup::kStableId;
-        call.frame = &frame;
-        loca_before_fn(&call, loca_before_user);
-        if ((call.flags & KILN_GF_CALL_CANCELLED) != 0)
-            return reinterpret_cast<kc::LocaResult*>(static_cast<uintptr_t>(frame.rax));
-        out = reinterpret_cast<kc::LocaResult*>(static_cast<uintptr_t>(frame.gpr[0]));
-        p = reinterpret_cast<void*>(static_cast<uintptr_t>(frame.gpr[1]));
-        id = static_cast<uint32_t>(frame.gpr[2]);
-    }
-    return game_lookup(out, p, id);
+    KilnCallFrame frame{};
+    frame.gpr[0] = reinterpret_cast<uint64_t>(out);
+    frame.gpr[1] = reinterpret_cast<uint64_t>(p);
+    frame.gpr[2] = static_cast<uint64_t>(id);
+    KilnGameFuncCall call{};
+    call.size = sizeof call;
+    call.func_id = kiln::gate::functions::content::locaLookup::kStableId;
+    call.frame = &frame;
+    if (loca_before_fn) loca_before_fn(&call, loca_before_user);
+    if ((call.flags & KILN_GF_CALL_CANCELLED) == 0)
+        frame.rax = reinterpret_cast<uint64_t>(game_lookup(reinterpret_cast<kc::LocaResult*>(static_cast<uintptr_t>(frame.gpr[0])),
+                                                           reinterpret_cast<void*>(static_cast<uintptr_t>(frame.gpr[1])),
+                                                           static_cast<uint32_t>(frame.gpr[2])));
+    if (loca_after_fn) loca_after_fn(&call, loca_after_user);
+    return reinterpret_cast<kc::LocaResult*>(static_cast<uintptr_t>(frame.rax));
 }
 // The UI draws a frame: it looks a text up through the (hooked) entry.
 std::string ui_draws(uint32_t id) {
@@ -168,6 +170,7 @@ std::string ui_draws(uint32_t id) {
 }
 
 KilnGameFuncDestroyFn loca_before_destroy = nullptr;
+KilnGameFuncDestroyFn loca_after_destroy = nullptr;
 KilnResult KILN_CALL gf_info(uint32_t sid, KilnGameFuncInfo* out) {
     if (sid == kiln::gate::functions::content::locaLookup::kStableId ||
         sid == kiln::gate::functions::content::locaSlotFind::kStableId) {
@@ -182,17 +185,32 @@ KilnResult KILN_CALL gf_subscribe(KilnOwner, const KilnGameFuncSubDesc* desc, Ki
         loca_before_fn = fn;
         loca_before_user = user;
         loca_before_destroy = desc->destroy_user;
-    } else if (desc && desc->destroy_user) {
-        desc->destroy_user(user);
+        *out = 1;
+        return KILN_OK;
     }
-    *out = 1;
+    if (desc && desc->func_id == kiln::gate::functions::content::locaLookup::kStableId && desc->phase == KILN_GF_PHASE_AFTER) {
+        loca_after_fn = fn;
+        loca_after_user = user;
+        loca_after_destroy = desc->destroy_user;
+        *out = 2;
+        return KILN_OK;
+    }
+    if (desc && desc->destroy_user) desc->destroy_user(user);
+    *out = 3;
     return KILN_OK;
 }
-KilnResult KILN_CALL gf_unsubscribe(KilnHandle) {
-    if (loca_before_destroy) loca_before_destroy(loca_before_user);
-    loca_before_fn = nullptr;
-    loca_before_user = nullptr;
-    loca_before_destroy = nullptr;
+KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) {
+    if (h == 1) {
+        if (loca_before_destroy) loca_before_destroy(loca_before_user);
+        loca_before_fn = nullptr;
+        loca_before_user = nullptr;
+        loca_before_destroy = nullptr;
+    } else if (h == 2) {
+        if (loca_after_destroy) loca_after_destroy(loca_after_user);
+        loca_after_fn = nullptr;
+        loca_after_user = nullptr;
+        loca_after_destroy = nullptr;
+    }
     return KILN_OK;
 }
 int full_calls = 0, downstream_calls = 0;  // the lookup through its whole chain / below a priority (call_ex)
@@ -421,7 +439,9 @@ void client_boot() {
     kc::g_loca_lang_off = 0xd8;
     kc::nc_subs().loca_lookup =
         kiln::gate::functions::content::locaLookup::before(1, &kc::on_loca_before, 0, 0, "content/LocaLookup");
-    kc::N.loca = kc::nc_subs().loca_lookup.ok();
+    kc::nc_subs().loca_lookup_after =
+        kiln::gate::functions::content::locaLookup::after(1, &kc::on_loca_after, 0, 0, "content/LocaLookup");
+    kc::N.loca = kc::nc_subs().loca_lookup.ok() && kc::nc_subs().loca_lookup_after.ok();
     kc::g_text_on = kc::N.loca;
     kc::nc_text_boot();
 }
