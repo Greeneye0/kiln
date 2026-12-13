@@ -732,6 +732,19 @@ void case_identity_reuse() {
     check(fake::puts == 1 && !kc::text_for(own, fake::pool), "withdrawal leaves the other identity alone");
 }
 
+void case_moved_reference() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    fake::during_lookup = [] { kc::game_text_guid(g_lvl5 + 4, 0, 0, g_lvl6 + 0x48); };
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto twin = tag_at(g_lvl6, 0x48);
+    check(tag_at(g_lvl5, 0x48) != twin && !kc::text_for(twin, fake::pool),
+          "a formerly free tag now on a different item cannot be published");
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Frost Lance" && !kc::text_for(twin, fake::pool),
+          "a fresh search uses a different tag");
+}
+
 void case_identity_undo() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -1203,6 +1216,7 @@ void case_no_field() {
 
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
+        {"a lookup changes a different item", &case_moved_reference},
         {"a published tag loses its item", &case_identity_reuse},
         {"live singleton replaced before stop", &case_stale_registry_undo},
         {"live singleton replaced during lookup", &case_registry_swap},

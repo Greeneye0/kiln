@@ -5879,7 +5879,14 @@ bool game_text_field(int slot) {
     return !overlaps(L.i_id, 4) && !overlaps(L.i_guid, 16) && !overlaps(slot == 0 ? L.i_desc : L.i_name, 16);
 }
 
-// The current language cannot tell us which other records use a tag. Collect those references once per plan.
+// The downstream lookup bypasses our own definitions and offer prompts. Check all of
+// them under g_text_mu, including unresolved tags reserved for their original fallback.
+bool game_text_claimed_locked(uint32_t tag) {
+    return definition_text(tag) || game_text_binding(tag).entry || text_fallback(tag) ||
+           offer_text_for(tag) || g_retained_offer_texts.count(tag);
+}
+
+// The current language cannot tell us which other records use a tag.
 bool game_text_references(uintptr_t ireg, std::unordered_set<uint32_t>* tags) {
     std::vector<uint32_t> keys;
     std::vector<uint64_t> values;
@@ -6055,14 +6062,23 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
             if (!looked_up || (r.error && r.error != 0x1f)) return;
             if (!r.error) continue;
             std::lock_guard text_lock(g_text_mu);
-            // The downstream lookup bypasses Kiln's prompt hook. Reserve its keys explicitly.
-            if (definition_text(tag) || game_text_binding(tag).entry || text_fallback(tag) || offer_text_for(tag) || g_retained_offer_texts.count(tag)) continue;
+            if (game_text_claimed_locked(tag)) continue;
             reserved.insert(tag);
             applied.tag = tag;
             break;
         }
         if (!applied.tag) { fail("no free text tag for it"); continue; }
         pending.emplace_back(&w, applied);
+    }
+
+    // A downstream subscriber can change a different item during any lookup. Rebuild
+    // the resident set after the last callback, before publishing even the first slot.
+    // A collision restarts preflight on the next step with the new references excluded.
+    if (!pending.empty()) {
+        reserved.clear();
+        if (!game_text_references(ws.ireg, &reserved)) return;
+        for (const auto& [row, slot] : pending)
+            if (reserved.count(slot.tag)) return;
     }
 
     // Resolve every lookup before making any tag visible. If the game rejects a write, unwind
@@ -6079,8 +6095,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
                      rd(addr, now, 16) && !std::memcmp(now, applied.original, 16);
         if (ready) {
             std::lock_guard text_lock(g_text_mu);
-            ready = !definition_text(applied.tag) && !game_text_binding(applied.tag).entry && !text_fallback(applied.tag) &&
-                    !offer_text_for(applied.tag) && !g_retained_offer_texts.count(applied.tag);
+            ready = !game_text_claimed_locked(applied.tag);
             if (ready) applied.entry = publish_game_text_locked(applied.tag, w.texts, applied.fallback);
         }
         if (ready) {
