@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cmath>
 #include <cstdlib>
@@ -565,6 +566,14 @@ struct Worlds {
     bool any() const { return server || client; }
 };
 
+KilnEntity client_player() {
+    if (!g_client || g_client->header.size < offsetof(KilnClientApi, state) + sizeof(g_client->state) ||
+        !g_client->state) return 0;
+    KilnClientState s{};
+    s.size = sizeof s;
+    return g_client->state(&s) == KILN_OK ? s.local_player : 0;
+}
+
 // Which worlds this thread may read. The server world's thread reads only the server world, also on a host.
 Worlds worlds_here() {
     Worlds w;
@@ -575,11 +584,7 @@ Worlds worlds_here() {
     if (g_api->on_world_thread(KILN_WORLD_CLIENT)) {
         w.client = g_api->world(KILN_WORLD_CLIENT);
         w.prediction = g_api->world(KILN_WORLD_PREDICTION);
-        if (g_client) {
-            KilnClientState s{};
-            s.size = sizeof s;
-            if (g_client->state(&s) == KILN_OK) w.local = s.local_player;
-        }
+        w.local = client_player();
     }
     return w;
 }
@@ -1355,10 +1360,7 @@ KilnResult KILN_CALL t_client_action_cancel(KilnEntity e, uint32_t index) {
 }
 
 KilnEntity KILN_CALL t_local_player() {
-    if (!g_client) return 0;
-    KilnClientState s{};
-    s.size = sizeof s;
-    return g_client->state(&s) == KILN_OK ? s.local_player : 0;
+    return client_player();
 }
 
 KilnResult KILN_CALL t_aim(KilnEntity e, KilnPlayerAim* out) {

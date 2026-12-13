@@ -50,6 +50,11 @@ fi
 # Character display text through the qualified kiln.items name reader (no engine pointers in the public API).
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/character_name_test.cpp" -o "$out/character_name_test"
 "$out/character_name_test"
+# Exercise the actual client and hosted world selection without engine symbols.
+sed -n -e '/^struct Worlds {/,/^struct PtrSize {/ { /^struct PtrSize {/!p; }' \
+    -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/playerstate_worlds_test.cpp" -o "$out/playerstate_worlds_test"
+"$out/playerstate_worlds_test"
 # Per-slot gear visibility pure logic, ABI layout and offline sigdb game-record verification (dev.33).
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/gear_visibility_test.cpp" -o "$out/gear_visibility_test"
 "$out/gear_visibility_test"
