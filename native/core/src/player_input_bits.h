@@ -7,6 +7,23 @@
 
 namespace kiln {
 
+// The button numbers only describe masks over PlayerInputType. A same-width scalar or a mask
+// over a different enum cannot be read or modified with those numbers.
+inline bool player_input_mask(const KilnTypesApi& types, const KilnType* type) {
+    for (int i = 0; type && i < 8; ++i) {
+        KilnTypeInfo info{};
+        info.size = sizeof info;
+        if (types.type_info(type, &info) != KILN_OK || info.type_size != sizeof(uint64_t)) return false;
+        if (info.kind != KILN_TYPE_TYPEDEF) {
+            constexpr std::string_view buttons = "keen::ecs::PlayerInputType";
+            return info.kind == KILN_TYPE_BITMASK64 && info.inner &&
+                   info.inner == types.type_by_name({buttons.data(), buttons.size()});
+        }
+        type = info.inner;
+    }
+    return false;
+}
+
 // A named control is usable only if it has a bit to itself. Check even
 // unrelated enum entries before reading, suppressing or synthesizing it.
 inline int64_t player_input_index(const KilnTypesApi& types, const KilnType* type, std::string_view name) {
