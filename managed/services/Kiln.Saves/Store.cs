@@ -386,6 +386,14 @@ internal sealed unsafe class WorldStore
         return result;
     }
 
+    private static string BlobHash(string scope, JsonNode? entry)
+    {
+        var sha = entry?["sha256"]?.GetValue<string>();
+        if (sha is not { Length: 64 } || !sha.All(char.IsAsciiHexDigitLower))
+            throw new InvalidDataException($"{scope}: invalid sha256");
+        return sha;
+    }
+
     private bool TryLoadManifest(string path, out List<(string scope, JsonObject doc)> bundles, out string error)
     {
         bundles = [];
@@ -394,10 +402,10 @@ internal sealed unsafe class WorldStore
         {
             Io("read");
             var man = JsonNode.Parse(File.ReadAllBytes(path))?.AsObject() ?? throw new InvalidDataException("empty");
-            if (man["bundles"] is not JsonObject list) return true;
+            if (man["bundles"] is not JsonObject list) throw new InvalidDataException("missing bundles");
             foreach (var (scope, entry) in list)
             {
-                var sha = entry?["sha256"]?.GetValue<string>() ?? throw new InvalidDataException($"{scope}: no sha256");
+                var sha = BlobHash(scope, entry);
                 Io("read");
                 var bytes = File.ReadAllBytes(BlobPath(sha));
                 var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
@@ -968,9 +976,9 @@ internal sealed unsafe class WorldStore
             try
             {
                 if (!File.Exists(p) || JsonNode.Parse(File.ReadAllBytes(p))?["bundles"] is not JsonObject list) continue;
-                if (list.All(kv => kv.Value?["sha256"]?.GetValue<string>() is { } sha && File.Exists(BlobPath(sha)))) return p;
+                if (list.All(kv => File.Exists(BlobPath(BlobHash(kv.Key, kv.Value))))) return p;
             }
-            catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or InvalidDataException or JsonException or InvalidOperationException or UnauthorizedAccessException)
             {
                 // not usable: the next one
             }
@@ -981,9 +989,8 @@ internal sealed unsafe class WorldStore
     internal IEnumerable<string> BlobsOf(string manifest)
     {
         if (JsonNode.Parse(File.ReadAllBytes(manifest))?["bundles"] is not JsonObject list) yield break;
-        foreach (var (_, e) in list)
-            if (e?["sha256"]?.GetValue<string>() is { } sha)
-                yield return BlobPath(sha);
+        foreach (var (scope, entry) in list)
+            yield return BlobPath(BlobHash(scope, entry));
     }
 }
 

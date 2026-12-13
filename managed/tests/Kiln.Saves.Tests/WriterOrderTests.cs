@@ -378,6 +378,25 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void AnIncompleteConfirmationCannotHideThePendingGeneration()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(7);
+        _h.StageOnly(1);
+        Written();
+        var confirmation = Confirmed(1, 1001);
+        File.WriteAllText(confirmation, "{\"bundles\":{\"world/mod-0\":{\"sha256\":\"a\"}}}");
+        Assert.Equal(Pending(1), Store.UsableManifest(1, 1001));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(7, Value(Store, 0));
+
+        File.WriteAllText(confirmation, "{}");
+        Assert.Equal(Pending(1), Store.UsableManifest(1, 1001));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(7, Value(Store, 0));
+    }
+
+    [Fact]
     public void ABackupNeverBorrowsADatedConfirmationFromAnotherTimeline()
     {
         using var native = new FakeSavesTable();
