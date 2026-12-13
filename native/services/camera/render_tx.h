@@ -149,8 +149,8 @@ public:
 
     // Optional render-path sample refresh, called inside on_select() after adopting the mailbox and before evaluating
     // plans and taking `now`, only when an active or staged follow profile needs a fresh sample in the live client
-    // world (`epoch` != 0). `want_player` is true when a live follow plan tracks the local player;
-    // `targets[0..n_targets)` holds distinct non-player follow entities. Returns true when `*out` was populated
+    // world (`epoch` != 0). `want_player` requests the current local player (follow_entity zero).
+    // `targets[0..n_targets)` holds distinct explicit entity IDs. Returns true when `*out` was populated
     // directly (leaving SampleBoard strictly single-writer for client Pre); false falls back to SampleBoard. Setup
     // only (before hooks run).
     using RefreshFn = bool (*)(uint32_t epoch, bool want_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out, void* user);
