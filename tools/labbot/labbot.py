@@ -368,6 +368,7 @@ class Bot:
 
     def drive(self, x=0, y=0, *, jump=False, sprint=False, sneak=False, glider=False):
         """Replace synthetic local movement (x right, y forward) and held actions; drive() releases all."""
+        _check_axes(x, y)
         return self.lab.call("drive", id=self.id, x=x, y=y, jump=jump, sprint=sprint, sneak=sneak, glider=glider)
 
     def motion(self):
@@ -431,6 +432,33 @@ class Bot:
         raise LabBotError(f"bot {self.id} '{self.name}' did not leave in {timeout:.0f} s ({self.last['phase']})")
 
 
+def _check_axes(x, y):
+    if not (-1 <= x <= 1 and -1 <= y <= 1):
+        raise ValueError("drive axes must be finite numbers from -1 to 1")
+
+
+def _ride_arguments(op, args):
+    if not args or not 0 < int(args[0]) <= 0x7fffffff:
+        raise ValueError(f"{op} requires a positive bot ID")
+    if op == "drive":
+        if len(args) < 3 or set(args[3:]) - {"jump", "sprint", "sneak", "glider"}:
+            raise ValueError("drive takes ID X Y and optional jump, sprint, sneak or glider")
+        x, y = float(args[1]), float(args[2])
+        _check_axes(x, y)
+        return dict(x=x, y=y, **dict.fromkeys(args[3:], True))
+    if op == "accept":
+        if len(args) not in (2, 3):
+            raise ValueError("accept takes ID TARGET [OFFER]")
+        target = int(args[1])
+        offer = int(args[2], 0) if len(args) == 3 else None
+        if not 0 < target <= 0xffffffff or (offer is not None and not 0 <= offer <= 0xffffffff):
+            raise ValueError("accept requires a nonzero uint32 target and an optional uint32 offer")
+        return dict(target=target, offer=offer)
+    if len(args) != 1:
+        raise ValueError("motion takes ID")
+    return {}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--port", type=int, required=True, help="the lab's labPort")
@@ -441,9 +469,14 @@ def main(argv=None):
     ap.add_argument("op")
     ap.add_argument("args", nargs="*")
     a = ap.parse_args(argv)
+    op, x = a.op, a.args
+    if op in ("drive", "motion", "accept"):
+        try:
+            ride = _ride_arguments(op, x)
+        except ValueError as e:
+            ap.error(str(e))
     try:
         lab = Lab(a.port, timeout=min(10.0, a.timeout))
-        op, x = a.op, a.args
         if op == "status":
             out = lab.status()
         elif op == "list":
@@ -468,15 +501,11 @@ def main(argv=None):
             elif op == "move":
                 out = b.move_to(float(x[1]), float(x[2]), float(x[3]))
             elif op == "drive":
-                if len(x) < 3 or set(x[3:]) - {"jump", "sprint", "sneak", "glider"}:
-                    ap.error("drive takes ID X Y and optional jump, sprint, sneak or glider")
-                out = b.drive(float(x[1]), float(x[2]), **dict.fromkeys(x[3:], True))
+                out = b.drive(**ride)
             elif op == "motion":
                 out = b.motion()
             elif op == "accept":
-                if len(x) < 2 or len(x) > 3:
-                    ap.error("accept takes ID TARGET [OFFER]")
-                out = b.accept(int(x[1]), offer=int(x[2], 0) if len(x) > 2 else None)
+                out = b.accept(**ride)
             elif op == "position":
                 out = b.position()
             elif op == "character":

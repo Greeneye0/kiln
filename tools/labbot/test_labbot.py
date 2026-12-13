@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "nettest"))
@@ -395,10 +396,22 @@ class LabBotTests(unittest.TestCase):
         s.close()
         self.assertEqual(labbot.main(["--port", str(port), "--timeout", "1", "status"]), 2)
 
+    def test_cli_rejects_bad_riding_arguments_before_connecting(self):
+        with mock.patch.object(labbot, "Lab") as connect, mock.patch("sys.stderr"):
+            for args in ("drive", "drive 1 nan 0", "drive 1 0 inf", "drive 1 2 0", "drive x 0 1",
+                         "drive 1 north 0", "motion", "motion 1 2", "accept", "accept 1 target",
+                         "accept 1 -1", "accept 1 2 0x100000000", "accept 1 2 bogus"):
+                with self.subTest(args=args), self.assertRaises(SystemExit) as error:
+                    labbot.main(["--port", "1", *args.split()])
+                self.assertEqual(error.exception.code, 2)
+            connect.assert_not_called()
+
     def test_16_drive_motion_and_accept(self):
         f = self.fake()
         lab = labbot.Lab(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
+        with self.assertRaises(ValueError):
+            b.drive(x=float("nan"))
         b.drive(0.25, 1.0, jump=True, sprint=True)
         self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"},
                          {"op": "drive", "id": 1, "x": 0.25, "y": 1.0, "jump": True, "sprint": True, "sneak": False, "glider": False})
