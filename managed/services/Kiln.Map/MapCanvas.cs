@@ -4,6 +4,8 @@
 // code runs in that frame. Wraps kiln.map v5 (native/core/abi/services/kiln_map.h; MapCanvasNative). The public contract
 // is docs/kiln/services/map-views-and-pan.md.
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
@@ -32,7 +34,9 @@ public static partial class Map
     /// <exception cref="ArgumentException">An empty display name (or one with a NUL character), world bounds that are empty,
     /// not finite or beyond 10 000 km, or an invalid rectangle or scale.</exception>
     [AnyThread]
-    public static MapCanvas DrawCanvas(MapCanvasView view) => MapCanvasRuntime.Draw(view);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static MapCanvas DrawCanvas(MapCanvasView view) =>
+        MapCanvasRuntime.Draw(view, ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly()));
 }
 
 /// <summary>What a map canvas shows and where (<see cref="Map.DrawCanvas"/>, <see cref="MapCanvas.Update"/>). The world

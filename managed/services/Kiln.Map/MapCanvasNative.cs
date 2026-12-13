@@ -79,6 +79,22 @@ internal static unsafe class MapCanvasNative
 
     public static MapWorldBounds BoundsOf(in MapLayersNative.Bounds b) => new(b.MinX, b.MinZ, b.MaxX, b.MaxZ);
 
+    // A mod without its own native owner can still be watched for retirement. An unattributed
+    // call has no such lifetime, so it must never register a process-long canvas or limit.
+    private static readonly object OwnerGate = new();
+    private static ulong _own;
+
+    internal static ulong OwnerOf(ModContext? mod)
+    {
+        if (mod == null) return 0;
+        if (mod.Owner != 0) return mod.Owner;
+        lock (OwnerGate)
+        {
+            if (_own == 0) _own = Backend.Current.OwnerCreate("kiln.map.canvases");
+            return _own;
+        }
+    }
+
     /// <summary>Why kiln.map v5 is not usable here; "" when it is (a client with the table).</summary>
     public static string Missing(string what)
     {
@@ -151,7 +167,6 @@ internal sealed class MapModItems<T> where T : class
 internal static unsafe class MapCanvasRuntime
 {
     private static readonly MapModItems<MapCanvas> Mine = new(Dispose, "map canvas");
-    private static ulong _own;
 
     // ---- availability ----
 
@@ -187,10 +202,9 @@ internal static unsafe class MapCanvasRuntime
 
     // ---- making and ending ----
 
-    internal static MapCanvas Draw(MapCanvasView view)
+    internal static MapCanvas Draw(MapCanvasView view, ModContext? mod)
     {
         Check(view, nameof(view));
-        var mod = ModContext.CurrentMod;
         var canvas = new MapCanvas(mod, view);
         if (mod is { Alive: false })
         {
@@ -203,7 +217,7 @@ internal static unsafe class MapCanvasRuntime
             Mine.Watch(mod, canvas);  // even a canvas that never draws here belongs to the mod's lifetime
             return canvas;
         }
-        var owner = OwnerOf(mod);
+        var owner = MapCanvasNative.OwnerOf(mod);
         if (owner == 0)
         {
             canvas.Dormant = "the canvas has no native owner (the host made none)";
@@ -286,14 +300,6 @@ internal static unsafe class MapCanvasRuntime
             World = MapCanvasNative.BoundsOf(view.World),
             ClipX = view.Clip.X, ClipY = view.Clip.Y, ClipWidth = view.Clip.Width, ClipHeight = view.Clip.Height,
         };
-    }
-
-    // the mod's own native owner (retired at its unload: kiln.map drops its canvases too), else Kiln.Map's
-    private static ulong OwnerOf(ModContext? mod)
-    {
-        if (mod is { Owner: not 0 }) return mod.Owner;
-        if (_own == 0) _own = Backend.Current.OwnerCreate("kiln.map.canvases");
-        return _own;
     }
 
     // ---- state ----

@@ -4,6 +4,9 @@
 // Map.CenterOn); zoom is not limited. Several limits act together (their intersection). A limit lasts for the client
 // world it was set in, and ends with its mod. Wraps kiln.map v5's pan_limit (native/core/abi/services/kiln_map.h;
 // MapCanvasNative). The public contract is docs/kiln/services/map-views-and-pan.md.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 public static partial class Map
@@ -38,7 +41,9 @@ public static partial class Map
     /// <exception cref="InvalidOperationException">The bounds do not overlap the limits already set (by this mod or
     /// another), or the service is available but could not register the limit. Nothing changes.</exception>
     [AnyThread]
-    public static IDisposable LimitPan(MapWorldBounds bounds) => MapPanRuntime.Limit(bounds);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static IDisposable LimitPan(MapWorldBounds bounds) =>
+        MapPanRuntime.Limit(bounds, ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly()));
 }
 
 /// <summary>One pan limit (Map.LimitPan's answer).</summary>
@@ -76,7 +81,6 @@ internal sealed class MapPanLimit : IDisposable
 internal static unsafe class MapPanRuntime
 {
     private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit");
-    private static ulong _own;
 
     internal static bool Available(out string why, out MapWorldBounds? bounds)
     {
@@ -100,11 +104,10 @@ internal static unsafe class MapPanRuntime
         return true;
     }
 
-    internal static MapPanLimit Limit(MapWorldBounds bounds)
+    internal static MapPanLimit Limit(MapWorldBounds bounds, ModContext? mod)
     {
         if (!MapCanvasNative.BoundsOk(bounds))
             throw new ArgumentException("the pan bounds are empty, not finite or beyond 10 000 km", nameof(bounds));
-        var mod = ModContext.CurrentMod;
         var limit = new MapPanLimit(mod, bounds);
         if (mod is { Alive: false })
         {
@@ -117,7 +120,7 @@ internal static unsafe class MapPanRuntime
             Mine.Watch(mod, limit);  // does nothing here; still the mod's until it unloads
             return limit;
         }
-        var owner = OwnerOf(mod);
+        var owner = MapCanvasNative.OwnerOf(mod);
         if (owner == 0) throw new InvalidOperationException("the pan limit has no native owner");
         int rc;
         lock (limit.Gate)
@@ -160,13 +163,6 @@ internal static unsafe class MapPanRuntime
         if (h == 0 || t == null) return;
         var rc = t->PanLimitRemove(h);  // NOT_FOUND: ended already (its owner retired, or another world)
         if (rc != MapNative.Ok && rc != MapNative.NotFound) MapCalls.Log(LogLevel.Warn, $"ending {limit} answered {rc}");
-    }
-
-    private static ulong OwnerOf(ModContext? mod)
-    {
-        if (mod is { Owner: not 0 }) return mod.Owner;
-        if (_own == 0) _own = Backend.Current.OwnerCreate("kiln.map.pan");
-        return _own;
     }
 
     internal static void ResetForTests() => Mine.Clear();

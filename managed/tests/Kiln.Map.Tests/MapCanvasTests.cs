@@ -370,12 +370,38 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void WorkerRegistrationsBelongToTheCallingModsLoadContext()
+    {
+        var load = new System.Runtime.Loader.AssemblyLoadContext("canvas-worker", isCollectible: true);
+        try
+        {
+            var assembly = load.LoadFromAssemblyPath(typeof(CanvasWorker).Assembly.Location);
+            ModContext.Remember(assembly, _mod);
+            var method = assembly.GetType(typeof(CanvasWorker).FullName!)!.GetMethod(nameof(CanvasWorker.Register))!;
+            ModContext.CurrentMod = null;
+            var canvas = Assert.IsType<MapCanvas>(method.Invoke(null, null));
+            Assert.Equal(77ul, Assert.Single(FakeMapV5.Created).Owner);
+            Assert.Equal(77ul, Assert.Single(FakeMapV5.Limits).Owner);
+            _mod.Retire();
+            Assert.True(canvas.IsDisposed);
+            Assert.Empty(FakeMapV5.LiveLimits);
+            Assert.Empty(FakeMapV5.Canvases);
+        }
+        finally
+        {
+            ModContext.CurrentMod = _mod;
+            load.Unload();
+        }
+    }
+
+    [Fact]
     public void AModsUnloadEndsItsCanvases()
     {
         var a = Draw("A");
         var b = Draw("B");
         ModContext.CurrentMod = null;
-        var own = Draw("Kiln's");  // no mod: Kiln.Map's own owner (the test host makes none: it never draws)
+        var own = Draw("Unattributed");
+        Assert.Throws<InvalidOperationException>(() => Map.LimitPan(Around));
         ModContext.CurrentMod = _mod;
         Assert.Contains("no native owner", own.Reason);
         _mod.Retire();
@@ -455,5 +481,15 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(-1500, Math.Round(tall.VisibleWorld.MinZ, 6));
         Assert.Equal(6500, Math.Round(tall.VisibleWorld.MaxZ, 6));
         Assert.Equal(0, new MapCanvasView(new MapWorldBounds(0, 0, 0, 0), Corner, "Bad").UnitsPerMetre);
+    }
+}
+
+public static class CanvasWorker
+{
+    public static MapCanvas Register()
+    {
+        var bounds = new MapWorldBounds(0, 0, 1000, 1000);
+        Map.LimitPan(bounds);
+        return Map.DrawCanvas(new MapCanvasView(bounds, new UiRect(0, 0, 200, 200), "Region"));
     }
 }
