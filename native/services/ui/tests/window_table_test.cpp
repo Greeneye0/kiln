@@ -187,6 +187,23 @@ int main() {
             });
         });
 
+    // With only the middle column aligned, NextColumn must wrap to body row zero just as it does after TableHeadersRow.
+    frame([&] {
+        CHECK(kui_draw::t_begin_table(S("mixed-header"), 3, kTable));
+        kui_draw::t_table_setup_column(S("Name"), kStretch, 0);
+        kui_draw::t_table_setup_column(S("État ✓"), kFixed | kNoLabel, 30);
+        kui_draw::t_table_setup_column(S("Last"), kStretch, 0);
+        kui_draw::t_table_headers_row();
+        ImGuiTable* t = ImGui::GetCurrentTable();
+        CHECK(t->CurrentColumn == 2);
+        const Drawn cut = drawn_by([&] { CHECK(kui_draw::t_table_header_label(1, S("État ✓"), 1.0f)); });
+        CHECK(cut.vertices > 0 && cut.max_x <= ImGui::TableGetCellBgRect(t, 1).Max.x + 0.5f);
+        CHECK(t->CurrentColumn == 2);
+        CHECK(kui_draw::t_table_next_column());
+        CHECK(t->CurrentColumn == 0 && (t->RowFlags & ImGuiTableRowFlags_Headers) == 0);
+        ImGui::EndTable();
+    });
+
     // ---- a label wider than its cell: cut with an ellipsis at the cell's edge, from the cell's left ----
     const char* long_label = "AVeryLongHeaderLabel";
     for (int i = 0; i < 2; ++i)

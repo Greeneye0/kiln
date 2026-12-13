@@ -90,10 +90,9 @@ bool KILN_CALL t_table_header_label(int32_t column, KilnStr l, float align) {
     ImGuiTable* table = g.CurrentTable;
     if (!table || table->HostSkipItems || !table->IsInsideRow || !(table->RowFlags & ImGuiTableRowFlags_Headers)) return false;
     if (column < 0 || column >= table->ColumnsCount) return false;
-    if (!ImGui::TableSetColumnIndex(column)) return false;  // clipped or switched off: nothing to draw
     ImGuiWindow* window = g.CurrentWindow;
-    if (window->SkipItems) return false;
     ImGuiTableColumn* c = &table->Columns[column];
+    if (table->CurrentColumn < 0 || !c->IsRequestOutput || c->IsSkipItems) return false;
     const char* label = z(l);
     const char* end = ImGui::FindRenderedTextEnd(label);
     const ImVec2 size = ImGui::CalcTextSize(label, end, false);
@@ -115,9 +114,13 @@ bool KILN_CALL t_table_header_label(int32_t column, KilnStr l, float align) {
     c->ContentMaxXHeadersUsed = std::max(c->ContentMaxXHeadersUsed, std::min(c->WorkMinX + size.x + reserved, cell.Max.x));
     c->ContentMaxXHeadersIdeal = std::max(c->ContentMaxXHeadersIdeal, c->WorkMinX + size.x + reserved);
     const ImVec2 bottom_right(cell.Max.x, std::max(cell.Max.y, cell.Min.y + h + g.Style.CellPadding.y * 2.0f));  // TableHeader's bb
+    // Select just the draw channel and clip, leaving TableHeadersRow's cursor on the last column.
+    // Otherwise the caller's first TableNextColumn can append to the header instead of starting a body row.
+    ImGui::TablePushColumnChannel(column);
     ImGui::RenderTextEllipsis(window->DrawList, ImVec2(x, y), ImVec2(ellipsis_max, bottom_right.y), ellipsis_max, label, end, &size);
     // a cut label shows in full when the player points at it, as TableHeader's does
     if (size.x > ellipsis_max - x && g.ActiveId == 0 && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(cell.Min, bottom_right))
         ImGui::SetTooltip("%.*s", static_cast<int>(end - label), label);
+    ImGui::TablePopColumnChannel();
     return true;
 }
