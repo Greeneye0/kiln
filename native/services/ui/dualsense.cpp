@@ -372,6 +372,14 @@ void report_rows() {
 
 bool steam_overlay() { return GetModuleHandleW(L"GameOverlayRenderer64.dll") != nullptr; }
 
+// Wine and Proton route HID and XInput their own way (hidraw, SDL, Steam Input). Kiln never opens a controller there,
+// so Linux players keep the game's own controller handling.
+bool under_wine() {
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll && GetProcAddress(ntdll, "wine_get_version") != nullptr;
+}
+constexpr const char* kWineWhy = "Wine/Proton: Kiln reaches a wired DualSense on Windows only";
+
 DWORD WINAPI scan_thread(void*) {
     {
         // CreateThread can run immediately. Finish startup before the first reader or motor callback.
@@ -393,6 +401,11 @@ DWORD WINAPI scan_thread(void*) {
 void dualsense_attached() {
     // caps.report can synchronously call a subscriber that queries this backend.
     if (g_state.load(std::memory_order_acquire) != 0) return;
+    if (under_wine()) {
+        report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, kWineWhy);
+        report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, kWineWhy);
+        return;
+    }
     report_row("ui.pad_rumble.usb", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
     report_row("ui.pad_touch", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
 }
@@ -405,12 +418,14 @@ bool dualsense_start() {
     std::unique_lock lk(g_start_mu);
     if (g_state.load() != 0) return g_state.load() == 1;
     std::string why;
-    if (!g_hid.load(&why)) {
+    const bool wine = under_wine();  // refused before any HID library, thread or XInput probe
+    if (wine) why = kWineWhy;
+    if (wine || !g_hid.load(&why)) {
         g_why = why;
         g_state.store(2, std::memory_order_release);
         lk.unlock();
         g_hid.release_failed_start();
-        logf(KILN_LOG_WARN, "ui: DualSense: %s: no wired DualSense rumble or touch", why.c_str());
+        logf(wine ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: DualSense: %s: no wired DualSense rumble or touch", why.c_str());
         report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
         report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
         return false;

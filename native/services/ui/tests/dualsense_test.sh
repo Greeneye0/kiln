@@ -14,6 +14,7 @@ sed -n -e '/^void pass() {/,/^}/p' -e '/^KilnResult rumble_play(/,/^}/p' -e '/^K
        -e '/^uint32_t rumble_stop_owner(/,/^}/p' -e '/^void rumble_owner_retired(/p' -e '/^void rumble_focus(/,/^}/p' \
        -e '/^void rumble_window_gone(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_pass.inc"
 sed -n '/^KilnResult rumble_state(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_state.inc"
+sed -n '/^constexpr const char\* kWineWhy = /p' "$here/../dualsense.cpp" > "$out/dualsense_wine_why.inc"
 sed -n '/^void dualsense_attached(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_attached.inc"
 sed -n '/^void dualsense_exit(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_exit.inc"
 sed -n '/^KilnResult dualsense_touch_read(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_touch_read.inc"
@@ -24,6 +25,11 @@ g++ "${flags[@]}" "$here/dualsense_io_test.cpp" -o "$out/dualsense_io_test"
 "$out/dualsense_io_test"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_test.cpp" -o "$out/dualsense_test"
 "$out/dualsense_test"
+# The production start and scan loop over the real Manager: the Wine/Proton refusal.
+sed -n '/^bool dualsense_start() {/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_start.inc"
+sed -n '/^DWORD WINAPI scan_thread(void\*) {/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_scan.inc"
+g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_start_test.cpp" -o "$out/dualsense_start_test"
+"$out/dualsense_start_test"
 g++ "${flags[@]}" -fno-sanitize=all -fsanitize=thread -I"$here/../../../core/abi" "$here/dualsense_test.cpp" \
     -o "$out/dualsense_tsan_test"
 "$out/dualsense_tsan_test" >/dev/null

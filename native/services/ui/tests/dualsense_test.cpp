@@ -73,6 +73,9 @@ static constexpr unsigned KILN_CAP_PENDING = 0, KILN_CAP_REASON_SESSION = 1;
 static std::mutex g_start_mu;
 static int reentrant_reports = 0;
 static constexpr unsigned KILN_CAP_AVAILABLE = 1, KILN_CAP_REASON_NONE = 0;
+static constexpr unsigned KILN_CAP_UNAVAILABLE = 2, KILN_CAP_REASON_SERVICE_MISSING = 3;
+static bool under_wine() { return false; }  // dualsense_start_test.cpp covers Wine
+#include "dualsense_wine_why.inc"
 static std::atomic<uint32_t> g_caps_said{0xFFFFFFFFu};
 static std::string last_reason;
 static void report_row(const char*, unsigned, unsigned, const std::string& text) {
