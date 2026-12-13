@@ -5009,7 +5009,7 @@ KilnResult missing_index_set(const char* text, size_t len) {
 }
 
 KilnResult KILN_CALL nc_offer_texts_api(KilnStr snapshot) {
-    if (!g_text_on) return KILN_ERR_UNAVAILABLE;
+    if (!g_text_on || !nc_subs().loca_lookup_after.ok() || !nc_subs().loca_record_after.ok()) return KILN_ERR_UNAVAILABLE;
     try { return replace_offer_texts(snapshot); }
     catch (...) { return KILN_ERR_INTERNAL; }
 }
@@ -6780,6 +6780,24 @@ bool nc_menu_render(uint32_t* reason, std::string* detail) {
     return true;
 }
 
+static void install_loca_hooks(NcSubs& s) {
+    s.loca_lookup = gf::content::locaLookup::before(g_owner, &on_loca_before, 0, 0, "content/LocaLookup");
+    s.loca_record = gf::content::locaRecord::before(g_owner, &on_locarec_before, 0, 0, "content/LocaRecord");
+    N.loca = s.loca_lookup.ok() && s.loca_record.ok();
+    if (!N.loca) {
+        s.loca_lookup.reset();
+        s.loca_record.reset();
+        return;
+    }
+    // Only dynamic offers need the fallback pair. Keep definitions and game text reads available if it fails.
+    s.loca_lookup_after = gf::content::locaLookup::after(g_owner, &on_loca_after, 0, 0, "content/LocaLookup");
+    s.loca_record_after = gf::content::locaRecord::after(g_owner, &on_locarec_after, 0, 0, "content/LocaRecord");
+    if (!s.loca_lookup_after.ok() || !s.loca_record_after.ok()) {
+        s.loca_lookup_after.reset();
+        s.loca_record_after.reset();
+    }
+}
+
 void nc_boot() {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     auto cst = [](const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; };
@@ -6817,19 +6835,7 @@ void nc_boot() {
                   cst("content/recipes.all_array", &N.all_array) && cst("content/recipes.resource", &all_res) &&
                   all_res == E.recipes_resource;
     const bool loca_wanted = N.loca;
-    if (N.loca) {
-        s.loca_lookup = gf::content::locaLookup::before(g_owner, &on_loca_before, 0, 0, "content/LocaLookup");
-        s.loca_record = gf::content::locaRecord::before(g_owner, &on_locarec_before, 0, 0, "content/LocaRecord");
-        s.loca_lookup_after = gf::content::locaLookup::after(g_owner, &on_loca_after, 0, 0, "content/LocaLookup");
-        s.loca_record_after = gf::content::locaRecord::after(g_owner, &on_locarec_after, 0, 0, "content/LocaRecord");
-        N.loca = s.loca_lookup.ok() && s.loca_record.ok() && s.loca_lookup_after.ok() && s.loca_record_after.ok();
-        if (!N.loca) {
-            s.loca_lookup.reset();
-            s.loca_record.reset();
-            s.loca_lookup_after.reset();
-            s.loca_record_after.reset();
-        }
-    }
+    if (N.loca) install_loca_hooks(s);
     // text_language() / item_name() (since 0.2.0-dev.32.17): the pool's languages, its two slots and the per-slot search
     if (N.loca && g_loca_lang_off && feat("content.loca_tables") && cst("content/loca.language", &LT.language) &&
         cst("content/loca.fallback_language", &LT.fallback_language) && cst("content/loca.active_slot", &LT.selected_slot) &&

@@ -283,7 +283,7 @@
         {
           "symbol": "content/LocaRecord",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6822"
+          "at": "native/services/content/newcontent.cpp:6785"
         }
       ],
       "writes": [
@@ -303,12 +303,12 @@
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6799-6803",
-        "native/services/content/newcontent.cpp:6819-6823",
+        "native/services/content/newcontent.cpp:6817-6821",
+        "native/services/content/newcontent.cpp:6783-6798",
         "native/services/content/newcontent.cpp:4724",
         "native/services/content/newcontent.cpp:4763",
-        "native/services/content/newcontent.cpp:6799-6803",
-        "native/services/content/newcontent.cpp:6819-6823"
+        "native/services/content/newcontent.cpp:4744-4753",
+        "native/services/content/newcontent.cpp:4790-4800"
       ],
       "confidence": "checked"
     },
@@ -328,8 +328,8 @@
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6803-6805",
-        "native/services/content/newcontent.cpp:6803-6805"
+        "native/services/content/newcontent.cpp:6821-6823",
+        "native/services/content/newcontent.cpp:6821-6823"
       ],
       "confidence": "checked",
       "note": "reads the LocaPool's current language id (bounded 0x20..0x400) so the loca hooks pick a definition's text; the hooks themselves are content.loca's"
@@ -352,11 +352,11 @@
         "KilnContentApi.item_name"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6833-6855",
+        "native/services/content/newcontent.cpp:6839-6861",
         "native/services/content/newcontent.cpp:5143-5152",
         "native/services/content/newcontent.cpp:5261",
         "native/services/content/newcontent.cpp:5251-5258",
-        "native/services/content/newcontent.cpp:6833-6855",
+        "native/services/content/newcontent.cpp:6839-6861",
         "native/services/content/newcontent.cpp:5143-5152",
         "native/services/content/newcontent.cpp:5251-5258"
       ],
@@ -417,7 +417,7 @@
         {
           "symbol": "content/LootItems",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6908"
+          "at": "native/services/content/newcontent.cpp:6914"
         }
       ],
       "writes": [
@@ -431,8 +431,8 @@
             "content/loot.items"
           ],
           "literals": [
-            "native/services/content/newcontent.cpp:6903 loot.items must be 0x14",
-            "native/services/content/newcontent.cpp:6903 loot.items must be 0x14"
+            "native/services/content/newcontent.cpp:6909 loot.items must be 0x14",
+            "native/services/content/newcontent.cpp:6909 loot.items must be 0x14"
           ],
           "at": "native/services/content/newcontent.cpp:2515"
         }
@@ -441,9 +441,9 @@
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6900-6909",
+        "native/services/content/newcontent.cpp:6906-6915",
         "native/services/content/newcontent.cpp:2515",
-        "native/services/content/newcontent.cpp:6900-6909"
+        "native/services/content/newcontent.cpp:6906-6915"
       ],
       "confidence": "checked"
     },
@@ -603,10 +603,10 @@
       ],
       "evidence": [
         "native/services/content/newcontent.cpp:6708-6722",
-        "native/services/content/newcontent.cpp:6788-6792",
+        "native/services/content/newcontent.cpp:6806-6810",
         "native/services/content/newcontent.cpp:4402-4413",
         "native/services/content/newcontent.cpp:4652",
-        "native/services/content/newcontent.cpp:6788-6792"
+        "native/services/content/newcontent.cpp:6806-6810"
       ],
       "confidence": "checked"
     },
@@ -652,7 +652,7 @@
         {
           "symbol": "content/CraftMenuCategories",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6890"
+          "at": "native/services/content/newcontent.cpp:6896"
         }
       ],
       "writes": [
@@ -680,12 +680,12 @@
         "StationMenus"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6807-6811",
-        "native/services/content/newcontent.cpp:6889-6893",
+        "native/services/content/newcontent.cpp:6825-6829",
+        "native/services/content/newcontent.cpp:6895-6899",
         "native/services/content/newcontent.cpp:3936",
         "native/services/content/newcontent.cpp:6740-6776",
-        "native/services/content/newcontent.cpp:6807-6811",
-        "native/services/content/newcontent.cpp:6889-6893",
+        "native/services/content/newcontent.cpp:6825-6829",
+        "native/services/content/newcontent.cpp:6895-6899",
         "native/services/content/newcontent.cpp:6740-6776"
       ],
       "confidence": "checked",
@@ -707,7 +707,7 @@
         {
           "symbol": "content/RecipeAll",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6896"
+          "at": "native/services/content/newcontent.cpp:6902"
         }
       ],
       "writes": [
@@ -727,11 +727,11 @@
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6816-6818",
-        "native/services/content/newcontent.cpp:6895-6897",
+        "native/services/content/newcontent.cpp:6834-6836",
+        "native/services/content/newcontent.cpp:6901-6903",
         "native/services/content/newcontent.cpp:5493",
-        "native/services/content/newcontent.cpp:6816-6818",
-        "native/services/content/newcontent.cpp:6895-6897"
+        "native/services/content/newcontent.cpp:6834-6836",
+        "native/services/content/newcontent.cpp:6901-6903"
       ],
       "confidence": "checked"
     },
@@ -760,10 +760,10 @@
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6814-6815",
+        "native/services/content/newcontent.cpp:6832-6833",
         "native/services/content/newcontent.cpp:2357",
         "native/services/content/newcontent.cpp:4016-4017",
-        "native/services/content/newcontent.cpp:6814-6815",
+        "native/services/content/newcontent.cpp:6832-6833",
         "native/services/content/newcontent.cpp:2357",
         "native/services/content/newcontent.cpp:4016-4017"
       ],
@@ -875,7 +875,7 @@
         {
           "symbol": "content/ItemShown",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6873"
+          "at": "native/services/content/newcontent.cpp:6879"
         }
       ],
       "writes": [
@@ -892,7 +892,7 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6873",
+        "native/services/content/newcontent.cpp:6879",
         "native/services/content/newcontent.cpp:4813",
         "native/services/content/newcontent.cpp:2199",
         "native/services/content/shown_self.h:97",
@@ -918,7 +918,7 @@
         {
           "symbol": "content/ItemShownTooltip",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6880"
+          "at": "native/services/content/newcontent.cpp:6886"
         }
       ],
       "writes": [
@@ -935,7 +935,7 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6880",
+        "native/services/content/newcontent.cpp:6886",
         "native/services/content/newcontent.cpp:4827",
         "native/services/content/newcontent.cpp:2199",
         "native/services/content/shown_self.h:108",
@@ -960,7 +960,7 @@
         {
           "symbol": "content/ItemShownPresentation",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6884"
+          "at": "native/services/content/newcontent.cpp:6890"
         }
       ],
       "writes": [
@@ -977,7 +977,7 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6884",
+        "native/services/content/newcontent.cpp:6890",
         "native/services/content/newcontent.cpp:4836",
         "native/services/content/newcontent.cpp:2199",
         "native/services/content/shown_self.h:108",
@@ -1037,9 +1037,9 @@
       ],
       "evidence": [
         "native/services/content/newcontent.cpp:4844-4863",
-        "native/services/content/newcontent.cpp:6857-6861",
+        "native/services/content/newcontent.cpp:6863-6867",
         "native/services/content/newcontent.cpp:4844-4863",
-        "native/services/content/newcontent.cpp:6819-6823"
+        "native/services/content/newcontent.cpp:6837-6841"
       ],
       "confidence": "checked",
       "note": "text(): the game's own text of a loca id, read through the loca lookup; on only when content.loca's hooks went in"
@@ -1117,7 +1117,7 @@
         {
           "symbol": "content/UiTextureGet",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:6864"
+          "at": "native/services/content/newcontent.cpp:6870"
         }
       ],
       "writes": [
@@ -1133,11 +1133,11 @@
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6806",
-        "native/services/content/newcontent.cpp:6863-6865",
+        "native/services/content/newcontent.cpp:6824",
+        "native/services/content/newcontent.cpp:6869-6871",
         "native/services/content/newcontent.cpp:5444",
-        "native/services/content/newcontent.cpp:6806",
-        "native/services/content/newcontent.cpp:6863-6865"
+        "native/services/content/newcontent.cpp:6824",
+        "native/services/content/newcontent.cpp:6869-6871"
       ],
       "confidence": "checked"
     },

@@ -171,6 +171,10 @@ std::string ui_draws(uint32_t id) {
 
 KilnGameFuncDestroyFn loca_before_destroy = nullptr;
 KilnGameFuncDestroyFn loca_after_destroy = nullptr;
+bool refuse_record_after = false;
+KilnGameFuncFn record_after_fn = nullptr;
+void* record_after_user = nullptr;
+KilnGameFuncDestroyFn record_after_destroy = nullptr;
 KilnResult KILN_CALL gf_info(uint32_t sid, KilnGameFuncInfo* out) {
     if (sid == kiln::gate::functions::content::locaLookup::kStableId ||
         sid == kiln::gate::functions::content::locaSlotFind::kStableId) {
@@ -195,6 +199,14 @@ KilnResult KILN_CALL gf_subscribe(KilnOwner, const KilnGameFuncSubDesc* desc, Ki
         *out = 2;
         return KILN_OK;
     }
+    if (desc && desc->func_id == kiln::gate::functions::content::locaRecord::kStableId && desc->phase == KILN_GF_PHASE_AFTER) {
+        if (refuse_record_after) return KILN_ERR_UNAVAILABLE;
+        record_after_fn = fn;
+        record_after_user = user;
+        record_after_destroy = desc->destroy_user;
+        *out = 4;
+        return KILN_OK;
+    }
     if (desc && desc->destroy_user) desc->destroy_user(user);
     *out = 3;
     return KILN_OK;
@@ -210,6 +222,11 @@ KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) {
         loca_after_fn = nullptr;
         loca_after_user = nullptr;
         loca_after_destroy = nullptr;
+    } else if (h == 4) {
+        if (record_after_destroy) record_after_destroy(record_after_user);
+        record_after_fn = nullptr;
+        record_after_user = nullptr;
+        record_after_destroy = nullptr;
     }
     return KILN_OK;
 }
@@ -437,11 +454,8 @@ void check(bool ok, const std::string& what) {
 void client_boot() {
     kiln::gate::functions::bind_from(&fake::api);
     kc::g_loca_lang_off = 0xd8;
-    kc::nc_subs().loca_lookup =
-        kiln::gate::functions::content::locaLookup::before(1, &kc::on_loca_before, 0, 0, "content/LocaLookup");
-    kc::nc_subs().loca_lookup_after =
-        kiln::gate::functions::content::locaLookup::after(1, &kc::on_loca_after, 0, 0, "content/LocaLookup");
-    kc::N.loca = kc::nc_subs().loca_lookup.ok() && kc::nc_subs().loca_lookup_after.ok();
+    kc::N.loca = true;
+    kc::install_loca_hooks(kc::nc_subs());
     kc::g_text_on = kc::N.loca;
     kc::nc_text_boot();
 }
@@ -537,6 +551,16 @@ void case_texts() {
     fake::loading = false;
 }
 
+void case_offer_hook_failure() {
+    fake::refuse_record_after = true;
+    client_boot();
+    fake::set_language(1);
+    kc::set_text(0x1234, "A definition");
+    check(fake::ui_draws(0x1234) == "A definition" && kc::g_text_on, "a refused offer hook leaves normal texts available");
+    check(!fake::loca_after_fn && kc::nc_offer_texts_api({"[]", 2}) == KILN_ERR_UNAVAILABLE,
+          "a partial offer hook pair cannot accept snapshots");
+}
+
 void case_offer_texts() {
     client_boot();
     fake::set_language(1);
@@ -549,6 +573,31 @@ void case_offer_texts() {
     check(apply(rows.dump()) == KILN_OK, "custom prompt snapshot installed");
     const auto* held = kc::offer_text_for(tag);
     check(held && fake::ui_draws(tag) == label, "the native lookup hook answers the custom tag");
+    fake::tables[1][tag] = "Game text";
+    check(fake::ui_draws(tag) == "Game text", "a game text takes precedence over an offer");
+    fake::tables[1].erase(tag);
+    fake::loading = true;
+    check(fake::ui_draws(tag).empty(), "a loading table is not a missing tag");
+    fake::loading = false;
+    auto record = [&](uint8_t error, uint32_t flags) {
+        kc::LocaRecResult result{};
+        result.error = error;
+        KilnCallFrame frame{};
+        frame.rax = frame.gpr[0] = reinterpret_cast<uint64_t>(&result);
+        frame.gpr[1] = reinterpret_cast<uint64_t>(fake::pool);
+        frame.gpr[2] = tag;
+        KilnGameFuncCall call{};
+        call.size = sizeof call;
+        call.flags = flags;
+        call.func_id = kiln::gate::functions::content::locaRecord::kStableId;
+        call.frame = &frame;
+        if (fake::record_after_fn) fake::record_after_fn(&call, fake::record_after_user);
+        return result;
+    };
+    const auto missing = record(0x1f, 0);
+    check(held && missing.error == 0 && missing.rec == held->rec, "a missing game record gets the offer record");
+    check(!record(0, 0).rec && !record(3, 0).rec && !record(0x1f, KILN_GF_CALL_CANCELLED).rec &&
+          !record(0x1f, KILN_GF_CALL_UNWINDING).rec, "successful, loading, cancelled and unwinding calls keep their result");
     std::string text_out;
     check(text(tag, &text_out) == KILN_OK && text_out == label, "content text lookup sees the same prompt");
     auto invalid = rows;
@@ -910,6 +959,7 @@ int main() {
         {"pending, then available", &case_pending_then_available},
         {"texts on the main thread", &case_texts},
         {"the client world's thread", &case_client_world_thread},
+        {"partial offer hook failure", &case_offer_hook_failure},
         {"custom offer text snapshots", &case_offer_texts},
         {"copied out", &case_copy_out},
         {"text_language on a dedicated server", &case_language_server},
