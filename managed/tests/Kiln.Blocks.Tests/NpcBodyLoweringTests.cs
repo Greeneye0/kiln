@@ -201,6 +201,32 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData("graph", "guid", "animation")]
+    [InlineData("graph", "skeleton", "animation")]
+    [InlineData("model", "guid", "body.model")]
+    [InlineData("model", "skeleton", "body.model")]
+    public void Cooked_bodies_need_usable_resource_ids(string sidecar, string key, string field)
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector[sidecar]![key] = Guid.Empty.ToString();
+        if (sidecar == "graph" && key == "skeleton")
+            fixture.Vector["model"]!["skeleton"] = Guid.Empty.ToString(); // equal, but neither names a skeleton
+        fixture.Write();
+        Assert.Equal(field, Assert.Throws<BlockError>(() => fixture.Define()).Field);
+    }
+
+    [Theory]
+    [InlineData("guid")]
+    [InlineData("skeleton")]
+    public void Malformed_model_ids_identify_the_body_in_the_block_error(string key)
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["model"]![key] = 42;
+        fixture.Write();
+        Assert.Equal("body.model", Assert.Throws<BlockError>(() => fixture.Define()).Field);
+    }
+
+    [Theory]
     [InlineData("slot")]
     [InlineData("id")]
     [InlineData("guid")]

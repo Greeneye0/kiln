@@ -345,14 +345,21 @@ internal static class NpcCompiler
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
+    private static bool ResourceId(JsonNode? node, out Guid id)
+    {
+        id = Guid.Empty;
+        return node is JsonValue value && value.TryGetValue<string>(out var text) &&
+            Guid.TryParse(text, out id) && id != Guid.Empty;
+    }
+
     private static Graph CookedGraph(BlockContext ctx, string mod, string graph, string path, string file)
     {
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{graph}.graph.json"))
                 ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it");
         BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again");
         static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-        if (j is not JsonObject || !Guid.TryParse(Text(j["guid"]), out var guid) ||
-            !Guid.TryParse(Text(j["skeleton"]), out var skeleton)) throw Invalid("graph or skeleton GUID");
+        if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
+            throw Invalid("graph or skeleton GUID");
         if (j["states"] is not JsonObject rows) throw Invalid("states");
         var states = new Dictionary<string, (uint, Guid?, string?)>(StringComparer.Ordinal);
         foreach (var (k, v) in rows)
@@ -401,8 +408,10 @@ internal static class NpcCompiler
         var stem = model.Replace('/', '_');
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{stem}.model.json"))
                 ?? throw new BlockError(ctx.Block, path, $"its model {model} is not cooked: a body with a model is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). A body written in C# is not seen by the cook: put it in blocks/*.json and name it");
+        if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
+            throw new BlockError(ctx.Block, path, $"invalid model or skeleton GUID in cooked model {model}, cook the mod again");
         if (body != null) NpcPhysics.CheckCooked(ctx, body, j, model, "body");
-        return (Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]?.GetValue<string>() ?? Guid.Empty.ToString()), j["boundingBox"]);
+        return (guid, skeleton, j["boundingBox"]);
     }
 
     /// <summary>On a dedicated server whose cook skipped the renderer (no <c>&lt;stem&gt;.model.json</c>): the model's GUID from the body
