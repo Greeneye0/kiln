@@ -164,9 +164,9 @@ goes off, kiln.log says why).
 |---|---|---|
 | `Map.DrawCanvas(MapCanvasView) -> MapCanvas` | any | owned by the calling mod; made also where it can never draw (`Reason` says why) |
 | `MapCanvasView(World, Clip, DisplayName)` + `Visible`, `AllScreens` | value | `UnitsPerMetre`, `VisibleWorld`, `ToUi(x, z)`: the producer's projection |
-| `MapCanvas.Update(view)`, `Dispose()` | any | `Ready`, `Reason`, `View`, `DisplayName`, `UiCanvasSize`, `IsDisposed` |
+| `MapCanvas.Update(view)`, `Dispose()` | any | `Ready`, `Reason`, `View`, `DisplayName`, `UiCanvasSize`, `IsDisposed`. A rejected update throws and leaves `View` unchanged |
 | `Map.CanvasesAvailable`, `CanvasesUnavailableReason` | any | `map.canvas` and kiln.map v5 here |
-| `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` when the bounds miss the limits already set |
+| `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` for conflicting bounds or registration failure on an available service. An unavailable service returns an inert limit and explains why in `PanLimitsUnavailableReason` |
 | `Map.PanBounds` | any | the intersection in force, or null |
 | `Map.PanLimitsAvailable`, `PanLimitsUnavailableReason` | any | `map.pan_bounds` and kiln.map v5 here |
 

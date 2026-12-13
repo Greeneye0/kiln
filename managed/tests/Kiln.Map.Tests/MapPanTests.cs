@@ -33,6 +33,19 @@ public sealed unsafe class MapPanTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void CreationFailuresCannotLookLikeWorkingLimits()
+    {
+        FakeMapV5.LimitRc = MapNative.Internal;
+        Assert.Throws<InvalidOperationException>(() => Map.LimitPan(Island));
+        FakeMapV5.LimitRc = MapNative.Unavailable;
+        Assert.True(Map.PanLimitsAvailable);
+        Assert.Throws<InvalidOperationException>(() => Map.LimitPan(Island));
+        FakeMapV5.LimitRc = MapNative.Revoked;
+        Assert.Throws<InvalidOperationException>(() => Map.LimitPan(Island));
+        Assert.Empty(FakeMapV5.LiveLimits);
+    }
+
+    [Fact]
     public void LimitPanHandsTheBoundsToKilnMap()
     {
         var limit = Map.LimitPan(Island);

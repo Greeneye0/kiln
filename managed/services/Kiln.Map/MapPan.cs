@@ -36,7 +36,7 @@ public static partial class Map
     /// <returns>The limit: dispose it to let the map move freely again (calling Dispose again does nothing).</returns>
     /// <exception cref="ArgumentException"><paramref name="bounds"/> is empty, not finite or beyond 10 000 km.</exception>
     /// <exception cref="InvalidOperationException">The bounds do not overlap the limits already set (by this mod or
-    /// another): with them the map could show nothing. Nothing changes.</exception>
+    /// another), or the service is available but could not register the limit. Nothing changes.</exception>
     [AnyThread]
     public static IDisposable LimitPan(MapWorldBounds bounds) => MapPanRuntime.Limit(bounds);
 }
@@ -112,18 +112,13 @@ internal static unsafe class MapPanRuntime
             return limit;
         }
         var t = MapCanvasNative.T5;
-        if (t == null || !MapCanvasNative.IsClient())
+        if (t == null || !Available(out _, out _))
         {
             Mine.Watch(mod, limit);  // does nothing here; still the mod's until it unloads
             return limit;
         }
         var owner = OwnerOf(mod);
-        if (owner == 0)
-        {
-            MapCalls.Log(LogLevel.Warn, $"{limit} has no native owner (the host made none); it does nothing");
-            Mine.Watch(mod, limit);
-            return limit;
-        }
+        if (owner == 0) throw new InvalidOperationException("the pan limit has no native owner");
         int rc;
         lock (limit.Gate)
         {
@@ -134,7 +129,7 @@ internal static unsafe class MapPanRuntime
         }
         switch (rc)
         {
-            case MapNative.Ok:
+            case MapNative.Ok when limit.Handle != 0:
                 Mine.Watch(mod, limit);
                 return limit;
             case MapNative.BufferTooSmall:
@@ -144,16 +139,14 @@ internal static unsafe class MapPanRuntime
             case MapNative.InvalidArgument:
                 limit.MarkGone();
                 throw new ArgumentException("kiln.map refused the pan bounds", nameof(bounds));
-            case MapNative.Revoked:
+            case MapNative.Revoked when mod is { Alive: false }:
                 limit.MarkGone();
                 return limit;
-            case MapNative.Unavailable:
+            case MapNative.Unavailable when !Available(out _, out _):
                 Mine.Watch(mod, limit);  // pan limits are off on this client: Map.PanLimitsUnavailableReason says why
                 return limit;
             default:
-                MapCalls.Log(LogLevel.Warn, $"{limit} could not be set (kiln.map answered {rc}); it does nothing");
-                Mine.Watch(mod, limit);
-                return limit;
+                throw new InvalidOperationException($"{limit} could not be set (kiln.map answered {rc} without a usable handle)");
         }
     }
 
