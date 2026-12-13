@@ -8,6 +8,7 @@
       "2": { "wrap": "members" },
       "3": { "wrap": "method", "stubs": ["WorldPosition at", "EntityId player"] }
     } },
+    "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/spells.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
       "2": { "wrap": "method" }
