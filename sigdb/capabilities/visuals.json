@@ -257,7 +257,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:126",
-        "native/services/visuals/model_ref.cpp:357",
+        "native/services/visuals/model_ref.cpp:409",
         "native/services/visuals/visuals.cpp:1114"
       ],
       "confidence": "checked",
@@ -283,12 +283,17 @@
           "keen::RenderModelLod@size",
           "keen::AxisAlignedBox@size",
           "keen::Vector3@size",
+          "keen::float3.x",
+          "keen::float3.y",
+          "keen::float3.z",
           "keen::RenderModel.boundingBox",
           "keen::RenderModel.meshes",
           "keen::RenderModel.lods",
           "keen::RenderModel.materials",
           "keen::RenderModel.hierarchy",
           "keen::RenderModelMesh.indexCount",
+          "keen::RenderModelMesh.vertexCount",
+          "keen::RenderModelMesh.materialIndex",
           "keen::RenderModelLod.meshOffset",
           "keen::RenderModelLod.meshCount",
           "keen::AxisAlignedBox.min",
@@ -301,12 +306,15 @@
         "KilnModelRefApi.resolve"
       ],
       "evidence": [
-        "native/services/visuals/model_ref.cpp:132",
-        "native/services/visuals/model_ref.cpp:290",
-        "native/services/visuals/model_ref.cpp:177",
-        "native/services/visuals/model_ref.cpp:223",
-        "native/services/visuals/model_ref.cpp:369",
-        "native/services/visuals/model_ref_core.h:67",
+        "native/services/visuals/model_ref.cpp:84",
+        "native/services/visuals/model_ref.cpp:164",
+        "native/services/visuals/model_ref.cpp:272",
+        "native/services/visuals/model_ref.cpp:342",
+        "native/services/visuals/model_ref.cpp:209",
+        "native/services/visuals/model_ref.cpp:255",
+        "native/services/visuals/model_ref.cpp:421",
+        "native/services/visuals/model_ref_core.h:68",
+        "native/services/visuals/model_ref_core.h:139",
         "native/services/visuals/visuals.cpp:813"
       ],
       "confidence": "checked",
@@ -343,17 +351,18 @@
         "KilnVisualsApi.creature_attachments"
       ],
       "evidence": [
-        "native/services/visuals/creature_attachments.cpp:237",
+        "native/services/visuals/creature_attachments.cpp:231",
+        "native/services/visuals/creature_attachments.cpp:72",
         "native/services/visuals/creature_attachments.cpp:161",
         "native/services/visuals/creature_attachments.cpp:209",
-        "native/services/visuals/creature_attachments.cpp:358",
+        "native/services/visuals/creature_attachments.cpp:353",
         "native/services/visuals/creature_attachments_core.h:43",
         "native/services/visuals/visuals.cpp:788",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
       "confidence": "checked",
-      "note": "Hosted server tick. Two world.find walks select slotted entities. Check the parent, slot target, noncombat components, model geometry and absence of a skeleton before returning a child bound to its incarnation and session. Dedicated servers lack the necessary model data. Read only."
+      "note": "Hosted server tick. Both slot types require a complete find_bounded walk through the 680-byte kiln.world v4 table. Check the parent, slot target, noncombat components, model geometry and absence of a skeleton before returning a child bound to its incarnation and session. Dedicated servers lack the necessary model data. Read only."
     }
   }
 }

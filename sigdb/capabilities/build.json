@@ -619,8 +619,8 @@
       },
       "evidence": [
         "native/services/build/build.cpp:614-619",
-        "native/services/build/props.cpp:219-230",
-        "native/services/build/props.cpp:82"
+        "native/services/build/props.cpp:220-231",
+        "native/services/build/props.cpp:83"
       ],
       "confidence": "checked",
       "note": "ItemFind + reads at the item offsets (g38_items::ItemRegistry singleton by name); the template it yields feeds kiln.build's prop spawn (class 4 on kiln.build)"
@@ -767,7 +767,7 @@
             "keen::WorldTransform.scale",
             "keen::ecs::ScaleComponent.uniformScale"
           ],
-          "at": "native/services/build/props.cpp:306-344"
+          "at": "native/services/build/props.cpp:307-345"
         }
       ],
       "api": [
@@ -776,7 +776,7 @@
       ],
       "evidence": [
         "native/services/build/prop_scale.h:96-127",
-        "native/services/build/props.cpp:178-211",
+        "native/services/build/props.cpp:179-212",
         "docs/re/build.md:739-794"
       ],
       "confidence": "checked",
@@ -1143,10 +1143,10 @@
             "build/item.material_ref"
           ],
           "literals": [
-            "native/services/build/props.cpp:32 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
-            "native/services/build/props.cpp:37 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
+            "native/services/build/props.cpp:33 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
+            "native/services/build/props.cpp:38 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
           ],
-          "at": "native/services/build/props.cpp:311"
+          "at": "native/services/build/props.cpp:312"
         },
         {
           "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
@@ -1179,7 +1179,7 @@
       "evidence": [
         "native/services/build/build.cpp:523-552",
         "native/services/build/build.cpp:662-683",
-        "native/services/build/props.cpp:241-352",
+        "native/services/build/props.cpp:242-353",
         "native/core/abi/services/kiln_build.h:48"
       ],
       "confidence": "checked",
@@ -1284,16 +1284,18 @@
         "KilnBuildApi.prop_geometry"
       ],
       "evidence": [
-        "native/services/build/props.cpp:557",
-        "native/services/build/props.cpp:600",
-        "native/services/build/props.cpp:443",
-        "native/services/build/props.cpp:729",
-        "native/services/build/props.cpp:839",
-        "native/services/build/prop_bounds_core.h:61",
-        "native/services/build/prop_bounds_core.h:150"
+        "native/services/build/props.cpp:586",
+        "native/services/build/props.cpp:623",
+        "native/services/build/props.cpp:444",
+        "native/services/build/props.cpp:459",
+        "native/services/build/props.cpp:655",
+        "native/services/build/props.cpp:754",
+        "native/services/build/props.cpp:866",
+        "native/services/build/prop_bounds_core.h:49",
+        "native/services/build/prop_bounds_core.h:146"
       ],
       "confidence": "checked",
-      "note": "A hosted server step transforms the eight corners of every loaded part's model box by its CurrentTransform. Hide affects visibility only. A dedicated server lacks RenderModel resources and reports unknown."
+      "note": "A hosted server step transforms the eight corners of every loaded part's model box by its CurrentTransform. Hide affects visibility only. When the incarnation ledger is available, the reader checks each measured part for replacement. A dedicated server lacks RenderModel resources and reports unknown."
     },
     "build.props_overlap": {
       "kind": "service-row",
@@ -1316,11 +1318,11 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:491",
-        "native/services/build/props.cpp:756",
-        "native/services/build/props.cpp:685",
-        "native/services/build/props.cpp:816",
-        "native/services/build/prop_bounds_core.h:206"
+        "native/services/build/props.cpp:511",
+        "native/services/build/props.cpp:783",
+        "native/services/build/props.cpp:709",
+        "native/services/build/props.cpp:843",
+        "native/services/build/prop_bounds_core.h:201"
       ],
       "confidence": "checked",
       "note": "Compares the model bounds of loaded top-level props, including origins outside the query. Known hits remain in entity order. Complete requires an intact scan, known extents and resident query cells in one running session. It cannot establish collision clearance."
