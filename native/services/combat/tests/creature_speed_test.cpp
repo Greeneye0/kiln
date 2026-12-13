@@ -98,6 +98,7 @@ struct World {
         const KilnActionItemKind list[] = {{0xAA, KILN_ACTION_MELEE, 0, {}}};
         items.set(list, 1);
         CL.hit_reaction = kHitReaction, CL.death = kDeath;
+        CL.attack_triggers = (uint64_t{1} << kExternalTrigger) | (uint64_t{1} << kPrimary);
         for (auto& e : g_ledger) e.store(0);
         g_ledger_busy = false;
     }
@@ -362,6 +363,10 @@ static void transitions() {
     CHECK(step(seq_of(1), 10, kExternalTrigger, 100) == 66'666'666);
     CHECK(step(seq_of(1), 10, kDeath, 100) == 33'333'333);
     CHECK(step(seq_of(1), 10, kExternalTrigger, 100) == 66'666'666);
+    for (uint16_t other : {0, 7, 10, 19, 21, 23, 26, 60000, 65535}) {
+        CHECK(step(seq_of(1), 10, other, 100) == 33'333'333);
+        CHECK(step(seq_of(1), 10, kExternalTrigger, 100) == 66'666'666);
+    }
     w.CL.death = -1;
     CHECK(!w.CL.ok());
     w.CL.death = kDeath;
@@ -462,7 +467,7 @@ static void presentation() {
     CHECK(step(5000, seq_of(2), 60, kPresentation, 11) == 99'999'999);
     CHECK(step(0x80000005u, seq_of(3), 70, kPresentation, 11) == 16'666'667);
     CHECK(w.presentation.recent(5000, 11) == 3.0f);
-    for (uint16_t type : {kHitReaction, kDeath}) {
+    for (uint16_t type : {20, 25, 23, 26, 65535, 60000}) {
         SeqFrame interrupted(5000, seq_of(1), 50, type);
         seq_clock_all(interrupted.r, w.L, w.env(kPresentation, kProgSim, 11), w.counters, ce, w.cc);
         CHECK(interrupted.elapsed == 33'333'333 && w.presentation.recent(5000, 11) == 1.0f);

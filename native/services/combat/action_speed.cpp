@@ -1375,11 +1375,19 @@ void creatures_ready() {
     int64_t hit = -1, death = -1;
     if (enum_value("keen::actor::ActionSequenceTrigger", "HitReaction", &hit)) g_clayout.hit_reaction = static_cast<int32_t>(hit);
     if (enum_value("keen::actor::ActionSequenceTrigger", "Death", &death)) g_clayout.death = static_cast<int32_t>(death);
+    for (const char* name : {"Primary", "Primary_Tap", "Primary_Hold", "Heavy", "Secondary", "SpecialAbility",
+                             "ExternalTrigger", "ExternalAbortAndOverride"}) {
+        int64_t value = -1;
+        if (enum_value("keen::actor::ActionSequenceTrigger", name, &value) && value > 0 && value < 64)
+            g_clayout.attack_triggers |= uint64_t{1} << value;
+        else if (std::strcmp(name, "ExternalTrigger") == 0)
+            fields = false;
+    }
     fields = fields && g_clayout.ok();
     const bool sites = (g_parts & (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS)) ==
                        (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS);
     if (!sites) why += "the sequence and graph sites or kiln.world's wraps are off (see kiln.combat.speed's status); ";
-    if (!fields) why += "the game's sequence runtime fields or HitReaction and Death triggers are missing (kiln.types); ";
+    if (!fields) why += "the game's sequence runtime fields or attack and reaction triggers are unavailable (kiln.types); ";
     g_creatures = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, std::strlen(KILN_CREATURES_SERVICE)},
                                                                       KILN_CREATURES_VERSION));
     if (g_creatures && (g_creatures->header.size < offsetof(KilnCreaturesApi, rules_status) + sizeof(void*) ||

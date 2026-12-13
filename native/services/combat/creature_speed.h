@@ -583,14 +583,15 @@ struct CLayout {
     int64_t trigger_time = 8;     // triggerContext.sequenceRuntimeId.triggerTime (keen::Time, int64 ns)
     int64_t trigger_type = 0x18;  // triggerContext.triggerType (u16)
     int32_t hit_reaction = -1, death = -1;  // keen::actor::ActionSequenceTrigger HitReaction, Death (-1: the build lacks them)
+    uint64_t attack_triggers = 0;  // reflected attack and external launch routes, no reaction or movement routes
     bool ok() const {
-        return seq_id >= 0 && trigger_time >= 0 && trigger_type >= 0 && hit_reaction >= 0 && hit_reaction <= 0xffff &&
+        return attack_triggers && seq_id >= 0 && trigger_time >= 0 && trigger_type >= 0 && hit_reaction >= 0 && hit_reaction <= 0xffff &&
                death >= 0 && death <= 0xffff && hit_reaction != death;
     }
     bool excluded(const uint8_t* seq) const {
         uint16_t type = 0;
         std::memcpy(&type, seq + trigger_type, sizeof type);
-        return type == hit_reaction || type == death;
+        return type >= 64 || !(attack_triggers & (uint64_t{1} << type)) || type == hit_reaction || type == death;
     }
 };
 
