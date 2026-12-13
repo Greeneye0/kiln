@@ -319,6 +319,26 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void A_damaged_staged_blob_cannot_get_an_owned_receipt()
+    {
+        var change = Create(Hero);
+        _h.StageOnly(1);
+        InstanceHarness.Written();
+        var store = InstanceHarness.Store;
+        var pending = WorldStore.PendingPath(_h.Root, 1);
+        var blob = Assert.Single(store.BlobsOf(pending));
+        File.WriteAllBytes(blob, new byte[new FileInfo(blob).Length]);
+        store.Commit(1, 1001, SaveReason.Request);
+        InstanceHarness.Written();
+        Assert.False(change.Receipt.IsCompleted);
+        Assert.True(File.Exists(pending));
+        _h.Save(2);
+        Assert.Equal(2u, Receipt(change)!.WorldRevision);
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.NotNull(Find(Hero, change.Record.Id));
+    }
+
+    [Fact]
     public void A_failed_confirmation_never_acknowledges_and_the_next_real_save_can_retry()
     {
         var horse = Create(Hero);

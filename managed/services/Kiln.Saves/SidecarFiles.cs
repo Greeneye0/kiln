@@ -284,6 +284,11 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                     return;
                 }
                 man = WorldStore.ReadManifest(disk.ReadAll(pending), new(pending, job.Rev, 0, true), job.WorldId);
+            }
+            // A receipt confirms a usable generation. A damaged or missing blob
+            // between staging and confirmation must leave the change pending.
+            if (staged == null || (exactOwnedStage && job.OwnedRecords != null))
+            {
                 foreach (var (scope, entry) in man["bundles"]!.AsObject())
                 {
                     var sha = WorldStore.BlobHash(scope, entry);
