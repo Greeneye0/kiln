@@ -434,6 +434,36 @@ public sealed class KeyCaptureTests
     }
 
     [Fact]
+    public void RtHeldThenRbLetGoTogetherBindsRtPlusRb()
+    {
+        // Steam Deck report (0.2.0-dev.32.38): RT + RB took only the first button. Hold RT, press RB (kiln.ui sends RB with RT's
+        // modifier), let both go in the same poll: the combination, not the newest button alone
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.RT, 0, KeyMods.None, out _));
+        Assert.False(c.Released(PadButtons.RT, out _));
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.RB, 0, KeyMods.PadRT, out _));
+        Assert.Equal((uint)PadKeys.RB, c.Held);
+        Assert.False(c.Released(PadButtons.RT | PadButtons.RB, out _));
+        Assert.True(c.Released(PadButtons.None, out var chord));
+        Assert.Equal("Pad:RT+RB", chord.ToString());
+        Assert.Equal(KeyChord.Parse("Pad:RT+RB"), chord);
+        // RT let go first, RB a moment later: still what was pressed
+        c.Arm("x", KeyDevice.Controller);
+        c.Take(PadKeys.RT, 0, KeyMods.None, out _);
+        c.Take(PadKeys.RB, 0, KeyMods.PadRT, out _);
+        Assert.False(c.Released(PadButtons.RB, out _));
+        Assert.True(c.Released(PadButtons.None, out chord));
+        Assert.Equal("Pad:RT+RB", chord.ToString());
+        // RT alone, let go: RT
+        c.Arm("x", KeyDevice.Controller);
+        c.Take(PadKeys.RT, 0, KeyMods.None, out _);
+        Assert.False(c.Released(PadButtons.RT, out _));
+        Assert.True(c.Released(PadButtons.None, out chord));
+        Assert.Equal("Pad:RT", chord.ToString());
+    }
+
+    [Fact]
     public void ARefusedPressIsRememberedForAMoment()
     {
         // the refused Enter or A also reaches ImGui, which activates the listening cell: the page must not take that as the

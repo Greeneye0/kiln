@@ -341,6 +341,7 @@ internal sealed class KeyCapture
     private KeyDevice _device;
     private bool _single;    // an EMF mod's key: one plain keyboard key
     private uint _held;      // LB, RB, LT or RT went down in the Controller column: held for a combination, or alone on release
+    private KeyMods _heldMods;  // the other ones held when it went down (kiln.ui's pad modifiers): kept if all go up at once
     private long _heldAt;    // when (Clock) it went down
     private bool _heldSeen;  // the render thread's view of the buttons showed it held since
     private string? _refusal;
@@ -405,6 +406,7 @@ internal sealed class KeyCapture
             _device = device;
             _single = single && device == KeyDevice.Keyboard;
             _held = 0;
+            _heldMods = KeyMods.None;
             _refusal = null;
             _refusedAt = long.MinValue;
         }
@@ -416,6 +418,7 @@ internal sealed class KeyCapture
         {
             _id = null;
             _held = 0;
+            _heldMods = KeyMods.None;
             _refusal = null;
             _refusedAt = long.MinValue;
         }
@@ -458,6 +461,7 @@ internal sealed class KeyCapture
             if (PadKeys.ModOf(vk) != KeyMods.None)
             {
                 _held = vk;
+                _heldMods = mods & PadKeys.Mods & ~PadKeys.ModOf(vk);
                 _heldAt = Clock();
                 _heldSeen = false;
                 return CaptureStep.Wait;
@@ -468,8 +472,9 @@ internal sealed class KeyCapture
     }
 
     /// <summary>The render thread's look at the controller (the capture box sees no releases): the shoulder button or trigger
-    /// held last, let go with no other button pressed meanwhile, binds that button with the ones still held. A button this
-    /// view has not shown held yet is not let go (the view can be older than the press) until <see cref="UnseenReleaseMs"/>
+    /// held last, let go with no other button pressed meanwhile, binds that button with the ones held when it went down and
+    /// the ones still held (RT held, RB pressed, both let go in the same moment: RT + RB, not RB alone). A button this view
+    /// has not shown held yet is not let go (the view can be older than the press) until <see cref="UnseenReleaseMs"/>
     /// passed.</summary>
     public bool Released(PadButtons heldNow, out KeyChord chord)
     {
@@ -483,7 +488,7 @@ internal sealed class KeyCapture
                 return false;
             }
             if (!_heldSeen && Clock() - _heldAt < UnseenReleaseMs) return false;
-            var mods = KeyMods.None;
+            var mods = _heldMods;
             if ((heldNow & PadButtons.LB) != 0) mods |= KeyMods.PadLB;
             if ((heldNow & PadButtons.RB) != 0) mods |= KeyMods.PadRB;
             if ((heldNow & PadButtons.LT) != 0) mods |= KeyMods.PadLT;
@@ -507,6 +512,7 @@ internal sealed class KeyCapture
     {
         _id = null;
         _held = 0;
+        _heldMods = KeyMods.None;
         _refusal = null;
         return how;
     }

@@ -443,14 +443,16 @@ internal sealed class PageKeys : IKilnPage
         ctx.HoldKeys();
     }
 
-    // The controller buttons held now (kiln.ui's input snapshot, else the game's poll).
-    private static PadButtons PadHeld()
+    // The controller buttons held now: kiln.ui's input snapshot and the game's poll of every controller. The snapshot alone
+    // is not enough: it hides a press a subscriber kept (input.cpp: `fed`), and the capture box keeps the LB, RB, LT or RT
+    // it holds for a combination, so a held RT never showed there and the capture bound it alone after UnseenReleaseMs
+    // (Steam Deck report, 0.2.0-dev.32.38: RT + RB took only RT). The poll (PadInput) has every button as the pad reads it.
+    internal static PadButtons PadHeld()
     {
         var input = UiWidgets.Input;
-        if (input.Live) return input.PadHeld;
-        var held = PadButtons.None;
+        var held = input.Live ? input.PadHeld : PadButtons.None;
         if (!PadInput.Available) return held;
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < PadInput.Controllers; i++)
         {
             var st = PadInput.Read(i);
             if (st.Connected) held |= st.Buttons;
