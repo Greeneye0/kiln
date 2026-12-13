@@ -158,11 +158,11 @@ inline bool clamp(const ViewNow& v, const KilnMapWorldBounds& b, float delta[2],
     };
     const double nx = keep(x, hx, b.min_x, b.max_x), nz = keep(z, hz, b.min_z, b.max_z);
     const double dx = nx - x, dz = nz - z;
-    // kiln-game-value: not a game value: under a thousandth of a metre is no move (float noise of the game's own sums)
-    constexpr double kNoMove = 1e-3;
-    *moved = std::fabs(dx) > kNoMove || std::fabs(dz) > kNoMove;
-    delta[0] = *moved ? static_cast<float>(dx) : 0.0f;
-    delta[1] = *moved ? static_cast<float>(-dz) : 0.0f;  // map metres run down: north is -y
+    // Round the requested centre first. Apply only the motion the game's float can represent,
+    // so repeated edge updates cannot advance the drag base while the centre stays still.
+    delta[0] = static_cast<float>(v.centre[0] + dx) - v.centre[0];
+    delta[1] = static_cast<float>(v.centre[1] - dz) - v.centre[1];  // map metres run down: north is -y
+    *moved = delta[0] != 0 || delta[1] != 0;
     return std::isfinite(delta[0]) && std::isfinite(delta[1]);
 }
 

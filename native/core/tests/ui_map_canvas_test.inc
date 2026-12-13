@@ -357,6 +357,14 @@ void arithmetic() {
     double mx = 0, mz = 0;
     CHECK(mappan::middle_of(v, &mx, &mz) && near(mx, 4800) && near(mz, 5000 - 100),
           "the shown middle accounts for the zoom pivot (map y runs down)");
+    v = {};
+    v.zoom = 1;
+    v.frame[0] = v.frame[1] = 1;
+    v.size[0] = v.size[1] = 10240;
+    v.centre[0] = 0.4995f;
+    v.centre[1] = 5000;
+    CHECK(mappan::clamp(v, {0, 0, 10000, 10000}, dl, &moved) && moved && v.centre[0] + dl[0] >= 0.5f,
+          "a representable edge correction smaller than a millimetre is applied");
     v.zoom = 0;
     CHECK(!mappan::clamp(v, {0, 0, 10, 10}, dl, &moved), "pan clamp refuses a zero zoom");
 }
