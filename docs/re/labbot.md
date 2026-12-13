@@ -219,6 +219,15 @@ tick and `InputApply` (`0x600ff0`) copies the step's entry into PlayerInput; no 
 nothing overwrites what kiln.labbot wrote. The parts are found by the game's reflection (kiln.types: PlayerInput,
 ClientPlayerInputData, ClientCamera), the component through kiln.world.
 
+**Synthetic drive (dev.33).** `drive(id, x, y, held, &command)` (C#: experimental `LabBots.SetDriveInput`) replaces
+the bot's local movement axes (x right, y forward, each from -1 to 1) and its complete held mask
+(`KILN_LABBOT_HELD_*`: jump, sprint, sneak and glider, translated to the running build's input bits). The first accepted
+drive moves every synthetic write for the rest of that join, including the parts above, from after GameServer receive
+to server Pre, beside movement. A neutral command (0, 0, 0) releases the controls but keeps that timing. Each accepted
+drive gets the next command number. `drive_sample` (C#: `LabBots.DriveSample`) gives that number with the server steps
+of the latest write and of the command's first write. Drive answers `UNAVAILABLE` off a lab server or when the
+reflected input layout or the Pre hook is missing.
+
 The labbot-test mod's `give` (Items.Give: the game's own inventory add) and `use` ops (ready, the camera at the bot's eyes
 looking at a point, then `Abilities.UseItem` once the game marks the bot ready) are what lab scripts call
 (`tools/labbot`: `bot.give`, `bot.use(item, at=...)`).
