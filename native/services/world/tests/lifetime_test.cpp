@@ -15,6 +15,14 @@
 using kw::lifetime::Ledger;
 using Answer = kw::lifetime::Ledger::Answer;
 
+#ifdef KILN_TEST_CALLOC
+static bool fail_allocation = false;
+extern "C" void* __real_calloc(size_t, size_t);
+extern "C" void* __wrap_calloc(size_t count, size_t size) {
+    return fail_allocation ? nullptr : __real_calloc(count, size);
+}
+#endif
+
 namespace {
 int checks = 0, failures = 0;
 void check(bool ok, const std::string& what) {
@@ -128,6 +136,23 @@ void storages() {
           "one storage more than tracked: everything forgotten, the new storage's birth recorded");
 }
 
+#ifdef KILN_TEST_CALLOC
+void allocation_failure() {
+    Ledger l;
+    l.start();
+    birth(l, 1, 0x500);
+    const auto first = now(l, 1);
+    const auto epoch = l.epoch();
+    fail_allocation = true;
+    birth(l, 2, 0x600, kOther);
+    fail_allocation = false;
+    check(first && now(l, 1) == first && l.epoch() == epoch, "allocation failure preserves unrelated incarnations");
+    check(!now(l, 2, 0, kOther) && l.stats().unrecorded == 1, "the failed birth is counted and stays unenrolled");
+    birth(l, 2, 0x600, kOther);
+    check(now(l, 2, 0, kOther) > first, "a later birth can allocate and record again");
+}
+#endif
+
 // Many ids, colliding homes, deletions in every order: the table answers exactly what was born and not retired.
 void table() {
     Ledger l;
@@ -218,6 +243,9 @@ int main() {
     basics();
     serial_end();
     storages();
+#ifdef KILN_TEST_CALLOC
+    allocation_failure();
+#endif
     table();
     race();
     std::printf("lifetime: %d checks, %d failures\n", checks, failures);

@@ -5,31 +5,15 @@
 #include <cstdlib>
 #include <new>
 #include <thread>
-#include <vector>
 
 namespace kw::lifetime {
 namespace {
 
-// Every array a reader may still hold: published arrays are only freed with the ledger. One zeroed block per array
-// (calloc: an empty slot is all zero), its slots after the header.
-struct Graveyard {
-    std::vector<void*> blocks;
-    ~Graveyard() {
-        for (void* b : blocks) std::free(b);
-    }
-};
-
-Graveyard& yard(void*& p) {
-    if (!p) p = new Graveyard;
-    return *static_cast<Graveyard*>(p);
-}
-
 constexpr size_t kHeader = (sizeof(Ledger::Array) + alignof(Ledger::Slot) - 1) / alignof(Ledger::Slot) * alignof(Ledger::Slot);
 
-// A new empty array of `cap` slots, kept in the graveyard; nullptr when the memory is not there.
-const Ledger::Array* make_array(void*& graveyard, uint64_t cap) {
-    Graveyard& g = yard(graveyard);
-    g.blocks.reserve(g.blocks.size() + 1);
+// Link the allocation into the header itself. A throwing allocation for bookkeeping
+// would strand the writer lock and the odd sequence counter when memory runs out.
+const Ledger::Array* make_array(Ledger::Array*& head, uint64_t cap) noexcept {
     void* block = std::calloc(1, kHeader + cap * sizeof(Ledger::Slot));
     if (!block) return nullptr;
     auto* slots = reinterpret_cast<Ledger::Slot*>(static_cast<unsigned char*>(block) + kHeader);
@@ -37,7 +21,8 @@ const Ledger::Array* make_array(void*& graveyard, uint64_t cap) {
     auto* a = ::new (block) Ledger::Array;
     a->cap = cap;
     a->slots = slots;
-    g.blocks.push_back(block);
+    a->previous = head;
+    head = a;
     return a;
 }
 
@@ -45,7 +30,13 @@ const Ledger::Array* make_array(void*& graveyard, uint64_t cap) {
 
 Ledger::Ledger() = default;
 
-Ledger::~Ledger() { delete static_cast<Graveyard*>(arrays_); }
+Ledger::~Ledger() {
+    while (arrays_) {
+        auto* block = arrays_;
+        arrays_ = block->previous;
+        std::free(block);
+    }
+}
 
 void Ledger::lock() noexcept {
     for (unsigned spins = 0; lock_.test_and_set(std::memory_order_acquire); ++spins)
@@ -206,7 +197,7 @@ void Ledger::inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fre
     lock();
     write_begin();
     Table* t = table_for(storage, record != 0);
-    if (!t && record) {
+    if (!t && record && stats_.storages == kStorages) {
         // A storage beyond kStorages: the ledger cannot tell which old one ended, so it forgets everything.
         forget_all();
         ++stats_.invalidations;
@@ -214,6 +205,7 @@ void Ledger::inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fre
         reason_.store("more entity storages than the ledger tracks", std::memory_order_release);
         t = table_for(storage, true);
     }
+    if (!t && record) ++stats_.unrecorded;
     if (t) erase(*t, id, nullptr);  // no record, or put() fails: the id keeps no incarnation
     if (t && record) {
         if (next_serial_ > kLastSerial || next_serial_ == kNone) {

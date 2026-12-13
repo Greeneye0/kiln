@@ -102,6 +102,7 @@ public:
     struct Array {
         uint64_t cap = 0;  // a power of two
         Slot* slots = nullptr;
+        Array* previous = nullptr;  // writer-owned list, reclaimed only at destruction
     };
     struct Table {
         std::atomic<uintptr_t> storage{0};  // 0: unused
@@ -109,7 +110,7 @@ public:
         uint64_t used = 0;  // writers only
     };
     static constexpr uint64_t kInitialCap = uint64_t{1} << 14;
-    static constexpr uint64_t kMaxCap = uint64_t{1} << 22;  // twice the engine profile's bound (1048576 entities)
+    static constexpr uint64_t kMaxCap = uint64_t{1} << 22;  // at half load, twice the profile's 1048576 entities
     static uint64_t home(uint32_t id, uint64_t cap) noexcept {
         uint64_t h = id;
         h ^= h >> 16;
@@ -139,7 +140,7 @@ private:
     Table tables_[kStorages];
     uint32_t next_serial_ = 1;  // writers only
     Stats stats_{};              // writers only (stats() copies it under the lock)
-    void* arrays_ = nullptr;     // every array ever published (freed with the ledger: a reader may hold an old one)
+    Array* arrays_ = nullptr;    // every array ever published (a reader may hold an old one)
 };
 
 // A spin-wait hint for the reader's retries (x86 PAUSE): bounded, never a lock or a sleep (hold-safe).
