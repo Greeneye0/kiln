@@ -60,7 +60,10 @@ struct Adapter {
             if (!e.h) continue;
             KilnMapCanvasInfo i{};
             i.size = sizeof i;
-            if (map->canvas_info(e.h, &i) == KILN_OK && i.canvas_width > 0 && i.canvas_height > 0) {
+            if (map->canvas_info(e.h, &i) == KILN_OK && i.size >= sizeof i &&
+                i.state == KILN_MAP_CANVAS_DRAWN && !i.why && !i.reason[0] &&
+                std::isfinite(i.canvas_width) && std::isfinite(i.canvas_height) &&
+                i.canvas_width > 0 && i.canvas_height > 0) {
                 *w = i.canvas_width, *h = i.canvas_height;
                 return;
             }
@@ -276,6 +279,16 @@ void contract() {
     cnv::frame(g);
     CHECK(cnv::info(before).state == KILN_MAP_CANVAS_SKIPPED && cnv::info(before).why == KILN_MAP_CANVAS_WHY_HIDDEN,
           "EmfCanvas.hidden -> KILN_MAP_CANVAS_HIDDEN (kept, not drawn)");
+    FakeGame::put(g.sys, 0x54, 3440.0f);
+    FakeGame::put(g.sys, 0x58, 1440.0f);
+    cnv::frame(g);
+    float width = 0, height = 0;
+    ad.ui_canvas(&width, &height);
+    CHECK(width == 3440 && height == 1440,
+          "a hidden panel's last size cannot mask the live size of another panel after resize");
+    FakeGame::put(g.sys, 0x54, 1920.0f);
+    FakeGame::put(g.sys, 0x58, 1080.0f);
+    cnv::frame(g);
 
     // a circle: accepted, drawn as its rectangle (the producer does not claim circular clipping)
     const EmfCanvas round = canvas(40, 20, 260, 260, EMF_CANVAS_TOP_RIGHT, 0, EMF_CANVAS_CIRCLE);

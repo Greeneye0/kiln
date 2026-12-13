@@ -123,9 +123,9 @@ fake game UI. The real adapter passes when it behaves as the double:
 | backend | `header.version >= 4`, `header.size >= KILN_MAP_V5_SIZE` and all four canvas slots present (else no call); a drawing with a MAP command answers false (unsupported) without v5 or when `canvas_create` / `canvas_update` answers `UNAVAILABLE` (`map.canvas` off: `canvas_info(0)` says why) |
 | one canvas per (EMF mod, canvas id) whose drawing has a usable MAP command | one Kiln canvas, owned by the EMF plugin's own `KilnOwner`; name e.g. `"EMF <mod>:<id>"` |
 | `EmfCanvas` x, y, w, h (units of a 1080-high screen, from `corner`) | UI units: `k = UI canvas height / 1080`, the EMF screen is `UI canvas width / k` wide; `TOP_RIGHT`/`BOTTOM_RIGHT`: `x0 = width - x - w`; `BOTTOM_*`: `y0 = 1080 - y - h`; `clip = (x0, y0, w, h) * k` |
-| the UI canvas's size | `canvas_width` / `canvas_height` of any drawn canvas's `canvas_info`; 1920 x 1080 until one is known |
+| the UI canvas's size | Use finite positive `canvas_width` and `canvas_height` from a complete, currently `DRAWN` reply. Recompute placement on resize. A waiting or hidden panel can still report dimensions from a previous frame or world. The fixture defaults to 1920 x 1080 without a live sample. |
 | MAP `a[0]`, `a[1]` (world x, z at the canvas centre), `a[2]` (metres per canvas unit, > 0) | `world = (a[0], a[1]) ± (w, h) * a[2] / 2`: the canvas's own aspect, so the contain scale fills it exactly (`units_per_metre = k / a[2]`) |
-| `hidden` | `KILN_MAP_CANVAS_HIDDEN` |
+| `hidden` | Set `KILN_MAP_CANVAS_HIDDEN` and hide the overlay as well. Synchronize both with EMF marker visibility on the map, in menus and at the console. |
 | `canvas_set` again with the same id | `canvas_update` of the same Kiln canvas |
 | `canvas_set(..., NULL)`, or a `canvas_draw` list with no usable MAP command | `canvas_destroy` |
 | `shape = CIRCLE` | drawn as its rectangle (Kiln clips to rectangles only; EMF paints the corners itself) |
@@ -136,6 +136,8 @@ fake game UI. The real adapter passes when it behaves as the double:
 | client world exit | destroy all producer handles and drop all EMF snapshots before the next world |
 
 The fixture exercises a test table, copied command values and point-inclusion examples. It copies image ids.
+The adapter must serialize replacement and retirement across threads and publish a consistent copy for drawing.
+The fixture drives these changes sequentially.
 The adapter must retain the actual image resources until the snapshot is retired. The shipping plugin still returns unsupported for
 both canvas calls. Its overlay must mask FOG and MARKERS to the inscribed circle on a circular panel, including
 geometry crossing the edge. MAP and ordinary shapes can paint the corners. A rectangular scissor alone cannot do this.
