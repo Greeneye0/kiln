@@ -152,6 +152,7 @@ inline constexpr uint64_t kNoIdx = ~uint64_t{0};
 // The whole tree of one page block, in page order (records map slots, ascending: the first 256 are the nodes the game's
 // Init keeps, in the same order).
 struct Sidecar {
+    uint64_t generation = 0;  // fixed when published, even if clear() drops the map's reference mid-draw
     RecordsSig sig;
     int64_t entry_size = 0;
     std::vector<uint8_t> entry_bytes;  // one page entry (the game's layout) per node: what DrawNode reads and writes
@@ -671,7 +672,7 @@ inline bool draw_one_node_fanout(Mem& m, uintptr_t state, Sidecar& sc, const Pag
                 !m.wr(at(state, L.visited_count), static_cast<uint16_t>(in_set ? 1 : 0)))
                 return false;
         }
-        call_one(state, e, static_cast<uint64_t>(i));
+        if (!call_one(state, e, static_cast<uint64_t>(i))) return false;
     }
     sess.pick = pick;
     if (!m.rd(at(state, L.hovered), &sess.hovered_out) || !m.rd(at(state, L.selected), &sess.selected_out)) return false;
@@ -737,7 +738,7 @@ inline bool draw_links_fanout(Mem& m, uintptr_t state, const Sidecar& sc, const 
         const uint8_t* eb = sc.entry_ptr(lk.to);
         if (ea[L.entry_visible] == 0 && eb[L.entry_visible] == 0) continue;
         if (!m.write(slot1, ea, es) || !m.write(slot2, eb, es)) return false;
-        call_link(pair);
+        if (!call_link(pair)) return false;
     }
     return true;
 }
@@ -948,17 +949,22 @@ public:
     }
 
     void on_root_walk(uintptr_t state, uintptr_t entry, uint32_t skip_id, uint16_t depth) {
-        auto sc = live(state);
+        std::shared_ptr<Sidecar> sc;
+        if (!ready(state, sc)) return;
         if (!sc) return ops_.root_walk(state, entry, skip_id, depth);
         if (depth != 0) return;  // the game's own walk never runs on a served block, so nothing recurses here
-        if (!root_walk_sidecar(m_, *sc, skip_id, L_)) fail("walking the skill tree's roots");
+        const bool walked = root_walk_sidecar(m_, *sc, skip_id, L_);
+        if (!interrupted(state, sc->generation) && !walked) fail("walking the skill tree's roots");
     }
 
     uint8_t on_can_unlearn(uintptr_t state, uintptr_t entry) {
-        auto sc = live(state);
+        std::shared_ptr<Sidecar> sc;
+        if (!ready(state, sc)) return 0;
         if (!sc) return ops_.can_unlearn(state, entry);
         bool res = false;
-        if (!can_unlearn_sidecar(m_, *sc, entry, L_, &res)) {
+        const bool checked = can_unlearn_sidecar(m_, *sc, entry, L_, &res);
+        if (interrupted(state, sc->generation)) return 0;
+        if (!checked) {
             fail("checking whether a node can be unlearned");
             return 0;
         }
@@ -966,18 +972,23 @@ public:
     }
 
     void on_draw_nodes(uintptr_t state, void* hover_offset, uint8_t allow_hover) {
-        auto sc = live(state);
+        std::shared_ptr<Sidecar> sc;
+        if (!ready(state, sc)) return;
         if (!sc || draw_.active || sc->space != Sidecar::Space::Frame) return ops_.draw_nodes(state, hover_offset, allow_hover);
         bool gamepad = false;
         float radius = 0.0f;
         DrawNodesSession sess{};
-        if (!ops_.hover_input(&gamepad, &radius)) {
+        const bool input = ops_.hover_input(&gamepad, &radius);
+        if (interrupted(state, sc->generation)) return;
+        if (!input) {
             fail("reading the gamepad state and the hover radius");
-            return ops_.draw_nodes(state, hover_offset, allow_hover);
+            return empty_page(state);
         }
-        if (!draw_nodes_prepare(m_, state, *sc, L_, allow_hover != 0, gamepad, radius, &sess)) {
+        const bool prepared = draw_nodes_prepare(m_, state, *sc, L_, allow_hover != 0, gamepad, radius, &sess);
+        if (interrupted(state, sc->generation)) return;
+        if (!prepared) {
             fail("preparing the node draw");
-            return ops_.draw_nodes(state, hover_offset, allow_hover);
+            return empty_page(state);
         }
         draw_.active = true;
         draw_.sess = sess;
@@ -986,8 +997,9 @@ public:
         const DrawNodesSession done = draw_.sess;
         draw_.active = false;
         draw_.sc.reset();
-        if (!serving()) return;  // the fanout faulted: the block gets the game's Init at its next update
-        if (!draw_nodes_finish(m_, state, *sc, L_, done)) fail("restoring the node draw");
+        if (interrupted(state, sc->generation) || !serving()) return;
+        const bool finished = draw_nodes_finish(m_, state, *sc, L_, done);
+        if (!interrupted(state, sc->generation) && !finished) fail("restoring the node draw");
     }
 
     void on_draw_node(uintptr_t state, uintptr_t entry, uint64_t index) {
@@ -995,8 +1007,11 @@ public:
         if (draw_.sess.drew) return;  // slot 1, the game loop's second check: every node was drawn already
         auto sc = draw_.sc;
         const bool ok = draw_one_node_fanout(m_, state, *sc, L_, draw_.sess, [&](uintptr_t st, uint8_t* e, uint64_t i) {
+            if (generation_.load() != sc->generation) return false;
             ops_.draw_node(st, reinterpret_cast<uintptr_t>(e), i);
+            return generation_.load() == sc->generation;
         });
+        if (interrupted(state, sc->generation)) return;
         if (!ok) {
             // The fanout temporarily exposes true indices to DrawNode. The game's epilogue and the rest of
             // this frame only have inline entries. Clear each pick independently before returning to them.
@@ -1008,17 +1023,25 @@ public:
     }
 
     void on_draw_link(void* frame, uintptr_t state, const uint16_t* pair) {
-        auto sc = live(state);
+        std::shared_ptr<Sidecar> sc;
+        if (!ready(state, sc)) return;
         if (!sc) return ops_.draw_link(frame, state, pair);
-        if (!draw_links_fanout(m_, state, *sc, L_, [&](const uint16_t* p) { ops_.draw_link(frame, state, p); }))
-            fail("drawing the page's links");
+        const bool drawn = draw_links_fanout(m_, state, *sc, L_, [&](const uint16_t* p) {
+            if (generation_.load() != sc->generation) return false;
+            ops_.draw_link(frame, state, p);
+            return generation_.load() == sc->generation;
+        });
+        if (!interrupted(state, sc->generation) && !drawn) fail("drawing the page's links");
     }
 
     uintptr_t on_best_node(uintptr_t state) {
-        auto sc = live(state);
+        std::shared_ptr<Sidecar> sc;
+        if (!ready(state, sc)) return 0;
         if (!sc) return ops_.best_node(state);
         uintptr_t out = 0;
-        if (!best_node_sidecar(m_, state, *sc, L_, &out)) {
+        const bool found = best_node_sidecar(m_, state, *sc, L_, &out);
+        if (interrupted(state, sc->generation)) return 0;
+        if (!found) {
             fail("finding the highest-cost learnable node");
             return 0;
         }
@@ -1040,7 +1063,22 @@ private:
         auto it = map_.find(state);
         return it == map_.end() ? nullptr : it->second;
     }
-    std::shared_ptr<Sidecar> live(uintptr_t state) const { return serving() && state ? find(state) : nullptr; }
+    // A reset can land between Update and any later page operation. A pending Init then
+    // means the block still holds proxies until Init, so even the original game must skip it.
+    bool ready(uintptr_t state, std::shared_ptr<Sidecar>& sc) {
+        if (!state) return true;
+        {
+            std::lock_guard lock(mu_);
+            auto it = map_.find(state);
+            if (it != map_.end() && serving()) {
+                sc = it->second;
+                return true;
+            }
+            if (it == map_.end() && !reinit_.contains(state)) return true;
+        }
+        empty_page(state);
+        return false;
+    }
     bool store(uintptr_t state, std::shared_ptr<Sidecar> sc, uint64_t generation) {
         std::lock_guard lock(mu_);
         // A world event can arrive while Init or Update is reading the old world's records.
@@ -1048,6 +1086,7 @@ private:
             reinit_.insert(state);
             return false;
         }
+        sc->generation = generation;
         map_[state] = std::move(sc);
         return true;
     }

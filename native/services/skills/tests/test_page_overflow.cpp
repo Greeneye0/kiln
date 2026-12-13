@@ -298,6 +298,7 @@ struct World;
 
 struct Ops final : GameOps {
     World* w = nullptr;
+    bool clear_after_node = false, clear_after_link = false;
     void init(uintptr_t state, uintptr_t records) override;
     void update(uintptr_t state) override;
     void root_walk(uintptr_t state, uintptr_t entry, uint32_t skip_id, uint16_t depth) override;
@@ -756,8 +757,14 @@ void Ops::update(uintptr_t s) { w->g_update(s); }
 void Ops::root_walk(uintptr_t s, uintptr_t e, uint32_t skip, uint16_t depth) { w->g_root_walk(s, e, skip, depth); }
 uint8_t Ops::can_unlearn(uintptr_t s, uintptr_t e) { return w->g_can_unlearn(s, e); }
 void Ops::draw_nodes(uintptr_t s, void* off, uint8_t allow) { w->g_draw_nodes(s, off, allow); }
-void Ops::draw_node(uintptr_t s, uintptr_t e, uint64_t i) { w->g_draw_node(s, e, i); }
-void Ops::draw_link(void* f, uintptr_t s, const uint16_t* p) { w->g_draw_link(f, s, p); }
+void Ops::draw_node(uintptr_t s, uintptr_t e, uint64_t i) {
+    w->g_draw_node(s, e, i);
+    if (std::exchange(clear_after_node, false)) w->pager->clear();
+}
+void Ops::draw_link(void* f, uintptr_t s, const uint16_t* p) {
+    w->g_draw_link(f, s, p);
+    if (std::exchange(clear_after_link, false)) w->pager->clear();
+}
 uintptr_t Ops::best_node(uintptr_t s) { return w->g_best_node(s); }
 bool Ops::hover_input(bool* g, float* r) {
     *g = w->in.gamepad;
@@ -1434,6 +1441,31 @@ void test_changes() {
         CHECK(k.pager->served() == 0 && !get<uint16_t>(k.page + G::NCOUNT));
         k.in.view_half = 1e9f;
         CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
+    }
+    {  // A client reset between Update and DrawNodes must not give the game's loop the proxy slots.
+        World k(tree_264(), &l);
+        k.in.view_half = 1e9f;
+        k.frame();
+        k.d_update(k.page);
+        k.pager->clear();
+        Frame f;
+        k.log = &f;
+        k.d_draw_nodes(k.page, f.off, 1);
+        k.log = nullptr;
+        CHECK(f.nodes.empty() && !get<uint16_t>(k.page + G::NCOUNT));
+        CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
+    }
+    for (bool nodes : {true, false}) {
+        World k(tree_264(), &l);
+        k.in.view_half = 1e9f;
+        const auto full = k.frame();
+        k.ops.clear_after_node = nodes;
+        k.ops.clear_after_link = !nodes;
+        const auto f = k.frame();
+        CHECK(nodes ? (f.nodes.size() == 1 && f.links.empty()) : f.links.size() == 1);
+        CHECK(!get<uint16_t>(k.page + G::NCOUNT) && !get<uint16_t>(k.page + G::LCOUNT));
+        const auto fresh = k.frame();
+        CHECK(!k.pager->faulted() && fresh.nodes.size() == 264 && fresh.links == full.links);
     }
     // faults: a read that fails in Update, a write that fails while the nodes draw; back to the game's 256-node page
     for (int which = 0; which < 3; ++which) {
