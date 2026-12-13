@@ -418,6 +418,28 @@ int main() {
         CHECK(m.open_ports() == 1 && t.opened.size() == 1);
         m.shutdown();
     }
+    // A slot change is not a physical release on the same open device.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("held")};
+        m.rescan(0, false, 1);
+        auto pressed = touch(true, false, 0);
+        const auto token = t.tokens["held"];
+        m.on_report(token, pressed.data(), pressed.size(), 2);
+        m.world(3);
+        m.rescan(1, false, 4);
+        m.on_report(token, pressed.data(), pressed.size(), 5);
+        Sample out[8];
+        auto n = m.read(0, out, 8);
+        CHECK(n == 2 && out[0].click_up && out[1].controller == 1 && !out[1].clicked && !out[1].click_down);
+        auto released = report();
+        m.on_report(token, released.data(), released.size(), 6);
+        m.on_report(token, pressed.data(), pressed.size(), 7);
+        n = m.read(0, out, 8);
+        CHECK(n && out[n - 1].click_down);
+        m.shutdown();
+    }
     // A slow device open can return after the scan thread exit wait.
     {
         FakeTransport t;

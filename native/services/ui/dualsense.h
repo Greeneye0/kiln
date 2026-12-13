@@ -324,6 +324,8 @@ public:
         }
         std::erase_if(q_, [&](const Sample& s) { return s.seq != release[s.controller]; });
     }
+    // An open device moved slots. Its held click is still the same physical press.
+    void hold_click(int c) { p_[c].phys_click = p_[c].hold = true; }
     // The device left slot c: its next sample is a first one again.
     void forget(int c, uint64_t now) {
         if (c < 0 || c >= kSlots) return;
@@ -444,6 +446,7 @@ public:
                     close.push_back(it->port);
                     it = ports_.erase(it);
                 } else {
+                    if (c != it->slot && (it->controls[8] & 0x02)) feed_.hold_click(c);
                     if (c != it->slot && it->running) zero_.push_back(it->port), it->running = false;
                     if (it->retry_stop && c == it->slot) zero_.push_back(it->port);
                     it->retry_stop = false;
