@@ -70,6 +70,25 @@ public sealed class ExplosionHarnessTests
     }
 
     [Fact]
+    public void HarnessStepsReleaseQueuedBlastsAndEachHarnessHasItsOwnBudget()
+    {
+        var spec = new ExplosionSpec { Radius = 3f, Blockable = true };
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using var kiln = new KilnHarness();
+            for (int i = 0; i < Explosions.ExplosionsPerTick; i++) Assert.True(Explode(kiln, spec).Exploded);
+            var queued = kiln.Run(() => Explosions.Explode(At, spec));
+            Assert.False(queued.IsCompleted);
+            Assert.Equal(Explosions.ExplosionsPerTick, kiln.Explosions.Blasts.Count);
+            kiln.Step();
+            Assert.True(queued.IsCompletedSuccessfully);
+            Assert.True(queued.Result.Exploded);
+            Assert.Equal(1ul, kiln.Explosions.Blasts[^1].Step);
+            Assert.Equal(Explosions.ExplosionsPerTick + 1, kiln.Explosions.Blasts.Count);
+        }
+    }
+
+    [Fact]
     public void ANewHarnessStartsClean()
     {
         using (var first = new KilnHarness())

@@ -35,6 +35,8 @@ internal interface IExplosionWorld
 {
     /// <summary>Null when explosions can run here (a server world with kiln.abilities), else why not.</summary>
     string? Unavailable();
+    /// <summary>A separate budget for a scripted world. The game shares one across calls.</summary>
+    ExplosionBudget? LocalBudget => null;
     /// <summary>The server step.</summary>
     ulong Step { get; }
     /// <summary>Continues at the next step (the calling mod's scheduler, else Kiln's service tick).</summary>
@@ -229,7 +231,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
     ];
 
     private static readonly ExplosionBudget SharedBudget = new();
-    internal ExplosionBudget Budget { get; init; } = SharedBudget;
+    internal ExplosionBudget Budget { get; init; } = world.LocalBudget ?? SharedBudget;
 
     /// <summary>The look's carrier whose radius is closest to <paramref name="radius"/> (the smaller one on a tie); null for
     /// <see cref="ExplosionLook.None"/>.</summary>

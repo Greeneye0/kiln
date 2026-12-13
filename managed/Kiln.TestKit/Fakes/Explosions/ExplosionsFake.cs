@@ -23,11 +23,16 @@ internal sealed class ExplosionsFake : IKitFake
 
     public void Start(KilnHarness harness) => Explosions.WorldOverride = new World(harness, KitFakes.State<ExplosionsFakeState>(harness));
 
-    public void BeforeStep(KilnHarness harness, ulong step) { }
+    public void BeforeStep(KilnHarness harness, ulong step)
+    {
+        if (Explosions.WorldOverride is World w && ReferenceEquals(w.Harness, harness)) w.Advance();
+    }
 
     public void End(KilnHarness harness)
     {
-        if (Explosions.WorldOverride is World w && ReferenceEquals(w.Harness, harness)) Explosions.WorldOverride = null;
+        if (Explosions.WorldOverride is not World w || !ReferenceEquals(w.Harness, harness)) return;
+        Explosions.WorldOverride = null;
+        w.Advance(cancel: true);
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
@@ -43,7 +48,28 @@ internal sealed class ExplosionsFake : IKitFake
         public string? Unavailable() => null;
         public ulong Step => harness.CurrentStep;
 
-        public Task NextTick() => ModContext.CurrentMod is { } mod ? NextTickOf(mod) : Task.CompletedTask;
+        public ExplosionBudget LocalBudget { get; } = new();
+        private readonly Queue<TaskCompletionSource> _waiting = new();
+
+        public Task NextTick()
+        {
+            if (ModContext.CurrentMod is { } mod) return NextTickOf(mod);
+            // KilnHarness.Run has no mod scheduler. Complete on the harness thread, in ticket order.
+            var next = new TaskCompletionSource();
+            _waiting.Enqueue(next);
+            return next.Task;
+        }
+
+        public void Advance(bool cancel = false)
+        {
+            // Calls still over budget rejoin the queue for the following step.
+            for (var n = _waiting.Count; n > 0; n--)
+            {
+                var next = _waiting.Dequeue();
+                if (cancel) next.TrySetCanceled();
+                else next.TrySetResult();
+            }
+        }
 
         private static async Task NextTickOf(ModContext mod) => await mod.Scheduler.NextTick();
 
