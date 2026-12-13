@@ -256,7 +256,7 @@
         "KilnModelRefApi.status"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_model_ref.h:126",
+        "native/core/abi/services/kiln_model_ref.h:127",
         "native/services/visuals/model_ref.cpp:409",
         "native/services/visuals/visuals.cpp:1114"
       ],
@@ -355,7 +355,7 @@
         "native/services/visuals/creature_attachments.cpp:72",
         "native/services/visuals/creature_attachments.cpp:161",
         "native/services/visuals/creature_attachments.cpp:209",
-        "native/services/visuals/creature_attachments.cpp:353",
+        "native/services/visuals/creature_attachments.cpp:357",
         "native/services/visuals/creature_attachments_core.h:43",
         "native/services/visuals/visuals.cpp:788",
         "docs/re/models.md:226",
