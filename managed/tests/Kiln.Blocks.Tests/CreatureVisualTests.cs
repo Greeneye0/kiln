@@ -38,6 +38,18 @@ public sealed class CreatureVisualTests
         Assert.Equal("Generic00", fields["SlotAttachment.attachmentSlot"]!.ToString());
         Assert.Equal(0.2f, fields["SlotAttachment.offset.localOffset.y"]!.GetValue<float>());
         Assert.Equal("badge", Assert.IsType<CreatureVisualHandle>(handle).DisplayName);
+        // With cooked points the name must be one of them: a stock slot name does not fall back.
+        Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("demo", 1) { ManifestClients = "mod" }, "bad",
+            Look("Chest") with { BodyPoints = points }));
+    }
+
+    [Fact]
+    public void A_game_item_model_still_needs_kiln_clients_for_the_new_template()
+    {
+        // The clone is new content: a vanilla client could not resolve the replicated child's template.
+        var none = new ModBlocks("demo", 1) { ManifestClients = "none" };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(none, "twig", Look(model: "item:Material_T1_Twigs")));
+        Assert.Contains("<KilnClients>kiln</KilnClients>", error.Message);
     }
 
     [Fact]

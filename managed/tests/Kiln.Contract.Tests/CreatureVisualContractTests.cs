@@ -13,6 +13,9 @@ public sealed unsafe class CreatureVisualContractTests : ManagedReflectionTest
     private static Guid _template, _model;
     private static ulong _active;
     private static bool _transient;
+    private static int _sets;
+    private static string _slot = "Chest";
+    private static CreatureVisuals.Table* _table;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Find(uint section, NativeStr name, GameDataNative.Entry* entry)
@@ -38,7 +41,7 @@ public sealed unsafe class CreatureVisualContractTests : ManagedReflectionTest
     {
         var text = path.ToString() switch
         {
-            "SlotAttachment.attachmentSlot" => """{"value":"Chest"}""",
+            "SlotAttachment.attachmentSlot" => $$"""{"value":"{{_slot}}"}""",
             "DoNotSave" when _transient => """{"value":{}}""",
             _ => """{"absent":true}""",
         };
@@ -50,13 +53,15 @@ public sealed unsafe class CreatureVisualContractTests : ManagedReflectionTest
     private static int Probe(ulong owner, uint id, CreatureVisuals.Rig* rig)
     {
         if (owner != 77 || id != 1500) return 1;
-        *rig = new() { Entity = id, Generation = 2, World = 12, Graph = Wolf, Slots = 1UL << 9 };
+        // Chest and HandR are initialized on the live rig. The wolf's graph maps no HandR joint.
+        *rig = new() { Entity = id, Generation = 2, World = 12, Graph = Wolf, Slots = (1UL << 9) | (1UL << 10) };
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static ulong Set(ulong owner, CreatureVisuals.Rig* rig, Guid* template, uint bit, ulong replace)
     {
+        _sets++;
         if (owner != 77 || rig->Entity != 1500 || rig->Generation != 2 || rig->World != 12 || rig->Graph != Wolf ||
             *template != _template || bit != 9 || replace != _active) return 0;
         return _active = 42;
@@ -74,12 +79,10 @@ public sealed unsafe class CreatureVisualContractTests : ManagedReflectionTest
         return 1;
     }
 
-    [Fact]
-    public void A_live_wolf_uses_the_reflected_slot_and_the_mods_own_transient_clone()
+    private (CreatureVisualHandle Look, EntityRef Body, ContentNative.Utf8 Name) Arrange()
     {
-        Assert.Equal(48, sizeof(CreatureVisuals.Rig));
-        Assert.Equal(40, sizeof(CreatureVisuals.Table));
-        EnumType("keen::AttachmentSlot", 1, ("Chest", 9)); // deliberately different from the stable Kiln slot id
+        // Deliberately different from the stable Kiln slot ids.
+        EnumType("keen::AttachmentSlot", 1, ("Chest", 9), ("HandR", 10));
         var gd = Alloc<GameDataNative.Table>();
         gd->Header = new() { Version = 1, Size = (uint)sizeof(GameDataNative.Table) };
         gd->Find = &Find;
@@ -87,20 +90,34 @@ public sealed unsafe class CreatureVisualContractTests : ManagedReflectionTest
         gd->GetJson = &Json;
         Serve(GameDataNative.Service, gd, typeof(Content), "_gd");
         Swap(typeof(Content), "_gdTried", false);
-        var table = Alloc<CreatureVisuals.Table>();
-        *table = new() { Size = (uint)sizeof(CreatureVisuals.Table), Version = 1, Probe = &Probe,
+        _table = Alloc<CreatureVisuals.Table>();
+        *_table = new() { Size = (uint)sizeof(CreatureVisuals.Table), Version = 1, Probe = &Probe,
             Set = &Set, Status = &Status, Remove = &Remove };
-        Backend.Tables["kiln.internal.creature_visuals"] = (nint)table;
+        Backend.Tables["kiln.internal.creature_visuals"] = (nint)_table;
         Capabilities.Report("attachments.visuals", CapabilityState.Available, CapabilityReason.None, "test");
-        var mod = new ModBlocks("writer", 77) { ManifestClients = "mod" };
-        var look = Assert.IsType<CreatureVisualHandle>(Compiler.Lower(mod, "badge",
-            new CreatureVisualBlock { Model = "pack", Point = "Chest" }).Item1);
-        using var name = new ContentNative.Utf8(look.GameName);
+        var look = Define(77, "badge", new CreatureVisualBlock { Model = "pack", Point = "Chest" });
+        var name = new ContentNative.Utf8(look.GameName);
         _name = name.Str;
         _template = look.Guid;
         _model = look.Model;
+        _slot = "Chest";
         _active = 0;
-        var body = new EntityRef(new EntityId(1500), 0);
+        _sets = 0;
+        _transient = true;
+        return (look, new EntityRef(new EntityId(1500), 0), name);
+    }
+
+    private static CreatureVisualHandle Define(ulong owner, string name, CreatureVisualBlock block) =>
+        Assert.IsType<CreatureVisualHandle>(Compiler.Lower(
+            new ModBlocks(owner == 77 ? "writer" : "other", owner) { ManifestClients = "mod" }, name, block).Item1);
+
+    [Fact]
+    public void A_live_wolf_uses_the_reflected_slot_and_the_mods_own_transient_clone()
+    {
+        Assert.Equal(48, sizeof(CreatureVisuals.Rig));
+        Assert.Equal(40, sizeof(CreatureVisuals.Table));
+        var (look, body, name) = Arrange();
+        using var _ = name;
         Assert.True(CreatureVisuals.Available);
         Assert.Equal(["Chest"], CreatureVisuals.Points(body));
         Assert.Empty(CreatureVisuals.Points(EntityRef.None));
@@ -117,7 +134,41 @@ public sealed unsafe class CreatureVisualContractTests : ManagedReflectionTest
         Assert.True(child.Remove());
         Assert.False(child.Remove());
         Assert.Equal(AttachmentStatus.Ended, child.Status);
-        table->Size--;
+        _table->Size--;
         Assert.False(CreatureVisuals.Available);
+    }
+
+    [Fact]
+    public void Another_mods_look_or_a_point_this_rig_lacks_never_reaches_the_server()
+    {
+        var (look, body, name) = Arrange();
+        using var _ = name;
+        var paw = Define(77, "paw", new CreatureVisualBlock { Model = "pack", Point = "HandR" });
+        var cooked = new Dictionary<string, BodyAttachmentPoint>
+        {
+            ["saddle"] = new(Slot.Chest, Guid.NewGuid(), Guid.NewGuid(), "spine", 5, default),
+        };
+        var saddle = Define(77, "saddle", new CreatureVisualBlock { Model = "pack", Point = "saddle", BodyPoints = cooked });
+        var foreign = Define(78, "badge", new CreatureVisualBlock { Model = "pack", Point = "Chest" });
+
+        Assert.Equal(["Chest"], CreatureVisuals.Points(body)); // HandR is initialized but maps to no joint here
+        Assert.Empty(CreatureVisuals.Points(body, cooked)); // cooked for another graph
+        // Each look's own clone is served, so only the owner and rig checks can refuse it.
+        foreach (var refused in new[] { paw, saddle, foreign })
+        {
+            using var served = new ContentNative.Utf8(refused.GameName);
+            (_name, _template, _model, _slot) = (served.Str, refused.Guid, refused.Model, refused.Slot.ToString());
+            Assert.Null(refused.Attach(body));
+        }
+        Assert.Equal(0, _sets);
+        (_name, _template, _model, _slot) = (name.Str, look.Guid, look.Model, "Chest");
+
+        var child = Assert.IsType<CreatureVisualAttachment>(look.Attach(body));
+        Assert.False(child.Change(foreign));
+        Assert.False(child.Change(paw));
+        Assert.False(child.Change(saddle));
+        Assert.Throws<ArgumentNullException>(() => child.Change(null!));
+        Assert.Equal(1, _sets);
+        Assert.Equal(AttachmentStatus.Active, child.Status);
     }
 }
