@@ -210,7 +210,7 @@ bool playback_tests() {
         t.fields.push_back(std::move(f));
         t.has_fields = true;
     };
-    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback };
+    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback, AbilityAlias, ActiveAlias, NoAim, HolsterAlias };
     auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true,
                         BadLayout bad = BadLayout::None) {
         TypeDb db;
@@ -256,7 +256,7 @@ bool playback_tests() {
             };
             for (const auto& [nm, val] : flags) {
                 if (!with_primary_flag && std::string_view(nm) == "CanTriggerPrimary") continue;
-                t.values.push_back({nm, val});
+                t.values.push_back({nm, bad == BadLayout::AbilityAlias && std::string_view(nm) == "CanMove" ? 0 : val});
             }
             db.add(std::move(t));
         }
@@ -298,6 +298,7 @@ bool playback_tests() {
         {
             auto t = make_type("keen::actor::StateFlag", K_ENUM, 1, 1, "keen::uint8");
             t.values = {{"Dead", 7}, {"InRangeCombat", 25}, {"InRangeCombatPreparing", 26}, {"InRangeCombatShooting", 27}};
+            if (bad == BadLayout::NoAim) t.values.pop_back();
             t.has_values = true;
             db.add(std::move(t));
         }
@@ -305,11 +306,13 @@ bool playback_tests() {
             auto t = make_type("keen::actor::ActionSequenceFlags", K_ENUM, 1, 1, "keen::uint8");
             t.values = {{"IsActive", 0}};
             t.has_values = true;
+            if (bad == BadLayout::ActiveAlias) t.values.push_back({"Other", t.values.front().value});
             db.add(std::move(t));
         }
         {
             auto t = make_type("keen::ranged_weapon::State", K_ENUM, 1, 1, "keen::uint8");
             t.values = {{"Holster", 0}, {"Aim", 1}, {"AimAndCharge", 2}, {"Fire", 3}, {"FireEaseOut", 4}};
+            if (bad == BadLayout::HolsterAlias) t.values.back().value = 0;
             if (!with_holster) t.values.erase(t.values.begin());
             t.has_values = true;
             db.add(std::move(t));
@@ -577,6 +580,9 @@ bool playback_tests() {
         const bool r2 = playback::register_sequence(no_primary, bad2, anim_state, 60, "test.bad2", /*allow_actions=*/true);
         say(!r1 && !r2 && fake.stored.size() == before,
             "playback: allow_actions fails closed if EnableAbilityEvent or CanTriggerPrimary is absent");
+        const auto aliased = build_db(true, true, true, BadLayout::AbilityAlias);
+        say(!playback::register_sequence(aliased, bad1, anim_state, 60, "test.alias", true) && fake.stored.size() == before,
+            "playback: a combat ability sharing its bit with movement refuses the pose");
     }
 
     // sequence_frame & sequence_change behavior across idle, active pose, direct swap, ranged Aim/FireEaseOut, and Holster
@@ -635,10 +641,11 @@ bool playback_tests() {
     say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_ERR_UNAVAILABLE &&
         fake.locomotion[0] == 10 && fake.locomotion[1] == 20,
         "playback: overlapping locomotion fields refuse the exchange before writing");
-    for (const auto malformed : {BadLayout::Runtime, BadLayout::TriggerType, BadLayout::Playback}) {
+    for (const auto malformed : {BadLayout::Runtime, BadLayout::TriggerType, BadLayout::Playback,
+                                 BadLayout::ActiveAlias, BadLayout::NoAim}) {
         playback::load_layouts(build_db(true, true, true, malformed));
         say(playback::sequence_frame(&target, &frame) == KILN_ERR_UNAVAILABLE,
-            "playback: refuse an aliased ticket, unrelated trigger type or out-of-bounds nested state");
+            "playback: refuse ambiguous tickets, nested states and unavailable actor flags");
     }
     playback::load_layouts(db);
     say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_OK && rest == 10 && walk == 20 &&
@@ -765,6 +772,11 @@ bool playback_tests() {
                            "playback: mismatched animation component size blocks pose re-entry");
     }
     fake.ranged_size = sizeof fake.ranged_buf;
+    fake.ranged_buf[0] = 0;
+    playback::load_layouts(build_db(true, true, true, BadLayout::HolsterAlias));
+    say(playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing &&
+        playback::sequence_change(&target, p1, &idle, &ignored) == KILN_ECS_ERR_CONFLICT,
+        "playback: Holster sharing the FireEaseOut value blocks pose re-entry");
     playback::load_layouts(db);
 
     // Simulate actor without RangedWeapon component (creatures / non-ranged actors)
