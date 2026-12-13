@@ -52,7 +52,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
   const navigate = useNavigate();
   const poll = usePoll(15000);
   // while Steam checks the game's files (a "waiting" repair), look again every 15 seconds
-  const scan = useQuery({ queryKey: doctorKey(game.id), queryFn: () => api.doctorScan(game.id),
+  const scan = useQuery({ queryKey: doctorKey(game.id), queryFn: () => api.doctorScan(game.id), retry: false,
     refetchInterval: (q) => (q.state.data?.history.some((r) => r.state === "waiting") ? poll : false) });
   const data: DoctorScan | undefined = scan.data;
   const [asking, setAsking] = useState<DoctorFinding | null>(null);
