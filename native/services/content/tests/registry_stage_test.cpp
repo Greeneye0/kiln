@@ -260,6 +260,7 @@ void registry_caps(const std::string& dir) {
             check(rows.emplace(name, Row{state, reason, detail}).second, "row reported once: " + name);
             return KILN_OK;
         };
+        e.game_text_layout = [] { return 0x07009d37u; };
         e.game_text_support = [](const std::string& registry, std::string* why) -> uint32_t {
             if (registry == "items") return KILN_CAP_REASON_NONE;
             *why = "this kiln.content has no record text backend for " + registry + " yet";
@@ -281,6 +282,17 @@ void registry_caps(const std::string& dir) {
         reads_only.run({});
         check(rows.at("registry.items.game_texts").reason == KILN_CAP_REASON_POLICY,
               "a reads-only carry cannot authorize writes to item tags");
+        rows.clear();
+        auto wrong_layout = e;
+        wrong_layout.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errs);
+            rm->build.layouts["keen::ItemInfo"] ^= 1;
+            return ok;
+        };
+        stage::Runner wrong(std::move(wrong_layout));
+        wrong.run({});
+        check(rows.at("registry.items.game_texts").reason == KILN_CAP_REASON_POLICY,
+              "the recorded item layout must match the running type");
         rows.clear();
         auto mismatch = e;
         mismatch.exe_sha256 = std::string(64, 'd');
@@ -454,7 +466,7 @@ std::vector<boothook::OldDoc> old_patch() {
 
 void stock_text_stage(const std::string& dir) {
     auto run = [&](Files& files, const std::string& side, const std::string& name, const std::string& local = "", bool verified = true,
-                   bool missing_id = false) {
+                   bool missing_id = false, uint32_t layout = 0x07009d37u) {
         TreeView view = world();
         if (missing_id) view.values[g(2)]["itemId"] = 0;
         auto e = env_of(&view, &files, dir, nullptr);
@@ -466,6 +478,7 @@ void stock_text_stage(const std::string& dir) {
             if (!verified) rm->build.verified = false;
             return ok;
         };
+        e.game_text_layout = [layout] { return layout; };
         e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
             return side == "client" ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_WRONG_SIDE;
         };
@@ -488,7 +501,7 @@ void stock_text_stage(const std::string& dir) {
         runner.run({});
         runner.finish({});
         json report = json::parse(files.report);
-        const bool accepted = verified && !missing_id;
+        const bool accepted = verified && !missing_id && layout == 0x07009d37u;
         if (!accepted) {
             check(!report.at("bootSync").at("fields").contains("items.game_texts"), "a refused stock edit is absent from the join digest");
             check(!report.contains("gameTexts") && report["counts"]["refused"] == 1 &&
@@ -518,6 +531,8 @@ void stock_text_stage(const std::string& dir) {
     const auto a = run(server, "server", "Brett"), b = run(client, "client", "Brett");
     check(a == b && a.at("fields").contains("items.game_texts"), "joining peers compare the same versioned game texts");
     check(run(client, "client", "Brett") == b, "a cached plan has the same game text digest");
+    run(client, "client", "Brett", "", true, false, 0);  // a cache hit still needs live proof
+    run(server, "server", "Brett", "", true, false, 0x1ad982c9u);
     const auto c = run(changed, "client", "Planke");
     check(a.at("values") != c.at("values") && a.at("order") != c.at("order"), "language value changes affect the join");
     check(run(personal, "client", "Brett", "Local") == b, "a personal overlay keeps the shared digest");

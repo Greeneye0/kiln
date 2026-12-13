@@ -572,6 +572,7 @@ struct Runner::Impl {
     map::RegMap rm;
     std::vector<std::string> rm_errs;
     bool rm_loaded = false;
+    uint32_t item_layout = 0;  // GameStart proof shared by capability reporting and plan admission
     std::vector<std::pair<std::string, std::string>> order;  // the active load order (Kiln.Host, or the folders at run)
     // mod -> kiln.mod.json side ("server", "client"; absent or "both": both), from set_order or the mod's data files. The join
     // fingerprint (bootSync) leaves out fields a one-side mod writes: the other side never runs it (kiln.boot skips such mods too).
@@ -1427,8 +1428,11 @@ struct Runner::Impl {
             return reason;
         if (!rm.verified() || rm.exe_sha256 != env.exe_sha256 || rm.build.exe_sha256 != rm.exe_sha256 ||
             rm.build.side != env.side || rm.side != env.side || rm.common_digest.empty() ||
-            map::record_rank(rm.build, rm.common_digest, true) < 2 || !rm.build.layouts.count("keen::ItemInfo"))
+            map::record_rank(rm.build, rm.common_digest, true) < 2)
             return *why = "unverified regmap record for this game build", KILN_CAP_REASON_POLICY;
+        const auto layout = rm.build.layouts.find("keen::ItemInfo");
+        if (!item_layout || layout == rm.build.layouts.end() || layout->second != item_layout)
+            return *why = "this build's item layout is missing or differs from the verified mapping", KILN_CAP_REASON_POLICY;
         const auto it = rm.registries.find(name);
         if (it == rm.registries.end()) return *why = "missing item identity map", KILN_CAP_REASON_SYMBOL_MISSING;
         const auto& src = it->second.entries;
@@ -1886,6 +1890,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         d.merge_declared();  // G13: declared registries are the stage's registries too
         d.load_regmap();
     }
+    // Read the running layout once, outside the stage lock. The recorded layout is only a claim.
+    if (d.env.game_text_layout) d.item_layout = d.env.game_text_layout();
     // Reports can invoke capability subscribers synchronously, so keep the stage mutex out of the call.
     d.report_caps();
     if (mode_.load() == Mode::OnBoot)

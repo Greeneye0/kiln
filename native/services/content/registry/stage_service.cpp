@@ -682,6 +682,15 @@ Env make_env() {
         return fs::remove(data_root() / u8(rel), ec) && !ec;
     };
     e.entry_support = &nc_registry_supports;
+    e.game_text_layout = []() -> uint32_t {
+        // The reflection record carries the type name hash immediately followed by its layout
+        // signature (tools/kfc/kfc/refl.py, REC_HASH and REC_LAYOUT). Check both on this executable.
+        const auto name = kc::fnv1a("keen::ItemInfo");
+        const auto type = type_by_hash(name);
+        uint32_t hashes[2]{};
+        if (!type || !rd(type + E.type_hash, hashes, sizeof hashes) || hashes[0] != name) return 0;
+        return hashes[1];
+    };
     e.game_text_support = &nc_registry_game_text_reason;  // 0.2.0-dev.33 F
     e.game_text_slot = &nc_registry_game_text_slot;
     e.stack_guard = [](std::string* why) { return guard_set(true, why); };

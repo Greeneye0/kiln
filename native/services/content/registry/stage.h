@@ -105,6 +105,7 @@ struct Env {
     // 0.2.0-dev.33 F: whether this side gives a game entry of `registry` texts of its own ("gameTexts"): KILN_CAP_REASON_NONE, else the
     // reason and *why (kiln.content: items on a game client; perks and buffs have no record text backend yet). The rows
     // registry.<registry>.game_texts, one per registry whose entries take texts. Unset: no rows.
+    std::function<uint32_t()> game_text_layout;  // running ItemInfo layout at resources-ready, zero if unknown
     std::function<uint32_t(const std::string& registry, std::string* why)> game_text_support;
     std::function<bool(const std::string& slot, const TextSet& texts, std::string* why)> game_text_slot;
     // kiln.content's stack guard on (store.cpp guard_set): before a start (or a rollback) gives an item a lower max stack than a
