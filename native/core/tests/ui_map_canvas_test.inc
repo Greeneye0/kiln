@@ -203,7 +203,7 @@ void reset() {
 }
 
 // One UI frame of the play state: the M map's draw when `map` (the game's map first, as PlayStateUi's HUD screen draws
-// it), then the play HUD's root close (Kiln's canvases). `passes`: whether each pass's UI context records draws.
+// it), then the play HUD's visibility scope close (Kiln's canvases). `passes`: whether each pass's UI context records draws.
 bool g_map = false;
 std::vector<bool> g_passes = {true};
 uint8_t g_hud = ctl::kInGame;

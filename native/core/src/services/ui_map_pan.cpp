@@ -28,7 +28,7 @@ struct PanSites {
     int64_t zoom = 0, size = 0, centre = 0, base = 0, frame = 0, pivot = 0;
 };
 PanSites g_ps;                          // map_pan_plan's (inst_mu), read on the UI thread once the mid is in
-std::atomic<int> g_pan_plan{0};         // 0 not planned, 1 planned, -1 off (g_pan_why says why)
+std::atomic<int> g_pan_plan{0};         // 0 not planned, 1 planned, -1 off (PanState::why says why)
 std::atomic<bool> g_pan_hooked{false};  // the mid is in
 
 struct PanLimit {

@@ -3,7 +3,7 @@
 // game's own map renderer into a rectangle of the play HUD a mod names (a minimap, a region view). One mid on the play
 // HUD path before its visibility scope closes (ui/PlayHudClose, inside PlayStateUi after the HUD screen, the loot log and every HUD widget),
 // so canvases draw over the HUD in the game's own UI pass. Per canvas, in a frame whose UI context records draws:
-//   UiScopeOpen(scope, Kiln's node name for the canvas)        the node is a child of the play state's root frame
+//   UiScopeOpen(scope, Kiln's node name for the canvas)        the node belongs to the visible HUD scope
 //   node rectangle := the projected world (saved first)        MapCanvasDraw lays the map out from it
 //   ClipPush(ctx, the canvas rectangle, intersect)             the game's own UI scissor (its depth checked after)
 //   MapCanvasDraw(scope, Kiln's view block)                    zoom (UI units a metre), the world's size, its fit
@@ -110,7 +110,7 @@ struct CanvasFrame {
     bool menu = false;          // an ordinary HUD menu covered by ALL_SCREENS
     bool plain_hud = false;     // the HUD screen is InGame
     float canvas_w = 0, canvas_h = 0;
-    bool map_ready = false;     // every pointer MapCanvasDraw follows unchecked is there
+    bool map_ready = false;     // the frame, play data and material bindings are present
     float world_w = 0, world_d = 0, fit_base = 0;
 };
 

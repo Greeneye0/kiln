@@ -26,7 +26,7 @@ Per exe (the whole client sigdb is resolved: a minute or two):
 """
 import copy
 import hashlib
-import importlib.util
+import json
 import os
 import re
 import struct
@@ -42,10 +42,8 @@ from peimg import Image  # noqa: E402
 from sides import compose  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
 
-spec = importlib.util.spec_from_file_location('mct', Path(__file__).with_name('map_control_sigdb_test.py'))
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
-OLDER = (26430625, 27054636, 27063612, 27093864)
 CANVAS = {'map/canvas.windows': 0x4690, 'map/canvas.window_count': 0x4698, 'map/canvas.window_node': 0x50, 'map/canvas.terrain': 0x8, 'map/canvas.fog': 0x18,
           'map/canvas.scissor_depth': 0x58, 'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
           'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
@@ -70,7 +68,7 @@ def check(ok, text):
 
 def helpers():
     """pdata, root_of, chunks and calls_to of map_control_sigdb_test.py (its module runs on import only with exes)"""
-    src = Path(spec.origin).read_text()
+    src = Path(__file__).with_name('map_control_sigdb_test.py').read_text()
     ns = {'struct': struct}
     for name in ('pdata', 'root_of', 'chunks', 'calls_to'):
         m = re.search(rf'^def {name}\(.*?(?=^def |^exes = )', src, re.S | re.M)
@@ -81,7 +79,7 @@ def helpers():
 parts = {name: doc for name, doc, _ in compose('client')}
 mine = {'map-canvas.json': ('map.canvas', CANVAS, 'native/core/src/services/ui_map_canvas.cpp'),
         'map-pan.json': ('map.pan_bounds', PAN, 'native/core/src/services/ui_map_pan.cpp')}
-caps = __import__('json').loads((ROOT / 'sigdb/capabilities/map.json').read_text())['capabilities']
+caps = json.loads((ROOT / 'sigdb/capabilities/map.json').read_text())['capabilities']
 for fname, (fname_feature, measured, src) in mine.items():
     doc = parts[fname]
     feat = doc['features'][fname_feature]
@@ -100,7 +98,7 @@ for fname, (fname_feature, measured, src) in mine.items():
     row = caps.get(fname_feature, {})
     check(row.get('kind') == 'sigdb-feature' and row.get('sides') == ['client'] and row.get('api'),
           f'{fname_feature} has its capability row (sigdb/capabilities/map.json)')
-canvas_doc, pan_doc = parts['map-canvas.json'], parts['map-pan.json']
+canvas_doc = parts['map-canvas.json']
 
 
 def hits_of(image, pattern, lo=None, hi=None):
