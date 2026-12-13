@@ -155,8 +155,8 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   other column's (the side panel says so while it waits for the key).
 - **Reset** one binding to its default, or all of an owner's (asked first); or **unbind** the chosen column's key
   (**Unbind keyboard key**, **Unbind controller button**).
-- **With a controller**: press **Right** on a row's last cell to reach the side panel's buttons, **Up** and **Down** to
-  move between them, and **Left** to go back to the row.
+- **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel's
+  buttons, **Up** and **Down** to move between them, and **Left** to go back to the row.
 - A controller combination is "hold, then press": **RT + RB** fires when you hold RT and press RB. The side panel says
   which button to hold for the action shown.
 - Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more

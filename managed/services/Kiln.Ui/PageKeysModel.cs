@@ -329,6 +329,11 @@ internal static partial class KeysModel
             ("button", PadWords(new KeyChord(pad.VirtualKey, KeyMods.None))));
     }
 
+    /// <summary>The left stick's tilt as a direction of the page's navigation: 1 right, -1 left, 0 none (within half of full
+    /// tilt, or nearer up or down).</summary>
+    public static int StickTilt(System.Numerics.Vector2 stick) =>
+        Math.Abs(stick.X) < 0.5f || Math.Abs(stick.X) <= Math.Abs(stick.Y) ? 0 : stick.X > 0 ? 1 : -1;
+
     /// <summary>A controller's Right on <paramref name="cell"/> of <paramref name="a"/> goes to the side panel's buttons: the
     /// row's rightmost cell that takes the focus (the Controller column's, or the Keyboard column's when the action has no
     /// controller button to set: the menu's key, a window key, an EMF mod's key). ImGui's own navigation moves right only to

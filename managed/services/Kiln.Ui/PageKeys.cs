@@ -56,6 +56,7 @@ internal sealed class PageKeys : IKilnPage
     // rightmost cell focuses the first button (KeysModel.RightGoesToPanel), Left on a button goes back to the cell.
     private bool _toButtons;           // Right on a rightmost cell this frame: the first button takes the focus
     private bool _onButtons;           // a side-panel button has the focus (the hint bar's Confirm says Choose there)
+    private int _stick, _stickWas;     // the left stick's new tilt this frame (1 right, -1 left: KeysModel.StickTilt), and last frame's
     private string? _captureCell;      // the cell that started the capture (focus goes back to it)
     private int _builtCount = -1;
     private long _builtStamp;
@@ -258,6 +259,7 @@ internal sealed class PageKeys : IKilnPage
         Refresh();
         Tick(ctx);
         var split = SystemSplit.Of(ctx.Content, d.S);
+        _stick = StickPush(ctx.Device == ShellDevice.Gamepad);
         DrawBook(d, split.Book);
         DrawInfo(d, split.Info);
         _toButtons = false;  // a Right the panel did not take (no buttons drawn) is not kept for a later frame
@@ -464,6 +466,20 @@ internal sealed class PageKeys : IKilnPage
             if (st.Connected) held |= st.Buttons;
         }
         return held;
+    }
+
+    // The left stick tilted this frame (1 right, -1 left: KeysModel.StickTilt), once per tilt; 0 while it stays tilted, and
+    // without a controller in use (the keyboard and the mouse never read it). ImGui's navigation moves with the stick as with
+    // the D-pad, so a controller reaches the side panel's buttons, and leaves them, either way.
+    private int StickPush(bool gamepad)
+    {
+        var now = 0;
+        if (gamepad)
+            for (var i = 0; i < PadInput.Controllers && now == 0; i++)
+                if (PadInput.Read(i) is { Connected: true } st) now = KeysModel.StickTilt(st.LeftStick);
+        var push = now != _stickWas ? now : 0;
+        _stickWas = now;
+        return push;
     }
 
     private static string CellKey(string id, KeyDevice device) => "keys:" + id + (device == KeyDevice.Keyboard ? ":k" : ":c");
@@ -693,9 +709,11 @@ internal sealed class PageKeys : IKilnPage
                 UiGameLook.PlaySound(UiSound.Focus);
             }
         }
-        // a controller's Right on the row's rightmost cell goes to the side panel's buttons; claimed every frame the cell has
-        // the focus, so ImGui's navigation never moves on it (a press while listening is the capture's: kept from ImGui)
-        if (item.Focused && !Capture.Armed && KeysModel.RightGoesToPanel(a, device) && d.Ui.KeyPressed(UiKey.GamepadDpadRight, claim: true))
+        // a controller's Right (the D-pad, or the left stick) on the row's rightmost cell goes to the side panel's buttons; the
+        // D-pad's is claimed every frame the cell has the focus, so ImGui's navigation never moves on it (a press while listening
+        // is the capture's: kept from ImGui); the stick cannot be claimed, but ImGui finds nothing level to move to there
+        if (item.Focused && !Capture.Armed && KeysModel.RightGoesToPanel(a, device) &&
+            (d.Ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | _stick > 0))
             _toButtons = true;
         var listening = Capture.Armed && Capture.Id == a.Id && Capture.Device == device;
         // a refused Enter, Space or A reaches ImGui's navigation too, which activates the listening cell: not the player's
@@ -1019,8 +1037,9 @@ internal sealed class PageKeys : IKilnPage
                 b is KeysButton.Reset or KeysButton.Unbind or KeysButton.Keep or KeysButton.ResetGroup)
                 BackToCell(a);
         }
-        // a controller's Left on a button goes back to the row's cell (claimed while a button has the focus)
-        if (_onButtons && listening is null && a is not null && ui.KeyPressed(UiKey.GamepadDpadLeft, claim: true)) BackToCell(a);
+        // a controller's Left (the D-pad: claimed while a button has the focus; or the left stick) on a button goes back to the
+        // row's cell
+        if (_onButtons && listening is null && a is not null && (ui.KeyPressed(UiKey.GamepadDpadLeft, claim: true) | _stick < 0)) BackToCell(a);
     }
 
     // The focus back on the side panel's action's cell: the one it was chosen with (_column, the column its Unbind is for).

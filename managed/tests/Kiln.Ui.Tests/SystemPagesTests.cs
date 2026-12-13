@@ -239,6 +239,15 @@ public sealed class KeysModelTests
         Assert.Null(KeysModel.PadHowTo(KeyChord.None));
     }
 
+    [Theory]
+    [InlineData(1f, 0f, 1)]
+    [InlineData(-0.8f, 0.2f, -1)]
+    [InlineData(0.49f, 0f, 0)]      // under half a tilt
+    [InlineData(0.7f, 0.9f, 0)]     // nearer up
+    [InlineData(0f, -1f, 0)]
+    public void The_left_stick_tilts_left_or_right(float x, float y, int tilt) =>
+        Assert.Equal(tilt, KeysModel.StickTilt(new System.Numerics.Vector2(x, y)));
+
     [Fact]
     public void TheSidePanelsButtonsUnbindTheSelectedColumn()
     {

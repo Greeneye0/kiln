@@ -581,6 +581,86 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
+    // The left stick moves the focus like the D-pad (ImGui's navigation reads both): tilted right on a row's last cell it
+    // reaches the side panel's buttons too, and tilted left on a button it goes back to the cell. Once per tilt.
+    private static float _stickX;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StickState(uint controller, UiNative.PadState* out_)
+    {
+        if (out_->Size < (uint)sizeof(UiNative.PadState)) return 2;
+        *out_ = default;
+        out_->Size = (uint)sizeof(UiNative.PadState);
+        out_->Controller = controller;
+        if (controller == 0)
+        {
+            out_->Connected = 1;
+            out_->LeftX = _stickX;
+        }
+        return 0;
+    }
+
+    [Fact]
+    public void A_controllers_left_stick_reaches_the_side_panels_buttons_and_goes_back()
+    {
+        var b = Register("route.s." + Guid.NewGuid().ToString("N"), "F9", "Stick test", "Stick Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:A"));
+        var page = new PageKeys();
+        var padCell = "##kiln.keys." + b.Id + ".c";
+        var input = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));
+        input->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
+        input->PadStateFn = &StickState;
+        UiNative.SetInputForTests(input);
+        try
+        {
+            page.SearchForTests("Stick Mod");
+            _recording = true;
+            List<string> Frame(float stick, ShellDevice device = ShellDevice.Gamepad)
+            {
+                _stickX = stick;
+                Calls.Clear();
+                DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: device);
+                return [.. Calls];
+            }
+            static string Before(List<string> calls, Func<string, bool> what)
+            {
+                var i = calls.FindIndex(c => what(c));
+                Assert.True(i >= 0, "not drawn");
+                return i > 0 ? calls[i - 1] : "";
+            }
+            static bool FirstButton(string c) => c.StartsWith("button ", StringComparison.Ordinal);
+
+            _focusSelectableId = padCell;
+            Frame(0);
+            Assert.Equal("focus", Before(Frame(1f), FirstButton));     // tilted right: the first button
+            Assert.NotEqual("focus", Before(Frame(1f), FirstButton));  // still tilted: once
+            Frame(0);
+            Assert.NotEqual("focus", Before(Frame(0.3f), FirstButton));  // a nudge is no tilt
+
+            // on a button, tilted left: back to the cell on the next frame
+            _focusSelectableId = null;
+            _focusButton = "kiln.keys.unbind";
+            Frame(0);
+            Frame(-1f);
+            _focusButton = null;
+            Assert.Equal("focus", Before(Frame(-1f), c => c == "cell " + padCell));
+
+            // the keyboard and the mouse never read the stick
+            _focusSelectableId = padCell;
+            Frame(0, ShellDevice.Keyboard);
+            Assert.NotEqual("focus", Before(Frame(1f, ShellDevice.Keyboard), FirstButton));
+        }
+        finally
+        {
+            UiNative.SetInputForTests(null);
+            NativeMemory.Free(input);
+            _stickX = 0;
+            _recording = false;
+            _focusSelectableId = null;
+            _focusButton = null;
+        }
+    }
+
     // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): Pad:RT+RB fires when RB is
     // pressed with RT held, not the other way round, so the side panel says which one to hold.
     [Fact]
