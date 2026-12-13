@@ -460,13 +460,25 @@ class LabBotTests(unittest.TestCase):
 
     def test_offer_replay_reads_the_content_v1_snapshot_message(self):
         from verify_offer_text import receive
+        tag = 1454514655  # FNV-1a of "emf.verb:A"
         link = mock.Mock()
         # ContentSync reserves message 3 for missing items and sends OfferTextSync.Snapshot on 4.
         def take(channel, message, seconds):
             self.assertEqual((channel, message), ("kiln:content", 4))
-            return nt.W().u64(1).u64(2).varu(1).u32(3).string("A").b
+            return nt.W().u64(1).u64(2).varu(1).u32(tag).string("A").b
         link.take.side_effect = take
-        self.assertEqual(receive(link, ["A"]), dict(epoch=1, revision=2, texts={3: "A"}))
+        self.assertEqual(receive(link, ["A"]), dict(epoch=1, revision=2, texts={tag: "A"}))
+
+    def test_offer_replay_rejects_duplicate_ids_and_bad_framing(self):
+        from verify_offer_text import snapshot
+        tag = 1454514655
+        start = nt.W().u64(1).u64(2)
+        good = bytes(start.b) + nt.W().varu(1).u32(tag).string("A").b
+        self.assertEqual(snapshot(good + bytes(3))["texts"], {tag: "A"})
+        duplicate = bytes(start.b) + nt.W().varu(2).u32(tag).string("A").u32(tag).string("A").b
+        for frame in (duplicate, good[:-1] + b"B", bytes(17), good + bytes(4), good + b"\1", good[:-1]):
+            with self.subTest(frame=frame), self.assertRaises(AssertionError):
+                snapshot(frame)
 
     def test_join_offer_text_requires_the_same_ids_as_live_replay(self):
         from verify_offer_text import check_definitions

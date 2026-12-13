@@ -21,8 +21,28 @@ def peer(port, name):
 
 def snapshot(body):
     r = nt.R(body)
-    epoch, revision, count = r.u64(), r.u64(), r.varu()
-    return {"epoch": epoch, "revision": revision, "texts": {r.u32(): r.string() for _ in range(count)}}
+    # Mirror OfferTextSync.Snapshot.Decode. A dict comprehension would hide duplicate IDs.
+    try:
+        epoch, revision, count = r.u64(), r.u64(), r.varu()
+        if not epoch or count > 128:
+            raise AssertionError("invalid offer snapshot header")
+        texts = {}
+        for _ in range(count):
+            key, encoded = r.u32(), r.blob()
+            if not key or key in texts or not 1 <= len(encoded) <= 63 or b"\0" in encoded:
+                raise AssertionError(f"invalid or duplicate offer text ID {key}")
+            tag = 2166136261
+            for byte in b"emf.verb:" + encoded:
+                tag = ((tag ^ byte) * 16777619) & 0xffffffff
+            if key != tag:
+                raise AssertionError(f"offer text does not match ID {key}")
+            texts[key] = encoded.decode()
+        padding = r.rest()
+        if len(padding) > 3 or any(padding):
+            raise AssertionError("invalid offer snapshot padding")
+    except ValueError as exc:
+        raise AssertionError(f"malformed offer snapshot: {exc}") from exc
+    return {"epoch": epoch, "revision": revision, "texts": texts}
 
 
 def receive(link, expected, seconds=15):
