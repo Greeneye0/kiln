@@ -268,7 +268,7 @@ void lifetime_world_stopping(const KilnWorldEvent& event) {
          static_cast<unsigned long long>(s.mismatched), static_cast<unsigned long long>(s.unrecorded),
          static_cast<unsigned long long>(s.invalidations), static_cast<unsigned long long>(s.entries),
          static_cast<unsigned long long>(s.storages), s.last_serial, s.epoch);
-    ledger.storage_stopped(storage_of(event.world));
+    ledger.storage_stopped(storage_of(event.world), true);
 }
 
 }  // namespace kw

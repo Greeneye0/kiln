@@ -75,7 +75,8 @@ public:
     // The lower retirement routine is about to tear down `record` (its id read from it): the incarnation ends.
     void retiring(uintptr_t storage, uint32_t id, uintptr_t record);
     // A world has stopped. Other storages can still be live in a hosting client.
-    void storage_stopped(uintptr_t storage);
+    // A server stop also fences births still in flight, even before the first table allocation.
+    void storage_stopped(uintptr_t storage, bool server = false);
     // Something the ledger cannot account for happened (`why`: a static string): forget every incarnation, epoch + 1.
     void invalidate(const char* why);
     // Stop answering for good (`why`: a static string): lookup() says Inactive from now on.

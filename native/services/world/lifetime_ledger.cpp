@@ -173,16 +173,20 @@ void Ledger::forget_all() {
         if (t.storage.load(std::memory_order_relaxed)) forget(t);
 }
 
-void Ledger::storage_stopped(uintptr_t storage) {
+void Ledger::storage_stopped(uintptr_t storage, bool server) {
     if (!storage) return;
     lock();
-    if (Table* t = table_for(storage, false)) {
+    Table* t = table_for(storage, false);
+    if (t || server) {
         write_begin();
-        forget(*t);
-        if (!stats_.storages) {
-            ++stats_.invalidations;
+        if (t) forget(*t);
+        // Only server births use expected_epoch. A client stop must not discard
+        // a server birth, nor may a surviving table admit a late server return.
+        if (server || !stats_.storages) {
+            if (!stats_.storages) ++stats_.invalidations;
             stats_.epoch = epoch_.fetch_add(1, std::memory_order_acq_rel) + 1;
-            reason_.store("the last tracked world stopped", std::memory_order_release);
+            if (active()) reason_.store(server ? "the server world stopped" : "the last tracked world stopped",
+                                        std::memory_order_release);
         }
         write_end();
     }

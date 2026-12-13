@@ -181,7 +181,9 @@ int main(int argc, char**) {
     const auto stop = [](uint32_t kind, uintptr_t world) {
         kw::lifetime_world_stopping({sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, kind, 1, world});
     };
+    const auto server_epoch = ledger.epoch();
     stop(KILN_WORLD_SERVER, kw::g_world.load());
+    ledger.inserted(storage, id, 1, true, server_epoch);
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     assert(ledger.lookup(client_storage, id, 2, &serial) == kw::lifetime::Answer::Enrolled && serial == client_serial);
     ledger.inserted(storage, id, 1, true);
@@ -212,6 +214,12 @@ int main(int argc, char**) {
     assert(kw::lifetime::ledger().epoch() == before && kw::t_same(id, first));
     stop(KILN_WORLD_SERVER, kw::g_world.load());
     ledger.inserted(storage, id, 1, true, before);  // late return from before STOPPING
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
+    // A stop before the first completed birth has no allocated table to forget.
+    const auto empty_epoch = ledger.epoch();
+    stop(KILN_WORLD_SERVER, kw::g_world.load());
+    ledger.inserted(storage, id, 1, true, empty_epoch);
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     kw::g_world = 0;
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
     assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
@@ -306,6 +314,9 @@ int main(int argc, char**) {
     assert(kw::lifetime::ledger().epoch() != epoch);
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     assert(kw::lifetime_current(child, &child_serial) == KILN_ERR_NOT_FOUND);
+    // Reject a map below its offset before trying to read a wrapped storage address.
+    assert(gf::world::entityMapEmplace::invoke_for_test(reinterpret_cast<void*>(63), &entry, &id).ok());
+    assert(kw::depth == 0 && !ledger.stats().entries);
     fault_retire = true;
     assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
     assert(kw::lifetime_refusal());

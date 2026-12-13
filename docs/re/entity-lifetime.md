@@ -65,7 +65,8 @@ emplace, so the ledger keys on the emplace's ID argument, not on the record.
   record gets none.
 - Before every retirement, the ID's incarnation ends (the record pointer is compared and counted).
 - An unreadable server record or result, or storage overflow, invalidates all incarnations. A world stop
-  forgets only that storage and advances the epoch when the last table closes. The serials end at 0xFFFFFFF0: the ledger then stops answering.
+  forgets only that storage. Every server stop advances the epoch, even before the first birth completes, so
+  a late return cannot enter a new world at the same address. The ledger stops answering at serial 0xFFFFFFF0.
 - Entities that existed before the hooks were installed have no incarnation (late enrollment): they refuse every
   identity-bound write. kiln.world installs the hooks in `kiln_plugin_main`, before the server world exists.
 - Readers take no lock and never wait (a sequence counter; up to 1,024 retries, each odd count followed by a pause
@@ -90,5 +91,5 @@ them in kiln.tasks `AFTER_STEP` bodies, as the API documents.
 - The entity reads also compare the record pointer the ledger saw with the mapped record. An insertion the ledger did not
   observe is caught unless the pool hands the same record address back to the same ID (LIFO reuse); the census above is
   the argument that no such insertion exists on this build.
-- Only the server world's storage is covered by the consumers (`storage_of(server world)`); other storages are tracked
-  but never asked.
+- The hooks use the storage kind to ignore client and prediction records. Consumers look up incarnations
+  only in the server world's storage (`storage_of(server world)`).
