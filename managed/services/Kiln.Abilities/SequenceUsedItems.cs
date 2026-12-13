@@ -59,6 +59,9 @@ public enum SequencePlayResult
     Busy = 10,
     /// <summary>This process has no server world (a joined client).</summary>
     ServerOnly = 11,
+    /// <summary>A <see cref="SequenceCostEvent"/> handler refused the cost: nothing played, nothing changed (an attack is
+    /// skipped).</summary>
+    CostRefused = 12,
 }
 
 public static unsafe partial class Abilities
@@ -67,7 +70,8 @@ public static unsafe partial class Abilities
     /// happened. With <see cref="SequenceOptions.UsedItem"/> (and <see cref="SequenceOptions.Ammunition"/>) a sequence whose
     /// events consume an item plays on any actor with an inventory (a villager's bow shot), the items checked against the
     /// game's data and the actor's own inventory at the call; without one such a sequence is <see cref="SequencePlayResult.Refused"/>
-    /// as before.
+    /// as before. On an actor that is not a player, <see cref="SequenceCostEvent"/>'s handlers pay its cost from a source they
+    /// choose, change the items, or refuse it (<see cref="SequencePlayResult.CostRefused"/>) first.
     /// Server for used items; tick thread, between steps (not in a native handler or attachment). Since 0.2.0-dev.33.</summary>
     /// <exception cref="ArgumentNullException">No options.</exception>
     /// <exception cref="ArgumentException"><see cref="SequenceOptions.Ammunition"/> without a used item, or an item with no
@@ -86,7 +90,19 @@ public static unsafe partial class Abilities
         var t = AbilitiesNative.Require("Abilities.TryPlaySequence");
         if (t->Header.Size < (uint)sizeof(AbilitiesNative.Table))
             throw new KilnUnavailableException(AbilitiesCaps.Service, "PlaySequence needs a newer kiln.abilities");
-        if (Refusal(sequence, SequenceGuard.ConsumingEvent(sequence), options, ItemFacts) is { } refused)
+        var consuming = SequenceGuard.ConsumingEvent(sequence);
+        if (AfterCost(actor, sequence, consuming is not null, options, SequenceCost.IsPlayer, SequenceCost.Pays) is not { } paid)
+            return SequencePlayResult.CostRefused;  // a SequenceCostEvent handler refused: nothing played, nothing changed
+        if (!ReferenceEquals(paid, options))
+        {
+            if (ItemsMalformed(paid) is { } bad)
+            {
+                ModLog.Error($"PlaySequence: sequence {sequence} not played: a SequenceCostEvent handler left options that {bad}");
+                return SequencePlayResult.Refused;
+            }
+            options = paid;
+        }
+        if (Refusal(sequence, consuming, options, ItemFacts) is { } refused)
         {
             ModLog.Error(refused);
             return SequencePlayResult.Refused;
@@ -130,11 +146,17 @@ public static unsafe partial class Abilities
 
     private static void CheckItems(SequenceOptions o)
     {
-        if (o.Ammunition is not null && o.UsedItem is null)
-            throw new ArgumentException("SequenceOptions.Ammunition needs a UsedItem (the weapon it is shot with)", nameof(o));
+        if (ItemsMalformed(o) is { } bad) throw new ArgumentException($"SequenceOptions {bad}", "options");
+    }
+
+    /// <summary>What is wrong with the options' items as given (not against any data), or null.</summary>
+    internal static string? ItemsMalformed(SequenceOptions o)
+    {
+        if (o.Ammunition is not null && o.UsedItem is null) return "give Ammunition without a UsedItem (the weapon it is shot with)";
         foreach (var item in new[] { o.UsedItem, o.Ammunition })
             if (item is not null && (item.Slot.IsNone || item.Item.IsNone))
-                throw new ArgumentException("a SequenceItem names a slot and the item in it", nameof(o));
+                return "have a SequenceItem without a slot or an item";
+        return null;
     }
 
     /// <summary>An item's category and ammunition type as the game's data has them now (null when kiln.gamedata cannot

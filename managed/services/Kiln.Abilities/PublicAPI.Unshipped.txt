@@ -35,3 +35,13 @@ static Kiln.Abilities.TryPlaySequence(Kiln.EntityId actor, System.Guid sequence,
 static Kiln.SequenceItem.From(Kiln.InventorySlot! slot) -> Kiln.SequenceItem!
 static Kiln.SequenceItem.operator !=(Kiln.SequenceItem? left, Kiln.SequenceItem? right) -> bool
 static Kiln.SequenceItem.operator ==(Kiln.SequenceItem? left, Kiln.SequenceItem? right) -> bool
+Kiln.SequenceCostEvent
+Kiln.SequenceCostEvent.Actor.get -> Kiln.EntityId
+Kiln.SequenceCostEvent.Consumes.get -> bool
+Kiln.SequenceCostEvent.DisplayName.get -> string!
+Kiln.SequenceCostEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SequenceCostEvent.Options.get -> Kiln.SequenceOptions!
+Kiln.SequenceCostEvent.Options.set -> void
+Kiln.SequenceCostEvent.PaysUsageCost.get -> bool
+Kiln.SequenceCostEvent.Sequence.get -> System.Guid
+Kiln.SequencePlayResult.CostRefused = 12 -> Kiln.SequencePlayResult
