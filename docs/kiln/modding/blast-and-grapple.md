@@ -53,8 +53,8 @@ kiln.Explosions.GuardCarrier = false;  // as a game build without the carrier's 
 ## Which actors can my Grounding Hook pull?
 
 `GrappleTargets.Subscribe` gives your mod a say in the game's own check: may this player's hook take this pull target?
-Answer `Accept`, `Reject` or `Original` (the game's answer stands). Everything after the check stays the game's: range,
-line of sight, and how the prompt and the pull work.
+Answer `Accept` or `Reject` to change that check. Return `Original` to leave the previous answer in place.
+The game still handles range, line of sight, the prompt and the pull.
 
 ```csharp
 using Kiln;
@@ -76,16 +76,16 @@ public sealed class HookRules : Mod
 }
 ```
 
-A rule that only watches keeps the game's answer:
+Here is a no-op rule you can use to check registration. Keep its handle for as long as you want to observe candidates.
 
 ```csharp
-GrappleTargets.Subscribe("count", "1", GrappleFacts.None, c => GrappleDecision.Original);
+if (!GrappleTargets.Available) return;
+using var watch = GrappleTargets.Subscribe("count", "1", GrappleFacts.None, _ => GrappleDecision.Original);
 ```
 
 - **Both sides need your mod.** The server asks your rule for a player only when that player's client runs the same mod
   with the same `id`, `revision` and facts; a joined client predicts with it after the server acknowledges a match.
-  A player without your mod keeps the game’s answer for this rule. A host's own player is always
-  asked.
+  A player without your mod keeps the game’s answer for this rule. A host’s own player is always asked.
 - **Keep the callback tiny.** It runs on the game's worker threads, maybe several at once: read only the candidate (no
   world reads, no waiting). An exception keeps the game's answer and is logged once.
 - **Several mods** run in the server’s order on both sides. The last explicit `Accept` or `Reject` wins.
