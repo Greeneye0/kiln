@@ -2795,8 +2795,8 @@
         "native/services/ui/dualsense.h:107-121",
         "native/services/ui/dualsense.h:238-279",
         "native/services/ui/dualsense.h:282-299",
-        "native/services/ui/dualsense.cpp:419-434",
-        "native/services/ui/dualsense.cpp:435-471",
+        "native/services/ui/dualsense.cpp:426-441",
+        "native/services/ui/dualsense.cpp:442-478",
         "managed/services/Kiln.Ui/PadTouch.cs:319-357"
       ],
       "confidence": "checked",
