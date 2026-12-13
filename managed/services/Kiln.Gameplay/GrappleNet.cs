@@ -52,7 +52,6 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
 internal sealed class GrappleHandshake
 {
     public const int Format = 1;
-    public const int MaxRegs = 256;
 
     private readonly Dictionary<uint, (long Session, long Seq, GrappleReg[] Regs)> _byPeer = new();
     private (long Session, long Seq, GrappleReg[] Regs)? _server;
@@ -98,9 +97,16 @@ internal sealed class GrappleHandshake
         return new GrapplePeers(byPlayer, peers.Count, _server?.Regs);
     }
 
-    private static bool Valid(GrappleHello? hello) =>
-        hello is { Format: Format, Regs: { Length: <= MaxRegs } regs }
-        && Array.TrueForAll(regs, r => r is { Key.Length: > 0 and <= 200, Revision.Length: > 0 and <= 64 });
+    private static bool Valid(GrappleHello? hello)
+    {
+        if (hello is not { Format: Format, Session: > 0, Seq: >= 0, Regs: { } regs }) return false;
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var r in regs)
+            if (r is not { Key.Length: > 0, Revision.Length: > 0 and <= 64 } || !keys.Add(r.Key)
+                || ((r.Requires | r.Supplied) & ~(int)GrappleTargets.AllFacts) != 0)
+                return false;
+        return true;
+    }
 }
 
 /// <summary>The handshake on the network (Kiln.Gameplay's start). Sends on the service tick (the server's tick thread)
@@ -121,7 +127,7 @@ internal static class GrappleNet
         if (_channel is not null || !Network.Available) return;
         try
         {
-            _channel = Network.Channel(ChannelName, "1", required: false, maxMessageBytes: 64 * 1024)
+            _channel = Network.Channel(ChannelName, "1", required: false)
                 .RegisterJson<GrappleHello>(OnHello, NetDirection.Both);
             _channel.Ready += OnReady;
             Network.Disconnected += _ =>

@@ -397,6 +397,14 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
     }
 
+    [Fact]
+    public void DuplicateKeysAndUnknownFactBitsCannotEstablishReadiness()
+    {
+        var hs = new GrappleHandshake();
+        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, [Reg("a/x"), Reg("a/x", "2")])));
+        Assert.False(hs.FromServer(new GrappleHello(1, 1, 1, [Reg("a/x", supplied: (GrappleFacts)255)])));
+    }
+
     // ---- the handshake ----
 
     [Fact]
@@ -460,6 +468,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, Enumerable.Repeat(Reg("a/x"), 257).ToArray())));
         Assert.False(hs.FromServer(new GrappleHello(1, 1, 1, [null!])));
         Assert.Empty(hs.Snapshot([(5u, 1u)]).ByPlayer);
+        Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, Enumerable.Range(0, 257).Select(i => Reg($"a/{i}")).ToArray())));
     }
 
     [Fact]
