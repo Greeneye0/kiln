@@ -22,7 +22,7 @@ void check(bool value, const char* message) {
 struct FakeGame final : Game {
     uint64_t session = 10;
     bool on = true, owner = true;
-    bool allow_exit = true, guard_valid = true;
+    bool allow_exit = true, guard_valid = true, inside_system = false;
     Key qualified_rider{};
     uint32_t bot_id = 1;
     bool rider_ready(Key key, LabRider& binding, bool worker) override {
@@ -75,6 +75,7 @@ struct FakeGame final : Game {
         [](KilnHandle) { return current->guard_valid; },
         [](KilnHandle, const Request*) { return current->guard_valid; },
         [](KilnHandle, uint32_t reason) -> KilnResult {
+            if (current->inside_system) return KILN_ERR_WRONG_THREAD;
             ++current->preparing;
             current->final_reason = reason;
             return current->allow_exit ? KILN_OK : KILN_ERR_UNAVAILABLE;
@@ -310,6 +311,18 @@ void guarded_losses() {
     const auto rider = f.game.spawn(16, true);
     const auto parent = f.game.spawn(15, true);
     auto handle = f.attach(parent, rider);
+    f.game.inside_system = true;
+    check(f.service.force_end(12, handle).state == KILN_ATTACH_ENDING,
+          "a force request in a system callback immediately ends carry authority");
+    f.game.inside_system = false;
+    auto removal = f.step();
+    check(f.game.preparing == 1 && f.game.final_reason == KILN_ATTACH_FORCED && removal.size() == 1,
+          "the next Pre prepares recovery before scheduling the forced removal");
+    f.apply(removal);
+    f.step();
+    check(f.game.completed == 1 && f.game.preparing == 1, "the deferred handoff runs once");
+
+    handle = f.attach(parent, rider);
     f.game.entities[parent.entity].first.player_session++;
     f.apply(f.step());
     check(f.game.final_reason == KILN_ATTACH_PARENT_GONE, "parent disconnect must keep the living rider in recovery");
