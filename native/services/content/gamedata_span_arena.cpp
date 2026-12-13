@@ -230,20 +230,19 @@ uintptr_t KILN_CALL on_destroy_storage(KilnCallFrame* frame, void*) {
 
 bool prepare_when_active(uintptr_t holder, uintptr_t data, std::string* err) {
     Manager* mgr = state().manager;
-    if (!mgr) return true;
+    if (!mgr) {
+        if (err) *err = "the template span manager is unavailable";
+        return false;
+    }
     const EnsureOutcome o = mgr->ensure_room(holder, data);
     if (o.result == EnsureResult::OkFast || o.result == EnsureResult::OkSwitched || o.result == EnsureResult::NoOp) {
         if (o.result == EnsureResult::OkSwitched) log_outcome_once(o);
         return true;
     }
     log_outcome_once(o);
-    uint64_t used = 0, cap = 0, needed = 0;
-    if (mgr->has_headroom(holder, data, &used, &cap, &needed)) return true;
-    if (err) {
-        *err = "the world's template span arena is full (" + std::to_string(used) + " of " + std::to_string(cap) +
-               ", needs up to " + std::to_string(needed) +
-               (o.detail.empty() ? ")" : "; " + o.detail + ")");
-    }
+    // A failed read or incomplete switch cannot be cleared by a second, weaker count-only check.
+    if (err) *err = "cannot reserve template spans (" + std::to_string(o.prior_used) + " of " +
+                    std::to_string(o.prior_cap) + "): " + o.detail;
     return false;
 }
 
@@ -254,9 +253,13 @@ bool prepare_when_readonly(uintptr_t holder, uintptr_t data, std::string* err) {
     const MemoryOps mem = default_memory_ops();
     uintptr_t storage = 0;
     uint32_t comp_count = 0;
-    if (!mem.read(holder, &storage, sizeof storage, mem.user) || !storage ||
+    const auto unreadable = [err] {
+        if (err) *err = "cannot verify the world's template span arena";
+        return false;
+    };
+    if (!holder || !data || !mem.read(holder, &storage, sizeof storage, mem.user) || !storage ||
         !mem.read(data + static_cast<uintptr_t>(l.tmplres_comp_count), &comp_count, sizeof comp_count, mem.user))
-        return true;
+        return unreadable();
     const uint64_t needed = static_cast<uint64_t>(comp_count) * 2ull;
     if (needed == 0) return true;
     const uintptr_t arena = storage + static_cast<uintptr_t>(l.span_arena);
@@ -264,8 +267,10 @@ bool prepare_when_readonly(uintptr_t holder, uintptr_t data, std::string* err) {
     if (!mem.read(arena + static_cast<uintptr_t>(l.sarr_count), &count, sizeof count, mem.user) ||
         !mem.read(arena + static_cast<uintptr_t>(l.sarr_cap), &cap, sizeof cap, mem.user) ||
         !mem.read(arena + static_cast<uintptr_t>(l.sarr_alloc), &alloc, sizeof alloc, mem.user))
-        return true;
+        return unreadable();
     if (alloc != 0) return true;
+    uintptr_t buffer = 0;
+    if (!mem.read(arena, &buffer, sizeof buffer, mem.user) || !buffer) return unreadable();
     if (count <= cap && cap - count >= needed) return true;
     if (err) {
         *err = "the world's template span arena is full (" + std::to_string(count) + " of " + std::to_string(cap) +

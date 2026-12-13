@@ -300,12 +300,12 @@ class Manager {
             out.result = EnsureResult::NoOp;
             return out;
         }
-        if (hdr.cap <= inline_cap && hdr.count <= hdr.cap && hdr.cap - hdr.count >= needed) {
+        if (hdr.data && hdr.cap <= inline_cap && hdr.count <= hdr.cap && hdr.cap - hdr.count >= needed) {
             alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
             out.result = EnsureResult::OkFast;
             return out;
         }
-        if (!owns_current_buffer_locked(storage, inline_ptr, inline_cap, hdr)) {
+        if (!hdr.data || !hdr.grow || hdr.count > hdr.cap || !owns_current_buffer_locked(storage, inline_ptr, inline_cap, hdr)) {
             alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
             foreign_skips_.fetch_add(1, std::memory_order_relaxed);
             out.detail = "template span arena buffer changed before slab switch";
@@ -385,27 +385,6 @@ class Manager {
         }
         for (const Slab& s : to_free) alloc_.free(s.ptr, s.bytes, s.align, alloc_.user);
         return to_free.size();
-    }
-
-    // Read-only headroom check (used as a safe refusal path for runtime clones when overflow is inactive).
-    bool has_headroom(uintptr_t holder, uintptr_t data, uint64_t* used_out = nullptr, uint64_t* cap_out = nullptr,
-                      uint64_t* needed_out = nullptr) const {
-        if (!layout_.valid() || !holder || !data) return true;
-        uintptr_t storage = 0;
-        uint32_t comp_count = 0;
-        if (!mem_.read(holder, &storage, sizeof storage, mem_.user) || !storage ||
-            !mem_.read(data + static_cast<uintptr_t>(layout_.tmplres_comp_count), &comp_count, sizeof comp_count, mem_.user))
-            return true;
-        const uint64_t needed = static_cast<uint64_t>(comp_count) * 2ull;
-        if (needed_out) *needed_out = needed;
-        if (needed == 0) return true;
-        const uintptr_t arena = storage + static_cast<uintptr_t>(layout_.span_arena);
-        ArenaHeader hdr{};
-        if (!mem_.read(arena, &hdr, sizeof hdr, mem_.user)) return true;
-        if (used_out) *used_out = hdr.count;
-        if (cap_out) *cap_out = hdr.cap;
-        if (hdr.alloc != 0) return true;
-        return hdr.count <= hdr.cap && (hdr.cap - hdr.count) >= needed;
     }
 
     Stats stats() const {

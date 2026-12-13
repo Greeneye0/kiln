@@ -769,6 +769,9 @@ void run() {
         r.comp_count = 2;  // needed 4 <= 5 free
         assert(kc::gd::span_arena::prepare_for_runtime_clone(reinterpret_cast<uintptr_t>(&sp),
                                                              reinterpret_cast<uintptr_t>(&r), &err));
+        sp = 0;
+        assert(!kc::gd::span_arena::prepare_for_runtime_clone(reinterpret_cast<uintptr_t>(&sp),
+                                                              reinterpret_cast<uintptr_t>(&r), &err));
     }
     held.clear();
 
@@ -839,6 +842,10 @@ void run() {
         std::vector<FakeTemplateInfo> infos;
         FakeTemplateResource res{};
         res.comp_count = 15;
+        std::string err;
+        w.arena()->data = nullptr;
+        assert(!kc::gd::span_arena::prepare_for_runtime_clone(holder, reinterpret_cast<uintptr_t>(&res), &err));
+        w.reset_ctor();
         for (uint32_t i = 0; i < 40; ++i) {
             KilnCallFrame frame{};
             frame.gpr[0] = holder;
@@ -850,7 +857,6 @@ void run() {
         assert(kc::gd::span_arena::state().manager->stats().live_slabs >= 3);
 
         // Runtime clone path through prepare_for_runtime_clone also works seamlessly
-        std::string err;
         assert(kc::gd::span_arena::prepare_for_runtime_clone(holder, reinterpret_cast<uintptr_t>(&res), &err));
 
         // Trigger DestroyTemplateStorage typed hook
