@@ -9,9 +9,11 @@
 namespace fixture {
 std::map<uint32_t,std::map<uint32_t,uint32_t>> inventory;
 bool server_storage = true, fail_take = false;
-// GitHub #148: kiln.items' access_from_tx needs every accessor of the transaction, Fuel among them; the blueprint program's
-// transaction has no Fuel accessor (its setup leaves +0x70 zero, InventoryTxInit copies that to tx+0x38), so it fails
-// there and only access_from_tx_reads (InventorySetup and Inventory) accepts it
+// GitHub #148: the blueprint program's transaction has no Fuel accessor (its setup leaves +0x70 zero, InventoryTxInit
+// copies that to tx+0x38). Up to 32.38 kiln.items' access_from_tx needed every accessor, Fuel among them, so it failed
+// there and only access_from_tx_reads (InventorySetup and Inventory) accepted it. Since KR-3B7E access_from_tx accepts a
+// transaction without Fuel too (engine.h tx_accessor_optional); this stub still refuses one, so the cases below prove which
+// of the two a payment path calls (a placement, a respec: the reads)
 bool tx_fuel = true;
 uint8_t stock_error = 0x1f;
 std::vector<uint32_t> paid;

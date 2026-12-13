@@ -152,6 +152,13 @@ enum Acc : int { A_FUEL, A_INVENTORY, A_EMPTY, A_SETUP, A_ITEMSTATE, A_OWNER, A_
 extern const char* const kAccNames[A_COUNT];
 extern const uint32_t kAccHashes[A_COUNT];
 
+// The one accessor a transaction the game built may lack: Fuel. The game's own quick stack and move all transactions
+// carry none (the player's transfer, move all and the Quick Stack Station's deposit: their setup's +0x70 is 0, which
+// InventoryTxInit copies to tx[7]; docs/re/items.md section 13), nor do the blueprint program's and the respec payer's
+// (GitHub #148, #150). Nothing kiln.items does with a game's transaction reads Fuel; an Access read from one has
+// acc[A_FUEL] 0 when the transaction has none, so test it before any use.
+constexpr bool tx_accessor_optional(int i) { return i == A_FUEL; }
+
 // What one program update hands the transaction code.
 struct Access {
     void* ctx = nullptr;      // ProgramContext*
@@ -333,8 +340,11 @@ uint32_t move_stack_in(const Access& a, void* tx, KilnEntity from, uint64_t slot
 uint32_t read_slots(const Access& a, KilnEntity e, KilnItemsSlot* out, uint32_t capacity);
 
 // Builds the program-style Access from a transaction the game built (the quick-stack / move-all hooks run inside the
-// game's own): the accessors are words of the transaction (docs/re/items.md section 3). Checks them once against the
-// world's component map; false when they do not hold (the hooks then do nothing but pass through).
+// game's own): the accessors are words of the transaction (docs/re/items.md section 3). Checks them against the world's
+// component map on every call, so the answer never depends on which transaction came first: every accessor must be
+// there and be the world's component type, except Fuel (tx_accessor_optional), which may be absent (acc[A_FUEL] is then
+// 0) but is refused when it is there and not the world's Fuel. False when they do not hold (the hooks then do nothing but
+// pass through).
 bool access_from_tx(void* tx, Access* a);
 // The same with why it did not hold (xfer_logic.h TxCheck): another world's transaction (a hosting client's prediction
 // or client world runs the player's transfer too) is no broken layout (EMBER #1).

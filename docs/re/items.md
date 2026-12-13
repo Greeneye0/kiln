@@ -434,7 +434,7 @@ point: shroudlink's hook table (MIT, `native/plugins/shroudlink/upstream/server/
 |---|---|---|
 | `items/SlotTransfer` (EMF moveStack, shroudlink `transfer`) | `0x1b4550` | `Result12* (out, tx, u64 dst, u64 src, i32 mode)`: slot ids are `entity | index << 32`; mode 0 whole stack, 1 half, 2 one item; `out.value` = items moved. Same slot: ok, 0. Calls takeFromSlot `0x1b9620` / takeItems `0x1b9460` / putItems `0x1b7100`, queues ops in the tx's remap array (`tx+0x6918`) |
 | `items/QuickStack` (shroudlink `quick_stack`) | `0x1b3830` | `Result12* (out, tx, u32 to, u32 from, feedback*)`: calls the slot transfer once per stack. `feedback` is optional: when not null, `0x1b7d80(feedback, ItemInfo)` records each item (the "stored" list); kiln.items passes null |
-| `items/AreaDeposit` (shroudlink `area_deposit`) | `0x1b2a70` | the Quick Stack Station's deposit; calls quick stack from `0x1b305f`, once per chest. Called from `0x88ea1`. Checked, not hooked |
+| `items/AreaDeposit` (shroudlink `area_deposit`) | `0x1b2a70` | the Quick Stack Station's deposit; calls quick stack from `0x1b305f`, once per chest, with the transaction its caller hands it (kept in r15). Called from `0x88ea1` only, in the station's program (`0x88a50`), which builds that transaction itself (below: no Fuel accessor). Checked, not hooked |
 | `items/MoveAll` (shroudlink `move_all`) | `0x1b3fb0` | `Result12* (out, tx, u32 from, u32 to, u32 mode, u8 flag)`. `flag` 0 leaves the source player's two action-bar pages (`SlotSelection+0xa0/+0xa4`) alone, 1 moves them too. Its `out.value` is **not** an item count (a move of 275 items returned 0), so kiln.items counts from the inventories |
 
 Callers. A client's `inventoryTransferAction` (32 bytes: version, source and target entity, source and target slot, `type`
@@ -449,7 +449,24 @@ callers: `0x1b5457`, `0x1b548a` (in `0x1b4e70`, EMF's equipItem) and `0x1b9e21`;
 **The transaction words** the hooks read (the game's own tx, as section 3 lists): `tx[0]` ProgramContext (`*tx[0]` the job,
 `JobStorage(job)` the entity storage), `tx[1]` item registry, `tx[3]` InventorySetup accessor, `tx[4]` Inventory, `tx[5]`
 ItemState, `tx[7]` Fuel, `tx[0x12]` OwnerRelationship, `tx[0x14]` InventoryEmptyState, `tx[0x1D]` SlotSelection. kiln.items checks every accessor's type
-index against the world's component map before it trusts them (once per registry), and passes straight through if one differs.
+index against the world's component map before it trusts them, on every transaction, and passes straight through if one differs.
+
+**The game's own transfers have no Fuel accessor (KR-3B7E) [dis].** Every quick stack and move all the game builds itself
+leaves its setup's `+0x70` zero, so `tx[7]` (`InventoryTxInit`: `mov rax,[rdx+0x70]; mov [rcx+0x38],rax`) is null:
+- the Quick Stack Station: its program (S `0x89940` on 27235125, C `0x279070` on 27234833; S `0x88a50` here) zeroes r13 at
+  its top (S `0x899b6`), never writes it again before the deposit, stores it to the setup's `+0x70` (`mov [rbp+0x60],r13`
+  with the setup at `rbp-0x10`, S `0x89c10`), runs `InventoryTxInit` (S `0x89d5f`) and hands that transaction to
+  `items/AreaDeposit` (S `0x89d90`), which passes it to quick stack as is;
+- the player's transfer handler (`inventory_actions`, S `0x1a1a70` on 27235125): the quick stack branch stores a zeroed r14
+  to `+0x70` (setup `rsp+0x50`, frame `rbp = rsp+0x100`: `mov [rbp-0x40],r14`, S `0x1a1d53`), the move all branch likewise
+  (S `0x1a2149`); on 26430253 / 26430625 the move all branch zeroes the whole setup through a constructor (S `0x6ec70`) and
+  never sets `+0x70`.
+The same holds on every build copy since 26430253 / 26430625 (`native/services/items/tests/transfer_fuel_sigdb_test.py`). The
+equip handler's transaction has none either (section 16), and equip calls move all (`0x1b5457`, `0x1b548a`). Up to 0.2.0-dev.32.38
+`access_from_tx` needed all seven words on the first transaction it saw per registry and then skipped the check: a game
+transfer first turned the hooks off ("its Fuel accessor word is null"; seen with a Quick Stack Station right after a world
+loaded, client 27234833), one after a kiln.items move or a craft payment passed unchecked. Since then Fuel is optional
+(checked when present) and every transaction is checked.
 
 **A piece of gear moves with its item entity.** The slot transfer moves the stack record `{item, count, pide}` to the other
 slot and the commit rewrites the pide's `ItemState.containedInSlotId` and `OwnerRelationship`; the pide is not destroyed.

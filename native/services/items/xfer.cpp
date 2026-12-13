@@ -18,6 +18,11 @@
 // world's passes straight through, and the hooks stay on. Only a server-world transaction whose layout does not check out
 // turns them off (until a restart), lowers Items.Transfers.Available and names the check.
 //
+// Fuel (KR-3B7E): the game's own quick stack and move all transactions have no Fuel accessor (a player's, and a Quick
+// Stack Station's deposit; docs/re/items.md section 13), so access_from_tx takes one without it, on every call. Nothing
+// here reads Fuel: the hooks read pages, setups, slot selections and item states, and a handler's move runs the game's
+// slot transfer on the game's own transaction.
+//
 // The sort (EMBER #1): the game's sort of an inventory (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM
 // rules in their slots, through three mid hooks in its handler installed with the transfer hooks (sort_* below).
 #include <windows.h>

@@ -434,6 +434,22 @@ transaction, in the step it runs, so nothing changes between the check and the m
   the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
   exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
 
+**Transfers without a Fuel accessor** (after 0.2.0-dev.32.38, KR-3B7E). The game builds its own quick stack and move all
+transactions without a Fuel accessor: a player's transfer and move all and a Quick Stack Station's deposit leave their
+setup's `+0x70` zero, which `InventoryTxInit` copies to `tx[7]` (docs/re/items.md section 13; pinned on every build copy by
+`native/services/items/tests/transfer_fuel_sigdb_test.py`). Up to 0.2.0-dev.32.38 `access_from_tx` needed all seven accessor
+words on the first transaction it saw for a world and then cached that world's registry, skipping the check for every later
+transaction. So the first transfer after a world loaded decided: a station deposit (or a player's own transfer) logged
+"its Fuel accessor word is null" and turned the hooks off until a restart, while after a kiln.items move or a craft payment
+had checked out every later transaction passed unchecked. Now every transaction is checked: the six accessors the transfer
+path reads (InventorySetup, Inventory, InventoryEmptyState, ItemState, OwnerRelationship, SlotSelection) must be there and be
+the world's component types; Fuel may be absent (`Access::acc[A_FUEL]` is then 0, engine.h `tx_accessor_optional`), and a
+Fuel accessor that is there and not the world's Fuel is still refused. Nothing that runs on a game transaction reads Fuel
+(the hooks read pages, setups, slot selections and item states; a handler's `move` runs the game's slot transfer on the
+game's own transaction), and the readers that take an accessor (`other`, `other_sized`, `fuel_one`) refuse a null one.
+Tests: `move_test.cpp` mode `station-fuel` (a transaction without Fuel first, then one with it, then without again, move all,
+a handler's own move, no read through a missing accessor, a wrong accessor refused in any order).
+
 **Transfer rules in a world a player hosts, and in the game's sort** (0.2.0-dev.32.1, EMBER #1, thanks JaceTheGrayOne).
 - A hosting client runs a player's quick stack and move all twice in one process: in its server world, the real one, and as
   its own prediction (`inventory_actions` is a predicted program, docs/re/player-state.md). Up to 0.2.0-dev.32 the hooks took

@@ -164,8 +164,16 @@ void reset_world() {
 }
 
 // ---------------------------------------------------------------------------------------------- fake game code ----
+// Reads through a null accessor word (the game would fault on it) and of the Fuel component (a quick stack or move all
+// never needs a container's water): the station-fuel mode checks neither happens on a transaction without Fuel.
+int g_null_accessor_reads = 0, g_fuel_reads = 0;
 PtrSize* __fastcall fake_read_other(PtrSize* out, void*, uint64_t accessor, uint32_t entity) {
+    if (!accessor) {
+        ++g_null_accessor_reads;
+        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);  // what the game's read does with it
+    }
     const uint16_t type = *reinterpret_cast<const uint16_t*>(accessor);
+    if (type == T_FUEL) ++g_fuel_reads;
     if (type == T_GEM) {
         g_trace += 's';
         if (g_fault_gem_once) {
@@ -608,7 +616,8 @@ void engine_tests() {
     FakeTx broken;
     broken.words[4] = &g_type[T_FUEL];  // the Inventory accessor of another type
     Access b;
-    check(!access_from_tx(&broken, &b) || g_tx_registry.load() != nullptr, "(a transaction whose accessors do not match is refused once checked)");
+    // up to 32.38 this passed: the first transaction that checked out cached the registry and later ones skipped the check
+    check(!access_from_tx(&broken, &b), "a transaction whose Inventory accessor is another component's type is refused, after one checked out");
     // read_pages / guards
     put(A, 0, WOOD, 9);
     put(A, 3, IRON, 5);
@@ -889,7 +898,6 @@ void hook_tests() {
     uint64_t late = 0;
     KilnItemsTransferRule kr2{sizeof kr2, KILN_TRANSFER_KEEP_SLOT, 0, 0, 0, 0, KILN_SLOT_ID(A, 2)};
     check(xfer_add_rule(8, &kr2, &late) == KILN_OK, "broken layout: a rule registers before");
-    g_tx_registry.store(nullptr);  // the accessors are checked again
     FakeTx bad;
     bad.words[4] = &g_type[T_FUEL];  // the Inventory accessor of another component type
     fill_for_transfer();
@@ -906,6 +914,121 @@ void hook_tests() {
     check(count_at(A, 2) == 0 && xfer_add_rule(8, &kr2, &refused) == KILN_ERR_UNAVAILABLE,
           "broken layout: the hooks pass through until a restart, and a new rule is refused");
     xfer_end_owner(8);
+}
+
+// ---------------------------------------------------------------------------------------------- a transfer without Fuel ----
+// KR-3B7E (32.38): the game builds its own quick stack and move all transactions without a Fuel accessor (the setup's
+// +0x70 stays 0 and InventoryTxInit copies it to tx[7]: the Quick Stack Station's deposit, S 0x89940, and the player's
+// quick stack and move all, S 0x1a1e00 / 0x1a21b2, on server 27235125; docs/re/items.md section 13). Up to 32.38 the
+// first such transaction after a world loaded turned the hooks off ("its Fuel accessor word is null") and the transfer
+// rules with them, until a restart; after any transaction that had checked out it passed unchecked. Its own process: the
+// hooks are never removed, and the last case turns them off.
+FakeTx no_fuel_tx() {
+    FakeTx t;
+    t.words[7] = nullptr;  // no Fuel accessor, as the game sets its transfers up
+    return t;
+}
+
+void station_fuel_test() {
+    FakeTx full;  // every accessor, Fuel too (a kiln.items move's own transaction)
+    FakeTx station = no_fuel_tx();
+    Result12 out[3] = {};
+    KilnItemsStatus2 st{};
+    st.size = sizeof st;
+    uint64_t keep_rule = 0, reporter = 0, handler = 0;
+    KilnItemsTransferRule kr{sizeof kr, KILN_TRANSFER_KEEP_SLOT, 0, 0, 0, 0, KILN_SLOT_ID(A, 2)};
+    check(xfer_add_rule(7, &kr, &keep_rule) == KILN_OK && xfer_add_reporter(7, &on_report, nullptr, &reporter) == KILN_OK,
+          "no Fuel: a keep rule and a report listener register (the hooks install)");
+    g_null_accessor_reads = g_fuel_reads = 0;
+
+    // 1. a transaction without Fuel is the first one the hooks see (the Quick Stack Station right after the world loads)
+    fill_for_transfer();
+    g_vanilla_calls = 0;
+    call_qs(B, A, station, out);
+    xfer_status(&st);
+    std::printf("INFO no Fuel first: hooks %u detail '%s'\n", st.transfer_hooks, st.detail);
+    check(g_vanilla_calls == 1 && count_at(A, 2) == 4 && item_at(A, 2) == WOOD && count_at(A, 0) == 0 &&
+              total(WOOD, {B, B2}) == 109 && st.transfer_hooks == 1,
+          "no Fuel, first transfer: the kept stack stays, the rest moves and the hooks stay on");
+    xfer_deliver();
+    check(g_reports.size() == 1 && g_reports[0].kept == 1 && g_reports[0].moved == 14 && g_reports[0].kind == KILN_TRANSFER_QUICK_STACK,
+          "no Fuel, first transfer: reported with its kept stack");
+    g_reports.clear();
+
+    // 2. a transaction with every accessor after it
+    fill_for_transfer();
+    call_qs(B, A, full, out);
+    xfer_status(&st);
+    check(count_at(A, 2) == 4 && count_at(A, 0) == 0 && st.transfer_hooks == 1,
+          "with Fuel, after one without: the kept stack stays and the hooks stay on");
+
+    // 3. one without Fuel again, now after one with it
+    fill_for_transfer();
+    call_qs(B, A, station, out);
+    xfer_status(&st);
+    check(count_at(A, 2) == 4 && count_at(A, 0) == 0 && st.transfer_hooks == 1,
+          "no Fuel, after one with Fuel: the kept stack stays and the hooks stay on");
+
+    // 4. move all without Fuel (the player's move all is set up the same way)
+    fill_for_transfer();
+    call_ma(A, B, station, out);
+    xfer_status(&st);
+    check(count_at(A, 2) == 4 && count_at(A, 0) == 0 && count_at(A, 1) == 0 && count_at(A2, 0) == 0 && st.transfer_hooks == 1,
+          "move all without Fuel: the kept stack stays, everything else moves, the hooks stay on");
+    xfer_deliver();
+    g_reports.clear();
+
+    // 5. a handler reads the source and moves a stack itself inside a transaction without Fuel
+    check(xfer_add_handler(7, &native_handler, nullptr, &handler) == KILN_OK, "no Fuel: a handler registers");
+    fill_for_transfer();
+    g_seen = {};
+    g_handler_move = KILN_SLOT_ID(A, 1);
+    g_handler_moved = 0;
+    g_handler_read = 0;
+    call_qs(B, A, station, out);
+    g_handler_move = 0;
+    xfer_status(&st);
+    check(g_seen.calls == 1 && g_handler_read == 16 && g_handler_moved == 5 && count_at(A, 1) == 0 && count_at(B, 1) == 6 &&
+              count_at(A, 2) == 4 && count_at(A, 0) == 0 && st.transfer_hooks == 1,
+          "no Fuel: a handler reads 16 slots and moves the iron itself, the rule keeps its stack, the hooks stay on");
+    xfer_end(handler);
+    xfer_deliver();
+    g_reports.clear();
+    check(g_null_accessor_reads == 0 && g_fuel_reads == 0,
+          "no Fuel: nothing read through the missing Fuel accessor, and no Fuel component read at all");
+
+    // 6. the check itself, in any order: only Fuel may be missing, and a Fuel accessor that is there is still checked
+    Access a;
+    TxWhy why;
+    check(access_from_tx(&station, &a, &why) && why.check == TxCheck::Ok && a.acc[A_FUEL] == 0 && a.acc[A_INVENTORY] != 0,
+          "access_from_tx: a transaction without Fuel checks out, its Access has no Fuel accessor (0)");
+    check(access_from_tx(&full, &a, &why) && a.acc[A_FUEL] != 0, "access_from_tx: one with every accessor checks out");
+    FakeTx wrong_fuel;
+    wrong_fuel.words[7] = &g_type[T_INV];  // a Fuel word of another component type
+    check(!access_from_tx(&wrong_fuel, &a, &why) && why.check == TxCheck::Accessor && why.accessor == A_FUEL,
+          "a Fuel accessor of another component type is refused, after transactions that checked out");
+    FakeTx wrong_owner = no_fuel_tx();
+    wrong_owner.words[0x12] = &g_type[T_SEL];
+    check(!access_from_tx(&wrong_owner, &a, &why) && why.check == TxCheck::Accessor && why.accessor == A_OWNER,
+          "without Fuel the other accessors are still checked: an OwnerRelationship of another type is refused");
+    for (const auto [word, acc] : {std::pair{4, A_INVENTORY}, std::pair{0x14, A_EMPTY}, std::pair{3, A_SETUP},
+                                   std::pair{5, A_ITEMSTATE}, std::pair{0x12, A_OWNER}, std::pair{0x1D, A_SLOTSEL}}) {
+        FakeTx missing;
+        missing.words[word] = nullptr;
+        const bool refused = !access_from_tx(&missing, &a, &why) && why.check == TxCheck::NullAccessor && why.accessor == acc;
+        check(refused, (std::string("only Fuel may be missing: a transaction without ") + kAccNames[acc] + " is refused").c_str());
+    }
+
+    // 7. last (the hooks stay off for the process): a quick stack whose Fuel accessor is another component's type
+    fill_for_transfer();
+    g_vanilla_calls = 0;
+    call_qs(B, A, wrong_fuel, out);
+    xfer_status(&st);
+    std::printf("INFO wrong Fuel: hooks %u detail '%s'\n", st.transfer_hooks, st.detail);
+    check(g_vanilla_calls == 1 && count_at(A, 2) == 0 && st.transfer_hooks == 0 && std::strstr(st.detail, "Fuel accessor is not the world") &&
+              g_null_accessor_reads == 0,
+          "a quick stack with a wrong Fuel accessor is refused: it passes through, the hooks go off and the detail names Fuel");
+    xfer_end_owner(7);
 }
 
 Result12* no_transfer(void* p) { return static_cast<Result12*>(p); }
@@ -4701,6 +4824,11 @@ int main(int argc, char** argv) {
     }
     if (mode == "partial-install") {
         partial_install_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "station-fuel") {
+        station_fuel_test();
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }

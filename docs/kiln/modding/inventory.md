@@ -295,6 +295,10 @@ void OnTransfer(InventoryTransferEvent e) =>
 - **A world a player hosts** (since 0.2.0-dev.32.1): the rules work there as on a dedicated server. The hosting player's game
   runs each transfer twice, as its server and as its own prediction; only the server's is the real one, and the prediction's
   copy is left alone. Before 0.2.0-dev.32.1 the first such copy turned the rules off for the session.
+- **Whatever transfer comes first** (after 0.2.0-dev.32.38): a Quick Stack Station used before any other transfer after a
+  world loaded turned the rules off until a restart (`Status().Detail`: "its Fuel accessor word is null"), and so could a
+  player's own quick stack or move all. The game builds these transfers without a Fuel accessor; Kiln now takes them as
+  they are, on every transfer, so the rules apply whichever one comes first.
 - **`Items.Transfers.Available`** is false where the rules cannot work: a game build without the hooks, an older Kiln, or a
   server-world transfer whose layout kiln.items does not know (the hooks then pass through until a restart, and
   `Items.Transfers.Status().Detail` names the check that failed). Read it live; a rule added then throws

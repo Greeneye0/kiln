@@ -58,7 +58,9 @@ void items_log(int,const char* fmt,...) {
 uint64_t current_step() { return 1; }
 const KilnApi* items_api() { return g_api; }
 KilnOwner items_owner() { return 10; }
-// the respec payer's transaction has no Fuel accessor (S 0xb9230 leaves setup +0x70 zero): only the reads check out
+// the respec payer's transaction has no Fuel accessor (S 0xb9230 leaves setup +0x70 zero) and its payment reads it with
+// access_from_tx_reads; this stub refuses the full read (which accepts a transaction without Fuel since KR-3B7E), so the
+// cases prove the respec path takes the reads
 bool access_from_tx(void*,Access* out) { *out = {}; return false; }
 bool access_from_tx_reads(void*,Access* out) { *out = {}; return fixture::server_storage; }
 bool setup_flags(const Access&,KilnEntity e,uint8_t* flags) { *flags = e <= 1023 ? 1 : 0; return fixture::inventory.count(e) != 0; }
