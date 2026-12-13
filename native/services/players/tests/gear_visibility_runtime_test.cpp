@@ -129,6 +129,18 @@ int main() {
     g_layout_settled = false;
     alias = false;
     assert(current_layout().valid);
+    // The server thread may itself be running a program. Refuse before reading or scheduling anything.
+    KilnPlayerGearVisibility visibility{};
+    visibility.size = sizeof visibility;
+    assert(write(5, 1, nullptr, 1, 1, nullptr, nullptr, nullptr) == KILN_ERR_UNAVAILABLE);
+    world.in_program = []() -> uint32_t { return 1; };
+    assert(read(1, &visibility) == KILN_ERR_WRONG_THREAD);
+    assert(write(5, 1, nullptr, 1, 1, nullptr, nullptr, nullptr) == KILN_ERR_WRONG_THREAD);
+    assert(g_pending.empty() && !request.change);
+    g_write_hooks_failed = true;
+    assert(read(1, &visibility) == KILN_ERR_WRONG_THREAD);
+    g_write_hooks_failed = false;
+    world.in_program = []() -> uint32_t { return 0; };
     pre(2);
     submit();
     assert(request.change(1, &mask, sizeof mask, request.user) && mask == 4);
