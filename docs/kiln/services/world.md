@@ -985,6 +985,13 @@ Tick thread (Pre/Post) or inside your program: `component(e, hash, &size)`, `exi
 `entity_count`. `teleport(owner, &req, &id)` from any thread; the callback runs once, on the tick thread in Pre.
 `teleport_cancel(id)` drops the callback. `status(&s)` tells what works.
 
+Since dev.33, a `kiln.world` table whose `header.size` covers `KilnWorldBoundedFindApi` (680 bytes) adds
+`find_bounded(hash, out, capacity, max_slots, &count)` at byte offset 672. Call it on the tick thread between world
+steps, never inside a program. It reads every occupied entity-map entry and returns all entities with the component,
+or it gives no answer: `INVALID_ARGUMENT` for a zero `capacity` or `max_slots`, `BUFFER_TOO_SMALL` (count 0) when the
+map has more hash slots than `max_slots` or more entries than `capacity`, and `NOT_FOUND` when an entry or lookup
+cannot be read. A partial list is never returned. `kiln.queries` uses it for body placement origin scans.
+
 ### Foreign views: another service's code inside a game program (since 0.2.0-dev.29)
 For native code that runs inside one of the game's programs and holds its iterator (kiln.abilities' natives get
 impact_simulation's at NativeCtx+0x30): `foreign_layout(world_kind, "impact_simulation", &layout)` (tick thread, once per
