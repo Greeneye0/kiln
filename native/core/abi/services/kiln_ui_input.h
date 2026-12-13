@@ -51,11 +51,10 @@
  * at the strengths asked (0..1), for duration_ms (0: until rumble_stop), optionally fading to 0 over that time
  * (KILN_UI_RUMBLE_FADE). Effects on one controller mix: each motor runs at the strongest effect's value. When the last
  * effect on a controller ends, its motors go to 0. Effects belong to their owner: rumble_stop_owner ends them, and so
- * does the core revoking the owner (a mod unloading). The motors also stop while the game window is not the foreground
- * application (and follow the effects again when it is), when the game window is destroyed, when Kiln shuts down, and
- * when the game crashes with a motor running (a chained unhandled-exception filter). No call waits for the controller:
- * kiln.ui.input writes on a thread-pool thread, in order (rumble_state shows what was written last). A pad the game
- * reads through DirectInput (a PlayStation pad without Steam Input) has no XInput motors: nothing reaches it.
+ * does the core revoking the owner (a mod unloading). Kiln requests zero on focus loss, window destruction and
+ * shutdown. Effects still live resume on focus. Crash cleanup is best effort and may skip busy devices.
+ * Play and stop queue the writes in order on a thread-pool thread (rumble_state shows what was written last).
+ * DirectInput supplies no XInput motors. Supported wired DualSense devices use the USB route below.
  * set_game_rumble is the player's "Controller rumble" setting (Kiln.Ui's call; the game's own vibration sounds driven
  * into the motors by Kiln.Audio, docs/kiln/services/audio.md); game_rumble reads it. Any thread.
  *
