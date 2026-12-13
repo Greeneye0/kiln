@@ -79,8 +79,8 @@ internal sealed unsafe class WorldStore
     /// <summary>Writes every file of the save path, off the tick thread (one writer for the process).</summary>
     internal SaveWriter Writer => SaveWriter.Shared;
 
-    /// <summary>The load of the open world could not read its folder (the writer was still busy with it after
-    /// <see cref="SaveWriter.DrainLimit"/>): its revision and file time, to read it later (<see cref="RetryLoad"/>).</summary>
+    /// <summary>The load could not read its folder (busy writer or disk error). Keep the revision and file time
+    /// to read it later (<see cref="RetryLoad"/>).</summary>
     private (uint Revision, uint Unix)? _deferred;
 
     /// <summary>The game has loaded this world (its matching starts when the data is read).</summary>
@@ -102,7 +102,7 @@ internal sealed unsafe class WorldStore
             Instances.StartMatching();
             GateRecords.StartMatching();
         }
-        SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId}: mod data read now that the writer is done: generation {Generation} ({Match})");
+        SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId}: mod data read on retry: generation {Generation} ({Match})");
         return true;
     }
 
@@ -181,8 +181,6 @@ internal sealed unsafe class WorldStore
         if (root == null) return;
         WorldId = id;
         Root = Path.Combine(root, id);
-        Directory.CreateDirectory(Path.Combine(Root, "manifests"));
-        Directory.CreateDirectory(Path.Combine(Root, "blobs"));
         Load(revision, unix);
         WorldConfigs.Announce(Root);
     }
@@ -222,7 +220,7 @@ internal sealed unsafe class WorldStore
         GateRecords.StartMatching();
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId} revision {revision} loaded by the game; mod data " +
                                         (_deferred != null
-                                            ? "not read yet (Kiln.Saves' writer is still busy with this folder): unavailable until it is"
+                                            ? "not read yet (folder unavailable): waiting to retry"
                                             : $"generation {Generation} ({Match}), {_bundles.Count} bundles, {Entities.Summary}, {Instances.Summary}"));
     }
 
@@ -307,18 +305,39 @@ internal sealed unsafe class WorldStore
         _loadedUnix = unix;
         NewSession();
         DetachAll();
+        try
+        {
+            LoadFromDisk(revision, unix);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A temporarily locked listing, manifest or blob is no evidence for selecting
+            // an older save, or for allowing an empty generation to overwrite this one.
+            if (_deferred == null)
+                SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: cannot read world {WorldId} revision {revision}: {ex.Message}. Deferring mod data and saves until it can be read.");
+            _deferred = (revision, unix);
+            Generation = 0;
+            Match = DataMatch.None;
+            Instances.OnLoaded(0, DataMatch.None, true);
+        }
+    }
+
+    private void LoadFromDisk(uint revision, uint unix)
+    {
         var dir = Path.Combine(Root!, "manifests");
         // One stable read (review 1): only once the writer has every file it was handed on disk, and with nothing written
         // while it reads, so a confirmation that is still being written cannot make it take an older generation.
         if (!Writer.TryExclusive("loading mod data", SaveWriter.DrainLimit, () =>
         {
+            Directory.CreateDirectory(dir);
+            Directory.CreateDirectory(Path.Combine(Root!, "blobs"));
             Io("list");
             var all = ListManifests(dir);
             var order = Candidates(all, revision, unix, older: true);
             var unusable = new List<string>();
             foreach (var (m, match) in order)
             {
-                if (!TryLoadManifest(m, out var bundles, out var error))
+                if (!TryLoadManifest(m, out var bundles, out var error, loading: true))
                 {
                     unusable.Add($"Kiln.Saves: manifest {Path.GetFileName(m.Path)} is unusable ({error}); trying an older one");
                     continue;
@@ -444,7 +463,7 @@ internal sealed unsafe class WorldStore
 
     private readonly record struct LoadedBundle(string Scope, JsonObject Doc, byte[]? Original);
 
-    private bool TryLoadManifest(ManifestName file, out List<LoadedBundle> bundles, out string error, string? expected = null)
+    private bool TryLoadManifest(ManifestName file, out List<LoadedBundle> bundles, out string error, string? expected = null, bool loading = false)
     {
         bundles = [];
         error = "";
@@ -467,6 +486,9 @@ internal sealed unsafe class WorldStore
         }
         catch (Exception e) when (Unreadable(e))
         {
+            // A missing blob makes this generation incomplete. Access failures need a retry.
+            if (loading && (e is UnauthorizedAccessException || e is IOException and not (FileNotFoundException or DirectoryNotFoundException)))
+                throw;
             error = e.Message;
             return false;
         }
@@ -660,7 +682,7 @@ internal sealed unsafe class WorldStore
         {
             // Not read yet (review 2): an empty store must never be staged over the data on disk. The world file of this
             // save gets no generation of its own; loading it takes the newest one on disk, which is the data this world had.
-            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {gen} not staged: this world's mod data is not read yet (the writer is still busy)");
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {gen} not staged: this world's mod data is not read yet");
             return;
         }
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -855,7 +877,6 @@ internal sealed unsafe class WorldStore
     {
         var list = new List<(ManifestName, long, DateTime)>();
         var folder = new DirectoryInfo(dir);
-        if (!folder.Exists) return list;
         foreach (var info in folder.EnumerateFiles("*.json"))
         {
             var f = System.IO.Path.Combine(dir, info.Name);

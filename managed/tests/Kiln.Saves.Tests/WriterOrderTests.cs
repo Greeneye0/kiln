@@ -1645,6 +1645,27 @@ public class WriterOrderTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("list")]
+    [InlineData("read")]
+    public void ATransientLoadFailureCannotBeSavedAsAnEmptyWorld(string operation)
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        FiveBundles(32);
+        _h.Save(1);
+        WorldStore.IoHook = op => { if (op == operation) throw new IOException("temporarily locked"); };
+        _h.Restart(1, new FakeInstanceWorld(), tick: false);
+        WorldStore.IoHook = _hook;
+        Assert.False(SavesRuntime.WorldDataReady);
+        _h.Save(2);
+        Assert.False(File.Exists(Pending(2)));
+        Assert.False(File.Exists(Confirmed(2, 1002)));
+        Assert.True(Store.RetryLoad());
+        Assert.True(SavesRuntime.WorldDataReady);
+        Assert.Equal(32, Value(Store, 0));
+    }
+
     private (Guid World, string File) BackupSetup()
     {
         var world = Guid.NewGuid();
