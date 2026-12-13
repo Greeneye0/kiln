@@ -49,7 +49,11 @@ internal static class SavesBackups
         if (store.Writer.WriteFailed(root, rev))
             throw new InvalidOperationException($"backup '{name}' not made: Kiln.Saves could not write mod data generation {rev} (kiln.log has " +
                                                 "the error); the backup would bring the world back without its mods' data");
-        var manifest = store.UsableManifest(rev, h.Unix, store.Writer.LatestBundles(store.Session, rev))
+        // During a deferred load neither Stage nor Commit writes this generation. A
+        // previous timeline can still match every field of the current world header.
+        var expected = store.Writer.LatestBundles(store.Session, rev)
+                       ?? throw new InvalidOperationException($"backup '{name}' not made: generation {rev} was not staged in this session");
+        var manifest = store.UsableManifest(rev, h.Unix, expected)
                        ?? throw new InvalidOperationException($"backup '{name}' not made: mod data generation {rev} has no usable manifest on disk");
         var created = DateTimeOffset.UtcNow;
         var folder = $"{created:yyyyMMdd-HHmmss}-{name}";

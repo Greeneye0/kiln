@@ -595,6 +595,26 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void ABackupRequiresEvidenceOfStagingInThisSession()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 2, 1002);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        // During a deferred read, Stage and Commit both return early. The file can
+        // still match an earlier timeline down to the second.
+        typeof(WorldStore).GetField("_deferred", Hidden)!.SetValue(Store, (1u, 1001u));
+        Store.Stage(2, SaveReason.Backup, false);
+        Store.Commit(2, 1002, SaveReason.Backup);
+        Assert.Throws<InvalidOperationException>(() => SavesBackups.Create("stale", 2, 1002, SaveReason.Backup));
+        Assert.Empty(SavesBackups.List());
+    }
+
+    [Fact]
     public void AStagingChecksSameLengthBlobsEvenBeforeALoadReportsDamage()
     {
         using var native = new FakeSavesTable();
