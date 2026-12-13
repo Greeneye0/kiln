@@ -74,6 +74,8 @@
     <None Include="../../native/cmake/clang-cl-xwin.cmake" Pack="true" PackagePath="native/cmake/" Visible="false" />
     <KilnAbiHeader Include="../../native/core/abi/**/*.h;../../native/core/abi/**/*.hpp"
                    Exclude="../../native/core/abi/services/kiln_launch.h;../../native/core/abi/services/kiln_eml_*.h;../../native/core/abi/services/kiln_native_image.h" />
+    <!-- The copied model descriptor is shared only by Kiln services of the same build. -->
+    <KilnAbiHeader Remove="../../native/core/abi/services/kiln_model_ref.h" />
   </ItemGroup>
   <UsingTask TaskName="KilnStripInternal" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
