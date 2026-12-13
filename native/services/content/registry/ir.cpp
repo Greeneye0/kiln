@@ -634,9 +634,9 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     for (const char* k : {"exclusive", "yield", "gameTexts"})
         if (e.contains(k) && !e[k].is_boolean()) return *err = std::string("\"") + k + "\" is true or false", false;
     // 0.2.0-dev.33 F: "gameTexts" belongs to an alter or final edit of texts alone (checked where that edit is read)
-    if (e.value("gameTexts", false) && !(e.contains("name") || e.contains("description")))
+    if (e.contains("gameTexts") && !(e.contains("name") || e.contains("description")))
         return *err = "\"gameTexts\" opts a texts edit (\"name\", \"description\") in to one game entry; this edit gives no text", false;
-    if (e.value("gameTexts", false) && (e.contains("raw") || e.contains("entry")))
+    if (e.contains("gameTexts") && (e.contains("raw") || e.contains("entry")))
         return *err = "\"gameTexts\" belongs to an edit of one entry's name or description, not to an entry add, remove or raw edit", false;
     out->exclusive = e.value("exclusive", false);
     out->yield = e.value("yield", false);

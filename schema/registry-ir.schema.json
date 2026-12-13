@@ -220,7 +220,7 @@
         },
         {
           "title": "texts edit (stage alter or final)",
-          "description": "The shown name and description of the selected entries (since 0.2.0-dev.32.37): entries a mod added through the registry only (a game entry's or an older front-end's are refused unless \"gameTexts\" opts in). A language given replaces that language; the others stay. GameStart only: a later entry point's is RestartRequired.",
+          "description": "The shown name and description of the selected entries (since 0.2.0-dev.32.37): entries a mod added through the registry, or one exact game entry with \"gameTexts\": true. Older front-end definitions remain ineligible. Only the given languages change. Later entry points return RestartRequired.",
           "required": [
             "select"
           ],

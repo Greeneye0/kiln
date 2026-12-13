@@ -712,6 +712,7 @@ int main() {
                      {R"([{"registry": "items", "select": "*", "gameTexts": true, "name": "x"}])", "exact id"},
                      {R"([{"registry": "items", "select": {"id": "game:potion", "where": {"tags": "x"}}, "gameTexts": true, "name": "x"}])", "exact id"},
                      {R"([{"registry": "items", "select": {"id": "game:potion", "has": ["t"]}, "gameTexts": true, "name": "x"}])", "exact id"},
+                     {R"([{"registry": "items", "select": "game:potion", "gameTexts": false, "field": "tags", "op": []}])", "gives no text"},
                      {R"([{"registry": "items", "select": "game:potion", "gameTexts": true}])", "gives no text"},
                      {R"([{"registry": "items", "select": "game:potion", "gameTexts": true, "field": "tags", "op": []}])", "gives no text"},
                      {R"([{"registry": "items", "entry": "remove", "select": "game:potion", "gameTexts": true, "name": "x"}])", "not to an entry add"},
