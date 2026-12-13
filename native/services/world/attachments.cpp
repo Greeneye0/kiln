@@ -276,10 +276,8 @@ struct VisualHost {
         if (key.world != game.world() || key.entity <= kiln::entitystamp::kMaxPlayerId) return Identity::Gone;
         KilnObjectRef ref{};
         const auto rc = open_entity(key.entity, key.world, &ref);
-        // A stale open may just be an archetype change. Retry without losing the child.
-        if (rc == KILN_ERR_NOT_FOUND) return Identity::Gone;
-        if (rc != KILN_OK || !ref.generation) return Identity::Unknown;
-        if (key.generation && key.generation != ref.generation) return Identity::Gone;
+        const auto identity = visual_identity(rc, ref.generation, key.generation);
+        if (identity != Identity::Alive) return identity;
         if (!key.generation) {
             VisualGuid guid{};
             DeathLink link{};

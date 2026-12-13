@@ -489,27 +489,28 @@ bool KILN_CALL settled(const KilnAttachmentKey* r) {
     const auto v = landing::verify(*r, &a->target, &why, &probe);
     if (v == Verdict::Clear) {
         a->clears = still(a->clears, a->last, probe.here);
-        if (a->clears < kClears) return false;
-        a->move = Agent::Move::Done;
-        log_move("verified standing", *a, "");
-        return true;
-    }
-    if (v == Verdict::Blocked) {
+        if (a->clears >= kClears) {
+            a->move = Agent::Move::Done;
+            log_move("verified standing", *a, "");
+            return true;
+        }
+        // A clear probe while the rider is still moving spends the settle window.
+    } else if (v == Verdict::Blocked) {
         a->move = Agent::Move::Failed;
         a->reason = why;
         a->have_blocker = true;
         std::copy(std::begin(a->target.feet), std::end(a->target.feet), a->blocker);
         log_move("failed native verification", *a, why);
         return false;
-    }
-    // A budget wait (a spent per-step budget, the strict Gate frame-read budget's FrameBudget, the scanner's entity
-    // limit) says nothing about the landing: it neither resets the still count nor uses up the settle window. The
-    // core's settle grace bounds it.
-    if (budget_wait(why)) ++a->held;
-    else a->clears = 0;
-    if (why && std::strcmp(why, a->waiting) != 0) {
-        a->waiting = why;
-        log_move("settling", *a, why);
+    } else {
+        // A budget wait says nothing about the landing. Preserve the still count
+        // and pause the settle window until the core's settle grace runs out.
+        if (budget_wait(why)) ++a->held;
+        else a->clears = 0;
+        if (why && std::strcmp(why, a->waiting) != 0) {
+            a->waiting = why;
+            log_move("settling", *a, why);
+        }
     }
     const uint64_t since = now - a->moved_step;
     if (since > a->held && since - a->held > kSettleSteps) {

@@ -631,20 +631,22 @@ int main() {
         }
         assert(standing && moves == 1);
     }
-    // A body that does not settle for any other reason still fails the move after the settle window.
-    {
+    // A clear volume still requires a stationary rider. Oscillation stays inside the
+    // destination tolerance but should spend the same settle window as missing ground.
+    for (auto verdict : {Verdict::Pending, Verdict::Clear}) {
         reset();
         assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
         advance();
         advance();
-        verify_answer = Verdict::Pending;
+        verify_answer = verdict;
         bool refused = false;
         for (int i = 0; i < 200 && !refused; ++i) {
+            verify_here = {100.0 + (i % 2) * 0.03, 50.0, 100.0};
             assert(!provider->settled(&rider));
             refused = provider->placement_refused(&rider);
             advance();
         }
-        assert(refused);
+        assert(refused && moves == 1);
     }
     // Dismounting mounts of varying collider reach: verify exact ring submitted (1.6 m, 2.8 m, and 4.0 m).
     auto run_ring = [](double blocker_radius, double expect_dx) {

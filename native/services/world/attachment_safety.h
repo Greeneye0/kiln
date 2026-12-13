@@ -19,8 +19,9 @@ struct KilnAttachmentSafetyApi {
     bool(KILN_CALL* valid)(KilnHandle protection);
     // Accept the proposed offset only within the same protection and recovery envelope.
     bool(KILN_CALL* update)(KilnHandle protection, const KilnAttachmentRequest* request);
-    // A voluntary exit may refuse without changing the protection. Every forced reason must revoke
-    // control immediately and transfer protection to core-owned recovery. The forced result is ignored.
+    // A voluntary exit may refuse without changing the protection. Forced exits revoke
+    // control immediately. If recovery returns WRONG_THREAD during a system callback,
+    // the next Pre retries the handoff before removing the relation.
     KilnResult(KILN_CALL* prepare_end)(KilnHandle protection, uint32_t reason);
     // The owned component has been verified removed, lost its exact child, or its world stopped.
     // This does not release recovery protection. The provider completes recovery under its own lifetime.

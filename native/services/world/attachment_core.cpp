@@ -326,7 +326,7 @@ void Lifecycle::retire(Row& row, uint32_t reason) {
         if (terminal_loss(previous) || (!terminal_loss(reason) && !upgrade)) return;
     }
     if (row.current.guard && reason != KILN_ATTACH_VOLUNTARY)
-        row.current.safety->prepare_end(row.current.guard, reason);
+        row.deferred_prepare = row.current.safety->prepare_end(row.current.guard, reason) == KILN_ERR_WRONG_THREAD;
     std::lock_guard lock(graph_mutex_);
     row.current.state.state = KILN_ATTACH_ENDING;
     row.current.state.reason = reason;
@@ -455,6 +455,12 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         else if (confirmed_phase) notices.emplace_back(confirmed_phase, current.state);
 
         if (current.state.state == KILN_ATTACH_ENDING) {
+            // A tick-thread system callback can revoke the relation mid-step.
+            // Recovery can only take over at the drained edge, before removal.
+            if (row.deferred_prepare) {
+                current.safety->prepare_end(current.guard, current.state.reason);
+                row.deferred_prepare = false;
+            }
             const bool same_world = child_key.world == world;
             const bool own = ((row.installed || row.submitted) && matches(child, current.bytes, current.state.relation)) ||
                              (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation));

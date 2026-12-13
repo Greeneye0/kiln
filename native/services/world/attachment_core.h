@@ -145,6 +145,7 @@ private:
         Link pending;
         bool submitted = false;
         bool installed = false;
+        bool deferred_prepare = false;
         unsigned tries = 0;
         uint64_t revision = 0;
     };

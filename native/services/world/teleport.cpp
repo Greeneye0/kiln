@@ -41,7 +41,7 @@ constexpr double kBusyMs = 2000.0;      // the entity already has a Teleport (th
 constexpr double kStagedMs = 3000.0;    // our program did not push
 constexpr uint32_t kServer = KILN_WORLD_SERVER;
 
-enum State { QUEUED, STAGED, PUSHED, REMOVING, WORLD_STOPPED, DONE };
+enum State { QUEUED, STAGED, PUSHED, REMOVING, WORLD_STOPPED, IDENTITY_LOST, DONE };
 
 struct Request {
     uint64_t id = 0;
@@ -50,6 +50,7 @@ struct Request {
     KilnVec3 target{};
     float yaw = 0;
     KilnEntity spawn_point = 0;
+    uint32_t incarnation = 0, spawn_incarnation = 0;
     uint32_t flags = 0;
     KilnTeleportFn cb = nullptr;
     void* user = nullptr;
@@ -66,6 +67,28 @@ struct Request {
     uint64_t pushed_step = 0;
     bool licensed = false;
 };
+
+// Public teleports can wait several steps, including a watchdog removal long
+// after the push. Capture identities at submission, never on a later retry.
+void bind_targets(Request& q) {
+    if (lifetime_refusal() && !lifetime_suspended()) return;  // build without lifetime coverage
+    if (lifetime_current(q.entity, &q.incarnation) != KILN_OK || !q.incarnation ||
+        (q.spawn_point && (lifetime_current(q.spawn_point, &q.spawn_incarnation) != KILN_OK || !q.spawn_incarnation)))
+        q.state = IDENTITY_LOST;
+}
+
+KilnResult check_targets(const Request& q) {
+    if (!q.incarnation) return KILN_OK;  // legacy build or privately guarded rider
+    const auto check = [](KilnEntity id, uint32_t expected) -> KilnResult {
+        uint32_t now = 0;
+        const auto rc = lifetime_current(id, &now);
+        if (rc != KILN_OK) return rc;
+        return now == expected ? KILN_OK : KILN_ERR_NOT_FOUND;
+    };
+    const auto subject = check(q.entity, q.incarnation);
+    if (subject != KILN_OK || !q.spawn_point || (q.state != QUEUED && q.state != STAGED)) return subject;
+    return check(q.spawn_point, q.spawn_incarnation);
+}
 
 struct Result {
     KilnTeleportFn cb;
@@ -217,7 +240,7 @@ double dist(const KilnVec3& a, const KilnVec3& b) {
 }
 
 void finish(Request& q, uint32_t status, uint32_t flags, const std::string& reason, std::vector<Result>& out) {
-    const bool stopped = q.state == WORLD_STOPPED;
+    const bool stopped = q.state == WORLD_STOPPED || q.state == IDENTITY_LOST;
     q.state = DONE;
     Result res{q.cb, q.user, {}, reason, q.id};
     KilnTeleportResult& r = res.r;
@@ -465,6 +488,7 @@ KilnResult teleport_force_stuck(KilnEntity entity, KilnTeleportFn cb, void* user
     q->user = user;
     q->t0 = now_ms();
     q->forced = true;
+    bind_targets(*q);
     {
         std::lock_guard lock(g_mutex);
         g_incoming.push_back(std::move(q));
@@ -505,6 +529,7 @@ KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* o
     q->target = req->target;
     q->yaw = req->yaw_deg;
     q->spawn_point = req->spawn_point;
+    bind_targets(*q);
     q->flags = req->flags;
     q->cb = req->callback;
     q->user = req->user;
@@ -555,6 +580,17 @@ void teleport_pre(const KilnTickInfo* tick) {
         bool work = false;
         for (auto& qp : g_active) {
             Request& q = *qp;
+            if (q.state != WORLD_STOPPED && q.state != IDENTITY_LOST) {
+                const auto rc = check_targets(q);
+                if (rc == KILN_ECS_ERR_BUSY) {
+                    // A busy reader has no verdict. Preserve the existing state deadline.
+                    const bool waiting = q.state == QUEUED ? now - q.t0 <= kBusyMs :
+                                         q.state == STAGED ? now - q.t0 <= kStagedMs :
+                                         now - q.t_push <= kTimeoutMs + 5000;
+                    if (waiting) continue;
+                }
+                if (rc != KILN_OK) q.state = IDENTITY_LOST;
+            }
             switch (q.state) {
                 case QUEUED: {
                     if (q.forced) {
@@ -633,6 +669,9 @@ void teleport_pre(const KilnTickInfo* tick) {
                     }
                     break;
                 }
+                case IDENTITY_LOST:
+                    finish(q, KILN_TELEPORT_FAILED, 0, "entity or spawn point identity unavailable or changed", results);
+                    break;
                 case WORLD_STOPPED:
                     finish(q, KILN_TELEPORT_FAILED, 0, "the server world stopped", results);
                     break;
@@ -658,6 +697,8 @@ void teleport_in_program(KilnProgramCtx* ctx) {
     bool more = false;
     for (auto& qp : g_active) {
         Request& q = *qp;
+        // If a target changed after Pre, leave the failure to the next Pre.
+        if ((q.state == STAGED || (q.state == REMOVING && !q.removed)) && check_targets(q) != KILN_OK) continue;
         if (q.state == STAGED) {
             if (q.guarded && !core_entity_live(q.push_ref)) continue;
             auto* r = static_cast<uint8_t*>(queue_push(ctx, 3, static_cast<uint32_t>(L.tp_add_size), q.entity));

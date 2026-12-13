@@ -87,18 +87,15 @@ struct Insertion {
     uint32_t id;
     void* out;
     uint32_t epoch;
+    unsigned level;
 };
 thread_local Insertion pending[8];
-thread_local unsigned depth = 0;
+thread_local unsigned depth = 0, tracked = 0;
 
 void before_emplace(const emplace::BeforeEvent& event) {
     if (!g_covering.load(std::memory_order_acquire)) return;
-    if (depth++ >= std::size(pending)) {
-        lifetime::ledger().suspend("entity map insertion nesting exceeded the tracking limit");
-        return;
-    }
-    auto& entry = pending[depth - 1];
-    entry = {};  // pair ignored calls too, including nested client emplaces
+    // Pair every call, but reserve the bounded stack for server insertions.
+    ++depth;
     const auto map = reinterpret_cast<uintptr_t>(event.map);
     if (map <= g_map) {
         lifetime::ledger().invalidate("an entity map could not be identified");
@@ -106,7 +103,12 @@ void before_emplace(const emplace::BeforeEvent& event) {
     }
     const auto storage = map - g_map;
     if (!authoritative(storage)) return;
-    entry = {storage, 0, event.out, lifetime::ledger().epoch()};
+    if (tracked >= std::size(pending)) {
+        lifetime::ledger().suspend("entity map insertion nesting exceeded the tracking limit");
+        return;
+    }
+    auto& entry = pending[tracked++];
+    entry = {storage, 0, event.out, lifetime::ledger().epoch(), depth};
     if (!event.key || !seh_copy(&entry.id, event.key, sizeof entry.id) || !entry.id) {
         entry.out = nullptr;
         lifetime::ledger().invalidate("an entity map or its key could not be identified");
@@ -120,9 +122,10 @@ void after_emplace(const emplace::AfterEvent& event) {
         lifetime::ledger().invalidate("unpaired entity map insertion");
         return;
     }
-    if (--depth >= std::size(pending)) return;
-    const auto entry = pending[depth];
-    if (!entry.storage || entry.epoch != lifetime::ledger().epoch()) return;
+    const unsigned level = depth--;
+    if (!tracked || pending[tracked - 1].level != level) return;
+    const auto entry = pending[--tracked];
+    if (entry.epoch != lifetime::ledger().epoch()) return;
     uintptr_t record = 0;
     uint32_t id = 0;
     uint8_t fresh = 0;
