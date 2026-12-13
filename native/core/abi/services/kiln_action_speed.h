@@ -186,7 +186,8 @@ typedef struct KilnActionSpeedStatus {
  *     for another body never keeps the rate);
  *  3. the sequence's id is one of the attacks of the arsenal the creature's AI reads (kiln.creatures' arsenal_of and
  *     arsenal_info: read when the table is set and again at the server's Pre while rows exist);
- *  4. the sequence's trigger is not the game's HitReaction or Death.
+ *  4. the trigger matches a reflected attack or external launch route. Unknown, movement, parry, hit reaction
+ *     and death triggers keep the game's timing.
  * Other sequences retain the game's timing. During a matched attack the delta affects the whole actor graph,
  * including blended motion. Classification is cached with the instance (sequence id, trigger time) and renewed on any
  * transition or table change.
@@ -315,8 +316,8 @@ typedef struct KilnActionSpeedApi {
      * player and not twice; incarnation != 0; rate finite and > 0, else KILN_ERR_INVALID_ARGUMENT). A row at 1 is
      * dropped; rates are saturated to [RATE_FLOOR, RATE_CEIL]. Each row's attacks are read from kiln.creatures now (a
      * creature whose arsenal is not known yet has a row and no attack until a later Pre reads it). The first row installs
-     * the links, as set_rates. KILN_ERR_UNAVAILABLE without KILN_CREATURE_SPEED_AUTHORITY (previous table retained). Tick thread,
-     * outside game programs (KILN_ERR_WRONG_THREAD). */
+     * the links, as set_rates. KILN_ERR_UNAVAILABLE for nonempty rates without KILN_CREATURE_SPEED_AUTHORITY.
+     * A failed required wrap retires that direction's table. Server tick outside game programs (KILN_ERR_WRONG_THREAD). */
     KilnResult(KILN_CALL* set_creature_rates)(const KilnCreatureRate* rows, uint32_t count);
     /* The body `entity` is now, by kiln.world's lifetime ledger: KILN_OK with *incarnation != 0; KILN_ERR_NOT_FOUND (no
      * entity, or born before the ledger covered it); KILN_ECS_ERR_BUSY (no answer now, ask again); KILN_ERR_UNAVAILABLE (no
@@ -327,8 +328,8 @@ typedef struct KilnActionSpeedApi {
     KilnResult(KILN_CALL* creature_instances)(KilnCreatureInstance* out, uint32_t capacity, uint32_t* count);
     /* A game client: replaces the instances its client world may play at a rate (the server's, relayed; a host's own,
      * kept a while after they end). count <= KILN_CREATURE_SPEED_INSTANCES_MAX; rows with entity 0, sequence 0 or a rate
-     * that is 1, not finite or not > 0 are left out. KILN_ERR_UNAVAILABLE on a dedicated server or without
-     * KILN_CREATURE_SPEED_PRESENTATION. The first row installs the links. A world's thread outside its programs. */
+     * that is 1, not finite or not > 0 are left out. A nonempty list needs KILN_CREATURE_SPEED_PRESENTATION and
+     * a world thread. An empty list can clear the view during teardown. Both require being outside game programs. */
     KilnResult(KILN_CALL* set_remote_creature_instances)(const KilnCreatureInstance* rows, uint32_t count);
     KilnResult(KILN_CALL* creature_status)(KilnCreatureSpeedStatus* out);
 } KilnActionSpeedApi;

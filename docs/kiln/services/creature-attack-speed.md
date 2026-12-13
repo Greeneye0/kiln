@@ -9,7 +9,7 @@ Use [ActionSpeed](combat.md#action-speed) for players.
 | Member | Side and thread | Behavior |
 |---|---|---|
 | `Set(EntityRef creature, double multiplier)` | Server or host, server tick | Replaces this mod's value for this body |
-| `Clear(EntityRef creature)` | Server or host, tick thread | Removes only this mod's value. Safe when unset or on a joined client |
+| `Clear(EntityRef creature)` | Server or host, server tick | Removes only this mod's value. Safe when unset or on a joined client |
 | `Get(EntityRef creature)` | Any thread | Returns the effective multiplier, or 1 for no override, a player, an unconfirmed body or a joined client |
 | `Available` | Any thread | Reports whether this process can accept a server override now |
 | `PresentationAvailable` | Any thread | Reports local support for presenting matching attack instances |
@@ -23,9 +23,10 @@ arithmetic range of 1e-6 to 1e6. A product of 1 leaves the clock unchanged.
 ## Attack timing
 
 On the server or host, Kiln checks the body and matches the current sequence against the attacks in its arsenal.
-This includes attacks defined by mods. A match scales the sequence clock and the animation graph delta. Kiln
-excludes hit reactions and death triggers. Sequences outside that set and unknown sequences keep their normal
-timing. Kiln leaves movement settings alone. During an attack, **the whole actor graph advances together**,
+This includes attacks defined by mods. The trigger must also identify a primary attack, heavy attack, secondary
+attack, special ability or external launch. An unknown trigger, movement, parry, hit reaction or death retains
+game timing even if it reuses an attack ID. A match scales the sequence clock and the animation graph delta.
+Kiln leaves movement settings alone. During an attack, **the whole actor graph advances together**,
 so motion blended into the swing can also advance at the new rate.
 
 The server checks the arsenal each simulation step. It reuses unchanged stock attack lists and reads each distinct
@@ -44,7 +45,8 @@ Real creature sequence matching, contact timing and joined playback still need l
 
 Both rows currently have `guess` confidence. The authority row is pending until a server world runs.
 A joined client has no authority. A dedicated server has no presentation. Local presentation support cannot
-guarantee the server will send a matching attack.
+guarantee the server will send a matching attack. Both clocks wait for the simulation and graph callbacks to
+activate. A refused callback disables that direction and drops its native table.
 
 ## Refusals and lifetime
 
@@ -52,7 +54,8 @@ guarantee the server will send a matching attack.
 |---|---|
 | `Set` with zero, a negative value, NaN or infinity | `ArgumentOutOfRangeException` |
 | `Set` with `EntityRef.None` or a player | `ArgumentException` |
-| `Set` on a joined client or outside a server tick | `InvalidOperationException` for wrong side or thread |
+| `Set` on a joined client | `InvalidOperationException` |
+| `Set` or `Clear` from the wrong thread with authority | `InvalidOperationException` |
 | `Set` without the capability, with a busy ledger, a refused native update or a full table | `KilnUnavailableException` |
 | `Set` for an expired spawn or a body the ledger cannot identify | Ignored |
 
@@ -75,12 +78,15 @@ world session, a change number, a snapshot flag and up to 4096 rows. Each row ca
 trigger time, rate and **that peer's replicated create tick**. Kiln keeps local serials and incarnations off the wire.
 
 A ready peer receives a snapshot even while loading. Kiln sends numbered changes, a snapshot when a relevant
-replica appears, periodic snapshots every 50 steps while attacks are active, and a final recovery snapshot.
-A rate of 1 ends an attack and allows up to three seconds for delayed playback. Zero revokes the rate immediately.
+replica appears or loses tracking, periodic snapshots every 50 steps while attacks are active, and a final
+recovery snapshot. A failed final send is retried on the same cadence. A rate of 1 ends an attack and allows
+up to three seconds for delayed playback. A complete snapshot retires omitted swings, including ended ones.
+Zero revokes the rate immediately.
 A numbering gap discards the incomplete view until a current snapshot arrives. Leaving a server or changing
 sessions clears the old view.
 
-The host uses its own authority records once and ignores its network echo. For joined viewers, `kiln.repl.net`
-tracks the server's accepted creates and the client's stored creates. Only a matching generation and sequence
-instance can change playback. Missing tracking, a lost create or an older peer leaves the affected replica at
+The host uses its own authority records once and ignores its network echo. Delayed host playback stays bound
+to the original local body. For joined viewers, `kiln.repl.net` tracks the server's accepted creates and the
+client's stored creates. The server checks the body it recorded at that peer's create before sending a swing.
+Only a matching generation and sequence instance can change playback. Missing tracking, a lost create or an older peer leaves the affected replica at
 game timing. Vanilla and older Kiln clients can see a swing at a different time from the server's hit.
