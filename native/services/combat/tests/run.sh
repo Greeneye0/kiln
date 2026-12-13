@@ -92,6 +92,14 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
     -I"$here/../../../core/abi" "$here/speed_test.cpp" -o "$out/speed-test-tsan"
 setarch "$(uname -m)" -R "$out/speed-test-tsan"
+# creature attack speed (since 0.2.0-dev.33, creature_speed.h): the attack index, the table, the creature clock next to the
+# players', presentation by exact instance, graph rebinds, the event-selection replay; ASan/UBSan, then TSan (threads)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" "$here/creature_speed_test.cpp" -o "$out/creature-speed-test"
+"$out/creature-speed-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
+    -I"$here/../../../core/abi" "$here/creature_speed_test.cpp" -o "$out/creature-speed-test-tsan"
+setarch "$(uname -m)" -R "$out/creature-speed-test-tsan"
 # the melee sampler bound to its sites (since 0.2.0-dev.31.31): hook bodies over fakes, ASan/UBSan, then TSan (threads)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/sampler_test.cpp" -o "$out/sampler-test"
