@@ -27,6 +27,7 @@ internal static unsafe class FakeMapV5
     internal static readonly Dictionary<ulong, MapLayersNative.Bounds> LiveLimits = new();
     internal static readonly List<ulong> Removed = new();
     internal static int CreateRc, UpdateRc, LimitRc, RemoveRc, InfoRc;
+    internal static bool ShortInfo;
     internal static uint ServiceState, PanState;
     internal static string ServiceReason = "", PanReason = "";
     internal static MapLayersNative.Bounds PanBounds;
@@ -37,6 +38,7 @@ internal static unsafe class FakeMapV5
     {
         Created.Clear(); Updates.Clear(); Destroyed.Clear(); Canvases.Clear(); InfoOf.Clear(); Limits.Clear(); LiveLimits.Clear();
         Removed.Clear();
+        ShortInfo = false;
         CreateRc = UpdateRc = LimitRc = RemoveRc = InfoRc = MapNative.Ok;
         ServiceState = MapCanvasNative.StateWaiting;
         PanState = MapCanvasNative.PanIdle;
@@ -108,6 +110,7 @@ internal static unsafe class FakeMapV5
         if (i->Size < 400) return MapNative.InvalidArgument;
         if (h == 0)
         {
+            if (ShortInfo) i->Size--;
             i->State = ServiceState;
             i->Canvases = (uint)Canvases.Count;
             Text(i->Reason, ServiceReason);
@@ -117,7 +120,7 @@ internal static unsafe class FakeMapV5
         if (InfoOf.TryGetValue(h, out var set))
         {
             *i = set;
-            i->Size = 400;
+            if (ShortInfo) i->Size--;
         }
         else
         {
@@ -162,6 +165,7 @@ internal static unsafe class FakeMapV5
     private static int Pan(MapCanvasNative.PanInfo* i)
     {
         if (i->Size < 224) return MapNative.InvalidArgument;
+        if (ShortInfo) i->Size--;
         i->State = PanState;
         i->Limits = (uint)LiveLimits.Count;
         i->Bounds = PanBounds;
@@ -455,6 +459,29 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         _mod.Retire();
         Assert.True(c.IsDisposed);
         Assert.Empty(FakeMapV5.Destroyed);
+    }
+
+    [Fact]
+    public void AShortReplyCannotReportSuccess()
+    {
+        using var c = Draw();
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn);
+        FakeMapV5.ShortInfo = true;
+        Assert.False(c.Ready);
+        Assert.NotEmpty(c.Reason);
+        Assert.False(Map.CanvasesAvailable);
+        Assert.False(Map.PanLimitsAvailable);
+    }
+
+    [Fact]
+    public void AContradictoryReplyCannotReportSuccess()
+    {
+        using var c = Draw();
+        FakeMapV5.InfoOf[1] = new MapCanvasNative.Info { Size = 400, State = MapCanvasNative.StateDrawn, Why = 7 };
+        Assert.False(c.Ready);
+        Assert.NotEmpty(c.Reason);
+        FakeMapV5.SetInfo(1, uint.MaxValue);
+        Assert.Contains("state", c.Reason);
     }
 
     [Fact]

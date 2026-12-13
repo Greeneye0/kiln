@@ -182,6 +182,7 @@ internal static unsafe class MapCanvasRuntime
             why = $"kiln.map's map canvases answered {rc}";
             return false;
         }
+        if (!ValidInfo(in i, out why)) return false;
         if (i.State is MapCanvasNative.StateWaiting or MapCanvasNative.StateDrawn) return true;
         if (i.State != MapCanvasNative.StateOff)
         {
@@ -320,6 +321,15 @@ internal static unsafe class MapCanvasRuntime
         return i;
     }
 
+    private static bool ValidInfo(in MapCanvasNative.Info i, out string why)
+    {
+        why = "";
+        if (i.Size < sizeof(MapCanvasNative.Info)) why = "kiln.map returned incomplete canvas information";
+        else if (i.State > MapCanvasNative.StateSkipped || (i.State == MapCanvasNative.StateDrawn && i.Why != 0))
+            why = $"kiln.map returned an inconsistent canvas state ({i.State}, reason {i.Why})";
+        return why.Length == 0;
+    }
+
     /// <summary>The canvas's native state now, or null with why there is none.</summary>
     internal static MapCanvasNative.Info? StateOf(MapCanvas canvas, out string why)
     {
@@ -342,6 +352,7 @@ internal static unsafe class MapCanvasRuntime
             why = rc == MapNative.NotFound ? "kiln.map no longer has the canvas (its owner retired)" : $"kiln.map's canvas_info answered {rc}";
             return null;
         }
+        if (!ValidInfo(in i, out why)) return null;
         why = i.State == MapCanvasNative.StateDrawn ? ""
             : MapNative.TextOf(i.Reason, MapNative.ReasonBytes) is { Length: > 0 } r ? r
             : i.State == MapCanvasNative.StateSkipped ? "the canvas is hidden or outside the screen"
