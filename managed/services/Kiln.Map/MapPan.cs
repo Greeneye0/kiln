@@ -32,8 +32,8 @@ public static partial class Map
     /// bounds show centred. Zoom is not limited. The limit lasts for the client world it is set in (set with no world
     /// loaded: for the next world entered); it ends with <see cref="IDisposable.Dispose"/>, when its mod unloads, or when
     /// the player is in another world. Where pan limits do not act (a dedicated server, an older kiln-core, a game build
-    /// that is not measured: <see cref="PanLimitsAvailable"/>) the limit is still returned and does nothing. Since
-    /// 33.x.</summary>
+    /// that is not measured: <see cref="PanLimitsAvailable"/>) the limit is still returned and does nothing.
+    /// Kiln logs the reason when the limit cannot take effect. Since 33.x.</summary>
     /// <param name="bounds">The world the map may show, metres (x east, z north; finite, with an area, no edge further
     /// than 10 000 km).</param>
     /// <returns>The limit: dispose it to let the map move freely again (calling Dispose again does nothing).</returns>
@@ -121,17 +121,16 @@ internal static unsafe class MapPanRuntime
         if (!MapCanvasNative.BoundsOk(bounds))
             throw new ArgumentException("the pan bounds are empty, not finite or beyond 10 000 km", nameof(bounds));
         var limit = new MapPanLimit(mod, bounds);
-        if (mod is { Alive: false })
+        MapPanLimit Inactive(string reason)
         {
             limit.MarkGone();
+            MapCalls.Log(LogLevel.Warn, $"could not set {limit} because {reason}");
             return limit;
         }
+
+        if (mod is { Alive: false }) return Inactive("the mod unloaded");
         var t = MapCanvasNative.T5;
-        if (t == null || !Available(out _, out _))
-        {
-            Mine.Watch(mod, limit);  // does nothing here; still the mod's until it unloads
-            return limit;
-        }
+        if (!Available(out var why, out _) || t == null) return Inactive(why);
         var owner = MapCanvasNative.OwnerOf(mod);
         if (owner == 0) throw new InvalidOperationException("the pan limit has no native owner");
         int rc;
@@ -155,11 +154,9 @@ internal static unsafe class MapPanRuntime
                 limit.MarkGone();
                 throw new ArgumentException("kiln.map refused the pan bounds", nameof(bounds));
             case MapNative.Revoked when mod is { Alive: false }:
-                limit.MarkGone();
-                return limit;
-            case MapNative.Unavailable when !Available(out _, out _):
-                Mine.Watch(mod, limit);  // pan limits are off on this client: Map.PanLimitsUnavailableReason says why
-                return limit;
+                return Inactive("the mod unloaded");
+            case MapNative.Unavailable when !Available(out why, out _):
+                return Inactive(why);
             default:
                 throw new InvalidOperationException($"{limit} could not be set (kiln.map answered {rc} without a usable handle)");
         }

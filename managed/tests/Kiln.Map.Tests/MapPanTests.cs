@@ -99,6 +99,7 @@ public sealed unsafe class MapPanTests : MapTestBase, IDisposable
         b.Dispose();
         Assert.Equal(2, FakeMapV5.Removed.Count);
         Map.LimitPan(Island);  // a mod that is unloading: nothing set
+        Assert.Contains(Logs, message => message.Contains("unloaded"));
         Assert.Equal(2, FakeMapV5.Limits.Count);
     }
 
@@ -138,6 +139,7 @@ public sealed unsafe class MapPanTests : MapTestBase, IDisposable
             Map.PanLimitsUnavailableReason);
         var limit = Map.LimitPan(Island);
         Assert.Empty(FakeMapV5.LiveLimits);
+        Assert.Contains(Logs, message => message.Contains(Map.PanLimitsUnavailableReason));
         limit.Dispose();
         Assert.Empty(FakeMapV5.Removed);
     }
