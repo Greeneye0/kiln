@@ -161,6 +161,11 @@ public:
     bool with_ground_authority(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
                                uint64_t transition_sequence, bool (*write)(void*) = nullptr, void* data = nullptr,
                                bool scripted_flight = false) const;
+    // Flight authority: accepts PetFollow always; accepts Ridden only when allow_ridden is true (S4 / guarded lab gate).
+    // Vehicle, PetStay, AI-on roles and Quarantine are always refused. No engine calls from the callback.
+    bool with_flight_authority(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
+                               uint64_t transition_sequence, bool allow_ridden,
+                               bool (*write)(void*) = nullptr, void* data = nullptr) const;
     KilnResult quarantine(const KilnControlBodyKey& key, uint32_t cause);  // any thread, no game call
     KilnResult body_retired(KilnOwner owner, const KilnControlBodyKey& key);
     KilnResult spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& command, KilnControlState* out);

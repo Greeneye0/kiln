@@ -8,12 +8,12 @@
 // gate: binder creatureState (a body's control leases: the broker's acquire and release are creatureState's
 // acquireControl / releaseControl actions of the asking owner, counted in the Gate's action records)
 #include <windows.h>
-
+#include "game_functions/world.g.h"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
-
+#include "services/kiln_labbot.h"
 #include "../combat/gate_note.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include "internal.h"
@@ -68,7 +68,7 @@ uint64_t g_sim_ns = 0;
 std::atomic<uint64_t> g_stopped{0};  // the server world session that is being destroyed (STOPPING), 0 = none
 std::atomic<bool> g_program_checked{false};
 bool g_lifecycle_watched = false;
-
+void init_lab_gates(); bool flight_lab_present(); void refresh_lab_gates();
 uint32_t hash(const char* name) { return W ? W->component_hash(KilnStr{name, std::strlen(name)}) : 0; }
 uint32_t h_actor = 0, h_input = 0, h_steering = 0, h_dyn = 0, h_player = 0;
 
@@ -230,7 +230,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     std::vector<Op> ops;
     g_broker->pre(g_sim_ns, &ops);
     program_publish(std::move(ops));
-    flight_pre(epoch, broker_id, tick, g_sim_ns);
+    refresh_lab_gates(); flight_pre(epoch, broker_id, tick, g_sim_ns);
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
@@ -452,11 +452,14 @@ void KILN_CALL on_ready(void*) {
                                        : "no entity lifetime ledger: %s; bodies bind as before and the ground drivers stay off",
              g_lifetime_why.c_str());
     }
+    init_lab_gates();
+    if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g_api);
+    const bool build_ok = g_api->build_info && g_api->build_info(&build) == KILN_OK && build.verified && build.hooks_enabled;
     if (!g_lifetime) {
         const std::string hold = "EntityLifetimeUnverified: " + g_lifetime_why;
         ground_report(KILN_CAP_REASON_POLICY, hold);
         jump_report(KILN_CAP_REASON_POLICY, hold);
-    } else if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled) {
+    } else if (!build_ok) {
         ground_report(KILN_CAP_REASON_POLICY, "ground drive needs a verified build with hooks enabled");
     } else if (!g_lifecycle_watched) {
         ground_report(KILN_CAP_REASON_SERVICE_MISSING, "ground drive needs server world lifetime notifications");
@@ -477,21 +480,27 @@ void KILN_CALL on_ready(void*) {
             jump_report(KILN_CAP_REASON_SESSION, "awaiting an active server jump program");
         }
     }
-    if (!g_lifetime || !kFlightUnderLedger) {
+    const auto flight_all_off = [](uint32_t reason, const std::string& text) {
+        flight_report(reason, text);
+        landing_report(reason, text);
+        flight_profiles_report(reason, text);
+    };
+    const bool flight_allowed = kFlightUnderLedger || flight_lab_present();
+    if (!g_lifetime || !flight_allowed) {
         // Flight rests on the same body identity, but its fixtures have not run under the lifetime ledger (dev.33 M2
-        // qualifies ground drive, not flight): it stays held, and its landing's placement exclusions with it.
+        // qualifies ground drive, not flight): it stays held in production, and opens only on a disposable lab server
+        // with its lab-only marker and kiln.labbot loaded (and kiln.labbot status.available checked on every Pre).
         const std::string hold = g_lifetime ? std::string(kFlightLedgerHold) : "EntityLifetimeUnverified: " + g_lifetime_why;
-        flight_report(KILN_CAP_REASON_POLICY, hold);
-        landing_report(KILN_CAP_REASON_POLICY, hold);
-        flight_profiles_report(KILN_CAP_REASON_POLICY, hold);
+        flight_all_off(KILN_CAP_REASON_POLICY, hold);
     } else if (kiln_caps_held(g_caps, KilnStr{"creature_control.flight", 23})) {
-        flight_report(KILN_CAP_REASON_POLICY, "flight is held by capability policy");
-    } else if (!build.verified || !build.hooks_enabled || !g_lifecycle_watched || g_world_storage < 0) {
-        flight_report(KILN_CAP_REASON_POLICY, "flight needs a verified build with server lifetime and body identity");
+        flight_all_off(KILN_CAP_REASON_POLICY, "flight is held by capability policy");
+    } else if (!build_ok || !g_lifecycle_watched || g_world_storage < 0) {
+        flight_all_off(KILN_CAP_REASON_POLICY, "flight needs a verified build with server lifetime and body identity");
     } else if (!guard.ground_ok || !guard.flight_ok) {
-        flight_report(KILN_CAP_REASON_SYMBOL_MISSING, "flight layout guard: " + (guard.ground_ok ? guard.flight_why : guard.ground_why));
+        flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING,
+                       "flight layout guard: " + (guard.ground_ok ? guard.flight_why : guard.ground_why));
     } else if (!flight_register(W, guard.landing_ok, guard.flight_profile_ok, &why)) {
-        flight_report(KILN_CAP_REASON_SYMBOL_MISSING, why);
+        flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING, why);
     } else {
         flight_report(KILN_CAP_REASON_SESSION, "awaiting an ordered flight program in the server world");
     }
@@ -501,6 +510,61 @@ void KILN_CALL on_ready(void*) {
     report(true, KILN_CAP_REASON_NONE, "");
     logf(KILN_LOG_INFO, "kiln.creature_control v%u ready: %u bodies, %u leases, %u tombstones per world at most",
          KILN_CREATURE_CONTROL_VERSION, KILN_CONTROL_MAX_BODIES, KILN_CONTROL_MAX_LEASES, KILN_CONTROL_MAX_TOMBSTONES);
+}
+
+bool g_flight_lab_marker = false;
+bool g_ridden_flight_lab_marker = false;
+std::atomic<bool> g_flight_lab_active{false};
+std::atomic<bool> g_ridden_flight_lab_active{false};
+
+bool lab_marker_present(const wchar_t* name) {
+    char utf8[1024] = {};
+    size_t n = 0;
+    if (!g_api || !g_api->path || g_api->path(KILN_PATH_DATA, utf8, sizeof utf8 - 1, &n) != KILN_OK || n == 0 || n >= sizeof utf8)
+        return false;
+    utf8[n] = 0;
+    wchar_t dir[1024] = {};
+    if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, dir, 1024) <= 0) return false;
+    std::wstring file(dir);
+    file += L"\\kiln.creature_control\\";
+    file += name;
+    const DWORD attrs = GetFileAttributesW(file.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+const KilnLabBotApi* labbot_service() {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* bots = static_cast<const KilnLabBotApi*>(
+        g_api->service(KilnStr{KILN_LABBOT_SERVICE, sizeof(KILN_LABBOT_SERVICE) - 1}, KILN_LABBOT_VERSION));
+    return bots && bots->header.size >= offsetof(KilnLabBotApi, status) + sizeof(bots->status) && bots->status ? bots : nullptr;
+}
+
+bool lab_available() {
+    const auto* bots = labbot_service();
+    if (!bots) return false;
+    KilnLabBotStatus status{};
+    status.size = sizeof status;
+    return bots->status(&status) == KILN_OK && status.available != 0;
+}
+
+void refresh_lab_gates() {
+    const bool lab = g_lifetime != nullptr && lab_available();
+    g_flight_lab_active.store(lab && (g_flight_lab_marker || g_ridden_flight_lab_marker), std::memory_order_release);
+    g_ridden_flight_lab_active.store(lab && g_ridden_flight_lab_marker, std::memory_order_release);
+}
+
+void init_lab_gates() {
+    g_flight_lab_marker = lab_marker_present(L"flight-lab");
+    g_ridden_flight_lab_marker = lab_marker_present(L"ridden-flight-lab");
+    refresh_lab_gates();
+    if (g_lifetime && flight_lab_present())
+        logf(KILN_LOG_WARN, "flight under lifetime ledger is armed via disposable lab switch (requires kiln.labbot)");
+    if (g_lifetime && g_ridden_flight_lab_marker && labbot_service() != nullptr)
+        logf(KILN_LOG_WARN, "ridden flight S4 lab switch is armed (disposable lab server only; requires kiln.labbot)");
+}
+
+bool flight_lab_present() {
+    return (g_flight_lab_marker || g_ridden_flight_lab_marker) && labbot_service() != nullptr;
 }
 
 }  // namespace
@@ -547,6 +611,8 @@ void flight_report(uint32_t reason, const std::string& why) {
 }
 
 bool world_stopping(uint64_t epoch) { return epoch == g_stopped.load(std::memory_order_acquire); }
+bool flight_runtime_allowed() { return kFlightUnderLedger || g_flight_lab_active.load(std::memory_order_acquire); }
+bool ridden_flight_allowed() { return g_ridden_flight_lab_active.load(std::memory_order_acquire); }
 
 uint64_t server_epoch() { return current_epoch(); }
 bool body_exists(KilnEntity e) { return W && W->exists(e); }
@@ -558,6 +624,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::gate::functions::bind_from(api);
     g_gate_notes.init(api, owner);
     info->id = KilnStr{KILN_CREATURE_CONTROL_SERVICE, sizeof(KILN_CREATURE_CONTROL_SERVICE) - 1};
     info->version = KilnStr{"1", 1};

@@ -65,7 +65,17 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
                     await Check("production momentum touchdown", () => ScriptedLanding(player, true));
                     return;
                 }
+                if (File.Exists(Path.Combine(Context.DataDirectory, "production-ridden-flight")))
+                {
+                    await Check("production ridden flight session", () => RiddenFlightSession(player));
+                    return;
+                }
                 var floor = await Ground(player);
+                if (File.Exists(Path.Combine(Context.DataDirectory, "production-ridden-flight-closed")))
+                {
+                    await Check("production ridden flight S4 closed", () => RiddenFlightClosed(floor));
+                    return;
+                }
                 if (File.Exists(Path.Combine(Context.DataDirectory, "production-lifetime-hold")))
                 {
                     await Check("production lifetime hold", () => ControlLifetimeHold(floor));

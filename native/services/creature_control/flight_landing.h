@@ -15,8 +15,11 @@ struct LandApproach {
 inline LandApproach land_approach(float dx, float height, float dz, const FlightVector& current,
                                   float release, float climb_mps) {
     const float offset = std::hypot(dx, dz);
-    if (offset > 0.16f) return {{dx * 0.2f, 0, dz * 0.2f}, false};
-    if (height < 0.03f) return {{}, false};
+    if (offset > 0.16f) {
+        const float scale = std::min(1.0f, offset * 0.2f) / offset;
+        return {{dx * scale, 0, dz * scale}, false};
+    }
+    if (height < -0.05f) return {{}, false};
     if (height <= release) {
         const float speed = std::hypot(current.x, current.y, current.z);
         return {{}, speed <= 0.35f};

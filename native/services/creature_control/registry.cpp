@@ -502,6 +502,29 @@ bool Broker::with_ground_authority(KilnOwner owner, KilnHandle handle, const Kil
     return true;
 }
 
+bool Broker::with_flight_authority(KilnOwner owner, KilnHandle handle, const KilnControlBodyKey& key, uint64_t seq,
+                                   bool allow_ridden, bool (*write)(void*), void* data) const {
+    if (!handle || !owner || !seq || !key.world_epoch || key.reserved) return false;
+    const PublishedLease& p = pub_[handle & (kLeaseSlots - 1)];
+    std::lock_guard lease_lock(p.mu);
+    const auto& s = p.state;
+    const bool role_ok = s.effective_role == KILN_CONTROL_ROLE_PET_FOLLOW ||
+                         (allow_ridden && s.effective_role == KILN_CONTROL_ROLE_RIDDEN);
+    if (p.handle != handle || p.owner != owner || s.lease_state != KILN_CONTROL_ACTIVE || s.winning_lease != handle ||
+        s.transition_sequence != seq || s.body.world_epoch != key.world_epoch ||
+        s.body.body_generation != key.body_generation || s.body.entity != key.entity || p.body >= bodies_pub_.size() ||
+        !role_ok) return false;
+    auto& bp = bodies_pub_[p.body];
+    std::scoped_lock revoke_lock(owner_mu_, bp.mu);
+    if (retired_owners_.contains(owner) || key.world_epoch != epoch() || bp.latch.load(std::memory_order_acquire) ||
+        bp.generation.load(std::memory_order_acquire) != p.generation) return false;
+    if (!still(key.entity, bp.incarnation.load(std::memory_order_acquire))) return false;
+    if (!write) return true;
+    if (!write(data)) return false;
+    bp.ground_written = true;
+    return true;
+}
+
 bool Broker::take_ground_written(uint32_t b) {
     auto& body = bodies_pub_[b];
     std::lock_guard lock(body.mu);

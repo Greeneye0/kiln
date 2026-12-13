@@ -52,6 +52,7 @@ public static unsafe partial class CreatureControl
         if (template == Guid.Empty || !double.IsFinite(position.X) || !double.IsFinite(position.Y) ||
             !double.IsFinite(position.Z) || !float.IsFinite(yawDegrees))
             throw new ArgumentException("the mover needs a template and a finite position and yaw");
+        Services.RequireTickThread("CreatureControl.SpawnGroundMover");
 
         var table = MoverTable();
         if (table == null || table->SpawnMover == null) return new(null, "ground movers are unavailable");
@@ -90,6 +91,7 @@ public static unsafe partial class CreatureControl
 
     internal static bool RetireGroundMover(ControlBodyKey body)
     {
+        Services.RequireTickThread("GroundMover.Retire");
         var table = MoverTable();
         if (table == null || table->RetireMover == null) return false;
         var key = new CreatureControlNative.BodyKey

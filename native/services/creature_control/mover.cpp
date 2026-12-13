@@ -29,12 +29,12 @@ KilnResult Broker::spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& com
             entity, before, counter_);
         return KILN_ERR_UNAVAILABLE;
     }
-    const uint32_t incarnation = game_->read(entity).incarnation;
-    if (same_ && !incarnation) {
+    const BodyRead read = game_->read(entity);
+    if (same_ && (!read.incarnation || read.lifetime_busy)) {
         log(KILN_LOG_ERROR, "mover admission: kiln.world's lifetime ledger names no incarnation for body %u", entity);
         return KILN_ERR_UNAVAILABLE;
     }
-    const uint32_t b = allocate_body(owner, entity, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI, incarnation);
+    const uint32_t b = allocate_body(owner, entity, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI, read.incarnation);
     if (b == kNone) return KILN_ERR_BUFFER_TOO_SMALL;
     Body& body = bodies_[b];
     body.mover_owner = owner;
@@ -43,7 +43,6 @@ KilnResult Broker::spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& com
     request.body = body.key;
     request.role = KILN_CONTROL_ROLE_VEHICLE;
     KilnResult admitted = KILN_OK;
-    const BodyRead read = game_->read(entity);
     if (!read.exists || read.player || !read.readable || read.dead || !game_->mover_compatible(entity)) {
         refuse(out, request, KILN_CONTROL_RESULT_NONE, "UnsupportedBody: the template does not have compatible ground locomotion");
     } else {

@@ -41,10 +41,13 @@ void ground_jump_queue(KilnOwner owner, const KilnControlBodyKey& key, KilnHandl
 void jump_report(uint32_t reason, const std::string& why);
 void ground_report(uint32_t reason, const std::string& why);
 bool world_stopping(uint64_t epoch);
+bool flight_runtime_allowed();
+bool ridden_flight_allowed();
 
 bool flight_register(const KilnWorldApi* world, bool landing_layout, bool profile_layout, std::string* why);
 void flight_pre(uint64_t epoch, uint32_t broker_program_id, const KilnTickInfo* tick, uint64_t sim_ns);
 bool flight_owns_body(KilnEntity entity);
+void flight_reset_for_test();
 KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightProfile*, KilnFlightState*);
 KilnResult flight_submit(KilnOwner owner, const KilnFlightCommand*, uint32_t*);
 KilnResult flight_inspect(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);

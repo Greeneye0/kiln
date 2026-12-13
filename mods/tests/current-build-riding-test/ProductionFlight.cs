@@ -151,12 +151,21 @@ public sealed partial class CurrentBuildRidingTestMod
                 await Until(() => CreatureControl.InspectFlight(grant) is { Result: FlightResult.Accepted, ClearanceMetres: not null },
                     160, "profile sample never became steerable");
                 var position = Transform(flyer).Position;
-                for (var i = 0; i < 12; i++)
+                const ulong sampleTicks = 16;
+                ulong elapsedTicks = 0;
+                void Clock(in TickInfo tick) => elapsedTicks += Math.Min(tick.ClockDelta, 12u);
+                Context.Tick.Post += Clock;
+                try
                 {
-                    Require(CreatureControl.DriveFlight(grant, Vector3.UnitX, Vector3.UnitX) == FlightResult.Accepted,
-                        $"profile sample command refused at {i}");
-                    await Context.Scheduler.NextTick();
+                    for (var i = 0; elapsedTicks < sampleTicks && i < 120; i++)
+                    {
+                        Require(CreatureControl.DriveFlight(grant, Vector3.UnitX, Vector3.UnitX) == FlightResult.Accepted,
+                            $"profile sample command refused at {i}");
+                        await Context.Scheduler.NextTick();
+                    }
                 }
+                finally { Context.Tick.Post -= Clock; }
+                Require(elapsedTicks >= sampleTicks, "profile sample simulation clock did not advance");
                 var change = Transform(flyer).Position.X - position.X;
                 var speed = Read<Vector3>(flyer, "Velocity", Field<Vector3>("Velocity", "velocity")).X;
                 var controlled = CreatureControl.InspectFlight(grant).CommandedVelocity.X;
@@ -171,12 +180,19 @@ public sealed partial class CurrentBuildRidingTestMod
                     Require(CreatureControl.StartFlight(grant).Result == FlightResult.NotReady,
                         "default hover was accepted on the live momentum transition");
                     var release = Transform(flyer).Position;
-                    for (var i = 0; i < 8; i++) await Context.Scheduler.NextTick();
+                    ulong coastTicks = 0;
+                    void CoastClock(in TickInfo tick) => coastTicks += Math.Min(tick.ClockDelta, 12u);
+                    Context.Tick.Post += CoastClock;
+                    try
+                    {
+                        await Until(() => coastTicks >= 10, 120, "profile momentum coast clock did not advance");
+                    }
+                    finally { Context.Tick.Post -= CoastClock; }
                     coast = Transform(flyer).Position.X - release.X;
                     Require(coast > 0.1 && CreatureControl.InspectFlight(grant).CommandedVelocity.X <= controlled + 0.1f,
                         $"default momentum failed to coast forward: {coast:F3} m");
                 }
-                return $"{template.Name} native acceleration {acceleration:F2}, 12 steps +{change:F3} m, measured {speed:F3} m/s, coast {coast:F3} m";
+                return $"{template.Name} native acceleration {acceleration:F2}, {elapsedTicks} simulation ticks +{change:F3} m, measured {speed:F3} m/s, coast {coast:F3} m";
             }
             finally
             {

@@ -147,10 +147,31 @@ internal static unsafe class CreatureControlNative
     }
 
     private static Table* _table;
+    private static bool _tableOverridden;
 
     /// <summary>The table, or null when kiln.creature_control is not here (its row says why). A missing table is asked
     /// for again at the next use, so one published later is found.</summary>
-    public static Table* T => _table != null ? _table : (_table = Services.Get<Table>(Service, Version));
+    public static Table* T => _tableOverridden ? _table : (_table != null ? _table : (_table = Services.Get<Table>(Service, Version)));
+
+    internal readonly struct TableOverride
+    {
+        public readonly Table* Table;
+        public readonly bool Overridden;
+        public TableOverride(Table* table, bool overridden) { Table = table; Overridden = overridden; }
+    }
+
+    internal static TableOverride SwapTableForTest(Table* table, bool overridden = true)
+    {
+        var prev = new TableOverride(_table, _tableOverridden);
+        _table = table;
+        _tableOverridden = overridden;
+        return prev;
+    }
+
+    internal static void ReportCapForTest(string name, bool available) =>
+        Capabilities.Report(name, available ? CapabilityState.Available : CapabilityState.Unavailable,
+                            available ? CapabilityReason.None : CapabilityReason.ServiceMissing,
+                            available ? "" : "kiln.creature_control with default flight profiles is not available");
 
     public static string ReasonOf(in State s)
     {

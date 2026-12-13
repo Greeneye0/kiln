@@ -39,7 +39,11 @@ int main() {
     assert(land_approach(0, 8, 0, still, 0.65f, 4).move.y == -0.75f);
     assert(!land_approach(0, 8, 0, still, 0.65f, 4).stop);
     assert(land_approach(1, 3, 0, still, 0.65f, 4).move.y == 0);
+    const auto far_offset = land_approach(6, 3, 8, still, 0.65f, 4);
+    assert(std::hypot(far_offset.move.x, far_offset.move.z) <= 1.0001f && !far_offset.stop);
     assert(land_approach(0, 0.55f, 0, still, 0.65f, 4).stop);
+    assert(land_approach(0, 0.01f, 0, still, 0.65f, 4).stop);
+    assert(land_approach(0, 0.0f, 0, still, 0.65f, 4).stop);
     assert(!land_approach(0, 0.55f, 0, {1, -0.9f, 0}, 0.65f, 4).stop);
     assert(!land_approach(0, -0.2f, 0, still, 0.65f, 4).stop);
     assert(!recent_flight_store(2, 0));

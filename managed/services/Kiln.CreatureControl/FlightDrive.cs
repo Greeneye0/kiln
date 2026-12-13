@@ -82,6 +82,7 @@ public static unsafe partial class CreatureControl
     public static FlightState StartFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        Services.RequireTickThread("CreatureControl.StartFlight");
         return Capabilities.Is(Caps.FlightProfiles) ? StartFlightCore(authority, null, null) : UnavailableFlight();
     }
 
@@ -92,6 +93,7 @@ public static unsafe partial class CreatureControl
     [RequiresCapability(Caps.Flight)]
     public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum momentum)
     {
+        ArgumentNullException.ThrowIfNull(authority);
         if (!(momentum.DecelerationMetresPerSecondSquared is >= 0.1f and <= 60 &&
               momentum.TurnDegreesPerSecond is >= 5 and <= 720))
             throw new ArgumentOutOfRangeException(nameof(momentum), "momentum limits must be finite and within their supported ranges");
@@ -106,6 +108,7 @@ public static unsafe partial class CreatureControl
     public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        Services.RequireTickThread("CreatureControl.StartMomentumFlight");
         return Capabilities.Is(Caps.FlightProfiles)
             ? StartFlightCore(authority, null, null, momentumDefaults: true) : UnavailableFlight();
     }
@@ -120,6 +123,7 @@ public static unsafe partial class CreatureControl
               profile.AccelerationMetresPerSecondSquared is >= 0.5f and <= 60 &&
               profile.CeilingMetres is >= 2 and <= 200))
             throw new ArgumentOutOfRangeException("profile", "flight limits must be finite and within their supported ranges");
+        Services.RequireTickThread(momentum.HasValue || momentumDefaults ? "CreatureControl.StartMomentumFlight" : "CreatureControl.StartFlight");
 
         var table = FlightTable();
         if (table == null || table->Start == null) return UnavailableFlight();
@@ -154,6 +158,7 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!FiniteFlightVector(move) || !FiniteFlightVector(look))
             throw new ArgumentException("flight directions must be finite");
+        Services.RequireTickThread("CreatureControl.DriveFlight");
 
         var table = FlightTable();
         if (table == null || table->Drive == null) return FlightResult.Unavailable;
@@ -172,6 +177,7 @@ public static unsafe partial class CreatureControl
     public static FlightState InspectFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        Services.RequireTickThread("CreatureControl.InspectFlight");
         var table = FlightTable();
         if (table == null || table->Inspect == null) return UnavailableFlight();
         var key = FlightKey(authority);
@@ -194,6 +200,7 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!double.IsFinite(site.X) || !double.IsFinite(site.Y) || !double.IsFinite(site.Z))
             throw new ArgumentException("landing coordinates must be finite", nameof(site));
+        Services.RequireTickThread("CreatureControl.LandFlight");
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < sizeof(CreatureControlNative.LandingTable)) return UnavailableFlight();
         var landing = (CreatureControlNative.LandingTable*)table;

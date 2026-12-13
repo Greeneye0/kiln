@@ -1,0 +1,1145 @@
+// SPDX-License-Identifier: MIT
+// Host runtime tests for native/services/creature_control/flight.cpp linked against the real broker
+// (registry.cpp, lease.cpp, quarantine.cpp, mover.cpp) and kiln::gate::functions::world::currentEntityId.
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cassert>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "flight_landing.h"
+#include "flight_math.h"
+#include "flight_momentum.h"
+#include "flight_profiles.h"
+#include "game_functions/world.g.h"
+#include "internal.h"
+#include "services/kiln_caps.h"
+#include "services/kiln_gate_functions.h"
+#include "services/kiln_hooks.h"
+#include "services/kiln_queries.h"
+#include "services/kiln_registry_declared.h"
+#include "services/kiln_world.h"
+
+namespace kcc {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 77;
+Broker* g_broker = nullptr;
+Layout g_layout{};
+
+static bool g_world_stopping_flag = false;
+static bool g_flight_runtime_gate = true;
+static bool g_ridden_flight_gate = false;
+static uint32_t g_last_flight_cap = KILN_CAP_REASON_NONE;
+static uint32_t g_last_landing_cap = KILN_CAP_REASON_NONE;
+static uint32_t g_last_profiles_cap = KILN_CAP_REASON_NONE;
+
+void logf(int32_t, const char*, ...) {}
+bool on_tick() { return true; }
+bool world_stopping(uint64_t) { return g_world_stopping_flag; }
+bool flight_runtime_allowed() { return g_flight_runtime_gate; }
+bool ridden_flight_allowed() { return g_ridden_flight_gate; }
+void flight_report(uint32_t reason, const std::string&) { g_last_flight_cap = reason; }
+void landing_report(uint32_t reason, const std::string&) { g_last_landing_cap = reason; }
+void flight_profiles_report(uint32_t reason, const std::string&) { g_last_profiles_cap = reason; }
+}  // namespace kcc
+
+namespace {
+
+using namespace kcc;
+
+int g_pass = 0, g_fail = 0;
+#define CHECK(expr)                                                                                  \
+    do {                                                                                             \
+        if (expr) {                                                                                  \
+            ++g_pass;                                                                                \
+        } else {                                                                                     \
+            ++g_fail;                                                                                \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr);                     \
+        }                                                                                            \
+    } while (0)
+
+constexpr uint64_t kFlyingBit = uint64_t{1} << 39;
+constexpr uint64_t kGroundedBit = uint64_t{1} << 0;
+constexpr uint64_t kReadyBit = uint64_t{1} << 50;
+constexpr uint64_t kDeadBit = uint64_t{1} << 7;
+constexpr uint64_t kStepNs = kSecond / 60;
+constexpr KilnOwner kOwner = 11, kOther = 13;
+constexpr uintptr_t kActiveTarget = 0x140010000ULL;
+constexpr uintptr_t kNeutralTarget = 0x140020000ULL;
+constexpr int64_t kStorageOffset = 0x120;
+
+struct FakeEntity {
+    bool exists = true;
+    bool has_flying = true;
+    bool has_dynamic = true;
+    bool has_velocity = true;
+    bool has_movement = true;
+    bool has_collider = true;
+    bool has_collider_config = true;
+    bool has_transform = true;
+    bool steering = true;
+    bool enemy_ai = true;
+    int ai_off = 0;
+    uint32_t incarnation = 1;
+
+    KilnVec3 position{0, 10, 0};
+    FlightVector velocity{};
+    FlightVector scale{1, 1, 1};
+    float collider_width = 0.6f;
+    float collider_height = 1.8f;
+    bool collider_enabled = true;
+    bool collider_result_set = true;
+    float collider_ground_distance = 0.05f;
+    float max_acceleration = 12.0f;
+    float run_speed = 9.0f;
+    uint64_t actor_flags = kReadyBit | kFlyingBit;
+    bool action_active = false;
+
+    std::vector<uint8_t> steering_bytes;
+    std::array<uint8_t, 456> input_bytes{};
+    std::array<uint8_t, 0xc00> actor_bytes{};
+    std::array<uint8_t, 176> flying_bytes{};
+    std::array<uint8_t, 32> dynamic_bytes{};
+    std::array<uint8_t, 80> movement_bytes{};
+    std::array<uint8_t, 96> collider_bytes{};
+    std::array<uint8_t, 16> collider_config_bytes{};
+    std::array<uint8_t, 64> transform_bytes{};
+
+    void sync_buffers() {
+        actor_bytes.fill(0);
+        std::memcpy(actor_bytes.data() + g_layout.actor_state, &actor_flags, sizeof actor_flags);
+        actor_bytes[g_layout.actor_play_state] = action_active ? (1u << g_layout.bit_active) : 0u;
+
+        flying_bytes.fill(0);
+        std::memcpy(flying_bytes.data(), &max_acceleration, sizeof max_acceleration);
+
+        movement_bytes.fill(0);
+        constexpr uint32_t kRunOffset = 8 + 4 * sizeof(float);
+        std::memcpy(movement_bytes.data() + kRunOffset, &run_speed, sizeof run_speed);
+
+        collider_bytes.fill(0);
+        collider_bytes[g_layout.collider_enabled] = collider_enabled ? 1u : 0u;
+        collider_bytes[g_layout.collider_result_set] = collider_result_set ? 1u : 0u;
+        std::memcpy(collider_bytes.data() + g_layout.collider_ground_distance, &collider_ground_distance, sizeof collider_ground_distance);
+
+        collider_config_bytes.fill(0);
+        std::memcpy(collider_config_bytes.data(), &collider_width, sizeof collider_width);
+        std::memcpy(collider_config_bytes.data() + 4, &collider_height, sizeof collider_height);
+
+        transform_bytes.fill(0);
+        std::memcpy(transform_bytes.data() + g_layout.transform_scale, &scale, sizeof scale);
+    }
+
+    FlightVector read_input_world_move() const {
+        FlightVector v{};
+        std::memcpy(&v, input_bytes.data() + g_layout.input_world_move, sizeof v);
+        return v;
+    }
+};
+
+struct EmittedEvent {
+    std::string name;
+    KilnEntity target = 0;
+};
+
+struct Harness;
+Harness* g_h = nullptr;
+
+class HarnessGame final : public Game {
+public:
+    BodyRead read(KilnEntity e) override;
+    bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override;
+    KilnResult ai_layer(KilnEntity e, bool off) override;
+    int ai_enabled(KilnEntity e) override;
+    bool destroy(KilnEntity e) override;
+    bool entity_counter(uint32_t* out) override {
+        *out = 10000;
+        return true;
+    }
+    void log(int32_t, const std::string&) override {}
+};
+
+struct Harness {
+    HarnessGame game;
+    Broker broker{&game};
+    std::map<KilnEntity, FakeEntity> entities;
+
+    alignas(16) uint8_t world_mem[0x400]{};
+    bool world_active = true;
+    uint32_t program_state_val = KILN_PROGRAM_ACTIVE;
+    uint32_t program_engine_id = 20;
+    KilnProgramEachFn program_each = nullptr;
+    void* program_user = nullptr;
+    uint32_t events_out_count = 0;
+    std::vector<EmittedEvent> emitted;
+    bool fail_program_emit = false;
+
+    // Queries state
+    bool voxel_hit = true;
+    double floor_y = 0.0;
+    bool force_floor_override = false;
+    double column_floor_y = 0.0;
+    bool volume_clear = true;
+    uint32_t volume_written = 3;
+    KilnEntity last_volume_excluded = 0;
+    KilnVec3 last_volume_half_extents{};
+
+    // Profiles state
+    std::string profiles_json =
+        R"({"staged":true,"entries":{"kiln:hover":{"accelerationMultiplier":1.0},"kiln:momentum":{"accelerationMultiplier":1.5,"deceleration":2.0,"turnRate":90.0}}})";
+
+    // GameFunctions state
+    uint32_t current_entity_state = KILN_GF_STATE_RESOLVED;
+    KilnResult current_entity_call_rc = KILN_OK;
+    KilnEntity current_entity_result = 0;
+    uint32_t current_entity_calls = 0;
+
+    // Hooks state
+    KilnMidFn active_thunk = nullptr;
+    void* active_user = nullptr;
+    KilnMidFn neutral_thunk = nullptr;
+    void* neutral_user = nullptr;
+    bool hooks_fail = false;
+
+    // Feature / symbol toggles
+    bool feature_voxel_ray = true;
+    bool feature_velocity_stores = true;
+    uintptr_t sym_active = kActiveTarget;
+    uintptr_t sym_neutral = kNeutralTarget;
+    bool caps_held_landing = false;
+    bool caps_held_profiles = false;
+
+    uint64_t epoch = 1;
+    uint64_t step = 0;
+    uint64_t sim_ns = 0;
+    uint32_t broker_program_id = 10;
+
+    KilnApi api{};
+    KilnWorldApi world_api{};
+    KilnQueriesApi queries_api{};
+    KilnRegistryDeclaredApi profiles_api{};
+    KilnHooksApi hooks_api{};
+    KilnCapsApi caps_api{};
+    KilnGateFunctionsApi gf_api{};
+
+    static int32_t KILN_CALL lifetime_same(KilnEntity e, uint32_t incarnation) {
+        auto it = g_h->entities.find(e);
+        return it != g_h->entities.end() && it->second.exists && it->second.incarnation &&
+                       it->second.incarnation == incarnation
+                   ? 1
+                   : 0;
+    }
+
+    static bool is_str(KilnStr s, std::string_view lit) {
+        return s.ptr && s.len == lit.size() && std::memcmp(s.ptr, lit.data(), lit.size()) == 0;
+    }
+
+    static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
+        if (is_str(name, KILN_QUERIES_SERVICE)) return &g_h->queries_api;
+        if (is_str(name, KILN_REGISTRY_DECLARED_SERVICE)) return &g_h->profiles_api;
+        if (is_str(name, KILN_HOOKS_SERVICE)) return &g_h->hooks_api;
+        if (is_str(name, KILN_CAPS_SERVICE)) return &g_h->caps_api;
+        if (is_str(name, KILN_GATE_FUNCTIONS_SERVICE)) return &g_h->gf_api;
+        return nullptr;
+    }
+    static bool KILN_CALL api_feature(KilnStr name) {
+        if (is_str(name, "queries.voxel_ray")) return g_h->feature_voxel_ray;
+        if (is_str(name, "creature_flight.velocity_stores")) return g_h->feature_velocity_stores;
+        return false;
+    }
+    static KilnResult KILN_CALL api_symbol(KilnStr name, uintptr_t* out) {
+        if (is_str(name, "creature-flight/ActiveVelocityStore")) {
+            *out = g_h->sym_active;
+            return g_h->sym_active ? KILN_OK : KILN_ERR_NOT_FOUND;
+        }
+        if (is_str(name, "creature-flight/NeutralVelocityStore")) {
+            *out = g_h->sym_neutral;
+            return g_h->sym_neutral ? KILN_OK : KILN_ERR_NOT_FOUND;
+        }
+        *out = 0;
+        return KILN_ERR_NOT_FOUND;
+    }
+    static KilnResult KILN_CALL api_constant(KilnStr name, int64_t* out) {
+        if (is_str(name, "world.storage")) {
+            *out = kStorageOffset;
+            return KILN_OK;
+        }
+        return KILN_ERR_NOT_FOUND;
+    }
+    static uintptr_t KILN_CALL api_world(uint32_t kind) {
+        return kind == KILN_WORLD_SERVER && g_h->world_active ? reinterpret_cast<uintptr_t>(g_h->world_mem) : 0;
+    }
+
+    static uint32_t KILN_CALL world_hash(KilnStr name) {
+        if (is_str(name, "Actor")) return 1;
+        if (is_str(name, "Velocity")) return 2;
+        if (is_str(name, "Flying")) return 3;
+        if (is_str(name, "DynamicFlying")) return 4;
+        if (is_str(name, "Movement")) return 5;
+        if (is_str(name, "MovementColliderConfig")) return 6;
+        if (is_str(name, "MovementCollider")) return 7;
+        if (is_str(name, "CurrentTransform")) return 8;
+        return 0;
+    }
+    static const void* KILN_CALL world_component(KilnEntity e, uint32_t h, uint32_t* size) {
+        auto it = g_h->entities.find(e);
+        if (it == g_h->entities.end() || !it->second.exists) return nullptr;
+        auto& ent = it->second;
+        ent.sync_buffers();
+        auto ret = [&](const void* p, uint32_t n) -> const void* {
+            if (size) *size = n;
+            return p;
+        };
+        switch (h) {
+            case 1: return ret(ent.actor_bytes.data(), static_cast<uint32_t>(ent.actor_bytes.size()));
+            case 2: return ent.has_velocity ? ret(&ent.velocity, sizeof ent.velocity) : nullptr;
+            case 4: return ent.has_dynamic ? ret(ent.dynamic_bytes.data(), static_cast<uint32_t>(ent.dynamic_bytes.size())) : nullptr;
+            case 5: return ent.has_movement ? ret(ent.movement_bytes.data(), static_cast<uint32_t>(ent.movement_bytes.size())) : nullptr;
+            case 7: return ent.has_collider ? ret(ent.collider_bytes.data(), static_cast<uint32_t>(ent.collider_bytes.size())) : nullptr;
+            case 8: return ent.has_transform ? ret(ent.transform_bytes.data(), static_cast<uint32_t>(ent.transform_bytes.size())) : nullptr;
+            default: return nullptr;
+        }
+    }
+    static const void* KILN_CALL world_template_component(KilnEntity e, uint32_t h, uint32_t* size) {
+        auto it = g_h->entities.find(e);
+        if (it == g_h->entities.end() || !it->second.exists) return nullptr;
+        auto& ent = it->second;
+        ent.sync_buffers();
+        auto ret = [&](const void* p, uint32_t n) -> const void* {
+            if (size) *size = n;
+            return p;
+        };
+        switch (h) {
+            case 3: return ent.has_flying ? ret(ent.flying_bytes.data(), static_cast<uint32_t>(ent.flying_bytes.size())) : nullptr;
+            case 6:
+                return ent.has_collider_config
+                           ? ret(ent.collider_config_bytes.data(), static_cast<uint32_t>(ent.collider_config_bytes.size()))
+                           : nullptr;
+            default: return nullptr;
+        }
+    }
+    static KilnResult KILN_CALL world_position(KilnEntity e, KilnVec3* out) {
+        auto it = g_h->entities.find(e);
+        if (it == g_h->entities.end() || !it->second.exists) return KILN_ERR_NOT_FOUND;
+        *out = it->second.position;
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL world_register_program(KilnOwner, const KilnProgramDesc* d, KilnHandle* out) {
+        g_h->program_each = d->each;
+        g_h->program_user = d->user;
+        g_h->events_out_count = d->events_out.count;
+        *out = 101;
+        return KILN_OK;
+    }
+    static int32_t KILN_CALL world_program_slot(KilnHandle, int32_t, KilnStr) { return 0; }
+    static KilnResult KILN_CALL world_program_info(KilnHandle, KilnProgramInfo* out) {
+        out->state = g_h->program_state_val;
+        out->engine_id = g_h->program_engine_id;
+        return KILN_OK;
+    }
+    static void* KILN_CALL world_write_other(KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) {
+        auto it = g_h->entities.find(e);
+        if (it == g_h->entities.end() || !it->second.exists) return nullptr;
+        if (size) *size = static_cast<uint32_t>(it->second.input_bytes.size());
+        return it->second.input_bytes.data();
+    }
+    static KilnResult KILN_CALL world_program_emit(KilnProgramCtx*, KilnStr event_name, const void* payload, uint32_t size) {
+        if (g_h->fail_program_emit || size != 16) return KILN_ERR_UNAVAILABLE;
+        KilnEntity target = 0;
+        std::memcpy(&target, static_cast<const uint8_t*>(payload) + 8, sizeof target);
+        g_h->emitted.push_back({std::string(event_name.ptr, event_name.len), target});
+        return KILN_OK;
+    }
+
+    static KilnResult KILN_CALL queries_ray_voxels_by(KilnOwner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
+        out->ok = 1;
+        out->hit = 0;
+        if (!g_h->voxel_hit) return KILN_OK;
+        const double y = g_h->force_floor_override ? g_h->column_floor_y : g_h->floor_y;
+        if (y <= req->from.y && y >= req->to.y) {
+            out->hit = 1;
+            out->position = {req->from.x, y, req->from.z};
+        }
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL queries_placement_volume_by(KilnOwner, uint32_t, const KilnQueryEntityRequest* req,
+                                                            const KilnEntity* excluded, uint32_t excluded_count,
+                                                            uint32_t, KilnQueryEntityResult* out) {
+        g_h->last_volume_excluded = excluded && excluded_count ? excluded[0] : 0;
+        g_h->last_volume_half_extents = req->half_extents;
+        out->ok = 1;
+        out->total = g_h->volume_clear ? 0u : 1u;
+        out->written = g_h->volume_written;
+        return KILN_OK;
+    }
+
+    static KilnResult KILN_CALL profiles_resolved_json(KilnStr name, char* buf, size_t cap, size_t* out_len) {
+        if (!is_str(name, "kiln:movementProfiles")) return KILN_ERR_NOT_FOUND;
+        *out_len = g_h->profiles_json.size();
+        if (g_h->profiles_json.size() >= cap) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(buf, g_h->profiles_json.data(), g_h->profiles_json.size() + 1);
+        return KILN_OK;
+    }
+
+    static KilnResult KILN_CALL hooks_mid2_checked(KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn fn,
+                                                   void* user, KilnHandle* out, uint32_t* unchecked) {
+        if (unchecked) *unchecked = 0;
+        if (g_h->hooks_fail) return KILN_ERR_UNAVAILABLE;
+        if (target == g_h->sym_active) {
+            g_h->active_thunk = fn;
+            g_h->active_user = user;
+            *out = 501;
+            return KILN_OK;
+        }
+        if (target == g_h->sym_neutral) {
+            g_h->neutral_thunk = fn;
+            g_h->neutral_user = user;
+            *out = 502;
+            return KILN_OK;
+        }
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    static KilnResult KILN_CALL hooks_revoke(KilnHandle h) {
+        if (h == 501) { g_h->active_thunk = nullptr; g_h->active_user = nullptr; }
+        if (h == 502) { g_h->neutral_thunk = nullptr; g_h->neutral_user = nullptr; }
+        return KILN_OK;
+    }
+
+    static KilnResult KILN_CALL caps_find(KilnStr name, KilnCapRow* out) {
+        static const char kGateText[] = KILN_CAP_GATE_TEXT "test";
+        out->state = KILN_CAP_AVAILABLE;
+        out->reason = KILN_CAP_REASON_NONE;
+        out->text = {nullptr, 0};
+        if ((is_str(name, "creature_control.flight.landing") && g_h->caps_held_landing) ||
+            (is_str(name, "creature_control.flight.profiles") && g_h->caps_held_profiles)) {
+            out->state = KILN_CAP_UNAVAILABLE;
+            out->reason = KILN_CAP_REASON_POLICY;
+            out->text = {kGateText, sizeof kGateText - 1};
+        }
+        return KILN_OK;
+    }
+
+    static uint32_t KILN_CALL gf_state(uint32_t stable_id) {
+        if (stable_id == kiln::gate::functions::world::currentEntityId::kStableId) return g_h->current_entity_state;
+        return KILN_GF_STATE_UNRESOLVED;
+    }
+    static KilnResult KILN_CALL gf_call(KilnOwner, uint32_t stable_id, KilnCallFrame* frame) {
+        if (stable_id != kiln::gate::functions::world::currentEntityId::kStableId) return KILN_ERR_NOT_FOUND;
+        ++g_h->current_entity_calls;
+        if (g_h->current_entity_call_rc != KILN_OK) return g_h->current_entity_call_rc;
+        auto* out_entity = reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(frame->gpr[1]));
+        *out_entity = g_h->current_entity_result;
+        frame->rax = frame->gpr[1];
+        return KILN_OK;
+    }
+
+    Harness() {
+        g_h = this;
+        g_world_stopping_flag = false;
+        g_flight_runtime_gate = true;
+        g_ridden_flight_gate = false;
+        g_layout = Layout{};
+
+        api.size = sizeof api;
+        api.service = &api_service;
+        api.feature = &api_feature;
+        api.symbol = &api_symbol;
+        api.constant = &api_constant;
+        api.world = &api_world;
+
+        world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
+        world_api.component_hash = &world_hash;
+        world_api.component = &world_component;
+        world_api.template_component = &world_template_component;
+        world_api.position = &world_position;
+        world_api.register_program = &world_register_program;
+        world_api.program_slot = &world_program_slot;
+        world_api.program_info = &world_program_info;
+        world_api.write_other = &world_write_other;
+        world_api.program_emit = &world_program_emit;
+
+        queries_api.header = {sizeof queries_api, KILN_QUERIES_VERSION};
+        queries_api.ray_voxels_by = &queries_ray_voxels_by;
+        queries_api.placement_volume_by = &queries_placement_volume_by;
+
+        profiles_api.header = {sizeof profiles_api, KILN_REGISTRY_DECLARED_VERSION};
+        profiles_api.resolved_json = &profiles_resolved_json;
+
+        hooks_api.header = {sizeof hooks_api, 2};
+        hooks_api.mid2_checked = &hooks_mid2_checked;
+        hooks_api.revoke = &hooks_revoke;
+
+        caps_api.header = {sizeof caps_api, KILN_CAPS_VERSION};
+        caps_api.find = &caps_find;
+
+        gf_api.header = {sizeof gf_api, KILN_GATE_FUNCTIONS_VERSION};
+        gf_api.call = &gf_call;
+        gf_api.state = &gf_state;
+
+        g_api = &api;
+        g_broker = &broker;
+        kiln::gate::functions::bind(&gf_api);
+        flight_reset_for_test();
+
+        broker.set_lifetime(&lifetime_same);
+        broker.set_world(epoch, "test");
+        broker.set_operational(true, "");
+    }
+
+    ~Harness() {
+        flight_reset_for_test();
+        kiln::gate::functions::bind(nullptr);
+        g_broker = nullptr;
+        g_api = nullptr;
+        g_h = nullptr;
+    }
+
+    bool register_flight(bool landing_ok = true, bool profile_ok = true) {
+        std::string why;
+        return flight_register(&world_api, landing_ok, profile_ok, &why);
+    }
+
+    FakeEntity& add_entity(KilnEntity e, uint32_t inc = 1) {
+        auto& ent = entities[e];
+        ent.incarnation = inc;
+        ent.steering_bytes.assign(80, 0x22);
+        return ent;
+    }
+
+    KilnControlState grant_lease(KilnEntity e, uint32_t role = KILN_CONTROL_ROLE_PET_FOLLOW, KilnOwner owner = kOwner) {
+        KilnControlBodyKey key{};
+        CHECK(broker.bind(owner, e, KILN_CONTROL_BASELINE_ENEMY, 1, &key) == KILN_OK);
+        uint64_t req_id = 0;
+        CHECK(broker.next_request(owner, &req_id) == KILN_OK);
+        KilnControlRequest req{};
+        req.size = sizeof req;
+        req.role = role;
+        req.body = key;
+        req.request_id = req_id;
+        KilnControlState st{};
+        st.size = sizeof st;
+        CHECK(broker.acquire(owner, &req, &st) == KILN_OK);
+        CHECK(st.lease != 0);
+        tick(2);
+        st.size = sizeof st;
+        CHECK(broker.query(st.lease, &st) == KILN_OK);
+        CHECK(st.lease_state == KILN_CONTROL_ACTIVE);
+        return st;
+    }
+
+    KilnFlightAuthority authority_of(const KilnControlState& st) const {
+        return KilnFlightAuthority{st.body, st.lease, st.transition_sequence};
+    }
+
+    void run_broker_ops(const std::vector<Op>& ops) {
+        for (const Op& op : ops) {
+            auto it = entities.find(op.entity);
+            if (it == entities.end() || !it->second.exists) continue;
+            auto& ent = it->second;
+            if (op.incarnation && op.incarnation != ent.incarnation) continue;
+            switch (op.kind) {
+                case OpKind::ZeroInput:
+                    zero_input(ent.input_bytes.data(), static_cast<uint32_t>(ent.input_bytes.size()), InputLayout{});
+                    break;
+                case OpKind::RemoveSteering:
+                    ent.steering = false;
+                    break;
+                case OpKind::AddSteering:
+                    ent.steering = true;
+                    ent.steering_bytes = op.data;
+                    break;
+                case OpKind::RemoveBehavior:
+                    ent.enemy_ai = false;
+                    break;
+            }
+        }
+    }
+
+    void tick(int count = 1, uint32_t clock_delta = 1, bool run_program = true) {
+        for (int i = 0; i < count; ++i) {
+            ++step;
+            sim_ns += static_cast<uint64_t>(std::min<uint32_t>(clock_delta, 60u)) * kSecond / 60;
+            std::vector<Op> ops;
+            broker.pre(sim_ns, &ops);
+            run_broker_ops(ops);
+            KilnTickInfo info{};
+            info.size = sizeof info;
+            info.world_kind = KILN_WORLD_SERVER;
+            info.step = step;
+            info.clock_delta = clock_delta;
+            flight_pre(epoch, broker_program_id, &info, sim_ns);
+            if (run_program && program_each) {
+                uint64_t iter[2]{1, 0};
+                program_each(reinterpret_cast<KilnProgramCtx*>(0x1000), iter, 0, program_user);
+            }
+        }
+    }
+
+    // Invokes the installed active or neutral mid-hook with a valid job/context layout pointing to server_storage
+    // (or wrong_storage=true to test filtering). Returns the resulting xmm6 x/y and rbx z + upper 32 bits.
+    struct StoreOutcome {
+        FlightVector velocity;
+        uint32_t rbx_upper;
+    };
+    StoreOutcome invoke_store(bool active, KilnEntity e, FlightVector initial = {99, 99, 99},
+                              uint32_t rbx_upper_in = 0xDEADBEEFu, bool wrong_storage = false) {
+        uintptr_t storage_ptr =
+            wrong_storage ? reinterpret_cast<uintptr_t>(world_mem) : reinterpret_cast<uintptr_t>(world_mem) + kStorageOffset;
+        uintptr_t job = reinterpret_cast<uintptr_t>(&storage_ptr);
+        uintptr_t ctx = reinterpret_cast<uintptr_t>(&job);
+        current_entity_result = e;
+        KilnRegisters regs{};
+        regs.rsi = reinterpret_cast<uintptr_t>(&ctx);
+        regs.rax = 1;
+        std::memcpy(regs.xmm6.bytes, &initial.x, 4);
+        std::memcpy(regs.xmm6.bytes + 4, &initial.y, 4);
+        regs.rbx = (uint64_t{rbx_upper_in} << 32) | std::bit_cast<uint32_t>(initial.z);
+        KilnMidFn fn = active ? active_thunk : neutral_thunk;
+        void* user = active ? active_user : neutral_user;
+        CHECK(fn != nullptr);
+        fn(&regs, user);
+        StoreOutcome out{};
+        std::memcpy(&out.velocity.x, regs.xmm6.bytes, 4);
+        std::memcpy(&out.velocity.y, regs.xmm6.bytes + 4, 4);
+        out.velocity.z = std::bit_cast<float>(static_cast<uint32_t>(regs.rbx & 0xffffffffu));
+        out.rbx_upper = static_cast<uint32_t>(regs.rbx >> 32);
+        return out;
+    }
+
+    KilnFlightProfile hover_profile(float h = 6, float c = 4, float a = 20, float ceil = 14) const {
+        return KilnFlightProfile{sizeof(KilnFlightProfile), KILN_FLIGHT_HOVER, h, c, a, ceil, 0, 0};
+    }
+    KilnFlightProfile momentum_profile(float h = 6, float c = 4, float a = 20, float ceil = 14,
+                                       float decel = 2, float turn = 90) const {
+        return KilnFlightProfile{sizeof(KilnFlightProfile), KILN_FLIGHT_MOMENTUM, h, c, a, ceil, decel, turn};
+    }
+    KilnFlightState inspect(const KilnFlightAuthority& a, KilnOwner owner = kOwner) {
+        KilnFlightState s{};
+        s.size = sizeof s;
+        CHECK(flight_inspect(owner, &a, &s) == KILN_OK);
+        return s;
+    }
+    uint32_t drive(const KilnFlightAuthority& a, FlightVector move, FlightVector look = {1, 0, 0}, KilnOwner owner = kOwner) {
+        KilnFlightCommand cmd{sizeof cmd, 0, a, move.x, move.y, move.z, look.x, look.y, look.z};
+        uint32_t res = 99;
+        CHECK(flight_submit(owner, &cmd, &res) == KILN_OK);
+        return res;
+    }
+};
+
+BodyRead HarnessGame::read(KilnEntity e) {
+    BodyRead r;
+    auto it = g_h->entities.find(e);
+    if (it == g_h->entities.end() || !it->second.exists) return r;
+    const auto& b = it->second;
+    r.exists = true;
+    r.actor = true;
+    r.input = true;
+    r.steering = b.steering;
+    r.enemy_ai = b.enemy_ai;
+    r.readable = true;
+    r.ready = (b.actor_flags & kReadyBit) != 0;
+    r.dead = (b.actor_flags & kDeadBit) != 0;
+    r.action_active = b.action_active;
+    r.incarnation = b.incarnation;
+    return r;
+}
+bool HarnessGame::steering_bytes(KilnEntity e, std::vector<uint8_t>* out) {
+    auto it = g_h->entities.find(e);
+    if (it == g_h->entities.end() || !it->second.exists || !it->second.steering) return false;
+    *out = it->second.steering_bytes;
+    return true;
+}
+KilnResult HarnessGame::ai_layer(KilnEntity e, bool off) {
+    auto it = g_h->entities.find(e);
+    if (it == g_h->entities.end() || !it->second.exists) return KILN_ERR_NOT_FOUND;
+    it->second.ai_off = off ? 1 : 0;
+    return KILN_OK;
+}
+int HarnessGame::ai_enabled(KilnEntity e) {
+    auto it = g_h->entities.find(e);
+    if (it == g_h->entities.end() || !it->second.exists || !it->second.enemy_ai) return -1;
+    return it->second.ai_off ? 0 : 1;
+}
+bool HarnessGame::destroy(KilnEntity e) {
+    auto it = g_h->entities.find(e);
+    if (it == g_h->entities.end()) return false;
+    it->second.exists = false;
+    return true;
+}
+
+// 1. Registration & gameFunctions (world.currentEntityId) checks
+void test_registration_and_gamefunctions_current_entity_id() {
+    {
+        Harness h;
+        h.current_entity_state = KILN_GF_STATE_UNRESOLVED;
+        CHECK(!h.register_flight());
+        h.current_entity_state = KILN_GF_STATE_RESOLVED;
+        h.sym_neutral = h.sym_active;
+        CHECK(!h.register_flight());
+        h.sym_neutral = kNeutralTarget;
+        h.profiles_json = R"({"staged":true,"entries":{"kiln:hover":{"accelerationMultiplier":1.0}}})";
+        CHECK(h.register_flight());
+        // Missing kiln:momentum must disable profiles_available even if kiln:hover is present.
+        CHECK(g_last_profiles_cap == KILN_CAP_REASON_SYMBOL_MISSING);
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        CHECK(g_last_profiles_cap == KILN_CAP_REASON_SESSION);
+        CHECK(g_last_landing_cap == KILN_CAP_REASON_SESSION);
+        CHECK(h.events_out_count == 2);
+
+        h.add_entity(2000, 1);
+        const auto lease = h.grant_lease(2000);
+        const auto auth = h.authority_of(lease);
+        const auto prof = h.hover_profile();
+        KilnFlightState st{}; st.size = sizeof st;
+        CHECK(flight_start(kOwner, &auth, &prof, &st) == KILN_OK);
+        CHECK(st.result == KILN_FLIGHT_ACCEPTED && st.phase == KILN_FLIGHT_AIRBORNE);
+        h.tick();
+
+        // Wrong world storage must not call world.currentEntityId and must leave registers untouched.
+        const uint32_t calls_before = h.current_entity_calls;
+        const auto wrong = h.invoke_store(false, 2000, {7, 8, 9}, 0xCAFEBABEu, /*wrong_storage=*/true);
+        CHECK(h.current_entity_calls == calls_before);
+        CHECK(wrong.velocity.x == 7 && wrong.velocity.y == 8 && wrong.velocity.z == 9 && wrong.rbx_upper == 0xCAFEBABEu);
+
+        // Faulting world.currentEntityId must leave registers untouched.
+        h.current_entity_call_rc = KILN_GF_ERR_FAULTED;
+        const auto faulted = h.invoke_store(false, 2000, {4, 5, 6}, 0x12345678u);
+        CHECK(h.current_entity_calls == calls_before + 1);
+        CHECK(faulted.velocity.x == 4 && faulted.velocity.y == 5 && faulted.velocity.z == 6 && faulted.rbx_upper == 0x12345678u);
+
+        // Resolved world.currentEntityId writes velocity and preserves upper 32 bits of RBX.
+        h.current_entity_call_rc = KILN_OK;
+        const auto neutral = h.invoke_store(false, 2000, {4, 5, 6}, 0xABCD1234u);
+        CHECK(h.current_entity_calls == calls_before + 2);
+        CHECK(neutral.velocity.x == 0 && neutral.velocity.y == 0 && neutral.velocity.z == 0 && neutral.rbx_upper == 0xABCD1234u);
+
+        // Active store still refused before neutral witness is recorded by next Pre.
+        const auto active_early = h.invoke_store(true, 2000, {4, 5, 6}, 0x11223344u);
+        CHECK(active_early.velocity.x == 4 && active_early.velocity.y == 5 && active_early.velocity.z == 6);
+    }
+}
+
+// 2. Grounded takeoff: MovementCollider readiness gate, State 0 -> State 1 bounded retry, non-steerable TakingOff, timeout
+void test_grounded_takeoff_collider_gate_and_retry() {
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& dragon = h.add_entity(2010, 3);
+        dragon.actor_flags = kReadyBit | kGroundedBit;
+        dragon.position = {0, 0.05, 0};
+        dragon.collider_enabled = true;
+        dragon.collider_result_set = false;  // collider has not produced a ground sample yet (DynamicFlying State 0)
+
+        const auto lease = h.grant_lease(2010);
+        const auto auth = h.authority_of(lease);
+        const auto prof = h.hover_profile(6, 4, 20, 25);
+        KilnFlightState st{}; st.size = sizeof st;
+        CHECK(flight_start(kOwner, &auth, &prof, &st) == KILN_OK);
+        CHECK(st.result == KILN_FLIGHT_ACCEPTED && st.phase == KILN_FLIGHT_TAKING_OFF);
+        CHECK(flight_owns_body(2010));
+
+        // DriveFlight refused during TakingOff, ActorInput stays zero, zero StartFlyingEvent while collider.m_isSet == 0.
+        CHECK(h.drive(auth, {1, 0, 0}) == KILN_FLIGHT_NOT_READY);
+        h.tick(3);
+        CHECK(h.emitted.empty());
+        CHECK(dragon.read_input_world_move().x == 0);
+
+        // Collider becomes ready: StartFlyingEvent is emitted once, not spammed on the next tick.
+        dragon.collider_result_set = true;
+        h.tick(1);
+        CHECK(h.emitted.size() == 1 && h.emitted[0].name == "StartFlyingEvent" && h.emitted[0].target == 2010);
+        h.tick(5);  // < 250 ms: must NOT spam
+        CHECK(h.emitted.size() == 1);
+
+        // Advance >= 250 ms while still grounded & !action (engine State 0 ignored first event): retries cleanly.
+        h.tick(15);
+        CHECK(h.emitted.size() == 2 && h.emitted[1].name == "StartFlyingEvent");
+
+        // Engine enters State 5 (TakingOff root motion): action_active = true, then kFlyingBit set while action still active.
+        dragon.action_active = true;
+        h.tick(20);
+        CHECK(h.emitted.size() == 2);  // never emits while action_active
+        CHECK(h.inspect(auth).phase == KILN_FLIGHT_TAKING_OFF);
+        dragon.actor_flags = kReadyBit | kFlyingBit;
+        dragon.position.y = 4.0;
+        h.tick(10);
+        CHECK(h.inspect(auth).phase == KILN_FLIGHT_TAKING_OFF);
+        CHECK(h.drive(auth, {1, 0, 0}) == KILN_FLIGHT_NOT_READY);
+
+        // Takeoff clip finishes: Airborne, neutral store arms on first tick, then DriveFlight accepted.
+        dragon.action_active = false;
+        h.tick(1);
+        CHECK(h.inspect(auth).phase == KILN_FLIGHT_AIRBORNE);
+        CHECK(h.inspect(auth).result == KILN_FLIGHT_NOT_READY);  // waiting for neutral store witness
+        h.invoke_store(false, 2010);
+        h.tick(1);
+        const auto armed = h.inspect(auth);
+        CHECK(armed.phase == KILN_FLIGHT_AIRBORNE && armed.result == KILN_FLIGHT_ACCEPTED);
+        CHECK(std::abs(armed.clearance_metres - 4.0f) < 0.01f);
+        CHECK(h.drive(auth, {0, 1, 0}) == KILN_FLIGHT_ACCEPTED);
+    }
+    {
+        // Grounded takeoff 10 s timeout when collider never becomes ready.
+        Harness h;
+        CHECK(h.register_flight());
+        auto& stuck = h.add_entity(2011, 4);
+        stuck.actor_flags = kReadyBit | kGroundedBit;
+        stuck.collider_enabled = false;
+        const auto lease = h.grant_lease(2011);
+        const auto auth = h.authority_of(lease);
+        const auto prof = h.hover_profile();
+        KilnFlightState st{}; st.size = sizeof st;
+        CHECK(flight_start(kOwner, &auth, &prof, &st) == KILN_OK);
+        h.tick(55, 12);  // 55 * 12/60 = 11 s
+        const auto timed = h.inspect(auth);
+        CHECK(timed.phase == KILN_FLIGHT_TIMED_OUT && timed.result == KILN_FLIGHT_NOT_READY);
+        CHECK(!flight_owns_body(2011));
+        CHECK(h.emitted.empty());
+    }
+}
+
+// 3. Hover, momentum, ceiling/unknown-floor, declared profiles, and unsupported bodies
+void test_hover_momentum_and_profiles() {
+    Harness h;
+    CHECK(h.register_flight());
+
+    // Unsupported ground body (no Flying template) -> UnsupportedBody
+    auto& ground_only = h.add_entity(2020, 1);
+    ground_only.has_flying = false;
+    ground_only.actor_flags = kReadyBit | kGroundedBit;
+    const auto g_lease = h.grant_lease(2020);
+    const auto g_auth = h.authority_of(g_lease);
+    const auto prof = h.hover_profile();
+    KilnFlightState st{}; st.size = sizeof st;
+    CHECK(flight_start(kOwner, &g_auth, &prof, &st) == KILN_OK);
+    CHECK(st.result == KILN_FLIGHT_UNSUPPORTED_BODY);
+
+    // Default hover profile (kiln:movementProfiles): unstaged refused, staged sampled once per transition.
+    auto& flyer = h.add_entity(2021, 2);
+    flyer.position = {0, 35.0, 0};  // 35 m above floor (tests max(ceiling + 30, 40) even with low ceiling)
+    flyer.run_speed = 10.0f;
+    flyer.max_acceleration = 8.0f;
+    const auto f_lease = h.grant_lease(2021);
+    const auto f_auth = h.authority_of(f_lease);
+
+    h.profiles_json = R"({"staged":false,"entries":{"kiln:hover":{"accelerationMultiplier":1.0},"kiln:momentum":{"accelerationMultiplier":1.5,"deceleration":2.0,"turnRate":90.0}}})";
+    CHECK(flight_start(kOwner, &f_auth, nullptr, &st) == KILN_OK && st.result == KILN_FLIGHT_UNAVAILABLE);
+
+    h.profiles_json = R"({"staged":true,"entries":{"kiln:hover":{"accelerationMultiplier":2.0},"kiln:momentum":{"accelerationMultiplier":1.5,"deceleration":2.0,"turnRate":90.0}}})";
+    CHECK(flight_start(kOwner, &f_auth, nullptr, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED);
+    // First airborne tick arms neutral store; second tick runs active store and accepts commands.
+    h.tick(1);
+    h.invoke_store(false, 2021);
+    h.tick(1);
+    h.invoke_store(true, 2021);
+    CHECK(h.drive(f_auth, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    h.tick(1, 6);  // dt = 0.1 s -> delta_v = 16 * 0.1 = 1.6 m/s
+    const auto active_v = h.invoke_store(true, 2021);
+    CHECK(std::abs(active_v.velocity.x - 1.6f) < 0.01f);
+
+    // Opposite mode (momentum) on the same live hover transition -> NotReady, hover stays active!
+    const auto m_prof = h.momentum_profile();
+    CHECK(flight_start(kOwner, &f_auth, &m_prof, &st) == KILN_OK && st.result == KILN_FLIGHT_NOT_READY &&
+          st.phase == KILN_FLIGHT_AIRBORNE);
+
+    // Unknown floor halts hover velocity and zeroes ActorInput move.
+    flyer.velocity = {4, 2, 0};
+    h.voxel_hit = false;
+    CHECK(h.drive(f_auth, {1, 1, 0}) == KILN_FLIGHT_ACCEPTED);
+    h.tick(1, 6);
+    const auto halted = h.invoke_store(true, 2021);
+    CHECK(halted.velocity.x == 0 && halted.velocity.y == 0 && halted.velocity.z == 0);
+    CHECK(flyer.read_input_world_move().x == 0 && flyer.read_input_world_move().y == 0);
+    h.voxel_hit = true;
+
+    // Missing one velocity-store tick disarms FlightStoreWitness until NeutralStore is observed again.
+    h.tick(1);  // no store invoked on this step
+    h.tick(1);  // Pre sees stores_observed == 0 -> disarmed
+    CHECK(h.drive(f_auth, {1, 0, 0}) == KILN_FLIGHT_NOT_READY);
+    const auto disarmed = h.invoke_store(true, 2021, {7, 7, 7});
+    CHECK(disarmed.velocity.x == 7 && disarmed.velocity.y == 7 && disarmed.velocity.z == 7);
+    h.invoke_store(false, 2021);  // neutral re-arms
+    h.tick(1);
+    h.invoke_store(true, 2021);
+    CHECK(h.drive(f_auth, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+
+    // Low ceiling (2 m) still finds floor 35 m below (down >= 40 m) and caps upward climb to 0.
+    auto& low_ceil = h.add_entity(2022, 3);
+    low_ceil.position = {0, 35.0, 0};
+    const auto lc_lease = h.grant_lease(2022);
+    const auto lc_auth = h.authority_of(lc_lease);
+    const auto lc_prof = h.hover_profile(6, 4, 20, 2.0f);
+    CHECK(flight_start(kOwner, &lc_auth, &lc_prof, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED);
+    h.tick(1);
+    h.invoke_store(false, 2022);
+    h.tick(1);
+    h.invoke_store(true, 2022);
+    CHECK(std::abs(h.inspect(lc_auth).clearance_metres - 35.0f) < 0.01f);
+    CHECK(h.drive(lc_auth, {0, 1, 0}) == KILN_FLIGHT_ACCEPTED);
+    h.tick(1, 6);
+    CHECK(h.invoke_store(true, 2022).velocity.y <= 0.001f);
+
+    // Momentum mode: incoming velocity coasting through neutral-store witness + bounded turn rate.
+    auto& mom = h.add_entity(2023, 4);
+    mom.position = {0, 10.0, 0};
+    mom.velocity = {6, 0, 0};
+    const auto m_lease = h.grant_lease(2023);
+    const auto m_auth = h.authority_of(m_lease);
+    const KilnFlightProfile m_def{sizeof m_def, KILN_FLIGHT_MOMENTUM_DEFAULTS, 0, 0, 0, 0, 0, 0};
+    CHECK(flight_start(kOwner, &m_auth, &m_def, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED);
+    h.tick(1, 6);  // dt = 0.1 s, decel = 2 -> 6 - 0.2 = 5.8 m/s even during neutral witness handoff!
+    const auto coast = h.invoke_store(false, 2023);
+    CHECK(std::abs(coast.velocity.x - 5.8f) < 0.02f);
+    h.tick(1, 6);
+    h.invoke_store(true, 2023);
+    // Request a 90-degree turn (+Z) over dt = 0.1 s: turn rate 90 deg/s limits turn to <= 9 deg.
+    mom.velocity = {6, 0, 0};
+    CHECK(h.drive(m_auth, {0, 0, 1}) == KILN_FLIGHT_ACCEPTED);
+    h.tick(1, 6);
+    const auto turned = h.invoke_store(true, 2023);
+    const float angle_deg = std::atan2(turned.velocity.z, turned.velocity.x) * 180.0f / 3.14159265f;
+    CHECK(angle_deg > 7.0f && angle_deg <= 9.5f);
+}
+
+// 4. Controlled landing: scaled envelopes, touchdown velocity release, 2.5 s authored clip, post-landing ground jump + re-takeoff, aborts
+void test_controlled_landing_and_post_landing_handoff() {
+    Harness h;
+    CHECK(h.register_flight());
+
+    // Paperwing-like scaled body (width=0.8, height=1.6, scale=(0.55, 1.75, 0.55) -> radius=0.44, height=2.8, release=0.98)
+    auto& pw = h.add_entity(2030, 1);
+    pw.position = {10.0, 6.0, 20.0};
+    pw.collider_width = 0.8f;
+    pw.collider_height = 1.6f;
+    pw.scale = {0.55f, 1.75f, 0.55f};
+    const auto lease = h.grant_lease(2030);
+    const auto auth = h.authority_of(lease);
+    const auto prof = h.hover_profile(6, 4, 20, 24);
+    KilnFlightState st{}; st.size = sizeof st;
+    CHECK(flight_start(kOwner, &auth, &prof, &st) == KILN_OK);
+    h.tick(1);
+    h.invoke_store(false, 2030);
+    h.tick(1);
+    h.invoke_store(true, 2030);
+
+    // Out-of-range site refused immediately with LandingAborted.
+    const KilnVec3 too_far{15.0, 0.0, 20.0};
+    CHECK(flight_land(kOwner, &auth, &too_far, &st) == KILN_OK && st.result == KILN_FLIGHT_LANDING_ABORTED);
+
+    // Valid site 1.5 m horizontally, 6 m below.
+    const KilnVec3 site{11.5, 0.0, 20.0};
+    CHECK(flight_land(kOwner, &auth, &site, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED &&
+          st.phase == KILN_FLIGHT_LANDING);
+
+    // Tick 1: verifies placement volume excludes entity 2030 and uses scaled radius 0.44 m!
+    h.tick(1);
+    CHECK(h.last_volume_excluded == 2030);
+    CHECK(std::abs(h.last_volume_half_extents.x - 0.44) < 0.01);
+    CHECK(h.emitted.empty());
+    h.invoke_store(true, 2030);
+
+    // Transient obstruction for 1 s (< 2 s): holds hover safely, then clears and resumes!
+    h.volume_clear = false;
+    for (int i = 0; i < 6; ++i) {
+        h.tick(1, 10);  // 6 * 10/60 = 1 s
+        h.invoke_store(true, 2030);
+    }
+    CHECK(h.inspect(auth).phase == KILN_FLIGHT_LANDING);
+    h.volume_clear = true;
+
+    // Move over site inside release window (height 0.01 m -> tests floor-contact fix!) and slow to <= 0.35 m/s.
+    pw.position = {11.5, 0.01, 20.0};
+    pw.velocity = {0, -0.1f, 0};
+    h.tick(1);
+    CHECK(h.emitted.size() == 1 && h.emitted[0].name == "StopFlyingEvent" && h.emitted[0].target == 2030);
+
+    // Next tick records stop_sent: velocity store MUST NOT overwrite registers during touchdown!
+    pw.action_active = true;  // 2.5 s authored touchdown animation playing
+    h.tick(1);
+    const auto untouched = h.invoke_store(true, 2030, {1.25f, -2.5f, 0.5f});
+    CHECK(untouched.velocity.x == 1.25f && untouched.velocity.y == -2.5f && untouched.velocity.z == 0.5f);
+    CHECK(flight_owns_body(2030));  // still owned during touchdown so ground drive does not interfere
+
+    // Wait 2.5 s (> old 2 s timeout, < 5 s touchdown action timeout): must NOT abort!
+    h.tick(15, 10);  // 15 * 10/60 = 2.5 s
+    CHECK(h.inspect(auth).phase == KILN_FLIGHT_LANDING);
+    CHECK(h.emitted.size() == 1);  // never emits a duplicate StopFlyingEvent
+
+    // Touchdown completes with 0.28 m root-motion drift: confirms Grounded!
+    pw.action_active = false;
+    pw.actor_flags = kReadyBit | kGroundedBit;
+    pw.position = {11.78, 0.0, 20.0};
+    h.tick(1);
+    const auto grounded = h.inspect(auth);
+    CHECK(grounded.phase == KILN_FLIGHT_GROUNDED && grounded.result == KILN_FLIGHT_ACCEPTED);
+    CHECK(!flight_owns_body(2030));  // handed cleanly back to ground drive
+
+    // Post-landing ground jump (!flying && !grounded): MUST keep Grounded, NEVER latch LostAuthority!
+    pw.actor_flags = kReadyBit;
+    h.tick(5);
+    CHECK(h.inspect(auth).phase == KILN_FLIGHT_GROUNDED);
+    CHECK(flight_start(kOwner, &auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_NOT_READY);
+
+    // Back on feet: re-takeoff on the SAME lease transition succeeds!
+    pw.actor_flags = kReadyBit | kGroundedBit;
+    CHECK(flight_start(kOwner, &auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED &&
+          st.phase == KILN_FLIGHT_TAKING_OFF);
+
+    // Abort tests: persistent obstruction (>= 2 s) and unconsumed StopFlyingEvent (>= 2 s with !action).
+    auto& ab = h.add_entity(2031, 2);
+    ab.position = {0, 0.4, 0};
+    ab.velocity = {};
+    const auto ab_lease = h.grant_lease(2031);
+    const auto ab_auth = h.authority_of(ab_lease);
+    CHECK(flight_start(kOwner, &ab_auth, &prof, &st) == KILN_OK);
+    h.tick(1);
+    h.invoke_store(false, 2031);
+    h.tick(1);
+    h.invoke_store(true, 2031);
+    const KilnVec3 ab_site{0, 0, 0};
+    h.volume_clear = false;
+    CHECK(flight_land(kOwner, &ab_auth, &ab_site, &st) == KILN_OK && st.phase == KILN_FLIGHT_LANDING);
+    for (int i = 0; i < 13; ++i) {
+        h.tick(1, 10);  // > 2 s obstructed
+        h.invoke_store(true, 2031);
+    }
+    const auto obs_abort = h.inspect(ab_auth);
+    CHECK(obs_abort.phase == KILN_FLIGHT_AIRBORNE && obs_abort.result == KILN_FLIGHT_LANDING_ABORTED);
+
+    // Unconsumed StopFlyingEvent (flying && !action for >= 2 s) aborts back to Airborne and re-arms witness.
+    h.volume_clear = true;
+    h.emitted.clear();
+    CHECK(flight_land(kOwner, &ab_auth, &ab_site, &st) == KILN_OK && st.phase == KILN_FLIGHT_LANDING);
+    h.tick(1);
+    CHECK(h.emitted.size() == 1 && h.emitted[0].name == "StopFlyingEvent");
+    h.tick(13, 10);  // tick 1 records stop_sent_ns; 12 ticks later is 1.999999992 s (< 2 s)
+    CHECK(h.inspect(ab_auth).phase == KILN_FLIGHT_LANDING);
+    h.tick(1, 10);   // > 2 s while flying && !action -> aborts cleanly
+    const auto stop_abort = h.inspect(ab_auth);
+    CHECK(stop_abort.phase == KILN_FLIGHT_AIRBORNE && stop_abort.result == KILN_FLIGHT_LANDING_ABORTED);
+    // Neutral witness re-arms on the next tick so hover recovers seamlessly.
+    h.tick(1);
+    h.invoke_store(false, 2031);
+    h.tick(1);
+    h.invoke_store(true, 2031);
+    CHECK(h.drive(ab_auth, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+}
+
+// 5. Authority, driver loss, lifetime ledger ABA, and guarded S4 ridden-flight path
+void test_authority_driver_loss_and_ridden_gate() {
+    Harness h;
+    CHECK(h.register_flight());
+    auto& mount = h.add_entity(2040, 5);
+    mount.position = {0, 12.0, 0};
+    const auto prof = h.hover_profile(6, 4, 20, 24);
+    const auto ride_lease = h.grant_lease(2040, KILN_CONTROL_ROLE_RIDDEN, kOwner);
+    const auto ride_auth = h.authority_of(ride_lease);
+    KilnFlightState st{}; st.size = sizeof st;
+
+    // S4 gate closed by default: ControlRole.Ridden MUST fail closed everywhere.
+    CHECK(!ridden_flight_allowed());
+    CHECK(flight_start(kOwner, &ride_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.drive(ride_auth, {1, 0, 0}) == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.inspect(ride_auth).result == KILN_FLIGHT_NO_AUTHORITY);
+    const KilnVec3 site{0, 0, 0};
+    CHECK(flight_land(kOwner, &ride_auth, &site, &st) == KILN_OK && st.result == KILN_FLIGHT_NO_AUTHORITY);
+
+    // Disposable lab S4 gate open: Ridden lease starts, arms, steers, and responds to mid-flight gate closure.
+    g_ridden_flight_gate = true;
+    CHECK(flight_start(kOwner, &ride_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED &&
+          st.phase == KILN_FLIGHT_AIRBORNE);
+    h.tick(1);
+    h.invoke_store(false, 2040);
+    h.tick(1);
+    h.invoke_store(true, 2040);
+    CHECK(h.drive(ride_auth, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    h.tick(1, 6);
+    const auto ridden_v = h.invoke_store(true, 2040, {99, 99, 99});
+    CHECK(std::abs(ridden_v.velocity.x - 2.0f) < 0.01f && std::abs(ridden_v.velocity.y) < 0.01f);
+
+    // Mid-flight S4 gate closes: immediate fail-closed refusal in velocity_store, DriveFlight, InspectFlight, and flight_pre!
+    g_ridden_flight_gate = false;
+    const auto blocked = h.invoke_store(true, 2040, {9, 9, 9});
+    CHECK(blocked.velocity.x == 9 && blocked.velocity.y == 9 && blocked.velocity.z == 9);
+    CHECK(h.drive(ride_auth, {1, 0, 0}) == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.inspect(ride_auth).result == KILN_FLIGHT_NO_AUTHORITY);
+    h.tick(1);
+    CHECK(!flight_owns_body(2040));
+
+    // Re-open lab gate and test airborne driver loss (lease release at altitude): zero StopFlyingEvent at altitude!
+    g_ridden_flight_gate = true;
+    h.emitted.clear();
+    CHECK(flight_start(kOwner, &ride_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED);
+    h.tick(1);
+    h.invoke_store(false, 2040);
+    h.tick(1);
+    CHECK(h.broker.release(kOwner, ride_lease.lease) == KILN_OK);
+    CHECK(h.drive(ride_auth, {1, 0, 0}) == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.inspect(ride_auth).phase == KILN_FLIGHT_LOST_AUTHORITY);
+    const auto after_release = h.invoke_store(true, 2040, {3, 4, 5});
+    CHECK(after_release.velocity.x == 3 && after_release.velocity.y == 4 && after_release.velocity.z == 5);
+    h.tick(2);
+    CHECK(h.emitted.empty());  // releasing at altitude never injects StopFlyingEvent
+    CHECK(!flight_owns_body(2040));
+
+    // Lifetime ledger ABA incarnation swap: immediate fail-closed before Pre runs!
+    auto& aba = h.add_entity(2041, 10);
+    aba.position = {0, 10, 0};
+    const auto aba_lease = h.grant_lease(2041, KILN_CONTROL_ROLE_PET_FOLLOW, kOwner);
+    const auto aba_auth = h.authority_of(aba_lease);
+    CHECK(flight_start(kOwner, &aba_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED);
+    h.tick(1);
+    h.invoke_store(false, 2041);
+    h.tick(1);
+    aba.incarnation = 11;  // entity ID reused by another entity between ticks
+    CHECK(h.drive(aba_auth, {1, 0, 0}) == KILN_FLIGHT_NO_AUTHORITY);
+    const auto aba_store = h.invoke_store(true, 2041, {8, 8, 8});
+    CHECK(aba_store.velocity.x == 8 && aba_store.velocity.y == 8 && aba_store.velocity.z == 8);
+    h.tick(1);
+    CHECK(!flight_owns_body(2041));
+
+    // External kFlying knock-out in midair -> LostAuthority; flight_runtime_allowed() off -> Unavailable & Policy cap.
+    auto& ko = h.add_entity(2042, 12);
+    ko.position = {0, 10, 0};
+    const auto ko_lease = h.grant_lease(2042, KILN_CONTROL_ROLE_PET_FOLLOW, kOwner);
+    const auto ko_auth = h.authority_of(ko_lease);
+    CHECK(flight_start(kOwner, &ko_auth, &prof, &st) == KILN_OK);
+    h.tick(1);
+    h.invoke_store(false, 2042);
+    h.tick(1);
+    ko.actor_flags = kReadyBit;  // kFlying lost externally in midair
+    h.tick(1);
+    const auto lost = h.inspect(ko_auth);
+    CHECK(lost.phase == KILN_FLIGHT_LOST_AUTHORITY && lost.result == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(!flight_owns_body(2042));
+
+    // Runtime lab gate drop -> Unavailable + KILN_CAP_REASON_POLICY.
+    g_flight_runtime_gate = false;
+    h.tick(1);
+    CHECK(g_last_flight_cap == KILN_CAP_REASON_POLICY);
+    CHECK(flight_start(kOwner, &ko_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_UNAVAILABLE);
+}
+
+}  // namespace
+
+int main() {
+    test_registration_and_gamefunctions_current_entity_id();
+    test_grounded_takeoff_collider_gate_and_retry();
+    test_hover_momentum_and_profiles();
+    test_controlled_landing_and_post_landing_handoff();
+    test_authority_driver_loss_and_ridden_gate();
+    std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

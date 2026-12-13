@@ -105,10 +105,16 @@ public:
         *out = ++counter;
         auto& body = bodies[*out];
         body.steering_bytes.resize(80);
+        body.incarnation = next_mover_incarnation;
+        body.lifetime_busy = next_mover_busy;
+        body.refuse_ai = next_mover_refuse_ai;
         return KILN_OK;
     }
     bool mover_compatible(KilnEntity) override { return next_mover_compatible; }
     bool next_mover_compatible = true;
+    uint32_t next_mover_incarnation = 0;
+    bool next_mover_busy = false;
+    bool next_mover_refuse_ai = false;
     bool entity_counter(uint32_t* out) override {
         if (!counter) return false;
         *out = counter;
@@ -1406,6 +1412,129 @@ void test_lifetime_busy_decides_nothing() {
     g_lifetime_game = nullptr;
 }
 
+void test_flight_write_authority() {
+    World w;
+    g_lifetime_game = &w.game;
+    w.broker.set_lifetime(&fake_same);
+    w.add(2000).incarnation = 11;
+    const auto key = w.bind(2000);
+    w.bind(2000, kOther);
+    const auto follow = w.acquire(key, KILN_CONTROL_ROLE_PET_FOLLOW, kOwner);
+    w.step(2);
+    const auto follow_active = get(w, follow.lease);
+    unsigned writes = 0;
+    auto write = [](void* arg) { ++*static_cast<unsigned*>(arg); return true; };
+
+    // PetFollow is always allowed (gate closed or open).
+    CHECK(w.broker.with_flight_authority(kOwner, follow_active.lease, key, follow_active.transition_sequence, false, write, &writes));
+    CHECK(w.broker.with_flight_authority(kOwner, follow_active.lease, key, follow_active.transition_sequence, true, write, &writes));
+    CHECK(!w.broker.with_flight_authority(kOther, follow_active.lease, key, follow_active.transition_sequence, true, write, &writes));
+
+    // PetStay and EngineGuard (base roles) are refused even with allow_ridden=true.
+    const auto stay = w.acquire(key, KILN_CONTROL_ROLE_PET_STAY, kOwner);
+    w.step(2);
+    const auto stay_active = get(w, stay.lease);
+    CHECK(stay_active.lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(!w.broker.with_flight_authority(kOwner, stay_active.lease, key, stay_active.transition_sequence, true, write, &writes));
+
+    const auto guard = w.acquire(key, KILN_CONTROL_ROLE_ENGINE_GUARD, kOwner);
+    w.step(5);
+    const auto guard_active = get(w, guard.lease);
+    CHECK(guard_active.lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(!w.broker.with_flight_authority(kOwner, guard_active.lease, key, guard_active.transition_sequence, true, write, &writes));
+
+    // PetCombat (priority 2) is also refused even with allow_ridden=true.
+    const auto combat = w.acquire(key, KILN_CONTROL_ROLE_PET_COMBAT, kOwner);
+    w.step(5);
+    const auto combat_active = get(w, combat.lease);
+    CHECK(combat_active.lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(!w.broker.with_flight_authority(kOwner, combat_active.lease, key, combat_active.transition_sequence, true, write, &writes));
+
+    // Ridden (priority 4) is refused when allow_ridden=false (fail-closed production S4 gate), accepted when
+    // allow_ridden=true, and immediately refused again when allow_ridden flips back to false.
+    const auto ride = w.acquire(key, KILN_CONTROL_ROLE_RIDDEN, kOther);
+    w.step(2);
+    const auto ride_active = get(w, ride.lease);
+    CHECK(ride_active.lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(!w.broker.with_flight_authority(kOther, ride_active.lease, key, ride_active.transition_sequence, false, write, &writes));
+    CHECK(w.broker.with_flight_authority(kOther, ride_active.lease, key, ride_active.transition_sequence, true, write, &writes));
+    CHECK(!w.broker.with_flight_authority(kOther, ride_active.lease, key, ride_active.transition_sequence, false, write, &writes));
+
+    // ABA incarnation change revokes flight authority immediately before Pre runs.
+    w.game.bodies[2000].incarnation = 12;
+    CHECK(!w.broker.with_flight_authority(kOther, ride_active.lease, key, ride_active.transition_sequence, true, write, &writes));
+    CHECK(writes == 3);
+    g_lifetime_game = nullptr;
+}
+
+void test_owned_mover_under_lifetime_and_exclusivity() {
+    World w;
+    g_lifetime_game = &w.game;
+    w.broker.set_lifetime(&fake_same);
+    w.game.counter = 2100;
+    w.add(2000).incarnation = 1;
+    KilnMoverSpawnCommand command{};
+    command.size = sizeof command;
+    command.template_id[0] = 2;
+
+    // 1. Lifetime busy on spawn: refuses fail-closed without allocating a body or destroying an unverified ID.
+    w.game.next_mover_incarnation = 10;
+    w.game.next_mover_busy = true;
+    KilnControlState state{};
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_ERR_UNAVAILABLE);
+    CHECK(w.broker.bodies() == 0);
+
+    // 2. Incarnation 0 on spawn under ledger: refuses fail-closed without allocating a body.
+    w.game.next_mover_busy = false;
+    w.game.next_mover_incarnation = 0;
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_ERR_UNAVAILABLE);
+    CHECK(w.broker.bodies() == 0);
+
+    // 3. AI-inhibit refusal on spawn: returns AiInhibited, latches fatal, and retires only the new body on next Pre.
+    w.game.next_mover_incarnation = 20;
+    w.game.next_mover_refuse_ai = true;
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK);
+    CHECK(!state.lease && state.lease_state == KILN_CONTROL_FAILED && state.result == KILN_CONTROL_RESULT_AI_INHIBITED);
+    w.step();
+    CHECK(!w.game.bodies.contains(2103) && w.game.bodies.contains(2000) && w.broker.bodies() == 0);
+
+    // 4. Valid lifetime-backed mover: exclusive binding & lease, permanent AI removal, ground drive OK, flight refused.
+    w.game.next_mover_refuse_ai = false;
+    w.game.next_mover_incarnation = 21;
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK);
+    CHECK(state.lease && state.lease_state == KILN_CONTROL_PENDING);
+    const auto key = state.body;
+    KilnControlBodyKey foreign{};
+    CHECK(w.broker.bind(kOther, key.entity, KILN_CONTROL_BASELINE_ENEMY, 1, &foreign) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(w.broker.bind(kOther, key.entity, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI, 1, &foreign) == KILN_ERR_INVALID_ARGUMENT);
+    w.step(2);
+    const auto active = get(w, state.lease);
+    CHECK(active.lease_state == KILN_CONTROL_ACTIVE && active.effective_role == KILN_CONTROL_ROLE_VEHICLE);
+    CHECK(!w.game.bodies[key.entity].enemy_ai && !w.game.bodies[key.entity].steering);
+    CHECK(w.broker.with_ground_authority(kOwner, active.lease, key, active.transition_sequence));
+    CHECK(!w.broker.with_flight_authority(kOwner, active.lease, key, active.transition_sequence, true));
+
+    // Owned mover refuses any additional lease (even Ridden or another Vehicle) with Busy.
+    const auto extra_ride = w.acquire(key, KILN_CONTROL_ROLE_RIDDEN, kOwner);
+    CHECK(!extra_ride.lease && extra_ride.result == KILN_CONTROL_RESULT_BUSY);
+    const auto extra_veh = w.acquire(key, KILN_CONTROL_ROLE_VEHICLE, kOwner);
+    CHECK(!extra_veh.lease && extra_veh.result == KILN_CONTROL_RESULT_BUSY);
+    CHECK(w.broker.with_ground_authority(kOwner, active.lease, key, active.transition_sequence));
+
+    // 5. ABA incarnation swap before retirement Pre runs: must NOT destroy the new entity incarnation!
+    const int destroyed_before = w.game.destroyed;
+    CHECK(w.broker.retire_mover(kOwner, key) == KILN_OK);
+    w.game.bodies[key.entity].incarnation = 22;
+    w.step(2);
+    CHECK(w.game.destroyed == destroyed_before && w.game.bodies.contains(key.entity));
+    CHECK(w.broker.bodies() == 0);
+    g_lifetime_game = nullptr;
+}
+
 void test_snapshot_helpers() {
     uint8_t input[456];
     std::memset(input, 0x7F, sizeof input);
@@ -1445,9 +1574,11 @@ int main() {
     test_retention();
     test_snapshot_helpers();
     test_ground_write_authority();
+    test_flight_write_authority();
     test_lifetime();
     test_lifetime_busy_decides_nothing();
     test_owned_mover();
+    test_owned_mover_under_lifetime_and_exclusivity();
     test_ridden_preempts_and_resumes();
     test_last_release_only_own_layer();
     test_vehicle();

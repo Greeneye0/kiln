@@ -140,7 +140,7 @@ GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
     r.ground_ok = ground;
     r.jump_ok = jump;
     r.flight_ok = flight;
-    r.landing_ok = landing && footprint;
+    r.landing_ok = landing && footprint && flight;
     r.flight_profile_ok = flight_profile;
     r.footprint_ok = footprint;
     if (out) *out = Layout{};  // the table's values: used only when broker_ok

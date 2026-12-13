@@ -52,6 +52,7 @@ public static unsafe partial class CreatureControl
         if (!float.IsFinite(command.Move.X) || !float.IsFinite(command.Move.Y) ||
             !float.IsFinite(command.Look.X) || !float.IsFinite(command.Look.Y) || !Enum.IsDefined(command.Gait))
             throw new ArgumentException("ground direction must be finite and the gait must be defined", nameof(command));
+        Services.RequireTickThread("CreatureControl.DriveGround");
 
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < (uint)sizeof(CreatureControlNative.GroundTable))
