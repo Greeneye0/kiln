@@ -511,12 +511,14 @@ Kiln.Chat (`NativeCommands.cs`) mirrors the registry into its own: on each servi
 and when it moved it adds, replaces and removes the matching commands, so a native command is an ordinary command with
 no mod behind it.
 
-- **What it is.** Owner: the native owner's name (`emf:<mod>` for a kiln-emf mod, kiln-emf's own name for its built-ins).
-  Name: the declared name in lower case. Permission node: `<owner>.command.<name>` (its owner part cut to what
-  Kiln.Permissions takes, so `emf:my mod` gives `emf:my_mod.command.heal`), level `Everyone` with the PLAYERS flag, else
-  `Admin`. The description and usage are the declared ones. It is in `/help`, `Commands.Find`, `Commands.List`,
-  `Commands.Describe`, the command index of Kiln clients, the console folder and `kilnctl cmd`, and its node is in
-  `permissions.json` like any other.
+- **Owner and name.** `CommandInfo.Owner` keeps the native ID (`emf:<mod>` for EMF mods). Help and the command
+  browser show a readable name such as "Alpha (EMF)". The command name is the declared name in lower case.
+- **Permission node.** Use `CommandInfo.PermissionNode` or the node shown by an admin's `/help <name>`.
+  Kiln builds `<owner>.command.<name>` in lower case. In both parts it replaces unsupported characters with
+  `_` and drops empty dot-separated words. For example, `/a..b` from `emf:alpha` uses `emf:alpha.command.a.b`.
+  An empty owner becomes `native` and an empty name becomes `_`. Kiln shortens the owner to keep the node
+  within 128 characters. Choose names with distinct nodes. The default level is `Everyone` with the PLAYERS
+  flag and `Admin` otherwise.
 - **Who may run it.** Kiln's rule alone, before the owner is called: the node, else the level (Admin: the sender's user
   group may kick and ban, or a `permissions.json` group says so; the console and the control folder always). Kiln then tells
   the owner whether it counts the sender an admin; the owner may still refuse, and answers "refused" with its reason.
@@ -637,8 +639,10 @@ Argument: name (48 B), kind (128 B), description (256 B), u8 flags (1 = optional
 Parenthesised sizes/counts are maxima. The server derives `CommandSource.ForPlayer(ctx.Player)`
 on the tick thread: no player means no answer. `Commands.List`, `CommandTree.Usage` and a walk
 through `CommandTree.Permitted` supply only permitted commands, usage and argument metadata.
-Permission nodes and levels are never encoded. Display names come from the owning mod's
-`ModInfo.Name`, or "Kiln" for built-ins. Choices and enums carry option values separately.
+Permission nodes and levels are never encoded. The browser shows the owning mod's
+`ModInfo.Name` or "Kiln" for built-ins. If a native owner has no distinct mod name, Kiln derives a
+readable label from its ID, such as "Alpha (EMF)" for `emf:alpha`. Choices and enums carry option
+values separately.
 
 One request per two seconds per peer is accepted. Entries are serialized in command-name order,
 stopping before the next entry would exceed 64 KiB. Text is shortened on Unicode scalar boundaries;

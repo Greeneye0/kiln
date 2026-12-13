@@ -1,10 +1,8 @@
 # Pets for mod authors
 
-See [creature visuals](creature-attachments.md) for a wolf example and how to put a model back on a summoned pet.
-
 Since 0.2.0-dev.32. Kiln provides the framework for pet mods (players see nothing new until they run a mod that uses it). Kiln keeps pets (records, bodies, movement, protection, revive, the owner's HUD); **your mod decides
 what a pet is**. Contract and every rule: [services/pets.md](../services/pets.md). A complete example:
-`mods/samples/PetsSample`. To make a pet by taming a wild creature: [taming.md](taming.md).
+`mods/samples/PetsSample`. See [taming](taming.md) to make a pet and [creature visuals](creature-attachments.md) to refit a model when the pet is summoned.
 
 ## Make it: a hound that follows its owner
 

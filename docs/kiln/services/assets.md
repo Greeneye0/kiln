@@ -131,6 +131,9 @@ public override void OnLoad()
     string dumpPath = Assets.Dump($"{guid}:keen::RenderModel");
 }
 ```
+- If Kiln cannot read the game's list for a type, `Assets.ListResources` throws `KilnUnavailableException`
+  (native `resource_list` returns `KILN_ERR_UNAVAILABLE` with count zero). Earlier versions could silently
+  list just the keys added by mods. A readable list with no keys still succeeds.
 - Everything a mod registers is owned by it and reverted when it unloads (`Assets.RemoveIcon/RemoveResource/RemoveBlob`
   do it sooner). Calls may be made from any thread; game lookups are thread-safe reads.
 - Since 0.2.0-dev.28 a native owner the core revokes (a plugin whose `kiln_plugin_main` failed, say) loses its resources,

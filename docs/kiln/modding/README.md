@@ -34,6 +34,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [offers.md](offers.md) | Interaction offers from C#: the "E" prompt on any entity at run time, with a handler when a player accepts it (`Kiln.Offers`) |
 | [npc-blocks.md](npc-blocks.md) | Creature bodies, animation, AI, behaviour, drops, friendly NPCs and vendors |
 | [npc-ai.md](npc-ai.md) | Creature AI and behaviour: who a creature fights, how it notices, chases, wanders and runs, and the rules on top of the game's combat |
+| [creature-attachments.md](creature-attachments.md) | Attach, change and remove rigid models on creatures and pets. See the [stock point table](creature-points.md). |
 | [controlled-creatures.md](controlled-creatures.md) | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats |
 | [ui-blocks.md](ui-blocks.md) | Windows, HUD lines and key bindings as blocks, in C# or JSON: rows on your config and a few game values, buttons that run a command, set a value, cast an ability or open a window; server validation and the client checklist; `mods/samples/UiBlocks` |
 | [cosmetics.md](cosmetics.md) | Pieces for the vanity slots on models of your own: skinned or on one joint, both bodies from one file, `kiln skeleton player` |
@@ -158,8 +159,9 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `ItemBlocks` | every item block: a material, a potion, food, an arrow, tools, a weapon of every class, a wand, armor, a station and loot; `blocks/twins.json` as data |
 | `WeaponMoves` | a sword with moves of its own (a chain of two swings, a heavy and a block, each with its own clip and timing) and a held model with moving parts; each clip is the game's clip of the state it is placed like, retimed to the move, with the sword arm from the sample's own rig (retargeted, the second swing's mirrored) |
 | `LootBlocks` | loot tables, a creature that drops one, and recipes at the game's workbench |
-| `CreatureBlocks` | reusable bodies, animation, AI, behaviour and NPCs: a creature made of its own files, a Vukah that rallies, a sentinel driven by C#, a trader |
-| `CreatureControlSample` | kiln.creature_control: `/hold` takes a lease on a game Vukah by itself (Acquire, WaitActive, Inspect, Release: its AI off and its steering removed while held, both given back), `/pacer` a creature whose brain walks it to you under the lease Kiln.Blocks takes |
+| `CreatureBlocks` | reusable bodies, animation, AI, behaviour and NPCs: a creature made of its own files, a Vukah that rallies, a sentinel driven by C#, a trader, and `/jointprop` for a prop on a named joint |
+| `CreatureControlSample` | kiln.creature_control: `/hold` takes a lease on a game Vukah by itself (Acquire, WaitActive, Inspect, Release: its AI off and its steering removed while held, both given back), `/pacer` a creature whose brain walks it to you under the lease Kiln.Blocks takes, `/stroll` for scripted ground movement |
+| `Paperwing` | [Source-only flight sample](controlled-creatures.md) for a marked lab. It requires controlled landing, unavailable on server build 27235125. |
 | `StationBlocks` | a drying rack and a forge with workshops and recipes of their own, a bench, props on the game's art |
 | `MenuBlocks` | menu blocks: a forge that opens the drying rack's menu, a menu part two stations share |
 | `FurnitureBlocks` | a chest that wants a key, a door that opens only at night, a camp bed, seats, a wall shape with an arched window, a haircut |

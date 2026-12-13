@@ -38,5 +38,7 @@ worker also checks the live core's current server step and world generation, inc
 that suppresses the normal callbacks. Higher-level safety checks still require
 current residency, complete geometry coverage, and a valid destination.
 
-The table is qualified only for the executable above. A missing live row, a different backing grid, an
-unsupported game build, a stale rider key, or an unmatched step leaves the route unavailable.
+The observations and addresses above apply to build 27054986. The static qualification for
+`world.rider_realm` in [rider-realm.json](../../sigdb/symbols/server.d/rider-realm.json) also covers build
+27235125 with the same cache layout and program contracts. A missing live row, a different backing grid,
+an unsupported game build, a stale rider key, or an unmatched step leaves the route unavailable.

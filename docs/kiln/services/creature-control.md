@@ -143,8 +143,9 @@ unconsumed when the program returns is cleared in the same slice.
 is never queued. `Queued` acknowledges the submission. The game consumes a drive write on the following step;
 measured displacement can take longer as the body accelerates.
 
-For a player driver, capture `PlayerStates.InputSessionOf(driver)` when accepting that connection. The adapter below
-uses world-facing look to rotate local input and emits a jump edge once per sample. Keep `lastJumpSample` with the
+When accepting a driver, check `PlayerStates.InputSessionOf(driverEntityId) is { } driverSession`.
+Decline if there is no session. Retain that `PlayerInputSession` for later ticks. The adapter below uses
+world-facing look to rotate local input and emits a jump edge once per sample. Keep `lastJumpSample` with the
 driver session. When input is stale, letting the drive command expire supplies the stop.
 
 ```csharp
@@ -317,10 +318,16 @@ controller intact. Native callers also check for `land_flight` at byte offset 14
 - `Release` is Ok when the lease ends Released, also again for a lease that already did (its reason kept); a lease that
   ended by a failure answers Ok false with that reason.
 - `Inspect` reads any lease (also a native client's); null when the broker has none of that handle.
-- The one error rule: a bad argument (no body, a player id, role None, Quarantine or Vehicle, request id 0, a request
+- For the lease calls, a bad argument (no body, a player id, role None, Quarantine or Vehicle, request id 0, a request
   id reused for another request, a wait outside 0.01..10 s) throws `ArgumentException`; the broker's refusal is
   `Ok = false` with its reason; `creature_control` off throws `KilnUnavailableException("creature_control")` from
-  `Acquire`, the table missing throws it naming `kiln.creature_control` from every member.
+  `Acquire`. If the table is missing, `NewRequestId`, `Acquire`, `Inspect`, `WaitActive` and `Release` throw
+  `KilnUnavailableException` naming `kiln.creature_control`.
+- Check the result of the newer calls even when the base table is available. With a missing table or missing
+  operation, `DriveGround` returns `GroundDriveResult.Unavailable`, `SpawnGroundMover` returns a failed result
+  with a reason, and `GroundMover.Retire()` returns false. `DriveFlight` returns `FlightResult.Unavailable`.
+  For flight starts, inspection and landing, check `FlightState.Result` for that value before reading `Phase`.
+  An unavailable result also carries `Grounded`, which by itself does not confirm a landing.
 - `ControlChangedEvent` (tick thread, the start of the step after the broker moved) carries the lease's snapshot before
   and after, for every lease acquired through this face or named to `WaitActive`. Observe only.
 - Sample: `mods/samples/CreatureControlSample`. `/hold` is a standalone lease on a spawned Vukah (Acquire, WaitActive,

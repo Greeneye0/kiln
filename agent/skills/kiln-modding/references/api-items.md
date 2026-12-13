@@ -95,7 +95,7 @@ consuming backpack slots; `PlayerStorageAmmoOptions.InPlace` enables the same mo
 with `PlayerStorageAmmoOptions.Activate`). Capability `items.equip`. Sample `Loadouts`. Since 0.2.0-dev.32.37 such a spell or
 arrow charges and draws on the player's game as from the backpack, and `Items.SelectedCell(player, EquipmentSlot.Arrow)`
 (capability `items.instances`) names the selected slot (compare with `storage.Slot(player, i)`; plain stacks have no
-`IsEquipped` mark); `Items.CaptureSet` names it too.
+`IsEquipped` mark); `Items.CaptureSet` names it too. See [extra equipment slots](#extra-equipment-slots) for mod-defined slots.
 
 dev.30.6+ (mod API 0.2.15) **give straight into equipment:** `await Items.GiveEquip(player, item, count, EquipmentSlot.Ring1,
 new GiveEquipOptions { Replaced = Replaced.Take })` creates one stack in an empty or
@@ -285,3 +285,11 @@ CostReceipt back = await ItemCosts.Refund(r, Guid.NewGuid());                   
   no "+N item" popup and no pickup event.
 - Not promised: atomicity with anything else. A pet record or a sidecar is another store; a crash between can lose either side.
 - Event: `ItemCostSettledEvent` (`Receipt`, `Origin`) for every committed or uncertain receipt. TestKit: not simulated yet.
+
+## Extra equipment slots
+
+For extra Character tab slots (dev.33+), check `PlayerStorage.Available` and call `Items.RegisterEquipmentSlot`
+in the server mod's `OnLoad`. On the server tick, pass a backpack snapshot from `Items.Read` to
+`await slot.Equip(player, from)` or use `await slot.Unequip(player)`. Check the returned `MoveResult`.
+Use `ExtraEquipmentChangedEvent` for changes, including restores, and supply your own effects. The client
+reads `Items.LocalExtraEquipment`. See Extra equipment slots in `docs/kiln/modding/inventory.md`.

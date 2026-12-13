@@ -266,7 +266,7 @@ before and is sent nothing):
 | 2 Ack | client → server | view, seq of the update the game applied |
 | 3 Pick | client → server | full key, kind (1 arrow, 2 spell), item |
 | 4 Cells | server → client | view, seq, then up to 4 cells: equipment slot (12 ranged weapon, 14 arrow, 15 spell, 16 bait), the storage slot it selects (page entity and index), the item there. Since 0.2.0-dev.32.37 (GitHub #186); a game without it ignores it |
-| 5 Sheet | server → client | view, seq, the outcome of the player's last pick, then up to 32 [extra equipment slots](../modding/inventory.md#extra-equipment-slots) (full key, display name, group, icon item, the item there with count and level), then up to 256 backpack choices (item, count, level, a mask of the slots it fits). Since 0.2.0-dev.33; a game without it ignores it |
+| 5 Sheet | server → client | view, seq, the outcome of the player's last pick, then up to 32 [extra equipment slots](../modding/inventory.md#extra-equipment-slots) (`ExtraEquipmentSlot.FullId` = `mod:slot`, display name, group, icon item, the item there with count and level), then up to 256 backpack choices (item, count, level, a mask of the slots it fits). Since 0.2.0-dev.33; a game without it ignores it |
 | 6 Pick | client → server | view and seq of the sheet shown, slot index, choice index (-1 takes the slot's item back to the backpack). Since 0.2.0-dev.33 |
 | 7 Ack | client → server | view, seq of the sheet the game applied. Since 0.2.0-dev.33 |
 

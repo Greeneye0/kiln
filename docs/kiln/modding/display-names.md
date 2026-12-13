@@ -13,7 +13,8 @@ foreach (var buff in Abilities.BuffsOf(player.Entity))
 
 ## Where a name comes from
 
-Each name is the first of these that has one:
+Kiln uses four sources. Their order depends on the type, as shown in the table below. A mod can
+name its own creature even when it borrows a game body.
 
 1. **Game**: the game's own text. On a game client it is in the game's text language (German on a German client),
    read from the game's data; `DisplayNameIn(language)` asks for another language the game ships. A dedicated
@@ -133,7 +134,13 @@ A GUID comes back as it is, and null or blank gives "". Every `DisplayName` fall
 
 ## The types
 
-Every type below has `DisplayName` (a `string`, never null) and `DisplayNameSource`.
+The table lists types with both `DisplayName` (a nonempty string) and `DisplayNameSource`.
+
+Some dev.33 types expose just `DisplayName`. An `NpcHandle` uses the roster name, a `GroundMover` uses
+the trimmed name supplied at spawn, and each extra equipment slot uses the mod's label. A
+`CreatureVisualHandle` uses the definition name. Its `CreatureVisualAttachment` keeps that original
+name even after `Change`. A directly constructed `OwnedEntityRecord` derives a missing or blank name
+from the definition ID. When saving with `OwnedEntityRecords.Create`, supply a nonblank name.
 
 **Behaviour change in 0.2.0-dev.31.35.** Eight types already had a `DisplayName` that was null or "" when Kiln's catalog
 had no name: `ItemInfo`, `CreatureTemplate`, `TemplateInfo`, `GemInfo`, `StationInfo`, `ClientStationInfo`,
@@ -155,6 +162,7 @@ other `DisplayName`:
 | `ItemInfo` | the game's text of the item's name tag, Kiln's catalog, the mod's name, derived from `Name` (`Label` is the same) |
 | `InventorySlot`, `PlayerItem` | as `ItemInfo.DisplayName`, of the item the game shows in the slot or hand (since 0.2.0-dev.32.1: [The item the game shows](#the-item-the-game-shows)); "Empty" for an empty slot, "Nothing" for no item: never empty |
 | `StationStack` | as `ItemInfo.DisplayName` ("Nothing" for no item: never empty) |
+| `CreatureHandle` (dev.33) | the block's `Name` (Mod), the game creature's name if using a game body and the catalog is ready, then the block key in words (`war-horse` gives "War Horse"). Kiln resolves the name on each read. |
 | `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
 | `CreatureInfo`, `EntityInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
 | `EntityBuff`, `PlayerBuff` (and `DisplayNameIn`) | the game's text of the buff's name tag, Kiln's shipped English name (since 0.2.0-dev.32.37), "Buff 1a2b3c4d" (a mod's buff clone has no Mod step here: its `GameDataEntry` has) |
@@ -170,7 +178,7 @@ other `DisplayName`:
 | `GemInfo` | a game gem's item name, a mod gem's name, derived from `Name` |
 | `SelectedEntity` | a player's name, Kiln's catalog, derived from `TemplateName` |
 | `PlacedProp`, `SchematicProp` | the name of the item it gives back, its template's `DisplayName`, derived from the template name |
-| `PetSnapshot`, `PetViewEntry` (since 0.2.0-dev.32) | a pet is a mod's thing: its definition's `Name` (Mod), else its creature's name (a game creature's `CreatureTemplate.DisplayName`: Kiln's catalog, else derived from the template name; a creature block's `Name`, else derived from its block name), else derived from the definition id (`my-mod:hound` is "Hound"). `Label` is the same name. The owner's game gets the server's name and source on `kiln:pets` |
+| `PetSnapshot`, `PetViewEntry` (since 0.2.0-dev.32) | a pet is a mod's thing: its definition's `Name` (Mod), else its creature's name (a game creature's `CreatureTemplate.DisplayName`: Kiln's catalog, else derived from the template name; for a creature block, the name resolved for that block), else derived from the definition id (`my-mod:hound` is "Hound"). `Label` is the same name. The owner's game gets the server's name and source on `kiln:pets` |
 | `TamingItemChoice`, `TamingCostView`, `CostReceipt` (since 0.2.0-dev.32) | as `ItemInfo.DisplayName` ("Nothing" for no item); `TamingItemChoice.Label` leads with it ("Cat Food Bait x4") |
 | `PaidChangeResult` (since 0.2.0-dev.32.35) | the changed item's type (`Item`) as `ItemInfo.DisplayName` ("Nothing" for no item) |
 | `SpellCombatPreview` (`StaffDisplayName`, `SpellDisplayName`), `PreviewEffect` (since 0.2.0-dev.32.1) | the staff, the spell and the gem as `ItemInfo.DisplayName`; a perk as its `GameDataEntry` (the game's text, a clone's mod name); the inputs that are not game things (the caster's attributes, talents and effects, the neutral target) are words, always `Derived` |

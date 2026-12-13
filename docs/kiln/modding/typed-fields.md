@@ -149,6 +149,9 @@ var byName = ReflectedResources.FindByField("keen::ItemInfo", "debugName", "Weap
 ```
 A resource that has no such element (an optional that is not set, a list that is too short) does not match. A path that is no field of
 the type throws. `ReflectedResources.All(type)` lists the resources of a type. `Assets.Reflect(key)` opens one by `AssetKey`.
+The list is read when enumeration starts. If the service is available but the game's list cannot be read,
+enumeration throws `InvalidOperationException`. Handle that failure around the loop. A successful enumeration
+can still be empty. See [resource listing](../services/assets.md#c-mods).
 
 **Writes are claims.** A write keeps the resource's size: it changes numbers, enums, flags, bools, GUIDs and references, and it does
 not make text or lists longer or shorter. The game gets the resource with your value in it (copy-on-write: its own bytes are never

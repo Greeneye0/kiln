@@ -218,17 +218,34 @@ are host-tested. Live hook execution and joined-client/hosted prediction behavio
 A server mod can hold actions for an in-game player during a scripted interaction. Check
 `player.GetActionHoldAvailability(actions)` before starting an interaction that requires a hold. The availability
 result gives the supported subset and a refusal reason. `player.HoldActions(actions)` acquires the full set at
-once. Call both methods in server Pre or Post.
+once. Call both methods in server Pre or Post. Keep the handle with that player's interaction across ticks.
+A `using` block around acquisition alone would release the hold before a joined client could confirm it.
 
 ```csharp
-var required = PlayerActions.Movement | PlayerActions.Glider;
-var availability = player.GetActionHoldAvailability(required);
-if (availability.Available == required)
+// One instance per interaction. Call TryBegin once on the server tick.
+private PlayerActionHold? hold;
+
+private bool TryBegin(Player player)
 {
-    using var hold = player.HoldActions(required);
-    // Check hold.IsInstalled before starting an interaction that depends on the hold.
+    var required = PlayerActions.Movement | PlayerActions.Glider;
+    if (player.GetActionHoldAvailability(required).Available != required) return false;
+    hold = player.HoldActions(required);
+    return true;
+}
+
+// Check on subsequent server ticks, both before starting and while running.
+private bool Ready() => hold?.IsInstalled == true;
+
+private void Finish()
+{
+    hold?.Dispose();
+    hold = null;
 }
 ```
+
+A successful `TryBegin` means you acquired the handle. Wait for `Ready()` before acting. Set a timeout for
+confirmation and stop if installation is lost. Call `Finish()` on completion, cancellation and timeout.
+Acquisition can still fail if the player leaves or the service becomes unavailable.
 
 Movement holds suppress the player's movement axes, jump and speed controls. Glider holds suppress deployment
 and the game's eligibility flag for its prompt. Acquiring a glider hold while already gliding leaves the active
@@ -338,8 +355,9 @@ While a handler subscribes to `PlayerClientActionEvent`, the hold also reads `Pl
 
 ## Server input samples
 
-`PlayerStates.InputSessionOf(player)` captures an in-game player connection in the running server world. Retain
-that token while the player drives something and pass it to `PlayerStates.InputOf(session)` each server step. A
+Pass the player's `EntityId` to `PlayerStates.InputSessionOf`. It returns null if Kiln cannot capture an
+in-game connection in the running server world. When `PlayerStates.InputSessionOf(playerId) is { } session`,
+keep that token while the player drives and pass it to `PlayerStates.InputOf(session)` each server step. A
 disconnect or world replacement expires the token, including when another connection takes the same entity ID.
 Both calls run on the world's thread. A joined client's prediction world has no server input session.
 
