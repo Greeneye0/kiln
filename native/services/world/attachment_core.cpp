@@ -305,7 +305,8 @@ State Lifecycle::force_end(KilnOwner owner, KilnHandle handle) {
 void Lifecycle::retire(Row& row, uint32_t reason) {
     if (row.current.state.state == KILN_ATTACH_ENDING) {
         const auto previous = row.current.state.reason;
-        const bool upgrade = previous == KILN_ATTACH_VOLUNTARY && (reason == KILN_ATTACH_FORCED || target_loss(reason));
+        const bool upgrade = previous == KILN_ATTACH_VOLUNTARY &&
+            (reason == KILN_ATTACH_FORCED || reason == KILN_ATTACH_OWNER_UNLOADED || target_loss(reason));
         if (terminal_loss(previous) || (!terminal_loss(reason) && !upgrade)) return;
     }
     if (row.current.guard && reason != KILN_ATTACH_VOLUNTARY)

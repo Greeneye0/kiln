@@ -315,6 +315,16 @@ void guarded_losses() {
 
     handle = f.attach(f.a, rider);
     f.service.end(12, handle);
+    f.game.owner = false;
+    f.game.guard_valid = false;
+    f.apply(f.step());
+    check(f.game.final_reason == KILN_ATTACH_OWNER_UNLOADED, "retiring the owner upgrades voluntary recovery");
+    f.step();
+    check(f.service.query(12, handle).reason == KILN_ATTACH_OWNER_UNLOADED, "the terminal receipt records unload");
+    f.game.guard_valid = f.game.owner = true;
+
+    handle = f.attach(f.a, rider);
+    f.service.end(12, handle);
     check(f.service.force_end(12, handle).reason == KILN_ATTACH_FORCED, "forced exit upgrades a voluntary exit");
     auto& child = f.game.entities[rider.entity].second;
     child.dead = true;
