@@ -61,6 +61,7 @@ class CreatureVisuals {
         Key key{};
         VisualGuid model{};
         uint32_t slot{};
+        bool discard = false;
     };
     struct Row {
         KilnOwner owner;
@@ -89,8 +90,20 @@ class CreatureVisuals {
         const auto current = inspect(host, live, rig.key);
         const auto proposed = inspect(host, pending, rig.key);
         if (had_live && current == Identity::Gone && pending.model == VisualGuid{}) ending = true;
-        if (!ending && !host.allowed(owner, rig, pending.model != VisualGuid{} ? pending.slot : live.slot))
+        if (!ending && (pending.discard || !host.allowed(owner, rig, pending.model != VisualGuid{} ? pending.slot : live.slot))) {
+            // A replacement can lose just its own slot between admission and
+            // confirmation. Keep the old look and finish withdrawing any create,
+            // even if the new slot comes back before the destroy is confirmed.
+            if (pending.model != VisualGuid{} && live.key.entity && host.allowed(owner, rig, live.slot)) {
+                if (!pending.key.entity) pending = {};
+                else {
+                    pending.discard = true;
+                    if (proposed == Identity::Alive) host.destroy(pending.key, rig.key);
+                }
+                return true;
+            }
             ending = true;
+        }
         if (ending) {
             if (current == Identity::Alive) host.destroy(live.key, rig.key);
             if (proposed == Identity::Alive) host.destroy(pending.key, rig.key);

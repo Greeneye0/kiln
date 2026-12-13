@@ -91,6 +91,33 @@ static void unverified_children() {
     std::puts("creature visuals unverified children passed");
 }
 
+static void replacement_slot_lost() {
+    Host host;
+    CreatureVisuals store;
+    auto step = [&] { store.step(host); };
+    auto handle = store.set(host, 17, host.rig, {2}, 2, 0);
+    step(); step();
+    const auto original = host.children.begin()->first;
+    assert(store.set(host, 17, host.rig, {3}, 1, handle));
+    host.rig.slots = 4; // only the requested slot disappeared before create
+    step();
+    assert(store.status(17, handle) == KILN_ATTACH_ACTIVE && host.children.contains(original));
+    host.rig.slots = 6;
+    assert(store.set(host, 17, host.rig, {3}, 1, handle));
+    step();
+    assert(host.children.size() == 2);
+    host.rig.slots = 4; // this time the create ran, but the slot vanished before confirmation
+    host.refuse_destroy = true;
+    step();
+    host.rig.slots = 6;
+    host.refuse_destroy = false;
+    step(); step();
+    assert(store.status(17, handle) == KILN_ATTACH_ACTIVE && host.children.size() == 1 && host.children.contains(original));
+    assert(store.set(host, 17, host.rig, {3}, 1, handle));
+    step(); step(); step();
+    assert(store.status(17, handle) == KILN_ATTACH_ACTIVE && !host.children.contains(original));
+}
+
 // The program steps on a job worker while tick-thread code requests: a wrap stage or a system hook callback on the tick
 // thread passes kiln.world's tick check mid-step. The table must stay consistent (the TSan build checks the access).
 static void concurrent_requests() {
@@ -214,5 +241,6 @@ int main() {
     assert(host.children.empty());
     std::puts("creature visuals lifecycle passed");
     unverified_children();
+    replacement_slot_lost();
     concurrent_requests();
 }
