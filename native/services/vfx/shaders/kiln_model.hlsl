@@ -23,7 +23,7 @@
 [[vk::binding(44, 1)]] RWByteAddressBuffer g_gpuHashMapTarget;
 [[vk::binding(45, 1)]] RWByteAddressBuffer g_previousModelTransformTarget;
 
-#define KU_MAX_MODEL_INSTANCES 0x4b4   // VfxUpdateBuffer.maxModelInstanceCount (1204)
+#define KU_MAX_MODEL_INSTANCES 0x4b4   // byte offset of VfxUpdateBuffer.maxModelInstanceCount (1204): the cap is read, not a constant
 #define KC_CHUNK_ID            64      // VfxChunkUpdateBuffer.chunkId
 
 float4 kQuatAxisAngle(float3 axis, float angle)
