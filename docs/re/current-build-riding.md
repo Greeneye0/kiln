@@ -25,14 +25,14 @@ binary and type records. The owner sessions cover client presentation and genuin
 | Flight velocity stores | On a stock Whitewing Vulture in the flight probe, neutral override rose 5.000 m and active override moved 10.401 m, with 30 hits on each appropriate store. Override removal restored zero motion on neutral input. | Both static sites match. Client prediction and rendering remain open. |
 
 The measurements in the table can come from separate fixture runs. The reviewed fixture at `59c314e1` passed all seven
-checks with the current stock executable. The separate fixture experiment at `8187fcbd` replaced the historical Sitting
+checks with stock server build 27054986. The separate fixture experiment at `8187fcbd` replaced the historical Sitting
 write with the production `Player.HoldActions(PlayerActions.Movement)` gate from `bdfa7d3c`. A nonzero raw stick sample
 remained readable and native ActorInput remained neutral. The bot followed a 25.50 m drop at 100 HP and the relation
 was removed. Maximum sampled speed was 0.833 m/s and no rider fall event was canceled. This experiment exercised the
 engine's root carry directly in the disposable lab. Admission and forced recovery still require the production safety
 providers and their separate verification.
 
-On both current builds `PlayerInput.fromClient` starts at +0x8, camera orientation is at +0x40, movementStick at +0x2c0,
+On the two builds above, `PlayerInput.fromClient` starts at +0x8, camera orientation is at +0x40, movementStick at +0x2c0,
 mask at +0x3b0 and digitalInput at +0x3b8. The mask and digitalInput offsets are each eight bytes later than on the
 [research builds](mounts.md). `PlayerInputType` maps Evade 31, Jump 32, Glider 37, Sprint 54 and Sneak 56. Server
 `rules/input.mask` captures +0x3b0 from the code. A synthetic readback does not establish per-connection sample age.

@@ -165,7 +165,7 @@ SimStep 0x6c8f10(storage, ticked)
 ```
 Kiln's Pre runs before SimStep, so a client's new version runs in the step it arrives in, and Pre sees it only afterwards, with the consumed version already equal. A cancel written there changes nothing. A real client showed exactly that: an equip "canceled" in Pre was applied anyway. The version a client sends is its own 60 Hz tick count, shared by all its actions. **[rt]**
 
-**Typed input freshness, dev.33.** The current dedicated server (27054986) and client host (27063612) copy the
+**Typed input freshness, dev.33.** Dedicated server build 27054986 and client host build 27063612 copy the
 selected record at RVAs `0x6050aa` and `0x96bf3a`. Their next instruction loads the mapped 60 Hz input clock from
 `[RSI+4]`. `EBX` holds the entity from the component lookup, `R14` is server storage, and `R15D` holds the current
 storage clock. The accepted-copy observer uses that site to distinguish a fresh copy of unchanged input from a

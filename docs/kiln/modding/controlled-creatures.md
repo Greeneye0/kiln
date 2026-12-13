@@ -108,7 +108,7 @@ if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 | Publish custom offer text | The clients must know the current verb text through their supported content channel, with content sync enabled. | Preserve a stock verb for a pack with no custom text requirement. A removed or replaced offer needs its current ID and live target checked when accepted. |
 | Show a pose, cooked graph or camera view | Match the required mod and boot content on the relevant clients. Check the camera capabilities for the requested endpoint. | Keep the stock view when the client declines an optional camera profile. A required cooked graph is a pack admission condition. |
 
-Declare `"side": "both"` and `"clients": "mod"` in a riding pack and distribute the same mod and cook inputs. The dedicated server can verify control, relation state, range and cleanup. Seeing the joint motion, prompt, pose and view requires a real client. Check hosted and joined play and ask a joined observer to confirm what they see. [Client requirements](manifest.md#clients) · [Current-build riding tests](../../re/current-build-riding.md)
+Declare `"side": "both"` and `"clients": "mod"` in a riding pack and distribute the same mod and cook inputs. The dedicated server can verify control, relation state, range and cleanup. Seeing the joint motion, prompt, pose and view requires a real client. Check hosted and joined play and ask a joined observer to confirm what they see. [Client requirements](manifest.md#clients) · [Riding observations on server 27054986 and client 27063612](../../re/current-build-riding.md)
 
 ## Migrate an existing mod
 
