@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Rider geometry on the exact dedicated build. See docs/re/rider-realm.md for cache ownership, program descriptors and worker observations.",
+  "comment": "Rider geometry on exact hosted and dedicated builds. See docs/re/rider-realm.md for cache ownership, program descriptors and worker observations.",
   "constants": {
     "riderRealm/collider.physics": { "value": 416 },
     "riderRealm/queries.world_thread_realm": { "value": 0 },

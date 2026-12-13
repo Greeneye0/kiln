@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Per-instance RPG perks on dedicated servers. The two damage and armour hooks steer the lookup argument, the equipment hook steers the ID before the cache comparison. The three rel32 captures must agree. See docs/re/items.md and native/services/items/tests/perk_slots_sigdb_test.py.",
+  "comment": "Per-instance RPG perks on hosted and dedicated server worlds. The two damage and armour hooks steer the lookup argument, the equipment hook steers the ID before the cache comparison. The three rel32 captures must agree. See docs/re/items.md and native/services/items/tests/perk_slots_sigdb_test.py.",
   "symbols": {
     "items/PerkArmor": {
       "find": [
@@ -67,7 +67,7 @@
           { "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "steam_build": 27094742, "constants": { "items/PerkSlots.ids": 1628 } },
           { "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", "steam_build": 27235125, "constants": { "items/PerkSlots.ids": 1628 } }
         ],
-        "runtime_requirement": "Require verified dedicated server, items.gear.perks and qualified/items.gear.perks. Check the impact cache, item entity, registry, and both downstream lookup arguments before adding a build."
+        "runtime_requirement": "Require a verified server world, items.gear.perks and qualified/items.gear.perks. Check the impact cache, item entity, registry, and both downstream lookup arguments before adding a build."
       }
     }
   }

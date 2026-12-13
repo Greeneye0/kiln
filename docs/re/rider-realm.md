@@ -38,5 +38,5 @@ worker also checks the live core's current server step and world generation, inc
 that suppresses the normal callbacks. Higher-level safety checks still require
 current residency, complete geometry coverage, and a valid destination.
 
-The table is qualified only for the executable above. A missing live row, a different backing grid, an
+The table requires exact qualification (dedicated 27054986 or 27235125, hosted 27234833). A missing live row, a different backing grid, an
 unsupported game build, a stale rider key, or an unmatched step leaves the route unavailable.

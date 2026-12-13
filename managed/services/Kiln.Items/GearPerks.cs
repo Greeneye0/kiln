@@ -123,7 +123,7 @@ public static unsafe partial class Items
         return gear with { Perks = result };
     }
 
-    /// <summary>True when gear reads, the dedicated server's perk effects, the perk registry and item data
+    /// <summary>True when gear reads, the server world's perk effects, the perk registry and item data
     /// are ready. An individual item must also accept per-instance data so the choice can follow it across saves.</summary>
     [ServerOnly]
     [TickThreadOnly]
@@ -147,7 +147,7 @@ public static unsafe partial class Items
         var t = PerkTable(T);
         if (t == null || ((ItemsNative.TableV8*)t)->GearRead == null || PerkCatalog is not { } catalog || PerkKeeper is not { } keeper)
             return Task.FromResult(GearResult.Fail(GearStatus.Unavailable, item,
-                "Individual perk overrides need a supported dedicated server, the perk catalog and item data.", false));
+                "Individual perk overrides need a supported server world, the perk catalog and item data.", false));
         GearState? gear;
         try { gear = ReadGear(RequireGearRead("Items.SetPerks"), item, stamp, "Items.SetPerks"); }
         catch (KilnUnavailableException e) { return Task.FromResult(GearResult.Fail(GearStatus.Unavailable, item, e.Message, false)); }

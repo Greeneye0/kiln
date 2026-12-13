@@ -1,4 +1,4 @@
-# Dedicated-server rider fall protection
+# Server-world rider fall protection
 
 `kiln.internal.rider_fall` gives the recovery service a core-owned handle for an exact server-world session, entity
 generation and player session. The handle spans both attachment and recovery. Recovery releases it after its bounded
@@ -11,7 +11,7 @@ Gravity, MovementCollider configuration and ordinary hit processing alone.
 
 The private table is separate from mortal attachment admission. Admission still requires qualified placement and a
 bounded recovery route. A fault in the world, record or session check does not authorize an operation on a replacement
-body. The current implementation requires dedicated server 27054986. Hosted prediction and visible behavior remain
+body. The server world requires exact qualification on dedicated 27054986 or 27235125 or hosted 27234833. Hosted prediction and visible behavior remain
 open.
 
 Build and run `rider_fall_test.cpp` for the session, generation, step and release checks. The explicit

@@ -233,7 +233,7 @@ An empty physics query requires independent evidence about the streamed terrain,
 
 Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
 ten rays from the shared ray budget and one origin scan when requested. Origin scans share a limit of one per step.
-On the verified dedicated server profile, the typed origin scan reads the current entity map and its CurrentTransform
+On verified hosted (27234833) and dedicated (27054986 and 27235125) profiles, the typed origin scan reads the current entity map and its CurrentTransform
 columns in the same call, with up to 4,194,304 hash slots, 65,536 occupied entries and a three-millisecond deadline. It
 includes transform origins of entities without colliders. The older checked origin scan has a 4,096-entry limit.
 Exceeding a scan limit returns `OriginScanLimit`. A scan that reaches its deadline returns `BudgetExceeded`, never a
