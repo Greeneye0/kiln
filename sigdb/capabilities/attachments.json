@@ -96,7 +96,7 @@
       "evidence": [
         "docs/re/mounts.md:24-39",
         "native/services/world/attachments.cpp:447-468",
-        "native/services/world/attachment_lab_rider.h:12-36"
+        "native/services/world/attachment_lab_rider.h:21-45"
       ],
       "confidence": "checked",
       "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. The only player exception is a protected synthetic rider matched to its lab session. Hosted or joined client presentation requires separate qualification.",

@@ -421,6 +421,7 @@
           "kiln.playerstate",
           "kiln.world",
           "kiln.types",
+          "kiln.internal.owners",
           "world.tracked_writes"
         ],
         "features": [
@@ -438,7 +439,7 @@
       "writes": [
         {
           "what": "the five Hide* bits of keen::ecs::PlayerState.playerStateMask via kiln.world's tracked write under kiln.players' declared name (preserving all unrelated PlayerFlags bits and verifying live server session identity)",
-          "at": "native/services/players/gear_visibility.cpp:427"
+          "at": "native/services/players/gear_visibility.cpp:592"
         }
       ],
       "api": [
@@ -450,13 +451,19 @@
         "Player.ShowGear"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_playerstate.h:381",
-        "native/services/players/gear_visibility.cpp:104-147",
+        "native/core/abi/services/kiln_playerstate.h:382-387",
+        "native/services/players/gear_visibility.cpp:114-190",
+        "native/services/players/gear_visibility.cpp:358-381",
+        "native/services/players/gear_visibility.cpp:426-461",
+        "native/services/players/gear_visibility.cpp:482-483",
+        "native/services/players/gear_visibility.cpp:536",
         "native/services/players/players.cpp:956",
-        "managed/services/Kiln.Players/PlayerGearVisibility.cs:135-232"
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:142-143",
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:815-887",
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:889-963"
       ],
       "confidence": "checked",
-      "note": "reads and tracked-writes keen::ecs::PlayerState.playerStateMask Hide* bits on the server world through kiln_world_writes (replicated to clients because PlayerState carries usage 0x10|0x1); persists per character in kiln.saves ServiceCharacters sidecar (service/kiln.players/character/<key>) because player_character rev 5/6 omits gear visibility"
+      "note": "Reads five Hide* flags and submits tracked server writes through kiln.world. Confirmation requires a later read of the selected bits in the same session. PlayerState usage 0x10|0x1 is static evidence of replication eligibility. Client rendering and synchronization remain unverified. Kiln.Saves stages confirmed slots in a world-scoped sidecar keyed by account and character. Restart recovery requires the generation containing that record to commit."
     },
     "players.invisible": {
       "kind": "managed-row",
@@ -535,7 +542,7 @@
         {
           "symbol": "players/InputApplied",
           "mode": "observe",
-          "at": "native/services/players/player_input.cpp:242-244"
+          "at": "native/services/players/player_input.cpp:251-253"
         }
       ],
       "api": [
@@ -561,7 +568,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:271-272"
+        "native/services/players/player_input.cpp:280-281"
       ],
       "confidence": "checked",
       "note": "Typed server input reader in a dedicated or hosted server world."
@@ -579,7 +586,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:267-270"
+        "native/services/players/player_input.cpp:276-279"
       ],
       "confidence": "checked",
       "note": "Typed game-accepted packet reader in a dedicated or hosted server world."
@@ -597,7 +604,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:277"
+        "native/services/players/player_input.cpp:286"
       ],
       "confidence": "checked",
       "note": "Typed local movement axes in a dedicated or hosted server world."
@@ -615,7 +622,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:278"
+        "native/services/players/player_input.cpp:287"
       ],
       "confidence": "checked",
       "note": "Typed camera orientation in a dedicated or hosted server world."
