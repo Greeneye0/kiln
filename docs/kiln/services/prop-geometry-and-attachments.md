@@ -13,7 +13,7 @@ A host reads the running server world. The menu and a joined client have no auth
 
 ## Cost
 
-Use these queries on demand. Both prop calls walk all loaded entities to connect parts with their parents. A smaller selection reduces the number of matches, but the walk still covers the whole world. Use one overlap query per region. Each attachment call searches the entity map once for each of two slot components and inspects the matching entities. Choose one creature before calling. If the initial buffers fill, a query may repeat the walk. Results are snapshots and can change between calls.
+Use these queries on demand. Both prop calls walk all loaded entities to connect parts with their parents. A smaller selection reduces the number of matches, but the walk still covers the whole world. Use one overlap query per region. Each attachment call checks both slot components across the entity map using Kiln's bounded world lookup. If either scan fails or the world service lacks this lookup, the attachment list is unavailable. Choose one creature before calling. If the initial buffers fill, a query may repeat the walk. Results are snapshots and can change between calls.
 
 ## Model boxes
 

@@ -69,12 +69,11 @@ const KilnSpawnApi* spawn_api() {
                : nullptr;
 }
 
-const KilnWorldApi* world_api() {
-    const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
-    return w && w->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof(void*) && w->component &&
-                   w->game_world_session && w->server_world && w->find && w->in_program
-               ? w
-               : nullptr;
+const KilnWorldBoundedFindApi* world_api() {
+    const auto* table = svc<KilnWorldBoundedFindApi>(KILN_WORLD_SERVICE, 4);
+    if (!table || table->base.header.size < sizeof *table || !table->find_bounded) return nullptr;
+    const auto& w = table->base;
+    return w.component && w.game_world_session && w.server_world && w.entity_count && w.in_program ? table : nullptr;
 }
 
 const KilnWorldLifetimeInternalApi* lifetime_api() {
@@ -206,26 +205,20 @@ KilnResult refuse(KilnVisualsAttachmentList* r, uint32_t reason) {
     return KILN_OK;
 }
 
-// Two component map walks. Only matching children need entity snapshots and model reads.
-bool slotted(const KilnWorldApi* w, const Layout& l, std::vector<KilnEntity>* ids) {
-    bool registered = false;
-    const auto hint = w->entity_count ? w->entity_count() : 0u;
-    std::vector<KilnEntity> found(std::clamp(hint, 128u, 65536u));
+// Both slot maps must be readable. The legacy find can skip failed reads, even on a successful empty walk.
+bool slotted(const KilnWorldBoundedFindApi* table, const Layout& l, std::vector<KilnEntity>* ids) {
+    constexpr uint32_t max_slots = 1u << 26;  // same entity map limit as kiln.spawn
+    const uint32_t count = table->base.entity_count();
+    if (!count || count > max_slots) return false;  // the parent alone requires one record
+    std::vector<KilnEntity> found(count);
     for (auto hash : {l.server_slot_hash, l.slot_hash}) {
         uint32_t n = 0;
-        auto rc = w->find(hash, found.data(), static_cast<uint32_t>(found.size()), &n);
-        if (rc == KILN_ERR_NOT_FOUND) continue;  // this slot type is absent in this world
-        if (rc == KILN_ERR_BUFFER_TOO_SMALL && n > found.size()) {
-            found.resize(n);
-            rc = w->find(hash, found.data(), n, &n);
-        }
-        if (rc != KILN_OK || n > found.size()) return false;
-        registered = true;
+        if (table->find_bounded(hash, found.data(), count, max_slots, &n) != KILN_OK || n > count) return false;
         ids->insert(ids->end(), found.begin(), found.begin() + n);
     }
     std::sort(ids->begin(), ids->end());
     ids->erase(std::unique(ids->begin(), ids->end()), ids->end());
-    return registered;
+    return true;
 }
 
 }  // namespace
@@ -247,10 +240,11 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     result->size = size;
 
     const KilnSpawnApi* s = spawn_api();
-    const KilnWorldApi* w = world_api();
+    const auto* table = world_api();
     const KilnWorldLifetimeInternalApi* life = lifetime_api();
     const KilnModelRefApi* mr = model_ref_api();
-    if (!s || !w || !mr || !readers_ready()) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+    if (!s || !table || !mr || !readers_ready()) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+    const auto* w = &table->base;
     if (w->in_program()) return KILN_ERR_WRONG_THREAD;
     if (!model_data_available()) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
     const uint64_t session = w->game_world_session(KILN_WORLD_SERVER);
@@ -284,7 +278,7 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
         return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
 
     std::vector<KilnEntity> ids;
-    if (!slotted(w, l, &ids)) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+    if (!slotted(table, l, &ids)) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
     uint32_t total = 0, skipped = 0;
     for (KilnEntity e : ids) {
         if (e <= kMaxPlayerEntity || e == creature) continue;
@@ -370,7 +364,7 @@ void attachments_ready(const KilnCapsApi* caps) {
     } else if (!spawn_api() || !world_api() || !model_ref_api() || !lifetime_api()) {
         reason = KILN_CAP_REASON_SERVICE_MISSING;
         why = !spawn_api()     ? "kiln.spawn is not loaded (or older): no entity list"
-              : !world_api()   ? "kiln.world is not loaded (or older): no component reads"
+              : !world_api()   ? "kiln.world lacks complete component scans"
               : !model_ref_api() ? "kiln.internal.model_ref is not registered: no model to tell a held object by"
                                  : "kiln.internal.world.lifetime is not loaded: no entity incarnation";
     } else if (!readers_ready()) {

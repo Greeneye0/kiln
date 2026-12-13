@@ -9,7 +9,9 @@ bool kvis::seh::copy_in(uintptr_t addr, void* dst, size_t n) {
 }
 
 namespace {
-KilnWorldApi world{};
+KilnWorldBoundedFindApi complete_world{};
+auto& world = complete_world.base;
+bool bad_slot_map = false;
 KilnSpawnApi spawn{};
 KilnModelRefApi model{};
 KilnWorldLifetimeInternalApi life{};
@@ -25,7 +27,7 @@ struct Slot { uint32_t target; uint8_t point; } slot{5000, 1};
 
 const void* service(KilnStr key, uint32_t) {
     std::string_view name(key.ptr, key.len);
-    if (name == KILN_WORLD_SERVICE) return &world;
+    if (name == KILN_WORLD_SERVICE) return &complete_world;
     if (name == KILN_MODEL_REF_SERVICE) return &model;
     if (name == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) return &life;
     if (name == KILN_SPAWN_SERVICE) return &spawn;
@@ -44,15 +46,20 @@ int main() {
     spawn.world_state = [] { return spawn_state; };
     model.status = [](KilnModelRefStatus* s) -> KilnResult { s->layout_ok = layout_ok; return KILN_OK; };
     api.side = [] { return side; };
-    world.header = {sizeof world, KILN_WORLD_VERSION};
+    world.header = {sizeof complete_world, KILN_WORLD_VERSION};
     world.game_world_session = [](uint32_t k) { return k == KILN_WORLD_SERVER ? session : uint64_t{0}; };
     world.in_program = [] { return uint32_t(midstep); };
     world.entity_count = [] { return 200u; };
-    world.find = [](uint32_t, KilnEntity* out, uint32_t cap, uint32_t* count) -> KilnResult {
+    world.find = [](uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t* count) -> KilnResult {
+        if (bad_slot_map && hash == kav::ecs_hash("ServerSlotAttachment")) return KILN_ERR_NOT_FOUND;
         assert(cap >= 200);
         *count = child ? 1 : 0;
         out[0] = 6000;  // both slot queries see it
         return KILN_OK;
+    };
+    complete_world.find_bounded = [](uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t slots, uint32_t* count) -> KilnResult {
+        assert(slots >= cap);
+        return world.find(hash, out, cap, count);
     };
     world.component = [](KilnEntity, uint32_t hash, uint32_t* n) -> const void* {
         if (hash != kav::ecs_hash("ServerSlotAttachment")) return nullptr;
@@ -143,6 +150,13 @@ int main() {
     midstep = false;
     child = false;
     assert(list() == KILN_OK && result.ok && !result.total);
+    // An unreadable map for one slot type and zero matches for the other cannot prove an empty list.
+    bad_slot_map = true;
+    assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_SERVICES);
+    bad_slot_map = false;
+    world.header.size = sizeof(KilnWorldApi);
+    assert(list() == KILN_OK && !result.ok);
+    world.header.size = sizeof complete_world;
     ++session;  // STOPPING also advances game_world_session, so it stays nonzero in the menu.
     core_world = 0;
     assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_NO_WORLD);
