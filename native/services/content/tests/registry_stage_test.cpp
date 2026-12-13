@@ -2970,7 +2970,7 @@ void template_pressure(const std::string& dir) {
     record["templateAdvisory"]["warnAt"] = -1;
     check(read_threshold() == 0, "malformed threshold ignored");
     const std::string live(64, 'b');
-    auto run = [&](int total, bool hosted, bool stale, const std::string& exe, Files files = {}) {
+    auto run = [&](int total, bool hosted, bool stale, const std::string& exe, Files files = {}, bool overflow = false) {
         const auto package = [](const std::string& id) {
             return json{{"id", id}, {"kind", "eml"}, {"version", "1"}, {"contentSha256", std::string(64, 'a')},
                         {"changed", json::array()}, {"created", json::array()}, {"contents", json::array()}};
@@ -2993,6 +2993,7 @@ void template_pressure(const std::string& dir) {
         stage::Env e = env_of(&view, &files, dir, &no_sections);
         e.side = "client";
         e.exe_sha256 = exe;
+        e.template_span_overflow = overflow;
         e.regmap = [&](map::RegMap* out, std::vector<std::string>* errs) {
             return map::load_dir(dir, "client", exe, out, errs);
         };
@@ -3008,8 +3009,8 @@ void template_pressure(const std::string& dir) {
         runner.run({});
         runner.finish({});
         const auto base = json::parse(files.report).at("base");
-        const bool expect = total >= 72 && !stale && exe == client;
-        check(base.contains("templateAdvisory") == expect, "template warning only on the measured client and live archive: " + base.dump());
+        const bool expect = !overflow && total >= 72 && !stale && exe == client;
+        check(base.contains("templateAdvisory") == expect, "template warning only when overflow is off on the measured client and live archive: " + base.dump());
         if (expect) {
             const auto& a = base.at("templateAdvisory");
             check(a.at("count") == total && a.at("packages") == json::array({"wilds", "bear"}), "distinct new root templates by creator");
@@ -3023,10 +3024,12 @@ void template_pressure(const std::string& dir) {
     run(71, false, false, client);
     run(72, false, false, client);
     run(85, false, false, client);
+    run(85, false, false, client, {}, true);
     run(85, false, true, client);
     run(85, false, false, kExe);
     auto files = run(85, true, false, client);
     run(85, true, false, client, files);
+    run(85, true, false, client, files, true);
     run(85, true, true, client, files);
 }
 

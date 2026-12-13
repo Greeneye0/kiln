@@ -743,10 +743,11 @@ struct Runner::Impl {
         return all.empty() ? json(nullptr) : saves::notes_json(all);
     }
     // #272: on client 27234833 a reported 72 creature-heavy additions left 317
-    // of 340,000 span slots free. 85 failed. The journal knows the creators, not
-    // the component cost, so this is an early warning, never an admission rule.
+    // of 340,000 span slots free. 85 failed. When gamedata.template_span_overflow
+    // is active, Kiln spills overflow spans into Kiln-owned slabs so the 72-template
+    // warning is no longer needed; keep it whenever overflow is unavailable or held.
     bool template_pressure(const ArchiveJournal& j) const {
-        return env.side == "client" && rm.verified() && rm.build.template_advisory_at &&
+        return !env.template_span_overflow && env.side == "client" && rm.verified() && rm.build.template_advisory_at &&
                j.state == "read" && j.template_creators.size() >= rm.build.template_advisory_at;
     }
     void warn_templates(const ArchiveJournal& j) {

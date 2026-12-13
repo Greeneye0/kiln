@@ -231,6 +231,8 @@ struct LiveHandoff {
     const std::map<std::string, uint8_t>* generations = nullptr;
     // start speed: the base holds what this data-only start's edits change; prepare gives the whole one at a first use
     bool partial_base = false;
+    // #272: true when gamedata.template_span_overflow is active on this process (suppresses the 72-template span warning)
+    bool template_span_overflow = false;
 };
 
 class Runner {

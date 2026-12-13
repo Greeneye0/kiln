@@ -21,6 +21,7 @@
 
 #include "../../../core/src/services/boot_archive_view.h"
 #include "../content.h"
+#include "../gamedata_span_arena.h"
 #include "../pack_lowering.h"
 #include "../refs.h"
 #include "../registry_entries.h"
@@ -556,6 +557,7 @@ Env make_env() {
     e.owner_alive = &owner_alive_now;
     e.names = &report_name;  // state/registry.json's names (dev.32): kiln.registry set_names' callback
     e.prepare_live = true;
+    e.template_span_overflow = gd::span_arena::active();
     e.owner_gone = &registry_live_owner_gone;
     e.pid = GetCurrentProcessId();
     e.now = &utc_now;
