@@ -90,7 +90,7 @@
         {
           "symbol": "content/DefaultInventoryAcquire",
           "mode": "observe",
-          "at": "native/services/content/content.cpp:1504"
+          "at": "native/services/content/content.cpp:1505"
         }
       ],
       "writes": [
@@ -99,16 +99,16 @@
           "via": [
             "content/DefaultInventoryAcquire"
           ],
-          "at": "native/services/content/content.cpp:691-702"
+          "at": "native/services/content/content.cpp:692-703"
         }
       ],
       "api": [
         "Content.Drops"
       ],
       "evidence": [
-        "native/services/content/content.cpp:704-728",
-        "native/services/content/content.cpp:1483",
-        "native/services/content/content.cpp:1502-1508"
+        "native/services/content/content.cpp:705-729",
+        "native/services/content/content.cpp:1484",
+        "native/services/content/content.cpp:1503-1509"
       ],
       "confidence": "checked",
       "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
@@ -219,7 +219,7 @@
         "ContentEntry.Set"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1461-1465",
+        "native/services/content/content.cpp:1462-1466",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",
@@ -261,7 +261,7 @@
         "Content.LevelGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1491-1501",
+        "native/services/content/content.cpp:1492-1502",
         "native/services/content/store.cpp:1433-1448"
       ],
       "confidence": "checked",
@@ -394,7 +394,7 @@
         "Content.Loot"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1474-1482",
+        "native/services/content/content.cpp:1475-1483",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "guess",
@@ -803,7 +803,7 @@
         "Content.Recipes"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1466-1473",
+        "native/services/content/content.cpp:1467-1474",
         "native/services/content/store.cpp:1280-1353"
       ],
       "confidence": "guess",
@@ -854,7 +854,7 @@
         "Content.Reflection"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1453-1460"
+        "native/services/content/content.cpp:1454-1461"
       ],
       "confidence": "checked",
       "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
@@ -1004,7 +1004,7 @@
             "content/clamp.max_stack"
           ],
           "literals": [
-            "native/services/content/content.cpp:1487 clamp.max_stack must be 0x14",
+            "native/services/content/content.cpp:1488 clamp.max_stack must be 0x14",
             "native/services/content/store.cpp:1420 opcode bytes 0x76 / 0xEB"
           ],
           "at": "native/services/content/store.cpp:1420"
@@ -1014,7 +1014,7 @@
         "Content.StackGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1484-1490",
+        "native/services/content/content.cpp:1485-1491",
         "native/services/content/store.cpp:1414-1429"
       ],
       "confidence": "checked"
@@ -1211,11 +1211,11 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2480",
-        "native/services/content/gamedata_clones.cpp:1976-2001",
+        "native/services/content/gamedata_clones.cpp:2486",
+        "native/services/content/gamedata_clones.cpp:1982-2007",
         "native/services/players/playerstate.cpp:1044-1050",
         "native/services/players/playerstate.cpp:1499",
-        "native/services/content/gamedata_clones.cpp:1976-2001"
+        "native/services/content/gamedata_clones.cpp:1982-2007"
       ],
       "confidence": "checked",
       "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
@@ -1245,7 +1245,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2474-2479"
+          "at": "native/services/content/gamedata_clones.cpp:2480-2485"
         }
       ],
       "api": [
@@ -1254,8 +1254,8 @@
       ],
       "evidence": [
         "native/services/content/gamedata_api.cpp:590-595",
-        "native/services/content/gamedata_clones.cpp:1721-1729",
-        "native/services/content/gamedata_clones.cpp:1721-1729"
+        "native/services/content/gamedata_clones.cpp:1727-1735",
+        "native/services/content/gamedata_clones.cpp:1727-1735"
       ],
       "confidence": "checked"
     },
@@ -1281,12 +1281,12 @@
           "constants": [
             "gamedata/buffreg.collection"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:1725"
+          "at": "native/services/content/gamedata_clones.cpp:1731"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1721-1732",
-        "native/services/content/gamedata_clones.cpp:1721-1732"
+        "native/services/content/gamedata_clones.cpp:1727-1738",
+        "native/services/content/gamedata_clones.cpp:1727-1738"
       ],
       "confidence": "guess",
       "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
@@ -1311,15 +1311,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2474-2479"
+          "at": "native/services/content/gamedata_clones.cpp:2480-2485"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2469-2479",
-        "native/services/content/gamedata_clones.cpp:2469-2479"
+        "native/services/content/gamedata_clones.cpp:2475-2485",
+        "native/services/content/gamedata_clones.cpp:2475-2485"
       ],
       "confidence": "checked"
     },
@@ -1358,13 +1358,13 @@
       "hooks": [
         {
           "symbol": "gamedata/RegisterTemplateInfo",
-          "mode": "before",
-          "at": "native/services/content/gamedata_span_arena.cpp:324"
+          "mode": "steer",
+          "at": "native/services/content/gamedata_span_arena.cpp:369"
         },
         {
           "symbol": "gamedata/DestroyTemplateStorage",
-          "mode": "after",
-          "at": "native/services/content/gamedata_span_arena.cpp:314"
+          "mode": "observe",
+          "at": "native/services/content/gamedata_span_arena.cpp:361"
         }
       ],
       "writes": [
@@ -1389,12 +1389,12 @@
             "gamedata/ts.span_grow",
             "gamedata/ts.span_alloc"
           ],
-          "at": "native/services/content/gamedata_span_arena.h:270"
+          "at": "native/services/content/gamedata_span_arena.h:324"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_span_arena.h:145",
-        "native/services/content/gamedata_span_arena.cpp:259"
+        "native/services/content/gamedata_span_arena.h:179-184",
+        "native/services/content/gamedata_span_arena.cpp:101-186"
       ],
       "confidence": "checked",
       "note": "prevents the 340,000-entry BaseDynamicArray fatal on world load with template-heavy packs without moving earlier TemplateInfo spans (#272)"
@@ -1456,7 +1456,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_content.h:69",
-        "native/services/content/content.cpp:1452-1516",
+        "native/services/content/content.cpp:1453-1517",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",
@@ -1484,7 +1484,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2474-2479"
+          "at": "native/services/content/gamedata_clones.cpp:2480-2485"
         }
       ],
       "api": [
