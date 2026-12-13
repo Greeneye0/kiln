@@ -150,6 +150,10 @@ fn the_games_own_libxess_is_no_other_tools() {
     std::fs::remove_file(t.0.join("libxess_dx11.dll")).unwrap();
     put(&t.0, "winmm.dll", &build_test_dll(&["x"], b"OptiScaler.ini"));
     assert_eq!(graphics_step_aside_with(&t.0, &known), [aside("optiscaler", "winmm.dll", true)]);
+    // an unknown libxess.dll next to OptiScaler (it ships its own) is not alone: named after OptiScaler's entry
+    put(&t.0, "LibXeSS.dll", b"x");
+    assert_eq!(graphics_step_aside_with(&t.0, &known), [aside("optiscaler", "winmm.dll", true), up("LibXeSS.dll")]);
+    put(&t.0, "LibXeSS.dll", game_copy);
     // replaced by another build of the same size (by rename: a new file, so a new filecache key): read again, no longer
     // the known copy, so named before libxess_dx11.dll
     std::fs::remove_file(t.0.join("winmm.dll")).unwrap();

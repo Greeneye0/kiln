@@ -153,6 +153,9 @@ static void aside_game_xess(const std::string& tmp) {
     CHECK(c.copy == gfx::Copy::unknown && c.sha256.empty());
     a = gfx::detect_aside_files(game, false, false, true, known, 1);
     CHECK(a.bits == 0 && !a.xess_alone_sized && a.xess_alone.size() > 7 && a.xess_alone.compare(a.xess_alone.size() - 7, 7, " bytes)") == 0);
+    // ... next to OptiScaler (found by its own DLL; it ships its own libxess.dll): not alone, so named with OptiScaler
+    a = gfx::detect_aside_files(game, true, false, true, known, 1);
+    CHECK(a.bits == (gfx::kAsideOptiScaler | gfx::kAsideUpscaler) && a.files == std::vector<std::string>{"libxess.dll"} && a.xess_alone.empty());
     // an unknown copy next to another tool's file: Kiln steps aside, and names both (the list's order)
     std::ofstream(game / "amd_fidelityfx_dx12.dll") << "x";
     a = gfx::detect_aside_files(game, false, false, true, known, 1);

@@ -207,13 +207,14 @@ every player. Now:
 - a file of the step-aside list with the size and SHA-256 of a copy Kiln knows (`graphics_aside.h` `kKnownUpscalerFiles`,
   the launcher's `game::KNOWN_UPSCALER_FILES`, kept equal by `crates/kiln-manage/tests/graphics_step_aside.rs`) is the
   game's own, whoever put it there, and never a reason;
-- a `libxess.dll` that sits alone, with no other tool's upscaler file next to it, is taken for the game's own whatever
-  its contents (a game update of XeSS, or a newer copy a player swapped in), and logged with its size. A
+- a `libxess.dll` that sits alone, with no other tool's upscaler file and no OptiScaler next to it, is taken for the
+  game's own whatever its contents (a game update of XeSS, or a newer copy a player swapped in), and logged with its size. A
   `libxess.dll` by itself does nothing to Kiln's swap: AMD FSR never loads XeSS, Kiln's Intel XeSS loads its pinned copy
   from `kiln/vendor/` by its full path, and a tool that hooks the game's FSR 3 pass is caught at run time. So a game
   update of XeSS does not turn Kiln's upscaler off for everyone again;
-- next to another tool's upscaler file (OptiScaler's set has `libxess_dx11.dll` and the FidelityFX DLLs; OptiScaler's own
-  DLL is found by its contents) Kiln steps aside as before, and names an unknown `libxess.dll` too.
+- next to another tool's upscaler file (OptiScaler's set has `libxess_dx11.dll` and the FidelityFX DLLs) or OptiScaler
+  itself (its own DLL is found by its contents; it ships its own `libxess.dll`) Kiln steps aside as before, and names an
+  unknown `libxess.dll` too.
 
 The contents decide only which files are named next to another tool's, so they are read only then, when an upscaler
 other than the game's own is chosen and the file's size is a known one: at most once per game start (the launcher's

@@ -68,7 +68,8 @@ inline constexpr KnownUpscalerFile kKnownUpscalerFiles[] = {
     {"libxess.dll", 77795704u, "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7"},  // Intel XeSS SDK 3.0.2
 };
 // The name the game ships itself. A copy Kiln does not know (the game updated XeSS, or a player swapped in a newer one)
-// that sits alone, with no other tool's upscaler file next to it, is taken for the game's own too, and logged: a
+// that sits alone, with no other tool's upscaler file next to it and no OptiScaler (which ships its own libxess.dll), is
+// taken for the game's own too, and logged: a
 // libxess.dll by itself does nothing to Kiln's swap (Kiln's AMD FSR never loads XeSS; Kiln's XeSS loads its pinned copy
 // from kiln/vendor/ by its full path; a tool that hooks the game's FSR 3 pass is caught at run time, upscale.cpp), and a
 // game update of XeSS must not turn Kiln's upscaler off for every player. Next to another tool's file it is named too.
@@ -152,9 +153,9 @@ struct AsideFiles {
     std::vector<std::string> files;  // what was found, relative to the game folder ("Streamline/sl.interposer.dll")
     std::vector<std::string> upscaler;  // the upscaler files of another tool that set kAsideUpscaler (also in `files`)
     std::vector<std::string> game_own;  // upscaler files Kiln knows as the game's own (kKnownUpscalerFiles): no reason
-    std::string xess_alone;             // a kGameXessFile with no other tool's upscaler file next to it, taken for the
-                                        // game's own (not read): "libxess.dll (N bytes[, the size of the copy the game
-                                        // ships][, SHA-256 x])"
+    std::string xess_alone;             // a kGameXessFile with no other tool's upscaler file (nor OptiScaler) next to it,
+                                        // taken for the game's own (not read): "libxess.dll (N bytes[, the size of the
+                                        // copy the game ships][, SHA-256 x])"
     bool xess_alone_sized = false;      // its size is that of a copy in kKnownUpscalerFiles
 };
 
@@ -183,14 +184,15 @@ inline AsideFiles detect_aside_files(const std::filesystem::path& game, bool opt
     if (has("dlsstweaks.ini")) out.bits |= kAsideDlssTweaks;
     if (has("nvngx.dll") | has("_nvngx.dll")) out.bits |= kAsideNvngx;
     // the upscaler DLLs: the game's own copies are no reason; any other tool's file is (and names an unknown libxess.dll
-    // next to it too); a libxess.dll alone is taken for the game's own, and its contents are not read
+    // next to it too, as OptiScaler does: it ships its own); a libxess.dll alone is taken for the game's own, and its
+    // contents are not read
     std::vector<const char*> present;
     for (const char* f : kUpscalerFiles) {
         std::error_code ec;
         if (std::filesystem::is_regular_file(game / f, ec)) present.push_back(f);
     }
     const auto is_xess = [](const char* f) { return std::string(f) == kGameXessFile; };
-    bool others = false;
+    bool others = optiscaler;
     for (const char* f : present) others |= !is_xess(f);
     struct Found {
         const char* name;
@@ -198,7 +200,7 @@ inline AsideFiles detect_aside_files(const std::filesystem::path& game, bool opt
     };
     std::vector<Found> found;
     for (const char* f : present) found.push_back({f, check_copy(game / f, f, content && others, known, n)});
-    bool tool = false;
+    bool tool = optiscaler;
     for (const auto& f : found) tool |= f.check.copy != Copy::known && !is_xess(f.name);
     for (const auto& f : found) {
         if (f.check.copy == Copy::known) {

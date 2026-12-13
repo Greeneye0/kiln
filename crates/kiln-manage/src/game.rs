@@ -310,8 +310,8 @@ pub const KNOWN_UPSCALER_FILES: [KnownUpscalerFile; 1] = [KnownUpscalerFile {
 }];
 
 /// (0.2.0-dev.33) The upscaler file the game ships itself. A copy Kiln does not know that sits alone, with no other tool's
-/// upscaler file next to it, is taken for the game's own (a game update of XeSS), as kiln.ui does (`kGameXessFile`); next
-/// to another tool's file it is named too.
+/// upscaler file next to it and no OptiScaler (which ships its own), is taken for the game's own (a game update of XeSS),
+/// as kiln.ui does (`kGameXessFile`); next to another tool's file or OptiScaler it is named too.
 pub const GAME_XESS_FILE: &str = "libxess.dll";
 
 /// `file` (`name` of [`UPSCALER_FILES`]) is a copy in `known`: its size first, then its SHA-256, read only for a known
@@ -366,7 +366,8 @@ pub fn graphics_step_aside(game_dir: &Path) -> Vec<GraphicsStepAside> {
 pub fn graphics_step_aside_with(game_dir: &Path, known: &[KnownUpscalerFile]) -> Vec<GraphicsStepAside> {
     let entry = |kind: &str, file: String, frame_cap: bool| GraphicsStepAside { kind: kind.to_string(), file, frame_cap, upscaler: frame_cap };
     let mut out = Vec::new();
-    if let Some(file) = crate::engines::optiscaler_in(game_dir) {
+    let optiscaler = crate::engines::optiscaler_in(game_dir);
+    if let Some(file) = optiscaler.clone() {
         out.push(entry("optiscaler", file, true));
     }
     let streamline = file_named(game_dir, "sl.interposer.dll").or_else(|| {
@@ -385,11 +386,12 @@ pub fn graphics_step_aside_with(game_dir: &Path, known: &[KnownUpscalerFile]) ->
     if let Some(file) = file_named(game_dir, "nvngx.dll").or_else(|| file_named(game_dir, "_nvngx.dll")) {
         out.push(entry("nvngx", file, false));
     }
-    // another tool's upscaler DLLs: any file not a known copy, besides the game's libxess.dll name, makes it one; then the
-    // first not known is named (an unknown libxess.dll too). A libxess.dll alone is never read here.
+    // another tool's upscaler DLLs: OptiScaler (it ships its own libxess.dll) or any file not a known copy, besides the
+    // game's libxess.dll name, makes it one; then the first not known is named (an unknown libxess.dll too). A libxess.dll
+    // alone is never read here.
     let found: Vec<(&str, String)> = UPSCALER_FILES.iter().filter_map(|f| file_named(game_dir, f).map(|disk| (*f, disk))).collect();
     let known_copy = |name: &str, disk: &str| known_upscaler_copy(&game_dir.join(disk), name, known);
-    if found.iter().any(|(name, disk)| !name.eq_ignore_ascii_case(GAME_XESS_FILE) && !known_copy(name, disk))
+    if (optiscaler.is_some() || found.iter().any(|(name, disk)| !name.eq_ignore_ascii_case(GAME_XESS_FILE) && !known_copy(name, disk)))
         && let Some((_, file)) = found.iter().find(|(name, disk)| !known_copy(name, disk))
     {
         out.push(GraphicsStepAside { kind: "upscaler".into(), file: file.clone(), frame_cap: false, upscaler: true });
