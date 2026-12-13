@@ -18,14 +18,21 @@ internal static class NpcBodyRig
     {
         if (modelSkeleton != graph.Skeleton)
             throw new BlockError(ctx.Block, "body.model", $"the model is cooked on skeleton {modelSkeleton} and the graph on {graph.Skeleton}: the client would draw it unposed. Cook both from the same skeleton");
-        foreach (var (slot, joint) in body.Slots ?? new Dictionary<Slot, string>())
+        if (body.Slots is not { Count: > 0 } slots) return;
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+        var joints = new Dictionary<int, string>();
+        foreach (var (slot, joint) in slots)
         {
             var name = slot.ToString();
             if (!graph.Slots.TryGetValue(name, out var index))
                 throw new BlockError(ctx.Block, $"body.slots[{slot}]", $"the cooked graph {graph.Name} has no slot {slot} (joint {joint}): cook again");
             if (index is < 0 or >= 255 || (graph.JointCount > 0 && index >= graph.JointCount) ||
+                (indices.TryGetValue(joint, out var knownIndex) && knownIndex != index) ||
+                (joints.TryGetValue(index, out var knownJoint) && knownJoint != joint) ||
                 (graph.SlotJoints != null && graph.SlotJoints.TryGetValue(name, out var cooked) && cooked != joint))
                 throw new BlockError(ctx.Block, $"body.slots[{slot}]", $"the cooked graph {graph.Name} has an invalid joint for {slot} ({joint}), cook again");
+            indices[joint] = index;
+            joints[index] = joint;
         }
     }
 

@@ -219,6 +219,21 @@ public sealed class NpcBodyLoweringTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Cooked_slots_alias_only_when_their_joint_names_match(bool sameName, bool sameIndex)
+    {
+        using var fixture = new CookedBody();
+        if (sameName) fixture.Vector["body"]!["slots"]!["HandR"] = "head";
+        if (sameIndex) fixture.Vector["graph"]!["slots"]!["HandR"] = 1;
+        fixture.Write();
+        if (sameName == sameIndex) Assert.IsType<NpcHandle>(fixture.Define());
+        else Assert.StartsWith("body.slots[", Assert.Throws<BlockError>(() => fixture.Define()).Field, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(true, "missing")]
     [InlineData(false, "missing")]
     [InlineData(true, "negative")]
