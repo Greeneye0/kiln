@@ -3,7 +3,7 @@
 // bed and order options as they were.
 //
 // A walk is a lease on the villager's locomotion, one per villager, bound to the mod, the server session, the villager's
-// entity and roster id, and (for a fighter) the exact fight order object that was live when it started. While it runs the
+// incarnation, roster id and order generation. While it runs the
 // drivers that would steer him elsewhere are suspended for him alone: Follow's and HoldAt's pumps (VillagerFollows,
 // VillagerHolds) and the walk back to a held post (VillagerFights.MaybeReturnToPost). Health, death, combat bookkeeping,
 // downing and timed expiry keep running.
@@ -19,13 +19,13 @@
 //     walk tightens the path walker’s stopping distance to fit the requested radius. An Escort or an Attack
 //     steers him with the guard order or a held target every few seconds: Busy, not overridden.
 // Arrival is the villager's own 3D distance to the point, also when he already stands there; never a ticket. Before
-// the drive one path query (the walk profile: 0.5 m across, 2 m up) says whether the grid has a route: no start node or
-// an unloaded area is NoGrid, a route that ends elsewhere or none is Unreachable; a query that cannot answer (refused,
+// the drive one walk-profile query checks the grid. NoStartNode yields NoGrid. An ambiguous or malformed answer is
+// Unavailable. A route ending elsewhere or none is Unreachable. A query without a search result (refused,
 // timed out, too long a search) leaves the judgement to the walk itself. A point farther than one query
 // (Queries.MaxPathDistance) is Unreachable at once: routes in legs are not built.
 //
 // A walk ends exactly once: its path query cancelled, its hold reason dropped, its leash layer removed, the fighter's
-// held post walk started again at once, and then its Completion. A newer WalkTo of the same mod supersedes it; another
+// live order eligible to steer again before Completion. A newer WalkTo of the same mod supersedes it; another
 // mod's is Busy. A public command on the villager (GoTo, Teleport, Stay, Follow, HoldAt, Release) supersedes it, as does
 // a new fight order; a fight, downing, an alarm, a calm Watch, a teleport that moves him (the engine's, his unstuck
 // step's, a mod's) interrupt it; despawn is Gone; another server world interrupts it.
@@ -36,13 +36,13 @@ namespace Kiln;
 /// <summary>Where a <see cref="Villager.WalkTo"/> is. Since dev.33.</summary>
 public enum VillagerWalkState
 {
-    /// <summary>The path query is out: nothing moves yet.</summary>
+    /// <summary>Waiting for the path query before issuing a movement command.</summary>
     PathPending,
-    /// <summary>He walks to the point.</summary>
+    /// <summary>Steering toward the point. A queued command does not confirm movement.</summary>
     Walking,
     /// <summary>He is at the point (within the arrive radius, measured in 3D). The only success.</summary>
     Arrived,
-    /// <summary>The game's navigation grid is not there: no path node at his position, or the area is not loaded.</summary>
+    /// <summary>The game found no navigation node at the starting position.</summary>
     NoGrid,
     /// <summary>No walking route reaches the point, or it is farther than one path query.</summary>
     Unreachable,
@@ -144,7 +144,7 @@ public sealed class VillagerWalk : IDisposable
     internal long PathSinceMs, NextMs, ResendAtMs, TryMs, NextReturnMs;
     internal WorldPosition? TryFrom, LastAt;
     internal long LastAtMs;
-    internal int Stalls, PathCount;
+    internal int Stalls;
     internal int? Teleports;
     internal double LastAway = -1;
 
@@ -159,13 +159,15 @@ public sealed class VillagerWalk : IDisposable
 
 public sealed partial class Villager
 {
-    /// <summary>Walks him to <paramref name="point"/>, then lets his order go on: a Follow, Stay or HoldAt of his, his fight
-    /// order (a Hold, or a Watch while alarmed: he walks back to his post afterwards) or his routine. His home, bed and order
-    /// options stay as they are, and nothing is teleported. Since dev.33.</summary>
+    /// <summary>Requests a walk to <paramref name="point"/> on the server step. A surviving Follow, Stay, HoldAt, Hold
+    /// or Watch resumes when the walk ends. The walk never teleports him or changes his bed or saved home. Since dev.33.</summary>
+    /// <remarks>Fighters require <see cref="Villagers.WalkFightingCapability"/>. During their walk the enemy brain can use
+    /// the destination as its temporary home zone. The underlying order regains control before completion. A new command,
+    /// task, fight or server session can end the walk early. Escort, Attack and occupied workers report Busy.</remarks>
     /// <param name="point">Where to (a finite position, at most <see cref="Queries.MaxPathDistance"/> metres from him: farther
     /// is <see cref="VillagerWalkState.Unreachable"/>).</param>
     /// <param name="arriveRadius">Metres, measured in 3D, within which he has arrived (positive and finite, default 1).
-    /// A path ending outside this radius cannot count as arrival.</param>
+    /// A path ending outside this radius cannot count as arrival. A worker may stop short and report Stalled.</param>
     /// <returns>The walk; its <see cref="VillagerWalk.Completion"/> is already complete when he stands there now or the walk
     /// cannot start (<see cref="VillagerWalkState.Busy"/>, <see cref="VillagerWalkState.Unavailable"/>, ...).</returns>
     /// <exception cref="ArgumentOutOfRangeException">A point that is not finite, or a radius that is not a positive finite
@@ -485,7 +487,6 @@ internal sealed class VillagerWalks
 
     private void AskPath(VillagerWalk w, WorldPosition from, long now)
     {
-        w.PathCount++;
         (ulong Request, Task<QueryPathResult> Result)? ticket;
         try { ticket = RequestPath(w.Villager.Entity, from, w.Target); }
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or ArgumentException) { ticket = null; }

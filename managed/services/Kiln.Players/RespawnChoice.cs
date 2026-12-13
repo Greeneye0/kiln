@@ -13,7 +13,7 @@
 // walks into a spawn point's trigger (player_update_important_locations' PlayerSpawnInfoChangeEvent). Players.RespawnPointOf
 // reads that record (PlayerRespawn.cs). Nothing here writes it.
 //
-// The change uses kiln.world's tracked write (the game's own write tracking, so the save and replication see it) under
+// The change uses kiln.world's tracked write under
 // kiln.players' declared name (native/services/players/players.cpp), after the game's own check and the gameplay veto
 // (RespawnChoiceVeto, connected by Kiln.Gameplay: AltarActionEvent, zones, protected objects). Confirmed by reading the value
 // back after the write completed in the same server session.
@@ -319,7 +319,7 @@ public static partial class Players
     /// altar" picked, marked as preferred on every altar's menu. The game keeps one per world, shared by every player; a
     /// player's own respawn point (the last spawn point they walked into) is <see cref="RespawnPointOf"/>. Server, tick
     /// thread; a host reads its server world.</summary>
-    /// <returns>The altar; null when the world has none set or its progress entity is not there. When the base id is set
+    /// <returns>The altar, or null without a live server step, a readable progress entity or a preference. When the base id is set
     /// but no loaded altar carries it, <see cref="RespawnAltar.Altar"/> is <see cref="EntityId.None"/>.</returns>
     /// <exception cref="KilnUnavailableException"><c>players.preferred_altar</c> is off (no static evidence for this game
     /// build, kiln.world or the game's reflection missing).</exception>
@@ -339,12 +339,12 @@ public static partial class Players
     /// must be allowed to extend bases. Kiln's gameplay veto applies too: zones and protected objects that deny
     /// <c>GameplayActions.Altar</c>, and handlers of <c>AltarActionEvent</c> (posted with <c>Action</c> SetAsSpawn), refuse it.
     /// The value is one per world (every player's altar menu shows the same preferred altar); a player's own last respawn
-    /// point (<see cref="RespawnPointOf"/>) is not changed. Written through the game's write tracking, so the save and every
-    /// client see it; confirmed by reading it back in the same server session. Server, tick thread; a host runs it on its
-    /// server world, a joined client cannot.</summary>
-    /// <param name="player">The player who makes the choice (an in-game player of the server world).</param>
+    /// point (<see cref="RespawnPointOf"/>) is unchanged. A tracked write is confirmed by reading the server value
+    /// back in the same session. Confirmation covers the server value only. Server tick thread, including a host's
+    /// server world. A joined client has no authority.</summary>
+    /// <param name="player">The in-game player making the choice. Their character identity must be available.</param>
     /// <param name="altar">A Flame Altar in the server world now (an entity with the game's base id and a Base spawn point).</param>
-    /// <returns>Ok with <see cref="RespawnChoiceResult.Current"/> the altar; refused with a reason (nothing written); or
+    /// <returns>Ok with <see cref="RespawnChoiceResult.Current"/> the altar, refused with a reason, or
     /// <see cref="RespawnChoiceResult.Uncertain"/> when the write was asked for and its effect could not be confirmed.</returns>
     /// <exception cref="KilnUnavailableException"><c>players.respawn_choice</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
