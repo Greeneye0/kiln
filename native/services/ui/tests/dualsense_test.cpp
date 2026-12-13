@@ -409,6 +409,15 @@ int main() {
         m.rescan(0, false, 2);
         CHECK(t.opened.size() == 1 && m.open_ports() == 0 && t.ports["one"]->stops == 1);
     }
+    // A repeated interface listing cannot create a second reader or authorize an unqualified collection.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("same"), usb("same")};
+        m.rescan(0, false, 1);
+        CHECK(m.open_ports() == 1 && t.opened.size() == 1);
+        m.shutdown();
+    }
     // A slow device open can return after the scan thread exit wait.
     {
         FakeTransport t;

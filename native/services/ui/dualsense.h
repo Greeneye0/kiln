@@ -454,7 +454,8 @@ public:
             // devices that are Ready without a port
             for (const Device& d : devs) {
                 const int c = slots_.slot_of(d.path);
-                if (c < 0 || slots_.status(c) != Slot::Ready || port_of(d.path)) continue;
+                if (c < 0 || slots_.status(c) != Slot::Ready || port_of(d.path) || classify(d) != Kind::Usb) continue;
+                if (std::any_of(open.begin(), open.end(), [&](const auto& item) { return item.first.path == d.path; })) continue;
                 const auto f = failed_at_.find(d.path);
                 if (f != failed_at_.end() && (now < f->second || now - f->second < kRetryMs)) continue;
                 open.emplace_back(d, ++token_);
