@@ -367,7 +367,7 @@ typedef struct KilnQueryCoverage { /* 32 bytes */
                           qualified reading on this build), "OutOfGrid", "RealmUnavailable", "WorldNotReady",
                           "WorldChanged", "TooLarge" (more than KILN_QUERY_COVERAGE_MAX_CELLS) */
 } KilnQueryCoverage;
-#define KILN_QUERY_COVERAGE_MAX_CELLS 4096u
+#define KILN_QUERY_COVERAGE_MAX_CELLS 6400u /* 80 x 80 terrain cells in the entire overworld */
 
 typedef struct KilnQueriesApi {
     KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 200 (192 before 33.x, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before

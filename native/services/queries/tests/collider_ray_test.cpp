@@ -32,7 +32,7 @@ static void test_probes() {
     CHECK(probes({0, 0, 0}, {10240, 1, 1}, 4096, &p) == Cells::OutOfGrid);
     CHECK(probes({0, -1, 0}, {1, 1, 1}, 4096, &p) == Cells::OutOfGrid);
     CHECK(probes({0, 0, 0}, {10239.9, 2559.9, 10239.9}, 4096, &p) == Cells::TooLarge);
-    CHECK(probes({0, 0, 0}, {10239.9, 2559.9, 10239.9}, 6400, &p) == Cells::Ok && p.size() == 6400);
+    CHECK(probes({0, 0, 0}, {10239.9, 2559.9, 10239.9}, KILN_QUERY_COVERAGE_MAX_CELLS, &p) == Cells::Ok && p.size() == 6400);
     // each probe box stays inside its terrain cell (and so its scene cell) and inside the grid vertically
     KilnVec3 c, h;
     kq::residency::Coverage cov{};
