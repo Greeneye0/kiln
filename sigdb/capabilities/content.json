@@ -2162,7 +2162,7 @@
           ]
         },
         {
-          "what": "registry.items.game_texts (0.2.0-dev.33 F): one game item's own name / description: a content-store layer over the record's loca tag (client world only), answered by kiln.content's loca hook",
+          "what": "registry.items.game_texts (0.2.0-dev.33 F): one game item's own name / description: a reversible swap of the record's loca tag on the client world thread, answered by kiln.content's loca hook",
           "layouts": [
             "keen::ItemInfo.name",
             "keen::ItemInfo.description"

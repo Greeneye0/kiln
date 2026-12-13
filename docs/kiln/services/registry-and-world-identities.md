@@ -13,32 +13,31 @@ one (`compose.h` `Result::game_texts`; a later mod's same slot and language is a
 `plan_cache.cpp` `gameTexts`, compose version 3). At each start's live handoff (`stage_service.cpp` `hand_game_texts`) the
 set goes to kiln.content (`newcontent.cpp` "game entries' own texts"):
 
-- the client world's sync gives the item's record a **Kiln tag of its own** for that slot: a content-store layer (owner
-  `registry:game-texts`) over the record's 16 tag bytes, so the game's bytes come back when the layer goes (a new set, the
-  world's end, Kiln's exit);
+- Client Pre or a handoff on that live client world thread verifies the world and session. A worker or menu
+  handoff only queues the plan. The client retains the item identity, original 16 bytes and replacement for each slot.
+  Clones inherit the original tag. The hosted server can flush or reset its store independently.
 - the Kiln tag is derived from the item's own GUID, the slot and an attempt number (the same on every client and start). A
   derivation Kiln already answers for something else, that another item holds, or that the game's own table knows (asked on
   the main thread) is skipped for the next one;
 - the tag's texts go through the loca hook as an added item's do (`set_texts`), and the tag stands in for the record's
   original tag (`set_text_fallback`), so a text with neither `en` nor `*` shows the game's own in the languages it lacks;
-- game memory is written only on the client world's own thread (its next sync, or at once when the handoff runs there),
-  or at once when no client world exists;
-- a changed set drops the owner's layers; after the flush gives the records their tags back, the texts of tags no row names
-  any more go (`drop_texts`), so a record never names a tag with no text.
+- On replacement or client STOPPING, including a failed join, resolve the item again and restore the original bytes
+  only if the identity and replacement still match. Release the lookup after restoration. A failed write retains the
+  lookup for retry. A stale stop for an earlier session cannot undo the next host's plan.
 
-**Sides.** Presentation only. On a game client the client world's records take the layer; a hosted server world reads the
+**Sides.** Presentation only. On a game client the client world's records take the tag; a hosted server world reads the
 same resident records. A dedicated server keeps the game's records and refuses nothing (it shows no text). Items only:
 perks and buffs have no resident-record text backend in kiln.content, so their rows are unavailable (service-older) and
 their edits are refused by name, per mod, in `registry.json`.
 
 **Capabilities.** `registry.<registry>.game_texts`, one per registry whose entries take texts (items, perks, buffs), from
-`Env::game_text_support` (`nc_registry_game_text_reason`): items available on a client with `layouts()`, 16-byte name and
+`Env::game_text_support` (`nc_registry_game_text_reason`): items available on a client with client step and stop callbacks, `layouts()`, 16-byte name and
 description fields and the loca hook; wrong-side on a dedicated server; the text hook's own reason when it is off.
 
 **Evidence boundary.** Host tests drive the real `newcontent.cpp` code over a fake item map, fake reflection, a fake store
 and the fake loca lookup (`tests/registry_game_text_test.cpp`): shared tags, languages, derivation collisions, a new
 session, a handoff on another thread, no client world, an item the world lacks, refusals. Not shown without a game: the real
-tooltip, Survivors page and inventory UI reading the swapped tag; whether the item search index shows the new name; joining
+tooltip and inventory UI reading the swapped tag; whether the item search index shows the new name; joining
 players' clients composing the same plan.
 
 ## J1 · `not-applicable` (reason 12)

@@ -2,11 +2,11 @@
 // kiln.content: a game entry's own texts (registry "gameTexts", 0.2.0-dev.33 F; newcontent.cpp "game entries' own texts"), on the
 // host: nc_registry_game_texts and the client world's sync over newcontent.cpp's own loca hook (text_test.cpp's fake game
 // lookup and LocaPool), a fake item registry (the engine's HashMap), fake reflection (lateref_test.cpp's layouts) and a fake
-// content store (layers over the game's bytes, the newest shown at the flush).
+// content store (hosted server flush/reset must never write client tags) and a thread-checking batch writer.
 //  - two game items share one name tag: a text for one gives its record a Kiln tag of its own; the other keeps the game's text
 //  - the Kiln tag answers per language as every Kiln text does (its key, its primary language, en, *); a text with neither en nor *
 //    shows the game's own text of the record's original tag in the languages it lacks
-//  - the description slot the same; an unchanged set does nothing; a new set takes the old layers off, and an empty one gives
+//  - the description slot the same; an unchanged set does nothing; a new set restores the old tags, and an empty one gives
 //    every record its own tag back and drops the Kiln tags' texts
 //  - a derived tag Kiln already uses for another text is not taken (the next derivation is); the game's own table is asked
 //  - a new world session applies again; a handoff off the client world's thread writes nothing until that world's sync; an
@@ -48,7 +48,9 @@ inline long long _InterlockedOr64(volatile long long* p, long long v) {
 // ============================================================================================= the fake game =====
 namespace fake {
 bool client = true;
+bool lifecycle = true;
 bool client_world_thread = false;  // on_world_thread(KILN_WORLD_CLIENT) for the calling thread
+uint32_t client_session = 1;
 bool client_world_live = false;    // world(KILN_WORLD_CLIENT) answers the client world
 unsigned long ui_thread = 7;       // kiln.ui's screen().ui_thread (0: kiln.ui does not know it)
 bool ui_loaded = true;
@@ -345,7 +347,12 @@ KilnApi api = [] {
     a.service = &service;
     a.side = &side;
     a.world = &world;
-    a.session = [](KilnSessionInfo*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    a.session = [](KilnSessionInfo* s) -> KilnResult {
+        s->lifecycle = lifecycle;
+        s->sessions[KILN_WORLD_CLIENT] = client_session;
+        s->worlds[KILN_WORLD_CLIENT] = world(KILN_WORLD_CLIENT);
+        return KILN_OK;
+    };
     a.on_world_thread = &on_world_thread;
     a.owner_create = [](KilnStr) -> KilnOwner { return ++owners_made + 40; };
     return a;
@@ -460,6 +467,7 @@ const Field kNameField = [] {
     f.path = "name";
     f.offset = 0x48;
     f.bytes = 16;
+    f.vt = KILN_CV_GUID;
     f.ref = true;
     return f;
 }();
@@ -468,6 +476,7 @@ const Field kDescField = [] {
     f.path = "description";
     f.offset = 0x68;
     f.bytes = 16;
+    f.vt = KILN_CV_GUID;
     f.ref = true;
     return f;
 }();
@@ -508,6 +517,15 @@ bool map_read(uintptr_t, std::vector<uint32_t>* keys, std::vector<uint64_t>* val
 std::string near_alloc_report() { return "-"; }
 std::string read_blob_string(uintptr_t) { return ""; }
 uint64_t next_code_seq() { return 1; }
+size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
+    if (!fake::client_world_thread || !fake::client_world_live) std::abort();
+    if (fake::refuse_puts) return 0;
+    for (const Write& w : writes) {
+        ++fake::puts;
+        std::memcpy(reinterpret_cast<void*>(w.addr), w.bytes, w.n);
+    }
+    return writes.size();
+}
 bool store_put(KilnOwner owner, uint64_t seq, uint32_t, uint32_t, int32_t, int32_t, uintptr_t addr, uint8_t n, const uint8_t* bytes,
                const std::string& source) {
     if (fake::refuse_puts) return false;
@@ -584,6 +602,7 @@ void client_world() {
     kc::g_loca_lang_off = 0xd8;
     kc::N.loca = true;
     kc::N.on = true;
+    kc::g_game_text_linked = true;
     kc::install_loca_hooks(kc::nc_subs());
     kc::g_text_on = kc::N.loca;
     kc::nc_text_boot();
@@ -621,11 +640,10 @@ void case_shared_tag() {
     check(fake::ui_draws(kNameTag) == "Ice Bolt", "and the game's for the other: " + fake::ui_draws(kNameTag));
     fake::set_language(3);
     check(fake::ui_draws(own) == "Frost Lance", "German, which the mod gave none: its English (Kiln's rule for every text): " + fake::ui_draws(own));
-    check(fake::owner_labels.count(41) && fake::owner_labels[41] == "registry texts", "one store owner, labelled \"registry texts\"");
-    bool sourced = false;
-    for (const auto& [addr, s] : fake::slots)
-        for (const auto& l : s.layers) sourced |= l.source == "registry texts: frost-mod";
-    check(sourced, "the layer names the mods that gave the texts");
+    check(fake::slots.empty() && kc::g_game_text_want.front().mods == "frost-mod", "client plan names the mod and leaves the shared store alone");
+    auto clone = fake::infos.at(kLvl5);
+    kc::game_text_originals(kLvl5, reinterpret_cast<uintptr_t>(g_lvl5), clone.data());
+    check(tag_at(clone.data(), 0x48) == kNameTag, "a clone inherits the game's tag");
     // the description too, in every language
     fake::set_language(1);
     Rows rows = frost_lance();
@@ -694,10 +712,18 @@ void case_new_session() {
     std::map<std::string, std::string> failed;
     kc::nc_registry_game_texts(frost_lance(), &failed);
     const uint32_t own = tag_at(g_lvl5, 0x48);
-    kc::fake_store_reset();  // the world ended
+    fake::client_world_thread = false;
+    kc::fake_store_reset();  // hosted server stops first, resetting the store on its own thread
+    check(tag_at(g_lvl5, 0x48) == own, "server teardown never writes a client tag");
+    fake::client_world_thread = true;
+    KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
+    kc::on_world(&stop, nullptr);
+    check(kc::text_for(own, fake::pool) == nullptr, "client stop releases the tag after restoring the record");
     check(tag_at(g_lvl5, 0x48) == kNameTag, "the world's end gave the record its game tag back");
     kc::WorldState& ws = kc::g_ws[KILN_WORLD_CLIENT];
-    ws.session = 2;
+    ws.world = fake::kClientWorld;
+    ws.ireg = reinterpret_cast<uintptr_t>(fake::registry);
+    ws.session = fake::client_session = 2;
     kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
     check(tag_at(g_lvl5, 0x48) == own && fake::ui_draws(own) == "Frost Lance", "the next session's sync applies again, the same tag");
 }
@@ -707,6 +733,7 @@ void case_other_thread() {
     fake::client_world_thread = false;  // the handoff on another thread: no game memory written there
     std::map<std::string, std::string> failed;
     kc::nc_registry_game_texts(frost_lance(), &failed);
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);  // the early registry callback
     check(failed.empty() && fake::puts == 0 && tag_at(g_lvl5, 0x48) == kNameTag, "another thread: nothing written yet");
     fake::client_world_thread = true;
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
@@ -715,17 +742,71 @@ void case_other_thread() {
     // an empty set from another thread: the Kiln tag keeps its text until the record names the game's tag again
     fake::client_world_thread = false;
     kc::nc_registry_game_texts({}, &failed);
+    std::string err;
+    kc::store_flush(&err);  // a server pack or any other store user
     check(tag_at(g_lvl5, 0x48) == own && fake::ui_draws(own) == "Frost Lance", "still the Kiln tag, with its text, until the sync");
+    fake::client_world_thread = true;
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
     check(tag_at(g_lvl5, 0x48) == kNameTag && kc::text_for(own, fake::pool) == nullptr, "the sync gives the game's tag back, then the Kiln tag goes");
-    // no client world (the world ended, a main menu): nothing reads the records, so an empty set gives the game's tag back now
+    // A menu handoff has no authority to dereference the last world's records.
     fake::client_world_thread = true;
     kc::nc_registry_game_texts(frost_lance(), &failed);
     check(tag_at(g_lvl5, 0x48) == own, "applied again on the world's thread");
     fake::client_world_thread = false;
     fake::client_world_live = false;
     kc::nc_registry_game_texts({}, &failed);
-    check(tag_at(g_lvl5, 0x48) == kNameTag && kc::text_for(own, fake::pool) == nullptr, "no client world: the game's tag back now, then the Kiln tag goes");
+    check(tag_at(g_lvl5, 0x48) == own && fake::ui_draws(own) == "Frost Lance", "no world never authorizes an off-thread write");
+    fake::client_world_live = fake::client_world_thread = true;
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(std::memcmp(g_lvl5 + 0x48, kSharedName, 16) == 0, "the client restores the exact original");
+}
+
+void case_join_stop() {
+    client_world();
+    auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    std::map<std::string, std::string> failed;
+    fake::client_world_live = false;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(tag_at(g_lvl5, 0x48) == kNameTag, "a join abandoned before the first step writes nothing");
+    fake::client_world_live = true;
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    const uint32_t own = tag_at(g_lvl5, 0x48);
+    check(own != kNameTag && fake::ui_draws(own) == "Frost Lance", "a joined client presents its local plan");
+    KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
+    kc::on_world(&stop, nullptr);  // failed join before content.cpp's ready/store_reset
+    check(std::memcmp(g_lvl5 + 0x48, kSharedName, 16) == 0 && std::memcmp(g_lvl6 + 0x48, kSharedName, 16) == 0 &&
+          kc::text_for(own, fake::pool) == nullptr && !kc::text_fallback(own), "failed join restores both twins and releases the private tag");
+    ws.world = fake::kClientWorld;
+    ws.ireg = reinterpret_cast<uintptr_t>(fake::registry);
+    ws.session = fake::client_session = 2;
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    kc::on_world(&stop, nullptr);
+    check(ws.session == 2 && tag_at(g_lvl5, 0x48) == own, "a stale stop cannot retire a host at a reused address");
+    kc::nc_registry_game_texts({}, &failed);
+    check(std::memcmp(g_lvl5 + 0x48, kSharedName, 16) == 0, "last release restores the game bytes");
+}
+
+void case_guarded_undo() {
+    client_world();
+    auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    std::map<std::string, std::string> failed;
+    fake::lifecycle = false;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(!failed.empty() && !fake::puts, "no client stop callback means no edit");
+    failed.clear();
+    fake::lifecycle = true;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto tag = tag_at(g_lvl5, 0x48);
+    fake::refuse_puts = true;
+    kc::nc_registry_game_texts({}, &failed);
+    check(tag != kNameTag && tag_at(g_lvl5, 0x48) == tag && fake::ui_draws(tag) == "Frost Lance", "failed undo keeps the lookup");
+    fake::refuse_puts = false;
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    check(tag_at(g_lvl5, 0x48) == kNameTag && !kc::text_for(tag, fake::pool), "a later client step retries undo");
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    std::memcpy(g_lvl5 + 0x48, kSharedDesc, 16);
+    kc::nc_registry_game_texts({}, &failed);
+    check(tag_at(g_lvl5, 0x48) == kDescTag, "undo leaves a later writer's bytes alone");
 }
 
 void case_missing_item() {
@@ -798,6 +879,8 @@ int main() {
         {"a derived tag already used", &case_collision},
         {"a new world session", &case_new_session},
         {"the handoff on another thread", &case_other_thread},
+        {"a failed join and a new host", &case_join_stop},
+        {"guarded tag undo", &case_guarded_undo},
         {"an item the world lacks", &case_missing_item},
         {"perks, buffs and an item without a number", &case_refused},
         {"a dedicated server", &case_server},
