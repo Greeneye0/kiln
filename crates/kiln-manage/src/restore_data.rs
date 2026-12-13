@@ -275,8 +275,10 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        return Err(refuse("Recovery is unavailable on this platform."));
+        let _ = (from, to);
+        Err(refuse("Recovery is unavailable on this platform."))
     }
+    #[cfg(any(target_os = "linux", windows))]
     Ok(())
 }
 #[cfg(test)]
