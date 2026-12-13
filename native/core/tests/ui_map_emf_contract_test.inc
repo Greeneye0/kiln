@@ -19,8 +19,14 @@ namespace emfc {
 struct Adapter {
     const KilnMapApi* map = nullptr;
     KilnOwner plugin = 77;  // the EMF plugin's own owner (every EMF mod's canvases)
+    // Snapshot values only. No painting, image loading or overlay adapter in the fixture.
+    struct Overlay {
+        EmfCanvasCmd value;
+        std::string text;
+    };
     struct Entry {
         EmfCanvas c{};
+        std::vector<Overlay> overlay;
         bool has_map = false;
         float a[3] = {};
         KilnHandle h = 0;
@@ -126,18 +132,28 @@ struct Adapter {
     bool canvas_draw(int mod, const char* id, const EmfCanvasCmd* cmds, uint32_t count) {
         const auto it = canvases.find(std::make_pair(mod, std::string(id ? id : "")));
         if (it == canvases.end() || (!cmds && count)) return false;
-        Entry e = it->second;
-        e.has_map = false;
+        Entry e{};
+        e.c = it->second.c;
+        e.h = it->second.h;
         for (uint32_t i = 0; i < count && i < 2048; ++i) {
             const EmfCanvasCmd& m = cmds[i];
-            if (m.kind != EMF_CANVAS_MAP || !std::isfinite(m.a[0]) || !std::isfinite(m.a[1]) || !std::isfinite(m.a[2]) ||
-                !(m.a[2] > 0))
-                continue;  // other kinds are EMF's overlay's; bad numbers leave a command out
+            // Only the operands specified by emf_api.h belong to the command.
+            constexpr int operands[] = {0, 5, 4, 5, 6, 3, 9, 3, 3, 3};
+            if (m.kind < EMF_CANVAS_RECT_CMD || m.kind > EMF_CANVAS_MAP) continue;
+            if (!std::all_of(m.a, m.a + operands[m.kind], [](float v) { return std::isfinite(v); })) continue;
+            if (m.kind >= EMF_CANVAS_FOG && !(m.a[2] > 0)) continue;
+            if (m.kind != EMF_CANVAS_MAP) {
+                Overlay item{m, {}};
+                if (m.kind == EMF_CANVAS_TEXT && m.s) item.text = m.s;
+                item.value.s = nullptr;
+                e.overlay.push_back(std::move(item));
+                continue;
+            }
             e.has_map = true;
             std::memcpy(e.a, m.a, sizeof e.a);
         }
         if (!sync(mod, it->first.second, e)) return false;
-        it->second = e;
+        it->second = std::move(e);
         return true;
     }
     bool clear(const int* mod) {
@@ -229,8 +245,24 @@ void contract() {
     i = cnv::info(before);
     CHECK(cnv::near(i.clip_x, 1920 - 40 - 260) && cnv::near(i.visible.min_x, 3100 - 520), "moved and re-centred next frame");
 
+    char label[] = "Caf\xc3\xa9";
+    EmfCanvasCmd mixed[] = {{}, m2, {}, step, {}};
+    mixed[0].kind = EMF_CANVAS_TEXT;
+    mixed[0].s = label;
+    mixed[0].a[2] = 16;
+    mixed[2].kind = EMF_CANVAS_IMAGE;
+    mixed[2].image = 73;
+    mixed[2].a[2] = mixed[2].a[3] = 24;
+    mixed[4].kind = EMF_CANVAS_LINE;
+    mixed[4].a[3] = NAN;
+    CHECK(ad.canvas_draw(1, "mini", mixed, 5), "replace the drawing with interleaved overlay and MAP commands");
+    label[0] = '?';
+    mixed[2].image = 0;
+    CHECK(e.overlay.size() == 2 && e.overlay[0].value.kind == EMF_CANVAS_TEXT && !e.overlay[0].value.s &&
+              e.overlay[0].text == "Caf\xc3\xa9" && e.overlay[1].value.image == 73 && e.a[0] == 3100,
+          "ordered overlays own their UTF-8 and image id, skip invalid coordinates and retain the last MAP");
     EmfCanvasCmd sequence[] = {map_cmd(100, 100, 10), step, map_cmd(NAN, 0, 4)};
-    CHECK(ad.canvas_draw(1, "mini", sequence, 3), "the last usable MAP wins");
+    CHECK(ad.canvas_draw(1, "mini", sequence, 3) && e.overlay.empty(), "the last usable MAP wins and replaces overlays");
     sequence[1].a[0] = 0;
     EmfCanvasCmd huge = map_cmd(1e9f, 4000, 4);
     const EmfCanvas outside = canvas(1e9f, 0, 260, 260);
