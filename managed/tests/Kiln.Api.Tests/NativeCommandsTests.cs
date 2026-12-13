@@ -227,6 +227,14 @@ public sealed class NativeCommandsTests : KilnTest
     }
 
     [Fact]
+    public void A_host_command_cannot_silently_replace_a_native_owner()
+    {
+        Declare(Cmd("reserved"));
+        Assert.Throws<InvalidOperationException>(() => Commands.Register("reserved", c => c.Reply("other")));
+        Assert.Equal("emf:alpha", Commands.Find("reserved")!.Owner);
+    }
+
+    [Fact]
     public void Two_native_owners_with_one_name_the_first_keeps_it()
     {
         Declare(Cmd("shared", 7, "emf:alpha"), Cmd("Shared", 8, "emf:beta"));
@@ -258,6 +266,32 @@ public sealed class NativeCommandsTests : KilnTest
     }
 
     [Fact]
+    public async Task A_reply_after_the_deadline_cannot_win_before_the_next_tick()
+    {
+        long now = 0;
+        NativeCommands.Now = () => now;
+        Declare(Cmd("delayed"));
+        var result = Run("delayed");
+        now += 31 * System.Diagnostics.Stopwatch.Frequency;
+        NativeCommands.Answer(_runs[0].Id, Line, "late");
+        NativeCommands.Answer(_runs[0].Id, Done, "");
+        NativeCommands.Tick();
+        var end = await Ended(result);
+        Assert.False(end.Ok);
+        Assert.Empty(end.Output);
+        Assert.Contains("did not answer in time", end.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Unknown_reply_kinds_do_not_claim_success()
+    {
+        Declare(Cmd("unexpected"));
+        var result = Run("unexpected");
+        NativeCommands.Answer(_runs[0].Id, 42, "");
+        Assert.False((await Ended(result)).Ok);
+    }
+
+    [Fact]
     public async Task A_world_that_stops_ends_the_open_runs()
     {
         NativeCommands.Start();
@@ -283,6 +317,25 @@ public sealed class NativeCommandsTests : KilnTest
         Backend.TickThread = true;
         NativeCommands.Tick();
         Assert.Equal(["from elsewhere"], (await Ended(result)).Output);
+    }
+
+    [Fact]
+    public async Task A_tick_thread_final_reply_follows_queued_lines_even_when_the_world_pauses()
+    {
+        long now = 0;
+        NativeCommands.Now = () => now;
+        Declare(Cmd("slow"));
+        var result = Run("slow");
+        var id = Assert.Single(_runs).Id;
+        Backend.TickThread = false;
+        try { NativeCommands.Answer(id, Line, "first"); }
+        finally { Backend.TickThread = true; }
+        NativeCommands.Answer(id, Done, "");
+        now += 31 * System.Diagnostics.Stopwatch.Frequency;
+        NativeCommands.Tick();
+        var end = await Ended(result);
+        Assert.True(end.Ok, end.Error);
+        Assert.Equal(["first"], end.Output);
     }
 
     [Fact]

@@ -908,7 +908,7 @@ public static class Commands
         lock (Lock)
         {
             foreach (var n in names)
-                if (ByName.TryGetValue(n, out var other) && !ReferenceEquals(other.Owner, owner))
+                if (ByName.TryGetValue(n, out var other) && (other.Native || !ReferenceEquals(other.Owner, owner)))
                     throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
             foreach (var n in names)
                 if (ByName.TryGetValue(n, out var mine)) RemoveLocked(mine);

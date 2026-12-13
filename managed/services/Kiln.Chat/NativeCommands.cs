@@ -65,6 +65,7 @@ internal static unsafe class NativeCommands
         public NativeCommand Command { get; } = command;
         public long Deadline { get; } = deadline;
         public TaskCompletionSource Done { get; } = new();
+        public int Queued;
     }
 
     private static readonly object Lock = new();
@@ -314,17 +315,33 @@ internal static unsafe class NativeCommands
     /// has ended, timed out or never was takes no more.</summary>
     internal static void Answer(ulong id, uint kind, string text)
     {
-        if (!Game.IsTickThread)
+        var received = Now();
+        var onTick = Game.IsTickThread;
+        lock (Lock)
         {
-            lock (Lock) Posted.Enqueue(() => Answer(id, kind, text));
-            return;
+            if (!Runs.TryGetValue(id, out var run)) return;
+            // A final answer on the tick thread must not overtake a line already waiting for that tick.
+            if (!onTick || run.Queued != 0)
+            {
+                run.Queued++;
+                Posted.Enqueue(() => Deliver(id, kind, text, received, queued: true));
+                return;
+            }
         }
+        Deliver(id, kind, text, received, queued: false);
+    }
+
+    private static void Deliver(ulong id, uint kind, string text, long received, bool queued)
+    {
         Run? run;
         lock (Lock)
         {
             if (!Runs.TryGetValue(id, out run)) return;
-            if (kind != ReplyLine) Runs.Remove(id);
+            if (queued) run.Queued--;
+            if (kind != ReplyLine || received >= run.Deadline) Runs.Remove(id);
         }
+        // Check when the reply arrived. A paused world may delay both Drain and Expire.
+        if (received >= run.Deadline) { TimeOut(run); return; }
         var name = run.Command.Name;
         switch (kind)
         {
@@ -345,7 +362,7 @@ internal static unsafe class NativeCommands
                 run.Done.TrySetException(new CommandException(why));
                 break;
             default:
-                run.Done.TrySetResult();  // an answer this side does not know ends the run, as done
+                run.Done.TrySetException(new CommandException($"{Commands.Prefix}{name} returned an unknown reply kind ({kind})"));
                 break;
         }
     }
@@ -371,11 +388,13 @@ internal static unsafe class NativeCommands
             late = [.. Runs.Values.Where(r => now >= r.Deadline)];
             foreach (var r in late) Runs.Remove(r.Id);
         }
-        foreach (var r in late)
-        {
-            Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: {Commands.Prefix}{r.Command.Name} of {r.Command.OwnerId} did not answer in {RunTimeout.TotalSeconds:0} s");
-            r.Done.TrySetException(new CommandException($"{Commands.Prefix}{r.Command.Name} did not answer in time"));
-        }
+        foreach (var r in late) TimeOut(r);
+    }
+
+    private static void TimeOut(Run r)
+    {
+        Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: {Commands.Prefix}{r.Command.Name} of {r.Command.OwnerId} did not answer in {RunTimeout.TotalSeconds:0} s");
+        r.Done.TrySetException(new CommandException($"{Commands.Prefix}{r.Command.Name} did not answer in time"));
     }
 
     // The world is going: every run still open ends with the reason (the owner may also answer; the later answer is dropped).
