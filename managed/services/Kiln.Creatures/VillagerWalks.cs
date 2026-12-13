@@ -508,6 +508,8 @@ internal sealed class VillagerWalks
             if (live.Mode != VillagerCombatMode.Civilian) return (VillagerWalkState.Interrupted, "his Watch was alarmed", false);
         }
         else if (w.Order is not null) return (VillagerWalkState.Superseded, "his Watch order ended", false);
+        if (!w.Fighter && !HeldForWalk(e))
+            return (VillagerWalkState.Unavailable, "his home and worker could no longer be held", true);
         if (!w.Fighter && !CanPause(e, w.Mod))
             return (VillagerWalkState.Interrupted, "his current order or its target changed", true);
         if (!w.Fighter && BusyWith(StateOf(e)) is { } task)
@@ -609,7 +611,7 @@ internal sealed class VillagerWalks
             w.NextReturnMs = now + FighterRetryMs;
             return null;
         }
-        if (!HeldForWalk(e) || (!w.Widened && !Reach(w)))
+        if (!w.Widened && !Reach(w))
         {
             End(w, VillagerWalkState.Unavailable, "his home, worker or walking range could not be held", stop: false);
             return null;

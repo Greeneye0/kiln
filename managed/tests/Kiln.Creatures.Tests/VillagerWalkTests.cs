@@ -1089,4 +1089,26 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Post, 1)).State);
         Assert.Equal(0, s.W.Count);
     }
+
+    [Fact]
+    public void Losing_keep_home_after_admission_stops_the_worker_and_drops_the_hold()
+    {
+        var s = new Script { PathRefused = true };
+        uint flags = VillagerHolds.NoRoam | VillagerHolds.KeepHome;
+        var holds = new VillagerHolds
+        {
+            Session = () => s.Session, NativeFlags = () => flags,
+            NativeHoldWith = (_, _) => true, NativeRelease = _ => s.Unholds++,
+        };
+        s.W.Hold = v => holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForWalk);
+        s.W.HeldForWalk = holds.WalkReady;
+        s.W.Unhold = e => holds.Drop(e, VillagerHolds.ForWalk);
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        flags = VillagerHolds.NoRoam;
+        s.Step();
+        Assert.Equal(VillagerWalkState.Unavailable, w.State);
+        Assert.Equal([Far, Home], s.GoTos);
+        Assert.Equal(1, s.Unholds);
+    }
 }

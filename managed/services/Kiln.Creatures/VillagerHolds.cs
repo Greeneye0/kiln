@@ -336,7 +336,8 @@ internal sealed class VillagerHolds
     }
 
     internal bool WalkReady(EntityId e) => _held.TryGetValue(e, out var h) && h.Session == Session() &&
-        h.Native && (h.Reasons & ForWalk) != 0 && (h.Flags & (NoRoam | KeepHome | SkipWorker | Passive)) == (NoRoam | KeepHome);
+        h.Native && (NativeFlags() & (NoRoam | KeepHome)) == (NoRoam | KeepHome) &&
+        (h.Reasons & ForWalk) != 0 && (h.Flags & (NoRoam | KeepHome | SkipWorker | Passive)) == (NoRoam | KeepHome);
 
     private bool HoldNative(uint npc, ref uint flags)
     {
