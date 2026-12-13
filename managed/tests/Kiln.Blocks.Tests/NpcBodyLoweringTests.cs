@@ -142,6 +142,30 @@ public sealed class NpcBodyLoweringTests
         Assert.Contains("is not cooked", e.Problem, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("scale", "body.scale")]
+    [InlineData("size", "body.size")]
+    [InlineData("widthOverflow", "body.size")]
+    [InlineData("sizeHeight", "body.size")]
+    [InlineData("radius", "body.colliders[0]")]
+    [InlineData("height", "body.colliders[0]")]
+    public void Authored_creature_refuses_nonfinite_geometry_before_lowering(string input, string field)
+    {
+        using var fixture = new CookedBody();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        body = input switch
+        {
+            "scale" => body with { Scale = double.NaN },
+            "size" => body with { Size = new BodySize(double.NaN, 2) },
+            "widthOverflow" => body with { Size = new BodySize(double.MaxValue, 2) },
+            "sizeHeight" => body with { Size = new BodySize(0.5, double.PositiveInfinity) },
+            "radius" => body with { Colliders = [Sphere.Of(double.PositiveInfinity)] },
+            _ => body with { Colliders = [Capsule.Of(0.5, double.NaN)] },
+        };
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, AIs.Vukah with { Moves = false }));
+        Assert.Equal(field, error.Field);
+    }
+
     [Fact]
     public void Authored_creature_template_lowers_capsule_bottom_offset_and_exact_integer_ai_values()
     {
@@ -171,6 +195,7 @@ public sealed class NpcBodyLoweringTests
                 {
                     ["enabledFeatures"] = "12345678901234567",
                     ["customLabel"] = "steed",
+                    ["unsignedMask"] = "18446744073709551615",
                 },
             };
             var low = fixture.LowerCreature(body, ai);
@@ -192,6 +217,7 @@ public sealed class NpcBodyLoweringTests
             Assert.True(maskNode.TryGetValue<long>(out var maskValue));
             Assert.Equal(12345678901234567L, maskValue);
             Assert.Equal("12345678901234567", maskNode.ToJsonString());
+            Assert.Equal("18446744073709551615", fields["Enemy01BehaviorState.unsignedMask"]!.ToJsonString());
 
             var threatNode = fields["Enemy01BehaviorState.threatFactor"]!.AsValue();
             Assert.True(threatNode.TryGetValue<long>(out var threatValue));

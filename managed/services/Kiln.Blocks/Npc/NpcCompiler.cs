@@ -126,18 +126,22 @@ internal static class NpcCompiler
     {
         if (b.Template == null && b.Model == null) throw new BlockError(ctx.Block, Join(path, "model"), "a body is a model of the mod (a glTF file) or a game creature's: say model, or start from a premade (like)");
         if (b.Template != null && b.Model != null) throw new BlockError(ctx.Block, Join(path, "model"), $"a body is the game's {b.Template} or a model of yours, not both");
-        if (b.Scale is <= 0 or > 20) throw new BlockError(ctx.Block, Join(path, "scale"), $"{b.Scale} must be more than 0 and at most 20");
+        if (b.Scale is { } scale && (!double.IsFinite(scale) || scale is <= 0 or > 20))
+            throw new BlockError(ctx.Block, Join(path, "scale"), $"{scale} must be more than 0 and at most 20");
         if (b.Model != null)
         {
             CheckFile(ctx, b.Model, Join(path, "model"));
-            if (b.Size is { } s && (s.Radius < 0 || s.Height <= 0)) throw new BlockError(ctx.Block, Join(path, "size"), "a radius of 0 or more and a height above 0");
+            // MovementColliderConfig.width is the full diameter.
+            if (b.Size is { } s && (!double.IsFinite(s.Radius * 2) || s.Radius < 0 || !double.IsFinite(s.Height) || s.Height <= 0))
+                throw new BlockError(ctx.Block, Join(path, "size"), "a finite width of 0 or more and a finite height above 0");
         }
         else if (b.Colliders != null || b.Slots != null || b.Size != null)
             throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : "size"), $"a game body has its own; this is for a model of yours");
         foreach (var (c, i) in (b.Colliders ?? []).Select((c, i) => (c, i)))
         {
             if (c.Shape is not ("capsule" or "sphere")) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}].shape"), $"\"{c.Shape}\": capsule or sphere");
-            if (c.Radius <= 0 || c.Height < c.Radius * 2 && c.Shape == "capsule") throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a radius above 0, a height of 0 or more, and a capsule at least as high as it is wide");
+            if (!double.IsFinite(c.Radius) || !double.IsFinite(c.Height) || c.Radius <= 0 || c.Height < c.Radius * 2 && c.Shape == "capsule")
+                throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a finite radius above 0, a finite height of 0 or more, and a capsule at least as high as it is wide");
             // a capsule below 0 is refused above (under twice its radius); a sphere's height is not used (lowered: length 0, offset its radius)
             if (c.Height < 0) ctx.Tolerate(Join(path, $"colliders[{i}].height"), $"{c.Height} must be at least 0; a sphere does not use its height, so it is ignored");
         }
@@ -670,6 +674,7 @@ internal static class NpcCompiler
 
     private static JsonNode Number(string v) =>
         long.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var l) ? JsonValue.Create(l)
+        : ulong.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var u) ? JsonValue.Create(u)
         : double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? JsonValue.Create(d)
         : v is "true" or "false" ? JsonValue.Create(v == "true") : JsonValue.Create(v);
 
