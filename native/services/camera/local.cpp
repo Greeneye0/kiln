@@ -338,15 +338,18 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     }
 
     // the local player and the sampler's GetComponent (resolved via kiln.gate.functions; no hook of its own)
-    g_client = static_cast<const KilnClientApi*>(api->service(str(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
+    // Admission for every local write resolves the local player, even for requests that never sample a target.
+    const auto* client = static_cast<const KilnClientApi*>(api->service(str(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
+    g_client = client && client->header.size >= offsetof(KilnClientApi, state) + sizeof(client->state) && client->state
+                   ? client : nullptr;
     const bool has_get_component = gf::world::getComponent::is_resolved();
     std::string layout_why;
-    g_sampling = g_client && g_client->header.size >= offsetof(KilnClientApi, state) + sizeof(void*) && g_client->state &&
-                 has_get_component && render_transform_layout(&layout_why);
+    g_sampling = g_client && has_get_component && render_transform_layout(&layout_why);
     if (g_sampling) {
         g_source.enabled = true;
     } else {
-        const char* missing = !g_client ? "kiln.client is not here" : !has_get_component ? "symbol GetComponent: not resolved on this game build" : nullptr;
+        const char* missing = !client ? "kiln.client is not here" : !g_client ? "kiln.client has no state callback" :
+                              !has_get_component ? "symbol GetComponent: not resolved on this game build" : nullptr;
         logf(KILN_LOG_WARN, "camera: the client sampler is off (%s): no follow profile", missing ? missing : layout_why.c_str());
         // checked after the hooks below: a missing hook is the first reason of those rows
         layout_why = missing ? missing : "the player's position cannot be read: " + layout_why;
@@ -379,11 +382,12 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
         // the capture: the snapshot, and the frame that confirms what the selection wrote
         captured = install_capture(kClientBits);
     }
-    if (!g_sampling) why_off(kSampledBits, layout_why.rfind("kiln.client", 0) == 0 ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SYMBOL_MISSING, layout_why);
+    if (!g_client) why_off(kWriteBits, client ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SERVICE_MISSING, layout_why);
+    else if (!g_sampling) why_off(kSampledBits, KILN_CAP_REASON_SYMBOL_MISSING, layout_why);
     g_snapshot = captured && snapshot_row;
     if (g_snapshot) core->set_local_read_caps(KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
     // a write needs both hooks (Applied only after the capture saw it); a follow profile also the sampler (its target)
-    if (selection && captured) {
+    if (selection && captured && g_client) {
         if (fov_row) g_serving |= KILN_CAMERA_CAP_LOCAL_FOV;
         if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE;
         if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE;

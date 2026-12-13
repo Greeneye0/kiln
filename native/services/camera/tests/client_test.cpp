@@ -7,6 +7,7 @@
 //   no-constants   the renderer's layout constants are missing: no hook, the rows say why
 //   no-capture     the capture place is not resolved: no write row, no snapshot
 //   no-mid2        kiln.gate.functions is unavailable (older core)
+//   no-client, short-client, no-state  writes need a usable client state callback, snapshots do not
 //   bad-reflection RenderTransform is not the checked type: no follow profile (the only part that reads a position)
 //   pose-row-off   the sigdb row camera.local_pose is off: that row only
 //   sampler-fault  GetComponent answers another size in a world: the follow profile off until the next world
@@ -221,7 +222,7 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
     if (n == KILN_HOOKS_SERVICE) return &hooks_table;
     if (n == KILN_GATE_FUNCTIONS_SERVICE) return scenario == "no-mid2" ? nullptr : &gf_table;
     if (n == KILN_CAPS_SERVICE) return &caps_table;
-    if (n == KILN_CLIENT_SERVICE) return &client_table;
+    if (n == KILN_CLIENT_SERVICE) return scenario == "no-client" ? nullptr : &client_table;
     if (n == KILN_TYPES_SERVICE) return &types_table;
     return nullptr;  // no kiln.world, no kiln.players: no server Mode here
 }
@@ -361,7 +362,8 @@ int main(int argc, char** argv) {
     caps_table.header = {sizeof caps_table, KILN_CAPS_VERSION};
     caps_table.report = &report;
     client_table.header = {sizeof client_table, KILN_CLIENT_VERSION};
-    client_table.state = &client_state;
+    client_table.state = scenario == "no-state" ? nullptr : &client_state;
+    if (scenario == "short-client") client_table.header.size = offsetof(KilnClientApi, state);
     types_table.header = {sizeof types_table, KILN_TYPES_VERSION};
     types_table.type_by_hash = &type_by_hash;
     types_table.type_info = &type_info;
@@ -444,8 +446,21 @@ int main(int argc, char** argv) {
     // both hooks, after the other links on their place
     CHECK(hooks.size() == 2 && hooks[0].at == kSelectAt && hooks[1].at == kCaptureAt);
     CHECK(hooks[0].priority == -100 && hooks[1].priority == -100 && hooks[0].label == "camera/RenderFovSelected" && hooks[1].label == "camera/VisualFrameReady");
-    available("camera.local_fov");
     available("camera.rendered_snapshot");
+    if (scenario == "no-client" || scenario == "short-client" || scenario == "no-state") {
+        world_event(KILN_WORLD_STARTED, 1);
+        pre();
+        Done d;
+        KilnCameraRequest q = lens(40);
+        KilnCameraLease lease = 0;
+        CHECK(camera->apply(kAuthor, &q, &lease, &on_done, &d) == KILN_ERR_UNAVAILABLE && !lease);
+        CHECK(local_bits() == KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake"})
+            unavailable(r, scenario == "no-client" ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SERVICE_OLDER, "kiln.client");
+        std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
+        return 0;
+    }
+    available("camera.local_fov");
     if (scenario == "bad-reflection" || scenario == "pose-row-off") {
         if (scenario == "bad-reflection") {
             // a path and a shake read no position: only the follow profile needs the sampler
