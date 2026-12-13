@@ -70,7 +70,7 @@ public sealed class ExplosionHarnessTests
     }
 
     [Fact]
-    public void HarnessStepsReleaseQueuedBlastsAndEachHarnessHasItsOwnBudget()
+    public async Task HarnessStepsReleaseQueuedBlastsAndEachHarnessHasItsOwnBudget()
     {
         var spec = new ExplosionSpec { Radius = 3f, Blockable = true };
         for (int pass = 0; pass < 2; pass++)
@@ -82,7 +82,7 @@ public sealed class ExplosionHarnessTests
             Assert.Equal(Explosions.ExplosionsPerTick, kiln.Explosions.Blasts.Count);
             kiln.Step();
             Assert.True(queued.IsCompletedSuccessfully);
-            Assert.True(queued.Result.Exploded);
+            Assert.True((await queued).Exploded);
             Assert.Equal(1ul, kiln.Explosions.Blasts[^1].Step);
             Assert.Equal(Explosions.ExplosionsPerTick + 1, kiln.Explosions.Blasts.Count);
         }

@@ -397,7 +397,8 @@ public sealed class ExplosionTests
         var flood = new List<Task<TerrainDamageResult>>();
         for (var i = 0; i < Explosions.TerrainBlastsPerTick + Explosions.QueueLimit + 1; i++)
             flood.Add(core.Damage("greedy", At, 1f, TerrainStrength.Tnt, new TerrainDamageOptions()));
-        Assert.Equal(TerrainRefusal.Budget, Assert.Single(flood, t => t.IsCompleted && !t.Result.Ran).Result.Refusal);
+        var completed = await Task.WhenAll(flood.Where(t => t.IsCompleted));
+        Assert.Equal(TerrainRefusal.Budget, Assert.Single(completed, r => !r.Ran).Refusal);
         // the other mod's blast starts in this very step
         var other = core.Damage("polite", At, 1f, TerrainStrength.Tnt, new TerrainDamageOptions());
         Assert.True(other.IsCompleted);
@@ -552,9 +553,8 @@ public sealed class ExplosionTests
         var tasks = new List<Task<ExplosionResult>>();
         for (var i = 0; i < Explosions.ExplosionsPerTick + Explosions.QueueLimit + 1; i++)
             tasks.Add(core.Explode("mod", At, new ExplosionSpec { Look = ExplosionLook.Fireball }));
-        var refused = tasks.Where(t => t.IsCompleted && !t.Result.Exploded).ToArray();
-        Assert.Single(refused);
-        Assert.Equal(TerrainRefusal.Budget, refused[0].Result.Refusal);
+        var completed = await Task.WhenAll(tasks.Where(t => t.IsCompleted));
+        Assert.Equal(TerrainRefusal.Budget, Assert.Single(completed, r => !r.Exploded).Refusal);
     }
 
     // ------------------------------------------------------------------------------------ terrain -------------------
