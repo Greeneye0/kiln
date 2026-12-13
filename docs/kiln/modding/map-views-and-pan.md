@@ -4,25 +4,36 @@ Show the game's own map in a box on the HUD (a minimap), and keep the world map 
 on a game client, in a hosted or a joined world. Since 33.x. The contract (ABI, threads, evidence) is
 [services/map-views-and-pan.md](../services/map-views-and-pan.md).
 
-## A minimap: `Map.DrawCanvas`
+## Keep a minimap on the HUD
+
+Create one instance when your mod has a position. Call `Follow` as the player moves. Dispose the instance when the
+view is no longer needed. Kiln also releases it on mod unload.
 
 ```csharp
-// 280 x 280 UI units in the top-right corner, 600 m around the player, following them
-var half = 300.0;
-MapCanvasView ViewAt(WorldPosition p) => new(
-    new MapWorldBounds(p.X - half, p.Z - half, p.X + half, p.Z + half),
-    new UiRect(1920 - 20 - 280, 20, 280, 280),
-    "Minimap");
+using System;
+using Kiln;
 
-var minimap = Map.DrawCanvas(ViewAt(start));     // start, position: where your mod has the player
-// when the player moved far enough (or each frame):
-minimap.Update(ViewAt(position));
-// later:
-minimap.Dispose();   // or let the mod unload
+public sealed class RegionView : IDisposable
+{
+    private readonly MapCanvas minimap;
+
+    public RegionView(WorldPosition start) => minimap = Map.DrawCanvas(ViewAt(start));
+
+    public void Follow(WorldPosition position) => minimap.Update(ViewAt(position));
+
+    public string Status => minimap.Ready ? minimap.DisplayName : minimap.Reason;
+
+    public void Dispose() => minimap.Dispose();
+
+    private static MapCanvasView ViewAt(WorldPosition p) => new(
+        new MapWorldBounds(p.X - 300, p.Z - 300, p.X + 300, p.Z + 300),
+        new UiRect(1620, 20, 280, 280),
+        "Minimap");
+}
 ```
 
 - **The game draws it.** Terrain and the explored-map fog, from the game's own map renderer, north up, over the HUD's
-  widgets and cut at the rectangle. No pixels to supply, nothing runs in your code at draw time.
+  widgets and cut at the rectangle. The canvas requires no draw callback.
 - **One scale, centred.** The bounds are drawn whole, centred in the rectangle; the rectangle's shorter side (for the
   bounds' shape) fits them and the other side shows more world. Give bounds with the rectangle's shape to fill it
   exactly. `view.UnitsPerMetre`, `view.VisibleWorld` and `view.ToUi(x, z)` give the same projection Kiln draws with.
@@ -32,25 +43,33 @@ minimap.Dispose();   // or let the mod unload
   your own on top with Kiln.Ui at `view.ToUi(...)`.
 - **When it shows.** On the plain in-game HUD. Set `AllScreens = true` to keep it while the inventory, the map or a menu
   is open. Hidden HUD and full-screen modes still take precedence. `Visible = false` keeps it without drawing.
-- **Ready and Reason.** `minimap.Ready` is true when it was drawn in the last HUD frame; otherwise `minimap.Reason` says
+- **Ready and Reason.** `minimap.Ready` is true when the game submitted terrain in the last HUD frame. Otherwise `minimap.Reason` says
   why in plain words (no world yet, another screen, hidden, the map not ready, canvases off here). The canvas waits and
   draws again on its own.
 - **Where it cannot draw** (a dedicated server, an older Kiln, a game version Kiln has not measured) the canvas is still
   made and never draws: check `Map.CanvasesAvailable` / `Map.CanvasesUnavailableReason`.
 
-## Keep the map in an area: `Map.LimitPan`
+## Keep the map in an area
 
 ```csharp
-// the world map may show only the island while this mod's quest runs
-var limit = Map.LimitPan(new MapWorldBounds(2000, 1500, 6000, 4500));
-// ...
-limit.Dispose();     // the map moves freely again
+using System;
+using Kiln;
+
+public static class IslandQuest
+{
+    public static void Run(Action quest)
+    {
+        using var limit = Map.LimitPan(new MapWorldBounds(2000, 1500, 6000, 4500));
+        quest();
+    }
+}
 ```
 
 - Whatever moves the map stops at the edges: a drag, the pad, the glide after a drag, zooming about the cursor,
   `Map.CenterOn`. Zoom itself is not limited; zoomed out past the area, it shows centred.
 - Several limits (yours and other mods') act together: the map keeps to their overlap, `Map.PanBounds`. Bounds that do
-  not overlap the limits already set throw `InvalidOperationException` and change nothing.
+  not overlap the limits already set throw `InvalidOperationException` and change nothing. Registration failure
+  on an available service also raises this exception.
 - A limit lasts for the world it was set in (set in the main menu: for the next world). Dispose it, unload the mod, or
   enter another world, and it is gone.
 - It acts on the world map only (the M map and the in-game menu's map tab), not on a canvas or the skill tree.
