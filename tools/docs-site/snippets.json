@@ -310,6 +310,7 @@
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "skip": "a Kiln.Queries call (Kiln.DocSnippets.Tests does not reference Kiln.Queries) with the page's eye and target positions" }
-    } }
+    } },
+    "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } }
   }
 }
