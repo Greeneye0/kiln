@@ -919,19 +919,49 @@ void hook_tests() {
 // ---------------------------------------------------------------------------------------------- a transfer without Fuel ----
 // KR-3B7E (32.38): the game builds its own quick stack and move all transactions without a Fuel accessor (the setup's
 // +0x70 stays 0 and InventoryTxInit copies it to tx[7]: the Quick Stack Station's deposit, S 0x89940, and the player's
-// quick stack and move all, S 0x1a1e00 / 0x1a21b2, on server 27235125; docs/re/items.md section 13). Up to 32.38 the
-// first such transaction after a world loaded turned the hooks off ("its Fuel accessor word is null") and the transfer
-// rules with them, until a restart; after any transaction that had checked out it passed unchecked. Its own process: the
-// hooks are never removed, and the last case turns them off.
-FakeTx no_fuel_tx() {
-    FakeTx t;
-    t.words[7] = nullptr;  // no Fuel accessor, as the game sets its transfers up
-    return t;
+// quick stack and move all, S 0x1a1e19 / 0x1a21e9, on server 27235125; docs/re/items.md section 13). Up to 32.38 the
+// first such transfer with active rules turned the hooks off unless a full transaction had already passed for that
+// registry. This test runs in its own process because the last case turns the hooks off until restart.
+void sort_without_fuel() {
+    namespace sort = kiln::gate::functions::gameplay::inventorySort;
+    // Exercise the three registered taps on a sort frame. A sort needs only Setup and Inventory.
+    struct Frame {
+        const uint32_t* const* pages;
+        uint64_t count;
+        FakeTx tx;
+    };
+    const uint32_t* pages[] = {&A, &A2};
+    Frame frame{pages, 2, {}};
+    frame.tx.words[7] = frame.tx.words[0xF] = frame.tx.words[0x12] = nullptr;
+    E.sort_pages = offsetof(Frame, pages);
+    E.sort_tx = offsetof(Frame, tx);
+    E.sort_input = E.sort_target = 0;
+    E.sort_take_next = 0xabc;
+    const uint32_t* target = &A;
+    KilnRegisters regs{};
+    regs.rbp = reinterpret_cast<uintptr_t>(&frame);
+    regs.r14 = reinterpret_cast<uintptr_t>(&target);
+    regs.rbx = A;
+    regs.rdi = regs.r15 = 2;
+    regs.rax = KILN_SLOT_ID(A, 2);
+    check(sort::tap_sortTxReady::trigger_for_test(regs) == KILN_OK &&
+              sort::tap_sortTake::trigger_for_test(regs) == KILN_OK && regs.rip == E.sort_take_next &&
+              sort::tap_sortPut::trigger_for_test(regs) == KILN_OK && regs.rax == KILN_SLOT_ID(A, 3),
+          "no Fuel: a server sort skips the kept slot on both take and put");
+    g_storage_bytes[8] = 1;
+    regs.rip = 0;
+    check(sort::tap_sortTxReady::trigger_for_test(regs) == KILN_OK &&
+              sort::tap_sortTake::trigger_for_test(regs) == KILN_OK && regs.rip == 0,
+          "no Fuel: a predicted sort does not inherit the server sort's keep");
+    g_storage_bytes[8] = 0;
 }
 
 void station_fuel_test() {
     FakeTx full;  // every accessor, Fuel too (a kiln.items move's own transaction)
-    FakeTx station = no_fuel_tx();
+    // FakeTx::words[0] points into the object itself. Construct each transaction in its final location.
+    FakeTx station;
+    station.words[7] = station.words[0xF] = nullptr;  // neither Fuel nor AttributeRegistry
+    E.sort_ok = true;
     Result12 out[3] = {};
     KilnItemsStatus2 st{};
     st.size = sizeof st;
@@ -954,6 +984,19 @@ void station_fuel_test() {
     check(g_reports.size() == 1 && g_reports[0].kept == 1 && g_reports[0].moved == 14 && g_reports[0].kind == KILN_TRANSFER_QUICK_STACK,
           "no Fuel, first transfer: reported with its kept stack");
     g_reports.clear();
+
+    sort_without_fuel();
+    for (uint8_t kind : {1, 2}) {
+        fill_for_transfer();
+        g_storage_bytes[8] = kind;
+        g_vanilla_calls = 0;
+        call_qs(B, A, station, out);
+        g_storage_bytes[8] = 0;
+        xfer_deliver();
+        xfer_status(&st);
+        check(g_vanilla_calls == 1 && count_at(A, 2) == 0 && g_reports.empty() && st.transfer_hooks == 1,
+              "no Fuel: a hosting client's prediction and client copies pass through without a report");
+    }
 
     // 2. a transaction with every accessor after it
     fill_for_transfer();
@@ -1002,22 +1045,56 @@ void station_fuel_test() {
     TxWhy why;
     check(access_from_tx(&station, &a, &why) && why.check == TxCheck::Ok && a.acc[A_FUEL] == 0 && a.acc[A_INVENTORY] != 0,
           "access_from_tx: a transaction without Fuel checks out, its Access has no Fuel accessor (0)");
+    KilnItemsFuelResult water{};
+    KilnItemsFuelRequest request{};
+    request.entity = A;
+    check(!other(a, A_FUEL, A) && !other_sized(a, A_FUEL, A, 1) && !fuel_one(a, request, A, 0, 0, &water),
+          "readers refuse a missing Fuel accessor before calling the game");
+    run_fuel_impl(a, request, &water);
+    check(water.status == KILN_ITEMS_UNAVAILABLE && !water.matched && !g_null_accessor_reads && !g_fuel_reads,
+          "a Fuel request without its accessor is unavailable and never reaches the game");
+    alignas(16) uint8_t setup[kSetupBlock];
+    fill_setup_for(a, 0, 0, setup);
+    check(rd<uint64_t>(setup, 0x70) == 0 && rd<uint64_t>(setup, 0x30) == a.acc[A_INVENTORY],
+          "a missing Fuel accessor copies as zero, with Inventory intact");
     check(access_from_tx(&full, &a, &why) && a.acc[A_FUEL] != 0, "access_from_tx: one with every accessor checks out");
+    fill_setup_for(a, 0, 0, setup);
+    check(rd<uint64_t>(setup, 0x70) == a.acc[A_FUEL], "a full setup keeps the program's Fuel accessor");
     FakeTx wrong_fuel;
     wrong_fuel.words[7] = &g_type[T_INV];  // a Fuel word of another component type
     check(!access_from_tx(&wrong_fuel, &a, &why) && why.check == TxCheck::Accessor && why.accessor == A_FUEL,
           "a Fuel accessor of another component type is refused, after transactions that checked out");
-    FakeTx wrong_owner = no_fuel_tx();
+    FakeTx wrong_owner;
+    wrong_owner.words[7] = nullptr;
     wrong_owner.words[0x12] = &g_type[T_SEL];
     check(!access_from_tx(&wrong_owner, &a, &why) && why.check == TxCheck::Accessor && why.accessor == A_OWNER,
           "without Fuel the other accessors are still checked: an OwnerRelationship of another type is refused");
     for (const auto [word, acc] : {std::pair{4, A_INVENTORY}, std::pair{0x14, A_EMPTY}, std::pair{3, A_SETUP},
                                    std::pair{5, A_ITEMSTATE}, std::pair{0x12, A_OWNER}, std::pair{0x1D, A_SLOTSEL}}) {
         FakeTx missing;
+        missing.words[7] = nullptr;
         missing.words[word] = nullptr;
         const bool refused = !access_from_tx(&missing, &a, &why) && why.check == TxCheck::NullAccessor && why.accessor == acc;
         check(refused, (std::string("only Fuel may be missing: a transaction without ") + kAccNames[acc] + " is refused").c_str());
     }
+
+    // A reload changes the component map. Check the type, including when the address of the word is reused.
+    uint16_t new_owner = 91;
+    auto** registry = reinterpret_cast<void**>(g_storage_bytes);
+    *registry = &new_owner;
+    set_component_map_find(+[](void* map, const uint32_t* hash) -> uint16_t* {
+        return *hash == kAccHashes[A_OWNER] ? static_cast<uint16_t*>(map) : fake_component_map_find(map, hash);
+    });
+    check(!access_from_tx(&station, &a, &why) && why.check == TxCheck::Accessor && why.accessor == A_OWNER,
+          "a reload rejects a stale accessor against the new registry");
+    uint16_t word = new_owner;
+    station.words[0x12] = &word;
+    check(access_from_tx(&station, &a, &why), "a reload accepts the new registry's type without Fuel");
+    word = T_INV;
+    check(!access_from_tx(&station, &a, &why) && why.check == TxCheck::Accessor && why.accessor == A_OWNER,
+          "a changed type at the same address is checked again");
+    *registry = g_registry_bytes;
+    set_component_map_find(&fake_component_map_find);
 
     // 7. last (the hooks stay off for the process): a quick stack whose Fuel accessor is another component's type
     fill_for_transfer();
