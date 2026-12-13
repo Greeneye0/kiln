@@ -40,8 +40,8 @@
 namespace kc::speed::creature {
 
 // ---- arithmetic: any finite positive rate; the product saturates to the domain the game's time arithmetic keeps ----
-// Not a balance limit (the players' 0.5..10 does not apply here): below kRateFloor a step's time rounds to the 1 ns floor
-// anyway, above kRateCeil one step would be more than a day of sequence time.
+// The managed product and native table share these numeric bounds. For a 33 ms
+// step the endpoints give about 33 ns and 9 hours, before clock-specific guards.
 constexpr float kRateFloor = 1e-6f;
 constexpr float kRateCeil = 1e6f;
 inline bool usable_rate(float r) { return std::isfinite(r) && r > 0.0f; }
