@@ -210,6 +210,7 @@ int main() {
         apply_staged_restore();
         if (!old_pair()) { std::cerr << "FAIL " << why << '\n'; ++failed; }
     };
+    reject("truncated backup", [] { write(source / save, "truncated"); index_backup(); });
     reject("world beyond header", [] { write(source / save, header(2) + "damage"); });
     reject("missing manifest", [] { fs::remove(source / side / manifest); });
     reject("same size corruption", [] { write(source / side / blob, std::string(body.size(), 'z')); });
@@ -248,6 +249,14 @@ int main() {
     apply_staged_restore();
     if (read(cur) != undated || !fs::exists(live / shadow)) {
         std::cerr << "FAIL unrelated dated confirmation retired for restored staging\n";
+        ++failed;
+    }
+    fixture();
+    write(cur, "truncated");
+    write(g_data_root / other / manifest, "unknown world");
+    apply_staged_restore();
+    if (!new_pair() || read(safety / save) != "truncated" || read(safety / "worlds" / other / manifest) != "unknown world") {
+        std::cerr << "FAIL restore over a damaged live header\n";
         ++failed;
     }
     fixture();

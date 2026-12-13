@@ -141,7 +141,7 @@ Backup validate(const fs::path& backups, const Json& request, ReadHeader header)
     require(sizes.empty() && number(doc.at("bytes"), INT64_MAX) == total, "incomplete backup inventory");
     const std::string save = "savegame/" + b.slot;
     const auto h = header(dir / save);
-    require(b.hashes.contains(save) && h.id == b.world && h.revision == b.revision && h.time == b.time,
+    require(b.hashes.contains(save) && !h.id.empty() && h.id == b.world && h.revision == b.revision && h.time == b.time,
             "wrong world header");
     b.manifest = doc.at("dataManifest").get<std::string>();
     const bool pending = b.manifest == revision_text(b.revision) + ".pending.json";

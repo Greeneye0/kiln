@@ -748,7 +748,7 @@ void apply_staged_restore() {
     }
     const restore::Transaction transaction{g_backups, g_save_dir, g_data_root, [](const auto& path) {
         Header h;
-        restore::require(read_header(path, &h) && !zero16(h.guid), "unreadable world header");
+        if (!read_header(path, &h) || zero16(h.guid)) return restore::Identity{};
         return restore::Identity{guid_text(h.guid), h.revision, h.unix_s};
     }};
     const auto recover = [&]() {

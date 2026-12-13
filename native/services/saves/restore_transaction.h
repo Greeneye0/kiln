@@ -143,12 +143,19 @@ struct Transaction {
         step("safety folder");
         const auto save = "savegame/" + b.slot;
         const auto world = destination(save);
+        auto old = b.world;
         if (present(world)) {
             copy(world, safety / save, file_sha256(world));
-            const auto old = header(safety / save);
-            if (old.id != b.world) snapshot(worlds / old.id, safety / "worlds" / old.id);
+            old = header(safety / save).id;
         }
-        snapshot(worlds / b.world, safety / "worlds" / b.world);
+        if (old.empty()) {
+            // A damaged live header is a reason to restore. We cannot identify
+            // its sidecar, so preserve all of them before touching any file.
+            snapshot(worlds, safety / "worlds");
+        } else {
+            if (old != b.world) snapshot(worlds / old, safety / "worlds" / old);
+            snapshot(worlds / b.world, safety / "worlds" / b.world);
+        }
         step("safety complete");
 
         Json changes = Json::object();
