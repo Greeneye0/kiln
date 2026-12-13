@@ -3,6 +3,7 @@
 #include "assets.h"
 
 #include <cassert>
+#include <charconv>
 #include <cstdio>
 
 namespace ka {
@@ -49,5 +50,12 @@ int main() {
         }
     }
     assert(opens == 12);
+    mode = Write::Ok;
+    for (const auto& spec : {guid + "::1", guid + ":", guid + ":keen::RenderModel:4294967296",
+                             guid + ":keen::RenderModel:-1", std::string("type:"), std::string("type:0x1x"),
+                             guid + ":0x100000000"})
+        assert(dump(spec, &report) == KILN_ERR_INVALID_ARGUMENT && opens == 12);
+    for (const auto& spec : {guid, guid + ":keen::RenderModel", guid + ":0xFFFFFFFF:4294967295", std::string("type:0x0")})
+        assert(dump(spec, &report) == KILN_OK);
     std::puts("assets dump checks passed");
 }
