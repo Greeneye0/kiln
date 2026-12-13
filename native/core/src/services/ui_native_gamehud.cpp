@@ -90,11 +90,12 @@ GameHudGfSubs* g_gf_subs = new GameHudGfSubs;
 parts::Engine g_parts;
 struct PartsGfSubs {
     gf::Subscription open_after, close_before, close_after, frame_after;
-    // Tear down the BEFOREs first, their AFTERs last: every BEFORE that ran is closed by its AFTER.
+    // The reverse of install_parts: the open first (nothing new is tracked), the close's BEFORE before its AFTER (every
+    // BEFORE that ran is closed by its AFTER).
     void reset() noexcept {
-        close_before.reset();
         open_after.reset();
         frame_after.reset();
+        close_before.reset();
         close_after.reset();
     }
 };
@@ -325,16 +326,26 @@ bool pop_transform(uintptr_t layer) {
 bool game_read_bytes(void* dst, uintptr_t src, size_t n) { return env().read && env().read(dst, src, n); }
 bool game_write_bytes(uintptr_t dst, const void* src, size_t n) { return env().write && env().write(dst, src, n); }
 
-// The taps (g_mu held): the AFTER of the close first, so that every BEFORE that ran is closed by its AFTER. False (*why): refused.
+// The taps (g_mu held), each only after the one before it is in: the close's AFTER first and its BEFORE next, so that every
+// BEFORE that ran is closed by its AFTER; the frame's end; the open last, so that every part it tracks has its close seen (a
+// part opened while the close's BEFORE was not in yet would never be closed in the tracker). False (*why): refused.
 bool install_parts(std::string* why) {
     const KilnGateFunctionsApi* api = gf_api();
     if (!api) return *why = "kiln.gate.functions is not available", false;
     g_parts_subs->close_after = gf::ui::uiScopeClose::after(
         api, 0, [](const gf::ui::uiScopeClose::AfterEvent& ev) { g_parts.after_close(reinterpret_cast<uintptr_t>(ev.scope), ev.unwinding()); },
         0, 0, "ui.gamehud/UiScopeClose");
-    if (g_parts_subs->close_after.ok()) {
+    if (g_parts_subs->close_after.ok())
+        g_parts_subs->close_before = gf::ui::uiScopeClose::before(
+            api, 0,
+            [](gf::ui::uiScopeClose::BeforeEvent& ev) {
+                g_parts.before_close(reinterpret_cast<uintptr_t>(ev.scope), g_parts.snapshot());
+            },
+            0, 0, "ui.gamehud/UiScopeClose");
+    if (g_parts_subs->close_before.ok())
         g_parts_subs->frame_after = gf::ui::gameUiFrame::after(
             api, 0, [](const gf::ui::gameUiFrame::AfterEvent&) { g_parts.frame_end(); }, 0, 0, "ui.gamehud/GameUiFrame");
+    if (g_parts_subs->frame_after.ok())
         g_parts_subs->open_after = gf::ui::uiScopeOpen::after(
             api, 0,
             [](const gf::ui::uiScopeOpen::AfterEvent& ev) {
@@ -342,15 +353,8 @@ bool install_parts(std::string* why) {
                 g_parts.after_open(reinterpret_cast<uintptr_t>(ev.scope), reinterpret_cast<uintptr_t>(ev.name), g_parts.snapshot());
             },
             0, 0, "ui.gamehud/UiScopeOpen");
-        g_parts_subs->close_before = gf::ui::uiScopeClose::before(
-            api, 0,
-            [](gf::ui::uiScopeClose::BeforeEvent& ev) {
-                g_parts.before_close(reinterpret_cast<uintptr_t>(ev.scope), g_parts.snapshot());
-            },
-            0, 0, "ui.gamehud/UiScopeClose");
-    }
-    if (!g_parts_subs->close_after.ok() || !g_parts_subs->frame_after.ok() || !g_parts_subs->open_after.ok() ||
-        !g_parts_subs->close_before.ok()) {
+    if (!g_parts_subs->close_after.ok() || !g_parts_subs->close_before.ok() || !g_parts_subs->frame_after.ok() ||
+        !g_parts_subs->open_after.ok()) {
         g_parts_subs->reset();
         return *why = "kiln.hooks refused a tap on the game's UI scope open, close or frame", false;
     }
