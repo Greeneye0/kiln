@@ -758,4 +758,22 @@ public sealed unsafe class GameHudPartsTests : IDisposable
             Directory.Delete(dir, true);
         }
     }
+
+    // ---- review (kiln#279): no copies from before a quiet spell ----
+
+    [Fact]
+    public void After_a_quiet_spell_a_read_gets_no_copies_from_before_it()
+    {
+        FakeGameHud.SeeTheHud();
+        Assert.Empty(Ui.GameHud.Parts);
+        Tick();
+        Tick();
+        Assert.True(Ui.GameHud.Parts[(int)GameHudPart.Hotbar].Drawn);
+        _now += GameHudParts.ReadWindowMs + 1;  // nobody read them since
+        Tick();
+        FakeGameHud.See(GameHudPart.Hotbar, 717.1f, 813.4f, 650, 266.6f, drawn: false);  // a menu covers the HUD meanwhile
+        Assert.Empty(Ui.GameHud.Parts);  // not the copy from five seconds ago that says it is drawn
+        Tick();
+        Assert.False(Ui.GameHud.Parts[(int)GameHudPart.Hotbar].Drawn);
+    }
 }

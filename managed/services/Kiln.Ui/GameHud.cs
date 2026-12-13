@@ -228,8 +228,8 @@ public static partial class Ui
 
         /// <summary>A copy of every part, in <see cref="GameHudPart"/> order: where the game laid it out and where it is
         /// drawn now. Empty while <see cref="PartsAvailable"/> is false and until the hooks are in (the next UI frame after
-        /// the first read). Reading it keeps the hooks wanted for a few seconds, so read it again when you need it. Any
-        /// thread.</summary>
+        /// the first read). Reading it keeps the hooks wanted for five seconds; after five seconds without a read it is
+        /// empty again until the next UI frame, so read it each time you need it. Any thread.</summary>
         [AnyThread]
         public static IReadOnlyList<GameHudPartInfo> Parts => GameHudParts.Read();
 

@@ -198,10 +198,11 @@ internal static unsafe class GameHudParts
         }
         if (!wanted)
         {
-            // nothing needs the hooks any more: the edit set goes, the tick looks at the four conditions and no more
-            if (_pushed.Length == 0) return;
+            // nothing needs the hooks any more: the edit set and the copies go (a read after a quiet spell must not get copies
+            // from before it: a part drawn then may be covered now), and the tick looks at the four conditions and no more
+            if (_pushed.Length == 0 && Volatile.Read(ref _info).Length == 0) return;
             Interlocked.Increment(ref _ticks);
-            PushEdits([]);
+            if (_pushed.Length > 0) PushEdits([]);
             Volatile.Write(ref _info, []);
             return;
         }
