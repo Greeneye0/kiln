@@ -26,9 +26,14 @@ class WinFile final : public disk::File {
     size_t sector_;
 
 public:
-    WinFile(HANDLE h, size_t sector) : h_(h), sector_(sector) {}
+    explicit WinFile(size_t sector) : h_(INVALID_HANDLE_VALUE), sector_(sector) {}
+    bool create(const std::wstring& path) {
+        h_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
+                         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH, nullptr);
+        return h_ != INVALID_HANDLE_VALUE;
+    }
     // Only an unadmitted generation is destroyed. An active file lives until the process exits.
-    ~WinFile() override { CloseHandle(h_); }
+    ~WinFile() override { if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_); }
     size_t buffer_alignment() const override { return sector_; }
 
     bool write_at(uint64_t off, const uint8_t* data, size_t n, uint32_t* err) override {
@@ -194,14 +199,14 @@ disk::Container* disk_container_open(std::string* why) {
     const uint64_t stamp = (static_cast<uint64_t>(ft.dwHighDateTime) << 32 | ft.dwLowDateTime) ^ GetTickCount64();
     const std::string name = disk::file_name(GetCurrentProcessId(), stamp);
     const std::string path = folder + "\\" + name;
-    HANDLE h = CreateFileW(widen(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
+    auto file = std::make_unique<WinFile>(sector_size(wfolder));
+    const auto wpath = widen(path);
+    if (!file->create(wpath)) {
         *why = "cannot create " + path + " (error " + std::to_string(GetLastError()) + ")";
         return nullptr;
     }
     // never freed: the game opens this path for the process's life (disk::active)
-    return new disk::Container(std::make_unique<WinFile>(h, sector_size(wfolder)), path);
+    return new disk::Container(std::move(file), path);
 }
 
 }  // namespace ka

@@ -263,7 +263,7 @@ void publish_omissions(const std::vector<ResourceOmission>& reports) {
 
 // ---- snapshot builders (under g_mu) -----------------------------------------------------------------------------
 void rebuild_content_locked(bool admitting = false) {
-    auto* cs = new ContentSnap();
+    auto cs = std::make_unique<ContentSnap>();
     cs->gen = g_content_gen.fetch_add(1) + 1;
     std::unordered_map<HashK, uint32_t, HashKHash> gen_of;  // the served registration's generation per hash
     const bool on_disk = admitting || disk::active().load(std::memory_order_acquire) != nullptr;
@@ -276,7 +276,7 @@ void rebuild_content_locked(bool admitting = false) {
         cs->extents.push_back({off, b.size, b.bytes});
     }
     std::sort(cs->extents.begin(), cs->extents.end(), [](const Extent& a, const Extent& b) { return a.offset < b.offset; });
-    const ContentSnap* old = g_content.exchange(cs, std::memory_order_acq_rel);
+    const ContentSnap* old = g_content.exchange(cs.release(), std::memory_order_acq_rel);
     if (old) {
         synchronize();
         delete old;  // the blobs' bytes stay (the game reads them), and so do the merged content maps (hooks.cpp)
