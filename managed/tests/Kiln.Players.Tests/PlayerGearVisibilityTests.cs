@@ -764,9 +764,11 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         try
         {
             oldTable->Header = new ServiceHeader { Size = (uint)sizeof(PlayerStates.Native.Table), Version = 1 };
+            oldTable->GetStatus = &PlayerStateTestTable.GetStatus;
             _tick.Tables["kiln.playerstate"] = (nint)oldTable;
-            PlayerGearVisibilityRuntime.ResetForTests();
+            PlayerStateTestTable.ResetCaches();
 
+            Assert.True(PlayerStates.Available);
             Assert.Null(PlayerStates.GearVisibilityOf(new EntityId(1)));
             Assert.True(Services.Get<PlayerStates.Native.Table>("kiln.playerstate", 1) == oldTable);
             var ex = Assert.Throws<KilnUnavailableException>(() => { _ = PlayerStates.SetGearVisibility(new EntityId(1), PlayerGearSlots.Helmet, true); });
@@ -774,8 +776,12 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         }
         finally
         {
+            _tick.Tables.Remove("kiln.playerstate");
+            PlayerStateTestTable.ResetCaches();
             NativeMemory.Free(oldTable);
         }
+        Assert.False(PlayerStates.TableHere);
+        Assert.False(PlayerGearVisibilityRuntime.CurrentBackend.TablePresent);
     }
 
     [Fact]
@@ -799,12 +805,13 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         try
         {
             table->Base.Header = new ServiceHeader { Size = (uint)sizeof(PlayerGearVisibilityRuntime.NativeGearTable), Version = 1 };
+            table->Base.GetStatus = &PlayerStateTestTable.GetStatus;
             table->GearVisibility = &FakeNativeRead;
             table->SetGearVisibility = &FakeNativeWrite;
             _tick.Tables["kiln.playerstate"] = (nint)table;
             s_nativeRawMask = 0xFE0FFFFFu;
             s_nativeWriteCalls = 0;
-            PlayerGearVisibilityRuntime.ResetForTests();
+            PlayerStateTestTable.ResetCaches();
 
             Assert.True(Services.Get<PlayerStates.Native.Table>("kiln.playerstate", 1) == &table->Base);
             var vis = PlayerStates.GearVisibilityOf(new EntityId(1));
@@ -836,6 +843,7 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         finally
         {
             _tick.Tables.Remove("kiln.playerstate");
+            PlayerStateTestTable.ResetCaches();
             NativeMemory.Free(table);
         }
     }

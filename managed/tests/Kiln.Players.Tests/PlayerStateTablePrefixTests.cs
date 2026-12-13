@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -20,40 +19,19 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         public nint Service(string name, uint minVersion) => Tables.TryGetValue(name, out var p) ? p : 0;
     }
 
-    private static readonly FieldInfo TableField =
-        typeof(PlayerStates).GetField("_table", BindingFlags.NonPublic | BindingFlags.Static)!;
-    private static readonly FieldInfo LookedField =
-        typeof(PlayerStates).GetField("_looked", BindingFlags.NonPublic | BindingFlags.Static)!;
-
     private readonly IKilnBackend _savedBackend = Backend.Current;
     private readonly FakeBackend _backend = new();
 
     public PlayerStateTablePrefixTests()
     {
         Backend.Current = _backend;
-        ResetCaches();
+        PlayerStateTestTable.ResetCaches();
     }
 
     public void Dispose()
     {
-        ResetCaches();
+        PlayerStateTestTable.ResetCaches();
         Backend.Current = _savedBackend;
-    }
-
-    private static void ResetCaches()
-    {
-        TableField.SetValue(null, Pointer.Box(null, typeof(PlayerStates.Native.Table*)));
-        LookedField.SetValue(null, false);
-        PlayerGearVisibilityRuntime.ResetForTests();
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeStatus(PlayerStates.Native.Status* s)
-    {
-        if (s == null || s->Size < (uint)sizeof(PlayerStates.Native.Status)) return 1;
-        s->Reflection = 1;
-        s->Sources = 1;
-        return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -73,7 +51,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         var table = new PlayerStates.Native.Table
         {
             Header = new ServiceHeader { Version = 1 },
-            GetStatus = &FakeStatus,
+            GetStatus = &PlayerStateTestTable.GetStatus,
             InputFields = &FakeInputFields,
             InputSession = &FakeInputSession,
         };
@@ -85,7 +63,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
 
         // 136-byte original v1 table (before ClientActionHold/Aim/Attributes/Input/Gear) stays usable.
         table.Header.Size = baseSize;
-        ResetCaches();
+        PlayerStateTestTable.ResetCaches();
         Assert.True(PlayerStates.TableHere);
         Assert.True(PlayerStates.Available);
         Assert.Equal(PlayerInputFields.None, PlayerStates.InputFields);
@@ -97,7 +75,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
 
         // 192-byte dev.32.38 table (through AttributesBytes, before InputFields) stays usable.
         table.Header.Size = dev3238Size;
-        ResetCaches();
+        PlayerStateTestTable.ResetCaches();
         Assert.True(PlayerStates.TableHere);
         Assert.True(PlayerStates.Available);
         Assert.True(PlayerStates.Native.Has(PlayerStates.T, &PlayerStates.T->AttributesBytes));
@@ -109,7 +87,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
 
         // 216-byte dev.33 pre-gear table exposes InputFields/InputSession while gear visibility still refuses.
         table.Header.Size = dev33PreGearSize;
-        ResetCaches();
+        PlayerStateTestTable.ResetCaches();
         Assert.True(PlayerStates.TableHere);
         Assert.Equal(PlayerInputFields.Move | PlayerInputFields.Look, PlayerStates.InputFields);
         Assert.Equal(new EntityId(1), PlayerStates.InputSessionOf(new EntityId(1))?.Entity);
@@ -119,7 +97,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
 
         // Truncated table shorter than the original v1 prefix is refused.
         table.Header.Size = baseSize - 1;
-        ResetCaches();
+        PlayerStateTestTable.ResetCaches();
         Assert.False(PlayerStates.TableHere);
         Assert.False(PlayerStates.Available);
         Assert.Equal("needs kiln.playerstate", PlayerGearVisibilityRuntime.CurrentBackend.UnavailableReason);
