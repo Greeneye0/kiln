@@ -222,6 +222,7 @@ if [[ -d $sfb ]]; then
 fi
 rm -rf "$k/regmap" && mkdir -p "$k/regmap/common" "$k/regmap/server"
 install -m 644 "$repo"/regmap/common/*.json "$k/regmap/common/"
+install -m 644 "$repo/regmap/notread.json" "$k/regmap/notread.json"
 if [ -f "$repo/regmap/views.json" ]; then install -m 644 "$repo/regmap/views.json" "$k/regmap/views.json"; fi
 cp "$repo"/regmap/server/*.json "$k/regmap/server/" 2>/dev/null || true
 rsync -a --delete "$repo/.cache/dotnet-win-x64/root/" "$k/dotnet/"

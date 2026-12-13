@@ -215,6 +215,20 @@ class StageBundle(unittest.TestCase):
         wrong = {p: cs for p, cs in got.items() if cs != ["core"]}
         self.assertEqual(wrong, {}, "regmap/common belongs to core alone")
 
+    def test_no_reader_evidence_in_core(self):
+        name = "kiln/regmap/notread.json"
+        self.assertEqual(self.owners.get(name), ["core"])
+        self.assertEqual((self.stage / "core" / name).read_bytes(), (REPO / "regmap/notread.json").read_bytes())
+
+    def test_direct_server_regmap_matches_core_evidence(self):
+        # Exercise just the regmap install, like the stage cut above. No build, server or runtime required.
+        script = (REPO / "tools/deploy-server.sh").read_text(encoding="utf-8")
+        start = script.index('rm -rf "$k/regmap"')
+        block = script[start:script.index("rsync ", start)]
+        with tempfile.TemporaryDirectory() as target:
+            subprocess.run(["bash", "-euc", "repo=$1 k=$2\n" + block, "deploy-cut", REPO, target], check=True)
+            self.assertEqual((Path(target) / "regmap/notread.json").read_bytes(), (REPO / "regmap/notread.json").read_bytes())
+
     def test_b_side_regmap_beside_its_sigdb(self):
         for s in SIDES:
             with self.subTest(side=s):
@@ -237,7 +251,7 @@ class StageBundle(unittest.TestCase):
                 comps = {n for n, c in self.manifest["components"].items() if s in c.get("sides", [])}
                 have = {p for p, cs in self.owners.items() if set(cs) & comps}
                 need = {f"kiln/regmap/common/{n}" for n in self.common} | \
-                       {f"kiln/regmap/{s}/{n}" for n in self.side[s]} | {f"kiln/sigdb/{s}.json"}
+                       {f"kiln/regmap/{s}/{n}" for n in self.side[s]} | {f"kiln/sigdb/{s}.json", "kiln/regmap/notread.json"}
                 self.assertEqual(sorted(need - have), [], f"a {s} install ({', '.join(sorted(comps))}) lacks these")
 
     @unittest.skipUnless(KILNCTL, "KILNCTL is not set (the same rule ran in Python above)")
