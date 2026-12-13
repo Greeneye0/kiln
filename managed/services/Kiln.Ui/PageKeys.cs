@@ -51,6 +51,11 @@ internal sealed class PageKeys : IKilnPage
     private string? _confirmGroup;     // "reset this owner's keys?" is asked
     private bool _raw;                 // the raw-ID view
     private bool _focusConfirm, _restoreCell;
+    // A controller's way to the side panel's buttons (Steam Deck report, 0.2.0-dev.32.38: ImGui's navigation moves right only
+    // to an item level with the cell, and the buttons sit at the panel's foot, so no row reached them): Right on a row's
+    // rightmost cell focuses the first button (KeysModel.RightGoesToPanel), Left on a button goes back to the cell.
+    private bool _toButtons;           // Right on a rightmost cell this frame: the first button takes the focus
+    private bool _onButtons;           // a side-panel button has the focus (the hint bar's Confirm says Choose there)
     private string? _captureCell;      // the cell that started the capture (focus goes back to it)
     private int _builtCount = -1;
     private long _builtStamp;
@@ -255,6 +260,7 @@ internal sealed class PageKeys : IKilnPage
         var split = SystemSplit.Of(ctx.Content, d.S);
         DrawBook(d, split.Book);
         DrawInfo(d, split.Info);
+        _toButtons = false;  // a Right the panel did not take (no buttons drawn) is not kept for a later frame
         if (_searchTyping) ctx.HoldKeys();  // the search has the keyboard (its Esc and B are its own): the shell's keys wait
     }
 
@@ -291,7 +297,7 @@ internal sealed class PageKeys : IKilnPage
         }
         hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
         hints.Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll"));
-        hints.Add(ShellHintAction.Confirm, KilnText.T("keyspage.hint.rebind"));
+        hints.Add(ShellHintAction.Confirm, KilnText.T(_onButtons ? "shell.hints.choose" : "keyspage.hint.rebind"));
     }
 
     public bool Open(string target, ShellPageContext ctx)
@@ -687,6 +693,10 @@ internal sealed class PageKeys : IKilnPage
                 UiGameLook.PlaySound(UiSound.Focus);
             }
         }
+        // a controller's Right on the row's rightmost cell goes to the side panel's buttons; claimed every frame the cell has
+        // the focus, so ImGui's navigation never moves on it (a press while listening is the capture's: kept from ImGui)
+        if (item.Focused && !Capture.Armed && KeysModel.RightGoesToPanel(a, device) && d.Ui.KeyPressed(UiKey.GamepadDpadRight, claim: true))
+            _toButtons = true;
         var listening = Capture.Armed && Capture.Id == a.Id && Capture.Device == device;
         // a refused Enter, Space or A reaches ImGui's navigation too, which activates the listening cell: not the player's
         // click that stops listening (the capture keeps waiting for the other device's press, as the inspector says)
@@ -822,6 +832,7 @@ internal sealed class PageKeys : IKilnPage
     private void DrawInfo(SystemDraw d, PageRect r)
     {
         var ui = d.Ui;
+        _onButtons = false;
         ui.PlaceNextWidget(r.X, r.Y, r.Right, r.Bottom);
         if (!ui.BeginGamePanel("##kiln.keys.info", UiPanelStyle.Framed)) return;
         try
@@ -982,15 +993,36 @@ internal sealed class PageKeys : IKilnPage
             _focusConfirm = false;
         }
         var y = d.FootBottom(r) - buttons.Count * step + d.U(15);
+        var toButtons = _toButtons;
+        _toButtons = false;
         foreach (var b in buttons)
         {
             if (Button(b, a, listening, focusKeep) is not { } button) continue;
             var (label, kind, act, focus) = button;
             d.At(x0, y);
-            if (focus) ui.FocusKeyboardHere();  // the next control: the safe answer
-            if (ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus })) act();
+            // the next control: the safe answer, or the first button when a controller's Right came from a row
+            if (focus || toButtons) ui.FocusKeyboardHere();
+            toButtons = false;
+            var pressed = ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus });
+            _onButtons |= ui.LastWidget.Focused;
             y += step;
+            if (!pressed) continue;
+            act();
+            // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
+            // focus on nothing: it goes back to the cell
+            if (d.Ctx.Device == ShellDevice.Gamepad && listening is null && a is not null &&
+                b is KeysButton.Reset or KeysButton.Unbind or KeysButton.Keep or KeysButton.ResetGroup)
+                BackToCell(a);
         }
+        // a controller's Left on a button goes back to the row's cell (claimed while a button has the focus)
+        if (_onButtons && listening is null && a is not null && ui.KeyPressed(UiKey.GamepadDpadLeft, claim: true)) BackToCell(a);
+    }
+
+    // The focus back on the side panel's action's cell: the one it was chosen with (_column, the column its Unbind is for).
+    private void BackToCell(KeyAction a)
+    {
+        _pendingFocus = CellKey(a.Id, _column);
+        _restoreCell = false;
     }
 
     // One side-panel button: its label (with its ImGui id), look, deed and whether it takes the focus.

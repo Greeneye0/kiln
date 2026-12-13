@@ -315,6 +315,12 @@ internal static partial class KeysModel
         list.Add(KeysButton.Raw);
         return list;
     }
+
+    /// <summary>A controller's Right on <paramref name="cell"/> of <paramref name="a"/> goes to the side panel's buttons: the
+    /// row's rightmost cell that takes the focus (the Controller column's, or the Keyboard column's when the action has no
+    /// controller button to set: the menu's key, a window key, an EMF mod's key). ImGui's own navigation moves right only to
+    /// an item level with the cell, and the buttons sit at the panel's foot.</summary>
+    public static bool RightGoesToPanel(KeyAction a, KeyDevice cell) => cell == KeyDevice.Controller || !a.Accepts(KeyDevice.Controller);
 }
 
 /// <summary>What a press did to the Keys page's capture (window thread).</summary>
