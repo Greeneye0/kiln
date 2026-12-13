@@ -99,7 +99,7 @@ def check_offer(lab, a, b, *, baseline):
     assert not native["added"] and "own offer from the game" in native["reason"], native
     report("native offer precedence", result=native)
     at = a.position()
-    target = lab.spawn_entity("Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed", *near(at, x=2, y=0.6))
+    target = lab.spawn_fixture("Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed", *near(at, x=2, y=0.6))
     try:
         state = lambda: lab.call("offer_state", target=target)
         assert lab.call("offer_fixture", target=target, range=10)["added"]

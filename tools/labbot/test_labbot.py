@@ -113,6 +113,8 @@ class FakeLab(threading.Thread):
         if op == "status":
             return {"available": True, "bots": len(self.bots), "groups": 4, "publishes": 9, "why": ""}
         if op == "spawn":
+            if rq.get("track") and rq["template"] == "tracked":
+                return {"entity": 4242, "serial": 2**63 + 1, "template": rq["template"]}
             return {"entity": 4242, "template": rq["template"]}
         if op == "near":
             return {"entities": [{"entity": 4243, "name": "FoodBait_T2_Dog", "distance": 1.5, "position": [rq["x"], rq["y"], rq["z"]]}]}
@@ -120,6 +122,8 @@ class FakeLab(threading.Thread):
             return {"entity": rq["entity"], "name": rq["name"], "exists": True, "has": True, "size": 4, "hex": "0E000102"}
         if op == "destroy":
             return {"destroyed": True}
+        if op == "move_fixture":
+            return {"meters": 1}
         if op == "join":
             if rq["name"] in [b["name"] for b in self.bots.values()]:
                 return {"ok": False, "error": "ArgumentException: a live bot has it"}
@@ -488,6 +492,21 @@ class LabBotTests(unittest.TestCase):
         for texts in ([dict(id=4, text="A"), dict(id=3, text="B")], join["texts"] * 2):
             with self.assertRaises(AssertionError):
                 check_definitions(dict(join, texts=texts), live)
+
+    def test_fixture_serial_follows_the_spawn_across_peers_and_cleanup(self):
+        f = self.fake()
+        lab = self.client(f.port, timeout=3)
+        controller = self.client(f.port, name="controller", timeout=3)
+        bot = lab.spawn("Bot Alder", timeout=10)
+        target = lab.spawn_fixture("tracked", 1, 2, 3)
+        bot.accept(target)
+        self.assertEqual((f.requests[-1]["target"], f.requests[-1]["serial"]), (4242, 2**63 + 1))
+        controller.call("move_fixture", target=target)
+        self.assertEqual((f.requests[-1]["target"], f.requests[-1]["serial"]), (4242, 2**63 + 1))
+        self.assertTrue(lab.destroy(target))
+        self.assertEqual((f.requests[-1]["entity"], f.requests[-1]["serial"]), (4242, 2**63 + 1))
+        with self.assertRaisesRegex(labbot.LabBotError, "serial"):
+            lab.spawn_fixture("unstamped", 1, 2, 3)
 
     def test_16_drive_motion_and_accept(self):
         f = self.fake()

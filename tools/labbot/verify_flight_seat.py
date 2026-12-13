@@ -39,7 +39,7 @@ def speed_of(velocity):
 
 
 def run_closed(lab, rider, template, mode):
-    target = lab.spawn_entity(template, *near(rider.position(), x=2, y=spawn_height(template)))
+    target = lab.spawn_fixture(template, *near(rider.position(), x=2, y=spawn_height(template)))
     fixture_installed = False
     try:
         installed = lab.call(
@@ -77,7 +77,7 @@ def run_closed(lab, rider, template, mode):
 
 def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_exit):
     base = rider.position()
-    target = lab.spawn_entity(template, *near(base, x=2.0, y=spawn_height(template)))
+    target = lab.spawn_fixture(template, *near(base, x=2.0, y=spawn_height(template)))
     fixture_installed = False
     try:
         fixture = {"target": target, "flight": mode, "range": 12}

@@ -60,7 +60,7 @@ public sealed partial class LabBotTestMod
     private JsonObject Accept(JsonObject rq)
     {
         var bot = InGame(rq);
-        var target = new EntityId(U32(rq, "target"));
+        var target = FixtureTarget(rq);
         // An explicit ID lets the fixture exercise a stale request. Otherwise take the ID the game is offering now.
         var id = rq["offer"]?.GetValue<uint>() ??
             (Reflected.Component(target, "InteractionOfferRuntime") is { } offer && offer.Get<bool>("isOffered")
@@ -82,7 +82,7 @@ public sealed partial class LabBotTestMod
 
     private JsonObject OfferState(JsonObject rq)
     {
-        var target = new EntityId(U32(rq, "target"));
+        var target = FixtureTarget(rq);
         var result = new JsonObject { ["target"] = target.Value, ["step"] = _probeStep, ["status"] = Offers.Status(target).ToString() };
         if (World.Position(target) is { } p) result["position"] = Pos(p);
         if (Reflected.Component(target, "InteractionOfferRuntime") is { } offer)
@@ -106,7 +106,7 @@ public sealed partial class LabBotTestMod
 
     private JsonObject OfferFixture(JsonObject rq)
     {
-        var target = new EntityId(U32(rq, "target"));
+        var target = FixtureTarget(rq);
         if (rq["remove"]?.GetValue<bool>() == true) return new JsonObject { ["removed"] = Offers.Remove(target) };
         var range = rq["range"]?.GetValue<byte>() ?? 6;
         var text = rq["text"]?.GetValue<string>();
@@ -141,7 +141,7 @@ public sealed partial class LabBotTestMod
 
     private JsonObject MoveFixture(JsonObject rq, NetPeer sender, long seq)
     {
-        var target = new EntityId(U32(rq, "target"));
+        var target = FixtureTarget(rq);
         var steps = rq["steps"]?.GetValue<int>() ?? 20;
         if (steps is < 1 or > 180) return Error("steps must be 1 to 180");
         var start = World.Position(target) ?? throw new ArgumentException("target has no position");

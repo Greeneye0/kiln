@@ -111,7 +111,7 @@ def main():
         try:
             p = bot.position()
             for x in (-2, 2):
-                bodies.append(lab.spawn_entity("Prop_Deco_Steppeprops_Barrel_01", *near(p, x=x)))
+                bodies.append(lab.spawn_fixture("Prop_Deco_Steppeprops_Barrel_01", *near(p, x=x)))
             a, b = bodies
             left, right, replacement = "Inspect the saddle", "Trade travel supplies", "Inspect the new saddle"
             a_old = open_offer(lab, a, left)
@@ -140,7 +140,7 @@ def main():
             accepted = wait_for(lambda: lab.call("offer_state", target=a),
                                 lambda s: s.get("accepts") == 1 and result_for(s, accept),
                                 "replacement target acceptance did not run")
-            assert accept["target"] == a and result_for(accepted, accept)["accepted"], (accept, accepted)
+            assert accept["target"] == a.entity and result_for(accepted, accept)["accepted"], (accept, accepted)
             assert lab.call("offer_state", target=b)["accepts"] == 0
             report("current offer reached only its target", acceptance=accepted)
 

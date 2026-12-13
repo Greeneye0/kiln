@@ -36,11 +36,11 @@
 //                                answers result (ItemUseResult), slot, item, count before; a thrown item (an animal bait)
 //                                starts at the camera and flies along it
 //   buffs {id}                   the bot's buffs (PlayerStates.BuffsOf): id, slot, level, seconds left
-//   spawn {template, x, y, z, yaw?}  Spawn.Entity (transient: never saved): {entity}; answers when it is there
+//   spawn {template, x, y, z, yaw?, track?}  Spawn.Entity returns {entity,serial?} for a transient body
 //   near {x, y, z, radius, component?}  entities with that component (default PickupItem) within radius: entity,
 //                                template, name, position, distance
 //   component {entity, name}     whether the entity has the component, its size and bytes (hex, at most 1024)
-//   destroy {entity}             Spawn.Destroy
+//   destroy {entity,serial?}     Spawn.DestroyIfAlive for tracked fixtures
 // A Kiln game on the wire for a bot (since dev.32 PETS-2):
 //   standin {id, end?}           the lab peer that sent it stands in for the bot's player (Network.LabStandIn): the
 //                                server's messages to that player (kiln:pets' view, its answers) go to this lab peer, and
@@ -190,7 +190,7 @@ public sealed partial class LabBotTestMod : Mod
                 "spawn" => SpawnAt(rq, sender, seq),
                 "near" => Near(rq),
                 "component" => ComponentOf(rq),
-                "destroy" => new JsonObject { ["destroyed"] = Spawn.Destroy(new EntityId(U32(rq, "entity"))) },
+                "destroy" => DestroyEntity(rq),
                 "standin" => StandIn(rq, sender),
                 _ => Error($"unknown op '{op}'"),
             };
@@ -576,16 +576,43 @@ public sealed partial class LabBotTestMod : Mod
         };
     }
 
+    private static EntityId FixtureTarget(JsonObject rq)
+    {
+        var target = new EntityId(U32(rq, "target"));
+        if (rq.ContainsKey("serial") && (rq["serial"]?.GetValue<ulong>() is not { } serial ||
+            serial == 0 || !new EntityRef(target, serial).IsAlive))
+            throw new InvalidOperationException("the fixture spawn is gone");
+        return target;
+    }
+
+    private static JsonObject DestroyEntity(JsonObject rq)
+    {
+        var id = new EntityId(U32(rq, "entity"));
+        var destroyed = rq.ContainsKey("serial")
+            ? rq["serial"]?.GetValue<ulong>() is { } serial && serial != 0 && Spawn.DestroyIfAlive(new EntityRef(id, serial))
+            : Spawn.Destroy(id);
+        return new JsonObject { ["destroyed"] = destroyed };
+    }
+
     private JsonObject SpawnAt(JsonObject rq, NetPeer sender, long seq)
     {
         var template = rq["template"]?.GetValue<string>() ?? throw new ArgumentException("no template");
         var at = new WorldPosition(D(rq, "x"), D(rq, "y"), D(rq, "z"));
         var yaw = (float)(rq["yaw"]?.GetValue<double>() ?? 0);
+        var track = rq["track"]?.GetValue<bool>() == true;
+        if (track && !Capabilities.Is("identity.entities")) return Error("fixture spawn serials are unavailable");
         Later(sender, seq, async () =>
         {
             var e = await Spawn.Entity(template, at, yaw, new SpawnOptions { Flags = SpawnFlags.Transient });
             Log.Info($"labbot-test: spawned {template} at {at}: entity {e}");
-            return new JsonObject { ["entity"] = e.Value, ["template"] = template };
+            var reply = new JsonObject { ["entity"] = e.Value, ["template"] = template };
+            if (track)
+            {
+                var spawn = EntityRef.Of(e);
+                if (!spawn.HasSerial) return Error("fixture has no spawn serial");
+                reply["serial"] = spawn.Serial;
+            }
+            return reply;
         });
         return new JsonObject { ["pending"] = true };
     }

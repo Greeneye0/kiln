@@ -26,7 +26,7 @@ def main():
                 wait_for(bot.motion, lambda m: m["ready"] and not m["spawning"] and m["grounded"] and m["hp"] > 0,
                          "mortal bot ready on the ground", seconds=65)
 
-            target = lab.spawn_entity("Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed", *near(a.position(), x=2, y=0.6))
+            target = lab.spawn_fixture("Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed", *near(a.position(), x=2, y=0.6))
             assert lab.call("seat_fixture", target=target)["added"]
             fixture_installed = True
             state = lambda: lab.call("offer_state", target=target)
