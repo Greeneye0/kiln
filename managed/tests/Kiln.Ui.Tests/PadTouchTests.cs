@@ -481,6 +481,8 @@ public sealed unsafe class PadTouchTests : IDisposable
         Assert.Equal("XInput", PadBackend.XInput.DisplayName());
         Assert.Equal("wired DualSense", PadBackend.DualSenseUsb.DisplayName());
         Assert.Equal("unknown", ((PadBackend)9).DisplayName());
+        Assert.NotEmpty(default(PadRumbleState).DisplayName);
+        Assert.Contains("wired DualSense", new PadRumbleState { Backend = PadBackend.DualSenseUsb }.DisplayName);
         Assert.Equal("", new PadRumbleState(0, 0, 0, 0, 0, 0).Reason);
         Assert.Equal("", (new PadRumbleState(0, 0, 0, 0, 0, 0) { Reason = null! }).Reason);
     }

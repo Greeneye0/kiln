@@ -6,6 +6,7 @@ Kiln.PadBackend.XInput = 1 -> Kiln.PadBackend
 Kiln.PadBackends
 Kiln.PadRumbleState.Backend.get -> Kiln.PadBackend
 Kiln.PadRumbleState.Backend.init -> void
+Kiln.PadRumbleState.DisplayName.get -> string!
 Kiln.PadRumbleState.Reason.get -> string!
 Kiln.PadRumbleState.Reason.init -> void
 Kiln.PadTouch

@@ -18,16 +18,19 @@ public readonly record struct RumbleHandle(ulong Value)
 
 /// <summary>A controller's motors as Kiln last set them (<see cref="PadRumble.State"/>). Since 0.2.0-dev.32.37, mod API
 /// 0.2.56.</summary>
-/// <param name="Controller">The controller, 0 to 3 (XInput's user index).</param>
+/// <param name="Controller">The logical controller slot, 0 to 3.</param>
 /// <param name="Low">The low-frequency motor (the left, heavy one), 0 to 1: the strongest effect's value (0 when idle).</param>
 /// <param name="High">The high-frequency motor (the right, light one), 0 to 1.</param>
 /// <param name="Effects">The effects playing on this controller now (every mod's and Kiln's own).</param>
-/// <param name="LastResult">XInputSetState's last answer for this controller: 0 (ERROR_SUCCESS), 1167
+/// <param name="LastResult">The last XInput or USB write result for this controller: 0 (ERROR_SUCCESS), 1167
 /// (ERROR_DEVICE_NOT_CONNECTED: no controller there), <see cref="uint.MaxValue"/> when Kiln never set it.</param>
 /// <param name="Sets">How many times Kiln set this controller's motors since the game started.</param>
 public readonly record struct PadRumbleState(int Controller, float Low, float High, int Effects, uint LastResult, ulong Sets)
 {
     private readonly string? _reason;
+
+    /// <summary>The slot and its current rumble backend for display. Always nonempty, including for a default state.</summary>
+    public string DisplayName => $"controller {Controller} rumble: {Backend.DisplayName()}";
 
     /// <summary>Where this controller's rumble goes now: <see cref="PadBackend.XInput"/> (an Xbox controller, or one Steam
     /// Input presents as one), <see cref="PadBackend.DualSenseUsb"/> (a wired DualSense Kiln drives itself) or
@@ -106,12 +109,13 @@ public static unsafe class PadRumble
     /// a controller slot Kiln sets the motors of (<see cref="PadBackend.DualSenseUsb"/>). Since 0.2.0-dev.33.</summary>
     public const string UsbCapability = "ui.pad_rumble.usb";
 
-    /// <summary>The controller the player last moved (a stick off centre, a button, a trigger); controller 0 before any
-    /// moved, and with Kiln's overlay drawing off (Kiln then reads no pad). kiln.ui.input's <c>KILN_UI_PAD_ACTIVE</c>.</summary>
+    /// <summary>The controller the player last moved (a stick off centre, a button, a trigger).
+    /// Falls back to XInput's active or first connected slot, then the first wired DualSense, then slot 0.
+    /// This is kiln.ui.input's <c>KILN_UI_PAD_ACTIVE</c>.</summary>
     public const int ActiveController = -1;
 
     /// <summary>True where effects reach the motors: a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37)
-    /// and an XInput library is loaded, or (0.2.0-dev.33) the wired DualSense backend runs. Any thread.</summary>
+    /// and an XInput library is loaded, or (0.2.0-dev.33) a wired DualSense is open. Check State for a specific slot. Any thread.</summary>
     public static bool Available
     {
         get
