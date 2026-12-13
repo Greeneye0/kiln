@@ -1,4 +1,18 @@
 #nullable enable
+Kiln.RideFlight
+Kiln.RideFlight.Deconstruct(out Kiln.RideFlightMode Mode, out Kiln.FlightProfile? Profile, out Kiln.FlightMomentum? Momentum) -> void
+Kiln.RideFlight.Equals(Kiln.RideFlight other) -> bool
+Kiln.RideFlight.Mode.get -> Kiln.RideFlightMode
+Kiln.RideFlight.Mode.init -> void
+Kiln.RideFlight.Momentum.get -> Kiln.FlightMomentum?
+Kiln.RideFlight.Momentum.init -> void
+Kiln.RideFlight.Profile.get -> Kiln.FlightProfile?
+Kiln.RideFlight.Profile.init -> void
+Kiln.RideFlight.RideFlight() -> void
+Kiln.RideFlight.RideFlight(Kiln.RideFlightMode Mode, Kiln.FlightProfile? Profile = null, Kiln.FlightMomentum? Momentum = null) -> void
+Kiln.RideFlightMode
+Kiln.RideFlightMode.Hover = 1 -> Kiln.RideFlightMode
+Kiln.RideFlightMode.Momentum = 2 -> Kiln.RideFlightMode
 Kiln.RideReason
 Kiln.RideReason.ActionsUnavailable = 9 -> Kiln.RideReason
 Kiln.RideReason.AttachmentRefused = 11 -> Kiln.RideReason
@@ -24,6 +38,8 @@ Kiln.RideSeat.Body.get -> Kiln.AttachmentEntity
 Kiln.RideSeat.Body.init -> void
 Kiln.RideSeat.Deconstruct(out Kiln.AttachmentEntity Body, out Kiln.AttachmentOffset Offset, out float BoardingRange, out bool InheritScale) -> void
 Kiln.RideSeat.Equals(Kiln.RideSeat other) -> bool
+Kiln.RideSeat.Flight.get -> Kiln.RideFlight?
+Kiln.RideSeat.Flight.init -> void
 Kiln.RideSeat.InheritScale.get -> bool
 Kiln.RideSeat.InheritScale.init -> void
 Kiln.RideSeat.Offset.get -> Kiln.AttachmentOffset
@@ -67,10 +83,13 @@ Kiln.RideStatus.Boarding = 1 -> Kiln.RideStatus
 Kiln.RideStatus.Ended = 4 -> Kiln.RideStatus
 Kiln.RideStatus.Exiting = 3 -> Kiln.RideStatus
 Kiln.RideStatus.Refused = 0 -> Kiln.RideStatus
+override Kiln.RideFlight.GetHashCode() -> int
 override Kiln.RideSeat.GetHashCode() -> int
 override Kiln.RideSessionId.GetHashCode() -> int
 override Kiln.RideSessionId.ToString() -> string!
 override Kiln.RideSnapshot.GetHashCode() -> int
+static Kiln.RideFlight.operator !=(Kiln.RideFlight left, Kiln.RideFlight right) -> bool
+static Kiln.RideFlight.operator ==(Kiln.RideFlight left, Kiln.RideFlight right) -> bool
 static Kiln.RideSeat.operator !=(Kiln.RideSeat left, Kiln.RideSeat right) -> bool
 static Kiln.RideSeat.operator ==(Kiln.RideSeat left, Kiln.RideSeat right) -> bool
 static Kiln.RideSeats.Board(Kiln.RideSeat seat, Kiln.EntityId player) -> Kiln.RideSnapshot
@@ -80,6 +99,8 @@ static Kiln.RideSessionId.operator !=(Kiln.RideSessionId left, Kiln.RideSessionI
 static Kiln.RideSessionId.operator ==(Kiln.RideSessionId left, Kiln.RideSessionId right) -> bool
 static Kiln.RideSnapshot.operator !=(Kiln.RideSnapshot left, Kiln.RideSnapshot right) -> bool
 static Kiln.RideSnapshot.operator ==(Kiln.RideSnapshot left, Kiln.RideSnapshot right) -> bool
+~override Kiln.RideFlight.Equals(object obj) -> bool
+~override Kiln.RideFlight.ToString() -> string
 ~override Kiln.RideSeat.Equals(object obj) -> bool
 ~override Kiln.RideSeat.ToString() -> string
 ~override Kiln.RideSessionId.Equals(object obj) -> bool

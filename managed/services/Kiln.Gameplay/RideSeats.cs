@@ -22,13 +22,21 @@ public static class RideSeats
             !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         var frame = ValidateFrame(seat);
-        if (frame == RideReason.InvalidSeat)
-            return new(default, player, owner.Info.Id, RideStatus.Refused, frame);
+        var flight = ValidateFlight(seat.Flight);
+        if (frame == RideReason.InvalidSeat || flight == RideReason.InvalidSeat)
+            return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         var session = PlayerStates.InputSessionOf(player);
-        if (frame == RideReason.ProtectionUnavailable && session is { } candidate)
-            frame = ValidateFrame(seat, IsLabRider(candidate));
+        if ((frame == RideReason.ProtectionUnavailable || flight == RideReason.ProtectionUnavailable) &&
+            session is { } candidate)
+        {
+            var labRider = IsLabRider(candidate);
+            if (frame == RideReason.ProtectionUnavailable) frame = ValidateFrame(seat, labRider);
+            if (flight == RideReason.ProtectionUnavailable) flight = ValidateFlight(seat.Flight, labRider);
+        }
         if (frame != RideReason.None)
             return new(default, player, owner.Info.Id, RideStatus.Refused, frame);
+        if (flight != RideReason.None)
+            return new(default, player, owner.Info.Id, RideStatus.Refused, flight);
         if (session is not { } input ||
             Attachments.Capture(EntityRef.Of(player)) is not { } rider || rider.World != seat.Body.World)
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.Stale);
@@ -63,6 +71,39 @@ public static class RideSeats
         // provider separately requires a marked lab, protection and a live slot.
         return labRider ? RideReason.None : RideReason.ProtectionUnavailable;
     }
+
+    internal static RideReason ValidateFlight(RideFlight? flight, bool labRider = false)
+    {
+        if (flight is not { } f) return RideReason.None;
+        switch (f.Mode)
+        {
+            case RideFlightMode.Hover:
+                if (f.Momentum is not null) return RideReason.InvalidSeat;
+                if (f.Profile is { } hoverProfile && !ValidFlightProfile(hoverProfile)) return RideReason.InvalidSeat;
+                break;
+            case RideFlightMode.Momentum:
+                if ((f.Profile is null) != (f.Momentum is null)) return RideReason.InvalidSeat;
+                if (f.Profile is { } momProfile && !ValidFlightProfile(momProfile)) return RideReason.InvalidSeat;
+                if (f.Momentum is { } momentum && !ValidFlightMomentum(momentum)) return RideReason.InvalidSeat;
+                break;
+            default:
+                return RideReason.InvalidSeat;
+        }
+
+        // Flying seats stay gated until S4 real-character restart recovery is verified.
+        // Native flight separately requires its disposable ridden-flight lab switch.
+        return labRider ? RideReason.None : RideReason.ProtectionUnavailable;
+    }
+
+    private static bool ValidFlightProfile(FlightProfile profile) =>
+        profile.HorizontalMetresPerSecond is >= 0.5f and <= 60f &&
+        profile.ClimbMetresPerSecond is >= 0.5f and <= 20f &&
+        profile.AccelerationMetresPerSecondSquared is >= 0.5f and <= 60f &&
+        profile.CeilingMetres is >= 2f and <= 200f;
+
+    private static bool ValidFlightMomentum(FlightMomentum momentum) =>
+        momentum.DecelerationMetresPerSecondSquared is >= 0.1f and <= 60f &&
+        momentum.TurnDegreesPerSecond is >= 5f and <= 720f;
 
 #pragma warning disable KILNX001
     private static bool IsLabRider(PlayerInputSession session) =>
@@ -394,11 +435,13 @@ public static class RideSeats
     private sealed class LiveRide : IRideBinding
     {
         private const PlayerActions RequiredActions = PlayerActions.Movement | PlayerActions.Glider;
+        private const PlayerInputFields RequiredFlightInputs = PlayerInputFields.Move | PlayerInputFields.Jump | PlayerInputFields.Sneak;
         private readonly ModContext _owner;
         private readonly RideSeat _seat;
         private readonly AttachmentEntity _rider;
         private readonly PlayerInputSession _input;
         private readonly RideSteering _steering = new();
+        private readonly RideSeatFlightController? _flight;
         private ControlLeaseId _lease;
         private bool _hasCapturedHeading;
         private bool _headingInitialized;
@@ -412,12 +455,17 @@ public static class RideSeats
             _input = input;
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
             _hasCapturedHeading = CaptureBodyHeading();
+            if (seat.Flight is { } flight)
+                _flight = new RideSeatFlightController(seat.Body.Id, flight,
+                    new LiveRideFlightApi(AsOwner, AsOwner),
+                    _hasCapturedHeading ? _steering.Heading : null);
             var initialSample = PlayerStates.InputOf(_input);
             if (initialSample.Status == PlayerInputStatus.Fresh)
                 _steering.SyncSampleStep(initialSample.SampleStep);
         }
 
         public RideCandidate Candidate { get; }
+        public bool IsFlight => _flight is not null;
         public bool OwnerAlive => _owner.Alive;
         public ControlLeaseId ControlLease => _lease;
         public bool SameRider(IRideBinding other) => other is LiveRide ride && ride.Input == Input && ride.Seat == Seat;
@@ -447,12 +495,25 @@ public static class RideSeats
             {
                 if (!Capabilities.Is("attachments.slot") || !IsLabRider(_input)) return RideReason.ProtectionUnavailable;
             }
-            else if (!Eligible()) return RideReason.Ineligible;
-            if (!Attachments.RootAvailable || !Attachments.CanForceEnd || !Capabilities.Is("creature_control.ground") ||
-                (PlayerStates.InputFields & PlayerInputFields.Move) != PlayerInputFields.Move)
-                return RideReason.Unavailable;
+            if (_seat.Flight is { } flight)
+            {
+                if (!IsLabRider(_input)) return RideReason.ProtectionUnavailable;
+                if (!Attachments.RootAvailable || !Attachments.CanForceEnd ||
+                    !Capabilities.Is("creature_control.flight") ||
+                    !Capabilities.Is("creature_control.flight.landing") ||
+                    (flight.Profile is null && !Capabilities.Is("creature_control.flight.profiles")) ||
+                    (PlayerStates.InputFields & RequiredFlightInputs) != RequiredFlightInputs)
+                    return RideReason.Unavailable;
+            }
+            else
+            {
+                if (_seat.Target.Kind == AttachmentTarget.Root.Kind && !Eligible()) return RideReason.Ineligible;
+                if (!Attachments.RootAvailable || !Attachments.CanForceEnd || !Capabilities.Is("creature_control.ground") ||
+                    (PlayerStates.InputFields & PlayerInputFields.Move) != PlayerInputFields.Move)
+                    return RideReason.Unavailable;
+            }
             if (!checkRange) return RideReason.None;
-            if (World.Position(_rider.Id) is not { } a || World.Position(body.Id) is not { } b ||
+            if (!World.Available || World.Position(_rider.Id) is not { } a || World.Position(body.Id) is not { } b ||
                 !(a.DistanceTo(b) <= _seat.BoardingRange)) return RideReason.OutOfRange;
             return RideReason.None;
         }
@@ -475,7 +536,7 @@ public static class RideSeats
             return new LeaseRelease(this);
         }
 
-        public RideAuthority Authority => CreatureControl.Inspect(_lease) switch
+        public RideAuthority Authority => CurrentAuthority() switch
         {
             { CanDrive: true } => RideAuthority.Ready,
             { IsTerminal: false } => RideAuthority.Waiting,
@@ -498,7 +559,16 @@ public static class RideSeats
 
         public RideReason Drive(double seconds)
         {
-            if (CreatureControl.Inspect(_lease) is not { CanDrive: true } authority) return RideReason.AuthorityLost;
+            if (CurrentAuthority() is not { CanDrive: true } authority) return RideReason.AuthorityLost;
+            if (_flight is not null)
+            {
+                if (!_hasCapturedHeading && CaptureBodyHeading())
+                {
+                    _hasCapturedHeading = true;
+                    _flight.SeedHeading(_steering.Heading);
+                }
+                return _flight.Drive(authority, PlayerStates.InputOf(_input), seconds);
+            }
             if (!_headingInitialized && CaptureBodyHeading())
             {
                 _hasCapturedHeading = true;
@@ -542,6 +612,39 @@ public static class RideSeats
                 _ => RideReason.Unavailable,
             };
         }
+
+        public VoluntaryLandingStart BeginVoluntaryLanding(out RideReason reason)
+        {
+            if (_flight is null)
+            {
+                reason = RideReason.None;
+                return VoluntaryLandingStart.ReadyToDetach;
+            }
+            if (!_owner.Alive || _owner.Unloading)
+            {
+                reason = RideReason.OwnerUnloaded;
+                return VoluntaryLandingStart.Fatal;
+            }
+            return _flight.BeginVoluntaryLanding(CurrentAuthority(), out reason);
+        }
+
+        public VoluntaryLandingStep StepLanding(double seconds, out RideReason reason)
+        {
+            if (_flight is null)
+            {
+                reason = RideReason.None;
+                return VoluntaryLandingStep.Landed;
+            }
+            if (!_owner.Alive || _owner.Unloading)
+            {
+                reason = RideReason.OwnerUnloaded;
+                return VoluntaryLandingStep.Fatal;
+            }
+            return _flight.StepLanding(CurrentAuthority(), seconds, out reason);
+        }
+
+        private ControlLeaseSnapshot? CurrentAuthority() =>
+            _lease.Value != 0 ? CreatureControl.Inspect(_lease) : null;
 
         private T AsOwner<T>(Func<T> operation)
         {

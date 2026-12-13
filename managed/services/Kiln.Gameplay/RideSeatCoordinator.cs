@@ -19,6 +19,7 @@ internal interface IRideActionHold : IDisposable
 internal interface IRideBinding
 {
     RideCandidate Candidate { get; }
+    bool IsFlight => false;
     bool SameRider(IRideBinding other);
     RideReason Validate(bool checkRange);
     IDisposable? Lease();
@@ -27,6 +28,17 @@ internal interface IRideBinding
     IRideActionHold? HoldActions();
     IRideAttachment? Attach(out RideReason reason);
     RideReason Drive(double seconds);
+    VoluntaryLandingStart BeginVoluntaryLanding(out RideReason reason)
+    {
+        reason = RideReason.None;
+        return VoluntaryLandingStart.ReadyToDetach;
+    }
+    VoluntaryLandingStep StepLanding(double seconds, out RideReason reason)
+    {
+        reason = RideReason.None;
+        return VoluntaryLandingStep.Landed;
+    }
+    void CancelVoluntaryLanding() { }
     bool OwnerAlive { get; }
 }
 
@@ -87,6 +99,7 @@ internal sealed class RideSeatCoordinator
     {
         if (world == 0 || id.World != world || owner == 0 ||
             !_rides.TryGetValue(id, out var entry) || entry.Binding.Candidate.Owner != owner ||
+            entry.Binding.IsFlight || entry.LandingPending ||
             entry.Status != RideStatus.Active || entry.Lease is null || !entry.Binding.OwnerAlive ||
             entry.Hold is not { IsInstalled: true } || entry.Attachment?.Current.Status != AttachmentStatus.Active)
             return null;
@@ -127,13 +140,43 @@ internal sealed class RideSeatCoordinator
             }
             return entry.Snapshot;
         }
-        if (!forced && entry.Attachment is { } attachment)
+        if (forced) return Close(entry, RideReason.Forced, detach: true);
+        if (entry.Attachment is { } attachment)
+        {
+            var current = attachment.Current;
+            if (current.Status is AttachmentStatus.Ending or AttachmentStatus.Ended ||
+                current is { Status: AttachmentStatus.Refused, Reason: AttachmentReason.Stale })
+                return Close(entry, ReasonFromAttachment(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
+        }
+        if (entry.LandingPending) return entry.Snapshot;
+        if (entry.Status == RideStatus.Active)
+        {
+            switch (entry.Binding.BeginVoluntaryLanding(out var landingReason))
+            {
+                case VoluntaryLandingStart.ReadyToDetach:
+                    break;
+                case VoluntaryLandingStart.InProgress:
+                    entry.LandingPending = true;
+                    return entry.Snapshot;
+                case VoluntaryLandingStart.Refused:
+                    return entry.Snapshot with { Reason = landingReason };
+                default:
+                    return Close(entry, landingReason == RideReason.None ? RideReason.Unavailable : landingReason, detach: true);
+            }
+        }
+        return TryVoluntaryDetach(entry);
+    }
+
+    private RideSnapshot TryVoluntaryDetach(Entry entry)
+    {
+        if (entry.Attachment is { } attachment)
         {
             var current = attachment.Current;
             if (current.Status is AttachmentStatus.Ending or AttachmentStatus.Ended ||
                 current is { Status: AttachmentStatus.Refused, Reason: AttachmentReason.Stale })
                 return Close(entry, ReasonFromAttachment(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
             var endReason = attachment.End(false);
+            if (entry.Status is RideStatus.Exiting or RideStatus.Ended) return entry.Snapshot;
             if (endReason != AttachmentReason.Voluntary)
             {
                 if (IsTerminalAttachmentLoss(endReason))
@@ -141,7 +184,7 @@ internal sealed class RideSeatCoordinator
                 return entry.Snapshot with { Reason = ReasonFromAttachment(endReason) };
             }
         }
-        return Close(entry, forced ? RideReason.Forced : RideReason.Voluntary, detach: forced);
+        return Close(entry, RideReason.Voluntary, detach: false);
     }
 
     internal RideSnapshot[] List() => [.. _rides.Values.Select(e => e.Snapshot).OrderBy(x => x.Id.Sequence)];
@@ -261,6 +304,25 @@ internal sealed class RideSeatCoordinator
                 Close(entry, reason);
                 return;
             }
+            if (entry.LandingPending)
+            {
+                switch (entry.Binding.StepLanding(seconds, out var landingReason))
+                {
+                    case VoluntaryLandingStep.InProgress:
+                        return;
+                    case VoluntaryLandingStep.Aborted:
+                        entry.LandingPending = false;
+                        return;
+                    case VoluntaryLandingStep.Landed:
+                        entry.LandingPending = false;
+                        _ = TryVoluntaryDetach(entry);
+                        return;
+                    default:
+                        entry.LandingPending = false;
+                        Close(entry, landingReason == RideReason.None ? RideReason.Unavailable : landingReason);
+                        return;
+                }
+            }
         }
 
         current = entry.Binding.Drive(seconds);
@@ -277,6 +339,11 @@ internal sealed class RideSeatCoordinator
     private RideSnapshot Close(Entry entry, RideReason reason, bool detach = true, bool recordHistory = true)
     {
         if (entry.Status == RideStatus.Ended) return entry.Snapshot;
+        if (entry.LandingPending)
+        {
+            entry.LandingPending = false;
+            entry.Binding.CancelVoluntaryLanding();
+        }
         entry.Status = RideStatus.Exiting;
         if (entry.Reason == RideReason.None) entry.Reason = reason;
         entry.ForceDetach |= detach || entry.AcquiringAttachment;
@@ -341,10 +408,11 @@ internal sealed class RideSeatCoordinator
         internal IDisposable? Lease;
         internal IRideActionHold? Hold;
         internal IRideAttachment? Attachment;
-        internal bool AcquiringAttachment, ForceDetach;
+        internal bool AcquiringAttachment, ForceDetach, LandingPending;
         internal double BoardingTime;
         internal RideStatus Status = RideStatus.Boarding;
         internal RideReason Reason;
-        internal RideSnapshot Snapshot => new(Id, Binding.Candidate.Rider, Binding.Candidate.Mod, Status, Reason);
+        internal RideSnapshot Snapshot => new(Id, Binding.Candidate.Rider, Binding.Candidate.Mod, Status,
+            Status == RideStatus.Active && LandingPending ? RideReason.Voluntary : Reason);
     }
 }

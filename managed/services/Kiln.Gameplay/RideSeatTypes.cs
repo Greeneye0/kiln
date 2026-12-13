@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
+/// <summary>The flight controller mode chosen when boarding a flying seat. Active rides do not switch modes.</summary>
+public enum RideFlightMode
+{
+    /// <summary>Hover flight: brakes toward a stationary hover when input stops.</summary>
+    Hover = 1,
+
+    /// <summary>Momentum flight: coasts and turns within bounded deceleration and turn rate.</summary>
+    Momentum = 2,
+}
+
+/// <summary>Explicit flight configuration for a <see cref="RideSeat"/>. Chosen once at boarding; active rides do not switch modes.</summary>
+/// <param name="Mode">Whether the seat uses hover or momentum flight.</param>
+/// <param name="Profile">Optional explicit speed, climb, acceleration and ceiling limits. Null uses the body's spawned defaults and the declared <c>kiln:movementProfiles</c> entry for <paramref name="Mode"/>.</param>
+/// <param name="Momentum">Optional explicit coasting and turning limits for <see cref="RideFlightMode.Momentum"/>. Must be null for hover and supplied together with <paramref name="Profile"/> for explicit momentum.</param>
+public readonly record struct RideFlight(
+    RideFlightMode Mode,
+    FlightProfile? Profile = null,
+    FlightMomentum? Momentum = null);
+
 /// <summary>A seat for one driver with an offset in the selected frame.</summary>
 /// <param name="Body">The captured server entity that carries the rider.</param>
 /// <param name="Offset">The rider's position in metres and orientation in the selected frame.</param>
@@ -11,6 +30,9 @@ public readonly record struct RideSeat(
 {
     /// <summary>The seat frame, defaulting to the body root. Boarding an animated player seat requires rider qualification.</summary>
     public AttachmentTarget Target { get; init; } = AttachmentTarget.Root;
+
+    /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding with no live mode switch. Boarding a flying seat requires a matching synthetic lab session and native flight qualification.</summary>
+    public RideFlight? Flight { get; init; }
 }
 
 /// <summary>Identifies one ride of one body generation in a server world.</summary>
