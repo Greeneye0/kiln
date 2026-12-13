@@ -134,5 +134,11 @@ int main() {
     g_crec_auth.put(5000, cs::Records::Cache{seq, 1, g_ctable.generation(), 100, 2, true}, 9);
     assert(t_set_creature_rates(nullptr, 0) == KILN_OK);
     assert(t_set_creature_rates(&row, 1) == KILN_OK && !g_crec_auth.used());
+    assert(t_set_creature_rates(nullptr, 0) == KILN_OK);
+    // A failure during the first server Pre must also veto an earlier setter.
+    g_cdeps_checked = false;
+    creatures.status = [](KilnCreaturesStatus*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    assert(t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE);
+    assert(!g_ctable.any());
     std::puts("creature speed: installation and world checks passed");
 }

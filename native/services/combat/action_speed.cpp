@@ -955,10 +955,11 @@ void creatures_refresh(bool force) {
     g_cdetail = why;
 }
 
-// The server Pre keeps only records touched in the previous step. A stopped sequence can have no final clock call.
-// Recheck attacks when their source changed, outside the clock, binding and graph callbacks.
-void creatures_server_pre(uint64_t) {
-    if (!(g_cparts.load(std::memory_order_relaxed) & KILN_CREATURE_SPEED_AUTHORITY)) return;
+// The first mod callback can precede Combat's first Pre. Never commit a table
+// based only on the presence of the ABI when the live layouts are unavailable.
+bool creature_dependencies() {
+    if (!(g_cparts.load(std::memory_order_relaxed) & KILN_CREATURE_SPEED_AUTHORITY)) return false;
+    std::lock_guard lock(g_cmu);
     if (!g_cdeps_checked) {
         KilnCreaturesStatus status{};
         status.size = sizeof status;
@@ -968,12 +969,17 @@ void creatures_server_pre(uint64_t) {
         if (!g_creatures || g_creatures->status(&status) != KILN_OK || !status.arsenals ||
             g_creatures->rules_status(&rules) != KILN_OK || !rules.writer || !rules.attacks) {
             g_cparts.fetch_and(~KILN_CREATURE_SPEED_AUTHORITY);
-            std::lock_guard lock(g_cmu);
             g_cdetail = "kiln.creatures cannot read attacks on this build (arsenals, arsenal_writer or attacks)";
-            return;
+            return false;
         }
         g_cdeps_checked = true;
     }
+    return true;
+}
+
+// A stopped sequence can have no final clock call. Keep only records touched in the previous step.
+void creatures_server_pre(uint64_t) {
+    if (!creature_dependencies()) return;
     if (g_ctable.any()) {
         g_crec_auth.sweep(0, [](uint32_t e) {
             cs::Hit h;
@@ -1149,7 +1155,7 @@ KilnResult KILN_CALL t_set_creature_rates(const KilnCreatureRate* rows, uint32_t
         std::sort(all.begin(), all.end());
         if (std::adjacent_find(all.begin(), all.end()) != all.end()) return KILN_ERR_INVALID_ARGUMENT;
     }
-    if (!next.empty() && (!g_api->server_world() || !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY) ||
+    if (!next.empty() && (!g_api->server_world() || !creature_dependencies() ||
                           (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
                           !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)))
         return KILN_ERR_UNAVAILABLE;
@@ -1399,7 +1405,8 @@ void creatures_ready() {
     if (!fields) why += "the game's sequence runtime fields or attack and reaction triggers are unavailable (kiln.types); ";
     g_creatures = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, std::strlen(KILN_CREATURES_SERVICE)},
                                                                       KILN_CREATURES_VERSION));
-    if (g_creatures && (g_creatures->header.size < offsetof(KilnCreaturesApi, rules_status) + sizeof(void*) ||
+    if (g_creatures && (g_creatures->header.version != KILN_CREATURES_VERSION ||
+                        g_creatures->header.size < offsetof(KilnCreaturesApi, rules_status) + sizeof(void*) ||
                         !g_creatures->status || !g_creatures->arsenal_of || !g_creatures->arsenal_info || !g_creatures->rules_status ||
                         !feat("creatures.arsenals") || !feat("creatures.attacks") || !feat("creatures.arsenal_writer")))
         g_creatures = nullptr;
