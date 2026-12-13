@@ -1922,7 +1922,7 @@
         "offset": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "description": "Unscaled joint-local [x, y, z] metres in game axes, default [0, 0, 0]." },
         "seat": { "type": "object", "required": ["radius", "height"], "additionalProperties": false, "properties": {
           "radius": { "type": "number", "exclusiveMinimum": 0 }, "height": { "type": "number", "exclusiveMinimum": 0 }
-        }, "description": "Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps." }
+        }, "description": "Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps and must be at least twice the radius." }
       }
     },
     "bodyVisualBounds": {
