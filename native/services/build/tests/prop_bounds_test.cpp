@@ -5,6 +5,7 @@
 #include "../prop_bounds_core.h"
 
 #include <cstdio>
+#include <limits>
 #include <random>
 
 static int g_checks = 0, g_failed = 0;
@@ -68,7 +69,7 @@ static Part part_box(const Pose& at, float x0, float y0, float z0, float x1, flo
 static void test_identity_and_negative() {
     const float lo[3] = {-1, 0, -2}, hi[3] = {1, 3, 2};
     Pose p = pose(-100.25, -5, -200.5);
-    CHECK(normalise(&p));
+    CHECK(valid_pose(p));
     Box b{};
     CHECK(world_box(lo, hi, p, &b));
     CHECK(near(b.min[0], -101.25) && near(b.max[0], -99.25));
@@ -81,7 +82,7 @@ static void test_rotation_90_y() {
     const double h = std::sqrt(0.5);
     const float lo[3] = {0, 0, 0}, hi[3] = {2, 1, 1};
     Pose p = pose(10, 0, 10, 0, h, 0, h);
-    CHECK(normalise(&p));
+    CHECK(valid_pose(p));
     Box b{};
     CHECK(world_box(lo, hi, p, &b));
     CHECK(near(b.min[0], 10, 1e-5) && near(b.max[0], 11, 1e-5));
@@ -105,7 +106,7 @@ static void test_oracle_random() {
         if (i % 7 == 0) s[1] = -s[1];  // a mirrored part
         Pose p = pose(pos[0], pos[1], pos[2], q[0], q[1], q[2], q[3], static_cast<float>(s[0]), static_cast<float>(s[1]),
                       static_cast<float>(s[2]));
-        if (!normalise(&p)) continue;
+        if (!valid_pose(p)) continue;
         // the oracle sees the same float quaternion and scale the core sees
         const double qf[4] = {p.rot[0], p.rot[1], p.rot[2], p.rot[3]};
         const double sf[3] = {p.scale[0], p.scale[1], p.scale[2]};
@@ -113,7 +114,7 @@ static void test_oracle_random() {
         if (!world_box(lo, hi, p, &b)) continue;
         const Box o = oracle(lo, hi, pos, qf, sf);
         bool same = true;
-        for (int a = 0; a < 3; ++a) same = same && near(b.min[a], o.min[a], 1e-5) && near(b.max[a], o.max[a], 1e-5);
+        for (int a = 0; a < 3; ++a) same = same && near(b.min[a], o.min[a], 1e-12) && near(b.max[a], o.max[a], 1e-12);
         agree += same;
     }
     CHECK(agree == 2000);
@@ -124,7 +125,7 @@ static void test_nonuniform_scale_rotated() {
     const double a = M_PI / 4, h = std::sin(a / 2), c = std::cos(a / 2);
     const float lo[3] = {-1, -1, -1}, hi[3] = {1, 1, 1};
     Pose p = pose(0, 0, 0, 0, h, 0, c, 4, 1, 0.5f);
-    CHECK(normalise(&p));
+    CHECK(valid_pose(p));
     Box b{};
     CHECK(world_box(lo, hi, p, &b));
     const double ex = (4 + 0.5) * std::sqrt(0.5);  // |4 cos45| + |0.5 sin45|
@@ -135,20 +136,19 @@ static void test_nonuniform_scale_rotated() {
 static void test_bad_inputs() {
     const float lo[3] = {0, 0, 0}, hi[3] = {1, 1, 1}, inv[3] = {2, 0, 0};
     Pose p = pose(0, 0, 0);
-    CHECK(normalise(&p));
+    CHECK(valid_pose(p));
     Box b{};
     CHECK(!world_box(inv, hi, p, &b));  // inverted local box
     const float nan_lo[3] = {NAN, 0, 0};
     CHECK(!world_box(nan_lo, hi, p, &b));
     Pose z = pose(0, 0, 0, 0, 0, 0, 0);
-    CHECK(!normalise(&z));  // zero quaternion
+    CHECK(!valid_pose(z));  // zero quaternion
     Pose n = pose(NAN, 0, 0);
-    CHECK(!normalise(&n));
+    CHECK(!valid_pose(n));
     Pose s = pose(0, 0, 0, 0, 0, 0, 1, INFINITY);
-    CHECK(!normalise(&s));
-    Pose u = pose(0, 0, 0, 0, 0, 0, 2);  // unnormalised: made unit
-    CHECK(normalise(&u) && near(u.rot[3], 1));
-    (void)lo;
+    CHECK(!valid_pose(s));
+    Pose u = pose(0, 0, 0, 0, 0, 0, 2);  // a non-unit rotation is allowed
+    CHECK(valid_pose(u) && world_box(lo, hi, u, &b) && b.max[0] == 1);
 }
 
 static void test_boundary_touch() {
@@ -242,6 +242,33 @@ static void test_quarter_turn_contact() {
     CHECK(decide(measure(&wall, 1).model, low, high).match_model);
 }
 
+static void test_rotated_closed_faces() {
+    // Unit direction (0,3,0,4)/5 gives x'=7x/25+24z/25 and z'=-24x/25+7z/25.
+    // Mirrored and nonuniform, with a contact point exactly on the transformed corner.
+    Part wall = part_box(pose(100, 4, 100, 0, 3, 0, 4, -5, 2, 0.5f), 0, 0, 0, 5, 1, 0);
+    auto g = measure(&wall, 1);
+    const double touch[3] = {93, 6, 124};
+    CHECK(g.model.known && g.model.box.min[0] == 93 && g.model.box.max[2] == 124);
+    CHECK(decide(g.model, touch, touch).match_model);
+    // Under an exact quarter turn, even an enormous X scale cannot affect world X.
+    wall = part_box(pose(0, 0, 0, 0, 1, 0, 1, -1e20f, 3, 0.5f), 1, 0, 2, 2, 1, 4);
+    g = measure(&wall, 1);
+    CHECK(g.model.known && g.model.box.min[0] == 1 && g.model.box.max[0] == 2);
+    const float huge = std::numeric_limits<float>::max();
+    wall = part_box(pose(0, 0, 0, 0, huge, 0, huge, -huge, 2, huge), -huge, 0, -huge, huge, 1, huge);
+    g = measure(&wall, 1);
+    const double product = static_cast<double>(huge) * huge;
+    CHECK(g.model.known && g.model.box.max[0] == product && g.model.box.min[2] == -product);
+    for (float invalid : {NAN, INFINITY, -INFINITY}) {
+        wall.pose.scale[1] = invalid;
+        CHECK(!measure(&wall, 1).model.known);
+        wall.pose.scale[1] = 2;
+        wall.pose.rot[1] = invalid;
+        CHECK(!measure(&wall, 1).model.known);
+        wall.pose.rot[1] = huge;
+    }
+}
+
 static void test_giant_anchor_outside() {
     // a prop whose origin is far outside the selection but whose model reaches into it: a match (never by origin)
     Part giant = part_box(pose(-300, 0, -300), -400, -10, -400, 400, 50, 400);
@@ -250,8 +277,8 @@ static void test_giant_anchor_outside() {
     CHECK(g.model.known && g.model.any);
     const Decision d = decide(g.model, q0, q1);
     CHECK(d.match_model);
-    // and a small prop whose origin is inside a box its model does not reach (impossible) vs a near miss
-    Part small = part_box(pose(70, 0, 70), -1, 0, -1, 1, 1, 1);
+    // Conversely an anchor inside the selection need not put an offset model inside it.
+    Part small = part_box(pose(55, 2, 55), 6, 0, -1, 7, 1, 1);
     const Geometry s = measure(&small, 1);
     CHECK(!decide(s.model, q0, q1).match_model);
 }
@@ -276,6 +303,7 @@ int main() {
     test_absent_unknown_hidden();
     test_decide();
     test_quarter_turn_contact();
+    test_rotated_closed_faces();
     test_giant_anchor_outside();
     test_dedup();
     std::printf("prop_bounds_test: %d checks, %d failures\n", g_checks, g_failed);

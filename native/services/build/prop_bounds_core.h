@@ -31,34 +31,31 @@ struct Pose {
 
 inline bool finite3(const double* v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); }
 
-// A usable pose: finite position and scale, a quaternion of nonzero finite length (normalised here). Nonuniform and
-// negative scales are kept (a mirrored part still has eight corners).
-inline bool normalise(Pose* p) {
-    if (!finite3(p->pos)) return false;
-    for (float s : p->scale)
+// Validate the original pose. Rounding a normalised quaternion back to float can move a touching face.
+inline bool valid_pose(const Pose& p) {
+    if (!finite3(p.pos)) return false;
+    for (float s : p.scale)
         if (!std::isfinite(s)) return false;
-    double q[4] = {p->rot[0], p->rot[1], p->rot[2], p->rot[3]};
-    const double len = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    if (!std::isfinite(len) || !(len > 1e-6)) return false;
-    for (int i = 0; i < 4; ++i) p->rot[i] = static_cast<float>(q[i] / len);
-    return true;
+    double norm2 = 0;
+    for (float q : p.rot) {
+        if (!std::isfinite(q)) return false;
+        norm2 += static_cast<double>(q) * q;
+    }
+    return norm2 > 1e-12;  // retain the minimum usable length of 1e-6
 }
 
-// v rotated by the unit quaternion q (x y z w).
-inline void rotate(const float q[4], const double v[3], double out[3]) {
-    const double x = q[0], y = q[1], z = q[2], w = q[3];
-    // Account for float rounding after normalisation. A quarter turn must preserve exact face contact.
-    const double norm2 = x * x + y * y + z * z + w * w;
-    const double tx = 2 * (y * v[2] - z * v[1]);
-    const double ty = 2 * (z * v[0] - x * v[2]);
-    const double tz = 2 * (x * v[1] - y * v[0]);
-    out[0] = v[0] + (w * tx + (y * tz - z * ty)) / norm2;
-    out[1] = v[1] + (w * ty + (z * tx - x * tz)) / norm2;
-    out[2] = v[2] + (w * tz + (x * ty - y * tx)) / norm2;
-}
-
-// The world box enclosing the local box [lmin, lmax] under `pose` (normalised). False for an inverted or non-finite box.
+// Build the rotation in double from the original float lanes. Form each coefficient before applying scale:
+// for a quarter turn the zero coefficient stays exactly zero even on very long, thin, mirrored models.
 inline bool world_box(const float lmin[3], const float lmax[3], const Pose& pose, Box* out) {
+    if (!valid_pose(pose)) return false;
+    const double x = pose.rot[0], y = pose.rot[1], z = pose.rot[2], w = pose.rot[3];
+    const double xx = x * x, yy = y * y, zz = z * z, ww = w * w;
+    const double norm2 = xx + yy + zz + ww;
+    const double rotation[3][3] = {
+        {(ww + xx) - (yy + zz), 2 * (x * y - w * z), 2 * (x * z + w * y)},
+        {2 * (x * y + w * z), (ww + yy) - (xx + zz), 2 * (y * z - w * x)},
+        {2 * (x * z - w * y), 2 * (y * z + w * x), (ww + zz) - (xx + yy)},
+    };
     for (int a = 0; a < 3; ++a)
         if (!std::isfinite(lmin[a]) || !std::isfinite(lmax[a]) || lmin[a] > lmax[a]) return false;
     Box b{{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
@@ -66,10 +63,9 @@ inline bool world_box(const float lmin[3], const float lmax[3], const Pose& pose
         const double local[3] = {static_cast<double>((c & 1) ? lmax[0] : lmin[0]) * pose.scale[0],
                                  static_cast<double>((c & 2) ? lmax[1] : lmin[1]) * pose.scale[1],
                                  static_cast<double>((c & 4) ? lmax[2] : lmin[2]) * pose.scale[2]};
-        double w[3];
-        rotate(pose.rot, local, w);
         for (int a = 0; a < 3; ++a) {
-            const double v = pose.pos[a] + w[a];
+            const auto& r = rotation[a];
+            const double v = pose.pos[a] + (r[0] * local[0] + r[1] * local[1] + r[2] * local[2]) / norm2;
             b.min[a] = std::min(b.min[a], v);
             b.max[a] = std::max(b.max[a], v);
         }
@@ -110,7 +106,7 @@ enum class PartModel : uint8_t {
 enum class Hidden : uint8_t { No, Yes, Unknown };
 
 struct Part {
-    bool placed = false;  // the part's CurrentTransform was read (pose is valid after normalise)
+    bool placed = false;  // the part's CurrentTransform was read (world_box validates the pose)
     Pose pose{};
     PartModel model = PartModel::Unknown;
     uint32_t model_reason = 0;  // the caller's reason code when model == Unknown (first one wins)
@@ -165,14 +161,13 @@ inline Geometry measure(const Part* parts, size_t count) {
             break;
         case PartModel::Bounds: {
             if (p.geometry_known && !p.geometry) break;
-            Pose pose = p.pose;
             Box b{};
             if (!p.placed) {
                 model_known = false;
                 invisible_known = false;
                 if (!reason) reason = kReasonUnplaced;
                 break;
-            } else if (!normalise(&pose) || !world_box(p.lmin, p.lmax, pose, &b)) {
+            } else if (!world_box(p.lmin, p.lmax, p.pose, &b)) {
                 model_known = false;
                 invisible_known = false;
                 if (!reason) reason = kReasonBadBox;
