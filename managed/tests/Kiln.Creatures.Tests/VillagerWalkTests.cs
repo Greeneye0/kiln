@@ -1241,4 +1241,67 @@ public sealed class VillagerWalkTests
         Assert.IsType<InvalidOperationException>(release);
         Assert.Null(kiln.Run(() => VillagerCombat.Get(v)));
     }
+
+    [Fact]
+    public void Retiring_a_fighting_walk_off_the_server_thread_defers_both_drivers()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        var owner = TestMod("retiring-fighter");
+        using var walk = kiln.Run(() =>
+        {
+            var outer = ModContext.CurrentMod;
+            try
+            {
+                ModContext.CurrentMod = owner;
+                Assert.True(VillagerCombat.Fight(v, new VillagerFightOrder.Hold(Home)).Ok);
+                return v.WalkTo(Post);
+            }
+            finally { ModContext.CurrentMod = outer; }
+        });
+        kiln.Step(10);
+        var before = kiln.VillagerCombat.Calls.Count;
+        Assert.False(Game.IsTickThread);
+        owner.Retire();
+        Assert.Equal(before, kiln.VillagerCombat.Calls.Count);
+        Assert.False(walk.Completion.IsCompleted);
+        kiln.Step();
+        Assert.Equal(VillagerWalkState.Canceled, walk.State);
+        Assert.Null(kiln.Run(() => VillagerCombat.Get(v)));
+        Assert.Single(kiln.VillagerCombat.Calls, call => call.Contains("release walk"));
+    }
+
+    [Fact]
+    public void Worker_order_cleanup_also_waits_for_the_server_driver()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Boot();
+        var mod = TestMod("retiring-worker");
+        var game = new FakeVillagerWorld();
+        var ben = game.Add(42, Home);
+        var target = new EntityId(5);
+        game.Others[target] = Post;
+        var follows = new VillagerFollows(game);
+        var h = new VillagerHolds
+        {
+            HooksWorldStop = true, CurrentMod = () => mod, Available = () => true,
+            NativeFlags = () => VillagerHolds.KeepHome | VillagerHolds.NoRoam,
+            NativeHoldWith = (_, _) => true, NativeRelease = _ => { },
+            PositionOf = _ => Home, HomeOf = _ => Home, LeashOf = _ => 51,
+            TeleportsOf = _ => 0, StateOf = _ => VillagerState.Idle, SendGoTo = (_, _) => { },
+        };
+        kiln.Run(() =>
+        {
+            follows.Follow(ben, target, 4, 40, mod);
+            h.Start(Ann, Post, Timeout.InfiniteTimeSpan);
+        });
+        mod.Retire();
+        game.Unload(mod);
+        Assert.Equal(1, follows.Count);
+        Assert.Equal(1, h.Count);
+        kiln.Step();
+        Assert.Equal(0, follows.Count);
+        Assert.Equal(0, h.Count);
+    }
 }

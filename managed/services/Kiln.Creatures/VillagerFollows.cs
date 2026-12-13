@@ -274,11 +274,23 @@ internal sealed class VillagerFollows
     // The owner's unload ends its follows and stays, whichever of Follow and Stay it called first.
     private void Watch(object? owner)
     {
-        if (owner != null && _owners.Add(owner)) _game.WhenRetired(owner, () =>
+        if (owner == null || !_owners.Add(owner)) return;
+        _game.WhenRetired(owner, () =>
+        {
+            if (owner is ModContext { Alive: false }) Villagers.Walks.RetireOrder(Cleanup);
+            else Cleanup(true);
+        });
+
+        void Cleanup(bool server)
         {
             _owners.Remove(owner);
-            Retire(owner);
-        });
+            if (server) { Retire(owner); return; }
+            foreach (var f in _all.Values.Where(f => ReferenceEquals(f.Owner, owner)).ToList())
+            {
+                _all.Remove(f.V.Entity);
+                _dropAll |= f.Widened;
+            }
+        }
     }
 
     // An entry of an older server world: its entity id names another entity now, so nothing is sent for it; a layer

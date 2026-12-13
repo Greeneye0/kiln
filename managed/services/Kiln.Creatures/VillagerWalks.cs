@@ -294,6 +294,8 @@ internal sealed class VillagerWalks
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
     private int _stopHooked;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action<bool>> _retiringOrders = new();
+    private int _retirementHooked;
 
     internal int Count => _walks.Count;
 
@@ -446,6 +448,7 @@ internal sealed class VillagerWalks
     internal void Pump()
     {
         if (!OnTickThread() || !ServerThread()) return;
+        DrainRetirements(true);
         if (_walks.Count == 0) return;
         var session = Session();
         var now = Clock();
@@ -790,6 +793,36 @@ internal sealed class VillagerWalks
             foreach (var w in _walks.Values.Where(w => ReferenceEquals(w.Mod, mod)).ToList())
                 End(w, VillagerWalkState.Canceled, "the mod unloaded");
         });
+    }
+
+    // A walk reads the live order dictionaries. Their owners can retire off-thread too.
+    // The service tick still runs after a host loses the server, even without another creature step.
+    internal void RetireOrder(Action<bool> cleanup)
+    {
+        if (OnTickThread())
+        {
+            cleanup(ServerThread());
+            return;
+        }
+        _retiringOrders.Enqueue(cleanup);
+        if (Interlocked.Exchange(ref _retirementHooked, 1) == 0)
+            ServiceTick.Add("villager order retirement", (in TickInfo _) =>
+            {
+                if (Lifecycle.Phase == ServerPhase.Idle) DrainRetirements(false);
+                else if (ServerThread()) DrainRetirements(true);
+            });
+    }
+
+    private void DrainRetirements(bool server)
+    {
+        while (_retiringOrders.TryDequeue(out var cleanup))
+        {
+            try { cleanup(server); }
+            catch (Exception ex) when (VillagerFights.Refusal(ex))
+            {
+                Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: villager order retirement: " + ex.Message);
+            }
+        }
     }
 
     private void HookWorldStop()

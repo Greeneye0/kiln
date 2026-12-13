@@ -501,12 +501,23 @@ internal sealed class VillagerFights
 
     private void Watch(ModContext? mod)
     {
-        if (mod != null && _hooked.Add(mod))
-            _game.WhenRetired(mod, () =>
+        if (mod == null || !_hooked.Add(mod)) return;
+        _game.WhenRetired(mod, () =>
+        {
+            if (mod.Alive) Cleanup(true);  // a driver ending its reservation before the mod retires
+            else Villagers.Walks.RetireOrder(Cleanup);
+        });
+
+        void Cleanup(bool server)
+        {
+            _hooked.Remove(mod);
+            foreach (var f in _all.Values.Where(x => ReferenceEquals(x.Mod, mod)).ToList())
             {
-                _hooked.Remove(mod);
-                foreach (var f in _all.Values.Where(x => ReferenceEquals(x.Mod, mod)).ToList()) End(f, VillagerCombatChange.ModUnloaded);
-            });
+                if (!_all.TryGetValue(f.V.Entity, out var current) || !ReferenceEquals(f, current)) continue;
+                if (server && f.Session == _game.Session) End(f, VillagerCombatChange.ModUnloaded);
+                else _all.Remove(f.V.Entity);
+            }
+        }
     }
 
     // ---- downed ----

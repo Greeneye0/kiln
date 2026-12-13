@@ -392,7 +392,11 @@ internal sealed class VillagerHolds
         };
         Retain(v.Entity, v.NpcId, ForSpot, keepHome);
         _held[v.Entity].Spot = spot;
-        if (mod != null && _hooked.Add(mod)) mod.Retiring += () => Retire(mod);
+        if (mod != null && _hooked.Add(mod)) mod.Retiring += () =>
+        {
+            if (HooksWorldStop) Villagers.Walks.RetireOrder(server => Retire(mod, server));
+            else Retire(mod, true);
+        };
         Reach(spot);
         if (spot.Moving is null && !spot.ReturnDue &&
             !(spot.Landing is { } landing && at is { } current && On(current, landing)))
@@ -518,11 +522,15 @@ internal sealed class VillagerHolds
         if (widened) NarrowAll();
     }
 
-    private void Retire(ModContext mod)
+    private void Retire(ModContext mod, bool server)
     {
         _hooked.Remove(mod);
         foreach (var (e, h) in _held.ToList())
-            if (h.Spot?.Mod == mod) Drop(e, ForSpot);
+        {
+            if (h.Spot?.Mod != mod) continue;
+            if (server) Drop(e, ForSpot);
+            else Forget(e, h);
+        }
     }
 
     /// <summary>A Follow's villager wants a GoTo at once: asleep or on its way to bed (every look), or at the Follow's first
