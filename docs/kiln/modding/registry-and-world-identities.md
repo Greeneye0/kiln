@@ -33,16 +33,20 @@ public sealed class TkGameTextMod : Mod
   match, the original game translation remains. Omit a slot to keep the original name or description.
   `RegistryTexts.DisplayName` labels the supplied edit even when no game language table is loaded.
 - **Conflicts.** The last writer for a slot and language wins. The registry report lists contributors under
-  `gameTexts`. Later edits require a restart. Remove the declaration and restart to withdraw it. Kiln restores
-  the original slot on client world teardown and applies the current plan on the next world.
+  `gameTexts`. Remove the declaration and restart to withdraw an accepted GameStart edit. Unloading the
+  mod during play leaves that edit in the startup plan.
+- **World changes.** The client applies the plan on its own step. When the world stops, Kiln restores only
+  tags it still owns. If it cannot safely restore a tag, that tag falls back to the original game text.
+  Editing an item that still carries such a tag requires a restart.
 - **Multiplayer.** Install the translation on each client. Peers with the same shared mods and registry boot
   comparison check shared text values on join. Personal translations stay on that client. A dedicated
   server displays no text and a vanilla player keeps the game's translation.
-- **Availability.** Check `registry.items.game_texts` for client presentation. It requires a verified build,
-  working text hooks and the client world lifecycle. Kiln checks the name and description separately. Request
-  both and a failure in either one leaves the item unchanged. A single English or wildcard value also works
+- **Availability.** Check `registry.items.game_texts` for client presentation. Kiln needs a verified build,
+  matching item layout, working text hooks and the client world lifecycle. It checks the name and description
+  separately. If you request both and either fails, Kiln keeps the original texts. A single English or wildcard value works
   when the game language selector is unavailable. Stock perks and buffs currently return `service-older` for
   `registry.perks.game_texts` and `registry.buffs.game_texts`. The registry report names edits refused at startup.
+  For a later refusal, such as an item number now belonging to a different object, see the client log.
 
 ## Fields no game code reads: `not-applicable`
 

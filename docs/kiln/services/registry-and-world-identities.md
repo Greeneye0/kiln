@@ -13,24 +13,29 @@ one (`compose.h` `Result::game_texts`; a later mod's same slot and language is a
 `plan_cache.cpp` `gameTexts`, compose version 3). At each start's live handoff (`stage_service.cpp` `hand_game_texts`) the
 set goes to kiln.content (`newcontent.cpp` "game entries' own texts"):
 
-- Client Pre or a handoff on that live client world thread verifies the world, session, numeric item ID and object GUID. A worker or menu
-  handoff only queues the plan. The client retains the item identity, original 16 bytes and replacement for each slot.
-  Clones inherit the original tag. The hosted server can flush or reset its store independently.
-- Kiln derives candidates from the item GUID, slot and attempt number. The client skips tags held by other items,
-  definitions and prompts, and tags the game already resolves. It waits for a definitive answer before writing
-  either slot. A failed write rolls back the other slot on the same item.
-- `LocaRecord` and `LocaLookup` share a private lookup containing each slot's localized texts and original tag.
-  If neither `en` nor `*` is available, an untranslated language uses that original tag. Withdrawal releases the
-  lookup. A view already returned to the game stays valid for the process lifetime. Reapplying the same texts
-  to the same tag reuses that backing.
-- On replacement or client STOPPING, including a failed join, resolve the item again and restore the original bytes
-  only if the identity and replacement still match. Release the lookup after restoration. A failed write retains the
-  lookup for retry. A stale stop for an earlier session cannot undo the next host's plan.
+- The handoff queues a plan, even on a live client thread. Only client Pre applies the plan. The world,
+  session, live registry, item number, object GUID and slot must agree. A clone inherits the original tag.
+- Kiln derives candidates from the item GUID, slot and attempt number. Before writing, the client checks all
+  requested slots and excludes tags held by items, definitions, prompts or the game. It scans resident tags
+  again after the last lookup callback. If a lookup is inconclusive or changes a claim, the client can retry
+  on a later step. A failed write rolls back the other slot on that item.
+- Kiln publishes the private lookup and stores undo information in the client world before writing each tag.
+  `LocaRecord` and `LocaLookup` share that lookup. Missing translations fall back to the original tag after
+  English and `*`. The game may keep a returned view for the process lifetime. Reapplying identical texts to
+  the same tag reuses its backing.
+- Each Pre rechecks active bindings. A lost identity or a changed slot retires both edits for the item.
+  On replacement or matching client STOPPING, including a failed join, Kiln restores only bytes it still
+  owns and releases the lookup after restoration. It retries a failed restore only in the same client session.
+  On loss of the registry or final stop it discards every write address. An unresolved tag can then resolve
+  only to the original game text and stays reserved until restart. A new edit over that tag is refused.
+- Revoking an owner before the stage takes its queue drops pending edits. Withdrawing an accepted GameStart
+  declaration requires restart. An internal plan replacement takes effect on the next client Pre.
 
 **Sides.** Only the client world thread writes or restores tags. A hosted server can read the same resident
 records. Switching the active content store to that server leaves client undo records intact. A dedicated server
 checks the build and resolved item identity for the join comparison and leaves the game's tags alone.
-Stock perks and buffs remain unavailable (`service-older`). The registry report names each refused mod.
+Stock perks and buffs remain unavailable (`service-older`). The registry report names mods refused at startup.
+Later client refusals appear in the log and expire with that client session or a replacement plan.
 
 **Joining.** Each client composes the installed GameStart texts locally. The existing registry boot handshake
 compares version 1 text rows by stable item ID, slot and language for shared mods when both peers send registry
@@ -39,7 +44,9 @@ is a boot mismatch. No game address or localization tag crosses the connection. 
 handshake skips this comparison. Server-only packs do not distribute translations to joining clients.
 
 **Capabilities.** `registry.items.game_texts` requires a verified, write-qualified item mapping for this build,
-the reflected item identity and at least one usable text slot, client step and stop callbacks, and both text hooks.
+including a match between the recorded and running item layouts. It also needs the usual content layouts,
+verified item identity fields, at least one usable text slot, client step and stop callbacks, and both text hooks.
+The capability describes process support. A particular item still has to pass the client checks.
 A read-only carry cannot authorize tag writes. The dedicated server reports `wrong-side`. Kiln checks each requested
 slot before accepting an edit, including on a cached plan. Language-specific choices require the game language
 selector. A lone `en` or `*` value works without it.
@@ -55,7 +62,8 @@ inventory, item search index and display on a joining client still need observat
 `<registry>.<field>` rows with the game executables (sha256) that have no reader of them, and the evidence. A row counts only
 when the record of the running exe is verified, its exe is listed, and the field is unproven in both the common map and the
 record (`RegMap::not_read_here`). `stage.cpp` then reports the field `not-applicable`; a registry rolls up to it only when
-every field on that side is. Edits stay refused.
+every field on that side is. Edits stay refused. The core bundle installs the evidence on both sides,
+and direct server deployment copies the same file. Without matching local evidence the ordinary refusal applies.
 
 Listed: `items.fuel.burnTime` (server 26430253, client 26430625, server 27235125) and the five `movement.slide.*` fields
 (26430253, 26430625). Rechecked statically for build 1321983 with `tools/registrygen/notread_scan.py`: the server's
