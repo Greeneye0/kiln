@@ -171,7 +171,7 @@ std::string ui_draws(uint32_t id) {
 
 KilnGameFuncDestroyFn loca_before_destroy = nullptr;
 KilnGameFuncDestroyFn loca_after_destroy = nullptr;
-bool refuse_record_after = false;
+bool refuse_lookup_after = false, refuse_record_after = false;
 KilnGameFuncFn record_after_fn = nullptr;
 void* record_after_user = nullptr;
 KilnGameFuncDestroyFn record_after_destroy = nullptr;
@@ -193,6 +193,7 @@ KilnResult KILN_CALL gf_subscribe(KilnOwner, const KilnGameFuncSubDesc* desc, Ki
         return KILN_OK;
     }
     if (desc && desc->func_id == kiln::gate::functions::content::locaLookup::kStableId && desc->phase == KILN_GF_PHASE_AFTER) {
+        if (refuse_lookup_after) return KILN_ERR_UNAVAILABLE;
         loca_after_fn = fn;
         loca_after_user = user;
         loca_after_destroy = desc->destroy_user;
@@ -316,6 +317,7 @@ KilnApi api = [] {
     a.service = &service;
     a.side = &side;
     a.world = &world;
+    a.session = [](KilnSessionInfo*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     a.on_world_thread = &on_world_thread;
     return a;
 }();
@@ -416,6 +418,15 @@ void drops_apply_rules(const Entry&) {}
 void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&,
              KitbashOut*, uintptr_t) {}
 void set_kitbash_mod(const std::string*) {}
+// The world callback also links registry startup. These cases never populate the registries.
+void set_kitbash_item(const uint8_t*) {}
+size_t placeholder_clear_programs(KitbashOut*) { return 0; }
+bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return false; }
+bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
+    return false;
+}
+void Registry::add(Entry) {}
+const Entry* Registry::get(uint32_t) const { return nullptr; }
 uint32_t map_count(uintptr_t) { return static_cast<uint32_t>(fake::item_ids.size()); }
 bool map_read(uintptr_t, std::vector<uint32_t>* keys, std::vector<uint64_t>* vals) {
     keys->clear();
@@ -551,14 +562,48 @@ void case_texts() {
     fake::loading = false;
 }
 
-void case_offer_hook_failure() {
-    fake::refuse_record_after = true;
+void check_offer_hook_failure() {
     client_boot();
     fake::set_language(1);
+    host_thread_id = fake::ui_thread;
     kc::set_text(0x1234, "A definition");
     check(fake::ui_draws(0x1234) == "A definition" && kc::g_text_on, "a refused offer hook leaves normal texts available");
-    check(!fake::loca_after_fn && kc::nc_offer_texts_api({"[]", 2}) == KILN_ERR_UNAVAILABLE,
+    std::string out;
+    check(text(fake::kManaCost, &out) == KILN_OK && out == "Mana Cost", "normal game lookup still works");
+    check(!fake::loca_after_fn && !fake::record_after_fn && kc::nc_offer_texts_api({"[]", 2}) == KILN_ERR_UNAVAILABLE,
           "a partial offer hook pair cannot accept snapshots");
+}
+
+void case_offer_world_stop() {
+    client_boot();
+    fake::set_language(1);
+    const std::string label = "Trade";
+    const auto tag = kc::offer_text_id(label);
+    const auto rows = nlohmann::json::array({{{"id", tag}, {"text", label}}}).dump();
+    kc::set_text(0x1234, "A definition");
+    kc::reset_ws(KILN_WORLD_CLIENT, fake::kClientWorld, 1);
+    check(kc::nc_offer_texts_api({rows.data(), rows.size()}) == KILN_OK, "installed prompt in a joined world");
+    const auto* held = kc::offer_text_for(tag);
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_PREDICTION, 1, 0x8000};
+    kc::on_world(&stop, nullptr);
+    check(fake::ui_draws(tag) == label, "prediction teardown preserves the client prompt");
+    // nc_boot registers on_world before content.cpp registers the callback that runs world_reset.
+    stop.kind = KILN_WORLD_CLIENT;
+    stop.world = fake::kClientWorld;
+    kc::on_world(&stop, nullptr);
+    kc::nc_world_stopping(stop.world);
+    check(!kc::offer_text_for(tag) && fake::ui_draws(tag).empty(), "world stop removes the old prompt");
+    check(held && std::string(held->p, held->n) == label && fake::ui_draws(0x1234) == "A definition",
+          "world stop keeps returned views and ordinary definitions");
+    check(kc::nc_offer_texts_api({rows.data(), rows.size()}) == KILN_OK, "host can reuse the same prompt");
+    stop.kind = KILN_WORLD_SERVER;
+    stop.world = 0x9000;
+    kc::on_world(&stop, nullptr);
+    check(!kc::offer_text_for(tag), "a hosted server stopping before its registries are ready also expires the prompt");
+    check(kc::nc_offer_texts_api({rows.data(), rows.size()}) == KILN_OK, "a new host can publish");
+    const KilnWorldEvent replacement{sizeof replacement, KILN_WORLD_STARTED, KILN_WORLD_SERVER, 3, 0xa000};
+    kc::on_world(&replacement, nullptr);
+    check(!kc::offer_text_for(tag), "a replacement world cannot inherit a prompt when the destroy event was missed");
 }
 
 void case_offer_texts() {
@@ -959,7 +1004,9 @@ int main() {
         {"pending, then available", &case_pending_then_available},
         {"texts on the main thread", &case_texts},
         {"the client world's thread", &case_client_world_thread},
-        {"partial offer hook failure", &case_offer_hook_failure},
+        {"partial offer lookup failure", [] { fake::refuse_lookup_after = true; check_offer_hook_failure(); }},
+        {"partial offer record failure", [] { fake::refuse_record_after = true; check_offer_hook_failure(); }},
+        {"offer world stop", &case_offer_world_stop},
         {"custom offer text snapshots", &case_offer_texts},
         {"copied out", &case_copy_out},
         {"text_language on a dedicated server", &case_language_server},

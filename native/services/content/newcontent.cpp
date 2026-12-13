@@ -4678,6 +4678,11 @@ void world_started(const KilnWorldEvent& ev) {
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (!ev || ev->kind >= KILN_WORLD_KINDS) return;
+    // This callback can reset g_ws before content.cpp calls nc_world_stopping. Offers belong to
+    // the session even when the registries never loaded. A new world may also arrive without a stop.
+    if ((ev->kind == KILN_WORLD_CLIENT || ev->kind == KILN_WORLD_SERVER) &&
+        (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING))
+        g_offer_texts.store({}, std::memory_order_release);
     if (ev->event == KILN_WORLD_STARTED) {
         world_started(*ev);
         return;
