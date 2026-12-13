@@ -506,6 +506,21 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Null(hs.Snapshot([]).Server);
     }
 
+    [Fact]
+    public void ADeclarationDoesNotMoveToADifferentPlayerOnTheSameConnection()
+    {
+        var hs = new GrappleHandshake();
+        var peer = Peer(6, P1.Value);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        Assert.True(hs.FromClient(peer, request));
+        Assert.Single(hs.Snapshot([peer]).ByPlayer);
+        peer.Player = P2;
+        Assert.Empty(hs.Snapshot([peer]).ByPlayer);
+        Assert.False(hs.FromClient(peer, request));
+        Assert.True(hs.FromClient(peer, request with { Seq = 2 }));
+        Assert.True(hs.Snapshot([peer]).ByPlayer.ContainsKey(P2.Value));
+    }
+
     // ---- the handshake ----
 
     [Fact]
@@ -521,8 +536,8 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
             switch (order)
             {
                 case "hello-then-id":
-                    Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, regs)));
                     peer.Player = EntityId.None;
+                    Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, regs)));
                     Assert.Empty(hs.Snapshot([peer]).ByPlayer);          // no player id yet
                     peer.Player = P1;
                     snap = hs.Snapshot([peer]);
@@ -692,6 +707,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Same(GrapplePeers.Empty, _world.Peers.ForWorld(ClientState.Hosting, 2, 2));
         hs.Worlds(2, 2);
         Assert.Empty(hs.Snapshot([peer]).ByPlayer);
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [Reg("a/x")])));
         peer.State = NetPeerState.Closed;
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
     }

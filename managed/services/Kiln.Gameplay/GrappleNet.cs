@@ -74,7 +74,21 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
 
     internal const int RenewMs = 10000;
     private long Now => clock?.Invoke() ?? Environment.TickCount64;
-    private readonly Dictionary<NetPeer, (GrappleHello Hello, long Until)> _byPeer = new();
+    private sealed class ClientDeclaration(GrappleHello hello, EntityId player, long until)
+    {
+        public readonly GrappleHello Hello = hello;
+        public long Until = until;
+        private EntityId _player = player;
+
+        public bool Current(NetPeer peer, long now)
+        {
+            // A declaration may arrive before spawn. Once assigned it belongs to that player only.
+            if (_player.IsNone && peer.Player.IsPlayer) _player = peer.Player;
+            if (!GrapplePeers.Live(peer) || _player != peer.Player) Until = 0;
+            return Until > now;
+        }
+    }
+    private readonly Dictionary<NetPeer, ClientDeclaration> _byPeer = new();
     private NetPeer? _link;
     private GrappleHello? _request, _server;
     private long _serverSession, _serverSeq, _requestUntil, _serverUntil;
@@ -83,7 +97,8 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
 
     public void Worlds(uint authority, uint prediction)
     {
-        if (_serverWorld != authority) _byPeer.Clear();
+        if (_serverWorld != authority)
+            foreach (var declaration in _byPeer.Values) declaration.Until = 0;  // retain the sequence on a surviving connection
         if (_clientWorld != prediction) ForgetServer();
         (_serverWorld, _clientWorld) = (authority, prediction);
     }
@@ -121,12 +136,12 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
         if (peer.IsServer || !GrapplePeers.Live(peer) || hello is null || !Valid(hello)) return false;
         if (_byPeer.TryGetValue(peer, out var had) && (had.Hello.Session != hello.Session || hello.Seq <= had.Hello.Seq)) return false;
         // Keep the sequence watermark on expiry. A delayed duplicate cannot revive an old match.
-        _byPeer[peer] = (hello, Now + 3 * RenewMs);
+        _byPeer[peer] = new ClientDeclaration(hello, peer.Player, Now + 3 * RenewMs);
         return true;
     }
 
     public GrappleHello? Reply(NetPeer peer, GrappleHello declaration) =>
-        _byPeer.TryGetValue(peer, out var request) && request.Until > Now && GrapplePeers.Live(peer)
+        _byPeer.TryGetValue(peer, out var request) && request.Current(peer, Now)
             ? declaration with { AckSession = request.Hello.Session, AckSeq = request.Hello.Seq } : null;
 
     public bool FromServer(NetPeer link, GrappleHello? hello)
@@ -144,7 +159,7 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
 
     public GrapplePeers Snapshot(IReadOnlyList<NetPeer> peers)
     {
-        foreach (var gone in _byPeer.Keys.Where(p => !peers.Contains(p) || !GrapplePeers.Live(p)).ToArray())
+        foreach (var gone in _byPeer.Keys.Where(p => !peers.Contains(p) || p.State == NetPeerState.Closed).ToArray())
             _byPeer.Remove(gone);
         var byPlayer = new Dictionary<uint, GrappleReg[]>();
         var sources = new Dictionary<uint, (NetPeer, long)>();
@@ -154,11 +169,11 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
             if (peer.IsServer || peer.State is not (NetPeerState.Ready or NetPeerState.Vanilla)) continue;
             connected++;
             var player = peer.Player;
+            var declared = _byPeer.TryGetValue(peer, out var d) && d.Current(peer, Now);
             if (!player.IsPlayer) continue;
             // During reassignment, two connections claiming the same player are ambiguous.
-            var declared = _byPeer.TryGetValue(peer, out var d);
-            if (!sources.TryAdd(player.Value, (peer, d.Until))) byPlayer.Remove(player.Value);
-            else if (declared && d.Until > Now) byPlayer[player.Value] = d.Hello.Regs;
+            if (!sources.TryAdd(player.Value, (peer, d?.Until ?? 0))) byPlayer.Remove(player.Value);
+            else if (declared) byPlayer[player.Value] = d!.Hello.Regs;
         }
         return new GrapplePeers(byPlayer, connected, _server?.Regs, sources, _link, _serverWorld, _clientWorld,
             _request?.Regs, _serverUntil, clock);
