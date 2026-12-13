@@ -224,6 +224,53 @@ def run(exe, h):
           bytes.fromhex('48 ff 43 08') in img[scissor_push:scissor_index] and
           struct.unpack_from('<I', img, scissor_push + 0x12)[0] + 8 == val['map/canvas.scissor_count'],
           f'{build}: scissor push appends the rectangle before indexing its count minus one')
+    # r4: ClipPush appends to three slices {data, count, capacity, change function} kiln.map checks before calling it
+    # (ui_map_canvas.cpp slice_appendable): within capacity a store at data + count * size with no test, past it the
+    # change function, and without one the fatal error (clips, indices), whose routine never returns, or the default
+    # scissor (rectangles). The common update after ClipPop reads the clip on top from the clips' current storage.
+    def slice_ops(reg, base, scale):
+        # mov rdx, [reg + count]; ... cmp rdx, capacity; jbe; mov rax, [reg + change]; test rax, rax; je
+        return (bytes([0x48, 0x8b, 0x53 if reg == 'rbx' else 0x56, base + 8]),
+                bytes([0x48, 0x8b, 0x43 if reg == 'rbx' else 0x46, base + 0x18, 0x48, 0x85, 0xc0, 0x74]))
+    def fatal_never_returns(stub):
+        # lea r9, [rsp + n]; xor ecx, ecx; lea rdx, [message]; call log; mov rax, [p]; mov [rax], 42; call fatal
+        logger, last = call_target(img, stub + 14), call_target(img, stub + 32)
+        return (img[stub:stub + 2] == bytes.fromhex('4c 8d') and logger is not None and last is not None and
+                img[stub + 26:stub + 32] == bytes.fromhex('c7 00 2a 00 00 00') and
+                bytes.fromhex('eb fe') in img[last:last + 24] and b'\xc3' not in img[last:last + 24])
+    clip_count, clip_change = slice_ops('rbx', 0, 8)
+    clip_at = body.find(clip_count + bytes.fromhex('4c 8d 43 10 48 ff c2 48 89 54 24 70 49 3b 10 76'))
+    clip_fatal = push + clip_at + 0x1e + struct.unpack_from('<b', body, clip_at + 0x1d)[0] if clip_at >= 0 else 0
+    check(clip_at >= 0 and body[clip_at + 0x15:clip_at + 0x1d] == clip_change and
+          body[clip_at + 0x2d:clip_at + 0x44] == bytes.fromhex('48 8b 4b 08 48 8b 03 48 03 c9 0f 10 44 24 20 '
+                                                               '0f 11 04 c8 48 ff 43 08') and
+          fatal_never_returns(clip_fatal),
+          f'{build}: ClipPush appends its clip at data + count * 16 within capacity (+16), else grows through the '
+          f'change function (+24); without one it ends in the game\'s fatal error, which never returns')
+    rect_at = scissor_push + 0x19
+    check(img[rect_at:rect_at + 4] == bytes.fromhex('48 8b 53 08') and
+          img[rect_at + 7:rect_at + 16] == bytes.fromhex('48 ff c2 48 3b 53 10 76 18') and
+          img[rect_at + 16:rect_at + 24] == bytes.fromhex('48 8b 43 18 48 85 c0 74') and
+          img[rect_at + 0x28:rect_at + 0x3d] == bytes.fromhex('48 8b 4b 08 48 8b 03 48 03 c9 0f 10 07 0f 11 04 c8 '
+                                                              '48 ff 43 08') and
+          img[rect_at + 0x19 + img[rect_at + 0x18]:][:3] == bytes.fromhex('0f b7 1d'),
+          f'{build}: the scissor rectangles (+{val["map/canvas.scissor_count"] - 8:#x}) append within capacity, grow, '
+          'or fall back to the default scissor without a change function')
+    index_at = scissor_push + 0x7d
+    sd = scissor
+    check(img[index_at:index_at + 8] == bytes([0x48, 0x8b, 0x56, sd, 0x4c, 0x8d, 0x46, sd + 8]) and
+          img[index_at + 0x10:index_at + 0x13] == bytes.fromhex('49 3b 10') and
+          img[index_at + 0x15:index_at + 0x1d] == bytes([0x48, 0x8b, 0x46, sd + 0x10, 0x48, 0x85, 0xc0, 0x74]) and
+          img[index_at + 0x2e:index_at + 0x3e] == bytes([0x48, 0x8b, 0x4e, sd, 0x48, 0x8b, 0x46, sd - 8,
+                                                         0x66, 0x89, 0x1c, 0x48, 0x48, 0xff, 0x46, sd]) and
+          fatal_never_returns(index_at + 0x1e + img[index_at + 0x1d]),
+          f'{build}: the scissor indices (+{sd - 8:#x}) append within capacity (+{sd + 8:#x}), else grow through the '
+          f'change function (+{sd + 0x10:#x}); without one the game\'s fatal error never returns')
+    top = update + 0x60
+    check(img[top:top + 3] == bytes.fromhex('48 83 ba') and struct.unpack_from('<I', img, top + 3)[0] == depth and
+          bytes([0x48, 0x8b, 0x8a]) + struct.pack('<I', depth) + bytes([0x48, 0x8b, 0x82]) + struct.pack('<I', depth - 8) +
+          bytes.fromhex('48 03 c9 0f 10 54 c8 f0') in img[top:top + 0x40],
+          f'{build}: after ClipPop the common update reads the clip on top from the clips\' current storage')
     pushes, pops = h['calls_to'](image, push), h['calls_to'](image, pop)
     check(pushes and pops, f'{build}: the game calls ClipPush ({len(pushes)} sites) and ClipPop ({len(pops)}) itself')
     draw = rva['ui/MapCanvasDraw']

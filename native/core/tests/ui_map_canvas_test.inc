@@ -38,9 +38,13 @@ struct MapCtx {
 MapCtx g_mc;
 
 // The UI context UiScopeOpen stores at scope[0] (kind 4 + a draw list: a pass that records draws) and the nodes it finds.
+// ClipPush appends to three of the game's slices {data, count, capacity, change function} (r4-clip-sites.log): the
+// context's clips at clip_depth - 8, the draw list's scissor indices at + 0x50 and its scissor rectangles at
+// scissor_count - 8. The fake keeps all three and appends the way the game does (UiCtx::append).
+constexpr uintptr_t kChange = 0xc4a6e;  // a slice's change function (the fake grows the slice itself)
 struct UiCtx {
     std::vector<uint8_t> ctx = std::vector<uint8_t>(0x6d00);
-    uint64_t list[12] = {};
+    uint64_t list[14] = {};
     uintptr_t global = 0, owner[4] = {};
     uint16_t current[16] = {};
     uint16_t layers[2] = {};
@@ -53,10 +57,18 @@ struct UiCtx {
     uint8_t root[0x200] = {};
     float parent[4] = {0, 0, 1920, 1080};
     float child[4] = {};
+    float grown_clips[8][4] = {};
     uint16_t indices[2] = {};
+    uint16_t grown_indices[8] = {};
+    uintptr_t rect_data = 0;  // the scissor rectangles' slice: {rect_data, rectangles, rect_capacity, rect_change}
     uint64_t rectangles = 1;
+    uint64_t rect_capacity = 4096;
+    uintptr_t rect_change = 0;
+    std::vector<std::array<float, 4>> rect_store = std::vector<std::array<float, 4>>(4096);
+    std::vector<std::array<float, 4>> grown_rects = std::vector<std::array<float, 4>>(8192);
     bool no_rect = false, wrong_index = false, clipped_out = false;
     bool partial = false;
+    std::string fatal;  // what the game itself would have done wrong: a store into missing storage, a fatal error
     void initialize() {
         windows[0] = reinterpret_cast<uintptr_t>(window);
         window[10] = reinterpret_cast<uintptr_t>(root);
@@ -65,6 +77,8 @@ struct UiCtx {
         FakeGame::put(ctx.data(), 0x4698, uint64_t{1});
         FakeGame::put(ctx.data(), kDepth - 8, reinterpret_cast<uintptr_t>(parent));
         FakeGame::put(ctx.data(), kDepth, int64_t{1});
+        FakeGame::put(ctx.data(), kDepth + 8, uint64_t{2});  // parent and child: room for one push
+        FakeGame::put(ctx.data(), kDepth + 16, uintptr_t{0});  // a fixed slice (no change function)
         global = reinterpret_cast<uintptr_t>(owner);
         owner[3] = reinterpret_cast<uintptr_t>(ctx.data());
         current[0] = 0x42;
@@ -80,6 +94,47 @@ struct UiCtx {
         list[3] = reinterpret_cast<uintptr_t>(commands);
         list[10] = reinterpret_cast<uintptr_t>(indices);
         list[11] = 1;
+        list[12] = 2;  // the indices' capacity: room for one push
+        list[13] = 0;
+        rect_data = reinterpret_cast<uintptr_t>(rect_store.data());
+    }
+    // The game's append at 0x11f2a9b, 0x11f35a9 and 0x11f360d: past capacity it calls the change function (here: the
+    // slice moves into `grown`, which holds `room` elements) or, with none, either reports the game's fatal error
+    // ("Cannot increase slice capacity", 0x8a75f0 never returns) or falls back (`fallback`: the scissor rectangles).
+    // Within capacity it stores at data + count * size without a test: missing or unmapped storage faults.
+    enum class Append { stored, fallback, fatal };
+    Append append(uintptr_t header, size_t size, const void* value, void* grown, uint64_t room, bool fallback) {
+        struct Slice { uintptr_t data; uint64_t count, capacity; uintptr_t change; } sl{};
+        std::memcpy(&sl, reinterpret_cast<const void*>(header), sizeof sl);
+        if (sl.count + 1 > sl.capacity) {
+            if (!sl.change) {
+                if (fallback) return Append::fallback;
+                fatal = "a full slice without a change function";
+                return Append::fatal;
+            }
+            if (sl.count > sl.capacity || sl.count > room) {
+                fatal = "the change function copied elements past the slice's storage";
+                return Append::fatal;
+            }
+            if (sl.count) std::memcpy(grown, reinterpret_cast<const void*>(sl.data), sl.count * size);
+            sl.data = reinterpret_cast<uintptr_t>(grown), sl.capacity = room;
+        }
+        const uintptr_t at = sl.data + sl.count * size;
+        if (!sl.data || std::any_of(fake::unreadable.begin(), fake::unreadable.end(),
+                                    [&](uintptr_t p) { return p >= at && p - at < size; })) {
+            fatal = "a store into missing slice storage";
+            return Append::fatal;
+        }
+        std::memcpy(reinterpret_cast<void*>(at), value, size);
+        ++sl.count;
+        std::memcpy(reinterpret_cast<void*>(header), &sl, sizeof sl);
+        return Append::stored;
+    }
+    uintptr_t clips_header() { return reinterpret_cast<uintptr_t>(ctx.data()) + kDepth - 8; }
+    uintptr_t indices_header() { return reinterpret_cast<uintptr_t>(&list[10]); }
+    uintptr_t rects_header() { return reinterpret_cast<uintptr_t>(&rect_data); }
+    uint16_t top_index() const {
+        return list[10] && list[11] ? reinterpret_cast<const uint16_t*>(list[10])[list[11] - 1] : uint16_t{0xffff};
     }
     void wire(bool drawing) {
         FakeGame::put(ctx.data(), lay::kKind, uint32_t{drawing ? 4u : 2u});
@@ -133,20 +188,34 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         std::memcpy(r.data(), reinterpret_cast<const void*>(b), sizeof(float) * 4);
         pushes.push_back(r);
         if (a != reinterpret_cast<uintptr_t>(g_ui.ctx.data()) || c != 1) return false;
-        FakeGame::put(g_ui.ctx.data(), kDepth, g_ui.depth() + 1);
-        std::memcpy(g_ui.child, r.data(), sizeof g_ui.child);
-        if (g_ui.clipped_out) g_ui.child[2] = 0;
-        if (!g_ui.partial) {
-            ++g_ui.list[11];
-            g_ui.indices[1] = g_ui.wrong_index ? 0 : static_cast<uint16_t>(g_ui.rectangles);
-            if (!g_ui.no_rect) ++g_ui.rectangles;
-        }
         calls.emplace_back("push");
+        if (g_ui.clipped_out) r[2] = 0;
+        // the clip, then (a draw pass) the scissor rectangle and its index, as ClipPush and 0x11f3590 append them
+        const auto clip = g_ui.append(g_ui.clips_header(), sizeof r, r.data(), g_ui.grown_clips, 8, false);
+        if (clip == UiCtx::Append::fatal) return false;
+        if (!g_ui.partial) {
+            uint16_t index = 0;  // the default scissor (the fallback at 0x11f35fa)
+            const auto rect = g_ui.no_rect ? UiCtx::Append::fallback
+                                           : g_ui.append(g_ui.rects_header(), sizeof r, r.data(), g_ui.grown_rects.data(),
+                                                         g_ui.grown_rects.size(), true);
+            if (rect == UiCtx::Append::fatal) return false;
+            if (rect == UiCtx::Append::stored) index = static_cast<uint16_t>(g_ui.rectangles - 1);
+            if (g_ui.no_rect) index = static_cast<uint16_t>(g_ui.rectangles);  // a failed allocation's stale index
+            if (g_ui.wrong_index) index = 0;
+            if (g_ui.append(g_ui.indices_header(), sizeof index, &index, g_ui.grown_indices, 8, false) ==
+                UiCtx::Append::fatal)
+                return false;
+        }
     } else if (fn == kPop) {
         if (a != reinterpret_cast<uintptr_t>(g_ui.ctx.data())) return false;
         FakeGame::put(g_ui.ctx.data(), kDepth, g_ui.depth() - 1);
         --g_ui.list[11];
         calls.emplace_back("pop");
+        // ClipPop reads the previous index (0x11f1560) and the common update the clip now on top (0x12085c5), both
+        // from the slices' current storage without a test
+        uintptr_t clips = 0;
+        std::memcpy(&clips, g_ui.ctx.data() + kDepth - 8, sizeof clips);
+        if (!g_ui.list[10] || (g_ui.depth() && !clips)) g_ui.fatal = "ClipPop read missing slice storage";
     } else if (fn == kDraw) {
         Drawn d{};
         d.node = open_node;
@@ -174,7 +243,7 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
                 auto& cmd = g_ui.commands[g_ui.list[4]++];
                 cmd[0] = 0x180;
                 cmd[10] = static_cast<uint16_t>(g_mc.material[0]);
-                cmd[11] = g_ui.wrong_scissor ? 0 : g_ui.indices[1];
+                cmd[11] = g_ui.wrong_scissor ? 0 : g_ui.top_index();
                 cmd[13] = g_ui.binding_failed ? 0xff00 : 0;  // failed bind can leave the previous index
                 cmd[14] = g_ui.unbound ? 0 : 1;
             }
@@ -1429,6 +1498,74 @@ void retired_scissor_storage() {
     }
 }
 
+// ClipPush stores into three game slices without testing their storage (clips 0x11f2ad7, scissor rectangles
+// 0x11f35de, scissor indices 0x11f3643), and a full clip or index slice without a change function is the game's fatal
+// error, whose 0x8a75f0 never returns (r4-append-sites.log). Push only when every append has storage or can grow.
+void append_storage() {
+    const char* what[] = {"full clips without growth", "full indices without growth", "rectangles without storage",
+                          "clips above capacity", "an unmapped clip slot", "an unmapped index slot",
+                          "rectangles above capacity", "an unmapped rectangle slot"};
+    for (int mode = 0; mode < 8; ++mode) {
+        reset();
+        FakeGame g;
+        KilnHandle h = 0;
+        auto d = desc("Append", {0, 0, 100, 100}, 20, 20, 50, 50);
+        map_table()->canvas_create(9, &d, &h);
+        fake::tick();
+        uint8_t* ctx = g_ui.ctx.data();
+        if (mode == 0) FakeGame::put(ctx, kDepth + 8, uint64_t{1});
+        if (mode == 1) g_ui.list[12] = 1;
+        if (mode == 2) g_ui.rect_data = 0;
+        if (mode == 3) FakeGame::put(ctx, kDepth + 8, uint64_t{0}), FakeGame::put(ctx, kDepth + 16, kChange);
+        if (mode == 4) fake::unreadable = {reinterpret_cast<uintptr_t>(g_ui.child) + 4};
+        if (mode == 5) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.indices[1])};
+        if (mode == 6) g_ui.rect_capacity = 0, g_ui.rect_change = kChange;
+        if (mode == 7) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.rect_store[1]) + 8};
+        frame(g);
+        fake::unreadable.clear();
+        CHECK(g_ui.fatal.empty() && !count("push") && drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING &&
+                  info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && g_ui.depth() == 1 && g_ui.list[11] == 1,
+              "no ClipPush into %s (%s)", what[mode], g_ui.fatal.c_str());
+    }
+    // A full slice with a change function grows, and the canvas draws (the rectangles' fallback is has_area's case).
+    for (int which = 0; which < 3; ++which) {
+        reset();
+        FakeGame g;
+        KilnHandle h = 0;
+        auto d = desc("Grow", {0, 0, 100, 100}, 20, 20, 50, 50);
+        map_table()->canvas_create(9, &d, &h);
+        fake::tick();
+        if (which == 0) FakeGame::put(g_ui.ctx.data(), kDepth + 8, uint64_t{1}), FakeGame::put(g_ui.ctx.data(), kDepth + 16, kChange);
+        if (which == 1) g_ui.list[12] = 1, g_ui.list[13] = kChange;
+        if (which == 2) g_ui.rect_capacity = 1, g_ui.rect_change = kChange;
+        frame(g);
+        CHECK(g_ui.fatal.empty() && drawn.size() == 1 && info(h).state == KILN_MAP_CANVAS_DRAWN && count("pop") == 1 &&
+                  g_ui.depth() == 1 && g_ui.list[11] == 1,
+              "a full slice with a change function still grows and draws (slice %d: %s)", which, g_ui.fatal.c_str());
+    }
+}
+
+// After ClipPop the game's common update reads the clip now on top from the clip slice's current storage (0x12085c5).
+void prior_clip_storage() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Prior", {0, 0, 100, 100}, 20, 20, 50, 50);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    const auto call = env().call_map_canvas;
+    env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+        const bool ok = fake_call(fn, a, b, c);
+        if (fn == kDraw) FakeGame::put(g_ui.ctx.data(), kDepth - 8, uintptr_t{0});  // depths intact, storage gone
+        return ok;
+    };
+    frame(g);
+    env().call_map_canvas = call;
+    CHECK(g_ui.fatal.empty() && count("push") == 1 && !count("pop") && count("close") == 1 &&
+              info(h).state == KILN_MAP_CANVAS_OFF,
+          "do not call ClipPop when the clip its common update reads is gone (%s)", g_ui.fatal.c_str());
+}
+
 void clip_failures() {
     reset();
     FakeGame g;
@@ -1486,6 +1623,8 @@ void run() {
     scissor_entries();
     clip_failures();
     retired_scissor_storage();
+    append_storage();
+    prior_clip_storage();
     mid_frame_switch();
     skipped_hud();
     world_publication();

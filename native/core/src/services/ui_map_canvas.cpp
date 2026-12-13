@@ -279,8 +279,42 @@ bool canvas_window(uintptr_t ctx) {
            rect[2] > 0 && rect[3] > 0;
 }
 
-// ClipPush(intersect) reads the previous rectangle. ClipPop removes both stacks and reads the previous
-// scissor index unconditionally. Never pop an outer clip after a partial push or a change of draw list.
+// The game's slices: {data, count, capacity, change function} (map-canvas.json; r4-append-sites.log). An append
+// stores at data + count * size without a test while count < capacity. Past capacity it calls the change function;
+// a clip or index slice without one is the game's fatal error ("Cannot increase slice capacity", whose 0x8a75f0
+// never returns), a scissor rectangle slice falls back to the default scissor (has_area refuses that).
+struct GameSlice {
+    uintptr_t data = 0;
+    uint64_t count = 0, capacity = 0;
+    uintptr_t change = 0;
+};
+static_assert(sizeof(GameSlice) == 32);
+
+// Coherent: storage present, count within capacity, and no element address past the top of the address space.
+bool slice_at(uintptr_t header, size_t size, GameSlice* s) {
+    return env().read(s, header, sizeof *s) && s->data && s->count <= s->capacity &&
+           s->capacity <= (UINTPTR_MAX - s->data) / size;
+}
+
+// Element `index` of a coherent slice as it is now (0: none).
+uintptr_t slice_element(uintptr_t header, size_t size, uint64_t index) {
+    GameSlice s;
+    return slice_at(header, size, &s) && index < s.count ? s.data + index * size : 0;
+}
+
+// The next append (count elements now) stores into readable storage, or the slice can grow.
+bool slice_appendable(uintptr_t header, size_t size, uint64_t count) {
+    GameSlice s;
+    uint8_t slot[16];
+    if (size > sizeof slot || !slice_at(header, size, &s) || s.count != count) return false;
+    if (s.count == s.capacity) return s.change != 0;  // the change function moves it first
+    return env().read(slot, s.data + s.count * size, size);
+}
+
+// ClipPush(intersect) reads the previous rectangle and appends to the context's clips and, in a draw pass, the draw
+// list's scissor rectangles and indices. ClipPop removes both stacks and reads the previous scissor index; the common
+// update then reads the clip on top. All from the slices' current storage without a test. Never pop an outer clip
+// after a partial push or a change of draw list.
 struct CanvasClip {
     uintptr_t ctx, list;
     uint64_t clips = 0, scissors = 0, rectangles = 0;
@@ -292,13 +326,21 @@ struct CanvasClip {
                game_read(ctx + g_cs.clip_depth, a) && game_read(list + g_cs.scissor_depth, b);
     }
 
+    uintptr_t clips_slice() const { return ctx + g_cs.clip_depth - sizeof(uintptr_t); }
+    uintptr_t indices_slice() const { return list + g_cs.scissor_depth - sizeof(uintptr_t); }
+    uintptr_t rects_slice() const { return list + g_cs.scissor_count - sizeof(uintptr_t); }
+
     // ClipPush may grow the index array. ClipPop unconditionally loads the previous
     // index from the current allocation, even when the depth still looks correct.
     bool read_parent(uint16_t* index) const {
-        uintptr_t indices = 0;
-        return game_read(list + g_cs.scissor_depth - sizeof(uintptr_t), &indices) && indices &&
-               scissors <= (UINTPTR_MAX - indices) / sizeof *index &&
-               game_read(indices + (scissors - 1) * sizeof *index, index);
+        return scissors && game_read(slice_element(indices_slice(), sizeof *index, scissors - 1), index);
+    }
+
+    // The clip the common update reads once ClipPop has removed ours (current storage).
+    bool prior_clip() const {
+        float clip[4];
+        const uintptr_t at = clips ? slice_element(clips_slice(), sizeof clip, clips - 1) : 0;
+        return at && env().read(clip, at, sizeof clip);
     }
 
     // ClipPush and the common clip update after ClipPop both follow the top
@@ -326,30 +368,30 @@ struct CanvasClip {
     bool ready() {
         if (!depths(&clips, &scissors) || !clips || !scissors || clips >= (1 << 20) || scissors >= (1 << 20))
             return false;
-        uintptr_t rects = 0;
         float parent[4];
         uintptr_t renderer = 0, allocator = 0;
+        const uintptr_t parent_at = slice_element(clips_slice(), sizeof parent, clips - 1);
         return game_read(list, &renderer) && renderer && game_read(list + sizeof(uintptr_t), &allocator) && allocator &&
                game_read(list + g_cs.scissor_count, &rectangles) && rectangles < UINT16_MAX &&
-               game_read(ctx + g_cs.clip_depth - sizeof(uintptr_t), &rects) && rects &&
-               env().read(parent, rects + (clips - 1) * sizeof parent, sizeof parent) &&
+               parent_at && env().read(parent, parent_at, sizeof parent) &&
                std::isfinite(parent[0]) && std::isfinite(parent[1]) &&
                std::isfinite(parent[2]) && parent[2] > 0 && std::isfinite(parent[3]) && parent[3] > 0 &&
-               read_parent(&parent_index) && parent_index < rectangles && transform_ready();
+               read_parent(&parent_index) && parent_index < rectangles && transform_ready() &&
+               slice_appendable(clips_slice(), sizeof parent, clips) &&
+               slice_appendable(rects_slice(), sizeof parent, rectangles) &&
+               slice_appendable(indices_slice(), sizeof parent_index, scissors);
     }
 
     // The game can push a fallback index when allocating the scissor rectangle failed. Check
     // the actual appended entry, and skip the terrain pass if the intersection has no area.
     bool has_area() const {
-        uintptr_t rects = 0, indices = 0;
-        uint64_t count = 0;
+        GameSlice rects;
         uint16_t index = 0;
         float clip[4];
-        return game_read(list + g_cs.scissor_count, &count) && count == rectangles + 1 &&
-               game_read(list + g_cs.scissor_depth - sizeof(uintptr_t), &indices) && indices &&
-               game_read(indices + scissors * sizeof index, &index) && index == rectangles &&
-               game_read(ctx + g_cs.clip_depth - sizeof(uintptr_t), &rects) && rects &&
-               env().read(clip, rects + clips * sizeof clip, sizeof clip) &&
+        const uintptr_t clip_at = slice_element(clips_slice(), sizeof clip, clips);
+        return slice_at(rects_slice(), sizeof clip, &rects) && rects.count == rectangles + 1 &&
+               game_read(slice_element(indices_slice(), sizeof index, scissors), &index) && index == rectangles &&
+               clip_at && env().read(clip, clip_at, sizeof clip) &&
                std::isfinite(clip[0]) && std::isfinite(clip[1]) &&
                std::isfinite(clip[2]) && clip[2] > 0 && std::isfinite(clip[3]) && clip[3] > 0;
     }
@@ -478,7 +520,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
                 if (!bindings.restore()) *fault = "restoring the HUD's map draw state failed";
                 else if (!drew) *fault = "MapCanvasDraw faulted";
             }
-            if (stack.at(1) && stack.transform_ready()) {
+            if (stack.at(1) && stack.transform_ready() && stack.prior_clip()) {
                 if (!canvas_call(g_cs.clip_pop, ctx)) {
                     if (!*fault) *fault = "ClipPop faulted";
                 } else if (!stack.at(0)) {
