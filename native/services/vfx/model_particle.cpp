@@ -70,6 +70,11 @@ void write_file(const fs::path& file, const std::string& text) {
 }
 
 constexpr size_t kPerTick = 16;  // resolves per tick: a cache hit is cheap, a miss reads kiln.gamedata and the model's bytes
+// With every key answered, the learner only watches for a new resolver generation (a new world session or content applying
+// again), and generation() reads kiln.content's status under its store lock: twice a second is enough, not on every step of
+// both worlds.
+constexpr uint64_t kIdlePollMs = 500;
+uint64_t g_last_poll = 0;
 
 bool has_world_ticks(const KilnApi* api) {
     return api->size >= offsetof(KilnApi, subscribe_world_tick) + sizeof api->subscribe_world_tick && api->on_world_thread &&
@@ -89,6 +94,11 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
     {
         std::lock_guard lock(g_mutex);
         if (g_queue.wanted.empty()) return;
+        if (g_queue.pending.empty() && !g_dirty) {
+            const uint64_t now = GetTickCount64();
+            if (now - g_last_poll < kIdlePollMs) return;
+            g_last_poll = now;
+        }
         if (!g_refs)
             g_refs = static_cast<const KilnModelRefApi*>(api->service(KilnStr{KILN_MODEL_REF_SERVICE, sizeof(KILN_MODEL_REF_SERVICE) - 1}, KILN_MODEL_REF_VERSION));
         if (!g_refs || g_refs->header.size < sizeof(KilnModelRefApi)) {
@@ -121,7 +131,7 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
         }
         if (!g_queue.pending.empty() || !g_dirty || g_header.game.empty()) return;
         g_dirty = false;
-        text = to_json(g_header, g_learned);
+        text = to_json(g_header, bounded(g_learned, g_queue.wanted));
         file = table_file(api);
     }
     if (!file.empty()) {

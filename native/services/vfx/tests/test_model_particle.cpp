@@ -170,6 +170,24 @@ void queue() {
         full.want(key);
     }
     CHECK(full.wanted.size() == kMaxKeys);
+    // the table written keeps every key asked for now, also when earlier starts carried a full table of keys no mod names any more
+    Table carried;
+    for (uint32_t i = 1; i <= kMaxKeys; ++i) {
+        char key[24];
+        std::snprintf(key, sizeof key, "item:0x%08x", i);
+        carried[key] = Answer{true, guid(1), ""};
+    }
+    Table learned_now = carried;
+    learned_now["prop:Zz_Asked_Now"] = Answer{true, guid(9), ""};  // sorts after every item key
+    const std::set<std::string> asked = {"prop:Zz_Asked_Now"};
+    const Header hh{"5f0e", "client"};
+    Table back_in;
+    std::string why_not;
+    CHECK(from_json(to_json(hh, learned_now), hh, &back_in, &why_not) && !back_in.count("prop:Zz_Asked_Now"));  // unbounded: lost
+    CHECK(from_json(to_json(hh, bounded(learned_now, asked)), hh, &back_in, &why_not));
+    CHECK(back_in.size() == kMaxKeys && back_in.count("prop:Zz_Asked_Now") && back_in.at("prop:Zz_Asked_Now").model == guid(9));
+    CHECK(bounded(carried, {}).size() == kMaxKeys && bounded({}, asked).empty());
+
     // again() takes back only keys it knows
     full.again({"item:0x7fffffff"});
     CHECK(!full.pending.count("item:0x7fffffff"));

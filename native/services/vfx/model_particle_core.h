@@ -239,6 +239,21 @@ void resolve_batch(const std::vector<std::string>& todo, Resolve&& resolve, std:
     }
 }
 
+// The table to write: what this session asked for first, then what earlier starts carried, at most kMaxKeys (to_json's and
+// from_json's bound). Carried keys of mods that are gone stay while there is room, but never push out a key a cook asks for now.
+inline Table bounded(const Table& learned, const std::set<std::string>& wanted) {
+    Table out;
+    for (const std::string& k : wanted) {
+        if (out.size() >= kMaxKeys) break;
+        if (const auto it = learned.find(k); it != learned.end()) out.insert(*it);
+    }
+    for (const auto& kv : learned) {
+        if (out.size() >= kMaxKeys) break;
+        out.insert(kv);
+    }
+    return out;
+}
+
 // The cook's answer for a key from the carried table.
 inline kvb::CookOptions::ModelAnswer answer_of(const Table& t, const std::string& key, kvb::Guid* model, std::string* why) {
     const auto it = t.find(key);
