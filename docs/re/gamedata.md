@@ -123,7 +123,7 @@ templates.
   `0x53020` entries * 16 B inline at `+0x28`, `alloc +0x20 = 0`). `force` 0 returns an existing GUID's info unchanged.
   TemplateInfo (0xA8 B): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
   `{typeIndex, data pointer into the blob}`, own index `+0x98`.
-- **Template span arena overflow (#272)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
+- **Template span arena overflow (#272, since 0.2.0-dev.33)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
   four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
   `storage_ctor` (init inline buffer at `+0x28`, cap `0x53020`, `alloc = 0`) and twice in `RegisterTemplateInfo`
   (`SpanArenaAlloc` client `0x9e4ed0` / server `0x67de50` on `27234833`/`27235125`), and `TemplateStorage+0x215368`
@@ -141,9 +141,12 @@ templates.
   `RegisterTemplateInfo` (before) and `DestroyTemplateStorage` (after): when `cap - count < 2 * components`, it leaves
   the inline buffer and prior slabs untouched in place and switches `{data, count=0, cap}` to a Kiln-owned slab with
   `cap <= inline_cap` (65,536 usable entries by default, `alloc` still `0`). Each allocation backs the larger of the old
-  and new capacities (340,000 entries on the first spill). Kiln writes the pointer, count and capacity in that order
-  and restores in reverse order on failure so a partial switch leaves earlier spans intact. Kiln frees the slabs only
-  after `DestroyTemplateStorage` has reset the arena.
+  and new capacities. At 16 bytes per entry the first spill needs 5,440,000 bytes per storage, enough for the
+  original 340,000-entry capacity if publication stops after the pointer changes. Further ordinary spills need
+  1 MiB each. The ceiling of 5,440,000 bytes applies to each slab individually. All live slabs count toward
+  process memory. Kiln writes the pointer, count and capacity in that order and restores in reverse order on failure
+  so a partial switch leaves earlier spans intact. Kiln frees the slabs only after it verifies that
+  `DestroyTemplateStorage` has reset the arena.
 - createEntity (0x623ce0) locks the resource by GUID (0x5f3aa0: ByKey + Data of `{guid, 0x39768775}`) and gets the info
   from the map; template-only components get the blob pointer in the entity's template slot, dynamic ones a copy.
 - Kiln's clone: the base resource's bytes (self-contained: every offset in it is self-relative) with the name appended,

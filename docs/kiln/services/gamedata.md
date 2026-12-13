@@ -197,14 +197,15 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   `orphaned`. Redefining a GUID updates its fields; its base and name cannot change. Room: the template table holds
   13,000 (12,269 game templates; lab on 1285601), Kiln refuses clones beyond that. Kiln reads the room from the running
   game. The game data of Enshrouded Patch #2 has 12,454 templates. The remaining 546 table entries are only one limit.
-- **World load with creature packs.** The game also stores each template's component data in a shared 340,000-entry
+- **World load with creature packs (since 0.2.0-dev.33).** The game stores each template's component data in a shared 340,000-entry
   span arena. On client build 27234833, [issue #272](https://github.com/frostdev-ops/kiln/issues/272) reported 331,176
   entries used without packs, 339,683 with 72 added templates, and a `No allocator set in BaseDynamicArray` world-load
   failure with 85. On verified client and server builds (`gamedata.template_span_overflow`), Kiln spills overflow spans
-  into Kiln-owned memory slabs without moving earlier templates' spans. Kiln releases them after it confirms the game
-  has cleared the world's template storage. The 13,000 template table limit still applies, and a load can still fail
+  into Kiln-owned memory slabs without moving earlier templates' spans. A storage that overflows needs about 5.19 MiB
+  for its first slab and normally 1 MiB per additional slab. Kiln releases the slabs after it confirms the game has
+  cleared that storage. The 13,000 template table limit still applies, and a load can still fail
   if Kiln cannot allocate a slab or verify the current buffer. Native tests cover the reported load size. In-game
-  confirmation is pending. When `gamedata.template_span_overflow` is unavailable or held on a measured client, Kiln falls
+  confirmation is pending. When `gamedata.template_span_overflow` is unavailable or held on client 27234833, Kiln falls
   back to warning in the main menu and `kiln.log` when the active kiln-eml or hosted ShroudForge change journal records
   at least 72 distinct new root templates (naming the largest contributors first). With a verified
   `gamedata.template_span_layout`, Kiln also checks remaining space before registering runtime clones. Without that

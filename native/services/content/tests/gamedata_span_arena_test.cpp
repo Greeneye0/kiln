@@ -376,11 +376,20 @@ void full_scale_issue_272_test() {
         tracked.push_back(world.register_template(1000 + i, 59, 59));
     }
     assert(mgr.stats().live_slabs == 1);  // 545 * 118 = 64,310; 74 fit inline -> 55,578 entries in one slab.
+    assert(world.arena()->cap == 65536 && world.arena()->count == 55578);
+    assert(ca.live_bytes.load() == 340000u * sizeof(SpanEntry));  // backs even the old cap during publication
+    verify_all_templates(tracked);
+
+    // Simulate heavier components filling the rest. The next ordinary spill only needs the active cap.
+    world.arena()->count = world.arena()->cap;
+    assert(mgr.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::OkSwitched);
+    assert(ca.live_bytes.load() == (340000u + 65536u) * sizeof(SpanEntry));
+    tracked.push_back(world.register_template(2000, 59, 59));
     verify_all_templates(tracked);
 
     world.destroy_storage();
     assert(!world.game_freed_heap && !world.fatal_hit);
-    assert(mgr.release_storage(world.ts_ptr()) == 1);
+    assert(mgr.release_storage(world.ts_ptr()) == 2);
     assert(ca.live_allocs.load() == 0 && ca.live_bytes.load() == 0);
 }
 
