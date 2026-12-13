@@ -484,6 +484,8 @@ internal sealed class VillagerWalks
     private (VillagerWalkState State, string Why, bool Stop)? Look(VillagerWalk w, WorldPosition at, long now)
     {
         var e = w.Villager.Entity;
+        if (!Can(Villagers.WalkCapability) || (w.Fighter && !Can(Villagers.WalkFightingCapability)))
+            return (VillagerWalkState.Unavailable, "the walk driver is no longer available", true);
         var f = FightOf(e);
         if (w.Fighter)
         {

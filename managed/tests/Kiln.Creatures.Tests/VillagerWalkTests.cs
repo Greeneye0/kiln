@@ -1171,4 +1171,21 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Arrived, Result(second).State);
         Assert.Equal(1, s.Resumes);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Losing_the_driver_during_a_query_prevents_commands(bool fighter)
+    {
+        var s = new Script();
+        if (fighter) s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None);
+        var walk = s.W.Start(Ann, Far, 1);
+        if (fighter) s.FightingOn = false;
+        else s.WalkOn = false;
+        s.Answer(QueryPathStatus.Found, true);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Unavailable, walk.State);
+        Assert.Empty(s.GoTos);
+        Assert.Empty(s.FighterWalks);
+    }
 }
