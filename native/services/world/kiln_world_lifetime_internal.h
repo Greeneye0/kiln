@@ -38,7 +38,8 @@ typedef struct KilnWorldLifetimeInternalApi {
     /* Any thread, as current(): 1 when `entity` still has exactly `incarnation` (!= 0) now; 0 otherwise (a busy ledger
      * included: the write is refused this time). The check a consumer makes right before it writes to the entity. */
     int32_t(KILN_CALL* same)(KilnEntity entity, uint32_t incarnation);
-    /* Any thread: the invalidation epoch (+ 1 whenever every incarnation was forgotten at once), 0 when not running. */
+    /* Any thread: the invalidation epoch (+ 1 whenever every incarnation was forgotten at once or a server world
+     * stopped), 0 when coverage never started. A suspended ledger keeps its last epoch: ready() says it stopped. */
     uint32_t(KILN_CALL* epoch)(void);
 } KilnWorldLifetimeInternalApi;
 
