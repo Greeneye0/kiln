@@ -29,6 +29,8 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 
 ## Fly an authored creature
 
+**Build availability.** Server build 27235125 cannot verify that all collider shapes have registered. On that build `creature_control.flight.landing` is unavailable, and Paperwing refuses the command before spawning. The same requirement applies to [flying seats](../services/ride-seats.md). Check [controlled landing](../services/creature-control.md#controlled-landing) before choosing a flight route.
+
 [Paperwing](../../../mods/samples/Paperwing/PaperwingMod.cs) uses a six-joint rig made by [a Python script](../../../mods/samples/Paperwing/make-paperwing.py). Its [block definition](../../../mods/samples/Paperwing/blocks/paperwing.json) connects five animation roles to the native flying controller. The wings have independent joints, and the takeoff clip supplies root motion.
 
 The source package includes the glTF, blocks and cook recipe. The first command below is optional. It regenerates the checked-in model after edits to the generator. Run the cook from the repository root with a disposable copy of the game data and use matching cooked content on the server and Kiln clients.
@@ -43,7 +45,7 @@ An in-game administrator can run `/paperwing hover` (the default) or `/paperwing
 
 Both modes require `creature_control.flight` and `creature_control.flight.landing`. One temporary, unmounted Paperwing takes off from the ground under a single `PetFollow` grant. The [route check](../../../mods/samples/Paperwing/FlightRun.cs) requires at least 0.5 m of climb after becoming airborne, then a leg along +X and a turn toward +Z. A diagonal drift fails. The command reports success only after the controller confirms supported ground contact. It stops if the administrator leaves or the original control grant expires. On exit it releases that lease and removes the temporary body if its spawn serial still matches.
 
-The automated checks cover the rig, mesh winding, animation roles, command policy and cleanup. Physical takeoff, steering and touchdown still need confirmation on the current build.
+The automated checks cover the rig, mesh winding, animation roles, command policy and cleanup. Physical takeoff, steering and touchdown still need confirmation on a build with verified landing support.
 
 ## Attach a cosmetic prop to a joint
 
