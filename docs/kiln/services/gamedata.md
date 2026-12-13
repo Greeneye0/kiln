@@ -201,12 +201,14 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   span arena. On client build 27234833, [issue #272](https://github.com/frostdev-ops/kiln/issues/272) reported 331,176
   entries used without packs, 339,683 with 72 added templates, and a `No allocator set in BaseDynamicArray` world-load
   failure with 85. On verified client and server builds (`gamedata.template_span_overflow`), Kiln spills overflow spans
-  into Kiln-owned memory slabs without moving earlier templates' spans and frees those slabs when the world closes, so
-  template-heavy startup packs (kiln-eml, ShroudForge, and runtime clones) load up to the 13,000 template table limit
-  (546 free on Patch #2). When `gamedata.template_span_overflow` is unavailable or held on a measured client, Kiln falls
+  into Kiln-owned memory slabs without moving earlier templates' spans. Kiln releases them after it confirms the game
+  has cleared the world's template storage. The 13,000 template table limit still applies, and a load can still fail
+  if Kiln cannot allocate a slab or verify the current buffer. Native tests cover the reported load size. In-game
+  confirmation is pending. When `gamedata.template_span_overflow` is unavailable or held on a measured client, Kiln falls
   back to warning in the main menu and `kiln.log` when the active kiln-eml or hosted ShroudForge change journal records
-  at least 72 distinct new root templates (naming the largest contributors first), and runtime clones check remaining
-  span headroom before registering.
+  at least 72 distinct new root templates (naming the largest contributors first). With a verified
+  `gamedata.template_span_layout`, Kiln also checks remaining space before registering runtime clones. Without that
+  layout Kiln cannot check span capacity.
 - **Clients**: a clone is a new template, so clients need its definition. The content sync sends every definition as the
   section's `"add"` list and a Kiln client registers it in its own world before the values. A mod with clones declares
   `"clients": "kiln"` in its manifest; servers then refuse vanilla clients unless `modSync` is `off`.
