@@ -491,7 +491,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1};
     info->version = KilnStr{"4", 1};
     resolve();
-    lifetime_init();  // before anything can create entities through Kiln: births from here on are observed
+    KilnHandle events_handle = 0;
+    const bool world_events = api->size >= offsetof(KilnApi, session) + sizeof(void*) &&
+        api->subscribe_world(owner, &on_world_event, nullptr, &events_handle) == KILN_OK;
+    lifetime_init(world_events);  // before anything can create entities through Kiln
     area_resolve();
     ecs_prod_init();
     named_services_init();
@@ -514,14 +517,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         KW_W("no tick subscription: teleport is off");
         F.teleport = false;
     }
-    bool world_events = false;
     // The game's own programs: the client world's directory (a game client) and every world's start and stop.
     if (api->size >= offsetof(KilnApi, session) + sizeof(void*)) {
         KilnHandle h = 0;
         bool client_tick = false;
         if (api->side() == KILN_SIDE_CLIENT)
             client_tick = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h) == KILN_OK;
-        world_events = api->subscribe_world(owner, &on_world_event, nullptr, &h) == KILN_OK;
         wraps_client_ready(client_tick, world_events);
         programs_client_init(client_tick, world_events);  // world.programs.client: before on_ready's reservations
     } else {

@@ -71,7 +71,7 @@ public:
     void before_insert(uintptr_t storage, uint32_t id);
     // The emplace returned: `record` (0: none) is under `id` now; `fresh` is the emplace's own "inserted" answer.
     // A record mints a new incarnation, fresh or not; no record leaves the id without one.
-    void inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fresh);
+    void inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fresh, uint32_t expected_epoch = 0);
     // The lower retirement routine is about to tear down `record` (its id read from it): the incarnation ends.
     void retiring(uintptr_t storage, uint32_t id, uintptr_t record);
     // A world has stopped. Other storages can still be live in a hosting client.

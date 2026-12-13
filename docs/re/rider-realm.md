@@ -39,6 +39,7 @@ that suppresses the normal callbacks. Higher-level safety checks still require
 current residency, complete geometry coverage, and a valid destination.
 
 The observations and addresses above apply to build 27054986. The static qualification for
-`world.rider_realm` in [rider-realm.json](../../sigdb/symbols/server.d/rider-realm.json) also covers build
-27235125 with the same cache layout and program contracts. A missing live row, a different backing grid,
-an unsupported game build, a stale rider key, or an unmatched step leaves the route unavailable.
+`world.rider_realm` in [rider-realm.json](../../sigdb/symbols/server.d/rider-realm.json) also covers
+dedicated build 27235125 and hosted client build 27234833 with the same cache layout and program
+contracts. A missing live row, a different backing grid, an unsupported game build, a stale rider key,
+or an unmatched step leaves the route unavailable.

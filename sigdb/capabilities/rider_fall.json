@@ -12,15 +12,16 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/rider-fall.json:5",
-        "docs/re/rider-fall.md:25"
+        "docs/re/rider-fall.md:26"
       ],
       "confidence": "checked",
-      "note": "The core composes this feature on both sides. Only the listed dedicated builds qualify. The live attachment guard reports readiness under world.rider_fall."
+      "note": "The core composes this feature on both sides. The exact profile must qualify on the machine running the server world. The live attachment guard reports readiness under world.rider_fall."
     },
     "world.rider_fall": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.world",
       "class": 4,
@@ -95,7 +96,7 @@
         "native/services/world/rider_fall_internal.h:11"
       ],
       "confidence": "checked",
-      "note": "Private service table. Only the qualified dedicated server can acquire protection."
+      "note": "Private service table. Only the qualified server world can acquire protection."
     },
     "kiln.internal.rider_fall.combat": {
       "kind": "service",

@@ -60,8 +60,10 @@ KilnAttachmentsApi make_attachments_api() {
 }
 const KilnAttachmentsApi fake_attachments = make_attachments_api();
 
+static uint32_t process_side;
 KilnResult KILN_CALL fake_build_info(KilnBuildInfo* out) {
-    out->side = KILN_SIDE_SERVER;
+    out->side = process_side;
+    out->hooks_enabled = 1;
     out->verified = 1;
     return KILN_OK;
 }
@@ -272,7 +274,8 @@ static void service_pre_order() {
     std::puts("PASS rider realm service: early-Pre subscribers resolve before kiln.world Pre; non-Pre and stale worlds refused");
 }
 
-int main() {
+int main(int argc, char**) {
+    process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
     kw::rider_realm::Book<1023> book;
     const KilnAttachmentKey rider{16, 0, 54, 123};
     bool live = true;

@@ -7,6 +7,19 @@ a live-test candidate, never qualified by this note. Definitions: `sigdb/symbols
 Census and mutation tests: `native/services/world/tests/entity_lifetime_sigdb_test.py`. Runtime:
 `native/services/world/lifetime.cpp` (hooks) and `lifetime_ledger.h/.cpp` (the ledger).
 
+## Hosted server worlds
+
+The 27234833 client record (`598f0973…`) grants static qualification against server 27235125
+(`41bef056…`). On each image the test above pins five direct retirement calls, two emplaces, three slot
+claimer calls and no tail jumps to the observed entry points. The map is at storage +328, the ID at record
++16 and the inserted flag at result +8. The test corrupts each point and the flag capture independently.
+
+The host can populate the server map before publishing a tick. Classify each call by storage kind (+8).
+Only server storage contributes births or retirements. Pair a nested client insertion with its own ignored
+return, even if it uses the same ID. Stopping a storage drops its table. An old insertion cannot complete
+across a server epoch change. First use still requires the live server world and a covered incarnation.
+Neither a client-only storage nor a menu tick authorizes server writes. Hosted rendering needs a live check.
+
 ## Why
 
 The field Kiln called the entity generation (record +0x14, `entity_generation` in the ECS read layout) is the parent
@@ -51,8 +64,8 @@ emplace, so the ledger keys on the emplace's ID argument, not on the record.
   incarnation (a fresh birth or an in-place rebirth: the cost of a rebirth is only that old handles refuse). A null
   record gets none.
 - Before every retirement, the ID's incarnation ends (the record pointer is compared and counted).
-- A record or result that cannot be read, more storages than the ledger tracks, or a world stop forgets every
-  incarnation at once (the invalidation epoch advances). The serials end at 0xFFFFFFF0: the ledger then stops answering.
+- An unreadable server record or result, or storage overflow, invalidates all incarnations. A world stop
+  forgets only that storage and advances the epoch when the last table closes. The serials end at 0xFFFFFFF0: the ledger then stops answering.
 - Entities that existed before the hooks were installed have no incarnation (late enrollment): they refuse every
   identity-bound write. kiln.world installs the hooks in `kiln_plugin_main`, before the server world exists.
 - Readers take no lock and never wait (a sequence counter; up to 1,024 retries, each odd count followed by a pause

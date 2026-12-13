@@ -2,6 +2,16 @@
 // Exercise the real lifetime subscriptions and the placement call against the function registry.
 #include "../lifetime.cpp"
 #include "../../queries/placement_colliders.cpp"
+// The host exercises profile resolution and wrong-thread refusal, never the Windows terrain lock.
+using LONG = int32_t;
+static LONG InterlockedCompareExchange(volatile LONG*, LONG, LONG) { std::abort(); }
+static LONG InterlockedDecrement(volatile LONG*) { std::abort(); }
+#ifndef __try
+#define __try try
+#endif
+#define __except(filter) catch (...)
+#include "../../queries/residency.cpp"
+#undef __except
 #include "services/game_functions_core.h"
 #include <cassert>
 
@@ -18,6 +28,9 @@ bool seh_copy(void* out, const void* src, size_t n) {
 }
 }
 namespace kq {
+const KilnWorldApi* g_world = nullptr;
+Clock now() { return {}; }
+bool world_ready(const Clock&) { return false; }
 const KilnApi* g_api;
 KilnOwner g_owner = 2;
 bool seh_copy(uintptr_t, void* out, size_t n) {
@@ -30,6 +43,8 @@ bool seh_copy(uintptr_t, void* out, size_t n) {
 
 namespace gf = kiln::gate::functions;
 struct Entry { void* record; uint8_t fresh; };
+static uint32_t process_side;
+static bool on_server = true;
 static bool qualified = true;
 static bool fail_install = true, fault_retire = false;
 static bool collider_enabled = true, collider_fault = false;
@@ -39,7 +54,8 @@ static KilnCapsApi caps{};
 static uint32_t lifetime_state = KILN_CAP_PENDING;
 static unsigned lifetime_reports = 0;
 
-int main() {
+int main(int argc, char**) {
+    process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
     KilnApi api{};
     caps.report = [](KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
         assert(owner == kw::g_owner && std::string_view(name.ptr, name.len) == "world.entity_incarnation");
@@ -51,7 +67,7 @@ int main() {
     api.service = [](KilnStr name, uint32_t) -> const void* {
         return std::string_view(name.ptr, name.len) == KILN_CAPS_SERVICE ? &caps : nullptr;
     };
-    api.side = []() -> uint32_t { return KILN_SIDE_SERVER; };
+    api.side = []() -> uint32_t { return process_side; };
     api.feature = [](KilnStr) { return qualified; };
     api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
         const std::string_view name(key.ptr, key.len);
@@ -66,15 +82,22 @@ int main() {
         return KILN_OK;
     };
     api.build_info = [](KilnBuildInfo* info) -> KilnResult {
-        info->side = KILN_SIDE_SERVER;
+        info->side = process_side;
+        info->hooks_enabled = 1;
         info->verified = 1;
         return KILN_OK;
     };
     api.server_world = []() -> uintptr_t { return kw::g_world.load(); };
     api.singleton = [](uintptr_t, KilnStr) -> uintptr_t { return 0x20000; };
     kw::g_api = kq::g_api = &api;
+    api.on_tick_thread = [] { return on_server; };
+    uint8_t server[256]{}, client[256]{};
     kw::L.world_storage = 128;
+    kw::L.storage_kind = 4;
+    client[128 + kw::L.storage_kind] = KILN_WORLD_CLIENT;
+    kw::g_world = reinterpret_cast<uintptr_t>(server);
     kiln::gate::GameFunctionsEnv env{};
+    env.side = process_side;
     env.resolve_symbol = [](void*, std::string_view name, uintptr_t* out) {
         *out = name == "world/EntityMapEmplace" ? 0x2000 : 0x1000;
         return true;
@@ -110,6 +133,7 @@ int main() {
     Entry other{&child, 1};
     bool nested = false, bad_result = false, unwind = false;
     auto insert = gf::world::entityMapEmplace::set_fake([&](void* m, void* out, const void* key) -> void* {
+        if (m != map) return out;
         assert(m == map && (key == &id || key == &child));
         // Even reusing the same pointer and id, the old serial must be gone before the original.
         uint32_t current = 0;
@@ -122,22 +146,25 @@ int main() {
         }
         return bad_result ? nullptr : out;
     });
-    auto retire = gf::world::entityRetire::set_fake([&](void*, const void* record, uint8_t) -> uint64_t {
+    auto retire = gf::world::entityRetire::set_fake([&](void* s, const void* record, uint8_t) -> uint64_t {
         uint32_t current = 0;
+        if (reinterpret_cast<uintptr_t>(s) != storage) return 47;
         assert(kw::lifetime_current(*static_cast<const uint32_t*>(record), &current) ==
                (fault_retire ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND));
         return 47;
     });
+    kw::lifetime_init(false);
+    assert(kw::lifetime_refusal());
     qualified = false;
-    kw::lifetime_init();
+    kw::lifetime_init(true);
     assert(kw::lifetime_refusal());
     qualified = true;
-    kw::lifetime_init();
+    kw::lifetime_init(true);
     assert(kw::lifetime_refusal());
     KilnGameFuncInfo info{sizeof info};
     assert(core.info(gf::world::entityRetire::kStableId, &info) == KILN_OK && !info.subscriber_count);
     fail_install = false;
-    kw::lifetime_init();
+    kw::lifetime_init(true);
     assert(!kw::lifetime_refusal());
     kw::lifetime_ready();
     assert(lifetime_state == KILN_CAP_AVAILABLE && lifetime_reports == 1);
@@ -172,6 +199,26 @@ int main() {
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK);
     const auto first = serial;
+    // The client delta path can share the ID and call the same hooks, even on the same thread.
+    void* prediction = client + 128;
+    void* predicted_map = client + 128 + 64;
+    Entry predicted{&id, 2};  // a malformed result in the other world must not invalidate server keys
+    const auto before = kw::lifetime::ledger().epoch();
+    assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+    predicted.fresh = 1;
+    assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+    assert(kw::lifetime::ledger().stats().storages == 1);
+    assert(gf::world::entityRetire::invoke_for_test(prediction, &id, 0).ok());
+    assert(kw::lifetime::ledger().epoch() == before && kw::t_same(id, first));
+    stop(KILN_WORLD_SERVER, kw::g_world.load());
+    ledger.inserted(storage, id, 1, true, before);  // late return from before STOPPING
+    kw::g_world = 0;
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
+    assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+    kw::g_world = reinterpret_cast<uintptr_t>(server);  // rehost with the same addresses
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
+    assert(kw::lifetime_current(id, &serial) == KILN_OK && serial != first);
     entry.fresh = 0;
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK && first != serial);
@@ -279,6 +326,14 @@ int main() {
     KilnQueryEntityRequest box{};
     box.half_extents = {1, 1, 1};
     kq::resolve_collider_volume();
+    on_server = false;
+    assert(!kq::check_collider_volume(box, nullptr, 0).known);
+    assert(!kq::check_collider_residency({}, 0, box.center, box.half_extents));
+    on_server = true;
+    assert(kq::resolve_profile().storage == 4);
+    qualified = false;
+    assert(!kq::resolve_profile().storage);
+    qualified = true;
     auto clear = kq::check_collider_volume(box, nullptr, 0);
     assert(clear.known && !clear.occupied);
     complete = false;

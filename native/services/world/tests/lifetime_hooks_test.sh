@@ -11,3 +11,4 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-missing-field-initializers -pthread -fs
     "$here/lifetime_hooks_test.cpp" "$here/../lifetime_ledger.cpp" "$root/core/src/services/game_functions_core.cpp" \
     -o "$out/lifetime-hooks"
 "$out/lifetime-hooks"
+"$out/lifetime-hooks" hosted

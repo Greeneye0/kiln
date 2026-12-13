@@ -106,7 +106,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:37 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:538",
+          "at": "native/services/world/world.cpp:539",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -118,7 +118,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:495-544"
+        "native/services/world/world.cpp:498-547"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -186,7 +186,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:504",
+        "native/services/world/world.cpp:507",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -875,18 +875,18 @@
     },
     "world.rider_realm": {
       "kind": "sigdb-feature",
-      "sides": ["server"],
+      "sides": ["server", "client"],
       "producer": "kiln.world",
       "class": 1,
       "inputs": {
         "capabilities": ["world.lifecycle", "tick.wait_jobs", "queries.voxel_ray", "kiln.window_clock"]
       },
-      "evidence": ["docs/re/rider-realm.md:5-42", "native/services/world/tests/rider_realm_test.cpp:276-327"],
+      "evidence": ["docs/re/rider-realm.md:5-42", "native/services/world/tests/rider_realm_test.cpp:279-330"],
       "confidence": "checked"
     },
     "kiln.internal.rider_realm": {
       "kind": "service",
-      "sides": ["server"],
+      "sides": ["server", "client"],
       "producer": "kiln.world",
       "class": 1,
       "inputs": { "capabilities": ["world.rider_realm"] },
@@ -939,7 +939,7 @@
         "native/services/world/teleport.cpp:415-428"
       ],
       "confidence": "checked",
-      "note": "The declaration is shared. Only a qualified dedicated server with the expected stock program, writable Teleport slot and matching layout can publish the private recovery service. Rider admission is checked separately."
+      "note": "The declaration is shared. Only a qualified hosted or dedicated server world with the expected stock program, writable Teleport slot and matching layout can publish the private recovery service. Rider admission is checked separately."
     },
     "world.read_other": {
       "kind": "sigdb-feature",
@@ -1571,12 +1571,12 @@
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:61"
+          "at": "native/services/world/lifetime.cpp:72"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:80"
+          "at": "native/services/world/lifetime.cpp:93"
         }
       ],
       "api": [
@@ -1589,15 +1589,15 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/entity-lifetime.json:1",
-        "native/services/world/lifetime.cpp:96-115",
-        "native/services/world/lifetime.cpp:165-205",
-        "native/services/world/lifetime.cpp:212-219",
+        "native/services/world/lifetime.cpp:112-131",
+        "native/services/world/lifetime.cpp:182-223",
+        "native/services/world/lifetime.cpp:230-237",
         "native/services/world/lifetime_ledger.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
         "docs/re/entity-lifetime.md:1"
       ],
       "confidence": "checked",
-      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build and only in a dedicated server (27054986, 27235125). The clients 27063612 and 27234833 match statically and stay off (live-test candidates). Entities from before coverage have no incarnation and refuse identity-bound writes; an unreadable point, a fifth storage or the world's stop forgets every incarnation. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
+      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build (dedicated 27054986 and 27235125, hosted 27234833). Only server storage contributes identities. Entities from before coverage have no incarnation and refuse identity-bound writes; a storage stop forgets its incarnations. An unreadable point or capacity failure invalidates coverage. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
     },
     "kiln.internal.world.lifetime": {
       "kind": "service",
@@ -1620,11 +1620,11 @@
       ],
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h:1",
-        "native/services/world/lifetime.cpp:123-150",
-        "native/services/world/lifetime.cpp:207-210"
+        "native/services/world/lifetime.cpp:140-167",
+        "native/services/world/lifetime.cpp:225-228"
       ],
       "confidence": "checked",
-      "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (every client, any build sigdb does not qualify), and its consumers then keep their nonplayer identity rows held."
+      "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
     }
   }
 }

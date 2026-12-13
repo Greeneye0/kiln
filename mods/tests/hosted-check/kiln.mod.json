@@ -1,0 +1,11 @@
+{
+  "id": "hosted-check",
+  "name": "Hosted world checks",
+  "version": "0.1.0",
+  "apiVersion": "0.2.57",
+  "entryAssembly": "HostedCheck.dll",
+  "side": "both",
+  "clients": "kiln",
+  "advanced": true,
+  "description": "Disposable hosted worlds only. Checks the local equipment sheet, one twig round trip and a transient creature visual. Repeat with /hostedcheck."
+}

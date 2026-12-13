@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -22945,7 +22945,7 @@
     {
       "id": "queries.colliderVolume",
       "displayName": "Collider Volume Overlap",
-      "side": "server",
+      "side": "both",
       "thread": "serverTick",
       "symbol": "queries/ColliderVolume",
       "callingConvention": "win64",
@@ -23002,7 +23002,7 @@
     {
       "id": "world.entityRetire",
       "displayName": "Retire Entity Record",
-      "side": "server",
+      "side": "both",
       "thread": "any",
       "symbol": "world/EntityRetire",
       "callingConvention": "win64",
@@ -23034,7 +23034,7 @@
     {
       "id": "world.entityMapEmplace",
       "displayName": "Insert Entity Record",
-      "side": "server",
+      "side": "both",
       "thread": "any",
       "symbol": "world/EntityMapEmplace",
       "callingConvention": "win64",
@@ -23067,7 +23067,7 @@
     {
       "id": "creatureFlight.flyingStep",
       "displayName": "Flying Creature Movement",
-      "side": "server",
+      "side": "both",
       "thread": "jobWorker",
       "symbol": "creature-flight/FlyingStep",
       "callingConvention": "win64",

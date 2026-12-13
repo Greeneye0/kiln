@@ -4,7 +4,7 @@
 
 Kiln's catalog of the game functions a mod may call or hook, and of the points inside them (taps) it may observe or change. Each has a stable Kiln id; Kiln finds the function on every game build, so a mod never names the game's own functions, addresses or types.
 
-- Version: 0.1.21, experimental (KILNX035)
+- Version: 0.1.22, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)

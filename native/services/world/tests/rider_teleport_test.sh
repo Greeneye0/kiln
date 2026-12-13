@@ -11,3 +11,4 @@ ${CXX:-g++} -std=c++20 -Wall -Wextra -Werror -pthread -fsanitize=address,undefin
     -ffunction-sections -fdata-sections -Wl,--gc-sections -I"$here/../../../core/abi" \
     "$here/teleport_world_test.cpp" -o "$out/teleport-world-test"
 "$out/teleport-world-test"
+"$out/teleport-world-test" hosted

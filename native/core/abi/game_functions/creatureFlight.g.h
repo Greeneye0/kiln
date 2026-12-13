@@ -13,7 +13,7 @@ namespace creatureFlight::flyingStep {
 inline constexpr const char* kId = "creatureFlight.flyingStep";
 inline constexpr uint32_t kStableId = 0x00360253u;
 inline constexpr const char* kSymbol = "creature-flight/FlyingStep";
-inline constexpr uint32_t kSide = KILN_GF_SIDE_SERVER;
+inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
 inline constexpr uint32_t kModes = 0u;
 inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;

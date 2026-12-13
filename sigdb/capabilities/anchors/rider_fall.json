@@ -3,7 +3,7 @@
   "area": "rider_fall",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/rider_fall.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "docs/re/rider-fall.md:25": "The dedicated fixture",
+    "docs/re/rider-fall.md:26": "The dedicated fixture",
     "native/services/combat/combat.cpp:1083-1088": "if (protected_fall) {",
     "native/services/combat/combat.cpp:3663-3666": {"text": "return table.ready()", "offset": 1},
     "native/services/combat/tests/rider_fall_test.cpp:72-81": "assert(combat->ready",

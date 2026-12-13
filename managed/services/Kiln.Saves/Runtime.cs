@@ -106,8 +106,7 @@ internal static unsafe class SavesRuntime
             Log(LogLevel.Info, $"Kiln.Saves: started (native events from seq {last + 1}; state {StateText(st?.State ?? 0)}, " +
                                $"world {GuidOf(st)?.ToString() ?? "unknown"} revision {st?.Revision ?? 0})");
             AttachItems();
-            PlayerStorageNative.Attach();
-            Store.Storage.ReportCapability();
+            if (!PlayerStorageNative.Attach()) Store.Storage.ReportCapability();
             InstanceCapabilities.Refresh();
             InstanceCapabilities.ReportCarried();
             if (st is { } s0 && (s0.Features & SavesNative.CanSnapshotStage) == 0)

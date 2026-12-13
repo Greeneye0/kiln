@@ -8,7 +8,7 @@ out of the storage's entity map. This pins, on each listed build:
     emplace uses (3 callers: the emplace, its unreferenced twin, the rehash copy);
   - that damaging either point, or the result capture, turns the feature off (no partial ledger).
 It never runs a binary: it reads the files. KILN_LIFETIME_SERVER_EXE / KILN_LIFETIME_CLIENT_EXE name them; without one
-the check of that side is skipped. The client build is a static match only (a live-test candidate, never qualified).
+the check of that side is skipped. The exact 27234833 client has static grants for its hosted server world.
     python3 -I native/services/world/tests/entity_lifetime_sigdb_test.py
 """
 
@@ -48,7 +48,7 @@ BUILDS = {
         ),
         "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": (
             0x9C1F50, 0x9D5FD0, 0x9DF590,
-            (0x97EC73, 0x9A97C9, 0x9AA66E, 0xA2EDB0, 0xA2F0A2), (0x98FAD9, 0x99A0CF), 3, False,
+            (0x97EC73, 0x9A97C9, 0x9AA66E, 0xA2EDB0, 0xA2F0A2), (0x98FAD9, 0x99A0CF), 3, True,
         ),
     },
 }
@@ -99,7 +99,35 @@ class Definitions(unittest.TestCase):
             builds = [b for b in q["builds"] if b.get("steam_build") == steam_build]
             self.assertEqual(1, len(builds))
             self.assertEqual(sha, builds[0]["exe_sha256"])
-        self.assertFalse(any(b.get("steam_build") in (27063612, 27234833) for b in q["builds"]), "the client is never qualified")
+        self.assertFalse(any(b.get("steam_build") in (27063612, 27234833) for b in q["builds"]), "host grants belong on exact binary records")
+
+
+    def test_hosted_profile(self):
+        def record(side, sha):
+            return json.loads((ROOT / f"sigdb/builds/{side}/{sha}.json").read_text())
+
+        server = record("server", next(sha for sha in BUILDS["server"] if sha.startswith("41bef")))
+        for sha, expected in BUILDS["client"].items():
+            client = record("client", sha)
+            grants = client.get("qualified", {})
+            self.assertEqual(expected[-1], FEATURE in grants)
+            if not expected[-1]:
+                continue
+            self.assertNotIn("queries.collider_registration", grants)
+            definitions = merged(str(ROOT / "sigdb/symbols/client.json"))["features"]
+            for key in (FEATURE, "world.rider_realm", "world.rider_teleport", "world.rider_fall_guard",
+                        "queries.collider_volume", "queries.collider_residency", "items.gear.perks", "taming.native_flow"):
+                self.assertTrue(server["features"][key] and client["features"][key], key)
+                if key != "taming.native_flow":
+                    self.assertIn(key, grants)
+                for name in definitions[key].get("constants", []):
+                    self.assertEqual(server["constants"][name], client["constants"][name], name)
+            def origins(rec):
+                path = ROOT / f"sigdb/engine/{rec['side']}/{rec['steam_build']}.json"
+                layout = json.loads(path.read_text())["ecsReadLayout"]
+                layout.pop("clientSceneOwnerOffset", None)
+                return layout
+            self.assertEqual(origins(server), origins(client))
 
 
 class Dependents(unittest.TestCase):
@@ -138,7 +166,7 @@ class Dependents(unittest.TestCase):
             self.assertTrue(reaches(row), f"{row} is held without the lifetime ledger ({why}) but does not depend on {FEATURE}")
 
     def test_attachment_rows_say_the_ledger_holds_them(self):
-        """On a player-hosted world or an unqualified server, Capabilities.Why on each row attachments_ready holds names
+        """On an unqualified hosted or dedicated build, Capabilities.Why on each row attachments_ready holds names
         the ledger's refusal, never an earlier placeholder such as a service still waiting."""
         source = (ROOT / "native/services/world/attachments.cpp").read_text()
         start = source.index("if (const char* reason = ::kw::lifetime_refusal()) {")

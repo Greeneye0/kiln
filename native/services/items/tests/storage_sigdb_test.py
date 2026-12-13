@@ -7,7 +7,7 @@
 KILN_SERVER_EXE / KILN_CLIENT_EXE stand in for a missing --server / --client. The copies are read as files, never run,
 and are never part of the repository. Without a copy that side is skipped, with a message, and the exit code is 0. A
 copy from the environment that is another build is skipped too; a copy named on the command line must be the
-qualified build (EXPECTED), or the test fails. native/services/items/tests/run.sh runs it after the Wine tests.
+qualified build (EXPECTED or CURRENT), or the test fails. native/services/items/tests/run.sh runs it after the Wine tests.
 """
 import argparse
 import copy
@@ -33,6 +33,17 @@ EXPECTED = {
                [0x72b440, 0x723a30, 0x7a93a0, 0x72a9b0, 0x741dc0, 0x71bd50, 0x7abd60, 0x620ce0, 0x62df70, 0x9471c0, 0x743d00, 0x71afd0, 0x73b750]),
     'client': ('5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77',
                [0xe19e60, 0xe0f4f0, 0xe4d850, 0xe193d0, 0xe353c0, 0xe071b0, 0xe50160, 0x984e50, 0x9920e0, 0xe9ff80, 0xe37300, 0xe06430, 0xe2d920])}
+# Steam 27235125 / 27234833. Pin entry points separately from the resolved profile.
+CURRENT = {
+    'server': ('41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3',
+               [0x731c70, 0x72a0b0, 0x7b3660, 0x7311e0, 0x7486b0, 0x722360, 0x7b6050,
+                0x6248c0, 0x631be0, 0x958a00, 0x74a5f0, 0x7215e0, 0x742170]),
+    'client': ('598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6',
+               [0xe385b0, 0xe2d5d0, 0xe6e160, 0xe37b20, 0xe53fa0, 0xe25220, 0xe70aa0,
+                0x98ba50, 0x998d70, 0xec0f20, 0xe55ee0, 0xe244a0, 0xe4c2a0])}
+CURRENT_BINDINGS = {'items/record.binding.fuel': 0x2a, 'items/record.binding.level': 0x32,
+                    'items/record.binding.perks_legacy': 0x3c, 'items/record.binding.perks': 0x3e,
+                    'items/record.binding.gem': 0x5e}
 FIELDS = {'characters/struct.main_pages': 0x1e38, 'characters/struct.extra_pages': 0x1e44,
           'characters/struct.list': 0x1e50, 'characters/struct.equip0': 0x1a68,
           'characters/struct.equip1': 0x1aa4, 'characters/struct.equip_last': 0x1dec,
@@ -106,6 +117,14 @@ def copies():
 
 
 def main():
+    for area, names in {
+        'items': ('kiln.items.storage', 'items.storage', 'items.storage.persist', 'items.storage.client',
+                  'items.storage.main_page_baseline', 'items.storage.persistence_health'),
+        'saves': ('saves.player_storage',),
+    }.items():
+        caps = json.loads((ROOT / 'sigdb/capabilities' / (area + '.json')).read_text())['capabilities']
+        for name in names:
+            check(set(caps[name]['sides']) == {'client', 'server'}, f'{name} supports hosted and dedicated worlds')
     found = copies()
     ran = []
     for side in EXPECTED:
@@ -114,6 +133,8 @@ def main():
         path, named = found[side]
         sha, addresses = EXPECTED[side]
         actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual == CURRENT[side][0]:
+            sha, addresses = CURRENT[side]
         if actual != sha and not named:
             print(f'SKIP {side}: {path} is build {actual[:12]}; these rows are qualified on {sha[:12]}', flush=True)
             continue
@@ -124,6 +145,14 @@ def main():
         symbols, constants, features = Resolver(image, doc).run()
         check(features.get('items.storage'), side + ' complete storage feature')
         fixture = json.loads((ROOT / 'native/services/items/tests/storage-resolve-builds.json').read_text())[side]
+        if sha == CURRENT[side][0]:
+            build = json.loads((ROOT / 'sigdb/builds' / side / (sha + '.json')).read_text())
+            for feature in ('items.storage', 'items.transaction', 'items.read', 'players.client_action_hold'):
+                check(build['features'][feature], f'{side} storage prerequisite {feature}')
+            fixture['symbols'] = {k: build['symbols'][k] for k in fixture['symbols']}
+            fixture['constants'].update(CURRENT_BINDINGS)
+            for name, value in fixture['constants'].items():
+                check(int(build['constants'][name], 16) == value, f'{side} profile {name}')
         for name, rva in zip(NAMES, addresses):
             check(int(fixture['symbols'][name], 16) == rva, f'{side} base address fixture {name}')
         for name, value in fixture['symbols'].items():

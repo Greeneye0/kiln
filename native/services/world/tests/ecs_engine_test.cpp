@@ -776,6 +776,17 @@ void lifetime(const Profile& p) {
     // Late enrollment: entities present before coverage began have no incarnation (0), and their refs from before name
     // no identity either: the refs of that time do not validate.
     ledger.start();
+    if (!p.layout.dedicated_server) {
+        worlds.world[KILN_WORLD_CLIENT] = e.main_exec.at();
+        worlds.session[KILN_WORLD_CLIENT] = 52;
+        World client(p.layout, e.image, e.main_exec.at(p.layout.registry_owner_offset),
+                     e.main_exec.at(p.layout.entity_manager_offset));
+        populate(client);
+        KilnObjectRef local{};
+        check(entity_open(b, kOwner, 1, KILN_WORLD_CLIENT, 0, 4097, &local) == KILN_OK && local.generation == 3,
+              "the server ledger leaves the client view of the same id alone");
+        worlds.world[KILN_WORLD_CLIENT] = 0;
+    }
     KilnObjectRef late{};
     check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 4097, &late) == KILN_OK && late.generation == 0,
           "late enrollment: an entity from before coverage opens without an incarnation (generation 0)");

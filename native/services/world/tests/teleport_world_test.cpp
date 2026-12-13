@@ -45,15 +45,36 @@ KilnResult game_slice_run_original(KilnGameSlice*) { std::abort(); }
 KilnResult game_slice_iterate(KilnGameSlice*, KilnSliceEntityFn, void*) { std::abort(); }
 }
 
-int main() {
+static uint32_t process_side;
+static bool looked_up, qualified;
+int main(int argc, char**) {
     using namespace kw;
-    // An absent pad incarnation cannot identify a particular spawn point, even if a second open would return zero.
+    process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
+    // The process may prepare the private service in the menu. Missing program
+    // and unqualified images still refuse before any game state is touched.
     KilnApi api{};
-    api.on_tick_thread = []() { return false; };
+    api.build_info = [](KilnBuildInfo* b) -> KilnResult {
+        b->verified = b->hooks_enabled = 1;
+        b->side = process_side;
+        return KILN_OK;
+    };
+    api.feature = [](KilnStr name) { return qualified && std::string_view(name.ptr, name.len) == "qualified/world.rider_teleport"; };
+    api.symbol = [](KilnStr name, uintptr_t*) -> KilnResult {
+        looked_up = std::string_view(name.ptr, name.len) == "world/GuardedTeleportUpdate";
+        return KILN_ERR_NOT_FOUND;
+    };
     g_api = &api;
+    rider_teleport_ready();
+    assert(!looked_up && !g_guard_build);
+    qualified = true;
+    rider_teleport_ready();
+    assert(looked_up && !g_guard_build);
+    // An absent pad incarnation cannot identify a particular spawn point, even if a second open would return zero.
+    api.on_tick_thread = []() { return false; };
     KilnAttachmentKey rider{16, 7, 1, 42}, pad{1025, 0, 1, 0};
     int64_t target[3]{};
     assert(guarded_pad_target(&rider, &pad, target) == KILN_ERR_INVALID_ARGUMENT);
+    g_api = nullptr;
     F.teleport = F.queue = F.programs = F.entities = true;
     g_transform_source = g_teleport_source = {{0, 8, 16}, 24, 40};
     KilnTeleportRequest req{};

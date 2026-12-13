@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Verify the three game consumers and the armed hook contracts on archived dedicated servers."""
+"""Verify the three game consumers and the armed hook contracts on the hosted and dedicated builds."""
 import hashlib
 import os
 from pathlib import Path
@@ -64,18 +64,26 @@ def verify(build, path, qualification, doc):
     assert bytes.fromhex('8B 47 14') in img[equip + 400:equip + 500]
     assert bytes.fromhex('49 FF C6 48 83 C7 04 49 83 FE 05') in img[equip:equip + 900]
     assert bytes.fromhex('85 C9 74 69 83 BA E4 00 00 00 00') in img[find:find + 32]
-    print(f'PASS server {build} — equipped impacts, armor, damage and live registry', flush=True)
+    print(f'PASS build {build} — equipped impacts, armor, damage and live registry', flush=True)
 
 
 def main():
     defs = ROOT / 'sigdb/symbols'
-    assert FEATURE not in Tree(defs / 'client.json').doc['features']
+    client = Tree(defs / 'client.json').doc
     doc = Tree(defs / 'server.json').doc
     gate = doc['features'][FEATURE]
     assert all(PREFIX + name in gate['symbols'] for name in NAMES)
     assert set(FIELDS).issubset(gate['constants'])
     builds = gate['qualification']['builds']
     assert {b['steam_build'] for b in builds} == set(EXPECTED)
+    build = 27234833
+    EXPECTED[build] = [0x387e46, 0x3f64b9, 0x38ac5e, 0xeb9540]
+    path = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries/client-27234833/enshrouded.exe')
+    if path.is_file() or '--require-all' in sys.argv:
+        verify(build, path, {'exe_sha256': '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6',
+                             'constants': {'items/PerkSlots.ids': 1628}}, client)
+    if '--client' in sys.argv:
+        return
     cache = Path(os.environ.get('KILN_GAME_EXES_CACHE', Path.home() / '.local/state/kiln/exe-cache'))
     for entry in builds:
         build = entry['steam_build']

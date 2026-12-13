@@ -1815,7 +1815,8 @@
     "items.gear.perks": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1883,7 +1884,7 @@
         "native/services/items/tests/perk_slots_sigdb_test.py:31-66"
       ],
       "confidence": "checked",
-      "note": "Dedicated servers. Requires exact build qualification and three checked mid links. Availability and unlock counts remain game-owned."
+      "note": "Hosted and dedicated server worlds. Requires exact build qualification and three checked mid links. Availability and unlock counts remain game-owned."
     },
     "items.gear.power": {
       "kind": "sigdb-feature",
@@ -2972,7 +2973,8 @@
     "items.storage.client": {
       "kind": "managed-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "Kiln.Items",
       "class": 1,
@@ -2995,7 +2997,8 @@
     "items.storage.main_page_baseline": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 3,
@@ -3019,7 +3022,8 @@
     "items.storage.persist": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 3,
@@ -3043,7 +3047,8 @@
     "items.storage.persistence_health": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 1,
@@ -3706,7 +3711,8 @@
     "kiln.items.storage": {
       "kind": "service",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 4,

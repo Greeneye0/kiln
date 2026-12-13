@@ -38,7 +38,7 @@ void resolve_collider_volume() {
     auto constant = [](const char* name, int64_t& out) {
         return g_api->constant(str(name), &out) == KILN_OK;
     };
-    if (g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified ||
+    if (g_api->build_info(&build) != KILN_OK || !build.verified ||
         !g_api->feature(str("qualified/queries.collider_volume")) ||
         !overlap::is_resolved() ||
         !constant("queries/volume.physics", layout.physics) || !constant("speed/cast.box", layout.box_type) ||
@@ -55,7 +55,10 @@ void resolve_collider_volume() {
 }
 VolumeResult check_collider_volume(const KilnQueryEntityRequest& box, const KilnEntity* excluded, uint32_t count) {
     if (!available || failed) return {false, false, "ColliderQueryUnavailable"};
-    const uintptr_t system = g_api->singleton(g_api->server_world(), str("ecs::ColliderSystem"));
+    if (!g_api->on_tick_thread()) return {false, false, "ColliderQueryUnavailable"};
+    const uintptr_t world = g_api->server_world();
+    if (!world) return {false, false, "ColliderWorldNotReady"};
+    const uintptr_t system = g_api->singleton(world, str("ecs::ColliderSystem"));
     uintptr_t physics{};
     if (!system || !seh_copy(system + layout.physics, &physics, sizeof(physics)) || !physics)
         return {false, false, "ColliderWorldNotReady"};

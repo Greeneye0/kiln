@@ -2,7 +2,18 @@
 
 Since 0.2.0-dev.30.7 (mod API 0.2.16). This is static reverse-engineering evidence, not a game-test report. No game, dedicated server or lab was started for this work.
 
-## Targets and evidence
+## Hosted profile in dev.33
+
+The shared player-storage definition is composed into the client. The exact-image test also covers Steam
+27235125 (server) and 27234833 (client). The character reader and writer still agree on the layout below.
+The two builds place Fuel, Level, PerkContainer, PerkContainerNew and WeaponGemSlot bindings at
+`0x2a`, `0x32`, `0x3c`, `0x3e` and `0x5e` respectively. Use the captures for the current image.
+The captures-done hook is at server RVA `0x7215e0` and client RVA `0xe244a0`. A successful native bind
+publishes the save capability even if the mod host started before the storage service was ready.
+Staging failures still prevent equipment moves. The executable checks cannot establish successful storage
+restoration or a visible equipment slot in a running world.
+
+## Original targets and evidence
 
 Both executables are svn 1287369, image base `0x140000000`. Every address below is an RVA.
 

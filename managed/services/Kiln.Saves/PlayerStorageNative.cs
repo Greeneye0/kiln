@@ -38,9 +38,20 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
         adapter._seq = seq;
         _bound = adapter;
         SavesRuntime.Store.Storage.Native = adapter;
+        // The service pump can be the first successful bind after startup in the menu.
+        SavesRuntime.Store.Storage.ReportCapability();
         CharacterSync.EnsureStarted();
         PlayerStorageCommand.Ensure();
         return true;
+    }
+
+    public void ClearWorld()
+    {
+        // The subscription and event sequence belong to the process. Revisions, players and joins do not.
+        _frozen.Clear();
+        _restore.Clear();
+        _restored.Clear();
+        _listingPlayer = 0;
     }
 
     internal static void ResetForTests() { _bound = null; SavesRuntime.Store.Storage.Native = null; }

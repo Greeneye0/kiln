@@ -146,7 +146,7 @@ bool seh_read_u64(uintptr_t address, uint64_t* out);
 extern std::atomic<bool> g_queue_broken;  // QueuePush faulted once: no more pushes (a half-written record may exist)
 
 // ---- lifetime.cpp: the entity lifetime ledger (world.entity_incarnation; lifetime_ledger.h) ----
-void lifetime_init();            // kiln_plugin_main, after resolve(): the two observers, on a qualified server build only
+void lifetime_init(bool world_events);  // paired observers on a qualified build with world-stop coverage
 void lifetime_publish();         // kiln_plugin_main, after the table: kiln.internal.world.lifetime
 void lifetime_ready();           // on_ready: the capability row world.entity_incarnation
 void lifetime_pre();             // revoke the row if a lifetime observer stopped

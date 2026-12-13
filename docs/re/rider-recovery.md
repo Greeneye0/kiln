@@ -86,8 +86,8 @@ The native collider query used by path checks accepts a segment and exits empty 
 
 ## Guarding the stock teleport
 
-The internal `kiln.internal.rider_recovery.teleport` service can queue an exact 32.32 destination on the verified
-27054986 dedicated server. It installs its stock `teleport` program wrapper on a trusted provider's first readiness
+The internal `kiln.internal.rider_recovery.teleport` service can queue an exact 32.32 destination on qualified
+server worlds (dedicated 27054986 or 27235125, hosted 27234833). It installs its stock `teleport` program wrapper on a trusted provider's first readiness
 request. The existing public teleport path remains available.
 
 The private component is created with `applied=1`. The engine's stock update queues removal for this value without

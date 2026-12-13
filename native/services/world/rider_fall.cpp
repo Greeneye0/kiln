@@ -84,7 +84,7 @@ bool resolve_layouts() {
 }
 
 std::string_view blocked() {
-    if (!permitted_build) return "mortal rider fall protection has no dedicated-server qualification for this executable";
+    if (!permitted_build) return "mortal rider fall protection has no qualification for this executable";
     if (!g_api->feature(kstr("world.lifecycle")) || !F.entities)
         return "server-world identity and component reads are unavailable";
     if (!fall_hash && !resolve_layouts()) return "fall-state or velocity layout did not match";
@@ -244,7 +244,7 @@ void init() {
     caps = service<KilnCapsApi>(KILN_CAPS_SERVICE, 1);
     KilnBuildInfo build{};
     build.size = sizeof build;
-    permitted_build = g_api->build_info(&build) == KILN_OK && build.side == KILN_SIDE_SERVER &&
+    permitted_build = g_api->build_info(&build) == KILN_OK && build.verified && build.hooks_enabled &&
                       g_api->feature(kstr("qualified/world.rider_fall_guard"));
     if (g_api->register_service(g_owner, kstr(KILN_RIDER_FALL_SERVICE), &api) != KILN_OK)
         permitted_build = false;

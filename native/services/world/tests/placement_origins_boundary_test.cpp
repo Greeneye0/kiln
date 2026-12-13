@@ -23,7 +23,8 @@ uintptr_t world_at = 0x1000;
 const KilnWorldPlacementOriginApi* scan = nullptr;
 uint64_t step = 40, epoch = 3;
 uint32_t phase = KILN_WINDOW_PRE, reads = 0;
-bool inside_program = false;
+bool inside_program = false, hosting = false;
+uint32_t session_state = KILN_SESSION_DEDICATED;
 // The scan's own phase: the provider reads the window clock before the scan and again after it. A change armed here
 // lands on the clock's next reading after the scan (window_reads counts them), as a world step or reload would.
 uint32_t window_reads = 0, change_at_read = 0;
@@ -51,7 +52,7 @@ const KilnEngineApi engine = [] {
     api.header = {sizeof(api), KILN_ENGINE_VERSION};
     api.identity = [](KilnEngineIdentity* out) -> KilnResult {
         out->status = KILN_ENGINE_EXACT;
-        std::strcpy(out->profile_id, "enshrouded-server-27054986");
+        std::strcpy(out->profile_id, hosting ? "enshrouded-client-27234833" : "enshrouded-server-27235125");
         return KILN_OK;
     };
     return api;
@@ -86,13 +87,16 @@ bool seh_call(void (*fn)(void*), void* context, unsigned long*) {
 void logf(int, const char*, ...) {}
 }
 
-int main() {
+int main(int argc, char**) {
+    hosting = argc > 1;
+    session_state = hosting ? KILN_SESSION_HOST : KILN_SESSION_DEDICATED;
     KilnApi api{};
     api.on_tick_thread = [] { return true; };
     api.server_world = []() -> uintptr_t { return world_at; };
     api.session = [](KilnSessionInfo* out) -> KilnResult {
         out->lifecycle = 1;
-        out->state = KILN_SESSION_DEDICATED;
+        out->state = session_state;
+        if (hosting) out->worlds[KILN_WORLD_CLIENT] = 0x9000;
         out->sessions[KILN_WORLD_SERVER] = epoch;
         out->steps[KILN_WORLD_SERVER] = step;
         out->worlds[KILN_WORLD_SERVER] = world_at;
@@ -115,6 +119,11 @@ int main() {
 
     KilnWorldPlacementOriginRequest request{epoch, step, {0, 0, 0}, {1, 1, 1}};
     KilnWorldPlacementOriginResult result{};
+    if (hosting) {
+        session_state = KILN_SESSION_REMOTE;
+        assert(scan->origin_overlap(&request, &result) == KILN_OK && reads == 0);
+        session_state = KILN_SESSION_HOST;
+    }
     inside_program = true;
     assert(scan->origin_overlap(&request, &result) == KILN_ERR_WRONG_THREAD && reads == 0);
     inside_program = false;

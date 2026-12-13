@@ -662,11 +662,11 @@
       "evidence": [
         "sigdb/symbols/server.d/placement-colliders.json:82-96",
         "native/services/queries/placement_colliders.cpp:35-55",
-        "native/services/queries/placement_colliders.cpp:75-94",
+        "native/services/queries/placement_colliders.cpp:78-97",
         "native/services/queries/queries.cpp:514-522"
       ],
       "confidence": "checked",
-      "note": "The dedicated server reads overlaps into a bounded caller-owned buffer. A hit can block placement. An empty result needs separate evidence of residency and shape registration before the query can establish clearance."
+      "note": "The hosted or dedicated server world reads overlaps into a bounded caller-owned buffer. A hit can block placement. An empty result needs separate evidence of residency and shape registration before the query can establish clearance."
     },
     "queries.collider_residency": {
       "kind": "sigdb-feature",
@@ -706,7 +706,7 @@
         "native/services/queries/queries.cpp:514-522"
       ],
       "confidence": "checked",
-      "note": "On the dedicated server both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
+      "note": "In a hosted or dedicated server world both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
     },
     "queries.placement_exclusions": {
       "kind": "service-row",
