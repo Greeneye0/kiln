@@ -3,7 +3,7 @@
 """Exercise the guarded ground seat through a stock Sit offer on a disposable lab."""
 import argparse
 
-from labbot import Lab
+from labbot import Lab, LabBotError
 from verify_ride_inputs import near, report, wait_for
 
 
@@ -15,6 +15,7 @@ def main():
         a = lab.spawn("Seat Alder", group="least")
         b = None
         target = None
+        fixture_installed = False
         try:
             a.ready()
             b = lab.spawn("Seat Birch", group="least")
@@ -27,6 +28,7 @@ def main():
 
             target = lab.spawn_entity("Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed", *near(a.position(), x=2, y=0.6))
             assert lab.call("seat_fixture", target=target)["added"]
+            fixture_installed = True
             state = lambda: lab.call("offer_state", target=target)
             offered = wait_for(state, lambda s: s.get("offered"), "Sit offer installed")
             assert offered["verb"] == 0xDFB7E778, offered
@@ -48,13 +50,23 @@ def main():
             report("unauthorized forced end", result=command)
             assert command["found"] and command["denied"], command
         finally:
-            if target is not None:
-                lab.call("seat_fixture", target=target, remove=True)
-                lab.destroy(target)
-            a.leave()
-            if b is not None:
-                b.leave(drop=True)
+            try:
+                if target is not None:
+                    try:
+                        if fixture_installed:
+                            lab.call("seat_fixture", target=target, remove=True)
+                    finally:
+                        lab.destroy(target)
+            finally:
+                try:
+                    a.leave()
+                finally:
+                    if b is not None:
+                        b.leave(drop=True)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (AssertionError, LabBotError) as exc:
+        raise SystemExit(str(exc)) from exc
