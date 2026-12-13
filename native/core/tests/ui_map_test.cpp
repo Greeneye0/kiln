@@ -4,6 +4,8 @@
 // block's zoom, size and cursor, MapCenteringFrame's rectangle through the mid's rsp, the UI system's viewport), what a
 // frame without the map publishes, the guards (unreadable memory, values out of range), argument and side errors. The
 // "game" is this process's memory; the hooks are called the way kiln.hooks would. Run by test-ui-map.sh (ASan/UBSan).
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -31,6 +33,8 @@
 #include "../src/services/ui_map_native.cpp"
 #include "../src/services/ui_map_layers_core.cpp"
 #include "../src/services/ui_map_layers.cpp"
+#include "../src/services/ui_map_canvas.cpp"
+#include "../src/services/ui_map_pan.cpp"
 
 using namespace kiln::uivalues;
 
@@ -533,6 +537,8 @@ void unmeasured_layout() {
 #include "ui_map_control_test.inc"
 #include "ui_map_native_test.inc"
 #include "ui_map_layers_test.inc"
+#include "ui_map_canvas_test.inc"
+#include "ui_map_emf_contract_test.inc"
 
 // ---- map.hover (ge-map-bits, 0.2.0-dev.32.12): the game's own marker under the cursor ----
 // The game's MapCanvas is faked as one UI frame: the map's draw, then the mid at the hover-card entry (rcx = the map
@@ -782,6 +788,8 @@ int main() {
     hov::run();
     nat::run();
     lay::run();
+    cnv::run();
+    emfc::run();
     std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -200,7 +200,7 @@ KilnMapLayerInfo info(KilnHandle h = 0, KilnResult* rc = nullptr) {
 void table() {
     reset();
     const KilnMapApi* t = map_table();
-    CHECK(t->header.version == 4 && t->header.size == KILN_MAP_V4_SIZE && t->layer_create && t->layer_update &&
+    CHECK(t->header.version == 4 && t->header.size >= KILN_MAP_V4_SIZE && t->layer_create && t->layer_update &&
               t->layer_destroy && t->layer_draw_tile && t->layer_supply && t->layer_release_tile && t->layer_clear &&
               t->layer_info,
           "the table is v4 (160 bytes) with every layer slot");

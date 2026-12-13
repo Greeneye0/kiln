@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: MIT
+// kiln.map v5 (dev.33 lane atlas): the parts of map canvases (Q6) and pan limits (Q7) that touch no game memory: the
+// checks of what a mod passes, the projection of a canvas's world bounds into its rectangle, the clamp of the world map's
+// view and the limits' intersection. Header-only so host tests check the arithmetic on its own.
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+#include "services/kiln_map.h"
+
+namespace kiln::uivalues::mapcanvas {
+
+inline bool finite(double v) { return std::isfinite(v); }
+
+// Bounds a mod may pass: finite, max > min on both axes, and not so far out that float metres lose them.
+inline bool bounds_ok(const KilnMapWorldBounds& b) {
+    // kiln-game-value: not a game value: past 1e7 m a float centre no longer resolves a metre (the world is ~10 km)
+    constexpr double kFar = 1e7;
+    return finite(b.min_x) && finite(b.min_z) && finite(b.max_x) && finite(b.max_z) && b.max_x > b.min_x &&
+           b.max_z > b.min_z && std::fabs(b.min_x) <= kFar && std::fabs(b.max_x) <= kFar && std::fabs(b.min_z) <= kFar &&
+           std::fabs(b.max_z) <= kFar;
+}
+
+// The overlap of a and b; false (out untouched) when they do not overlap with an area.
+inline bool intersect(const KilnMapWorldBounds& a, const KilnMapWorldBounds& b, KilnMapWorldBounds* out) {
+    KilnMapWorldBounds r{std::fmax(a.min_x, b.min_x), std::fmax(a.min_z, b.min_z), std::fmin(a.max_x, b.max_x),
+                         std::fmin(a.max_z, b.max_z)};
+    if (!(r.max_x > r.min_x) || !(r.max_z > r.min_z)) return false;
+    *out = r;
+    return true;
+}
+
+// A display name: UTF-8 bytes, not empty, no NUL inside; kept up to KILN_MAP_LAYER_NAME - 1 bytes (cut on a character).
+inline bool name_of(const KilnStr& s, std::string* out) {
+    if (!s.ptr || s.len == 0) return false;
+    if (std::memchr(s.ptr, 0, s.len)) return false;
+    size_t n = s.len < KILN_MAP_LAYER_NAME - 1 ? s.len : KILN_MAP_LAYER_NAME - 1;
+    while (n > 0 && n < s.len && (static_cast<unsigned char>(s.ptr[n]) & 0xC0) == 0x80) --n;  // not inside a character
+    if (n == 0) return false;
+    out->assign(s.ptr, n);
+    return true;
+}
+
+constexpr uint32_t kKnownFlags = KILN_MAP_CANVAS_HIDDEN | KILN_MAP_CANVAS_ALL_SCREENS;
+
+// A canvas description as canvas_create / canvas_update take it (the name copied into *name).
+inline bool desc_ok(const KilnMapCanvasDesc* d, std::string* name) {
+    if (!d || d->size < sizeof(KilnMapCanvasDesc)) return false;
+    if (d->flags & ~kKnownFlags) return false;
+    if (!name_of(d->display_name, name)) return false;
+    if (!bounds_ok(d->world)) return false;
+    const float c[4] = {d->clip_x, d->clip_y, d->clip_width, d->clip_height};
+    for (float v : c)
+        if (!std::isfinite(v) || std::fabs(v) > 1e6f) return false;
+    return d->clip_width > 0 && d->clip_height > 0;
+}
+
+// Where the game's map goes so that `world` shows whole and centred in `clip` (UI units, top-left x, y, width, height)
+// at one scale, north up. The game's map is a scope whose rectangle is the whole world: x east from its left edge, z
+// north from its bottom edge (map metres run down the screen: y = depth - z), `units_per_metre` UI units a metre.
+struct Projection {
+    float map[4] = {};             // the scope's rectangle: x, y, width, height (UI units)
+    float units_per_metre = 0;     // MapCanvasDraw's zoom
+    KilnMapWorldBounds visible{};  // the world the clip shows (world widened on the axis with room to spare)
+};
+inline bool project(const KilnMapWorldBounds& world, const float clip[4], float world_width, float world_depth,
+                    Projection* out) {
+    if (!bounds_ok(world) || !(world_width > 0) || !(world_depth > 0) || !std::isfinite(world_width) ||
+        !std::isfinite(world_depth))
+        return false;
+    for (int i = 0; i < 4; ++i)
+        if (!std::isfinite(clip[i])) return false;
+    if (!(clip[2] > 0) || !(clip[3] > 0)) return false;
+    const double bw = world.max_x - world.min_x, bd = world.max_z - world.min_z;
+    const double s = std::fmin(clip[2] / bw, clip[3] / bd);  // contain: the whole bounds fit
+    if (!(s > 0) || !std::isfinite(s)) return false;
+    const double mx = 0.5 * (world.min_x + world.max_x), mz = 0.5 * (world.min_z + world.max_z);
+    const double cx = clip[0] + 0.5 * clip[2], cy = clip[1] + 0.5 * clip[3];
+    const double half_x = 0.5 * clip[2] / s, half_z = 0.5 * clip[3] / s;
+    Projection p;
+    p.units_per_metre = static_cast<float>(s);
+    p.map[0] = static_cast<float>(cx - mx * s);
+    p.map[1] = static_cast<float>(cy - (static_cast<double>(world_depth) - mz) * s);
+    p.map[2] = static_cast<float>(world_width * s);
+    p.map[3] = static_cast<float>(world_depth * s);
+    p.visible = {mx - half_x, mz - half_z, mx + half_x, mz + half_z};
+    for (float v : p.map)
+        if (!std::isfinite(v)) return false;
+    if (!(p.units_per_metre > 0)) return false;
+    *out = p;
+    return true;
+}
+
+// The game's map fit for a world of that size, as its view init sets it: base / the shorter side (1 when that is 0 or
+// less). MapCanvasDraw divides the zoom by it to pick its level of detail.
+inline float fit_of(float base, float world_width, float world_depth) {
+    const float shorter = std::fmin(world_width, world_depth);
+    return shorter > 0 ? base / shorter : 1.0f;
+}
+
+// FNV-1a 64 of a UI node name: the hash UiScopeOpen's name argument carries ("mapScaled" = 0x6211bce57d3fd2f3).
+inline uint64_t fnv1a64(const char* s, size_t n) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < n; ++i) {
+        h ^= static_cast<unsigned char>(s[i]);
+        h *= 0x100000001b3ull;
+    }
+    return h;
+}
+
+// Does the canvas's rectangle meet the UI canvas (0, 0, width, height)? Unknown canvas size (0): assume it does.
+inline bool on_screen(const float clip[4], float canvas_w, float canvas_h) {
+    if (!(canvas_w > 0) || !(canvas_h > 0)) return true;
+    return clip[0] < canvas_w && clip[1] < canvas_h && clip[0] + clip[2] > 0 && clip[1] + clip[3] > 0;
+}
+
+}  // namespace kiln::uivalues::mapcanvas
+
+namespace kiln::uivalues::mappan {
+
+// The world map's view block as the update has it at the merge point: map metres with y down for the centre, UI units
+// for the frame and the pivot, UI units a metre for the zoom.
+struct ViewNow {
+    float centre[2] = {};  // map/view.centre
+    float pivot[2] = {};   // map/view.pivot: the zoom-about-the-cursor offset, UI units
+    float frame[2] = {};   // map/view.frame: the visible frame's width and height, UI units
+    float zoom = 0;        // map/view.zoom
+    float size[2] = {};    // map/view.size: the world's width and depth, metres
+};
+
+// The shown middle of the map in world metres (x east, z north): centre - pivot / zoom (map metres, y down), z = depth - y.
+inline bool middle_of(const ViewNow& v, double* x, double* z) {
+    if (!(v.zoom > 0) || !std::isfinite(v.zoom)) return false;
+    const double my = static_cast<double>(v.centre[1]) - v.pivot[1] / static_cast<double>(v.zoom);
+    *x = static_cast<double>(v.centre[0]) - v.pivot[0] / static_cast<double>(v.zoom);
+    *z = static_cast<double>(v.size[1]) - my;
+    return std::isfinite(*x) && std::isfinite(*z);
+}
+
+// How far the centre must move (map metres, y down) so the view shows only `b`, centred on an axis where it is wider
+// than b. False when the view's numbers are not usable (nothing is moved then); *moved false when it is inside already.
+inline bool clamp(const ViewNow& v, const KilnMapWorldBounds& b, float delta[2], bool* moved) {
+    for (float f : {v.centre[0], v.centre[1], v.pivot[0], v.pivot[1], v.frame[0], v.frame[1], v.size[0], v.size[1]})
+        if (!std::isfinite(f)) return false;
+    if (!(v.frame[0] > 0) || !(v.frame[1] > 0) || !(v.size[0] > 0) || !(v.size[1] > 0)) return false;
+    double x = 0, z = 0;
+    if (!middle_of(v, &x, &z)) return false;
+    const double hx = 0.5 * v.frame[0] / v.zoom, hz = 0.5 * v.frame[1] / v.zoom;
+    auto keep = [](double at, double half, double lo, double hi) {
+        if (2 * half >= hi - lo) return 0.5 * (lo + hi);
+        return std::fmin(std::fmax(at, lo + half), hi - half);
+    };
+    const double nx = keep(x, hx, b.min_x, b.max_x), nz = keep(z, hz, b.min_z, b.max_z);
+    const double dx = nx - x, dz = nz - z;
+    // kiln-game-value: not a game value: under a thousandth of a metre is no move (float noise of the game's own sums)
+    constexpr double kNoMove = 1e-3;
+    *moved = std::fabs(dx) > kNoMove || std::fabs(dz) > kNoMove;
+    delta[0] = *moved ? static_cast<float>(dx) : 0.0f;
+    delta[1] = *moved ? static_cast<float>(-dz) : 0.0f;  // map metres run down: north is -y
+    return std::isfinite(delta[0]) && std::isfinite(delta[1]);
+}
+
+}  // namespace kiln::uivalues::mappan

@@ -602,6 +602,22 @@ bool call_map_image(uintptr_t, const void* widget, const float* rect, uint32_t i
     const KilnGateFunctionsApi* api = gate::game_functions::table();
     return api && static_cast<bool>(gf::ui::drawImageSubUv::call(api, 0, widget, rect, id, uv0, uv1, colour));
 }
+// kiln.map v5 canvases (ui_map_canvas.cpp): the game's UI calls one canvas makes (UiScopeOpen, ClipPush, ClipPop,
+// MapCanvasDraw, UiFrameEnd), each on its own under a structured-exception guard so the caller still pops its clip and
+// closes its scope after a fault in between.
+using Game3Fn = uint64_t(__fastcall*)(uintptr_t a, uintptr_t b, uintptr_t c);
+bool call_map_canvas(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+    if (!fn) return false;
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        (void)reinterpret_cast<Game3Fn>(fn)(a, b, c);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.map: the game's UI drawing a map canvas", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
 bool call_map_layer(KilnMapLayerDrawFn fn, const KilnMapLayerFrame* f, void* user) {
     crash::Capture cap{};
     unsigned long code = 0;
@@ -917,6 +933,7 @@ void wire() {
     e.call_map_image = &call_map_image;
     e.call_map_layer = &call_map_layer;
     e.call_map_layer_release = &call_map_layer_release;
+    e.call_map_canvas = &call_map_canvas;  // kiln.map v5: map canvases
     e.native_image = &native_image;
     e.map_trace = &map_trace_switch;
     e.features = [] { return sigdb::features(); };
