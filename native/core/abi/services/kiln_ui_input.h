@@ -53,7 +53,7 @@
  * effect on a controller ends, its motors go to 0. Effects belong to their owner: rumble_stop_owner ends them, and so
  * does the core revoking the owner (a mod unloading). Kiln requests zero on focus loss, window destruction and
  * shutdown. Effects still live resume on focus. Crash cleanup is best effort and may skip busy devices.
- * Play and stop queue the writes in order on a thread-pool thread (rumble_state shows what was written last).
+ * Play and stop queue writes in order. If work item creation fails, the caller performs the write synchronously.
  * DirectInput supplies no XInput motors. Supported wired DualSense devices use the USB route below.
  * set_game_rumble is the player's "Controller rumble" setting (Kiln.Ui's call; the game's own vibration sounds driven
  * into the motors by Kiln.Audio, docs/kiln/services/audio.md); game_rumble reads it. Any thread.

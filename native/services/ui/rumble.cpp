@@ -12,8 +12,8 @@
 // its virtual pads, or another loader's) gets Kiln's call as it gets the game's polls. Kiln never hooks XInputSetState.
 //
 // Threads: a call (rumble_play, rumble_stop, ...) changes the effects under g_mu and hands the device writes to a
-// thread-pool work item: no caller (the game's sound call, its window procedure, its pad poll) ever waits for
-// XInputSetState, which is a device write (and through Steam Input a call into Steam). A pass (pass()) holds g_io for
+// thread-pool work item. If allocation fails or the pool has been retired, kick() runs the pass inline and
+// the caller can wait for a device write (including a call into Steam). A pass (pass()) holds g_io for
 // the whole of it, so passes run one at a time and every pass sends what the effects ask for at its start: two changes
 // never reach a pad out of order. g_mu is never held across XInputSetState. A thread-pool timer wakes a pass at the next
 // change by itself (rumble_mix.h next_change: an end, or every kFadeStepMs while a fade runs).
