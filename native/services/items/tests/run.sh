@@ -172,7 +172,8 @@ else
 fi
 echo "== sort_keep_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
-  python3 -I "$here/sort_keep_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+  python3 -I "$here/sort_keep_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" \
+    ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} ${KILN_SERVER_NEW_EXE:+--server "$KILN_SERVER_NEW_EXE"} || fail=1
 else
   echo "SKIP sort keep signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
