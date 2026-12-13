@@ -430,7 +430,7 @@ they run from two places:
     `kilnctl` are admins.
   - **emf_core.ini still counts, on top of that:** `<configDir>/emf/emf_core.ini` (EMF's own `<game>/emf/emf_core.ini` is
     read when that file is missing). `[chat] deny=...` takes a command away from a sender who is no admin: kiln-emf
-    answers "refused: you may not run <name>". A player in `[chat] admins=0x...`, everyone with `everyone=1`, or one with the
+    refuses the run with "you may not run <name>". A player in `[chat] admins=0x...`, everyone with `everyone=1`, or one with the
     game's admin flag (while Kiln's row `players.admin_rights` is on) is an admin to the mod: its `command_sender.admin`
     says so. These lists no longer let a sender past Kiln's rule: an account in `admins` who is no admin for Kiln gets
     Kiln's "You may not use /name". A node grant passes Kiln's check. EMF still checks the sender's admin status
@@ -442,9 +442,10 @@ they run from two places:
     ends with the command: a refusal or a fault is told to the sender with its reason. Commands still run after the server
     world's step, as in EMF, so the reply comes at the end of that step. A command that waited for a step that never
     came (the world stopped) is refused with "the world it was meant for is gone".
-  - **Names:** a command name is one name in Kiln. An EMF command named like another command of Kiln, a Kiln mod or
-    another EMF mod's (the first to register keeps it) is not added to Kiln: Kiln.Chat logs why and the EMF command runs
-    from `commands.txt` only. Kiln.Chat retries when the commands change. A successful declaration means the core
+  - **Names:** a command name is one name in Kiln. Another EMF mod trying to register a name an EMF mod already took is
+    refused by kiln-emf itself (the first to register keeps it). An EMF command named like another command of Kiln, a Kiln
+    mod or another native plugin is not added to Kiln: Kiln.Chat logs why and the EMF command runs from `commands.txt`
+    only. Kiln.Chat retries when the commands change. A successful declaration means the core
     recorded the command. If Kiln.Chat is absent, declared commands still work from `commands.txt` and have no
     chat handler. A mod may register the same name again with the
     same function (Lua reloads do), which replaces the declaration.
