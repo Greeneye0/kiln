@@ -50,6 +50,7 @@
 
 #include "../../core/src/services/animation_sequences.h"
 #include "gamedata.h"
+#include "gamedata_span_arena.h"
 #include "game_functions/gamedata.g.h"
 #include "registry_entries.h"
 #include "resource_read.h"
@@ -442,6 +443,11 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
         }
         if (count + 1 > cap) {
             d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")";
+            return false;
+        }
+        std::string span_err;
+        if (!span_arena::prepare_for_runtime_clone(holder, d.data, &span_err)) {
+            d.state = "error", d.problem = span_err.empty() ? "the world's template span arena is full" : std::move(span_err);
             return false;
         }
         uintptr_t info = 0;

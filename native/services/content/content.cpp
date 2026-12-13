@@ -37,6 +37,7 @@
 #include "refs.h"
 #if KC_GAMEDATA
 #include "gamedata.h"
+#include "gamedata_span_arena.h"
 #endif
 #include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats.host: a slow Pre part for tick-stats
 #include "game_functions/content.g.h"
@@ -1659,6 +1660,7 @@ void KILN_CALL registry_exit_step(void*) { registry::stage::flush_reports(); }
 void KILN_CALL registry_ready(void*) {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     registry::altar_ui::arm(g_api, g_owner);
+    gd::span_arena::arm(g_api, g_owner);
     gd_boot_patches_ready();
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }

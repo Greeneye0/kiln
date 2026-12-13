@@ -1323,6 +1323,82 @@
       ],
       "confidence": "checked"
     },
+    "gamedata.template_span_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/client.d/gamedata.json:50",
+        "sigdb/symbols/server.d/gamedata.json:50"
+      ],
+      "confidence": "checked"
+    },
+    "gamedata.template_span_overflow": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.template_span_layout"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.read_original",
+          "hooks.code_state"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gamedata/RegisterTemplateInfo",
+          "mode": "before",
+          "at": "native/services/content/gamedata_span_arena.cpp:324"
+        },
+        {
+          "symbol": "gamedata/DestroyTemplateStorage",
+          "mode": "after",
+          "at": "native/services/content/gamedata_span_arena.cpp:314"
+        }
+      ],
+      "writes": [
+        {
+          "what": "switches the world template span arena header to a Kiln-owned overflow slab (cap <= inline_cap, alloc 0) before RegisterTemplateInfo runs out of inline room, freeing slabs after DestroyTemplateStorage",
+          "via": [
+            "gamedata/RegisterTemplateInfo",
+            "gamedata/DestroyTemplateStorage"
+          ],
+          "constants": [
+            "gamedata/tmpl.array",
+            "gamedata/span.arena",
+            "gamedata/tmplres.comp_count",
+            "gamedata/sarr.count",
+            "gamedata/sarr.cap",
+            "gamedata/sarr.grow",
+            "gamedata/sarr.alloc",
+            "gamedata/sarr.inline_buf",
+            "gamedata/span.entry_shift",
+            "gamedata/span.inline_cap",
+            "gamedata/ts.span_arena",
+            "gamedata/ts.span_grow",
+            "gamedata/ts.span_alloc"
+          ],
+          "at": "native/services/content/gamedata_span_arena.h:270"
+        }
+      ],
+      "evidence": [
+        "native/services/content/gamedata_span_arena.h:145",
+        "native/services/content/gamedata_span_arena.cpp:259"
+      ],
+      "confidence": "checked",
+      "note": "prevents the 340,000-entry BaseDynamicArray fatal on world load with template-heavy packs without moving earlier TemplateInfo spans (#272)"
+    },
     "kiln.base_rules": {
       "kind": "service",
       "sides": [
