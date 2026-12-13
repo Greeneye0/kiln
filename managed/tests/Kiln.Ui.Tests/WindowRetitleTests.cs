@@ -83,8 +83,15 @@ public sealed unsafe class WindowRetitleTests : IDisposable
         return Assert.Single(Begun);
     }
 
-    // the window's ImGui id: ImGui hashes the name from its last "###"
-    private static string IdOf(string name) => name[name.LastIndexOf("###", StringComparison.Ordinal)..];
+    // ImHashStr consumes each triple and stops at the first NUL. A backwards search misses overlapping delimiters.
+    private static string IdOf(string name)
+    {
+        var end = name.IndexOf('\0');
+        if (end >= 0) name = name[..end];
+        var start = 0;
+        for (int i = 0; (i = name.IndexOf("###", i, StringComparison.Ordinal)) >= 0; i += 3) start = i;
+        return name[start..];
+    }
 
     [Fact]
     public void The_next_frame_has_the_new_title_and_the_same_id()
@@ -129,6 +136,23 @@ public sealed unsafe class WindowRetitleTests : IDisposable
             w.Retitle(t);
             Assert.Equal(id, IdOf(Frame(w)));
         }
+    }
+
+    [Theory]
+    [InlineData("Count#")]
+    [InlineData("Count##")]
+    [InlineData("Item\0A")]
+    public void A_title_or_note_cannot_consume_the_window_id(string text)
+    {
+        var w = Window();
+        var id = IdOf(Frame(w));
+        w.Retitle(text);
+        Assert.Equal(id, IdOf(Frame(w)));
+        w.TitleNote = text;
+        Assert.Equal(id, IdOf(Frame(w)));
+        Assert.Equal(text, w.TitleNote);
+        w.TitleNote = "### #### %s";
+        Assert.Equal("# # # # # # # %s", w.Titles.Caption.Split(" · ")[^1]);
     }
 
     [Fact]

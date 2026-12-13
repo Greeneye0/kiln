@@ -782,7 +782,7 @@ public sealed partial class UiWindow : IDisposable
     internal Action<UiDraw> Draw { get; }
     internal ModContext? Owner { get; }
     /// <summary>The ImGui name of this frame: the visible title, then the window's own "###" id (ImGui hashes the id from the
-    /// last "###", so the window's place, size and dock never follow the title).</summary>
+    /// final delimiter, so the window's place, size and dock never follow the title).</summary>
     internal string Key => Volatile.Read(ref _title).Key;
     /// <summary>One consistent title for a frame (render thread: read it once, then use its parts).</summary>
     internal TitleState Titles => Volatile.Read(ref _title);
@@ -852,19 +852,27 @@ public sealed partial class UiWindow : IDisposable
         {
             Title = title;
             Note = note;
-            if (note is null)
+            // Begin takes a C string. Keep the public values verbatim, but never let embedded NUL truncate the ID.
+            var label = title.Replace('\0', '\uFFFD');
+            Caption = UiWindowChrome.Caption(label);
+            if (note is not null)
             {
-                Key = title + id;  // as before 33.x
-                Caption = UiWindowChrome.Caption(title);
+                var suffix = note.Trim().Replace('\0', '\uFFFD');
+                if (suffix.Contains("##", StringComparison.Ordinal))
+                {
+                    var text = new StringBuilder();
+                    foreach (var c in suffix)
+                    {
+                        if (c == '#' && text.Length > 0 && text[^1] == '#') text.Append(' ');
+                        text.Append(c);
+                    }
+                    suffix = text.ToString();
+                }
+                Caption += " · " + suffix;
+                label = Caption;
             }
-            else
-            {
-                // the note goes before any "##" of the title (ImGui shows a name up to its first "##"), and a "##" inside it
-                // stays text
-                var shown = UiWindowChrome.Caption(title) + " · " + note.Replace("##", "# #", StringComparison.Ordinal).Trim();
-                Key = shown + id;
-                Caption = shown;
-            }
+            // ImHashStr consumes every triple as a unit. A trailing '#' would consume part of our delimiter.
+            Key = label.EndsWith('#') ? label + " " + id : label + id;
         }
 
         public string Title { get; }
