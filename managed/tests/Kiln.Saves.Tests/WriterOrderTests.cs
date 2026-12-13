@@ -431,6 +431,50 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void AnUnknownClockCannotPromoteAnOldTimelineOverAStaging()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Set(0, 42);
+        _h.StageOnly(2);
+        Written();
+        Assert.Equal(Pending(2), Store.UsableManifest(2, 0));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), unix: 0, tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Store.Commit(2, 0, SaveReason.Request);
+        Written();
+        Assert.Equal(Confirmed(2, 0), Store.UsableManifest(2, 0));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), unix: 0, tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Fact]
+    public void AClockRollbackDoesNotMakeTheLargestTimestampAnExactMatch()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Set(0, 42);
+        _h.StageOnly(2);
+        Store.Commit(2, 100, SaveReason.Request);
+        Written();
+        Assert.Null(Store.UsableManifest(2, 0));
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), unix: 0, tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), unix: 100, tick: false));
+        Assert.Equal(42, Value(Store, 0));
+    }
+
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();

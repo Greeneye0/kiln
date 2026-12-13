@@ -205,7 +205,7 @@ internal sealed unsafe class WorldStore
             Open(id, revision, unix);
         }
         else if (!string.Equals(WorldId, id, StringComparison.OrdinalIgnoreCase) || revision != _loadedRevision ||
-                 (unix != 0 && _loadedUnix != 0 && unix != _loadedUnix))
+                 unix != _loadedUnix)
         {
             SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: the game loaded world {id} revision {revision}, Kiln had opened " +
                                             $"{WorldId} revision {_loadedRevision}: reloading mod data (objects mods already hold are detached)");
@@ -796,7 +796,7 @@ internal sealed unsafe class WorldStore
         Generation = rev;
         Match = DataMatch.Exact;
         _loadedRevision = rev;
-        if (unix != 0) _loadedUnix = unix;
+        _loadedUnix = unix;
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         Writer.Commit(job);
         Storage.Committed(rev);
@@ -976,13 +976,20 @@ internal sealed unsafe class WorldStore
     // as a staging once the game file's time is known. Never substitute a different known timestamp.
     private static IEnumerable<(ManifestName m, DataMatch match)> Candidates(List<ManifestName> all, uint rev, uint unix)
     {
-        foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && (unix == 0 || m.Unix == unix)).OrderByDescending(m => m.Unix))
-            yield return (m, DataMatch.Exact);
+        if (unix != 0)
+            foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && m.Unix == unix))
+                yield return (m, DataMatch.Exact);
         foreach (var m in all.Where(m => m.Pending && m.Revision == rev))
             yield return (m, DataMatch.Staged);
-        if (unix != 0)
-            foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && m.Unix == 0))
-                yield return (m, DataMatch.Staged);
+        foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && m.Unix == 0))
+            yield return (m, DataMatch.Staged);
+        if (unix == 0)
+        {
+            // A lost header cannot distinguish a replay from an earlier branch of this revision.
+            // The largest timestamp need not be the last save (a clock can run backwards).
+            var dated = all.Where(m => !m.Pending && m.Revision == rev && m.Unix != 0).Take(2).ToArray();
+            if (dated.Length == 1) yield return (dated[0], DataMatch.Staged);
+        }
     }
 
     /// <summary>The first candidate for the backup's revision that will actually load, including blob checks.</summary>
