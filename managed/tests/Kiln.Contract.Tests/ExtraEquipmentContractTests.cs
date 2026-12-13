@@ -9,13 +9,13 @@ public sealed class ExtraEquipmentContractTests : ContractTest
     public void OfflineRegistrationNamesTheStorageServiceAndThereIsNoStaleClientCopy()
     {
         AssertUnavailable("items.storage", () => Items.RegisterEquipmentSlot("ring", "Ring", new ItemId(5)));
-        Assert.Empty(Items.LocalEquipment);
+        Assert.Empty(Items.LocalExtraEquipment);
     }
 
     [Fact]
     public void EquipmentViewsCarryOnlyTheOwnerChoicesAndRejectBadFitMasksAndDuplicateSlots()
     {
-        var slot = new EquipmentSlotView("mod:ring", "Extra ring", "Accessories", new(1), default, 0, 0);
+        var slot = new ExtraEquipmentSlotView("mod:ring", "Extra ring", "Accessories", new(1), default, 0, 0);
         var choice = new EquipmentChoice(new(2), 1, 5, 1);
         var sheet = new EquipmentSheet(3, 1, [slot], [choice], ItemsStatus.Done);
         static EquipmentSheet Copy(EquipmentSheet m)

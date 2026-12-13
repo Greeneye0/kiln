@@ -22,7 +22,7 @@ public sealed class EquipmentPanelTests
     [Fact]
     public void ClickAndDragUseTheSameEmptySlotRulesAndARevisionBoundPayload()
     {
-        static EquipmentSlotView Slot(string id, bool worn = false) =>
+        static ExtraEquipmentSlotView Slot(string id, bool worn = false) =>
             new(id, id, "Group", new(11), worn ? new(12) : default, worn ? 1 : 0, 0);
         var sheet = new EquipmentSheet(8, 12, [Slot("test:a", true), Slot("test:b"), Slot("test:c")],
             [new(new(12), 1, 0, 7), new(new(13), 1, 0, 1)], ItemsStatus.Done);

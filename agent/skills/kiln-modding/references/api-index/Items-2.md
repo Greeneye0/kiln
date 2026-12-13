@@ -61,7 +61,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static Held(EntityId player) -> ItemInstanceRef` — The item in `player`'s hand: what the running action uses, else the selected action-bar slot (as the game picks it).
 - `static InPlaceEquipsAvailable { get; } -> bool` `0.2.51` — True when `Items.Equip` accepts `EquipOptions.InPlace` right now: `items.equip` is running and this runtime resolved...
 - `const InventoryKindsCapability = "items.inventory_kinds" -> string` `0.2.17` — The capability row of `Items.FindInventoryOwners`: the kiln.items.inventory_kinds table is here.
-- `static LocalEquipment { get; } -> IReadOnlyList<EquipmentSlotView>` `upcoming` — This game's own extra equipment slots in sheet order, including empty ones.
+- `static LocalExtraEquipment { get; } -> IReadOnlyList<ExtraEquipmentSlotView>` `upcoming` — This game's own extra equipment slots in sheet order, including empty ones.
 - `static Lookup(string nameOrId) -> ItemInfo?` — Finds an item by id ("0x2b0cf1d5", "722268629"), debug name ("Material_T1_Wood_Logs") or display name ("Wood Logs")...
 - `const MaxScale = 100 -> double` `0.2.12` — The highest power or armour multiplier.
 - `const MinScale = 0.01 -> double` `0.2.12` — The lowest power or armour multiplier.

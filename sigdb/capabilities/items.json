@@ -2984,7 +2984,7 @@
       },
       "api": [
         "PlayerStorage",
-        "Items.LocalEquipment"
+        "Items.LocalExtraEquipment"
       ],
       "evidence": [
         "managed/services/Kiln.Items/PlayerStorage.cs:472"

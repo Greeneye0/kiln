@@ -35,7 +35,7 @@ private void RegisterCharm(ItemId charm)
     _charm = Items.RegisterEquipmentSlot("charm", "Charm", charm,
         StorageFilter.Items(charm), group: "Accessories", order: 10);
 
-    Events.On<EquipmentSlotChangedEvent>(e =>
+    Events.On<ExtraEquipmentChangedEvent>(e =>
     {
         if (e.Slot != _charm) return;
         if (e.Current is { } worn)
@@ -59,7 +59,7 @@ private void RegisterCharm(ItemId charm)
   `await _charm.Equip(player, slot)` or call `await _charm.Unequip(player)`. Inspect the returned `MoveResult`.
   One item moves. Unequip before replacing it. A changed selection, unsuitable item or full destination leaves
   the original in place. Moves require checked moves, character persistence and, for gear, instance stamps.
-- On a Kiln client, `Items.LocalEquipment` lists the local character's last server update. Drag between the
+- On a Kiln client, `Items.LocalExtraEquipment` lists the local character's last server update. Drag between the
   matching backpack tiles and the extra slots, or right-click an item to equip or return it. Select an empty
   slot first when several fit. With a controller, press the right stick to focus, use the D-pad and A, then B
   to leave. Both ends of a drag are in Kiln's panel. The vanilla inventory grid has its own drag handler.

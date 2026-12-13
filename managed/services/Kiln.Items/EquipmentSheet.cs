@@ -6,7 +6,7 @@ using System.Collections.Concurrent;
 namespace Kiln;
 
 internal readonly record struct EquipmentChoice(ItemId Item, int Count, int Level, uint Fits);
-internal sealed record EquipmentSheet(uint View, uint Seq, EquipmentSlotView[] Slots, EquipmentChoice[] Pack, ItemsStatus Result)
+internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotView[] Slots, EquipmentChoice[] Pack, ItemsStatus Result)
 {
     internal const ushort Id = 5;
     internal const int MaxSlots = StorageNative.MaxStorages, MaxPack = 32 * 8; // Items.Read
@@ -28,11 +28,11 @@ internal sealed record EquipmentSheet(uint View, uint Seq, EquipmentSlotView[] S
         var result = (ItemsStatus)r.Byte();
         var n = r.Byte();
         if (view == 0 || seq == 0 || n > MaxSlots || !Enum.IsDefined(result)) throw new NetFormatException("Invalid equipment sheet");
-        var slots = new EquipmentSlotView[n];
+        var slots = new ExtraEquipmentSlotView[n];
         var ids = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < n; i++)
         {
-            var s = new EquipmentSlotView(r.String(StorageNative.KeyMax), r.String(EquipmentText.MaxBytes), r.String(EquipmentText.MaxBytes),
+            var s = new ExtraEquipmentSlotView(r.String(StorageNative.KeyMax), r.String(EquipmentText.MaxBytes), r.String(EquipmentText.MaxBytes),
                 new(r.UInt32()), new(r.UInt32()), r.Int32(), r.Int32());
             if (!PlayerStorage.FullKeyRule.IsMatch(s.FullId) || s.FullId.Contains('\n') || !ids.Add(s.FullId) ||
                 !EquipmentText.Valid(s.DisplayName) || !EquipmentText.Valid(s.Group) || s.Icon.IsNone ||
@@ -129,7 +129,7 @@ internal sealed record EquipmentSnapshot((ExtraEquipmentSlot Slot, InventorySlot
         Sources.AsSpan().SequenceEqual(other.Sources) && Choices.AsSpan().SequenceEqual(other.Choices);
 
     internal EquipmentSheet Sheet(uint view, uint seq, ItemsStatus result) => new(view, seq,
-        [.. Slots.Select(s => new EquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
+        [.. Slots.Select(s => new ExtraEquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
             s.Cell.Item, s.Cell.Count, s.Cell.Level))], Choices, result);
 }
 
@@ -140,7 +140,7 @@ internal static partial class PlayerStorageMirror
     private static EquipmentSheet? _sheet;
     private static readonly ConcurrentQueue<(EntityId Player, EquipmentPick Pick)> SheetPicks = new();
     internal static EquipmentSheet? Sheet => Volatile.Read(ref _sheet);
-    internal static IReadOnlyList<EquipmentSlotView> LocalEquipment => Sheet is { } s ? Array.AsReadOnly(s.Slots) : [];
+    internal static IReadOnlyList<ExtraEquipmentSlotView> LocalExtraEquipment => Sheet is { } s ? Array.AsReadOnly(s.Slots) : [];
     internal static Action? SheetChanged;
 
     private static void ApplySheet(EquipmentSheet? next)
