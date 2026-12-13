@@ -444,7 +444,7 @@ enum {
     KILN_BUILD_GEO_REASON_UNPLACED = 5,      /* a part with a model has no readable CurrentTransform */
     KILN_BUILD_GEO_REASON_RESOLVER = 6,      /* kiln.internal.model_ref is not loaded (kiln.visuals) */
     KILN_BUILD_GEO_REASON_BAD_POSE = 7,      /* a part's transform or box is not finite */
-    KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part's parent chain could not be followed (too deep or a cycle) */
+    KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part's parent chain could not be followed (a missing parent or cycle) */
     KILN_BUILD_GEO_REASON_UNQUALIFIED = 9,   /* no qualified reading of this extent on this build */
 };
 

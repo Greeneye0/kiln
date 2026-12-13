@@ -108,5 +108,30 @@ int main() {
     queries.header.size = 192;
     assert(query() == KILN_OK && !r.complete && r.count == 1);
     queries.header.size = sizeof queries;
+    for (auto* fault : {&faulty, &cycle, &expired}) {
+        *fault = true;
+        assert(query() != KILN_OK || !r.complete);
+        *fault = false;
+    }
+    count = 0;
+    assert(query() == KILN_OK && r.complete && r.count == 0);
+    side = KILN_SIDE_SERVER;
+    assert(query() == KILN_OK && !r.complete && !r.count);
+    assert(kb::prop_geometry(5000, &hit) == KILN_OK && hit.flags == 0 && hit.model_reason == KILN_BUILD_GEO_REASON_NO_MODEL_DATA);
+    side = KILN_SIDE_CLIENT;
+    missing = true;
+    assert(query() == KILN_OK && !r.complete);
+    missing = false;
+    qualified = false;
+    assert(query() == KILN_OK && !r.complete);
+    qualified = true;
+    midstep = true;
+    assert(query() == KILN_ERR_WRONG_THREAD);
+    midstep = false;
+    session = 0;
+    assert(query() == KILN_ERR_UNAVAILABLE);
+    session = 12;
+    count = 3;
+    assert(query() == KILN_OK && r.complete && r.count == 1);
     std::puts("prop bounds runtime: PASS");
 }
