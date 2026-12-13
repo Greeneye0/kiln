@@ -281,14 +281,16 @@ void apply_roles(ImGuiStyle& st, const look::Palette& p, uint32_t mask) {
 
 constexpr uint32_t kAllRoles = (1u << look::kRoles) - 1;
 
-void make_game(ImGuiStyle& st, const look::Palette& p, float scale, bool custom_accent = false) {
+void make_game(ImGuiStyle& st, const look::Palette& p, float scale, uint32_t custom_roles = 0) {
     st = ImGuiStyle();
     ImGui::StyleColorsDark(&st);
     game_shape(st);
     apply_roles(st, p, kAllRoles);
-    // The game's gold outline is too bright behind a plain button's light label.
-    // Keep the hue on press while leaving check marks and explicit theme accents alone.
-    if (!custom_accent)
+    // Preblend stock fills against the window colour so a bright scene behind a translucent
+    // window cannot wash out the label. Keep the gold hue on press and honour explicit roles.
+    if (!(custom_roles & (1u << KILN_UI_ROLE_HEADER)))
+        st.Colors[ImGuiCol_ButtonHovered] = v4a(look::mix(p[KILN_UI_ROLE_WINDOW_BG], p[KILN_UI_ROLE_HEADER], 0.90f), 1.0f);
+    if (!(custom_roles & (1u << KILN_UI_ROLE_ACCENT)))
         st.Colors[ImGuiCol_ButtonActive] = v4a(look::mix(p[KILN_UI_ROLE_WINDOW_BG], p[KILN_UI_ROLE_ACCENT], 0.36f), 1.0f);
     st.ScaleAllSizes(scale);
     keep_cursor(st, scale);
@@ -329,7 +331,8 @@ void make_kiln(ImGuiStyle& st, float scale) {
     c[ImGuiCol_CheckMark] = hex(0xff8540);
     c[ImGuiCol_SliderGrab] = hex(0xff6a1a);
     c[ImGuiCol_SliderGrabActive] = hex(0xffa56b);
-    c[ImGuiCol_Button] = hex(0xb83f05, 0.85f);
+    const auto ember = look::ember();
+    c[ImGuiCol_Button] = v4a(look::mix(ember[KILN_UI_ROLE_WINDOW_BG], ember[KILN_UI_ROLE_BUTTON], 0.85f), 1.0f);
     c[ImGuiCol_ButtonHovered] = hex(0xb83f05);
     c[ImGuiCol_ButtonActive] = hex(0x832f08);
     c[ImGuiCol_Header] = hex(0xb83f05, 0.55f);
@@ -419,7 +422,7 @@ void build_theme(Theme& t, const look::Palette& game_pal, float opacity) {
         make_kiln(t.st, g_scale);
         apply_roles(t.st, t.pal, d.role_mask & kAllRoles);
     } else {
-        make_game(t.st, t.pal, g_scale, (d.role_mask & (1u << KILN_UI_ROLE_ACCENT)) != 0);
+        make_game(t.st, t.pal, g_scale, d.role_mask);
     }
     for (uint32_t s = 0; s < KILN_UI_COLOR_COUNT && s < 64; ++s)
         if (d.color_mask & (1ull << s))

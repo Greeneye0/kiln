@@ -97,7 +97,7 @@ static bool same(const ImVec4& v, uint32_t rgba) {
 }
 
 // Plain ImGui buttons keep the same text colour while the fill changes. Measure the
-// rendered fill over the window, including the alpha of each state.
+// rendered fill over the window and a bright scene, including both layers' alpha.
 static void check_buttons(const char* name, const ImGuiStyle& style) {
     const auto& c = style.Colors;
     auto luminance = [](ImVec4 rgb) {
@@ -108,7 +108,7 @@ static void check_buttons(const char* name, const ImGuiStyle& style) {
     const auto window = c[ImGuiCol_WindowBg];
     for (int slot : {ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive}) {
         const auto fill = c[slot];
-        const auto over = [&](float fg, float bg) { return fg * fill.w + bg * (1 - fill.w); };
+        const auto over = [&](float fg, float bg) { return fg * fill.w + (bg * window.w + (1 - window.w)) * (1 - fill.w); };
         const double bg = luminance({over(fill.x, window.x), over(fill.y, window.y), over(fill.z, window.z), 1});
         const double ratio = (std::max(text, bg) + 0.05) / (std::min(text, bg) + 0.05);
         std::printf("%s %s contrast %.2f\n", name, ImGui::GetStyleColorName(slot), ratio);
@@ -118,13 +118,24 @@ static void check_buttons(const char* name, const ImGuiStyle& style) {
 
 static void button_contrast() {
     ImGuiStyle style;
-    kui::make_game(style, look::neutral(), 1);
+    auto neutral = look::neutral();
+    kui::make_game(style, neutral, 1);
     check_buttons("neutral", style);
+    kui::set_background(style, neutral, 0.10f, look::kGameWindowAlpha);
+    check_buttons("neutral minimum background", style);
     const uint32_t colors[look::kGameColors] = {0xffffffff, 0, 0x363246a9, 0, 0, 0xf5c558ff, 0x896828ff};
-    kui::make_game(style, look::game(colors, (1u << look::kRequiredGameColors) - 1), 1);
+    auto game = look::game(colors, (1u << look::kRequiredGameColors) - 1);
+    kui::make_game(style, game, 1);
     check_buttons("classic game", style);
+    kui::set_background(style, game, 0.55f, look::kGameWindowAlpha);
+    check_buttons("classic translucent", style);
+    kui::set_background(style, game, 0.10f, 0.55f);
+    check_buttons("classic minimum background", style);
     kui::make_kiln(style, 1);
     check_buttons("ember", style);
+    auto ember = look::ember();
+    kui::set_background(style, ember, 0.0f, 0.94f);
+    check_buttons("ember transparent theme", style);
 }
 
 // ---- a fake reflection: a few synthetic structs ----
@@ -863,8 +874,9 @@ int main() {
     CHECK(kui::theme_create(1, &bad, &h) == KILN_ERR_INVALID_ARGUMENT);
     // a game-based theme with an accent, a title colour, a spacing, rounding and a background
     KilnUiThemeDef d = theme_def(KILN_UI_STYLE_GAME);
-    d.role_mask = 1u << KILN_UI_ROLE_ACCENT;
+    d.role_mask = (1u << KILN_UI_ROLE_ACCENT) | (1u << KILN_UI_ROLE_HEADER);
     d.roles[KILN_UI_ROLE_ACCENT] = 0x7fd4ff00u;
+    d.roles[KILN_UI_ROLE_HEADER] = 0x275788ffu;
     d.color_mask = 1ull << KILN_UI_COLOR_TITLE_BG;
     d.colors[KILN_UI_COLOR_TITLE_BG] = 0x102030ffu;
     d.var_mask = 1u << KILN_UI_VAR_ITEM_SPACING;
@@ -883,6 +895,7 @@ int main() {
         const ImGuiStyle& st = ImGui::GetStyle();
         CHECK(same(st.Colors[ImGuiCol_CheckMark], 0x7fd4ffffu));
         CHECK(same(st.Colors[ImGuiCol_ButtonActive], 0x7fd4ffffu));
+        CHECK(same(st.Colors[ImGuiCol_ButtonHovered], 0x275788ffu) && near(st.Colors[ImGuiCol_ButtonHovered].w, 0.90f));
         CHECK(same(st.Colors[ImGuiCol_TitleBg], 0x102030ffu));
         CHECK(near(st.ItemSpacing.x, 7.5f) && near(st.ItemSpacing.y, 6.0f));
         CHECK(near(st.WindowRounding, 9.0f) && near(st.FrameRounding, 9.0f));
