@@ -49,7 +49,7 @@ constexpr uint32_t kKnownFlags = KILN_MAP_CANVAS_HIDDEN | KILN_MAP_CANVAS_ALL_SC
 // A canvas description as canvas_create / canvas_update take it (the name copied into *name).
 inline bool desc_ok(const KilnMapCanvasDesc* d, std::string* name) {
     if (!d || d->size < sizeof(KilnMapCanvasDesc)) return false;
-    if (d->flags & ~kKnownFlags) return false;
+    if ((d->flags & ~kKnownFlags) || d->reserved[0] || d->reserved[1]) return false;
     if (!name_of(d->display_name, name)) return false;
     if (!bounds_ok(d->world)) return false;
     const float c[4] = {d->clip_x, d->clip_y, d->clip_width, d->clip_height};

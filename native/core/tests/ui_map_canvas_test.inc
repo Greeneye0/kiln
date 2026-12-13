@@ -703,6 +703,23 @@ void pan() {
           "pan_info: short or missing struct");
 }
 
+void reserved_fields() {
+    reset();
+    const auto* t = map_table();
+    KilnHandle h = 0, bad = 0;
+    auto d = desc("Good", {0, 0, 100, 100}, 20, 20, 50, 50);
+    t->canvas_create(9, &d, &h);
+    for (auto& word : d.reserved) {
+        word = 1;
+        d.clip_x = 88;
+        CHECK(t->canvas_create(9, &d, &bad) == KILN_ERR_INVALID_ARGUMENT && !bad &&
+                  t->canvas_update(h, &d) == KILN_ERR_INVALID_ARGUMENT && info(h).clip_x == 20,
+              "reserved desc words must be zero on both create and update");
+        word = 0;
+    }
+    CHECK(pan_info().reserved == 0, "pan info clears its reserved field");
+}
+
 void run() {
     install();
     arithmetic();
@@ -712,6 +729,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    reserved_fields();
     reset();
 }
 }  // namespace cnv
