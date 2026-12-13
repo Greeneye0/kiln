@@ -37,19 +37,20 @@ GUIDES = {
     "Kiln.Client": ["docs/kiln/modding/client-hooks.md", "docs/kiln/services/client-building-input.md",
                     "docs/kiln/services/client-crosshair.md"],
     "Kiln.Content": ["docs/kiln/modding/gear-rules.md"],
-    "Kiln.CreatureControl": ["docs/kiln/services/creature-control.md"],
+    "Kiln.CreatureControl": ["docs/kiln/services/creature-control.md", "docs/kiln/modding/controlled-creatures.md"],
     "Kiln.Eml": ["docs/kiln/services/eml-archive.md", "docs/kiln/services/eml-startup.md", "docs/kiln/services/eml-values.md"],
     "Kiln.Game": ["docs/kiln/typegen.md"],
-    "Kiln.Gameplay": ["docs/kiln/services/gameplay-hammer.md"],
+    "Kiln.Gameplay": ["docs/kiln/services/gameplay-hammer.md", "docs/kiln/services/ride-seats.md"],
     "Kiln.Items": ["docs/kiln/modding/item-costs.md", "docs/kiln/services/item-costs.md"],
     "Kiln.Network": ["docs/kiln/services/net-steam-messages.md"],
-    "Kiln.PlayerAnim": ["docs/kiln/services/playeranim.md"],
+    "Kiln.PlayerAnim": ["docs/kiln/services/playeranim.md", "docs/kiln/modding/player-states.md"],
     "Kiln.Rules": ["docs/kiln/services/rule-zones.md"],
     "Kiln.Sigs": ["docs/kiln/services/hooks.md"],
     "Kiln.Terrain": ["docs/kiln/modding/terrain-tiles.md"],
     "Kiln.Testing": ["docs/kiln/modding/testing.md"],
     "Kiln.TestKit": ["docs/kiln/modding/unit-tests.md"],
     "Kiln.Ui": ["docs/kiln/services/client-build-cursor.md"],
+    "Kiln.World": ["docs/kiln/services/attachments.md"],
 }
 ATTRIBUTE = re.compile(r"\bRequiresCapability\s*\(\s*([^()]*?)\s*\)")
 CONSTANT_VALUE = r'(?:"(?:\\.|[^"\\])*"|(?:global::)?\w+(?:\.\w+)*)'
