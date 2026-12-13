@@ -124,7 +124,11 @@ internal static class EquipmentPanel
         }
 
         if (pad) ui.TextDisabled(_focused ? "D-pad   Move     A   Select     B   Back" : "Press right stick to focus");
-        else ui.TextDisabled("Drag or right-click to equip or return");
+        else
+        {
+            using var hint = ui.PushColor(UiColorSlot.Text, GameColors.Muted);
+            ui.TextWrapped("Drag or right-click to equip or return an item.");
+        }
         if (sheet.Result != ItemsStatus.Done) ui.TextWrapped(sheet.Result switch
         {
             ItemsStatus.NoRoom => "No room. Free a slot first.",

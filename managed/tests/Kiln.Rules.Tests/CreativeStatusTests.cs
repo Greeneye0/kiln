@@ -117,13 +117,25 @@ public sealed class CreativeReplyTests
         Assert.Equal(expected, reply.Message);
     }
 
+    [Theory]
+    [InlineData(ItemsStatus.Done, "Received 5 x Twigs.")]
+    [InlineData(ItemsStatus.Partial, "Received 5 x Twigs. The rest did not fit.")]
+    public void GiveReplyDescribesWhatThePlayerReceived(ItemsStatus status, string expected)
+    {
+        var result = new ItemsResult(status, default, default, status == ItemsStatus.Done ? 5 : 7, 5, [], "", 0, 0, false);
+        var reply = CreativeTools.GiveReply(result, "5 x Twigs");
+        Assert.True(reply.Ok);
+        Assert.Equal(expected, reply.Message);
+        Assert.Equal(reply, CreativeServer.MenuResult(CreativeAsk.Give, true, reply));
+    }
+
     [Fact]
     public void ARefusalKeepsItsReasonAndOtherRequestsKeepTheirAnswers()
     {
         var no = new CreativeResult(false, false, "Alice's Kiln is too old for creative mode (it has no kiln:rules channel): flight and building need it.");
         Assert.Equal(no, CreativeServer.MenuResult(CreativeAsk.Creative, true, no));
-        var took = new CreativeResult(true, true, "Took 7 x Wood Logs.");
-        Assert.Equal(took, CreativeServer.MenuResult(CreativeAsk.Give, true, took));
-        Assert.Equal(took, CreativeServer.MenuResult(CreativeAsk.Effect, true, took));
+        var received = new CreativeResult(true, true, "Received 7 x Wood Logs.");
+        Assert.Equal(received, CreativeServer.MenuResult(CreativeAsk.Give, true, received));
+        Assert.Equal(received, CreativeServer.MenuResult(CreativeAsk.Effect, true, received));
     }
 }

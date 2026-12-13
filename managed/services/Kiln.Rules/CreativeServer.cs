@@ -62,16 +62,18 @@ public static class CreativeTools
                                                                      (upgrades > 0 ? (upgrades >= 5 ? ", all upgrades" : $", {upgrades} upgrade(s)") : "") +
                                                                      (gemSlot ? ", gem slot" : "") + ")" : "");
             RulesRuntime.Log(LogLevel.Info, $"creative: {name} took {what} ({info.Name}, {item}): {r.Status}");
-            return r.Status switch
-            {
-                ItemsStatus.Done => new(true, true, $"Took {what}."),
-                ItemsStatus.Partial => new(true, true, $"Took {what}; the rest did not fit."),
-                ItemsStatus.NoRoom => new(false, true, "No room in your inventory."),
-                _ => new(false, true, $"The game refused it: {r.Message}"),
-            };
+            return GiveReply(r, what);
         }
         finally { Gives.Complete(player, ticket); }
     }
+
+    internal static CreativeResult GiveReply(ItemsResult result, string what) => result.Status switch
+    {
+        ItemsStatus.Done => new(true, true, $"Received {what}."),
+        ItemsStatus.Partial => new(true, true, $"Received {what}. The rest did not fit."),
+        ItemsStatus.NoRoom => new(false, true, "No room in your inventory."),
+        _ => new(false, true, $"The game refused it: {result.Message}"),
+    };
 
     private static readonly CreativeGiveGate Gives = new();
 
