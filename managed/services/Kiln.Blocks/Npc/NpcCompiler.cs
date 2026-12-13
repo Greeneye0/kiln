@@ -349,18 +349,30 @@ internal static class NpcCompiler
     {
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{graph}.graph.json"))
                 ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it");
+        BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again");
+        static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        if (j is not JsonObject || !Guid.TryParse(Text(j["guid"]), out var guid) ||
+            !Guid.TryParse(Text(j["skeleton"]), out var skeleton)) throw Invalid("graph or skeleton GUID");
+        if (j["states"] is not JsonObject rows) throw Invalid("states");
         var states = new Dictionary<string, (uint, Guid?, string?)>(StringComparer.Ordinal);
-        foreach (var (k, v) in j["states"]?.AsObject() ?? [])
+        foreach (var (k, v) in rows)
         {
-            var id = Convert.ToUInt32(v!["id"]!.GetValue<string>()[2..], 16);
-            states[k] = (id, Guid.TryParse(v["guid"]?.GetValue<string>(), out var g) ? g : null, v["engine"]?.GetValue<string>());
+            if (v is not JsonObject || Text(v["id"]) is not { } hash || !hash.StartsWith("0x", StringComparison.Ordinal) ||
+                !uint.TryParse(hash.AsSpan(2), System.Globalization.NumberStyles.AllowHexSpecifier,
+                    System.Globalization.CultureInfo.InvariantCulture, out var id)) throw Invalid($"state ID for {k}");
+            states[k] = (id, Guid.TryParse(Text(v["guid"]), out var g) ? g : null, Text(v["engine"]));
         }
-        var slots = (j["slots"]?.AsObject() ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<int>());
+        if (j["slots"] is not (null or JsonObject)) throw Invalid("slots");
+        var slots = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (key, value) in (j["slots"] as JsonObject) ?? [])
+        {
+            if (value is not JsonValue index || !index.TryGetValue<int>(out var slot)) throw Invalid($"slot {key}");
+            slots[key] = slot;
+        }
         var slotJoints = (j["slotJoints"] as JsonObject)?.Where(x => x.Value is JsonValue v && v.TryGetValue<string>(out _))
             .ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
         var jointCount = j["jointCount"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
-        return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()),
-            states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
+        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>

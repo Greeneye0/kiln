@@ -200,6 +200,24 @@ public sealed class NpcBodyLoweringTests
         Assert.Equal(field, error.Field);
     }
 
+    [Theory]
+    [InlineData("slot")]
+    [InlineData("id")]
+    [InlineData("guid")]
+    [InlineData("states")]
+    public void Malformed_cooked_graphs_identify_the_animation_in_the_block_error(string badField)
+    {
+        using var fixture = new CookedBody();
+        var graph = fixture.Vector["graph"]!;
+        if (badField == "slot") graph["slots"]!["HandR"] = null;
+        else if (badField == "id") graph["states"]!["Idle"]!["id"] = "zz1490bed7";
+        else graph[badField] = 42;
+        fixture.Write();
+        var error = Assert.Throws<BlockError>(() => fixture.Define());
+        Assert.Equal("animation", error.Field);
+        Assert.Contains("tobin.animation.tobin.body", error.Problem, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Authored_creature_template_lowers_capsule_bottom_offset_and_exact_integer_ai_values()
     {
