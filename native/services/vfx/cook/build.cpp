@@ -64,6 +64,10 @@ struct Member {
 const std::vector<Member> kEmitterState = {{"age", 1, 0, KE_S_AGE}, {"accum", 1, 0, KE_S_ACCUM}, {"pending", 1, 2, KE_S_PENDING}};
 const std::vector<Member> kSpriteState = {{"age", 1, 0, KS_S_AGE},   {"lifetime", 1, 0, KS_S_LIFE}, {"position", 3, 0, KS_S_POS},
                                           {"velocity", 3, 0, KS_S_VEL}, {"roll", 1, 0, KS_S_ROLL},  {"spin", 1, 0, KS_S_SPIN}, {"aux", 1, 0, KS_S_AUX}};
+// kiln_model: the sprite's state, then the orbit's (KMP_S_*).
+const std::vector<Member> kModelState = {{"age", 1, 0, KS_S_AGE},   {"lifetime", 1, 0, KS_S_LIFE},          {"position", 3, 0, KS_S_POS},
+                                         {"velocity", 3, 0, KS_S_VEL}, {"roll", 1, 0, KS_S_ROLL},          {"spin", 1, 0, KS_S_SPIN},
+                                         {"aux", 1, 0, KS_S_AUX},      {"orbitRate", 1, 0, KMP_S_ORBIT_RATE}, {"orbitAngle", 1, 0, KMP_S_ORBIT_ANGLE}};
 const std::vector<Member> kLightState = {{"age", 1, 0, KL_S_AGE}, {"stopAge", 1, 0, KL_S_STOP_AGE}};
 // The game's compact sprite module: its own state, and a block with fixed offsets (docs/re/vfx.md 3.7).
 const std::vector<Member> kGameSpriteState = {{"age", 1, 0, 20}, {"alpha", 1, 0, 24}, {"max_life", 1, 0, 28}, {"offset", 1, 0, 32},
@@ -92,7 +96,7 @@ Bytes emitter_block(const ParticleDef& p) {
     put_f(d, KE_DELAY, p.delay);
     put_f(d, KE_RATE, p.rate);
     put_u(d, KE_BURST, p.burst);
-    put_u(d, KE_CHILD_STATE, KS_STATE_SIZE);
+    put_u(d, KE_CHILD_STATE, p.is_model() ? KMP_STATE_SIZE : KS_STATE_SIZE);
     return d;
 }
 
@@ -136,6 +140,32 @@ Bytes sprite_block(const ParticleDef& p) {
         put_f(d, KS_ALPHA_CURVE + i * 4, p.alpha[i]);
         for (int c = 0; c < 3; ++c) put_f(d, KS_COLOR_CURVE + i * 12 + c * 4, p.color[i][c]);
     }
+    return d;
+}
+
+// kiln_model's block: the sprite's simulation fields where the sprite has them (draw flags, image, mesh, flipbook and the rest of the
+// quad's look stay 0: define refuses them with a model), then the KMP_* fields. KMP_MODEL holds KMP_NO_MODEL until the game writes the
+// handle through the `models` patch point.
+Bytes model_block(const ParticleDef& p) {
+    Bytes d = sprite_block(p);
+    d.resize(KMP_BLOCK_SIZE, 0);
+    put_u(d, KS_DRAW_FLAGS, 0);
+    put_u(d, KS_FLAGS, 0);
+    put_u(d, KMP_MODEL, KMP_NO_MODEL);
+    put_u(d, KMP_FLAGS, p.orbit ? KMP_FLAG_ORBIT : 0u);
+    for (int c = 0; c < 3; ++c) {
+        put_f(d, KMP_SPIN_AXIS + c * 4, p.spin_axis[c]);
+        put_f(d, KMP_ORBIT_AXIS + c * 4, p.orbit_axis[c]);
+    }
+    put_f(d, KMP_ORBIT_RADIUS, p.orbit ? p.orbit_radius : 0.0f);
+    put_f(d, KMP_ORBIT_RATE_MIN, p.orbit ? p.orbit_rate.min : 0.0f);
+    put_f(d, KMP_ORBIT_RATE_MAX, p.orbit ? p.orbit_rate.max : 0.0f);
+    put_f(d, KMP_ORBIT_PHASE, p.orbit ? p.orbit_phase : 0.0f);
+    // dissolveParameters as a vanilla model particle writes them (VFX a7c21a7d, particle 4): with the amount from the particle's alpha,
+    // a model whose material has dissolve fades out with it; one without draws whole.
+    const float dissolve[4] = {-0.3f, 0.7f, 0.0f, 1.0f};
+    for (int c = 0; c < 4; ++c) put_f(d, KMP_DISSOLVE + c * 4, dissolve[c]);
+    put_f(d, KMP_EDGE, 1.0f);
     return d;
 }
 
@@ -220,7 +250,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         Guid g;
         uint8_t address[3];
     };
-    std::vector<MeshPatch> mesh_patches;
+    std::vector<MeshPatch> mesh_patches, model_patches;
     std::vector<ImagePatch> image_patches;
     auto add = [&](const Bytes& block) {
         const uint32_t at = static_cast<uint32_t>(data.size());
@@ -242,6 +272,22 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         const uint32_t root_index = static_cast<uint32_t>(entries.size());
         entries.push_back(root);
 
+        if (p.is_model()) {
+            Entry kid;
+            kid.module = Module::Model;
+            kid.depth = 1;
+            kid.state = KMP_STATE_SIZE;
+            kid.parent = root_index;
+            kid.max_count = p.max_count;
+            kid.members = &kModelState;
+            const Bytes mb = model_block(p);
+            kid.start = add(mb);
+            kid.count = static_cast<uint32_t>(mb.size());
+            entries.push_back(kid);
+            // no model known on this start: no patch point (a null reference is no model the game can resolve), KMP_NO_MODEL stays
+            if (p.model_guid != Guid{}) model_patches.push_back({kid.start + KMP_MODEL, p.model_guid});
+            continue;
+        }
         Entry kid;
         kid.module = Module::Sprite;
         kid.game_module = def.game_sprite;
@@ -375,7 +421,17 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
             w.guid(at + 20 * i + 4, mesh_patches[i].g);
         }
     }
-    // models (0x3c), decals (0x44) empty; images
+    // models: VfxModelPatchPoint, 20 B as the meshes
+    if (!model_patches.empty()) {
+        const size_t at = w.reserve(20 * model_patches.size(), 4);
+        w.array(0x3c, at, static_cast<uint32_t>(model_patches.size()));
+        for (size_t i = 0; i < model_patches.size(); ++i) {
+            w.u16(at + 20 * i, static_cast<uint16_t>(model_patches[i].at));
+            w.u16(at + 20 * i + 2, 4);
+            w.guid(at + 20 * i + 4, model_patches[i].g);
+        }
+    }
+    // decals (0x44) empty; images
     if (!image_patches.empty()) {
         const size_t at = w.reserve(24 * image_patches.size(), 4);
         w.array(0x4c, at, static_cast<uint32_t>(image_patches.size()));

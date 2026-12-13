@@ -82,6 +82,26 @@
             }
           ]
         },
+        "model": {
+          "type": "string",
+          "pattern": "^(item:(0[xX][0-9a-fA-F]{1,8}|[0-9]+)|prop:[^\\s].{0,126})$",
+          "description": "Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start."
+        },
+        "usePlaybackModel": { "type": "boolean", "description": "Draw the model a play passes (VfxParams.WithModel) instead of model. Not available yet (vfx.model_particle_binding): model draws." },
+        "spinAxis": { "$ref": "#/$defs/vec3", "description": "With model: the axis spin and roll turn the model about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). Default [0, 1, 0]." },
+        "orbit": {
+          "type": "object",
+          "description": "With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x).",
+          "properties": {
+            "axis": { "$ref": "#/$defs/vec3", "description": "The circle's axis in the effect's space (right-hand rule)." },
+            "radius": { "type": "number", "minimum": 0, "description": "Metres, scaled with the effect." },
+            "degreesPerSecond": { "$ref": "#/$defs/value", "description": "A number or [min, max], picked once per particle. Negative turns the other way." },
+            "phaseDegrees": { "type": "number", "description": "Where on the circle a particle starts. Default 0." },
+            "comment": {}
+          },
+          "required": ["axis", "radius", "degreesPerSecond"],
+          "additionalProperties": false
+        },
         "gravity": { "type": "number", "description": "Metres per second squared on world y: negative falls." },
         "acceleration": { "$ref": "#/$defs/vec3", "description": "Metres per second squared in world space, added to gravity." },
         "drag": { "type": "number", "minimum": 0, "description": "Per second: velocity *= exp(-drag * dt)." },

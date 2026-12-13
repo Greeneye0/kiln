@@ -273,7 +273,64 @@ private:
 const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "delay", "loop",       "maxCount",   "lifetime",  "speed",   "spread",
                                              "spawnRadius", "gravity", "acceleration", "drag",    "spin",  "roll",  "size",  "alpha",  "color",
                                              "intensity",   "texture", "sampler",  "flipbook",    "blend", "lit",   "mesh",  "faceCamera", "depthFade",
-                                             "emissive", "material", "shape", "align", "stretch", "shader", "comment"};
+                                             "emissive", "material", "shape", "align", "stretch", "shader", "model",  "usePlaybackModel",
+                                             "spinAxis", "orbit", "comment"};
+
+// A portable Kiln.GameModelRef key, read as GameModelRef.TryParse reads it: "item:0x1234abcd" or "item:305441741" (a nonzero
+// ItemId) or "prop:<template name>" (1 to 127 UTF-8 bytes, no surrounding spaces, no control characters). *canonical is the form
+// GameModelRef.Key writes ("item:0x%08x", the prop key as given), so one model has one key in the learned table.
+bool model_key(const std::string& text, std::string* canonical, std::string* why) {
+    if (text.compare(0, 5, "item:") == 0) {
+        const std::string s = text.substr(5);
+        uint64_t id = 0;
+        bool ok = !s.empty();
+        if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+            ok = s.size() <= 10;
+            for (size_t i = 2; ok && i < s.size(); ++i) {
+                const char c = s[i];
+                const int h = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                if (h < 0) ok = false;
+                else id = id * 16 + static_cast<uint64_t>(h);
+            }
+        } else {
+            for (size_t i = 0; ok && i < s.size(); ++i) {
+                if (s[i] < '0' || s[i] > '9') ok = false;
+                else id = id * 10 + static_cast<uint64_t>(s[i] - '0');
+                if (id > 0xffffffffull) ok = false;
+            }
+        }
+        if (!ok || id == 0) {
+            *why = "an item model is item:0x<1 to 8 hex digits> or item:<decimal>, a nonzero ItemId";
+            return false;
+        }
+        char buf[24];
+        std::snprintf(buf, sizeof buf, "item:0x%08x", static_cast<unsigned>(id));
+        *canonical = buf;
+        return true;
+    }
+    if (text.compare(0, 5, "prop:") == 0) {
+        const std::string k = text.substr(5);
+        auto space = [](unsigned char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+        if (k.empty()) *why = "a prop model needs the template name after prop:";
+        else if (k.size() > 127) *why = "a prop key has at most 127 UTF-8 bytes";
+        else if (space(static_cast<unsigned char>(k.front())) || space(static_cast<unsigned char>(k.back()))) *why = "a prop key has no surrounding spaces";
+        else {
+            for (size_t i = 0; i < k.size(); ++i) {
+                const auto c = static_cast<unsigned char>(k[i]);
+                const bool c1 = c == 0xc2 && i + 1 < k.size() && static_cast<unsigned char>(k[i + 1]) >= 0x80 && static_cast<unsigned char>(k[i + 1]) <= 0x9f;
+                if (c < 0x20 || c == 0x7f || c1) {
+                    *why = "a prop key has no control characters";
+                    return false;
+                }
+            }
+            *canonical = text;
+            return true;
+        }
+        return false;
+    }
+    *why = "expected item:0x1234abcd or prop:<template name>";
+    return false;
+}
 
 bool address_mode(const std::string& s, uint8_t* out) {
     if (s == "wrap") *out = 0;
@@ -354,6 +411,72 @@ void parse_shader(P& p, const ojson& v, const std::string& path, ParticleDef* d)
     }
     if (d->shader.empty() || d->shader.size() < 5 || d->shader.compare(d->shader.size() - 4, 4, ".spv") != 0)
         p.err(path, "expected the path of a compiled .spv in your mod (build it with kiln-vfxcook shader build), got " + v.dump());
+}
+
+// The model particle's fields (api-appearance D): "model", "usePlaybackModel", "spinAxis" and "orbit". A model particle draws the
+// game's own RenderModel with the game's own materials, so the quad's look fields are refused with it.
+void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) {
+    auto at = [&](const char* k) { return path + "." + k; };
+    auto it = find(v, "model");
+    if (it != v.end()) {
+        std::string key, why;
+        if (!it->is_string()) p.err(at("model"), "expected a model key (\"item:0x1234abcd\" or \"prop:<template name>\"), got " + it->dump());
+        else if (*it == "none") p.err(at("model"), "names no model: leave \"model\" out for a quad");
+        else if (*it == "live") p.err(at("model"), "a live model is borrowed from one entity and is never stored: name an item: or prop: key");
+        else if (!model_key(it->get<std::string>(), &key, &why)) p.err(at("model"), why + ", got " + it->dump());
+        else d->model = key;
+    }
+    if ((it = find(v, "usePlaybackModel")) != v.end() && p.boolean(*it, at("usePlaybackModel"), &d->use_playback_model) && d->use_playback_model)
+        p.warn(at("usePlaybackModel"), d->model.empty()
+                                           ? "a play's own model (vfx.model_particle_binding) is not available on this build: this particle draws nothing"
+                                           : "a play's own model (vfx.model_particle_binding) is not available on this build: the particle draws \"model\"");
+    const bool model = d->is_model();
+    auto axis = [&](const ojson& j, const std::string& where, float out[3]) {
+        float a[3] = {0, 0, 0};
+        if (!p.vec3(j, where, -kHuge, kHuge, a)) return;
+        const double len = std::sqrt(static_cast<double>(a[0]) * a[0] + static_cast<double>(a[1]) * a[1] + static_cast<double>(a[2]) * a[2]);
+        if (!(len > 1e-6)) {
+            p.err(where, "an axis needs a direction: " + j.dump() + " has no length");
+            return;
+        }
+        for (int i = 0; i < 3; ++i) out[i] = static_cast<float>(a[i] / len);
+    };
+    if ((it = find(v, "spinAxis")) != v.end()) {
+        if (!model) p.err(at("spinAxis"), "turns a model: it needs \"model\" (a quad rolls in its own plane)");
+        else axis(*it, at("spinAxis"), d->spin_axis);
+    }
+    if ((it = find(v, "orbit")) != v.end()) {
+        const std::string o = at("orbit");
+        if (!model) {
+            p.err(o, "circles a model: it needs \"model\"");
+        } else if (!it->is_object()) {
+            p.err(o, "expected {\"axis\": [x, y, z], \"radius\": metres, \"degreesPerSecond\": n or [min, max], \"phaseDegrees\": n}, got " + it->dump());
+        } else {
+            p.unknown(*it, o, {"axis", "radius", "degreesPerSecond", "phaseDegrees", "comment"});
+            auto need = [&](const char* k) {
+                if (it->contains(k)) return true;
+                p.err(o + "." + k, "required");
+                return false;
+            };
+            if (need("axis")) axis((*it)["axis"], o + ".axis", d->orbit_axis);
+            if (need("radius")) p.number((*it)["radius"], o + ".radius", 0.f, kHuge, &d->orbit_radius);
+            if (need("degreesPerSecond") && p.range((*it)["degreesPerSecond"], o + ".degreesPerSecond", -kHuge, kHuge, &d->orbit_rate)) {
+                d->orbit_rate.min *= kPi / 180.f;
+                d->orbit_rate.max *= kPi / 180.f;
+            }
+            float deg = 0;
+            if (it->contains("phaseDegrees") && p.number((*it)["phaseDegrees"], o + ".phaseDegrees", -kHuge, kHuge, &deg))
+                d->orbit_phase = static_cast<float>(std::fmod(static_cast<double>(deg), 360.0) * kPi / 180.0);
+            d->orbit = true;
+        }
+    }
+    if (!model) return;
+    // "size" scales a model (1: the model's own size), where a quad's is metres across with 0.25 by default
+    if (find(v, "size") == v.end())
+        for (float& s : d->size) s = 1.f;
+    for (const char* k : {"texture", "sampler", "flipbook", "mesh", "material", "shader", "blend", "lit", "faceCamera", "align", "stretch", "depthFade", "emissive"})
+        if (find(v, k) != v.end())
+            p.err(at(k), std::string("a model particle draws the game model with its own materials: leave out \"") + k + "\"");
 }
 
 void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* d) {
@@ -484,6 +607,7 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     if (d->align_velocity && !d->face_camera) p.err(at("align"), "\"velocity\" turns a camera-facing quad: it needs faceCamera (a \"quad\" mesh faces the camera unless it says otherwise)");
     if ((it = find(v, "depthFade")) != v.end()) p.number(*it, at("depthFade"), 0.f, kHuge, &d->depth_fade);
     if ((it = find(v, "emissive")) != v.end()) p.number(*it, at("emissive"), 0.f, 1.f, &d->emissive);
+    parse_model(p, v, path, d);
 
     // what has to be decided from the whole block
     if (d->burst == 0 && d->rate <= 0) p.err(path, "spawns nothing: give it a burst or a rate");
@@ -793,6 +917,10 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
     }
     if ((it = value.find("gameSpriteModule")) != value.end() && p.boolean(*it, "gameSpriteModule", &def.game_sprite) && def.game_sprite)
         p.note("gameSpriteModule", "a diagnostic: its particles draw with a game module, which takes the first colour and size, the texture and the mesh, and bakes in the rest");
+    if (def.game_sprite)
+        for (size_t i = 0; i < def.particles.size(); ++i)
+            if (def.particles[i].is_model())
+                p.err("particles[" + std::to_string(i) + "].model", "gameSpriteModule draws quads with a game sprite module: a model particle can't use it");
     if (def.particles.empty() && !def.light) p.err("particles", "nothing to draw: give it particles or a light");
     const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0);
     if (entries > kMaxEntries)

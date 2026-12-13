@@ -321,7 +321,7 @@ int cmd_modules(const Args& a) {
     }
     ojson out = ojson::array();
     int rc = 0;
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
+    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
         const ModuleInfo i = set.starter(m);
         const std::string bad = check_module(i.data, i.size);
         rc |= bad.empty() ? 0 : 1;

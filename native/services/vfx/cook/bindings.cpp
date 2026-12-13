@@ -229,7 +229,7 @@ bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::st
     if (!made) return fail("madeFor " + hex8(r.made_for) + " is no listed layout");
     std::set<std::pair<uint32_t, uint32_t>> used, declared;
     const ModuleInfo& hooked = linkable_sprite();
-    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &hooked})
+    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked})
         for (const auto& sb : module_bindings(m->data, m->size)) used.insert(sb);
     for (const auto& [number, set] : made->sets)
         for (const auto& [name, slot] : set.slots) declared.emplace(number, slot.binding);
@@ -375,14 +375,14 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
     }
     // Every descriptor of every module served must have a contract, not just the set-1 bindings that can be moved.
     const ModuleInfo& hooked = linkable_sprite();
-    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &hooked})
+    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked})
         for (const auto& [set, binding] : module_bindings(m->data, m->size))
             if (!declared.count({set, binding})) {
                 *why = std::string(m->name) + " binds set " + std::to_string(set) + " binding " + std::to_string(binding) + ", which is no slot of bindings.json";
                 return false;
             }
     if (!s.moves.empty())
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
+        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
             const int i = static_cast<int>(m);
             const ModuleInfo& c = starter_module(m);
             s.code[i].assign(c.data, c.data + c.size);

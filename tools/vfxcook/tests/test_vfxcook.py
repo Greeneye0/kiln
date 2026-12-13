@@ -206,7 +206,7 @@ class ContentHashAgrees(Base):
 
     def test_the_starter_modules(self):
         mods = json.loads(run("modules").stdout)
-        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light"])
+        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model"])
         for m in mods:
             code = (SHADERS / "build" / f"{m['name']}.spv").read_bytes()
             self.assertEqual(m["size"], len(code), "embedded as committed")
@@ -265,7 +265,8 @@ class SampleBytes(Base):
             self.assertEqual(b["hash"], "-".join(f"{x:x}" for x in content_hash(data)), b["what"])
 
     def test_strippedcode_names_the_right_module(self):
-        names = {"kiln_emitter": P["KE_STATE_SIZE"], "kiln_sprite": P["KS_STATE_SIZE"], "kiln_light": P["KL_STATE_SIZE"]}
+        names = {"kiln_emitter": P["KE_STATE_SIZE"], "kiln_sprite": P["KS_STATE_SIZE"], "kiln_light": P["KL_STATE_SIZE"],
+                 "kiln_model": P["KMP_STATE_SIZE"]}
         for r in self.c.resources_of("keen::VfxResource"):
             v = DEC.decode(r["type"], (self.c.out / r["file"]).read_bytes())
             for p in v["particles"]:
@@ -428,9 +429,11 @@ class FieldValues(Base):
         self.assertEqual(img["sampler"], {"addressU": "ClampToZero", "addressV": "ClampToZero", "addressW": "Wrap"})
         self.assertEqual(v["meshes"][0]["patchPoint"]["resourceDataRange"], {"start": s + P["KS_MESH"], "count": 4})
 
-    def test_no_texture_means_no_patch_point(self):
+    def test_no_texture_means_the_soft_glow(self):
+        # since ac1e1393a an untextured quad draws the game's soft round glow (ca679703), clamped, not a white square
         _, v, _ = self.one({"particles": [{"burst": 1}]})
-        self.assertEqual(v["images"], [])
+        self.assertEqual([i["image"] for i in v["images"]], ["ca679703-db31-473c-bc47-52f188bb8ff9"])
+        self.assertEqual(v["images"][0]["sampler"], {"addressU": "Clamp", "addressV": "Clamp", "addressW": "Clamp"})
         self.assertEqual(len(v["meshes"]), 1)
 
     def test_curves_sample_to_eight(self):
