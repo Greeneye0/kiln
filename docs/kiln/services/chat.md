@@ -474,7 +474,7 @@ are ignored; read when first needed and again whenever the file changes, so an e
 A bad value is logged (`kiln.chat: .../chat.json: unknownCommands must be "reply" or "passThrough" ...; ignored`) and
 the default applies.
 
-## Native commands (`kiln.chat.commands`, since 0.2.0-dev.32.39)
+## Native commands (`kiln.chat.commands`)
 
 A native owner (a plugin, kiln-emf and its mods) declares chat commands in a small registry of its own, the independent v1
 table in `native/core/abi/services/kiln_chat_commands.h` (`kiln.chat.commands`, `native/core/src/services/chat_commands.cpp`).
@@ -523,11 +523,12 @@ no mod behind it.
 - **The run.** The handler asks the owner's function to run (`dispatch`, tick thread) with the argument line as typed
   (`ctx.Rest(0)`: not split, so the owner reads quotes its own way), the source (console, player or remote), the player's
   entity and account. The result is open until the owner's final reply: the run is an async command (`Completion`), so the
-  console folder and `kilnctl cmd` wait for it (the console folder at most 10 s, as for any async command), and a late
-  line still reaches a player's chat. Lines are told to the source as `ctx.Reply` does (Kiln's server prefix, no line cap).
-  `refused` and `failed` end it with the reason as the error, which the sender is told. A run the owner never ends, after
-  30 s, ends with "did not answer in time", and a world that stops ends every open run with "the world it was meant for is
-  gone"; later answers of the owner are dropped.
+  console folder waits up to 10 seconds for completion. A result marked `"running": true` means the command is still
+  pending, even when the world is paused. Avoid resubmitting a change just because the wait ended.
+  `kilnctl cmd` has its own [wait for the result file](../commands.md). Lines reach the sender through `ctx.Reply`.
+  `refused` and `failed` return the reason as an error. Kiln.Chat checks the 30-second deadline on replies and ticks.
+  An answer received on time still counts if a pause delays delivery. A timeout ends the wait for replies without
+  cancelling work the owner already queued. World stop ends every open run and later replies are ignored.
 - **Name clashes.** A name is one command in Kiln: if another command (a mod's, Kiln's, another native owner's, the first
   in registration order wins) has it, the native one is not added and Kiln.Chat logs why once
   (`kiln.chat: /heal of emf:alpha is not available: command 'heal' is already registered by legacy`). It is tried again

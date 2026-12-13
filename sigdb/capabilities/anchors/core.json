@@ -99,6 +99,8 @@
     "native/core/src/services/caps.cpp:1079-1084": {"text": "// g_wmutex held: take", "offset": 1},
     "native/core/src/services/caps.cpp:1144-1174": "std::vector<std::string> features",
     "native/core/src/services/caps.cpp:1278-1280": "KLOG_W(\"kiln.caps: %",
+    "native/core/src/services/chat_commands.cpp:11-60": "KilnResult KILN_CALL set",
+    "native/core/src/services/chat_commands.cpp:61-68": "bool init() {",
     "native/core/src/services/client.cpp:62": "g_lpd = world ? worldinfo",
     "native/core/src/services/client.cpp:70": "if (g_lpd && !guard::",
     "native/core/src/services/client.cpp:112-127": "// build's PlayerInputType",

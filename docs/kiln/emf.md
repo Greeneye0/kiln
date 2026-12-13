@@ -419,7 +419,7 @@ switched off, unless the value changed again since:
 ## Commands
 EMF mods register commands (`tp`, `herald.say`, `raids.status`, ...), from the C API and from Lua (`emf.command`). On Kiln
 they run from two places:
-- **Kiln's command system** (since 0.2.0-dev.32.39, where the core has `kiln.chat.commands`): kiln-emf declares each
+- **Kiln's command system** (where the core has `kiln.chat.commands`): kiln-emf declares each
   command to Kiln.Chat, which runs it as one of its own. It is in `/help`, `Commands.Describe`, the command index of Kiln
   clients, the console folder and `kilnctl cmd`; a player types `/<command> args` in the game's chat and gets the reply
   there. Its owner is the mod (`emf:<mod id>`; kiln-emf's own name for a command with no package) and its permission node
@@ -433,7 +433,10 @@ they run from two places:
     answers "refused: you may not run <name>". A player in `[chat] admins=0x...`, everyone with `everyone=1`, or one with the
     game's admin flag (while Kiln's row `players.admin_rights` is on) is an admin to the mod: its `command_sender.admin`
     says so. These lists no longer let a sender past Kiln's rule: an account in `admins` who is no admin for Kiln gets
-    Kiln's "You may not use /name"; make them an admin in `permissions.json`, or grant the command's node.
+    Kiln's "You may not use /name". A node grant passes Kiln's check. EMF still checks the sender's admin status
+    for admin-only commands. A node grant alone does not change `command_sender.admin`.
+  - **Settings results.** A rejected `emf.set`, missing arguments or an unknown `emf.settings` target return
+    a refusal with the reason. Only a successful update reports that the setting was saved.
   - **Replies:** every line the mod gives with `command_reply` (or `emf.reply`) goes back to whoever ran it as Kiln's own
     command replies do: no `[EMF]` prefix, no cap of 10 lines, and no limit of 5 commands in 10 s for a non-admin. The run
     ends with the command: a refusal or a fault is told to the sender with its reason. Commands still run after the server
@@ -441,7 +444,9 @@ they run from two places:
     came (the world stopped) is refused with "the world it was meant for is gone".
   - **Names:** a command name is one name in Kiln. An EMF command named like another command of Kiln, a Kiln mod or
     another EMF mod's (the first to register keeps it) is not added to Kiln: Kiln.Chat logs why and the EMF command runs
-    from `commands.txt` only; it is tried again when the commands change. A mod may register the same name again with the
+    from `commands.txt` only. Kiln.Chat retries when the commands change. A successful declaration means the core
+    recorded the command. If Kiln.Chat is absent, declared commands still work from `commands.txt` and have no
+    chat handler. A mod may register the same name again with the
     same function (Lua reloads do), which replaces the declaration.
   - **Older core:** without `kiln.chat.commands`, or for a command the service refused, kiln-emf claims the chat line itself
     as before: the line is consumed so nobody else sees it, replies come back as `[EMF] ...` lines only that player sees
