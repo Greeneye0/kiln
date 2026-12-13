@@ -3,6 +3,7 @@
 #include "../playeranim.cpp"
 
 #include "../../../core/src/services/animation_sequences.h"
+#include "../../world/kiln_world_lifetime_internal.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_players.h"
 #include "services/kiln_world.h"
@@ -371,6 +372,13 @@ bool playback_tests() {
         bool has_ranged = true;
         uint32_t ranged_size = sizeof ranged_buf;
         uint64_t joined_step = 1;
+        uint64_t session = 1;
+        uint32_t generation = 1;
+        uint32_t ecs = KILN_WORLD_CAP_ECS_READ;
+        bool covered = true;
+        KilnWorldLifetimeInternalApi lifetime{};
+        KilnCapsApi caps{};
+        KilnCapsChangedFn changed{};
         KilnApi api{};
         KilnAssetsApi assets{};
         KilnWorldApi world{};
@@ -399,12 +407,22 @@ bool playback_tests() {
     fake.bridge.stage = [](const uint8_t[16]) -> KilnResult { return KILN_OK; };
     fake.bridge.ready = [](uint32_t, uintptr_t) -> bool { return true; };
 
+    fake.caps.header.size = sizeof fake.caps;
+    fake.caps.report = caps_report;
+    fake.caps.subscribe = [](KilnOwner, KilnCapsChangedFn cb, void*, KilnHandle* out) -> KilnResult {
+        fake.changed = cb;
+        *out = 1;
+        return KILN_OK;
+    };
+    fake.lifetime.header = {sizeof fake.lifetime, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    fake.lifetime.ready = [](char*, size_t) -> KilnResult { return fake.covered ? KILN_OK : KILN_ERR_UNAVAILABLE; };
     fake.world.header.size = sizeof fake.world;
+    fake.world.capabilities = []() -> uint32_t { return fake.ecs; };
     fake.world.in_program = []() -> uint32_t { return 0; };
     fake.world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef* out) -> KilnResult {
         *out = {};
-        out->session = 1;
-        out->generation = 1;
+        out->session = fake.session;
+        out->generation = fake.generation;
         out->layout_stamp = 1;
         return KILN_OK;
     };
@@ -459,6 +477,8 @@ bool playback_tests() {
     fake.api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string_view n(name.ptr, name.len);
         if (n == KILN_WORLD_SERVICE) return &fake.world;
+        if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) return &fake.lifetime;
+        if (n == KILN_CAPS_SERVICE) return &fake.caps;
         if (n == KILN_PLAYERS_SERVICE) return &fake.players;
         if (n == KILN_ABILITIES_SERVICE) return &fake.abilities;
         if (n == kiln::animation::service) return &fake.bridge;
@@ -551,8 +571,40 @@ bool playback_tests() {
     fake.world.component = nullptr;
     playback::bind(&fake.api, 1, &fake.assets, nullptr);
     say(playback::capture(1, &target) == KILN_ERR_UNAVAILABLE, "playback: a missing world callback disables capture");
+    auto identity = [] { return rows.at("anim.nonplayer_identity").first; };
+    say(identity() == KILN_CAP_UNAVAILABLE, "playback: a missing world callback also holds nonplayer identity");
     fake.world.component = component;
+    fake.ecs = 0;
     playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    KilnPaTarget actor{};
+    say(identity() == KILN_CAP_UNAVAILABLE && playback::capture(2048, &actor) == KILN_ERR_UNAVAILABLE,
+        "playback: a ledger alone cannot qualify actor capture before world reads are ready");
+    fake.ecs = KILN_WORLD_CAP_ECS_READ;
+    KilnCapRow row{};
+    row.size = sizeof row;
+    row.name = {"world.ecs_read", sizeof("world.ecs_read") - 1};
+    row.state = KILN_CAP_AVAILABLE;
+    if (fake.changed) fake.changed(&row, KILN_CAP_CHANGE_SET, nullptr);
+    say(identity() == KILN_CAP_AVAILABLE && playback::capture(2048, &actor) == KILN_OK,
+        "playback: a later world ready callback qualifies the same binding");
+    uint32_t a = 100, b = 200;
+    auto write = [&] { return playback::locomotion(&actor, &a, &b, &a, &b); };
+    ++fake.generation;
+    say(write() == KILN_ECS_ERR_STALE, "playback: reuse of the actor id invalidates the old target");
+    fake.generation = 0;
+    KilnPaTarget other{};
+    say(playback::capture(2048, &other) == KILN_ERR_UNAVAILABLE, "playback: no incarnation refuses capture");
+    fake.generation = 1;
+    ++fake.session;
+    say(write() == KILN_ECS_ERR_STALE, "playback: switching worlds invalidates the old target");
+    fake.session = 1;
+    fake.covered = false;
+    say(write() == KILN_ERR_UNAVAILABLE && playback::capture(2048, &other) == KILN_ERR_UNAVAILABLE &&
+        playback::capture(1, &other) == KILN_OK && fake.locomotion[0] == 10 && fake.locomotion[1] == 20,
+        "playback: ledger loss blocks actor writes even before world withdraws the row, players still work");
+    fake.covered = true;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    say(identity() == KILN_CAP_AVAILABLE, "playback: a world already ready at bind qualifies actor capture");
     const bool cap_ok = playback::capture(1, &target) == KILN_OK;
     KilnPaFrame frame{};
     KilnPaSequence idle{}, queued{};

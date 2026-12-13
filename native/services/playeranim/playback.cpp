@@ -29,7 +29,6 @@ const kiln::animation::Bridge* sequences_bridge;
 KilnOwner owner;
 std::map<uint32_t, std::pair<Guid, uint32_t>> sequences;  // populated in the resource-ready callback before the first world
 uint32_t stop_id;
-bool actor_lifetime_qualified;
 
 constexpr const char* kLocomotion = "keen::ecs::DynamicNetworkLocomotion";
 constexpr const char* kActor = "keen::ecs::Actor";
@@ -66,6 +65,8 @@ const KilnWorldLifetimeInternalApi* lifetime_table() {
 
 const char* actor_lifetime_refusal() {
     static thread_local char why[192];
+    if (!world || !world->capabilities) return "kiln.world lacks the callbacks for actor capture";
+    if (!(world->capabilities() & KILN_WORLD_CAP_ECS_READ)) return "actor capture requires world.ecs_read";
     const auto* t = lifetime_table();
     if (!t) return "kiln.world publishes no entity lifetime ledger (kiln.internal.world.lifetime)";
     why[0] = 0;
@@ -75,12 +76,15 @@ const char* actor_lifetime_refusal() {
 
 void report_actor_lifetime() {
     const char* refusal = actor_lifetime_refusal();
-    actor_lifetime_qualified = !refusal;
     const auto* caps = static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report)
         caps->report(owner, str("anim.nonplayer_identity"), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE,
                      refusal ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_NONE, str(refusal ? refusal : ""));
-    if (refusal) api->log(owner, KILN_LOG_INFO, str(refusal));
+}
+
+void KILN_CALL world_changed(const KilnCapRow* row, uint32_t, void*) {
+    if (row && row->name.ptr && std::string_view(row->name.ptr, row->name.len) == "world.ecs_read")
+        report_actor_lifetime();
 }
 
 const Field* field(const TypeDb& db, const Type* t, std::string_view name) {
@@ -237,6 +241,15 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
     if (abilities && (abilities->header.size < offsetof(KilnAbilitiesApi, sequence_play) + sizeof(abilities->sequence_play) ||
                       !abilities->sequence_play))
         abilities = nullptr;
+    // on_ready runs in module order. The world table and ledger can already be published
+    // while the ECS reader is still waiting for its own on_ready. Recheck its actual bit
+    // when that decision arrives. World withdraws dependent rows on ledger suspension.
+    if (world && world->capabilities && !(world->capabilities() & KILN_WORLD_CAP_ECS_READ)) {
+        const auto* caps = static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+        KilnHandle handle{};
+        if (caps && caps->header.size >= offsetof(KilnCapsApi, subscribe) + sizeof(caps->subscribe) && caps->subscribe)
+            caps->subscribe(owner, &world_changed, nullptr, &handle);
+    }
     report_actor_lifetime();
 }
 
@@ -380,7 +393,7 @@ KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target) {
     // Every write and its cleanup recaptures. Only the lifetime ledger's incarnation distinguishes two actors under one
     // id, even with the same layout and animation state.
     const bool actor = entity > kiln::entitystamp::kMaxPlayerId;
-    if (actor && (!actor_lifetime_qualified || actor_lifetime_refusal())) return KILN_ERR_UNAVAILABLE;
+    if (actor && actor_lifetime_refusal()) return KILN_ERR_UNAVAILABLE;
     KilnObjectRef result{};
     if (auto rc = world->entity_open(owner, owner, KILN_WORLD_SERVER, 0, entity, &result); rc != KILN_OK) return rc;
     if (!result.session || !result.layout_stamp) return KILN_ERR_UNAVAILABLE;
