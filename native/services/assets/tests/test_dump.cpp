@@ -78,5 +78,10 @@ int main() {
     read_result = KILN_ERR_INTERNAL;
     first_blob_capacity = SIZE_MAX;
     assert(dump("blob:4000-a-b-c", &report) == KILN_ERR_INTERNAL && first_blob_capacity == 0);
+    bool ok;
+    for (const auto type : {"keen::UiTextureResource", "keen::ItemInfo", "keen::RenderTextureResource",
+                            "keen::RenderModel", "keen::ecs::TemplateResource",
+                            "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"})
+        assert(type_name(type_hash(type, &ok)) == type && ok);
     std::puts("assets dump checks passed");
 }

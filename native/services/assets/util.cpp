@@ -48,11 +48,13 @@ struct Named {
     const char* name;
     uint32_t hash;
 };
+template<size_t N>
+static Named named(const char (&text)[N]) { return {text, fnv1a(text, N - 1)}; }
+
 static const Named kTypes[] = {
-    {"keen::UiTextureResource", 0xf9e86997u},   {"keen::ItemInfo", 0xb5ce8765u},
-    {"keen::RenderTextureResource", fnv1a("keen::RenderTextureResource", 27)},
-    {"keen::RenderModel", 0x34e30853u},          {"keen::ecs::TemplateResource", 0x39768775u},
-    {"keen::anim_graph::runtime_graph::AnimationGraphResource2_0", kPlayerGraphType},
+    named("keen::UiTextureResource"), named("keen::ItemInfo"), named("keen::RenderTextureResource"),
+    named("keen::RenderModel"), named("keen::ecs::TemplateResource"),
+    named("keen::anim_graph::runtime_graph::AnimationGraphResource2_0"),
 };
 
 bool client_only_type(uint32_t type) {
