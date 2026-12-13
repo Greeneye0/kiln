@@ -137,6 +137,7 @@ cs::RemoteInstances g_cremote;             // a client's playable instances (the
 cs::CreatureBindings g_cbindings;
 cs::CCounters g_ccounters;
 cs::CLayout g_clayout;                     // set at on_ready, before any hook
+std::atomic<uint32_t> g_cwraps{0};         // sim and graph marks both active for this world
 std::atomic<uint32_t> g_cparts{0};         // KILN_CREATURE_SPEED_AUTHORITY | _PRESENTATION
 const KilnCreaturesApi* g_creatures = nullptr;
 const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;
@@ -162,9 +163,10 @@ int ledger_alive(uint32_t entity, uint32_t incarnation) {
 cs::CEnv cenv_now() {
     cs::CEnv e;
     e.bindings = &g_cbindings;
-    const auto parts = g_cparts.load(std::memory_order_relaxed);
+    const auto parts = g_cparts.load(std::memory_order_relaxed) & g_cwraps.load(std::memory_order_acquire);
     e.table = (parts & KILN_CREATURE_SPEED_AUTHORITY) ? &g_ctable : nullptr;
-    e.authority = &g_crec_auth, e.presentation = &g_crec_pres, e.remote = &g_cremote;
+    e.authority = &g_crec_auth, e.presentation = &g_crec_pres;
+    e.remote = (parts & KILN_CREATURE_SPEED_PRESENTATION) ? &g_cremote : nullptr;
     e.alive = &ledger_alive;
     e.L = g_clayout;
     e.presentation_on = (parts & KILN_CREATURE_SPEED_PRESENTATION) != 0;
@@ -360,6 +362,8 @@ void sampler_off(const char* why) {
     g_detail += std::string("melee sampling: off, ") + why + "; ";
 }
 
+void refuse_creature_wrap(uint32_t kind, const char* program);
+
 // Applies what can be applied for the world kinds whose directory is there now (any world thread outside programs).
 void try_wraps() {
     if (!g_active.load() || !wraps_api()) return;
@@ -385,9 +389,7 @@ void try_wraps() {
         if (rc != KILN_OK) {
             w.refused = true;
             if ((w.prog == kProgSim || w.prog == kProgGraph) && w.world_kind != KILN_WORLD_PREDICTION) {
-                g_cparts.fetch_and(~(w.world_kind == KILN_WORLD_SERVER ? KILN_CREATURE_SPEED_AUTHORITY : KILN_CREATURE_SPEED_PRESENTATION));
-                std::lock_guard creature_lock(g_cmu);
-                g_cdetail = std::string("kiln.world refused the wrap of ") + w.program;
+                refuse_creature_wrap(w.world_kind, w.program);
             }
             const char* kind = w.world_kind == KILN_WORLD_SERVER ? "server" : w.world_kind == KILN_WORLD_CLIENT ? "client" : "prediction";
             LOGW("kiln.world refused the %s wrap of %s (%d): %s runs of it are not scaled", kind, w.program, rc,
@@ -955,6 +957,52 @@ void creatures_refresh(bool force) {
     g_cdetail = why;
 }
 
+// Immediate registration failures and later refusals have the same effect. Do not
+// disturb shared player hooks or a working direction in the other world.
+void refuse_creature_wrap(uint32_t kind, const char* program) {
+    const uint32_t part = kind == KILN_WORLD_SERVER ? KILN_CREATURE_SPEED_AUTHORITY : KILN_CREATURE_SPEED_PRESENTATION;
+    std::lock_guard lock(g_cmu);
+    g_cparts.fetch_and(~part);
+    g_cwraps.fetch_and(~part);
+    if (kind == KILN_WORLD_SERVER) {
+        g_crows.clear();
+        g_cinputs.clear();
+        g_ctable.replace(nullptr, 0);
+    } else {
+        g_cremote.replace(nullptr, 0);
+    }
+    g_cdetail = std::string("kiln.world refused or disabled the wrap of ") + program;
+}
+
+// Wrap registration queues stages. Pending is a valid request, but hooks must stay
+// idle until BOTH pairs are active. Check outside the programs, never on a worker.
+bool creature_wraps(uint32_t kind) {
+    const uint32_t part = kind == KILN_WORLD_SERVER ? KILN_CREATURE_SPEED_AUTHORITY : KILN_CREATURE_SPEED_PRESENTATION;
+    std::lock_guard lock(g_mu);
+    if (!(g_cparts.load() & part)) return false;
+    bool ready = true;
+    for (const auto& w : g_wraps) {
+        if (w.world_kind != kind || (w.prog != kProgSim && w.prog != kProgGraph)) continue;
+        for (const auto h : {w.before, w.after}) {
+            if (!h && !w.refused) {
+                ready = false;  // try_wraps is waiting for a live program directory
+                continue;
+            }
+            KilnGameWrapInfo info{};
+            info.size = sizeof info;
+            if (w.refused || g_world->game_wrap_info(h, &info) != KILN_OK || info.disabled || info.remove_queued || info.gone ||
+                (info.state != KILN_WRAP_ACTIVE && info.state != KILN_WRAP_PENDING)) {
+                refuse_creature_wrap(kind, w.program);
+                return false;
+            }
+            ready &= info.state == KILN_WRAP_ACTIVE;
+        }
+    }
+    if (ready) g_cwraps.fetch_or(part);
+    else g_cwraps.fetch_and(~part);
+    return true;
+}
+
 // The first mod callback can precede Combat's first Pre. Never commit a table
 // based only on the presence of the ABI when the live layouts are unavailable.
 bool creature_dependencies() {
@@ -980,7 +1028,7 @@ bool creature_dependencies() {
 // A stopped sequence can have no final clock call. Keep only records touched in the previous step.
 void creatures_server_pre(uint64_t) {
     if (!creature_dependencies()) return;
-    if (g_ctable.any()) {
+    if (g_ctable.any() && creature_wraps(KILN_WORLD_SERVER)) {
         g_crec_auth.sweep(0, [](uint32_t e) {
             cs::Hit h;
             bool busy = false;
@@ -996,6 +1044,7 @@ void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
     if (!event) return;
     std::lock_guard lock(g_cmu);
     if (event->kind == KILN_WORLD_SERVER) {
+        g_cwraps.fetch_and(~KILN_CREATURE_SPEED_AUTHORITY);
         g_crows.clear();
         g_cinputs.clear();
         g_ctable.replace(nullptr, 0);
@@ -1004,6 +1053,7 @@ void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
         g_clayered = false;
         g_cremote.replace(nullptr, 0);
     } else if (event->kind == KILN_WORLD_CLIENT && event->event == KILN_WORLD_STOPPING) {
+        g_cwraps.fetch_and(~KILN_CREATURE_SPEED_PRESENTATION);
         g_crec_pres.clear();
         g_cremote.replace(nullptr, 0);
     }
@@ -1029,7 +1079,10 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
     // the client world's creature records: freed when no step touched them through 64 Pres, all at once when nothing is
     // playable here any more
-    if (g_cremote.any() || g_ctable.any()) g_crec_pres.sweep(64, [](uint32_t) { return false; });
+    if (g_cremote.any() || g_ctable.any()) {
+        creature_wraps(KILN_WORLD_CLIENT);
+        g_crec_pres.sweep(64, [](uint32_t) { return false; });
+    }
     else if ((tick->step & 63) == 11 && g_crec_pres.used()) g_crec_pres.clear();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 5) try_wraps();
     log_census(tick->step);
@@ -1157,10 +1210,11 @@ KilnResult KILN_CALL t_set_creature_rates(const KilnCreatureRate* rows, uint32_t
     }
     if (!next.empty() && (!g_api->server_world() || !creature_dependencies() ||
                           (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
-                          !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)))
+                          !creature_wraps(KILN_WORLD_SERVER)))
         return KILN_ERR_UNAVAILABLE;
     {
         std::lock_guard lock(g_cmu);
+        if (!next.empty() && !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)) return KILN_ERR_UNAVAILABLE;
         g_crows = std::move(next);
     }
     creatures_refresh(true);
@@ -1194,11 +1248,12 @@ KilnResult KILN_CALL t_set_remote_creature_instances(const KilnCreatureInstance*
     if ((count && !rows) || count > KILN_CREATURE_SPEED_INSTANCES_MAX) return KILN_ERR_INVALID_ARGUMENT;
     if (count && (!(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION) ||
                   (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
-                  !(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION)))
+                  !creature_wraps(KILN_WORLD_CLIENT)))
         return KILN_ERR_UNAVAILABLE;
     std::vector<cs::Instance> list(count);
     for (uint32_t i = 0; i < count; ++i) list[i] = cs::Instance{rows[i].entity, rows[i].sequence, rows[i].trigger_time, rows[i].rate, rows[i].local_incarnation};
     std::lock_guard lock(g_cmu);  // host presentation and client disconnect can publish on different threads
+    if (count && !(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION)) return KILN_ERR_UNAVAILABLE;
     g_cremote.replace(list.data(), count);
     return KILN_OK;
 }

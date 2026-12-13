@@ -2,6 +2,7 @@
 // The native ABI setters over the same partial-install outcomes that the player installer can return.
 #include "../creature_speed.h"
 #include "services/kiln_creatures.h"
+#include "services/kiln_world.h"
 #include <cassert>
 #include <unordered_map>
 
@@ -9,7 +10,11 @@ using namespace kc::speed;
 namespace cs = kc::speed::creature;
 static KilnApi api{};
 static KilnApi* g_api = &api;
-static std::mutex g_cmu;
+static std::mutex g_cmu, g_mu;
+static KilnWorldApi world{};
+static const KilnWorldApi* g_world = &world;
+static uint32_t wrap_state = KILN_WRAP_ACTIVE, wrap_disabled = KILN_WRAP_OK;
+static std::atomic<uint32_t> g_cwraps{0};
 static cs::CreatureTable g_ctable;
 static cs::Records g_crec_auth, g_crec_pres;
 static std::vector<cs::RowInput> g_cinputs;
@@ -34,6 +39,12 @@ static KilnResult activate() {
 int main() {
     api.on_tick_thread = [] { return true; };
     api.server_world = [] { return uintptr_t{1}; };
+    for (auto& w : g_wraps) w.before = 1, w.after = 2;
+    world.game_wrap_info = [](KilnHandle h, KilnGameWrapInfo* out) -> KilnResult {
+        out->state = h == 2 ? wrap_state : static_cast<uint32_t>(KILN_WRAP_ACTIVE);
+        out->disabled = h == 2 ? wrap_disabled : 0;
+        return KILN_OK;
+    };
     creatures.status = [](KilnCreaturesStatus* s) -> KilnResult { s->arsenals = true; return KILN_OK; };
     creatures.rules_status = [](KilnRulesStatus* s) -> KilnResult {
         s->writer = s->attacks = true;
@@ -140,5 +151,24 @@ int main() {
     creatures.status = [](KilnCreaturesStatus*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     assert(t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE);
     assert(!g_ctable.any());
+    g_cparts.fetch_or(KILN_CREATURE_SPEED_AUTHORITY);
+    creatures.status = [](KilnCreaturesStatus* s) -> KilnResult { s->arsenals = true; return KILN_OK; };
+    // The game can refuse one queued stage only after install returned success.
+    wrap_state = KILN_WRAP_PENDING;
+    assert(t_set_creature_rates(&row, 1) == KILN_OK);
+    creatures_server_pre(8);
+    assert(!(g_cwraps.load() & KILN_CREATURE_SPEED_AUTHORITY));
+    wrap_state = KILN_WRAP_ACTIVE;
+    creatures_server_pre(9);
+    assert(g_cwraps.load() & KILN_CREATURE_SPEED_AUTHORITY);
+    wrap_state = KILN_WRAP_REFUSED;
+    creatures_server_pre(10);
+    assert(!(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY));
+    assert(!g_ctable.any() && t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE);
+    assert(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION);
+    wrap_state = KILN_WRAP_ACTIVE;
+    wrap_disabled = KILN_WRAP_BUDGET;
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
+    assert(!g_cremote.any());
     std::puts("creature speed: installation and world checks passed");
 }
