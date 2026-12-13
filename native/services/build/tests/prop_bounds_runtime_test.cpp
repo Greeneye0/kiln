@@ -14,7 +14,7 @@ KilnModelRefApi model{};
 KilnWorldLifetimeInternalApi ledger{};
 bool ledger_on = false, bad_count = false, bad_size = false;
 uint32_t replaced = 0, stamp[2] = {7, 9}, coverage_cells = 1;
-bool short_coverage = false;
+bool short_coverage = false, skipped_record = false;
 uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
 uintptr_t storage_world = 100;
@@ -59,7 +59,7 @@ int main() {
     world.header = {sizeof world, KILN_WORLD_VERSION};
     world.in_program = [] { return uint32_t(midstep); };
     world.game_world_session = [](uint32_t) { return session; };
-    world.entity_count = [] { return count; };
+    world.entity_count = [] { return count + uint32_t(skipped_record); };
     world.transform = [](KilnEntity e, KilnTransform* t) -> KilnResult {
         ++transforms;
         if (e == 5001 && missing_pose) return KILN_ERR_NOT_FOUND;
@@ -251,6 +251,11 @@ int main() {
         assert(query() == KILN_ERR_UNAVAILABLE && !r.complete);
         *flag = false;
     }
+    // The world reports an occupied record that spawn could not return.
+    skipped_record = true;
+    assert(query() == KILN_OK && !r.complete && (r.incomplete & KILN_BUILD_OVERLAP_PARTS) && r.count == 1);
+    assert(kb::prop_geometry(5000, &hit) == KILN_OK && !hit.flags && hit.model_reason == KILN_BUILD_GEO_REASON_PARTS);
+    skipped_record = false;
     short_coverage = true;
     assert(query() == KILN_OK && !r.complete && (r.incomplete & KILN_BUILD_OVERLAP_UNPROVED) && r.count == 1);
     short_coverage = false;

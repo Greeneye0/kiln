@@ -509,7 +509,7 @@ struct Scan {
 };
 
 KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const Row* known = nullptr) {
-    // Size the first call from the world map. A stale hint is harmless, and growth still retries.
+    // Size the first call from the world map. Growth still retries.
     const auto hint = g_world->entity_count ? g_world->entity_count() : 0u;
     std::vector<KilnEntity> ids(std::clamp(hint, 8192u, 1u << 20));
     size_t n = 0;
@@ -523,12 +523,18 @@ KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const Row* known = nullpt
     }
     if (rc != KILN_OK) return rc;
     if (n > ids.size()) return KILN_ERR_UNAVAILABLE;
+    // spawn skips an occupied bucket with a null record. Even a successful walk can be short.
+    if (n < hint) out->unreadable = out->incomplete = true;
     ids.resize(n);
     if (!std::is_sorted(ids.begin(), ids.end())) std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     out->rows.reserve(ids.size());
     out->order.reserve(ids.size());
     for (KilnEntity e : ids) {
+        if (!e) {
+            out->unreadable = out->incomplete = true;
+            continue;
+        }
         Row r{};
         r.snap.size = sizeof r.snap;
         if (known && e == root) r = *known;
