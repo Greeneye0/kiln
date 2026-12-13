@@ -370,8 +370,8 @@ DWORD WINAPI scan_thread(void*) {
         if (g_state.load() != 1) return 0;
     }
     while (!g_exit.load(std::memory_order_acquire)) {
-        input_probe_xinput();
-        g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64());
+        const uint32_t arrived = input_probe_xinput();
+        g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64(), arrived);
         if (g_exit.load(std::memory_order_acquire)) break;
         report_rows();
         WaitForSingleObject(g_wake, kScanMs);

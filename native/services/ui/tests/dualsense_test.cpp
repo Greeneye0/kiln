@@ -653,6 +653,9 @@ int main() {
         m.rescan(0b0101, true, 1200);
         m.rescan(0, false, 1300);
         CHECK(changed.empty() && t.opened.empty() && m.open_ports() == 0);
+        m.rescan(1, false, 1400, 1);  // drawing off, only the scan saw the controller arrive
+        m.rescan(1, false, 1500);
+        CHECK(changed == std::vector<int>{0});
         uint32_t res = 99;
         CHECK(!m.rumble(0, 1.f, 1.f, &res) && res == 99);  // never routed here: XInput's
         m.shutdown();

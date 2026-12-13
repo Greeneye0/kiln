@@ -413,7 +413,7 @@ public:
     std::function<bool(int)> can_drive;
 
     // One look at the devices: XInput's connected slots (bit c), Steam Input's presence, now.
-    void rescan(uint32_t xinput, bool steam, uint64_t now) {
+    void rescan(uint32_t xinput, bool steam, uint64_t now, uint32_t unannounced = 0) {
         {
             std::lock_guard lk(mu_);
             if (stopped_) return;
@@ -436,10 +436,10 @@ public:
             Slot before_st[kSlots];
             for (int c = 0; c < kSlots; ++c) before[c] = slots_.path(c), before_st[c] = slots_.status(c);
             slots_.update(present, xinput, steam);
-            // a DualSense's change only: an XInput controller coming to or leaving a slot no DualSense has is XInput's own
-            // (input.cpp re-sends its motors), never a call here
+            // The poll hook normally announces XInput connections. A probe can be the only evidence of a new
+            // controller. Notify the mixer once, after any displaced USB output has been stopped.
             for (int c = 0; c < kSlots; ++c)
-                if (before[c] != slots_.path(c) ||
+                if ((xinput & unannounced & (1u << c)) || before[c] != slots_.path(c) ||
                     (before_st[c] != slots_.status(c) && (!before[c].empty() || !slots_.path(c).empty()))) {
                     changed.push_back(c);
                     if (!before[c].empty()) feed_.forget(c, now);

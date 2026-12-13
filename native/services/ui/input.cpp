@@ -1836,7 +1836,7 @@ uint32_t input_rumble_active_pad() {
 
 // Scan thread only. The game may not yet have polled a connected controller, or never
 // poll through a hook. Query the loaded providers without synthesizing a game input poll.
-void input_probe_xinput() {
+uint32_t input_probe_xinput() {
     struct Caps {
         BYTE type, subtype;
         WORD flags;
@@ -1859,7 +1859,11 @@ void input_probe_xinput() {
         FreeLibrary(module);
     }
     std::lock_guard<std::mutex> lk(g_pad_mu);
+    uint32_t arrived = mask & ~g_probed_pads;
+    for (uint32_t c = 0; c < 4; ++c)
+        if (g_pad_connected[c]) arrived &= ~(1u << c);
     g_probed_pads = mask;
+    return arrived;
 }
 
 uint32_t input_xinput_connected_mask() {
@@ -2060,7 +2064,10 @@ DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* ca
         // unplugged (or no pad there): nothing of it may stay held in Kiln's screens (only this pad's slot goes idle)
         g_pads.clear(user);
         g_pad_moved.clear(user);
-        if (g_pad_connected[user]) dualsense_devices_changed();  // an XInput slot came free: the DualSense slots again
+        if (g_pad_connected[user]) {
+            g_probed_pads &= ~(1u << user);  // a reconnect before the next probe is a new arrival
+            dualsense_devices_changed();
+        }
         g_pad_connected[user] = false;
         g_pad_views[user].lost(now_ms());
         return r;
@@ -2071,7 +2078,7 @@ DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* ca
     {
         std::lock_guard<std::mutex> lk(g_pad_mu);
         if (g_pad_moved.update(user, polled)) g_moved_wired.store(false, std::memory_order_relaxed);
-        was_connected = g_pad_connected[user];
+        was_connected = g_pad_connected[user] || (g_probed_pads & (1u << user));
         g_pad_connected[user] = true;
     }
     if (!was_connected) {
