@@ -1345,6 +1345,34 @@ public sealed class VillagerWalkTests
     }
 
     [Fact]
+    public void A_callback_for_a_recycled_villager_still_commands_other_live_villagers()
+    {
+        var s = new Script();
+        var ben = new Villager(new EntityId(42), 42);
+        s.At[ben.Entity] = Home;
+        s.Npc[ben.Entity] = ben.NpcId;
+        var old = s.W.Start(Ann, Far, 1);
+        VillagerWalk? other = null, same = null;
+        Exception? manualOther = null, manualSame = null;
+        old.Completion.ContinueWith(_ =>
+        {
+            other = s.W.Start(ben, Post, 1);
+            same = s.W.Start(Ann, Post, 1);
+            manualOther = Record.Exception(() => s.W.Manual(ben.Entity, "GoTo", stop: false)?.Dispose());
+            manualSame = Record.Exception(() => s.W.Manual(Ann.Entity, "GoTo", stop: false)?.Dispose());
+        }, TaskContinuationOptions.ExecuteSynchronously);
+        s.W.IncarnationOf = e => e == Ann.Entity ? 2u : 1u;
+        s.Step();
+        Assert.Equal(VillagerWalkState.Gone, Result(old).State);
+        // Only the recycled entity is off limits: Ben's walk is accepted, then superseded by his own GoTo.
+        Assert.Equal(VillagerWalkState.Superseded, Result(other!).State);
+        Assert.Null(manualOther);
+        Assert.Equal(VillagerWalkState.Unavailable, Result(same!).State);
+        Assert.IsType<InvalidOperationException>(manualSame);
+        Assert.Equal(0, s.W.Count);
+    }
+
+    [Fact]
     public void A_world_stop_closes_all_walks_before_delivering_any_callback()
     {
         var s = new Script();

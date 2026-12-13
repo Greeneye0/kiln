@@ -317,8 +317,15 @@ internal sealed class VillagerWalks
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
     // Synchronous callbacks for a retired identity cannot command an entity reusing its ID.
-    private VillagerWalk? _callback;
-    internal bool RetiredCallback => _callback is { } w && LostIdentity(w) != null;
+    // A lost world or server step refuses every command inside the callback; a lost villager only his own entity.
+    private readonly List<VillagerWalk> _callbacks = [];
+    internal bool RetiredCallback(EntityId e)
+    {
+        foreach (var w in _callbacks)
+            if (LostIdentity(w) is { } lost && (lost == VillagerWalkState.Interrupted || w.Villager.Entity == e))
+                return true;
+        return false;
+    }
 
     // A manual order, path cancellation or an earlier inline continuation may have run since
     // the lease detached. Never transfer an old callback's authority to a replacement body.
@@ -371,7 +378,7 @@ internal sealed class VillagerWalks
         var v = walk.Villager;
         var e = v.Entity;
         var point = walk.Target;
-        if (RetiredCallback) return Done(walk, VillagerWalkState.Unavailable, null, "the previous villager or world has retired");
+        if (RetiredCallback(e)) return Done(walk, VillagerWalkState.Unavailable, null, "the previous villager or world has retired");
         if (!ServerThread() || !ServerLive() || walk.Session == _stoppingSession)
             return Done(walk, VillagerWalkState.Unavailable, null, "a live server step is required");
         if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
@@ -447,7 +454,7 @@ internal sealed class VillagerWalks
     // was captured. Accepting an order then would leave it without any future owner cleanup.
     internal IDisposable? Manual(EntityId e, string reason, bool stop = true)
     {
-        if (RetiredCallback) throw new InvalidOperationException("the previous villager or world has retired");
+        if (RetiredCallback(e)) throw new InvalidOperationException("the previous villager or world has retired");
         if (ModContext.CurrentMod is { Alive: false }) throw new InvalidOperationException("the mod has unloaded");
         return ChangeOrder(e, reason, stop: stop);
     }
@@ -845,8 +852,7 @@ internal sealed class VillagerWalks
         }
         void Finish()
         {
-            var outer = _callback;
-            if (!RetiredCallback) _callback = w;
+            _callbacks.Add(w);  // nested callbacks keep every outer scope's restrictions
             try
             {
                 if (notifyGone != null) { Attempt(notifyGone); notifyGone = null; }
@@ -861,7 +867,7 @@ internal sealed class VillagerWalks
                 w.Settle(state, at, why);
                 Attempt(CheckResumption);
             }
-            finally { _callback = outer; }
+            finally { _callbacks.RemoveAt(_callbacks.LastIndexOf(w)); }
         }
         if (defer) return new Completion(Finish);
         Finish();
