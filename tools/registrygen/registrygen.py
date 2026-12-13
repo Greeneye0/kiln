@@ -5530,10 +5530,14 @@ def render_gate_functions_doc(reg, lock, public=True):
         f"A tap's **write_mask** is the set it may change, as {q}GameFunctionTapInfo.WriteMask{q} reports it; 0 means "
         "observe only.",
         "",
-        "How a hooked call runs: the before handlers (highest priority first, then in subscription order), the latest "
-        "override or the game's function, the after handlers in exactly the reverse order, then observe. A before that "
-        "cancels (where the function allows it) skips the rest of the befores, every override and the game's function; "
-        "only the after handlers the call reached still run, with the call marked cancelled: all of a mod's afters when "
+        "Before handlers run in descending priority order. Ties normally follow subscription order. "
+        f"At {q}INT32_MIN{q}, Kiln's own observers run closest to the game regardless of when a mod subscribes. "
+        "That means their before handlers run last and their after handlers run first. "
+        "The latest override or the game's function runs between the before and after handlers. "
+        "After handlers follow the reverse order, then observe handlers run.",
+        "",
+        "A before that cancels (where the function allows it) skips the rest of the befores, every override and the game's function. "
+        "Only the after handlers the call reached still run, with the call marked cancelled: all of a mod's afters when "
         "one of its befores on that function ran, and otherwise those above the cancelling before. If the game's "
         f"function or an override throws, the after handlers still run, marked unwinding ({q}GameFunctionCall.Unwinding{q}, "
         f"{q}AfterEvent::unwinding(){q}), so a before/after pair can undo its state. A native fault in a handler switches "
