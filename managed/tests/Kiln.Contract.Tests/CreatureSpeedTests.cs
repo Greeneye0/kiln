@@ -601,6 +601,45 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     private static (uint, uint, long, float)[] LastRemote => CreatureSpeedFake.Remote.Count == 0 ? [] : CreatureSpeedFake.Remote[^1];
 
     [Fact]
+    public void A_late_snapshot_cannot_restore_an_old_session()
+    {
+        _joined = true;
+        var old = Msg(77, 9, true, R(Wolf, Seq1, 1000, 2));
+        CreatureAttackSpeedRelay.Receive(old);
+        CreatureAttackSpeedRelay.Receive(Msg(78, 1, true, R(Bat, Seq2, 500, 3)));
+        CreatureAttackSpeedRelay.Receive(old);
+        Assert.Equal([(Bat, Seq2, 500L, 3f)], LastRemote);
+        CreatureAttackSpeedRelay.Receive(Msg(79, 4, false, R(Wolf, Seq1, 1000, 2)));
+        Assert.Empty(LastRemote);
+    }
+
+    [Fact]
+    public void A_new_world_never_labels_the_previous_worlds_rows_with_its_session()
+    {
+        _hosting = true;
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        _session++;
+        Assert.Empty(CreatureAttackSpeedRelay.InitialFor()?.Rows ?? []);
+        CreatureAttackSpeedRelay.Tick(2);
+        Assert.Empty(LastRemote);
+        Assert.Single(_sent);
+    }
+
+    [Fact]
+    public void Stop_forgets_the_host_copy_even_after_the_client_has_left_host_mode()
+    {
+        _hosting = true;
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        _hosting = false;
+        Events.Post(new ServerStoppingEvent(0, "test"));
+        Assert.Empty(LastRemote);
+    }
+
+    [Fact]
     public void The_message_round_trips_and_bad_input_is_refused()
     {
         var m = Msg(0xA1B2C3D4, 42, false, R(Wolf, Seq1, 123456789012, 0.5f), R(Bat, Seq2, -5, 1.0f));
@@ -670,12 +709,15 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
-    public void A_server_with_no_rates_sends_nothing_and_a_join_before_any_gets_no_snapshot()
+    public void A_server_with_no_rates_sends_only_an_empty_join_snapshot()
     {
         CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 0.5f)];  // (not this process's: nothing set)
         for (ulong s = 1; s <= 60; s++) CreatureAttackSpeedRelay.Tick(s);
         Assert.Empty(_sent);
-        Assert.Null(CreatureAttackSpeedRelay.InitialFor());
+        var initial = CreatureAttackSpeedRelay.InitialFor()!;
+        Assert.True(initial.Snapshot);
+        Assert.Empty(initial.Rows);
+        Assert.Equal(0u, initial.Seq);
     }
 
     [Fact]

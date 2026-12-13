@@ -35,6 +35,8 @@ internal static unsafe class CreatureAttackSpeedRelay
     // a client (or a host's own client world): the instances it may play, with the time an ended one ended
     private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt)> Kept = new();
     private static uint _session, _lastSeq;
+    // A later snapshot from an earlier world on this connection must never move the viewer backwards.
+    private static readonly HashSet<uint> Retired = new();
     private static bool _haveSession, _gap, _dirty;
     private static long _received, _sentCount;
 
@@ -131,8 +133,11 @@ internal static unsafe class CreatureAttackSpeedRelay
     {
         var rated = CreatureAttackSpeedState.Applied.Count > 0;
         lock (Lock)
+        {
+            if (_sentSession != -1 && _sentSession != CreatureAttackSpeedState.Session()) ServerReset();
             if (_sent.Count == 0 && !rated) return;
-        var now = Poll();
+        }
+        var now = rated ? Poll() : [];
         CreatureMsg? changes = null, snapshot = null;
         lock (Lock)
         {
@@ -193,7 +198,7 @@ internal static unsafe class CreatureAttackSpeedRelay
     {
         lock (Lock)
         {
-            if (_sent.Count == 0 && _seq == 0) return null;
+            if (_sentSession != CreatureAttackSpeedState.Session()) return new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), 0, true, []);
             return new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(_sent));
         }
     }
@@ -207,7 +212,7 @@ internal static unsafe class CreatureAttackSpeedRelay
             _seq = 0;
             _sentSession = -1;
         }
-        if (IsOwnCopy()) ClearRemote();
+        ClearRemote();  // Client.IsHosting may already be false while the server is stopping.
     }
 
     // ---- client side (main thread) ----
@@ -226,6 +231,8 @@ internal static unsafe class CreatureAttackSpeedRelay
         {
             if (!_haveSession || m.Session != _session)
             {
+                if (Retired.Contains(m.Session)) return;
+                if (_haveSession) Retired.Add(_session);
                 // another server world (or the first message): nothing kept belongs to it
                 Kept.Clear();
                 _session = m.Session;
@@ -257,6 +264,7 @@ internal static unsafe class CreatureAttackSpeedRelay
                 {
                     // a change message out of order (or after a missed one): wait for the next snapshot
                     if (m.Seq > _lastSeq) _gap = true;
+                    PushIfDirty();  // a session change already cleared the old world
                     return;
                 }
                 foreach (var r in m.Rows)
@@ -320,6 +328,7 @@ internal static unsafe class CreatureAttackSpeedRelay
         lock (Lock)
         {
             Kept.Clear();
+            Retired.Clear();
             _haveSession = false;
             _lastSeq = 0;
             _gap = false;
@@ -346,6 +355,7 @@ internal static unsafe class CreatureAttackSpeedRelay
             _seq = 0;
             _sentSession = -1;
             Kept.Clear();
+            Retired.Clear();
             _session = _lastSeq = 0;
             _haveSession = _gap = _dirty = false;
         }

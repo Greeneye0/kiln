@@ -305,7 +305,7 @@ internal static unsafe class CreatureAttackSpeedState
     {
         get
         {
-            lock (Gate) return _applied;
+            lock (Gate) return _session == Session() ? _applied : new Dictionary<uint, (uint, double)>();
         }
     }
 
@@ -317,6 +317,11 @@ internal static unsafe class CreatureAttackSpeedState
     {
         var now = Session();
         if (now == _session) return;
+        if (_session != -1)
+        {
+            CreatureAttackSpeedRelay.ServerReset();
+            if (_applied.Count > 0 && Push(new())) _applied = new();
+        }
         _session = now;
         ByMod.Clear();
     }
