@@ -146,7 +146,6 @@ std::vector<cs::RowInput> g_cinputs;
 std::string g_cdetail;                     // why a creature part is off
 bool g_clayered = false;                   // a Kiln arsenal may have changed under an existing GUID
 bool g_cdeps_checked = false;              // live creature service layouts, after every DLL has run on_ready
-bool g_crecords_used = false;              // the server's Pre swept records since the table was last empty
 
 bool creatures_on() { return g_ctable.any() || g_cremote.any(); }
 
@@ -937,14 +936,27 @@ void creatures_refresh(bool force) {
     creature_inputs(g_crows, &next, &why);
     if (!force && same_inputs(next, g_cinputs)) return;
     // Last host override cleared. Its client may run before the relay sends its revocation.
-    if (next.empty() && g_ctable.any()) g_cremote.replace(nullptr, 0);
+    if (next.empty() && g_ctable.any()) {
+        g_cremote.replace(nullptr, 0);
+        g_crec_auth.clear();
+    }
     g_ctable.replace(next.data(), static_cast<uint32_t>(next.size()));
+    // A clear and re-add between two Pres must not resurrect an old instance.
+    if (!next.empty()) {
+        for (const auto& old : g_cinputs) {
+            cs::Instance in;
+            cs::Hit hit;
+            if (g_crec_auth.instance(old.entity, &in) &&
+                (!g_ctable.find(old.entity, in.sequence, &hit) || !hit.attack || hit.incarnation != in.incarnation || hit.rate != in.rate))
+                g_crec_auth.put(old.entity, {}, 0);
+        }
+    }
     g_cinputs = std::move(next);
     g_cdetail = why;
 }
 
-// The server's Pre: the authority's records swept (no step through 64 Pres, or no row any more), the attacks read again
-// when their source changed. Do this outside the clock, binding and graph callbacks.
+// The server Pre keeps only records touched in the previous step. A stopped sequence can have no final clock call.
+// Recheck attacks when their source changed, outside the clock, binding and graph callbacks.
 void creatures_server_pre(uint64_t) {
     if (!(g_cparts.load(std::memory_order_relaxed) & KILN_CREATURE_SPEED_AUTHORITY)) return;
     if (!g_cdeps_checked) {
@@ -963,16 +975,12 @@ void creatures_server_pre(uint64_t) {
         g_cdeps_checked = true;
     }
     if (g_ctable.any()) {
-        g_crecords_used = true;
-        g_crec_auth.sweep(64, [](uint32_t e) {
+        g_crec_auth.sweep(0, [](uint32_t e) {
             cs::Hit h;
             bool busy = false;
             return !g_ctable.find(e, 0, &h, &busy) && !busy;
         });
         if (!g_api->on_tick_thread || g_api->on_tick_thread()) creatures_refresh(false);
-    } else if (g_crecords_used) {
-        g_crec_auth.clear();
-        g_crecords_used = false;
     }
 }
 
@@ -986,7 +994,6 @@ void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
         g_cinputs.clear();
         g_ctable.replace(nullptr, 0);
         g_crec_auth.clear();
-        g_crecords_used = false;
         g_cdeps_checked = false;
         g_clayered = false;
         g_cremote.replace(nullptr, 0);

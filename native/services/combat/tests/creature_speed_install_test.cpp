@@ -13,7 +13,7 @@ static std::mutex g_cmu;
 static cs::CreatureTable g_ctable;
 static cs::Records g_crec_auth, g_crec_pres;
 static std::vector<cs::RowInput> g_cinputs;
-static bool g_crecords_used, g_cdeps_checked, g_clayered;
+static bool g_cdeps_checked, g_clayered;
 static cs::RemoteInstances g_cremote;
 static std::vector<KilnCreatureRate> g_crows;
 static std::atomic<uint32_t> g_cparts{KILN_CREATURE_SPEED_AUTHORITY | KILN_CREATURE_SPEED_PRESENTATION};
@@ -123,5 +123,16 @@ int main() {
     client.event = KILN_WORLD_STOPPING;
     creature_world_event(&client, nullptr);
     assert(!g_cremote.any());
+    // Once a step passes without running the sequence, it cannot be a live join instance.
+    assert(t_set_creature_rates(&row, 1) == KILN_OK);
+    const auto seq = g_cinputs[0].attacks.front();
+    g_crec_auth.put(5000, cs::Records::Cache{seq, 1, g_ctable.generation(), 100, 2, true}, 7);
+    creatures_server_pre(8);
+    assert(g_crec_auth.used() == 1);
+    creatures_server_pre(9);
+    assert(!g_crec_auth.used());
+    g_crec_auth.put(5000, cs::Records::Cache{seq, 1, g_ctable.generation(), 100, 2, true}, 9);
+    assert(t_set_creature_rates(nullptr, 0) == KILN_OK);
+    assert(t_set_creature_rates(&row, 1) == KILN_OK && !g_crec_auth.used());
     std::puts("creature speed: installation and world checks passed");
 }
