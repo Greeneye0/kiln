@@ -776,4 +776,25 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Tick();
         Assert.False(Ui.GameHud.Parts[(int)GameHudPart.Hotbar].Drawn);
     }
+
+    // ---- review (kiln#279): a saved entry that names no part ----
+
+    [Fact]
+    public void A_saved_entry_that_names_no_part_does_not_want_the_hooks()
+    {
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?>
+        {
+            [new("@kiln", "game-teapot")] = new(HudAnchor.TopLeft, 5, 5),  // a newer Kiln's part, or a hand edit
+            [new("@kiln", "hud-lines-TopLeft")] = new(HudAnchor.TopLeft, 5, 5),
+        });
+        GameHudParts.Startup();
+        Assert.Equal(0, GameHudParts.TickRequests);
+        FakeGameHud.SeeTheHud();
+        Tick();
+        Tick();
+        Assert.Empty(FakeGameHud.PrepareKinds);
+        SaveLayout(GameHudPart.Chat, new(HudAnchor.TopLeft, 5, 5));  // a part's: wanted
+        Tick();
+        Assert.Single(FakeGameHud.PrepareKinds);
+    }
 }

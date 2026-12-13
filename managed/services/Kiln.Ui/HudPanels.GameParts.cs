@@ -19,8 +19,9 @@ internal static partial class HudPanels
     internal static HudPanelLayout GameLayout(HudPanelOptions options, HudPanelLayout layout) =>
         HudLayout.Normalize(options, layout with { Anchor = HudAnchor.TopLeft });
 
-    internal static bool IsGameKey(HudPanelKey key) =>
-        key.Mod == GameMod && key.Id.StartsWith(GamePrefix, StringComparison.Ordinal);
+    /// <summary>The key of one of the parts' entries (<c>@kiln</c> / <c>game-vitals</c> ...). A saved entry under any other
+    /// <c>game-</c> id (a newer Kiln's part, a hand edit) is kept in the file but names nothing here.</summary>
+    internal static bool IsGameKey(HudPanelKey key) => Array.IndexOf(GameKeys, key) >= 0;
 
     /// <summary>Makes an entry of each part the game has opened whose rectangle lies inside the measured space; refreshes the
     /// options of the others from the game's rectangle. An entry whose part is no longer there goes, unless an arrangement is
