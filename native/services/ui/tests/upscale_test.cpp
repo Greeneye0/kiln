@@ -121,11 +121,12 @@ static void aside_game_xess(const std::string& tmp) {
     // not read when the swap is not wanted: the size is a known one, the contents unchecked; alone, still no reason
     CHECK(gfx::check_copy(game / "libxess.dll", "libxess.dll", false, known, 1).copy == gfx::Copy::unchecked);
     a = gfx::detect_aside_files(game, false, false, false, known, 1);
-    CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty());
+    CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty() && a.xess_alone == "libxess.dll (" + std::to_string(game_copy.size()) + " bytes)");
     // the known copy next to another tool's file: Kiln steps aside for that tool, and names only its file
     std::ofstream(game / "libxess_dx11.dll") << "x";
     a = gfx::detect_aside_files(game, false, false, true, known, 1);
-    CHECK(a.bits == gfx::kAsideUpscaler && a.files == std::vector<std::string>{"libxess_dx11.dll"} && a.game_own.size() == 1);
+    CHECK(a.bits == gfx::kAsideUpscaler && a.files == std::vector<std::string>{"libxess_dx11.dll"} && a.upscaler == a.files &&
+          a.game_own.size() == 1);
     fs::remove(game / "libxess_dx11.dll");
     // ... and next to OptiScaler (found by its own DLL): the OptiScaler reason only
     a = gfx::detect_aside_files(game, true, false, true, known, 1);
@@ -149,7 +150,11 @@ static void aside_game_xess(const std::string& tmp) {
     // an unknown copy next to another tool's file: Kiln steps aside, and names both (the list's order)
     std::ofstream(game / "amd_fidelityfx_dx12.dll") << "x";
     a = gfx::detect_aside_files(game, false, false, true, known, 1);
-    CHECK(a.bits == gfx::kAsideUpscaler && a.files == (std::vector<std::string>{"amd_fidelityfx_dx12.dll", "libxess.dll"}) && a.xess_alone.empty());
+    CHECK(a.bits == gfx::kAsideUpscaler && a.files == (std::vector<std::string>{"amd_fidelityfx_dx12.dll", "libxess.dll"}) && a.upscaler == a.files &&
+          a.xess_alone.empty());
+    // with OptiScaler's own reason too, `upscaler` keeps only the upscaler files
+    a = gfx::detect_aside_files(game, true, false, true, known, 1);
+    CHECK((a.bits & gfx::kAsideOptiScaler) && a.upscaler.size() == 2);
     // the real allow-list (Kiln's own): a tiny libxess.dll is no copy it knows; with the FidelityFX file, both are named
     a = gfx::detect_aside_files(game, false, false);
     CHECK(a.bits == gfx::kAsideUpscaler && a.files.size() == 2 && a.game_own.empty());

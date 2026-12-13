@@ -150,8 +150,10 @@ inline std::string aside_names(uint32_t bits) {
 struct AsideFiles {
     uint32_t bits = 0;
     std::vector<std::string> files;  // what was found, relative to the game folder ("Streamline/sl.interposer.dll")
+    std::vector<std::string> upscaler;  // the upscaler files of another tool that set kAsideUpscaler (also in `files`)
     std::vector<std::string> game_own;  // upscaler files Kiln knows as the game's own (kKnownUpscalerFiles): no reason
-    std::string xess_alone;             // an unknown kGameXessFile alone, taken for the game's own: "libxess.dll (N bytes...)"
+    std::string xess_alone;             // a kGameXessFile not known (or not read) alone, taken for the game's own:
+                                        // "libxess.dll (N bytes[, SHA-256 x])"
 };
 
 // The game folder's files. `optiscaler` / `streamline`: what the overlay guard found at start (overlay_guard.cpp: its
@@ -198,6 +200,7 @@ inline AsideFiles detect_aside_files(const std::filesystem::path& game, bool opt
                              (f.check.sha256.empty() ? std::string() : ", SHA-256 " + f.check.sha256) + ")";
         } else {
             out.files.emplace_back(f.name);
+            out.upscaler.emplace_back(f.name);
             out.bits |= kAsideUpscaler;
         }
     }
