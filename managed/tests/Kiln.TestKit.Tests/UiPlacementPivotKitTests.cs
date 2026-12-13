@@ -114,6 +114,39 @@ public sealed class UiPlacementPivotKitTests
         Assert.Equal(0.5f, drawn.Top, 4);
     }
 
+    [Theory]
+    [InlineData(HarnessSide.HostingClient)]
+    [InlineData(HarnessSide.JoinedClient)]
+    public void The_profile_placement_survives_world_sessions_until_the_owner_unloads(HarnessSide side)
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = side });
+        var mod = kiln.Load<HandsMod>(new ModManifest("kit-profile"));
+        kiln.Step();
+        kiln.LeaveWorld();
+        kiln.MenuFrame();
+        using var w = kiln.As(mod, () => Ui.Window("Shelf", _ => { }, Corner with { StartOpen = true }));
+        var kit = kiln.UiPlacement;
+        kit.Restart();
+        var first = kit.Frame(w)!.Value;
+        var saved = w.RememberedPlacement;
+        Assert.NotNull(saved);
+        foreach (var name in new[] { "A", "B", "A" })
+        {
+            kiln.EnterWorld();
+            kiln.OnMainThread(() => w.Retitle(name));
+            kiln.Step();
+            Assert.Equal(first, kit.Frame(w));
+            Assert.Equal(saved, w.RememberedPlacement);
+            kiln.LeaveWorld();
+            kiln.MenuFrame();
+            Assert.Equal(name, w.Title);
+            Assert.Equal(saved, w.RememberedPlacement);
+        }
+        kiln.Unload(mod, checkCollected: false);
+        Assert.Null(kit.Frame(w));
+        Assert.Null(w.RememberedPlacement);
+    }
+
     [Fact]
     public void A_retitled_window_with_a_note_keeps_its_remembered_placement()
     {
