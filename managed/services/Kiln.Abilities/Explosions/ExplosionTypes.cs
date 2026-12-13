@@ -105,6 +105,28 @@ public enum TerrainRefusal
     /// <summary>The game did not run it (an error, or the world went away). <see cref="TerrainDamageResult.Reason"/>
     /// says what happened.</summary>
     Failed,
+    /// <summary>An explicit choice this game cannot honour on the blast's path (since 33.x): <see cref="ExplosionSpec.Blockable"/>
+    /// set where the path's guard input is not verified (capability rows <see cref="Explosions.GuardExactCapability"/> and
+    /// <see cref="Explosions.GuardCarrierCapability"/>). Nothing ran: no hit, no look, no crater.
+    /// <see cref="ExplosionResult.Reason"/> says why. Leave the choice unset to get the path's own behaviour.</summary>
+    Unsupported,
+}
+
+/// <summary>Names of <see cref="TerrainRefusal"/> for players (since 33.x).</summary>
+public static class TerrainRefusals
+{
+    /// <summary>The refusal's name for players, in English, never null or empty ("Kiln zone", "Not supported").</summary>
+    public static string DisplayName(this TerrainRefusal refusal) => refusal switch
+    {
+        TerrainRefusal.None => "Not refused",
+        TerrainRefusal.KilnZone => "Kiln zone",
+        TerrainRefusal.GamePermission => "Game permission",
+        TerrainRefusal.NotLoaded => "Ground not loaded",
+        TerrainRefusal.Budget => "Too many waiting",
+        TerrainRefusal.Failed => "Failed",
+        TerrainRefusal.Unsupported => "Not supported",
+        _ => $"Refusal {(int)refusal}",
+    };
 }
 
 /// <summary>How hard a terrain blast hits each hardness of material: the damage it deals to one cell of that hardness
@@ -306,6 +328,19 @@ public sealed record ExplosionSpec
 
     /// <summary>Lets <see cref="Radius"/> (and the crater's) go up to <see cref="Explosions.LargeRadiusLimit"/>.</summary>
     public bool AllowLargeRadius { get; init; }
+
+    /// <summary>Whether a guarding target can block the hits (since 33.x). <c>null</c>, the default, keeps each path as
+    /// it was: an <see cref="ExplosionPath.Exact"/> blast can be blocked (a guarding target loses stamina, not health),
+    /// a <see cref="ExplosionPath.Carrier"/> blast cannot (as the game's own bombs and spells). <c>false</c>: a guarding
+    /// target takes the hit like anyone else. <c>true</c>: a guarding target may block it, also on the carrier path.
+    /// The value goes to the game's own <c>canBeBlocked</c> input of each hit of this blast only; nothing else changes
+    /// (radius, filters, owner, damage, crater). Where the path cannot pass it (<see cref="Explosions.GuardExactCapability"/>,
+    /// <see cref="Explosions.GuardCarrierCapability"/>), Explode refuses the blast before anything happens
+    /// (<see cref="TerrainRefusal.Unsupported"/>); it never switches path or radius for it.</summary>
+    public bool? Blockable { get; init; }
+
+    /// <summary>A name for players and logs, never null or empty: the look and the radius ("TNT blast, 2.5 m").</summary>
+    public string DisplayName => $"{Look.DisplayName()}, {Radius.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} m";
 }
 
 /// <summary>What <see cref="Explosions.Explode"/> did.</summary>

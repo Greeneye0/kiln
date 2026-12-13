@@ -10,7 +10,7 @@ namespace Kiln.AbilitiesTests;
 
 public sealed class ExplosionTests
 {
-    private sealed class FakeWorld : IExplosionWorld
+    internal sealed class FakeWorld : IExplosionWorld
     {
         public ulong StepNow = 100;
         public string? Off;
@@ -58,6 +58,17 @@ public sealed class ExplosionTests
 
         public Guid? Template(string name) => Templates.TryGetValue(name, out var g) ? g : null;
         public string? EnsureProgram() => ProgramMissing;
+
+        // ExplosionSpec.Blockable (33.x): why the path's guard input is missing (null: there)
+        public string? GuardExactMissing, GuardCarrierMissing;
+        public readonly List<(ExplosionPath Path, string? Carrier)> GuardAsks = [];
+
+        public string? GuardInput(ExplosionPath path, ExplosionCarrier? carrier)
+        {
+            GuardAsks.Add((path, carrier?.Name));
+            Log.Add("guard");
+            return path == ExplosionPath.Exact ? GuardExactMissing : GuardCarrierMissing;
+        }
 
         public (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs)
         {

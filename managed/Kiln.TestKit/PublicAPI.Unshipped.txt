@@ -1,1 +1,33 @@
 #nullable enable
+Kiln.TestKit.FakeExplosion
+Kiln.TestKit.FakeExplosion.At.get -> Kiln.WorldPosition
+Kiln.TestKit.FakeExplosion.At.init -> void
+Kiln.TestKit.FakeExplosion.Blockable.get -> bool?
+Kiln.TestKit.FakeExplosion.Blockable.init -> void
+Kiln.TestKit.FakeExplosion.BlockedBy(bool guarding) -> bool
+Kiln.TestKit.FakeExplosion.Deconstruct(out Kiln.ExplosionPath Path, out Kiln.WorldPosition At, out Kiln.EntityId Owner, out string! Template, out bool? Blockable, out ulong Step) -> void
+Kiln.TestKit.FakeExplosion.DisplayName.get -> string!
+Kiln.TestKit.FakeExplosion.Equals(Kiln.TestKit.FakeExplosion other) -> bool
+Kiln.TestKit.FakeExplosion.FakeExplosion() -> void
+Kiln.TestKit.FakeExplosion.FakeExplosion(Kiln.ExplosionPath Path, Kiln.WorldPosition At, Kiln.EntityId Owner, string! Template, bool? Blockable, ulong Step) -> void
+Kiln.TestKit.FakeExplosion.Owner.get -> Kiln.EntityId
+Kiln.TestKit.FakeExplosion.Owner.init -> void
+Kiln.TestKit.FakeExplosion.Path.get -> Kiln.ExplosionPath
+Kiln.TestKit.FakeExplosion.Path.init -> void
+Kiln.TestKit.FakeExplosion.Step.get -> ulong
+Kiln.TestKit.FakeExplosion.Step.init -> void
+Kiln.TestKit.FakeExplosion.Template.get -> string!
+Kiln.TestKit.FakeExplosion.Template.init -> void
+Kiln.TestKit.HarnessExplosions
+Kiln.TestKit.HarnessExplosions.Blasts.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeExplosion>!
+Kiln.TestKit.HarnessExplosions.DisplayName.get -> string!
+Kiln.TestKit.HarnessExplosions.GuardCarrier.get -> bool
+Kiln.TestKit.HarnessExplosions.GuardCarrier.set -> void
+Kiln.TestKit.HarnessExplosions.GuardExact.get -> bool
+Kiln.TestKit.HarnessExplosions.GuardExact.set -> void
+Kiln.TestKit.KilnHarness.Explosions.get -> Kiln.TestKit.HarnessExplosions!
+override Kiln.TestKit.FakeExplosion.GetHashCode() -> int
+~override Kiln.TestKit.FakeExplosion.ToString() -> string
+static Kiln.TestKit.FakeExplosion.operator !=(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool
+static Kiln.TestKit.FakeExplosion.operator ==(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool
+~override Kiln.TestKit.FakeExplosion.Equals(object obj) -> bool

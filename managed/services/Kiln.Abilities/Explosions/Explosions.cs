@@ -40,6 +40,17 @@ public static class Explosions
     /// (<see cref="TerrainRefusal.Budget"/>).</summary>
     public const int QueueLimit = 256;
 
+    /// <summary>The capability row of <see cref="ExplosionSpec.Blockable"/> on the <see cref="ExplosionPath.Exact"/> path
+    /// (since 33.x): <c>abilities.explosion_guard.exact</c>. Available on a server world where Kiln's explosion program can
+    /// pass the choice to the game's guard input; pending until a server world is up; unavailable on a joined client. An
+    /// unset <see cref="ExplosionSpec.Blockable"/> never needs it.</summary>
+    public const string GuardExactCapability = "abilities.explosion_guard.exact";
+
+    /// <summary>The capability row of <see cref="ExplosionSpec.Blockable"/> on the <see cref="ExplosionPath.Carrier"/> path
+    /// (since 33.x): <c>abilities.explosion_guard.carrier</c>. Available on a server world whose game explosion program
+    /// takes a per-blast <c>CanBeBlocked</c> value; decided apart from <see cref="GuardExactCapability"/>.</summary>
+    public const string GuardCarrierCapability = "abilities.explosion_guard.carrier";
+
     /// <summary>For tests: the world behind the calls. Null = the game (<see cref="ExplosionWorld"/>).</summary>
     internal static IExplosionWorld? WorldOverride;
 
@@ -159,6 +170,26 @@ internal sealed class ExplosionWorld : IExplosionWorld
     public Guid? Template(string name) => Spawn.Lookup(name)?.Id;
 
     public string? EnsureProgram() => ExplosionProgram.Ensure();
+
+    /// <summary>kiln.abilities' native table is here.</summary>
+    internal static unsafe bool NativeHere => AbilitiesNative.T != null;
+
+    /// <summary>The argument count of the game's applyDamage in the server world's native registry; null when it is not
+    /// there (or kiln.abilities is not loaded). Tick thread.</summary>
+    internal static int? ApplyDamageArgc()
+    {
+        foreach (var n in Abilities.Natives.All)
+            if (n.Hash == ExplosionCore.ApplyDamageHash && n.Kind is ImpactNativeKind.Vanilla or ImpactNativeKind.Wrapped) return n.Argc;
+        return null;
+    }
+
+    public string? GuardInput(ExplosionPath path, ExplosionCarrier? carrier)
+    {
+        if (ExplosionGuard.Native(ApplyDamageArgc()) is { } native) return native;
+        return path == ExplosionPath.Exact
+            ? ExplosionGuard.ExactProgram(Abilities.Programs.Variables(Abilities.Programs.IdOf(ExplosionCore.Program)))
+            : ExplosionGuard.CarrierProgram(Abilities.Programs.Variables(Abilities.Programs.IdOf(ExplosionCore.CarrierProgram)));
+    }
 
     public (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs) =>
         Started(Abilities.RunImpact(template, at, new ImpactOptions { Root = root, Configs = configs, Tag = "explosions" }));

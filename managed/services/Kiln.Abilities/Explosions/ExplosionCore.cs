@@ -18,6 +18,12 @@
 //    region. The game's answer (the terraforming call's error byte) comes back through kiln.abilities' native events.
 //  - Budget: per mod and tick at most ExplosionsPerTick explosions and TerrainBlastsPerTick blasts start; the rest wait
 //    in order (QueueLimit each, then TerrainRefusal.Budget).
+//  - Guarding (ExplosionSpec.Blockable, 33.x): the game's applyDamage takes canBeBlocked in args[19]; unconnected it means
+//    "can be blocked" (docs/kiln/services/blast-and-grapple.md "Guard input evidence": servers 27235125, clients 27234833). Null writes
+//    nothing: the exact program makes its original call (args[19] unconnected) and the carrier keeps its template's value
+//    (no carrier sets CanBeBlocked: unblockable). A value is written into this blast's own instance only (the exact
+//    program's SetBlockable + CanBeBlocked, the carrier program 80a2448f's CanBeBlocked) after the path's guard input was
+//    verified (IExplosionWorld.GuardInput); else TerrainRefusal.Unsupported before any spawn, hit or crater.
 namespace Kiln;
 
 /// <summary>A terraforming call's answer as the game gave it: its error byte (0 ran, 6 refused by permission, 0x18 an
@@ -37,6 +43,11 @@ internal interface IExplosionWorld
     Guid? Template(string name);
     /// <summary>Kiln's exact-radius program is in this world's ImpactRegistry: null, else why not.</summary>
     string? EnsureProgram();
+    /// <summary>The guard input of <paramref name="path"/> can take an explicit ExplosionSpec.Blockable here (the exact
+    /// program's two variables in this world's registry; the carrier program's CanBeBlocked variable; the game's applyDamage
+    /// with its canBeBlocked argument): null, else why not. Asked only for an explicit value, after
+    /// <see cref="EnsureProgram"/> on the exact path, before anything is spawned.</summary>
+    string? GuardInput(ExplosionPath path, ExplosionCarrier? carrier);
     /// <summary>Spawns an impact template bound to <paramref name="root"/> (none: no hierarchy) with these configs.</summary>
     (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs);
     /// <summary>Runs a program on the generic impact entity bound to <paramref name="root"/>.</summary>
@@ -158,6 +169,27 @@ internal sealed class ExplosionCore(IExplosionWorld world)
     // the config the game's explosions (program 80a2448f) turn their friend filter off with (no alias: data of the barrels,
     // the mines and the bomb crate; its variable is impact_nodes.BoolValueNode::value, true by default)
     internal const string FriendFilterKey = "0x5bc6cb10";
+
+    /// <summary>The program every carrier template runs (the game's generic explosion; all 21 carriers on servers 27235125
+    /// and clients 27234833, kfc template decode): its <c>CanBeBlocked</c> variable feeds applyDamage's args[19].</summary>
+    internal static readonly Guid CarrierProgram = new("80a2448f-945c-45f6-8fce-9b09ed61620c");
+
+    /// <summary>The carrier program's variable for applyDamage's canBeBlocked (config <c>CanBeBlocked</c>,
+    /// <see cref="CanBeBlockedConfig"/>; no carrier template sets it, so it stays false: unblockable).</summary>
+    internal const string CanBeBlockedKey = "CanBeBlocked";
+
+    /// <summary>The game's config id of the carrier program's <c>CanBeBlocked</c> variable (program 80a2448f's data; a
+    /// game id, not a hash of the name).</summary>
+    internal const uint CanBeBlockedConfig = 0xae79ac62;
+
+    /// <summary>The exact program's switch: true makes it pass <see cref="CanBeBlockedKey"/> in args[19] (false, the
+    /// default, makes its original call with args[19] unconnected).</summary>
+    internal const string SetBlockableKey = "SetBlockable";
+
+    /// <summary>The game's applyDamage native: its hash (FNV-1a-32 of "ApplyDamage"), its argument count and its
+    /// canBeBlocked argument.</summary>
+    internal const uint ApplyDamageHash = 0xb04d0e7a;
+    internal const int ApplyDamageArgc = 25, CanBeBlockedArg = 19;
     internal const int KindExplosion = 0, KindTerrain = 1;
 
     // How long the look of an exact blast waits before its own hits: far past any carrier's life (1 to 3 s), so the
@@ -234,6 +266,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             cfg["DebuffType"] = buff;
             if (s.DebuffDuration > TimeSpan.Zero) cfg["DebuffDuration"] = s.DebuffDuration;
         }
+        if (s.Blockable is { } blockable) cfg[CanBeBlockedKey] = blockable;  // null: the template's own (unblockable)
         return cfg;
     }
 
@@ -267,6 +300,12 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         {
             cfg["DebuffType"] = buff;
             if (s.DebuffDuration > TimeSpan.Zero) cfg["DebuffDuration"] = s.DebuffDuration;
+        }
+        if (s.Blockable is { } blockable)
+        {
+            // null writes neither: the program's original call (args[19] unconnected) runs
+            cfg[SetBlockableKey] = true;
+            cfg[CanBeBlockedKey] = blockable;
         }
         return cfg;
     }
@@ -359,6 +398,8 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         {
             if (world.Template(carrier!.Name) is not { } template)
                 return Fail(TerrainRefusal.Failed, $"the game has no template {carrier.Name}");
+            if (s.Blockable is { } b && world.GuardInput(path, carrier) is { } guardWhy)
+                return Fail(TerrainRefusal.Unsupported, GuardRefusal(b, path, guardWhy));
             var (e, err) = world.RunImpact(template, at, s.Owner, CarrierConfigs(s, carrier));
             if (err is not null) return Fail(TerrainRefusal.Failed, $"{carrier.Name} did not start: {err}");
             entity = e;
@@ -367,6 +408,8 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         else
         {
             if (world.EnsureProgram() is { } why) return Fail(TerrainRefusal.Failed, why);
+            if (s.Blockable is { } b && world.GuardInput(path, null) is { } guardWhy)
+                return Fail(TerrainRefusal.Unsupported, GuardRefusal(b, path, guardWhy));
             var (e, err) = world.RunProgram(Program, at, s.Owner, ProgramConfigs(s));
             if (err is not null) return Fail(TerrainRefusal.Failed, $"Kiln's explosion program did not start: {err}");
             entity = e;
@@ -386,6 +429,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         var reason = path == ExplosionPath.Carrier
             ? $"{carrier!.Name} at {at}, hitting within {hitRadius} m"
             : $"exact blast at {at}, hitting within {hitRadius} m" + (carrier is null ? "" : $", looking like {carrier.Name}");
+        if (s.Blockable is { } chosen) reason += chosen ? ", guarding can block it" : ", guarding cannot block it";
         if (terrain is not null) reason += $"; crater: {terrain.Reason}";
         return new ExplosionResult(true, path)
         {
@@ -393,6 +437,11 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             Terrain = terrain, Reason = reason,
         };
     }
+
+    /// <summary>The reason of a refused explicit <see cref="ExplosionSpec.Blockable"/>.</summary>
+    internal static string GuardRefusal(bool blockable, ExplosionPath path, string why) =>
+        $"Blockable = {(blockable ? "true" : "false")} cannot be passed on the {(path == ExplosionPath.Exact ? "exact" : "carrier")} path: {why}; " +
+        "nothing ran (leave Blockable unset for the path's own behaviour)";
 
     // ------------------------------------------------------------------------------------------ terrain --------------
 

@@ -1,1 +1,9 @@
 #nullable enable
+Kiln.ExplosionSpec.Blockable.get -> bool?
+Kiln.ExplosionSpec.Blockable.init -> void
+Kiln.ExplosionSpec.DisplayName.get -> string!
+Kiln.TerrainRefusal.Unsupported = 6 -> Kiln.TerrainRefusal
+Kiln.TerrainRefusals
+const Kiln.Explosions.GuardCarrierCapability = "abilities.explosion_guard.carrier" -> string!
+const Kiln.Explosions.GuardExactCapability = "abilities.explosion_guard.exact" -> string!
+static Kiln.TerrainRefusals.DisplayName(this Kiln.TerrainRefusal refusal) -> string!

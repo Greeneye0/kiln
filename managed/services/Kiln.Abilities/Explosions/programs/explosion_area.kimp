@@ -11,6 +11,11 @@
 ; the creature, and the query finds them too. The game keeps one hit per root target and impact (impact_hit_conclusion:
 ; the larger, the first at a tie), so a part hit before its creature took the creature's hit and lost it: a part without
 ; health of its own is skipped, and its creature takes the one hit (0.2.0-dev.32.37, explosion-fresh).
+; Guarding (ExplosionSpec.Blockable, since 33.x): applyDamage's args[19] (canBeBlocked) decides whether a guarding target
+; may block the hit (docs/kiln/services/blast-and-grapple.md "Guard input evidence"). The original call leaves it unconnected, which the game
+; treats as "can be blocked"; it runs unless Explode sets $SetBlockable::value, and then a copy of that call identical but
+; for args[19] = $CanBeBlocked::value runs instead (false: unblockable, as the game's own bombs). Each blast's instance
+; gets its own values: nothing is shared between two blasts.
 ; Its GUID is fixed forever: ExplosionCore.Program. Assemble (no game files needed):
 ;   python3 tools/impact/impact.py asm explosion_area.kimp -o explosion_area.bin
 program 6b696c6e-6578-706c-8000-000000000001
@@ -48,6 +53,8 @@ var $parent                     ecs.EntityId
 var $none                       ecs.EntityId               ; never written: no entity
 var $health                     sint32
 var $healthAttr                 AttributeReference = 61f22138-a061-4b3f-a15e-35953e731112   ; Health
+var $SetBlockable::value        bool                       ; Explode sets it only with ExplosionSpec.Blockable
+var $CanBeBlocked::value        bool = true                ; args[19] of the chosen call (only with $SetBlockable::value)
 
 code:
         ecall getRoot($root)
@@ -82,8 +89,12 @@ owner:  gload $HasOwner::value
         brf next                    ; not an enemy of the owner
 hit:    ecall getTransform(_, $targetPos, $target)
         pop
+        gload $SetBlockable::value
+        brt chosen
         ecall applyDamage($blocked, $root, $target, $targetPos, $HitNormal::value, $HitDirection::value, $AttackMod::value, _, $NoiseRange::value, _, _, _, $PushBackStrength::value, $hitReactionType::value, $Damage1::value, $AttackCategory::value, _, _, _, _, _, _, _, _, _)
-        brf next                    ; the hit did not land: no debuff
+        br landed                   ; the original call: args[19] unconnected (the game: can be blocked)
+chosen: ecall applyDamage($blocked, $root, $target, $targetPos, $HitNormal::value, $HitDirection::value, $AttackMod::value, _, $NoiseRange::value, _, _, _, $PushBackStrength::value, $hitReactionType::value, $Damage1::value, $AttackCategory::value, _, _, _, $CanBeBlocked::value, _, _, _, _, _)
+landed: brf next                    ; the hit did not land: no debuff
         gload $HasDebuff::value
         brf next
         ecall applyBuff($DebuffType::value, $target, _, _, $DebuffDuration::value)
