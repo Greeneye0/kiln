@@ -429,6 +429,14 @@ class LabBotTests(unittest.TestCase):
                 else:
                     b.leave.assert_not_called()
 
+    def test_flight_speed_requires_a_complete_velocity_sample(self):
+        from verify_flight_seat import speed_of
+        self.assertEqual(speed_of([0, 0, 0]), 0)
+        self.assertEqual(speed_of([3, 4, 0]), 5)
+        for sample in (None, [], [0, 0], [0, 0, float("nan")], [0, None, 0]):
+            with self.subTest(sample=sample), self.assertRaises(AssertionError):
+                speed_of(sample)
+
     def test_16_drive_motion_and_accept(self):
         f = self.fake()
         lab = labbot.Lab(f.port, timeout=3)

@@ -32,7 +32,10 @@ def wait_bot_ready(bot):
 
 
 def speed_of(velocity):
-    return math.sqrt(sum(v * v for v in velocity)) if velocity else 0.0
+    if not (isinstance(velocity, list) and len(velocity) == 3 and
+            all(type(v) in (float, int) and math.isfinite(v) for v in velocity)):
+        raise AssertionError(f"missing or invalid body velocity: {velocity!r}")
+    return math.hypot(*velocity)
 
 
 def run_closed(lab, rider, template, mode):
@@ -142,15 +145,16 @@ def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_
         time.sleep(0.9)
         settled = read_seat()
         assert settled["attempts"][-1]["status"] == "Active", settled
+        idle_speed = speed_of(settled.get("bodyVelocity"))
         if mode == "hover":
-            assert speed_of(settled.get("bodyVelocity")) < 0.6, settled
+            assert idle_speed < 0.6, settled
         report(
             f"{mode} flight controls",
             session=session_id,
             dx=round(peak_pos[0] - start_pos[0], 3),
             climb=round(peak_pos[1] - start_pos[1], 3),
             descend=round(peak_pos[1] - descended["bodyPosition"][1], 3),
-            idleSpeed=round(speed_of(settled.get("bodyVelocity")), 3),
+            idleSpeed=round(idle_speed, 3),
         )
 
         if forced_exit:
