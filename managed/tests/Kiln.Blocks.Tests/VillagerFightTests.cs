@@ -20,6 +20,7 @@ public sealed class VillagerFightTests
         public readonly Dictionary<EntityId, int> PlayerLevels = [];
         public readonly List<(EntityId, WorldPosition)> Foes = [];
         public readonly Dictionary<EntityId, (int Current, int Max)> Healths = [];
+        public readonly Dictionary<EntityId, EntityId> Targets = [];
         public readonly List<string> Calls = [];
         public readonly List<KilnEvent> Events = [];
         public readonly Dictionary<ModContext, Action> Retired = [];
@@ -82,6 +83,7 @@ public sealed class VillagerFightTests
         }
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"escort {player} {distance} {catchUp}");
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"post {post} {radius} {leash}");
+        public void ReturnToPost(EntityId v, WorldPosition post) => Calls.Add($"return to post {post}");
         public void Attack(EntityId v, EntityId target) => Calls.Add($"attack {target}");
         public void StopOrders(EntityId v) => Calls.Add("stop orders");
         public void DownedPose(EntityId v, VillagerDownedPose pose) => Calls.Add($"downed pose {pose}");
@@ -92,7 +94,7 @@ public sealed class VillagerFightTests
             Calls.Add($"health {value}");
             Healths[v] = (value, Healths.TryGetValue(v, out var h) ? h.Max : value);
         }
-        public EntityId Target(EntityId v) => EntityId.None;
+        public EntityId Target(EntityId v) => Targets.TryGetValue(v, out var t) ? t : EntityId.None;
         public int Level(EntityId v) => 1;
         public void WhenRetired(ModContext mod, Action retired) => Retired[mod] = retired;
         public Action<KilnEvent>? OnPost;
@@ -527,6 +529,7 @@ public sealed class VillagerFightTests
         public void Combat(EntityId v, bool on) => inner.Combat(v, on);
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => inner.Escort(v, player, distance, catchUp);
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => inner.Post(v, post, radius, leash);
+        public void ReturnToPost(EntityId v, WorldPosition post) => inner.ReturnToPost(v, post);
         public void Attack(EntityId v, EntityId target) => inner.Attack(v, target);
         public void StopOrders(EntityId v) => inner.StopOrders(v);
         public void DownedPose(EntityId v, VillagerDownedPose pose) => inner.DownedPose(v, pose);
@@ -826,6 +829,155 @@ public sealed class VillagerFightTests
         Assert.Equal(392, (int)System.Runtime.InteropServices.Marshal.OffsetOf<VillagerAnimStateNative.Table>(nameof(VillagerAnimStateNative.Table.AnimStateSet)));
         Assert.Equal(400, (int)System.Runtime.InteropServices.Marshal.OffsetOf<VillagerAnimStateNative.Table>(nameof(VillagerAnimStateNative.Table.AnimStateGet)));
         Assert.Equal(408, (int)System.Runtime.InteropServices.Marshal.OffsetOf<VillagerAnimStateNative.Table>(nameof(VillagerAnimStateNative.Table.AnimStateStatus)));
+        Assert.Equal(424, sizeof(VillagerPostNative.Table));
+        Assert.Equal(416, (int)System.Runtime.InteropServices.Marshal.OffsetOf<VillagerPostNative.Table>(nameof(VillagerPostNative.Table.VillagerReturnToPost)));
+    }
+
+    [Fact]
+    public void HoldWalksToAFarPostWithNoHostileNearAndStaysThere()
+    {
+        // The report (32.38): Hold(pos, 2, 4) with no hostile near never walked him to the post.
+        var (g, f, mod) = Setup();
+        var post = Home with { X = Home.X + 25 };
+        int Walks() => g.Calls.Count(c => c == $"return to post {post}");
+
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 2, Leash: 4), new VillagerFightOptions(), mod);
+        Assert.True(r.Ok, r.Reason);
+        Assert.True(g.Calls.IndexOf("worker skipped") < g.Calls.IndexOf("brain on"));
+        Assert.True(g.Calls.IndexOf($"post {post} 2 4") < g.Calls.IndexOf($"return to post {post}"));
+        Assert.Equal(1, Walks());  // the game's walk home starts with the order
+
+        // looked at again after the wait, not every pump
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Equal(1, Walks());
+        // under way (10 m nearer): asked again after 3 s (kiln.creatures leaves a walk to the same post alone)
+        g.Positions[Gunther] = Home with { X = Home.X + 10 };
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();
+        Assert.Equal(2, Walks());
+        // no headway: the wait doubles (3 s, then 6 s)
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();
+        Assert.Equal(3, Walks());
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();
+        Assert.Equal(3, Walks());
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();
+        Assert.Equal(4, Walks());
+
+        // there: 1.5 m across and 1.7 m below the post is at the post; nothing more for as long as he stays
+        g.Positions[Gunther] = post with { X = post.X - 1.5, Y = post.Y - 1.7 };
+        for (var i = 0; i < 4; i++)
+        {
+            g.Now += VillagerFights.PostReturnMaxRetryMs;
+            f.Pump();
+        }
+        Assert.Equal(4, Walks());
+        Assert.DoesNotContain("worker on", g.Calls);  // never his worker (and its way home to his bed) while he holds
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+
+        // pushed off it: back on the next pump, with the first wait again
+        g.Positions[Gunther] = post with { X = post.X - 5 };
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Equal(5, Walks());
+
+        // a new post: the walk there starts with the order
+        var other = Home with { Z = Home.Z + 40 };
+        Assert.True(f.Order(V(Gunther), new VillagerFightOrder.Hold(other, Radius: 15, Leash: 30), mod).Ok);
+        Assert.True(g.Calls.LastIndexOf("stop orders") < g.Calls.IndexOf($"return to post {other}"));
+    }
+
+    [Fact]
+    public void AtThePostIsTwoMetresAcrossAndThreeUpOrDown()
+    {
+        var post = new WorldPosition(100, 20, 100);
+        Assert.True(VillagerFights.AtPost(post, post));
+        Assert.True(VillagerFights.AtPost(post with { X = 101.9 }, post));
+        Assert.True(VillagerFights.AtPost(post with { X = 101.2, Z = 101.2, Y = 17.1 }, post));
+        Assert.False(VillagerFights.AtPost(post with { X = 101.5, Z = 101.5 }, post));  // 2.12 m across
+        Assert.False(VillagerFights.AtPost(post with { Y = 23.5 }, post));               // a floor above
+        // above the 1.5 m the game's walk home stops at, so an arrived villager is not sent again
+        Assert.True(GameVillagerCombat.PostArriveRadius < VillagerFights.PostReturnDistance);
+    }
+
+    [Fact]
+    public void HoldStillFightsWhenAHostileShowsUpAndWalksBackAfterward()
+    {
+        var (g, f, mod) = Setup();
+        var post = Home with { X = Home.X + 30 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 2, Leash: 4), new VillagerFightOptions(), mod).Ok);
+        g.Calls.Clear();
+
+        // a hostile on his way there: his brain has a target, Kiln starts no walk and the order stays
+        g.Positions[Gunther] = Home with { X = Home.X + 12 };
+        g.Targets[Gunther] = Vukah;
+        for (var i = 0; i < 3; i++)
+        {
+            g.Now += VillagerFights.PostReturnRetryMs;
+            f.Pump();
+        }
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("return to post "));
+        Assert.DoesNotContain("stop orders", g.Calls);
+        Assert.DoesNotContain("worker on", g.Calls);
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        Assert.Equal(Vukah, f.Get(Gunther)!.Target);
+
+        // the fight is over, still far from the post: the walk starts on the next pump
+        g.Targets.Remove(Gunther);
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Contains($"return to post {post}", g.Calls);
+
+        // up again after a downing (which ends the walk with his order's parts): the walk starts with the order
+        var recover = new VillagerFightOptions { Downed = VillagerDownedPolicy.Default with { Duration = TimeSpan.FromSeconds(5), Then = VillagerDownedOutcome.Recover } };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 2, Leash: 4), recover, mod).Ok);
+        g.Calls.Clear();
+        f.OnDowned(Gunther, Vukah);
+        Assert.Contains("stop orders", g.Calls);
+        g.Calls.Clear();
+        f.OnUp(Gunther, VillagerDownedOutcome.Recover);
+        Assert.Contains($"return to post {post}", g.Calls);
+    }
+
+    [Fact]
+    public void ASleeperWalksToHisPostOnceUpAndAWatchOnlyWhileAlarmed()
+    {
+        var (g, f, mod) = Setup();
+        var post = Home with { X = Home.X + 20 };
+
+        // in bed: the game's GoTo wakes him first; the walk starts with the switch
+        g.States[Gunther] = VillagerState.Sleep;
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 2, Leash: 4), new VillagerFightOptions(), mod).Ok);
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("return to post "));
+        g.States[Gunther] = VillagerState.Roam;
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Contains($"return to post {post}", g.Calls);
+
+        // a Watch: no walk while calm (his own life), the walk while alarmed, none once calm again
+        Assert.True(f.Stand(Gunther, mod).Ok);  // his walks would be counted too
+        g.Calls.Clear();
+        Assert.True(f.Fight(V(Hannah), new VillagerFightOrder.Watch(post, AlertRadius: 25, CalmAfter: TimeSpan.FromSeconds(2)), new VillagerFightOptions(), mod).Ok);
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("return to post "));
+        g.Foes.Add((Vukah, post));
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Hannah)!.Mode);
+        Assert.Contains($"return to post {post}", g.Calls);
+        g.Foes.Clear();
+        g.Calls.Clear();
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();  // calm from now
+        g.Now += 2_500;
+        f.Pump();  // a civilian again
+        Assert.Equal(VillagerCombatMode.Civilian, f.Get(Hannah)!.Mode);
+        Assert.Contains("stop orders", g.Calls);  // which ends a walk to the post
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("return to post "));
     }
 
     [Fact]
