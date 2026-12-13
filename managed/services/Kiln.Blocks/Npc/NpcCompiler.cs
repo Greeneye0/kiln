@@ -982,9 +982,9 @@ internal static class NpcCompiler
         if (length == null && own && anim.Block.States.TryGetValue(a.Plays!, out var clip))
         {
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
-            // Preserve the fallback for older packs without a clip sidecar and for blends.
-            if (length == null && clip.Name != null && File.Exists(Path.Combine(Cooked(ctx, anim.Mod), "clips.json")))
-                throw new BlockError(ctx.Block, $"{path}.length", $"missing or invalid duration for {clip.Name} in clips.json");
+            // Preserve the fallback for older packs without a clip sidecar, for blends, and for the tolerated empty name the cook makes no clip of.
+            if (length == null && !string.IsNullOrEmpty(clip.Name) && File.Exists(Path.Combine(Cooked(ctx, anim.Mod), "clips.json")))
+                throw new BlockError(ctx.Block, $"{path}.length", $"the cooked clips.json has no usable duration for {clip.Name}: cook again, or give the attack a length");
         }
         length ??= Math.Max(a.HitAt + 0.5, 1.2);
         if (!float.IsFinite((float)length.Value) || (float)length.Value <= 0)
