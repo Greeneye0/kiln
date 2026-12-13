@@ -236,7 +236,7 @@
           "literals": [
             "native/core/src/services/client_build_cursor.cpp:14 the result's position: 3 x i64 at +0 (24 bytes)",
             "native/core/src/services/client_build_cursor.cpp:15 kFixedOne=2^32 (the game's WorldPosition is 32.32 fixed point)",
-            "native/core/src/services/client_build_cursor.cpp:321 set 1 and hovered material from the explicit target, the exact current hit, or 0 (no voxel)"
+            "native/core/src/services/client_build_cursor.cpp:460-479 set 1 and hovered material from the explicit target, the exact current hit, the live terrain voxel sampled at a moved target, or 0 (no voxel)"
           ]
         }
       ],
