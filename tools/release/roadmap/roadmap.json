@@ -7090,6 +7090,13 @@
           "area": "core",
           "kind": "improved",
           "gamePending": true
+        },
+        {
+          "title": "Safer save backups and restores",
+          "text": "Server restores check the backup again at startup, keep a safety copy and roll back a restore that was cut off. Mod data stays with its world and is checked before reuse.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
         }
       ]
     }
