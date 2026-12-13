@@ -352,5 +352,35 @@ public sealed class NativeCommandsTests : KilnTest
         Assert.Equal("emf:my_mod.command.heal.all", NativeCommands.NodeOf(Cmd("Heal.All", ownerId: "emf:My Mod")));
         Assert.Equal("native.command.x", NativeCommands.NodeOf(Cmd("x", ownerId: "")));
         Assert.True(NativeCommands.NodeOf(Cmd("x", ownerId: new string('a', 300))).Length <= 128);
+        // Empty words are no node: kiln.chat.commands and EMF take names with dots anywhere.
+        Assert.Equal("emf:alpha.command.a.b", NativeCommands.NodeOf(Cmd("a..b")));
+        Assert.Equal("emf:a.b.command.x", NativeCommands.NodeOf(Cmd(".x.", ownerId: "emf:a..b.")));
+        Assert.Equal("native.command._", NativeCommands.NodeOf(Cmd("..", ownerId: "..")));
+        foreach (var c in new[]
+                 {
+                     Cmd("Heal.All", ownerId: "emf:My Mod"), Cmd("a..b"), Cmd(".x"), Cmd("x."), Cmd("..", ownerId: ".."),
+                     Cmd("x", ownerId: new string('a', 300)), Cmd(new string('n', 48), ownerId: string.Concat(Enumerable.Repeat("a.", 100))),
+                 })
+        {
+            var node = NativeCommands.NodeOf(c);
+            Assert.Equal(node, PermissionRules.Normalize(node));
+        }
+    }
+
+    [Fact]
+    public void An_odd_native_name_runs_for_a_player_without_a_permission_error()
+    {
+        Declare(Cmd("a..b", players: true));
+        _dispatch = r =>
+        {
+            _runs.Add(r);
+            NativeCommands.Answer(r.Id, Done, "");
+            return 0;
+        };
+        var result = Run("a..b", CommandSource.ForPlayer(Alan.Entity, Alan.Name));
+        Assert.True(result.Found);
+        Assert.False(result.Denied, result.Error);
+        Assert.True(result.Ok, result.Error);
+        Assert.Single(_runs);
     }
 }

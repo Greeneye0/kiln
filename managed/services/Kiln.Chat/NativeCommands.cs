@@ -220,19 +220,28 @@ internal static unsafe class NativeCommands
     }
 
     // The node is <owner>.command.<name>, as every command's: its owner part cut to what Kiln.Permissions takes (letters,
-    // digits, _ - : in each dot-separated word), so a native owner's odd name never makes the check throw.
+    // digits, _ - : in each dot-separated word, no empty word, 128 characters at most), so a native owner's odd name
+    // ("a..b", ".x", "x.": kiln.chat.commands and EMF take them) never makes the check throw.
     internal static string NodeOf(NativeCommand c)
     {
         static string Clean(string s)
         {
             var b = new StringBuilder(s.Length);
-            foreach (var ch in s.ToLowerInvariant()) b.Append(char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch is '_' or '-' or ':' or '.' ? ch : '_');
-            return b.ToString().Trim('.');
+            foreach (var ch in s.ToLowerInvariant())
+            {
+                if (ch == '.')
+                {
+                    if (b.Length > 0 && b[^1] != '.') b.Append('.');  // a dot only between two words
+                }
+                else b.Append(char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch is '_' or '-' or ':' ? ch : '_');
+            }
+            return b.ToString().TrimEnd('.');
         }
         var name = Clean(c.Name);
+        if (name.Length == 0) name = "_";
         var owner = Clean(c.OwnerId);
         var tail = ".command." + name;
-        if (owner.Length + tail.Length > 128) owner = owner[..Math.Max(1, 128 - tail.Length)];
+        if (owner.Length + tail.Length > 128) owner = owner[..Math.Max(1, 128 - tail.Length)].TrimEnd('.');
         return (owner.Length > 0 ? owner : "native") + tail;
     }
 
