@@ -254,6 +254,7 @@ internal sealed class VillagerFights
         if (f is not { WorkerSkipped: true } && _game.StateOf(v.Entity) == VillagerState.WaitingCloseToPlayer)
             return No(VillagerCombatRefusal.Busy, $"villager {v.Entity}: a player is talking with him");
         if (Refused(order) is { } r) return r;
+        var walking = Villagers.Walks.IsWalking(v.Entity);
         using var walk = Villagers.Walks.ChangeOrder(v.Entity, "a new fight order");
         var fresh = f == null;
         if (f == null)
@@ -267,7 +268,7 @@ internal sealed class VillagerFights
         {
             if (fresh) _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
             if (from == VillagerCombatMode.Downed) GetUp(f);
-            if (f.Mode == VillagerCombatMode.Fighting && (!ReferenceEquals(f.Order, order) || walk != null))
+            if (f.Mode == VillagerCombatMode.Fighting && (!ReferenceEquals(f.Order, order) || walking))
                 _game.StopOrders(v.Entity);
             f.OrderGeneration = new();  // a reissued order can reuse the same record
             f.Order = order;

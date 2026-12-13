@@ -1375,4 +1375,18 @@ public sealed class VillagerWalkTests
         Assert.Empty(s.Cancels);
         Assert.Empty(s.GoTos);
     }
+
+    [Fact]
+    public void An_order_in_progress_cannot_lend_its_uncommitted_brain_to_a_callback()
+    {
+        var s = new Script();
+        using (s.W.ChangeOrder(Ann.Entity, "new fighting order"))
+        {
+            var nested = s.W.Start(Ann, Far, 1);
+            Assert.Equal(VillagerWalkState.Busy, Result(nested).State);
+            Assert.Empty(s.Paths);
+        }
+        using var next = s.W.Start(Ann, Post, 1);
+        Assert.Equal(VillagerWalkState.PathPending, next.State);
+    }
 }

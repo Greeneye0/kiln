@@ -291,6 +291,7 @@ internal sealed class VillagerWalks
     // One slot per entity, including the short reservation while a displaced walk completes.
     // Only the walk in this slot can acquire steering. A terminal state never owns the slot.
     private readonly Dictionary<EntityId, VillagerWalk> _walks = [];
+    private readonly HashSet<EntityId> _changing = [];
     private sealed class Retirement { public volatile bool Retired; }
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
@@ -339,6 +340,7 @@ internal sealed class VillagerWalks
         if (!ServerThread() || !ServerLive() || walk.Session == _stoppingSession)
             return Done(walk, VillagerWalkState.Unavailable, null, "a live server step is required");
         if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
+        if (_changing.Contains(e)) return Done(walk, VillagerWalkState.Busy, null, "his order is changing");
         if (!Can(Villagers.WalkCapability))
             return Done(walk, VillagerWalkState.Unavailable, null, $"{Villagers.WalkCapability} is off: {Why(Villagers.WalkCapability)}");
         if (_walks.TryGetValue(e, out var old))
@@ -438,14 +440,23 @@ internal sealed class VillagerWalks
     internal IDisposable? ChangeOrder(EntityId e, string reason, bool interrupted = false, bool stop = true)
     {
         if (!OnTickThread() || !ServerThread()) return null;
-        return _walks.TryGetValue(e, out var w)
+        // CreatureChanged and combat events can run from inside a command even without
+        // a prior walk. Only the outermost command makes the new driver available.
+        if (!_changing.Add(e)) return null;
+        var finish = _walks.TryGetValue(e, out var w)
             ? End(w, interrupted ? VillagerWalkState.Interrupted : VillagerWalkState.Superseded, reason, stop, defer: true)
             : null;
+        return new Completion(() =>
+        {
+            _changing.Remove(e);
+            finish?.Dispose();
+        });
     }
 
     private sealed class Completion(Action finish) : IDisposable
     {
-        public void Dispose() => finish();
+        private Action? _finish = finish;
+        public void Dispose() => Interlocked.Exchange(ref _finish, null)?.Invoke();
     }
 
     // Called from Villagers.Pump (tick thread, Pre), before Follow's and HoldAt's pumps.
