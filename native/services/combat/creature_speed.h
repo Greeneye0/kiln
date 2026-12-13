@@ -312,7 +312,7 @@ private:
     }
     std::atomic<uint32_t> seq_{0}, n_{0};
     std::atomic<uint64_t> ids_[kMaxRows] = {};   // entity << 32 | incarnation, sorted by entity
-    std::atomic<uint64_t> vals_[kMaxRows] = {};  // rate bits << 32 | pool offset << 16 | attack count
+    std::atomic<uint64_t> vals_[kMaxRows] = {};  // rate bits << 32 | pool offset << kCountBits | attack count
     std::atomic<uint32_t> pool_[kMaxPool] = {};
     Row scratch_[kMaxRows];
     std::vector<uint32_t> scratch_pool_;  // writer only, grows with the distinct attack lists
