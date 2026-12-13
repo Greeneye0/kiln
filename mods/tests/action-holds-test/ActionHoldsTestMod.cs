@@ -11,10 +11,14 @@ public sealed class ActionHoldsTestMod : Mod
     private static readonly Guid Greet = new("13fd798d-033a-494b-95e8-76fe817202b5");
     private const PlayerActions Move = PlayerActions.Movement, Glide = PlayerActions.Glider;
     private int _bot;
+    private EntityId _builder;
     private readonly List<BuildEvent> _observedBuild = [];
 
     [Subscribe]
-    private void ObserveBuild(BuildEvent observed) => _observedBuild.Add(observed);
+    private void ObserveBuild(BuildEvent observed)
+    {
+        if (!_builder.IsNone && observed.Player == _builder) _observedBuild.Add(observed);
+    }
 
     public override void OnLoad() => _ = Run();
 
@@ -38,8 +42,17 @@ public sealed class ActionHoldsTestMod : Mod
             {
                 await FinishSpawn(entity);
                 var prop = mode.StartsWith("building", StringComparison.Ordinal);
-                await Check(prop ? "prop placement and removal" : "voxel placement and undo",
-                    () => BuildingProbe(player, prop, mode.EndsWith("-held", StringComparison.Ordinal)));
+                _builder = entity;
+                try
+                {
+                    await Check(prop ? "prop placement and removal" : "voxel placement and undo",
+                        () => BuildingProbe(player, prop, mode.EndsWith("-held", StringComparison.Ordinal)));
+                }
+                finally
+                {
+                    _builder = default;
+                    _observedBuild.Clear();
+                }
                 return;
             }
             await Check("movement", () => Movement(player, red));
