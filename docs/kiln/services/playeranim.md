@@ -112,12 +112,12 @@ through the game's value. Releasing a winning layer returns its fields to the ne
 The game still chooses between idle and moving by speed. The runtime refuses the affected operation when its verified
 layout, world identity, or program contract is absent.
 
-For non-player actors, check `anim.nonplayer_identity` before relying on playback or gait overrides. Because the
-engine's generation field holds the parent ID rather than a unique incarnation, `kiln.playeranim` requires
-`kiln.world`'s entity lifetime ledger (`world.entity_incarnation`, qualified on dedicated server builds 27054986
-and 27235125). Where the ledger does not cover the server world (clients and unqualified builds), Kiln holds both
-operations, including cleanup writes. Player poses use the separate login incarnation from the server's player
-records.
+For non-player actors, check `anim.nonplayer_identity` on the server tick before requesting playback or gait
+overrides. The engine's generation field holds a parent ID. To distinguish successive actors with the same ID,
+`kiln.playeranim` uses the `world.entity_incarnation` ledger. It covers the hosted server world on client build
+27234833 and dedicated server builds 27054986 and 27235125. A joining client has no server world. Kiln refuses
+writes, including cleanup, if it loses coverage or cannot confirm the actor's identity. Player poses use the
+login incarnation from the server's player records.
 
 
 ## Looping player poses
