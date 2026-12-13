@@ -129,10 +129,14 @@ templates.
   (`SpanArenaAlloc` client `0x9e4ed0` / server `0x67de50` on `27234833`/`27235125`), and `TemplateStorage+0x215368`
   (`span.arena - tmpl.array`) only in `DestroyTemplateStorage` (`TemplateStorage::~dtor`, client `0x964730` / server
   `0x5fd260`), which calls `SpanArenaSetCapacity(arena, 0, false)` (client `0xa05340` / server `0x69f370`). Each element
-  of `TemplateResource.components` (`+0x14`) produces at most 2 span entries (one template + one default dynamic when
-  `[desc+0x48] != 0`). In `SpanArenaSetCapacity`, whenever `oldCap <= inline_cap (0x53020)` and `(alloc & 1) == 0`,
-  `newCap == 0` takes an inline-reset fast path (`+0x62..+0x7a`) that zeroes `{data, count, cap}` and jumps directly to
-  `mov al, 1; ... ret` without calling `allocator->free`. Kiln (`gamedata_span_arena.{h,cpp}`, sigdb feature
+  of `TemplateResource.components` (`+0x14`) produces at most 2 span entries: one in the `+0x78` or the `+0x88` span,
+  plus, for a `+0x88` component whose type has `[desc+0x48] != 0`, a default entry in the `+0x78` span (client
+  `0x9d2220..0x9d257b`); an unknown component type returns 0 before either `SpanArenaAlloc`. In
+  `SpanArenaSetCapacity`, whenever `oldCap <= inline_cap (0x53020)` and `(alloc & 1) == 0`, `newCap == 0` takes an
+  inline-reset fast path (`+0x62..+0x7a`) that zeroes `{data, count, cap}` and jumps directly to `mov al, 1; ... ret`
+  without calling `allocator->free`; the copy path frees the old buffer only when `oldCap > inline_cap` (`+0x150`), and
+  a grow past `oldCap` with `alloc == 0` stops at the same `No allocator set` fatal as vanilla (`+0x18e`) without
+  touching the inline buffer. Kiln (`gamedata_span_arena.{h,cpp}`, sigdb feature
   `gamedata.template_span_layout`, service capability `gamedata.template_span_overflow`) verifies those bytes and hooks
   `RegisterTemplateInfo` (before) and `DestroyTemplateStorage` (after): when `cap - count < 2 * components`, it leaves
   the inline buffer and prior slabs untouched in place and switches `{data, count=0, cap}` to a Kiln-owned slab with
