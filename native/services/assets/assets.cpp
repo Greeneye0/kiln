@@ -618,8 +618,13 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
 
 // ---- dump -------------------------------------------------------------------------------------------------------
 KilnResult dump(const std::string& spec, std::string* report) {
-    const std::string dir = api_path(KILN_PATH_DATA) + "\\assets\\dump";
-    CreateDirectoryW(widen(api_path(KILN_PATH_DATA) + "\\assets").c_str(), nullptr);
+    const std::string root = api_path(KILN_PATH_DATA);
+    if (root.empty()) {
+        *report = "asset data directory unavailable";
+        return KILN_ERR_UNAVAILABLE;
+    }
+    const std::string dir = root + "\\assets\\dump";
+    CreateDirectoryW(widen(root + "\\assets").c_str(), nullptr);
     CreateDirectoryW(widen(dir).c_str(), nullptr);
     auto write = [&](const std::string& name, const uint8_t* d, size_t n) {
         if (n > UINT32_MAX) return false;

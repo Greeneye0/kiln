@@ -86,5 +86,8 @@ int main() {
     size_t n = 99;
     char message[128]{};
     assert(t_dump({nullptr, 4}, message, sizeof message, &n) == KILN_ERR_INVALID_ARGUMENT && n && n < sizeof message);
+    api.path = [](int32_t, char*, size_t, size_t*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    const auto before = opens;
+    assert(t_dump({"list", 4}, message, sizeof message, &n) == KILN_ERR_UNAVAILABLE && opens == before);
     std::puts("assets dump checks passed");
 }
