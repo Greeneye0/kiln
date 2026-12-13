@@ -155,6 +155,19 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData("graph", "animation")]
+    [InlineData("model", "body.model")]
+    [InlineData("clips", "motions.optionalFallback")]
+    public void Duplicate_sidecar_fields_are_reported_as_block_errors(string kind, string field)
+    {
+        using var fixture = new CookedBody();
+        var path = fixture.PathOf(kind);
+        var json = File.ReadAllText(path);
+        File.WriteAllText(path, json.Insert(1, "\"dup\":1,\"dup\":2,"));
+        Assert.Equal(field, Assert.Throws<BlockError>(() => fixture.Lower()).Field);
+    }
+
+    [Theory]
     [InlineData("short")]
     [InlineData("missing")]
     [InlineData("inverted")]

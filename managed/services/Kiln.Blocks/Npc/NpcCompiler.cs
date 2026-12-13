@@ -355,7 +355,9 @@ internal static class NpcCompiler
 
     private static JsonNode? ReadJson(string file)
     {
-        try { return File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file)) : null; }
+        // Reject duplicates while parsing, before lazy JsonObject lookup can throw on a field access.
+        try { return File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file),
+            documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) : null; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
