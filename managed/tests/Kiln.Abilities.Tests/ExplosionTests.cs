@@ -12,6 +12,7 @@ public sealed class ExplosionTests
 {
     internal sealed class FakeWorld : IExplosionWorld
     {
+        public long Session { get; set; } = 1;
         public ulong StepNow = 100;
         public string? Off;
         public readonly List<TaskCompletionSource> Ticks = [];

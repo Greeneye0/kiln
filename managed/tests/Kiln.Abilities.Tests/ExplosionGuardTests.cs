@@ -222,6 +222,39 @@ public sealed class ExplosionGuardTests
         Assert.NotNull(ExplosionGuard.ExactProgram(slots));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task AQueuedBlastCannotStartInTheNextHostedWorld(bool? choice)
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.ExplosionsPerTick; i++)
+            await core.Explode("mod", At, Spec(ExplosionPath.Carrier, null));
+        var queued = core.Explode("mod", At, Spec(ExplosionPath.Exact, choice, new TerrainBlast(1, TerrainStrength.Tnt)));
+        _w.Session++;
+        _w.Advance();
+        Assert.Equal(TerrainRefusal.Failed, (await queued).Refusal);
+        Assert.Empty(_w.Programs);
+        Assert.Empty(_w.Loads);
+        Assert.Equal(Explosions.ExplosionsPerTick, _w.Impacts.Count);
+        Assert.True((await core.Explode("mod", At, Spec(ExplosionPath.Exact, choice))).Exploded);
+    }
+
+    [Fact]
+    public async Task WaitingForTerrainAnswersCannotDigInANewWorld()
+    {
+        var core = Core();
+        _w.AnswersOn = false;
+        var queued = core.Explode("mod", At, Spec(ExplosionPath.Carrier, true, new TerrainBlast(1, TerrainStrength.Tnt)));
+        Assert.Single(_w.Impacts);
+        _w.Session++;
+        _w.Advance();
+        var started = await queued;
+        Assert.True(started.Exploded);
+        Assert.Equal(TerrainRefusal.Failed, started.Terrain!.Refusal);
+        Assert.Single(_w.Impacts);
+    }
+
     // ------------------------------------------------------------------------------------ the pure checks ----------
 
     private static ImpactVariable Var(string name, int size, uint config = 0) =>

@@ -157,6 +157,7 @@ internal sealed class ExplosionWorld : IExplosionWorld
         return null;
     }
 
+    public long Session => ServerWorldLinks.Here ? Lifecycle.ServerSession : -1;
     public ulong Step => ServiceTick.Step;
 
     public Task NextTick()
@@ -345,7 +346,7 @@ internal static class TerrainAnswers
         public readonly TaskCompletionSource<TerrainAnswer?> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private static readonly Dictionary<uint, Waiter> Waiting = [];
+    private static readonly Dictionary<(long Session, uint Entity), Waiter> Waiting = [];
     private static List<TaskCompletionSource> _ticks = [];
     private static IDisposable? _tick;
     private static long _observedSession = long.MinValue;
@@ -389,7 +390,7 @@ internal static class TerrainAnswers
         var w = new Waiter(DateTime.UtcNow + timeout);
         lock (Waiting)
         {
-            Waiting[impact.Value] = w;
+            Waiting[(Lifecycle.ServerSession, impact.Value)] = w;
             _wants = true;
         }
         EnsureTick();
@@ -402,7 +403,7 @@ internal static class TerrainAnswers
         Waiter? w;
         lock (Waiting)
         {
-            if (!Waiting.Remove(self.Value, out w)) return;
+            if (!Waiting.Remove((Lifecycle.ServerSession, self.Value), out w)) return;
         }
         w.Done.TrySetResult(new TerrainAnswer(error, value));
     }
@@ -451,7 +452,7 @@ internal static class TerrainAnswers
             _ticks = [];
             var now = DateTime.UtcNow;
             foreach (var (k, w) in Waiting.ToArray())
-                if (w.Until <= now)
+                if (k.Session != Lifecycle.ServerSession || w.Until <= now)
                 {
                     Waiting.Remove(k);
                     late.Add(w);

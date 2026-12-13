@@ -37,6 +37,8 @@ internal interface IExplosionWorld
     string? Unavailable();
     /// <summary>A separate budget for a scripted world. The game shares one across calls.</summary>
     ExplosionBudget? LocalBudget => null;
+    /// <summary>Identity of this server world. Pending work cannot follow the mod into its next world.</summary>
+    long Session => 0;
     /// <summary>The server step.</summary>
     ulong Step { get; }
     /// <summary>Continues at the next step (the calling mod's scheduler, else Kiln's service tick).</summary>
@@ -90,6 +92,7 @@ internal sealed class ExplosionBudget
 {
     private sealed class Lane
     {
+        public long Session;
         public ulong Step = ulong.MaxValue;
         public int Used;
         public long Issued;  // tickets handed out
@@ -100,11 +103,12 @@ internal sealed class ExplosionBudget
     private readonly object _gate = new();
 
     /// <summary>Takes a ticket; false (no ticket) when <paramref name="queueLimit"/> are waiting already.</summary>
-    public bool TryEnter(object owner, int kind, int queueLimit, out long ticket)
+    public bool TryEnter(object owner, int kind, int queueLimit, out long ticket, long session = 0)
     {
         lock (_gate)
         {
             var lane = LaneOf(owner, kind);
+            if (lane.Session != session) _lanes[(owner, kind)] = lane = new Lane { Session = session };
             if (lane.Issued - lane.Head >= queueLimit)
             {
                 ticket = -1;
@@ -370,11 +374,13 @@ internal sealed class ExplosionCore(IExplosionWorld world)
 
     // ------------------------------------------------------------------------------------------ admission ------------
 
+    private const string WorldEnded = "the server world ended while the blast was waiting";
+
     /// <summary>Waits for a turn of <paramref name="owner"/>'s lane: false when its queue is full.</summary>
-    private async Task<bool> Admit(object owner, int kind, int limit)
+    private async Task<bool> Admit(object owner, int kind, int limit, long session)
     {
-        if (!Budget.TryEnter(owner, kind, Explosions.QueueLimit, out var ticket)) return false;
-        while (!Budget.TryAdmit(owner, kind, ticket, world.Step, limit)) await world.NextTick();
+        if (!Budget.TryEnter(owner, kind, Explosions.QueueLimit, out var ticket, session)) return false;
+        while (session == world.Session && !Budget.TryAdmit(owner, kind, ticket, world.Step, limit)) await world.NextTick();
         return true;
     }
 
@@ -399,10 +405,12 @@ internal sealed class ExplosionCore(IExplosionWorld world)
                 ? Fail(TerrainRefusal.Unsupported, GuardRefusal(choice, path, reason)) : null;
         }
         if (s.Blockable is { } choice && CheckChoice(choice) is { } refused) return refused;
-        var admission = Admit(owner, KindExplosion, Explosions.ExplosionsPerTick);
+        var session = world.Session;
+        var admission = Admit(owner, KindExplosion, Explosions.ExplosionsPerTick, session);
         var waited = !admission.IsCompleted;
         if (!await admission)
             return Fail(TerrainRefusal.Budget, $"{Explosions.QueueLimit} explosions of this mod are waiting already");
+        if (session != world.Session) return Fail(TerrainRefusal.Failed, WorldEnded);
         if (world.Unavailable() is { } gone) return Fail(TerrainRefusal.Failed, gone);
         if (waited && s.Blockable is { } again && CheckChoice(again) is { } changed) return changed;
         EntityId entity, look = EntityId.None;
@@ -458,8 +466,10 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         TerrainDamageOptions o)
     {
         if (world.Unavailable() is { } off) return new(false, TerrainRefusal.Failed) { Reason = off };
-        if (!await Admit(owner, KindTerrain, Explosions.TerrainBlastsPerTick))
+        var session = world.Session;
+        if (!await Admit(owner, KindTerrain, Explosions.TerrainBlastsPerTick, session))
             return new(false, TerrainRefusal.Budget) { Reason = $"{Explosions.QueueLimit} terrain blasts of this mod are waiting already" };
+        if (session != world.Session) return new(false, TerrainRefusal.Failed) { Reason = WorldEnded };
         if (world.Unavailable() is { } gone) return new(false, TerrainRefusal.Failed) { Reason = gone };
         var actor = o.Owner.IsPlayer ? o.Owner : Unowned;
         if (o.RespectKilnZones && world.ZonesHere && world.ZoneDenies(actor, center, radius) is var zone and not 0)
@@ -469,6 +479,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             };
         if (await world.Load(center, radius, o.LoadTimeout) == false)
             return new(false, TerrainRefusal.NotLoaded) { Reason = $"the ground around {center} did not load within {o.LoadTimeout.TotalSeconds:0.#} s" };
+        if (session != world.Session) return new(false, TerrainRefusal.Failed) { Reason = WorldEnded };
         if (world.EditRaw(o.Edit) is not { } edit)
             return new(false, TerrainRefusal.Failed) { Reason = $"this game build has no terraforming kind {o.Edit}" };
         if (world.Template(TerraformTemplate) is not { } template)
@@ -476,6 +487,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         if (!world.ArmAnswers())
         {
             await world.NextTick();  // the answer of a blast started before native events are on would go unseen
+            if (session != world.Session) return new(false, TerrainRefusal.Failed) { Reason = WorldEnded };
             if (world.Unavailable() is { } gone2) return new(false, TerrainRefusal.Failed) { Reason = gone2 };
         }
         var (impact, err) = world.RunImpact(template, center, o.Owner, TerrainConfigs(radius, strength, edit));
@@ -489,6 +501,8 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         }
         if (o.Keep && world.Keep(center, radius) is { } keepWhy) notes += $" (not kept: {keepWhy})";
         var answer = await world.Answer(impact, AnswerTimeout);
+        if (session != world.Session)
+            return new(true, TerrainRefusal.None) { Impact = impact, Reason = $"started at {center}, {radius} m; {WorldEnded}" + notes };
         if (exempted && answer is not null) world.Exempt(impact, 0);  // its one call is done: the id may be reused
         if (answer is not { } a)
             return new(true, TerrainRefusal.None) { Impact = impact, Reason = $"started at {center}, {radius} m; the game's answer was not seen" + notes };
