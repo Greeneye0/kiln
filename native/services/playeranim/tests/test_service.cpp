@@ -375,6 +375,7 @@ bool playback_tests() {
         bool has_ranged = true;
         uint32_t ranged_size = sizeof ranged_buf;
         uint64_t joined_step = 1;
+        uint64_t live_account = 77;
         uint64_t session = 1;
         uint32_t generation = 1;
         uint32_t ecs = KILN_WORLD_CAP_ECS_READ;
@@ -454,10 +455,20 @@ bool playback_tests() {
     fake.players.header.size = sizeof fake.players;
     fake.players.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
         out->entity = e;
-        out->handle = 7;
+        out->slot = e - 1;
+        out->handle = 64 + out->slot;
+        out->account_id = 77;
         out->joined_step = fake.joined_step;
         out->state = KILN_PLAYER_IN_GAME;
         out->flags = KILN_PLAYER_FROM_RECORDS;
+        return KILN_OK;
+    };
+    fake.players.raw_slot = [](uint32_t slot, KilnPlayerSlotRaw* out) -> KilnResult {
+        if (out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+        out->state = 3;
+        out->entity = slot + 1;
+        out->handle = 64 + slot;
+        out->account_id = fake.live_account;
         return KILN_OK;
     };
 
@@ -609,6 +620,12 @@ bool playback_tests() {
     playback::bind(&fake.api, 1, &fake.assets, nullptr);
     say(identity() == KILN_CAP_AVAILABLE, "playback: a world already ready at bind qualifies actor capture");
     const bool cap_ok = playback::capture(1, &target) == KILN_OK;
+    fake.players.header.size = offsetof(KilnPlayersApi, raw_slot);
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    say(playback::capture(1, &other) != KILN_OK && playback::capture(2048, &other) == KILN_OK,
+        "playback: a short player table cannot qualify a login and leaves nonplayer identity intact");
+    fake.players.header.size = sizeof fake.players;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
     KilnPaFrame frame{};
     KilnPaSequence idle{}, queued{};
     const uint32_t p1 = fnv_guid(pose1_id), p2 = fnv_guid(pose2_id);
@@ -712,6 +729,12 @@ bool playback_tests() {
         std::memcpy(fake.actor_buf + 32, &s1.call, 1);
         // Queue direct swap s1 -> s2 (s2 is now pending in input_buf while s1 remains active in actor_buf)
         pending_cancel_ok = pending_cancel_ok && playback::sequence_change(&target, p2, &s1, &s2) == KILN_OK && s2.id == p2;
+        // The live slot can change before the next Pre scan advances joined_step.
+        ++fake.live_account;
+        const auto lost = playback::sequence_change(&target, 0, &s2, &cleared);
+        --fake.live_account;
+        say(lost == KILN_ERR_NOT_FOUND && playback::sequence_frame(&target, &frame) == KILN_OK && frame.pending.id == p2,
+            "playback: a stale roster cannot cancel a replacement player's pending animation");
         // The same player slot on a later join must not consume the previous connection's cancellation.
         ++fake.joined_step;
         const bool stale = playback::sequence_change(&target, 0, &s2, &cleared) == KILN_ECS_ERR_STALE;

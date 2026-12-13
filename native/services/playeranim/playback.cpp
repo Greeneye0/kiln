@@ -237,7 +237,8 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
     owner = o;
     assets = store;
     players = static_cast<const KilnPlayersApi*>(a->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
-    if (players && players->header.size < offsetof(KilnPlayersApi, get) + sizeof(players->get)) players = nullptr;
+    if (players && (players->header.size < offsetof(KilnPlayersApi, raw_slot) + sizeof(players->raw_slot) ||
+                    !players->get || !players->raw_slot)) players = nullptr;
     world = static_cast<const KilnWorldApi*>(a->service(str(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     if (world && (world->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open) ||
                   !world->in_program || !world->entity_open || !world->component ||
@@ -414,9 +415,16 @@ KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target) {
     if (entity <= kiln::entitystamp::kMaxPlayerId) {
         KilnPlayer player{};
         player.size = sizeof(player);
-        if (!players || !players->get || players->get(entity, &player) != KILN_OK ||
+        if (!players || players->get(entity, &player) != KILN_OK ||
             !(player.flags & KILN_PLAYER_FROM_RECORDS) || player.entity != entity ||
             player.state != KILN_PLAYER_IN_GAME || !player.handle)
+            return KILN_ERR_NOT_FOUND;
+        // get() is the last Pre scan. A slot may already belong to a different
+        // connection before joined_step advances, including during cleanup.
+        KilnPlayerSlotRaw live{};
+        live.size = sizeof live;
+        if (auto rc = players->raw_slot(player.slot, &live); rc != KILN_OK) return rc;
+        if (live.state != 3 || live.entity != entity || live.handle != player.handle || live.account_id != player.account_id)
             return KILN_ERR_NOT_FOUND;
         player_session = kiln::entitystamp::player(player.handle, player.joined_step);
     }
