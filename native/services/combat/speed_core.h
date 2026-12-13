@@ -673,11 +673,9 @@ private:
 };
 
 // ---- graph instance -> rate, written at the binding (a program's slice) and read at the evaluation (a job, later) ----
-template <uint32_t Slots, uint32_t Probes>
-class GraphBindings {
-    static_assert((Slots & (Slots - 1)) == 0 && Probes > 0 && Probes <= Slots);
+class Bindings {
 public:
-    static constexpr uint32_t kSlots = Slots;
+    static constexpr uint32_t kSlots = 512;
     static constexpr uint32_t kMaxAgeMs = 250;     // an evaluation never trails its binding by this much
     static constexpr uint32_t kReuseAgeMs = 10000; // a slot this old belongs to a graph that is gone
 
@@ -686,7 +684,7 @@ public:
         if (!instance) return false;
         const uint32_t h = hash(instance);
         int64_t reuse = -1;
-        for (uint32_t i = 0; i < Probes; ++i) {
+        for (uint32_t i = 0; i < kSlots; ++i) {
             Slot& s = slots_[(h + i) & (kSlots - 1)];
             const uintptr_t k = s.key.load(std::memory_order_acquire);
             if (k == instance) return store(s, rate, now_ms), true;
@@ -715,7 +713,7 @@ public:
     float get(uintptr_t instance, uint32_t now_ms) const {
         if (!instance) return 1.0f;
         const uint32_t h = hash(instance);
-        for (uint32_t i = 0; i < Probes; ++i) {
+        for (uint32_t i = 0; i < kSlots; ++i) {
             const Slot& s = slots_[(h + i) & (kSlots - 1)];
             const uintptr_t k = s.key.load(std::memory_order_acquire);
             if (k == 0) return 1.0f;
@@ -740,8 +738,6 @@ private:
     }
     Slot slots_[kSlots];
 };
-
-using Bindings = GraphBindings<512, 512>;
 
 // ---- classified items: an immutable sorted list, swapped whole (old lists are kept until the process ends) ----
 class ItemKinds {

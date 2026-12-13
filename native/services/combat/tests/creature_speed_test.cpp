@@ -542,6 +542,15 @@ static void graphs() {
     CHECK(eval(inst, 0.02f, 1005, 1) == 0.02f);  // a later pass
     CHECK(eval(inst, 0.3f, 1005) == 0.3f);       // a stall
     CHECK(eval(other, 0.02f, 1005) == 0.02f);
+    // The body can be retired or the attack interrupted after bind, before the worker evaluates it.
+    ledger_set(5000, 8);
+    CHECK(eval(inst, 0.02f, 1006) == 0.02f);
+    ledger_set(5000, 7);
+    // With no active creature table the player-only binder used to leave a stale creature rate behind.
+    w.rows({});
+    bind(kAuthority, 3, inst, 50, 1007);
+    w.rows({row(5000, 7, 2.0f, {1})});
+    CHECK(eval(inst, 0.02f, 1008) == 0.02f);
     // the previous step's record still counts, an older one not
     bind(kAuthority, 5000, inst, 51, 1030);
     CHECK(eval(inst, 0.02f, 1031) == 0.04f);
@@ -572,6 +581,7 @@ static void graphs() {
     CHECK(eval(inst, 0.02f, 4001) == 0.02f * 3.0f);
     w.remote.replace(nullptr, 0);
     w.rows({row(5000, 7, 2.0f, {1})});
+    CHECK(eval(inst, 0.02f, 4009) == 0.02f);
     bind(kPresentation, 5000, inst, 71, 4010);
     CHECK(eval(inst, 0.02f, 4011) == 0.02f);
     // prediction: a creature's graph is never bound at a rate
@@ -589,6 +599,7 @@ static void graphs() {
         SeqFrame f(5000, seq_of(5), 31, kHitReaction);
         seq_clock_all(f.r, w.L, w.env(kAuthority, kProgSim, 91), w.counters, w.cenv(), w.cc);
     }
+    CHECK(eval(inst, 0.02f, 6029) == 0.02f);
     bind(kAuthority, 5000, inst, 91, 6030);
     CHECK(eval(inst, 0.02f, 6031) == 0.02f);
     // Creature graphs must not spend the players' binding budget, even after a burst of short-lived instances.
@@ -772,6 +783,8 @@ static void threads() {
                     SeqFrame p(e, seq_of(1), 5);
                     seq_clock_all(p.r, w.L, w.env(kPresentation, kProgSim, at), w.counters, w.cenv(), w.cc);
                     if (p.elapsed != 33'333'333 && p.elapsed != 66'666'666 && p.elapsed != 133'333'332) bad++;
+                    const auto graph = static_cast<uintptr_t>(e) << 4;
+                    w.creature_bindings.put(graph, {e, kAuthority, at, 2 * at, at, 0}, 1000);
                     if (const float g = w.authority.recent(e, at); g != 1.0f && g != 2.0f && g != 4.0f) bad++;
                 }
                 ++at;
@@ -781,8 +794,11 @@ static void threads() {
     std::thread reader([&] {
         while (!stop.load()) {
             cs::Instance in;
-            for (uint32_t e : kEntities)
+            for (uint32_t e : kEntities) {
                 if (w.authority.instance(e, &in) && (in.entity != e || (in.rate != 2.0f && in.rate != 4.0f))) bad++;
+                const auto b = w.creature_bindings.get(static_cast<uintptr_t>(e) << 4, 1001);
+                if (b.actor && (b.actor != e || b.version != b.step * 2 || b.step != b.table)) bad++;
+            }
         }
     });
     writer.join();

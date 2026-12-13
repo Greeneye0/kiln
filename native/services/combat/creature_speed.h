@@ -327,6 +327,7 @@ struct Instance {
     int64_t trigger = 0;
     float rate = 1.0f;
     uint32_t incarnation = 0;  // authority only, never serialized
+    uint32_t version = 0;      // slot publication observed by the graph binder
 };
 
 class Records {
@@ -493,6 +494,7 @@ private:
             const uint32_t v1 = s->ver.load(std::memory_order_acquire);
             if (v1 & 1u) continue;
             Instance in;
+            in.version = v1;
             in.entity = s->key.load(std::memory_order_acquire);
             in.incarnation = s->incarnation.load(std::memory_order_acquire);
             in.sequence = s->sequence.load(std::memory_order_acquire);
@@ -561,6 +563,7 @@ public:
 
     bool any() const { return n_.load(std::memory_order_relaxed) != 0; }
     uint32_t size() const { return n_.load(std::memory_order_relaxed); }
+    uint32_t generation() const { return seq_.load(std::memory_order_acquire) >> 1; }
 
 private:
     std::atomic<uint32_t> seq_{0}, n_{0};
@@ -600,9 +603,77 @@ struct CCounters {
     std::atomic<uint64_t> unmarked{0};      // creature steps outside a wrap's mark (left alone)
 };
 
+// Creature jobs can trail the bind across an interruption, a publication or an id reuse.
+// Bind the record, never a bare rate. One bounded reader and a nonblocking writer per slot.
+// If another binder wins the same slot, the graph keeps game timing.
+class CreatureBindings {
+public:
+    struct Record {
+        uint32_t actor = 0, scope = 0, step = 0, version = 0, table = 0, remote = 0;
+    };
+
+    void put(uintptr_t instance, Record record, uint32_t now) {
+        if (!instance) return;
+        const uint32_t h = hash(instance);
+        Slot* reuse = nullptr;
+        uint32_t old_version = 0;
+        for (uint32_t i = 0; i < kProbe; ++i) {
+            Slot& s = slots_[(h + i) & (kSlots - 1)];
+            const auto v = s.ver.load(std::memory_order_acquire);
+            const auto key = s.key.load(std::memory_order_acquire);
+            if (key == instance || !key) {
+                if (key || record.actor) store(s, v, instance, record, now);
+                return;
+            }
+            if (record.actor && !reuse) {
+                const uint32_t age = now - s.stamp.load(std::memory_order_relaxed);
+                if (age > Bindings::kReuseAgeMs && age < 0x80000000u) reuse = &s, old_version = v;
+            }
+        }
+        if (reuse) store(*reuse, old_version, instance, record, now);
+    }
+
+    Record get(uintptr_t instance, uint32_t now) const {
+        if (!instance) return {};
+        const uint32_t h = hash(instance);
+        for (uint32_t i = 0; i < kProbe; ++i) {
+            const Slot& s = slots_[(h + i) & (kSlots - 1)];
+            const auto v = s.ver.load(std::memory_order_acquire);
+            const auto key = s.key.load(std::memory_order_acquire);
+            if (!key) return {};
+            if (key != instance) continue;
+            if ((v & 1u) || now - s.stamp.load(std::memory_order_acquire) > Bindings::kMaxAgeMs) return {};
+            Record r{s.actor.load(std::memory_order_acquire), s.scope.load(std::memory_order_acquire),
+                     s.step.load(std::memory_order_acquire), s.version.load(std::memory_order_acquire),
+                     s.table.load(std::memory_order_acquire), s.remote.load(std::memory_order_acquire)};
+            return s.ver.load(std::memory_order_relaxed) == v ? r : Record{};
+        }
+        return {};
+    }
+
+private:
+    static constexpr uint32_t kSlots = 8192, kProbe = 64;
+    struct Slot {
+        std::atomic<uintptr_t> key{0};
+        std::atomic<uint32_t> ver{0}, stamp{0}, actor{0}, scope{0}, step{0}, version{0}, table{0}, remote{0};
+    };
+    static uint32_t hash(uintptr_t p) { return static_cast<uint32_t>((p >> 4) * 0x9E3779B97F4A7C15ull >> 40); }
+    static void store(Slot& s, uint32_t v, uintptr_t key, Record r, uint32_t stamp) {
+        if ((v & 1u) || !s.ver.compare_exchange_strong(v, v + 1, std::memory_order_acq_rel)) return;
+        s.key.store(key, std::memory_order_release);
+        s.actor.store(r.actor, std::memory_order_release);
+        s.scope.store(r.scope, std::memory_order_release);
+        s.step.store(r.step, std::memory_order_release);
+        s.version.store(r.version, std::memory_order_release);
+        s.table.store(r.table, std::memory_order_release);
+        s.remote.store(r.remote, std::memory_order_release);
+        s.stamp.store(stamp, std::memory_order_release);
+        s.ver.store(v + 2, std::memory_order_release);
+    }
+    Slot slots_[kSlots];
+};
+
 // What a creature hook needs from the process (action_speed.cpp binds them; tests fake them).
-// Keep all 512 player slots available. Allow both worlds' graphs plus churn, with bounded miss cost.
-using CreatureBindings = GraphBindings<8192, 64>;
 
 struct CEnv {
     CreatureBindings* bindings = nullptr;
@@ -712,13 +783,14 @@ inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* el
 }
 
 // The graph binding's rate for a creature's graph (site 06): the run's record of this step or the previous one.
-inline float graph_rate(uint8_t scope, uint32_t actor, uint32_t step, const CEnv& env) {
+inline float graph_rate(uint8_t scope, uint32_t actor, uint32_t step, const CEnv& env, const uint32_t* version = nullptr) {
     if (!actor || is_player(actor)) return 1.0f;
     Instance in;
-    if (scope == kAuthority && env.authority && env.authority->instance(actor, &in, &step) && current(env, in))
+    if (scope == kAuthority && env.authority && env.authority->instance(actor, &in, &step) &&
+        (!version || in.version == *version) && current(env, in))
         return in.rate;
     if (scope == kPresentation && env.presentation_on && env.presentation && env.presentation->instance(actor, &in, &step) &&
-        viewer_rate(env, actor, in.sequence, in.trigger) == in.rate)
+        (!version || in.version == *version) && viewer_rate(env, actor, in.sequence, in.trigger) == in.rate)
         return in.rate;
     return 1.0f;
 }
@@ -760,7 +832,18 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
                            ? env.records->recent(env.mark.scope, actor, env.mark.step)
                            : 1.0f;
     env.bindings->put(r.rax, rate, env.now_ms);
-    ce.bindings->put(r.rax, player ? 1.0f : graph_rate(env.mark.scope, actor, env.mark.step, ce), env.now_ms);
+    CreatureBindings::Record record;
+    const auto scope = env.mark.scope;
+    const auto* records = scope == kAuthority ? ce.authority : scope == kPresentation && ce.presentation_on ? ce.presentation : nullptr;
+    if (!player && actor && records) {
+        record.table = ce.table ? ce.table->generation() : 0;
+        record.remote = scope == kPresentation && ce.remote ? ce.remote->generation() : 0;
+        Instance in;
+        if (records->instance(actor, &in, &env.mark.step)) {
+            record.actor = actor, record.scope = scope, record.step = env.mark.step, record.version = in.version;
+        }
+    }
+    ce.bindings->put(r.rax, record, env.now_ms);
 }
 
 // Site 09.
@@ -769,7 +852,12 @@ inline void graph_eval_all(KilnRegisters& r, const Env& env, Counters& c, const 
     if ((r.r8 & 0xFF) != 0) return;
     float rate = env.rates->scaling() ? env.bindings->get(r.rcx, env.now_ms) : 1.0f;
     const bool player = rate != 1.0f;
-    if (!player) rate = ce.bindings->get(r.rcx, env.now_ms);
+    if (!player) {
+        const auto b = ce.bindings->get(r.rcx, env.now_ms);
+        if (!b.actor || b.table != (ce.table ? ce.table->generation() : 0) ||
+            (b.scope == kPresentation && b.remote != (ce.remote ? ce.remote->generation() : 0))) return;
+        rate = graph_rate(static_cast<uint8_t>(b.scope), b.actor, b.step, ce, &b.version);
+    }
     if (rate == 1.0f) return;
     float s;
     std::memcpy(&s, r.xmm3.bytes, 4);
