@@ -222,6 +222,26 @@ public sealed class SidecarTests : IDisposable
         Assert.Null(client.Get(point.Id, 5000));
     }
 
+    [Fact]
+    public void A_native_track_gap_cannot_undo_an_ordered_clear()
+    {
+        var point = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        var value = new SidecarWire.Value(5000, 104, point.Id, new byte[point.Size]);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 104);
+        client.OnUpdate([value], 1, 105);
+        Assert.NotNull(client.Get(point.Id, 5000));
+        client.OnClear([new(5000, 104, point.Id)], 107);
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 104);
+        client.OnUpdate([value], 2, 106);
+        Assert.Null(client.Get(point.Id, 5000));
+        client.OnUpdate([value], 3, 108);
+        Assert.Equal(104u, client.Get(point.Id, 5000)?.Ct);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
