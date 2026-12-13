@@ -10,6 +10,42 @@ namespace Kiln.AbilitiesTests;
 
 public sealed class ExplosionTests
 {
+    [Fact]
+    public void TerrainObservationFailureDoesNotDisableFutureWorlds()
+    {
+        long session = 1;
+        var attempts = 0;
+        var tracker = new TerrainAnswerTracker(() => session, () => ++attempts > 1);
+        Assert.True(tracker.Arm());  // unobserved, do not delay
+        Assert.True(tracker.Wait(new EntityId(50), TimeSpan.FromSeconds(10)).IsCompletedSuccessfully);
+        session++;
+        Assert.False(tracker.Arm());
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task TerrainInterestAndRepliesCannotCrossHostedWorlds()
+    {
+        long session = 1;
+        var tracker = new TerrainAnswerTracker(() => session, () => true);
+        Assert.False(tracker.Arm());
+        tracker.NoteInterest(true);
+        Assert.True(tracker.Arm());
+        var impact = new EntityId(50);
+        var old = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        session++;
+        Assert.False(tracker.Wants);
+        Assert.False(tracker.Arm());
+        tracker.NoteInterest(true);
+        var current = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        tracker.Deliver(impact, 0, 1);
+        Assert.Equal(new TerrainAnswer(0, 1), await current);
+        Assert.False(old.IsCompleted);
+        tracker.Tick();
+        Assert.True(old.IsCompleted);
+        Assert.Null(await old);
+    }
+
     internal sealed class FakeWorld : IExplosionWorld
     {
         public long Session { get; set; } = 1;

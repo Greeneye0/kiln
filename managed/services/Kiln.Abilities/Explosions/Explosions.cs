@@ -345,72 +345,21 @@ internal static class TerrainAnswers
     /// <summary>FNV-1a-32 of "Terraforming": the native's hash, as programs name it.</summary>
     internal static readonly uint Hash = AbilitiesNative.Fnv("Terraforming");
 
-    private sealed class Waiter(DateTime until)
-    {
-        public readonly DateTime Until = until;
-        public readonly TaskCompletionSource<TerrainAnswer?> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    }
-
-    private static readonly Dictionary<(long Session, uint Entity), Waiter> Waiting = [];
-    private static List<TaskCompletionSource> _ticks = [];
+    private static readonly TerrainAnswerTracker Tracker = new(
+        () => Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle ? -1 : Lifecycle.ServerSession, Observe);
+    private static readonly List<TaskCompletionSource> Ticks = [];
     private static IDisposable? _tick;
-    private static long _observedSession = long.MinValue;
-    private static bool _observeFailed;
-    // kiln.abilities records native calls only in a step whose interest (the listener's answer in the Pre before it)
-    // asked for them: a blast started after this step's Pre would run unseen. So Arm keeps the interest on for a while
-    // after the last blast, and a blast waits one step when it is not on yet.
-    private static readonly TimeSpan KeepArmed = TimeSpan.FromSeconds(10);
-    private static DateTime _keepUntil;
-    private static volatile bool _interestOn;
-    private static volatile bool _wants;
 
-    /// <summary>True while a blast waits for its answer or blasts were made lately: Dispatch asks kiln.abilities for
-    /// native events then.</summary>
-    internal static bool Wants => _wants;
-
-    /// <summary>Dispatch: whether the interest it just gave kiln.abilities has native events on (for anyone).</summary>
-    internal static void NoteInterest(bool nativeOn)
-    {
-        _interestOn = nativeOn;
-        if (_wants)
-            lock (Waiting) _wants = Waiting.Count != 0 || DateTime.UtcNow < _keepUntil;
-    }
-
-    /// <summary>Keeps native events on for the next blasts. True when they are on in the coming step already; false: wait
-    /// a step before the blast, or its call goes unseen.</summary>
-    internal static bool Arm()
-    {
-        if (!Observe()) return true;  // no answers to see: nothing to wait for
-        lock (Waiting)
-        {
-            _keepUntil = DateTime.UtcNow + KeepArmed;
-            _wants = true;
-        }
-        return _interestOn;
-    }
+    internal static bool Wants => Tracker.Wants;
+    internal static void NoteInterest(bool nativeOn) => Tracker.NoteInterest(nativeOn);
+    internal static bool Arm() => Tracker.Arm();
+    internal static void Deliver(EntityId self, byte error, byte value) => Tracker.Deliver(self, error, value);
 
     internal static Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout)
     {
-        if (!Observe()) return Task.FromResult<TerrainAnswer?>(null);
-        var w = new Waiter(DateTime.UtcNow + timeout);
-        lock (Waiting)
-        {
-            Waiting[(Lifecycle.ServerSession, impact.Value)] = w;
-            _wants = true;
-        }
-        EnsureTick();
-        return w.Done.Task;
-    }
-
-    /// <summary>Dispatch: a terraforming call of <paramref name="self"/> answered.</summary>
-    internal static void Deliver(EntityId self, byte error, byte value)
-    {
-        Waiter? w;
-        lock (Waiting)
-        {
-            if (!Waiting.Remove((Lifecycle.ServerSession, self.Value), out w)) return;
-        }
-        w.Done.TrySetResult(new TerrainAnswer(error, value));
+        var answer = Tracker.Wait(impact, timeout);
+        if (!answer.IsCompleted) EnsureTick();
+        return answer;
     }
 
     /// <summary>Completes at Kiln's next service tick (code with no mod context).</summary>
@@ -418,24 +367,20 @@ internal static class TerrainAnswers
     {
         // completed inline by Tick on the tick thread: the waiter goes on there, never on a pool thread
         var t = new TaskCompletionSource();
-        lock (Waiting) _ticks.Add(t);
+        lock (Ticks) Ticks.Add(t);
         EnsureTick();
         return t.Task;
     }
 
     private static bool Observe()
     {
-        if (_observeFailed) return false;
-        if (_observedSession == Lifecycle.ServerSession) return true;
         try
         {
             Abilities.Natives.Observe("0x" + Hash.ToString("x8"));
-            _observedSession = Lifecycle.ServerSession;
             return true;
         }
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
         {
-            _observeFailed = true;
             ModLog.Warn($"explosions: the game's terraforming answers are not observed ({e.Message}); terrain blasts report Confirmed false");
             return false;
         }
@@ -443,27 +388,124 @@ internal static class TerrainAnswers
 
     private static void EnsureTick()
     {
-        lock (Waiting)
+        lock (Ticks)
             _tick ??= ServiceTick.Add("kiln explosions", static (in TickInfo _) => Tick());
     }
 
     private static void Tick()
     {
-        List<TaskCompletionSource> ticks;
+        TaskCompletionSource[] ticks;
+        lock (Ticks)
+        {
+            ticks = Ticks.ToArray();
+            Ticks.Clear();
+        }
+        foreach (var t in ticks) t.TrySetResult();
+        Tracker.Tick();
+    }
+}
+
+/// <summary>The terrain observation and pending answers for the current server world.</summary>
+internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observe)
+{
+    private sealed class Waiter(DateTime until)
+    {
+        public readonly DateTime Until = until;
+        public readonly TaskCompletionSource<TerrainAnswer?> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private readonly Dictionary<(long Session, uint Entity), Waiter> Waiting = [];
+    private long _observedSession = long.MinValue;
+    private bool _observed;
+    // kiln.abilities records native calls only in a step whose interest (the listener's answer in the Pre before it)
+    // asked for them: a blast started after this step's Pre would run unseen. So Arm keeps the interest on for a while
+    // after the last blast, and a blast waits one step when it is not on yet.
+    private static readonly TimeSpan KeepArmed = TimeSpan.FromSeconds(10);
+    private DateTime _keepUntil;
+    private long _armedSession = -1;
+    private long _wantedSession = -1;
+
+    /// <summary>True while a blast waits for its answer or blasts were made lately: Dispatch asks kiln.abilities for
+    /// native events then.</summary>
+    internal bool Wants
+    {
+        get
+        {
+            var wanted = Volatile.Read(ref _wantedSession);
+            return wanted >= 0 && wanted == session();
+        }
+    }
+
+    /// <summary>Dispatch: whether the interest it just gave kiln.abilities has native events on (for anyone).</summary>
+    internal void NoteInterest(bool nativeOn)
+    {
+        var current = session();
+        Volatile.Write(ref _armedSession, nativeOn ? current : -1);
+        if (!Wants) return;
+        lock (Waiting)
+            if (DateTime.UtcNow >= _keepUntil && !Waiting.Keys.Any(k => k.Session == current))
+                Volatile.Write(ref _wantedSession, -1);
+    }
+
+    /// <summary>Keeps native events on for the next blasts. True when they are on in the coming step already; false: wait
+    /// a step before the blast, or its call goes unseen.</summary>
+    internal bool Arm()
+    {
+        if (!Observe()) return true;  // no answers to see: nothing to wait for
+        lock (Waiting)
+        {
+            _keepUntil = DateTime.UtcNow + KeepArmed;
+            Volatile.Write(ref _wantedSession, session());
+        }
+        return Volatile.Read(ref _armedSession) == session();
+    }
+
+    internal Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout)
+    {
+        if (!Observe()) return Task.FromResult<TerrainAnswer?>(null);
+        var w = new Waiter(DateTime.UtcNow + timeout);
+        lock (Waiting)
+        {
+            Waiting[(session(), impact.Value)] = w;
+            Volatile.Write(ref _wantedSession, session());
+        }
+        return w.Done.Task;
+    }
+
+    /// <summary>Dispatch: a terraforming call of <paramref name="self"/> answered.</summary>
+    internal void Deliver(EntityId self, byte error, byte value)
+    {
+        Waiter? w;
+        lock (Waiting)
+        {
+            if (!Waiting.Remove((session(), self.Value), out w)) return;
+        }
+        w.Done.TrySetResult(new TerrainAnswer(error, value));
+    }
+
+    private bool Observe()
+    {
+        var current = session();
+        if (current < 0) return false;
+        if (_observedSession == current) return _observed;
+        _observed = observe();
+        _observedSession = current;
+        return _observed;
+    }
+
+    internal void Tick()
+    {
         List<Waiter> late = [];
         lock (Waiting)
         {
-            ticks = _ticks;
-            _ticks = [];
             var now = DateTime.UtcNow;
             foreach (var (k, w) in Waiting.ToArray())
-                if (k.Session != Lifecycle.ServerSession || w.Until <= now)
+                if (k.Session != session() || w.Until <= now)
                 {
                     Waiting.Remove(k);
                     late.Add(w);
                 }
         }
-        foreach (var t in ticks) t.TrySetResult();
         foreach (var w in late) w.Done.TrySetResult(null);
     }
 }
