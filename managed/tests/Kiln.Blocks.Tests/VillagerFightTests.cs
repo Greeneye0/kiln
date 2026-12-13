@@ -845,11 +845,13 @@ public sealed class VillagerFightTests
 
         var r = f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 2, Leash: 4), new VillagerFightOptions(), mod);
         Assert.True(r.Ok, r.Reason);
+        Assert.Contains("worker skipped", g.Calls);
         Assert.True(g.Calls.IndexOf("worker skipped") < g.Calls.IndexOf("brain on"));
+        Assert.Contains($"post {post} 2 4", g.Calls);
         Assert.True(g.Calls.IndexOf($"post {post} 2 4") < g.Calls.IndexOf($"return to post {post}"));
         Assert.Equal(1, Walks());  // the game's walk home starts with the order
 
-        // looked at again after the wait, not every pump
+        // Check his position every pump, retry the walk only after the wait.
         g.Now += VillagerFights.PumpMs;
         f.Pump();
         Assert.Equal(1, Walks());
@@ -888,7 +890,9 @@ public sealed class VillagerFightTests
 
         // a new post: the walk there starts with the order
         var other = Home with { Z = Home.Z + 40 };
+        g.Calls.Clear();
         Assert.True(f.Order(V(Gunther), new VillagerFightOrder.Hold(other, Radius: 15, Leash: 30), mod).Ok);
+        Assert.Contains("stop orders", g.Calls);
         Assert.True(g.Calls.LastIndexOf("stop orders") < g.Calls.IndexOf($"return to post {other}"));
     }
 
