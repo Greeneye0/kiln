@@ -24,7 +24,7 @@ ModelCase second = ModelCase::Shared;
 bool child = false, missing_pose = false;
 uint32_t template_flags = 0, transforms = 0;
 uint32_t walks = 0, item_reads = 0;
-bool helper = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
+bool helper = false, linked = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_WORLD_LIFETIME_INTERNAL_SERVICE && ledger_on) return &ledger;
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
@@ -78,6 +78,7 @@ int main() {
     world.component = [](KilnEntity id, uint32_t hash, uint32_t* n) -> const void* {
         if (hash == kb::kUsedItem) ++item_reads;
         if (helper && hash == kb::kUsedItem && id == 5001) return nullptr;
+        if (linked && id == 5002) return nullptr;  // the linking helper: no pose, no UsedItem
         static uint32_t item = 1;
         *n = sizeof item;
         return hash == kb::kUsedItem ? &item : nullptr;
@@ -96,16 +97,21 @@ int main() {
         assert(radius == 0 && cap >= 3);
         out[0] = 5001;
         out[1] = 5000;
-        out[2] = 5000;
+        out[2] = linked ? 5002 : 5000;
         *n = count;
         return KILN_OK;
     };
     spawn.entity_info = [](KilnEntity e, KilnEntitySnapshot* s) -> KilnResult {
         ++reads;
         if (e == 5001 && helper) return KILN_ERR_NOT_FOUND;
+        // kiln.spawn fills the record's parent before answering NOT_FOUND for a helper without template and pose
+        if (linked && e == 5002) {
+            s->parent = 5000;
+            return KILN_ERR_NOT_FOUND;
+        }
         if (e == 5001 && faulty) return KILN_ERR_UNAVAILABLE;
         if (cycle) s->parent = e;
-        if (child && e == 5001) s->parent = 5000;
+        if (child && e == 5001) s->parent = linked ? 5002 : 5000;
         s->template_guid.b[0] = e == 5001 && (second != ModelCase::Shared || child) ? 3 : 2;
         s->has_template = 1;
         return KILN_OK;
@@ -191,6 +197,13 @@ int main() {
            hit.model_max[2] == 38 && hit.model_min[2] == 5);
     q.min = q.max = {28, 27, 38};
     assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.prop.entity == 5000);
+    // A posed part below a helper record without template or pose still belongs to the prop: its box is measured.
+    linked = true;
+    assert(kb::prop_geometry(5000, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && hit.parts == 3 &&
+           hit.model_max[1] == 27 && hit.model_max[2] == 38 && hit.model_min[2] == 5);
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.prop.entity == 5000 &&
+           hit.parts == 3);
+    linked = false;
     q.min = {};
     q.max = {10, 10, 10};
     child = false;

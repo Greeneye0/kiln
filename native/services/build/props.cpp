@@ -481,6 +481,7 @@ struct Row {
     KilnEntitySnapshot snap{};
     uint32_t incarnation = 0;
     bool readable = true;
+    bool link = false;  // a helper record without template or pose: no box of its own, but it joins its parts to its prop
 
     // Unenrolled entities still support a synchronous snapshot. A busy ledger cannot verify one.
     void capture(const KilnWorldLifetimeInternalApi* life, KilnEntity e) {
@@ -545,10 +546,14 @@ KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const Row* known = nullpt
                 // i_entity_info also returns NOT_FOUND for helpers with neither a template nor a pose.
                 // An unplaced helper cannot have its own box. Its descendants still need a complete chain.
                 uint32_t size = 0;
-                if (info != KILN_ERR_NOT_FOUND || g_world->component(e, kCurrentTransform, &size) ||
-                    g_world->component(e, kUsedItem, &size))
-                    out->unreadable = out->incomplete = true;
-                continue;
+                const bool helper = info == KILN_ERR_NOT_FOUND && !g_world->component(e, kCurrentTransform, &size) &&
+                                    !g_world->component(e, kUsedItem, &size);
+                if (!helper) out->unreadable = out->incomplete = true;
+                // kiln.spawn still names the helper record's parent. Keep it as a box-less link so posed parts below
+                // it are measured with their prop. A helper without a parent leaves its parts unaccounted for.
+                if (!helper || !r.snap.parent) continue;
+                r.snap.has_template = 0;
+                r.link = true;
             }
         }
         out->rows.emplace(e, r);
@@ -623,6 +628,10 @@ void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::
 kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const Row& row,
                     const RootPose* root) {
     kpb::Part p{};
+    if (row.link) {
+        p.model = kpb::PartModel::None;  // no template and no pose: nothing of its own is drawn
+        return p;
+    }
     if (row.snap.has_template) {
         std::array<uint8_t, 16> key{};
         std::memcpy(key.data(), row.snap.template_guid.b, key.size());
