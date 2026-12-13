@@ -133,7 +133,6 @@ thread_local Mark t_mark;
 namespace cs = kc::speed::creature;
 cs::CreatureTable g_ctable;                // the authority's rows (tick thread writes, hooks read)
 cs::Records g_crec_auth, g_crec_pres;      // per-run records: the server world's, the client world's
-cs::RemoteInstances g_cremote;             // a client's playable instances (the relay's, or a host's own kept a while)
 cs::CreatureBindings g_cbindings;
 cs::CCounters g_ccounters;
 cs::CLayout g_clayout;                     // set at on_ready, before any hook
@@ -149,7 +148,7 @@ bool g_clayered = false;                   // a Kiln arsenal may have changed un
 bool g_cworld = false, g_cserver_pre = false, g_cclient_pre = false;  // registrations, immutable after boot
 bool g_cdeps_checked = false;              // live creature service layouts, after every DLL has run on_ready
 
-bool creatures_on() { return g_ctable.any() || g_cremote.any(); }
+bool creatures_on() { return g_ctable.any(); }
 
 // kiln.world's ledger, for the clock: 1 this body, 0 another body or none, -1 no answer now
 int ledger_alive(uint32_t entity, uint32_t incarnation) {
@@ -167,7 +166,6 @@ cs::CEnv cenv_now() {
     const auto parts = g_cparts.load(std::memory_order_relaxed) & g_cwraps.load(std::memory_order_acquire);
     e.table = (parts & KILN_CREATURE_SPEED_AUTHORITY) ? &g_ctable : nullptr;
     e.authority = &g_crec_auth, e.presentation = &g_crec_pres;
-    e.remote = (parts & KILN_CREATURE_SPEED_PRESENTATION) ? &g_cremote : nullptr;
     e.alive = &ledger_alive;
     e.L = g_clayout;
     e.presentation_on = (parts & KILN_CREATURE_SPEED_PRESENTATION) != 0;
@@ -236,7 +234,7 @@ void hk_seq(const gf::combat::seqAdvance::tap_seqClock::Event& ev) {
     r.rbx = reinterpret_cast<uintptr_t>(ev.rowAccessor);
     r.rsi = reinterpret_cast<uintptr_t>(ev.actionSequenceServer);
     r.rdi = reinterpret_cast<uintptr_t>(ev.actionSequenceClient);
-    // without creature rows or relayed instances seq_clock_all is seq_clock; a player always goes to seq_clock
+    // without creature rows seq_clock_all is seq_clock; a player always goes to seq_clock
     if (!players || !g_sampler_on || !g_rates.melee_fast())
         return cs::seq_clock_all(r, g_layout, env_now(), g_counters, cenv_now(), g_ccounters);
     const Env env = env_now();
@@ -943,11 +941,7 @@ void creatures_refresh_locked(bool force) {
     std::string why;
     creature_inputs(g_crows, &next, &why, !layered && !was_layered);
     if (!force && same_inputs(next, g_cinputs)) return;
-    // Last host override cleared. Its client may run before the relay sends its revocation.
-    if (next.empty() && g_ctable.any()) {
-        g_cremote.replace(nullptr, 0);
-        g_crec_auth.clear();
-    }
+    if (next.empty() && g_ctable.any()) g_crec_auth.clear();
     g_ctable.replace(next.data(), static_cast<uint32_t>(next.size()));
     // A clear and re-add between two Pres must not resurrect an old instance.
     if (!next.empty()) {
@@ -984,8 +978,6 @@ void refuse_creature_wrap(WrapSpec& w) {
         g_crows.clear();
         g_cinputs.clear();
         g_ctable.replace(nullptr, 0);
-    } else {
-        g_cremote.replace(nullptr, 0);
     }
     g_cdetail = std::string("kiln.world refused or disabled the wrap of ") + w.program;
 }
@@ -1065,7 +1057,7 @@ void creatures_server_pre(uint64_t) {
 }
 
 // STOPPING can run on the destroying thread, where the managed tick setter is unavailable.
-// The server's own boundary is also the fence for the host copy. A remote join can arrive before client STARTED.
+// The server's own boundary is also the fence for the host copy.
 void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
     if (!event) return;
     std::lock_guard lock(g_cmu);
@@ -1077,11 +1069,9 @@ void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
         g_crec_auth.clear();
         g_cdeps_checked = false;
         g_clayered = false;
-        g_cremote.replace(nullptr, 0);
     } else if (event->kind == KILN_WORLD_CLIENT && event->event == KILN_WORLD_STOPPING) {
         g_cwraps.fetch_and(~KILN_CREATURE_SPEED_PRESENTATION);
         g_crec_pres.clear();
-        g_cremote.replace(nullptr, 0);
     }
 }
 
@@ -1105,7 +1095,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
     // the client world's creature records: freed when no step touched them through 64 Pres, all at once when nothing is
     // playable here any more
-    if (g_cremote.any() || g_ctable.any()) {
+    if (g_ctable.any()) {
         creature_wraps(KILN_WORLD_CLIENT);
         g_crec_pres.sweep(64, [](uint32_t) { return false; });
     }
@@ -1266,22 +1256,10 @@ KilnResult KILN_CALL t_creature_instances(KilnCreatureInstance* out, uint32_t ca
 }
 
 KilnResult KILN_CALL t_set_remote_creature_instances(const KilnCreatureInstance* rows, uint32_t count) {
-    // A nonempty publication can install hooks. Only a world thread can do that.
-    // Disconnect and teardown may discard the table on the destroying thread.
-    if (in_program_now() || (count && !(g_api->on_tick_thread && g_api->on_tick_thread()) &&
-        !(g_api->size >= offsetof(KilnApi, on_world_thread) + sizeof(void*) && g_api->on_world_thread &&
-          g_api->on_world_thread(KILN_WORLD_CLIENT)))) return KILN_ERR_WRONG_THREAD;
+    // Keep the v1 slot, but no delayed copy can attest to a live authority record.
+    if (in_program_now()) return KILN_ERR_WRONG_THREAD;
     if ((count && !rows) || count > KILN_CREATURE_SPEED_INSTANCES_MAX) return KILN_ERR_INVALID_ARGUMENT;
-    if (count && (!(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION) ||
-                  (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
-                  !creature_wraps(KILN_WORLD_CLIENT)))
-        return KILN_ERR_UNAVAILABLE;
-    std::vector<cs::Instance> list(count);
-    for (uint32_t i = 0; i < count; ++i) list[i] = cs::Instance{rows[i].entity, rows[i].sequence, rows[i].trigger_time, rows[i].rate, rows[i].local_incarnation};
-    std::lock_guard lock(g_cmu);  // host presentation and client disconnect can publish on different threads
-    if (count && !(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION)) return KILN_ERR_UNAVAILABLE;
-    g_cremote.replace(list.data(), count);
-    return KILN_OK;
+    return count ? KILN_ERR_UNAVAILABLE : KILN_OK;
 }
 
 KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
@@ -1291,7 +1269,6 @@ KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
     if (g_api->server_world() && g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK) parts |= KILN_CREATURE_SPEED_LEDGER;
     out->parts = parts;
     out->instances = g_crec_auth.instances(nullptr, 0, [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
-    out->remote = g_cremote.size();
     out->authority_scaled = g_ccounters.authority.load();
     out->presentation_scaled = g_ccounters.presentation.load();
     out->kept = g_ccounters.kept.load();

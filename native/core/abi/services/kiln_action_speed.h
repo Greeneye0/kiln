@@ -191,10 +191,8 @@ typedef struct KilnActionSpeedStatus {
  * Other sequences retain the game's timing. During a matched attack the delta affects the whole actor graph,
  * including blended motion. Classification is cached with the instance (sequence id, trigger time) and renewed on any
  * transition or table change.
- * A game client's client world scales a creature's sequence only when its replicated runtime id (sequence id and trigger
- * time) is an instance the authority scaled: on a host the authority's own records or the instances set here, on a
- * joined client the instances set after matching the replica create tick in Kiln.Combat's kiln:speed relay. Local serials
- * of two machines are never compared. Players never read this table and their rates (set_rates) never reach creatures.
+ * A host can play a matching live instance from its own authority record once. A joined client
+ * keeps game timing. Players never read this table and their rates never reach creatures.
  * Prediction (a guest's own player) never scales a creature.
  */
 #define KILN_CREATURE_SPEED_ROWS_MAX 1024u      /* set_creature_rates' row limit */
@@ -227,7 +225,7 @@ typedef struct KilnCreatureInstance {
     uint32_t sequence;    /* ActionSequence sequenceRuntimeId.sequenceId (FNV-1a-32 of the sequence resource's GUID) */
     int64_t trigger_time; /* ActionSequence sequenceRuntimeId.triggerTime (keen::Time, ns) */
     float rate;
-    uint32_t local_incarnation; /* host playback only, zero on joined clients and in creature_instances output. Never sent. */
+    uint32_t local_incarnation; /* reserved, always zero in creature_instances output */
 } KilnCreatureInstance;
 
 typedef struct KilnCreatureSpeedStatus {
@@ -236,7 +234,7 @@ typedef struct KilnCreatureSpeedStatus {
     uint32_t rows;      /* creatures with a rate in the authority's table */
     uint32_t attacks;   /* of them, rows whose arsenal attacks are known */
     uint32_t instances; /* attack instances the authority plays at a rate now */
-    uint32_t remote;    /* instances set with set_remote_creature_instances, kept here */
+    uint32_t remote;    /* reserved, always zero */
     uint32_t dropped;   /* rows or arsenals the last table left out (its bounds) */
     uint32_t reserved;
     uint64_t authority_scaled;    /* authority sequence steps scaled */
@@ -326,10 +324,8 @@ typedef struct KilnActionSpeedApi {
     /* The attack instances the authority plays at a rate now: *count = how many; up to `capacity` copied, in entity
      * order. Any thread. */
     KilnResult(KILN_CALL* creature_instances)(KilnCreatureInstance* out, uint32_t capacity, uint32_t* count);
-    /* A game client: replaces the instances its client world may play at a rate (the server's, relayed; a host's own,
-     * kept a while after they end). count <= KILN_CREATURE_SPEED_INSTANCES_MAX; rows with entity 0, sequence 0 or a rate
-     * that is 1, not finite or not > 0 are left out. A nonempty list needs KILN_CREATURE_SPEED_PRESENTATION and
-     * a world thread. An empty list can clear the view during teardown. Both require being outside game programs. */
+    /* Reserved v1 slot. An empty teardown succeeds outside programs. A nonempty list returns
+     * KILN_ERR_UNAVAILABLE because delayed instances cannot prove a matching live attack. */
     KilnResult(KILN_CALL* set_remote_creature_instances)(const KilnCreatureInstance* rows, uint32_t count);
     KilnResult(KILN_CALL* creature_status)(KilnCreatureSpeedStatus* out);
 } KilnActionSpeedApi;

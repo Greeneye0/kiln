@@ -67,12 +67,6 @@ static void ledger_set(uint32_t entity, uint32_t incarnation) {
     for (int i = 0; i < 8; ++i)
         if (kEntities[i] == entity) g_ledger[i].store(incarnation);
 }
-static int never_alive(uint32_t, uint32_t) {
-    std::printf("FAIL: presentation asked the local ledger\n");
-    ++g_fail;
-    return 0;
-}
-
 // ---- the world fixture: the players' state as speed_test.cpp sets it up, and the creature state ----
 struct World {
     RateTable rates;
@@ -84,7 +78,6 @@ struct World {
     Layout L;
     cs::CreatureTable table;
     cs::Records authority, presentation;
-    cs::RemoteInstances remote;
     cs::CreatureBindings creature_bindings;
     cs::CCounters cc;
     cs::CLayout CL;
@@ -117,7 +110,7 @@ struct World {
     cs::CEnv cenv(bool presentation_on = true) {
         cs::CEnv e;
         e.bindings = &creature_bindings;
-        e.table = &table, e.authority = &authority, e.presentation = &presentation, e.remote = &remote;
+        e.table = &table, e.authority = &authority, e.presentation = &presentation;
         e.alive = &fake_alive;
         e.L = CL;
         e.presentation_on = presentation_on;
@@ -405,7 +398,7 @@ static void transitions() {
 
 // ---- players next to creatures: identical bytes, records and counters ----
 static void players_identical() {
-    // the same player steps through seq_clock alone and through seq_clock_all with creature rows and relayed instances
+    // the same player steps through seq_clock alone and through seq_clock_all with creature rows
     auto a_p = std::make_unique<World>(), b_p = std::make_unique<World>();
     World &a = *a_p, &b = *b_p;
     ledger_set(5000, 7);
@@ -414,8 +407,6 @@ static void players_identical() {
     KilnActionRate p[1] = {{4, {1.5f, 1.0f, 1.0f}}};
     CHECK(a.rates.set(d, p, 1, &any) && b.rates.set(d, p, 1, &any));
     b.rows({row(5000, 7, 0.5f, {1}), row(3, 1, 9.0f, {1})});  // a player id in the table is never read (managed refuses it)
-    cs::Instance in{4, seq_of(1), 5, 7.0f};
-    b.remote.replace(&in, 1);
     const auto calls = g_entity_calls.load();
     std::mt19937 rng(7);
     for (int i = 0; i < 2000; ++i) {
@@ -498,47 +489,14 @@ static void players_identical() {
     CHECK(e.cc.kept == 0);  // unrelated reactions do not appear in the rated-body count
 }
 
-// ---- presentation: exact instances only; never the local ledger ----
+// ---- presentation: the host reads only live authority records ----
 static void presentation() {
-    // a joined client: the relayed instances
+    // A joined client has no rated server table. A repeated attack key is insufficient.
     auto w_p = std::make_unique<World>();
     World& w = *w_p;
-    cs::CEnv ce = w.cenv();
-    ce.table = nullptr, ce.alive = &never_alive;
-    cs::CreatureTable empty;
-    ce.table = &empty;
-    const cs::Instance list[] = {{5000, seq_of(1), 50, 2.0f}, {5000, seq_of(2), 60, 3.0f}, {0x80000005u, seq_of(3), 70, 0.5f}};
-    CHECK(w.remote.replace(list, 3) == 3);
-    auto step = [&](uint32_t e, uint32_t sequence, int64_t trig, uint8_t scope, uint32_t at, uint32_t local = 4) {
-        SeqFrame f(e, sequence, trig);
-        seq_clock_all(f.r, w.L, w.env(scope, kProgSim, at, local), w.counters, ce, w.cc);
-        return f.elapsed;
-    };
-    CHECK(step(5000, seq_of(1), 50, kPresentation, 10) == 66'666'666);
-    CHECK(step(5000, seq_of(2), 60, kPresentation, 11) == 99'999'999);
-    CHECK(step(0x80000005u, seq_of(3), 70, kPresentation, 11) == 16'666'667);
-    CHECK(w.presentation.recent(5000, 11) == 3.0f);
-    for (uint16_t type : {20, 25, 23, 26, 65535, 60000}) {
-        SeqFrame interrupted(5000, seq_of(1), 50, type);
-        seq_clock_all(interrupted.r, w.L, w.env(kPresentation, kProgSim, 11), w.counters, ce, w.cc);
-        CHECK(interrupted.elapsed == 33'333'333 && w.presentation.recent(5000, 11) == 1.0f);
-    }
-    // another trigger time (the next swing, or a new body under the same id): the game's
-    CHECK(step(5000, seq_of(1), 51, kPresentation, 12) == 33'333'333);
-    CHECK(w.presentation.recent(5000, 12) == 1.0f);
-    // another id, the authority's scope on a client (a guest has none), prediction: the game's
-    CHECK(step(5001, seq_of(1), 50, kPresentation, 12) == 33'333'333);
-    CHECK(step(5000, seq_of(1), 50, kPrediction, 12) == 33'333'333);
-    // without the client parts (combat.creature_speed.client off): the game's
-    ce.presentation_on = false;
-    CHECK(step(5000, seq_of(1), 50, kPresentation, 13) == 33'333'333);
-    ce.presentation_on = true;
-    // the relay cleared (disconnect, a new session): the game's
-    w.remote.replace(nullptr, 0);
-    CHECK(step(5000, seq_of(1), 50, kPresentation, 14) == 33'333'333);
-    // bad relayed rows are left out
-    const cs::Instance bad[] = {{0, 1, 1, 2.0f}, {5000, 0, 1, 2.0f}, {5000, 1, 1, NAN}, {5000, 1, 1, -2.0f}, {5000, 1, 1, 1.0f}, {5000, 1, 1, 2.0f}};
-    CHECK(w.remote.replace(bad, 6) == 1);
+    SeqFrame joined(5000, seq_of(1), 80);
+    seq_clock_all(joined.r, w.L, w.env(kPresentation, kProgSim, 10), w.counters, w.cenv(), w.cc);
+    CHECK(joined.elapsed == 33'333'333 && !w.presentation.used());
 
     // a host: the authority's records of this process first (scaled once in each world, never twice)
     auto h_p = std::make_unique<World>();
@@ -550,20 +508,25 @@ static void presentation() {
     seq_clock_all(sa.r, h.L, h.env(kAuthority, kProgSim, 200), h.counters, hc, h.cc);
     seq_clock_all(sp.r, h.L, h.env(kPresentation, kProgSim, 900, 4), h.counters, hc, h.cc);
     CHECK(sa.elapsed == 66'666'666 && sp.elapsed == 66'666'666 && h.cc.authority == 1 && h.cc.presentation == 1);
-    // the client world still plays the previous swing while the authority started the next: the relayed list (the
-    // managed side keeps ended instances a little while) matches it
+    for (uint16_t type : {20, 25, 23, 26, 65535, 60000}) {
+        SeqFrame interrupted(5000, seq_of(1), 80, type);
+        seq_clock_all(interrupted.r, h.L, h.env(kPresentation, kProgSim, 901), h.counters, hc, h.cc);
+        CHECK(interrupted.elapsed == 33'333'333 && h.presentation.recent(5000, 901) == 1.0f);
+    }
+    for (auto scope : {kPrediction, kPresentation}) {
+        SeqFrame off(5000, seq_of(1), 80);
+        seq_clock_all(off.r, h.L, h.env(scope, kProgSim, 902), h.counters, h.cenv(scope == kPrediction), h.cc);
+        CHECK(off.elapsed == 33'333'333);
+    }
+    // The host cannot replay a previous instance or resume an interrupted one.
     SeqFrame sb(5000, seq_of(1), 81);
     seq_clock_all(sb.r, h.L, h.env(kAuthority, kProgSim, 201), h.counters, hc, h.cc);
     SeqFrame late(5000, seq_of(1), 80);
-    seq_clock_all(late.r, h.L, h.env(kPresentation, kProgSim, 901, 4), h.counters, hc, h.cc);
-    CHECK(late.elapsed == 33'333'333);  // not in the list yet
-    const cs::Instance kept[] = {{5000, seq_of(1), 80, 2.0f, 7}};
-    h.remote.replace(kept, 1);
-    SeqFrame late2(5000, seq_of(1), 80);
-    seq_clock_all(late2.r, h.L, h.env(kPresentation, kProgSim, 902, 4), h.counters, hc, h.cc);
-    CHECK(late2.elapsed == 66'666'666);
-    // The remote table still names the previous swing. A new body with its own live
-    // attack must not make this stale copy eligible, even at the same rate.
+    seq_clock_all(late.r, h.L, h.env(kPresentation, kProgSim, 903), h.counters, hc, h.cc);
+    CHECK(late.elapsed == 33'333'333);
+    SeqFrame reaction(5000, seq_of(1), 81, kHitReaction);
+    seq_clock_all(reaction.r, h.L, h.env(kAuthority, kProgSim, 202), h.counters, hc, h.cc);
+    CHECK(cs::viewer_rate(hc, 5000, seq_of(1), 81) == 1.0f);
     ledger_set(5000, 8);
     h.rows({row(5000, 8, 2.0f, {1})});
     SeqFrame replacement(5000, seq_of(1), 82);
@@ -637,16 +600,16 @@ static void graphs() {
     CHECK(eval(other, 0.02f, 3001) == 0.02f * 2.5f && w.counters.graph == 1);
     bind(kAuthority, 6000, other, 60, 3002);
     CHECK(eval(other, 0.02f, 3003) == 0.02f);
-    // presentation: the client world's own records
-    w.rows({});
-    const cs::Instance present{5000, seq_of(1), 10, 3.0f};
-    w.remote.replace(&present, 1);
+    // Presentation reads a live host record. Dropping it also invalidates the queued job.
+    w.rows({row(5000, 7, 3.0f, {1})});
+    SeqFrame live(5000, seq_of(1), 10);
+    seq_clock_all(live.r, w.L, w.env(kAuthority, kProgSim, 70), w.counters, w.cenv(), w.cc);
     SeqFrame visible(5000, seq_of(1), 10);
     seq_clock_all(visible.r, w.L, w.env(kPresentation, kProgSim, 70), w.counters, w.cenv(), w.cc);
     CHECK(visible.elapsed == 99'999'999);
     bind(kPresentation, 5000, inst, 70, 4000);
     CHECK(eval(inst, 0.02f, 4001) == 0.02f * 3.0f);
-    w.remote.replace(nullptr, 0);
+    w.authority.clear();
     w.rows({row(5000, 7, 2.0f, {1})});
     CHECK(eval(inst, 0.02f, 4009) == 0.02f);
     bind(kPresentation, 5000, inst, 71, 4010);
@@ -783,7 +746,7 @@ static void replay() {
     CHECK(attack == 10 * 66'666'666 && hit == 10 * 33'333'333);
 }
 
-// ---- records: capacity, sweep, the relay's list ----
+// ---- records: capacity, sweep, the authority's list ----
 static void records() {
     cs::Records r;
     cs::Records::Cache c;
@@ -823,16 +786,13 @@ static void threads() {
     for (uint32_t e : kEntities) ledger_set(e, 1);
     std::atomic<bool> stop{false};
     std::atomic<uint64_t> bad{0};
-    // writers: the authority table and the relayed list replaced over and over (the tick thread)
+    // writers: the authority table replaced over and over (the tick thread)
     std::thread writer([&] {
         for (int i = 0; i < 2000; ++i) {
             const float rate = i % 2 ? 2.0f : 4.0f;
             std::vector<cs::RowInput> in;
             for (uint32_t e : kEntities) in.push_back(row(e, 1, rate, {1, 2}));
             w.table.replace(in.data(), static_cast<uint32_t>(in.size()));
-            cs::Instance list[8];
-            for (int k = 0; k < 8; ++k) list[k] = cs::Instance{kEntities[k], seq_of(1), 5, rate};
-            w.remote.replace(list, 8);
         }
         stop = true;
     });
@@ -851,7 +811,7 @@ static void threads() {
                     seq_clock_all(p.r, w.L, w.env(kPresentation, kProgSim, at), w.counters, w.cenv(), w.cc);
                     if (p.elapsed != 33'333'333 && p.elapsed != 66'666'666 && p.elapsed != 133'333'332) bad++;
                     const auto graph = static_cast<uintptr_t>(e) << 4;
-                    w.creature_bindings.put(graph, {e, kAuthority, at, 2 * at, at, 0}, 1000);
+                    w.creature_bindings.put(graph, {e, kAuthority, at, 2 * at, at}, 1000);
                     if (const float g = w.authority.recent(e, at); g != 1.0f && g != 2.0f && g != 4.0f) bad++;
                 }
                 ++at;

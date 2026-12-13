@@ -13,15 +13,14 @@
 //    standalone locomotion. The whole graph advances together during an attack, including blended motion.
 //  - the graph binding and evaluation (speed/GraphBind, speed/GraphEval): the creature's graph instance follows the rate
 //    its clock recorded in this step or the previous one (as for players);
-//  - presentation (a game client's client world): a creature's sequence is scaled only when its replicated runtime id
-//    {sequence id, trigger time} equals an attack instance the authority scaled (the in-process authority's records on a
-//    host, the server's relayed instances on a joined client). The managed relay matches the viewer's creation
-//    tick before publishing here. A reused id can repeat a runtime key. Local serials never travel.
+//  - presentation on a host: only the live instance of the same process's authority.
+//    A joined client has no authority table. A previous frame's replica CREATE
+//    cannot identify the body that produced it, so it never drives either clock.
 // The classification is cached per creature with the instance it was made for (sequence id, trigger time, the table's
 // generation, the incarnation) and made again on any transition.
 //
 // Threads: the tables are written on a world's thread outside its programs (the authority table and its sweep in the
-// server world's Pre, the remote instances and the presentation sweep in the client world's Pre); the hooks read them on
+// server world's Pre, the presentation sweep in the client world's Pre); the hooks read them on
 // the game's workers. Every shared word is an atomic; the tables publish through sequence counters, the records through a
 // per-slot sequence counter. Bounded: no allocation, no lock and no wait on a hook path.
 #pragma once
@@ -390,8 +389,7 @@ public:
         return step - at <= 1u ? in.rate : 1.0f;
     }
 
-    // The instance `entity` runs now at a rate other than 1, if any (the authority's records: the relay and a host's
-    // presentation). Any thread.
+    // The instance `entity` runs now at a rate other than 1, if any (the host's presentation). Any thread.
     bool instance(uint32_t entity, Instance* out, const uint32_t* step = nullptr) const {
         uint32_t at = 0;
         Instance in;
@@ -401,7 +399,7 @@ public:
         return true;
     }
 
-    // Every scaled instance (the relay; the writers' world is outside its programs). Returns how many there are; up to
+    // Every scaled instance (the authority's native status). Returns how many there are; up to
     // cap copied, in entity order.
     template <class Keep>
     uint32_t instances(Instance* out, uint32_t cap, Keep keep) const {
@@ -514,69 +512,6 @@ private:
     Slot slots_[kSlots];
 };
 
-// ---- a joined client: the server's scaled instances (kiln:speed CreatureInstances), replaced whole on its main thread ----
-class RemoteInstances {
-public:
-    static constexpr uint32_t kMax = 4096;
-
-    // Replaces every instance (entity and sequence nonzero, rate valid; rows past kMax dropped). Returns how many went in.
-    uint32_t replace(const Instance* rows, uint32_t count) {
-        uint32_t n = 0;
-        for (uint32_t i = 0; i < count && n < kMax; ++i)
-            if (rows[i].entity && rows[i].sequence && usable_rate(rows[i].rate) && rows[i].rate != 1.0f) scratch_[n++] = rows[i];
-        std::sort(scratch_, scratch_ + n, [](const Instance& a, const Instance& b) {
-            return a.entity != b.entity ? a.entity < b.entity : a.sequence != b.sequence ? a.sequence < b.sequence : a.trigger < b.trigger;
-        });
-        const uint32_t s = seq_.load(std::memory_order_relaxed);
-        seq_.store(s + 1, std::memory_order_relaxed);
-        for (uint32_t i = 0; i < n; ++i) {
-            key_[i].store(static_cast<uint64_t>(scratch_[i].entity) << 32 | scratch_[i].sequence, std::memory_order_release);
-            trig_[i].store(scratch_[i].trigger, std::memory_order_release);
-            rate_[i].store((static_cast<uint64_t>(scratch_[i].incarnation) << 32) | bits(saturate(scratch_[i].rate)),
-                           std::memory_order_release);
-        }
-        n_.store(n, std::memory_order_release);
-        seq_.store(s + 2, std::memory_order_release);
-        return n;
-    }
-
-    // The rate of exactly this instance, 1 when the server named none. Any thread, bounded.
-    float rate(uint32_t entity, uint32_t sequence, int64_t trigger, uint32_t* incarnation = nullptr) const {
-        if (!n_.load(std::memory_order_relaxed)) return 1.0f;
-        const uint64_t k = static_cast<uint64_t>(entity) << 32 | sequence;
-        for (int tries = 0; tries < kReadTries; ++tries) {
-            const uint32_t s1 = seq_.load(std::memory_order_acquire);
-            if (s1 & 1u) continue;
-            const uint32_t n = std::min(n_.load(std::memory_order_acquire), kMax);
-            uint32_t lo = 0, hi = n;
-            while (lo < hi) {  // lower bound of the complete instance key
-                const uint32_t mid = lo + (hi - lo) / 2;
-                const uint64_t id = key_[mid].load(std::memory_order_acquire);
-                if (id < k || (id == k && trig_[mid].load(std::memory_order_acquire) < trigger)) lo = mid + 1;
-                else hi = mid;
-            }
-            uint64_t r = kOneBits;
-            if (lo < n && key_[lo].load(std::memory_order_acquire) == k && trig_[lo].load(std::memory_order_acquire) == trigger)
-                r = rate_[lo].load(std::memory_order_acquire);
-            if (seq_.load(std::memory_order_relaxed) != s1) continue;
-            if (incarnation) *incarnation = static_cast<uint32_t>(r >> 32);
-            return from_bits(static_cast<uint32_t>(r));
-        }
-        return 1.0f;
-    }
-
-    bool any() const { return n_.load(std::memory_order_relaxed) != 0; }
-    uint32_t size() const { return n_.load(std::memory_order_relaxed); }
-    uint32_t generation() const { return seq_.load(std::memory_order_acquire) >> 1; }
-
-private:
-    std::atomic<uint32_t> seq_{0}, n_{0};
-    std::atomic<uint64_t> key_[kMax] = {};
-    std::atomic<int64_t> trig_[kMax] = {};
-    std::atomic<uint64_t> rate_[kMax] = {};  // local host incarnation (zero for joined playback) and rate
-    Instance scratch_[kMax];
-};
-
 // ---- the hooks' creature parts ----
 // What the creature path reads of an ActionSequence (kiln.types by name at on_ready; the reviewed builds' values as
 // defaults). -1: not readable on this build (the creature path stays off).
@@ -617,7 +552,7 @@ struct CCounters {
 class CreatureBindings {
 public:
     struct Record {
-        uint32_t actor = 0, scope = 0, step = 0, version = 0, table = 0, remote = 0;
+        uint32_t actor = 0, scope = 0, step = 0, version = 0, table = 0;
     };
 
     void put(uintptr_t instance, Record record, uint32_t now) {
@@ -653,7 +588,7 @@ public:
             if ((v & 1u) || now - s.stamp.load(std::memory_order_acquire) > Bindings::kMaxAgeMs) return {};
             Record r{s.actor.load(std::memory_order_acquire), s.scope.load(std::memory_order_acquire),
                      s.step.load(std::memory_order_acquire), s.version.load(std::memory_order_acquire),
-                     s.table.load(std::memory_order_acquire), s.remote.load(std::memory_order_acquire)};
+                     s.table.load(std::memory_order_acquire)};
             return s.ver.load(std::memory_order_relaxed) == v ? r : Record{};
         }
         return {};
@@ -663,7 +598,7 @@ private:
     static constexpr uint32_t kSlots = 8192, kProbe = 64;
     struct Slot {
         std::atomic<uintptr_t> key{0};
-        std::atomic<uint32_t> ver{0}, stamp{0}, actor{0}, scope{0}, step{0}, version{0}, table{0}, remote{0};
+        std::atomic<uint32_t> ver{0}, stamp{0}, actor{0}, scope{0}, step{0}, version{0}, table{0};
     };
     static uint32_t hash(uintptr_t p) { return static_cast<uint32_t>((p >> 4) * 0x9E3779B97F4A7C15ull >> 40); }
     static void store(Slot& s, uint32_t v, uintptr_t key, Record r, uint32_t stamp) {
@@ -674,7 +609,6 @@ private:
         s.step.store(r.step, std::memory_order_release);
         s.version.store(r.version, std::memory_order_release);
         s.table.store(r.table, std::memory_order_release);
-        s.remote.store(r.remote, std::memory_order_release);
         s.stamp.store(stamp, std::memory_order_release);
         s.ver.store(v + 2, std::memory_order_release);
     }
@@ -688,12 +622,11 @@ struct CEnv {
     const CreatureTable* table = nullptr;
     Records* authority = nullptr;             // the authority's records (server world)
     Records* presentation = nullptr;          // the client world's records
-    const RemoteInstances* remote = nullptr;  // the instances the authority scaled, as the managed relay keeps them
     // kiln.world's ledger: 1 the body is exactly this incarnation, 0 another body or none, -1 no answer now
     int (*alive)(uint32_t entity, uint32_t incarnation) = nullptr;
     CLayout L{};
     bool presentation_on = false;             // the client sites and the client world's wraps are there
-    bool active() const { return (table && table->any()) || (remote && remote->any()); }
+    bool active() const { return table && table->any(); }
 };
 
 // The step's elapsed time of a creature at the authority (sites 01/02 in a SERVER run). `seq` = the ActionSequence,
@@ -749,7 +682,7 @@ inline float authority_clock(uint32_t entity, const uint8_t* seq, int64_t* elaps
     return rate;
 }
 
-// An id can retire after the sequence ran, before a bind, the host viewer or a relay poll.
+// An id can retire after the sequence ran, before a bind, the host viewer or a status read.
 inline bool current(const CEnv& env, const Instance& in) {
     Hit hit;
     return env.table && env.table->find(in.entity, in.sequence, &hit) && hit.attack && hit.incarnation == in.incarnation &&
@@ -757,25 +690,15 @@ inline bool current(const CEnv& env, const Instance& in) {
 }
 
 inline float viewer_rate(const CEnv& env, uint32_t entity, uint32_t sequence, int64_t trigger) {
-    const bool host = env.table && env.table->any();
     Instance in;
-    if (host && env.authority && env.authority->instance(entity, &in) && in.sequence == sequence && in.trigger == trigger)
-        return current(env, in) ? in.rate : 1.0f;
-    // The host can still be watching a previous swing. Validate that swing's own
-    // body, attack and rate independently of any newer attack of the same id.
-    uint32_t body = 0;
-    const auto rate = env.remote ? env.remote->rate(entity, sequence, trigger, &body) : 1.0f;
-    if (!body) return host ? 1.0f : rate;
-    return host && current(env, Instance{entity, sequence, trigger, rate, body}) ? rate : 1.0f;
+    return env.authority && env.authority->instance(entity, &in) && in.sequence == sequence && in.trigger == trigger &&
+           current(env, in) ? in.rate : 1.0f;
 }
 
-// The same in the client world (site 01 in a CLIENT run): only an instance the authority scaled, matched exactly by
-// {entity, sequence id, trigger time} (a host's own authority records first, then the relayed list).
+// The host uses its authority record directly. Neither a packet nor an ended swing is a source of rates.
 inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* elapsed, uint32_t step, const CEnv& env, CCounters& c) {
     if (!env.presentation_on || !env.presentation || !seq || !elapsed || !env.L.ok()) return 1.0f;
-    const bool host = env.authority && env.table && env.table->any();
-    const bool remote = env.remote && env.remote->any();
-    if (!host && !remote) return 1.0f;
+    if (!env.active() || !env.authority) return 1.0f;
     uint32_t sequence = 0;
     int64_t trigger = 0;
     std::memcpy(&sequence, seq + env.L.seq_id, 4);
@@ -808,7 +731,7 @@ inline float graph_rate(uint8_t scope, uint32_t actor, uint32_t step, const CEnv
 }
 
 // ---- the three hook bodies with creatures (action_speed.cpp's hk_seq, hk_bind, hk_eval call these) ----
-// While no creature has a rate and no relayed instance is kept, each is exactly speed_core.h's player body. A player is
+// While no creature has a rate, each is exactly speed_core.h's player body. A player is
 // always handed to that body unchanged (its bytes, records and counters are the players' alone).
 
 // Sites 01/02.
@@ -847,7 +770,6 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
     const auto* records = scope == kAuthority ? ce.authority : scope == kPresentation && ce.presentation_on ? ce.presentation : nullptr;
     if (!player && actor && records) {
         record.table = ce.table ? ce.table->generation() : 0;
-        record.remote = scope == kPresentation && ce.remote ? ce.remote->generation() : 0;
         Instance in;
         if (records->instance(actor, &in, &env.mark.step)) {
             record.actor = actor, record.scope = scope, record.step = env.mark.step, record.version = in.version;
@@ -864,8 +786,7 @@ inline void graph_eval_all(KilnRegisters& r, const Env& env, Counters& c, const 
     const bool player = rate != 1.0f;
     if (!player) {
         const auto b = ce.bindings->get(r.rcx, env.now_ms);
-        if (!b.actor || b.table != (ce.table ? ce.table->generation() : 0) ||
-            (b.scope == kPresentation && b.remote != (ce.remote ? ce.remote->generation() : 0))) return;
+        if (!b.actor || b.table != ce.table->generation()) return;
         rate = graph_rate(static_cast<uint8_t>(b.scope), b.actor, b.step, ce, &b.version);
     }
     if (rate == 1.0f) return;
