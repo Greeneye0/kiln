@@ -28,6 +28,7 @@ public sealed partial class CreatureBlocksMod
             throw new CommandException("stand near a clear patch of ground in the world");
         if (_stoneling is not { } creature || !creature.AttachmentPoints.TryGetValue("badge", out var point))
             throw new CommandException("the cooked stoneling graph has no badge point");
+        var serverSlot = ResolveServerSlot(point);
         var twig = Items.Lookup("Material_T1_Twigs") ?? throw new CommandException("the Twigs pickup is unavailable");
         var caller = EntityRef.Of(c.Source.Player);
         if (!caller.HasSerial) throw new CommandException("your player identity is unavailable");
@@ -64,7 +65,7 @@ public sealed partial class CreatureBlocksMod
 
             var transform = World.Transform(bearer) ?? throw new CommandException("the bearer has no transform");
             var offset = point.OffsetMetres(transform.Scale.X); // the stoneling declares one uniform body scale
-            var relation = new AttachmentRelation(parent, child, AttachmentTarget.Point((byte)point.Slot),
+            var relation = new AttachmentRelation(parent, child, AttachmentTarget.Point(serverSlot),
                 new AttachmentOffset(offset, Quaternion.Identity), InheritScale: false);
 
             // The slot initializes once animation starts. Try again only while the point is warming up.
@@ -96,6 +97,24 @@ public sealed partial class CreatureBlocksMod
             // Avoid sending a delayed error reply after stop/unload or caller disconnect.
         }
         finally { RemoveBadge(run); }
+    }
+
+    // Kiln keeps stable slot IDs. AttachmentTarget.Point uses the running server's numbering.
+    private static byte ResolveServerSlot(BodyAttachmentPoint point)
+    {
+        if (GameTypes.Find("keen::AttachmentSlot") is not { Kind: GameTypeKind.Enum, Size: 1 } slots ||
+            slots.EnumValues.Count != slots.FieldCount)
+            throw new CommandException("the server attachment slot table is unavailable or incomplete");
+        var slotName = point.Slot.ToString();
+        byte? resolved = null;
+        foreach (var (name, value) in slots.EnumValues)
+        {
+            if (name != slotName) continue;
+            if (resolved.HasValue || value is < 0 or >= 36)
+                throw new CommandException($"the server attachment slot {slotName} is ambiguous or out of range");
+            resolved = (byte)value;
+        }
+        return resolved ?? throw new CommandException($"the server has no attachment slot named {slotName}");
     }
 
     public override void OnUnload() => StopBadge();
