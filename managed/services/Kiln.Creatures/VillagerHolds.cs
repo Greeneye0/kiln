@@ -577,7 +577,7 @@ internal sealed class VillagerHolds
         var now = Clock();
         foreach (var (e, h) in _held.ToList())
         {
-            if (h.Spot is not { } s) continue;
+            if (!_held.TryGetValue(e, out var live) || !ReferenceEquals(h, live) || h.Spot is not { } s) continue;
             if (Walking(e))
             {
                 if (now >= s.UntilMs)

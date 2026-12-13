@@ -135,4 +135,30 @@ public sealed class VillagerWalkFakeTests
         Assert.True(walk.Completion.IsCompleted);
         Assert.Equal(VillagerWalkState.Interrupted, walk.State);
     }
+
+    [Fact]
+    public void Alarm_completion_can_replace_a_second_watch_before_its_turn_in_the_same_step()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var a = kiln.VillagerCombat.AddVillager(Home);
+        var b = kiln.VillagerCombat.AddVillager(Home);
+        var watch = new VillagerFightOrder.Watch(Home, 20);
+        Assert.True(kiln.Run(() => VillagerCombat.Fight(a, watch)).Ok);
+        Assert.True(kiln.Run(() => VillagerCombat.Fight(b, watch)).Ok);
+        using var first = kiln.Run(() => a.WalkTo(Target));
+        VillagerWalk? next = null;
+        first.Completion.ContinueWith(_ =>
+        {
+            VillagerCombat.Stand(b);
+            VillagerCombat.Fight(b, new VillagerFightOrder.Hold(Home));
+            next = b.WalkTo(Target);
+        }, TaskContinuationOptions.ExecuteSynchronously);
+        kiln.VillagerCombat.AddHostile(Target);
+        kiln.Step(40);
+        Assert.Equal(VillagerWalkState.Interrupted, first.State);
+        Assert.NotNull(next);
+        Assert.Equal(VillagerWalkState.Walking, next.State);
+        Assert.IsType<VillagerFightOrder.Hold>(kiln.Run(() => VillagerCombat.Get(b))!.Order);
+    }
 }

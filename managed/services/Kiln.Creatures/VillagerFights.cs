@@ -630,7 +630,8 @@ internal sealed class VillagerFights
         _hostiles = null;
         foreach (var f in _all.Values.ToList())
         {
-            if (!_all.ContainsKey(f.V.Entity)) continue;  // ended by another's step
+            // Another villager's alarm or walk completion can remove and replace this entry.
+            if (!_all.TryGetValue(f.V.Entity, out var current) || !ReferenceEquals(current, f)) continue;
             try { Step(f, now); }
             catch (Exception ex) { _game.Warn($"villager {f.V.Entity}: {ex.Message}"); }
         }
