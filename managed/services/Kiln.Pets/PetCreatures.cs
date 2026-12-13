@@ -12,13 +12,13 @@ namespace Kiln;
 /// <param name="Variant">A creature block's kiln.creatures variant (a body spawns through it); null for a game creature.</param>
 /// <param name="LevelMax">The creature's highest level; 0 when unknown.</param>
 /// <param name="DisplayName">Its name for owners when the definition gives none: a name for players, never a debug name as
-/// it stands (a game creature's <c>CreatureTemplate.DisplayName</c>, a creature block's name or one made from its block
-/// name: docs/kiln/modding/display-names.md).</param>
+/// it stands. A creature block follows its handle's display name.</param>
 /// <param name="Problem">Why no body may be made of it (null: it may): a villager, a boss.</param>
 /// <param name="Kind">What it is: an enemy (fights through the game's enemy AI), wildlife or a farm animal (walks, never
 /// fights: no combat AI), as kiln.creatures' catalog says. A creature block is an enemy body.</param>
 /// <param name="NameSource">Where <paramref name="DisplayName"/> comes from (a game creature: Kiln's creature catalog, else
-/// derived from its template name; a creature block: its mod's <c>Name</c>, else derived from its block name).</param>
+/// derived from its template name. A creature block uses its mod's <c>Name</c>, then its game body's catalog name,
+/// then its block key in words).</param>
 internal sealed record PetCreatureInfo(string Id, Guid Template, string? Variant, int LevelMax, string DisplayName, string? Problem = null,
     CreatureKind Kind = CreatureKind.Enemy, DisplayNameSource NameSource = DisplayNameSource.Derived)
 {
@@ -62,7 +62,7 @@ internal static class PetCreatures
 
     /// <summary>Kiln.Blocks: a creature block a pet may name, by its Kiln id <c>&lt;mod&gt;:&lt;block&gt;</c>.
     /// <paramref name="displayName"/> is its name for players, from <paramref name="source"/> (the block's own <c>Name</c>:
-    /// <see cref="DisplayNameSource.Mod"/>; one made from its block name: <see cref="DisplayNameSource.Derived"/>).</summary>
+    /// <see cref="DisplayNameSource.Mod"/>, a game body's name from the catalog, or the block key in words).</summary>
     internal static void RegisterBlock(string id, string variant, Guid template, string templateName, int levelMax, string displayName,
         DisplayNameSource source = DisplayNameSource.Mod)
     {

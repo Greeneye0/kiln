@@ -2,7 +2,7 @@
 // A pet's name for players (PetSnapshot.DisplayName, PetViewEntry.DisplayName; docs/kiln/modding/display-names.md): a pet
 // is a mod's thing, so its own name is the one its definition gives (PetDefinition.Name, a PetBlock's Name: Mod); without
 // one it is its body's name, the creature's DisplayName (a game creature: Kiln's creature catalog, else made from the
-// template name; a creature block: its Name, else made from its block name); with no definition or creature known here, a
+// template name; a creature block: its Name, then its game body's catalog name, then its key in words). Otherwise use a
 // name made from the definition id's name part ("my-mod:hound" is "Hound"). Never null, empty or an id as it stands.
 namespace Kiln;
 

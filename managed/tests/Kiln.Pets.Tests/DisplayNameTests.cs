@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // A pet's name for players (owner 11-29: every type that names a game thing has DisplayName, never null or empty, with its
 // DisplayNameSource; docs/kiln/modding/display-names.md): its definition's Name (Mod), else its body's name (the
-// creature's: Kiln's creature catalog, else made from its template name; a creature block's Name, else made from its
-// block name), else one made from the definition id; never the definition id as it stands. PetSnapshot.Label and
+// creature's: Kiln's creature catalog, else made from its template name. A block uses its Name, then its game body's
+// catalog name, then its key in words), else one made from the definition id. PetSnapshot.Label and
 // PetViewEntry.Label carry the same name; the view's wire carries the source (flags bits 5-6) and a client of a view from an
 // older server still never shows the id.
 using Kiln;

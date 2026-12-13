@@ -113,7 +113,8 @@ public sealed record PetSnapshot
     /// <summary>The name players see for the pet, never null or empty (docs/kiln/modding/display-names.md): its definition's
     /// <see cref="PetDefinition.Name"/> (<see cref="DisplayNameSource.Mod"/>), else its creature's name (a game creature's
     /// <c>CreatureTemplate.DisplayName</c>: Kiln's creature catalog, else made from the template name; a creature block's
-    /// <c>Name</c>, else made from its block name), else one made from the definition id (<c>my-mod:hound</c> is "Hound").
+    /// <c>Name</c>, then its game body's catalog name, then its block key in words), else one made from the definition
+    /// id (<c>my-mod:hound</c> is "Hound").
     /// <see cref="DisplayNameSource"/> says which. It is <see cref="Label"/> when that has a name (an empty label, or one that
     /// is the definition id itself, gives the name made from <see cref="Definition"/>). Since 0.2.0-dev.32.</summary>
     /// <remarks>Any thread. The name is the server's (a pet's names are its mod's and Kiln's catalog's: no game text).</remarks>
