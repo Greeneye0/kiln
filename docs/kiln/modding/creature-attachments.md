@@ -12,12 +12,15 @@ This example uses a rigid model step named `travel-pack` in `assets/cook.json` a
 
 ```csharp
 using Kiln;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
 public sealed class WolfGear : Mod
 {
     private CreatureVisualHandle pack = null!;
+    // One request per live wolf body. Null until its rig and the template are ready.
+    private readonly Dictionary<EntityRef, CreatureVisualAttachment?> wolves = new();
 
     public override void OnLoad()
     {
@@ -30,28 +33,41 @@ public sealed class WolfGear : Mod
             Scale = 0.85f
         });
 
-        Events.On<PetSummonedEvent>(e =>
-        {
-            var pet = e.Change.After;
-            if (pet.Definition == "hound-mod:hound" && !pet.Body.IsNone)
-                PutOnWolf(pet.Body);
-        });
+        // A summon and a revive each bring a new body.
+        Events.On<PetSummonedEvent>(e => Track(e.Change.After));
+        Events.On<PetRevivedEvent>(e => Track(e.Change.After));
+        Context.Tick.Pre += (in TickInfo tick) => Dress();
     }
 
-    private CreatureVisualAttachment? PutOnWolf(EntityRef wolf)
+    private void Track(PetSnapshot pet)
     {
-        if (!CreatureVisuals.Available || !CreatureVisuals.Points(wolf).Contains("Chest"))
-            return null;
-        return pack.Attach(wolf);
+        if (pet.Definition == "hound-mod:hound" && !pet.Body.IsNone)
+            wolves.TryAdd(pet.Body, null);
+    }
+
+    private void Dress()
+    {
+        foreach (var (wolf, worn) in wolves.ToArray())
+        {
+            if (worn != null)
+            {
+                // Ended: the body died, despawned or was retired. A new body is tracked again.
+                if (worn.Status == AttachmentStatus.Ended) wolves.Remove(wolf);
+            }
+            else if (!wolf.IsAlive)
+                wolves.Remove(wolf);
+            else if (CreatureVisuals.Available && CreatureVisuals.Points(wolf).Contains("Chest"))
+                wolves[wolf] = pack.Attach(wolf);
+        }
     }
 }
 ```
 
-For a wild wolf, pass its live `EntityRef` directly to the same helper. Keep the returned attachment if you want to change it. Each successful call requests a separate child. An empty point list or a null attachment can mean the new body or the template is still loading. Retry on a later server tick while the same body is live. Avoid repeated requests once you have a handle.
+For a wild wolf, add its live `EntityRef` to the same map. A new body's rig and the template can take a few server ticks to load, so an empty point list or a null attachment means "try again later". `Dress` retries on each server tick while the body is live and keeps one handle per body. Each successful `Attach` requests a separate child, so never call it again while that body's handle is `Pending` or `Active`.
 
 ## Choose a point and fit the model
 
-* [Stock creature points](creature-points.md) lists the named slots and joint mappings for eight common rigs. Names are case-sensitive. `CreatureVisuals.Points(wolf)` lists only the mapped points initialized on this body. A wolf's `Chest` and `Pelvis` move with different joints.
+* [Stock creature points](creature-points.md) lists the named slots and joint mappings for eight common rigs. Names are case-sensitive. `CreatureVisuals.Points(wolf)` lists only the mapped points initialized on this body. A wolf's `Chest` and `Pelvis` move with different joints. For a pack or saddle on a wolf, start from `Chest` or `Pelvis` and fit it with `Offset`. The game maps the wolf's `KneeL` to the same joint as `KneeR`, and `FootRL` and `FootRR` to the same joints as `FootL` and `FootR`.
 * For an [authored creature](controlled-creatures.md), pass its `CreatureHandle.AttachmentPoints` as the second argument to `Points` and set `BodyPoints` on the block to that same map. Set `Point` to your authored name and `BodyScale` to the body's uniform scale. Kiln requires the matching cooked graph and scales the authored point offset once.
 * `Offset` adds metres in the animated joint's local axes. `Rotation` is a unit quaternion relative to that joint. The defaults are zero offset and identity rotation. `Scale` is a positive, uniform model scale that defaults to 1.
 
