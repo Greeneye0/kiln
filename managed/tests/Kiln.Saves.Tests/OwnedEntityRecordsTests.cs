@@ -237,6 +237,28 @@ public sealed class OwnedEntityRecordsTests : IDisposable
         Assert.Equal("10", InstanceHarness.Store.FindBundle("world/unit")?.Keys["seq"].Json);
     }
 
+    [Theory]
+    [InlineData(10ul)]
+    [InlineData(0ul)]
+    public void A_delayed_write_from_a_previous_visit_cannot_replace_the_reopened_world(ulong oldSeq)
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 9, 0, a);
+        Dispatch(SavesNative.EvSaving, 10, 1, a);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 15, 0, b);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 19, 0, a);
+        Dispatch(SavesNative.EvWritten, 20, 1, a, saveSeq: oldSeq, unix: 1001);
+        InstanceHarness.Written();
+        Assert.False(File.Exists(WorldStore.CommittedPath(InstanceHarness.Store.Root!, 1, 1001)));
+        Assert.Equal(0u, InstanceHarness.Store.Generation);
+    }
+
     [Fact]
     public void Receipt_requires_the_matching_game_save_and_world()
     {

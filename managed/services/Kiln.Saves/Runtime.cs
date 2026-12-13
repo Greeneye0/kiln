@@ -143,7 +143,7 @@ internal static unsafe class SavesRuntime
     }
 
     private static bool _shutdownAnnounced, _closingHosted;
-    private static ulong _savingSeq, _snapshotSeq;
+    private static ulong _savingSeq, _snapshotSeq, _hostLoadSeq;
 
     /// <summary>The game's load was reported while the world's mod data could not be read yet (a deferred load): its
     /// WorldLoadedEvent goes when the data is read (the pump), so a mod never takes "no data" for the world's data.</summary>
@@ -185,7 +185,7 @@ internal static unsafe class SavesRuntime
             // The native queue coalesces backup and save callers. It drops the request at
             // world stop, even if no failure event reaches this pump before the close.
             CompleteRequests(default, false, "the hosted world closed before the save completed", closing: true);
-            _savingSeq = _snapshotSeq = 0;
+            _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
             _savingRevision = 0;
             DetachHostedWorld();
         }
@@ -238,7 +238,7 @@ internal static unsafe class SavesRuntime
         NewWorldSession = false;
         _labHosted = false;
         _worldFile = null;
-        _savingSeq = _snapshotSeq = 0;
+        _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
         _savingRevision = 0;
         _loadedEventDeferred = null;
         lock (Gate)
@@ -491,6 +491,9 @@ internal static unsafe class SavesRuntime
             }
             case SavesNative.EvWritten:
             {
+                // Reopening the same GUID cannot make a previous visit's write current.
+                // drop_world can clear the native request sequence before the callback.
+                if (_hostLoadSeq != 0 && ev.SaveSeq <= _hostLoadSeq) break;
                 if (_savingSeq != 0 && ev.SaveSeq != 0 &&
                     (ev.SaveSeq < _savingSeq || (ev.SaveSeq == _savingSeq && _savingRevision != 0 && ev.Revision != _savingRevision))) break;
                 _worldFile = null;
@@ -530,6 +533,8 @@ internal static unsafe class SavesRuntime
             case SavesNative.EvLoaded:
             {
                 _worldFile = null;
+                const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
+                _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;
                 _loadedEventSeen = true;
                 var newWorld = (ev.Flags & SavesNative.FlagNewWorld) != 0;
                 NewWorldSession = newWorld;
