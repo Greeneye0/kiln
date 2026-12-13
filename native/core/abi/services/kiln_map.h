@@ -451,7 +451,7 @@ typedef struct KilnMapCanvasInfo {
 /* KilnMapPanInfo.state */
 enum {
     KILN_MAP_PAN_OFF = 0u,     /* pan limits cannot act on this client: reason says why */
-    KILN_MAP_PAN_IDLE = 1u,    /* no limit set (or the hook waits for kiln.map's install) */
+    KILN_MAP_PAN_IDLE = 1u,    /* no limit set */
     KILN_MAP_PAN_ACTIVE = 2u,  /* limits set: bounds is their intersection, kept from the next map frame on */
 };
 
@@ -610,8 +610,9 @@ typedef struct KilnMapApi {
     /* A pan limit owned by `owner`: from the next frame of the world map on, the map keeps what it shows inside
      * `bounds` (with every other live limit: their intersection; centred where the view is wider), in this client world
      * (none loaded: the next one entered). OK: *out. INVALID_ARGUMENT: owner 0, bounds or out NULL, bounds not finite or
-     * empty. BUFFER_TOO_SMALL: the bounds do not meet the intersection of the limits already set (nothing changes; each
-     * limit stays as it was; a past world's limits are gone first and never refuse). UNAVAILABLE: a server or
+     * empty, or an edge beyond +/-1e7 metres. BUFFER_TOO_SMALL: the bounds have no positive-area intersection with
+     * the current limits. All current limits stay as they were. A past world's limits cannot refuse a new one.
+     * UNAVAILABLE: a server or
      * map.pan_bounds off. REVOKED: the owner is retiring. Any thread. */
     KilnResult(KILN_CALL* pan_limit)(KilnOwner owner, const KilnMapWorldBounds* bounds, KilnHandle* out);
     /* Ends a limit: the map moves freely again from the next frame unless other limits remain. NOT_FOUND: unknown, or

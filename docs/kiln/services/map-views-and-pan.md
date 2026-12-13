@@ -76,20 +76,29 @@ kiln.map links the end of the play HUD path (`ui/PlayHudClose`), after the HUD w
 scope closes. The two full-screen paths bypass this link. A hidden HUD suppresses even `ALL_SCREENS`, which opts
 into the ordinary inventory, map and menu screens. For each live, visible canvas, in that frame only, during a drawing pass on an eligible HUD screen, Kiln takes the following steps.
 
-1. it opens a UI scope of Kiln's own (one stable node per canvas and client session);
-2. saves that node's rectangle and sets the whole world map's rectangle for the canvas's scale and offset;
-3. checks the parent clip and scissor, pushes the rectangle and checks that both stacks grew by one;
-4. calls the game's map draw with a view block of Kiln's (the scale, the world's size, the game's fit) under a
-   structured-exception guard, with kiln.map's own map-draw links told to ignore the call (no recursion into the map
-   view, layers or control);
-5. checks that the terrain draw reached `ui/MapFogLayer`, the sub-layer pop immediately after the terrain quad.
-   A normal return before this point leaves the canvas waiting. The observation is local to this call and draw list.
-   Submission cannot guarantee that every tile has streamed or reached the screen.
-6. pops only a complete pair on the same draw list, checks both depths and the rectangle restore, then closes the scope.
+1. Open a UI scope with a stable node for each canvas and client session.
+2. Save the node's rectangle and set the whole world map's rectangle for the canvas's scale and offset.
+3. Check the parent clip and scissor, then push the canvas rectangle. Both stacks must grow by one. The new
+   scissor index must refer to the appended rectangle, and the intersection must have positive area.
+4. Call the game's map draw under a structured-exception guard with the scale, world size and fit in a temporary
+   view. Kiln's map view, layers and control hooks ignore this call.
+5. Check the last recorded command at `ui/MapFogLayer`, immediately after the terrain quad. It must belong to
+   the terrain layer on this draw list and use this canvas's scissor, terrain shader and a valid material binding.
+   The quad can return normally without recording a command. The canvas then waits.
+6. Restore the caller's texture, shader, flags and material binding while preserving submitted geometry and draw
+   order. If a fault leaves a sub-layer pushed, Kiln checks the context, list, stack depth and saved layer before
+   attempting to pop it.
+7. Pop only a complete clip and scissor pair on the same draw list, check the depths, restore the rectangle and
+   close the scope.
    If the game faults midway through a stack operation, Kiln disables the feature. It cannot unwind an incomplete
    game operation safely.
 
-The game's map must be ready (its frame context, play data, world size, active window, terrain and fog bindings all present). The canvas waits without a client
+A recorded command cannot guarantee that every tile has streamed or reached the screen. The game visits its tile
+grid for each canvas before culling. Clipping a whole world into a small panel still incurs that traversal. Kiln
+samples the world size, level-of-detail data and materials once per HUD pass. It checks the client session again
+before each draw. Actual whole-world frame cost remains unmeasured.
+
+The game's map needs its frame context, play data, world size, active window, terrain and fog bindings. The canvas waits without a client
 world or on an ineligible screen. A layout pass can open and close a scope without issuing a map draw. A fault in
 any of the game's calls turns map canvases off for the process (until the game restarts): the row `map.canvas` goes
 off, kiln.log says where, every canvas answers OFF with the reason. Kiln holds no game pointer between frames.
@@ -118,11 +127,12 @@ fake game UI. The real adapter passes when it behaves as the double:
 | `shape = CIRCLE` | drawn as its rectangle (Kiln clips to rectangles only; EMF paints the corners itself) |
 | other command kinds | EMF's own overlay; Kiln is not involved |
 | an EMF mod unloaded | its Kiln canvases destroyed; the plugin's owner retiring ends every canvas it made |
-| invalid id or rectangle, more than 32 distinct ids per mod or a refused producer update | false, keep the last accepted snapshot |
+| invalid id or rectangle, more than 32 distinct ids per mod, missing handle or refused producer change | return false and keep the last accepted snapshot. A destroy that reports an already missing handle is complete |
 | command replacement | copy up to 2048 commands, skipping bad numbers. The last usable MAP wins. Preserve overlay order and copy UTF-8 text and image references for the full snapshot lifetime |
 | client world exit | destroy all producer handles and drop all EMF snapshots before the next world |
 
-The fixture exercises a test table and point-inclusion examples. The shipping plugin still returns unsupported for
+The fixture exercises a test table, copied command values and point-inclusion examples. It copies image ids.
+The adapter must retain the actual image resources until the snapshot is retired. The shipping plugin still returns unsupported for
 both canvas calls. Its overlay must mask FOG and MARKERS to the inscribed circle on a circular panel, including
 geometry crossing the edge. MAP and ordinary shapes can paint the corners. A rectangular scissor alone cannot do this.
 
@@ -170,7 +180,7 @@ goes off, kiln.log says why).
 | `MapCanvasView(World, Clip, DisplayName)` + `Visible`, `AllScreens` | value | `UnitsPerMetre`, `VisibleWorld`, `ToUi(x, z)`: the producer's projection |
 | `MapCanvas.Update(view)`, `Dispose()` | any | `Ready`, `Reason`, `View`, `DisplayName`, `UiCanvasSize`, `IsDisposed`. A rejected update throws and leaves `View` unchanged |
 | `Map.CanvasesAvailable`, `CanvasesUnavailableReason` | any | `map.canvas` and kiln.map v5 here |
-| `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` for conflicting bounds or registration failure on an available service. An unavailable service returns an inert limit and explains why in `PanLimitsUnavailableReason` |
+| `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` for conflicting bounds or registration failure on an available service. An unavailable service returns an inert limit. Kiln logs the reason at registration and exposes current availability through `PanLimitsUnavailableReason` |
 | `Map.PanBounds` | any | the intersection in force, or null |
 | `Map.PanLimitsAvailable`, `PanLimitsUnavailableReason` | any | `map.pan_bounds` and kiln.map v5 here |
 
@@ -193,9 +203,6 @@ tracking is unavailable, both features stay off.
 Rows and citations: `sigdb/capabilities/map.json`.
 
 ## Evidence and qualification
-
-Both features require client world lifecycle tracking. If Kiln cannot observe world destruction, it cannot
-distinguish a reused world address or tell whether a host still has a client world. Both APIs report unavailable.
 
 Both features are qualified **static** on client 27234833 only (`level: static`, one exe): every pattern resolves once,
 each constant is read from the exe, and `native/core/tests/map_canvas_pan_sigdb_test.py` proves the sites from the exe
