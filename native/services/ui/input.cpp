@@ -1750,9 +1750,8 @@ std::atomic<bool> g_xinput_hooked{false};
 kiln::ui::PadSlots g_pad_moved;
 bool g_pad_connected[4] = {};
 uint32_t g_probed_pads = 0;  // under g_pad_mu, including when overlay drawing and the poll hook are off
-// the controller the player moved last, XInput's (a poll that changed to something other than idle) or a wired
-// DualSense's (dualsense.cpp, since 0.2.0-dev.33); -1 none yet
-std::atomic<int> g_moved_last{-1};
+// Each backend follows its own device through slot changes. Remember which one moved last.
+std::atomic<bool> g_moved_wired{false};
 std::atomic<int> g_poll_dll{-1};
 kui::device::FedPad g_pad_fed;      // render thread: the pad ImGui was given last, and the snapshot's (input_device.h)
 kui::device::NavStick g_nav_stick;  // render thread: the left stick as the D-pad for ImGui (input_device.h)
@@ -1821,8 +1820,10 @@ uint32_t input_rumble_active_pad() {
     }
     // (never under g_pad_mu: dualsense.cpp reads the XInput mask under its own lock)
     const auto wired = [](int c) { return dualsense_slot(static_cast<uint32_t>(c)) == KILN_UI_PAD_SLOT_READY; };
-    const int last = g_moved_last.load(std::memory_order_relaxed);
-    if (last >= 0 && ((xinput & (1u << last)) || wired(last))) return static_cast<uint32_t>(last);
+    if (g_moved_wired.load(std::memory_order_relaxed)) {
+        const int last = dualsense_active_slot();
+        if (last >= 0 && !(xinput & (1u << last))) return static_cast<uint32_t>(last);
+    }
     if (a >= 0 && (xinput & (1u << a))) return static_cast<uint32_t>(a);
     for (uint32_t c = 0; c < 4; ++c)
         if (xinput & (1u << c)) return c;
@@ -1868,7 +1869,7 @@ uint32_t input_xinput_connected_mask() {
 }
 
 void input_pad_moved(uint32_t controller) {
-    if (controller < 4) g_moved_last.store(static_cast<int>(controller), std::memory_order_relaxed);
+    if (controller < 4) g_moved_wired.store(true, std::memory_order_relaxed);
 }
 
 int input_xinput_poll_dll() { return g_poll_dll.load(std::memory_order_relaxed); }
@@ -2067,7 +2068,7 @@ DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* ca
     bool was_connected = true;
     {
         std::lock_guard<std::mutex> lk(g_pad_mu);
-        if (g_pad_moved.update(user, polled)) g_moved_last.store(static_cast<int>(user), std::memory_order_relaxed);
+        if (g_pad_moved.update(user, polled)) g_moved_wired.store(false, std::memory_order_relaxed);
         was_connected = g_pad_connected[user];
         g_pad_connected[user] = true;
     }

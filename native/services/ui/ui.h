@@ -364,6 +364,7 @@ bool dualsense_running();
 void dualsense_devices_changed();  // input.cpp WM_DEVICECHANGE: look at the devices now
 bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* result);  // rumble.cpp: true when routed there
 uint32_t dualsense_slot(uint32_t controller);  // KILN_UI_PAD_SLOT_* (ABSENT while not running)
+int dualsense_active_slot();  // the current slot of the last wired controller moved, or -1
 bool dualsense_served();  // a wired DualSense has an open port at any controller
 uint64_t dualsense_samples(uint32_t controller);
 void dualsense_focus(bool foreground);

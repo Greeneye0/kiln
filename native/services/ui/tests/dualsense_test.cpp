@@ -537,10 +537,12 @@ int main() {
         CHECK(n == 1 && (out[0].flags & kTouchReset) && out[0].click_up && !out[0].active);
         // XInput arrives at slot 0: the DualSense moves to slot 1, its running motors stopped first
         changed.clear();
+        CHECK(m.active_slot() == 0);
         const size_t w0 = t.ports[ds1]->writes.size();
         m.rescan(0b0001, false, 2000);
         CHECK(m.status(0) == Slot::Occupied && m.status(1) == Slot::Ready && t.opened.size() == 1);  // the same port
         CHECK(t.ports[ds1]->writes.size() == w0 + 1 && is_zero_report(t.ports[ds1]->writes.back()));
+        CHECK(m.active_slot() == 1);  // the same controller, not the new XInput occupant
         CHECK(changed == (std::vector<int>{0, 1, 2, 3}));
         CHECK(!m.rumble(0, 1.f, 1.f, &res) && m.rumble(1, 1.f, 0.f, &res) && res == 0);
         // A DualSense Edge takes a diagnostic slot.
@@ -554,6 +556,7 @@ int main() {
         m.rescan(0b0001, false, 2200);
         CHECK(t.ports[ds1]->stopped && t.ports[ds1]->writes.size() == w1 + 1 && is_zero_report(t.ports[ds1]->writes.back()));
         CHECK(t.opened.size() == 2 && t.opened[1] == ds2 && m.status(2) == Slot::Ready);
+        CHECK(m.active_slot() == -1);
         m.shutdown();
     }
     {

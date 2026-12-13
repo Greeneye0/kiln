@@ -503,6 +503,7 @@ public:
             for (size_t i = 4; i < 6; ++i)
                 if (controls[i] < 30) controls[i] = 0;
             if (std::exchange(p->controls, controls) == controls || quiet_) return;
+            if (in.moved) moved_token_ = token;
         }
         if (in.moved && on_moved) on_moved(c);
     }
@@ -583,6 +584,14 @@ public:
         for (const auto& p : ports_)
             if (p.slot == c && !p.failed) return Slot::Ready;
         return Slot::Disconnected;  // enumerated, but still opening or in retry backoff
+    }
+    // A slot may have changed occupants since the last report. Follow the open device,
+    // never a new controller which happened to be assigned its old number.
+    int active_slot() const {
+        std::lock_guard lk(mu_);
+        for (const auto& p : ports_)
+            if (p.token == moved_token_ && !p.failed) return p.slot;
+        return -1;
     }
     bool steam(int c) const {
         std::lock_guard lk(mu_);
@@ -682,7 +691,7 @@ private:
     Feed feed_;
     std::vector<PortRec> ports_;
     std::vector<std::shared_ptr<Port>> zero_;  // ports whose motors go to 0 before they close (flush_zero)
-    uint64_t token_ = 0;
+    uint64_t token_ = 0, moved_token_ = 0;
     bool stopped_ = false;  // final, including an in-flight scan
     bool quiet_ = false;  // the game window is not in front: no touch samples
     uint64_t reports_[kSlots] = {};
