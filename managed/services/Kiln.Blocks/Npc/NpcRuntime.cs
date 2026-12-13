@@ -317,6 +317,9 @@ public sealed class NpcHandle : BlockHandle<NpcBlock>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; }
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; }
+
+    /// <summary>The NPC's name as players read it, in English (<see cref="NpcBlock.Name"/>).</summary>
+    public string DisplayName => Block.Name;
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>

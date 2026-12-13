@@ -52,4 +52,13 @@ public sealed class BodyFramingTests
         var error = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "guide", npc with { Body = reversed }));
         Assert.Equal("body.visualBounds", error.Field);
     }
+
+    [Fact]
+    public void Npc_handle_names_the_npc_as_players_read_it()
+    {
+        var mod = new ModBlocks("npc-display-name-test", 1) { ManifestClients = "mod" };
+        var npc = new NpcBlock { Name = "Tobin the Wanderer", Body = new BodyBlock { Like = "fisher" }, Roster = new RosterBlock() };
+        var (handle, _, _) = Compiler.Lower(mod, "tobin", npc);
+        Assert.Equal("Tobin the Wanderer", Assert.IsType<NpcHandle>(handle).DisplayName);
+    }
 }
