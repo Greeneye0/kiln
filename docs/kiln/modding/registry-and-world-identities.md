@@ -39,8 +39,10 @@ public sealed class TkGameTextMod : Mod
   comparison check shared text values on join. Personal translations stay on that client. A dedicated
   server displays no text and a vanilla player keeps the game's translation.
 - **Availability.** Check `registry.items.game_texts` for client presentation. It requires a verified build,
-  working text hooks and the client world lifecycle. Stock perks and buffs currently return `service-older` for
-  `registry.perks.game_texts` and `registry.buffs.game_texts`. The registry report names each refused edit.
+  working text hooks and the client world lifecycle. Kiln checks the name and description separately. Request
+  both and a failure in either one leaves the item unchanged. A single English or wildcard value also works
+  when the game language selector is unavailable. Stock perks and buffs currently return `service-older` for
+  `registry.perks.game_texts` and `registry.buffs.game_texts`. The registry report names edits refused at startup.
 
 ## Fields no game code reads: `not-applicable`
 

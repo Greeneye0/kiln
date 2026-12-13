@@ -165,6 +165,9 @@ public static class RegistryEntryOperations
     /// language, English and finally <c>*</c>. If none match, it uses the original translation. For the same
     /// slot and language the later mod wins, and the conflict report names both. Registry additions take a
     /// regular text edit. Later entry points return RestartRequired. Since 0.2.0-dev.33.</summary>
+    /// <remarks>Only Kiln clients display stock edits. Each client needs the declaration and a verified
+    /// mapping for every requested slot. If a slot is refused, the item keeps its original texts. A dedicated
+    /// server compares shared edits at join and leaves the game's records unchanged.</remarks>
     /// <example><code>stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" });</code></example>
     /// <param name="entries">The item entries in this Alter or Final pass.</param>
     /// <param name="id">One exact game or registry-added item ID.</param>

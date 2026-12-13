@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The shown texts of registry entries a mod adds (0.2.0-dev.32.37, lane G): a name and a description, in every language or per
+// Displayed texts for registry additions and supported stock entries. The name and description can be supplied per
 // language, as kiln.content's definitions take texts (an item's displayName / description / texts). The IR's "name" and
 // "description" (native ir.h text_set_of): a lone every-language text is written as a plain string, the rest as an object.
 using System.Collections;
@@ -11,7 +11,7 @@ namespace Kiln.Registry;
 /// <summary>A text players see, in every language or per language: <c>new RegistryText("Frost Lance") { ["de"] = "Frostlanze" }</c>.
 /// A language key is <c>"en"</c>, <c>"de"</c>, <c>"pt-BR"</c> (case and <c>_</c> or <c>-</c> do not matter), or <c>"*"</c> for every
 /// language; the game's language picks its own key, then its primary language (<c>"pt"</c>), then <c>"en"</c>, then <c>"*"</c>;
-/// a language none of them gives shows the like entry's own text. A plain string converts to the every-language text. Since
+/// when none match, the original stock text or the base entry's text applies. A plain string converts to the every-language text. Since
 /// 0.2.0-dev.32.37.</summary>
 [Experimental("KILNX031")]
 public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>

@@ -16,19 +16,21 @@ set goes to kiln.content (`newcontent.cpp` "game entries' own texts"):
 - Client Pre or a handoff on that live client world thread verifies the world, session, numeric item ID and object GUID. A worker or menu
   handoff only queues the plan. The client retains the item identity, original 16 bytes and replacement for each slot.
   Clones inherit the original tag. The hosted server can flush or reset its store independently.
-- the Kiln tag is derived from the item's own GUID, the slot and an attempt number (the same on every client and start). A
-  derivation Kiln already answers for something else, that another item holds, or that the game's own table knows (asked on
-  the main thread) is skipped for the next one;
-- the tag's texts go through the loca hook as an added item's do (`set_texts`), and the tag stands in for the record's
-  original tag (`set_text_fallback`), so a text with neither `en` nor `*` shows the game's own in the languages it lacks;
+- Kiln derives candidates from the item GUID, slot and attempt number. The client skips tags held by other items,
+  definitions and prompts, and tags the game already resolves. It waits for a definitive answer before writing
+  either slot. A failed write rolls back the other slot on the same item.
+- `LocaRecord` and `LocaLookup` share a private lookup containing each slot's localized texts and original tag.
+  If neither `en` nor `*` is available, an untranslated language uses that original tag. Withdrawal releases the
+  lookup. A view already returned to the game stays valid for the process lifetime. Reapplying the same texts
+  to the same tag reuses that backing.
 - On replacement or client STOPPING, including a failed join, resolve the item again and restore the original bytes
   only if the identity and replacement still match. Release the lookup after restoration. A failed write retains the
   lookup for retry. A stale stop for an earlier session cannot undo the next host's plan.
 
-**Sides.** Presentation only. On a game client the client world's records take the tag; a hosted server world reads the
-same resident records. A dedicated server keeps the game's records and refuses nothing (it shows no text). Items only:
-perks and buffs have no resident-record text backend in kiln.content, so their rows are unavailable (service-older) and
-their edits are refused by name, per mod, in `registry.json`.
+**Sides.** Only the client world thread writes or restores tags. A hosted server can read the same resident
+records. Switching the active content store to that server leaves client undo records intact. A dedicated server
+checks the build and resolved item identity for the join comparison and leaves the game's tags alone.
+Stock perks and buffs remain unavailable (`service-older`). The registry report names each refused mod.
 
 **Joining.** Each client composes the installed GameStart texts locally. The existing registry boot handshake
 compares version 1 text rows by stable item ID, slot and language for shared mods when both peers send registry
@@ -36,15 +38,16 @@ fingerprints and have the same shared mods and versions. Personal overlays are e
 is a boot mismatch. No game address or localization tag crosses the connection. A peer without the registry
 handshake skips this comparison. Server-only packs do not distribute translations to joining clients.
 
-**Capabilities.** `registry.<registry>.game_texts`, one per registry whose entries take texts (items, perks, buffs), from
-`Env::game_text_support` (`nc_registry_game_text_reason`): items require the verified build and its item identity mapping, client step and stop
-callbacks, reflected 16-byte GUID fields for the name and description, and the loca hook; wrong-side on a dedicated server; the text hook's own reason when it is off.
+**Capabilities.** `registry.items.game_texts` requires a verified, write-qualified item mapping for this build,
+the reflected item identity and at least one usable text slot, client step and stop callbacks, and both text hooks.
+A read-only carry cannot authorize tag writes. The dedicated server reports `wrong-side`. Kiln checks each requested
+slot before accepting an edit, including on a cached plan. Language-specific choices require the game language
+selector. A lone `en` or `*` value works without it.
 
 **Evidence boundary.** Host tests drive the real `newcontent.cpp` code over a fake item map, fake reflection, a fake store
-and the fake loca lookup (`tests/registry_game_text_test.cpp`): shared tags, languages, derivation collisions, a new
-session, a handoff on another thread, no client world, an item the world lacks, refusals. Not shown without a game: the real
-tooltip and inventory UI reading the swapped tag; whether the item search index shows the new name; joining
-players' clients composing the same plan.
+and the two localization callbacks (`tests/registry_game_text_test.cpp`). They cover shared tags, languages,
+collisions, failed joins, repeated sessions, a handoff on another thread and refusal paths. The real tooltip,
+inventory, item search index and display on a joining client still need observation.
 
 ## J1 · `not-applicable` (reason 12)
 
