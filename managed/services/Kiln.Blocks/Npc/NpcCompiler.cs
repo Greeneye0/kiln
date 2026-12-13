@@ -322,7 +322,7 @@ internal static class NpcCompiler
         if (a.Plays == null) throw new BlockError(ctx.Block, Join(path, "plays"), "the state the attack plays: one of the animation's");
         // Even without a readable game catalog, a sequence must name a state by GUID.
         if (a.Plays.Guid(ctx.Mod.Id) is not { } state || state == Guid.Empty)
-            throw new BlockError(ctx.Block, Join(path, "plays"), $"a sequence needs a state GUID and {a.Plays} has none usable");
+            throw new BlockError(ctx.Block, Join(path, "plays"), $"a sequence names a state by GUID, and {a.Plays} has none known: play a state of your own, or a game state by its GUID");
         if (a.OnHit is not { Count: > 0 } && a.Delivery == null) throw new BlockError(ctx.Block, Join(path, "onHit"), "an attack that does nothing: give it onHit or a delivery");
         if (a.OnHit is { Count: > 0 } && a.Delivery != null) throw new BlockError(ctx.Block, Join(path, "delivery"), "a delivery carries its own effects: onHit is for a blow");
         if (a.OnHit != null && a.Delivery != null) ctx.Tolerate(Join(path, "onHit"), "a delivery carries its own effects: onHit is for a blow; this empty one is ignored");
