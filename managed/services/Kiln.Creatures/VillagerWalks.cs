@@ -119,11 +119,13 @@ public sealed class VillagerWalk : IDisposable
     /// <summary>In words, never null or empty: "Walk of villager 1234: walking".</summary>
     public string DisplayName => $"Walk of villager {Villager.Entity.Value}: {State.DisplayName().ToLowerInvariant()}";
 
-    /// <summary>Ends the walk (<see cref="VillagerWalkState.Canceled"/>) unless it ended already; he stops where he is and his
-    /// order goes on. From another thread it ends on the next server step.</summary>
+    /// <summary>Ends the walk (<see cref="VillagerWalkState.Canceled"/>) unless it ended already. Kiln requests a stop where possible and his
+    /// surviving order resumes. From another thread cancellation is observed on the next server step.</summary>
+    [AnyThread]
     public void Cancel() => _owner.Cancel(this);
 
     /// <summary><see cref="Cancel"/>.</summary>
+    [AnyThread]
     public void Dispose() => Cancel();
 
     /// <summary>A one-line description.</summary>
