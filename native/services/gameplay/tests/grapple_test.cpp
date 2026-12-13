@@ -170,8 +170,10 @@ void faults() {
         *out = d.fn(&cand, d.user);
         return true;
     };
-    check(r.decide(candidate(), faulting, &nfaults) == KILN_GRAPPLE_ACCEPT && nfaults == 1,
-          "a faulting decider's call keeps the answer before it");
+    check(r.decide(candidate(), faulting, &nfaults) == KILN_GRAPPLE_ORIGINAL && nfaults == 1,
+          "a fault keeps the game answer for the whole candidate");
+    c.answer = KILN_GRAPPLE_ABORT;
+    check(r.decide(candidate(), call_plain) == KILN_GRAPPLE_ORIGINAL, "a composite fault cancels earlier answers");
     check(r.size() == 2 && r.remove(hbad) == KILN_ERR_NOT_FOUND, "the faulting decider is removed");
 }
 

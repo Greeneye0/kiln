@@ -19,7 +19,7 @@
  *    stamina rules all still run on the original route. Every other anchor kind is never asked about.
  *  - The record is call-local (the decider's thread's stack); the decider must not read the world (it runs inside the
  *    game's program on a worker thread) and must not keep the pointer.
- *  - A decider that faults is removed (logged); that call keeps the answer before it.
+ *  - A decider that faults is removed (logged); the whole candidate keeps the game's answer.
  * Threads: set_decider, clear and status on any thread. A decider runs on the game's worker thread of the program, any
  * number of them at once.
  */
@@ -42,6 +42,8 @@ extern "C" {
 #define KILN_GRAPPLE_ACCEPT 1u   /* the candidate may be pulled (the game's other checks still run) */
 #define KILN_GRAPPLE_REJECT 2u   /* the candidate may not be pulled */
 
+#define KILN_GRAPPLE_ABORT 3u    /* a composite decider caught a fault: stop asking and keep the game's answer */
+
 /* KilnGameplayGrappleStatus.state */
 #define KILN_GRAPPLE_STATE_UNBOUND 0u   /* the sigdb feature does not resolve on this build, or kiln.hooks lacks checked mid installation */
 #define KILN_GRAPPLE_STATE_READY 1u     /* resolved; the link goes in at the first decider */
@@ -59,7 +61,7 @@ typedef struct KilnGrappleCandidate {
     uint8_t reserved0, reserved1;
 } KilnGrappleCandidate;
 
-/* Returns KILN_GRAPPLE_ORIGINAL, _ACCEPT or _REJECT (anything else counts as ORIGINAL). */
+/* Returns KILN_GRAPPLE_ORIGINAL, _ACCEPT, _REJECT or _ABORT (anything else counts as ORIGINAL). */
 typedef uint32_t(KILN_CALL* KilnGrappleDecideFn)(const KilnGrappleCandidate* candidate, void* user);
 
 typedef struct KilnGameplayGrappleStatus {

@@ -241,8 +241,12 @@ public static unsafe class GrappleTargets
     }
 
     /// <summary>The answer for one candidate: the native link's question, on the game's worker thread. Never throws.</summary>
-    internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy)
+    internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy) =>
+        Decide(player, target, original, flyingEnemy, out _);
+
+    internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy, out bool fault)
     {
+        fault = false;
         var subs = Volatile.Read(ref _subs);
         if (subs.Length == 0 || !player.IsPlayer || target.IsNone) return GrappleDecision.Original;  // unknown identity: the game's
         var world = World;
@@ -258,7 +262,11 @@ public static unsafe class GrappleTargets
             if (!Allowed(sub, player, role, local, peers)) continue;
             candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, Grounded: !flyingEnemy,
                 Hostile: null, Wild: null, Tamed: null, DisplayName: "");
-            var answer = Call(sub, candidate);
+            if (Call(sub, candidate) is not { } answer)
+            {
+                fault = true;
+                return GrappleDecision.Original;
+            }
             if (answer is GrappleDecision.Accept or GrappleDecision.Reject) running = answer;
         }
         return running;
@@ -273,7 +281,7 @@ public static unsafe class GrappleTargets
         _ => false,
     };
 
-    private static GrappleDecision Call(Subscription sub, GrappleCandidate candidate)
+    private static GrappleDecision? Call(Subscription sub, GrappleCandidate candidate)
     {
         var state = sub.State;
         Interlocked.Increment(ref state.Inflight);
@@ -294,7 +302,7 @@ public static unsafe class GrappleTargets
                 if (Interlocked.Exchange(ref sub.Warned, 1) == 0)
                     Backend.Current.Log(sub.Mod?.Owner ?? 0, LogLevel.Error,
                         $"gameplay: GrappleTargets \"{sub.Id}\" threw {error.GetType().Name}: {error.Message}; that candidate keeps the game's answer");
-                return GrappleDecision.Original;
+                return null;
             }
             finally { _inside--; }
         }

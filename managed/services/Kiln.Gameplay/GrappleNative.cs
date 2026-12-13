@@ -46,7 +46,7 @@ internal static unsafe class GrappleNative
     public const int StateNoTable = -1, StateUnbound = 0, StateReady = 1, StateInstalled = 2, StateFailed = 3;
 
     /// <summary>KILN_GRAPPLE_ORIGINAL / _ACCEPT / _REJECT.</summary>
-    public const uint Original = 0, Accept = 1, Reject = 2;
+    public const uint Original = 0, Accept = 1, Reject = 2, Abort = 3;
 
     /// <summary>KilnGrappleCandidate (20 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -120,7 +120,9 @@ internal static unsafe class GrappleNative
         try
         {
             if (c == null || c->Size < (uint)sizeof(Candidate) || c->Anchor == 0 || c->FlyingEnemy > 1 || c->Original > 1) return Original;
-            return GrappleTargets.Decide(new EntityId(c->Player), new EntityId(c->Target), c->Original != 0, c->FlyingEnemy != 0) switch
+            var answer = GrappleTargets.Decide(new EntityId(c->Player), new EntityId(c->Target), c->Original != 0, c->FlyingEnemy != 0, out var fault);
+            if (fault) return Abort;
+            return answer switch
             {
                 GrappleDecision.Accept => Accept,
                 GrappleDecision.Reject => Reject,
@@ -129,7 +131,7 @@ internal static unsafe class GrappleNative
         }
         catch (Exception)
         {
-            return Original;  // Decide catches a subscriber's exception itself; this is the last guard before native code
+            return Abort;  // Decide catches a subscriber's exception itself; this is the last guard before native code
         }
     }
 }

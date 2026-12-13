@@ -63,7 +63,7 @@ bool seh_decider(KilnGrappleDecideFn fn, const KilnGrappleCandidate* c, void* us
 bool call_decider(const grapple::Decider& d, const KilnGrappleCandidate& c, uint32_t* out) {
     unsigned long code = 0;
     if (seh_decider(d.fn, &c, d.user, out, &code)) return true;
-    KG_W("kiln.gameplay.grapple: a decider of owner %llu faulted (0x%08lx) and was removed; that call kept the answer before it",
+    KG_W("kiln.gameplay.grapple: a decider of owner %llu faulted (0x%08lx) and was removed; the candidate kept the game answer",
          static_cast<unsigned long long>(d.owner), code);
     return false;
 }

@@ -216,24 +216,24 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     }
 
     [Fact]
-    public void AThrowingSubscriberKeepsTheGamesAnswerForItselfAndIsLoggedOnce()
+    public void AThrowingSubscriberKeepsTheGamesAnswerAndIsLoggedOnce()
     {
         _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
         var a = Mod("a", 31);
         using var x = Sub(Mod("b", 32), "y", _ => throw new InvalidOperationException("boom"));
         using var y = Sub(a, "x", _ => GrappleDecision.Accept);
-        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));  // b's fault (asked first) keeps the game's; a's answer stands
-        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
         Assert.Single(_logs, l => l.Level == LogLevel.Error && l.Text.Contains("boom") && l.Owner == 32);
     }
 
     [Fact]
-    public void AThrowingLastSubscriberDoesNotOverrideTheAnswerBeforeIt()
+    public void AThrowingLastSubscriberVoidsEarlierRejections()
     {
         _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
         using var x = Sub(Mod("a", 33), "x", _ => GrappleDecision.Reject);
         using var y = Sub(Mod("b", 34), "y", _ => throw new InvalidOperationException("late"));
-        Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf, original: true));
     }
 
     [Fact]
@@ -384,6 +384,16 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
         Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
         _world.State = GrappleNative.StateFailed;
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+    }
+
+    [Fact]
+    public void AFailedRuleVoidsTheCandidateEvenWhenAnotherModAccepts()
+    {
+        _world.Role = ClientState.Hosting;
+        _world.LocalPlayer = P1;
+        using var a = Sub(Mod("a", 38), "x", _ => GrappleDecision.Accept);
+        using var b = Sub(Mod("b", 39), "y", _ => throw new InvalidOperationException("offline"));
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
     }
 

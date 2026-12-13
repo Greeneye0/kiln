@@ -119,8 +119,8 @@ public:
     bool any() const { return any_.load(std::memory_order_acquire); }
 
     // Asks every decider in order. `call(decider, candidate, &answer)` runs one under the caller's fault guard and
-    // answers false when it faulted: that decider is removed (after the loop, without a wait) and counts in *faults;
-    // its call keeps the running answer. Returns the folded decision (KILN_GRAPPLE_ORIGINAL when nobody spoke).
+    // answers false on a fault. A fault or an ABORT by a composite decider voids this candidate's override.
+    // The faulting native decider is removed after leaving the reader section.
     template <class Call>
     uint32_t decide(const KilnGrappleCandidate& candidate, Call&& call, uint32_t* faults = nullptr) {
         if (faults) *faults = 0;
@@ -129,21 +129,28 @@ public:
         ++depth_;
         const List* list = live_.load(std::memory_order_seq_cst);
         uint32_t running = KILN_GRAPPLE_ORIGINAL;
-        KilnHandle faulted[KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS] = {};
-        uint32_t nfaulted = 0;
+        KilnHandle faulted = 0;
         for (const Decider& d : list->items) {
             uint32_t answer = KILN_GRAPPLE_ORIGINAL;
             if (!d.active->load(std::memory_order_acquire)) continue;
             if (!call(d, candidate, &answer)) {
-                if (nfaulted < KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS) faulted[nfaulted++] = d.handle;
-                continue;
+                faulted = d.handle;
+                d.active->store(false, std::memory_order_release);
+                running = KILN_GRAPPLE_ORIGINAL;
+                break;
+            }
+            if (answer == KILN_GRAPPLE_ABORT) {
+                running = KILN_GRAPPLE_ORIGINAL;
+                break;
             }
             running = fold(running, answer);
         }
         --depth_;
         inside_.fetch_sub(1, std::memory_order_seq_cst);
-        for (uint32_t i = 0; i < nfaulted; ++i) (void)remove(faulted[i], std::chrono::microseconds(0));
-        if (faults) *faults = nfaulted;
+        if (faulted) {
+            (void)remove(faulted, std::chrono::microseconds(0));
+            if (faults) *faults = 1;
+        }
         return running;
     }
 
