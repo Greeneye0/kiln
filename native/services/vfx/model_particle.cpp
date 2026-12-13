@@ -160,6 +160,8 @@ void load(const KilnApi* api, KilnOwner owner) {
     std::lock_guard lock(g_mutex);
     g_mp_api = api;
     g_carried.clear();
+    g_learned.clear();
+    if (api->side() != KILN_SIDE_CLIENT) return;  // a dedicated server draws no model: its cook has no model_of, so no table to read
     g_header = header_of(api);
     const fs::path file = table_file(api);
     std::string why;

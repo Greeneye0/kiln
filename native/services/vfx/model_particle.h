@@ -8,7 +8,8 @@
 #include "cook/vfxcook.h"
 
 namespace kvx::mp {
-// At boot, before the cook: read <data>/vfx/cache/model-particles.json for this game build and side. Any problem: an empty table
+// At boot, before the cook: a game client reads <data>/vfx/cache/model-particles.json for this game build (a dedicated server, which
+// draws no model, reads nothing). Any problem: an empty table
 // (every model is "not known yet"). Safe to call again (a prepare retry): it reads the file again. Reports the rows
 // vfx.model_particles and vfx.model_particle_motion (on with a usable kiln_model module).
 void load(const KilnApi* api, KilnOwner owner);
