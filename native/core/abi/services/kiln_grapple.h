@@ -17,6 +17,8 @@
  *    then gives the game's predicate a type that answers that: ACCEPT = the type the predicate always accepts, REJECT =
  *    a type it always refuses. Nothing else changes: range, line of sight, the prompt, the pull, swing, input and
  *    stamina rules all still run on the original route. Every other anchor kind is never asked about.
+ *  - This native table handles local callbacks only. Kiln.Gameplay registers one composite decider and checks
+ *    peer readiness before dispatching managed subscriptions. A native decider must supply its own matching.
  *  - The record is call-local (the decider's thread's stack); the decider must not read the world (it runs inside the
  *    game's program on a worker thread) and must not keep the pointer.
  *  - A decider that faults is removed (logged); the whole candidate keeps the game's answer.
@@ -51,7 +53,7 @@ extern "C" {
 
 typedef struct KilnGrappleCandidate {
     uint32_t size;          /* sizeof(KilnGrappleCandidate) */
-    KilnEntity player;      /* the player the game picks a target for (0: not known) */
+    KilnEntity player;      /* the player the game picks a target for (unknown ids skip dispatch) */
     KilnEntity target;      /* the candidate's root actor; the anchor itself when it has none. A server-sent entity has
                              * the server's id in a client world too. */
     KilnEntity anchor;      /* the anchor entity the game found (a client's own anchor entity may be client-local) */

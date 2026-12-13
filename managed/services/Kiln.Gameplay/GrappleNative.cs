@@ -209,5 +209,5 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
 
     public EntityId LocalPlayer => Client.Available && Client.HasLocalPlayer ? Client.LocalPlayer : EntityId.None;
 
-    public GrapplePeers Peers => GrappleTargets.Published;
+    public GrapplePeers Peers => GrappleTargets.Published.ForWorld(Role, Client.ServerWorldSession, Client.ClientWorldSession);
 }

@@ -118,20 +118,27 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     private static GrapplePeers Clients(params (EntityId Player, GrappleReg[] Regs)[] clients)
     {
         var hs = new GrappleHandshake();
-        uint peer = 100;
-        var peers = new List<(uint, uint)>();
+        var peers = new List<NetPeer>();
         foreach (var (player, regs) in clients)
         {
-            Assert.True(hs.FromClient(++peer, new GrappleHello(1, 7, 1, regs)));
-            peers.Add((peer, player.Value));
+            var peer = Peer((uint)peers.Count + 100, player.Value);
+            Assert.True(hs.FromClient(peer, new GrappleHello(1, 7, 1, regs)));
+            peers.Add(peer);
         }
         return hs.Snapshot(peers);
     }
 
+    private static NetPeer Peer(uint id, uint player = 0) => new(id)
+    {
+        State = NetPeerState.Ready, Player = new EntityId(player), Channels = new() { [GrappleNet.ChannelName] = 1 }
+    };
+
     private static GrapplePeers Server(params GrappleReg[] regs)
     {
         var hs = new GrappleHandshake();
-        Assert.True(hs.FromServer(new GrappleHello(1, 9, 1, regs)));
+        var link = Peer(NetNative.PeerServer);
+        hs.Request(link, new GrappleHello(1, 8, 1, []));
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 9, 1, regs, 8, 1)));
         return hs.Snapshot([]);
     }
 
@@ -401,8 +408,10 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     public void DuplicateKeysAndUnknownFactBitsCannotEstablishReadiness()
     {
         var hs = new GrappleHandshake();
-        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, [Reg("a/x"), Reg("a/x", "2")])));
-        Assert.False(hs.FromServer(new GrappleHello(1, 1, 1, [Reg("a/x", supplied: (GrappleFacts)255)])));
+        Assert.False(hs.FromClient(Peer(5), new GrappleHello(1, 1, 1, [Reg("a/x"), Reg("a/x", "2")])));
+        var link = Peer(NetNative.PeerServer);
+        hs.Request(link, new GrappleHello(1, 3, 1, []));
+        Assert.False(hs.FromServer(link, new GrappleHello(1, 1, 1, [Reg("a/x", supplied: (GrappleFacts)255)], 3, 1)));
     }
 
     [Fact]
@@ -426,23 +435,26 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         foreach (var order in new[] { "hello-then-id", "id-then-hello", "both-twice" })
         {
             var hs = new GrappleHandshake();
+            var peer = Peer(5, P1.Value);
             GrapplePeers snap;
             switch (order)
             {
                 case "hello-then-id":
-                    Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));
-                    Assert.Empty(hs.Snapshot([(5u, 0u)]).ByPlayer);          // no player id yet
-                    snap = hs.Snapshot([(5u, P1.Value)]);
+                    Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, regs)));
+                    peer.Player = EntityId.None;
+                    Assert.Empty(hs.Snapshot([peer]).ByPlayer);          // no player id yet
+                    peer.Player = P1;
+                    snap = hs.Snapshot([peer]);
                     break;
                 case "id-then-hello":
-                    Assert.Empty(hs.Snapshot([(5u, P1.Value)]).ByPlayer);
-                    Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));
-                    snap = hs.Snapshot([(5u, P1.Value)]);
+                    Assert.Empty(hs.Snapshot([peer]).ByPlayer);
+                    Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, regs)));
+                    snap = hs.Snapshot([peer]);
                     break;
                 default:
-                    Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));
-                    Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, regs)));  // the same again: stale, kept
-                    snap = hs.Snapshot([(5u, P1.Value)]);
+                    Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, regs)));
+                    Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, regs)));  // the same again: stale, kept
+                    snap = hs.Snapshot([peer]);
                     break;
             }
             Assert.True(snap.ByPlayer.ContainsKey(P1.Value), order);
@@ -454,16 +466,24 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     public void HandshakeAStaleDeclarationIsDroppedAndANewSessionIsTaken()
     {
         var hs = new GrappleHandshake();
-        Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 3, [Reg("a/x", revision: "2")])));
-        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 2, [Reg("a/x", revision: "1")])));  // late, older
-        Assert.Equal("2", hs.Snapshot([(5u, 1u)]).ByPlayer[1][0].Revision);
-        Assert.True(hs.FromClient(5, new GrappleHello(1, 2, 1, [])));  // the client restarted: its own new session
-        Assert.Empty(hs.Snapshot([(5u, 1u)]).ByPlayer[1]);
+        var peer = Peer(5, 1);
+        Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 3, [Reg("a/x", revision: "2")])));
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 2, [Reg("a/x", revision: "1")])));  // late, older
+        Assert.Equal("2", hs.Snapshot([peer]).ByPlayer[1][0].Revision);
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 2, 1, []))); // another session cannot replace a live connection
+        hs.Snapshot([]);
+        Assert.True(hs.FromClient(peer, new GrappleHello(1, 2, 1, [])));  // the client restarted: its own new session
+        Assert.Empty(hs.Snapshot([peer]).ByPlayer[1]);
         // the server side of a client
-        Assert.True(hs.FromServer(new GrappleHello(1, 50, 10, [Reg("a/x")])));
-        Assert.False(hs.FromServer(new GrappleHello(1, 50, 9, [])));
+        var link = Peer(NetNative.PeerServer);
+        hs.Request(link, new GrappleHello(1, 7, 1, []));
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 50, 10, [Reg("a/x")], 7, 1)));
+        Assert.False(hs.FromServer(link, new GrappleHello(1, 50, 9, [], 7, 1)));
         Assert.Single(hs.Snapshot([]).Server!);
-        Assert.True(hs.FromServer(new GrappleHello(1, 51, 1, [])));  // another server (session): taken
+        Assert.False(hs.FromServer(link, new GrappleHello(1, 51, 1, [], 7, 1)));
+        hs.ForgetServer();
+        hs.Request(link, new GrappleHello(1, 7, 1, []));
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 51, 1, [], 7, 1)));  // another server (session): taken
         Assert.Empty(hs.Snapshot([]).Server!);
     }
 
@@ -471,31 +491,82 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     public void HandshakeRefusesMalformedDeclarations()
     {
         var hs = new GrappleHandshake();
-        Assert.False(hs.FromClient(5, null));
-        Assert.False(hs.FromClient(5, new GrappleHello(2, 1, 1, [])));  // another format
-        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, null!)));
-        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, [new GrappleReg("", "1", 0, 0)])));
-        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, [new GrappleReg("a/x", new string('r', 65), 0, 0)])));
-        Assert.False(hs.FromClient(5, new GrappleHello(1, 1, 1, Enumerable.Repeat(Reg("a/x"), 257).ToArray())));
-        Assert.False(hs.FromServer(new GrappleHello(1, 1, 1, [null!])));
-        Assert.Empty(hs.Snapshot([(5u, 1u)]).ByPlayer);
-        Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, Enumerable.Range(0, 257).Select(i => Reg($"a/{i}")).ToArray())));
+        var peer = Peer(5, 1);
+        Assert.False(hs.FromClient(peer, null));
+        Assert.False(hs.FromClient(peer, new GrappleHello(2, 1, 1, [])));  // another format
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, null!)));
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [new GrappleReg("", "1", 0, 0)])));
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [new GrappleReg("a/x", new string('r', 65), 0, 0)])));
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, Enumerable.Repeat(Reg("a/x"), 257).ToArray())));
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [null!])));
+        Assert.Empty(hs.Snapshot([peer]).ByPlayer);
+        Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, Enumerable.Range(0, 257).Select(i => Reg($"a/{i}")).ToArray())));
     }
 
     [Fact]
     public void HandshakeAGoneConnectionLosesItsDeclarationAndAReusedSlotStartsUnmatched()
     {
         var hs = new GrappleHandshake();
-        Assert.True(hs.FromClient(5, new GrappleHello(1, 1, 1, [Reg("a/x")])));
-        Assert.True(hs.Snapshot([(5u, 1u)]).ByPlayer.ContainsKey(1));
+        var peer = Peer(5, 1);
+        Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, [Reg("a/x")])));
+        Assert.True(hs.Snapshot([peer]).ByPlayer.ContainsKey(1));
         // player 1 leaves; another connection gets the same player slot and has not declared yet
-        var after = hs.Snapshot([(6u, 1u)]);
+        var next = Peer(5, 1); // same machine handle, new connection, no intervening empty snapshot
+        var after = hs.Snapshot([next]);
         Assert.False(after.ByPlayer.ContainsKey(1));
         Assert.Equal(1, after.Connected);
         // the old connection does not come back from the dead
-        Assert.False(hs.Snapshot([(6u, 1u), (7u, 2u)]).ByPlayer.ContainsKey(1));
-        Assert.True(hs.FromClient(6, new GrappleHello(1, 3, 1, [Reg("a/x")])));
-        Assert.True(hs.Snapshot([(6u, 1u)]).ByPlayer.ContainsKey(1));
+        Assert.False(hs.Snapshot([next, Peer(7, 2)]).ByPlayer.ContainsKey(1));
+        Assert.True(hs.FromClient(next, new GrappleHello(1, 3, 1, [Reg("a/x")])));
+        Assert.True(hs.Snapshot([next]).ByPlayer.ContainsKey(1));
+    }
+
+    [Fact]
+    public void JoinedPredictionRequiresAnEchoForThisConnectionAndDeclaration()
+    {
+        var host = new GrappleHandshake();
+        var joined = new GrappleHandshake();
+        var link = Peer(NetNative.PeerServer);
+        var peer = Peer(8, P2.Value);
+        var request = new GrappleHello(1, 2, 1, [Reg("a/x")]);
+        var declaration = new GrappleHello(1, 4, 8, [Reg("a/x")]);
+        joined.Request(link, request);
+        Assert.Null(host.Reply(peer, declaration));
+        Assert.False(joined.FromServer(link, declaration));
+        Assert.True(host.FromClient(peer, request));
+        var reply = Assert.IsType<GrappleHello>(host.Reply(peer, declaration));
+        Assert.False(joined.FromServer(Peer(NetNative.PeerServer), reply));
+        Assert.True(joined.FromServer(link, reply));
+        Assert.True(joined.Acknowledged(link));
+        joined.Request(link, request with { Seq = 2, Regs = [] });
+        Assert.Null(joined.Snapshot([]).Server);
+        Assert.False(joined.FromServer(link, reply with { Seq = 9 }));
+        joined.Worlds(0, 2);
+        Assert.False(joined.FromServer(link, reply with { Seq = 10, AckSeq = 2 }));
+    }
+
+    [Fact]
+    public void APublishedMatchStopsAtDisconnectSlotReassignmentChannelLossOrWorldChange()
+    {
+        var hs = new GrappleHandshake();
+        hs.Worlds(1, 2);
+        var peer = Peer(8, P2.Value);
+        Assert.True(hs.FromClient(peer, new GrappleHello(1, 1, 1, [Reg("a/x")])));
+        using var sub = Sub(Mod("a", 55), "x", _ => GrappleDecision.Accept);
+        _world.Peers = hs.Snapshot([peer]);
+        Assert.Equal(GrappleDecision.Accept, Ask(P2, Wolf));
+        peer.Player = P1;
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+        peer.Player = P2;
+        peer.Channels = new();
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+        peer.Channels = new() { [GrappleNet.ChannelName] = 1 };
+        Assert.Empty(hs.Snapshot([peer, Peer(9, P2.Value)]).ByPlayer);
+        Assert.Same(GrapplePeers.Empty, _world.Peers.ForWorld(ClientState.Hosting, 2, 2));
+        hs.Worlds(2, 2);
+        Assert.Empty(hs.Snapshot([peer]).ByPlayer);
+        peer.State = NetPeerState.Closed;
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
     }
 
     [Fact]
@@ -515,8 +586,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         // host A: player 1 is the host, a matched client joins as player 2
         _world.Role = ClientState.Hosting;
         _world.LocalPlayer = P1;
-        Assert.True(hs.FromClient(10, new GrappleHello(1, 100, 1, [Reg("a/x")])));
-        _world.Peers = hs.Snapshot([(10u, P2.Value)]);
+        var first = Peer(10, P2.Value);
+        Assert.True(hs.FromClient(first, new GrappleHello(1, 100, 1, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([first]);
         Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
         Assert.Equal(GrappleDecision.Reject, Ask(P2, Wolf, original: true));
 
@@ -532,7 +604,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         _world.Peers = hs.Snapshot([]);
         Assert.Equal(GrappleDecision.Original, Ask(P3, Wolf, original: true));
         // it declares, then the connection ends (Disconnected)
-        Assert.True(hs.FromServer(new GrappleHello(1, 200, 40, [Reg("a/x")])));
+        var link = Peer(NetNative.PeerServer);
+        hs.Request(link, new GrappleHello(1, 8, 1, []));
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 200, 40, [Reg("a/x")], 8, 1)));
         _world.Peers = hs.Snapshot([]);
         Assert.Equal(GrappleDecision.Reject, Ask(P3, Wolf, original: true));
         hs.ForgetServer();
@@ -540,16 +614,17 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         // host B: the joined server's declaration does not count here; player 2 is someone else now
         _world.Role = ClientState.Hosting;
         _world.LocalPlayer = P1;
-        _world.Peers = hs.Snapshot([(11u, P2.Value)]);
+        _world.Peers = hs.Snapshot([Peer(11, P2.Value)]);
         Assert.Null(_world.Peers.Server);
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf, original: true));
         Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
 
         // and A again: the earlier client of A (connection 10) is not remembered
-        _world.Peers = hs.Snapshot([(12u, P2.Value)]);
+        var again = Peer(12, P2.Value);
+        _world.Peers = hs.Snapshot([again]);
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf, original: true));
-        Assert.True(hs.FromClient(12, new GrappleHello(1, 100, 2, [Reg("a/x")])));
-        _world.Peers = hs.Snapshot([(12u, P2.Value)]);
+        Assert.True(hs.FromClient(again, new GrappleHello(1, 100, 2, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([again]);
         Assert.Equal(GrappleDecision.Reject, Ask(P2, Wolf, original: true));
 
         Assert.Equal(

@@ -112,8 +112,8 @@ subscriber may answer instead:
 
 - `Accept`: the candidate passes that check even where the skill rule refuses it. `Reject`: it fails it even where the
   rule accepts it. `Original` (or any other value): the answer before this subscriber stands.
-- Subscriptions are asked in load order (Kiln's own first), one mod's in the order it subscribed; the **last** explicit
-  `Accept` or `Reject` wins. Without any subscription nothing is linked and the game runs unchanged.
+- Both sides use the server’s mod load order and each mod’s subscription order. The **last** explicit
+  `Accept` or `Reject` wins. The first subscription installs the hook. With no subscribers the hook leaves the game’s input alone.
 - Only the eligibility check changes. Range, line of sight, how the prompt and the pull work, swing points, pull-self
   anchors, toggles, input and stamina stay on the game's route; other anchor types are never asked about.
 
@@ -133,7 +133,7 @@ asked:
 | dedicated server | any player | that player's client declared the same registration |
 | host | its own player | always (both of the host's worlds ask; the host acknowledges itself) |
 | host | a joined player | that player's client declared the same registration |
-| joined client | its own player | the server declared the same registration |
+| joined client | its own player | the server acknowledged this client’s declaration and supplied a matching registration |
 | menu, loading | nobody | |
 
 "The same registration" is the same mod id and `id`, the same `revision`, the same `requires`, and both sides supply
@@ -149,7 +149,7 @@ return quickly. Kiln sets the subscriber's mod as the current mod around the cal
 1 to 64 letters, digits, `.`, `_` or `-`, a `revision` that is not 1 to 64 printable ASCII characters without spaces,
 unknown `requires` bits, or an `id` the mod already subscribed; `KilnUnavailableException` (naming
 `gameplay.grapple_eligibility`) when the link is unavailable or refused here; `InvalidOperationException` while the
-calling mod unloads. A subscriber's exception is logged once (as an error, to the mod) and counts as `Original`.
+calling mod unloads. A subscriber’s exception cancels every override for this candidate, including earlier answers. Kiln logs the first exception per subscription.
 
 **Lifetime.** Dispose the result to stop (twice is harmless). A mod's subscriptions end when it unloads: new calls stop
 at the unload's start, the unload waits briefly for calls inside its callbacks, then the subscriptions go. Disposing from
@@ -165,17 +165,17 @@ inside the callback is allowed. The last subscription's end removes the native l
 
 ### Readiness handshake
 
-Channel `kiln:grapple`, version 1, not required (vanilla peers and peers without it still join; they stay unmatched).
-Each side declares its live registrations: key (`<mod id>/<id>`), revision, required facts and the facts it supplies,
-under a random per-process session and a sequence number that grows with every change. It sends the declaration when the
-channel starts to reach a peer and again after any change. A side whose link is unavailable declares nothing.
+The optional `kiln:grapple` v1 channel carries registrations and acknowledgements. Vanilla clients and peers
+without the channel can join and keep the game’s answer. Each registration names its mod, id, revision, required
+facts and supplied facts. A side whose link is unavailable declares an empty list.
 
-- The authority keeps the latest declaration per connection (an older or equal sequence of the same session is stale and
-  dropped) and maps it to the connection's current player when a message arrives and every half second; a connection that
-  is gone loses its declaration, so a reused player slot starts unmatched.
-- A joined client keeps the server's declaration until the connection ends.
-- The state follows connections, not the session's role: menu → host A → menu → join → host B → A each starts from what
-  that session's peers declare.
+- A joined client sends its list when the channel opens and when the list changes. It predicts only after the
+  server echoes the current process session and sequence with its own ordered registrations. A change invalidates
+  the previous acknowledgement. The client retries unanswered requests and renews a match periodically.
+- The authority matches its own rules to the live connection’s declarations. It ignores older sequences and sends
+  updated registrations to each declaring peer when its rules change. Neither side sends decisions.
+- A new connection or world starts unmatched, even with reused machine handles or player slots. The host’s own
+  player needs no network declaration. Changes travel asynchronously, so a new match can take a round trip.
 
 `Readiness(id)` reports where the calling mod's registration stands: `Local` (the required facts supplied here),
 `Authority` (those the server declared for the same registration; on the authority, `Local`), `Matched` (both), `Ready`
@@ -206,7 +206,7 @@ are the same in both executables), checked by `native/services/gameplay/tests/gr
 
 Automated proof: `grapple_sigdb_test.py` (the sites, the registers the link relies on, the predicate's answers for
 every type and fact); `native/services/gameplay/tests/grapple_test.cpp` (the link's inputs, the fold, the decider
-registry under ASan, UBSan and TSan: order, limits, removal while called, faults);
+registry under ASan, UBSan and TSan, including order, removal while called and faults);
 `managed/tests/Kiln.Contract.Tests/GrappleTargetsTests.cs` (decisions, order, faults, facts, identity, every role,
 the handshake's join orders, stale and reused connections, the session sequence, unload, nesting, the native mirror,
 the rows); `managed/tests/Kiln.TestKit.Tests/GrappleHarnessTests.cs` through the public test kit.
