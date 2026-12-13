@@ -622,6 +622,66 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void RestagingAfterRollbackKeepsTheOnlyPendingGenerationOfABackup()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.StageOnly(2);
+        Written(); // crash after world write but before confirmation
+        var oldBlob = Assert.Single(Store.BlobsOf(Pending(2)).Except(Store.BlobsOf(Confirmed(1, 1001))));
+        File.SetLastWriteTimeUtc(oldBlob, DateTime.UtcNow.AddDays(-1));
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 2, 777);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        for (uint gen = 2; gen <= 41; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(oldBlob));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), unix: 777, tick: false));
+        Assert.Equal(22, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(1002u)]
+    public void ReusingAConfirmationNameDoesNotDestroyTheEarlierCopy(uint time)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.StageOnly(2);
+        Store.Commit(2, time, SaveReason.Request);
+        Written();
+        var before = File.ReadAllBytes(Confirmed(2, time));
+        var oldBlob = Assert.Single(Store.BlobsOf(Confirmed(2, time)).Except(Store.BlobsOf(Confirmed(1, 1001))));
+        File.SetLastWriteTimeUtc(oldBlob, DateTime.UtcNow.AddDays(-1));
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 2, 1002);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Set(0, 42);
+        _h.StageOnly(2);
+        Store.Commit(2, time, SaveReason.Request);
+        Written();
+        for (uint gen = 3; gen <= 41; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(oldBlob));
+        Assert.Contains(Directory.GetFiles(Path.Combine(_h.Root, "manifests")), p => File.ReadAllBytes(p).SequenceEqual(before));
+        Assert.Equal(time == 0 ? DataMatch.Staged : DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+    }
+
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();

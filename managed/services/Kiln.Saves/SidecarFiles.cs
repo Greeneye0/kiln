@@ -189,11 +189,24 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                c.Bundles == job.Key && disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
         if (!unchanged)
         {
+            if (before == null) PreserveCollision(pending, ref disk);
             _blobLists.Remove(pending);
             WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
         }
         job.Written = true;
         return (fresh, bytes);
+    }
+
+    // Restaging in the same save replaces its request snapshot. A pre-existing name on
+    // the first staging, or a repeated confirmation name, can be a different timeline's
+    // only manifest. Preserve the complete bytes before replacing it. Repeated attempts
+    // use the same name. The normal retention pass accounts for the referenced blobs.
+    private static void PreserveCollision(string path, ref DiskTime disk)
+    {
+        if (!disk.Exists(path)) return;
+        var bytes = disk.ReadAll(path);
+        var saved = path[..^5] + ".saved-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".json";
+        WorldStore.WriteAtomic(saved, bytes, ref disk, WorldStore.Durability.Through);
     }
 
     /// <summary>Keeps the generation's staging for its confirmation (its manifest; its bundles only while not written).</summary>
@@ -270,6 +283,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             // Written through, not explicitly flushed (saves-io): its data AND final name (MOVEFILE_WRITE_THROUGH on
             // Windows) precede the pending manifest's delete. The pending manifest's flush is not a volume-wide barrier.
             var committed = WorldStore.CommittedPath(job.Root, job.Rev, unix);
+            PreserveCollision(committed, ref disk);
             _blobLists.Remove(committed);
             WorldStore.WriteAtomic(committed, text, ref disk,
                                    same ? WorldStore.Durability.Lazy : WorldStore.Durability.Through);
@@ -409,7 +423,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var all = files.Select(m => m.Name).ToList();
             var stamps = files.ToDictionary(m => m.Name.Path, m => (m.Size, m.Written), StringComparer.Ordinal);
             var keep = new HashSet<string>(StringComparer.Ordinal);
-            var confirmed = all.Where(m => !m.Pending).OrderByDescending(m => m.Revision).ToList();
+            var confirmed = all.Where(m => !m.Pending && !m.Displaced).OrderByDescending(m => m.Revision).ToList();
             foreach (var m in confirmed.Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
             // After rollback, higher revisions on a previous branch must not crowd the active window out.
             foreach (var m in confirmed.Where(m => m.Revision <= job.Rev).Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
@@ -427,6 +441,9 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var revisions = wanted.Select(w => w.Revision).ToHashSet();
             foreach (var m in all)
                 if (wanted.Contains((m.Revision, m.Unix)) || (m.Unix == 0 && revisions.Contains(m.Revision))) keep.Add(m.Path);
+            var retained = confirmed.Where(m => keep.Contains(m.Path)).Select(m => m.Revision).ToHashSet();
+            foreach (var m in all.Where(m => m.Displaced && (retained.Contains(m.Revision) || revisions.Contains(m.Revision))))
+                keep.Add(m.Path);
             // The writer prioritizes stagings over confirmations. After rollback a higher revision
             // on disk can belong to the old timeline, even while this world's next write is pending.
             foreach (var m in all.Where(m => m.Pending && m.Revision > job.Rev)) keep.Add(m.Path);

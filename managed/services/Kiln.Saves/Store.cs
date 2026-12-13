@@ -372,7 +372,7 @@ internal sealed unsafe class WorldStore
         if (!Writer.TryExclusive("reading pending player storage", TimeSpan.Zero, () =>
         {
             var values = new List<string>();
-            foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending))
+            foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending && !m.Displaced))
                 if (TryLoadManifest(manifest, out var bundles, out _))
                     foreach (var (name, data) in bundles)
                         if (name == scope && data["keys"]?[PlayerStorageStore.Key] is { } document) values.Add(document.ToJsonString());
@@ -805,7 +805,7 @@ internal sealed unsafe class WorldStore
     }
 
     // ---- files ----
-    internal readonly record struct ManifestName(string Path, uint Revision, uint Unix, bool Pending);
+    internal readonly record struct ManifestName(string Path, uint Revision, uint Unix, bool Pending, bool Displaced = false);
 
     internal static List<ManifestName> ListManifests(string dir) => ListManifestFiles(dir).Select(m => m.Name).ToList();
 
@@ -820,14 +820,20 @@ internal sealed unsafe class WorldStore
         {
             var f = System.IO.Path.Combine(dir, info.Name);
             var n = System.IO.Path.GetFileNameWithoutExtension(f);
+            var saved = n.IndexOf(".saved-", StringComparison.Ordinal);
+            if (saved > 0)
+            {
+                if (n.Length != saved + 7 + 64 || !n[(saved + 7)..].All(char.IsAsciiHexDigitLower)) continue;
+                n = n[..saved];
+            }
             if (n.EndsWith(".pending", StringComparison.Ordinal))
             {
-                if (uint.TryParse(n[..^8], out var r)) list.Add((new ManifestName(f, r, 0, true), info.Length, info.LastWriteTimeUtc));
+                if (uint.TryParse(n[..^8], out var r)) list.Add((new ManifestName(f, r, 0, true, saved > 0), info.Length, info.LastWriteTimeUtc));
                 continue;
             }
             var dash = n.IndexOf('-');
             if (dash > 0 && uint.TryParse(n[..dash], out var rev) && uint.TryParse(n[(dash + 1)..], out var unix))
-                list.Add((new ManifestName(f, rev, unix, false), info.Length, info.LastWriteTimeUtc));
+                list.Add((new ManifestName(f, rev, unix, false, saved > 0), info.Length, info.LastWriteTimeUtc));
         }
         return list;
     }
@@ -978,23 +984,31 @@ internal sealed unsafe class WorldStore
     // as a staging once the game file's time is known. Never substitute a different known timestamp.
     internal static IEnumerable<(ManifestName m, DataMatch match)> Candidates(List<ManifestName> all, uint rev, uint unix, bool older = false)
     {
+        var same = all.Where(m => m.Revision == rev && !m.Displaced).ToList();
         if (unix != 0)
-            foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && m.Unix == unix))
+            foreach (var m in same.Where(m => !m.Pending && m.Unix == unix))
                 yield return (m, DataMatch.Exact);
-        foreach (var m in all.Where(m => m.Pending && m.Revision == rev))
+        foreach (var m in same.Where(m => m.Pending))
             yield return (m, DataMatch.Staged);
-        foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && m.Unix == 0))
+        foreach (var m in same.Where(m => !m.Pending && m.Unix == 0))
             yield return (m, DataMatch.Staged);
         if (unix == 0)
         {
             // A lost header cannot distinguish a replay from an earlier branch of this revision.
             // The largest timestamp need not be the last save (a clock can run backwards).
-            var dated = all.Where(m => !m.Pending && m.Revision == rev && m.Unix != 0).Take(2).ToArray();
+            var dated = same.Where(m => m.Unix != 0).Take(2).ToArray();
             if (dated.Length == 1) yield return (dated[0], DataMatch.Staged);
         }
-        if (older)
-            foreach (var m in all.Where(m => !m.Pending && m.Revision < rev).OrderByDescending(m => m.Revision).ThenByDescending(m => m.Unix))
-                yield return (m, DataMatch.Older);
+        if (!older) yield break;
+        if (unix != 0)
+        {
+            // A rollback can reuse the only pending filename before the previous write was
+            // confirmed. Recover one displaced staging, never guess between several copies.
+            var saved = all.Where(m => m.Displaced && m.Revision == rev && (m.Unix == 0 || m.Unix == unix)).Take(2).ToArray();
+            if (saved.Length == 1) yield return (saved[0], DataMatch.Staged);
+        }
+        foreach (var m in all.Where(m => !m.Pending && !m.Displaced && m.Revision < rev).OrderByDescending(m => m.Revision).ThenByDescending(m => m.Unix))
+            yield return (m, DataMatch.Older);
     }
 
     /// <summary>The first candidate for the backup's revision that will actually load, including blob checks.</summary>

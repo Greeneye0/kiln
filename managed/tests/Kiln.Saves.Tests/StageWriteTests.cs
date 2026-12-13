@@ -277,17 +277,18 @@ public sealed class StageWriteTests : IDisposable
             Assert.Equal(LogLevel.Debug, staged.Level);
             Assert.Contains("5 bundles, 5 new blobs", staged.Text);
             // no stage barrier here (table without a barrier): the tick thread wrote its files itself, as before, and says so
+            // First staging and confirmation each check the target name once to preserve a displaced generation.
             Assert.Matches(@" in \d+\.\d ms \(tick thread \d+\.\d ms, all of it \(this kiln\.saves does not hold the world write, so the tick " +
                            @"thread writes the files itself, as before 0\.2\.0-dev\.29\.3; \d+\.\d ms waiting for the writer\); files \d+\.\d ms: 6 files " +
                            @"written \(1 forced to disk, 5 written through\): \d+\.\d ms creating, \d+\.\d ms writing, " +
-                           @"\d+\.\d ms forcing to disk, \d+\.\d ms closing, \d+\.\d ms renaming; 5 checked in \d+\.\d ms; 7 folders made in \d+\.\d ms; \d+\.\d ms hashing and JSON; " +
+                           @"\d+\.\d ms forcing to disk, \d+\.\d ms closing, \d+\.\d ms renaming; 6 checked in \d+\.\d ms; 7 folders made in \d+\.\d ms; \d+\.\d ms hashing and JSON; " +
                            @"\d+\.\d ms else\)$", staged.Text);
             ItemsAddUp(staged.Text);
             var confirmed = log.Single("Kiln.Saves: confirmed mod data generation 1 ");
             Assert.Equal(LogLevel.Debug, confirmed.Level);
             Assert.Matches(@"^Kiln\.Saves: confirmed mod data generation 1 \(autosave\) in \d+\.\d ms \(tick thread \d+\.\d ms, all of it \([^)]*\); " +
                            @"files \d+\.\d ms: 1 file written \(1 written through\): \d+\.\d ms creating, \d+\.\d ms writing, \d+\.\d ms forcing to disk, \d+\.\d ms closing, " +
-                           @"\d+\.\d ms renaming; 1 deleted in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else; pruning \d+\.\d ms: no file written; " +
+                           @"\d+\.\d ms renaming; 1 checked in \d+\.\d ms; 1 deleted in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else; pruning \d+\.\d ms: no file written; " +
                            @"2 read in \d+\.\d ms; 4 folders listed in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else\)$", confirmed.Text);
             ItemsAddUp(confirmed.Text);
 
@@ -323,7 +324,7 @@ public sealed class StageWriteTests : IDisposable
             confirmed = log.Single("Kiln.Saves: confirmed mod data generation 3 ");
             Assert.Matches(@"^Kiln\.Saves: confirmed mod data generation 3 \(autosave\), bundles as in generation 2: not forced to disk in \d+\.\d ms " +
                            @"\(tick thread \d+\.\d ms, all of it \([^)]*\); files \d+\.\d ms: 1 file written \(1 not forced to disk\): \d+\.\d ms creating, " +
-                           @"\d+\.\d ms writing, 0\.0 ms forcing to disk, \d+\.\d ms closing, \d+\.\d ms renaming; 1 checked in \d+\.\d ms; 1 deleted in " +
+                           @"\d+\.\d ms writing, 0\.0 ms forcing to disk, \d+\.\d ms closing, \d+\.\d ms renaming; 2 checked in \d+\.\d ms; 1 deleted in " +
                            @"\d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else\)$", confirmed.Text);
             ItemsAddUp(confirmed.Text);
         }
