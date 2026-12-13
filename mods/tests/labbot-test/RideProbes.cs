@@ -160,12 +160,10 @@ public sealed partial class LabBotTestMod
         if (!body.HasSerial) return Error("the movement fixture has no spawn serial");
         var request = CreatureControl.Acquire(body, ControlRole.PetFollow, CreatureControl.NewRequestId());
         if (!request.Ok) return Error(request.Reason ?? "no creature control");
-        _ = Run();
-        return new JsonObject { ["pending"] = true };
-
-        async Task Run()
+        Later(sender, seq, async () =>
         {
-            JsonObject res;
+            JsonObject result;
+            ControlLeaseResult released;
             try
             {
                 var active = await CreatureControl.WaitActive(request.Lease, 5);
@@ -181,13 +179,12 @@ public sealed partial class LabBotTestMod
                 }
                 if (!body.IsAlive) throw new InvalidOperationException("movement fixture disappeared");
                 var end = World.Position(body) ?? throw new InvalidOperationException("target disappeared");
-                res = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start),
+                result = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start),
                     ["startStep"] = startStep, ["endStep"] = _probeStep };
             }
-            catch (Exception e) { res = Error(e.Message); }
-            finally { _ = CreatureControl.Release(request.Lease); }
-            res["seq"] = seq;
-            Send(sender, res);
-        }
+            finally { released = await CreatureControl.Release(request.Lease); }
+            return released.Ok ? result : Error(released.Reason ?? "could not release creature control");
+        });
+        return new JsonObject { ["pending"] = true };
     }
 }
