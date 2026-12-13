@@ -103,10 +103,13 @@ KC_SPAN_NOINLINE inline bool default_read(uintptr_t addr, void* dst, size_t n, v
 }
 
 KC_SPAN_NOINLINE inline bool default_write(uintptr_t addr, const void* src, size_t n, void*) {
-    if (!addr || !src) return false;
+    // Publish one aligned word at a time. A variable-length memcpy can store the tail before the pointer.
+    if (!addr || !src || n != sizeof(uint64_t) || addr % alignof(uint64_t)) return false;
 #ifdef _WIN32
+    uint64_t word;
+    std::memcpy(&word, src, sizeof word);
     __try {
-        std::memcpy(reinterpret_cast<void*>(addr), src, n);
+        *reinterpret_cast<volatile uint64_t*>(addr) = word;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -266,7 +269,9 @@ class Manager {
         const uint64_t base_cap = std::min<uint64_t>(default_slab_cap_, inline_cap);
         const uint64_t slab_cap = std::min<uint64_t>(inline_cap, std::max<uint64_t>(base_cap, needed));
         const size_t entry_sz = layout_.entry_size();
-        const size_t slab_bytes = static_cast<size_t>(slab_cap) << static_cast<unsigned>(layout_.entry_shift);
+        // If a later word faults, the original registration can still run with the old capacity on the new pointer.
+        const uint64_t backing_cap = std::max(hdr.cap, slab_cap);
+        const size_t slab_bytes = static_cast<size_t>(backing_cap) << static_cast<unsigned>(layout_.entry_shift);
         const size_t slab_align = std::max<size_t>(16, entry_sz);
 
         // Validate arena ownership before allocating memory.
@@ -305,7 +310,8 @@ class Manager {
             out.result = EnsureResult::OkFast;
             return out;
         }
-        if (!hdr.data || !hdr.grow || hdr.count > hdr.cap || !owns_current_buffer_locked(storage, inline_ptr, inline_cap, hdr)) {
+        if (!hdr.data || !hdr.grow || hdr.count > hdr.cap || hdr.cap > backing_cap ||
+            !owns_current_buffer_locked(storage, inline_ptr, inline_cap, hdr)) {
             alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
             foreign_skips_.fetch_add(1, std::memory_order_relaxed);
             out.detail = "template span arena buffer changed before slab switch";
@@ -327,32 +333,41 @@ class Manager {
         auto it = worlds_.find(storage);
         WorldSlabs& ws = it->second;
 
-        // Write {data, count=0, cap=slab_cap} and leave grow and alloc intact.
-        struct HeadWrite {
-            uintptr_t data;
-            uint64_t count;
-            uint64_t cap;
+        // Registration is serialized per storage. Switch the pointer before resetting the count so a fault
+        // cannot send the next registration back to the start of a live buffer. Shrink the capacity last.
+        const uintptr_t next = reinterpret_cast<uintptr_t>(slab_mem);
+        const uintptr_t count_at = arena + static_cast<uintptr_t>(layout_.sarr_count);
+        const uintptr_t cap_at = arena + static_cast<uintptr_t>(layout_.sarr_cap);
+        auto write_word = [&](uintptr_t addr, uint64_t value) {
+            return mem_.write(addr, &value, sizeof value, mem_.user);
         };
-        // kiln-game-value: sigdb gamedata/sarr.cap (verified contiguous 3-word header in Layout::valid)
-        static_assert(sizeof(HeadWrite) == 3 * sizeof(uint64_t));
-        const HeadWrite next{reinterpret_cast<uintptr_t>(slab_mem), 0, slab_cap};
-        if (!mem_.write(arena, &next, sizeof next, mem_.user)) {
-            // A guarded memcpy can fault after changing some words. Try to restore even when the same page
-            // boundary will fault again. Keep the slab until destruction unless the old header is confirmed.
-            const HeadWrite old{hdr.data, hdr.count, hdr.cap};
-            HeadWrite observed{};
-            mem_.write(arena, &old, sizeof old, mem_.user);
-            if (mem_.read(arena, &observed, sizeof observed, mem_.user) &&
-                std::memcmp(&old, &observed, sizeof old) == 0) {
+        if (!write_word(arena, next) || !write_word(count_at, 0) || !write_word(cap_at, slab_cap)) {
+            // Undo in reverse order. Only restore the old pointer if its capacity and used prefix are intact.
+            // A guarded write can report failure even though its word landed, so verify before continuing.
+            auto restore = [&](uintptr_t addr, uint64_t value) {
+                uint64_t seen = 0;
+                if (mem_.read(addr, &seen, sizeof seen, mem_.user) && seen == value) return true;
+                write_word(addr, value);
+                return mem_.read(addr, &seen, sizeof seen, mem_.user) && seen == value;
+            };
+            if (restore(cap_at, hdr.cap) && restore(count_at, hdr.count) && restore(arena, hdr.data)) {
                 ws.slabs.pop_back();
                 if (ws.slabs.empty()) worlds_.erase(it);
                 alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
+            } else {
+                // Retain uncertain ownership through teardown. If the new buffer is live, it can spill again.
+                ArenaHeader seen{};
+                if (mem_.read(arena, &seen, sizeof seen, mem_.user) && seen.data == next &&
+                    seen.count <= seen.cap && seen.cap <= backing_cap) {
+                    ws.current_slab = next;
+                    ws.current_cap = seen.cap;
+                }
             }
             out.detail = "failed writing template span arena header";
             return out;
         }
 
-        ws.current_slab = next.data;
+        ws.current_slab = next;
         ws.current_cap = slab_cap;
         ws.prior_used += hdr.count;
         ++total_overflows_;

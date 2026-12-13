@@ -140,8 +140,10 @@ templates.
   `gamedata.template_span_layout`, service capability `gamedata.template_span_overflow`) verifies those bytes and hooks
   `RegisterTemplateInfo` (before) and `DestroyTemplateStorage` (after): when `cap - count < 2 * components`, it leaves
   the inline buffer and prior slabs untouched in place and switches `{data, count=0, cap}` to a Kiln-owned slab with
-  `cap <= inline_cap` (`65536` entries = 1 MiB default, `alloc` still `0`), then frees the storage's slabs after
-  `DestroyTemplateStorage` returns. Earlier `TemplateInfo+0x78/+0x88` spans never move or dangle.
+  `cap <= inline_cap` (65,536 usable entries by default, `alloc` still `0`). Each allocation backs the larger of the old
+  and new capacities (340,000 entries on the first spill). Kiln writes the pointer, count and capacity in that order
+  and restores in reverse order on failure so a partial switch leaves earlier spans intact. Kiln frees the slabs only
+  after `DestroyTemplateStorage` has reset the arena.
 - createEntity (0x623ce0) locks the resource by GUID (0x5f3aa0: ByKey + Data of `{guid, 0x39768775}`) and gets the info
   from the map; template-only components get the blob pointer in the entity's template slot, dynamic ones a copy.
 - Kiln's clone: the base resource's bytes (self-contained: every offset in it is self-relative) with the name appended,

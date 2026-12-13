@@ -491,7 +491,7 @@ void fail_closed_edge_tests() {
     // A failed restore can leave the new pointer with the old count or capacity. The original still runs.
     for (size_t prefix : {8u, 16u, 24u}) {
         w.reset_ctor();
-        w.arena()->count = 95;
+        const auto prior = w.register_template(6, 50, 45);
         fail_write.user = &prefix;
         fail_write.write = [](uintptr_t dst, const void* src, size_t n, void* user) {
             auto& left = *static_cast<size_t*>(user);
@@ -504,9 +504,35 @@ void fail_closed_edge_tests() {
         assert(retained.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::Refused);
         assert(w.arena()->data != w.inline_buf() && ca.live_allocs.load() == 1 && retained.stats().live_slabs == 1);
         assert(ca.live_bytes.load() >= w.arena()->cap * sizeof(SpanEntry));
-        verify_all_templates({w.register_template(7, 2, 2)});
+        const auto after = w.register_template(7, 2, 2);
+        // Registration continues after the fault. An arena still pointing at our allocation can spill again.
+        w.arena()->count = w.arena()->cap;
+        prefix = 32;
+        assert(retained.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::OkSwitched);
+        verify_all_templates({prior, after, w.register_template(8, 5, 5)});
         w.destroy_storage();
-        assert(retained.release_storage(w.ts_ptr()) == 1 && ca.live_allocs.load() == 0);
+        assert(retained.release_storage(w.ts_ptr()) == 2 && ca.live_allocs.load() == 0);
+    }
+    // A rollback must not point back at old spans with count zero. The capacity is writable, the count isn't.
+    {
+        w.reset_ctor();
+        const auto prior = w.register_template(10, 50, 45);
+        const uintptr_t cap_at = reinterpret_cast<uintptr_t>(&w.arena()->cap);
+        struct Fault { uintptr_t cap; bool restoring; } fault{cap_at, false};
+        fail_write.user = &fault;
+        fail_write.write = [](uintptr_t dst, const void* src, size_t n, void* user) {
+            auto& f = *static_cast<Fault*>(user);
+            if (f.restoring && dst == f.cap - sizeof(uint64_t)) return false;
+            std::memcpy(reinterpret_cast<void*>(dst), src, n);
+            if (!f.restoring && dst == f.cap) { f.restoring = true; return false; }
+            return true;
+        };
+        Manager partial(l, 64, fail_write, ca.ops());
+        assert(partial.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::Refused);
+        assert(fault.restoring && w.arena()->data != w.inline_buf() && w.arena()->count == 0);
+        verify_all_templates({prior, w.register_template(11, 5, 5)});
+        w.destroy_storage();
+        assert(partial.release_storage(w.ts_ptr()) == 1 && ca.live_allocs.load() == 0);
     }
 }
 
