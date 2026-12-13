@@ -130,6 +130,31 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData("box", "body.size")]
+    [InlineData("axis", "body.size")]
+    [InlineData("clips", "motions.optionalFallback")]
+    [InlineData("duration", "motions.optionalFallback")]
+    [InlineData("manifest", "body.model")]
+    public void Malformed_cooked_sidecars_report_the_affected_block_field(string fault, string field)
+    {
+        using var fixture = new CookedBody { Client = false };
+        switch (fault)
+        {
+            case "box": fixture.Vector["model"]!["boundingBox"] = 1; break;
+            case "axis": fixture.Vector["model"]!["boundingBox"]!["min"]!["y"] = "invalid"; break;
+            case "clips": fixture.Vector["clips"]!["clips"] = new JsonArray(); break;
+            case "duration": fixture.Vector["clips"]!["clips"]!["rig.Pose"]!["duration"] = "invalid"; break;
+        }
+        fixture.Write();
+        if (fault == "manifest")
+        {
+            File.Delete(fixture.PathOf("model"));
+            File.WriteAllText(fixture.PathOf("manifest"), "[]");
+        }
+        Assert.Equal(field, Assert.Throws<BlockError>(() => fixture.Lower()).Field);
+    }
+
+    [Theory]
     [InlineData(true, "missing")]
     [InlineData(false, "missing")]
     [InlineData(true, "negative")]

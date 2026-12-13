@@ -46,7 +46,9 @@ internal static class NpcBodyRig
             if (body.Slots == null || !body.Slots.TryGetValue(slot, out var joint) || string.IsNullOrWhiteSpace(joint))
                 throw new BlockError(ctx.Block, $"body.slots[{slot}]", $"an authored roster body needs its {slot} joint");
         if (box == null) return;
-        double Read(string end, string axis) => box[end]?[axis]?.GetValue<double>() ?? double.NaN;
+        double Read(string end, string axis) =>
+            box is JsonObject && box[end] is JsonObject v && v[axis] is JsonValue n && n.TryGetValue<double>(out var value)
+                ? value : double.NaN;
         var min = new[] { Read("min", "x"), Read("min", "y"), Read("min", "z") };
         var max = new[] { Read("max", "x"), Read("max", "y"), Read("max", "z") };
         // Float32 model bounds may differ at the envelope boundary by a few ulps, never by a model-space margin.

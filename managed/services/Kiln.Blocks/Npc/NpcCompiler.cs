@@ -441,7 +441,8 @@ internal static class NpcCompiler
         var stem = model.Replace('/', '_');
         var dir = Cooked(ctx, mod);
         if (File.Exists(Path.Combine(dir, $"{stem}.model.json"))) return null;
-        if (ReadJson(Path.Combine(dir, "npc-bodies.v1.json"))?["entries"] is not JsonArray entries) return null;
+        if (ReadJson(Path.Combine(dir, "npc-bodies.v1.json")) is not JsonObject manifest ||
+            manifest["entries"] is not JsonArray entries) return null;
         foreach (var e in entries)
         {
             try
@@ -465,8 +466,10 @@ internal static class NpcCompiler
         if (c.Name == null) return null;
         var key = $"{skeleton}.{c.Name}" + ((c.Loop ?? loopDefault) ? "" : ".once");
         if (c.RootMotion == true) key += ".rm";
-        var d = ReadJson(Path.Combine(Cooked(ctx, mod), "clips.json"))?["clips"]?[key]?["duration"]?.GetValue<double>();
-        return d / (c.Speed ?? 1);
+        if (ReadJson(Path.Combine(Cooked(ctx, mod), "clips.json")) is not JsonObject sidecar ||
+            sidecar["clips"] is not JsonObject clips || clips[key] is not JsonObject clip ||
+            clip["duration"] is not JsonValue value || !value.TryGetValue<double>(out var duration)) return null;
+        return duration / (c.Speed ?? 1);
     }
 
     // ---- creatures --------------------------------------------------------------------------------------------------
