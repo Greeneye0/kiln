@@ -446,6 +446,20 @@ int main(int argc, char** argv) {
     check(server_only.calls[KILN_WORLD_CLIENT].load() == 1 && state_of(hs, KILN_WORLD_SERVER) == KILN_PROGRAM_ACTIVE,
           "a server-only program's dispatch does not look at the storage kind (unchanged server path)");
     check(state_of(hs, KILN_WORLD_CLIENT) == -1, "program_world_state: a server program is not for the client world (NOT_FOUND)");
+    // The last program run can fall between the final Pre and STOPPING. A new world can reuse the address.
+    programs_after_first_step(server.at());
+    ++g_internal_runs;
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, server.at());
+    check(state_of(hs, KILN_WORLD_SERVER) == KILN_PROGRAM_PENDING && !g_programs[0]->entry &&
+          !g_programs[0]->engine_id, "a stopped server has no active program entry or engine id");
+    server.make(KILN_WORLD_SERVER, 758);
+    on_world(server.at());
+    check(!programs_step_ran(g_internal_runs), "the old world's final step cannot mark the new one live");
+    check(programs_step_ran(++g_internal_runs), "the new server's own first step makes it live");
+    const uint32_t skipped = kEngineSkipped;
+    std::memcpy(reinterpret_cast<void*>(g_programs[0]->entry.load() + L.entry_flags), &skipped, sizeof skipped);
+    programs_after_first_step(server.at());
+    check(state_of(hs, KILN_WORLD_SERVER) == KILN_PROGRAM_SKIPPED, "a reused world address still checks finalization");
     reset_programs();
 
     // ---- the table's state bytes (the owner's 29.18 client: every client world was refused) ----

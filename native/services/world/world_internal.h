@@ -159,6 +159,7 @@ KilnResult lifetime_current(KilnEntity entity, uint32_t* incarnation);
 
 // ---- programs.cpp ----
 bool programs_init();                      // install the RegisterAllPrograms hook
+bool programs_step_ran(uint64_t runs);
 void programs_after_first_step(uintptr_t world);
 KilnResult register_program(KilnOwner owner, const KilnProgramDesc* desc, KilnHandle* out, bool internal);
 int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name);
