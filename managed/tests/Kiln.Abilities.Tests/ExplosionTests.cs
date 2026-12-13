@@ -246,6 +246,58 @@ public sealed class ExplosionTests
         Assert.Empty(_w.Kept);
     }
 
+    private sealed class OwnerSerials : IEntitySerialSource
+    {
+        public readonly Dictionary<uint, ulong> Live = [];
+        public bool TryGetSerial(EntityId entity, out ulong serial) => Live.TryGetValue(entity.Value, out serial);
+    }
+
+    // An entity loaded from the save that Kiln did not spawn exists without a spawn stamp (EntityRef serial 0). Waiting
+    // must check that it still exists, as EntityRef.IsAlive does, not refuse every queued, loading or arming blast it owns.
+    [Fact]
+    public void AnOwnerWithoutASpawnStampIsCheckedForExistenceAfterAWait()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        var old = IdentitySources.Entities;
+        var serials = new OwnerSerials();
+        IdentitySources.Entities = serials;
+        try
+        {
+            var world = ExplosionWorld.Instance;
+            var owner = new EntityId(0x9000);
+            serials.Live[owner.Value] = 0;
+            var unstamped = kiln.Run(() => world.OwnerSerial(owner));
+            Assert.NotEqual(0UL, unstamped);
+            Assert.Equal(unstamped, kiln.Run(() => world.OwnerSerial(owner)));
+            serials.Live[owner.Value] = IdentitySources.Stamp(EntitySourceOrder.Spawn, 77);  // the id now holds a stamped spawn
+            Assert.NotEqual(unstamped, kiln.Run(() => world.OwnerSerial(owner)));
+            serials.Live.Remove(owner.Value);
+            Assert.Equal(0UL, kiln.Run(() => world.OwnerSerial(owner)));
+        }
+        finally
+        {
+            IdentitySources.Entities = old;
+        }
+    }
+
+    [Theory]
+    [InlineData(ExplosionCore.Unstamped, true)]
+    [InlineData(0UL, false)]
+    public async Task AnUnstampedOwnerKeepsItsQueuedBlastAndArmedCrater(ulong serial, bool runs)
+    {
+        var core = Core();
+        _w.Serial = serial;
+        for (var i = 0; i < Explosions.ExplosionsPerTick; ++i)
+            await core.Explode("mod", At, new ExplosionSpec());
+        var queued = core.Explode("mod", At, new ExplosionSpec { ExactRadius = true, Owner = new EntityId(0x9000) });
+        _w.Advance();
+        Assert.Equal(runs, (await queued).Exploded);
+        _w.AnswersOn = false;
+        var crater = core.Damage("other", At, 1, TerrainStrength.Tnt, new TerrainDamageOptions { Owner = new EntityId(0x9000) });
+        _w.Advance();
+        Assert.Equal(runs, (await crater).Ran);
+    }
+
     [Theory]
     [InlineData(10UL, true)]
     [InlineData(11UL, false)]

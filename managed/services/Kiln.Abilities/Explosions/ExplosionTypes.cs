@@ -206,7 +206,8 @@ public sealed record TerrainDamageOptions
     /// <summary>Who the blast is for. A player: the game checks that player's terraforming permission and their right
     /// to build in a base the sphere touches, and Kiln's zones allow it where they allow that player. None (or an
     /// entity that is no player): an unowned blast, which the game lets dig anywhere, bases included, and which no
-    /// Kiln zone allows. Work that waits requires the same verified owner when it resumes.</summary>
+    /// Kiln zone allows. Work that waits requires the same verified owner when it resumes (an entity without a spawn
+    /// stamp: that it still exists, as <see cref="EntityRef.IsAlive"/>).</summary>
     public EntityId Owner { get; init; }
 
     /// <summary>What the blast does. Default <see cref="TerrainEdit.Remove"/>.</summary>
@@ -285,7 +286,9 @@ public sealed record ExplosionSpec
 
     /// <summary>Who caused it: kill credit, the friends it spares, and (for the crater) the base permissions it obeys.
     /// None: an unowned blast, as a barrel's. After a wait a blast or crater with an owner requires the same
-    /// verified entity or player session. A missing or changed stamp fails the pending operation.</summary>
+    /// verified entity or player session: an owner that left or whose stamp changed fails the pending operation. An
+    /// entity without a spawn stamp (one loaded from the save that Kiln did not spawn) is only checked to still exist,
+    /// as <see cref="EntityRef.IsAlive"/>.</summary>
     public EntityId Owner { get; init; }
 
     /// <summary>Whom it hits. Default <see cref="ExplosionTargets.NotFriends"/>.</summary>

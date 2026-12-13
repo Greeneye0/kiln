@@ -712,7 +712,7 @@
       "writes": [
         {
           "what": "ExplosionSpec.Blockable on the exact path: Kiln's program explosion_guard gets CanBeBlocked in this blast's own instance (Abilities.RunProgram configs), so its applyDamage call passes canBeBlocked in args[19]; unset, the original call with args[19] unconnected runs",
-          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:318"
+          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:319"
         }
       ],
       "api": [
@@ -722,8 +722,8 @@
       "evidence": [
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:29-46",
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:62-70",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:287-303",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:187-209",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:293-309",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:193-215",
         "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp:85-89",
         "tools/impact/tests/test_explosion_program.py:283-332"
       ],
@@ -751,7 +751,7 @@
       "writes": [
         {
           "what": "ExplosionSpec.Blockable on the carrier path: the game's explosion program 80a2448f's CanBeBlocked variable (config 0xae79ac62, wired to applyDamage args[19]) set in this blast's own impact instance (Abilities.RunImpact configs); unset, the template's own value (no carrier sets it: unblockable)",
-          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:283"
+          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:284"
         }
       ],
       "api": [
@@ -761,7 +761,7 @@
       "evidence": [
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:50-60",
         "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:72-119",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:187-209"
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:193-215"
       ],
       "confidence": "checked",
       "note": "all 21 carrier templates run program 80a2448f (kfc template decode, servers 27235125 / clients 27234833); decided apart from abilities.explosion_guard.exact"

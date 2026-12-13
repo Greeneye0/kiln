@@ -44,7 +44,9 @@ public bool? Blockable { get; init; }   // ExplosionSpec, default null
   `Blockable` never asks, so default calls keep working where a row is off.
 - **Lifetime.** The choice lives in one impact instance. A pending blast or crater stops when its server world
   ends. After a wait, a blast with an owner requires the same verified entity or player session. If the owner
-  left, the ID was reused or no stamp is available, the pending operation returns `TerrainRefusal.Failed`.
+  left, the ID was reused by a stamped entity or identity cannot be checked, the pending operation returns
+  `TerrainRefusal.Failed`. An owner without a spawn stamp (an entity loaded from the save that Kiln did not spawn)
+  is only checked to still exist, as `EntityRef.IsAlive`; players always carry a session stamp.
   A blast that already started stays recorded as started even if its crater could no longer run.
 - **Display.** `ExplosionSpec.DisplayName` ("TNT blast, 2.5 m"); `TerrainRefusals.DisplayName(TerrainRefusal)`.
 

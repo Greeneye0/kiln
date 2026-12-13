@@ -161,7 +161,13 @@ internal sealed class ExplosionWorld : IExplosionWorld
     public long Session => ServerWorldLinks.Here ? Lifecycle.ServerSession : -1;
     public ulong OwnerSerial(EntityId owner)
     {
-        try { return EntityRef.Of(owner).Serial; }
+        try
+        {
+            // Players always carry a session stamp. An entity loaded from the save that Kiln did not spawn has none: it
+            // can only be checked for existence, as EntityRef.IsAlive does. A stamped spawn that reuses its id differs.
+            var now = EntityRef.Of(owner);
+            return now.IsNone ? 0 : now.Serial != 0 ? now.Serial : ExplosionCore.Unstamped;
+        }
         catch (NotSupportedException) { return 0; }
     }
 
