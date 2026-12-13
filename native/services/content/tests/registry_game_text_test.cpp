@@ -663,6 +663,20 @@ void case_new_plan_lookup() {
     check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "a withdrawn plan cannot resume after a nested lookup");
 }
 
+void case_host_takeover() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto own = tag_at(g_lvl5, 0x48);
+    fake::client_world_thread = false;
+    kc::nc_world_stopping(fake::kClientWorld);  // content.cpp hands the active store from client to hosted server
+    check(fake::puts == 1 && own != kNameTag && tag_at(g_lvl5, 0x48) == own, "the server never writes a client tag");
+    fake::client_world_thread = true;
+    KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
+    kc::on_world(&stop, nullptr);  // no intervening client Pre
+    check(tag_at(g_lvl5, 0x48) == kNameTag && !kc::text_for(own, fake::pool), "client stop still owns the undo after store takeover");
+}
+
 void case_shared_tag() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -971,6 +985,7 @@ int main() {
         {"identity during undo", &case_identity_undo},
         {"identity after the downstream lookup", &case_identity_lookup},
         {"withdrawn during the downstream lookup", &case_new_plan_lookup},
+        {"hosted store changes world before client stop", &case_host_takeover},
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},

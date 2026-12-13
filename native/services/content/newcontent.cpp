@@ -6602,8 +6602,12 @@ void nc_world_ready(uintptr_t world, uint32_t kind) {
 }
 
 void nc_world_stopping(uintptr_t world) {
+    // The generic store can move from a joined client to a hosted server while that client is still
+    // live. Only its own STOPPING callback may retire its registry and pending tag originals then.
+    std::lock_guard store_lock(store_mutex());
     for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k)
         if (g_ws[k].world == world) {
+            if (world && k == KILN_WORLD_CLIENT && g_game_text_linked && g_api->world(KILN_WORLD_CLIENT) == world) continue;
             if (k == KILN_WORLD_SERVER || k == KILN_WORLD_CLIENT) g_offer_texts.store({}, std::memory_order_release);
             if (k == KILN_WORLD_SERVER) loot_world_reset(), drops_world_reset();
             reset_ws(k, 0, 0);
