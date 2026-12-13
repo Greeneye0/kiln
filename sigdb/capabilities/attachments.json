@@ -71,7 +71,7 @@
       "evidence": [
         "docs/re/mounts.md:12-45",
         "native/services/world/attachments.cpp:371-377",
-        "native/services/world/attachments.cpp:575-581",
+        "native/services/world/attachments.cpp:598-604",
         "native/services/world/attachments.cpp:714-719"
       ],
       "confidence": "checked",
@@ -189,7 +189,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/attachments.cpp:226-252",
+        "native/services/world/attachments.cpp:225-253",
         "native/services/world/attachments.cpp:679-692",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
