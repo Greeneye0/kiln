@@ -39,9 +39,10 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private readonly string _previousRoot = KilnPaths.Root;
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "kiln-keys-clash-" + Guid.NewGuid().ToString("N"));
     private readonly object? _savedBindings = typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null);
+    private readonly object? _savedPadKeys = typeof(KeyBindings).GetField("_savedPad", Static)!.GetValue(null);
     private readonly object? _loadedBindings = typeof(KeyBindings).GetField("_loaded", Static)!.GetValue(null);
     private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", Static)?.GetValue(null);
-    private readonly Dictionary<KeyBinding, KeyChord> _existingKeys = KeyBindings.All.ToDictionary(b => b, b => b.Key);
+    private readonly Dictionary<KeyBinding, KeySlots> _existingKeys = KeyBindings.All.ToDictionary(b => b, b => b.Keys);
     private readonly List<KeyBinding> _bindings = [];
 
     private readonly ThemeNative.Table* _themeTable;
@@ -140,7 +141,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     public void Dispose()
     {
         foreach (var b in _bindings) b.Dispose();
-        foreach (var (b, key) in _existingKeys) b.Key = key;
+        foreach (var (b, keys) in _existingKeys) b.Keys = keys;
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
         {
             k.SearchForTests("");
@@ -175,6 +176,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, _loadedBindings);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, _savedBindings);
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, _savedPadKeys);
         typeof(KeyBindings).GetField("_loadedPath", Static)?.SetValue(null, _loadedPath);
     }
 

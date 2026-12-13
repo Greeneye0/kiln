@@ -150,7 +150,11 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
 
 - **Change a key**: choose the cell and press the new key, mouse button or controller button (the column says which
   device it listens for). Hold LB, RB, LT or RT and press another button for a combination. **Esc** or **B** cancels.
-- **Reset** one binding to its default, or all of an owner's (asked first); or **unbind** it.
+- Each action keeps its own key in each column: a new keyboard key leaves its controller button, and a new button leaves
+  its keyboard key. The chat log's key is the one exception: it is one key for both columns, so a new one replaces the
+  other column's (the side panel says so while it waits for the key).
+- **Reset** one binding to its default, or all of an owner's (asked first); or **unbind** the chosen column's key
+  (**Unbind keyboard key**, **Unbind controller button**).
 - Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more
   when there are several); the side panel lists them all, and the Keys tab shows a dot while any key clashes.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.

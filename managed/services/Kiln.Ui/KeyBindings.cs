@@ -330,7 +330,7 @@ public sealed partial class KeyBinding : IDisposable
     {
         Id = id;
         Default = defaultKey;
-        Key = defaultKey;
+        _keys = KeySlots.Of(defaultKey);
         OnPress = onPress;
         Description = description;
         Category = category;
@@ -346,11 +346,33 @@ public sealed partial class KeyBinding : IDisposable
     /// <summary>Groups bindings in the Kiln menu (default: the mod's name).</summary>
     public string Category { get; internal set; }
 
-    /// <summary>The key the binding was registered with.</summary>
+    /// <summary>The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's,
+    /// any other the keyboard's and the mouse's); the other device has no key by default.</summary>
     public KeyChord Default { get; }
 
-    /// <summary>The key in use (the player's choice from keybinds.json, else <see cref="Default"/>).</summary>
-    public KeyChord Key { get; internal set; }
+    /// <summary>The key in use (the player's choice from keybinds.json, else <see cref="Default"/>): its keyboard key or mouse
+    /// input (<see cref="KeyboardKey"/>), or its controller button (<see cref="PadKey"/>) when it has no keyboard key; None
+    /// when it has neither. Since 0.2.0-dev.33.1 a binding has a key on each device, as the Keys page's two columns show, and
+    /// either one fires it.</summary>
+    public KeyChord Key => Keys.Key;
+
+    /// <summary>The keyboard key or mouse input in use (the Keys page's Keyboard column), never a controller button; None when
+    /// there is none. Since 0.2.0-dev.33.1.</summary>
+    public KeyChord KeyboardKey => Keys.Keyboard;
+
+    /// <summary>The controller button in use (a "Pad:" chord: the Keys page's Controller column); None when there is none.
+    /// Since 0.2.0-dev.33.1.</summary>
+    public KeyChord PadKey => Keys.Pad;
+
+    // both keys, replaced whole: the window thread and the pad's polling thread never see one rebind's keyboard key with
+    // another's controller button
+    private KeySlots _keys;
+
+    internal KeySlots Keys
+    {
+        get => Volatile.Read(ref _keys);
+        set => Volatile.Write(ref _keys, value);
+    }
 
     /// <summary>Runs on key press (the game's main thread). Use <c>Client.Post</c> / <c>Context.Scheduler.Post</c>
     /// to act on the client / server world.</summary>
@@ -395,13 +417,36 @@ public sealed partial class KeyBinding : IDisposable
     public override string ToString() => $"{Id} = {Key}";
 }
 
+/// <summary>A binding's two keys (keybinds.json, the Keys page's two columns): the keyboard's or the mouse's, and the
+/// controller's, each None or a chord of its own device.</summary>
+internal sealed record KeySlots(KeyChord Keyboard, KeyChord Pad)
+{
+    public static readonly KeySlots None = new(KeyChord.None, KeyChord.None);
+
+    /// <summary>The one a label shows (<see cref="KeyBinding.Key"/>): the keyboard's, else the controller's.</summary>
+    public KeyChord Key => Keyboard.IsNone ? Pad : Keyboard;
+
+    /// <summary><paramref name="key"/> on its own device, nothing on the other.</summary>
+    public static KeySlots Of(KeyChord key) => key.IsPad ? new(KeyChord.None, key) : new(key, KeyChord.None);
+
+    /// <summary>The key a press of a controller button (<paramref name="pad"/>) or of a key or mouse input matches.</summary>
+    public KeyChord On(bool pad) => pad ? Pad : Keyboard;
+
+    /// <summary><paramref name="key"/> on its own device; the other device keeps its key.</summary>
+    public KeySlots With(KeyChord key) => key.IsPad ? this with { Pad = key } : this with { Keyboard = key };
+}
+
 /// <summary>Key bindings: register, remap, persist (<c>&lt;configDir&gt;/keybinds.json</c>: kiln/config or the profile's configDir).</summary>
 [ClientOnly]
 public static partial class KeyBindings
 {
     private static readonly object Lock = new();
     private static KeyBinding[] _all = [];
+    // keybinds.json's "bindings": id -> the keyboard key, or the controller button when there is no keyboard key (the one key
+    // an older Kiln reads); its "controller" (since 0.2.0-dev.33.1): id -> the controller button, "None" for none (Resolve
+    // reads the two)
     private static Dictionary<string, string> _saved = new(StringComparer.Ordinal);
+    private static Dictionary<string, string> _savedPad = new(StringComparer.Ordinal);
     private static bool _loaded;
     private static string? _loadedPath;
     internal const string MenuId = "kiln.menu";
@@ -421,10 +466,37 @@ public static partial class KeyBindings
         lock (Lock)
         {
             if (_all.Any(x => x.Id == id)) throw new InvalidOperationException($"key binding {id} is already registered");
-            if (_saved.TryGetValue(id, out var s) && KeyChord.TryParse(s, out var c)) b.Key = c;
+            b.Keys = SavedKeys(id, chord);
             _all = [.. _all, b];
         }
         return b;
+    }
+
+    /// <summary>A binding that keeps one key for both devices: kiln.ui's chat router opens the chat log on one key (chat_keys.h
+    /// log_key), so the key of one column replaces the other's and the Keys page says so.</summary>
+    internal static bool OneKey(string id) => id == ChatLogKey.Id;
+
+    // The player's keys of `id` (registered with `def`) from keybinds.json; under Lock.
+    private static KeySlots SavedKeys(string id, KeyChord def)
+    {
+        var keys = Resolve(def, _saved.GetValueOrDefault(id), _savedPad.GetValueOrDefault(id));
+        return OneKey(id) && !keys.Keyboard.IsNone && !keys.Pad.IsNone ? KeySlots.Of(keys.Keyboard) : keys;
+    }
+
+    /// <summary>The keys keybinds.json gives a binding registered with <paramref name="def"/>: <paramref name="saved"/> from
+    /// "bindings" (the keyboard key, or the controller button when there is no keyboard key) and <paramref name="savedPad"/>
+    /// from "controller" (the controller button). An entry without "controller" is the one key an older Kiln saved (before
+    /// 0.2.0-dev.33.1 a binding had one): that key on its device and nothing on the other, as the binding was. No entry, or
+    /// a name that does not parse: the default.</summary>
+    internal static KeySlots Resolve(KeyChord def, string? saved, string? savedPad)
+    {
+        var key = KeyChord.None;
+        var hasKey = saved is not null && KeyChord.TryParse(saved, out key);
+        if (savedPad is null) return KeySlots.Of(hasKey ? key : def);
+        var keys = KeySlots.Of(def);
+        if (hasKey) keys = keys with { Keyboard = key.IsPad ? KeyChord.None : key };
+        if (KeyChord.TryParse(savedPad, out var pad) && (pad.IsNone || pad.IsPad)) keys = keys with { Pad = pad };
+        return keys;
     }
 
     /// <summary>Every registered binding.</summary>
@@ -441,46 +513,80 @@ public static partial class KeyBindings
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json. "None" unbinds. False for an unknown
     /// key, and for the wheel on the Kiln menu's key (it would close the menu while you scroll it); the mouse buttons
-    /// can open the menu.</summary>
+    /// can open the menu. Since 0.2.0-dev.33.1 a binding has a key on each device: a "Pad:" chord sets its controller
+    /// button, any other key its keyboard key or mouse input, and the other device keeps its own; "None" unbinds both.</summary>
     public static bool Rebind(string id, string key) => KeyChord.TryParse(key, out var c) && Rebind(id, c);
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json, like <see cref="Rebind(string, string)"/> with a chord already parsed.</summary>
-    public static bool Rebind(string id, KeyChord key) => Set(id, key, saveNow: true);
+    public static bool Rebind(string id, KeyChord key) => Set(id, key, null, saveNow: true);
 
-    /// <summary>Puts <paramref name="id"/> back on its default key and saves keybinds.json.</summary>
-    public static void Reset(string id)
-    {
-        var b = Find(id);
-        if (b != null) Rebind(id, b.Default);
-        else if (id == MenuId) Rebind(id, MenuDefault);
-    }
+    /// <summary>Puts <paramref name="id"/> back on its default key (and nothing on the other device) and saves keybinds.json.</summary>
+    public static void Reset(string id) => ResetCore(id, saveNow: true);
 
     /// <summary>The Kiln menu's Keys page (0.2.0-dev.32.2): <see cref="Rebind(string, KeyChord)"/> with the key in use at
     /// once and keybinds.json written on a worker (<see cref="SaveSoon"/>), so neither a press on the window thread nor a
-    /// click on the render thread waits for the disk.</summary>
-    internal static bool RebindSoon(string id, KeyChord key) => Set(id, key, saveNow: false);
+    /// click on the render thread waits for the disk. <paramref name="pad"/>: the column None unbinds (the controller's, or
+    /// the keyboard's); null unbinds both, as <see cref="Rebind(string, KeyChord)"/> does.</summary>
+    internal static bool RebindSoon(string id, KeyChord key, bool? pad = null) => Set(id, key, pad, saveNow: false);
 
     /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it.</summary>
-    internal static void ResetSoon(string id)
+    internal static void ResetSoon(string id) => ResetCore(id, saveNow: false);
+
+    private static void ResetCore(string id, bool saveNow)
     {
-        var b = Find(id);
-        if (b != null) RebindSoon(id, b.Default);
-        else if (id == MenuId) RebindSoon(id, MenuDefault);
+        if (id == MenuId)
+        {
+            Set(id, MenuDefault, null, saveNow);
+            return;
+        }
+        Load();
+        if (Find(id) is not { } b) return;
+        lock (Lock) Keep(b, KeySlots.Of(b.Default));
+        if (saveNow) Save();
+        else SaveSoon();
     }
 
-    private static bool Set(string id, KeyChord key, bool saveNow)
+    // `pad`: the column a None unbinds (null: both); any other key goes on its own device, the other keeps its key (one key for
+    // a OneKey binding). Internal for the tests (RebindSoon's write on a worker would outlive them).
+    internal static bool Set(string id, KeyChord key, bool? pad, bool saveNow)
     {
         if (id == MenuId && (MouseKeys.IsWheel(key.VirtualKey) || key.IsPad)) return false;  // kiln.ui's menu key: keys and buttons
         if (id == ChatLogKey.Id && ChatLogKey.Refused(key)) return false;  // the chat log's key: a key or a controller button
         Load();
         var b = Find(id);
         if (b is { WindowOnly: true } && !WindowKeySupports(key)) return false;
-        lock (Lock) _saved[id] = key.ToString();
-        if (b != null) b.Key = key;
+        lock (Lock)
+        {
+            if (b is null)
+            {
+                // the menu's key (kiln.ui's, no KeyBinding), or an id nobody registered (yet): its one key, as before
+                _saved[id] = key.ToString();
+                _savedPad.Remove(id);
+            }
+            else
+            {
+                var keys = b.Keys;
+                Keep(b, !key.IsNone ? OneKey(id) ? KeySlots.Of(key) : keys.With(key)
+                    : pad switch
+                    {
+                        null => KeySlots.None,
+                        true => keys with { Pad = KeyChord.None },
+                        false => keys with { Keyboard = KeyChord.None },
+                    });
+            }
+        }
         if (id == MenuId) UiEngine.ApplyMenuKey(key);
         if (saveNow) Save();
         else SaveSoon();
         return b != null || id == MenuId;
+    }
+
+    // The binding's keys in use and as keybinds.json keeps them (both entries: see Resolve); under Lock.
+    private static void Keep(KeyBinding b, KeySlots keys)
+    {
+        _saved[b.Id] = keys.Key.ToString();
+        _savedPad[b.Id] = keys.Pad.ToString();
+        b.Keys = keys;
     }
 
     private sealed record CachedFilePath(string Config, string File);
@@ -554,6 +660,7 @@ public static partial class KeyBindings
             _loaded = true;
             _loadedPath = path;
             _saved = new Dictionary<string, string>(StringComparer.Ordinal);
+            _savedPad = new Dictionary<string, string>(StringComparer.Ordinal);
             if (path is not null && File.Exists(path))
             {
                 try
@@ -563,18 +670,25 @@ public static partial class KeyBindings
                         CommentHandling = JsonCommentHandling.Skip,
                         AllowTrailingCommas = true,
                     });
-                    if (root?["bindings"] is JsonObject o)
-                        foreach (var (k, v) in o)
-                            if (v?.GetValueKind() == JsonValueKind.String) _saved[k] = v.GetValue<string>();
+                    Read(root?["bindings"], _saved);
+                    Read(root?["controller"], _savedPad);
                 }
                 catch (Exception e)
                 {
+                    _saved.Clear();
+                    _savedPad.Clear();
                     UiEngine.Log(LogLevel.Warn, $"{path}: {e.Message} (using defaults)");
                 }
             }
             // A new profile must update existing registrations as well as bindings registered after the switch.
-            foreach (var b in _all)
-                b.Key = _saved.TryGetValue(b.Id, out var saved) && KeyChord.TryParse(saved, out var key) ? key : b.Default;
+            foreach (var b in _all) b.Keys = SavedKeys(b.Id, b.Default);
+        }
+
+        static void Read(JsonNode? node, Dictionary<string, string> into)
+        {
+            if (node is JsonObject o)
+                foreach (var (k, v) in o)
+                    if (v?.GetValueKind() == JsonValueKind.String) into[k] = v.GetValue<string>();
         }
     }
 
@@ -589,13 +703,22 @@ public static partial class KeyBindings
         {
             try
             {
-                Dictionary<string, string> copy;
-                lock (Lock) copy = new Dictionary<string, string>(_saved);
+                Dictionary<string, string> copy, pads;
+                lock (Lock)
+                {
+                    copy = new Dictionary<string, string>(_saved);
+                    pads = new Dictionary<string, string>(_savedPad);
+                }
+                static JsonObject Of(Dictionary<string, string> d) =>
+                    new(d.OrderBy(kv => kv.Key).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)));
                 var o = new JsonObject
                 {
                     ["comment"] = "Kiln key bindings: id -> key (F8, Ctrl+K, Shift+Mouse4, Ctrl+WheelUp, None). Edited by the Kiln menu (Keys).",
-                    ["bindings"] = new JsonObject(copy.OrderBy(kv => kv.Key).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+                    ["bindings"] = Of(copy),
                 };
+                // a binding's controller button beside its keyboard key (0.2.0-dev.33.1); "bindings" keeps the one key an older
+                // Kiln reads
+                if (pads.Count > 0) o["controller"] = Of(pads);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 WriteAtomic(path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
             }

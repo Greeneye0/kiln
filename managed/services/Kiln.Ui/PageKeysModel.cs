@@ -3,9 +3,12 @@
 // devices. Capture, cancel, reset, and unbind in context. Protect the menu opener. Show key clashes here, with both affected
 // actions."), without drawing: the groups, the two device columns, the clashes, and the "press a key" capture's rules.
 //
-// A binding has one key (KeyBindings, keybinds.json: unchanged): a keyboard or mouse chord shows in the Keyboard column, a
-// controller chord ("Pad:LB+A") in the Controller column, and the other column reads Unbound. Binding the other device
-// replaces the key. The capture takes presses through UiEngine's capture box (UiEngine.ArmCapture: the window thread gives
+// A binding has a key on each device (KeyBindings, keybinds.json "bindings" and "controller"; since 0.2.0-dev.33.1, when a
+// rebind in one column erased the other's key): its keyboard or mouse chord shows in the Keyboard column, its controller
+// chord ("Pad:LB+A") in the Controller column, and a column without one reads Unbound. Binding, unbinding or clearing one
+// column leaves the other's key; Reset puts both back. The chat log's key is one key for both columns (KeyBindings.OneKey:
+// kiln.ui's chat router takes one): there a new key replaces the other column's, and the side panel says so while it
+// listens. The capture takes presses through UiEngine's capture box (UiEngine.ArmCapture: the window thread gives
 // it every press while it is armed and drawn; a frame without the page drops it) with the Keys tab's rules: modifiers wait
 // for their key, a punctuation key is saved by its place, LB / RB / LT / RT held make a combination and alone bind on their
 // release. Escape and the controller's B cancel (the design's Back); a press of the other device is refused, the page says
@@ -29,8 +32,9 @@ internal enum KeyDevice
 /// <param name="Id">The binding's id (shown only behind the raw-ID view).</param>
 /// <param name="Name">What it does, in words.</param>
 /// <param name="Group">Its owner (the binding's category: the mod's name, or Kiln).</param>
-/// <param name="Key">The key in use.</param>
-/// <param name="Default">The key it was registered with.</param>
+/// <param name="Key">The keyboard key or mouse input in use (the Keyboard column), never a controller button; <see cref="Pad"/>
+/// is the Controller column's.</param>
+/// <param name="Default">The key it was registered with (on that key's device; the other device has none by default).</param>
 /// <param name="Menu">The Kiln menu's own key: keyboard only, never unbound.</param>
 /// <param name="Enabled">The binding fires (a mod may switch it off).</param>
 /// <param name="Window">A window key's mod (<see cref="KeyBinding.WindowOnly"/>); null for every other binding. Window
@@ -40,11 +44,20 @@ internal enum KeyDevice
 internal sealed record KeyAction(string Id, string Name, string Group, KeyChord Key, KeyChord Default, bool Menu, bool Enabled,
     string? Window = null, EmfKeyRow? Emf = null)
 {
-    /// <summary>The key differs from the default.</summary>
-    public bool Changed => Emf is { } e ? e.Changed : Key != Default;
+    /// <summary>The controller button in use (the Controller column): a "Pad:" chord, or None.</summary>
+    public KeyChord Pad { get; init; }
 
-    /// <summary>The key shown in a column: the binding's key when it is that device's, else none.</summary>
-    public KeyChord On(KeyDevice d) => d == KeyDevice.Controller == Key.IsPad ? Key : KeyChord.None;
+    /// <summary>One key for both columns (<see cref="KeyBindings.OneKey"/>): a key in one column replaces the other's.</summary>
+    public bool OneKey { get; init; }
+
+    /// <summary>A key differs from its default.</summary>
+    public bool Changed => Emf is { } e ? e.Changed : Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
+
+    /// <summary>The key shown in a column.</summary>
+    public KeyChord On(KeyDevice d) => d == KeyDevice.Controller ? Pad : Key;
+
+    /// <summary>A column's default: <see cref="Default"/> in its device's column, none in the other.</summary>
+    public KeyChord DefaultOn(KeyDevice d) => d == KeyDevice.Controller == Default.IsPad ? Default : KeyChord.None;
 
     /// <summary>The column may be captured into (the menu's key is never a controller button).</summary>
     public bool Accepts(KeyDevice d) => Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || Window is not null) && d == KeyDevice.Controller);
@@ -66,11 +79,17 @@ internal static partial class KeysModel
         IEnumerable<EmfKeyRow>? emf = null)
     {
         var all = bindings.ToArray();
-        return WithWindows(Build(all.Select(b => (b.Id, b.Description, b.Category, b.Key, b.Default, b.Enabled)), menuKey, kiln, menuName, emf), all);
+        return WithWindows(Build(all.Select(b => (b.Id, b.Description, b.Category, b.Keys, b.Default, b.Enabled)), menuKey, kiln, menuName, emf), all);
     }
 
-    /// <summary>Build the same groups from plain rows for the tests.</summary>
+    /// <summary>Build the same groups from plain rows for the tests: each row's one key on its device (the other column
+    /// Unbound).</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeyChord Key, KeyChord Default, bool Enabled)> rows,
+        KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
+        Build(rows.Select(r => (r.Id, r.Description, r.Category, KeySlots.Of(r.Key), r.Default, r.Enabled)), menuKey, kiln, menuName, emf);
+
+    /// <summary>Build the groups from plain rows with both columns' keys.</summary>
+    public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
         var groups = new List<(string Name, List<KeyAction> Actions)>();
@@ -85,7 +104,11 @@ internal static partial class KeysModel
                 groups.Add((group, []));
                 at = groups.Count - 1;
             }
-            groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Description), groups[at].Name, r.Key, r.Default, false, r.Enabled));
+            groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Description), groups[at].Name, r.Keys.Keyboard, r.Default, false, r.Enabled)
+            {
+                Pad = r.Keys.Pad,
+                OneKey = KeyBindings.OneKey(r.Id),
+            });
         }
         // A mod can register any binding id, including an EMF row's preferred one. Give each cell a distinct identity.
         var ids = groups.SelectMany(g => g.Actions).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
@@ -149,9 +172,8 @@ internal static partial class KeysModel
         string.IsNullOrWhiteSpace(description) || description == id ? TextFit.Humanize(id) : description.Trim();
 
     // Kiln stores punctuation by physical position, EMF by virtual key. Compare the keys a press produces on this layout.
-    private static KeyChord ClashKey(KeyAction a)
+    private static KeyChord ClashKey(KeyAction a, KeyChord key)
     {
-        var key = a.Key;
         if (a.Emf is null && KeyNames.Oem(key.VirtualKey) && KeyLayout.Map is { } map)
             foreach (var (scan, place) in KeyNames.Places)
                 if (place == key.VirtualKey)
@@ -163,23 +185,44 @@ internal static partial class KeysModel
         return key;
     }
 
-    /// <summary>The actions that share a key with another enabled action, by key (None never clashes).</summary>
+    private static readonly KeyDevice[] Devices = [KeyDevice.Keyboard, KeyDevice.Controller];
+
+    /// <summary>The actions that share a key with another enabled action, by key (None never clashes): a keyboard key with
+    /// the actions on it in the Keyboard column, a controller button with those in the Controller column.</summary>
     public static IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> Clashes(IEnumerable<KeyGroup> groups)
     {
         var by = new Dictionary<KeyChord, List<KeyAction>>();
         foreach (var a in groups.SelectMany(g => g.Actions))
         {
-            if (a.Key.IsNone || !a.Enabled || a.Emf is { Shared: true }) continue;  // a shared EMF key acts on its own object
-            var key = ClashKey(a);
-            if (!by.TryGetValue(key, out var list)) by[key] = list = [];
-            list.Add(a);
+            if (!a.Enabled || a.Emf is { Shared: true }) continue;  // a shared EMF key acts on its own object
+            foreach (var d in Devices)
+            {
+                if (a.On(d) is not { IsNone: false } k) continue;
+                var key = ClashKey(a, k);
+                if (!by.TryGetValue(key, out var list)) by[key] = list = [];
+                list.Add(a);
+            }
         }
         return by.Where(pair => pair.Value.Count > 1).ToDictionary(pair => pair.Key, pair => (IReadOnlyList<KeyAction>)pair.Value);
     }
 
-    /// <summary>The other actions on the same key as <paramref name="a"/> (empty: no clash).</summary>
-    public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
-        !a.Key.IsNone && a.Enabled && a.Emf is not { Shared: true } && clashes.TryGetValue(ClashKey(a), out var list) ? list.Where(x => x.Id != a.Id).ToArray() : [];
+    /// <summary>The other actions on the key of <paramref name="a"/>'s column <paramref name="d"/> (empty: no clash there).</summary>
+    public static IReadOnlyList<KeyAction> SharedOn(KeyAction a, KeyDevice d, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
+        a.On(d) is { IsNone: false } k && a.Enabled && a.Emf is not { Shared: true } && clashes.TryGetValue(ClashKey(a, k), out var list)
+            ? list.Where(x => x.Id != a.Id).ToArray()
+            : [];
+
+    /// <summary>The other actions on a key of <paramref name="a"/> (either column; empty: no clash).</summary>
+    public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes)
+    {
+        var keyboard = SharedOn(a, KeyDevice.Keyboard, clashes);
+        var pad = SharedOn(a, KeyDevice.Controller, clashes);
+        return pad.Count == 0 ? keyboard : keyboard.Count == 0 ? pad : keyboard.Concat(pad).Distinct().ToArray();
+    }
+
+    /// <summary>The key of <paramref name="a"/> that a clash list's key (<see cref="Clashes"/>) is, as the action has it
+    /// (its own column's).</summary>
+    public static KeyChord KeyOf(KeyAction a, KeyChord clash) => a.On(clash.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard);
 
     /// <summary>What a clashing row's second line says ("Shared with &lt;mod&gt;: &lt;action&gt;", or with "(+N more)" when
     /// several other actions share the key); empty when the action does not clash.</summary>
@@ -228,6 +271,49 @@ internal static partial class KeysModel
             "Back" => KilnText.T("keyspage.pad.back"),
             _ => p,
         }));
+    }
+}
+
+/// <summary>A button at the foot of the Keys page's side panel (<see cref="KeysModel.InfoButtons"/>).</summary>
+internal enum KeysButton
+{
+    /// <summary>Stop listening.</summary>
+    Cancel,
+    /// <summary>Unbind the column's key (the listening column's, or the selected cell's); both for a one-key action.</summary>
+    Unbind,
+    /// <summary>"Put every key of the owner back?": keep them.</summary>
+    Keep,
+    /// <summary>"Put every key of the owner back?": reset them.</summary>
+    ResetGroup,
+    /// <summary>The action's keys back to their defaults (both columns).</summary>
+    Reset,
+    /// <summary>Ask to reset every key of the action's owner.</summary>
+    ResetOwner,
+    /// <summary>Show or hide the raw ID.</summary>
+    Raw,
+}
+
+internal static partial class KeysModel
+{
+    /// <summary>The side panel's buttons, top to bottom (the controller's focus goes down them in this order): while a column
+    /// listens (<paramref name="listening"/>) Cancel and its Unbind; while the owner's reset is asked
+    /// (<paramref name="confirming"/>) Keep and Reset; else, for the selected action and the column of its cell
+    /// (<paramref name="column"/>), Reset when a key differs from its default, Unbind when that column has a key (any column
+    /// of a one-key action), the owner's reset when <paramref name="ownerCanReset"/>, and the raw ID.</summary>
+    public static IReadOnlyList<KeysButton> InfoButtons(KeyAction? selected, KeyDevice column, KeyAction? listening, bool confirming,
+        bool ownerCanReset)
+    {
+        if (listening is not null)
+            return listening.Menu || listening.Emf is not null ? [KeysButton.Cancel] : [KeysButton.Cancel, KeysButton.Unbind];
+        if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
+        if (selected is not { } a) return [];
+        var list = new List<KeysButton>(4);
+        if (a.Changed && a.Emf?.Locked is null) list.Add(KeysButton.Reset);
+        var bound = a.OneKey ? !a.Key.IsNone || !a.Pad.IsNone : !a.On(column).IsNone;
+        if (!a.Menu && a.Emf is null && bound) list.Add(KeysButton.Unbind);
+        if (ownerCanReset) list.Add(KeysButton.ResetOwner);
+        list.Add(KeysButton.Raw);
+        return list;
     }
 }
 

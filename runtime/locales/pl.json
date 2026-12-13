@@ -1115,7 +1115,6 @@
       "rebind": "Zmień przypisanie akcji",
       "press_key": "Naciśnij klawisz na klawiaturze, aby przypisać go do „{action}”.",
       "press_pad": "Naciśnij przycisk kontrolera, aby przypisać go do „{action}”.",
-      "replaces": "Akcja ma jeden klawisz: nowy zastąpi {key}.",
       "line": "{owner} · Domyślnie: {default}",
       "menu_line": "{owner} · Domyślnie: {default}. Na kontrolerze menu Kiln otwiera się z menu pauzy.",
       "emf_line": "{owner} · Domyślnie: {default}. Jeden klawisz klawiatury, zapisany w ustawieniach moda.",

@@ -1167,7 +1167,9 @@ internal static unsafe partial class UiEngine
         if ((wheel || MouseKeys.IsButton(k.Vk) || pad) && k.Captured != 0 && down) return false;
         foreach (var b in KeyBindings.All)
         {
-            if (!b.Enabled || b.Disposed || b.Key.IsNone || !KeyNames.Matches(b.Key.VirtualKey, k.Vk, k.Scan)) continue;
+            // a controller's button matches the binding's controller button, any other press its keyboard key or mouse input
+            var key = b.Keys.On(pad);
+            if (!b.Enabled || b.Disposed || key.IsNone || !KeyNames.Matches(key.VirtualKey, k.Vk, k.Scan)) continue;
             if (!down)
             {
                 if (!b.IsDown) continue;
@@ -1179,7 +1181,7 @@ internal static unsafe partial class UiEngine
                 }
                 continue;
             }
-            if (b.Key.Mods != mods) continue;
+            if (key.Mods != mods) continue;
             if (b.WindowOnly && !WindowKeyFires(b.Owner, k.Captured != 0)) continue;  // a mod's window key: in its window only
             // bindings keep working while a mod's own window has the input (its toggle key must close it); only the
             // Kiln menu takes the keys for itself
@@ -1519,14 +1521,20 @@ internal static unsafe partial class UiEngine
         KeyLine(ui, KeyBindings.MenuId, KilnText.T("keys.menu"), KeyBindings.MenuKey, KeyBindings.MenuDefault);
         foreach (var g in KeyBindings.All.GroupBy(b => b.Category))
             foreach (var b in g)
-                KeyLine(ui, b.Id, $"{g.Key}: {b.Description}", b.Key, b.Default);
+                KeyLine(ui, b.Id, $"{g.Key}: {b.Description}", b.Keys, b.Default);
         ui.EndTable();
     }
 
     /// <summary>One row of the Keys page: the action, its key (click to rebind), the default, Reset when it differs and
     /// Unbind (the key becomes None) for every binding but the menu's own key, which would lock the menu away.</summary>
-    internal static void KeyLine(UiDraw ui, string id, string what, KeyChord key, KeyChord def)
+    internal static void KeyLine(UiDraw ui, string id, string what, KeyChord key, KeyChord def) => KeyLine(ui, id, what, KeySlots.Of(key), def);
+
+    /// <summary><see cref="KeyLine(UiDraw, string, string, KeyChord, KeyChord)"/> for a binding's two keys: both show ("F8 /
+    /// Pad:A"), a press binds its own device's (the other stays), Unbind takes both.</summary>
+    internal static void KeyLine(UiDraw ui, string id, string what, KeySlots keys, KeyChord def)
     {
+        var key = keys.Key;
+        var shown = keys.Keyboard.IsNone || keys.Pad.IsNone ? KeyLayout.Show(key) : KeyLayout.Show(keys.Keyboard) + " / " + KeyLayout.Show(keys.Pad);
         using var _ = ui.Id(id);
         ui.NextRow();
         ui.NextColumn();
@@ -1536,13 +1544,13 @@ internal static unsafe partial class UiEngine
         // the names in the player's keyboard layout (KeyLayout: "Ü" where Kiln stores LeftBracket); the stored form stays.
         // One id while the label changes, so ImGui's navigation may press it with the Enter or Space that just ended the
         // rebind: that press does not arm it again (as a ShroudForge shortcut's capture box)
-        if (ui.Button((_remapping == id ? KilnText.T("keys.press") : KeyLayout.Show(key)) + "###key", 160 * ui.Scale) &&
+        if (ui.Button((_remapping == id ? KilnText.T("keys.press") : shown) + "###key", 160 * ui.Scale) &&
             !CaptureJustEnded(RemapBox + id))
             _remapping = _remapping == id ? null : id;
         ui.NextColumn();
         ui.TextDisabled(KeyLayout.Show(def));
         ui.NextColumn();
-        var reset = key != def;
+        var reset = keys != KeySlots.Of(def);
         if (reset && ui.SmallButton(KilnText.T("keys.reset"))) KeyBindings.Reset(id);
         if (id == KeyBindings.MenuId || key.IsNone) return;
         if (reset) ui.SameLine();

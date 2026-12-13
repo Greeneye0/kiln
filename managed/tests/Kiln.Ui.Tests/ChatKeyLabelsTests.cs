@@ -18,9 +18,10 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
     private readonly string _temporary = Path.Combine(Path.GetTempPath(), "kiln-chat-keys-" + Guid.NewGuid().ToString("N"));
     private readonly Func<uint, uint, uint>? _layout = KeyLayout.Map;
     private readonly object? _saved = typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null);
+    private readonly object? _savedPadKeys = typeof(KeyBindings).GetField("_savedPad", Static)!.GetValue(null);
     private readonly object? _loaded = typeof(KeyBindings).GetField("_loaded", Static)!.GetValue(null);
     private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", Static)?.GetValue(null);
-    private readonly Dictionary<KeyBinding, KeyChord> _keys = KeyBindings.All.ToDictionary(b => b, b => b.Key);
+    private readonly Dictionary<KeyBinding, KeySlots> _keys = KeyBindings.All.ToDictionary(b => b, b => b.Keys);
     private readonly List<KeyBinding> _bindings = [];
     private static readonly List<byte[]> Bodies = [];
 
@@ -43,9 +44,10 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
     public void Dispose()
     {
         foreach (var binding in _bindings) binding.Dispose();
-        foreach (var (binding, key) in _keys) binding.Key = key;
+        foreach (var (binding, keys) in _keys) binding.Keys = keys;
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, _loaded);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, _saved);
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, _savedPadKeys);
         typeof(KeyBindings).GetField("_loadedPath", Static)?.SetValue(null, _loadedPath);
         KilnPaths.Root = _root;
         KilnPaths.Config = _config!;
@@ -123,7 +125,10 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
         KeyLayout.Map = null;  // a layout change without a rebind also replaces the displayed label
         ChatKeyLabels.Tick();
         Assert.Equal("Ctrl+LeftBracket", Last()[b.Id]);
-        Assert.True(KeyBindings.Rebind(b.Id, "Pad:LB+A"));
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:LB+A"));  // a controller button beside the key: the label keeps the key
+        ChatKeyLabels.Tick();
+        Assert.Equal("Ctrl+LeftBracket", Last()[b.Id]);
+        Assert.True(KeyBindings.Set(b.Id, KeyChord.None, pad: false, saveNow: true));  // no keyboard key: the button
         ChatKeyLabels.Tick();
         Assert.Equal(KeysModel.PadWords(b.Key), Last()[b.Id]);
         Assert.Equal("LB + A", Last()[b.Id]);

@@ -196,6 +196,62 @@ public sealed class KeysModelTests
         Assert.Empty(KeysModel.SharedWith(g[1].Actions[1], clashes));
     }
 
+    // Steam Deck report (0.2.0-dev.32.38): a key set in one column erased the other column's. Each column keeps its own.
+    private static IReadOnlyList<KeyGroup> TwoColumns() => KeysModel.Build(
+    [
+        ("m.jump", "Jump", "M", new KeySlots(F6, PadX), F6, true),
+        ("m.dash", "Dash", "M", new KeySlots(G, PadX), G, true),
+        ("m.look", "Look", "M", new KeySlots(F6, KeyChord.None), G, true),
+        (ChatLogKey.Id, "Chat log", "Kiln", new KeySlots(KeyChord.None, PadX), KeyChord.Parse("PageUp"), true),
+    ], KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu");
+
+    [Fact]
+    public void EachColumnShowsItsOwnKeyAndClashesOnItsOwn()
+    {
+        var g = TwoColumns();
+        var m = g.Single(x => x.Name == "M").Actions;
+        var (jump, dash, look) = (m[0], m[1], m[2]);
+        Assert.Equal(F6, jump.On(KeyDevice.Keyboard));
+        Assert.Equal(PadX, jump.On(KeyDevice.Controller));
+        Assert.True(jump.Changed);       // a button beside the default key differs from the default (no button)
+        Assert.True(look.Changed);       // F6 is not its default G
+        var clashes = KeysModel.Clashes(g);
+        // F6: jump and look on the keyboard; X: jump, dash and the chat log on the controller
+        Assert.Equal(["m.jump", "m.look"], clashes[F6].Select(a => a.Id));
+        Assert.Equal(["kiln.chat.log", "m.jump", "m.dash"], clashes[PadX].Select(a => a.Id));
+        Assert.Equal(["m.look"], KeysModel.SharedOn(jump, KeyDevice.Keyboard, clashes).Select(a => a.Id));
+        Assert.Equal(["kiln.chat.log", "m.dash"], KeysModel.SharedOn(jump, KeyDevice.Controller, clashes).Select(a => a.Id));
+        Assert.Empty(KeysModel.SharedOn(dash, KeyDevice.Keyboard, clashes));    // G is dash's alone
+        Assert.Equal(["m.look", "kiln.chat.log", "m.dash"], KeysModel.SharedWith(jump, clashes).Select(a => a.Id));
+        Assert.Equal(PadX, KeysModel.KeyOf(dash, PadX));
+        Assert.Equal(G, KeysModel.KeyOf(dash, F6));   // its own keyboard key
+    }
+
+    [Fact]
+    public void TheSidePanelsButtonsUnbindTheSelectedColumn()
+    {
+        var g = TwoColumns();
+        var m = g.Single(x => x.Name == "M").Actions;
+        var (jump, look) = (m[0], m[2]);
+        var chat = g[0].Actions.Single(a => a.Id == ChatLogKey.Id);
+        var menu = g[0].Actions[0];
+        // top to bottom, the order a controller's focus goes down them
+        Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.ResetOwner, KeysButton.Raw],
+            KeysModel.InfoButtons(jump, KeyDevice.Controller, null, false, true));
+        Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.Raw], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, false));
+        // look has no button: nothing to unbind in its Controller column
+        Assert.Equal([KeysButton.Reset, KeysButton.Raw], KeysModel.InfoButtons(look, KeyDevice.Controller, null, false, false));
+        // the chat log has one key: Unbind whichever column was picked
+        Assert.True(chat.OneKey);
+        Assert.False(jump.OneKey);
+        Assert.Contains(KeysButton.Unbind, KeysModel.InfoButtons(chat, KeyDevice.Keyboard, null, false, false));
+        Assert.Equal([KeysButton.Raw], KeysModel.InfoButtons(menu, KeyDevice.Keyboard, null, false, false));
+        Assert.Equal([KeysButton.Cancel, KeysButton.Unbind], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, false));
+        Assert.Equal([KeysButton.Cancel], KeysModel.InfoButtons(menu, KeyDevice.Keyboard, menu, false, false));
+        Assert.Equal([KeysButton.Keep, KeysButton.ResetGroup], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, true, true));
+        Assert.Empty(KeysModel.InfoButtons(null, KeyDevice.Keyboard, null, false, false));
+    }
+
     [Fact]
     public void ASwitchedOffBindingAndNoKeyNeverClash()
     {

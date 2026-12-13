@@ -27,6 +27,7 @@ public sealed unsafe class MouseBackTests : IDisposable
     private readonly string _previousRoot = KilnPaths.Root;
     private readonly string? _previousConfig = (string?)typeof(KilnPaths).GetField("_config", PrivateStatic)?.GetValue(null);
     private readonly object? _savedBindings = typeof(KeyBindings).GetField("_saved", PrivateStatic)!.GetValue(null);
+    private readonly object? _savedPadKeys = typeof(KeyBindings).GetField("_savedPad", PrivateStatic)!.GetValue(null);
     private readonly object? _loadedBindings = typeof(KeyBindings).GetField("_loaded", PrivateStatic)!.GetValue(null);
     private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", PrivateStatic)?.GetValue(null);
     private readonly string _root = Path.Combine(Path.GetTempPath(), "kiln-mouseback-" + Guid.NewGuid().ToString("N"));
@@ -115,6 +116,7 @@ public sealed unsafe class MouseBackTests : IDisposable
         KilnPaths.Config = _previousConfig!;
         typeof(KeyBindings).GetField("_loaded", PrivateStatic)!.SetValue(null, _loadedBindings);
         typeof(KeyBindings).GetField("_saved", PrivateStatic)!.SetValue(null, _savedBindings);
+        typeof(KeyBindings).GetField("_savedPad", PrivateStatic)!.SetValue(null, _savedPadKeys);
         typeof(KeyBindings).GetField("_loadedPath", PrivateStatic)?.SetValue(null, _loadedPath);
         UiNative.ResetForTests();
         ThemeNative.ResetForTests();
