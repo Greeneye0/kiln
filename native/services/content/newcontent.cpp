@@ -799,6 +799,7 @@ KilnResult replace_offer_texts(KilnStr json) {
     std::lock_guard lock(g_text_mu);
     size_t new_count = 0;
     for (const auto& [tag, text] : pending) {
+        if (game_text_binding(tag).entry) return KILN_ERR_INVALID_ARGUMENT;
         const auto it = g_retained_offer_texts.find(tag);
         if (it == g_retained_offer_texts.end()) ++new_count;
         else if (!same_view(it->second->view, &text)) return KILN_ERR_INVALID_ARGUMENT;
@@ -5993,7 +5994,8 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
             if (!looked_up || (r.error && r.error != 0x1f)) return;
             if (!r.error) continue;
             std::lock_guard text_lock(g_text_mu);
-            if (text_entry(tag) || text_fallback(tag)) continue;
+            // The downstream lookup bypasses Kiln's prompt hook. Reserve its keys explicitly.
+            if (text_entry(tag) || text_fallback(tag) || offer_text_for(tag) || g_retained_offer_texts.count(tag)) continue;
             reserved.insert(tag);
             applied.tag = tag;
             break;
@@ -6016,7 +6018,8 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
                      rd(addr, now, 16) && !std::memcmp(now, applied.original, 16);
         if (ready) {
             std::lock_guard text_lock(g_text_mu);
-            ready = !text_entry(applied.tag) && !text_fallback(applied.tag);
+            ready = !text_entry(applied.tag) && !text_fallback(applied.tag) &&
+                    !offer_text_for(applied.tag) && !g_retained_offer_texts.count(applied.tag);
             if (ready) applied.entry = publish_game_text_locked(applied.tag, w.texts, applied.fallback);
         }
         if (ready) {

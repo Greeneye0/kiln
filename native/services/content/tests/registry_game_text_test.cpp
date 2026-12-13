@@ -727,6 +727,28 @@ void case_reuse_lookup() {
           "the same plan across host and join sessions reuses the original immutable backing");
 }
 
+void case_offer_collision() {
+    client_world();
+    uint8_t guid[16];
+    kc::game_text_guid(g_lvl5 + 4, 0, 0, guid);
+    const auto tag = kc::fnv1a(guid, 16);
+    kc::RetainedOfferText prompt(tag, "Open");
+    kc::g_offer_texts.store(std::make_shared<kc::OfferTextMap>(kc::OfferTextMap{{tag, &prompt.view}}));
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(tag_at(g_lvl5, 0x48) != tag && fake::ui_draws(tag) == "Open", "item tags cannot shadow a custom offer");
+}
+
+void case_prompt_after_item() {
+    client_world();
+    const std::string offer = "Open";
+    const auto tag = kc::offer_text_id(offer);
+    const auto rows = nlohmann::json::array({{{"id", tag}, {"text", offer}}}).dump();
+    kc::publish_game_text_locked(tag, {{"*", "Private item text"}}, kNameTag);
+    check(kc::replace_offer_texts({rows.data(), rows.size()}) != KILN_OK && !kc::offer_text_for(tag),
+          "a later prompt cannot claim a visible item tag");
+}
+
 void case_shared_tag() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -1041,6 +1063,8 @@ int main() {
         {"one refused slot in a pair", &case_slot_failure},
         {"second slot pending", &case_wait_pair},
         {"repeated worlds reuse immutable text", &case_reuse_lookup},
+        {"a reserved prompt tag", &case_offer_collision},
+        {"a prompt added after publication", &case_prompt_after_item},
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},
