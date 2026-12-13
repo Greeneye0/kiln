@@ -156,7 +156,10 @@ KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const 
             return r;
         }
         std::memcpy(rb.data() + layout.hash, &nh, sizeof nh);
-        op_resource_put(owner, key, rb.data(), rb.size(), KILN_ASSET_PUT_OVERRIDE);
+        if (const KilnResult r = op_resource_put(owner, key, rb.data(), rb.size(), KILN_ASSET_PUT_OVERRIDE); r != KILN_OK) {
+            *why = "texture resource override failed";
+            return r;
+        }
     }
     LOGI("assets: retexture %s -> %ux%u %s (%zu bytes, %u mip%s)", key_str({{0}, key->type, key->part}).c_str(), w, h,
          pixel_format_name(format), enc.size(), levels, levels == 1 ? "" : "s");

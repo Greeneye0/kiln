@@ -458,10 +458,8 @@ void rebuild_icons_locked() {
 }
 
 // resource_put core (under g_mu). Replaces this owner's earlier resource for the same key.
-KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, size_t len, uint32_t flags, uint32_t gen,
-                               std::string_view mod = {}) {
-    const uint8_t* copy = keep_copy(data, len);
-    if (!copy && len) return KILN_ERR_INTERNAL;
+void put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* copy, size_t len, uint32_t flags, uint32_t gen,
+                              std::string_view mod = {}) {
     std::string origin(mod);
     RegCtx ctx = ctx_now(flags & KILN_ASSET_PUT_PIN ? "pin" : "resource");
     if (!origin.empty()) ctx.mod = origin, ctx.source = ctx.source == "code" ? "kiln" : ctx.source;  // kiln.vfx's cook, for a mod
@@ -480,7 +478,7 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
             it.skipped = false, it.skip_why.clear();
             it.ctx = std::move(ctx);
             it.gen = gen;
-            return KILN_OK;
+            return;
         }
     at.push_back(g_items.size());
     ResItem it{owner, k, copy, len, flags};
@@ -489,7 +487,6 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
     it.ctx = std::move(ctx);
     it.gen = gen;
     g_items.push_back(std::move(it));
-    return KILN_OK;
 }
 
 // Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
@@ -897,8 +894,10 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             return KILN_ERR_UNAVAILABLE;
         }
     }
-    KilnResult r = put_resource_locked(owner, k, data, len, flags, gen, mod);
-    if (r != KILN_OK) return r;
+    const uint8_t* copy = keep_copy(data, len);
+    if (!copy && len) return KILN_ERR_INTERNAL;
+    put_resource_copy_locked(owner, k, copy, len, flags, gen, mod);
+    KilnResult r = KILN_OK;
     if (flags & KILN_ASSET_PUT_PIN) g_pinned.emplace(k, owner);
     const uintptr_t S = g_S.load();
     if (fresh) {
@@ -1284,6 +1283,10 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
         if (ctx.source == "code") ctx.source = "kiln";  // Kiln made the UI texture from the picture
         RegCtx pixels_ctx = ctx;
         pixels_ctx.for_asset = reg::resource_id("game", k.type, k.g, 0, true);
+        // Reserve the resource before committing its pixels. On refusal neither is registered.
+        auto discard = [](const uint8_t* p) { ::operator delete(const_cast<uint8_t*>(p)); };
+        std::unique_ptr<const uint8_t, decltype(discard)> copy(keep_copy(res.data(), res.size()), discard);
+        if (!copy) return KILN_ERR_INTERNAL;
         {
             // The pixels first: with the disk container they are written and read back before anything names them; a
             // refusal (a full disk) refuses the icon too, so no UI texture points at bytes that are not there.
@@ -1292,7 +1295,7 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
                 return r;
         }
         RegScope icon_scope(ctx);
-        put_resource_locked(owner, k, res.data(), res.size(), KILN_ASSET_PUT_NEW, gen);
+        put_resource_copy_locked(owner, k, copy.release(), res.size(), KILN_ASSET_PUT_NEW, gen);
     }
     // track the GUID state
     Guid16 g;
