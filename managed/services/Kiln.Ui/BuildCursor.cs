@@ -115,8 +115,8 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     /// <summary>Aims the building cursor at <paramref name="position"/> with surface normal <paramref name="normal"/>.
     /// The game's current valid hit supplies the voxel material at an exact position match; otherwise Kiln reads the
     /// terrain material (1–127) at the target from the live client world so items with <c>allowedVoxels</c> (such as
-    /// seedlings) see real soil automatically (since 0.2.0-dev.33.1; an older host reports no material for a moved
-    /// target). Falls back to no material (0) when no terrain lies within 0.375 m below the target along the normal (in
+    /// seedlings) see real soil automatically since 0.2.0-dev.33. Older hosts report no material for a moved
+    /// target. Falls back to no material (0) when no terrain lies within 0.375 m below the target along the normal (in
     /// the air, or on top of a tall prop), the target is on a building block, the tile is not loaded, or the voxel grid
     /// is unavailable. Any thread.</summary>
     /// <returns>True if the session accepted the target.</returns>

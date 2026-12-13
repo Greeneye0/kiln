@@ -46,7 +46,7 @@ if (!session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY))
 - `BuildCursorSession.SetTarget(WorldPosition position, Vector3 normal)` applies from the next cursor step until the
   target changes, is cleared or the session ends. Kiln normalises the normal. Both methods throw
   `ArgumentOutOfRangeException` for a nonfinite coordinate, one outside the open range ±2^31 m, or a nonfinite
-  normal or one shorter than 1e-6. Since 0.2.0-dev.33.1 a moved target reports the terrain material under it
+  normal or one shorter than 1e-6. Since 0.2.0-dev.33, a moved target reports the terrain material under it
   ([Snapping seedlings to soil](#snapping-seedlings-to-soil)).
 - `SetTargetWithMaterial(WorldPosition position, Vector3 normal, byte? material)` adds the target surface's voxel material
   (since 0.2.0-dev.32.38). Both methods return `false` when the session ends or the host refuses the target.
@@ -59,12 +59,13 @@ if (!session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY))
 ## Snapping seedlings to soil
 
 Seedlings, saplings and other items with `allowedVoxels` require a suitable terrain material at the cursor.
-**Since 0.2.0-dev.33.1**, when you call `session.SetTarget(at, normal)` (or `session.SetTargetWithMaterial(at, normal, null)`),
+**Since 0.2.0-dev.33**, when you call `session.SetTarget(at, normal)` (or `session.SetTargetWithMaterial(at, normal, null)`),
 Kiln keeps the game's own material on an exact position match and otherwise samples the live client world's level-6
 voxel grid along `-normal` at `at` for real terrain material (`1..127`), so existing mods plant seedlings on soil without
 changing their code. `SetTargetWithMaterial` remains available when a mod wants to supply or force a specific material
-byte explicitly. On 0.2.0-dev.32.38 up to 0.2.0-dev.33.1, a moved target without an explicit material reports `0`
-(before 0.2.0-dev.32.38 every target did): a mod that also supports those versions keeps passing the material.
+byte explicitly. From 0.2.0-dev.32.38 until just before 0.2.0-dev.33, a moved target reported `0` unless the mod
+supplied the material. Keep passing the material when supporting those versions. Before 0.2.0-dev.32.38 every
+target reported `0`.
 
 | What you pass | Material the game sees |
 |---|---|
