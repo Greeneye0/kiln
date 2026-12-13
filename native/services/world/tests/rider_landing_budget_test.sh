@@ -17,7 +17,7 @@ core=$here/../../../core
 queries=$here/../../queries
 ${CXX:-g++} -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -DKILN_WORLD_ORIGIN_BUDGET_MS=250 \
-    -I"$out/stubs" -I"$core/abi" -I"$core/src" -I"$here/../../../third_party" -I"$queries" \
+    -I"$out/stubs" -I"$core/abi" -I"$core/src" -I"$core/src/services" -I"$here/../../../third_party" -I"$queries" \
     "$here/rider_landing_budget_test.cpp" \
     "$here/../rider_landing.cpp" \
     "$here/../placement_origins.cpp" \
@@ -25,5 +25,6 @@ ${CXX:-g++} -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializ
     "$queries/placement_voxels.cpp" \
     "$core/src/services/gate_core.cpp" \
     "$core/src/services/gate_actions_store.cpp" \
+    "$core/src/services/game_functions_core.cpp" \
     -o "$out/rider-landing-budget-test"
 "$out/rider-landing-budget-test"

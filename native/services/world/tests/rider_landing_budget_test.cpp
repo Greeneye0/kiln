@@ -28,6 +28,8 @@
 #include "../../queries/seh.h"
 #include "nlohmann/json.hpp"
 #include "placement_origins_fixture.h"
+#include "game_functions/queries.g.h"
+#include "services/game_functions_core.h"
 #include "services/kiln_build.h"
 #include "services/kiln_engine.h"
 #include "services/kiln_queries.h"
@@ -378,6 +380,55 @@ const KilnGateInternalApi g_gate_internal_api = [] {
     return g;
 }();
 
+// The game's VoxelRay (queries.voxelRay, reached through kiln.gate.functions since 0.2.0-dev.32.38): a flat ground at
+// g_ground_hit_y and, when g_los_wall, a wall across every horizontal ray.
+void fake_voxel_ray(void* out, const float* from, const float* to) {
+    auto* h = static_cast<uint8_t*>(out);
+    std::memset(h, 0, kq::kHitBytes);
+    const float dx = to[0] - from[0], dz = to[2] - from[2];
+    const bool horiz = dx * dx + dz * dz > 1e-4f;
+    const bool crosses_ground = (from[1] >= g_ground_hit_y && to[1] <= g_ground_hit_y) ||
+                                (to[1] >= g_ground_hit_y && from[1] <= g_ground_hit_y);
+    const bool hit = horiz ? (g_los_wall || crosses_ground) : crosses_ground;
+    if (hit) {
+        const float pos[3]{horiz ? (from[0] + to[0]) * 0.5f : from[0],
+                           horiz ? (from[1] + to[1]) * 0.5f : g_ground_hit_y,
+                           horiz ? (from[2] + to[2]) * 0.5f : from[2]};
+        std::memcpy(h, pos, sizeof pos);
+        const uint32_t mat = 1;
+        const uint16_t vox = 0x01ff;
+        std::memcpy(h + 0x0c, &mat, 4);
+        std::memcpy(h + 0x10, &vox, 2);
+    }
+    h[0x12] = 1;           // available
+    h[0x13] = hit ? 1 : 0; // hit
+    h[0x14] = 0;           // not outside
+}
+
+std::unique_ptr<kiln::gate::GameFunctionsCore> g_gf;
+std::vector<kiln::gate::functions::ScopedFake> g_gf_fakes;
+void init_game_functions() {
+    namespace gfn = kiln::gate::functions;
+    kiln::gate::GameFunctionsEnv env{};
+    env.side = KILN_SIDE_SERVER;
+    env.resolve_symbol = [](void*, std::string_view name, uintptr_t* out) -> bool {
+        if (name != gfn::queries::voxelRay::kSymbol) return false;
+        *out = kVoxelRayFn;
+        return true;
+    };
+    env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*, KilnHandle* out) -> KilnResult {
+        *out = 1;
+        return KILN_OK;
+    };
+    g_gf = std::make_unique<kiln::gate::GameFunctionsCore>(env);
+    g_gf_fakes.push_back(gfn::queries::voxelRay::set_fake(
+        g_gf->table(), [](void* out, void* grid, const void* from, const void* to, const void*) -> gfn::CallResult<void*> {
+            assert(reinterpret_cast<uintptr_t>(grid) == kGridAddr);
+            fake_voxel_ray(out, static_cast<const float*>(from), static_cast<const float*>(to));
+            return {KILN_OK, out};
+        }));
+}
+
 KilnApi make_host_api() {
     KilnApi api{};
     api.size = sizeof api;
@@ -407,7 +458,6 @@ KilnApi make_host_api() {
     };
     api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const std::string_view n(name.ptr, name.len);
-        if (n == "queries/VoxelRay") return *out = kVoxelRayFn, KILN_OK;
         if (n == "queries/RayMinLength") return *out = kMinLenAddr, KILN_OK;
         return KILN_ERR_NOT_FOUND;
     };
@@ -456,6 +506,7 @@ KilnApi make_host_api() {
         if (n == KILN_RIDER_FALL_SERVICE) return &g_fall_api;
         if (n == kRiderRecoveryTeleportService) return &g_teleport_api;
         if (n == KILN_GATE_INTERNAL_SERVICE) return &g_gate_internal_api;
+        if (n == KILN_GATE_FUNCTIONS_SERVICE) return g_gf ? static_cast<const void*>(g_gf->table()) : nullptr;
         return nullptr;
     };
     return api;
@@ -586,41 +637,6 @@ bool seh_copy(uintptr_t address, void* out, size_t n) {
     return false;
 }
 
-bool seh_ray(uintptr_t fn, void* out, uintptr_t grid, const float* from, const float* to, const uint8_t*, unsigned long*) {
-    assert(fn == kVoxelRayFn && grid == kGridAddr);
-    auto* h = static_cast<uint8_t*>(out);
-    std::memset(h, 0, kHitBytes);
-    const float dx = to[0] - from[0], dz = to[2] - from[2];
-    const bool horiz = dx * dx + dz * dz > 1e-4f;
-    const bool crosses_ground = (from[1] >= g_ground_hit_y && to[1] <= g_ground_hit_y) ||
-                                (to[1] >= g_ground_hit_y && from[1] <= g_ground_hit_y);
-    const bool hit = horiz ? (g_los_wall || crosses_ground) : crosses_ground;
-    if (hit) {
-        const float pos[3]{horiz ? (from[0] + to[0]) * 0.5f : from[0],
-                           horiz ? (from[1] + to[1]) * 0.5f : g_ground_hit_y,
-                           horiz ? (from[2] + to[2]) * 0.5f : from[2]};
-        std::memcpy(h, pos, sizeof pos);
-        const uint32_t mat = 1;
-        const uint16_t vox = 0x01ff;
-        std::memcpy(h + 0x0c, &mat, 4);
-        std::memcpy(h + 0x10, &vox, 2);
-    }
-    h[0x12] = 1;           // available
-    h[0x13] = hit ? 1 : 0; // hit
-    h[0x14] = 0;           // not outside
-    return true;
-}
-
-bool seh_water(uintptr_t, void*, const int64_t*, uint8_t*, unsigned long*) { return false; }
-bool seh_water_add(uintptr_t, void*, const int64_t*, uint32_t, float, uint8_t, void*, unsigned long*) { return false; }
-bool seh_water_remove(uintptr_t, void*, const int64_t*, uint32_t, float, uint32_t*, unsigned long*) { return false; }
-bool seh_water_clear(uintptr_t, void*, const float*, unsigned long*) { return false; }
-bool seh_fog(uintptr_t, void*, const void*, const int64_t*, unsigned long*) { return false; }
-bool seh_path_defaults(uintptr_t, void*) { return false; }
-bool seh_path_create(uintptr_t, void*, uint32_t*, const void*) { return false; }
-bool seh_path_result(uintptr_t, void*, void*, uint32_t, bool*) { return false; }
-bool seh_path_destroy(uintptr_t, void*, uint32_t, uint32_t, bool*) { return false; }
-
 void resolve_collider_volume() {}
 bool check_collider_residency(const Clock&, uint32_t, const KilnVec3&, const KilnVec3&) { return true; }
 VolumeResult check_collider_volume(const KilnQueryEntityRequest&, const KilnEntity*, uint32_t) {
@@ -694,6 +710,7 @@ int main() {
     kw::L.actor_state = 0;
     kw::F.dead = true;
 
+    init_game_functions();
     g_host_api = make_host_api();
     kw::g_api = &g_host_api;
     kw::placement_origins_register();
