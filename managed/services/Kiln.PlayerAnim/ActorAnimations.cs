@@ -173,6 +173,7 @@ public static unsafe partial class ActorAnimations
 
     private static void Step(in TickInfo tick)
     {
+        if (Layers.Count == 0) return;
         var table = PlayerAnimNative.Get();
         foreach (var (target, layers) in Layers)
         {
@@ -223,8 +224,10 @@ public static unsafe partial class ActorAnimations
         }
         if (Retry(rc)) return;
         layers.HasLocomotion = rc == 0 && winner is not null;
-        foreach (var request in layers.Requests.Where(r => r.Sequence == 0).ToArray())
+        for (var i = layers.Requests.Count - 1; i >= 0; i--)
         {
+            var request = layers.Requests[i];
+            if (request.Sequence != 0) continue;
             if (rc != 0) End(request, AnimationPlaybackStatus.Unavailable);
             else request.Lease.Status = request == winner ? AnimationPlaybackStatus.Playing : AnimationPlaybackStatus.Waiting;
         }
