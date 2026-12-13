@@ -8,7 +8,10 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include <mutex>
+#include <latch>
 #include <memory>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -38,7 +41,8 @@ namespace gf = kiln::gate::functions;
 KilnOwner g_self = 1;
 std::atomic<uint16_t> g_container_index{0xFFFF};
 int queue_state = -1;
-void disk_report_queue(bool opened) { queue_state = opened; }
+void disk_report_queue() {}
+void disk_set_queue(bool opened) { queue_state = opened; }
 std::atomic<HANDLE> g_port{nullptr};
 bool g_hidden = true;  // the start's I/O ring decision (assets.cpp's ioring_hidden): hidden = Kiln serves files
 int g_decisions = 0;
@@ -87,6 +91,7 @@ int main() {
         bool fail_with_kiln_container = false;
         bool fail_all = false;
         bool open_disk = false;
+        std::latch *entered = nullptr, *resume = nullptr;
         bool fault_initial_with_stale_rax = false;
         void* ok_queue = reinterpret_cast<void*>(0x123400);
         void* fallback_queue = reinterpret_cast<void*>(0x567800);
@@ -103,6 +108,12 @@ int main() {
             if (cfg && cfg->count == 3 && !ka::g_disk_test_path.empty() && ka::g_container_index != 0xFFFF)
                 log_line('E', "published before open");
             if (open_disk && cfg && cfg->count > 1) ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));
+            if (entered) {
+                auto* e = entered;
+                entered = nullptr;
+                e->count_down();
+                resume->wait();
+            }
             if (fail_all) return nullptr;
             if (fail_with_kiln_container && cfg && cfg->count > 1) return nullptr;
             return (fail_with_kiln_container && cfg && cfg->count == 1) ? fallback_queue : ok_queue;
@@ -366,6 +377,19 @@ int main() {
         check(!ka::g_disk_open.load(), "io_create.disk: a failed queue cannot keep its candidate open in status");
         game.open_disk = false;
         game.fail_with_kiln_container = false;
+        // The old queue returns last. Its stale count cannot replace the newer handle's index.
+        std::latch entered(1), resume(1);
+        game.entered = &entered;
+        game.resume = &resume;
+        std::thread first([&] { invoke_live(reinterpret_cast<void*>(1), &one); });
+        entered.wait();
+        game.open_disk = true;
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        resume.count_down();
+        first.join();
+        check(ka::queue_state == 1 && ka::g_container_index == 2,
+              "io_create.disk: a late queue cannot borrow a replacement handle and publish the wrong index");
+        game.open_disk = false;
         // a hidden ring without the disk keeps the legacy container (the existing path, unchanged)
         g_logs.clear();
         game.seen_paths.clear();

@@ -152,12 +152,22 @@ void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting,
 }
 
 // A successful disk write alone says nothing about the game's ability to read this generation.
-void disk_report_queue(bool opened) {
+void disk_set_queue(bool opened) {
     if (auto* c = disk::active().load(std::memory_order_acquire)) c->queue_result(opened);
-    if (opened)
-        report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "the game's async queue opened Kiln's verified content file");
-    else
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the game's async queue has no handle to Kiln's content file");
+}
+
+// Reporting can re-enter the service. Reconcile a concurrent transition after the call.
+void disk_report_queue() {
+    auto* c = disk::active().load(std::memory_order_acquire);
+    if (!c) return;
+    bool opened;
+    do {
+        opened = !c->refused();
+        if (opened)
+            report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "the game's async queue opened Kiln's verified content file");
+        else
+            report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the game's async queue has no handle to Kiln's content file");
+    } while (opened == c->refused());
 }
 
 // Makes this process's disk container (once; assets.cpp's I/O ring decision): the file is created empty and kept open.

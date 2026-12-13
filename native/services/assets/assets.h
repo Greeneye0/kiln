@@ -149,7 +149,8 @@ disk::Container* disk_container_open(std::string* why);
 bool store_disk_admit(disk::Container* c, std::string* why);
 // The assets.disk_container row (container_disk_win.cpp): pending on a client from on_ready, decided with the I/O ring.
 void disk_report_capability();
-void disk_report_queue(bool opened);
+void disk_set_queue(bool opened);
+void disk_report_queue();
 struct IoRingDecision;
 struct IoRingSetting;
 void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting, const std::string& no_ring, const std::string& disk_why);

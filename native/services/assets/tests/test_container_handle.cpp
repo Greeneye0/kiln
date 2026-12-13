@@ -15,6 +15,7 @@
 #include <cwctype>
 #include <deque>
 #include <iostream>
+#include <mutex>
 #include <map>
 #include <string>
 #include <thread>
@@ -103,9 +104,12 @@ struct ContentSnap {
 };
 std::atomic<const ContentSnap*> g_content{nullptr};
 std::atomic<uint16_t> g_container_index{0xFFFF};
-thread_local bool g_disk_admitting = false;  // owned by on_io_create_override outside container_handle.inc
+std::mutex g_queue_mu;
+uint64_t g_disk_attempt = 2;
+thread_local uint64_t g_disk_admitting = 0;  // owned by on_io_create_override outside container_handle.inc
 bool queue_open = true;
-void disk_report_queue(bool opened) { queue_open = opened; }
+void disk_report_queue() {}
+void disk_set_queue(bool opened) { queue_open = opened; }
 std::wstring g_container_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content.dat";
 
 HANDLE WINAPI fake_CreateFileW(LPCWSTR, DWORD, DWORD share, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) {
@@ -246,7 +250,12 @@ int main() {
     HANDLE early = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
     check(!ka::g_disk_open.load(), "disk.open: an unrelated overlapped read before queue creation is ignored");
     ka::hk_CloseHandle(early);
-    ka::g_disk_admitting = true;
+    ka::g_disk_admitting = 1;
+    next_handles = {H(0x4070)};
+    HANDLE stale = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    check(!ka::g_disk_open.load(), "disk.open: a late open from the previous queue is ignored");
+    ka::hk_CloseHandle(stale);
+    ka::g_disk_admitting = ka::g_disk_attempt;
     next_handles = {H(0x4081)};
     std::thread unrelated([] {
         ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
@@ -262,7 +271,7 @@ int main() {
     HANDLE disk = ka::hk_CreateFileW(L"c:/game/kiln/data/assets/KILN-CONTENT-7-a.dat", 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(disk == H(0x4100) && real_shares.back() == (1u | FILE_SHARE_WRITE) && ka::g_disk_open.load() == disk,
           "disk.share: the game's open of Kiln's disk file shares writing too (Kiln's handle writes it)");
-    ka::g_disk_admitting = false;
+    ka::g_disk_admitting = 0;
     next_handles = {H(0x4110)};
     HANDLE late = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
     ka::hk_CloseHandle(late);
