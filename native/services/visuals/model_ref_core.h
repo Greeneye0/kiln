@@ -29,7 +29,7 @@ struct ModelLayout {
     uint32_t materials = 0, meshes = 0, lods = 0, hierarchy = 0;
     uint32_t material_size = 0;
     uint32_t hierarchy_bytes = 16;           // ObjectReference: a 16-byte GUID
-    uint32_t mesh_size = 0, mesh_index_count = 0;  // RenderModelMesh and its indexCount (u32)
+    uint32_t mesh_size = 0, mesh_index_count = 0, mesh_vertex_count = 0, mesh_material = 0;  // RenderModelMesh
     uint32_t lod_size = 0, lod_mesh_offset = 0, lod_mesh_count = 0;  // RenderModelLod
     bool ok() const {
         auto in = [&](uint32_t off, uint32_t w, uint32_t size) { return size >= w && off <= size - w; };
@@ -38,6 +38,7 @@ struct ModelLayout {
                bounds_min + vector_size <= bounds_max && material_size > 0 && hierarchy_bytes == 16 &&
                in(materials, 8, model_size) && in(meshes, 8, model_size) && in(lods, 8, model_size) &&
                in(hierarchy, hierarchy_bytes, model_size) && mesh_size >= 4 && in(mesh_index_count, 4, mesh_size) &&
+               in(mesh_vertex_count, 4, mesh_size) && in(mesh_material, 4, mesh_size) &&
                lod_size >= 8 && in(lod_mesh_offset, 4, lod_size) && in(lod_mesh_count, 4, lod_size);
     }
 };
@@ -99,10 +100,18 @@ inline bool read_model(const uint8_t* data, size_t len, const ModelLayout& l, Ki
         return false;
     }
     bool geometry = false;
-    for (uint32_t i = first; i < first + count && !geometry; ++i) {
-        uint32_t indices = 0;
-        std::memcpy(&indices, data + mesh_at + static_cast<size_t>(i) * l.mesh_size + l.mesh_index_count, 4);
-        geometry = indices > 0;
+    for (uint32_t i = first; i < first + count; ++i) {
+        const auto* mesh = data + mesh_at + static_cast<size_t>(i) * l.mesh_size;
+        uint32_t indices = 0, vertices = 0, material = 0;
+        std::memcpy(&indices, mesh + l.mesh_index_count, 4);
+        if (!indices) continue;
+        std::memcpy(&vertices, mesh + l.mesh_vertex_count, 4);
+        std::memcpy(&material, mesh + l.mesh_material, 4);
+        if (!vertices || material >= mats) {
+            out->reason = KILN_MODEL_REASON_LAYOUT;
+            return false;
+        }
+        geometry = true;
     }
     bool skinned = false;
     for (uint32_t i = 0; i < l.hierarchy_bytes; ++i) skinned = skinned || data[l.hierarchy + i] != 0;
@@ -138,7 +147,7 @@ inline bool template_evidence(const KilnModelDescriptor& d, const uint8_t guid[1
     constexpr uint32_t required = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS;
     const auto geometry = d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY);
     if ((d.flags & required) != required || d.source != KILN_MODEL_SOURCE_RESOURCE || guid_zero(d.model_guid) ||
-        !d.lod_count || !(geometry == KILN_MODEL_EMPTY || (geometry == KILN_MODEL_HAS_GEOMETRY && d.mesh_count)))
+        !d.lod_count || !(geometry == KILN_MODEL_EMPTY || (geometry == KILN_MODEL_HAS_GEOMETRY && d.mesh_count && d.material_count)))
         return false;
     for (int i = 0; i < 3; ++i)
         if (!std::isfinite(d.local_min[i]) || !std::isfinite(d.local_max[i]) || d.local_min[i] > d.local_max[i])

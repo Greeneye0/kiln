@@ -37,6 +37,8 @@ kmr::ModelLayout layout() {
     l.lods = 0x74;
     l.hierarchy = 0x80;
     l.mesh_size = 56;
+    l.mesh_material = 16;
+    l.mesh_vertex_count = 20;
     l.mesh_index_count = 28;  // after boundingSphere, materialIndex, vertexCount and indexOffset
     l.lod_size = 12;
     l.lod_mesh_offset = 0;
@@ -64,7 +66,10 @@ Model make(const std::vector<uint32_t>& indices, const std::vector<std::pair<uin
     }
     m.put_i(l.meshes, static_cast<int32_t>(mesh_at - l.meshes));
     m.put_u(l.meshes + 4, static_cast<uint32_t>(indices.size()));
-    for (size_t i = 0; i < indices.size(); ++i) m.put_u(mesh_at + i * 56 + l.mesh_index_count, indices[i]);
+    for (size_t i = 0; i < indices.size(); ++i) {
+        m.put_u(mesh_at + i * 56 + 20, 3);
+        m.put_u(mesh_at + i * 56 + l.mesh_index_count, indices[i]);
+    }
     m.put_i(l.lods, lods.empty() ? 0 : static_cast<int32_t>(lod_at - l.lods));
     m.put_u(l.lods + 4, static_cast<uint32_t>(lods.size()));
     for (size_t i = 0; i < lods.size(); ++i) {
@@ -101,6 +106,14 @@ int main() {
         CHECK(d.source == KILN_MODEL_SOURCE_RESOURCE);
         CHECK(d.local_min[1] == 0.0f && d.local_max[1] == 2.0f && d.local_min[2] == -0.25f);
         CHECK(d.mesh_count == 2 && d.lod_count == 2 && d.material_count == 2);
+    }
+    // Every indexed LOD 0 mesh must have vertices and refer to an existing material.
+    for (size_t field : {16u, 20u}) {
+        Model m = make({3, 3}, {{0, 2}}, false, mn, mx);
+        m.put_u(352 + 56 + field, field == 16 ? 2 : 0);
+        KilnModelDescriptor d = fresh();
+        CHECK(!kmr::read_model(m.b.data(), m.b.size(), l, &d));
+        CHECK(d.reason == KILN_MODEL_REASON_LAYOUT && !(d.flags & (KILN_MODEL_EMPTY | KILN_MODEL_HAS_GEOMETRY)));
     }
     // Known empty: LOD 0's meshes have no indices (a later LOD has some: still empty at LOD 0).
     {
@@ -182,6 +195,12 @@ int main() {
         CHECK(!bad.ok());
         bad = layout();
         bad.lods = 350;
+        CHECK(!bad.ok());
+        bad = layout();
+        bad.mesh_material = 54;
+        CHECK(!bad.ok());
+        bad = layout();
+        bad.mesh_vertex_count = 54;
         CHECK(!bad.ok());
         bad = layout();
         bad.mesh_index_count = 54;

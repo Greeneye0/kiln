@@ -143,6 +143,8 @@ bool ensure_layout() {
     need(take("keen::RenderModel", "meshes", &l.meshes, 8), "keen::RenderModel.meshes");
     need(take("keen::RenderModel", "lods", &l.lods, 8), "keen::RenderModel.lods");
     need(take("keen::RenderModel", "hierarchy", &l.hierarchy, 16), "keen::RenderModel.hierarchy");
+    need(take("keen::RenderModelMesh", "materialIndex", &l.mesh_material, 4), "keen::RenderModelMesh.materialIndex");
+    need(take("keen::RenderModelMesh", "vertexCount", &l.mesh_vertex_count, 4), "keen::RenderModelMesh.vertexCount");
     need(take("keen::RenderModelMesh", "indexCount", &l.mesh_index_count, 4), "keen::RenderModelMesh.indexCount");
     need(take("keen::RenderModelLod", "meshOffset", &l.lod_mesh_offset, 4), "keen::RenderModelLod.meshOffset");
     need(take("keen::RenderModelLod", "meshCount", &l.lod_mesh_count, 4), "keen::RenderModelLod.meshCount");
