@@ -61,6 +61,18 @@ constexpr uint32_t kWalkerState = 0x0;  // DynamicPathWalker.state (1 byte)
 constexpr uint32_t kTargetPos = 0xb0;   // DynamicPathWalker.targetPosition (float3, 12 bytes)
 constexpr uint32_t kLookAt = 0xbc;      // DynamicPathWalker.lookAtTarget (float3, 12 bytes)
 constexpr uint32_t kWalkingActive = 0x124;  // DynamicPathWalker.isWalkingActive
+// DynamicPathWalker's walk request (reflection offsets, 41bef0566 / 598f0973) that enemy01's state change resets
+constexpr uint32_t kLookAtMove = 0xc8;      // lookAtMovementTarget (1 byte; the reset leaves 1)
+constexpr uint32_t kKeepDistance = 0xcc;    // keepDistance (4 bytes)
+constexpr uint32_t kQueryCheck = 0xf2;      // pathQueryCheck (1 byte)
+constexpr uint32_t kMaxIterations = 0x10c;  // maxIterations (4 bytes)
+constexpr uint32_t kFreePathCheck = 0x184;  // checkFreePathToTarget (1 byte)
+constexpr uint32_t kScoreType = 0x19d;      // queryScoreType (1 byte)
+constexpr uint32_t kQueryPriority = 0x19e;  // queryPriority (1 byte; the reset leaves 1)
+constexpr uint32_t kQueryOptions = 0x1a0;   // queryOptions (2 bytes)
+constexpr uint32_t kLeashCenter = 0x1a8;    // leashCenter (WorldPosition, 24 bytes)
+constexpr uint32_t kLeashLength = 0x1c0;    // leashLength (float, 4 bytes)
+constexpr uint32_t kMaxArrive = 0xdc;       // maxArriveTargetDistance (ReturnHome's own; not reset)
 constexpr uintptr_t kVillagerArchetype = 1, kEnemyArchetype = 2;
 
 struct Entity {
@@ -107,6 +119,42 @@ struct Entity {
     }
     bool target_zero() const { return !kcr::is_nonzero(walker + kTargetPos, 12); }
     bool look_zero() const { return !kcr::is_nonzero(walker + kLookAt, 12); }
+    // The walk request as another user of the walker leaves it (the villager side's own requests: queryScoreType 7,
+    // maxIterations 2000, queryOptions bits; a keep distance, a leash), with its own target and arrive distance.
+    void set_other_request() {
+        const uint32_t keep = 10, iterations = 2000;
+        const uint16_t options = 0x11;
+        const float leash = 30.0f, arrive = 1.0f;
+        walker[kLookAtMove] = 0;
+        std::memcpy(walker + kKeepDistance, &keep, 4);
+        walker[kQueryCheck] = 1;
+        std::memcpy(walker + kMaxIterations, &iterations, 4);
+        walker[kFreePathCheck] = 1;
+        walker[kScoreType] = 7;
+        walker[kQueryPriority] = 0;
+        std::memcpy(walker + kQueryOptions, &options, 2);
+        std::memset(walker + kLeashCenter, 0x5a, 24);
+        std::memcpy(walker + kLeashLength, &leash, 4);
+        std::memcpy(walker + kMaxArrive, &arrive, 4);
+        set_target(3.0f, 4.0f, 5.0f);
+    }
+    // As enemy01's state change leaves it (server 0x16b1c0): no target, lookAtMovementTarget 1, queryPriority 1, rest 0.
+    bool request_reset() const {
+        return walker[kLookAtMove] == 1 && walker[kQueryPriority] == 1 && walker[kQueryCheck] == 0 &&
+               walker[kFreePathCheck] == 0 && walker[kScoreType] == 0 && !kcr::is_nonzero(walker + kKeepDistance, 4) &&
+               !kcr::is_nonzero(walker + kMaxIterations, 4) && !kcr::is_nonzero(walker + kQueryOptions, 2) &&
+               !kcr::is_nonzero(walker + kLeashCenter, 24) && !kcr::is_nonzero(walker + kLeashLength, 4) && target_zero();
+    }
+    uint32_t max_iterations() const {
+        uint32_t v = 0;
+        std::memcpy(&v, walker + kMaxIterations, 4);
+        return v;
+    }
+    float max_arrive() const {
+        float v = 0;
+        std::memcpy(&v, walker + kMaxArrive, 4);
+        return v;
+    }
 };
 
 struct Fake {
@@ -123,6 +171,7 @@ struct Fake {
     std::vector<KilnEntity> walker_marks;
     bool archetype_known = true;
     int finds = 0;
+    std::set<std::string> no_fields;  // reflected fields this build's layout lacks
 } g;
 
 }  // namespace
@@ -167,6 +216,7 @@ bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
     return false;
 }
 bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, uint32_t* size) {
+    if (g.no_fields.count(std::string(name))) return false;
     if (t.qname == "keen::ecs::DynamicPathWalker") {
         if (name == "state") {
             *offset = kWalkerState;
@@ -188,6 +238,20 @@ bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, ui
             *size = 12;
             return true;
         }
+        static const struct {
+            const char* name;
+            uint32_t offset, size;
+        } request[] = {{"lookAtMovementTarget", kLookAtMove, 1}, {"keepDistance", kKeepDistance, 4},
+                       {"pathQueryCheck", kQueryCheck, 1},     {"maxIterations", kMaxIterations, 4},
+                       {"checkFreePathToTarget", kFreePathCheck, 1}, {"queryScoreType", kScoreType, 1},
+                       {"queryPriority", kQueryPriority, 1},   {"queryOptions", kQueryOptions, 2},
+                       {"leashCenter", kLeashCenter, 24},      {"leashLength", kLeashLength, 4}};
+        for (const auto& r : request)
+            if (name == r.name) {
+                *offset = r.offset;
+                *size = r.size;
+                return true;
+            }
         return false;
     }
     if (t.qname == "keen::ecs::DynamicEnemy01BehaviorState") {
@@ -403,6 +467,7 @@ void fresh(Fake f = Fake{}) {
     kcr::g_off_walking = -1;
     kcr::g_off_target = -1;
     kcr::g_off_look = -1;
+    for (auto& r : kcr::g_walker_reset) r.off = -1;
     kcr::g_return_tried = false;
     kcr::g_off_state = -1;
     kcr::g_off_home = -1;
@@ -1201,6 +1266,93 @@ void test_a_null_post_ends_the_walk_home() {
     stop_world();
 }
 
+// enemy01's state change resets the path walker every time (SetState: 0x16b230 its state Unknown, 0x16b1c0 the walk
+// request). A walk to the post starts from that clean request whatever the walker's last user asked (the stage and the
+// Pre fallback alike), and a walk under way to the same post keeps the request ReturnHome's update made.
+void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);
+
+    // his walker as the villager side left it; its state already Unknown: the request alone still needs the reset
+    g.ents[10].set_other_request();
+    g.ents[10].walker_state() = kWalkerStateUnknown;
+    const KilnVec3 post{125.5, 42.0, -310.25};
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].walker_state() == kWalkerStateUnknown);
+    CHECK(g.ents[10].request_reset());
+    CHECK(g.ents[10].max_arrive() == 1.0f);  // ReturnHome's update writes it (the post's radius), not the state change
+    CHECK(g.walker_marks.size() == 1 && g.walker_marks[0] == 10);
+
+    // under way to the same post: the request ReturnHome's update made stays, nothing marked
+    g.ents[10].set_other_request();
+    g.ents[10].walker_state() = 2;  // Walking
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].walker_state() == 2 && g.ents[10].max_iterations() == 2000 && g.walker_marks.empty());
+    stop_world();
+
+    // the Pre fallback (the stage refused) resets it the same way
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    CHECK(g.ents[10].enabled() == 1);
+    g.ents[10].set_other_request();
+    g.ents[10].walker_state() = 8;  // TargetReached, left by that request
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    pre();
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].walker_state() == kWalkerStateUnknown);
+    CHECK(g.ents[10].request_reset() && g.ents[10].max_arrive() == 1.0f);
+    stop_world();
+}
+
+// A build whose layout lacks a field the walk to a post needs: the call answers UNAVAILABLE, and kiln.log says so once
+// (VillagerCombat goes on without the walk, so a Hold would otherwise stay where he stands without a word).
+void test_a_layout_without_the_walk_says_so_once() {
+    Fake f;
+    f.no_fields = {"returnHomeStartTime"};
+    fresh(std::move(f));
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    const KilnVec3 post{1.0, 2.0, 3.0};
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_ERR_UNAVAILABLE);
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_ERR_UNAVAILABLE);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateIdle && kcr::g_returns.empty());
+    int lines = 0;
+    for (auto& l : kcr::g_logs)
+        if (l.second.rfind("villagers.combat: no walk to a post", 0) == 0) {
+            ++lines;
+            CHECK(l.first == KILN_LOG_WARN && says(l, "DynamicEnemy01BehaviorState.returnHomeStartTime"));
+        }
+    CHECK(lines == 1);
+    // the brain gate itself goes on
+    CHECK(g.ents[10].enabled() == 1);
+    stop_world();
+}
+
 }  // namespace
 
 int main() {
@@ -1224,6 +1376,8 @@ int main() {
     test_return_to_post_never_interrupts_combat_and_updates_post();
     test_return_to_post_validation_cleanup_and_pre_fallback();
     test_a_null_post_ends_the_walk_home();
+    test_a_walk_to_the_post_starts_from_a_clean_walk_request();
+    test_a_layout_without_the_walk_says_so_once();
     std::printf("kiln.creatures brains: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

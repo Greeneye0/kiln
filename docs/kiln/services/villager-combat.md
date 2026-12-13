@@ -72,8 +72,10 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
   game keeps near players. The walk ends within 1.5 m of the end of the path (the post's radius). No teleport.
 - **At the post** means within 2 m across and 3 m up or down. Away from it with no target, Kiln starts the walk again 3 s
   later. A walk still under way to the same post is left alone. A walk that brought him less than 1 m nearer doubles the
-  wait, up to 24 s: a post the grid cannot reach (in the air, behind walls, no grid there yet) costs a path query per wait.
-  There he stands in his brain's `Idle`.
+  wait, up to 24 s: a post the grid cannot reach (in the air, behind walls) costs a path query per wait, and he gives up
+  each walk at once (no Stuck retries: villager bodies lack the game's `UseTaunt` feature). Where there is no grid yet (no
+  player near), the walk may instead wait for the grid's query in `ReturnHome` (not seen in a game). At the post he
+  stands in his brain's `Idle`.
 - **Fights first.** With a target he fights where the fight takes him; a hostile that comes near while he walks there
   turns the walk into a fight (the game's `ReturnHome` to `Combat`). When the fight ends, the game's own `ReturnHome`
   walks him back.
@@ -276,19 +278,26 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   post](#walking-to-the-post)). On the brain's next update, in the villager brain gate's `Before` stage on `enemy01`
   (or in Pre while that stage is not active), from `Idle` or `WaitAtHome`, or from a `ReturnHome` toward another point, it
   writes what `ReturnHome`'s enter writes that the walk reads: `homeZonePosition` and `movementTarget` the post,
-  `movementTargetIsValid` 1 and `returnHomeStartTime` 0 (no start delay). Then it writes the state `ReturnHome`, and a
-  `DynamicPathWalker.state` an earlier walk left becomes `Unknown`: the walk's first move request waits for
-  `path_walking`'s grid query instead of reading a stale `TargetReached` and ending at once. In `Combat` the request is used
-  up and never interrupts the fight; in `Invalid`, `Start` or another state it waits. A null post drops the request and
-  ends a `ReturnHome` to his home zone at once (`Idle`, `movementTargetIsValid` 0 and a zero path walker target, as
-  `ReturnHome`'s exit leaves it). Evidence (server 41bef0566 / client 598f0973, the same code on both): `enemy01`'s
-  transition table (filled by `0x12edc0` / its client twin) enters `ReturnHome` only from `Combat` (TargetLost,
-  IsFinished) and `Investigate` (IsFinished), and leaves it for `Combat` on TargetSelected and `Idle` on IsFinished;
-  `ReturnHome`'s update (`0x13b874` / `0x37e244`) moves to `movementTarget` and copies the template's
-  `homeZoneSetup.radius` into `DynamicPathWalker.maxArriveTargetDistance`; the move request (`0x118890` / `0x35b2f0`)
-  reads the walker's state before `path_walking` runs. The game's state change runs the old state's exit and the new
-  one's enter; this write skips `Idle`'s exit (empty) and the parts of `ReturnHome`'s enter its walk does not read (the
-  walk's start point and time, the investigate timer, a random start delay).
+  `movementTargetIsValid` 1 and `returnHomeStartTime` 0 (no start delay). Then it writes the state `ReturnHome` and
+  leaves the path walker as the game's state change does: its state `Unknown` (the walk's first move request waits for
+  `path_walking`'s grid query instead of reading a stale `TargetReached` and ending at once) and its walk request reset
+  (no target, `lookAtMovementTarget` 1, `queryPriority` 1, and 0 for `keepDistance`, `pathQueryCheck`, `maxIterations`,
+  `checkFreePathToTarget`, `queryScoreType`, `queryOptions` and the leash), so the walk never asks the grid with what the
+  villager's own requests left there. In `Combat` the request is used up and never interrupts the fight; in `Invalid`,
+  `Start` or another state it waits. A null post drops the request and ends a `ReturnHome` to his home zone at once
+  (`Idle`, `movementTargetIsValid` 0 and a zero path walker target, as `ReturnHome`'s exit leaves it). Evidence (server
+  41bef0566 / client 598f0973, the same code on both): `enemy01`'s transition table (filled by `0x12edc0` / its client
+  twin) enters `ReturnHome` only from `Combat` (TargetLost, IsFinished) and `Investigate` (IsFinished), and leaves it for
+  `Combat` on TargetSelected and `Idle` on IsFinished; `ReturnHome`'s update (`0x13b874` / `0x37e244`) moves to
+  `movementTarget` and copies the template's `homeZoneSetup.radius` into `DynamicPathWalker.maxArriveTargetDistance`;
+  the move request (`0x118890` / `0x35b2f0`) reads the walker's state before `path_walking` runs. The game's state change
+  (`0x12ce80`) runs the old state's exit, sets the walker's state `Unknown` (`0x16b230` / `0x3c2720`) and resets its walk
+  request (`0x16b1c0` / `0x3c26b0`), then runs the new state's enter. This write skips `Idle`'s exit (empty), the parts of
+  the state change and of `ReturnHome`'s enter that the walk does not read (the state's change time, `targetCounter` and
+  `executedStates`; the walk's start point and time, the investigate timer, a random start delay and a taunt), and the
+  arsenal's rules on a state's exit or entry (Kiln's style arsenals have none). The contract, for a later building block
+  on it, is in `kiln_creatures.h`: the caller owns his home zone (it stays the post), the arrival distance and his worker,
+  and the call skips the game's own gates (the `ReturnHome` and `Move` features, a guard order).
 - kiln.log (since 0.2.0-dev.32.3): every line starts `villagers.combat:`, so `grep "villagers.combat:" kiln.log` says why
   villagers do not fight. Each line comes once when its state or reason changes, never again while it stays:
   - `villagers.combat: on (<side>): ...` or `villagers.combat: off (<side>; <reason> at the <check>): <why>`: the row
@@ -300,7 +309,10 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   - `villagers.combat: brain gate <off|waiting|pending|active|failed> (<server world of a dedicated server|of a self-hosted
     client>): <why>` from kiln.creatures at each change of the gate's state or reason, and `villagers.combat: brain gate
     not armed (...)` once when a world starts without villager combat bodies (with kiln.content's
-    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off.
+    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off;
+  - since 0.2.0-dev.33, a warning `villagers.combat: no walk to a post on this build (...): the game's layout has no
+    <fields>` once per process when the game's layout lacks a field the [walk to a post](#walking-to-the-post) writes:
+    fights go on, but a `Hold` or an alarmed `Watch` stays where he stands.
 
 ## Not seen in a real game yet
 
