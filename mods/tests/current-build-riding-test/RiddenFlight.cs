@@ -43,7 +43,7 @@ public sealed partial class CurrentBuildRidingTestMod
     {
         const string capability = "creature_control.flight";
         await Until(() => Capabilities.Is(capability), 60, Capabilities.Why(capability));
-        // Known cleared landing site verified on current-build L03 research labs.
+        // The research location is a candidate. Only current full coverage permits touchdown.
         var site = new WorldPosition(3021.6499, 903.008, 1536.25);
         await Build.Load(Build.BoxAround(site, 18, 12, 18));
         var observed = await Teleport.To(observer, site with { X = site.X + 4, Y = site.Y + 1 },
@@ -97,7 +97,8 @@ public sealed partial class CurrentBuildRidingTestMod
                 var settled = CreatureControl.InspectFlight(grant);
                 Require(settled is { Result: FlightResult.Accepted, Phase: FlightPhase.Grounded },
                     $"ridden landing did not confirm supported ground contact: {settled}");
-                // Post-landing ground drive on the same Ridden lease must stay Grounded (not LostAuthority).
+                var contactY = Transform(flyer).Position.Y;
+                // Ground drive must retain the completed landing on this transition.
                 for (var i = 0; i < 6; i++)
                 {
                     var groundDrive = CreatureControl.DriveGround(grant, new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Walk));
@@ -111,7 +112,15 @@ public sealed partial class CurrentBuildRidingTestMod
                 await Until(() => CreatureControl.InspectFlight(grant) is
                     { Result: FlightResult.Accepted, Phase: FlightPhase.Airborne, ClearanceMetres: not null },
                     300, "ridden re-takeoff did not return to airborne control");
-                landedSummary = $"landed at Y {Transform(flyer).Position.Y:F2}, drove on ground, re-took off";
+                landedSummary = $"landed at Y {contactY:F2}, drove on ground, re-took off";
+            }
+            else
+            {
+                var pos = Transform(flyer).Position;
+                var candidate = pos with { Y = pos.Y - 1 };
+                Require(CreatureControl.LandFlight(grant, candidate).Result == FlightResult.Unavailable &&
+                        CreatureControl.InspectFlight(grant).Phase == FlightPhase.Airborne,
+                    "an unavailable landing must leave the airborne transition alone");
             }
 
             // 3. Airborne driver loss: releasing the Ridden lease at altitude immediately revokes authority.

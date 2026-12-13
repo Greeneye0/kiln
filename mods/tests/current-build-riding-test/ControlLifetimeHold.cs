@@ -16,7 +16,7 @@ public sealed partial class CurrentBuildRidingTestMod
         {
             var row = Capabilities.Get(name);
             Require(row.State == CapabilityState.Unavailable && row.Reason == CapabilityReason.Policy &&
-                    row.ReasonText.Contains("verified body lifetime", StringComparison.Ordinal),
+                    row.ReasonText.Contains("EntityLifetimeUnverified", StringComparison.Ordinal),
                 $"{name} did not report the lifetime hold: {row.State}/{row.Reason}: {row.ReasonText}");
         }
 

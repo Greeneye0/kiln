@@ -87,6 +87,12 @@ public sealed partial class CurrentBuildRidingTestMod
                     "unqualified ridden control gained a flight controller");
             }
             finally { _ = CreatureControl.Release(higher.Lease); }
+            var resumed = await CreatureControl.WaitActive(lease, 5);
+            Require(resumed.Ok && resumed.State is { CanDrive: true } renewed &&
+                    renewed.TransitionSequence != grant.TransitionSequence &&
+                    CreatureControl.InspectFlight(renewed).Result == FlightResult.NotStarted &&
+                    CreatureControl.DriveFlight(grant, Vector3.UnitX, Vector3.UnitX) == FlightResult.NoAuthority,
+                "resumed lease retained the old flight or admitted input from the previous transition");
 
             var ground = await Spawn.Entity(Sabertooth, floor with { X = floor.X + 5 }, 0,
                 new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });

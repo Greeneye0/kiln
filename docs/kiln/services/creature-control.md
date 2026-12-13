@@ -111,9 +111,10 @@ is 96. The ABI command is 72 bytes.
 
 ## Drive on the ground
 
-The current dedicated build reports ground drive, jump and owned mover admission
-as unavailable. The engine's allocation counter and parent field cannot distinguish
-a replacement body that reuses an ID. Production movement and restoration require that check.
+Check `creature_control.ground` for drive and owned mover admission, and
+`creature_control.ground.jump` for jump. Ground control requires an ordered server program
+and the world lifetime ledger. The ledger distinguishes a replacement body that reuses an ID.
+The engine's allocation counter and parent field alone cannot establish that identity.
 
 The [scripted stroll example](../modding/controlled-creatures.md#drive-an-unseated-actor)
 shows the unseated actor and lease lifecycle exercised on the research build.
@@ -168,35 +169,40 @@ if (CreatureControl.DriveGround(authority, command) == GroundDriveResult.JumpUna
 ## Own a no-AI ground mover
 
 `CreatureControl.SpawnGroundMover(template, displayName, position)` creates a transient body from a mod's template
-GUID and returns its exclusive `GroundMover` handle. The caller supplies a loaded, suitable position. A compatible
+GUID. Check the result's `Ok` and take the exclusive handle from `Mover`. The caller supplies a loaded, suitable position. A compatible
 body has the usual actor, movement input, movement collider and ground locomotion. Wait for
 `CreatureControl.WaitActive(mover.Lease)` before submitting commands. Kiln verifies removal of AI behaviour and
 steering before that lease becomes active. A driver provides a fresh command each step. When commands stop, the body
 receives neutral movement.
 
 Call `mover.Retire()` to revoke the lease and schedule destruction at the next safe step. The world, body generation
-and mod owner all have to match. If admission fails after spawning, or the owner unloads, the broker retires that
-body. The body is transient and the game does not save it. Temporary leases from `Acquire` continue to restore the
-creature's steering and AI when released.
+and mod owner all have to match. A successful call acknowledges the request. The broker checks the incarnation again
+before destruction and retries failed retirement with the mover parked. Failed admission after identity is established,
+returning AI or steering, loss of ground components and owner unload also trigger retirement. If the broker cannot prove
+which incarnation spawned, cleanup stays with the world. The game does not save the transient body. Temporary leases
+from `Acquire` continue to restore the creature's steering and AI when released.
 
 Native callers check the table size before `spawn_mover` (offset 104) and `retire_mover` (112). The spawn command
 is 56 bytes. Existing `bind_body` cannot claim a mover created through this path.
 
 ## Scripted flight
 
-Production flight, landing and body-default profile starts require a verified body lifetime through their
-writes and restoration. The current-build flight trajectories and registry results come from the disposable
-research fixture.
+Flight, landing and body-default profile starts remain **lab only**. They require a marked disposable
+dedicated server, an active `kiln.labbot` session and the world lifetime ledger. Production flight is held
+pending qualification under that ledger. The separate Ridden lab switch exercises lease authority only.
+Ordinary mortal carry remains refused. Flight carry still requires S4 recovery evidence for a real character.
 
 Scripted flight requires an active `PetFollow` lease on a body with the native `Flying` template and runtime
 flight state. Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current
-snapshot with `DriveFlight(authority, move, look)` and `InspectFlight(authority)`. The Ridden role has separate
-admission and recovery requirements and is refused by this controller.
+snapshot with `DriveFlight(authority, move, look)` and `InspectFlight(authority)` while the transition stays active.
 
 ```csharp
 var profile = new FlightProfile(6, 4, 20, 14); // m/s horizontal, m/s vertical, m/s² and metres of clearance
-var phase = CreatureControl.StartFlight(authority, profile);
-if (phase.Result == FlightResult.Accepted && phase.Phase == FlightPhase.Airborne)
+var start = CreatureControl.StartFlight(authority, profile);
+if (start.Result != FlightResult.Accepted) return;
+
+// On later ticks, after the controller has confirmed neutral input and velocity
+if (CreatureControl.InspectFlight(authority) is { Result: FlightResult.Accepted, Phase: FlightPhase.Airborne })
     CreatureControl.DriveFlight(authority, Vector3.UnitX, Vector3.UnitX);
 ```
 
@@ -204,14 +210,17 @@ A grounded body can request native takeoff after its current action finishes. Ki
 and refuses steering until the engine reaches the airborne phase and writes through the checked neutral store.
 The engine can use a takeoff accepted during the lease even if the lease ends after emission. A takeoff that
 does not reach the airborne phase times out after ten simulation seconds. When authority changes, the old
-transition can no longer write its input or velocity. An active transition keeps its chosen profile.
+transition can no longer write its input or velocity. A resumed lease has a new transition sequence.
+Inspect the lease again and start a fresh flight. An active transition keeps its chosen profile.
 
 Drive input is world space. The X/Z length is clamped to one, Y is clamped to −1 through +1, and zero look
 preserves facing. Input expires after the next server step. The hover controller then brakes toward zero.
 A loaded terrain or building surface below the flyer determines the ceiling for commanded ascent. If the
 surface cannot be read, the controller holds a neutral target. The first flight step and any interruption
 must confirm a velocity-store write under neutral input before nonzero drive input resumes. Actual motion remains in the
-engine, and the creature's own animation uses `ActorInput`.
+engine, and the creature's own animation uses `ActorInput`. Loss of the lab session, the ordered program or the
+terrain query discards flight state. Recovery requires a new start. Missing or invalid measured velocity and loss
+of the body's flight state end control. A disabled velocity subscription takes both flight modes offline.
 
 Availability is reported by `creature_control.flight`. A verified server world, ordered flight input program,
 matching layout and both native velocity stores are required. The native table appends `start_flight`,
@@ -260,20 +269,27 @@ slower approach in either flight mode.
 
 Use `LandFlight(authority, site)` from an airborne scripted flight. Choose the intended surface explicitly and
 approach within 3 m horizontally and 32 m vertically. The controller slows over the site while it rechecks five
-support columns and the scale-adjusted collider envelope. It sends the native stop only at low speed within
-0.35 to 1.0 m of that validated surface, and reports `Grounded` after supported contact. The PetFollow lease
-remains active after landing.
+support columns and the scale-adjusted collider envelope. It sends the native stop at or below 0.35 m/s
+when the measured clearance is within the body's release limit (0.35 to 1.0 m). The engine then owns touchdown.
+Kiln reports `Grounded` only after the action ends, flight clears and the grounded body settles within 0.3 m
+horizontally of the site. It requires support and full voxel and collider clearance at the actual footprint,
+a speed at or below 0.35 m/s and an enabled collider with a ground sample within 0.1 m of contact. The contact
+tolerance still needs live calibration. The PetFollow lease remains active for ground drive or another takeoff
+with the same profile.
 
 An unresolved or blocked site pauses commanded movement. Two simulation seconds without a verified site,
 or 30 seconds total approach time, aborts the request. If the body remains airborne, it returns to hover and
 `InspectFlight` reports `LandingAborted`. The script can resume driving or choose a new site. An accepted landing
 can finish with neutral or absent steering input as long as the lease remains active. Releasing the lease or
 being preempted stops all controller writes for that transition. The next lease or native AI then owns the body.
+An unconsumed stop with no active action aborts after two seconds of continued flight. An unfinished touchdown
+times out after five seconds. Losing flight before a stop was sent is loss of authority.
 
 Check `creature_control.flight.landing` before starting a flight that needs a controlled touchdown.
-The build must qualify collider overlap, residency and shape registration. The server still checks the
-actual site on approach. Server build 27235125 lacks registration evidence, so this capability stays
-unavailable there even in a flight lab. Native callers also check for `land_flight` at byte offset 144.
+The build must qualify collider overlap, residency and shape registration, and the placement query must be
+able to exclude the flyer's exact incarnation. No current server build qualifies collider registration.
+Controlled landing therefore stays unavailable even in a flight lab. A refused landing leaves the airborne
+controller intact. Native callers also check for `land_flight` at byte offset 144.
 
 ## Managed face
 ```csharp
