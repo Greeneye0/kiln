@@ -244,6 +244,7 @@ internal sealed class VillagerWalks
     internal Action<VillagerWalk, bool> FighterRelease = VillagerWalkDriver.Release;
     internal Action<EntityId> FighterResume = static e => VillagerCombat.Fights.AfterWalk(e);
     internal Action<Villager> Hold = static v => Villagers.Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForWalk);
+    internal Func<EntityId, bool> HeldForWalk = static e => Villagers.Holds.WalkReady(e);
     internal Action<EntityId> Unhold = static e => Villagers.Holds.Drop(e, VillagerHolds.ForWalk);
     internal Func<Villager, WorldPosition?> HomeOf = static v => Leash.TryGetHome(v.Entity, out var h) ? h : null;
     internal Func<Villager, double> LeashOf = static v => Leash.LeashOf(v);
@@ -347,12 +348,24 @@ internal sealed class VillagerWalks
         walk.Teleports = TeleportsOf(e);
         walk.LastAt = at;
         walk.LastAtMs = now;
-        if (!walk.Fighter)
+        try
         {
-            Hold(v);
-            walk.Held = true;
+            if (!walk.Fighter)
+            {
+                walk.Held = true;
+                Hold(v);
+                if (!HeldForWalk(e))
+                {
+                    End(walk, VillagerWalkState.Unavailable, "his home and worker could not be held", stop: false);
+                    return walk;
+                }
+            }
+            AskPath(walk, at, now);
         }
-        AskPath(walk, at, now);
+        catch (Exception ex) when (VillagerFights.Refusal(ex))
+        {
+            End(walk, VillagerWalkState.Unavailable, ex.Message, stop: false);
+        }
         return walk;
     }
 
@@ -414,7 +427,14 @@ internal sealed class VillagerWalks
                 if (w.State == VillagerWalkState.PathPending) continue;
             }
             if (w.Settled) continue;
-            if (Drive(w, at, now) is { } stall) End(w, VillagerWalkState.Stalled, stall);
+            try
+            {
+                if (Drive(w, at, now) is { } stall) End(w, VillagerWalkState.Stalled, stall);
+            }
+            catch (Exception ex) when (VillagerFights.Refusal(ex))
+            {
+                End(w, VillagerWalkState.Unavailable, ex.Message, stop: false);
+            }
         }
     }
 
@@ -535,7 +555,11 @@ internal sealed class VillagerWalks
             w.NextReturnMs = now + FighterRetryMs;
             return null;
         }
-        if (!w.Reached) Reach(w);
+        if (!HeldForWalk(e) || (!w.Reached && !Reach(w)))
+        {
+            End(w, VillagerWalkState.Unavailable, "his home, worker or walking range could not be held", stop: false);
+            return null;
+        }
         var state = StateOf(e);
         if (w.TryFrom is { } from)
         {
@@ -549,8 +573,8 @@ internal sealed class VillagerWalks
         if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({at.DistanceTo(w.Target):F1} m away)";
         // the first GoTo goes at once (a roam of his own is not the walk); later ones while he is not walking any more
         if (w.Sent && (now < w.ResendAtMs || state == VillagerState.Roam)) return null;
-        w.Sent = true;
         SendGoTo(w.NpcId, w.Target);
+        w.Sent = true;
         w.TryFrom = at;
         w.TryMs = now;
         w.ResendAtMs = now + ResendMs;
@@ -558,15 +582,15 @@ internal sealed class VillagerWalks
     }
 
     // The walk's own leash layer when the point lies beyond his leash (as HoldAt's: the game would take him home on the way).
-    private void Reach(VillagerWalk w)
+    private bool Reach(VillagerWalk w)
     {
         w.Reached = true;  // once per walk: a refusal is the build's
-        if (HomeOf(w.Villager) is not { } home) return;
+        if (HomeOf(w.Villager) is not { } home) return false;
         var leash = LeashOf(w.Villager);
         var need = home.DistanceTo(w.Target) + w.ArriveRadius;
-        if (!double.IsNaN(leash) && need <= leash - VillagerFollows.LeashTrigger) return;
+        if (double.IsFinite(leash) && need <= leash - VillagerFollows.LeashTrigger) return true;
         var radius = Math.Ceiling((need + VillagerFollows.LeashMargin) / VillagerFollows.LeashStep) * VillagerFollows.LeashStep;
-        w.Widened = Widen(w, radius);
+        return w.Widened = Widen(w, radius);
     }
 
     private bool Arrived(VillagerWalk w, WorldPosition at) =>
@@ -623,8 +647,11 @@ internal sealed class VillagerWalks
         }
         else if (sameWorld && state != VillagerWalkState.Superseded)
         {
-            if (stop && w.State == VillagerWalkState.Walking && at is { } here && !OtherDriver(e) && NpcOf(e) == w.NpcId)
-                SendGoTo(w.NpcId, here);  // he stops where he is instead of walking on
+            if (stop && w.Sent && at is { } here && !OtherDriver(e) && NpcOf(e) == w.NpcId)
+            {
+                try { SendGoTo(w.NpcId, here); }
+                catch (Exception ex) when (VillagerFights.Refusal(ex)) { why = $"{why}. Stop refused: {ex.Message}"; }
+            }
         }
         w.Settle(state, at, why);
     }

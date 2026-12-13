@@ -305,7 +305,8 @@ internal sealed class VillagerHolds
         var takes = NativeFlags();
         var flags = ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? takes & (GetUp | NoRoam) : 0) |
                     ((reasons & ForWalk) != 0 ? takes & NoRoam : 0);
-        if ((reasons & (ForFollow | ForSpot | ForWalk)) != 0) return flags | (h.KeepHome ? takes & KeepHome : 0);
+        if ((reasons & ForWalk) != 0) return flags | (takes & KeepHome);  // leave the other command's option intact
+        if ((reasons & (ForFollow | ForSpot)) != 0) return flags | (h.KeepHome ? takes & KeepHome : 0);
         if ((reasons & ForStay) != 0 && h.KeepHome && (takes & (KeepHome | Passive)) == (KeepHome | Passive))
             flags |= KeepHome | ((reasons & ForFight) == 0 ? Passive : 0);  // a fight still skips the worker; PASSIVE must stand alone
         return flags;
@@ -316,6 +317,9 @@ internal sealed class VillagerHolds
 
     /// <summary>Since 0.2.0-dev.32.3: his native hold keeps his home (<see cref="KeepHome"/>).</summary>
     internal bool KeepsHome(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & KeepHome) != 0 && h.Session == Session();
+
+    internal bool WalkReady(EntityId e) => _held.TryGetValue(e, out var h) && h.Session == Session() &&
+        h.Native && (h.Reasons & ForWalk) != 0 && (h.Flags & (NoRoam | KeepHome | SkipWorker | Passive)) == (NoRoam | KeepHome);
 
     private bool HoldNative(uint npc, ref uint flags)
     {

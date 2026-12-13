@@ -61,6 +61,7 @@ public sealed class VillagerWalkTests
                 FighterRelease = (_, _) => { },
                 FighterResume = _ => Resumes++,
                 Hold = _ => Holds++,
+                HeldForWalk = _ => true,
                 Unhold = _ => Unholds++,
                 HomeOf = _ => Home,
                 LeashOf = _ => Leash,
@@ -765,5 +766,66 @@ public sealed class VillagerWalkTests
         Assert.NotEqual(one.NativeOwner.Native, two.NativeOwner.Native);
         Assert.Equal([one.NativeOwner.Native], released);
         Assert.False(two.Completion.IsCompleted);
+    }
+
+    [Fact]
+    public void A_refused_command_does_not_leak_the_hold_or_strand_completion()
+    {
+        var s = new Script { PathRefused = true };
+        s.W.SendGoTo = (_, _) => throw new InvalidOperationException("no NPC commands");
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
+        Assert.Equal(0, s.W.Count);
+        Assert.Equal(1, s.Unholds);
+        Assert.Equal(1, s.Narrows);
+    }
+
+    [Fact]
+    public void Failure_to_widen_the_leash_prevents_a_walk_beyond_it()
+    {
+        var s = new Script { PathRefused = true };
+        s.W.Widen = (_, _) => false;
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
+        Assert.Empty(s.GoTos);
+        Assert.Equal(1, s.Unholds);
+    }
+
+    [Fact]
+    public void A_walk_preserves_home_even_over_an_opted_out_follow_then_restores_that_option()
+    {
+        var h = new VillagerHolds
+        {
+            Session = () => 3, NativeFlags = () => VillagerHolds.NoRoam | VillagerHolds.KeepHome,
+            NativeHoldWith = (_, _) => true, NativeRelease = _ => { },
+        };
+        h.Retain(Ann.Entity, Ann.NpcId, VillagerHolds.ForFollow, keepHome: false);
+        Assert.False(h.KeepsHome(Ann.Entity));
+        h.Retain(Ann.Entity, Ann.NpcId, VillagerHolds.ForWalk);
+        Assert.True(h.WalkReady(Ann.Entity));
+        h.Drop(Ann.Entity, VillagerHolds.ForWalk);
+        Assert.False(h.KeepsHome(Ann.Entity));
+        Assert.True(h.NativeOn(Ann.Entity));
+    }
+
+    [Fact]
+    public void Missing_hold_flags_refuse_before_path_admission_and_cancel_survives_a_refused_stop()
+    {
+        var s = new Script();
+        s.W.HeldForWalk = _ => false;
+        Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Far, 1)).State);
+        Assert.Empty(s.Paths);
+        Assert.Equal(1, s.Unholds);
+        s.W.HeldForWalk = _ => true;
+        s.PathRefused = true;
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        s.W.SendGoTo = (_, _) => throw new InvalidOperationException("no NPC commands");
+        w.Cancel();
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+        Assert.Contains("Stop refused", Result(w).Reason);
+        Assert.Equal(2, s.Unholds);
     }
 }
