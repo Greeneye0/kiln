@@ -2973,7 +2973,8 @@
     "items.storage.client": {
       "kind": "managed-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "Kiln.Items",
       "class": 1,
@@ -2996,7 +2997,8 @@
     "items.storage.main_page_baseline": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 3,
@@ -3020,7 +3022,8 @@
     "items.storage.persist": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 3,
@@ -3044,7 +3047,8 @@
     "items.storage.persistence_health": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 1,
@@ -3707,7 +3711,8 @@
     "kiln.items.storage": {
       "kind": "service",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 4,

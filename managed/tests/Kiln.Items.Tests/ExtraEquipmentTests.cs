@@ -94,10 +94,22 @@ public sealed class ExtraEquipmentTests : IDisposable
 
     private InventorySlot Backpack() => _kit.Run(() => Items.Read(_player.Entity)!.Slots.Single(s => !s.IsEmpty));
 
-    [Fact]
-    public async Task OnlyAnUnchangedMatchingItemMovesAndFullPackKeepsTheOriginal()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyAnUnchangedMatchingItemMovesAndFullPackKeepsTheOriginal(bool hosting)
     {
         var slot = Ready();
+        var link = Connect(hosting);
+        void CheckSheet(ItemId expected)
+        {
+            Pass();
+            if (hosting) Assert.Empty(link.Updates);
+            else PlayerStorageMirror.ReceiveSheet(link.Updates.Last());
+            var view = Assert.Single(Items.LocalExtraEquipment);
+            Assert.Equal((slot.FullId, expected), (view.FullId, view.Item));
+        }
+        CheckSheet(ItemId.None);
         var player = _player.Entity;
         var holder = _kit.Run(() => slot.Storage.EntityOf(player));
         var moves = 0;
@@ -129,6 +141,7 @@ public sealed class ExtraEquipmentTests : IDisposable
         var result = await _kit.Run(() => slot.Equip(player, ring));
         Assert.True(result.Succeeded, result.Message);
         Assert.Equal(0, _player.Inventory.Count(_ring));
+        CheckSheet(_ring);
         Assert.Equal(_ring, _kit.Run(() => slot.Equipped(player))!.Item);
         Assert.Equal(ItemsStatus.NoRoom, (await _kit.Run(() => slot.Equip(player, ring))).Status);
         _player.Inventory.Put(_other, 2048);
@@ -138,6 +151,7 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.True((await _kit.Run(() => slot.Unequip(player))).Succeeded);
         Assert.Equal(1, _player.Inventory.Count(_ring));
         Assert.Null(_kit.Run(() => slot.Equipped(player)));
+        CheckSheet(ItemId.None);
         Assert.Equal(3, moves);
     }
 

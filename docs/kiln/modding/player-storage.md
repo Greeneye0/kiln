@@ -4,6 +4,11 @@ Since 0.2.0-dev.30.7 (mod API 0.2.16), register a player storage with `Kiln.Item
 travels through Kiln's character sidecar, and waits parked when its mod is off. Thanks to **Fuzen777** for
 [#128](https://github.com/frostdev-ops/kiln/issues/128).
 
+On a hosted world, the hosting client runs the same storage service as a dedicated server. A mod can declare
+its slots in the menu. Wait for the server tick and the player's restored storage before moving items.
+Extra equipment requires both `items.storage.persist` and `saves.player_storage`. If a move reports
+`Unavailable`, log `Capabilities.Why` for those rows and `items.storage`. Never replace a refused move with a grant.
+
 Add `Items` to the mod's service references. Register once in `OnLoad`, keeping the key stable between versions:
 
 ```csharp

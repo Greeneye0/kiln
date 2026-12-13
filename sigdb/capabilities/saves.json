@@ -151,7 +151,8 @@
     "saves.player_storage": {
       "kind": "managed-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "Kiln.Saves",
       "class": 3,
@@ -165,16 +166,16 @@
       "writes": [
         {
           "what": "gives a joining player's saved storage pairs back into the game through kiln.items.storage's Restore (the native side writes the inventories)",
-          "at": "managed/services/Kiln.Saves/PlayerStorageNative.cs:312"
+          "at": "managed/services/Kiln.Saves/PlayerStorageNative.cs:323"
         }
       ],
       "api": [
         "Saves.PlayerStoragePersistenceFailure"
       ],
       "evidence": [
-        "managed/services/Kiln.Saves/PlayerStorageStore.cs:63-74",
+        "managed/services/Kiln.Saves/PlayerStorageStore.cs:64-75",
         "managed/services/Kiln.Saves/PlayerStorageNative.cs:24-42",
-        "managed/services/Kiln.Saves/PlayerStorageNative.cs:312"
+        "managed/services/Kiln.Saves/PlayerStorageNative.cs:323"
       ],
       "confidence": "checked",
       "note": "Its own code has no layouts; the write's layouts are kiln.items.storage's (items.storage.persist)."

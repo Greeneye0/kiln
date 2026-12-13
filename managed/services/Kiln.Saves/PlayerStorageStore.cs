@@ -8,6 +8,7 @@ namespace Kiln;
 internal interface IPlayerStoragePersistence
 {
     StorageFreeze? Freeze(CharacterKey character, EntityId player, uint generation);
+    void ClearWorld() { }
     bool AutomaticRegistration => false;
     /// <summary>This persistence stages the save once more after the game's character captures (kiln.items.storage's
     /// captures-done stage), the save's last staging (saves-io: the earlier stagings of that save wait for it).</summary>
@@ -134,7 +135,12 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         _unwritten.Clear();
         Say(Lag.Summary(force: true));  // the world closes: what was counted of its delays, as kiln.saves does at its stop
         Lag.Clear();
-        Failure = null;
+        Native?.ClearWorld();
+        if (Failure is not null)
+        {
+            Failure = null;
+            ReportCapability();
+        }
     }
     internal string? Carried(CharacterKey character) => _committed.GetValueOrDefault(character);
 

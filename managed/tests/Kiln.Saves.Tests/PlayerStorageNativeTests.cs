@@ -26,6 +26,44 @@ public sealed unsafe class PlayerStorageNativeTests : IDisposable
         _h.Dispose();
     }
 
+    [Fact]
+    public void LatePersistenceBindPublishesAvailabilityWithoutClearingSaveFaults()
+    {
+        SavesCaps.Rows.Ensure();
+        _fake.Revoke(0);
+        PlayerStorageNative.ResetForTests();
+        _fake.StagePoint = false;
+        Assert.False(PlayerStorageNative.Attach());
+        Store.ReportCapability();
+        Assert.Equal(CapabilityReason.ServiceMissing, Capabilities.Get("saves.player_storage").Reason);
+
+        _fake.StagePoint = true;
+        Assert.True(PlayerStorageNative.Attach());
+        Assert.True(Capabilities.Is("saves.player_storage"));
+
+        Store.Failed("test staging failure");
+        Assert.True(PlayerStorageNative.Attach());
+        Assert.Equal(CapabilityReason.Faulted, Capabilities.Get("saves.player_storage").Reason);
+    }
+
+    [Fact]
+    public void ClosingAHostedWorldDropsItsFrozenRevisionAndSaveFaultButKeepsTheBinding()
+    {
+        Register();
+        Join();
+        Capture(1, 0x456);
+        var adapter = Store.Native!;
+        Assert.NotNull(adapter.Freeze(Character, new EntityId(1), 1));
+        Store.Failed("staging failed in the first world");
+        Assert.False(Capabilities.Is("saves.player_storage"));
+
+        InstanceHarness.Store.CloseWorld();
+        Assert.True(PlayerStorageNative.Attach());
+        Assert.Same(adapter, Store.Native);
+        Assert.Null(adapter.Freeze(Character, new EntityId(1), 1));
+        Assert.True(Capabilities.Is("saves.player_storage"));
+    }
+
     private static void Register(string key = "mod:bag", uint slots = 8)
     {
         var bytes = Encoding.UTF8.GetBytes(key);
