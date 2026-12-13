@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.gameplay.grapple's core (grapple_core.h) on the host: the predicate input per decision, the fold, the registry
-// (order, the last explicit answer, limits, faults, a revoked owner, removal from inside a decider) and readers on many
+// (order, the last explicit answer, faults, a revoked owner, removal from inside a decider) and readers on many
 // threads while the list changes (run under TSan by grapple_test.sh). No game.
 #include <atomic>
 #include <cstdio>
@@ -116,11 +116,8 @@ void registry() {
     check(r.remove_owner(10) == 1 && r.size() == 1, "a revoked owner's deciders go, the others stay");
     calls.order.clear();
     check(r.decide(cand, call_plain) == KILN_GRAPPLE_ORIGINAL && (calls.order == std::vector<int>{2}), "Original alone keeps the game's answer");
-    // the limit
-    Registry full;
-    User u{0, KILN_GRAPPLE_ORIGINAL, nullptr};
-    for (uint32_t i = 0; i < KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS; ++i) (void)full.add(1, &decide_fn, &u, nullptr);
-    check(full.add(1, &decide_fn, &u, nullptr) == KILN_ERR_BUFFER_TOO_SMALL, "a ninth decider is refused");
+    for (int i = 0; i < 12; ++i) (void)r.add(1, &decide_fn, &a, nullptr);
+    check(r.size() == 13, "no fixed subscriber count");
 }
 
 void teardown() {

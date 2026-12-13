@@ -67,7 +67,6 @@ public:
         if (!owner || !fn) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard<std::mutex> lock(mu_);
         if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
-        if (current_->items.size() >= KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS) return KILN_ERR_BUFFER_TOO_SMALL;
         auto next = std::make_unique<List>(*current_);
         next->items.push_back(Decider{next_handle_++, owner, fn, user});
         if (out) *out = next->items.back().handle;

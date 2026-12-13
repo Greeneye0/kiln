@@ -34,7 +34,6 @@ extern "C" {
 
 #define KILN_GAMEPLAY_GRAPPLE_SERVICE "kiln.gameplay.grapple"
 #define KILN_GAMEPLAY_GRAPPLE_VERSION 1u
-#define KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS 8u /* deciders at a time (set_decider: KILN_ERR_BUFFER_TOO_SMALL) */
 #define KILN_GAMEPLAY_GRAPPLE_ERR_BUSY 200     /* clear: removed, but a call was still inside it after the bounded wait */
 
 /* A decider's answer. */
@@ -80,7 +79,7 @@ typedef struct KilnGameplayGrappleApi {
     KilnServiceHeader header; /* { sizeof(KilnGameplayGrappleApi), KILN_GAMEPLAY_GRAPPLE_VERSION } */
     /* Adds `fn` (owner-scoped; asked after every decider set before it). Installs the link at the first one.
      * KILN_ERR_INVALID_ARGUMENT (owner 0, fn NULL), KILN_ERR_REVOKED, KILN_ERR_UNAVAILABLE (unbound or failed, or the
-     * first install was refused: try again later), KILN_ERR_BUFFER_TOO_SMALL (KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS set).
+     * first install was refused: try again later).
      * *out (may be NULL) is the handle for clear. */
     KilnResult(KILN_CALL* set_decider)(KilnOwner owner, KilnGrappleDecideFn fn, void* user, KilnHandle* out);
     /* Removes a decider. Waits a bounded time (a few milliseconds) for calls inside it to return; returns
