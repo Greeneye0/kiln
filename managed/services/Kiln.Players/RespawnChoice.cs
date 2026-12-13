@@ -77,7 +77,8 @@ internal interface IRespawnChoiceWorld
     Task<RespawnChoiceWrite> Write(EntityId progress, Guid baseId);
 }
 
-internal readonly record struct RespawnChoicePlayer(bool InGame, bool PermissionsKnown, PlayerPermissions Permissions);
+internal readonly record struct RespawnChoicePlayer(bool InGame, bool PermissionsKnown, PlayerPermissions Permissions,
+    uint Handle, ulong JoinedStep, Guid Character);
 
 internal readonly record struct RespawnChoiceAltarFacts(Guid BaseId, RespawnKind? Kind, WorldPosition? Position);
 
@@ -88,6 +89,8 @@ internal readonly record struct RespawnChoiceWrite(bool Ok, bool Uncertain, stri
 /// <summary>The decision and confirmation logic of <see cref="Players.SetRespawnAltar"/>, over a world interface. Pure.</summary>
 internal static class RespawnChoiceCore
 {
+    [ThreadStatic] private static bool _posting;
+
     internal static RespawnChoiceResult Refused(string why, RespawnAltar? current = null) => new(false, current, why);
 
     internal static RespawnChoiceResult Unconfirmed(string why, RespawnAltar? current = null) =>
@@ -104,6 +107,7 @@ internal static class RespawnChoiceCore
     internal static async Task<RespawnChoiceResult> Set(IRespawnChoiceWorld w, EntityId player, EntityId altar)
     {
         if (!w.OnTickThread) return Refused("requires a live server world on its simulation thread");
+        if (_posting) return Refused("a preferred altar change is already delivering its altar action");
         if (player.IsNone) return Refused("no player given");
         if (altar.IsNone) return Refused("no altar given");
         var session = w.Session;
@@ -112,13 +116,22 @@ internal static class RespawnChoiceCore
         if (!p.PermissionsKnown) return Refused("the player's user group rights are not known (the game asks for ExtendBase)");
         if ((p.Permissions & PlayerPermissions.ExtendBase) == 0)
             return Refused("the player's user group may not extend bases (the game's own check for this altar action)");
+        if (p.Character == Guid.Empty) return Refused("the player's character identity could not be confirmed");
         if (w.Altar(altar) is not { } a || a.BaseId == Guid.Empty)
             return Refused($"entity {altar} is not a Flame Altar (no base id)");
         if (a.Kind is not RespawnKind.Base)
             return Refused($"entity {altar} is not a base spawn point (a Flame Altar's PlayerSpawnPoint is Base)");
         var before = w.Progress();
         if (!before.Ok) return Refused(before.Why ?? "the world's progress entity was not found");
-        if (w.Veto(player, altar, a.Position) is { } veto) return Refused(veto, CurrentOf(w, before));
+        string? veto;
+        _posting = true;
+        try { veto = w.Veto(player, altar, a.Position); }
+        finally { _posting = false; }
+        // The event invokes arbitrary mod code, even for an already preferred altar.
+        if (!w.OnTickThread || w.Session != session) return Refused("the server world changed during the altar action");
+        if (veto != null) return Refused(veto, Current(w));
+        if (w.Player(player) != p || w.Altar(altar) != a || w.Progress() != before)
+            return Refused("the player, altar or world preference changed during the altar action");
         if (before.BaseId == a.BaseId) return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
 
         RespawnChoiceWrite written;
@@ -137,6 +150,8 @@ internal static class RespawnChoiceCore
         if (!w.OnTickThread) return Unconfirmed("the write completed off the server tick thread, where the value cannot be read back");
         var after = w.Progress();
         if (!after.Ok) return Unconfirmed(after.Why ?? "the world's progress entity could not be read back");
+        if (after.Entity != before.Entity || w.Altar(altar) is not { Kind: RespawnKind.Base } live || live.BaseId != a.BaseId)
+            return Unconfirmed("the progress entity or altar changed before confirmation", CurrentOf(w, after));
         if (after.BaseId != a.BaseId)
             return Unconfirmed("another change replaced the preferred altar before it was read back", CurrentOf(w, after));
         return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
@@ -157,7 +172,8 @@ internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
         Lifecycle.Phase is (ServerPhase.Starting or ServerPhase.Running) && World.Available && World.Status.WorldLive;
 
     public RespawnChoicePlayer? Player(EntityId player) =>
-        Players.Find(player) is { } p ? new RespawnChoicePlayer(p.InGame, p.PermissionsKnown, p.Permissions) : null;
+        Players.Find(player) is { } p ? new RespawnChoicePlayer(p.InGame, p.PermissionsKnown, p.Permissions,
+            p.Handle, p.JoinedStep, p.CharacterId) : null;
 
     public RespawnChoiceAltarFacts? Altar(EntityId altar)
     {
@@ -189,7 +205,7 @@ internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
             Span<byte> id = stackalloc byte[16];
             foreach (var e in World.Find("BaseIdComponent"))
                 if (World.TryReadAt(e, "BaseIdComponent", l.BaseIdOffset, id) && new Guid(id) == baseId &&
-                    World.TryRead<byte>(e, "PlayerSpawnPoint", out _))
+                    World.TryRead<byte>(e, "PlayerSpawnPoint", out var target) && Players.SpawnTypeOf(target) == RespawnKind.Base)
                     return new RespawnAltar(baseId, e, World.Position(e));
         }
         return new RespawnAltar(baseId, EntityId.None, null);
@@ -358,7 +374,7 @@ public static partial class Players
         }
         if (_respawnChoiceLowered) ServiceCaps.TakeBackOff(PreferredAltarCapability);
         _respawnChoiceLowered = false;
-        string[] needs = [PreferredAltarCapability, "players.records", "gameplay.altar_actions", World.TrackedWritesCapability];
+        string[] needs = [PreferredAltarCapability, "players.records", "characters.id", "gameplay.altar_actions", World.TrackedWritesCapability];
         var info = WorldWrites.Info(ProgressComponent, RespawnChoiceWho);
         if (info.State == WorldWriteState.Pending)
         {

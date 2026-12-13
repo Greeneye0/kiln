@@ -7,6 +7,7 @@ namespace Kiln.PlayerTests;
 
 public sealed class RespawnChoiceTests
 {
+    private static readonly Guid Character = new("11111111-1111-4111-8111-111111111111");
     private static readonly Guid BaseA = new("0a0a0a0a-0000-4000-8000-00000000000a");
     private static readonly Guid BaseB = new("0b0b0b0b-0000-4000-8000-00000000000b");
     private static readonly EntityId Player = new(101), AltarA = new(201), AltarB = new(202), Chest = new(301), Shrine = new(302);
@@ -18,7 +19,7 @@ public sealed class RespawnChoiceTests
         public bool OnTickThread { get; set; } = true;
         public bool ProgressOk = true;
         public Guid Preferred;
-        public readonly Dictionary<EntityId, RespawnChoicePlayer> Players = new() { [RespawnChoiceTests.Player] = new(true, true, PlayerPermissions.ExtendBase) };
+        public readonly Dictionary<EntityId, RespawnChoicePlayer> Players = new() { [RespawnChoiceTests.Player] = new(true, true, PlayerPermissions.ExtendBase, 1, 1, Character) };
         public readonly Dictionary<EntityId, RespawnChoiceAltarFacts> Altars = new()
         {
             [AltarA] = new(BaseA, RespawnKind.Base, new WorldPosition(10, 20, 30)),
@@ -122,7 +123,7 @@ public sealed class RespawnChoiceTests
     {
         var other = new EntityId(102);
         var w = new World();
-        w.Players[other] = new(true, true, PlayerPermissions.ExtendBase | PlayerPermissions.EditBase);
+        w.Players[other] = new(true, true, PlayerPermissions.ExtendBase | PlayerPermissions.EditBase, 2, 2, Guid.NewGuid());
         Assert.True((await Set(w, AltarA)).Ok);
         var r = await RespawnChoiceCore.Set(w, other, AltarB);
         Assert.True(r.Ok, r.ToString());
@@ -149,7 +150,7 @@ public sealed class RespawnChoiceTests
     public async Task The_games_own_check_is_the_ExtendBase_right(bool known, PlayerPermissions rights, string why)
     {
         var w = new World { Preferred = BaseA };
-        w.Players[Player] = new(true, known, rights);
+        w.Players[Player] = new(true, known, rights, 1, 1, Character);
         var r = await Set(w, AltarB);
         Assert.False(r.Ok);
         Assert.False(r.Uncertain);
@@ -164,7 +165,7 @@ public sealed class RespawnChoiceTests
     {
         var w = new World();
         Assert.Contains("no player in game", (await RespawnChoiceCore.Set(w, new EntityId(555), AltarA)).Reason);
-        w.Players[Player] = new(false, true, PlayerPermissions.ExtendBase);
+        w.Players[Player] = new(false, true, PlayerPermissions.ExtendBase, 1, 1, Character);
         Assert.Contains("no player in game", (await Set(w, AltarA)).Reason);
         Assert.Contains("no player given", (await RespawnChoiceCore.Set(w, EntityId.None, AltarA)).Reason);
         Assert.Contains("no altar given", (await Set(w, EntityId.None)).Reason);
@@ -380,5 +381,66 @@ public sealed class RespawnChoiceTests
         Assert.False((await Set(w, AltarB)).Ok);
         Assert.Empty(w.Vetoes);
         Assert.Empty(w.Writes);
+    }
+
+    [Theory]
+    [InlineData("world")]
+    [InlineData("altar")]
+    [InlineData("player")]
+    [InlineData("preferred")]
+    [InlineData("rejoined")]
+    public async Task The_veto_callback_cannot_leave_stale_authority_or_replace_a_newer_choice(string change)
+    {
+        var w = new World();
+        w.VetoBy = (_, _, _) =>
+        {
+            switch (change)
+            {
+                case "world": w.Session++; break;
+                case "altar": w.Altars.Remove(AltarB); break;
+                case "rejoined": w.Players[Player] = w.Players[Player] with { Handle = 99 }; break;
+                case "player": w.Players.Remove(Player); break;
+                case "preferred": w.Preferred = BaseA; break;
+            }
+            return null;
+        };
+        Assert.False((await Set(w, AltarB)).Ok);
+        Assert.Empty(w.Writes);
+    }
+
+    [Fact]
+    public async Task Cannot_post_another_set_from_inside_the_altar_event()
+    {
+        var w = new World();
+        Task<RespawnChoiceResult>? nested = null;
+        w.VetoBy = (_, _, _) =>
+        {
+            w.VetoBy = (_, _, _) => null;
+            nested = Set(w, AltarA);
+            return null;
+        };
+        Assert.True((await Set(w, AltarB)).Ok);
+        Assert.False((await nested!).Ok);
+        Assert.Single(w.Vetoes);
+        Assert.Equal([(Progress, BaseB)], w.Writes);
+    }
+
+    [Fact]
+    public async Task A_missing_character_or_a_destroyed_target_cannot_confirm_a_change()
+    {
+        var w = new World();
+        w.Players[Player] = w.Players[Player] with { Character = Guid.Empty };
+        Assert.False((await Set(w, AltarB)).Ok);
+        Assert.Empty(w.Vetoes);
+        Assert.Empty(w.Writes);
+
+        w = new World();
+        w.WriteBy = (_, b) =>
+        {
+            w.Preferred = b;
+            w.Altars.Remove(AltarB);
+            return Task.FromResult(new RespawnChoiceWrite(true, false, null));
+        };
+        Assert.True((await Set(w, AltarB)).Uncertain);
     }
 }

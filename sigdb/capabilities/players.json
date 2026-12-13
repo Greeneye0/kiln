@@ -1432,7 +1432,8 @@
         ],
         "features": [
           "players.preferred_altar",
-          "players.records"
+          "players.records",
+          "characters.id"
         ],
         "layouts": [
           "keen::ecs::BaseIdComponent.baseId",
