@@ -30,6 +30,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
     private static readonly uint Salt = (uint)Random.Shared.Next();
     // server side: what the clients were told last, and the numbering
     private static Dictionary<(uint, uint, long), float> _sent = new();
+    // At most one entry per rated body. A later Clear must revoke even a viewer's ended swings.
+    private static readonly Dictionary<uint, (uint Incarnation, double Rate)> Ended = new();
     private static uint _seq;
     private static bool _snapshotDue;
     private static long _sentSession = -1;
@@ -138,7 +140,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
         lock (Lock)
         {
             if (_sentSession != -1 && _sentSession != CreatureAttackSpeedState.Session()) ServerReset();
-            if (_sent.Count == 0 && !rated && (!_snapshotDue || step % SnapshotEvery != 17)) return;
+            if (_sent.Count == 0 && Ended.Count == 0 && !rated && (!_snapshotDue || step % SnapshotEvery != 17)) return;
         }
         var now = rated ? Poll() : [];
         CreatureMsg? changes = null, snapshot = null;
@@ -158,6 +160,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 next[(r.Entity, r.Sequence, r.Trigger)] = r.Rate;
                 SentEntities.Add(r.Entity);
             }
+            // A complete snapshot retires any lingering swings from the previous publication.
+            var revokeEnded = Ended.Any(kv => !applied.TryGetValue(kv.Key, out var body) || kv.Value != body);
             var diff = new List<Row>();
             foreach (var (k, rate) in next)
                 if (!_sent.TryGetValue(k, out var was) || was != rate) diff.Add(new Row(k.Item1, k.Item2, k.Item3, rate));
@@ -166,17 +170,19 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 if (next.ContainsKey(k)) continue;
                 // Let a delayed viewer finish an ordinary swing. A revoked rate must stop immediately.
                 var ended = applied.TryGetValue(k.Item1, out var body) && (float)body.Rate == previous;
+                if (ended) Ended[k.Item1] = body;
                 diff.Add(new Row(k.Item1, k.Item2, k.Item3, ended ? 1.0f : 0.0f));
             }
             _sent = next;
             if (diff.Count > 0) changes = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), ++_seq, false, diff.Take(MaxRows).ToArray());
             _snapshotDue |= changes is not null;
-            if (_replicaChanged || (step % SnapshotEvery == 17 && (next.Count > 0 || _snapshotDue)))
+            if (_replicaChanged || revokeEnded || (step % SnapshotEvery == 17 && (next.Count > 0 || _snapshotDue)))
             {
-                if (_replicaChanged && changes is null) ++_seq;
+                if ((_replicaChanged || revokeEnded) && changes is null) ++_seq;
+                Ended.Clear();
                 _replicaChanged = false;
                 snapshot = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(next));
-                _snapshotDue = false;  // includes the final removal, even on an otherwise idle server
+                _snapshotDue = revokeEnded;  // retain an idle recovery after an immediate revocation
             }
         }
         // a host: its own client world plays the authority's instances, kept a while after they end (once, in process)
@@ -245,6 +251,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
         {
             _sent = new Dictionary<(uint, uint, long), float>();
             _seq = 0;
+            Ended.Clear();
             _replicaChanged = _snapshotDue = false;
             _sentSession = -1;
             SentEntities.Clear();
@@ -291,8 +298,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                     present.Add(k);
                     Kept[k] = (r.Rate, 0, r.CreateTick);
                 }
-                foreach (var (k, v) in Kept.ToList())
-                    if (!present.Contains(k) && v.EndedAt == 0) Kept.Remove(k);  // may have missed a revocation
+                foreach (var k in Kept.Keys.ToArray())
+                    if (!present.Contains(k)) Kept.Remove(k);  // a snapshot can also revoke an ended swing
                 _lastSeq = m.Seq;
                 _gap = false;
                 _dirty = true;
@@ -413,6 +420,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
             Kept.Clear();
             Retired.Clear();
             _session = _lastSeq = 0;
+            Ended.Clear();
             Generations.Clear();
             SentEntities.Clear();
             _trackSession = -1;

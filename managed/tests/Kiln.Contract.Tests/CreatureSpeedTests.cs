@@ -856,6 +856,25 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void Clear_revokes_even_a_swing_already_ended_on_the_server()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Replica(Wolf, 42, peer: 7);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.ForPeer(_sent.Single(), 7));
+        Assert.Single(LastRemote);
+        CreatureSpeedFake.Instances = [];
+        CreatureAttackSpeedRelay.Tick(2);
+        CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.ForPeer(_sent[^1], 7));
+        Assert.Single(LastRemote);
+        CreatureAttackSpeed.Clear(C(Wolf));
+        CreatureAttackSpeedRelay.Tick(3);
+        CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.ForPeer(_sent[^1], 7));
+        Assert.Empty(LastRemote);
+    }
+
+    [Fact]
     public void Clear_revokes_an_active_swing_instead_of_keeping_it_for_a_lagging_viewer()
     {
         _hosting = true;
