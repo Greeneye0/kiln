@@ -3,11 +3,11 @@
   "area": "playeranim",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/playeranim.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "native/core/abi/services/kiln_playeranim.h:39": "#define KILN_PLAYERANIM_SERVICE",
+    "native/core/abi/services/kiln_playeranim.h:38": "#define KILN_PLAYERANIM_SERVICE",
     "native/services/playeranim/playback.cpp:56-86": "// Nonplayer actors:",
-    "native/services/playeranim/playback.cpp:370-386": {"text": "KilnResult KILN_CALL capture", "offset": 1},
+    "native/services/playeranim/playback.cpp:376-392": {"text": "KilnResult KILN_CALL capture", "offset": 1},
     "native/services/playeranim/playeranim.cpp:107": "constexpr const char* kVillagerRow",
-    "native/services/playeranim/playeranim.cpp:362": "const char* name = \"",
-    "native/services/playeranim/playeranim.cpp:405": "o[\"capability\"] = {{\""
+    "native/services/playeranim/playeranim.cpp:363": "const char* name = \"",
+    "native/services/playeranim/playeranim.cpp:406": "o[\"capability\"] = {{\""
   }
 }

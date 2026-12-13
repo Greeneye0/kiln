@@ -63,7 +63,7 @@
         "native/services/creature_control/flight.cpp:118-129",
         "native/services/creature_control/flight.cpp:359-363",
         "native/services/creature_control/flight.cpp:371-388",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:696-708",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:700-712",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],

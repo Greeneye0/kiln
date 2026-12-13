@@ -18,7 +18,7 @@
     "native/services/creature_control/flight.cpp:534-548": "const bool placement_qualified",
     "native/services/creature_control/flight.cpp:559": "auto active_sub = ActiveTap",
     "native/services/creature_control/flight.cpp:564": "auto neutral_sub = NeutralTap",
-    "native/services/creature_control/tests/flight_runtime_test.cpp:696-708": "void test_registration_and_gamefunctions_current_entity_id",
+    "native/services/creature_control/tests/flight_runtime_test.cpp:700-712": "void test_registration_and_gamefunctions_current_entity_id",
     "native/services/creature_control/tests/flight_test.cpp:1": "// SPDX-License-Identifier",
     "schema/registry/kiln/movementProfiles.json:1": "{\n\"registrySchema\": 1,",
     "sigdb/symbols/server.d/creature-flight.json:1": "{\n\"format\": 1,",

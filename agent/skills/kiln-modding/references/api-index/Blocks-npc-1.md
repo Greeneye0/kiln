@@ -230,6 +230,8 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 ## CreatureHandle — What `Blocks.Define` gives back for a creature: its variant, template and arsenal, and a way to spawn it.
 - `Arsenal { get; } -> Guid?` — Its arsenal, when its behaviour has attacks or rules; null otherwise.
 - `AttachmentPoints { get; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>` `upcoming` — The body's verified named points.
+- `DisplayName { get; } -> string` `upcoming` — The creature's name as players read it: never null or empty, and never the `mod:name` id...
+- `DisplayNameSource { get; } -> DisplayNameSource` `upcoming` — Where `CreatureHandle.DisplayName` comes from: `DisplayNameSource.Mod` for `CreatureBlock.Name`, the game creature's...
 - `FlightStates { get; } -> CreatureFlightStates?` `upcoming` — The body's checked flight animation state IDs, when supplied by its cook.
 - `Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns one with all its parts.
 - `StartGaits(ControlLeaseId lease, int priority = 0) -> CreatureGaitDriver?` `upcoming` — Starts selecting authored gaits from this body's measured speed on each authoritative server step.

@@ -12,7 +12,7 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/rider-fall.json:5",
-        "docs/re/rider-fall.md:21"
+        "docs/re/rider-fall.md:25"
       ],
       "confidence": "checked",
       "note": "The core composes this feature on both sides. Only the listed dedicated builds qualify. The live attachment guard reports readiness under world.rider_fall."
@@ -48,7 +48,7 @@
             "keen::ecs::Velocity@size",
             "keen::ecs::Velocity.velocity"
           ],
-          "at": "native/services/world/rider_fall.cpp:136-142"
+          "at": "native/services/world/rider_fall.cpp:137-143"
         },
         {
           "what": "Settles a positive percentage before native fall damage infliction for the armed rider's current record and step only",
@@ -88,7 +88,7 @@
       "writes": [
         {
           "what": "See world.rider_fall; acquire and release the core-owned guard",
-          "at": "native/services/world/rider_fall.cpp:149"
+          "at": "native/services/world/rider_fall.cpp:150"
         }
       ],
       "evidence": [
@@ -112,7 +112,7 @@
       },
       "evidence": [
         "native/services/world/rider_fall_internal.h:24-30",
-        "native/services/combat/tests/rider_fall_test.cpp:50-59"
+        "native/services/combat/tests/rider_fall_test.cpp:72-81"
       ],
       "confidence": "checked",
       "note": "Private readiness and activation callbacks. Admission fails if either fall tap is unavailable.",
@@ -123,7 +123,7 @@
             "combat/FallCheck",
             "combat/FallStore"
           ],
-          "at": "native/services/combat/combat.cpp:3658-3661"
+          "at": "native/services/combat/combat.cpp:3663-3666"
         }
       ]
     }

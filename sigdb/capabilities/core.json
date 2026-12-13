@@ -1340,7 +1340,7 @@
       "game": false,
       "evidence": [
         "native/core/src/services/chat_commands.cpp:11-60",
-        "native/core/src/services/chat_commands.cpp:61-68"
+        "native/core/src/services/chat_commands.cpp:62-69"
       ],
       "confidence": "checked",
       "note": "Core stores and visits native command declarations. Dispatch checks server tick and world availability before invoking the owner's callback. It reads no game data."
@@ -1708,7 +1708,7 @@
         "Kiln.GameFunctionTapDescriptor"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gate_functions.h:68",
+        "native/core/abi/services/kiln_gate_functions.h:75",
         "native/core/src/services/game_functions_service.cpp:198-256",
         "native/core/src/services/game_functions_service.cpp:561-593",
         "native/core/src/services/game_functions_service.cpp:647"
