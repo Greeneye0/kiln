@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (kiln.combat.speed's creature attack speed: Kiln's own per-creature rates applied inside the
 // game's sequence clock and graph code; the rates are Kiln.CreatureAttackSpeed's values, not game data a mod writes)
-// kiln.combat.speed's creature attack speed without the game (header-only: tests/speed_test.cpp checks the same code on the
+// kiln.combat.speed's creature attack speed without the game (header-only: tests/creature_speed_test.cpp checks the same code on the
 // host). Since 0.2.0-dev.33 (lane api-cadence). Evidence and design: docs/kiln/services/creature-attack-speed.md.
 //
 // What it decides, on the same three sites as the players' action speed (no new detour):
@@ -10,13 +10,13 @@
 //    when the mod set the rate), and the sequence it runs now is one of its arsenal's attack sequences (the attack
 //    index: the sequence ids, FNV-1a-32 of each attack's ActorSequenceResource GUID, read from kiln.creatures'
 //    arsenal_info). Every other sequence (hit reactions, stuns, deaths, emotes, anything unknown) runs at 1; so does
-//    locomotion, which is not a sequence;
+//    standalone locomotion. The whole graph advances together during an attack, including blended motion.
 //  - the graph binding and evaluation (speed/GraphBind, speed/GraphEval): the creature's graph instance follows the rate
 //    its clock recorded in this step or the previous one (as for players);
 //  - presentation (a game client's client world): a creature's sequence is scaled only when its replicated runtime id
 //    {sequence id, trigger time} equals an attack instance the authority scaled (the in-process authority's records on a
-//    host; the server's relayed instances on a joined client). A new body under a reused id runs other instances, so it
-//    can never take another body's rate, and no two machines' local serials are compared.
+//    host, the server's relayed instances on a joined client). The managed relay matches the viewer's creation
+//    tick before publishing here. A reused id can repeat a runtime key. Local serials never travel.
 // The classification is cached per creature with the instance it was made for (sequence id, trigger time, the table's
 // generation, the incarnation) and made again on any transition.
 //
