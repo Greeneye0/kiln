@@ -75,6 +75,7 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
     private readonly Dictionary<NetPeer, (GrappleHello Hello, long Until)> _byPeer = new();
     private NetPeer? _link;
     private GrappleHello? _request, _server;
+    private long _serverSession, _serverSeq;
     private uint _serverWorld, _clientWorld;
 
     public void Worlds(uint authority, uint prediction)
@@ -87,11 +88,18 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
     public void ForgetServer()
     {
         _link = null;
+        _serverSession = _serverSeq = 0;
+        InvalidateRequest();
+    }
+
+    public void InvalidateRequest()
+    {
         _request = _server = null;
     }
 
     public void Request(NetPeer link, GrappleHello request)
     {
+        if (!ReferenceEquals(link, _link)) ForgetServer();
         // A routine renewal of identical criteria keeps the last acknowledged answer while in flight.
         // If the previous renewal went unanswered, drop that answer before retrying.
         if (!Acknowledged(link) || _request is null || request.Session != _request.Session ||
@@ -122,7 +130,9 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
         if (!link.IsServer || !ReferenceEquals(link, _link) || !GrapplePeers.Live(link) ||
             hello is null || !Valid(hello) || _request is null ||
             hello.AckSession != _request.Session || hello.AckSeq != _request.Seq) return false;
-        if (_server is { } had && (had.Session != hello.Session || hello.Seq <= had.Seq)) return false;
+        // Dropping a match on retry or local change must not erase the live connection's watermark.
+        if (_serverSession != 0 && (_serverSession != hello.Session || hello.Seq <= _serverSeq)) return false;
+        (_serverSession, _serverSeq) = (hello.Session, hello.Seq);
         _server = hello;
         return true;
     }
@@ -181,7 +191,7 @@ internal static class GrappleNet
             _channel = Network.Channel(ChannelName, "1", required: false)
                 .RegisterJson<GrappleHello>(OnHello, NetDirection.Both);
             _channel.Ready += OnReady;
-            Network.Disconnected += _ => Invalidate();
+            Network.Disconnected += _ => Invalidate(disconnected: true);
             GrappleTargets.Changed += Invalidate;
             ServiceTick.Add("gameplay.grapple.handshake", (in TickInfo _) => Tick());
         }
@@ -204,11 +214,14 @@ internal static class GrappleNet
 
     private static GrappleHello Current() => Declaration(Session, ++_seq);
 
-    private static void Invalidate()
+    private static void Invalidate() => Invalidate(disconnected: false);
+
+    private static void Invalidate(bool disconnected)
     {
         lock (Gate)
         {
-            State.ForgetServer();
+            if (disconnected) State.ForgetServer();
+            else State.InvalidateRequest();
             _dirty = true;
             _nextRequest = 0;
             GrappleTargets.Publish(GrapplePeers.Empty);

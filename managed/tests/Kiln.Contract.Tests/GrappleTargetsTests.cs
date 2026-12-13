@@ -460,6 +460,21 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         finally { GrappleTargets.Changed -= Changed; }
     }
 
+    [Fact]
+    public void RetryingARequestRetainsTheServersSessionAndSequence()
+    {
+        var hs = new GrappleHandshake();
+        var link = Peer(NetNative.PeerServer);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        hs.Request(link, request);
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 10, request.Regs, 7, 1)));
+        hs.Request(link, request with { Seq = 2 });
+        hs.Request(link, request with { Seq = 3 });
+        Assert.False(hs.FromServer(link, new GrappleHello(1, 9, 11, request.Regs, 7, 3)));
+        Assert.False(hs.FromServer(link, new GrappleHello(1, 8, 9, request.Regs, 7, 3)));
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 11, request.Regs, 7, 3)));
+    }
+
     // ---- the handshake ----
 
     [Fact]
