@@ -10,7 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Blocks" />
-    <InternalsVisibleTo Include="Kiln.Gameplay" />
     <!-- the item remap reads the declared look-alikes (NewContent.VanillaLooks) -->
     <InternalsVisibleTo Include="Kiln.Replication" />
     <!-- null-item: the server gate and the gem handler ask MissingItems which items a client lacks -->
