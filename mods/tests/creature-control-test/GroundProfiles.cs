@@ -8,7 +8,6 @@ namespace CreatureControlTest;
 
 public sealed partial class CreatureControlTestMod
 {
-    private static readonly string[] ProfileBodies = [Ground[0], "Enemy_Wildbeast_Boar"];
     private const uint ProfileClocks = 120;
 
     private async Task GroundProfiles(WorldPosition at)
