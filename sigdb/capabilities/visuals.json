@@ -27,9 +27,9 @@
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1111",
+        "native/services/visuals/visuals.cpp:1110",
         "native/core/abi/services/kiln_visuals.h:29",
-        "native/services/visuals/visuals.cpp:1092",
+        "native/services/visuals/visuals.cpp:1091",
         "managed/services/Kiln.Visuals/VisualsNative.cs:10"
       ],
       "confidence": "checked",
@@ -257,8 +257,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:126",
-        "native/services/visuals/model_ref.cpp:355",
-        "native/services/visuals/visuals.cpp:1115"
+        "native/services/visuals/model_ref.cpp:357",
+        "native/services/visuals/visuals.cpp:1114"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -278,6 +278,11 @@
           "kiln.types"
         ],
         "layouts": [
+          "keen::RenderModel@size",
+          "keen::RenderModelMesh@size",
+          "keen::RenderModelLod@size",
+          "keen::AxisAlignedBox@size",
+          "keen::Vector3@size",
           "keen::RenderModel.boundingBox",
           "keen::RenderModel.meshes",
           "keen::RenderModel.lods",
@@ -296,13 +301,13 @@
         "KilnModelRefApi.resolve"
       ],
       "evidence": [
-        "native/services/visuals/model_ref.cpp:130",
-        "native/services/visuals/model_ref.cpp:288",
-        "native/services/visuals/model_ref.cpp:175",
-        "native/services/visuals/model_ref.cpp:221",
-        "native/services/visuals/model_ref.cpp:367",
-        "native/services/visuals/model_ref_core.h:65",
-        "native/services/visuals/visuals.cpp:814"
+        "native/services/visuals/model_ref.cpp:132",
+        "native/services/visuals/model_ref.cpp:290",
+        "native/services/visuals/model_ref.cpp:177",
+        "native/services/visuals/model_ref.cpp:223",
+        "native/services/visuals/model_ref.cpp:369",
+        "native/services/visuals/model_ref_core.h:67",
+        "native/services/visuals/visuals.cpp:813"
       ],
       "confidence": "checked",
       "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
@@ -319,6 +324,7 @@
         "capabilities": [
           "kiln.spawn",
           "kiln.world",
+          "world.entities",
           "world.find",
           "kiln.types",
           "visuals.model_ref",
@@ -337,10 +343,10 @@
         "KilnVisualsApi.creature_attachments"
       ],
       "evidence": [
-        "native/services/visuals/creature_attachments.cpp:248",
-        "native/services/visuals/creature_attachments.cpp:176",
-        "native/services/visuals/creature_attachments.cpp:221",
-        "native/services/visuals/creature_attachments.cpp:395",
+        "native/services/visuals/creature_attachments.cpp:237",
+        "native/services/visuals/creature_attachments.cpp:161",
+        "native/services/visuals/creature_attachments.cpp:209",
+        "native/services/visuals/creature_attachments.cpp:358",
         "native/services/visuals/creature_attachments_core.h:43",
         "native/services/visuals/visuals.cpp:788",
         "docs/re/models.md:226",
