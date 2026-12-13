@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: MIT
+// kiln.vfx's model-particle table (api-appearance D), game-free (tests/test_model_particle.cpp): what each model a ParticleBlock
+// names ("item:0x0000abcd", "prop:<template name>", Kiln.GameModelRef's portable key) resolved to through kiln.internal.model_ref
+// the last time a world ran, carried to the next start in <data>/vfx/cache/model-particles.json.
+//
+// Why a carried table: the game registers VFX once, at its start, before any world, and a model key is answered only once
+// kiln.gamedata is ready in a world (server or client). So the boot cook reads what an earlier session learned; a key it has no
+// answer for is built drawing nothing and draws from the next start. Each session resolves every key again (packs or a game
+// update may change the answer), and the file changes only when an answer did.
+//
+// The file is a hint, never trusted: one of another format, game build (exe SHA-256) or side is not used; a key that is not a
+// canonical portable key, a GUID that is not 32 hex digits or zero, or a file over kMaxFileBytes or kMaxKeys costs the table and
+// nothing else (every model is then "not known yet").
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+
+#include "cook/vfxcook.h"
+#include "services/kiln_model_ref.h"
+
+namespace kvx::mp {
+
+constexpr uint32_t kFormat = 1;
+constexpr size_t kMaxFileBytes = 1u << 20, kMaxKeys = 4096, kMaxWhy = 200;
+
+// What a key resolved to: a drawable model, or refused with why (the source names nothing a model particle can draw).
+struct Answer {
+    bool known = false;
+    kvb::Guid model;
+    std::string why;
+    bool operator==(const Answer&) const = default;
+};
+using Table = std::map<std::string, Answer>;
+
+struct Header {
+    std::string game;  // the game exe's SHA-256 (empty: not known, no table)
+    std::string side;  // client | server
+};
+
+// A KilnModelRef for a canonical key (what define.cpp keeps: "item:0x%08x" with a nonzero id, or "prop:<1..127 bytes>").
+inline bool ref_of(const std::string& key, KilnModelRef* out) {
+    *out = KilnModelRef{};
+    out->size = sizeof(KilnModelRef);
+    if (key.size() == 15 && key.compare(0, 7, "item:0x") == 0) {
+        uint32_t id = 0;
+        for (size_t i = 7; i < 15; ++i) {
+            const char c = key[i];
+            const int h = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+            if (h < 0) return false;
+            id = id << 4 | static_cast<uint32_t>(h);
+        }
+        if (!id) return false;
+        out->kind = KILN_MODEL_REF_ITEM;
+        out->item_id = id;
+        return true;
+    }
+    if (key.size() > 5 && key.size() - 5 < sizeof out->key && key.compare(0, 5, "prop:") == 0) {
+        if (key.find('\0') != std::string::npos) return false;
+        out->kind = KILN_MODEL_REF_PROP;
+        std::memcpy(out->key, key.data() + 5, key.size() - 5);
+        return true;
+    }
+    return false;
+}
+
+enum class Decision { Known, Refused, NotYet };
+
+// What a resolve says for a model particle. Known: a resident rigid model with renderable geometry (the game's model-particle path
+// draws RenderInstanceData without a skeleton). Refused: a definite no (no such item or template, no model, a skinned or empty
+// model, or a model that is no resident RenderModel here). NotYet: the resolver can't tell now (not ready, layout, wrong thread):
+// try again at the next resolver generation.
+inline Decision decide(KilnResult rc, const KilnModelDescriptor& d, Answer* out) {
+    *out = Answer{};
+    if (rc == KILN_ERR_NOT_FOUND) {
+        out->why = "no such item or template in this game";
+        return Decision::Refused;
+    }
+    if (rc == KILN_ERR_INVALID_ARGUMENT) {
+        out->why = "not a model key Kiln can resolve";
+        return Decision::Refused;
+    }
+    if (rc != KILN_OK) return Decision::NotYet;
+    if (d.flags & KILN_MODEL_NO_MODEL) out->why = "names no model (its model reference is empty)";
+    else if (d.flags & KILN_MODEL_NO_RESOURCE) out->why = "the template has no model of its own (its look comes from its parts, VFX or a dynamic model)";
+    else if (!(d.flags & KILN_MODEL_HAS_MODEL)) return Decision::NotYet;
+    else if (d.reason == KILN_MODEL_REASON_MODEL_MISSING) out->why = "its model is no resident model of this game";
+    else if (!(d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY))) return Decision::NotYet;  // model data not read (layout, not ready)
+    else if (d.flags & KILN_MODEL_SKINNED) out->why = "a skinned model (it has a skeleton): model particles draw rigid models only";
+    else if (d.flags & KILN_MODEL_EMPTY) out->why = "its model has no renderable mesh";
+    else {
+        out->known = true;
+        std::memcpy(out->model.b, d.model_guid, 16);
+        if (out->model == kvb::Guid{}) {
+            *out = Answer{};
+            return Decision::NotYet;
+        }
+        return Decision::Known;
+    }
+    return Decision::Refused;
+}
+
+inline std::string hex16(const kvb::Guid& g) {
+    char s[33];
+    for (int i = 0; i < 16; ++i) std::snprintf(s + 2 * i, 3, "%02x", g.b[i]);
+    return std::string(s, 32);
+}
+
+inline bool unhex16(const std::string& s, kvb::Guid* g) {
+    if (s.size() != 32) return false;
+    for (int i = 0; i < 16; ++i) {
+        int v = 0;
+        for (int k = 0; k < 2; ++k) {
+            const char c = s[2 * i + k];
+            const int h = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+            if (h < 0) return false;
+            v = v << 4 | h;
+        }
+        g->b[i] = static_cast<uint8_t>(v);
+    }
+    return true;
+}
+
+// {"format": 1, "game": sha, "side": "client", "models": {key: {"model": hex} | {"refused": why}}}
+inline std::string to_json(const Header& h, const Table& t) {
+    nlohmann::ordered_json j;
+    j["format"] = kFormat;
+    j["game"] = h.game;
+    j["side"] = h.side;
+    nlohmann::ordered_json models = nlohmann::ordered_json::object();
+    size_t n = 0;
+    for (const auto& [key, a] : t) {
+        if (n++ >= kMaxKeys) break;
+        nlohmann::ordered_json e;
+        if (a.known) e["model"] = hex16(a.model);
+        else e["refused"] = a.why.substr(0, kMaxWhy);
+        models[key] = std::move(e);
+    }
+    j["models"] = std::move(models);
+    return j.dump(1);
+}
+
+// false (and *why) for anything that is not a well-formed table of this header; then *out is empty.
+inline bool from_json(const std::string& text, const Header& h, Table* out, std::string* why) {
+    out->clear();
+    auto fail = [&](const char* w) {
+        out->clear();
+        *why = w;
+        return false;
+    };
+    if (h.game.empty()) return fail("the game build is not known");
+    if (text.size() > kMaxFileBytes) return fail("larger than its limit");
+    const nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
+    if (j.is_discarded() || !j.is_object()) return fail("not JSON");
+    if (!j.contains("format") || !j["format"].is_number_unsigned() || j["format"].get<uint64_t>() != kFormat) return fail("another format");
+    if (!j.contains("game") || !j["game"].is_string() || j["game"].get<std::string>() != h.game) return fail("written for another game build");
+    if (!j.contains("side") || !j["side"].is_string() || j["side"].get<std::string>() != h.side) return fail("written for another side");
+    if (!j.contains("models") || !j["models"].is_object() || j["models"].size() > kMaxKeys) return fail("no models table");
+    for (auto it = j["models"].begin(); it != j["models"].end(); ++it) {
+        KilnModelRef ref;
+        if (!ref_of(it.key(), &ref)) return fail("a key that is no model key");
+        const auto& e = it.value();
+        Answer a;
+        if (e.is_object() && e.size() == 1 && e.contains("model") && e["model"].is_string()) {
+            if (!unhex16(e["model"].get<std::string>(), &a.model) || a.model == kvb::Guid{}) return fail("a model that is no GUID");
+            a.known = true;
+        } else if (e.is_object() && e.size() == 1 && e.contains("refused") && e["refused"].is_string()) {
+            a.why = e["refused"].get<std::string>().substr(0, kMaxWhy);
+            if (a.why.empty()) return fail("a refusal without a reason");
+        } else {
+            return fail("an entry that is neither a model nor a refusal");
+        }
+        (*out)[it.key()] = std::move(a);
+    }
+    return true;
+}
+
+// The cook's answer for a key from the carried table.
+inline kvb::CookOptions::ModelAnswer answer_of(const Table& t, const std::string& key, kvb::Guid* model, std::string* why) {
+    const auto it = t.find(key);
+    if (it == t.end()) return kvb::CookOptions::ModelAnswer::Unknown;
+    if (it->second.known) {
+        *model = it->second.model;
+        return kvb::CookOptions::ModelAnswer::Known;
+    }
+    *why = it->second.why;
+    return kvb::CookOptions::ModelAnswer::Refused;
+}
+
+}  // namespace kvx::mp
