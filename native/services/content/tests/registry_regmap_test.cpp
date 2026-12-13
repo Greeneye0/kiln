@@ -171,6 +171,10 @@ int main(int argc, char** argv) {
               has(errs, "nodot: a row is one exact"));
         std::vector<std::string> bad;
         CHECK(!map::load_not_read(map::json{{"notRead", 2}, {"rows", map::json::object()}}, &nr, &bad) && nr.empty() && has(bad, "\"notRead\": 1"));
+        for (const auto& version : map::json::array({"1", nullptr, true, 1.5, 4294967297ULL})) {
+            doc["notRead"] = version;
+            CHECK(!map::load_not_read(doc, &nr, &bad) && nr.empty());
+        }
         // the committed list reads, names only rows of regmap/common and exact names
         map::RegMap rm;
         std::vector<std::string> derrs;
@@ -187,6 +191,18 @@ int main(int argc, char** argv) {
         derrs.clear();
         CHECK(map::load_dir(argv[1], "server", "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", &other, &derrs));
         CHECK(!other.not_read_here("items", "fuel.burnTime", &ev));
+        // Revision 1321983. Both records must qualify against the installed common map.
+        for (const std::string side : {"client", "server"}) {
+            const bool server = side == "server";
+            const char* sha = server ? "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3"
+                                     : "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6";
+            derrs.clear();
+            CHECK(map::load_dir(argv[1], side, sha, &rm, &derrs) && rm.verified());
+            CHECK(rm.not_read_here("items", "fuel.burnTime", &ev) == server);
+            CHECK(!rm.not_read_here("movement", "slide.downhillFactor", &ev));
+            CHECK(!rm.not_read_here("perks", "damage.fire", &ev));
+            CHECK(rm.mapping("items", "fuel.burnTime", &ev) == map::Mapping::Unproven);
+        }
     }
     // ---- source availability is explicit, defaults to both, and rejects unknown sides
     {

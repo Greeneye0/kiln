@@ -527,7 +527,8 @@ bool load_dir(const std::string& dir, const std::string& side, const std::string
 
 bool load_not_read(const json& doc, std::map<std::string, NotRead>* out, std::vector<std::string>* errs) {
     out->clear();
-    if (!doc.is_object() || doc.value("notRead", 0) != 1 || !doc.contains("rows") || !doc["rows"].is_object())
+    if (!doc.is_object() || !doc.contains("notRead") || !doc["notRead"].is_number_integer() || doc["notRead"] != 1 ||
+        !doc.contains("rows") || !doc["rows"].is_object())
         return errs->push_back("notread.json: a no-reader list has \"notRead\": 1 and \"rows\": {...}"), false;
     auto hex64 = [](const std::string& s) {
         return s.size() == 64 && std::all_of(s.begin(), s.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
