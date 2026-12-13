@@ -163,11 +163,15 @@ is on disk. Future document versions are locked and preserved. Malformed sidecar
 With an ordinary storage mod off, its records remain parked under their original full key.
 [Extra equipment slots](../modding/inventory.md#extra-equipment-slots) use a reserved versioned key
 `<mod>:_e1.<id>` and a single logical cell with `StorageDeath.Keep`. After restoration Kiln automatically
-queues eligible unregistered, filtered or overflow equipment for return to that player's backpack.
-It uses the same record and transaction as a parked return, logs the attempt and any items returned, and
-retries preserved overflow after 250 simulation steps. A missing item definition leaves the record parked.
-A held record blocks automatic return of its whole key. Unpaired fallback copies, locked documents and
-quarantine stay protected. Never give replacements for preserved records.
+queues a slot's parked records for return to that player's backpack when no mod registers the slot any more,
+when its filter refuses the item, or when they overflowed. A slot that is still registered keeps a record whose
+item definition is missing; the slot itself restores it once the item registry changes. One key is returned at a
+time. It uses the same record and transaction as a parked return and logs the attempt once per removal and any
+items returned. A refused attempt (a full backpack, say) is tried again after 250 simulation steps. An attempt that
+rebuilt nothing (a missing item definition) logs a warning once, leaves the record parked and waits for the item
+registry to change, or for the character's next join. A held record blocks automatic return of its whole key.
+Unpaired fallback copies, locked documents and quarantine stay protected. Never give replacements for preserved
+records.
 
 With Kiln removed, the copies remain in
 `kiln/data/characters` and `kiln/data/worlds`, but vanilla cannot use them. The launcher's offline return tool is a
@@ -262,6 +266,9 @@ before and is sent nothing):
 | 2 Ack | client → server | view, seq of the update the game applied |
 | 3 Pick | client → server | full key, kind (1 arrow, 2 spell), item |
 | 4 Cells | server → client | view, seq, then up to 4 cells: equipment slot (12 ranged weapon, 14 arrow, 15 spell, 16 bait), the storage slot it selects (page entity and index), the item there. Since 0.2.0-dev.32.37 (GitHub #186); a game without it ignores it |
+| 5 Sheet | server → client | view, seq, the outcome of the player's last pick, then up to 32 [extra equipment slots](../modding/inventory.md#extra-equipment-slots) (full key, display name, group, icon item, the item there with count and level), then up to 256 backpack choices (item, count, level, a mask of the slots it fits). Since 0.2.0-dev.33; a game without it ignores it |
+| 6 Pick | client → server | view and seq of the sheet shown, slot index, choice index (-1 takes the slot's item back to the backpack). Since 0.2.0-dev.33 |
+| 7 Ack | client → server | view, seq of the sheet the game applied. Since 0.2.0-dev.33 |
 
 - **Owner only, whole set, on change.** About four times a second the server builds each player's rows from their
   ready storages (any mod's, `Items.PlayerStorages.Of` + `Items.Read`) and sends that player the whole set when it
@@ -286,9 +293,25 @@ before and is sent nothing):
 - **Limits, checked on the game before anything is applied** (a broken update is dropped whole): at most 32 storages,
   1-64 slots each, 256 rows in all, keys of the `<mod id>:<name>` form (128 bytes at most), rows in slot order inside
   the slots, no item 0, no count 0, nothing after the message but kiln.net's padding. An update is at most 8,185 bytes.
-- **Server-authoritative.** No message from a game changes a storage. An Ack only stops resends. A Pick is a wish: it
-  is read only for a storage whose own mod called `ProvideAmmo` on the server, at most 4 a second per player (8 at
-  once), and only when the item is in the sender's own storage and is ammunition of the picked kind; anything else is
+  A sheet is refused whole when it has view or seq 0, an unknown outcome, more than 32 slots or 256 choices, a bad
+  or repeated key, a label that is blank, holds a control character or is over 255 UTF-8 bytes, no icon, an item
+  without a count (or a count without an item), a choice with no item, no count or a slot mask naming a slot the sheet
+  lacks, or anything after it but kiln.net's padding. A sheet is at most 25,552 bytes; the channel's message limit is
+  the larger of the two, so a game with an older Kiln may log the drop of a large sheet.
+- **Equipment sheets.** In the same pass the server reads each player's extra equipment slots and the backpack items
+  that fit them and sends that player the whole sheet when it differs from the last one sent, or after a pick finished.
+  It is resent like an update until acknowledged (5 s, doubling to 60 s), so a game that ignores message 5 gets the
+  same sheet again, in the end once a minute. A hosting game's own player gets the sheet straight into its copy, and its picks go into a queue for
+  its own server tick (a game without kiln.net uses the same local copy); `ServerStoppingEvent` empties both. A sheet
+  that names no slot is never sent to a player who had none.
+- **Server-authoritative.** An Ack only stops resends. An equipment Pick (message 6) is a wish that names only a slot
+  and a choice of the sheet the server last sent that player: view and seq must match, and the sender must be the
+  same live session the sheet was made for. The server takes both cells from its own copy of that sheet, never from
+  the game, runs one pick per player at a time, and moves the item with `Items.MoveChecked` only after the slot's own
+  checks (restored, paired, nothing parked or quarantined, the filter, both cells unchanged since the sheet). Any
+  other pick is dropped without a reply; an accepted pick's outcome comes back in the next sheet. An ammo Pick
+  (message 3) is a wish too: it is read only for a storage whose own mod called `ProvideAmmo` on the server, at most
+  4 a second per player (8 at once), and only when the item is in the sender's own storage and is ammunition of the picked kind; anything else is
   dropped and logged (at most once a minute per reason, whatever item or key the game sent). A repeat of a pick that is
   under way is ignored; a pick's outcome is logged on the tick thread.
 
