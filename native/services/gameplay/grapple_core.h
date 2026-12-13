@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "../owner_retire.h"
 #include "services/kiln_grapple.h"
 
 namespace kg::grapple {
@@ -46,6 +47,9 @@ struct Decider {
     KilnOwner owner = 0;
     KilnGrappleDecideFn fn = nullptr;
     void* user = nullptr;
+    // All snapshots of this handle share admission. Removing a later subscriber from a callback must
+    // close it even in the list the dispatch is already walking.
+    std::shared_ptr<std::atomic<bool>> active = std::make_shared<std::atomic<bool>>(true);
 };
 
 // Writers (set, clear, a revoked owner, a fault) publish a new immutable list under a mutex. Readers (the game's
@@ -62,6 +66,7 @@ public:
     KilnResult add(KilnOwner owner, KilnGrappleDecideFn fn, void* user, KilnHandle* out) {
         if (!owner || !fn) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard<std::mutex> lock(mu_);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (current_->items.size() >= KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS) return KILN_ERR_BUFFER_TOO_SMALL;
         auto next = std::make_unique<List>(*current_);
         next->items.push_back(Decider{next_handle_++, owner, fn, user});
@@ -78,7 +83,11 @@ public:
             std::lock_guard<std::mutex> lock(mu_);
             auto next = std::make_unique<List>(*current_);
             const auto before = next->items.size();
-            std::erase_if(next->items, [&](const Decider& d) { return d.handle == handle; });
+            std::erase_if(next->items, [&](const Decider& d) {
+                if (d.handle != handle) return false;
+                d.active->store(false, std::memory_order_release);
+                return true;
+            });
             if (next->items.size() == before) return KILN_ERR_NOT_FOUND;
             publish(std::move(next));
         }
@@ -87,10 +96,15 @@ public:
 
     // Every decider of `owner` (a revoked owner): removed without a wait.
     size_t remove_owner(KilnOwner owner) {
+        kiln::retire::mark(owner);
         std::lock_guard<std::mutex> lock(mu_);
         auto next = std::make_unique<List>(*current_);
         const auto before = next->items.size();
-        std::erase_if(next->items, [&](const Decider& d) { return d.owner == owner; });
+        std::erase_if(next->items, [&](const Decider& d) {
+            if (d.owner != owner) return false;
+            d.active->store(false, std::memory_order_release);
+            return true;
+        });
         const size_t gone = before - next->items.size();
         if (gone) publish(std::move(next));
         return gone;
@@ -117,6 +131,7 @@ public:
         uint32_t nfaulted = 0;
         for (const Decider& d : list->items) {
             uint32_t answer = KILN_GRAPPLE_ORIGINAL;
+            if (!d.active->load(std::memory_order_acquire)) continue;
             if (!call(d, candidate, &answer)) {
                 if (nfaulted < KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS) faulted[nfaulted++] = d.handle;
                 continue;

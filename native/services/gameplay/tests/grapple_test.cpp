@@ -123,6 +123,27 @@ void registry() {
     check(full.add(1, &decide_fn, &u, nullptr) == KILN_ERR_BUFFER_TOO_SMALL, "a ninth decider is refused");
 }
 
+void teardown() {
+    for (bool retire : {false, true}) {
+        Registry r;
+        Calls calls;
+        User a{1, KILN_GRAPPLE_ORIGINAL, &calls}, b{2, KILN_GRAPPLE_ACCEPT, &calls};
+        KilnHandle later = 0;
+        (void)r.add(11, &decide_fn, &a, nullptr);
+        (void)r.add(12, &decide_fn, &b, &later);
+        auto close = [&](const Decider& d, const KilnGrappleCandidate& c, uint32_t* out) {
+            if (d.owner == 11) {
+                if (retire) (void)r.remove_owner(12);
+                else (void)r.remove(later);
+            }
+            return call_plain(d, c, out);
+        };
+        check(r.decide(candidate(), close) == KILN_GRAPPLE_ORIGINAL && calls.order == std::vector<int>{1},
+              retire ? "retire closes pending calls in an older list" : "clear closes pending calls in an older list");
+        if (retire) check(r.add(12, &decide_fn, &b, nullptr) == KILN_ERR_REVOKED, "revoked owners cannot register again");
+    }
+}
+
 void faults() {
     Registry r;
     Calls calls;
@@ -208,6 +229,7 @@ int main() {
     inputs();
     folds();
     registry();
+    teardown();
     faults();
     reentrant();
     threads();

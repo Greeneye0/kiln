@@ -145,6 +145,7 @@ KilnResult install_link() {
 KilnResult KILN_CALL t_set_decider(KilnOwner owner, KilnGrappleDecideFn fn, void* user, KilnHandle* out) {
     if (out) *out = 0;
     if (!owner || !fn) return KILN_ERR_INVALID_ARGUMENT;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     std::lock_guard<std::mutex> lock(g_install_mu);
     if (const KilnResult rc = install_link(); rc != KILN_OK) return rc;
     return g_registry.add(owner, fn, user, out);
