@@ -30,17 +30,18 @@ public bool? Blockable { get; init; }   // ExplosionSpec, default null
     kiln.abilities natives, programs and instances, kiln.spawn components);
   - pending until a server world's registries are read;
   - unavailable (`SymbolMissing`) when the registered `applyDamage` does not take 25 arguments, when Kiln's exact
-    program in this world lacks its two one-byte guard variables (exact), or when the game's explosion program
+    program in this world differs from the shipped variable layout (exact), or when the game's explosion program
     `80a2448f` lacks a one-byte boolean `CanBeBlocked` (config `0xae79ac62`) feeding every damage call.
     The carrier path also needs kiln.world and reflected resources to identify the program.
-  - For an explicit choice Kiln verifies the selected template before admission and repeats the check after a wait.
-    A changed or unreadable carrier template is refused even when the general carrier row is available.
+  - For an explicit choice Kiln checks the selected path before admission and again after a wait. The exact path
+    verifies any existing program against the shipped bytes in the current world. The carrier path refuses a changed
+    or unreadable template even when the general carrier row is available.
 - **Refusal.** An explicit value on a path whose guard input is missing is refused before anything happens: no spawn,
   no hit, no look, no crater, no zone or ground work. `ExplosionResult.Refusal` is `TerrainRefusal.Unsupported` and
   `Reason` says why. Explode never switches path or radius to honour the choice, and never refunds damage. An unset
   `Blockable` never asks, so default calls keep working where a row is off.
-- **Lifetime.** Nothing persists: the choice lives in one impact instance, which ends with the blast. Session and
-  world changes need no cleanup.
+- **Lifetime.** The choice lives in one impact instance. A pending blast or crater stops when its server world
+  ends. A blast that already started stays recorded as started even if its crater could no longer run.
 - **Display.** `ExplosionSpec.DisplayName` ("TNT blast, 2.5 m"); `TerrainRefusals.DisplayName(TerrainRefusal)`.
 
 ### How each path passes it
