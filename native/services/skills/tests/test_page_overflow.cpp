@@ -443,9 +443,12 @@ struct World {
                 if (get<uint32_t>(entry(s, i)) == id) return i;
             return -1;
         };
+        // a neighbour the entry lists already is skipped (0xd6e140, 0xd6e1a7), a full list takes no more (0xd6e169)
         auto add_nb = [&](int a, int b) {
             const uintptr_t e = entry(s, static_cast<uint64_t>(a));
             const uint8_t c = get<uint8_t>(e + G::E_NBC);
+            for (uint8_t k = 0; k < c; ++k)
+                if (get<uint16_t>(e + G::E_NB + 2 * k) == static_cast<uint16_t>(b)) return;
             if (c >= G::NB_CAP) return;
             put<uint16_t>(e + G::E_NB + 2 * c, static_cast<uint16_t>(b));
             put<uint8_t>(e + G::E_NBC, static_cast<uint8_t>(c + 1));
@@ -454,11 +457,11 @@ struct World {
             const int a = find(get<uint32_t>(lp + i * G::L_STRIDE + G::L_FROM));
             const int b = find(get<uint32_t>(lp + i * G::L_STRIDE + G::L_TO));
             if (a < 0 || b < 0 || a == b) continue;
-            if (nl < G::LINK_CAP) {
-                put<uint16_t>(s + G::LINKS + 4 * nl, static_cast<uint16_t>(a));
-                put<uint16_t>(s + G::LINKS + 4 * nl + 2, static_cast<uint16_t>(b));
-                ++nl;
-            }
+            // a full links array skips the whole link, its neighbours too (0xd6e0df: je to the loop's end)
+            if (nl >= G::LINK_CAP) continue;
+            put<uint16_t>(s + G::LINKS + 4 * nl, static_cast<uint16_t>(a));
+            put<uint16_t>(s + G::LINKS + 4 * nl + 2, static_cast<uint16_t>(b));
+            ++nl;
             add_nb(a, b);
             add_nb(b, a);
         }
