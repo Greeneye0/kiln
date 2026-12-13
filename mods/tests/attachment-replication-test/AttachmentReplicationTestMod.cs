@@ -17,7 +17,7 @@ public sealed class AttachmentReplicationTestMod : Mod
     private const string GraphSlots = "ServerAnimationGraphSlotComponent";
     private const string Transform = "CurrentTransform";
     private static readonly SpawnOptions Transient = new() { Flags = SpawnFlags.Transient, Tag = Test };
-    private EntityId _parent, _child;
+    private EntityRef _parent, _child;
     private int _bot;
     private bool _fakes;
 
@@ -46,9 +46,10 @@ public sealed class AttachmentReplicationTestMod : Mod
             var floor = Build.CornerOf(new CellPos(column.X, column.Y + i / (column.SizeX * column.SizeZ), column.Z)).Y;
             center = center with { Y = floor + grid.CellSize + 1 };
 
-            _parent = await Spawn.Entity(Saber, center, 0, Transient);
-            _child = await Spawn.Entity(Saber, center with { X = center.X + 4 }, 0, Transient);
-            Require(!_parent.IsNone && !_child.IsNone, "stock entities did not spawn");
+            _parent = EntityRef.Of(await Spawn.Entity(Saber, center, 0, Transient));
+            Require(_parent.HasSerial, "stock parent did not spawn with a serial");
+            _child = EntityRef.Of(await Spawn.Entity(Saber, center with { X = center.X + 4 }, 0, Transient));
+            Require(_child.HasSerial, "stock child did not spawn with a serial");
             var offset = new AttachmentOffset(new(0.7f, 1.6f, 0), Quaternion.Identity);
             var start = Attachments.Attach(new(Capture(_parent), Capture(_child), AttachmentTarget.Root, offset, true));
             var handle = start.Handle ?? throw new InvalidOperationException($"root attach refused: {start.Reason}");
@@ -76,7 +77,7 @@ public sealed class AttachmentReplicationTestMod : Mod
             Require(handle.End().Status == AttachmentStatus.Ending, "root end was refused");
             await Until(() => handle.Current.Status == AttachmentStatus.Ended, 120, "root removal not confirmed");
             await RequireServer(Root, false);
-            var moved = await Teleport.To(_child, center with { X = center.X - 6 });
+            var moved = await Teleport.To(Live(_child), center with { X = center.X - 6 });
             Require(moved.Ok, $"post-detach movement refused: {moved.Reason}");
             await Observe("root end", late, lateCreate);
             Require(ReplicationLab.Decoded(late, _child, Root) is null, "loopback retained root after the new transform");
@@ -93,7 +94,7 @@ public sealed class AttachmentReplicationTestMod : Mod
             Require(staged.Ok, $"could not stage the point observer: {staged.Reason}");
 
             Require(Capabilities.Is("attachments.slot"), Capabilities.Why("attachments.slot"));
-            var parentBody = Creatures.Of(_parent);
+            var parentBody = Creatures.Of(Live(_parent));
             parentBody.Scale = 0.75f;
             await Until(() => World.Transform(_parent) is { } body && Math.Abs(body.Scale.X - 0.75f) < 0.001f,
                 120, "point parent did not acquire its test scale");
@@ -109,7 +110,7 @@ public sealed class AttachmentReplicationTestMod : Mod
             await RequireServer(ServerSlot, true);
             var pointInitial = World.Transform(_child) ?? throw new InvalidOperationException("point child's transform is unavailable");
             var parentInitial = World.Transform(_parent) ?? throw new InvalidOperationException("point parent's transform is unavailable");
-            var turned = await Teleport.To(_parent, parentInitial.Position with { X = parentInitial.Position.X + 4 },
+            var turned = await Teleport.To(Live(_parent), parentInitial.Position with { X = parentInitial.Position.X + 4 },
                 new TeleportOptions { YawDegrees = 65 });
             Require(turned.Ok, $"could not move the scaled parent: {turned.Reason}");
             for (var step = 0; step < 12; step++) await Context.Scheduler.NextTick();
@@ -126,7 +127,7 @@ public sealed class AttachmentReplicationTestMod : Mod
             var pointCreate = await Observe("scaled point fresh create", pointPeer, nearLive: true, awayFrom: pointInitial.Position);
             var parentMoved = World.Transform(_parent) ?? throw new InvalidOperationException("scaled parent disappeared");
             var beforeResnapshot = World.Transform(_child)?.Position ?? throw new InvalidOperationException("point child disappeared");
-            var movedAgain = await Teleport.To(_parent, parentMoved.Position with { X = parentMoved.Position.X + 3 });
+            var movedAgain = await Teleport.To(Live(_parent), parentMoved.Position with { X = parentMoved.Position.X + 3 });
             Require(movedAgain.Ok, $"could not test point resnapshot: {movedAgain.Reason}");
             await Until(() => World.Transform(_child) is { } body && body.Position.DistanceTo(beforeResnapshot) > 1,
                 120, "point child did not follow the resnapshot movement");
@@ -178,8 +179,8 @@ public sealed class AttachmentReplicationTestMod : Mod
             if (LabBots.Info(_bot) is { Ended: false }) LabBots.Leave(_bot);
             _bot = 0;
         }
-        if (!_child.IsNone) { _ = Spawn.Destroy(_child); _child = default; }
-        if (!_parent.IsNone) { _ = Spawn.Destroy(_parent); _parent = default; }
+        if (_child.HasSerial) { _ = Spawn.DestroyIfAlive(_child); _child = default; }
+        if (_parent.HasSerial) { _ = Spawn.DestroyIfAlive(_parent); _parent = default; }
     }
 
     private void RequireRootOffset(int machine, Vector3 expected)
@@ -193,8 +194,8 @@ public sealed class AttachmentReplicationTestMod : Mod
 
     private void Relevant(int machine)
     {
-        ReplicationLab.ForceRelevant(machine, _parent);
-        ReplicationLab.ForceRelevant(machine, _child);
+        ReplicationLab.ForceRelevant(machine, Live(_parent));
+        ReplicationLab.ForceRelevant(machine, Live(_child));
     }
 
     private async Task<uint> Observe(string phase, int machine, uint after = 0, double? afterY = null,
@@ -234,14 +235,19 @@ public sealed class AttachmentReplicationTestMod : Mod
     {
         for (var i = 0; i < steps; i++)
         {
+            if (!_parent.IsNone) _ = Live(_parent);
+            if (!_child.IsNone) _ = Live(_child);
             if (ready()) return;
             await Context.Scheduler.NextTick();
         }
         throw new InvalidOperationException(reason);
     }
 
-    private static AttachmentEntity Capture(EntityId entity) =>
-        Attachments.Capture(EntityRef.Of(entity)) ?? throw new InvalidOperationException($"could not capture {entity}");
+    private static EntityId Live(EntityRef entity) =>
+        entity.IsAlive ? entity.Id : throw new InvalidOperationException($"lost fixture spawn {entity}");
+
+    private static AttachmentEntity Capture(EntityRef entity) =>
+        Attachments.Capture(entity) ?? throw new InvalidOperationException($"could not capture {entity}");
 
     private static GameType Type(string name) =>
         GameTypes.Find(name) ?? throw new InvalidOperationException($"missing reflected type {name}");
