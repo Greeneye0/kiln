@@ -63,10 +63,17 @@ struct Hid {
     DWORD(WINAPI* GetDeviceId)(DWORD, PWSTR, DWORD, DWORD) = nullptr;
     GUID guid{};
 
+    HMODULE hid = nullptr, setup = nullptr, cfg = nullptr;
+    // A successful start keeps these modules for the process, including any reader still exiting.
+    void release_failed_start() {
+        for (auto module : {cfg, setup, hid})
+            if (module) FreeLibrary(module);
+        cfg = setup = hid = nullptr;
+    }
     bool load(std::string* why) {
-        HMODULE hid = LoadLibraryW(L"hid.dll");
-        HMODULE setup = LoadLibraryW(L"setupapi.dll");
-        HMODULE cfg = LoadLibraryW(L"cfgmgr32.dll");
+        hid = LoadLibraryW(L"hid.dll");
+        setup = LoadLibraryW(L"setupapi.dll");
+        cfg = LoadLibraryW(L"cfgmgr32.dll");
         if (!hid || !setup || !cfg) return *why = "the HID or device discovery library did not load", false;
         const auto get = [](HMODULE m, const char* n, auto* f) {
             *f = reinterpret_cast<std::remove_pointer_t<decltype(f)>>(reinterpret_cast<void*>(GetProcAddress(m, n)));
@@ -206,6 +213,7 @@ public:
         std::vector<ds::Device> out;
         HDEVINFO set = hid_.GetClassDevsW(&hid_.guid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
         if (set == INVALID_HANDLE_VALUE) return out;
+        std::unique_ptr<void, decltype(hid_.DestroyDeviceInfoList)> devices(set, hid_.DestroyDeviceInfoList);
         SP_DEVICE_INTERFACE_DATA ifd{};
         ifd.cbSize = sizeof ifd;
         std::vector<uint8_t> buf;
@@ -252,7 +260,6 @@ public:
             }
             out.push_back(std::move(d));
         }
-        hid_.DestroyDeviceInfoList(set);
         return out;
     }
 
@@ -264,13 +271,15 @@ public:
             *err = GetLastError();
             return nullptr;
         }
+        std::unique_ptr<void, decltype(&CloseHandle)> file(h, &CloseHandle);
         ds::Device actual = d;
         if (!query(h, &actual) || actual.pid != d.pid || ds::classify(actual) != ds::Kind::Usb) {
-            CloseHandle(h);
             *err = ERROR_NOT_SUPPORTED;
             return nullptr;
         }
-        return std::make_shared<WinPort>(h, token);
+        auto port = std::make_shared<WinPort>(h, token);
+        file.release();  // WinPort now owns the handle
+        return port;
     }
 
 private:
@@ -391,6 +400,7 @@ bool dualsense_start() {
         g_why = why;
         g_state.store(2, std::memory_order_release);
         lk.unlock();
+        g_hid.release_failed_start();
         logf(KILN_LOG_WARN, "ui: DualSense: %s: no wired DualSense rumble or touch", why.c_str());
         report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
         report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
@@ -423,6 +433,7 @@ bool dualsense_start() {
         g_why = "cannot start DualSense discovery";
         g_state.store(2, std::memory_order_release);
         lk.unlock();
+        g_hid.release_failed_start();
         report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
         report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
         return false;
