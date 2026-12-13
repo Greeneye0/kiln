@@ -6970,9 +6970,24 @@
           "gamePending": true
         },
         {
-          "title": "Main-menu warning for template-heavy startup packs",
-          "text": "At the main menu, Kiln warns when EML or ShroudForge packs add 72 or more new root templates, biggest first, so you can trim them before loading a world (#272).",
-          "area": "compat",
+          "title": "Planting with a modded build cursor",
+          "text": "When a mod moves the cursor, the game can check the soil at the new spot before planting a seedling (#263).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "World loads with large creature packs",
+          "text": "On supported clients and servers, Kiln adds room for template component data when it runs out during world load. The game still allows up to 13,000 templates (#272).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Villagers walk to their posts",
+          "text": "In hosted worlds and on dedicated servers, an idle villager walks to a reachable Hold post without waiting for a fight. Villagers on Watch do the same during an alarm.",
+          "area": "content",
+          "kind": "fix",
           "gamePending": true
         },
         {
@@ -6982,10 +6997,10 @@
           "kind": "improved"
         },
         {
-          "title": "SKILLS page limit warning",
-          "text": "The SKILLS page shows at most 256 nodes. Kiln counts a skill tree against that 256-node limit, logs a warning when it is over, and links mod section entry nodes to their roots (#274).",
+          "title": "SKILLS page beyond 256 nodes",
+          "text": "On supported clients the SKILLS page shows up to 4,096 nodes and 16,384 links, including game and mod skills that used to disappear. Mod section entry nodes link to their roots (#274).",
           "area": "content",
-          "kind": "improved",
+          "kind": "fix",
           "gamePending": true
         },
         {
