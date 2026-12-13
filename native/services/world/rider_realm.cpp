@@ -99,7 +99,7 @@ const KilnRiderRealmApi api{{sizeof(KilnRiderRealmApi), KILN_RIDER_REALM_VERSION
 void init() {
     KilnBuildInfo build{};
     build.size = sizeof(build);
-    if (g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified ||
+    if (g_api->build_info(&build) != KILN_OK || !build.verified ||
         !F.entities || !g_api->feature(kstr("qualified/world.rider_realm")))
         return;
     window_clock = static_cast<const KilnWindowClockApiV1*>(g_api->service(kstr(KILN_WINDOW_CLOCK_SERVICE),

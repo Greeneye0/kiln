@@ -415,7 +415,7 @@ void rider_teleport_ready() {
     KilnBuildInfo build{};
     build.size = sizeof build;
     g_guard_build = g_api->build_info(&build) == KILN_OK && build.verified && build.hooks_enabled &&
-        build.side == KILN_SIDE_SERVER && g_api->feature(kstr("qualified/world.rider_teleport")) &&
+        g_api->feature(kstr("qualified/world.rider_teleport")) &&
         g_api->symbol(kstr("world/GuardedTeleportUpdate"), &g_stock_teleport) == KILN_OK && g_stock_teleport &&
         guarded_layout();
     if (!g_guard_build) return;

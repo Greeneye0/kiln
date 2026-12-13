@@ -205,8 +205,10 @@ KilnPlayersApi make_players() {
 }
 const KilnPlayersApi fake_players = make_players();
 
+static uint32_t process_side;
 KilnResult KILN_CALL fake_build_info(KilnBuildInfo* out) {
-    out->side = KILN_SIDE_SERVER;
+    out->side = process_side;
+    out->hooks_enabled = 1;
     out->verified = 1;
     return KILN_OK;
 }
@@ -478,7 +480,8 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     std::puts("PASS rider fall lifecycle, lazy tap handshake rollback, release -> normal fall, and zero hidden target bonus");
 }
 
-int main() {
+int main(int argc, char**) {
+    process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
     test_book_fall_holds();
     test_service_lifecycle_handshake_and_no_global_target_bonus();
     return 0;

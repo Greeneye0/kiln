@@ -58,7 +58,7 @@ Profile resolve_profile() {
     KilnBuildInfo build{};
     build.size = sizeof build;
     Profile p{};
-    if (g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified ||
+    if (g_api->build_info(&build) != KILN_OK || !build.verified ||
         !build.hooks_enabled || !g_api->feature(ks("qualified/queries.collider_residency")) ||
         !offset("world.storage", &p.storage) || !p.storage ||
         !offset("queries/residency.storage_workers", &p.storage_workers) ||

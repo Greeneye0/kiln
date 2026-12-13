@@ -201,9 +201,14 @@ void Ledger::before_insert(uintptr_t storage, uint32_t id) {
     unlock();
 }
 
-void Ledger::inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fresh) {
+void Ledger::inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fresh, uint32_t expected_epoch) {
     if (!active()) return;
     lock();
+    // An in-flight emplace from before a stop cannot enroll into a reused world address.
+    if (expected_epoch && expected_epoch != epoch_.load(std::memory_order_relaxed)) {
+        unlock();
+        return;
+    }
     write_begin();
     Table* t = table_for(storage, record != 0);
     if (!t && record) {
