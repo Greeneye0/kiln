@@ -136,7 +136,7 @@ KilnResult live_session(KilnEntity entity, KilnPlayerInputSession& session) {
     const auto roster = g_players->get(entity, &cached);
     if (roster != KILN_OK) return roster;
     if (!(cached.flags & KILN_PLAYER_FROM_RECORDS) || cached.state != KILN_PLAYER_IN_GAME || cached.handle != raw.handle ||
-        cached.slot != slot || cached.entity != raw.entity) return KILN_ERR_NOT_FOUND;
+        cached.account_id != raw.account_id || cached.slot != slot || cached.entity != raw.entity) return KILN_ERR_NOT_FOUND;
     session = {g_world_session, cached.joined_step, entity, raw.handle, raw.peer, 0};
     return KILN_OK;
 }

@@ -417,7 +417,7 @@ bool player_machine(const KilnPlayer& player, uint32_t& machine) {
     KilnPlayerSlotRaw slot{};
     slot.size = sizeof slot;
     if (!g_players->raw_slot || g_players->raw_slot(player.slot, &slot) != KILN_OK ||
-        slot.state != 3 || slot.entity != player.entity || slot.handle != player.handle)
+        slot.state != 3 || slot.entity != player.entity || slot.handle != player.handle || slot.account_id != player.account_id)
         return false;
     machine = slot.peer;
     return true;
