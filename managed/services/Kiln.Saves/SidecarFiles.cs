@@ -20,6 +20,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
 
     private int _epoch = -1;
     private readonly Dictionary<uint, StageJob> _byGen = [];
+    private (uint Revision, string Bundles)? _latest;
     private (uint Revision, uint Unix, string Bundles)? _confirmed;  // the newest generation this session confirmed
     private (uint Revision, uint Unix)? _forced;                     // the newest confirmation forced to disk
     private bool _pruneDue;                                          // retry a deferred pruning at the next confirmation
@@ -49,12 +50,18 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             else _failed.Remove((root, gen));
     }
 
+    // Read only by an exclusive backup after draining the queue. Same-second replays
+    // can have a different timeline's confirmation at exactly the expected path.
+    public string? LatestBundles(int session, uint gen) =>
+        _epoch == session && _latest is { } s && s.Revision == gen ? s.Bundles : null;
+
     public void Run(Job job)
     {
         if (job.Epoch != _epoch)
         {
             _epoch = job.Epoch;  // another world session: nothing of the last one counts here
             _byGen.Clear();
+            _latest = null;
             _confirmed = null;
             _forced = null;
             _pruneDue = false;
@@ -194,6 +201,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             _blobLists.Remove(pending);
             WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
         }
+        _latest = (job.Gen, job.Key);
         job.Written = true;
         return (fresh, bytes);
     }

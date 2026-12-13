@@ -49,7 +49,7 @@ internal static class SavesBackups
         if (store.Writer.WriteFailed(root, rev))
             throw new InvalidOperationException($"backup '{name}' not made: Kiln.Saves could not write mod data generation {rev} (kiln.log has " +
                                                 "the error); the backup would bring the world back without its mods' data");
-        var manifest = store.UsableManifest(rev, h.Unix)
+        var manifest = store.UsableManifest(rev, h.Unix, store.Writer.LatestBundles(store.Session, rev))
                        ?? throw new InvalidOperationException($"backup '{name}' not made: mod data generation {rev} has no usable manifest on disk");
         var created = DateTimeOffset.UtcNow;
         var folder = $"{created:yyyyMMdd-HHmmss}-{name}";

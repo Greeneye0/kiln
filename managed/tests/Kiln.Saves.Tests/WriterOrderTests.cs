@@ -746,6 +746,27 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void AFailedReplayCannotBackUpThePreviousConfirmation()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.StageOnly(1);
+        Written();
+        WorldStore.IoHook = op => { if (op == "rename") throw new IOException("cannot publish confirmation"); };
+        Store.Commit(1, 1001, SaveReason.Backup);
+        Written();
+        WorldStore.IoHook = _hook;
+        var info = SavesBackups.Create("replay", 1, 1001, SaveReason.Backup);
+        var restored = StartOn(Path.Combine(info.Directory, "worlds", world.ToString()), 1, world.ToString());
+        Assert.Equal(42, Value(restored, 0));
+        Assert.Equal(DataMatch.Staged, restored.Match);
+    }
+
+    [Fact]
     public void ACompletedBackupNamedPartialCanBeListedAndRestored()
     {
         using var native = new FakeSavesTable();

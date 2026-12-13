@@ -432,7 +432,7 @@ internal sealed unsafe class WorldStore
     internal static bool Unreadable(Exception e) =>
         e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException or FormatException or ArgumentException;
 
-    private bool TryLoadManifest(ManifestName file, out List<(string scope, JsonObject doc)> bundles, out string error)
+    private bool TryLoadManifest(ManifestName file, out List<(string scope, JsonObject doc)> bundles, out string error, string? expected = null)
     {
         bundles = [];
         error = "";
@@ -440,6 +440,8 @@ internal sealed unsafe class WorldStore
         {
             Io("read");
             var man = ReadManifest(File.ReadAllBytes(file.Path), file, WorldId);
+            if (expected != null && BundlesKey(man["bundles"]!.AsObject()) != expected)
+                throw new InvalidDataException("the manifest belongs to a previous staging");
             foreach (var (scope, entry) in man["bundles"]!.AsObject())
             {
                 var sha = BlobHash(scope, entry);
@@ -1028,12 +1030,12 @@ internal sealed unsafe class WorldStore
     }
 
     /// <summary>The first candidate for the backup's revision that will actually load, including blob checks.</summary>
-    internal string? UsableManifest(uint rev, uint unix)
+    internal string? UsableManifest(uint rev, uint unix, string? expected = null)
     {
         if (Root == null) return null;
         var all = ListManifests(Path.Combine(Root, "manifests"));
         foreach (var (candidate, _) in Candidates(all, rev, unix))
-            if (TryLoadManifest(candidate, out _, out _)) return candidate.Path;
+            if (TryLoadManifest(candidate, out _, out _, expected)) return candidate.Path;
         return null;
     }
 
