@@ -13,6 +13,7 @@
 // map materials and active window (map-canvas.json). kiln.map's own MapCanvasDraw links skip these calls
 // (map_set_canvas_call): the M map's view, CENTER, the zoom steps and map layers see only the game's map.
 // Evidence: sigdb/symbols/client.d/map-canvas.json (client 27234833, static only); projection: ui_map_canvas_core.h.
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -108,6 +109,15 @@ std::mutex& canvas_mu() {
 CanvasState& canvases() {
     static auto* s = new CanvasState;
     return *s;
+}
+
+// Handles increase in creation order and erasure keeps that order. HUD mods can update
+// and poll every canvas each frame, so avoid a full registry scan for each operation.
+MapCanvas* find_canvas_locked(KilnHandle handle) {
+    auto& list = canvases().list;
+    auto at = std::lower_bound(list.begin(), list.end(), handle,
+                               [](const MapCanvas& c, KilnHandle h) { return c.handle < h; });
+    return at != list.end() && at->handle == handle ? &*at : nullptr;
 }
 
 const char* canvas_why_text(uint32_t why) {
@@ -692,22 +702,18 @@ KilnResult KILN_CALL map_canvas_update(KilnHandle canvas, const KilnMapCanvasDes
         std::string name;
         {
             std::lock_guard lk(canvas_mu());
-            bool known = false;
-            for (const MapCanvas& c : canvases().list) known = known || c.handle == canvas;
-            if (!canvas || !known) return KILN_ERR_NOT_FOUND;
+            if (!find_canvas_locked(canvas)) return KILN_ERR_NOT_FOUND;
         }
         if (!mapcanvas::desc_ok(desc, &name)) return KILN_ERR_INVALID_ARGUMENT;
         std::string why;
         if (canvas_feature_off(&why)) return KILN_ERR_UNAVAILABLE;
         std::lock_guard lk(canvas_mu());
         if (g_canvas_plan.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
-        for (MapCanvas& c : canvases().list) {
-            if (c.handle != canvas) continue;
-            if (env().owner_alive && !env().owner_alive(c.owner)) return KILN_ERR_REVOKED;
-            canvas_fill(c, *desc, std::move(name));
-            return KILN_OK;
-        }
-        return KILN_ERR_NOT_FOUND;  // destroyed meanwhile
+        MapCanvas* c = find_canvas_locked(canvas);
+        if (!c) return KILN_ERR_NOT_FOUND;  // destroyed meanwhile
+        if (env().owner_alive && !env().owner_alive(c->owner)) return KILN_ERR_REVOKED;
+        canvas_fill(*c, *desc, std::move(name));
+        return KILN_OK;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -749,9 +755,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
                 std::snprintf(r.display_name, sizeof r.display_name, "%s", "Map canvases");
                 reason = is_off ? off : (!g_canvas_hooked.load() ? canvas_why_text(KILN_MAP_CANVAS_WHY_NO_FRAME) : "");
             } else {
-                const MapCanvas* c = nullptr;
-                for (const MapCanvas& x : s.list)
-                    if (x.handle == canvas) c = &x;
+                const MapCanvas* c = find_canvas_locked(canvas);
                 if (!c) return KILN_ERR_NOT_FOUND;
                 r.flags = c->flags;
                 r.frame = c->frame, r.session = c->session, r.draws = c->draws;
