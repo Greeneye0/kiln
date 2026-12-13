@@ -448,7 +448,8 @@ result for the whole run, on the server and on every player's game: the same mod
 the same graph, byte for byte. With no
 player states in any mod, nothing is read and the game's graph is the game's own. A state that cannot load is left out with
 its reason, and the others load; `PlayerAnimStates.Find` gives the reason. A merge that cannot be proven on the installed game
-(a game update changed the format) serves nothing: the game's graph stays, and every state is reported unavailable.
+(a game update changed the format) serves nothing: the game's graph stays. A state already refused for its own reason keeps
+it; only the remaining states are reported unavailable.
 
 What kiln.log says, one of these per start (when only `OnBoot` poses define states, the second line comes first and the
 merge's own line follows it), and a warning line with the reason for each refused state:
