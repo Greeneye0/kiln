@@ -23,8 +23,10 @@ struct KilnRiderFallApi {
 
 struct KilnRiderFallCombatApi {
     KilnServiceHeader header;
-    // Tick thread. True only after the installed infliction hook has bound the production guard.
+    // Tick thread. Ready to acquire a guard. While idle the infliction taps may still be asleep.
     bool(KILN_CALL* ready)();
+    // Called with the reservation published. True only once both lazy fall taps are installed.
+    bool(KILN_CALL* arm)();
 };
 
 namespace kw::rider_fall {

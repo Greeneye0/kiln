@@ -30,6 +30,23 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fa
 # the lazy fall taps' arm decision (fall_taps.h): fallStore never dropped under a worker's restore
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/fall_taps_test.cpp" -o "$out/fall-taps-test"
 "$out/fall-taps-test"
+# The first rider may board after combat Pre. Use the real admission and combat callbacks over a fake installer.
+python3 -I - "$here" "$out" <<'PYCODE'
+from pathlib import Path
+import sys
+here, out = map(Path, sys.argv[1:])
+combat = (here / "../combat.cpp").read_text()
+a = combat.index("static const KilnRiderFallCombatApi table")
+b = combat.index("constexpr const char name[]", a)
+(out / "rider_combat_under_test.h").write_text(combat[a:b])
+world = (here / "../../world/rider_fall.cpp").read_text()
+a = world.index("KilnResult KILN_CALL begin(")
+b = world.index("bool KILN_CALL suppress(", a)
+(out / "rider_begin_under_test.h").write_text(world[a:b])
+PYCODE
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
+    "$here/rider_fall_test.cpp" -o "$out/rider-fall-test"
+"$out/rider-fall-test"
 if [[ -z ${KILN_ATTR_RESOURCE:-} && -n ${KILN_GAME_DIR:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   # AttributeContainerResource, the game's only one (listed by type; the GUID is not baked into the test)
   guid=$(cd "$out" && KILN_OUT="$out" python3 "$repo/tools/kfc/kfc.py" --game "$KILN_GAME_DIR" --exe "$KILN_SERVER_EXE" \

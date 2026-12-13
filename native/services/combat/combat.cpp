@@ -1483,15 +1483,9 @@ void on_pre_impl(const KilnTickInfo* tick) {
         if (t && t->header.version == KILN_RIDER_FALL_VERSION && t->header.size >= sizeof(*t) && t->suppress && t->armed)
             g_rider_fall.store(t, std::memory_order_release);
     }
-    {
-        // main arms the fall taps lazily (sync_mid_hooks): keep fallCheck armed while kiln.world protects a rider
-        static bool riders_were_armed = false;
-        const bool riders_armed = rider_fall_armed();
-        if (riders_armed != riders_were_armed) {
-            riders_were_armed = riders_armed;
-            sync_mid_hooks(false, true);
-        }
-    }
+    // A guard can be acquired and released entirely between two Pre calls.
+    if (g_tap_subs.fall_armed.load(std::memory_order_acquire) && !rider_fall_armed())
+        sync_mid_hooks(false, true);
     g_pre_runs.fetch_add(1);
     const uintptr_t w = g_api->server_world ? g_api->server_world() : 0;
     if (!w) return;
@@ -3656,7 +3650,15 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     install_mid_hooks();
     if (g_falls_ok) {
         static const KilnRiderFallCombatApi table{{sizeof(KilnRiderFallCombatApi), KILN_RIDER_FALL_VERSION},
-            []() -> bool { return g_rider_fall.load(std::memory_order_acquire) != nullptr; }};
+            []() -> bool {
+                return g_rider_fall.load(std::memory_order_acquire) && g_falls_ok.load(std::memory_order_acquire) &&
+                       !g_tap_subs.unloading.load(std::memory_order_acquire);
+            },
+            []() -> bool {
+                sync_mid_hooks(false, true);
+                return table.ready() && g_tap_subs.fall_armed.load(std::memory_order_acquire) &&
+                       g_tap_subs.fall_store_armed.load(std::memory_order_acquire);
+            }};
         constexpr const char name[] = KILN_RIDER_FALL_COMBAT_SERVICE;
         api->register_service(owner, {name, sizeof name - 1}, &table);
     }

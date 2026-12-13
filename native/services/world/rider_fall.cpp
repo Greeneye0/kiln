@@ -87,7 +87,7 @@ std::string_view blocked() {
         return "server-world identity and component reads are unavailable";
     if (!fall_hash && !resolve_layouts()) return "fall-state or velocity layout did not match";
     if (!combat) combat = service<KilnRiderFallCombatApi>(KILN_RIDER_FALL_COMBAT_SERVICE, KILN_RIDER_FALL_VERSION);
-    if (!combat || !combat->ready || !combat->ready()) return "fall-damage infliction backstop is unavailable";
+    if (!combat || !combat->ready || !combat->arm || !combat->ready()) return "fall-damage infliction backstop is unavailable";
     return {};
 }
 
@@ -155,13 +155,21 @@ KilnResult KILN_CALL begin(uint64_t world, KilnEntity child, uint32_t gen, uint6
     if (!child || child > MaxPlayer || !session || identity(key) != Identity::same) return KILN_ERR_NOT_FOUND;
     const auto state = sample(key);
     if (!state.fall) return KILN_ERR_UNAVAILABLE;
-    std::lock_guard lock(book_mutex);
-    const auto token = book.begin(key);
-    if (!token) return KILN_ECS_ERR_CONFLICT;
-    // Arm before the relation can be queued. Physical maintenance starts on the next Pre.
-    book.arm(token, key, &state.fall->percentage, step);
-    armed_world.store(g_world.load(std::memory_order_acquire), std::memory_order_release);
-    armed_count.fetch_add(1, std::memory_order_release);
+    KilnHandle token;
+    {
+        std::lock_guard lock(book_mutex);
+        token = book.begin(key);
+        if (!token) return KILN_ECS_ERR_CONFLICT;
+        book.arm(token, key, &state.fall->percentage, step);
+        armed_world.store(g_world.load(std::memory_order_acquire), std::memory_order_release);
+        armed_count.fetch_add(1, std::memory_order_release);
+    }
+    // Combat Pre may already have run. Publish interest before requesting taps, outside the worker's lock.
+    if (!combat->arm()) {
+        std::lock_guard lock(book_mutex);
+        if (book.release(token)) armed_count.fetch_sub(1, std::memory_order_release);
+        return KILN_ERR_UNAVAILABLE;
+    }
     *out = token;
     return KILN_OK;
 }
