@@ -91,7 +91,7 @@ internal sealed class ExplosionsFake : IKitFake
             return new Guid(b);
         }
 
-        public string? EnsureProgram() => null;
+        public string? EnsureProgram(bool guarded) => null;
 
         public string? GuardInput(ExplosionPath path, Guid? template)
         {
@@ -109,7 +109,7 @@ internal sealed class ExplosionsFake : IKitFake
                 var name = TemplateName(template);
                 // the look of an exact blast waits past its life: a show, not a blast; the crater is not a blast either
                 if (!configs.ContainsKey("WaitTime") && name != ExplosionCore.TerraformTemplate)
-                    s.Blasts.Add(new FakeExplosion(ExplosionPath.Carrier, at, root, name, Choice(configs, carrier: true), harness.CurrentStep));
+                    s.Blasts.Add(new FakeExplosion(ExplosionPath.Carrier, at, root, name, Choice(configs), harness.CurrentStep));
                 return (e, null);
             }
         }
@@ -119,17 +119,14 @@ internal sealed class ExplosionsFake : IKitFake
             lock (s.Lock)
             {
                 var e = new EntityId(s.NextEntity++);
-                s.Blasts.Add(new FakeExplosion(ExplosionPath.Exact, at, root, "", Choice(configs, carrier: false), harness.CurrentStep));
+                s.Blasts.Add(new FakeExplosion(ExplosionPath.Exact, at, root, "", program == ExplosionCore.GuardProgram ? Choice(configs) : null, harness.CurrentStep));
                 return (e, null);
             }
         }
 
         // what the blast's own configs pass to the game's guard input (null: nothing written, the path's own)
-        private static bool? Choice(ImpactConfigs c, bool carrier)
-        {
-            if (!carrier && !(c.TryGetValue(ExplosionCore.SetBlockableKey, out var set) && set is true)) return null;
-            return c.TryGetValue(ExplosionCore.CanBeBlockedKey, out var v) && v is bool b ? b : null;
-        }
+        private static bool? Choice(ImpactConfigs c) =>
+            c.TryGetValue(ExplosionCore.CanBeBlockedKey, out var v) && v is bool b ? b : null;
 
         private static string TemplateName(Guid template)
         {

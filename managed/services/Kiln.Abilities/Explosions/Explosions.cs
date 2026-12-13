@@ -176,7 +176,7 @@ internal sealed class ExplosionWorld : IExplosionWorld
 
     public Guid? Template(string name) => Spawn.Lookup(name)?.Id;
 
-    public string? EnsureProgram() => ExplosionProgram.Ensure();
+    public string? EnsureProgram(bool guarded) => (guarded ? ExplosionProgram.Guarded : ExplosionProgram.Default).Ensure();
 
     /// <summary>kiln.abilities' native table is here.</summary>
     internal static unsafe bool NativeHere => AbilitiesNative.T != null;
@@ -271,16 +271,17 @@ internal sealed class ExplosionWorld : IExplosionWorld
     public Task<TerrainAnswer?> Answer(EntityId impact, TimeSpan timeout) => TerrainAnswers.Wait(impact, timeout);
 }
 
-/// <summary>Kiln's exact-radius program in the running world's ImpactRegistry (programs/explosion_area.kimp).</summary>
-internal static class ExplosionProgram
+/// <summary>One exact-radius program. The default and explicit paths have independent registry entries.</summary>
+internal sealed class ExplosionProgram(Guid program, string resource)
 {
-    private static byte[]? _blob;
-    private static string? _refused;
-    private static long _verifiedSession = long.MinValue;
+    internal static readonly ExplosionProgram Default = new(ExplosionCore.Program, "explosion_area.bin");
+    internal static readonly ExplosionProgram Guarded = new(ExplosionCore.GuardProgram, "explosion_guard.bin");
+    private byte[]? _blob;
+    private long _verifiedSession = long.MinValue;
 
     // FromKiln includes mod-supplied programs. Native add_program compares the original bytes
     // on duplicate registration and rejects a different body, even with a matching GUID and layout.
-    internal static string? VerifyBytes()
+    internal string? VerifyBytes()
     {
         if (_verifiedSession == Lifecycle.ServerSession) return null;
         try
@@ -296,13 +297,13 @@ internal static class ExplosionProgram
         }
     }
 
-    internal static byte[] Blob
+    internal byte[] Blob
     {
         get
         {
             if (_blob is { } b) return b;
-            using var s = typeof(ExplosionProgram).Assembly.GetManifestResourceStream("Kiln.Explosions.explosion_area.bin")
-                          ?? throw new InvalidOperationException("Kiln.Abilities has no explosion_area.bin");
+            using var s = typeof(ExplosionProgram).Assembly.GetManifestResourceStream($"Kiln.Explosions.{resource}")
+                          ?? throw new InvalidOperationException($"Kiln.Abilities has no {resource}");
             using var m = new MemoryStream();
             s.CopyTo(m);
             return _blob = m.ToArray();
@@ -310,13 +311,12 @@ internal static class ExplosionProgram
     }
 
     /// <summary>Null when the program is in this world's registry with the variables Explode sets, else why not.</summary>
-    internal static string? Ensure()
+    internal string? Ensure()
     {
-        if (_refused is { } r) return $"Kiln's explosion program was refused: {r}";
-        var id = Abilities.Programs.IdOf(ExplosionCore.Program);
+        var id = Abilities.Programs.IdOf(program);
         try
         {
-            Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, static () =>
+            Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, () =>
             {
                 Abilities.Programs.RegisterCore(Blob, out var waiting);
                 if (!waiting) _verifiedSession = Lifecycle.ServerSession;
@@ -325,7 +325,6 @@ internal static class ExplosionProgram
         }
         catch (ArgumentException e)
         {
-            _refused = e.Message;
             return $"Kiln's explosion program was refused: {e.Message}";
         }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException)

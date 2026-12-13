@@ -7,13 +7,14 @@ creature's part without health (a weak spot, a VFX link, the hookshot anchor). T
 query finds too, and the game keeps one hit per root target and impact (the first at a tie), so hitting a part first
 lost the creature's hit: a fresh Vukah took 0 from a 20 fire blast (explosion-fresh, 12-11). No game files.
 
-Guarding (ExplosionSpec.Blockable, 33.x): with $SetBlockable::value unset the program makes the original applyDamage
-call, args[19] (canBeBlocked) unconnected; set, it makes the same call with args[19] = $CanBeBlocked::value. The model's
+Guarding (ExplosionSpec.Blockable, 33.x): the default program leaves applyDamage args[19] unconnected.
+An explicit choice uses explosion_guard, which connects args[19] to $CanBeBlocked::value. The model's
 applyDamage follows the game's rule for args[19] (both pinned exes, server 0x180c08 / client 0x3e1c48: a guarding target
 may block when args[19] is unconnected or its value is not 0; docs/kiln/services/blast-and-grapple.md "Guard input evidence").
 
     python3 -m unittest discover -s tools/impact/tests -p 'test_explosion_program.py' -v
 """
+import hashlib
 import struct
 import sys
 import unittest
@@ -36,9 +37,9 @@ BOOL, TIME = 0xC894953D, 0xDFE4E404
 PLAYER, VUKAH, HEAD, VFX, HOOK, PROP, BOSS, PLATE, FRIEND = 16, 100, 101, 102, 103, 200, 300, 301, 400
 
 
-def build():
-    src = (PROGRAMS / "explosion_area.kimp").read_text()
-    return asm.assemble(src, CAT, src="explosion_area.kimp")
+def build(guard=False):
+    src = PROGRAMS / ("explosion_guard.kimp" if guard else "explosion_area.kimp")
+    return asm.assemble(src.read_text(), CAT, src=src.name)
 
 
 class Vm:
@@ -181,10 +182,31 @@ VUKAH_PARTS = {HEAD: VUKAH, VFX: VUKAH, HOOK: VUKAH}
 
 
 class ExplosionProgram(unittest.TestCase):
+    def test_default_keeps_the_entire_base_blob(self):
+        blob = (PROGRAMS / "explosion_area.bin").read_bytes()
+        # Git blob id at 022447dd4. Cover header, tables, offsets and branches as well as the call.
+        self.assertEqual("87eecb3c6f2c28efb8e8e8e364a7d494bfdd5606",
+                         hashlib.sha1(b"blob %d\0" % len(blob) + blob).hexdigest())
+
     def test_the_committed_blob_is_the_assembled_source(self):
-        self.assertEqual(["explosion_area"], sorted(p.stem for p in PROGRAMS.glob("*.kimp")))
+        self.assertEqual(["explosion_area", "explosion_guard"], sorted(p.stem for p in PROGRAMS.glob("*.kimp")))
         self.assertEqual(P.encode(build()), (PROGRAMS / "explosion_area.bin").read_bytes(),
                          "explosion_area.bin is stale: python3 tools/impact/impact.py asm explosion_area.kimp -o explosion_area.bin")
+
+    def test_guarded_program_is_assembled_and_differs_only_at_the_guard_input(self):
+        p = build(guard=True)
+        self.assertEqual(P.encode(p), (PROGRAMS / "explosion_guard.bin").read_bytes())
+        self.assertEqual("6b696c6e-6578-706c-8000-000000000002", str(p.guid).lower())
+        self.assertEqual(P.program_id(p.guid), p.id)
+        self.assertIn(f'GuardProgram = new("{p.guid}")', CORE_CS.read_text())
+        self.assertNotEqual(build().id, p.id)
+        rep = lint.lint(p, CAT)
+        self.assertTrue(rep.ok, [f"{f.code} {f.msg}" for f in rep.errors])
+        self.assertEqual(1, len(p.query_ids))
+        # Pin the entire instruction source, including child, owner and post-hit branches.
+        def code(name):
+            return (PROGRAMS / name).read_text().split("\ncode:\n")[1]
+        self.assertEqual(code("explosion_area.kimp"), code("explosion_guard.kimp").replace("$CanBeBlocked::value", "_"))
 
     def test_lint_passes_with_the_guid_and_id_kiln_expects(self):
         p = build()
@@ -245,14 +267,14 @@ class ExplosionGuard(unittest.TestCase):
         return [0 if n == "_" else p.var_index(n[1:]) for n in names]
 
     def calls(self, guarding=(), **values):
-        vm = Vm(build(), [VUKAH, PLAYER], {}, {VUKAH: 119, PLAYER: 200}, {VUKAH, PLAYER}, root=0, HasOwner=0,
+        vm = Vm(build(guard="CanBeBlocked" in values), [VUKAH, PLAYER], {}, {VUKAH: 119, PLAYER: 200}, {VUKAH, PLAYER}, root=0, HasOwner=0,
                 guarding=guarding, **values)
         vm.run()
         return vm
 
     def test_existing_native_sites_keep_their_identity(self):
         # Native attachments use the ECALL site as well as the program. These are the original
-        # explosion_area.bin sites before Blockable, including the debuff after the new branch.
+        # explosion_area.bin sites before Blockable, including the debuff.
         calls = [(i.args[0], i.args[1]) for i in ops.decode(build().code) if i.op.name == "ECALL"]
         self.assertEqual(len(calls), len(set(site for site, _ in calls)))
         self.assertIn((0xc2aac3ba, 0xb04d0e7a), calls)
@@ -272,8 +294,9 @@ class ExplosionGuard(unittest.TestCase):
 
     def test_the_defaults_leave_the_choice_unset(self):
         p = build()
-        self.assertEqual(0, Vm(p, []).read(p.var_index("SetBlockable::value")))
-        self.assertEqual(1, Vm(p, []).read(p.var_index("CanBeBlocked::value")))
+        self.assertIsNone(p.var_index("CanBeBlocked::value"))
+        guarded = build(guard=True)
+        self.assertEqual(1, Vm(guarded, []).read(guarded.var_index("CanBeBlocked::value")))
 
     def test_unset_makes_the_original_call(self):
         p = build()
@@ -285,10 +308,10 @@ class ExplosionGuard(unittest.TestCase):
             self.assertEqual(0, call[CAN_BE_BLOCKED], "args[19] stays unconnected")
 
     def test_a_value_changes_args19_only(self):
-        p = build()
+        p = build(guard=True)
         original = self.handles(p, ORIGINAL_CALL)
         for value in (0, 1):
-            vm = self.calls(SetBlockable=1, CanBeBlocked=value)
+            vm = self.calls(CanBeBlocked=value)
             self.assertEqual(2, len(vm.calls), "one applyDamage per target, never both calls")
             for call in vm.calls:
                 got = [x & 0xFFFF if x else 0 for x in call]
@@ -297,11 +320,10 @@ class ExplosionGuard(unittest.TestCase):
                                  got[:CAN_BE_BLOCKED] + got[CAN_BE_BLOCKED + 1:])
 
     def test_guarded_and_unguarded_against_unset_true_and_false(self):
-        cases = [  # (SetBlockable, CanBeBlocked) -> a guarding target blocks
+        cases = [  # CanBeBlocked -> a guarding target blocks
             ({}, True),                                   # unset: as before (lab run2: stamina lost, no health)
-            ({"SetBlockable": 1, "CanBeBlocked": 1}, True),
-            ({"SetBlockable": 1, "CanBeBlocked": 0}, False),
-            ({"CanBeBlocked": 0}, True),                  # a value without the switch is never read
+            ({"CanBeBlocked": 1}, True),
+            ({"CanBeBlocked": 0}, False),
         ]
         for values, blocks in cases:
             with self.subTest(values=values):
@@ -310,8 +332,8 @@ class ExplosionGuard(unittest.TestCase):
                 self.assertEqual([VUKAH, PLAYER], self.calls(guarding={VUKAH}, **values).hits)
 
     def test_the_debuff_follows_a_landed_hit_on_both_calls(self):
-        # what a blocked hit answers is the game's (not modelled): the branch after the call is shared by both calls
-        for values in ({}, {"SetBlockable": 1, "CanBeBlocked": 0}):
+        # what a blocked hit answers is the game's (not modelled): both programs branch identically after the call
+        for values in ({}, {"CanBeBlocked": 0}):
             self.assertEqual([VUKAH, PLAYER], self.calls(HasDebuff=1, **values).buffs)
 
 

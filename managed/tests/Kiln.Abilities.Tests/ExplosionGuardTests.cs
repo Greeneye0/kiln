@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // ExplosionSpec.Blockable (33.x) on a fake game (ExplosionTests.FakeWorld): unset writes nothing on either path and never
 // asks for the guard input; a value goes into this blast's own configs only (the carrier's CanBeBlocked; the exact
-// program's SetBlockable + CanBeBlocked), after the path's guard input was verified; a missing input refuses the blast
+// variant's CanBeBlocked), after the path's guard input was verified; a missing input refuses the blast
 // before any spawn, hit, look or crater. Plus the pure checks behind the two capability rows.
 using Kiln;
 using Xunit;
@@ -48,7 +48,7 @@ public sealed class ExplosionGuardTests
         Assert.Empty(_w.GuardAsks);
         var cfg = HitConfigs(path);
         Assert.False(cfg.ContainsKey(ExplosionCore.CanBeBlockedKey));
-        Assert.False(cfg.ContainsKey(ExplosionCore.SetBlockableKey));
+        Assert.False(cfg.ContainsKey("SetBlockable"));
         Assert.DoesNotContain("guarding", r.Reason);
     }
 
@@ -62,7 +62,7 @@ public sealed class ExplosionGuardTests
         Assert.Equal(ExplosionPath.Carrier, r.Path);
         var cfg = HitConfigs(ExplosionPath.Carrier);
         Assert.Equal(blockable, cfg[ExplosionCore.CanBeBlockedKey]);
-        Assert.False(cfg.ContainsKey(ExplosionCore.SetBlockableKey));  // the carrier program has no switch
+        Assert.False(cfg.ContainsKey("SetBlockable"));  // the carrier program has no switch
         Assert.Equal([(ExplosionPath.Carrier, (string?)"Explosion_Player_Tool_TNT_T3")], _w.GuardAsks);
         Assert.Empty(_w.Programs);
         Assert.Contains(blockable ? "guarding can block it" : "guarding cannot block it", r.Reason);
@@ -74,18 +74,18 @@ public sealed class ExplosionGuardTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TheExactProgramTakesTheSwitchAndTheValue(bool blockable)
+    public async Task TheExplicitProgramTakesTheGuardValue(bool blockable)
     {
         var r = await Core().Explode("mod", At, Spec(ExplosionPath.Exact, blockable));
         Assert.True(r.Exploded);
         var cfg = HitConfigs(ExplosionPath.Exact);
-        Assert.Equal(true, cfg[ExplosionCore.SetBlockableKey]);
+        Assert.Equal(ExplosionCore.GuardProgram, Assert.Single(_w.Programs).Program);
         Assert.Equal(blockable, cfg[ExplosionCore.CanBeBlockedKey]);
         Assert.Equal([(ExplosionPath.Exact, (string?)null)], _w.GuardAsks);
         // the look is a show only: no hit, so no choice in its configs
         var look = Assert.Single(_w.Impacts).Configs;
         Assert.False(look.ContainsKey(ExplosionCore.CanBeBlockedKey));
-        Assert.False(look.ContainsKey(ExplosionCore.SetBlockableKey));
+        Assert.False(look.ContainsKey("SetBlockable"));
         // the guard is asked before anything spawns
         Assert.Equal(["guard", "impact"], _w.Log);
     }
@@ -117,7 +117,7 @@ public sealed class ExplosionGuardTests
             Assert.Equal(TerrainRefusal.None, r.Refusal);
             // one hit path: the carrier's impact, or the exact program (plus its look and the crater's impacts)
             var exact = path == ExplosionPath.Exact;
-            if (exact) Assert.Equal(ExplosionCore.Program, Assert.Single(_w.Programs).Program);
+            if (exact) Assert.Equal(choice.HasValue ? ExplosionCore.GuardProgram : ExplosionCore.Program, Assert.Single(_w.Programs).Program);
             else Assert.Empty(_w.Programs);
             Assert.Collection(_w.Impacts, first =>
             {
@@ -128,7 +128,7 @@ public sealed class ExplosionGuardTests
             {
                 Assert.Equal(_w.Templates[ExplosionCore.TerraformTemplate], crater.Template);
                 Assert.False(crater.Configs.ContainsKey(ExplosionCore.CanBeBlockedKey));
-                Assert.False(crater.Configs.ContainsKey(ExplosionCore.SetBlockableKey));
+                Assert.False(crater.Configs.ContainsKey("SetBlockable"));
             });
             Assert.Single(_w.Loads);
             Assert.NotNull(r.Terrain);
@@ -175,7 +175,7 @@ public sealed class ExplosionGuardTests
         await core.Explode("mod", At, Spec(ExplosionPath.Exact, false));
         await core.Explode("mod", At, Spec(ExplosionPath.Exact, null));
         Assert.Equal(false, _w.Programs[0].Configs[ExplosionCore.CanBeBlockedKey]);
-        Assert.False(_w.Programs[1].Configs.ContainsKey(ExplosionCore.SetBlockableKey));
+        Assert.False(_w.Programs[1].Configs.ContainsKey("SetBlockable"));
         Assert.False(_w.Programs[1].Configs.ContainsKey(ExplosionCore.CanBeBlockedKey));
     }
 
@@ -192,11 +192,11 @@ public sealed class ExplosionGuardTests
         Assert.Equal(false, cfg["SkipFriends"]);
         Assert.Equal(true, cfg["HasOwner"]);
         Assert.Equal(3f, cfg["Radius"]);
-        // the same blast without the choice writes the same configs but the two guard keys
+        // the same blast without the choice writes the same configs except the guard input
         var w2 = new ExplosionTests.FakeWorld();
         await new ExplosionCore(w2) { Budget = new ExplosionBudget() }.Explode("mod", At, spec with { Blockable = null });
         var plain = Assert.Single(w2.Programs).Configs;
-        Assert.Equal(plain.Keys.OrderBy(k => k), cfg.Keys.Except([ExplosionCore.SetBlockableKey, ExplosionCore.CanBeBlockedKey]).OrderBy(k => k));
+        Assert.Equal(plain.Keys.OrderBy(k => k), cfg.Keys.Except([ExplosionCore.CanBeBlockedKey]).OrderBy(k => k));
     }
 
     [Fact]
@@ -222,16 +222,14 @@ public sealed class ExplosionGuardTests
     [Fact]
     public void ExactGuardSlotsMustMatchTheShippedProgram()
     {
-        var model = ImpactProgramModel.Decode(ExplosionProgram.Blob);
+        var model = ImpactProgramModel.Decode(ExplosionProgram.Guarded.Blob);
         var slots = model.Vars.Select((v, i) => new ImpactVariable(i, v.Name, v.Config, v.Type, v.Size, v.Offset,
-            v.Name == AbilitiesNative.Fnv("SetBlockable::value") ? "SetBlockable::value" :
             v.Name == AbilitiesNative.Fnv("CanBeBlocked::value") ? "CanBeBlocked::value" : "")).ToArray();
         Assert.Null(ExplosionGuard.ExactProgram(slots));
         var choice = Abilities.FindVar(slots, "CanBeBlocked")!;
-        var enabled = Abilities.FindVar(slots, "SetBlockable")!;
-        slots[choice.Index] = choice with { Offset = enabled.Offset };
+        slots[choice.Index] = choice with { Offset = choice.Offset + 1 };
         Assert.NotNull(ExplosionGuard.ExactProgram(slots));
-        slots[choice.Index] = choice with { Index = enabled.Index };
+        slots[choice.Index] = choice with { Index = choice.Index - 1 };
         Assert.NotNull(ExplosionGuard.ExactProgram(slots));
     }
 
@@ -299,12 +297,12 @@ public sealed class ExplosionGuardTests
     }
 
     [Fact]
-    public void TheExactProgramNeedsBothOneByteVariables()
+    public void TheExplicitProgramNeedsTheOneByteInput()
     {
         Assert.Contains("not in this world's registry", ExplosionGuard.ExactProgram([]));
-        Assert.NotNull(ExplosionGuard.ExactProgram([Var("Radius", 4), Var("SetBlockable", 1), Var("CanBeBlocked", 1)]));
-        Assert.Contains("SetBlockable", ExplosionGuard.ExactProgram([Var("Radius", 4), Var("CanBeBlocked", 1)]));
-        Assert.Contains("CanBeBlocked", ExplosionGuard.ExactProgram([Var("SetBlockable", 1), Var("CanBeBlocked", 4)]));
+        Assert.NotNull(ExplosionGuard.ExactProgram([Var("Radius", 4), Var("CanBeBlocked", 1)]));
+        Assert.Contains("CanBeBlocked", ExplosionGuard.ExactProgram([Var("Radius", 4)]));
+        Assert.Contains("CanBeBlocked", ExplosionGuard.ExactProgram([Var("CanBeBlocked", 4)]));
     }
 
     [Fact]
@@ -314,7 +312,7 @@ public sealed class ExplosionGuardTests
         Assert.Null(ExplosionGuard.CarrierProgram([input]));
         Assert.NotNull(ExplosionGuard.CarrierProgram([input with { Type = 0 }]));
         Assert.NotNull(ExplosionGuard.CarrierProgram([Var("CanBeBlocked", 1), input]));
-        Assert.NotNull(ExplosionGuard.ExactProgram([Var("SetBlockable", 1), input with { Type = 0 }]));
+        Assert.NotNull(ExplosionGuard.ExactProgram([input with { Type = 0 }]));
     }
 
     [Fact]
@@ -328,18 +326,20 @@ public sealed class ExplosionGuardTests
     }
 
     [Fact]
-    public void EmbeddedBlobHasBothHitPathsAndTheNewBooleanIsAnInput()
+    public void EmbeddedProgramsEachHaveOneHitAndOnlyTheExplicitOneConnectsTheInput()
     {
-        var model = ImpactProgramModel.Decode(ExplosionProgram.Blob);
-        Assert.Equal(ExplosionCore.Program, model.Guid);
-        var hits = model.Calls.Where(c => c.Native == ExplosionCore.ApplyDamageHash).ToArray();
-        Assert.Equal(2, hits.Length);
-        Assert.Equal(-1, hits[0].Args[19]);
-        var connected = hits[1].Args[19];
+        var plain = ImpactProgramModel.Decode(ExplosionProgram.Default.Blob);
+        var model = ImpactProgramModel.Decode(ExplosionProgram.Guarded.Blob);
+        Assert.Equal(ExplosionCore.Program, plain.Guid);
+        Assert.Equal(ExplosionCore.GuardProgram, model.Guid);
+        var original = Assert.Single(plain.Calls, c => c.Native == ExplosionCore.ApplyDamageHash);
+        var chosen = Assert.Single(model.Calls, c => c.Native == ExplosionCore.ApplyDamageHash);
+        Assert.Equal(-1, original.Args[19]);
+        var connected = chosen.Args[19];
         Assert.Equal(ImpactTypes.Bool, model.Vars[connected].Type);
         Assert.False(model.Written(connected));
         Assert.Equal(AbilitiesNative.Fnv("CanBeBlocked::value"), model.Vars[connected].Name);
-        Assert.Equal(hits[0].Args.Where((_, i) => i != 19), hits[1].Args.Where((_, i) => i != 19));
+        Assert.Equal(original.Args.Where((_, i) => i != 19), chosen.Args.Where((_, i) => i != 19));
     }
 
     [Fact]

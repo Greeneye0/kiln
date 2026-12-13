@@ -711,8 +711,8 @@
       },
       "writes": [
         {
-          "what": "ExplosionSpec.Blockable on the exact path: Kiln's program explosion_area gets SetBlockable and CanBeBlocked in this blast's own instance (Abilities.RunProgram configs), so its applyDamage call passes canBeBlocked in args[19]; unset, the original call with args[19] unconnected runs",
-          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:317-322"
+          "what": "ExplosionSpec.Blockable on the exact path: Kiln's program explosion_guard gets CanBeBlocked in this blast's own instance (Abilities.RunProgram configs), so its applyDamage call passes canBeBlocked in args[19]; unset, the original call with args[19] unconnected runs",
+          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:318"
         }
       ],
       "api": [
@@ -720,12 +720,12 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:29-50",
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:64-72",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:277-291",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:180-198",
-        "managed/services/Kiln.Abilities/Explosions/programs/explosion_area.kimp:90-97",
-        "tools/impact/tests/test_explosion_program.py:253-298"
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:29-46",
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:62-70",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:282-298",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:186-204",
+        "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp:85-89",
+        "tools/impact/tests/test_explosion_program.py:283-331"
       ],
       "confidence": "checked",
       "note": "applyDamage args[19] canBeBlocked: a guarding target may block when it is unconnected or not 0 (server 27235125 0x180c08, client 27234833 0x3e1c48; docs/kiln/services/blast-and-grapple.md 'Guard input evidence'); the row needs the registered applyDamage with 25 arguments and, once registered, the program's shipped variable layout. An explicit choice also verifies the registered bytes"
@@ -751,7 +751,7 @@
       "writes": [
         {
           "what": "ExplosionSpec.Blockable on the carrier path: the game's explosion program 80a2448f's CanBeBlocked variable (config 0xae79ac62, wired to applyDamage args[19]) set in this blast's own impact instance (Abilities.RunImpact configs); unset, the template's own value (no carrier sets it: unblockable)",
-          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:282"
+          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:283"
         }
       ],
       "api": [
@@ -759,9 +759,9 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:53-62",
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:74-98",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:180-198"
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:50-60",
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:72-96",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:186-204"
       ],
       "confidence": "checked",
       "note": "all 21 carrier templates run program 80a2448f (kfc template decode, servers 27235125 / clients 27234833); decided apart from abilities.explosion_guard.exact"

@@ -3,7 +3,7 @@
 // two capability rows that say so (abilities.explosion_guard.exact, abilities.explosion_guard.carrier). The input is
 // applyDamage's args[19] (canBeBlocked): a guarding target may block a hit when it is unconnected or not false (servers
 // 27235125 0x180c08, clients 27234833 0x3e1c48; docs/kiln/services/blast-and-grapple.md "Guard input evidence"). The exact path passes it
-// through Kiln's program (SetBlockable + CanBeBlocked), the carrier path through the CanBeBlocked variable of the game's
+// through the explicit program (CanBeBlocked), the carrier path through the CanBeBlocked variable of the game's
 // explosion program 80a2448f (the 137 vanilla calls that connect it read a config of that name). Unset, nothing here runs.
 namespace Kiln;
 
@@ -22,18 +22,17 @@ internal static class ExplosionGuard
         _ => $"the game's applyDamage takes {argc} arguments, not {ExplosionCore.ApplyDamageArgc} (its canBeBlocked input is args[{ExplosionCore.CanBeBlockedArg}] on the builds Kiln checked)",
     };
 
-    private static readonly Lazy<ImpactProgramModel> Shipped = new(() => ImpactProgramModel.Decode(ExplosionProgram.Blob));
+    private static readonly Lazy<ImpactProgramModel> Shipped = new(() => ImpactProgramModel.Decode(ExplosionProgram.Guarded.Blob));
 
-    /// <summary>The exact program in this world's registry has the two guard variables (one byte each): null, else why
+    /// <summary>The exact program in this world's registry has the guard variable (one byte): null, else why
     /// not. An empty list: the program is not registered (Explode registers it first).</summary>
     internal static string? ExactProgram(IReadOnlyList<ImpactVariable> vars)
     {
         if (vars.Count == 0) return "Kiln's explosion program is not in this world's registry";
-        foreach (var key in (ReadOnlySpan<string>)[ExplosionCore.SetBlockableKey, ExplosionCore.CanBeBlockedKey])
-            if (Abilities.FindVar(vars, key) is not { Size: 1, ValueType: ImpactValueType.Bool })
-                return $"Kiln's explosion program in this world's registry has no one-byte {key} (an older program)";
-        // The override writer uses the resolved index. Equal names and sizes alone would allow
-        // both writes to alias one byte or hit slots the shipped branch never reads.
+        const string key = ExplosionCore.CanBeBlockedKey;
+        if (Abilities.FindVar(vars, key) is not { Size: 1, ValueType: ImpactValueType.Bool } input)
+            return $"Kiln's explosion program in this world's registry has no one-byte {key}";
+        // The override writer must resolve the very slot read by the shipped call.
         var expected = Shipped.Value.Vars;
         if (vars.Count != expected.Length) return "Kiln's explosion program has a different variable count";
         for (var i = 0; i < expected.Length; ++i)
@@ -42,9 +41,8 @@ internal static class ExplosionGuard
             if (v.Index != i || expected[i] != new ImpactVar(v.NameHash, v.ConfigId, v.Type, v.Size, v.Offset))
                 return $"Kiln's explosion program has a different layout at variable {i}";
         }
-        foreach (var key in (ReadOnlySpan<string>)[ExplosionCore.SetBlockableKey, ExplosionCore.CanBeBlockedKey])
-            if (Abilities.FindVar(vars, key)!.NameHash != AbilitiesNative.Fnv(key + "::value"))
-                return $"Kiln's explosion program resolves a different variable for {key}";
+        if (input.NameHash != AbilitiesNative.Fnv(key + "::value"))
+            return $"Kiln's explosion program resolves a different variable for {key}";
         return null;
     }
 
@@ -63,12 +61,12 @@ internal static class ExplosionGuard
 
     internal static string? ExactInput(bool verifyBytes = false)
     {
-        var id = Abilities.Programs.IdOf(ExplosionCore.Program);
+        var id = Abilities.Programs.IdOf(ExplosionCore.GuardProgram);
         // Until first use the shipped blob (checked by the assembly and embedded-resource tests) will be registered.
         if (Abilities.Programs.Info(id) is not { } info) return null;
-        if (info.Guid != ExplosionCore.Program || !info.FromKiln) return "the exact explosion program id is already in use";
+        if (info.Guid != ExplosionCore.GuardProgram || !info.FromKiln) return "the exact explosion program id is already in use";
         var layout = ExactProgram(Abilities.Programs.Variables(id));
-        return layout ?? (verifyBytes ? ExplosionProgram.VerifyBytes() : null);
+        return layout ?? (verifyBytes ? ExplosionProgram.Guarded.VerifyBytes() : null);
     }
 
     internal static string? CarrierInput(Guid? template = null)

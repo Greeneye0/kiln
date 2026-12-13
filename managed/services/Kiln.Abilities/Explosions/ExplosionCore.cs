@@ -20,9 +20,9 @@
 //    in order (QueueLimit each, then TerrainRefusal.Budget).
 //  - Guarding (ExplosionSpec.Blockable, 33.x): the game's applyDamage takes canBeBlocked in args[19]; unconnected it means
 //    "can be blocked" (docs/kiln/services/blast-and-grapple.md "Guard input evidence": servers 27235125, clients 27234833). Null writes
-//    nothing: the exact program makes its original call (args[19] unconnected) and the carrier keeps its template's value
+//    nothing: the original exact program runs (args[19] unconnected) and the carrier keeps its template's value
 //    (no carrier sets CanBeBlocked: unblockable). A value is written into this blast's own instance only (the exact
-//    program's SetBlockable + CanBeBlocked, the carrier program 80a2448f's CanBeBlocked) after the path's guard input was
+//    variant's CanBeBlocked, the carrier program 80a2448f's CanBeBlocked) after the path's guard input was
 //    verified (IExplosionWorld.GuardInput); else TerrainRefusal.Unsupported before any spawn, hit or crater.
 namespace Kiln;
 
@@ -48,9 +48,9 @@ internal interface IExplosionWorld
     /// <summary>A template's GUID by its debug name; null when the game has none.</summary>
     Guid? Template(string name);
     /// <summary>Kiln's exact-radius program is in this world's ImpactRegistry: null, else why not.</summary>
-    string? EnsureProgram();
+    string? EnsureProgram(bool guarded);
     /// <summary>The guard input of <paramref name="path"/> can take an explicit ExplosionSpec.Blockable here (the exact
-    /// program's two variables in this world's registry; the carrier program's CanBeBlocked variable; the game's applyDamage
+    /// variant's input in this world's registry; the carrier program's CanBeBlocked variable; the game's applyDamage
     /// with its canBeBlocked argument): null, else why not. Checked only for an explicit value, before admission and again if admission waited.</summary>
     string? GuardInput(ExplosionPath path, Guid? template);
     /// <summary>Spawns an impact template bound to <paramref name="root"/> (none: no hierarchy) with these configs.</summary>
@@ -175,6 +175,9 @@ internal sealed class ExplosionCore(IExplosionWorld world)
     /// <summary>Kiln's exact-radius program (programs/explosion_area.kimp; fixed forever).</summary>
     internal static readonly Guid Program = new("6b696c6e-6578-706c-8000-000000000001");
 
+    /// <summary>The exact variant with the guard input connected. Never replaces the original program.</summary>
+    internal static readonly Guid GuardProgram = new("6b696c6e-6578-706c-8000-000000000002");
+
     /// <summary>The vanilla terraform impact a terrain blast runs (program ea4abbf1: terraforming at its own position).</summary>
     internal const string TerraformTemplate = "Base_Terraform_Explosion";
 
@@ -196,10 +199,6 @@ internal sealed class ExplosionCore(IExplosionWorld world)
     /// <summary>The game's config id of the carrier program's <c>CanBeBlocked</c> variable (program 80a2448f's data; a
     /// game id, not a hash of the name).</summary>
     internal const uint CanBeBlockedConfig = 0xae79ac62;
-
-    /// <summary>The exact program's switch: true makes it pass <see cref="CanBeBlockedKey"/> in args[19] (false, the
-    /// default, makes its original call with args[19] unconnected).</summary>
-    internal const string SetBlockableKey = "SetBlockable";
 
     /// <summary>The game's applyDamage native: its hash (FNV-1a-32 of "ApplyDamage"), its argument count and its
     /// canBeBlocked argument.</summary>
@@ -316,12 +315,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             cfg["DebuffType"] = buff;
             if (s.DebuffDuration > TimeSpan.Zero) cfg["DebuffDuration"] = s.DebuffDuration;
         }
-        if (s.Blockable is { } blockable)
-        {
-            // null writes neither: the program's original call (args[19] unconnected) runs
-            cfg[SetBlockableKey] = true;
-            cfg[CanBeBlockedKey] = blockable;
-        }
+        if (s.Blockable is { } blockable) cfg[CanBeBlockedKey] = blockable;
         return cfg;
     }
 
@@ -452,8 +446,9 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         }
         else
         {
-            if (world.EnsureProgram() is { } why) return Fail(TerrainRefusal.Failed, why);
-            var (e, err) = world.RunProgram(Program, at, s.Owner, ProgramConfigs(s));
+            var guarded = s.Blockable.HasValue;
+            if (world.EnsureProgram(guarded) is { } why) return Fail(TerrainRefusal.Failed, why);
+            var (e, err) = world.RunProgram(guarded ? GuardProgram : Program, at, s.Owner, ProgramConfigs(s));
             if (err is not null) return Fail(TerrainRefusal.Failed, $"Kiln's explosion program did not start: {err}");
             entity = e;
             hitRadius = s.Radius;

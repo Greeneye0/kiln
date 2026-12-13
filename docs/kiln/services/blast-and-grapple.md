@@ -48,11 +48,11 @@ public bool? Blockable { get; init; }   // ExplosionSpec, default null
 
 ### How each path passes it
 
-- **Exact.** Kiln's program `explosion_area` (`6b696c6e-6578-706c-8000-000000000001`) has two variables,
-  `SetBlockable` (bool, default false) and `CanBeBlocked` (bool, default true). Explode writes both only when
-  `Blockable` has a value. With `SetBlockable` false the program makes its original `applyDamage` call (args[19]
-  unconnected, byte for byte the 0.2.0-dev.32.37 call); with it true it makes the same call with args[19] =
-  `CanBeBlocked`. Exactly one of the two calls runs per target.
+- **Exact.** An unset choice runs the original `explosion_area` (`6b696c6e-6578-706c-8000-000000000001`),
+  byte for byte, with `applyDamage` argument 19 unconnected. An explicit choice runs `explosion_guard`
+  (`6b696c6e-6578-706c-8000-000000000002`). The new program connects that argument to the per-instance
+  boolean `CanBeBlocked`. Each program has one damage call per eligible target. Attachments scoped to
+  the original program apply only to the default path.
 - **Carrier.** All 21 carrier templates (TNT T1/T3/T4, barrel, bomb crate, Fireball 1–7, Ice Bolt 1–7, meteor, mine)
   run the game's explosion program `80a2448f`, whose `CanBeBlocked` variable feeds args[19]. No carrier template sets
   that config, so it stays false (unblockable). Explode writes `CanBeBlocked` into the blast's own instance (the same
@@ -76,7 +76,7 @@ sequences are instruction for instruction the same.
   unblockable (the game's bombs), connected true = blockable. The dev.32 decompile of server 27054986
   (`applydamage-new.c:447-453, 707-712`) reads the same.
 - What a blocked hit answers as `applyDamage`'s result (landed or not) is not established; the exact program's
-  debuff branch after the call is shared by both calls, so it behaves as before either way.
+  debuff branch after the call is identical in both programs, so it behaves as before either way.
 
 Automated proof: `tools/impact/tests/test_explosion_program.py` (`ExplosionGuard`: the defaults, the unset call is the
 original one, a value changes args[19] only, guarded/unguarded × unset/true/false under the game's rule);
