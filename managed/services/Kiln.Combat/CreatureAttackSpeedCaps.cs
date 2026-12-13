@@ -44,7 +44,7 @@ internal static unsafe class CreatureSpeedCaps
         else if (joined)
             ServiceCaps.Report(Authority, CapabilityState.Unavailable, CapabilityReason.WrongSide,
                 "a joined client: only the host or server can set creature attack speed");
-        else if ((v.Parts & CreatureSpeedNative.Ledger) == 0)
+        else if (CreatureAttackSpeedState.Stopping || (v.Parts & CreatureSpeedNative.Ledger) == 0)
             ServiceCaps.Report(Authority, CapabilityState.Pending, CapabilityReason.Session,
                 "waiting for a server world (kiln.world's lifetime ledger covers a running one)");
         else
@@ -58,7 +58,7 @@ internal static unsafe class CreatureSpeedCaps
             (CreatureSpeedNative.Presentation | CreatureSpeedNative.Authority))
             ServiceCaps.Report(Presentation, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
                 $"host presentation requires both creature clocks: {why}");
-        else if ((v.Parts & CreatureSpeedNative.Ledger) == 0)
+        else if (CreatureAttackSpeedState.Stopping || (v.Parts & CreatureSpeedNative.Ledger) == 0)
             ServiceCaps.Report(Presentation, CapabilityState.Pending, CapabilityReason.Session, "waiting for a hosted server world");
         else
             ServiceCaps.Report(Presentation, CapabilityState.Available);

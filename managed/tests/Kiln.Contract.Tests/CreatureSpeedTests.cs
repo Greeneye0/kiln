@@ -217,6 +217,19 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void Stop_is_terminal_even_if_a_later_stopping_handler_tries_to_set()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Events.Post(new ServerStoppingEvent(0, "test"));
+        Assert.False(CreatureAttackSpeed.Available);
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2));
+        Assert.Empty(CreatureSpeedFake.Last);
+        _session++;
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Assert.Single(CreatureSpeedFake.Last);
+    }
+
+    [Fact]
     public void A_client_world_callback_cannot_clear_host_authority()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2);

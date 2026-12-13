@@ -20,6 +20,7 @@ internal static unsafe class CreatureAttackSpeedState
     private static readonly IReadOnlyDictionary<uint, (uint Incarnation, double Rate)> Empty = new Dictionary<uint, (uint, double)>();
     private static Dictionary<uint, (uint Incarnation, double Rate)> _applied = new();
     private static long _session = -1;  // Lifecycle.ServerSession the values were set in
+    private static long _stoppedSession = -1;
     private static bool _warnedNative;
     private static IDisposable? _tick, _stopping;
 
@@ -29,13 +30,15 @@ internal static unsafe class CreatureAttackSpeedState
 
     // ---- reads ----
 
+    internal static bool Stopping => Lifecycle.Phase == ServerPhase.Stopping || Interlocked.Read(ref _stoppedSession) == Session();
+
     public static bool Available
     {
         get
         {
             var s = CreatureSpeedNative.Read();
             const uint required = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger;
-            return s is { } v && (v.Parts & required) == required;
+            return !Stopping && s is { } v && (v.Parts & required) == required;
         }
     }
 
@@ -45,7 +48,7 @@ internal static unsafe class CreatureAttackSpeedState
         {
             var s = CreatureSpeedNative.Read();
             const uint required = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger | CreatureSpeedNative.Presentation;
-            return !IsJoinedClient() && s is { } v && (v.Parts & required) == required;
+            return !Stopping && !IsJoinedClient() && s is { } v && (v.Parts & required) == required;
         }
     }
 
@@ -53,6 +56,7 @@ internal static unsafe class CreatureAttackSpeedState
     /// work.</summary>
     public static string? Reason()
     {
+        if (Stopping) return "the server world has stopped accepting creature rates";
         var s = CreatureSpeedNative.Read();
         if (s is not { } v)
             return SpeedNative.T == null ? "kiln.combat.speed is not loaded" : "this kiln-combat.dll has no creature attack speed (update Kiln)";
@@ -73,7 +77,7 @@ internal static unsafe class CreatureAttackSpeedState
     /// none, for a player, a gone body, or on a joined client (the server decides there).</summary>
     public static double Get(EntityRef creature)
     {
-        if (creature.IsNone || creature.Id.IsPlayer) return 1.0;
+        if (Stopping || creature.IsNone || creature.Id.IsPlayer) return 1.0;
         var e = creature.Id.Value;
         if (Incarnation(e, out var now) != CreatureSpeedNative.Ok) return 1.0;
         lock (Gate)
@@ -103,6 +107,7 @@ internal static unsafe class CreatureAttackSpeedState
         if (!Available) throw CreatureSpeedCaps.Off(Capability, $"CreatureAttackSpeed.Set: {Reason() ?? "creature attack speed is off here"}");
         if (!ServerWorldLinks.Here) throw new InvalidOperationException("CreatureAttackSpeed.Set requires the server world's thread");
         var e = creature.Id.Value;
+        var session = Session();
         var rc = Incarnation(e, out var incarnation);
         for (var i = 0; i < 3 && rc == CreatureSpeedNative.ErrBusy; i++) rc = Incarnation(e, out incarnation);
         switch (rc)
@@ -122,6 +127,8 @@ internal static unsafe class CreatureAttackSpeedState
         EnsureWatchers();
         lock (Gate)
         {
+            if (Stopping || Session() != session)
+                throw CreatureSpeedCaps.Off(Capability, "CreatureAttackSpeed.Set: the server world changed or stopped");
             if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
             Watch(mod);
             if (mod is { Alive: false })
@@ -335,6 +342,7 @@ internal static unsafe class CreatureAttackSpeedState
     {
         lock (Gate)
         {
+            Interlocked.Exchange(ref _stoppedSession, Session());
             ByMod.Clear();
             if (_applied.Count > 0) ApplyLocked();
         }
@@ -394,6 +402,7 @@ internal static unsafe class CreatureAttackSpeedState
             Watched.Clear();
             _applied = new Dictionary<uint, (uint, double)>();
             _session = -1;
+            Interlocked.Exchange(ref _stoppedSession, -1);
             _warnedNative = false;
             _stopping?.Dispose();
             _tick?.Dispose();
