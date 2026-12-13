@@ -39,6 +39,8 @@ enum {
     KILN_UI_CHROME_NO_FRAME = 4u,       /* no ornamented frame: the reading surface with a hairline edge */
     KILN_UI_CHROME_NO_MOTION = 8u,      /* no fade as the window appears (also with the player's reduced motion) */
     KILN_UI_CHROME_SILENT = 16u,        /* no open and close sounds (the player's sound switch applies anyway) */
+    KILN_UI_CHROME_CLIP_CAPTION = 32u, /* dev.33: fit the caption to the existing window. reserved[0] is the byte
+                                          length of its muted UTF-8 suffix (including separator), 0 for none. */
 };
 
 /* begin's result bits */

@@ -48,8 +48,8 @@ void ShowChest(string name, int used, int capacity)   // call it from any thread
 
 The window keeps its place, size, dock and remembered placement through every retitle (its ID never changes; the
 remembered placement stays under `PlacementId`, else the first title). Neither the title nor the note is a format string:
-`"50% {0}"` shows as written. `TitleNote = null` removes the note. The note is drawn in the title's colour in this
-version.
+`"50% {0}"` shows as written. `TitleNote = null` removes the note. The game look mutes the note and clips the caption
+before the close button. Classic and older native frames use the title’s colour.
 
 ## A table with fixed, stretched and right-aligned columns
 

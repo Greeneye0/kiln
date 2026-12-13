@@ -187,6 +187,49 @@ public sealed unsafe class WindowRetitleTests : IDisposable
         Assert.Equal("Perennial Crops##crops" + id, Frame(w));
     }
 
+    private static (string Name, string Caption, uint Flags, uint SuffixBytes) _chrome;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint ChromeBegin(NativeStr name, ChromeNative.Window* w)
+    {
+        _chrome = (name.ToString(), w->Caption.ToString(), w->Flags, w->Reserved[0]);
+        return ChromeNative.Visible;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ChromeEnd() { }
+
+    [Fact]
+    public void Chrome_receives_a_clippable_title_and_a_separate_UTF8_note_in_the_same_frame()
+    {
+        ChromeNative.Table table = default;
+        table.Header = new ServiceHeader { Size = (uint)sizeof(ChromeNative.Table), Version = 1 };
+        table.Begin = &ChromeBegin;
+        table.End = &ChromeEnd;
+        FakeUiTable.Other[ChromeNative.Service] = (nint)(&table);
+        UiWindowChrome.ResetForTests();
+        try
+        {
+            using var w = new UiWindow("Item", _ => { }, new UiWindowOptions { Style = UiStyle.Game }, null);
+            UiEngine.DrawWindow(UiEngine.DrawContext, w);
+            var original = _chrome;
+            Assert.Equal("Item", original.Caption);
+            Assert.Equal(3u, original.Flags);
+            w.Retitle("Épée");
+            UiEngine.DrawWindow(UiEngine.DrawContext, w);
+            Assert.Equal((original.Name, "Épée", 3u | 32u, 0u), _chrome);
+            w.TitleNote = "50% ✓";
+            UiEngine.DrawWindow(UiEngine.DrawContext, w);
+            var bytes = (uint)System.Text.Encoding.UTF8.GetByteCount(" · 50% ✓");
+            Assert.Equal((original.Name, "Épée · 50% ✓", 3u | 32u, bytes), _chrome);
+        }
+        finally
+        {
+            FakeUiTable.Other.Remove(ChromeNative.Service);
+            UiWindowChrome.ResetForTests();
+        }
+    }
+
     [Fact]
     public void A_retitle_keeps_the_note_and_a_note_keeps_the_title()
     {

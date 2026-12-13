@@ -755,7 +755,7 @@ public sealed partial class UiWindow : IDisposable
         Options = options;
         Owner = owner;
         _id = $"###kiln.w{Interlocked.Increment(ref _ids)}";
-        _title = new TitleState(title, null, _id);
+        _title = new TitleState(title, null, _id, dynamicCaption: false);
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
             options.RememberPlacement ? options.RememberPivot : null);
@@ -816,7 +816,7 @@ public sealed partial class UiWindow : IDisposable
     /// (the default), empty or white space: none. Applied from the next frame, like <see cref="Retitle"/>; the window keeps its
     /// id, place, size and dock. It is text as written, never a format: a "##" in it is shown (as "# #"), not taken as an id.
     /// Like the title, it is cut where the title row ends, before the close button. In the game look's frame it is drawn in
-    /// the caption's style (capitals); a muted colour of its own needs a kiln.ui that draws notes (not yet). Any thread.
+    /// the caption's style (capitals) in a muted colour. Classic and older native frames use the title's colour. Any thread.
     /// </summary>
     /// <remarks>Since 33.x (GitHub issue 270). Client only.</remarks>
     [ClientOnly, AnyThread]
@@ -848,8 +848,9 @@ public sealed partial class UiWindow : IDisposable
     /// <summary>The title of one frame: the title, the note and the ImGui name and caption made from both.</summary>
     internal sealed class TitleState
     {
-        public TitleState(string title, string? note, string id)
+        public TitleState(string title, string? note, string id, bool dynamicCaption = true)
         {
+            DynamicCaption = dynamicCaption;
             Title = title;
             Note = note;
             // Begin takes a C string. Keep the public values verbatim, but never let embedded NUL truncate the ID.
@@ -868,7 +869,9 @@ public sealed partial class UiWindow : IDisposable
                     }
                     suffix = text.ToString();
                 }
-                Caption += " · " + suffix;
+                suffix = " · " + suffix;
+                SuffixBytes = (uint)Encoding.UTF8.GetByteCount(suffix);
+                Caption += suffix;
                 label = Caption;
             }
             // ImHashStr consumes every triple as a unit. A trailing '#' would consume part of our delimiter.
@@ -879,6 +882,8 @@ public sealed partial class UiWindow : IDisposable
         public string? Note { get; }
         public string Key { get; }
         public string Caption { get; }
+        public bool DynamicCaption { get; }
+        public uint SuffixBytes { get; }
     }
 
     internal volatile bool Disposed;

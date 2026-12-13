@@ -248,7 +248,8 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     if (appearing) st.appeared_ms = now;
     const float fade = (o.flags & KILN_UI_CHROME_NO_MOTION) ? 1.0f : skin::appear_alpha(t, static_cast<float>(now - st.appeared_ms));
 
-    const float cap_w = row && !caption.empty() ? text_w(KILN_TEXT_STYLE_UI_MARK, caption, units::kCaption, s) / s : 0.0f;
+    const auto runs = skin::caption_runs(o, caption);
+    const float cap_w = row && !runs.clip && !caption.empty() ? text_w(KILN_TEXT_STYLE_UI_MARK, caption, units::kCaption, s) / s : 0.0f;
     const skin::Chrome ch = skin::chrome(before ? before->Size.x / s : 0.0f, cap_w, row, has_close);
 
     ImGuiStyle& gs = ImGui::GetStyle();
@@ -298,10 +299,14 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
         image(d, o.mark ? o.mark : mark(), mk, IM_COL32(255, 255, 255, static_cast<int>(255 * fade)));
         if (!caption.empty()) {
             // the caption between the mark and the close button: cut to fit
-            float room = (has_close ? sz.x - (units::kWinPadX + units::kHead + units::kRowGap) * s : sz.x - units::kWinPadX * s) - (p.x + ch.caption_x * s - p.x);
-            d->PushClipRect(ImVec2(p.x + ch.caption_x * s, p.y), ImVec2(p.x + ch.caption_x * s + std::max(0.0f, room), p.y + ch.title_bar * s + ch.pad_y * s), true);
-            text(d, KILN_TEXT_STYLE_UI_MARK, p.x + ch.caption_x * s, p.y + ch.row_y * s, caption, units::kCaption, s,
-                 with_alpha(c[KILN_UI_TOKEN_CAPTION_GOLD], fade), KILN_RENDER_TEXT_CENTER_Y);
+            const float room = skin::caption_room(sz.x / s, ch.caption_x, has_close) * s;
+            const float x = p.x + ch.caption_x * s, y = p.y + ch.row_y * s;
+            d->PushClipRect(ImVec2(x, p.y), ImVec2(x + room, p.y + ch.title_bar * s + ch.pad_y * s), true);
+            const float width = text(d, KILN_TEXT_STYLE_UI_MARK, x, y, runs.title, units::kCaption, s,
+                                     with_alpha(c[KILN_UI_TOKEN_CAPTION_GOLD], fade), KILN_RENDER_TEXT_CENTER_Y).x;
+            if (!runs.note.empty() && width < room)
+                text(d, KILN_TEXT_STYLE_UI_MARK, x + width, y, runs.note, units::kCaption, s,
+                     with_alpha(c[KILN_UI_TOKEN_MUTED], fade), KILN_RENDER_TEXT_CENTER_Y);
             d->PopClipRect();
         }
         if (has_close) {

@@ -28,7 +28,7 @@ internal static unsafe class ChromeNative
     public const string Service = "kiln.ui.chrome";
 
     // KilnUiChromeWindow.flags, begin's result bits
-    public const uint TitleRow = 1, Close = 2, NoFrame = 4, NoMotion = 8, Silent = 16;
+    public const uint TitleRow = 1, Close = 2, NoFrame = 4, NoMotion = 8, Silent = 16, ClipCaption = 32;
     public const uint Visible = 1, Closed = 2, Appearing = 4;
     // KilnUiChromeToast.state
     public const uint Waiting = 0, Entering = 1, Shown = 2, Leaving = 3, Done = 4;
@@ -217,7 +217,7 @@ internal static unsafe class UiWindowChrome
     /// image in the title row's mark (0: Kiln's own; <see cref="UiTitleMark"/>). <paramref name="closed"/>: the close button was
     /// pressed.</summary>
     internal static bool Begin(string key, string caption, uint imguiFlags, bool titleRow, bool closeButton, float panelAlpha,
-        out bool closed, ulong mark = 0)
+        out bool closed, ulong mark = 0, bool dynamicCaption = false, uint suffixBytes = 0)
     {
         closed = false;
         var t = ChromeNative.T;
@@ -231,6 +231,12 @@ internal static unsafe class UiWindowChrome
             WindowFlags = imguiFlags,
             PanelAlpha = panelAlpha,
         };
+        if (titleRow && dynamicCaption)
+        {
+            // Older frames ignore both the flag and the reserved word, and still get the whole caption.
+            w.Flags |= ChromeNative.ClipCaption;
+            w.Reserved[0] = suffixBytes;
+        }
         var name = Utf8.Of(IdOnly(key));
         OpenScales.Add(t->ScaleHere != null ? t->ScaleHere() : 0);  // the look around it, as kiln.ui.chrome reads it at its begin
         var r = t->Begin(name, &w);

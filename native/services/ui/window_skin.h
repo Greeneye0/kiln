@@ -161,6 +161,24 @@ struct Chrome {
     float min_width = 0;     // the title row fits: the window is at least this wide
 };
 
+// Dynamic captions fit the existing window. The suffix is part of the same string so an older frame
+// still draws it. Ignore a split outside the caption or within a UTF-8 character.
+struct CaptionRuns {
+    std::string_view title, note;
+    bool clip;
+};
+
+inline CaptionRuns caption_runs(const KilnUiChromeWindow& w, std::string_view caption) {
+    const bool clip = (w.flags & KILN_UI_CHROME_CLIP_CAPTION) != 0;
+    const size_t n = clip ? w.reserved[0] : 0;
+    if (!n || n > caption.size() || (caption[caption.size() - n] & 0xc0) == 0x80) return {caption, {}, clip};
+    return {caption.substr(0, caption.size() - n), caption.substr(caption.size() - n), clip};
+}
+
+inline float caption_room(float width, float start, bool close) {
+    return std::max(0.0f, width - start - units::kWinPadX - (close ? units::kHead + units::kRowGap : 0.0f));
+}
+
 inline Chrome chrome(float window_w, float caption_w, bool title_row, bool close) {
     using namespace units;
     Chrome c;

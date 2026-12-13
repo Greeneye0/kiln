@@ -68,8 +68,10 @@ note is shown as `# #`. Title and note are published together as one value: the 
 pair or the new one, never half of each. Neither is a format string. The caption is clipped before the window's own
 buttons as before.
 
-The note is drawn in the title's own colour, not muted: a muted note needs the window frame to draw a second text run
-(`window_skin.cpp`), which is not in this version.
+The game look clips a changed caption to the available width and draws the note in the theme’s muted colour.
+The `kiln.ui.chrome` flag `KILN_UI_CHROME_CLIP_CAPTION` tells the frame to use the last `reserved[0]` UTF-8 bytes of
+the caption for the note. Classic titles use one colour. Older native frames still receive the full caption in one colour
+and may widen a window to fit it.
 
 ## Table columns (O)
 
