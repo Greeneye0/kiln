@@ -136,6 +136,23 @@ int main() {
     CHECK(offsetof(KilnSkillsCanvasState, draws) == 64 && offsetof(KilnSkillsCanvasState, detail) == 96);
     const Layout l = layout();
     CHECK(l.ok());
+    {  // kiln#274: the page has its own limit, independent of which nodes use the shadow table.
+        CHECK(l.node_capacity() == 256);
+        CHECK(page_warning(l, 243 + 13).empty());
+        CHECK(!page_warning(l, 243 + 14).empty());
+        const auto warning = page_warning(l, 243 + 21);
+        CHECK(warning.find("264 nodes") != std::string::npos && warning.find("holds 256") != std::string::npos);
+        CHECK(warning.find("At least 8 ") != std::string::npos && warning.find("game nodes") != std::string::npos);
+        CHECK(warning.find("skills.shadow_ui") != std::string::npos);
+        Layout larger = l;
+        larger.tree_count += 8 * l.tree_entry_size;
+        CHECK(larger.ok() && page_warning(larger, 264).empty() && !page_warning(larger, 265).empty());
+        Layout invalid = l;
+        invalid.tree_count = invalid.tree_entries - 1;
+        CHECK(!invalid.ok() && invalid.node_capacity() == 0);
+        CHECK(page_warning(Layout{}, 256).empty());
+        CHECK(page_warning(Layout{}, 264).find("known clients") != std::string::npos);
+    }
     {  // a layout whose canvas field lies past its block, or without a hash, does not check out
         Layout bad = l;
         bad.scaled = bad.canvas_size;

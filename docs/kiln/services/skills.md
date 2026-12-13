@@ -5,8 +5,9 @@ Two ways for a mod to add talents:
 - **A. Nodes in the game's own skill tree.** The game's skill-tree screen draws them, the game's skill points pay for
   them, and the game runs their effects. New nodes and links go into the game's `SkillTreeResource`, with texts per
   language, icons, effects (the program and config values of an existing node, Kiln programs, buffs and perks through
-  kiln.gamedata) and ability unlocks. The game caps its tree at **256 nodes and 100 level slots**. Nodes past that are
-  **shadow nodes**: Kiln keeps their unlock state and hooks the game's skill functions to read it. Since 0.2.0-dev.32.37
+  kiln.gamedata) and ability unlocks. The game has **256 native unlock slots and 100 level slots**. Kiln stores extra
+  unlocks as **shadow nodes**. The SKILLS page has [room for 256 nodes in total](#order-and-the-caps), including shadow
+  nodes. Since 0.2.0-dev.32.37
   (kiln#236) a mod also **edits the game's own nodes in place** (moves, re-links, re-costs, gives levels or another effect,
   hides them; [below](#editing-the-games-own-nodes-since-020-dev3237)) and can start **a section of its own** on the same
   SKILLS page ([entry nodes](#a-mod-section-on-the-skills-page-entry-nodes-since-020-dev3237)).
@@ -205,13 +206,17 @@ and saved with the character.
 { "guid": "1c0e7a6f-3e50-4b54-ab54-7e4030f92b12", "name": "sb_edge", "from": ["sb_start"], "cost": 2, "maxLevel": 3,
   "attribute": "Strength", "amount": 1 }
 ```
-- An entry node needs no link: the player can take it as a node next to one of the game's roots. It and every node that
-  hangs only on it are **shadow nodes** (the game's own walkers never see them, as above), however many native slots are
-  free: up to 4096 nodes in all. Without the shadow table (an unknown build) such a section is refused with the reason.
+- An entry needs no link in your file. A player with enough points should be able to learn it first. Kiln adds an
+  incoming link from the nearest game root after position edits, unless your entry already has one. The page can
+  draw that line. To choose a root yourself, name it in `from`. If edits remove all roots, Kiln warns by entry name.
+  The shadow table still treats it as a start, but the page may say "Out of Reach".
+- The entry and nodes that hang only on it are **shadow nodes** even with free native slots. The new link stays out
+  of the root's outgoing list so the game's native save checks never walk into the section. Without the shadow table
+  (an unknown build) Kiln refuses such a section and logs the reason.
 - It is never a `Root` in the resource: the game's join-check walk starts at every Root and has no bound on node indices
   (server 27094742 `0x93f880`), so a root past index 255 would write past its masks.
-- A section may also hang on the game's tree (an `entry` node with `from`); then the shadow rules above decide which nodes
-  are native.
+- Links to other game nodes are optional. They can give other nodes in the section a path to a native slot.
+  An ordinary neighbour such as Evasion Attack does not become a prerequisite for an `entry`.
 - `SkillTreeCanvas.CenterOn("sb_start")` glides the page to the section: a mod's "go to my tree" button.
 
 ### kiln#236: open
@@ -267,6 +272,12 @@ What the issue asked that this release does not do, and what each would take:
   world, and the login guard refunds it there.
 
 ### Order and the caps
+- **SKILLS page (kiln#274).** The measured clients can display **256 nodes total**, across the game and all mods.
+  With 243 game nodes, 13 additions fit. At 264 nodes at least eight are missing from the page, and they can include
+  game nodes. Their links and hover targets can disappear too. Kiln logs a warning when serving an oversized tree
+  and keeps the full resource. Moving all 243 nodes with `gameTree.edits` is supported and uses no additional slots.
+  The default `skills.shadow_ui` feature updates levels and unlocks on the screen. It cannot enlarge the page.
+  Use a separate [Kiln talent tree](#b-kiln-talent-trees) for a larger section.
 - `PlayerSkillsUi` (the replicated component that every "is X unlocked" check and the screen read) keeps **256 mask
   bits by tree index** and **100 level bytes by levelIndex**. Svn 1287369 uses 243 nodes and levelIndex 0..90. That
   leaves **13 native slots, 9 of them for nodes with levels**.
@@ -293,8 +304,8 @@ carried data, so a move crosses between them. Both directions keep the unlock an
 | A native node whose unlocked path ran through a node that became shadow | Only when it has another link, to a game node the character hasn't unlocked: it no longer connects in the game's check, which follows native lists only, and the game resets the whole tree, free. The ordering keeps a mod's chain together, so this takes a mod big enough to split, in that shape. Not seen; not prevented | `the game's join check rejected a character's tree (N nodes): some nodes are not linked to a root` |
 
 ### The shadow table (nodes past the caps)
-A shadow node is in the game's tree resource: the game's NodeById finds it, the screen lists it, its links are
-drawn. Its unlock state never enters `UnlockedSkillNodes`, `PlayerSkillsUi` or the character save, so the character
+A shadow node is in the game's tree resource. The game's NodeById finds it even when the page runs out of space.
+Its unlock state never enters `UnlockedSkillNodes`, `PlayerSkillsUi` or the character save, so the character
 stays valid on vanilla servers. Kiln keeps it per player and hooks the game's own skill functions:
 
 | Game function (server 1287369 / client 26430625) | Call sites (server / client) | What the hook does |
@@ -489,8 +500,8 @@ Thanks XHL (BD Manager), whose reference named the screen's data.
 | `Links` | `ClientSkillLink` `Id`, `From`, `To`, `Bidirectional` |
 | `Find(id)` | one node, or null |
 
-Where it comes from, all in the client's world: the skill tree it loaded (Kiln's expanded resource when mods add nodes:
-the same nodes the game's screen draws) and what the game's skill-screen program (`skilltree_ui`) fills every client step
+The client reads the loaded skill tree (`ClientSkills.Nodes` can include nodes absent from `SkillTreeCanvas.Nodes`)
+and what the game's skill-screen program (`skilltree_ui`) fills every client step
 for the local player from the replicated character data (`PlayerSkillsUi`: the unlock masks and levels): one record per
 node with its level and unlocked flag (Kiln's screen hook writes the shadow nodes' records from the table the server sent),
 the points spent (the game's own `PointsSpent`, which Kiln's hook makes count shadow nodes) and available. The total comes

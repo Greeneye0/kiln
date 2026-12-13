@@ -707,6 +707,7 @@ void rebuild_locked(const char* why) {
        why, b.nodes, b.vanilla_nodes, b.added_nodes, b.shadow_nodes, b.links, b.vanilla_links, b.added_links,
        256 - std::min(256u, b.nodes - b.shadow_nodes), b.free_levels, b.bytes.size(),
        g_served ? " (served as the game's resource)" : " (the game's own)");
+    if (g_served) canvas::warn_if_overfull(b.nodes);
     g_last = std::move(b);
     g_last.bytes.clear();
     g_last.graph.clear();

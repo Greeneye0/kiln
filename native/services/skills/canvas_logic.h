@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "services/kiln_skills_canvas.h"
@@ -38,6 +39,12 @@ struct Layout {
     int64_t node_rect = -1;  // a widget node's rectangle (ui/node.rect)
     int64_t app_time = -1, time_now = -1;  // UiApp's frame context -> the UI clock -> now (ns)
 
+    // The page stores the entries inline before its count. Independent of the player's mask and Kiln's ABI copy limit.
+    uint32_t node_capacity() const {
+        if (tree_entry_size <= 0 || tree_entries < 0 || tree_count <= tree_entries || tree_count > tree_size) return 0;
+        return static_cast<uint32_t>((tree_count - tree_entries) / tree_entry_size);
+    }
+
     // The offsets are small and inside their blocks, the sizes plausible. Kiln's own bounds, not game values.
     bool ok() const {
         auto in = [](int64_t v, int64_t lo, int64_t hi) { return v >= lo && v <= hi; };
@@ -53,9 +60,22 @@ struct Layout {
                       in(widget, 0, canvas_size - 8) && in(centre, 0, canvas_size - 8) && in(target, 0, canvas_size - 8) &&
                       in(pivot, 0, canvas_size - 8) && in(from, 0, canvas_size - 8) && in(view_size, 0, canvas_size - 8) &&
                       in(middle, 0, canvas_size - 8) && in(scaled, 0, canvas_size - 8);
-        return fields && tree && canvas && tree_hash != 0 && canvas_hash != 0;
+        return fields && tree && node_capacity() && canvas && tree_hash != 0 && canvas_hash != 0;
     }
 };
+
+// kiln#274: dedicated servers have no page layout. Warn about compatibility with known clients
+// there too. This advisory threshold is never used to read the page or admit nodes to a tree.
+inline std::string page_warning(const Layout& l, uint32_t nodes) {
+    constexpr uint32_t known_client_capacity = 256;
+    const bool measured = l.ok();
+    const uint32_t room = measured ? l.node_capacity() : known_client_capacity;
+    if (nodes <= room) return {};
+    return "The skill tree has " + std::to_string(nodes) + " nodes. The SKILLS page " +
+           (measured ? "on this client" : "on known clients") + " holds " + std::to_string(room) +
+           ". At least " + std::to_string(nodes - room) + " will be missing, possibly including game nodes and their links. "
+           "Keep the combined tree at or below " + std::to_string(room) + " nodes. skills.shadow_ui cannot expand the page.";
+}
 
 // Game memory through the host: false = the read or write failed (faulted, null).
 struct Mem {
@@ -210,9 +230,8 @@ inline bool read_page(Mem& m, uintptr_t tree, uintptr_t canvas, const Layout& l,
         return *why = "the canvas numbers are out of range", false;
     uint16_t count = 0;
     if (!m.rd(at(tree, l.tree_count), &count)) return failed("the tree block could not be read");
-    const int64_t room = (l.tree_count - l.tree_entries) / l.tree_entry_size;  // entries the block holds before its count
+    if (count > l.node_capacity()) return *why = "the tree block's node count is out of range", false;
     const uint32_t n = static_cast<uint32_t>(count) > KILN_SKILLS_CANVAS_MAX_NODES ? KILN_SKILLS_CANVAS_MAX_NODES : count;
-    if (room < 0 || n > static_cast<uint64_t>(room)) return *why = "the tree block's node count is out of range", false;
     out->nodes.clear();
     out->nodes.reserve(n);
     for (uint32_t i = 0; i < n; ++i) {

@@ -203,10 +203,10 @@ public sealed record GameTreeStatus(bool TreeExpansion, bool LoginGuard, bool Ga
 }
 
 /// <summary>A node for the game's own skill tree (drawn by the game's skill-tree screen, unlocked with the game's skill
-/// points, effects run by the game). Ids are FNV-1a of <see cref="Guid"/>, so every process with the same definition
-/// agrees; never change a released GUID. Room: the game keeps 256 nodes (13 more than its own) and 100 level slots (9
-/// more) natively; past them a node is a shadow node (Kiln keeps its state, up to 4096 nodes in all). Game nodes themselves
-/// change through <see cref="GameTree.Edit(GameNodeEdit[])"/>.</summary>
+/// points, effects run by the game). The SKILLS page on measured clients holds 256 nodes across the game and all mods.
+/// With 243 game nodes, 13 additions fit. Larger trees can hide game nodes. The game stores 256 native nodes and
+/// 100 level slots. Kiln keeps additional unlocks in shadow storage, up to 4096 nodes in all. Keep released GUIDs
+/// stable because the node id is FNV-1a of <see cref="Guid"/>. Edit existing nodes with <see cref="GameTree.Edit(GameNodeEdit[])"/>.</summary>
 public sealed class GameNodeDefinition
 {
     /// <summary>The node's fixed GUID. Make one once and never change it: the node's id and the saves derive from
@@ -262,9 +262,9 @@ public sealed class GameNodeDefinition
     /// <summary>The amount of the node's effect (its <c>0x0a0c87e7</c> config: +n of <see cref="Attribute"/>, a passive's share).</summary>
     public double? Amount { get; init; }
     /// <summary>A mod section's start (kiln#236): it needs no link, and a player can take it as one next to a root of the game's
-    /// tree. Give it a <see cref="Position"/> of its own (e.g. beside the game's tree); the nodes that hang on it form the section.
-    /// It and its section are shadow nodes (Kiln keeps their state; needs the shadow table, <see cref="GameTree.ShadowLevel"/>), drawn
-    /// on the game's SKILLS page, paid with skill points and given back at the Flame Altar like the game's.</summary>
+    /// tree. Give it a <see cref="Position"/> of its own. Kiln links the closest game root to it unless it already
+    /// has an incoming root link. The entry and nodes that hang only on it need the shadow table
+    /// (<see cref="GameTree.ShadowLevel"/>). They use the game's skill points and reset at the Flame Altar.</summary>
     public bool Entry { get; init; }
 
     /// <summary>This node's id in the game (FNV-1a of the GUID's bytes).</summary>

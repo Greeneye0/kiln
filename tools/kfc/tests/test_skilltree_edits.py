@@ -174,7 +174,14 @@ class Edits(unittest.TestCase):
         self.assertTrue(r["verify"]["ok"], r["verify"])
         start = self.node(tree, int(r["nodes"][0]["id"], 16))
         self.assertNotIn(start["type"], ("Root", 0))
-        self.assertEqual(self.linked(tree, val(start["id"])), [int(r["nodes"][1]["id"], 16)])
+        # The page gets a real incoming root link. Native walks still stop at the root.
+        incoming = [link for link in tree["links"] if val(link["targetNode"]) == val(start["id"])]
+        self.assertEqual(len(incoming), 1)
+        root = self.node(tree, val(incoming[0]["sourceNode"]))
+        self.assertIn(root["type"], ("Root", 0))
+        self.assertEqual([val(x) for x in start["incomingLinks"]], [val(incoming[0]["id"])])
+        self.assertNotIn(val(incoming[0]["id"]), [val(x) for x in root["outgoingLinks"]])
+        self.assertEqual(self.linked(tree, val(start["id"])), sorted([val(root["id"]), int(r["nodes"][1]["id"], 16)]))
         off, _ = self.build(section, "--no-shadow")
         self.assertTrue(all(n["state"] == 2 for n in off["nodes"]), "no shadow table: the section is refused")
 
