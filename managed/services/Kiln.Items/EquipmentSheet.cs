@@ -195,6 +195,7 @@ internal static partial class PlayerStorageMirror
             snapshot.Sheet(view.Id, (state.Sent?.Seq ?? 0) + 1, result);
         if (viewer.Local) ApplySheet(update);
         else if (!link.SendSheet(viewer.Player, update)) return;
+        else if (update.Slots.Length != 0) RemoteSheets[viewer.Player.Value] = viewer.Account;
         state.Pending = null;
         state.Owner = null;
         state.Snapshot = snapshot;
@@ -208,7 +209,10 @@ internal static partial class PlayerStorageMirror
     internal static void AckSheet(EntityId player, EquipmentAck ack)
     {
         if (Views.TryGetValue(player.Value, out var view) && view.Id == ack.View && view.Equipment.Sent?.Seq == ack.Seq)
+        {
             view.Equipment.Acked = true;
+            if (view.Equipment.Sent.Slots.Length == 0) RemoteSheets.Remove(player.Value);
+        }
     }
 
     internal static void HandleEquipment(EntityId player, EquipmentPick pick)

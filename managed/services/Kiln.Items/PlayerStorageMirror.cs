@@ -419,6 +419,9 @@ internal static partial class PlayerStorageMirror
     }
 
     private static readonly Dictionary<uint, View> Views = new();
+    // A missing roster entry need not mean the transport disconnected. Keep only the account
+    // per player slot until its remote sheet is cleared, even if its server view is retired.
+    private static readonly Dictionary<uint, ulong> RemoteSheets = new();
     private static readonly Dictionary<uint, PickState> PickStates = new();
     private static readonly Dictionary<string, StorageAmmoAcceptor> Acceptors = new(StringComparer.Ordinal);
     private static readonly ConcurrentQueue<(EntityId Player, StorageAmmoPick Pick)> LocalPicks = new();
@@ -707,7 +710,7 @@ internal static partial class PlayerStorageMirror
         PruneRates(now);
         try
         {
-            if (!Capabilities.Is(PlayerStorage.Capability) && Views.Count == 0) return;  // no storage here and nobody was sent rows
+            if (!Capabilities.Is(PlayerStorage.Capability) && Views.Count == 0 && RemoteSheets.Count == 0) return;
             Send(link, now);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
@@ -736,6 +739,11 @@ internal static partial class PlayerStorageMirror
             if (!Views.TryGetValue(v.Player.Value, out var view) || !view.Matches(v))
             {
                 Views[v.Player.Value] = view = new View { Id = NewViewId(), Account = v.Account, Local = v.Local, Handle = v.Handle, Joined = v.Joined };
+                if (RemoteSheets.TryGetValue(v.Player.Value, out var account))
+                {
+                    if (!v.Local && account == v.Account) view.Equipment.NeedsRefresh = true;
+                    else RemoteSheets.Remove(v.Player.Value);
+                }
             }
             if (!v.Local && !link.CanSend(v.Player))
             {
@@ -1089,6 +1097,7 @@ internal static partial class PlayerStorageMirror
         while (LocalPicks.TryDequeue(out _)) { }
         var local = Views.Values.Any(v => v.Local);
         Views.Clear();
+        RemoteSheets.Clear();
         EquipmentWatch.Clear();
         PickStates.Clear();
         PlayerStorageRuntime.ForgetActivations(null);
@@ -1127,6 +1136,7 @@ internal static partial class PlayerStorageMirror
             _link = _channel is null ? null : new NetStorageMirrorLink(_channel);
             Acceptors.Clear();
             Views.Clear();
+            RemoteSheets.Clear();
             PickStates.Clear();
             RefusalLogged.Clear();
             _lastPass = long.MinValue;
