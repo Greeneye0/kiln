@@ -16,7 +16,6 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
-#include <deque>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -51,8 +50,6 @@ struct MapCanvas {
     KilnHandle handle = 0;
     KilnOwner owner = 0;
     std::string name;
-    const std::string* node = nullptr;  // the UI node's name (canvas_names(): never freed, the game may keep the pointer)
-    uint64_t node_hash = 0;
     uint32_t flags = 0;
     KilnMapWorldBounds world{};
     float clip[4] = {};
@@ -76,10 +73,6 @@ std::mutex& canvas_mu() {
 CanvasState& canvases() {
     static auto* s = new CanvasState;
     return *s;
-}
-std::deque<std::string>& canvas_names() {  // under canvas_mu; one per canvas ever made
-    static auto* d = new std::deque<std::string>;
-    return *d;
 }
 
 const char* canvas_why_text(uint32_t why) {
@@ -178,8 +171,6 @@ CanvasFrame canvas_frame_now() {
 
 struct CanvasDraw {
     KilnHandle handle = 0;
-    const std::string* node = nullptr;
-    uint64_t node_hash = 0;
     uint32_t flags = 0;
     KilnMapWorldBounds world{};
     float clip[4] = {};
@@ -238,11 +229,17 @@ struct CanvasClip {
 // One canvas in the game's UI pass (the UI thread, inside the play state's root frame).
 CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, std::string* fault) {
     alignas(16) uint8_t scope[kCanvasScope] = {};
+    // UiScopeOpen uses the hash. Its name receiver returns without keeping the string on this build.
+    // Include the session so a retained handle cannot reuse the old world's node-local renderer state.
+    char node_name[64];
+    std::snprintf(node_name, sizeof node_name, "kilnMapCanvas%llu.%llu", static_cast<unsigned long long>(it.handle),
+                  static_cast<unsigned long long>(f.session));
+    const size_t length = std::strlen(node_name);
     struct NameInfo {
         const char* ptr;
         uint64_t len;
         uint64_t hash;
-    } name{it.node->data(), it.node->size(), it.node_hash};
+    } name{node_name, length, mapcanvas::fnv1a64(node_name, length)};
     const auto at = [](const void* p) { return reinterpret_cast<uintptr_t>(p); };
     if (!canvas_call(g_cs.scope_open, at(scope), at(&name))) {
         *fault = "UiScopeOpen faulted";
@@ -312,7 +309,7 @@ void on_canvas_close_impl() {
         items.reserve(canvases().list.size());
         for (const MapCanvas& c : canvases().list) {
             CanvasDraw d;
-            d.handle = c.handle, d.node = c.node, d.node_hash = c.node_hash, d.flags = c.flags, d.world = c.world;
+            d.handle = c.handle, d.flags = c.flags, d.world = c.world;
             std::memcpy(d.clip, c.clip, sizeof d.clip);
             items.push_back(d);
         }
@@ -519,11 +516,6 @@ KilnResult KILN_CALL map_canvas_create(KilnOwner owner, const KilnMapCanvasDesc*
         c.handle = s.next++;
         c.owner = owner;
         canvas_fill(c, *desc, std::move(name));
-        char node[48];
-        std::snprintf(node, sizeof node, "kilnMapCanvas%llu", static_cast<unsigned long long>(c.handle));
-        canvas_names().emplace_back(node);
-        c.node = &canvas_names().back();
-        c.node_hash = mapcanvas::fnv1a64(c.node->data(), c.node->size());
         s.list.push_back(std::move(c));
         *out = s.list.back().handle;
         return KILN_OK;

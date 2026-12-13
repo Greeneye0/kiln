@@ -398,7 +398,7 @@ void draws() {
     fake::tick();
     const int before = fake::draw_calls;
     frame(g);
-    const std::vector<std::string> want = {"open kilnMapCanvas1", "push", "draw kilnMapCanvas1", "pop", "close"};
+    const std::vector<std::string> want = {"open kilnMapCanvas1.3", "push", "draw kilnMapCanvas1.3", "pop", "close"};
     CHECK(calls == want, "one frame: scope open, clip push, MapCanvasDraw, clip pop, scope close (in that order)");
     CHECK(drawn.size() == 1 && near(drawn[0].zoom, 0.28) && drawn[0].size[0] == 10240 && drawn[0].size[1] == 10240 &&
               near(drawn[0].fit, 0.2) && drawn[0].guarded && drawn[0].depth == 2,
@@ -411,7 +411,7 @@ void draws() {
               drawn[0].clip[3] == 280,
           "the clip pushed is the canvas's rectangle");
     float after[4];
-    std::memcpy(after, nodes["kilnMapCanvas1"].data() + 0x114, sizeof after);
+    std::memcpy(after, nodes["kilnMapCanvas1.3"].data() + 0x114, sizeof after);
     CHECK(std::memcmp(after, kStale, sizeof after) == 0 && g_ui.depth() == 1 && g_ui.list[11] == 1 && hash_ok,
           "after: the node's rectangle is the game's again, the clip depth is back, the name's hash is the game's");
     CHECK(fake::draw_calls == before + 1, "kiln.map's MapCanvasDraw link passed Kiln's own call to the game");
@@ -443,7 +443,7 @@ void draws() {
     calls.clear();
     drawn.clear();
     frame(g);
-    CHECK(drawn.size() == 2 && drawn[0].node == "kilnMapCanvas1" && drawn[1].node == "kilnMapCanvas2" &&
+    CHECK(drawn.size() == 2 && drawn[0].node == "kilnMapCanvas1.3" && drawn[1].node == "kilnMapCanvas2.3" &&
               near(drawn[1].zoom, 100.0 / 10240) && g_ui.depth() == 1 && g_ui.list[11] == 1,
           "two canvases: two scopes, each clip pushed and popped");
     i = info(h2);
@@ -491,7 +491,7 @@ void when_not_drawn() {
     g_hud = ctl::kMap;
     frame(g);
     g_hud = ctl::kInGame;
-    CHECK(drawn.size() == 1 && drawn[0].node == "kilnMapCanvas3" && info(h).state == KILN_MAP_CANVAS_WAITING &&
+    CHECK(drawn.size() == 1 && drawn[0].node == "kilnMapCanvas3.3" && info(h).state == KILN_MAP_CANVAS_WAITING &&
               info(h).why == KILN_MAP_CANVAS_WHY_SCREEN,
           "a HUD screen open: only the ALL_SCREENS canvas draws, the plain one WAITING (SCREEN)");
 }
@@ -547,14 +547,15 @@ void readiness_and_passes() {
     g_passes = {false, true};
     frame(g);
     g_passes = {true};
-    const std::vector<std::string> want = {"open kilnMapCanvas1", "close", "open kilnMapCanvas1", "push",
-                                           "draw kilnMapCanvas1", "pop", "close"};
+    const std::vector<std::string> want = {"open kilnMapCanvas1.3", "close", "open kilnMapCanvas1.3", "push",
+                                           "draw kilnMapCanvas1.3", "pop", "close"};
     CHECK(calls == want && info(h).state == KILN_MAP_CANVAS_DRAWN,
           "a non-drawing pass opens and closes the scope only; the drawing pass draws (DRAWN stays)");
     // a new session: the canvas lives on, its session follows
     fake::client.session = 4;
     frame(g);
-    CHECK(info(h).session == 4 && info(h).draws == 2, "a new client session: the same canvas draws in it");
+    CHECK(info(h).session == 4 && info(h).draws == 2 && drawn.back().node == "kilnMapCanvas1.4",
+          "a new client session draws the same handle on a fresh node");
     fake::client.session = 3;
 }
 
@@ -572,11 +573,11 @@ void faults_and_owners() {
         frame(g);
         fault_at = 0;
         float after[4] = {};
-        if (nodes.count("kilnMapCanvas1")) std::memcpy(after, nodes["kilnMapCanvas1"].data() + 0x114, sizeof after);
+        if (nodes.count("kilnMapCanvas1.3")) std::memcpy(after, nodes["kilnMapCanvas1.3"].data() + 0x114, sizeof after);
         const bool restored = at == kOpen || std::memcmp(after, kStale, sizeof after) == 0;
         // UiScopeOpen's own fault: whether it opened is unknown, so Kiln does not close what it may not have opened
         CHECK(g_ui.depth() == 1 && g_ui.list[11] == 1 && count("close") == (at == kOpen ? 0 : 1) && restored &&
-                  count("draw kilnMapCanvas2") == 0,
+                  count("draw kilnMapCanvas2.3") == 0,
               "a fault (%s): the clip is popped, the rectangle restored, the scope closed (unless the open faulted), nothing more drawn",
               at == kOpen ? "UiScopeOpen" : at == kPush ? "ClipPush" : at == kDraw ? "MapCanvasDraw" : at == kPop ? "ClipPop" : "UiFrameEnd");
         KilnMapCanvasInfo i = info(h);
@@ -603,7 +604,7 @@ void faults_and_owners() {
     frame(g);
     KilnResult rc;
     info(a, &rc);
-    CHECK(rc == KILN_ERR_NOT_FOUND && drawn.size() == 1 && drawn[0].node == "kilnMapCanvas2",
+    CHECK(rc == KILN_ERR_NOT_FOUND && drawn.size() == 1 && drawn[0].node == "kilnMapCanvas2.3",
           "a retired owner's canvases are gone; another owner's draw on");
 }
 

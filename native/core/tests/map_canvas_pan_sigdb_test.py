@@ -180,6 +180,9 @@ def run(exe, h):
           f'{build}: full-screen states 0x34/0x35 bypass the HUD mid and join at the shared root close')
     tg = branch_targets(img, psu, root + 0x80)
     check(not any(close < t < close + 7 for t in tg), f'{build}: no branch lands inside the seven-byte HUD mid')
+    receiver = call_target(img, rva['ui/UiScopeOpen'] + 0x61)
+    check(receiver and img[receiver:receiver + 3] == bytes.fromhex('c2 00 00'),
+          f'{build}: the UI scope name receiver returns without retaining its caller-owned string')
     push, pop = rva['ui/ClipPush'], rva['ui/ClipPop']
     check(any(f[0] == push for f in funcs), f'{build}: ui/ClipPush {push:#x} is a function start (its unwind entry)')
     check(pop % 16 == 0 and img[pop - 1] == 0xCC and not any(f[0] < pop < f[1] for f in funcs),
