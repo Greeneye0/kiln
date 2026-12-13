@@ -4,19 +4,7 @@
 #include "text_test.cpp"
 #undef main
 
-// on_world below reaches sync_world's clone and registry paths; since text_test.cpp's 0.2.0-dev.32.17 cases the link keeps
-// them, and their kitbash and registry_live.cpp pieces are not built here (same stubs as lateref_test.cpp)
-namespace kc {
-void set_kitbash_item(const uint8_t*) {}
-size_t placeholder_clear_programs(KitbashOut*) { return 0; }
-bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
-bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
-    return true;
-}
-void Registry::add(Entry) {}
-const Entry* Registry::get(uint32_t) const { return nullptr; }
-}  // namespace kc
-
+// The text fixture supplies the registry and kitbash stubs for the world callback.
 namespace {
 int boot_checks = 0;
 #define CHECK(value) do { ++boot_checks; check((value), #value); } while (0)
@@ -81,6 +69,22 @@ int main() {
     CHECK(failed.size() == 1 && failed.front().mod == "first");
     CHECK(call(Abort, 11) == KILN_OK); // enclosing OnBoot can still withdraw a finished pack
     CHECK(kc::g_defs.empty() && entry(tag) == original);
+
+    // Exercise the two lookup owners directly. Aborting a definition may only undo its own shard.
+    kc::GameTextApplied stock;
+    stock.tag = 44;
+    stock.fallback = 45;
+    {
+        std::lock_guard lock(kc::g_text_mu);
+        stock.entry = kc::publish_game_text_locked(stock.tag, {{"*", "stock edit"}}, stock.fallback);
+    }
+    CHECK(call(Begin, 16, R"({"mod":"overlay"})") == KILN_OK);
+    CHECK(call(Text, 16, R"({"tag":44,"texts":"temporary"})") == KILN_OK);
+    CHECK(kc::text_entry(stock.tag) != stock.entry && !kc::text_fallback(stock.tag));
+    CHECK(call(Abort, 16) == KILN_OK);
+    CHECK(!entry(stock.tag) && kc::text_entry(stock.tag) == stock.entry && kc::text_fallback(stock.tag) == stock.fallback);
+    kc::drop_game_text(stock);
+    CHECK(!kc::text_entry(stock.tag) && !kc::text_fallback(stock.tag));
 
     CHECK(call(Begin, 13, R"({"mod":"conflict"})") == KILN_OK);
     CHECK(call(Text, 13, R"({"tag":42,"texts":"owned"})") == KILN_OK);
