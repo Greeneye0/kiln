@@ -1333,7 +1333,7 @@
     "y": "Top",
     "scale": "Size",
     "hidden": "Hidden in play",
-    "snap": "Snap (Alt skips)",
+    "snap": "Snap",
     "nothing": "Nothing selected",
     "label_hidden": "(hidden)",
     "apply": "Apply",
@@ -1366,6 +1366,7 @@
       "scale": "Resize",
       "hide": "Hide",
       "reset": "Reset",
+      "nosnap": "No snap",
       "apply": "Apply",
       "cancel": "Cancel"
     }

@@ -3336,13 +3336,18 @@ it, Kiln's page and arrange mode say "Another HUD editor is open" and change not
 `Hud.BeginArrangement()` returns null (`Hud.IsArranging` is true for both). Kiln's own lease is Kiln's, not a mod's: no mod
 unload ends it, and closing its screen, `Cancel` or the game stopping drops the draft like any other. It adds no public API.
 
-Not seen in a real game yet (it is tested without the game, and drawn in the UI preview over a made-up HUD): that "Arrange on
-screen" from Kiln's menu opened with Insert in play really leaves the menu and shows the live HUD, that the arrange mode takes
-the pointer and keys in play and the world ignores them, that a drag, the wheel, `+` and `-`, Alt and the controller's sticks and
-triggers (read with `PadInput`) behave as the tests say, that Dear ImGui's own navigation does not also react to a controller
-button the mode uses, that the outlines sit exactly over the game's parts, that the key `kiln.hud` fires in play, and that Kiln's
-confirmation draws over the arrange mode. The pause menu cannot be left by Kiln (no call closes it), so from there the page only
-says how to start from play.
+Seen in a real game (client 27234833, a local world at 2560x1440, mouse and keyboard): Insert in play shows HUD after Keys with
+the game's 12 parts and their state; "Arrange on screen" closes the menu and opens the arrange mode over the live HUD with outlines
+and labels; dragging the hotbar and the buffs (an inner part, picked by click) moves them live; H marks the selection hidden (a
+dashed outline, a Hidden badge); the wheel scaled the hotbar; Enter applied, closed the mode and wrote `_hud-layout.json` with
+difference offsets, and the HUD showed the new layout. The camera turned while the mode was open and the pointer moved: Kiln.Ui's
+capture is the same as for any screen (the overlay keeps raw mouse records, mouse messages and key presses from the game while a
+screen is open), so the cause is not settled.
+
+Not seen in a real game yet: the Esc discard question, the key binding `kiln.hud` in play, the page in the pause menu, a mod's
+editor holding the lease, a controller (the sticks and triggers are read with `PadInput`, and Dear ImGui's own navigation may also
+react to a button the mode uses), `+` and `-`, Alt, and Kiln's confirmation over the mode. The pause menu cannot be left by Kiln (no
+call closes it), so from there the page only says how to start from play.
 
 ### Draw a panel
 

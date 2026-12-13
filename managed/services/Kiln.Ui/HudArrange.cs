@@ -130,8 +130,8 @@ internal static class HudArrange
                 CloseOnEscape = false,
                 CloseButton = false,
                 RememberPlacement = true,
-                PlacementId = "kiln-hud-arrange",
-                Position = (0.86f, 0.5f),
+                PlacementId = "kiln-hud-arrange-2",  // the first panel was larger: its remembered place is not this one's
+                Position = (0.89f, 0.7f),  // right edge, low: clear of the quest tracker's usual place
             });
             _screen.HostsConfirm = true;
             _screen.Closed += OnClosed;
@@ -186,7 +186,7 @@ internal static class HudArrange
 
     private sealed class Session
     {
-        internal const float PanelWidth = 560, PanelHeight = 940;
+        internal const float PanelWidth = 420, PanelHeight = 900;
 
         private readonly IHudLease _lease;
         private readonly UiKit _kit = new();
@@ -198,7 +198,7 @@ internal static class HudArrange
         private PadButtons _padPrev;
         private readonly HudAccumulator _ax = new(), _ay = new(), _scale = new();
         private string? _dockedFor;
-        private UiHint[]? _hints;
+        private UiHint[][]? _hints;
         private bool _hintsPad;
         private int _hintsGeneration = -1;
 
@@ -357,12 +357,8 @@ internal static class HudArrange
             else if (back) Leave(ui);
         }
 
-        private static void Steps(HudArrangeController c, int steps)
-        {
-            var n = Math.Abs(steps);
-            for (var i = 0; i < n; i++)
-                if (!c.ScaleSteps(Math.Sign(steps))) break;
-        }
+        // all the notches at once: the entry is as this frame shows it, so one step n times would ask the same scale n times
+        private static void Steps(HudArrangeController c, int steps) => c.ScaleSteps(steps);
 
         private static bool Inside(UiRect r, float x, float y) => x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height;
 
@@ -499,7 +495,7 @@ internal static class HudArrange
             var c = Controller;
             var area = k.ContentArea;
             float x0 = area.X, x1 = area.X + area.Width;
-            var hintH = k.U(96);
+            var hintH = k.U(144);
             var y = area.Y;
             var bottom = area.Y + area.Height - hintH;
 
@@ -511,7 +507,7 @@ internal static class HudArrange
             var details = row1 - k.U(14);
 
             // the list of entries, above the numbers
-            var detailH = k.U(232);
+            var detailH = k.U(280);
             var listBottom = details - detailH;
             DrawList(ui, k, x0, y, x1, listBottom);
             DrawDetails(ui, k, x0, listBottom + k.U(8), x1, details);
@@ -599,7 +595,7 @@ internal static class HudArrange
             k.Text(x0, y + k.U(8), KilnText.T("hudarrange.x"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
             if (k.Stepper("hudarrange.x", x0 + label, y, ref px, 0, maxX, new UiStepperOptions { Step = 1, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
                 c.MoveSelectionTo(px, sel.Rect.Y);
-            y += k.U(46);
+            y += k.U(44);
             k.Text(x0, y + k.U(8), KilnText.T("hudarrange.y"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
             if (k.Stepper("hudarrange.y", x0 + label, y, ref py, 0, maxY, new UiStepperOptions { Step = 1, Compact = true, Disabled = !can, PlateWidth = 96 }) && sel is not null)
                 c.MoveSelectionTo(sel.Rect.X, py);
@@ -626,10 +622,10 @@ internal static class HudArrange
                 if (ui.Toggle(KilnText.T("hudarrange.snap") + "##kiln.hudarrange.snap", ref snap, new UiWidgetOptions { Compact = true, Disabled = _asking || _inline })) c.Snap = snap;
             }
             y += k.U(44);
-            // a word on an inner part, else the unsaved count
+            // a word on an inner part (its own wrapped lines), then the unsaved count under it
             if (c.SelectedIsInner && sel?.Part is { } part && GameHudPartsPlan.ParentOf(part) is { } outer)
-                k.Paragraph(x0, y, x1 - x0, KilnText.T("hudpage.inner", ("outer", HudNames.Part(outer))), GameTextStyle.UiSecondary, 17, UiToken.Sub, maxLines: 2, lineGap: 1.2f);
-            else if (c.ChangedCount > 0)
+                y += k.Paragraph(x0, y, x1 - x0, KilnText.T("hudpage.inner", ("outer", HudNames.Part(outer))), GameTextStyle.UiSecondary, 17, UiToken.Sub, maxLines: 3, lineGap: 1.2f) + k.U(6);
+            if (c.ChangedCount > 0)
                 k.Text(x0, y, KilnText.Plural("hudarrange.unsaved", c.ChangedCount), GameTextStyle.UiSecondary, 17, UiToken.Warn);
         }
 
@@ -651,48 +647,35 @@ internal static class HudArrange
         private void DrawFoot(UiDraw ui, UiKit k, UiRect foot)
         {
             var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
-            if (_hints is null || _hintsEnd is null || pad != _hintsPad || _hintsGeneration != KilnText.Generation)
+            if (_hints is null || pad != _hintsPad || _hintsGeneration != KilnText.Generation)
             {
                 (_hintsPad, _hintsGeneration) = (pad, KilnText.Generation);
-                (_hints, _hintsEnd) = Hints(pad);
+                _hints = Hints(pad);
             }
-            var row = foot.Height / 2;
-            ui.PlaceNextWidget(foot.X, foot.Y, foot.X + foot.Width, foot.Y + row);
-            ui.HintBar(_hints);
-            ui.PlaceNextWidget(foot.X, foot.Y + row, foot.X + foot.Width, foot.Y + 2 * row);
-            ui.HintBar(_hintsEnd);
+            var row = foot.Height / 4;
+            for (var i = 0; i < _hints.Length; i++)
+            {
+                ui.PlaceNextWidget(foot.X, foot.Y + i * row, foot.X + foot.Width, foot.Y + (i + 1) * row);
+                ui.HintBar(_hints[i]);
+            }
         }
 
-        private UiHint[]? _hintsEnd;
-
-        private static (UiHint[] Adjust, UiHint[] End) Hints(bool pad) => pad
+        // short rows of two or three hints, so the narrow panel shows every one: move and pick, resize and hide, reset and no snap, end. Arrow keys are
+        // caps joined with "+" (the hint bar draws U+2190 to U+2193 as arrow caps only so)
+        private static UiHint[][] Hints(bool pad) => pad
             ?
-            (
-                [
-                    new(UiHintAction.Move, KilnText.T("hudarrange.hint.move")),
-                    new(UiHintAction.Previous, ""), new(UiHintAction.Next, KilnText.T("hudarrange.hint.pick")),
-                    new(UiHintAction.LeftTrigger, ""), new(UiHintAction.RightTrigger, KilnText.T("hudarrange.hint.scale")),
-                ],
-                [
-                    new(UiHintAction.Alt, KilnText.T("hudarrange.hint.hide")),
-                    new(UiHintAction.Search, KilnText.T("hudarrange.hint.reset")),
-                    new(UiHintAction.Confirm, KilnText.T("hudarrange.hint.apply")),
-                    new(UiHintAction.Back, KilnText.T("hudarrange.hint.cancel")),
-                ]
-            )
+            [
+                [new(UiHintAction.Move, KilnText.T("hudarrange.hint.move")), new(UiHintAction.Previous, ""), new(UiHintAction.Next, KilnText.T("hudarrange.hint.pick"))],
+                [new(UiHintAction.LeftTrigger, ""), new(UiHintAction.RightTrigger, KilnText.T("hudarrange.hint.scale"))],
+                [new(UiHintAction.Alt, KilnText.T("hudarrange.hint.hide")), new(UiHintAction.Search, KilnText.T("hudarrange.hint.reset"))],
+                [new(UiHintAction.Confirm, KilnText.T("hudarrange.hint.apply")), new(UiHintAction.Back, KilnText.T("hudarrange.hint.cancel"))],
+            ]
             :
-            (
-                [
-                    new(UiHintAction.Move, KilnText.T("hudarrange.hint.nudge"), "←↑→↓"),
-                    new(UiHintAction.View, KilnText.T("hudarrange.hint.pick"), "Tab"),
-                    new(UiHintAction.Scroll, KilnText.T("hudarrange.hint.scale"), "+ -"),
-                ],
-                [
-                    new(UiHintAction.Alt, KilnText.T("hudarrange.hint.hide"), "H"),
-                    new(UiHintAction.Search, KilnText.T("hudarrange.hint.reset"), "R"),
-                    new(UiHintAction.Confirm, KilnText.T("hudarrange.hint.apply"), "Enter"),
-                    new(UiHintAction.Back, KilnText.T("hudarrange.hint.cancel"), "Esc"),
-                ]
-            );
+            [
+                [new(UiHintAction.Move, KilnText.T("hudarrange.hint.nudge"), "←+↑+→+↓"), new(UiHintAction.View, KilnText.T("hudarrange.hint.pick"), "Tab")],
+                [new(UiHintAction.Scroll, KilnText.T("hudarrange.hint.scale"), "+ -"), new(UiHintAction.Alt, KilnText.T("hudarrange.hint.hide"), "H")],
+                [new(UiHintAction.Search, KilnText.T("hudarrange.hint.reset"), "R"), new(UiHintAction.Alt, KilnText.T("hudarrange.hint.nosnap"), "Alt")],
+                [new(UiHintAction.Confirm, KilnText.T("hudarrange.hint.apply"), "Enter"), new(UiHintAction.Back, KilnText.T("hudarrange.hint.cancel"), "Esc")],
+            ];
     }
 }

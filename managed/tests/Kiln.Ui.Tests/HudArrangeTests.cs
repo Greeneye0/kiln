@@ -234,6 +234,18 @@ public sealed class ControllerTests
     }
 
     [Fact]
+    public void SeveralNotchesOfOneWheelEventScaleBySeveralStepsInOneEdit()
+    {
+        var (c, l) = Start(Panel("a", 0, 0, 100, 100));
+        c.Select("lantern-keeper/a");
+        Assert.True(c.ScaleSteps(3));  // three notches in one frame: x1.15, not x1.05 three times
+        Assert.Equal(["resize a 1.15"], l.Calls);
+        Frame(c, l);
+        Assert.True(c.ScaleSteps(-2));
+        Assert.Equal("resize a 1.05", l.Calls[^1]);
+    }
+
+    [Fact]
     public void TheSteppersNumbersAreKeptInsideTheLimitsAndTheScreen()
     {
         var (c, l) = Start(Panel("a", 100, 100, 200, 100));
