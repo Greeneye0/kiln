@@ -263,6 +263,8 @@ struct Env {
     // kiln.map v5 canvases (ui_map_canvas.cpp, dev.33 lane atlas): the game's fn(a, b, c) (UiScopeOpen, ClipPush,
     // ClipPop, MapCanvasDraw, UiFrameEnd; unused arguments 0) under a structured-exception guard; false = it faulted.
     bool (*call_map_canvas)(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) = nullptr;
+    // Client worlds since boot and whether one exists now. A host's server world can outlive its client.
+    bool (*map_world)(uint64_t* session, bool* live) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();

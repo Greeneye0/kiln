@@ -934,6 +934,15 @@ void wire() {
     e.call_map_layer = &call_map_layer;
     e.call_map_layer_release = &call_map_layer_release;
     e.call_map_canvas = &call_map_canvas;  // kiln.map v5: map canvases
+    e.map_world = [](uint64_t* session, bool* live) {
+        KilnSessionInfo s{};
+        s.size = sizeof s;
+        if (tick::session(&s) != KILN_OK) return false;
+        *session = s.sessions[KILN_WORLD_CLIENT];
+        *live = *session && s.worlds[KILN_WORLD_CLIENT] &&
+                (s.state == KILN_SESSION_HOST || s.state == KILN_SESSION_REMOTE);
+        return true;
+    };
     e.native_image = &native_image;
     e.map_trace = &map_trace_switch;
     e.features = [] { return sigdb::features(); };

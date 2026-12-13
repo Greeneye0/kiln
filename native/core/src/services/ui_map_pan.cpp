@@ -35,7 +35,7 @@ struct PanLimit {
     KilnHandle handle = 0;
     KilnOwner owner = 0;
     KilnMapWorldBounds bounds{};
-    uint64_t world = 0;  // the client world it belongs to (0: set with no world; the next world it sees adopts it)
+    uint64_t world = 0;  // the exact client session, including the next one for a menu-time registration
 };
 struct PanState {
     std::vector<PanLimit> limits;
@@ -68,20 +68,17 @@ void pan_recompute_locked(PanState& s) {
     }
 }
 
-// The client world now: kiln.client's session while a local player is in it, else 0 (the main menu, a load).
-uint64_t pan_world_now() {
-    ClientNow now;
-    return env().client && env().client(&now) && now.local_player ? now.session : 0;
-}
-
-// A limit lasts for the client world it was set in (pan_mu held): in another world it is gone. No world now: nothing ends.
-void pan_world_locked(PanState& s, uint64_t world) {
-    if (!world) return;
-    const size_t before = s.limits.size();
-    for (PanLimit& l : s.limits)
-        if (!l.world) l.world = world;
-    std::erase_if(s.limits, [world](const PanLimit& l) { return l.world != world; });
-    if (s.limits.size() != before) pan_recompute_locked(s);
+// Sample under pan_mu, so a delayed caller cannot prune a newer session's limits. tick::begin_world increments
+// the client counter exactly once per entry. Bind the next session now, even if the map never opens in it.
+uint64_t pan_world_locked(PanState& s, bool* live) {
+    uint64_t session = 0;
+    if (!env().map_world || !env().map_world(&session, live)) return 0;
+    const uint64_t target = *live ? session : session + 1;
+    if (s.have && s.limits.front().world != target) {
+        s.limits.clear();
+        s.have = false;
+    }
+    return target;
 }
 
 void pan_set_off(const std::string& why) {
@@ -98,11 +95,11 @@ void on_pan_merge_impl(uintptr_t rsp, uintptr_t view) {
     uintptr_t ret = 0;
     if (!game_read(rsp + static_cast<uintptr_t>(g_ps.ret_slot), &ret) || ret != g_ps.menu_return) return;
     KilnMapWorldBounds b{};
-    const uint64_t world = pan_world_now();
     {
         std::lock_guard lk(pan_mu());
-        pan_world_locked(pan_state(), world);
+        bool live = false;
         if (!pan_state().have) return;
+        if (!pan_world_locked(pan_state(), &live) || !live || !pan_state().have) return;
         b = pan_state().bounds;
     }
     mappan::ViewNow v;
@@ -221,12 +218,13 @@ KilnResult KILN_CALL map_pan_limit(KilnOwner owner, const KilnMapWorldBounds* bo
         if (!pan_usable()) return KILN_ERR_UNAVAILABLE;
         if (!map_native_ensure() || g_pan_plan.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
-        const uint64_t world = pan_world_now();
         std::lock_guard lk(pan_mu());
         // Retirement may have swept this owner's entries before we acquired the lock.
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         PanState& s = pan_state();
-        pan_world_locked(s, world);  // a past world's limits end first: they never refuse this world's
+        bool live = false;
+        const uint64_t world = pan_world_locked(s, &live);
+        if (!world) return KILN_ERR_UNAVAILABLE;
         KilnMapWorldBounds meet = *bounds;
         if (s.have && !mapcanvas::intersect(s.bounds, *bounds, &meet)) return KILN_ERR_BUFFER_TOO_SMALL;
         s.limits.push_back({s.next++, owner, *bounds, world});
@@ -241,10 +239,10 @@ KilnResult KILN_CALL map_pan_limit(KilnOwner owner, const KilnMapWorldBounds* bo
 
 KilnResult KILN_CALL map_pan_limit_remove(KilnHandle limit) {
     try {
-        const uint64_t world = pan_world_now();
         std::lock_guard lk(pan_mu());
         PanState& s = pan_state();
-        pan_world_locked(s, world);
+        bool live = false;
+        pan_world_locked(s, &live);  // even if the session is unreadable, explicit release still works
         const size_t before = s.limits.size();
         std::erase_if(s.limits, [limit](const PanLimit& l) { return l.handle == limit; });
         if (!limit || s.limits.size() == before) return KILN_ERR_NOT_FOUND;
@@ -267,12 +265,12 @@ KilnResult KILN_CALL map_pan_info(KilnMapPanInfo* out) {
             why = map_refused() ? "kiln.map's map view is off on this build (kiln.log says why)"
                                 : "the map view or its UI tick is unavailable";
         }
-        const uint64_t world = pan_world_now();
         {
             std::lock_guard lk(pan_mu());
             PanState& s = pan_state();
-            pan_world_locked(s, world);
             if (why.empty() && g_pan_plan.load(std::memory_order_acquire) < 0) why = s.why;
+            bool live = false;
+            if (why.empty() && !pan_world_locked(s, &live)) why = "the client world session is unavailable";
             r.limits = static_cast<uint32_t>(s.limits.size());
             if (s.have) r.bounds = s.bounds;
             r.frames = s.frames;

@@ -126,7 +126,8 @@ that axis. Zoom is not limited.
 - `BUFFER_TOO_SMALL`: the new bounds miss the intersection of the limits already set; nothing changes (each limit stays
   as it was).
 - A limit lasts for the **client world** it was set in; one set with no world loaded (the main menu) belongs to the next
-  world entered. In another world it is gone: it never refuses that world's limits, and `pan_limit_remove` answers
+  world entered, even when the map stays closed throughout that world. On exit it expires, so it cannot refuse a new
+  limit in the menu. After expiry, `pan_limit_remove` answers
   `NOT_FOUND` for it.
 - `pan_limit_remove(handle)` ends one limit; an owner's retirement ends all of its limits.
 - `pan_info(out)` (`KilnMapPanInfo`, 224 bytes): `state` OFF (with `reason`), IDLE (no limit) or ACTIVE; `limits` alive,

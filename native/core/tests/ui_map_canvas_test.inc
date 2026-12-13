@@ -120,7 +120,13 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
     return !faults;
 }
 
+bool live_world = true;
 void install() {
+    env().map_world = [](uint64_t* session, bool* live) {
+        *session = fake::client.session;
+        *live = live_world && *session != 0;
+        return fake::have_client;
+    };
     env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) { return fake_call(fn, a, b, c); };
 }
 
@@ -151,6 +157,7 @@ void measured() {
 }
 
 void reset() {
+    live_world = true;
     lay::reset();  // the control's and the layers' measured clients, map_reset_for_tests
     measured();
     ctl::unqualified.clear();
@@ -662,9 +669,11 @@ void pan() {
     fake::client.local_player = 7;
     fake::client.session = 5;
     CHECK(t->pan_limit(9, &keep, &a) == KILN_OK && pan_info().limits == 1, "a limit set in world 5");
+    live_world = false;
     fake::client.local_player = 0;  // world 5 left: the main menu (kiln.client's session stays 5)
-    CHECK(t->pan_limit(10, &east, &b) == KILN_OK && pan_info().limits == 2 && pan_info().bounds.min_x == 6000,
-          "no world loaded: nothing ends; a limit set now meets the others as usual");
+    CHECK(t->pan_limit(10, &east, &b) == KILN_OK && pan_info().limits == 1 && pan_info().bounds.min_x == 6000,
+          "leaving world 5 drops its limit before the next menu registration");
+    live_world = true;
     fake::client.local_player = 7;
     fake::client.session = 6;
     const KilnMapWorldBounds far{9500, 0, 10240, 10240};  // meets the one set with no world, not world 5's
@@ -790,6 +799,47 @@ void pan_rollback() {
               pan_info().state == KILN_MAP_PAN_OFF, "a failed drag-base write rolls back the centre and disables the limit");
 }
 
+void pan_world_lifetime() {
+    reset();
+    FakeGame g;
+    const auto* t = map_table();
+    KilnHandle a = 0, b = 0;
+    const KilnMapWorldBounds west{0, 0, 2000, 10240}, east{6000, 0, 10240, 10240};
+    fake::client = ClientNow{0, 0, 0};
+    CHECK(t->pan_limit(9, &west, &a) == KILN_OK, "registered in the startup menu");
+    fake::tick();
+    fake::client = ClientNow{7, 1, 100};
+    frame(g);  // host A never opens the map or asks about the limits
+    fake::client.local_player = 0;
+    live_world = false;
+    CHECK(t->pan_limit(9, &east, &b) == KILN_OK && pan_info().limits == 1,
+          "after leaving host A without using the map, its limit cannot refuse a new menu limit");
+    live_world = true;
+    fake::client = ClientNow{7, 2, 200};
+    pan_view(g, 500, 500);
+    merge(g, kMenuRet);
+    CHECK(near(at(g, 0x20), 7000) && t->pan_limit_remove(a) == KILN_ERR_NOT_FOUND,
+          "joined client adopted only its own limit");
+    live_world = false;
+    fake::client = ClientNow{0, 2, 200};
+    pan_view(g, 500, 500);
+    merge(g, kMenuRet);
+    CHECK(at(g, 0x20) == 500 && !pan_info().limits, "a menu update never writes to a departed world");
+    CHECK(t->pan_limit(9, &west, &a) == KILN_OK, "registered before host B");
+    live_world = true;
+    fake::client = ClientNow{7, 4, 400};  // no map API calls during host B at all
+    CHECK(!pan_info().limits && t->pan_limit_remove(a) == KILN_ERR_NOT_FOUND,
+          "host A re-entry cannot adopt host B's unused limit");
+    fake::client.local_player = 0;
+    CHECK(t->pan_limit(9, &west, &a) == KILN_OK, "the client world can precede its local player");
+    fake::client.session++;
+    CHECK(!pan_info().limits, "a limit set before the player appeared still belongs to that world");
+    fake::have_client = false;
+    CHECK(t->pan_limit(9, &east, &b) == KILN_ERR_UNAVAILABLE && pan_info().state == KILN_MAP_PAN_OFF,
+          "an unknown world is not the startup menu");
+    fake::have_client = true;
+}
+
 void run() {
     install();
     arithmetic();
@@ -799,6 +849,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    pan_world_lifetime();
     pan_rollback();
     shared_install_gate();
     owner_race();
