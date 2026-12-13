@@ -11,7 +11,10 @@ Without arguments it checks KILN_CLIENT_EXE and the known clients under /mnt/Don
   2. on 27054636, 27063612, 27093864 and 27234833 the composed client sigdb resolves skills.page_overflow with all
      symbols and instruction-captured constants (zero fixed offsets); on 26430625 the feature stays off;
   3. every captured offset matches skills-canvas.json and skills.json where they overlap;
-  4. skills/TreePageHoverRadius points to 90.0f and the captured inline caps are 256 / 512 / 32 / 8 (sentinel 0xffff).
+  4. skills/TreePageHoverRadius points to 90.0f and the captured inline caps are 256 / 512 / 32 / 8 (sentinel 0xffff);
+  5. 27054636, 27063612, 27093864 and 27234833 are the feature's qualification, each row's constants this exe's;
+  6. with 27093864 (where the hooks were measured) and another qualified build both given: the hooked page functions
+     and every function they call are the same instructions on both, relocations aside (canvas_sigdb_test.same_code).
 """
 import copy
 import hashlib
@@ -26,6 +29,8 @@ sys.path.insert(0, str(ROOT / 'tools/sigport'))
 from peimg import Image  # noqa: E402
 from sides import compose  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from canvas_sigdb_test import fn_bounds, same_code  # noqa: E402
 
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {
@@ -35,6 +40,9 @@ KNOWN = {
     '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': 27093864,
     '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
 }
+QUALIFIED = (27054636, 27063612, 27093864, 27234833)
+MEASURED = 27093864  # the build the hooks' behaviour was read on (docs/kiln/services/skills.md, kiln#274)
+SEEN = {}
 checks = 0
 
 
@@ -69,7 +77,10 @@ def one(exe, parts, doc):
     found, consts, feats = Resolver(image, copy.deepcopy(doc)).run()
     if build == 26430625:
         check(not feats.get('skills.page_overflow'), f'{build}: skills.page_overflow stays off on older layout')
+        check(not any(b['exe_sha256'] == sha for b in feat['qualification']['builds']),
+              f'{build}: skills.page_overflow is not qualified')
         return
+    SEEN[build] = (image, found)
     check(bool(feats.get('skills.page_overflow')), f'{build}: skills.page_overflow resolves')
     for name, d in own['constants'].items():
         check('value' not in d, f'{build}: {name} is captured from instructions (no fixed value)')
@@ -114,6 +125,35 @@ def one(exe, parts, doc):
     hr = found['skills/TreePageHoverRadius']['rva']
     radius = struct.unpack_from('<f', image.img, hr)[0]
     check(radius == 90.0, f'{build}: HoverRadius @ {hr:#x} == 90.0 ({radius})')
+    q = feat['qualification']
+    check(q.get('side') == 'client' and q.get('level') == 'static', f'{build}: the qualification is client, static')
+    row = next((b for b in q['builds'] if b['exe_sha256'] == sha), None)
+    if build in QUALIFIED:
+        check(row is not None and row['steam_build'] == build, f'{build}: skills.page_overflow is qualified for this build')
+        check(set(row['constants']) == set(feat['constants']) and all(c[n] == v for n, v in row['constants'].items()),
+              f'{build}: the qualification\'s {len(row["constants"])} measured constants are this exe\'s')
+    else:
+        check(row is None, f'{build}: skills.page_overflow is not qualified (an unknown build)')
+
+
+def same_page_code(feat, other):
+    """6.: the hooked functions and their callees are the same code on MEASURED and another qualified build."""
+    (a, fa), (b, fb) = SEEN[MEASURED], SEEN[other]
+    bounds = (fn_bounds(a), fn_bounds(b))
+    roots = [n for n in feat['symbols'] if not n.startswith('@') and n not in ('ui/UiApp', 'skills/TreePageHoverRadius')]
+    pairs = []
+    for name in roots:
+        why, calls = same_code(a, fa[name]['rva'], b, fb[name]['rva'], bounds)
+        check(why is None, f'{name} is the same code on {MEASURED} and {other} ({why or "relocations aside"})')
+        pairs += [(name, x, y) for x, y in calls]
+    seen = set()
+    for name, x, y in pairs:
+        if x in seen:
+            continue
+        seen.add(x)
+        why, _ = same_code(a, x, b, y, bounds)
+        check(why is None, f'{name}\'s callee {x:#x} / {y:#x} is the same code on {MEASURED} and {other} ({why or "ok"})')
+    check(len(seen) > 0, f'the {len(seen)} functions they call are the same code on {MEASURED} and {other}')
 
 
 def main(argv):
@@ -137,6 +177,10 @@ def main(argv):
             doc[k].update(copy.deepcopy(d.get(k, {})))
     for exe in exes:
         one(exe, parts, doc)
+    feat = parts['skills-page.json']['features']['skills.page_overflow']
+    for other in QUALIFIED:
+        if other != MEASURED and MEASURED in SEEN and other in SEEN:
+            same_page_code(feat, other)
     print(f'PASS page_overflow_sigdb_test ({checks} checks)')
     return 0
 
