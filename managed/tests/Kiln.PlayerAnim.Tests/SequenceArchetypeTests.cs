@@ -16,7 +16,9 @@ public sealed unsafe class SequenceArchetypeTests
     private static uint _locoIdle, _locoMoving;
     private static int _captureFailOnce;
     private static bool _rangedBusy;
+    private static bool _deferSwapToPending;
     private static Native.Ticket _activeTicket;
+    private static Native.Ticket _pendingTicket;
     private static Native.Ticket _lastExpected;
 
     [Theory]
@@ -353,6 +355,170 @@ public sealed unsafe class SequenceArchetypeTests
         }
     }
 
+    [Fact]
+    public void Multi_gait_pose_chain_switches_directly_without_stop_frames()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest("pose-chain"));
+        kiln.Boot();
+        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previousTable = statesTable.GetValue(null);
+        Native.Table table = default;
+        var tables = InstallNativeTable(kiln, &table);
+        try
+        {
+            ResetState();
+            var player = new EntityId(1);
+            var saddle = kiln.As(mod, () => PlayerAnimStates.RequestPose(player, "saddle"));
+            Assert.True(saddle.Ok, saddle.Reason);
+            kiln.Step();
+            kiln.Step();
+            Assert.Equal(AnimationPlaybackStatus.Playing, saddle.Lease!.Status);
+
+            var current = saddle.Lease!;
+            foreach (var nextName in new[] { "saddle_trot", "saddle_gallop", "saddle" })
+            {
+                var prev = current;
+                var next = kiln.As(mod, () =>
+                {
+                    Assert.True(ActorAnimations.Release(prev));
+                    return PlayerAnimStates.RequestPose(player, nextName);
+                });
+                Assert.True(next.Ok, next.Reason);
+                kiln.Step();
+                kiln.Step();
+                Assert.Equal(AnimationPlaybackStatus.Playing, next.Lease!.Status);
+                Assert.Equal(PlayerAnimStates.IdOf(PlayerAnimStates.GuidOf("pose-chain", "player-pose/" + nextName)), _activeAsset);
+                current = next.Lease!;
+            }
+            Assert.Equal(0u, _stopCalls);
+            Assert.Equal(3u, _swapCalls);
+
+            // Dismount tears down cleanly.
+            kiln.As(mod, () => Assert.True(ActorAnimations.Release(current)));
+            kiln.Step();
+            Assert.Equal(1u, _stopCalls);
+            Assert.Equal(0u, _activeAsset);
+        }
+        finally
+        {
+            tables.Remove(Native.Service);
+            statesTable.SetValue(null, previousTable);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Pending_direct_swap_cancelled_before_activation_never_orphans_previous_pose(bool swapToThirdGait)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest("pose-pending-cancel"));
+        kiln.Boot();
+        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previousTable = statesTable.GetValue(null);
+        Native.Table table = default;
+        var tables = InstallNativeTable(kiln, &table);
+        try
+        {
+            ResetState();
+            var player = new EntityId(1);
+            var saddle = kiln.As(mod, () => PlayerAnimStates.RequestPose(player, "saddle"));
+            Assert.True(saddle.Ok, saddle.Reason);
+            kiln.Step();
+            kiln.Step();
+            Assert.Equal(AnimationPlaybackStatus.Playing, saddle.Lease!.Status);
+            var saddleTicket = _activeTicket;
+
+            // Queue saddle -> saddle_trot, keeping saddle_trot pending while saddle stays active on Actor.
+            _deferSwapToPending = true;
+            var trot = kiln.As(mod, () =>
+            {
+                Assert.True(ActorAnimations.Release(saddle.Lease!));
+                return PlayerAnimStates.RequestPose(player, "saddle_trot");
+            });
+            Assert.True(trot.Ok, trot.Reason);
+            kiln.Step();
+            Assert.Equal(saddleTicket, _activeTicket);
+            Assert.NotEqual(0u, _pendingTicket.Id);
+
+            if (swapToThirdGait)
+            {
+                // Gait changes again to saddle_gallop before trot takes effect: clears pending trot and swaps saddle -> gallop.
+                _deferSwapToPending = false;
+                var gallop = kiln.As(mod, () =>
+                {
+                    Assert.True(ActorAnimations.Release(trot.Lease!));
+                    return PlayerAnimStates.RequestPose(player, "saddle_gallop");
+                });
+                Assert.True(gallop.Ok, gallop.Reason);
+                kiln.Step();
+                Assert.Equal(0u, _stopCalls);
+                Assert.Equal(PlayerAnimStates.IdOf(PlayerAnimStates.GuidOf("pose-pending-cancel", "player-pose/saddle_gallop")), _activeAsset);
+                kiln.Step();
+                Assert.Equal(AnimationPlaybackStatus.Playing, gallop.Lease!.Status);
+            }
+            else
+            {
+                // Dismount before trot takes effect: clears pending trot AND stops active saddle on the same tick.
+                kiln.As(mod, () => Assert.True(ActorAnimations.Release(trot.Lease!)));
+                kiln.Step();
+                Assert.Equal(0u, _pendingTicket.Id);
+                Assert.Equal(1u, _stopCalls);
+                Assert.Equal(0u, _activeAsset);
+            }
+        }
+        finally
+        {
+            tables.Remove(Native.Service);
+            statesTable.SetValue(null, previousTable);
+        }
+    }
+
+    [Fact]
+    public void Dropped_pending_swap_stops_previous_pose_instead_of_orphaning_it()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest("pose-dropped-swap"));
+        kiln.Boot();
+        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previousTable = statesTable.GetValue(null);
+        Native.Table table = default;
+        var tables = InstallNativeTable(kiln, &table);
+        try
+        {
+            ResetState();
+            var player = new EntityId(1);
+            var saddle = kiln.As(mod, () => PlayerAnimStates.RequestPose(player, "saddle"));
+            Assert.True(saddle.Ok, saddle.Reason);
+            kiln.Step();
+            kiln.Step();
+            Assert.Equal(AnimationPlaybackStatus.Playing, saddle.Lease!.Status);
+
+            _deferSwapToPending = true;
+            var trot = kiln.As(mod, () =>
+            {
+                Assert.True(ActorAnimations.Release(saddle.Lease!));
+                return PlayerAnimStates.RequestPose(player, "saddle_trot");
+            });
+            Assert.True(trot.Ok, trot.Reason);
+            kiln.Step();
+            Assert.NotEqual(0u, _pendingTicket.Id);
+
+            // Engine drops pending trot without replacing active saddle.
+            _pendingTicket = default;
+            kiln.Step();
+            Assert.Equal(AnimationPlaybackStatus.Unavailable, trot.Lease!.Status);
+            Assert.Equal(1u, _stopCalls);
+            Assert.Equal(0u, _activeAsset);
+        }
+        finally
+        {
+            tables.Remove(Native.Service);
+            statesTable.SetValue(null, previousTable);
+        }
+    }
+
     private static void ResetState()
     {
         _layout = 1;
@@ -366,7 +532,9 @@ public sealed unsafe class SequenceArchetypeTests
         _locoMoving = 0;
         _captureFailOnce = 0;
         _rangedBusy = false;
+        _deferSwapToPending = false;
         _activeTicket = default;
+        _pendingTicket = default;
         _lastExpected = default;
     }
 
@@ -441,7 +609,7 @@ public sealed unsafe class SequenceArchetypeTests
         *frame = new Native.Frame
         {
             Active = _activeAsset != 0 ? _activeTicket : default,
-            Pending = default,
+            Pending = _pendingTicket,
             Dead = 0,
             Playing = (_activeAsset != 0 || _rangedBusy) ? 1u : 0u,
         };
@@ -454,13 +622,23 @@ public sealed unsafe class SequenceArchetypeTests
         if (target->Layout != _layout || target->Generation != _generation) return 101;
         if (asset == 0)
         {
-            if (_activeAsset == 0 || *expected != _activeTicket) return 105;
+            if (expected->Id != 0 && _pendingTicket == *expected)
+            {
+                _pendingTicket = default;
+                if (_activeAsset == 0 || _activeTicket != *expected)
+                {
+                    *queued = default;
+                    return 0;
+                }
+            }
+            if (_pendingTicket.Id != 0 || _activeAsset == 0 || *expected != _activeTicket) return 105;
             _activeAsset = 0;
             _activeTicket = default;
             _stopCalls++;
             *queued = default;
             return 0;
         }
+        if (_pendingTicket.Id != 0) return 105;
         if (expected->Id != 0)
         {
             if (_rangedBusy || _activeAsset == 0 || *expected != _activeTicket) return 105;
@@ -471,10 +649,18 @@ public sealed unsafe class SequenceArchetypeTests
         {
             return 105;
         }
-        _activeAsset = asset;
-        _activeTicket = new(asset, ++_nextCall, 100);
+        var ticket = new Native.Ticket(asset, ++_nextCall, 100);
         _startCalls++;
-        *queued = _activeTicket;
+        if (_deferSwapToPending && expected->Id != 0)
+        {
+            _pendingTicket = ticket;
+        }
+        else
+        {
+            _activeAsset = asset;
+            _activeTicket = ticket;
+        }
+        *queued = ticket;
         return 0;
     }
 }

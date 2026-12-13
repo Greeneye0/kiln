@@ -182,6 +182,61 @@ public sealed class SpeedGaitTests
         }
         Assert.Equal(22U, rightState); // turn_right
     }
+
+    [Fact]
+    public void Smooth_gait_and_turn_transitions_resist_chatter_handle_partial_turn_graphs_and_reset_cleanly()
+    {
+        var statesWithTurns = new Dictionary<string, uint>(States)
+        {
+            ["turn_left"] = 21,
+            ["turn_right"] = 22,
+        };
+        var profile = SpeedGaits.Resolve(Context(), Bands, statesWithTurns)!;
+        var selection = new SpeedGaitSelection(profile);
+
+        // Oscillating inside the Walk hysteresis band [0.75, 1.0) after entering Walk must not chatter back to Idle.
+        Assert.Equal(12U, selection.ObserveMotion(1.05, 0));
+        foreach (var speed in new[] { 0.99, 0.80, 0.76, 0.95, 0.75 })
+            Assert.Equal(12U, selection.ObserveMotion(speed, 45.0));
+
+        // Non-finite yaw falls back to Idle when stationary and clears turn memory.
+        Assert.Equal(22U, selection.ObserveMotion(0, 25.0));
+        Assert.Equal(11U, selection.ObserveMotion(0, double.NaN));
+        Assert.Equal(11U, selection.ObserveMotion(0, 12.0)); // turn memory cleared, below enter threshold
+
+        // Reset clears both linear gait band and turn direction.
+        Assert.Equal(15U, selection.ObserveMotion(7.0, 0));
+        selection.Reset();
+        Assert.Equal(11U, selection.ObserveMotion(0.8, 0));
+
+        // Partial turn graphs (only turn_left or only turn_right) fall back cleanly to Idle in the missing direction.
+        var leftOnly = new SpeedGaitSelection(SpeedGaits.Resolve(Context(), Bands,
+            new Dictionary<string, uint>(States) { ["turn_left"] = 21 })!);
+        Assert.Equal(21U, leftOnly.ObserveMotion(0, -25.0));
+        Assert.Equal(11U, leftOnly.ObserveMotion(0, 25.0));
+
+        var rightOnly = new SpeedGaitSelection(SpeedGaits.Resolve(Context(), Bands,
+            new Dictionary<string, uint>(States) { ["turn_right"] = 22 })!);
+        Assert.Equal(22U, rightOnly.ObserveMotion(0, 25.0));
+        Assert.Equal(11U, rightOnly.ObserveMotion(0, -25.0));
+
+        // WrapSignedDegrees and non-finite GroundSpeedSample inputs.
+        Assert.Equal(180.0, GroundSpeedSample.WrapSignedDegrees(180.0), 10);
+        Assert.Equal(180.0, GroundSpeedSample.WrapSignedDegrees(-180.0), 10);
+        Assert.Equal(180.0, GroundSpeedSample.WrapSignedDegrees(540.0), 10);
+        Assert.Equal(-90.0, GroundSpeedSample.WrapSignedDegrees(270.0), 10);
+        Assert.Equal(0.0, GroundSpeedSample.WrapSignedDegrees(360.0), 10);
+
+        var track = new GroundSpeedSample();
+        var body = new ControlBodyKey(4, 9, new EntityId(27));
+        Assert.Null(track.MeasureMotion(body, 1, 1, 1, new WorldPosition(0, 0, 0), 0));
+        Assert.Null(track.MeasureMotion(body, 1, 2, 1, new WorldPosition(1, 0, 0), double.NaN));
+        // Non-finite sample reset history, so next valid tick establishes a new baseline rather than computing a jump.
+        Assert.Null(track.MeasureMotion(body, 1, 3, 1, new WorldPosition(100, 0, 0), 10));
+        var recovered = track.MeasureMotion(body, 1, 4, 1, new WorldPosition(100.1, 0, 0), 11)!.Value;
+        Assert.Equal(6.0, recovered.Speed, 8);
+        Assert.Equal(60.0, recovered.YawDegreesPerSecond, 8);
+    }
 }
 
 internal static class SpeedGaitTestEnumerable

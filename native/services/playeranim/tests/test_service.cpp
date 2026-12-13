@@ -586,6 +586,32 @@ bool playback_tests() {
         stopped.id == fnv_guid(stop_id);
     say(swap_blocked_by_ranged, "playback: direct swap conflicts while RangedWeapon is non-Holster, while stop still succeeds");
 
+    // Simulate pending direct swap cancelled before engine consumes it while previous pose is still active:
+    // clearing pending must succeed without stopping active, and an immediate stop/swap of previous must succeed.
+    {
+        std::memset(fake.input_buf, 0, sizeof fake.input_buf);
+        std::memset(fake.actor_buf, 0, sizeof fake.actor_buf);
+        fake.ranged_buf[0] = 0;
+        KilnPaSequence s1{}, s2{}, cleared{}, s_stop{};
+        bool pending_cancel_ok = playback::sequence_change(&target, p1, &idle, &s1) == KILN_OK && s1.id == p1;
+        // s1 becomes active on Actor
+        std::memset(fake.input_buf, 0, sizeof fake.input_buf);
+        fake.actor_buf[8] = 1;
+        std::memcpy(fake.actor_buf + 16, &s1.id, 4);
+        std::memcpy(fake.actor_buf + 24, &s1.time, 8);
+        std::memcpy(fake.actor_buf + 32, &s1.call, 1);
+        // Queue direct swap s1 -> s2 (s2 is now pending in input_buf while s1 remains active in actor_buf)
+        pending_cancel_ok = pending_cancel_ok && playback::sequence_change(&target, p2, &s1, &s2) == KILN_OK && s2.id == p2;
+        // Cancel pending s2: clears input_buf, leaves s1 active, then stopping s1 queues stop_id cleanly
+        pending_cancel_ok = pending_cancel_ok &&
+                            playback::sequence_change(&target, 0, &s2, &cleared) == KILN_OK && cleared.id == 0 &&
+                            playback::sequence_frame(&target, &frame) == KILN_OK &&
+                            frame.pending.id == 0 && frame.active.id == p1 && frame.playing == 1 &&
+                            playback::sequence_change(&target, 0, &s1, &s_stop) == KILN_OK &&
+                            s_stop.id == fnv_guid(stop_id);
+        say(pending_cancel_ok, "playback: cancelling pending swap clears input and allows immediate stop of previous active pose");
+    }
+
     // Simulate actor without RangedWeapon component (creatures / non-ranged actors)
     std::memset(fake.input_buf, 0, sizeof fake.input_buf);
     std::memset(fake.actor_buf, 0, sizeof fake.actor_buf);

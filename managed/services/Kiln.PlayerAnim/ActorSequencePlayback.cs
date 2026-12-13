@@ -60,12 +60,60 @@ public static unsafe partial class ActorAnimations
             { Sequence = PlayerAnimStates.IdOf(sequence), Duration = duration, Resume = resume });
     }
 
-    private sealed class ActiveSequence(Request request, PlayerAnimNative.Ticket ticket, uint clock)
+    private sealed class ActiveSequence(Request request, PlayerAnimNative.Ticket ticket, uint clock,
+        Request? previousRequest = null, PlayerAnimNative.Ticket previousTicket = default)
     {
         public readonly Request Request = request;
         public readonly PlayerAnimNative.Ticket Ticket = ticket;
+        public Request? PreviousRequest = previousRequest;
+        public PlayerAnimNative.Ticket PreviousTicket = previousTicket;
         public readonly uint Clock = clock;
         public bool Seen;
+    }
+
+    private static void SettlePrevious(PlayerAnimNative.Table* table, ActorLayers layers, ref PlayerAnimNative.Target target,
+        Request previousRequest, PlayerAnimNative.Ticket previousTicket, uint clock)
+    {
+        var winner = Winner(layers, sequence: true);
+        if (winner == previousRequest)
+        {
+            previousRequest.Lease.Status = AnimationPlaybackStatus.Playing;
+            layers.Sequence = new(previousRequest, previousTicket, clock) { Seen = true };
+            return;
+        }
+        var currentTarget = target;
+        if (winner is not null)
+        {
+            PlayerAnimNative.Ticket replaced;
+            var rc = table->SequenceChange(&currentTarget, winner.Sequence, &previousTicket, &replaced);
+            if (rc == StaleTarget && TryRefreshTarget(table, layers, ref currentTarget, ref rc))
+                rc = table->SequenceChange(&currentTarget, winner.Sequence, &previousTicket, &replaced);
+            target = currentTarget;
+            if (rc == 0)
+            {
+                Yield(previousRequest, AnimationPlaybackStatus.Interrupted);
+                layers.Sequence = new(winner, replaced, clock, previousRequest, previousTicket);
+                return;
+            }
+            if (rc != 105 && !Retry(rc)) End(winner, AnimationPlaybackStatus.Unavailable);
+            layers.Sequence = new(previousRequest, previousTicket, clock) { Seen = true };
+            return;
+        }
+
+        PlayerAnimNative.Ticket ignored;
+        var stopRc = table->SequenceChange(&currentTarget, 0, &previousTicket, &ignored);
+        if (stopRc == StaleTarget && TryRefreshTarget(table, layers, ref currentTarget, ref stopRc))
+            stopRc = table->SequenceChange(&currentTarget, 0, &previousTicket, &ignored);
+        target = currentTarget;
+        if (stopRc == 0)
+        {
+            Yield(previousRequest, AnimationPlaybackStatus.Interrupted);
+            layers.Sequence = null;
+        }
+        else
+        {
+            layers.Sequence = new(previousRequest, previousTicket, clock) { Seen = true };
+        }
     }
 
     private static void TickSequence(PlayerAnimNative.Table* table, ActorLayers layers, uint clock)
@@ -90,6 +138,11 @@ public static unsafe partial class ActorAnimations
         {
             var ownsActive = frame.Playing != 0 && frame.Active == active.Ticket;
             var ownsPending = frame.Pending == active.Ticket;
+            if (ownsActive)
+            {
+                active.PreviousRequest = null;
+                active.PreviousTicket = default;
+            }
             if (ownsActive || ownsPending)
             {
                 active.Seen |= ownsActive;
@@ -110,7 +163,7 @@ public static unsafe partial class ActorAnimations
                     if (rc == 0)
                     {
                         Yield(active.Request, AnimationPlaybackStatus.Interrupted);
-                        layers.Sequence = new(winner, replaced, clock);
+                        layers.Sequence = new(winner, replaced, clock, active.Request, owned);
                         return;
                     }
                     if (rc != 105 && !Retry(rc)) End(winner, AnimationPlaybackStatus.Unavailable);
@@ -123,8 +176,30 @@ public static unsafe partial class ActorAnimations
                     rc = table->SequenceChange(&target, 0, &owned, &ignored);
                 if (rc != 0) return; // a native trigger has priority, check again after its step
                 Yield(active.Request, AnimationPlaybackStatus.Interrupted);
+                if (!ownsActive && active.PreviousRequest is { } prevReq && active.PreviousTicket.Id != 0 &&
+                    frame.Playing != 0 && frame.Active == active.PreviousTicket)
+                {
+                    SettlePrevious(table, layers, ref target, prevReq, active.PreviousTicket, clock);
+                    return;
+                }
                 layers.Sequence = null;
                 return; // let the engine take the stop before starting the new winner
+            }
+
+            if (!active.Seen && active.PreviousRequest is { } droppedPrevReq && active.PreviousTicket.Id != 0 &&
+                frame.Playing != 0 && frame.Active == active.PreviousTicket)
+            {
+                if (frame.Pending.Id != 0)
+                {
+                    Yield(active.Request, AnimationPlaybackStatus.Interrupted);
+                    layers.Sequence = new(droppedPrevReq, active.PreviousTicket, clock) { Seen = true };
+                }
+                else
+                {
+                    End(active.Request, AnimationPlaybackStatus.Unavailable);
+                    SettlePrevious(table, layers, ref target, droppedPrevReq, active.PreviousTicket, clock);
+                }
+                return;
             }
 
             layers.Sequence = null;

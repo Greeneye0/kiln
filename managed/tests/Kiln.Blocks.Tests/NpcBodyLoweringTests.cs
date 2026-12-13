@@ -142,6 +142,72 @@ public sealed class NpcBodyLoweringTests
         Assert.Contains("is not cooked", e.Problem, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Authored_creature_template_lowers_capsule_bottom_offset_and_exact_integer_ai_values()
+    {
+        using var fixture = new CookedBody();
+        var prevTick = NpcServerSide.OnTickThread;
+        var prevRunning = NpcServerSide.ServerRunning;
+        NpcServerSide.OnTickThread = () => false;
+        NpcServerSide.ServerRunning = () => false;
+        try
+        {
+            var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString()) with
+            {
+                Colliders =
+                [
+                    new ColliderBlock { Shape = "capsule", Radius = 0.6, Height = 2.2 },
+                    new ColliderBlock { Shape = "sphere", Radius = 0.75, Height = 1.5 },
+                ],
+            };
+            var ai = AIs.Vukah with
+            {
+                Moves = false,
+                Sight = 30,
+                NightSight = 0.4,
+                Hears = false,
+                Threat = 2,
+                Tune = new Dictionary<string, string>
+                {
+                    ["enabledFeatures"] = "12345678901234567",
+                    ["customLabel"] = "steed",
+                },
+            };
+            var low = fixture.LowerCreature(body, ai);
+            var fields = low.Json["templates"]![0]!["fields"]!.AsObject();
+
+            const string c0 = "ColliderResourceComponent.colliders[*].dataArray[CapsuleColliderData#0]";
+            Assert.Equal(0.6, fields[$"{c0}.shape.radius"]!.GetValue<double>(), 10);
+            Assert.Equal(1.0, fields[$"{c0}.shape.length"]!.GetValue<double>(), 10);
+            Assert.Equal(0.6, fields[$"{c0}.offset.y"]!.GetValue<double>(), 10);
+            Assert.Equal(0.0, fields[$"{c0}.offset.z"]!.GetValue<double>(), 10);
+
+            const string c1 = "ColliderResourceComponent.colliders[*].dataArray[CapsuleColliderData#1]";
+            Assert.Equal(0.75, fields[$"{c1}.shape.radius"]!.GetValue<double>(), 10);
+            Assert.Equal(0.0, fields[$"{c1}.shape.length"]!.GetValue<double>(), 10);
+            Assert.Equal(0.75, fields[$"{c1}.offset.y"]!.GetValue<double>(), 10);
+            Assert.Equal(0.0, fields[$"{c1}.offset.z"]!.GetValue<double>(), 10);
+
+            var maskNode = fields["Enemy01BehaviorState.enabledFeatures"]!.AsValue();
+            Assert.True(maskNode.TryGetValue<long>(out var maskValue));
+            Assert.Equal(12345678901234567L, maskValue);
+            Assert.Equal("12345678901234567", maskNode.ToJsonString());
+
+            var threatNode = fields["Enemy01BehaviorState.threatFactor"]!.AsValue();
+            Assert.True(threatNode.TryGetValue<long>(out var threatValue));
+            Assert.Equal(2L, threatValue);
+
+            Assert.Equal(0.4, fields["Enemy01BehaviorState.combatCommitmentSetup.view.nightRangeFactor"]!.GetValue<double>(), 10);
+            Assert.False(fields["Enemy01BehaviorState.noiseListenerSetup.isEnabled"]!.GetValue<bool>());
+            Assert.Equal("steed", fields["Enemy01BehaviorState.customLabel"]!.GetValue<string>());
+        }
+        finally
+        {
+            NpcServerSide.OnTickThread = prevTick;
+            NpcServerSide.ServerRunning = prevRunning;
+        }
+    }
+
     private sealed class CookedBody : IDisposable
     {
         private readonly Func<bool> client = NpcServerSide.IsClient;
@@ -170,6 +236,19 @@ public sealed class NpcBodyLoweringTests
         internal BlockHandle Define() => Compile().Handle;
 
         internal JsonNode Lower() => Compile().Low.Json["npc"]!;
+
+        internal Lowered LowerCreature(BodyBlock body, AIBlock ai)
+        {
+            var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
+            var (_, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
+            {
+                Name = "Tobin Steed",
+                Body = body,
+                Animation = BlockJson.Parse<AnimationBlock>(Vector["animation"]!.ToJsonString()),
+                AI = ai,
+            });
+            return low;
+        }
 
         private (BlockHandle Handle, Lowered Low) Compile()
         {
