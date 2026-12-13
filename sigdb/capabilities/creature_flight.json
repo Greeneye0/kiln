@@ -32,8 +32,8 @@
         "constants": ["world.storage", "items/storage.next_id"]
       },
       "hooks": [
-        {"symbol": "creature-flight/ActiveVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:565"},
-        {"symbol": "creature-flight/NeutralVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:570"}
+        {"symbol": "creature-flight/ActiveVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:564"},
+        {"symbol": "creature-flight/NeutralVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:569"}
       ],
       "writes": [
         {
@@ -49,7 +49,7 @@
             "keen::ecs::ActorInput.desiredWorldLookDirection",
             "keen::ecs::ActorInput.locomotionSpeed"
           ],
-          "at": "native/services/creature_control/flight.cpp:323-333"
+          "at": "native/services/creature_control/flight.cpp:322-332"
         }
       ],
       "api": [
@@ -60,9 +60,9 @@
       ],
       "evidence": [
         "native/services/creature_control/control.cpp:569-574",
-        "native/services/creature_control/flight.cpp:118-129",
-        "native/services/creature_control/flight.cpp:364-368",
-        "native/services/creature_control/flight.cpp:376-393",
+        "native/services/creature_control/flight.cpp:117-128",
+        "native/services/creature_control/flight.cpp:363-367",
+        "native/services/creature_control/flight.cpp:375-392",
         "native/services/creature_control/tests/flight_runtime_test.cpp:706-718",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
@@ -91,14 +91,14 @@
           "what": "native stop-flight event at low speed over a supported, revalidated destination",
           "layouts": ["keen::ecs::StopFlyingEvent.targetId", "keen::ecs::CurrentTransform.transform",
                       "keen::ecs::MovementColliderConfig.width", "keen::ecs::MovementColliderConfig.height"],
-          "at": "native/services/creature_control/flight.cpp:400-406"
+          "at": "native/services/creature_control/flight.cpp:399-405"
         }
       ],
       "api": ["CreatureControl.LandFlight"],
       "evidence": [
-        "native/services/creature_control/flight.cpp:219-254",
-        "native/services/creature_control/flight.cpp:431-449",
-        "native/services/creature_control/flight.cpp:540-554",
+        "native/services/creature_control/flight.cpp:218-253",
+        "native/services/creature_control/flight.cpp:430-448",
+        "native/services/creature_control/flight.cpp:539-553",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
@@ -117,13 +117,13 @@
         {
           "what": "profile limits used by the leased creature's checked velocity stores",
           "layouts": ["keen::ecs::Flying.maxAcceleration", "keen::ecs::Movement.dataStorage", "keen::ecs::Velocity.velocity"],
-          "at": "native/services/creature_control/flight.cpp:165-177"
+          "at": "native/services/creature_control/flight.cpp:164-176"
         }
       ],
       "api": ["CreatureControl.StartFlight", "CreatureControl.StartMomentumFlight"],
       "evidence": [
         "schema/registry/kiln/movementProfiles.json:1",
-        "native/services/creature_control/flight.cpp:157-177",
+        "native/services/creature_control/flight.cpp:156-176",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",

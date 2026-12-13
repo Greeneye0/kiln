@@ -29,12 +29,12 @@
         {
           "symbol": "labbot/SessionPublish",
           "mode": "steer",
-          "at": "native/services/labbot/labbot.cpp:830"
+          "at": "native/services/labbot/labbot.cpp:821"
         },
         {
           "symbol": "net/ServerReceive",
           "mode": "observe",
-          "at": "native/services/labbot/labbot.cpp:833"
+          "at": "native/services/labbot/labbot.cpp:824"
         }
       ],
       "writes": [
@@ -49,9 +49,9 @@
             "saves/RequestServerSave"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
+            "native/services/labbot/labbot.cpp:913 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
           ],
-          "at": "native/services/labbot/labbot.cpp:130-207"
+          "at": "native/services/labbot/labbot.cpp:131-208"
         },
         {
           "what": "a bot's PlayerInput client parts (camera position/orientation/distance, ready flag) written through kiln.world",
@@ -61,7 +61,7 @@
             "keen::WorldPosition@size",
             "keen::Quaternion@size"
           ],
-          "at": "native/services/labbot/labbot.cpp:690"
+          "at": "native/services/labbot/labbot.cpp:681"
         }
       ],
       "api": [
@@ -69,9 +69,9 @@
         "LabBot"
       ],
       "evidence": [
-        "native/services/labbot/labbot.cpp:756",
-        "native/services/labbot/labbot.cpp:814-843",
-        "native/services/labbot/bot.cpp:328-360"
+        "native/services/labbot/labbot.cpp:747",
+        "native/services/labbot/labbot.cpp:805-834",
+        "native/services/labbot/bot.cpp:332-364"
       ],
       "confidence": "checked",
       "note": "lab servers only; PlayerInput's camera member type is found by name at run time (fromClient.camera.position/orientation/distance)"
@@ -103,14 +103,14 @@
           "labbot/store.peers_capacity_at"
         ],
         "literals": [
-          "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
+          "native/services/labbot/labbot.cpp:913 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
         ]
       },
       "hooks": [
         {
           "symbol": "net/ServerReceive",
           "mode": "observe",
-          "at": "native/services/labbot/labbot.cpp:833"
+          "at": "native/services/labbot/labbot.cpp:824"
         }
       ],
       "writes": [
@@ -133,7 +133,7 @@
             "labbot/recv.login_name_len",
             "labbot/recv.login_character_present"
           ],
-          "at": "native/services/labbot/labbot.cpp:237-285"
+          "at": "native/services/labbot/labbot.cpp:238-286"
         },
         {
           "what": "the character upload and save acks through Save2Receive, the final save request",
@@ -154,9 +154,9 @@
             "labbot/group.stride"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:262 upload buffer capacity at +0x10 of {data, size, capacity}"
+            "native/services/labbot/labbot.cpp:263 upload buffer capacity at +0x10 of {data, size, capacity}"
           ],
-          "at": "native/services/labbot/labbot.cpp:130-153"
+          "at": "native/services/labbot/labbot.cpp:131-154"
         },
         {
           "what": "SystemsReady and GameplayReady through the game's MachineLogin with a Kiln-built message",
@@ -166,7 +166,7 @@
           "literals": [
             "native/services/labbot/bot.h:55 kSystemsReady = 1, kGameplayReady = 2"
           ],
-          "at": "native/services/labbot/bot.cpp:520"
+          "at": "native/services/labbot/bot.cpp:529"
         }
       ],
       "api": [
@@ -175,9 +175,9 @@
       ],
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
-        "native/services/labbot/labbot.cpp:130-133",
-        "native/services/labbot/labbot.cpp:493-517",
-        "native/services/labbot/labbot.cpp:857-927",
+        "native/services/labbot/labbot.cpp:131-134",
+        "native/services/labbot/labbot.cpp:484-508",
+        "native/services/labbot/labbot.cpp:848-918",
         "native/services/labbot/bot.cpp:90-105"
       ],
       "confidence": "checked",
@@ -199,7 +199,7 @@
         {
           "symbol": "labbot/SessionPublish",
           "mode": "steer",
-          "at": "native/services/labbot/labbot.cpp:830"
+          "at": "native/services/labbot/labbot.cpp:821"
         }
       ],
       "writes": [
@@ -227,10 +227,10 @@
             "labbot/minfo.players"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
+            "native/services/labbot/labbot.cpp:913 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
             "native/services/labbot/bot.cpp:185 machine entry's remote byte set to 1"
           ],
-          "at": "native/services/labbot/labbot.cpp:179-207"
+          "at": "native/services/labbot/labbot.cpp:180-208"
         }
       ],
       "api": [
@@ -240,8 +240,8 @@
       ],
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
-        "native/services/labbot/labbot.cpp:157-207",
-        "native/services/labbot/labbot.cpp:857-927"
+        "native/services/labbot/labbot.cpp:158-208",
+        "native/services/labbot/labbot.cpp:848-918"
       ],
       "confidence": "checked",
       "note": "lab servers only: hooks go in only with kiln.json policy any and kiln.net's lab port; labbot/ArrayReserve is a capture of @labbot/MachineInfoCopy.fields, named here by that symbol. The service needs labbot.join too (labbot.cpp resolve() checks both); that edge is kiln.labbot's, not this feature's"

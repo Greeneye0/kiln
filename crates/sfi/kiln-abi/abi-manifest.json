@@ -738,7 +738,7 @@
           "size": 336
         }
       },
-      "sha256": "89eeb274823eac75c238e73748fd60326128a929bd90cbfc74036c1afc5c871c"
+      "sha256": "73b759466b55b1dadea9075a0d547838f09d76e2cfd17e91a3b953c4ea0aaa1a"
     },
     "native/core/abi/services/kiln_assets_vfx.h": {
       "function_macros": [],
@@ -1815,7 +1815,7 @@
           "size": 40
         }
       },
-      "sha256": "edefbad111cbb8d2af69774dc63bc01a3ba86e2fe52180234731c74224db5b8e"
+      "sha256": "463cc37cf1257c1fb92da3da340cc1c717b3f613342ea27ada413a372fda4167"
     },
     "native/core/abi/services/kiln_client.h": {
       "function_macros": [],
@@ -6876,7 +6876,7 @@
           "size": 224
         }
       },
-      "sha256": "228fec0faaaed9f04beb665192c2edd4afd43ed5b015d0509c8c0896cdf1cf4a"
+      "sha256": "1a8829020f5ed9c04de50a3d3752440b6c9df857e3ba16d1c10c8aa2a2cc91da"
     },
     "native/core/abi/services/kiln_launch.h": {
       "function_macros": [
