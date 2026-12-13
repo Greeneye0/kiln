@@ -370,9 +370,10 @@ void parts_notices() {
             if (env().row_off) env().row_off(kPartsRow, "a read or write of the game's HUD memory failed");
             if (g_parts_scale.load(std::memory_order_relaxed) && env().row_off) env().row_off(kScaleRow, "the HUD parts' hooks are off");
         } else if (n == 2) {
-            logf(KILN_LOG_WARN, "ui.game_hud_scale: the game's transform stack did not match a push of Kiln's; scaling the HUD "
-                                "parts is off this session (moving and hiding go on)");
-            if (env().row_off) env().row_off(kScaleRow, "the game's transform stack did not match a push of Kiln's");
+            logf(KILN_LOG_WARN, "ui.game_hud_scale: a transform Kiln pushed for a HUD part could not be popped as pushed (the "
+                                "game's transform stack did not match, or the part's scope did not close in the UI frame); "
+                                "scaling the HUD parts is off this session (moving and hiding go on)");
+            if (env().row_off) env().row_off(kScaleRow, "a transform Kiln pushed for a HUD part could not be popped as pushed");
         }
     }
 }
