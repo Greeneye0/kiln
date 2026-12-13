@@ -38,6 +38,10 @@ public sealed class TkGameTextMod : Mod
 - **World changes.** The client applies the plan on its own step. When the world stops, Kiln restores only
   tags it still owns. If it cannot safely restore a tag, that tag falls back to the original game text.
   Editing an item that still carries such a tag requires a restart.
+- **Kiln's item names.** The edit changes what the game shows: tooltips, the inventory and the client's
+  `item_name()` copy. Kiln's managed item names, such as `Items.DisplayName`, `Items.DisplayNameIn` and
+  `Items.Description`, read the game's shipped texts. They keep the stock text, so a mod's own list or search
+  shows the original name.
 - **Multiplayer.** Install the translation on each client. Peers with the same shared mods and registry boot
   comparison check shared text values on join. If a peer refuses a shared edit, it skips that comparison and the
   mod lists decide the join. Personal translations stay on that client. A dedicated

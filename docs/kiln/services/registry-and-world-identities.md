@@ -37,6 +37,12 @@ checks the build and resolved item identity for the join comparison and leaves t
 Stock perks and buffs remain unavailable (`service-older`). The registry report names mods refused at startup.
 Later client refusals appear in the log and expire with that client session or a replacement plan.
 
+**Managed names.** The edit reaches the game's lookups and the native `item_name()` copy, which rebuilds when a
+text changes. Kiln.Items reads tags from the shipped `ItemInfo` resource and text from the game's tables
+(`GameItemTexts`, `GameTextStore`). `Items.DisplayName`, `Items.DisplayNameIn`, `Items.Description` and
+`Items.DescriptionIn` therefore keep the stock text on every side. Showing the edit there needs a Kiln.Items
+query of the accepted plan. That service belongs to another lane.
+
 **Joining.** Each client composes the installed GameStart texts locally. The existing registry boot handshake
 compares version 1 text rows by stable item ID, slot and language for shared mods when both peers send registry
 fingerprints and have the same shared mods and versions. Personal overlays are excluded. A different shared value

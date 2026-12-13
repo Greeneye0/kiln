@@ -169,7 +169,9 @@ public static class RegistryEntryOperations
     /// <c>registry.items.game_texts</c> and needs a verified mapping for every requested slot. If a slot
     /// is refused, the item keeps its original texts. The client applies accepted edits on its world step.
     /// Remove the declaration and restart to withdraw an accepted GameStart edit. A dedicated server
-    /// compares shared edits at join and leaves the game's records unchanged.</remarks>
+    /// compares shared edits at join and leaves the game's records unchanged. The edit changes what the game
+    /// shows. Kiln's managed item names, such as <c>Items.DisplayName</c>, <c>Items.DisplayNameIn</c> and
+    /// <c>Items.Description</c>, read the game's shipped texts and keep the stock text.</remarks>
     /// <example><code>stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" });</code></example>
     /// <param name="entries">The item entries in this Alter or Final pass.</param>
     /// <param name="id">One exact game or registry-added item ID.</param>
