@@ -336,10 +336,11 @@ internal sealed class VillagerWalks
             walk.OrderGeneration = f.Generation;
         }
         if (!walk.Fighter && BusyWith(StateOf(e)) is { } busy) return Done(walk, VillagerWalkState.Busy, at, busy);
-        if (Arrived(walk, at)) return Done(walk, VillagerWalkState.Arrived, at, null);
         if (!(at.DistanceTo(point) <= Queries.MaxPathDistance))
             return Done(walk, VillagerWalkState.Unreachable, at,
                 $"{at.DistanceTo(point):F0} m away: one path query covers {Queries.MaxPathDistance:F0} m (walks in legs are not built)");
+
+        if (Arrived(walk, at)) return Done(walk, VillagerWalkState.Arrived, at, null);
 
         HookWorldStop();
         HookRetired(walk.Mod);
@@ -458,6 +459,8 @@ internal sealed class VillagerWalks
             if (live.Mode != VillagerCombatMode.Civilian) return (VillagerWalkState.Interrupted, "his Watch was alarmed", false);
         }
         else if (w.Order is not null) return (VillagerWalkState.Superseded, "his Watch order ended", false);
+        if (!w.Fighter && BusyWith(StateOf(e)) is { } task)
+            return (VillagerWalkState.Interrupted, task, false);
         var teleports = TeleportsOf(e);
         var jumped = w.LastAt is { } last && now - w.LastAtMs <= JumpMs && last.DistanceTo(at) > JumpMetres;
         if ((teleports is { } t && w.Teleports is { } seen && t != seen) || jumped)
@@ -561,14 +564,12 @@ internal sealed class VillagerWalks
             return null;
         }
         var state = StateOf(e);
-        if (w.TryFrom is { } from)
+        if (w.TryFrom is { } from && now - w.TryMs >= StallMs)
         {
-            if (state is not (VillagerState.Roam or VillagerState.Idle or VillagerState.DecideTask)) w.TryFrom = null;
-            else if (now - w.TryMs >= StallMs && state != VillagerState.Roam)
-            {
-                w.Stalls = at.DistanceTo(from) < StoodMetres ? w.Stalls + 1 : 0;
-                w.TryFrom = null;
-            }
+            // A worker can stay in Roam while blocked. Sample progress without restarting an active path.
+            w.Stalls = at.DistanceTo(from) < StoodMetres ? w.Stalls + 1 : 0;
+            w.TryFrom = at;
+            w.TryMs = now;
         }
         if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({at.DistanceTo(w.Target):F1} m away)";
         // the first GoTo goes at once (a roam of his own is not the walk); later ones while he is not walking any more
@@ -599,11 +600,12 @@ internal sealed class VillagerWalks
     private static string? BusyWith(VillagerState s) => s switch
     {
         VillagerState.Sleep or VillagerState.Sitting or VillagerState.Eating or VillagerState.Interacting or
-            VillagerState.NpcSocializing or VillagerState.GoToTarget or VillagerState.FindBed or VillagerState.FinishTask =>
+            VillagerState.NpcSocializing or VillagerState.FindTarget or VillagerState.GoToTarget or VillagerState.FindBed or VillagerState.FinishTask =>
             $"he is busy with a task of his own ({s})",
         VillagerState.Start or VillagerState.WaitingCloseToPlayer => $"he waits for a player to come near ({s})",
         VillagerState.Invalid => "his state cannot be read",
-        _ => null,
+        VillagerState.Idle or VillagerState.DecideTask or VillagerState.Roam => null,
+        _ => $"his worker is occupied ({s})",
     };
 
     private void DropPath(VillagerWalk w)

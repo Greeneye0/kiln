@@ -828,4 +828,37 @@ public sealed class VillagerWalkTests
         Assert.Contains("Stop refused", Result(w).Reason);
         Assert.Equal(2, s.Unholds);
     }
+
+    [Fact]
+    public void A_worker_that_takes_a_task_during_the_query_keeps_it()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.State = VillagerState.Sleep;
+        s.Answer(QueryPathStatus.Found, reaches: true);
+        s.Step();
+        Assert.Empty(s.GoTos);
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+        Assert.Equal(1, s.Unholds);
+    }
+
+    [Fact]
+    public void A_roaming_worker_that_does_not_move_eventually_stalls()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        s.State = VillagerState.Roam;
+        for (var i = 0; i < 4; i++) s.Step(VillagerWalks.StallMs);
+        Assert.Equal(VillagerWalkState.Stalled, Result(w).State);
+        Assert.Equal(1, s.Unholds);
+    }
+
+    [Fact]
+    public void A_large_arrival_radius_does_not_override_the_single_query_limit()
+    {
+        var s = new Script();
+        Assert.Equal(VillagerWalkState.Unreachable, Result(s.W.Start(Ann, new WorldPosition(201, 0, 0), 250)).State);
+        Assert.Equal(VillagerWalkState.PathPending, s.W.Start(Ann, new WorldPosition(200, 0, 0), 1).State);
+    }
 }
