@@ -928,4 +928,18 @@ public sealed class VillagerWalkTests
         w.Cancel();
         Assert.Equal(1, s.Narrows);
     }
+
+    [Fact]
+    public void A_large_radius_releases_the_worker_at_the_observed_arrival_point()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 55);
+        s.Step();
+        s.State = VillagerState.Roam;
+        var here = new WorldPosition(6, 0, 0);
+        s.At[Ann.Entity] = here;
+        s.Step();
+        Assert.Equal(VillagerWalkState.Arrived, Result(w).State);
+        Assert.Equal([Far, here], s.GoTos);
+    }
 }

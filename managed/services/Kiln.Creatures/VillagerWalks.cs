@@ -428,7 +428,8 @@ internal sealed class VillagerWalks
             }
             if (Arrived(w, at))
             {
-                End(w, VillagerWalkState.Arrived, null, stop: false);
+                // On a large acceptance radius the worker can still have most of a GoTo left.
+                End(w, VillagerWalkState.Arrived, null, stop: at.DistanceTo(w.Target) > Villagers.HoldRadius);
                 continue;
             }
             if (w.State == VillagerWalkState.PathPending)
