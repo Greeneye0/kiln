@@ -810,6 +810,19 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Empty(Deciders);
     }
 
+    [Theory]
+    [InlineData(0, 32, true)]
+    [InlineData(1, 24, true)]
+    [InlineData(1, 32, false)]
+    public void RejectsOldShortAndIncompleteTables(int version, int size, bool complete)
+    {
+        MakeTable();
+        _table->Header.Version = (uint)version;
+        _table->Header.Size = (uint)size;
+        if (!complete) _table->Clear = null;
+        Assert.True(GrappleNative.T == null);
+    }
+
     [Fact]
     public void TheNativeWorldWithoutTheTableSaysWhy()
     {

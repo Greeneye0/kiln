@@ -84,7 +84,9 @@ internal static unsafe class GrappleNative
             var backend = Backend.Current;
             if (_found is { } found && ReferenceEquals(found.Backend, backend)) return (Table*)found.Address;
             var t = Services.Get<Table>(Name, Version);
-            if (t != null) _found = new Found(backend, (nint)t);
+            if (t == null || t->Header.Version < Version || t->SetDecider == null || t->Clear == null || t->GetStatus == null)
+                return null;
+            _found = new Found(backend, (nint)t);
             return t;
         }
     }
@@ -95,7 +97,7 @@ internal static unsafe class GrappleNative
         var t = T;
         if (t == null) return null;
         var s = new Status { Size = (uint)sizeof(Status) };
-        return t->GetStatus(&s) == Ok ? s : null;
+        return t->GetStatus(&s) == Ok && s.Size >= (uint)sizeof(Status) ? s : null;
     }
 
     public static string ReasonOf(in Status s)
