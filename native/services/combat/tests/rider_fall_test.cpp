@@ -21,6 +21,7 @@ std::atomic<uintptr_t> armed_world{0}, g_world{42};
 uint64_t step = 1;
 enum class Identity { same };
 Identity identity(const Key&) { return Identity::same; }
+bool same_lab_rider(Key, kw::rider_identity::LabRider) { return false; } // no lab riders here
 bool on_tick() { return true; }
 struct Fall { float percentage; } fall;
 struct Sample { Fall* fall; };
