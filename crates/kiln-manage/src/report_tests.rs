@@ -4208,9 +4208,14 @@ fn upscaler_leftovers_are_listed_by_name_size_and_time_never_content() {
     put("amd_fidelityfx_vk.dll.b", &[4u8; 5]);
     put("Version.ORIG.dll", &[5u8; 6]);
     put("frostling-backup.dll.b", &[6u8; 7]);
-    // the game's own, other DLLs and look-alikes are not leftovers
-    put("nvngx_dlss.dll", &[7u8; 8]);
+    // (0.2.0-dev.33) the names Kiln's upscaler steps aside for are listed too, the game's own libxess.dll included: the
+    // report shows what made it step aside (KR Deck report 2026-12-13: "none found" with libxess.dll next to the game)
     put("amd_fidelityfx_vk.dll", &[7u8; 8]);
+    put("LibXeSS.dll", &[8u8; 9]);
+    put("dlsstweaks.ini", b"[DLSS]\n");
+    // the game's own DLSS DLL, other DLLs and look-alikes are not leftovers
+    put("nvngx_dlss.dll", &[7u8; 8]);
+    put("libxess.dll.bak", b"x");
     put("dxgi.dll", &crate::pe::build_test_dll(&["CreateDXGIFactory"], b"ReShade 6.4"));
     put("notes.b", b"x");
     put("version.dll.bak", b"x");
@@ -4219,12 +4224,12 @@ fn upscaler_leftovers_are_listed_by_name_size_and_time_never_content() {
     let lines = block(&r);
     let line = |name: &str| lines.iter().find(|l| l.ends_with(&format!("  {name}"))).unwrap_or_else(|| panic!("{name}: {lines:#?}")).clone();
     for (name, size) in [("nvapi64.dll", 1234), ("nvapi64.dll.b", 26), ("fakenvapi.dll", 77), ("fakenvapi.ini", 32), ("nvngx.dll", 4096), ("_nvngx.dll", 10),
-        ("amd_fidelityfx_vk.dll.b", 5), ("Version.ORIG.dll", 6)] {
+        ("amd_fidelityfx_vk.dll.b", 5), ("Version.ORIG.dll", 6), ("amd_fidelityfx_vk.dll", 8), ("LibXeSS.dll", 9), ("dlsstweaks.ini", 7)] {
         let l = line(name);
         assert!(l.contains(&format!(" {size}  ")) && l.contains("2026-10-19 12:00:00Z"), "{l}");
     }
     assert!(line("<user>-backup.dll.b").contains(" 7  "), "the user name is replaced in a file name: {lines:#?}");
-    assert_eq!(lines.len(), 9, "{lines:#?}");
+    assert_eq!(lines.len(), 12, "{lines:#?}");
     assert!(!r.summary.contains("frostling"), "{}", r.summary);
     // names, sizes and dates only: no content anywhere, no file of its own in the zip
     assert!(!r.files.iter().any(|(_, b)| String::from_utf8_lossy(b).contains("SECRET-CONTENT") || String::from_utf8_lossy(b).contains("force_latencyflex")));
@@ -4236,7 +4241,7 @@ fn upscaler_leftovers_are_listed_by_name_size_and_time_never_content() {
     }
     let lines = block(&build(&f.input()));
     assert_eq!(lines.len(), UPSCALER_FILES_MAX + 1, "{lines:#?}");
-    assert!(lines.last().unwrap().contains("and 29 more"), "{lines:#?}");
+    assert!(lines.last().unwrap().contains("and 32 more"), "{lines:#?}");
     // a dedicated server draws nothing: nothing of it in its report
     let mut server = f.input();
     server.install.as_mut().unwrap().kind = GameKind::Server;

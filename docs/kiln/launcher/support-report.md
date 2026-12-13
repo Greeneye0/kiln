@@ -125,9 +125,11 @@ the report redacts their paths in the same way as the other launcher log lines.
 - **Kiln in the game:** the install receipt, each DLL under a proxy name next to the game and what it is
   (`engines::scan_proxies`), the graphics tool next to the game (`Graphics tool:`, OptiScaler), (support-report-gfx) the
   upscaler files in the game folder, `kiln/chain.ini`. The upscaler files are named by `report::upscaler_files`: `nvapi64.dll`,
-  `fakenvapi.dll`, `fakenvapi.ini`, `nvngx.dll`, `_nvngx.dll` (the game's own `nvngx_dlss.dll` is not one) and the backups other
-  tools make of the DLLs they replace, `*.dll.b` (Decky Framegen's `fgmod.sh`) and `*.orig.dll`, in any case, directly in the game
-  folder. Each is one line, `<type> <size in bytes> <modified, UTC> <name>` as in `listings/game-folder.txt`, the first 40 by
+  `fakenvapi.dll`, `fakenvapi.ini`, `nvngx.dll`, `_nvngx.dll` (the game's own `nvngx_dlss.dll` is not one), the backups other
+  tools make of the DLLs they replace, `*.dll.b` (Decky Framegen's `fgmod.sh`) and `*.orig.dll`, and (0.2.0-dev.33) every name
+  Kiln's graphics tools step aside for there: the FidelityFX and XeSS DLLs of `game::UPSCALER_FILES` (the game's own
+  `libxess.dll` included: its size tells the copy Kiln knows, 77,795,704 bytes, from another), `sl.interposer.dll`,
+  `EnshroudedVKFG.ini` and `dlsstweaks.ini`; in any case, directly in the game folder. Each is one line, `<type> <size in bytes> <modified, UTC> <name>` as in `listings/game-folder.txt`, the first 40 by
   name and "... and N more"; "Upscaler files: none found" when there are none. Names, sizes and times only: never a file's
   content, and none of them is a file in the zip (a link is listed, not followed; a folder of such a name is not). The names go
   through the same redaction as the rest of summary.txt. Why: the game offers DLSS only when its Vulkan GPU reports NVIDIA's

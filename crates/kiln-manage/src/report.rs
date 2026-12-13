@@ -1893,11 +1893,16 @@ fn listing(root: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, skip:
 }
 
 /// (support-report-gfx) A file name that matters for upscalers: NVIDIA's nvapi64.dll, fakenvapi's two files, nvngx.dll (the
-/// DLSS loader another tool left; the game's own `nvngx_dlss.dll` is not one) and the backups other tools make of the
-/// DLLs they replace: `*.dll.b` (Decky Framegen's `fgmod.sh`), `*.orig.dll`. Names match in any case.
+/// DLSS loader another tool left; the game's own `nvngx_dlss.dll` is not one), the backups other tools make of the
+/// DLLs they replace: `*.dll.b` (Decky Framegen's `fgmod.sh`), `*.orig.dll`, and (0.2.0-dev.33) every name Kiln's graphics
+/// tools step aside for in the game folder's top level (`game::graphics_step_aside`: the FidelityFX and XeSS DLLs of
+/// [`crate::game::UPSCALER_FILES`], the game's own libxess.dll included, `sl.interposer.dll`, `EnshroudedVKFG.ini`,
+/// `dlsstweaks.ini`), so a report shows what made Kiln's upscaler step aside. Names match in any case.
 fn is_upscaler_file(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
-    ["nvapi64.dll", "fakenvapi.dll", "fakenvapi.ini", "nvngx.dll", "_nvngx.dll"].contains(&low.as_str())
+    ["nvapi64.dll", "fakenvapi.dll", "fakenvapi.ini", "nvngx.dll", "_nvngx.dll", "sl.interposer.dll", "enshroudedvkfg.ini", "dlsstweaks.ini"]
+        .contains(&low.as_str())
+        || crate::game::UPSCALER_FILES.contains(&low.as_str())
         || low.ends_with(".dll.b")
         || low.ends_with(".orig.dll")
 }
@@ -2764,7 +2769,8 @@ pub fn build(input: &ReportInput) -> Report {
     if facts.side != Some("server") {
         let (lines, more) = upscaler_files(&game);
         if lines.is_empty() {
-            let _ = writeln!(k, "Upscaler files: none found (nvapi64.dll, fakenvapi.dll and .ini, nvngx.dll, *.dll.b and *.orig.dll backups)");
+            let _ = writeln!(k, "Upscaler files: none found (nvapi64.dll, fakenvapi.dll and .ini, nvngx.dll, the FidelityFX and XeSS DLLs, \
+                sl.interposer.dll, EnshroudedVKFG.ini, dlsstweaks.ini, *.dll.b and *.orig.dll backups)");
         } else {
             let _ = writeln!(k, "Upscaler files in the game folder (type, size, modified, name; no contents):");
             for l in &lines {
