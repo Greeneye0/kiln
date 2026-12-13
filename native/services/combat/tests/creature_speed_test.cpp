@@ -260,7 +260,7 @@ static void authority() {
     };
     // an attack of the arsenal: scaled; the record follows (the graph binds at it)
     CHECK(step(5000, seq_of(1), 111, kExternalTrigger, 100) == 66'666'666 && w.cc.authority == 1);
-    CHECK(w.authority.recent(5000, 100) == 2.0f && w.authority.recent(5000, 101) == 2.0f && w.authority.recent(5000, 102) == 1.0f);
+    CHECK(w.authority.recent(5000, 100) == 2.0f && w.authority.recent(5000, 101) == 1.0f && w.authority.recent(5000, 102) == 1.0f);
     // the next stage of the same attack (sub-sequence and time move, id and trigger stay): the cached class
     CHECK(step(5000, seq_of(1), 111, kExternalTrigger, 101) == 66'666'666);
     // a group id (bit 31) and the first id past the players' range
@@ -587,13 +587,13 @@ static void graphs() {
     CHECK(eval(inst, 0.02f, 1011) == 0.02f);
     SeqFrame again(5000, seq_of(1), 10);
     seq_clock_all(again.r, w.L, w.env(kAuthority, kProgSim, 50), w.counters, w.cenv(), w.cc);
-    // the previous step's record still counts, an older one not
+    // No sequence step this frame means no evidence the actor is still attacking.
     bind(kAuthority, 5000, inst, 51, 1030);
-    CHECK(eval(inst, 0.02f, 1031) == 0.04f);
+    CHECK(eval(inst, 0.02f, 1031) == 0.02f);
     bind(kAuthority, 5000, inst, 53, 1060);
     CHECK(eval(inst, 0.02f, 1061) == 0.02f);
     // pointer reuse: the creature's instance goes to a player (no player rate): cleared at the player's binding
-    bind(kAuthority, 5000, inst, 51, 2000);
+    bind(kAuthority, 5000, inst, 50, 2000);
     CHECK(eval(inst, 0.02f, 2001) == 0.04f);
     bind(kAuthority, 3, inst, 51, 2002);
     CHECK(eval(inst, 0.02f, 2003) == 0.02f);
@@ -663,6 +663,9 @@ static void graphs() {
     seq_clock_all(replacement.r, w.L, w.env(kAuthority, kProgSim, 93), w.counters, w.cenv(), w.cc);
     bind(kPresentation, 5000, inst, 92, 6104);
     CHECK(eval(inst, 0.02f, 6105) == 0.02f);
+    // No clock for this step means no proof of an attack, even on the same body.
+    bind(kAuthority, 5000, inst, 94, 6137);
+    CHECK(eval(inst, 0.02f, 6138) == 0.02f);
     // every creature row cleared and no player rate: graph_bind_all / graph_eval_all are the players' bodies again
     w.rows({});
     const float ones[3] = {1, 1, 1};

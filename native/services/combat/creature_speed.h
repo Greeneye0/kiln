@@ -12,7 +12,7 @@
 //    arsenal_info). Every other sequence (hit reactions, stuns, deaths, emotes, anything unknown) runs at 1; so does
 //    standalone locomotion. The whole graph advances together during an attack, including blended motion.
 //  - the graph binding and evaluation (speed/GraphBind, speed/GraphEval): the creature's graph instance follows the rate
-//    its clock recorded in this step or the previous one (as for players);
+//    its clock recorded in this step. An absent sequence cannot qualify another frame.
 //  - presentation on a host: only the live instance of the same process's authority.
 //    A joined client has no authority table. A previous frame's replica CREATE
 //    cannot identify the body that produced it, so it never drives either clock.
@@ -382,12 +382,12 @@ public:
         return true;
     }
 
-    // The rate recorded for `entity` in this step or the previous one of the same world, else 1 (the graph binding).
+    // Rate recorded for this step only, otherwise normal timing.
     float recent(uint32_t entity, uint32_t step) const {
         Instance in;
         uint32_t at = 0;
         if (!read(entity, &in, &at)) return 1.0f;
-        return step - at <= 1u ? in.rate : 1.0f;
+        return step == at ? in.rate : 1.0f;
     }
 
     // The instance `entity` runs now at a rate other than 1, if any (the host's presentation). Any thread.
@@ -395,7 +395,7 @@ public:
         uint32_t at = 0;
         Instance in;
         if (!read(entity, &in, &at) || in.rate == 1.0f || !in.sequence) return false;
-        if (step && *step - at > 1u) return false;
+        if (step && *step != at) return false;
         *out = in;
         return true;
     }
@@ -720,7 +720,7 @@ inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* el
     return rate;
 }
 
-// The graph binding's rate for a creature's graph (site 06): the run's record of this step or the previous one.
+// The graph binding's rate for a creature's graph (site 06): only a sequence recorded in the same step.
 inline float graph_rate(uint8_t scope, uint32_t actor, uint32_t step, const CEnv& env, const uint32_t* version = nullptr) {
     if (!actor || is_player(actor)) return 1.0f;
     Instance in;
