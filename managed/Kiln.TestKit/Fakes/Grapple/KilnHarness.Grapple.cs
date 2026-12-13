@@ -85,9 +85,10 @@ public sealed class HarnessGrapple
     /// <paramref name="sameMods"/> it declares this side's registrations as they are at every offer (a Kiln client with
     /// the same mods); without, none (a vanilla client, or one without the mod or with another revision). Again for the
     /// same player: replaces it.</summary>
+    /// <exception cref="ArgumentException"><paramref name="player"/> is outside the game's player id range.</exception>
     public void ConnectClient(EntityId player, bool sameMods = true)
     {
-        if (player.IsNone) throw new ArgumentException("a client needs a player", nameof(player));
+        if (!player.IsPlayer) throw new ArgumentException("a client needs a player", nameof(player));
         lock (State.Lock) State.Clients[player.Value] = sameMods;
     }
 

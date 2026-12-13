@@ -97,6 +97,14 @@ public sealed class GrappleHarnessTests
     }
 
     [Fact]
+    public void OnlyAPlayerCanDeclareAGrappleMatch()
+    {
+        using var kiln = new KilnHarness();
+        Assert.Throws<ArgumentException>(() => kiln.Grapple.ConnectClient(new EntityId(1024)));
+        Assert.Throws<ArgumentException>(() => kiln.Grapple.ConnectClient(EntityId.None));
+    }
+
+    [Fact]
     public void GrappleCapabilitiesFollowTheScriptedLink()
     {
         using var kiln = new KilnHarness();
