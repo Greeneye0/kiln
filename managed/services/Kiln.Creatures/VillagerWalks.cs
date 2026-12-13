@@ -408,14 +408,6 @@ internal sealed class VillagerWalks
         if (OnTickThread() && ServerThread()) End(walk, VillagerWalkState.Canceled, "cancelled");
     }
 
-    /// <summary>A public command on the villager takes him: his walk ends <see cref="VillagerWalkState.Superseded"/> first.</summary>
-    internal void Supersede(EntityId e, string by)
-    {
-        if (!OnTickThread() || !ServerThread()) return;
-        _replacing.Remove(e);
-        if (_walks.TryGetValue(e, out var w)) End(w, VillagerWalkState.Superseded, by, stop: by is "Release" or "StopFollowing" or "Follow");
-    }
-
     // Revoke the lease before changing either driver. Deliver completion after the new order and
     // its events are installed, so a synchronous continuation sees the new state and can replace it.
     internal IDisposable? ChangeOrder(EntityId e, string reason, bool interrupted = false, bool stop = true)

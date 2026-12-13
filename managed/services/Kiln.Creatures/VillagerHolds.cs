@@ -96,7 +96,7 @@ public sealed partial class Villager
     [TickThreadOnly]
     public void Release()
     {
-        Villagers.Walks.Supersede(Entity, "Release");
+        using var walk = Villagers.Walks.ChangeOrder(Entity, "Release");
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
     }
@@ -372,7 +372,7 @@ internal sealed class VillagerHolds
         var again = _held.TryGetValue(v.Entity, out var was) && was.Session == Session() && was.Spot is { } w &&
                     w.At.DistanceTo(target) < 0.5 ? w : null;
         // a new manual command: a WalkTo (since dev.33) and a Follow end (as GoTo ends them), an older hold's spot is replaced
-        Villagers.Walks.Supersede(v.Entity, "HoldAt");
+        using var walk = Villagers.Walks.ChangeOrder(v.Entity, "HoldAt");
         Villagers.StopFollow(v.Entity);
         End(v.Entity);
         var now = Clock();

@@ -306,7 +306,7 @@ public sealed class VillagerWalkTests
         var s = new Script { PathRefused = true };
         var w = s.W.Start(Ann, Far, 1);
         s.Step();
-        s.W.Supersede(Ann.Entity, "GoTo");
+        s.W.ChangeOrder(Ann.Entity, "GoTo", stop: false)?.Dispose();
         var r = Result(w);
         Assert.Equal(VillagerWalkState.Superseded, r.State);
         Assert.Equal("GoTo", r.Reason);
@@ -641,7 +641,7 @@ public sealed class VillagerWalkTests
     {
         var s = new Script();
         var first = s.W.Start(Ann, Far, 1);
-        first.Completion.ContinueWith(_ => s.W.Supersede(Ann.Entity, "Stay"), TaskContinuationOptions.ExecuteSynchronously);
+        first.Completion.ContinueWith(_ => s.W.ChangeOrder(Ann.Entity, "Stay")?.Dispose(), TaskContinuationOptions.ExecuteSynchronously);
         var middle = s.W.Start(Ann, Far, 1);
         Assert.Equal(VillagerWalkState.Superseded, Result(middle).State);
         Assert.Equal(0, s.W.Count);
@@ -694,7 +694,7 @@ public sealed class VillagerWalkTests
         var w = s.W.Start(Ann, Far, 1);
         s.W.ServerThread = () => false;
         Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Far, 1)).State);
-        s.W.Supersede(Ann.Entity, "GoTo");
+        s.W.ChangeOrder(Ann.Entity, "GoTo", stop: false)?.Dispose();
         s.Retired.Single()();
         s.Step();
         Assert.False(w.Completion.IsCompleted);
@@ -729,7 +729,7 @@ public sealed class VillagerWalkTests
         var w = s.W.Start(Ann, Far, 1);
         ModContext? owner = null;
         s.W.CancelPath = _ => owner = ModContext.CurrentMod;
-        s.W.Supersede(Ann.Entity, "Release");
+        s.W.ChangeOrder(Ann.Entity, "Release")?.Dispose();
         Assert.Same(s.Mod, owner);
         Assert.Same(outer, ModContext.CurrentMod);
         Assert.Equal(VillagerWalkState.Superseded, Result(w).State);
@@ -1134,5 +1134,29 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Unavailable, w.State);
         Assert.Equal(1, s.Narrows);
         Assert.Equal([Far, Home], s.GoTos);
+    }
+
+    [Fact]
+    public void Release_cannot_remove_the_follow_issued_by_a_walk_completion()
+    {
+        var previous = (Villagers.Walks, Villagers.Follows);
+        try
+        {
+            var game = new FakeVillagerWorld();
+            var ann = game.Add(41, Home);
+            var target = new EntityId(5);
+            game.Others[target] = Post;
+            var s = new Script();
+            s.Npc[ann.Entity] = ann.NpcId;
+            Villagers.Walks = s.W;
+            Villagers.Follows = new VillagerFollows(game);
+            var first = s.W.Start(ann, Far, 1);
+            first.Completion.ContinueWith(_ => Villagers.Follows.Follow(ann, target, 4, 40, null),
+                TaskContinuationOptions.ExecuteSynchronously);
+            ann.Release();
+            Assert.Equal(VillagerWalkState.Superseded, Result(first).State);
+            Assert.True(ann.IsFollowing);
+        }
+        finally { (Villagers.Walks, Villagers.Follows) = previous; }
     }
 }
