@@ -91,3 +91,89 @@ static Kiln.PlayerActionHoldAvailability.operator !=(Kiln.PlayerActionHoldAvaila
 static Kiln.PlayerActionHoldAvailability.operator ==(Kiln.PlayerActionHoldAvailability left, Kiln.PlayerActionHoldAvailability right) -> bool
 ~override Kiln.PlayerActionHoldAvailability.Equals(object obj) -> bool
 ~override Kiln.PlayerActionHoldAvailability.ToString() -> string
+Kiln.Player.GearVisibility.get -> Kiln.PlayerGearVisibility?
+Kiln.Player.HideGear(Kiln.PlayerGearSlots slots) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+Kiln.Player.ShowGear(Kiln.PlayerGearSlots slots) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.All = Kiln.PlayerGearSlots.Helmet | Kiln.PlayerGearSlots.UpperBody | Kiln.PlayerGearSlots.LowerBody | Kiln.PlayerGearSlots.Feet | Kiln.PlayerGearSlots.Gloves -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.Feet = 8 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.Gloves = 16 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.Helmet = 1 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.LowerBody = 4 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.None = 0 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.UpperBody = 2 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility
+Kiln.PlayerGearVisibility.CheckHidden(Kiln.PlayerGearSlots slot) -> bool?
+Kiln.PlayerGearVisibility.Deconstruct(out Kiln.PlayerGearSlots Known, out Kiln.PlayerGearSlots Hidden, out Kiln.PlayerStateOrigin Source) -> void
+Kiln.PlayerGearVisibility.DisplayName.get -> string!
+Kiln.PlayerGearVisibility.Equals(Kiln.PlayerGearVisibility other) -> bool
+Kiln.PlayerGearVisibility.Hidden.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility.Hidden.init -> void
+Kiln.PlayerGearVisibility.IsHidden(Kiln.PlayerGearSlots slots) -> bool
+Kiln.PlayerGearVisibility.IsShown(Kiln.PlayerGearSlots slots) -> bool
+Kiln.PlayerGearVisibility.Known.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility.Known.init -> void
+Kiln.PlayerGearVisibility.PlayerGearVisibility() -> void
+Kiln.PlayerGearVisibility.PlayerGearVisibility(Kiln.PlayerGearSlots Known, Kiln.PlayerGearSlots Hidden, Kiln.PlayerStateOrigin Source) -> void
+Kiln.PlayerGearVisibility.Shown.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility.Source.get -> Kiln.PlayerStateOrigin
+Kiln.PlayerGearVisibility.Source.init -> void
+Kiln.PlayerGearVisibilityResult
+Kiln.PlayerGearVisibilityResult.<Clone>$() -> Kiln.PlayerGearVisibilityResult!
+Kiln.PlayerGearVisibilityResult.AfterHidden.get -> Kiln.PlayerGearSlots?
+Kiln.PlayerGearVisibilityResult.AfterHidden.init -> void
+Kiln.PlayerGearVisibilityResult.BeforeHidden.get -> Kiln.PlayerGearSlots?
+Kiln.PlayerGearVisibilityResult.BeforeHidden.init -> void
+Kiln.PlayerGearVisibilityResult.Changed.get -> bool
+Kiln.PlayerGearVisibilityResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.PlayerGearSlots Slots, out Kiln.PlayerGearSlots RequestedHidden, out Kiln.PlayerGearSlots? BeforeHidden, out Kiln.PlayerGearSlots? AfterHidden, out Kiln.PlayerGearVisibilityStatus Status, out string? Reason, out bool? Kept, out bool? SaveTracked, out bool? ReplicationTracked, out bool? Persisted) -> void
+Kiln.PlayerGearVisibilityResult.DisplayName.get -> string!
+Kiln.PlayerGearVisibilityResult.Entity.get -> Kiln.EntityId
+Kiln.PlayerGearVisibilityResult.Entity.init -> void
+Kiln.PlayerGearVisibilityResult.Equals(Kiln.PlayerGearVisibilityResult? other) -> bool
+Kiln.PlayerGearVisibilityResult.Kept.get -> bool?
+Kiln.PlayerGearVisibilityResult.Kept.init -> void
+Kiln.PlayerGearVisibilityResult.Ok.get -> bool
+Kiln.PlayerGearVisibilityResult.Persisted.get -> bool?
+Kiln.PlayerGearVisibilityResult.Persisted.init -> void
+Kiln.PlayerGearVisibilityResult.PlayerGearVisibilityResult(Kiln.EntityId Entity, Kiln.PlayerGearSlots Slots, Kiln.PlayerGearSlots RequestedHidden, Kiln.PlayerGearSlots? BeforeHidden, Kiln.PlayerGearSlots? AfterHidden, Kiln.PlayerGearVisibilityStatus Status, string? Reason, bool? Kept, bool? SaveTracked, bool? ReplicationTracked, bool? Persisted) -> void
+Kiln.PlayerGearVisibilityResult.Reason.get -> string?
+Kiln.PlayerGearVisibilityResult.Reason.init -> void
+Kiln.PlayerGearVisibilityResult.ReplicationTracked.get -> bool?
+Kiln.PlayerGearVisibilityResult.ReplicationTracked.init -> void
+Kiln.PlayerGearVisibilityResult.RequestedHidden.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibilityResult.RequestedHidden.init -> void
+Kiln.PlayerGearVisibilityResult.SaveTracked.get -> bool?
+Kiln.PlayerGearVisibilityResult.SaveTracked.init -> void
+Kiln.PlayerGearVisibilityResult.Slots.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibilityResult.Slots.init -> void
+Kiln.PlayerGearVisibilityResult.Status.get -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityResult.Status.init -> void
+Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Dropped = 7 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Faulted = 6 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.NoComponent = 3 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.OutOfRange = 4 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Refused = 5 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.StaleSession = 2 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Unchanged = 1 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Written = 0 -> Kiln.PlayerGearVisibilityStatus
+const Kiln.PlayerStates.GearVisibilityCapability = "players.gear_visibility" -> string!
+override Kiln.PlayerGearVisibility.GetHashCode() -> int
+override Kiln.PlayerGearVisibilityResult.Equals(object? obj) -> bool
+override Kiln.PlayerGearVisibilityResult.GetHashCode() -> int
+override Kiln.PlayerGearVisibilityResult.ToString() -> string!
+static Kiln.PlayerGearVisibility.operator !=(Kiln.PlayerGearVisibility left, Kiln.PlayerGearVisibility right) -> bool
+static Kiln.PlayerGearVisibility.operator ==(Kiln.PlayerGearVisibility left, Kiln.PlayerGearVisibility right) -> bool
+static Kiln.PlayerGearVisibilityResult.operator !=(Kiln.PlayerGearVisibilityResult? left, Kiln.PlayerGearVisibilityResult? right) -> bool
+static Kiln.PlayerGearVisibilityResult.operator ==(Kiln.PlayerGearVisibilityResult? left, Kiln.PlayerGearVisibilityResult? right) -> bool
+static Kiln.PlayerStates.GearVisibilityOf(Kiln.EntityId player) -> Kiln.PlayerGearVisibility?
+static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.Player! player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.Player! player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.PlayerRef player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.PlayerRef player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+~override Kiln.PlayerGearVisibility.Equals(object obj) -> bool
+~override Kiln.PlayerGearVisibility.ToString() -> string

@@ -169,6 +169,64 @@ typedef struct KilnPlayerInputSample {
     uint32_t held, pressed, released; /* jump/sprint/sneak bits use the same values as fields */
 } KilnPlayerInputSample;
 
+/* Since dev.33: per-slot gear visibility (Helmet, UpperBody, LowerBody, Feet, Gloves).
+ * Stable Kiln slot mask bits mapped at run time from keen::ecs::PlayerState.playerStateMask
+ * (keen::ecs::PlayerFlags.Hide*). */
+enum {
+    KILN_GEAR_SLOT_NONE       = 0u,
+    KILN_GEAR_SLOT_HELMET     = 1u << 0,
+    KILN_GEAR_SLOT_UPPER_BODY = 1u << 1,
+    KILN_GEAR_SLOT_LOWER_BODY = 1u << 2,
+    KILN_GEAR_SLOT_FEET       = 1u << 3,
+    KILN_GEAR_SLOT_GLOVES     = 1u << 4,
+    KILN_GEAR_SLOT_ALL        = 0x1Fu,
+};
+
+/* KilnPlayerGearWriteResult.status */
+enum {
+    KILN_GEAR_WRITE_WRITTEN       = 0u, /* written through kiln.world's tracked path */
+    KILN_GEAR_WRITE_UNCHANGED     = 1u, /* requested slots already held the requested state; nothing marked */
+    KILN_GEAR_WRITE_STALE_SESSION = 2u, /* player left, slot changed hands, or server world changed */
+    KILN_GEAR_WRITE_NO_COMPONENT  = 3u, /* entity no longer exists or lacks PlayerState */
+    KILN_GEAR_WRITE_OUT_OF_RANGE  = 4u, /* live PlayerState is smaller than reflected playerStateMask range */
+    KILN_GEAR_WRITE_REFUSED       = 5u, /* refused before write (guarded session/layout check or world refusal) */
+    KILN_GEAR_WRITE_FAULTED       = 6u, /* guarded read or tracked write faulted; component left unchanged */
+    KILN_GEAR_WRITE_DROPPED       = 7u, /* server world closed or tracked-write program unavailable */
+};
+
+/* KilnPlayerGearWriteResult.flags */
+enum {
+    KILN_GEAR_FLAG_BITS_KNOWN = 1u << 0, /* SAVED and REPLICATED are known on this build */
+    KILN_GEAR_FLAG_SAVED      = 1u << 1, /* engine save-tracking bit is set on PlayerState */
+    KILN_GEAR_FLAG_REPLICATED = 1u << 2, /* engine replication bit is set on PlayerState */
+    KILN_GEAR_FLAG_CHECKED    = 1u << 3, /* one-step per-bit readback ran after game programs */
+    KILN_GEAR_FLAG_KEPT       = 1u << 4, /* with CHECKED: written hide bits still held one step later */
+    KILN_GEAR_FLAG_READ       = 1u << 5, /* before_hidden and after_hidden are valid */
+};
+
+typedef struct KilnPlayerGearVisibility {
+    uint32_t size;   /* set to sizeof(KilnPlayerGearVisibility) before calling */
+    uint32_t world;  /* KILN_PLAYERSTATE_SERVER, _PREDICTION, or _REPLICATED */
+    uint32_t known;  /* KILN_GEAR_SLOT_* mask of slots resolved and read */
+    uint32_t hidden; /* KILN_GEAR_SLOT_* mask of slots currently hidden (1 = hidden, 0 = shown) */
+} KilnPlayerGearVisibility;
+
+typedef struct KilnPlayerGearWriteResult {
+    uint32_t size;          /* sizeof(KilnPlayerGearWriteResult) */
+    uint32_t status;        /* KILN_GEAR_WRITE_* */
+    KilnEntity entity;
+    uint32_t mask;          /* KILN_GEAR_SLOT_* slots requested to change */
+    uint32_t requested;     /* requested hidden state for bits in mask (masked by mask) */
+    uint32_t before_hidden; /* hidden mask before the write (valid when KILN_GEAR_FLAG_READ) */
+    uint32_t after_hidden;  /* hidden mask after the write (valid when KILN_GEAR_FLAG_READ) */
+    uint32_t flags;         /* KILN_GEAR_FLAG_* */
+    uint32_t steps;         /* sim steps from request to result */
+    uint32_t reserved;
+    KilnStr reason;         /* empty on WRITTEN/UNCHANGED; valid during callback */
+} KilnPlayerGearWriteResult;
+
+typedef void(KILN_CALL* KilnPlayerGearWriteFn)(const KilnPlayerGearWriteResult* result, void* user);
+
 /* A versioned action the client sends (PlayerInput.fromClient and fromAdminClient, named by the game's own field): it
  * counts a version up, and a game program runs the action once when that differs from ServerConsumedPlayerInput. */
 typedef struct KilnPlayerClientAction {
@@ -310,6 +368,21 @@ typedef struct KilnPlayerStateApi {
     uint32_t(KILN_CALL* input_fields)(void);
     KilnResult(KILN_CALL* input_session)(KilnEntity entity, KilnPlayerInputSession* out);
     KilnResult(KILN_CALL* read_input)(const KilnPlayerInputSession* session, KilnPlayerInputSample* out);
+    /* ---- since dev.33: check header.size ----
+     * Per-slot gear visibility read and tracked write (PlayerState.playerStateMask Hide* bits).
+     * gear_visibility: world's thread (server Pre/Post for any player; joined client main thread for local/replicated).
+     * set_gear_visibility: server world thread (Pre/Post) only. Writes only the bits selected by `mask` (non-zero
+     * subset of KILN_GEAR_SLOT_ALL) to their corresponding state in `hidden`, preserving all unrelated PlayerFlags
+     * bits and untouched slots through kiln.world's tracked-write program. When `session` is non-NULL it must match
+     * the current live server connection both at submit and at apply; when NULL the current live in-game server
+     * connection of `entity` is captured at submit and verified again at apply. `callback` runs once in server Pre
+     * on the tick thread unless the caller owner was revoked. `ticket` is optional. */
+    KilnResult(KILN_CALL* gear_visibility)(KilnEntity entity, KilnPlayerGearVisibility* out);
+    KilnResult(KILN_CALL* set_gear_visibility)(KilnOwner owner, KilnEntity entity,
+                                               const KilnPlayerInputSession* session,
+                                               uint32_t mask, uint32_t hidden,
+                                               KilnPlayerGearWriteFn callback, void* user,
+                                               uint64_t* ticket);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus

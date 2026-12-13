@@ -66,6 +66,12 @@ Kiln restores only what it hid.
 
 How it works and what was checked: `docs/re/player-state.md` "Invisible players".
 
+## Per-slot gear visibility
+
+Per-slot hide/show for helmet, upper/lower armour, feet and gloves (`player.HideGear`, `player.ShowGear`,
+`player.SetGearVisibility`, `PlayerStates.SetGearVisibility`, `player.GearVisibility`; capability
+`players.gear_visibility`) lives in [player-state.md](player-state.md#per-slot-gear-visibility).
+
 ## What you get
 
 `Player` (a record, as of the start of the current server-world step):

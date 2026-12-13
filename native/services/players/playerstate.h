@@ -17,5 +17,7 @@ void ready();
 int gameplay_ready(uintptr_t world, KilnEntity entity);
 // Whether this build's reflection has the flag (resolves the reflection on the first call); *why says what is missing.
 bool gameplay_known(std::string* why);
+// Guarded read of keen::ecs::PlayerState.playerStateMask on the calling world's thread (server Pre/Post or client main).
+KilnResult read_player_state_mask(KilnEntity entity, uint64_t mask_offset, uint32_t* out_mask, uint32_t* out_world);
 
 }  // namespace kiln::playerstate

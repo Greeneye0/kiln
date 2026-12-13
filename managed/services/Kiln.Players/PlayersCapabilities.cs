@@ -50,6 +50,7 @@ internal static unsafe class PlayersCaps
         ServiceCaps.WhenFound(Service, global::Kiln.Players.LookAgain);
         ServiceCaps.WhenFound(Progression, global::Kiln.Progression.LookAgain);
         ServiceCaps.WhenFound(States, PlayerStates.LookAgain);
+        ServiceCaps.WhenFound(States, PlayerGearVisibilityRuntime.LookAgain);
         ServiceCaps.WhenFound("kiln.characters", PlayerCharacters.LookAgain);
         ServiceCaps.WhenFound(LabBot, LabBotNative.LookAgain);
     }
@@ -60,6 +61,7 @@ internal static unsafe class PlayersCaps
         JumpNative.ReportCapability();  // players.jump_selection: installed, not just a resolved signature
         Players.ReportCharacterNameCapability();
         Players.ReportInvisibleCapability();  // players.invisible (0.2.0-dev.32.37): kiln.world and the game's reflection
+        PlayerGearVisibilityRuntime.ReportCapability();  // players.gear_visibility (dev.33): tracked PlayerState.playerStateMask write
         var players = Players.TableHere;
         if (!players) ServiceCaps.LowerFeatures(Service, Features);
         if (!global::Kiln.Progression.TableHere) ServiceCaps.LowerFeatures(Progression, ProgressionFeatures);

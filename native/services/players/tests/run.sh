@@ -50,6 +50,10 @@ fi
 # Character display text through the qualified kiln.items name reader (no engine pointers in the public API).
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/character_name_test.cpp" -o "$out/character_name_test"
 "$out/character_name_test"
+# Per-slot gear visibility pure logic, ABI layout and offline sigdb game-record verification (dev.33).
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/gear_visibility_test.cpp" -o "$out/gear_visibility_test"
+"$out/gear_visibility_test"
+python3 -I "$here/gear_visibility_sigdb_test.py" -v
 # These are static input files, never launched. Follow the optional exe-dependent items/skills gates.
 fail=0
 echo "== jump_sigdb_test.py"

@@ -36,6 +36,7 @@
 #include "game_functions/gameplay.g.h"
 #include "game_functions/players.g.h"
 #include "game_functions/world.g.h"
+#include "gear_visibility.h"
 #include "held_inputs.h"
 #include "kiln_playerstate.h"
 #include "player_input.h"
@@ -1430,6 +1431,7 @@ KilnResult KILN_CALL t_attributes_bytes(KilnEntity e, void* out, uint32_t capaci
 static_assert(sizeof(KilnPlayerAim) == 64);
 static_assert(sizeof(KilnPlayerAttributeField) == 80);
 static_assert(sizeof(KilnPlayerInputSession) == 32 && sizeof(KilnPlayerInputSample) == 64);
+static_assert(sizeof(KilnPlayerGearVisibility) == 16 && sizeof(KilnPlayerGearWriteResult) == 56);
 static_assert(sizeof(KilnPlayerSnapshot) == 544 && sizeof(KilnPlayerClientAction) == 64 && sizeof(KilnPlayerItemInfo) == 288 && sizeof(KilnPlayerEquipment) == 408 &&
               sizeof(KilnPlayerBuff) == 40 && sizeof(KilnPlayerStateStatus) == 200 && sizeof(KilnPlayerSourceInfo) == 216 &&
               sizeof(KilnPlayerHeldAction) == 184);
@@ -1462,6 +1464,8 @@ const KilnPlayerStateApi kTable = {
     &input::fields,
     &input::session,
     &input::read,
+    &gear::read,                // since dev.33
+    &gear::write,
 };
 
 void constant(const char* name, int64_t* out) {
@@ -1518,6 +1522,7 @@ void ready() {
     g_client = static_cast<const KilnClientApi*>(g_api->service(kstr(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
     g_players = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     input::ready(g_api, g_owner);
+    gear::ready(g_api, g_owner);
     if (g_hold_ok) {
         KilnHandle h = 0;
         if (g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) != KILN_OK)
@@ -1540,6 +1545,45 @@ bool gameplay_known(std::string* why) {
         else *why = "this build's reflection has no keen::ecs::PlayerInput.fromClientIsReadyForGameplay (a one-byte bool)";
     }
     return false;
+}
+
+KilnResult read_player_state_mask(KilnEntity entity, uint64_t mask_offset, uint32_t* out_mask, uint32_t* out_world) {
+    if (!entity || !out_mask || !out_world) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api || !F.get_component) return KILN_ERR_UNAVAILABLE;
+    const bool on_server = g_api->on_world_thread(KILN_WORLD_SERVER);
+    const bool on_client = !on_server && g_api->on_world_thread(KILN_WORLD_CLIENT);
+    if (!on_server && !on_client) return KILN_ERR_WRONG_THREAD;
+
+    const Worlds w = worlds_here();
+    uintptr_t world = 0;
+    uint32_t kind = KILN_PLAYERSTATE_SERVER;
+    if (w.server) {
+        world = w.server;
+        kind = KILN_PLAYERSTATE_SERVER;
+    } else if (w.client) {
+        if (entity == w.local && w.prediction) {
+            world = w.prediction;
+            kind = KILN_PLAYERSTATE_PREDICTION;
+        } else {
+            world = w.client;
+            kind = KILN_PLAYERSTATE_REPLICATED;
+        }
+    } else {
+        return KILN_ERR_NOT_FOUND;
+    }
+
+    uint64_t size = 0;
+    const uint8_t* p = comp_of(world, C_PSTATE, entity, &size);
+    if (!p && kind == KILN_PLAYERSTATE_PREDICTION && w.client) {
+        kind = KILN_PLAYERSTATE_REPLICATED;
+        p = comp_of(w.client, C_PSTATE, entity, &size);
+    }
+    if (!p || mask_offset > size || sizeof(uint32_t) > size - mask_offset) return KILN_ERR_NOT_FOUND;
+    uint32_t value = 0;
+    if (!seh_copy(p + mask_offset, &value, sizeof value)) return KILN_ERR_INTERNAL;
+    *out_mask = value;
+    *out_world = kind;
+    return KILN_OK;
 }
 
 }  // namespace kiln::playerstate

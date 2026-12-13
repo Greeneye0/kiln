@@ -156,7 +156,7 @@
             "abilities/TriggerSequence",
             "gameplay/DeliverEvents"
           ],
-          "at": "native/services/players/playerstate.cpp:1132-1151"
+          "at": "native/services/players/playerstate.cpp:1133-1152"
         }
       ],
       "api": [
@@ -165,8 +165,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:19",
-        "native/services/players/playerstate.cpp:1492-1508",
-        "native/services/players/playerstate.cpp:1151"
+        "native/services/players/playerstate.cpp:1496-1512",
+        "native/services/players/playerstate.cpp:1152"
       ],
       "confidence": "checked"
     },
@@ -220,16 +220,16 @@
           "via": [
             "players/ActionReset"
           ],
-          "at": "native/services/players/playerstate.cpp:1132"
+          "at": "native/services/players/playerstate.cpp:1133"
         }
       ],
       "api": [
         "PlayerStates.CancelAction"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1496",
-        "native/services/players/playerstate.cpp:538",
-        "native/services/players/playerstate.cpp:1132"
+        "native/services/players/playerstate.cpp:1500",
+        "native/services/players/playerstate.cpp:539",
+        "native/services/players/playerstate.cpp:1133"
       ],
       "confidence": "checked"
     },
@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:1018",
-        "native/services/players/players.cpp:1086",
+        "native/services/players/players.cpp:1021",
+        "native/services/players/players.cpp:1089",
         "native/plugins/emf/src/commands.cpp:235",
         "native/plugins/emf/src/commands.cpp:414",
         "native/plugins/emf/src/commands.cpp:555",
@@ -402,11 +402,61 @@
       "evidence": [
         "native/services/players/players.cpp:371-383",
         "native/services/players/players.cpp:531-532",
-        "native/services/players/playerstate.cpp:522-527",
-        "native/services/players/playerstate.cpp:604-612"
+        "native/services/players/playerstate.cpp:523-528",
+        "native/services/players/playerstate.cpp:605-613"
       ],
       "confidence": "checked",
       "note": "reads the one-byte bool PlayerInput.fromClientIsReadyForGameplay of each in-game player's entity (the game's reflection by name, width checked) in the server world's Pre; nothing is written"
+    },
+    "players.gear_visibility": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.playerstate",
+          "kiln.world",
+          "kiln.types",
+          "world.tracked_writes"
+        ],
+        "features": [
+          "players.records"
+        ],
+        "layouts": [
+          "keen::ecs::PlayerState.playerStateMask",
+          "keen::ecs::PlayerFlags.HideHelmet",
+          "keen::ecs::PlayerFlags.HideUpperbodyArmour",
+          "keen::ecs::PlayerFlags.HideLowerbodyArmour",
+          "keen::ecs::PlayerFlags.HideFeetArmour",
+          "keen::ecs::PlayerFlags.HideGloves"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the five Hide* bits of keen::ecs::PlayerState.playerStateMask via kiln.world's tracked write under kiln.players' declared name (preserving all unrelated PlayerFlags bits and verifying live server session identity)",
+          "at": "native/services/players/gear_visibility.cpp:427"
+        }
+      ],
+      "api": [
+        "PlayerStates.GearVisibilityOf",
+        "PlayerStates.SetGearVisibility",
+        "Player.GearVisibility",
+        "Player.SetGearVisibility",
+        "Player.HideGear",
+        "Player.ShowGear"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_playerstate.h:381",
+        "native/services/players/gear_visibility.cpp:104-147",
+        "native/services/players/players.cpp:956",
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:135-232"
+      ],
+      "confidence": "checked",
+      "note": "reads and tracked-writes keen::ecs::PlayerState.playerStateMask Hide* bits on the server world through kiln_world_writes (replicated to clients because PlayerState carries usage 0x10|0x1); persists per character in kiln.saves ServiceCharacters sidecar (service/kiln.players/character/<key>) because player_character rev 5/6 omits gear visibility"
     },
     "players.invisible": {
       "kind": "managed-row",
@@ -864,7 +914,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1476-1491"
+        "native/services/players/playerstate.cpp:1480-1495"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name player-state fields"
@@ -881,8 +931,8 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1497",
-        "native/services/players/playerstate.cpp:1051"
+        "native/services/players/playerstate.cpp:1501",
+        "native/services/players/playerstate.cpp:1052"
       ],
       "confidence": "checked",
       "note": "SubSequence called to name an action sequence (a read)"
@@ -899,7 +949,7 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1074"
+          "at": "native/services/players/players.cpp:1077"
         }
       ],
       "api": [
@@ -908,7 +958,7 @@
       "evidence": [
         "native/services/players/players.cpp:223-228",
         "native/services/players/players.cpp:936-940",
-        "native/services/players/players.cpp:1073-1080"
+        "native/services/players/players.cpp:1076-1083"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"

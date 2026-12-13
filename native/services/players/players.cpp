@@ -943,19 +943,22 @@ void load_layout() {
     g_has_transform = gf::world::getEntityTransform::is_resolved();
 }
 
-// Players.SetInvisible (since 0.2.0-dev.32.37): an invisible player's weapon and back-item entities
-// (Equipment.equipmentVisuals) have no Actor, so the game's actor_hide leaves them drawn for everyone; Kiln.Players hides
-// them with a tracked write of their replicated Hide under this service's name (PlayerInvisible.cs). A service has no
-// manifest: it declares here, in on_ready, before the first server world registers its programs. A joined client has no
+// Tracked writes owned by kiln.players (on_ready, before the first server world registers its programs):
+//  - Hide (since 0.2.0-dev.32.37): an invisible player's weapon and back-item entities (PlayerInvisible.cs).
+//  - PlayerState (since dev.33): per-slot gear visibility Hide* bits of PlayerState.playerStateMask (gear_visibility.cpp).
+// A service has no manifest: it declares here before the first server world registers its programs. A joined client has no
 // tracked writes (the server decides): nothing to say there.
 void declare_invisible_writes() {
     const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 1));
     if (!w || w->header.size < offsetof(KilnWorldApi, write_declare) + sizeof(w->write_declare) || !w->write_declare) return;
-    const KilnStr hide{"Hide", 4};
-    const KilnResult rc = w->write_declare(g_owner, KilnStr{KILN_PLAYERS_SERVICE, sizeof(KILN_PLAYERS_SERVICE) - 1}, &hide, 1);
-    if (rc == KILN_OK) logf(KILN_LOG_INFO, "players: tracked writes of Hide declared (an invisible player's weapons and back items)");
-    else logf(KILN_LOG_INFO, "players: tracked writes of Hide not declared (%d): an invisible player's weapons and back items "
-                             "stay drawn for others", static_cast<int>(rc));
+    const KilnStr names[] = {
+        {"Hide", 4},
+        {"PlayerState", 11},
+    };
+    const KilnResult rc = w->write_declare(g_owner, KilnStr{KILN_PLAYERS_SERVICE, sizeof(KILN_PLAYERS_SERVICE) - 1}, names, 2);
+    if (rc == KILN_OK) logf(KILN_LOG_INFO, "players: tracked writes of Hide and PlayerState declared");
+    else logf(KILN_LOG_INFO, "players: tracked writes of Hide and PlayerState not declared (%d): invisible weapons and "
+                             "gear visibility writes stay off", static_cast<int>(rc));
 }
 
 void KILN_CALL on_ready(void*) {
