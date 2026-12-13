@@ -64,6 +64,9 @@ await Teleport.ToSpawnPoint(player, flameAltar);    // a landing pad of a Player
 - Refused (Failed): no such entity, no `CurrentTransform`/`LastTransform`/`TeleportCount` (props, chests, altars), dead
   (`Actor` Dead flag), a teleport already in flight for that entity, a target outside x/z -1000..12000 or y -1000..5000,
   NaN. After 10 s without a move kiln.world removes the stuck `Teleport` component and fails with `TimedOut`.
+- Since dev.33, where `world.entity_incarnation` covers the server world, a teleport is bound to the entity (and the
+  spawn point of `ToSpawnPoint`) it was submitted for. If another body takes over that ID before the move or the
+  watchdog removal, it fails with "entity or spawn point identity unavailable or changed" and the new body is untouched.
 - When the mod unloads, its pending teleports are cancelled (the move may still happen; the task is cancelled).
 - FindGround corrects only about ±10 m vertically; otherwise the entity lands on the raw target (`RawTarget`). Enemies
   moved far from every player are despawned by the game within a second (EMF); villagers are fine.
