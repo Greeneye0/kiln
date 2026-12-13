@@ -6,15 +6,16 @@ The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-atta
 
 | Row | Producer | State in 33.x |
 |---|---|---|
-| `vfx.model_particles` | kiln.vfx (native) | available in a client while `kiln_model` passes its module check; faulted otherwise |
+| `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
 | `vfx.model_particle_binding` | kiln.vfx (native) | unavailable, reason policy (held) |
 | `ui.character_preview.entity` | kiln.ui (native) | unavailable: policy in a client (held), wrong-side elsewhere |
 | `ui.local_silhouette` | kiln.ui (native) | unavailable: policy in a client (held), wrong-side elsewhere |
 
-All of them are client presentation. A hosted world presents on the host's own client world, a joined client on its own
-replica, and none of them reads the server world, so a dedicated server only answers wrong-side or service-missing. There is no
-dedicated-only hold.
+Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
+A dedicated server builds the blocks without models, because it draws nothing. The preview and the silhouette are client
+presentation: a hosted world presents on the host's own client world and a joined client on its own replica. Neither reads
+the server world, so their rows answer wrong-side on a dedicated server. There is no dedicated-only hold.
 
 ## Model particles
 
@@ -89,9 +90,10 @@ The game lists VFX once, at boot, before a world exists. Resolving a `GameModelR
 `kiln.internal.model_ref`, and that answers only once kiln.gamedata is ready in a world, on a server or a client world.
 So:
 
-1. At boot the cook asks `model_of(key)` for each model particle. The answer comes from the carried table
+1. At boot a game client's cook asks `model_of(key)` for each model particle. The answer comes from the carried table
    `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:{"model":<GUID hex>} |
-   {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored.
+   {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored. A dedicated server has no
+   model source: it builds the particle without a model and doesn't warn.
 2. A key not in the table: the block is built without the model, and the cook warns that it draws from the next start.
 3. While a world runs, `model_particle.cpp` resolves the keys asked for at boot on a post tick. It resolves at most 16 per
    tick on the tick thread, and starts again after a generation change. When none is pending it writes the table

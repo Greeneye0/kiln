@@ -225,7 +225,7 @@ void cook_tests() {
         CHECK(d.r.errors.empty() && d.r.mod_errors.empty() && d.r.blocks.size() == 1 && d.models.second == 0);
         CHECK(has(d.r.warnings, "a skinned model: this particle draws nothing"));
         const Cooked e = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen"}]})", kvb::CookOptions{});  // no table at all
-        CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0);
+        CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0 && !has(e.r.warnings, "next start"));  // a server: quiet
         const Cooked f = cook(R"({"particles":[{"burst":1,"usePlaybackModel":true}]})", known);  // binding held: draws nothing
         CHECK(f.r.errors.empty() && f.r.blocks.size() == 1 && f.models.second == 0 && has(f.r.warnings, "vfx.model_particle_binding"));
         CHECK(u32(f.data, KE_CHILD_STATE) == KMP_STATE_SIZE);

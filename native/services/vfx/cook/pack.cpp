@@ -350,11 +350,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (Block& b : blocks)
             for (size_t i = 0; i < b.def.particles.size(); ++i) {
                 ParticleDef& p = b.def.particles[i];
-                if (p.model.empty()) continue;
+                if (p.model.empty() || !opt.model_of) continue;  // no model source (a dedicated server, which draws none): no patch, no warning
                 const std::string at = b.def.where + ".particles[" + std::to_string(i) + "].model: " + p.model + ": ";
                 std::string why;
                 Guid g;
-                const CookOptions::ModelAnswer answer = opt.model_of ? opt.model_of(p.model, &g, &why) : CookOptions::ModelAnswer::Unknown;
+                const CookOptions::ModelAnswer answer = opt.model_of(p.model, &g, &why);
                 if (answer == CookOptions::ModelAnswer::Known && g != Guid{}) p.model_guid = g;
                 else if (answer == CookOptions::ModelAnswer::Refused) diag.warnings.push_back(at + why + ": this particle draws nothing");
                 else

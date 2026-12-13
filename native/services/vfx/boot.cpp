@@ -1129,7 +1129,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         opt.modules = &modules;
         // model particles (api-appearance D): the models an earlier session learned (model_particle.cpp)
         kvx::mp::load(api, self);
-        opt.model_of = &kvx::mp::model_of;
+        if (api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // a dedicated server draws no model: no lookup, no warning
         const char* fingerprint = diff.empty() && material_diff.empty() ? "ok" : "changed";
         const std::string fingerprint_detail = diff.empty() ? material_diff : diff;
         // progress.json: this runs in on_ready, kiln-core's step "plugins"; the detail says which mod's block is built
@@ -1576,7 +1576,7 @@ kvb::CookResult cook_code(kvb::ModInput m, bool lookup) {
         copy = it->second;
         return &copy;
     };
-    opt.model_of = &kvx::mp::model_of;  // model particles (api-appearance D)
+    if (g_api && g_api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // model particles (api-appearance D); not on a dedicated server
     kvb::CookResult r = kvb::cook_mods({std::move(m)}, opt);
     if (g_api && g_self) kvx::mp::start(g_api, g_self);
     return r;
