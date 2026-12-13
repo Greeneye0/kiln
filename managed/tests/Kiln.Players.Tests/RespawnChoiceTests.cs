@@ -474,4 +474,33 @@ public sealed class RespawnChoiceTests
         Assert.Equal(end == "success", result.Ok);
         Assert.Equal(end != "success", result.Uncertain);
     }
+
+    [Fact]
+    public async Task Menu_host_join_and_reopened_world_do_not_confirm_a_previous_sessions_choice()
+    {
+        var w = new World { OnTickThread = false };
+        var replies = new RespawnChoiceReplies();
+        var done = new TaskCompletionSource<RespawnChoiceWrite>();
+        w.WriteBy = (_, _) => done.Task;
+        Assert.False((await Set(w, AltarA)).Ok);
+        w.OnTickThread = true;
+        var first = RespawnChoiceCore.Set(w, Player, AltarA, replies);
+        replies.Stop();
+        w.Session++;
+        w.OnTickThread = false;
+        Assert.False((await Set(w, AltarB)).Ok);
+        Assert.Null(RespawnChoiceCore.Current(w));
+        w.OnTickThread = true;
+        w.Session++;
+        w.WriteBy = null;
+        Assert.True((await Set(w, AltarB)).Ok);
+        Assert.Equal(BaseB, RespawnChoiceCore.Current(w)!.BaseId);
+        w.Session++;
+        w.Preferred = BaseA;
+        done.SetResult(new(true, false, null));
+        replies.Pump(w.Session);
+        Assert.True((await first).Uncertain);
+        Assert.Equal(BaseA, RespawnChoiceCore.Current(w)!.BaseId);
+        Assert.Equal([(Progress, BaseA), (Progress, BaseB)], w.Writes);
+    }
 }

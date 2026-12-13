@@ -990,4 +990,43 @@ public sealed class VillagerWalkTests
         Assert.Empty(s.GoTos);
         Assert.Equal(2, s.Unholds);
     }
+
+    [Fact]
+    public void Menu_host_A_join_host_B_and_reopening_A_isolate_pending_paths_in_one_controller()
+    {
+        var s = new Script();
+        var server = false;
+        s.W.ServerLive = () => server;
+        Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Far, 1)).State);
+        server = true;
+        var a = s.W.Start(Ann, Far, 1);
+        var oldA = s.PathDone!;
+        s.W.Clear();
+        server = false;
+        s.Session++;
+        s.W.ServerThread = () => false;
+        Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Far, 1)).State);
+        Assert.Equal(VillagerWalkState.Interrupted, Result(a).State);
+        s.W.ServerThread = () => true;
+        server = true;
+        s.Session++;
+        var b = s.W.Start(Ann, Post, 1);
+        var oldB = s.PathDone!;
+        s.W.Clear();
+        s.Session++;
+        s.NextRequest = 70;  // same ticket and entity numbers, different world
+        var back = s.W.Start(Ann, Far, 1);
+        oldA.SetResult(new QueryPathResult(true, null, 70, 1, QueryPathStatus.Found, null, true, [], 0, 1));
+        oldB.SetResult(new QueryPathResult(false, null, 71, 2, QueryPathStatus.NoPath, null, false, [], 0, 1));
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(b).State);
+        Assert.Equal(VillagerWalkState.PathPending, back.State);
+        Assert.Empty(s.GoTos);
+        s.Answer(QueryPathStatus.Found, true);
+        s.Step();
+        Assert.Equal([Far], s.GoTos);
+        back.Cancel();
+        Assert.Equal(s.Holds, s.Unholds);
+        Assert.Equal([70ul, 71ul], s.Cancels);
+    }
 }
