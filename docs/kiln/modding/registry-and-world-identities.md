@@ -39,7 +39,8 @@ public sealed class TkGameTextMod : Mod
   tags it still owns. If it cannot safely restore a tag, that tag falls back to the original game text.
   Editing an item that still carries such a tag requires a restart.
 - **Multiplayer.** Install the translation on each client. Peers with the same shared mods and registry boot
-  comparison check shared text values on join. Personal translations stay on that client. A dedicated
+  comparison check shared text values on join. If a peer refuses a shared edit, it skips that comparison and the
+  mod lists decide the join. Personal translations stay on that client. A dedicated
   server displays no text and a vanilla player keeps the game's translation.
 - **Availability.** Check `registry.items.game_texts` for client presentation. Kiln needs a verified build,
   matching item layout, working text hooks and the client world lifecycle. It checks the name and description

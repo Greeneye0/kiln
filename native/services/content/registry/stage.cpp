@@ -3304,6 +3304,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 if (!local) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
             } else if (!x.raw && !x.field.empty() && joins(x.registry, x.field, local))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
+            // 0.2.0-dev.33 F: a shared stock item text joins as items.game_texts (below). A refusal of it here can be this
+            // side's alone (a client's text hooks or language selector, a peer's build proof): the other peer keeps the row.
+            else if (!local && x.registry == "items" && x.field == "game_texts")
+                not_compared = "mod " + x.mod + "'s own texts of items " + x.id + " were refused on this game";
         }
         // A family and an entry edit share storage even though their registry fields differ. Do not publish a
         // fingerprint for a mix of local and shared edits to the same reward: the other side cannot replay the local band.

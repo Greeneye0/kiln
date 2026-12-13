@@ -466,7 +466,7 @@ std::vector<boothook::OldDoc> old_patch() {
 
 void stock_text_stage(const std::string& dir) {
     auto run = [&](Files& files, const std::string& side, const std::string& name, const std::string& local = "", bool verified = true,
-                   bool missing_id = false, uint32_t layout = 0x07009d37u) {
+                   bool missing_id = false, uint32_t layout = 0x07009d37u, uint32_t client_support = KILN_CAP_REASON_NONE) {
         TreeView view = world();
         if (missing_id) view.values[g(2)]["itemId"] = 0;
         auto e = env_of(&view, &files, dir, nullptr);
@@ -480,7 +480,7 @@ void stock_text_stage(const std::string& dir) {
         };
         e.game_text_layout = [layout] { return layout; };
         e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
-            return side == "client" ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_WRONG_SIDE;
+            return side == "client" ? client_support : KILN_CAP_REASON_WRONG_SIDE;
         };
         e.data = [&](const Schema& schema) {
             auto edit = [&](const std::string& mod, const std::string& value) {
@@ -501,9 +501,10 @@ void stock_text_stage(const std::string& dir) {
         runner.run({});
         runner.finish({});
         json report = json::parse(files.report);
-        const bool accepted = verified && !missing_id && layout == 0x07009d37u;
+        const bool accepted = verified && !missing_id && layout == 0x07009d37u && (side != "client" || client_support == KILN_CAP_REASON_NONE);
         if (!accepted) {
-            check(!report.at("bootSync").at("fields").contains("items.game_texts"), "a refused stock edit is absent from the join digest");
+            // the other peer may accept the same shared edit: a start that refused it compares nothing (network.md), never a part without it
+            check(!report.contains("bootSync"), "a refused shared stock edit sends no registry boot part: " + report.value("bootSync", json()).dump());
             check(!report.contains("gameTexts") && report["counts"]["refused"] == 1 &&
                   live.result && live.result->game_texts.empty(), "unproven builds and items hand no tag to the writer");
         } else {
@@ -533,6 +534,10 @@ void stock_text_stage(const std::string& dir) {
     check(run(client, "client", "Brett") == b, "a cached plan has the same game text digest");
     run(client, "client", "Brett", "", true, false, 0);  // a cache hit still needs live proof
     run(server, "server", "Brett", "", true, false, 0x1ad982c9u);
+    // the server keeps the shared row; a client whose text hooks are out refuses it, so it must not send a part without it
+    Files hookless;
+    check(run(hookless, "client", "Brett", "", true, false, 0x07009d37u, KILN_CAP_REASON_SYMBOL_MISSING).is_null() && a.contains("values"),
+          "a client-only refusal of a shared stock text never makes the join differ from a server that accepted it");
     const auto c = run(changed, "client", "Planke");
     check(a.at("values") != c.at("values") && a.at("order") != c.at("order"), "language value changes affect the join");
     check(run(personal, "client", "Brett", "Local") == b, "a personal overlay keeps the shared digest");

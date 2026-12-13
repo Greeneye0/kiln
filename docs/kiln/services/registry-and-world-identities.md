@@ -41,7 +41,9 @@ Later client refusals appear in the log and expire with that client session or a
 compares version 1 text rows by stable item ID, slot and language for shared mods when both peers send registry
 fingerprints and have the same shared mods and versions. Personal overlays are excluded. A different shared value
 is a boot mismatch. No game address or localization tag crosses the connection. A peer without the registry
-handshake skips this comparison. Server-only packs do not distribute translations to joining clients.
+handshake skips this comparison. A start that refuses a shared stock text edit sends no registry boot part, as for
+any other refused shared edit. Examples are a client without its text hooks or language selector and a peer without
+build proof. The other peer may have accepted the edit, so mod lists alone decide that join. Server-only packs do not distribute translations to joining clients.
 
 **Capabilities.** `registry.items.game_texts` requires a verified, write-qualified item mapping for this build,
 including a match between the recorded and running item layouts. It also needs the usual content layouts,
