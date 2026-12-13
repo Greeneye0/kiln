@@ -28,6 +28,7 @@ export default function Help() {
       <div className="deck-scroll deck-help-body">
         <section className="deck-block" tabIndex={0} data-deck-id="help-steam" data-deck-a="-" aria-labelledby="h-steam">
           <h2 id="h-steam">{t("deck.shared.steamSetting")} {state && <Word tone={state.tone}>{state.text}</Word>}</h2>
+          {lo?.lastStart === "loaded" && state?.tone === "ok" && !lo.hasDllOverride && <p className="deck-dim" data-testid="deck-loaded-without">{t("deck.help.loadedWithout")}</p>}
           <p>{lo?.chainedOverrideMissing ? t("deck.help.asiNeeds") : t("deck.help.ifNotLoading")}</p>
           <p className="deck-code" data-testid="deck-launch-option">{option}</p>
           <ol>

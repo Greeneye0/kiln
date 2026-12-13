@@ -315,7 +315,9 @@ fn runtime_to_install(d: &DataDirs, install: &GameInstall) -> Option<std::path::
 }
 
 /// `game::launch_options_info`, read again only when one of its inputs changed: the Steam roots it reads, the prefix's
-/// user.reg (MBs), each Steam user's localconfig.vdf, and the chain and loader files (game_status runs every few seconds).
+/// user.reg (MBs), each Steam user's localconfig.vdf, Steam's config.vdf (the compat tool mapping), the chain and loader
+/// files, and what tells the last start under Proton (dev.33: the prefix's version and config_info, the build's version
+/// file, Kiln's dinput8.dll, proxy.log and boot.json) (game_status runs every few seconds).
 fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]) -> Option<kiln_manage::game::LaunchOptionsInfo> {
     use kiln_manage::filecache::FileKey;
     use std::sync::{LazyLock, Mutex};
@@ -339,8 +341,19 @@ fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]
     files.extend(loaders);
     if let Some(p) = &install.prefix {
         files.push(p.join("user.reg"));
+        if let Some(compatdata) = p.parent() {
+            files.push(compatdata.join("version"));
+            files.push(compatdata.join("config_info"));
+            if let Some(tool) = kiln_manage::server::proton::config_info_tool(compatdata) {
+                files.push(tool.join("version"));
+            }
+        }
     }
+    files.push(install.path.join("dinput8.dll"));
+    files.push(install.path.join(kiln_manage::paths::game::PROXY_LOG));
+    files.push(install.path.join(kiln_manage::paths::game::BOOT_JSON));
     for r in &candidates {
+        files.push(r.path.join("config/config.vdf"));
         let users = r.path.join("userdata");
         files.push(users.clone());
         let mut u: Vec<std::path::PathBuf> = std::fs::read_dir(&users).into_iter().flatten().flatten().map(|e| e.path().join("config/localconfig.vdf")).collect();
