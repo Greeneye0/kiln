@@ -1418,4 +1418,28 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
         Assert.Empty(s.Paths);
     }
+
+    [Fact]
+    public void A_timeout_that_loses_the_worker_does_not_interrupt_his_task()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.W.CancelPath = _ => s.State = VillagerState.Eating;
+        s.Step(VillagerWalks.PathWaitMs);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+        Assert.Empty(s.GoTos);
+    }
+
+    [Fact]
+    public void A_stale_path_cancellation_cannot_reauthorize_a_recycled_entity()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.W.CancelPath = _ => s.W.IncarnationOf = _ => 2;
+        s.Step(VillagerWalks.PathWaitMs);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Gone, Result(w).State);
+        Assert.Empty(s.GoTos);
+    }
 }

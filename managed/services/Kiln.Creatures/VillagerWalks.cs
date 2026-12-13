@@ -502,8 +502,18 @@ internal sealed class VillagerWalks
                 }
                 if (w.State == VillagerWalkState.PathPending)
                 {
-                    if (PathAnswer(w, now) is { } no) End(w, no.State, no.Why, stop: false);
-                    if (w.State == VillagerWalkState.PathPending) continue;
+                    if (w.Path is { IsCompleted: false })
+                    {
+                        if (now - w.PathSinceMs >= PathWaitMs)
+                        {
+                            // Cancellation can run other code. Revalidate the whole lease on
+                            // the next step before making a movement decision.
+                            w.State = VillagerWalkState.Walking;
+                            DropPath(w);
+                        }
+                        continue;
+                    }
+                    if (PathAnswer(w) is { } no) End(w, no.State, no.Why, stop: false);
                 }
                 if (w.Settled) continue;
                 if (Drive(w, at, now) is { } stall) End(w, VillagerWalkState.Stalled, stall);
@@ -570,17 +580,10 @@ internal sealed class VillagerWalks
         if (!w.Settled) w.State = VillagerWalkState.Walking;  // no query here: the walk itself is the evidence (stalls)
     }
 
-    // The path query's answer, read on the step (never in its continuation); null to drive or to wait.
-    private (VillagerWalkState State, string Why)? PathAnswer(VillagerWalk w, long now)
+    // Only read completed tasks on the server step.
+    private static (VillagerWalkState State, string Why)? PathAnswer(VillagerWalk w)
     {
-        if (w.Path is not { } task) return null;
-        if (!task.IsCompleted)
-        {
-            if (now - w.PathSinceMs < PathWaitMs) return null;
-            DropPath(w);
-            if (!w.Settled) w.State = VillagerWalkState.Walking;  // no answer in time: walk and judge by headway
-            return null;
-        }
+        if (w.Path is not { } task) return (VillagerWalkState.Unavailable, "the path ticket was lost");
         var request = w.PathRequest;
         w.Path = null;
         w.PathRequest = 0;
