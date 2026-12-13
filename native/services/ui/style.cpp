@@ -281,11 +281,15 @@ void apply_roles(ImGuiStyle& st, const look::Palette& p, uint32_t mask) {
 
 constexpr uint32_t kAllRoles = (1u << look::kRoles) - 1;
 
-void make_game(ImGuiStyle& st, const look::Palette& p, float scale) {
+void make_game(ImGuiStyle& st, const look::Palette& p, float scale, bool custom_accent = false) {
     st = ImGuiStyle();
     ImGui::StyleColorsDark(&st);
     game_shape(st);
     apply_roles(st, p, kAllRoles);
+    // The game's gold outline is too bright behind a plain button's light label.
+    // Keep the hue on press while leaving check marks and explicit theme accents alone.
+    if (!custom_accent)
+        st.Colors[ImGuiCol_ButtonActive] = v4a(look::mix(p[KILN_UI_ROLE_WINDOW_BG], p[KILN_UI_ROLE_ACCENT], 0.36f), 1.0f);
     st.ScaleAllSizes(scale);
     keep_cursor(st, scale);
     st.FontScaleDpi = scale;
@@ -326,8 +330,8 @@ void make_kiln(ImGuiStyle& st, float scale) {
     c[ImGuiCol_SliderGrab] = hex(0xff6a1a);
     c[ImGuiCol_SliderGrabActive] = hex(0xffa56b);
     c[ImGuiCol_Button] = hex(0xb83f05, 0.85f);
-    c[ImGuiCol_ButtonHovered] = hex(0xe5530a);
-    c[ImGuiCol_ButtonActive] = hex(0xff6a1a);
+    c[ImGuiCol_ButtonHovered] = hex(0xb83f05);
+    c[ImGuiCol_ButtonActive] = hex(0x832f08);
     c[ImGuiCol_Header] = hex(0xb83f05, 0.55f);
     c[ImGuiCol_HeaderHovered] = hex(0xe5530a, 0.80f);
     c[ImGuiCol_HeaderActive] = hex(0xff6a1a);
@@ -415,7 +419,7 @@ void build_theme(Theme& t, const look::Palette& game_pal, float opacity) {
         make_kiln(t.st, g_scale);
         apply_roles(t.st, t.pal, d.role_mask & kAllRoles);
     } else {
-        make_game(t.st, t.pal, g_scale);
+        make_game(t.st, t.pal, g_scale, (d.role_mask & (1u << KILN_UI_ROLE_ACCENT)) != 0);
     }
     for (uint32_t s = 0; s < KILN_UI_COLOR_COUNT && s < 64; ++s)
         if (d.color_mask & (1ull << s))
