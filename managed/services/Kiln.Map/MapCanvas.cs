@@ -45,6 +45,16 @@ public static partial class Map
 /// <param name="DisplayName">The canvas's name for players and logs, e.g. "Minimap". Never null or empty.</param>
 public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string DisplayName)
 {
+    private readonly string? _displayName = DisplayName;
+    internal bool HasDisplayName => !string.IsNullOrWhiteSpace(_displayName);
+
+    /// <summary>The name for players and logs. An unnamed view displays as "Map canvas" until given a name.</summary>
+    public string DisplayName
+    {
+        get => string.IsNullOrWhiteSpace(_displayName) ? "Map canvas" : _displayName;
+        init => _displayName = value;
+    }
+
     /// <summary>Drawn (the default) or kept but not drawn.</summary>
     public bool Visible { get; init; } = true;
 

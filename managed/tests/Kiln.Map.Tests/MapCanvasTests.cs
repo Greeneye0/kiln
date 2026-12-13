@@ -205,6 +205,17 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Map.DrawCanvas(view ?? new MapCanvasView(Around, Corner, name));
 
     [Fact]
+    public void DisplayNameAlwaysHasAFallbackEvenBeforeDrawing()
+    {
+        var v = new MapCanvasView(Around, Corner, null!);
+        Assert.False(string.IsNullOrWhiteSpace(v.DisplayName));
+        var renamed = v with { DisplayName = " " };
+        Assert.False(string.IsNullOrWhiteSpace(renamed.DisplayName));
+        var (_, _, name) = renamed;
+        Assert.Equal(renamed.DisplayName, name);
+    }
+
+    [Fact]
     public void TheMirrorsMatchKilnMapV5()
     {
         Assert.Equal(216, sizeof(MapNative.Table));

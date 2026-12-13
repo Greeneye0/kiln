@@ -175,7 +175,7 @@ internal static unsafe class MapCanvasRuntime
     internal static MapCanvasView Check(MapCanvasView? view, string param)
     {
         ArgumentNullException.ThrowIfNull(view, param);
-        if (string.IsNullOrWhiteSpace(view.DisplayName))
+        if (!view.HasDisplayName)
             throw new ArgumentException("a map canvas needs a display name (not empty)", param);
         if (view.DisplayName.Contains('\0')) throw new ArgumentException("a map canvas's display name has a NUL character", param);
         if (!MapCanvasNative.BoundsOk(view.World))
