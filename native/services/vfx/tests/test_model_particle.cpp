@@ -66,7 +66,7 @@ void table() {
     std::memset(zero.model_guid, 0, 16);
     CHECK(decide(KILN_OK, zero, &a) == Decision::NotYet && !a.known);
     CHECK(decide(KILN_ERR_UNAVAILABLE, desc(0, KILN_MODEL_REASON_NOT_READY), &a) == Decision::NotYet);
-    CHECK(decide(KILN_ERR_WRONG_THREAD, desc(0), &a) == Decision::NotYet);
+    CHECK(decide(KILN_ERR_WRONG_THREAD, desc(0), &a) == Decision::Elsewhere);  // another world's tick: queued again, not dropped
     CHECK(decide(KILN_ERR_NOT_FOUND, desc(0, KILN_MODEL_REASON_NOT_FOUND), &a) == Decision::Refused && !a.why.empty());
 
     // the file: round trip, and nothing of another build, side or shape
@@ -96,6 +96,83 @@ void table() {
     CHECK(answer_of(t, "item:0x0000abcd", &g, &w) == kvb::CookOptions::ModelAnswer::Known && g == guid(7));
     CHECK(answer_of(t, "prop:Prop_Lantern_01", &g, &w) == kvb::CookOptions::ModelAnswer::Refused && w.find("skinned") != std::string::npos);
     CHECK(answer_of(t, "item:0x00000001", &g, &w) == kvb::CookOptions::ModelAnswer::Unknown);
+}
+
+// The learner's queue over its two ticks. kiln.gamedata answers on the thread of the world kiln.content serves: a host's server
+// world (its client world's tick gets KILN_ERR_WRONG_THREAD), a joined client's client world (there is no server world, so
+// no server tick at all). A key is never lost to the wrong world's tick, and the right one learns it in the same generation.
+void queue() {
+    using namespace kvx::mp;
+    Queue q;
+    q.want("prop:Prop_Lantern_01");
+    q.want("item:0x0000abcd");
+    q.want("item:0x0000abcd");  // once
+    q.want("Prop_Lantern_01");  // not a canonical key: never queued
+    CHECK(q.wanted.size() == 2 && q.pending.size() == 2);
+    const uint64_t gen = 5;
+
+    // what kiln.gamedata answers on each world's thread when it serves `served`
+    auto resolver = [](uint32_t served, uint32_t tick, int* calls) {
+        return [=](const KilnModelRef* ref, KilnModelDescriptor* d) -> KilnResult {
+            ++*calls;
+            if (tick != served) return KILN_ERR_WRONG_THREAD;
+            *d = desc(KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_GEOMETRY, 0, static_cast<uint8_t>(ref->kind * 16));
+            return KILN_OK;
+        };
+    };
+    auto tick = [&](Queue& queue, uint32_t served, uint32_t world, int* calls) {
+        std::vector<std::pair<std::string, Answer>> learned;
+        std::vector<std::string> back;
+        resolve_batch(queue.take(gen, 16), resolver(served, world, calls), &learned, &back);
+        queue.again(back);
+        return learned;
+    };
+
+    // a host whose kiln.content serves the server world: the client world's tick (first) gives every key back after one try
+    int calls = 0;
+    auto learned = tick(q, KILN_WORLD_SERVER, KILN_WORLD_CLIENT, &calls);
+    CHECK(learned.empty() && calls == 1 && q.pending.size() == 2);
+    calls = 0;
+    learned = tick(q, KILN_WORLD_SERVER, KILN_WORLD_SERVER, &calls);
+    CHECK(learned.size() == 2 && calls == 2 && q.pending.empty());
+    CHECK(learned[0].first == "item:0x0000abcd" && learned[0].second.known && learned[0].second.model == guid(KILN_MODEL_REF_ITEM * 16));
+
+    // a joined client: only the client world ticks, and kiln.content serves it
+    Queue j;
+    j.want("item:0x0000abcd");
+    calls = 0;
+    learned = tick(j, KILN_WORLD_CLIENT, KILN_WORLD_CLIENT, &calls);
+    CHECK(learned.size() == 1 && learned[0].second.known && j.pending.empty());
+
+    // a key not ready yet waits for the next generation (a world becoming ready moves it), then is asked again
+    Queue n;
+    n.want("item:0x0000abcd");
+    std::vector<std::pair<std::string, Answer>> none;
+    std::vector<std::string> back;
+    resolve_batch(n.take(gen, 16), [](const KilnModelRef*, KilnModelDescriptor* d) -> KilnResult { d->reason = KILN_MODEL_REASON_NOT_READY; return KILN_ERR_UNAVAILABLE; },
+                  &none, &back);
+    CHECK(none.empty() && back.empty() && n.pending.empty());
+    CHECK(n.take(gen, 16).empty() && n.take(gen + 1, 16).size() == 1);
+
+    // at most n per tick, the rest on the next one
+    Queue m;
+    for (uint32_t i = 1; i <= 20; ++i) {
+        char key[24];
+        std::snprintf(key, sizeof key, "item:0x%08x", i);
+        m.want(key);
+    }
+    CHECK(m.take(gen, 16).size() == 16 && m.take(gen, 16).size() == 4 && m.take(gen, 16).empty());
+    // the table's bound holds for the queue too
+    Queue full;
+    for (uint32_t i = 1; i <= kMaxKeys + 3; ++i) {
+        char key[24];
+        std::snprintf(key, sizeof key, "item:0x%08x", i);
+        full.want(key);
+    }
+    CHECK(full.wanted.size() == kMaxKeys);
+    // again() takes back only keys it knows
+    full.again({"item:0x7fffffff"});
+    CHECK(!full.pending.count("item:0x7fffffff"));
 }
 
 #ifdef MODEL_COOK_TEST
@@ -287,6 +364,7 @@ void cook_tests() {
 
 int main() {
     table();
+    queue();
 #ifdef MODEL_COOK_TEST
     cook_tests();
 #endif

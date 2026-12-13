@@ -12,11 +12,15 @@
 // canonical portable key, a GUID that is not 32 hex digits or zero, or a file over kMaxFileBytes or kMaxKeys costs the table and
 // nothing else (every model is then "not known yet").
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "cook/vfxcook.h"
 #include "services/kiln_model_ref.h"
@@ -66,14 +70,16 @@ inline bool ref_of(const std::string& key, KilnModelRef* out) {
     return false;
 }
 
-enum class Decision { Known, Refused, NotYet };
+enum class Decision { Known, Refused, NotYet, Elsewhere };
 
 // What a resolve says for a model particle. Known: a resident rigid model with renderable geometry (the game's model-particle path
 // draws RenderInstanceData without a skeleton). Refused: a definite no (no such item or template, no model, a skinned or empty
-// model, or a model that is no resident RenderModel here). NotYet: the resolver can't tell now (not ready, layout, wrong thread):
-// try again at the next resolver generation.
+// model, or a model that is no resident RenderModel here). NotYet: the resolver can't tell now (not ready, layout): try again at
+// the next resolver generation. Elsewhere: kiln.gamedata answers on the thread of the world kiln.content serves, and this tick is
+// another world's (a host steps a server and a client world): the key goes back in the queue for the tick that can answer it.
 inline Decision decide(KilnResult rc, const KilnModelDescriptor& d, Answer* out) {
     *out = Answer{};
+    if (rc == KILN_ERR_WRONG_THREAD) return Decision::Elsewhere;
     if (rc == KILN_ERR_NOT_FOUND) {
         out->why = "no such item or template in this game";
         return Decision::Refused;
@@ -175,6 +181,62 @@ inline bool from_json(const std::string& text, const Header& h, Table* out, std:
         (*out)[it.key()] = std::move(a);
     }
     return true;
+}
+
+// The learner's queue (model_particle.cpp, under its lock): every key a cook asked for, and those still to resolve in this
+// resolver generation. The learner ticks on the server world (a dedicated server has no model source, so only a host) and on
+// the client world (a host and a joined client): kiln.gamedata answers on whichever of them kiln.content serves.
+struct Queue {
+    std::set<std::string> wanted;   // every canonical key a cook asked for (at most kMaxKeys)
+    std::set<std::string> pending;  // to resolve in this generation
+    uint64_t generation = ~0ull;
+
+    // A cook asked for `key`: queued when it is a canonical model key the queue has room for.
+    void want(const std::string& key) {
+        KilnModelRef ref;
+        if (ref_of(key, &ref) && wanted.size() < kMaxKeys && wanted.insert(key).second) pending.insert(key);
+    }
+    // Up to n keys to resolve now: every wanted key again when the resolver generation moved (a world session started or
+    // ended, or content applied again: a world becoming ready is one).
+    std::vector<std::string> take(uint64_t gen, size_t n) {
+        if (gen != generation) {
+            generation = gen;
+            pending = wanted;
+        }
+        std::vector<std::string> out;
+        for (auto it = pending.begin(); it != pending.end() && out.size() < n;) {
+            out.push_back(*it);
+            it = pending.erase(it);
+        }
+        return out;
+    }
+    // Keys this tick's thread could not resolve (Decision::Elsewhere): back for the next tick.
+    void again(const std::vector<std::string>& keys) {
+        for (const std::string& k : keys)
+            if (wanted.count(k)) pending.insert(k);
+    }
+};
+
+// One tick's resolves, outside the lock: the answers to keep (Known, Refused) in *learned; NotYet keys wait for the next
+// generation; at the first Elsewhere that key and the rest of the batch go to *back unresolved (the same thread can't answer
+// them either). resolve(ref, descriptor) -> KilnResult.
+template <class Resolve>
+void resolve_batch(const std::vector<std::string>& todo, Resolve&& resolve, std::vector<std::pair<std::string, Answer>>* learned,
+                   std::vector<std::string>* back) {
+    for (size_t i = 0; i < todo.size(); ++i) {
+        KilnModelRef ref;
+        if (!ref_of(todo[i], &ref)) continue;
+        KilnModelDescriptor d{};
+        d.size = sizeof d;
+        const KilnResult rc = resolve(&ref, &d);
+        Answer a;
+        const Decision decision = decide(rc, d, &a);
+        if (decision == Decision::Elsewhere) {
+            back->insert(back->end(), todo.begin() + static_cast<std::ptrdiff_t>(i), todo.end());
+            return;
+        }
+        if (decision != Decision::NotYet) learned->emplace_back(todo[i], std::move(a));
+    }
 }
 
 // The cook's answer for a key from the carried table.

@@ -10,7 +10,6 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <set>
 #include <vector>
 
 #include "core.h"
@@ -27,11 +26,10 @@ const KilnApi* g_mp_api = nullptr;
 Header g_header;
 Table g_carried;                   // what the boot cook answers from (the file as this start read it)
 Table g_learned;                   // what this session resolved (starts as the carried table; written when it differs from the file)
-std::set<std::string> g_wanted;    // every key a cook asked for
-std::set<std::string> g_pending;   // keys to resolve in this resolver generation
-uint64_t g_generation = ~0ull;
+Queue g_queue;                     // the keys cooks asked for, and those still to resolve in this resolver generation
 bool g_dirty = false;
-KilnHandle g_tick = 0;
+KilnHandle g_tick = 0;             // the server world's post tick (a host)
+KilnHandle g_client_tick = 0;      // the client world's post tick (a host, and a joined client, which has no server world)
 const KilnModelRefApi* g_refs = nullptr;
 
 fs::path to_path(const std::string& utf8) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size())); }
@@ -73,46 +71,44 @@ void write_file(const fs::path& file, const std::string& text) {
 
 constexpr size_t kPerTick = 16;  // resolves per tick: a cache hit is cheap, a miss reads kiln.gamedata and the model's bytes
 
-void KILN_CALL learn_tick(const KilnTickInfo*, void*) {
+bool has_world_ticks(const KilnApi* api) {
+    return api->size >= offsetof(KilnApi, subscribe_world_tick) + sizeof api->subscribe_world_tick && api->on_world_thread &&
+           api->subscribe_world_tick;
+}
+
+// The post tick of the server world (user null) or the client world (user non-null). kiln.gamedata answers on the thread of the
+// world kiln.content serves: a joined client's client world, a host's own one of its two. A key the other world's thread asks
+// for comes back as Decision::Elsewhere and waits in the queue for the tick that can answer it.
+void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
     const KilnApi* api = g_mp_api;
-    if (!api || (api->on_tick_thread && !api->on_tick_thread())) return;
+    if (!api) return;
+    const uint32_t kind = user ? KILN_WORLD_CLIENT : KILN_WORLD_SERVER;
+    if (has_world_ticks(api) ? !api->on_world_thread(kind) : (api->on_tick_thread && !api->on_tick_thread())) return;
     std::vector<std::string> todo;
+    const KilnModelRefApi* refs = nullptr;
     {
         std::lock_guard lock(g_mutex);
-        if (g_wanted.empty()) return;
+        if (g_queue.wanted.empty()) return;
         if (!g_refs)
             g_refs = static_cast<const KilnModelRefApi*>(api->service(KilnStr{KILN_MODEL_REF_SERVICE, sizeof(KILN_MODEL_REF_SERVICE) - 1}, KILN_MODEL_REF_VERSION));
         if (!g_refs || g_refs->header.size < sizeof(KilnModelRefApi)) {
             g_refs = nullptr;
             return;
         }
-        const uint64_t gen = g_refs->generation();
-        if (gen != g_generation) {
-            g_generation = gen;
-            g_pending = g_wanted;
-        }
-        for (auto it = g_pending.begin(); it != g_pending.end() && todo.size() < kPerTick;) {
-            todo.push_back(*it);
-            it = g_pending.erase(it);
-        }
+        refs = g_refs;
+        todo = g_queue.take(refs->generation(), kPerTick);
         if (todo.empty() && !g_dirty) return;
     }
     // Resolved outside the lock: model_ref takes its own, and a cook asking model_of meanwhile must not wait on it.
     std::vector<std::pair<std::string, Answer>> learned;
-    for (const std::string& key : todo) {
-        KilnModelRef ref;
-        if (!ref_of(key, &ref)) continue;
-        KilnModelDescriptor d{};
-        d.size = sizeof d;
-        const KilnResult rc = g_refs->resolve(&ref, &d);
-        Answer a;
-        if (decide(rc, d, &a) != Decision::NotYet) learned.emplace_back(key, std::move(a));
-        // NotYet: tried again at the next resolver generation (a world becoming ready is one)
-    }
+    std::vector<std::string> back;
+    resolve_batch(todo, [refs](const KilnModelRef* ref, KilnModelDescriptor* d) { return refs->resolve(ref, d); }, &learned, &back);
+    // NotYet: tried again at the next resolver generation (a world becoming ready is one)
     std::string text;
     fs::path file;
     {
         std::lock_guard lock(g_mutex);
+        g_queue.again(back);
         for (auto& [key, a] : learned) {
             const auto was = g_learned.find(key);
             if (was != g_learned.end() && was->second == a) continue;
@@ -123,7 +119,7 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void*) {
             g_learned[key] = std::move(a);
             g_dirty = true;
         }
-        if (!g_pending.empty() || !g_dirty || g_header.game.empty()) return;
+        if (!g_queue.pending.empty() || !g_dirty || g_header.game.empty()) return;
         g_dirty = false;
         text = to_json(g_header, g_learned);
         file = table_file(api);
@@ -196,17 +192,23 @@ void load(const KilnApi* api, KilnOwner owner) {
 
 kvb::CookOptions::ModelAnswer model_of(const std::string& key, kvb::Guid* model, std::string* why) {
     std::lock_guard lock(g_mutex);
-    KilnModelRef ref;
-    if (ref_of(key, &ref) && g_wanted.size() < kMaxKeys && g_wanted.insert(key).second) g_pending.insert(key);
+    g_queue.want(key);
     return answer_of(g_carried, key, model, why);
 }
 
 void start(const KilnApi* api, KilnOwner owner) {
     std::lock_guard lock(g_mutex);
     g_mp_api = api;
-    if (g_tick || g_wanted.empty()) return;  // no model particle: nothing to learn (a later cook_code that names one calls start again)
-    if (api->subscribe_tick(owner, KILN_TICK_POST, &learn_tick, nullptr, &g_tick) != KILN_OK) {
-        g_tick = 0;
+    if (g_queue.wanted.empty()) return;  // no model particle: nothing to learn (a later cook_code that names one calls start again)
+    // The server world's tick (a host) and the client world's (a host, and a joined client, which never steps a server world).
+    if (!g_tick && api->subscribe_tick(owner, KILN_TICK_POST, &learn_tick, nullptr, &g_tick) != KILN_OK) g_tick = 0;
+    static int client_world = 0;  // a non-null user: learn_tick's client-world tick
+    if (!g_client_tick && has_world_ticks(api) &&
+        api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &learn_tick, &client_world, &g_client_tick) != KILN_OK)
+        g_client_tick = 0;
+    static bool warned = false;
+    if (!g_tick && !g_client_tick && !warned) {
+        warned = true;
         KV_W("vfx: model particles can't learn their models this session (no tick): they draw what the last start learned");
     }
 }

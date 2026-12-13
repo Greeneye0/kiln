@@ -95,9 +95,11 @@ So:
    {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored. A dedicated server has no
    model source: it builds the particle without a model and doesn't warn.
 2. A key not in the table: the block is built without the model, and the cook warns that it draws from the next start.
-3. While a world runs, `model_particle.cpp` resolves the keys asked for at boot on a post tick. It resolves at most 16 per
-   tick on the tick thread, and starts again after a generation change. When none is pending it writes the table
-   atomically (`.tmp` and a replace).
+3. While a world runs, `model_particle.cpp` resolves the keys asked for at boot on the post tick of the world kiln.content
+   serves, because kiln.gamedata answers only on that world's thread. It listens to both the server world's tick and the
+   client world's: a joined client has no server world, and a host steps both. A key the other world's tick asks for
+   (`KILN_ERR_WRONG_THREAD`) goes back in the queue with the rest of that tick's batch. It resolves at most 16 per tick and
+   starts again after a generation change. When none is pending it writes the table atomically (`.tmp` and a replace).
 4. Refused, which is a warning that the particle draws nothing: `NOT_FOUND`, `INVALID_ARGUMENT`, `NO_MODEL`, `NO_RESOURCE`,
    `MODEL_MISSING`, `SKINNED` or `EMPTY`. Any other failure stays unknown and is asked again.
 
