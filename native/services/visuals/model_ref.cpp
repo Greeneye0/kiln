@@ -80,6 +80,35 @@ void refresh_generation() {
     }
 }
 
+// read_model copies three contiguous floats. Vector3 can inherit them from float3.
+bool xyz_layout(const KilnTypesApi* t) {
+    const auto* ty = t->type_by_name(ks("keen::Vector3"));
+    for (unsigned depth = 0; ty && depth < 8; ++depth) {
+        KilnTypeInfo info{};
+        info.size = sizeof info;
+        if (t->type_info(ty, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT || info.type_size < 12)
+            return false;
+        if (!info.field_count) {
+            ty = info.inner;
+            continue;
+        }
+        unsigned seen = 0;
+        for (uint32_t i = 0; i < info.field_count; ++i) {
+            KilnTypeField f{};
+            if (t->type_field(ty, i, &f) != KILN_OK || !f.name.ptr) return false;
+            if (f.name.len != 1 || *f.name.ptr < 'x' || *f.name.ptr > 'z') continue;
+            const unsigned lane = *f.name.ptr - 'x';
+            KilnTypeInfo scalar{};
+            scalar.size = sizeof scalar;
+            if (f.offset != lane * sizeof(float) || t->type_info(f.type, &scalar) != KILN_OK ||
+                scalar.kind != KILN_TYPE_F32 || scalar.type_size != sizeof(float)) return false;
+            seen |= 1u << lane;
+        }
+        return seen == 7;
+    }
+    return false;
+}
+
 bool ensure_layout() {
     const int s = g_layout_state.load(std::memory_order_acquire);
     if (s) return s == 1;
@@ -106,6 +135,7 @@ bool ensure_layout() {
     need(l.model_size && l.mesh_size && l.lod_size, "keen::RenderModel, RenderModelMesh or RenderModelLod");
     l.bounds_size = kiln::game_enum::type_size(t, "keen::AxisAlignedBox");
     l.vector_size = kiln::game_enum::type_size(t, "keen::Vector3");
+    need(t->type_field && xyz_layout(t), "keen::Vector3 XYZ float lanes");
     need(take("keen::RenderModel", "boundingBox", &l.bounds, l.bounds_size), "keen::RenderModel.boundingBox");
     need(take("keen::AxisAlignedBox", "min", &l.bounds_min, l.vector_size), "keen::AxisAlignedBox.min");
     need(take("keen::AxisAlignedBox", "max", &l.bounds_max, l.vector_size), "keen::AxisAlignedBox.max");
