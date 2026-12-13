@@ -942,4 +942,34 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Arrived, Result(w).State);
         Assert.Equal([Far, here], s.GoTos);
     }
+
+    [Fact]
+    public void A_refused_cleanup_does_not_strand_a_hold_or_another_walk()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        s.W.ReleaseLeash = _ => throw new InvalidOperationException("range unavailable");
+        w.Cancel();
+        Assert.Equal(1, s.Unholds);
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+        Assert.Contains("range unavailable", Result(w).Reason);
+        Assert.Equal(0, s.W.Count);
+    }
+
+    [Fact]
+    public void An_inspect_refusal_after_queueing_still_releases_only_the_fighter_walk()
+    {
+        var hold = new VillagerFightOrder.Hold(Home);
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None), PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        var released = new List<(VillagerWalk Walk, bool Same)>();
+        s.W.FighterRelease = (walk, same) => released.Add((walk, same));
+        s.W.FightOf = _ => throw new InvalidOperationException("cannot inspect");
+        s.Step();
+        Assert.Equal([(w, false)], released);
+        Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
+        Assert.Equal(0, s.Resumes);
+    }
 }

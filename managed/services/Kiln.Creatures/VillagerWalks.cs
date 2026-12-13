@@ -403,43 +403,43 @@ internal sealed class VillagerWalks
         foreach (var w in _walks.Values.ToList())
         {
             if (w.Settled) continue;
-            var e = w.Villager.Entity;
-            if (w.CancelRequested || Retired(w.Mod))
-            {
-                End(w, VillagerWalkState.Canceled, "cancelled");
-                continue;
-            }
-            if (w.Session != session)
-            {
-                End(w, VillagerWalkState.Interrupted, "the server world changed", stop: false);
-                continue;
-            }
-            if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
-            {
-                End(w, VillagerWalkState.Gone, "he left the world", stop: false);
-                continue;
-            }
-            if (now < w.NextMs) continue;
-            w.NextMs = now + PumpMs;
-            if (Look(w, at, now) is { } end)
-            {
-                End(w, end.State, end.Why, end.Stop);
-                continue;
-            }
-            if (Arrived(w, at))
-            {
-                // On a large acceptance radius the worker can still have most of a GoTo left.
-                End(w, VillagerWalkState.Arrived, null, stop: at.DistanceTo(w.Target) > Villagers.HoldRadius);
-                continue;
-            }
-            if (w.State == VillagerWalkState.PathPending)
-            {
-                if (PathAnswer(w, now) is { } no) End(w, no.State, no.Why, stop: false);
-                if (w.State == VillagerWalkState.PathPending) continue;
-            }
-            if (w.Settled) continue;
             try
             {
+                var e = w.Villager.Entity;
+                if (w.CancelRequested || Retired(w.Mod))
+                {
+                    End(w, VillagerWalkState.Canceled, "cancelled");
+                    continue;
+                }
+                if (w.Session != session || !ServerLive())
+                {
+                    End(w, VillagerWalkState.Interrupted, "the server world changed", stop: false);
+                    continue;
+                }
+                if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
+                {
+                    End(w, VillagerWalkState.Gone, "he left the world", stop: false);
+                    continue;
+                }
+                if (now < w.NextMs) continue;
+                w.NextMs = now + PumpMs;
+                if (Look(w, at, now) is { } end)
+                {
+                    End(w, end.State, end.Why, end.Stop);
+                    continue;
+                }
+                if (Arrived(w, at))
+                {
+                    // On a large acceptance radius the worker can still have most of a GoTo left.
+                    End(w, VillagerWalkState.Arrived, null, stop: at.DistanceTo(w.Target) > Villagers.HoldRadius);
+                    continue;
+                }
+                if (w.State == VillagerWalkState.PathPending)
+                {
+                    if (PathAnswer(w, now) is { } no) End(w, no.State, no.Why, stop: false);
+                    if (w.State == VillagerWalkState.PathPending) continue;
+                }
+                if (w.Settled) continue;
                 if (Drive(w, at, now) is { } stall) End(w, VillagerWalkState.Stalled, stall);
             }
             catch (Exception ex) when (VillagerFights.Refusal(ex))
@@ -636,7 +636,7 @@ internal sealed class VillagerWalks
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = w.Mod;
         try { CancelPath(request); }
-        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { }
+        catch (Exception x) when (VillagerFights.Refusal(x)) { }
         finally { ModContext.CurrentMod = outer; }
     }
 
@@ -647,27 +647,45 @@ internal sealed class VillagerWalks
         w.Settled = true;
         var e = w.Villager.Entity;
         if (_walks.TryGetValue(e, out var cur) && ReferenceEquals(cur, w)) _walks.Remove(e);
-        DropPath(w);
-        var sameWorld = w.Session == Session() && ServerThread() && ServerLive();
-        var at = sameWorld && state != VillagerWalkState.Gone && IncarnationOf(e) == w.Incarnation ? PositionOf(e) : null;
-        if (w.Widened) ReleaseLeash(w);  // this owner has exactly one villager and one walk
-        if (w.Held) Unhold(e);
-        if (w.Fighter)
+        // A refused read or reset must not prevent any independent release or strand Completion.
+        void Attempt(Action action)
         {
-            var sameOrder = sameWorld && at != null && NpcOf(e) == w.NpcId &&
-                FightOf(e) is { Mode: VillagerCombatMode.Fighting } live && SameOrder(w, live);
-            FighterRelease(w, sameOrder);
-            if (sameOrder) FighterResume(e);
-        }
-        else if (at is { } here && NpcOf(e) == w.NpcId)
-        {
-            if (state != VillagerWalkState.Superseded) CivilianResume(e);
-            if (stop && w.Sent && BusyWith(StateOf(e)) == null && FightOf(e) is not { Mode: VillagerCombatMode.Fighting or VillagerCombatMode.Downed })
+            try { action(); }
+            catch (Exception ex) when (VillagerFights.Refusal(ex))
             {
-                try { SendGoTo(w.NpcId, here); }
-                catch (Exception ex) when (VillagerFights.Refusal(ex)) { why = $"{why}. Stop refused: {ex.Message}"; }
+                if (state == VillagerWalkState.Arrived) state = VillagerWalkState.Unavailable;
+                why = why == null ? ex.Message : $"{why}. {ex.Message}";
             }
         }
+
+        WorldPosition? at = null;
+        var sameOrder = false;
+        Attempt(() =>
+        {
+            if (w.Session != Session() || !ServerThread() || !ServerLive() || state == VillagerWalkState.Gone ||
+                IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId) return;
+            at = PositionOf(e);
+            sameOrder = w.Fighter && at != null &&
+                FightOf(e) is { Mode: VillagerCombatMode.Fighting } live && SameOrder(w, live);
+        });
+        if (w.Widened) Attempt(() => ReleaseLeash(w));
+        if (w.Held) Attempt(() => Unhold(e));
+        if (w.Fighter)
+        {
+            Attempt(() => FighterRelease(w, sameOrder));
+            if (sameOrder) Attempt(() => FighterResume(e));
+        }
+        else if (at is { } here)
+        {
+            if (state != VillagerWalkState.Superseded) Attempt(() => CivilianResume(e));
+            if (stop && w.Sent) Attempt(() =>
+            {
+                if (BusyWith(StateOf(e)) != null || FightOf(e) is { Mode: VillagerCombatMode.Fighting or VillagerCombatMode.Downed }) return;
+                try { SendGoTo(w.NpcId, here); }
+                catch (Exception ex) when (VillagerFights.Refusal(ex)) { why = $"{why}. Stop refused: {ex.Message}"; }
+            });
+        }
+        DropPath(w);  // cancellation can reenter, so all effects must already be released
         w.Settle(state, at, why);
     }
 
