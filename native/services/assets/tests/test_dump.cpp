@@ -48,7 +48,7 @@ KilnResult resource_list_json(uint32_t, std::string& text, size_t& count) {
 
 int main() {
     using namespace ka;
-    api.path = [](int32_t, char*, size_t, size_t* len) -> KilnResult { *len = 0; return KILN_OK; };
+    api.path = [](int32_t, char* dst, size_t, size_t* len) -> KilnResult { dst[0] = 'D'; *len = 1; return KILN_OK; };
     std::string report;
     const std::string guid = "11111111-1111-1111-1111-111111111111";
     for (const auto& spec : {std::string("list"), std::string("blob:4-a-b-c"), guid + ":keen::RenderModel:1"}) {
@@ -83,5 +83,8 @@ int main() {
                             "keen::RenderModel", "keen::ecs::TemplateResource",
                             "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"})
         assert(type_name(type_hash(type, &ok)) == type && ok);
+    size_t n = 99;
+    char message[128]{};
+    assert(t_dump({nullptr, 4}, message, sizeof message, &n) == KILN_ERR_INVALID_ARGUMENT && n && n < sizeof message);
     std::puts("assets dump checks passed");
 }

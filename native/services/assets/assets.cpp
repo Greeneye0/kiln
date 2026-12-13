@@ -976,11 +976,23 @@ KilnResult KILN_CALL t_tex_png(KilnOwner o, const KilnAssetKey* k, const void* p
     return texture_override(o, k, png, n, &why);
 }
 KilnResult KILN_CALL t_dump(KilnStr spec, char* rep, size_t cap, size_t* out) {
-    std::string r;
-    KilnResult rc = dump(std::string(spec.ptr, spec.len), &r);
-    if (out) *out = r.size();
-    if (rep && cap) std::snprintf(rep, cap, "%s", r.c_str());
-    return rc;
+    auto finish = [&](KilnResult rc, const char* text, size_t size) {
+        if (out) *out = size;
+        if (rep && cap) std::snprintf(rep, cap, "%s", text);
+        return rc;
+    };
+    if (!spec.ptr || !spec.len) {
+        constexpr char error[] = "missing dump spec";
+        return finish(KILN_ERR_INVALID_ARGUMENT, error, sizeof error - 1);
+    }
+    try {
+        std::string r;
+        const auto rc = dump(std::string(spec.ptr, spec.len), &r);
+        return finish(rc, r.c_str(), r.size());
+    } catch (...) {
+        constexpr char error[] = "asset dump failed";
+        return finish(KILN_ERR_INTERNAL, error, sizeof error - 1);
+    }
 }
 KilnResult KILN_CALL t_status(char* json_out, size_t cap, size_t* out) {
     std::string s = "{" + store_status_json() + ",\"hooks\":" + hooks_status_json() + ",\"loadedWrites\":" + loaded_writes_json() + "}";
