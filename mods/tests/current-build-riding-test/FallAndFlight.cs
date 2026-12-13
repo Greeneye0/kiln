@@ -8,7 +8,7 @@ public sealed partial class CurrentBuildRidingTestMod
 {
     private async Task<string> CarriedFall(EntityId player, WorldPosition floor)
     {
-        Require(!_mount.IsNone && CreatureControl.CanDriveNow(_lease), "stock parent is unavailable");
+        Require(_mount.IsAlive && CreatureControl.CanDriveNow(_lease), "stock parent is unavailable");
         Require(Capabilities.Is("combat.falls"), Capabilities.Why("combat.falls"));
         var actorState = Field<ulong>("Actor", "currentState");
         var ready = 1UL << Enum("keen::actor::StateFlag", "IsReadyForGameplay");
@@ -23,16 +23,16 @@ public sealed partial class CurrentBuildRidingTestMod
         var velocity = Field<Vector3>("Velocity", "velocity");
         var initial = Combat.GetHealth(player) ?? throw new InvalidOperationException("mortal sample has no HP");
         var data = new byte[Type(Root).Size];
-        Set(data, Root, "attachedToEntityId", _mount.Value);
+        Set(data, Root, "attachedToEntityId", Live(_mount).Value);
         Set(data, Root, "offset.localOffset", new Vector3(0, 1.6f, 0));
         Set(data, Root, "offset.orientationOffset", Quaternion.Identity);
         var parent = floor;
-        var high = await Teleport.To(_mount, parent with { Y = parent.Y + 25.5 }, new TeleportOptions { FindGround = false });
+        var high = await Teleport.To(Live(_mount), parent with { Y = parent.Y + 25.5 }, new TeleportOptions { FindGround = false });
         Require(high.Ok, $"stock parent height setup refused: {high.Reason}");
         int canceled = 0, hitLoss = 0;
         using var protection = Events.On<EntityFallEvent>(e =>
         {
-            if (e.Entity == _mount) { e.Cancel(); return; } // Keep the disposable stock parent alive in the drop fixture.
+            if (e.Entity == _mount.Id && CreatureControl.CanDriveNow(_lease)) { e.Cancel(); return; } // Keep the disposable stock parent alive in the drop fixture.
             if (e.Entity != player) return;
             e.Cancel();
             canceled++;
@@ -51,6 +51,7 @@ public sealed partial class CurrentBuildRidingTestMod
         try
         {
             Write(player, "Actor", actorState, Read<ulong>(player, "Actor", actorState) | sitting);
+            _ = Live(_mount);
             _pending.Enqueue(ctx => ctx.QueueAdd(player, Root, data));
             await Until(() => World.Has(player, Root), 30, "mortal root relation did not materialize");
             Log.Info($"{Test}: ready sitting bot component materialized at Y {Transform(player).Position.Y:F3}, parent {Transform(_mount).Position.Y:F3}");
@@ -77,7 +78,7 @@ public sealed partial class CurrentBuildRidingTestMod
                 {
                     if (descent is not null) Require(descent.IsCompletedSuccessfully && descent.Result.Ok, "previous descent waypoint was not reached");
                     var waypoint = parent with { Y = parent.Y + 25.5 * (1 - i / 60.0) };
-                    descent = Teleport.To(_mount, waypoint, new TeleportOptions { FindGround = false });
+                    descent = Teleport.To(Live(_mount), waypoint, new TeleportOptions { FindGround = false });
                 }
                 await Context.Scheduler.NextTick();
             }
@@ -127,14 +128,14 @@ public sealed partial class CurrentBuildRidingTestMod
         const string stores = "creature_flight.velocity_stores";
         Require(Capabilities.Is(stores), Capabilities.Why(stores));
         var current = Symbols.Get("world/CurrentEntityId");
-        var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", floor with { X = floor.X - 5, Y = floor.Y + 10 },
-            0, new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!flyer.IsNone, "stock Whitewing Vulture did not spawn");
+        var flyer = EntityRef.Of(await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", floor with { X = floor.X - 5, Y = floor.Y + 10 },
+            0, new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(flyer.HasSerial, "stock Whitewing Vulture did not spawn");
         ControlLeaseId lease = default;
         try
         {
-            await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 100, "stock flyer has no flying body");
-            var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+            await Until(() => World.Has(Live(flyer), "DynamicFlying") && World.Has(Live(flyer), "ActorInput"), 100, "stock flyer has no flying body");
+            var request = CreatureControl.Acquire(flyer, ControlRole.PetFollow, CreatureControl.NewRequestId());
             Require(request.Ok, $"flyer broker refused: {request.Reason}");
             lease = request.Lease;
             var granted = await CreatureControl.WaitActive(lease, 5);
@@ -145,7 +146,7 @@ public sealed partial class CurrentBuildRidingTestMod
             {
                 const string start = "StartFlyingEvent";
                 var data = new byte[Type(start).Size];
-                Set(data, start, "targetId", flyer.Value);
+                Set(data, start, "targetId", Live(flyer).Value);
                 _pending.Enqueue(ctx => ctx.EmitEvent(start, data));
                 await Until(() => (Read<ulong>(flyer, "Actor", actorState) & flying) != 0, 300, "stock flyer never entered native Flying state");
             }
@@ -164,7 +165,7 @@ public sealed partial class CurrentBuildRidingTestMod
                     Require(CreatureControl.CanDriveNow(lease), "flyer drive authority lost");
                     Write(flyer, "ActorInput", inputField, command);
                     Write(flyer, "ActorInput", gaitField, command == Vector3.Zero ? zero : speed);
-                    Volatile.Write(ref _flightOverride, @override is { } v ? new FlightOverride(flyer.Value, lease, v) : null);
+                    Volatile.Write(ref _flightOverride, @override is { } v ? new FlightOverride(Live(flyer).Value, lease, v) : null);
                     await Context.Scheduler.NextTick();
                 }
                 var p = Transform(flyer).Position;
@@ -186,9 +187,10 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
+            _pending.Clear();
             Volatile.Write(ref _flightOverride, null);
             if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.Destroy(flyer);
+            _ = Spawn.DestroyIfAlive(flyer);
         }
     }
 }

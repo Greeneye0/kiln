@@ -194,7 +194,7 @@
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
-      "note": "Requires qualified server incarnations, a live rig and an initialized slot. The client renders the synced template with its own slot program. Hosted creation uses the server storage on qualified client build 27234833. Rendering is unobserved."
+      "note": "Requires qualified server incarnations, a live rig and an initialized slot. The client renders the synced template with its own slot program. Hosted creation uses the server storage on qualified client build 27234833. An earlier hosted test on that build showed a visible marker following a moving wolf. Rendering for joining and late-joining clients remains unverified."
     },
     "kiln.internal.creature_visuals": {
       "kind": "service",

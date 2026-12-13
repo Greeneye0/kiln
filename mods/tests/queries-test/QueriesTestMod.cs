@@ -325,31 +325,32 @@ public sealed class QueriesTestMod : Mod
         Check(contention.Status == BodyPlacementStatus.PendingBudget, "placement.budget", Describe(contention));
 
         var outside = request.Origin with { X = X + 3 };
-        var moving = await Spawn.Entity("Base_NPC_Townfolk", outside, options: new SpawnOptions { Flags = SpawnFlags.Transient });
+        var moving = EntityRef.Of(await Spawn.Entity("Base_NPC_Townfolk", outside, options: new SpawnOptions { Flags = SpawnFlags.Transient }));
+        if (!moving.HasSerial) throw new InvalidOperationException("placement mover has no spawn serial");
         try
         {
             var target = request.Origin with { Y = request.Origin.Y + 0.6 };
             var moved = await Teleport.To(moving, target);
             var blocked = await Observe(() => Queries.RevalidateBodyPlacement(candidate, request),
                 r => r.Status == BodyPlacementStatus.Blocked && r.Reason == "EntityOriginInBody");
-            Check(moved.Moved && blocked.Reason == "EntityOriginInBody", "placement.moving-origin",
+            Check(moving.IsAlive && moved.Moved && blocked.Reason == "EntityOriginInBody", "placement.moving-origin",
                 $"{moved}, {Describe(blocked)}");
         }
-        finally { if (!moving.IsNone) Spawn.Destroy(moving); }
+        finally { Spawn.DestroyIfAlive(moving); }
 
         var propAt = request.Origin with { X = X + 0.65 };
-        var prop = await Spawn.Entity("Prop_Furniture_Comfort1_Table_A_Wood", propAt,
-            options: new SpawnOptions { Flags = SpawnFlags.Transient });
+        var prop = EntityRef.Of(await Spawn.Entity("Prop_Furniture_Comfort1_Table_A_Wood", propAt,
+            options: new SpawnOptions { Flags = SpawnFlags.Transient }));
+        if (!prop.HasSerial) throw new InvalidOperationException("placement table has no spawn serial");
         try
         {
             var strict = request with { RequiredCoverage = BodyPlacementCoverage.FullClearance };
             var measured = await Observe(() => Queries.CheckBodyPlacement(strict),
                 r => r.Reason is "ColliderInBody" or "InsufficientCoverage" or "VolumeQueryUnavailable");
-            Check(!prop.IsNone && measured.Status == BodyPlacementStatus.Blocked && measured.Reason == "ColliderInBody",
-                "placement.off-origin-table", $"table {prop} at {World.Position(prop)}: {Describe(measured)}");
-
+            Check(prop.IsAlive && measured.Status == BodyPlacementStatus.Blocked && measured.Reason == "ColliderInBody",
+                "placement.off-origin-table", $"table {prop} at {(prop.IsAlive ? World.Position(prop) : null)}: {Describe(measured)}");
         }
-        finally { if (!prop.IsNone) Spawn.Destroy(prop); }
+        finally { Spawn.DestroyIfAlive(prop); }
 
         var roof = Build.CellOf(request.Origin with { Y = request.Origin.Y + 1 });
         var box = new CellBox(roof.X, roof.Y, roof.Z, 1, 1, 1);

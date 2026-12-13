@@ -40,7 +40,7 @@ public sealed partial class CreatureControlTestMod : Mod
     private const int Flag_Grounded = 0, Flag_Ready = 50;
 
     private int _pass, _fail;
-    private readonly List<EntityId> _spawned = [];
+    private readonly Dictionary<EntityId, EntityRef> _spawned = [];
     private readonly List<ControlLeaseId> _leases = [];
     private readonly List<HookHandle> _hooks = [];
 
@@ -62,8 +62,8 @@ public sealed partial class CreatureControlTestMod : Mod
         foreach (var l in _leases)
             try { _ = CreatureControl.Release(l); } catch { }
         _leases.Clear();
-        foreach (var e in _spawned)
-            try { Spawn.Destroy(e); } catch { }
+        foreach (var e in _spawned.Values)
+            try { Spawn.DestroyIfAlive(e); } catch { }
         _spawned.Clear();
         foreach (var h in _hooks)
             try { h.Remove(); } catch { }
@@ -142,6 +142,19 @@ public sealed partial class CreatureControlTestMod : Mod
         return null;
     }
 
+    private void Track(EntityId id)
+    {
+        var spawn = EntityRef.Of(id);
+        if (!spawn.HasSerial) throw new InvalidOperationException($"cannot identify fixture {id}");
+        _spawned.Add(id, spawn);
+    }
+
+    private EntityRef LiveFixture(EntityId id)
+    {
+        var spawn = _spawned[id];
+        return spawn.IsAlive ? spawn : throw new InvalidOperationException($"lost fixture spawn {spawn}");
+    }
+
     private async Task<EntityId> Creature(string[] templates, WorldPosition at)
     {
         foreach (var template in templates)
@@ -150,12 +163,14 @@ public sealed partial class CreatureControlTestMod : Mod
             try { e = await Spawn.Entity(template, at with { Y = at.Y + 0.5 }, 0, new SpawnOptions { Tag = Me, Flags = SpawnFlags.Transient }); }
             catch (Exception ex) { Info($"spawn {template}: {ex.Message}"); continue; }
             if (e.IsNone) continue;
-            _spawned.Add(e);
+            Track(e);
             for (var i = 0; i < 125 && !(World.Exists(e) && double.IsFinite(Pos(e).X)); i++) await Steps(1);
+            _ = LiveFixture(e);
             try { Creatures.Of(e).ForceReady(); } catch (Exception ex) { Info($"force ready {template}: {ex.Message}"); }
             try { Combat.SetInvulnerable(e); } catch (Exception ex) { Info($"invulnerable {template}: {ex.Message}"); }
             for (var i = 0; i < 300 && !Has(e, Flag_Ready); i++) await Steps(1);
             for (var i = 0; i < 300 && !Has(e, Flag_Grounded); i++) await Steps(1);
+            _ = LiveFixture(e);
             Info($"{template} {e}: ready {Has(e, Flag_Ready)} grounded {Has(e, Flag_Grounded)} AI {AiOn(e)} SteeringAgent {World.Has(e, "SteeringAgent")} at {Pos(e)}");
             return e;
         }
@@ -164,7 +179,10 @@ public sealed partial class CreatureControlTestMod : Mod
 
     private ControlRequestResult Acquire(EntityId body, ControlRole role)
     {
-        var r = CreatureControl.Acquire(new EntityRef(body, 0), role, CreatureControl.NewRequestId());
+        // The authored ground target is supplied by another mod and must stay out of our cleanup.
+        var spawn = _spawned.ContainsKey(body) ? LiveFixture(body) : EntityRef.Of(body);
+        if (!spawn.HasSerial) throw new InvalidOperationException($"cannot identify control target {body}");
+        var r = CreatureControl.Acquire(spawn, role, CreatureControl.NewRequestId());
         if (r.Ok) _leases.Add(r.Lease);
         return r;
     }
@@ -199,7 +217,9 @@ public sealed partial class CreatureControlTestMod : Mod
         Info($"anchor {at}");
         if (File.Exists(Path.Combine(Context.DataDirectory, "movement-profiles")))
         {
-            await GroundProfiles(at);
+            Context.Tick.Pre += SampleProfileClock;
+            try { await GroundProfiles(at); }
+            finally { Context.Tick.Pre -= SampleProfileClock; }
             return;
         }
         if (File.Exists(Path.Combine(Context.DataDirectory, "ground-mover-only")))
@@ -297,7 +317,7 @@ public sealed partial class CreatureControlTestMod : Mod
             new SpawnOptions { Flags = SpawnFlags.Transient });
         if (Check(!prop.IsNone, "ground: static prop spawned"))
         {
-            _spawned.Add(prop);
+            Track(prop);
             Check(!Acquire(prop, ControlRole.Ridden).Ok, "ground: static prop refused");
         }
     }
@@ -330,7 +350,9 @@ public sealed partial class CreatureControlTestMod : Mod
         var e = mover.Body.Entity;
         try
         {
+            var admitted = EntityRef.Of(e);
             await Steps(1);
+            if (!Check(admitted.HasSerial && admitted.IsAlive, "mover: original body still present")) return;
             Creatures.Of(e).ForceReady();
             for (var i = 0; i < 150 && !Has(e, Flag_Grounded); i++) await Steps(1);
             if (!Check(Has(e, Flag_Grounded), "mover: spawns on the loaded test surface")) return;
@@ -359,19 +381,19 @@ public sealed partial class CreatureControlTestMod : Mod
             Check(mover.Retire() && CreatureControl.DriveGround(lease, drive) == GroundDriveResult.NoAuthority,
                 "mover: retirement revoked the lease immediately");
             await Steps(3);
-            Check(!World.Exists(e) && World.Exists(other) && !mover.Retire(), "mover: only the owned mover was retired");
+            Check(!admitted.IsAlive && !other.IsNone && _spawned[other].IsAlive && !mover.Retire(), "mover: only the owned mover was retired");
             const string prop = "Prop_NPC_Water_Well_a";
             var incompatible = Spawn.Lookup(prop);
             if (Check(incompatible != null, "mover: incompatible static prop template found"))
             {
                 var existing = await Spawn.Entity(prop, at with { Z = at.Z - 3 }, 0,
                     new SpawnOptions { Flags = SpawnFlags.Transient });
-                if (!existing.IsNone) _spawned.Add(existing);
+                if (!existing.IsNone) Track(existing);
                 var before = Spawn.Find(incompatible!.Id, at, 20).Count;
                 var refused = CreatureControl.SpawnGroundMover(incompatible.Id, "Incompatible test body", at);
                 await Steps(3);
                 Check(!refused.Ok && refused.Reason?.StartsWith("UnsupportedBody:", StringComparison.Ordinal) == true &&
-                    !existing.IsNone && World.Exists(existing) && Spawn.Find(incompatible.Id, at, 20).Count == before,
+                    !existing.IsNone && _spawned[existing].IsAlive && Spawn.Find(incompatible.Id, at, 20).Count == before,
                     $"mover: incompatible admission retired only its new body ({refused.Reason})");
             }
 
@@ -533,7 +555,7 @@ public sealed partial class CreatureControlTestMod : Mod
         if (!Check(r.Ok, $"lost: admitted ({r.Reason ?? "ok"})")) return;
         var w = await CreatureControl.WaitActive(r.Lease, 5);
         if (!Check(w.Ok, $"lost: Active ({w.Reason ?? "granted"})")) return;
-        Spawn.Destroy(m);
+        if (!Spawn.DestroyIfAlive(_spawned[m])) throw new InvalidOperationException("lost: failed to retire fixture");
         _spawned.Remove(m);
         await Steps(3);
         var s = CreatureControl.Inspect(r.Lease);
@@ -696,7 +718,7 @@ public sealed partial class CreatureControlTestMod : Mod
         Check(dActive && vp.LeaseState == 2 && vBack && !World.Has(v, "DynamicEnemy01BehaviorState"),
             $"vehicle: behaviour absent after driver left (driver Active {dActive}, Vehicle was {vp.LeaseState}, Active again {vBack})");
         var rr = t.Release(vl.Lease);
-        Spawn.Destroy(v);  // synchronous: gone now; the owner says so in the same step, before the broker's next Pre
+        if (!Spawn.DestroyIfAlive(_spawned[v])) throw new InvalidOperationException("vehicle: failed to retire fixture");
         _spawned.Remove(v);
         var ret = t.Retired(vk);
         var vr = t.Query(vl.Lease);
@@ -724,7 +746,7 @@ public sealed partial class CreatureControlTestMod : Mod
             $"quarantine: can_drive 0 in the same step ({same.State}, effective {same.EffectiveRole}), root denied {t.RootPolicy(k.Epoch, m.Value)}");
         // retire it: the owner (here the test) destroys the body; the leases end Retired, the root stays denied
         _ = CreatureControl.Release(f.Lease);
-        Spawn.Destroy(m);
+        if (!Spawn.DestroyIfAlive(_spawned[m])) throw new InvalidOperationException("quarantine: failed to retire fixture");
         _spawned.Remove(m);
         await Steps(3);
         var fr = CreatureControl.Inspect(f.Lease);

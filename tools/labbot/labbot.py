@@ -39,6 +39,7 @@ import json
 import os
 import sys
 import time
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "nettest"))
 import nettest as nt  # noqa: E402
@@ -55,6 +56,12 @@ IDLE_RECONNECT = 45.0
 # by default; the client waits USE_MARGIN longer than that for the answer.
 USE_WAIT = 30.0
 USE_MARGIN = 15.0
+
+
+class Fixture(NamedTuple):
+    """A transient probe target that keeps its spawn identity across lab peers."""
+    entity: int
+    serial: int
 
 
 class LabBotError(Exception):
@@ -131,6 +138,9 @@ class Lab:
 
     def call(self, op, timeout=None, **args):
         """One request; the reply's JSON. Raises LabBotError when it is not ok."""
+        for key in ("target", "entity"):
+            if isinstance(fixture := args.get(key), Fixture):
+                args[key], args["serial"] = fixture
         if time.time() - self.peer.sent > IDLE_RECONNECT:  # kiln.net may have forgotten this peer: a new one
             self.peer.s.close()
             self.peer = self._connect()
@@ -190,6 +200,14 @@ class Lab:
     def spawn_entity(self, template, x, y, z, yaw=0, timeout=20.0):
         """Spawns a game template (transient: never saved), e.g. a wild animal next to a bot; returns its entity."""
         return self.call("spawn", timeout=timeout, template=template, x=x, y=y, z=z, yaw=yaw)["entity"]
+
+    def spawn_fixture(self, template, x, y, z, yaw=0, timeout=20.0):
+        """Return a serial-checked target for offer, seat, movement and cleanup requests."""
+        made = self.call("spawn", timeout=timeout, template=template, x=x, y=y, z=z, yaw=yaw, track=True)
+        serial = made.get("serial")
+        if type(serial) is not int or not 0 < serial < 2**64:
+            raise LabBotError("fixture has no valid spawn serial")
+        return Fixture(made["entity"], serial)
 
     def near(self, x, y, z, radius, component="PickupItem"):
         """Entities with `component` within `radius` metres, nearest first: [{"entity", "template", "name", "position",

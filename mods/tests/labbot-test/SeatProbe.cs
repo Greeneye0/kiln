@@ -13,7 +13,7 @@ public sealed partial class LabBotTestMod
 
     private JsonObject SeatFixture(JsonObject request)
     {
-        var target = new EntityId(U32(request, "target"));
+        var target = FixtureTarget(request);
         if (request["remove"]?.GetValue<bool>() == true)
         {
             if (_seatBody.IsNone || target != _seatBody.Id) return Error("the target is not the seat fixture");

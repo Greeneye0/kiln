@@ -113,6 +113,8 @@ class FakeLab(threading.Thread):
         if op == "status":
             return {"available": True, "bots": len(self.bots), "groups": 4, "publishes": 9, "why": ""}
         if op == "spawn":
+            if rq.get("track") and rq["template"] == "tracked":
+                return {"entity": 4242, "serial": 2**63 + 1, "template": rq["template"]}
             return {"entity": 4242, "template": rq["template"]}
         if op == "near":
             return {"entities": [{"entity": 4243, "name": "FoodBait_T2_Dog", "distance": 1.5, "position": [rq["x"], rq["y"], rq["z"]]}]}
@@ -120,6 +122,8 @@ class FakeLab(threading.Thread):
             return {"entity": rq["entity"], "name": rq["name"], "exists": True, "has": True, "size": 4, "hex": "0E000102"}
         if op == "destroy":
             return {"destroyed": True}
+        if op == "move_fixture":
+            return {"meters": 1}
         if op == "join":
             if rq["name"] in [b["name"] for b in self.bots.values()]:
                 return {"ok": False, "error": "ArgumentException: a live bot has it"}
@@ -448,6 +452,23 @@ class LabBotTests(unittest.TestCase):
             with self.subTest(sample=sample), self.assertRaises(AssertionError):
                 speed_of(sample)
 
+    def test_seat_samples_require_the_requested_body_rider_and_session(self):
+        from verify_ride_inputs import check_seat_sample
+        request = dict(guest=12, target=25)
+        attempt = dict(id="1/25/2/1", rider=12, initial="Boarding", status="Ended")
+        state = dict(body=25, attempts=[attempt], attachmentInstalled=False, slotInstalled=False, held="None")
+        check_seat_sample(state, request, session=attempt["id"])
+        check_seat_sample(state, request, closed=True)
+        check_seat_sample(state, request, count=2, closed=True)  # still waiting for the next attempt
+        for bad in (dict(state, body=26), dict(state, attempts=[dict(attempt, rider=13)]),
+                    dict(state, attempts=[attempt, attempt]), dict(state, slotInstalled=True),
+                    dict(state, attempts=[dict(attempt, status="Active")]),
+                    dict(state, attempts=[dict(attempt, initial="Active")])):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                check_seat_sample(bad, request, closed=True)
+        with self.assertRaises(AssertionError):
+            check_seat_sample(state, request, session="1/25/2/2")
+
     def test_offer_result_must_belong_to_the_current_request(self):
         from verify_ride_inputs import result_for
         request = dict(target=10, guest=11, offer=12, queuedStep=20)
@@ -458,6 +479,37 @@ class LabBotTests(unittest.TestCase):
         self.assertIs(result_for(state, request), match)
         self.assertIsNone(result_for(dict(state, target=9), request))
 
+    def test_offer_replay_reads_the_content_v1_snapshot_message(self):
+        from verify_offer_text import receive
+        tag = 1454514655  # FNV-1a of "emf.verb:A"
+        link = mock.Mock()
+        # ContentSync reserves message 3 for missing items and sends OfferTextSync.Snapshot on 4.
+        def take(channel, message, seconds):
+            self.assertEqual((channel, message), ("kiln:content", 4))
+            return nt.W().u64(1).u64(2).varu(1).u32(tag).string("A").b
+        link.take.side_effect = take
+        self.assertEqual(receive(link, ["A"]), dict(epoch=1, revision=2, texts={tag: "A"}))
+
+    def test_offer_replay_rejects_duplicate_ids_and_bad_framing(self):
+        from verify_offer_text import snapshot
+        tag = 1454514655
+        start = nt.W().u64(1).u64(2)
+        good = bytes(start.b) + nt.W().varu(1).u32(tag).string("A").b
+        self.assertEqual(snapshot(good + bytes(3))["texts"], {tag: "A"})
+        duplicate = bytes(start.b) + nt.W().varu(2).u32(tag).string("A").u32(tag).string("A").b
+        for frame in (duplicate, good[:-1] + b"B", bytes(17), good + bytes(4), good + b"\1", good[:-1]):
+            with self.subTest(frame=frame), self.assertRaises(AssertionError):
+                snapshot(frame)
+
+    def test_offer_replay_rejects_counts_and_lengths_beyond_the_wire_limit(self):
+        from verify_offer_text import snapshot
+        header = bytes(nt.W().u64(1).u64(2).b)
+        tag = bytes(nt.W().u32(1454514655).b)
+        overlong_one = b"\x81" + b"\x80" * 9 + b"\0"
+        for frame in (header + overlong_one + tag + b"\1A", header + b"\1" + tag + overlong_one + b"A"):
+            with self.subTest(frame=frame), self.assertRaises(AssertionError):
+                snapshot(frame)
+
     def test_join_offer_text_requires_the_same_ids_as_live_replay(self):
         from verify_offer_text import check_definitions
         live = dict(epoch=1, revision=2, texts={3: "A", 4: "B"})
@@ -466,6 +518,21 @@ class LabBotTests(unittest.TestCase):
         for texts in ([dict(id=4, text="A"), dict(id=3, text="B")], join["texts"] * 2):
             with self.assertRaises(AssertionError):
                 check_definitions(dict(join, texts=texts), live)
+
+    def test_fixture_serial_follows_the_spawn_across_peers_and_cleanup(self):
+        f = self.fake()
+        lab = self.client(f.port, timeout=3)
+        controller = self.client(f.port, name="controller", timeout=3)
+        bot = lab.spawn("Bot Alder", timeout=10)
+        target = lab.spawn_fixture("tracked", 1, 2, 3)
+        bot.accept(target)
+        self.assertEqual((f.requests[-1]["target"], f.requests[-1]["serial"]), (4242, 2**63 + 1))
+        controller.call("move_fixture", target=target)
+        self.assertEqual((f.requests[-1]["target"], f.requests[-1]["serial"]), (4242, 2**63 + 1))
+        self.assertTrue(lab.destroy(target))
+        self.assertEqual((f.requests[-1]["entity"], f.requests[-1]["serial"]), (4242, 2**63 + 1))
+        with self.assertRaisesRegex(labbot.LabBotError, "serial"):
+            lab.spawn_fixture("unstamped", 1, 2, 3)
 
     def test_16_drive_motion_and_accept(self):
         f = self.fake()

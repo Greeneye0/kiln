@@ -1259,6 +1259,8 @@ class FunctionKindTests(unittest.TestCase):
             page = out[f"{rg.DOCS}/gameFunctions.md"]
             internal = out[rg.GATE_FUNCTIONS_INTERNAL_DOC]
             self.assert_public_page_clean(page, SAMPLE)
+            self.assertIn("At `INT32_MIN`, Kiln's own observers run closest to the game", page)
+            self.assertIn("their before handlers run last and their after handlers run first", page)
             # service and advanced tiers only; kinds, accessors and write masks instead of types and registers
             self.assertIn("### `items.equipItem`", page)
             self.assertNotIn("ui.recordFrame", page)

@@ -15,14 +15,14 @@ public sealed partial class CurrentBuildRidingTestMod
         var observed = await Teleport.To(observer, site with { X = site.X + 4, Y = site.Y + 1 },
             new TeleportOptions { FindGround = true });
         Require(observed.Ok, $"observer could not load the selected site: {observed.Reason}");
-        var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", site with { Y = site.Y + 8 }, 0,
-            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!flyer.IsNone, "landing stock flyer did not spawn");
+        var flyer = EntityRef.Of(await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", site with { Y = site.Y + 8 }, 0,
+            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(flyer.HasSerial, "landing stock flyer did not spawn");
         ControlLeaseId lease = default;
         try
         {
-            await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 150, "flight body not ready");
-            var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+            await Until(() => World.Has(Live(flyer), "DynamicFlying") && World.Has(Live(flyer), "ActorInput"), 150, "flight body not ready");
+            var request = CreatureControl.Acquire(flyer, ControlRole.PetFollow, CreatureControl.NewRequestId());
             Require(request.Ok, $"landing stock lease refused: {request.Reason}");
             lease = request.Lease;
             Require((await CreatureControl.WaitActive(lease, 5)).Ok, "landing stock lease never activated");
@@ -56,7 +56,7 @@ public sealed partial class CurrentBuildRidingTestMod
         finally
         {
             if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.Destroy(flyer);
+            _ = Spawn.DestroyIfAlive(flyer);
         }
     }
 }

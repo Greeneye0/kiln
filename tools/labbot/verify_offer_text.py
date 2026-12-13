@@ -11,7 +11,7 @@ from verify_ride_inputs import fixture_bot, near, report, result_for, wait_for
 
 CHANNEL = "kiln:content"
 MSG_PART = 0
-MSG_TEXT = 3
+MSG_TEXT = 4  # ContentSync.MsgOfferTexts (3 is the client missing-items report)
 PROPERTY = "kiln.content.offer_texts"
 
 
@@ -19,10 +19,42 @@ def peer(port, name):
     return Lab(port, name=name, channels=[(CHANNEL, "1")], props={PROPERTY: "1"})
 
 
+class _ContentReader(nt.R):
+    def varu(self):
+        # NetReader.VarUInt accepts at most ten bytes for counts and blob lengths.
+        value = 0
+        for shift in range(0, 64, 7):
+            b = self.u8()
+            value |= (b & 0x7f) << shift
+            if b < 0x80:
+                return value
+        raise ValueError("varint too long")
+
+
 def snapshot(body):
-    r = nt.R(body)
-    epoch, revision, count = r.u64(), r.u64(), r.varu()
-    return {"epoch": epoch, "revision": revision, "texts": {r.u32(): r.string() for _ in range(count)}}
+    r = _ContentReader(body)
+    # Mirror OfferTextSync.Snapshot.Decode. A dict comprehension would hide duplicate IDs.
+    try:
+        epoch, revision, count = r.u64(), r.u64(), r.varu()
+        if not epoch or count > 128:
+            raise AssertionError("invalid offer snapshot header")
+        texts = {}
+        for _ in range(count):
+            key, encoded = r.u32(), r.blob()
+            if not key or key in texts or not 1 <= len(encoded) <= 63 or b"\0" in encoded:
+                raise AssertionError(f"invalid or duplicate offer text ID {key}")
+            tag = 2166136261
+            for byte in b"emf.verb:" + encoded:
+                tag = ((tag ^ byte) * 16777619) & 0xffffffff
+            if key != tag:
+                raise AssertionError(f"offer text does not match ID {key}")
+            texts[key] = encoded.decode()
+        padding = r.rest()
+        if len(padding) > 3 or any(padding):
+            raise AssertionError("invalid offer snapshot padding")
+    except ValueError as exc:
+        raise AssertionError(f"malformed offer snapshot: {exc}") from exc
+    return {"epoch": epoch, "revision": revision, "texts": texts}
 
 
 def receive(link, expected, seconds=15):
@@ -43,7 +75,7 @@ def definitions(link, expected, seconds=28):
         body = link.take(CHANNEL, MSG_PART, seconds=1)
         if body is None:
             continue
-        r = nt.R(body)
+        r = _ContentReader(body)
         format_id, state = r.u16(), r.u32()
         r.u64()  # generation
         r.u32()  # decompressed length
@@ -91,7 +123,7 @@ def main():
         try:
             p = bot.position()
             for x in (-2, 2):
-                bodies.append(lab.spawn_entity("Prop_Deco_Steppeprops_Barrel_01", *near(p, x=x)))
+                bodies.append(lab.spawn_fixture("Prop_Deco_Steppeprops_Barrel_01", *near(p, x=x)))
             a, b = bodies
             left, right, replacement = "Inspect the saddle", "Trade travel supplies", "Inspect the new saddle"
             a_old = open_offer(lab, a, left)
@@ -120,7 +152,7 @@ def main():
             accepted = wait_for(lambda: lab.call("offer_state", target=a),
                                 lambda s: s.get("accepts") == 1 and result_for(s, accept),
                                 "replacement target acceptance did not run")
-            assert accept["target"] == a and result_for(accepted, accept)["accepted"], (accept, accepted)
+            assert accept["target"] == a.entity and result_for(accepted, accept)["accepted"], (accept, accepted)
             assert lab.call("offer_state", target=b)["accepts"] == 0
             report("current offer reached only its target", acceptance=accepted)
 
