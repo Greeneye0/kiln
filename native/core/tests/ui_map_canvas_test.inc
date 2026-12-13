@@ -23,7 +23,7 @@ struct MapCtx {
     alignas(16) uint8_t upd[0x200] = {};
     uintptr_t frame_ctx = 0, pp = 0, material[4] = {7, 0x5151, 8, 0x5252};
     float fit_base = 2048.0f;
-    struct { int32_t offset; uint32_t count; float rows[14]; } lod{8, 2, {}};
+    struct { int32_t offset; uint32_t count; float rows[7 * 192]; } lod{8, 2, {}};
     void wire(bool ready = true) {
         frame_ctx = reinterpret_cast<uintptr_t>(g);
         FakeGame::put(g, kFrameDraw, reinterpret_cast<uintptr_t>(&lod) - 8);
@@ -210,6 +210,12 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
 
 bool live_world = true;
 void install() {
+    env().map_readable_span = [](uintptr_t start, size_t bytes) {
+        const auto rows = reinterpret_cast<uintptr_t>(g_mc.lod.rows);
+        return start == rows && bytes <= sizeof g_mc.lod.rows &&
+               std::none_of(fake::unreadable.begin(), fake::unreadable.end(),
+                            [&](uintptr_t p) { return p >= start && p - start < bytes; });
+    };
     env().map_world = [](uint64_t* session, bool* live) {
         *session = fake::client.session;
         *live = live_world && *session != 0;
@@ -1240,6 +1246,43 @@ void actual_submission() {
     }
 }
 
+void detail_extent() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Detail", {0, 0, 10240, 10240}, 20, 20, 50, 50);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    for (uint32_t n : {3u, 192u}) {
+        g_mc.lod.count = n;
+        const auto before = calls.size();
+        fake::unreadable.insert(reinterpret_cast<uintptr_t>(&g_mc.lod.rows[7 * (n / 2)]));
+        frame(g);
+        fake::unreadable.clear();
+        CHECK(calls.size() == before && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+              "readable endpoints cannot qualify an unreadable interior detail row (%u rows)", n);
+        frame(g);
+        CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN, "a complete detail span draws (%u rows)", n);
+    }
+    g_mc.lod.count = 1;
+    g_mc.lod.offset = 0;
+    frame(g);
+    CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN, "fewer than two levels never dereference the detail array");
+    g_mc.lod.count = UINT32_MAX;
+    g_mc.lod.offset = 8;
+    frame(g);
+    CHECK(info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY, "a count outside the relative span cannot draw");
+    g_mc.lod.count = 2;
+    g_mc.lod.offset = -4;
+    frame(g);
+    CHECK(info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY, "the detail array cannot include its own header");
+    struct { float rows[14]; int32_t offset; uint32_t count; } negative{{}, -56, 2};
+    FakeGame::put(g_mc.g, kFrameDraw, reinterpret_cast<uintptr_t>(&negative.offset) - 8);
+    frame(g);
+    CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN, "a complete backward relative array draws");
+    g_mc.wire();
+}
+
 void tile_grid() {
     reset();
     FakeGame g;
@@ -1335,6 +1378,7 @@ void run() {
     caller_state();
     actual_submission();
     tile_grid();
+    detail_extent();
     scissor_entries();
     clip_failures();
     mid_frame_switch();

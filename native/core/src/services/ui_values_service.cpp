@@ -934,6 +934,16 @@ void wire() {
     e.call_map_layer = &call_map_layer;
     e.call_map_layer_release = &call_map_layer_release;
     e.call_map_canvas = &call_map_canvas;  // kiln.map v5: map canvases
+    e.map_readable_span = [](uintptr_t start, size_t bytes) {
+        // Require one committed readable region. A pair of readable addresses can span a hole.
+        MEMORY_BASIC_INFORMATION m{};
+        constexpr DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                                   PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        if (!VirtualQuery(reinterpret_cast<const void*>(start), &m, sizeof m) || m.State != MEM_COMMIT ||
+            (m.Protect & PAGE_GUARD) || !(m.Protect & readable)) return false;
+        const uintptr_t base = reinterpret_cast<uintptr_t>(m.BaseAddress);
+        return start >= base && start - base < m.RegionSize && bytes <= m.RegionSize - (start - base);
+    };
     // Subscribe at boot, before mods can register a menu limit. Failure disables only the v5 slots.
     KilnHandle world_events = 0;
     if (tick::subscribe_world(0, &map_world_event, nullptr, &world_events) == KILN_OK) {

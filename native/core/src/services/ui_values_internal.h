@@ -265,6 +265,8 @@ struct Env {
     bool (*call_map_canvas)(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) = nullptr;
     // Client worlds since boot and whether one exists now. A host's server world can outlive its client.
     bool (*map_world)(uint64_t* session, bool* live) = nullptr;
+    // Verify a large map detail table without walking or allocating a buffer for its contents.
+    bool (*map_readable_span)(uintptr_t start, size_t bytes) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();

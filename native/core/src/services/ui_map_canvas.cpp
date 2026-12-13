@@ -178,17 +178,26 @@ uint64_t canvas_session() {
 }
 
 // MapCanvasDraw interpolates adjacent levels when there are at least two. Its zero-offset
-// path still dereferences both rows. Probe both ends of the relative array once per HUD pass.
+// path still dereferences both rows. Different zooms can reach any row in the table.
 bool canvas_lod_ready(uintptr_t draw) {
+    if (draw > UINTPTR_MAX - static_cast<uintptr_t>(std::max(g_cs.lod, g_cs.lod_count)) - sizeof(uint32_t)) return false;
     uint32_t count = 0;
     if (!game_read(draw + g_cs.lod_count, &count)) return false;
     if (count < 2) return true;
     int32_t offset = 0;
     const uintptr_t field = draw + g_cs.lod;
     if (!game_read(field, &offset) || !offset) return false;
+    constexpr size_t stride = 28;  // kiln-game-value: @map/canvas.lod advances by 0x1c
+    const uint64_t bytes = uint64_t{count} * stride;
+    // The relative array must fit its blob's signed displacement range and avoid its own header.
+    const int64_t end = int64_t{offset} + static_cast<int64_t>(bytes);
+    if (end > INT32_MAX || (offset < 8 && end > 0)) return false;
     const uintptr_t rows = field + offset;
-    uint8_t row[28];  // kiln-game-value: @map/canvas.lod advances by 0x1c
-    return env().read(row, rows, sizeof row) && env().read(row, rows + (count - 1ull) * sizeof row, sizeof row);
+    if (!rows || (offset < 0 ? rows > field : rows < field) || bytes > UINTPTR_MAX - rows) return false;
+    // One guarded copy per HUD pass for ordinary tables. Never scan a large range on the render thread.
+    uint8_t scratch[512];
+    if (bytes <= sizeof scratch) return env().read(scratch, rows, static_cast<size_t>(bytes));
+    return env().map_readable_span && env().map_readable_span(rows, static_cast<size_t>(bytes));
 }
 
 CanvasFrame canvas_frame_now() {
