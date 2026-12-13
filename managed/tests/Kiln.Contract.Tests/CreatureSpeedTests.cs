@@ -1082,6 +1082,21 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void A_client_world_stop_cannot_rebind_a_kept_attack_before_the_next_handshake()
+    {
+        _joined = true;
+        CreatureAttackSpeedRelay.Receive(Msg(77, 4, true, R(Wolf, Seq1, 1000, 2)));
+        Assert.Single(LastRemote);
+        // The native client world can stop before the network disconnect callback.
+        Replica(0, 0, kind: 4);
+        Replica(Wolf, 42);
+        Assert.Empty(LastRemote);
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+        CreatureAttackSpeedRelay.Receive(Msg(78, 0, true, R(Wolf, Seq1, 1000, 3)));
+        Assert.Equal(3f, Assert.Single(LastRemote).Item4);
+    }
+
+    [Fact]
     public void A_handshake_before_the_player_keeps_the_snapshot_for_the_replica()
     {
         _joined = true;

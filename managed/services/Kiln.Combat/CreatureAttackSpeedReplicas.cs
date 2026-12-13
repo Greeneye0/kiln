@@ -99,6 +99,13 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                     // even if its own decoder did not lose the CREATE.
                     if (send && e.Kind == Gap && (SentEntities.Count != 0 || Ended.Count != 0)) _replicaChanged = true;
                     if (Generations.Remove(peer) && !send && ViewedEntities.Count > 0) _dirty = true;
+                    if (!send && e.Kind == PeerGone && !_ownView && _haveSession)
+                    {
+                        // The client world stopped. Its disconnect callback can lag a new
+                        // world's CREATE, whose tick and sequence key can both repeat.
+                        Kept.Clear();
+                        _gap = _dirty = true;
+                    }
                     continue;
                 }
                 if (e.Entity <= 1023) continue;
