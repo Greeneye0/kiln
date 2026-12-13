@@ -57,16 +57,21 @@ bool resolve(const KilnTypesApi* t, const GuardPath& p, uint64_t* found, uint32_
         return true;
     }
     if (path.substr(0, 2) == "::") {
+        if (ti.kind != KILN_TYPE_ENUM) return *what = "not an enum", false;
         const std::string_view name = path.substr(2);
+        bool seen = false;
         for (uint32_t i = 0; i < ti.field_count; ++i) {
             KilnStr n{};
             int64_t v = 0;
-            if (t->type_enum(type, i, &n, &v) == KILN_OK && sv(n) == name) {
+            if (t->type_enum(type, i, &n, &v) != KILN_OK || !n.ptr) return *what = "unreadable enum entry", false;
+            if (sv(n) == name) {
+                if (seen) return *what = "ambiguous enum name", false;
+                seen = true;
                 *found = static_cast<uint64_t>(v);
-                return true;
-            }
+            } else if (v == p.expect) return *what = "enum value belongs to another entry", false;
         }
-        return *what = "no such value", false;
+        if (!seen) return *what = "no such value", false;
+        return true;
     }
     uint64_t off = 0;
     while (!path.empty()) {
@@ -75,14 +80,26 @@ bool resolve(const KilnTypesApi* t, const GuardPath& p, uint64_t* found, uint32_
         const KilnType* ft = nullptr;
         uint64_t fo = 0;
         if (!field(t, type, seg, &ft, &fo)) return *what = "no field " + std::string(seg), false;
+        KilnTypeInfo member{};
+        if (!info(t, ft, &member) || fo > ti.type_size || member.type_size > ti.type_size - fo)
+            return *what = "invalid extent for " + std::string(seg), false;
         off += fo;
+        ti = member;
         type = ft;
         path = dot == std::string_view::npos ? std::string_view() : path.substr(dot + 1);
     }
-    KilnTypeInfo leaf{};
-    if (!info(t, type, &leaf)) return *what = "leaf type_info failed", false;
+    if (p.enumeration) {
+        if (ti.type_size != p.size) return *what = "unexpected enum field size", false;
+        for (int i = 0; ti.kind == KILN_TYPE_TYPEDEF && i < 16; ++i) {
+            type = ti.inner;
+            if (!info(t, type, &ti) || ti.type_size != p.size) return *what = "invalid typedef", false;
+        }
+        const auto* expected = t->type_by_name(ks(p.enumeration));
+        if (!expected || ti.kind != p.kind || (p.kind == KILN_TYPE_ENUM ? type : ti.inner) != expected)
+            return *what = "unexpected enum type", false;
+    }
     *found = off;
-    *found_size = leaf.type_size;
+    *found_size = ti.type_size;
     return true;
 }
 
