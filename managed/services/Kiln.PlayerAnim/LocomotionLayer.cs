@@ -3,7 +3,7 @@ namespace Kiln;
 
 internal readonly record struct LocomotionStates(uint? Idle, uint? Moving);
 
-internal sealed class LocomotionLayer
+internal struct LocomotionLayer
 {
     private uint? _idleBefore, _movingBefore, _idleWritten, _movingWritten;
 

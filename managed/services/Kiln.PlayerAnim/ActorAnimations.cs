@@ -192,11 +192,15 @@ public static unsafe partial class ActorAnimations
             rc = table->Locomotion(&target, &idle, &moving, null, null);
         if (rc == 0)
         {
-            var desired = layers.Locomotion.Apply(new(idle, moving), winner?.States ?? default);
+            // The write recaptures the actor and may fail even after a successful read.
+            // Commit the restore values only when the native pair actually changed or already matched.
+            var layer = layers.Locomotion;
+            var desired = layer.Apply(new(idle, moving), winner?.States ?? default);
             var newIdle = desired.Idle ?? idle;
             var newMoving = desired.Moving ?? moving;
             if (newIdle != idle || newMoving != moving)
                 rc = table->Locomotion(&target, &idle, &moving, &newIdle, &newMoving);
+            if (rc == 0) layers.Locomotion = layer;
         }
         if (Retry(rc)) return;
         layers.HasLocomotion = rc == 0 && winner is not null;
@@ -264,7 +268,7 @@ public static unsafe partial class ActorAnimations
     {
         public PlayerAnimNative.Target Target = target;
         public readonly List<Request> Requests = new();
-        public readonly LocomotionLayer Locomotion = new();
+        public LocomotionLayer Locomotion;
         public bool HasLocomotion;
         public ActiveSequence? Sequence;
     }

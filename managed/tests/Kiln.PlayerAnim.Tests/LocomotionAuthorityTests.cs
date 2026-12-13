@@ -13,6 +13,7 @@ public sealed unsafe class LocomotionAuthorityTests
     private static ulong _session;
     private static ulong _layout;
     private static uint _generation, _idle, _move;
+    private static int _writeFailure;
 
     [Theory]
     [InlineData(false, false)]
@@ -62,6 +63,45 @@ public sealed unsafe class LocomotionAuthorityTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Failed_gait_write_keeps_the_original_restore_values(bool failOnRelease)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest("gait-retry"));
+        kiln.Boot();
+        Native.Table table = default;
+        var tables = InstallNativeTable(kiln, &table);
+        try
+        {
+            _layout = _generation = 1;
+            (_idle, _move) = (1, 2);
+            var gait = kiln.As(mod, () => ActorAnimations.OverrideLocomotionStates(new EntityId(2048), 10, 11));
+            kiln.Step();
+            Assert.Equal((10u, 11u), (_idle, _move));
+            if (failOnRelease) kiln.As(mod, () => Assert.True(ActorAnimations.Release(gait.Lease!)));
+            else kiln.As(mod, () => Assert.True(ActorAnimations.SetLocomotionStates(gait.Lease!, 20, 21)));
+            _writeFailure = 103;
+            kiln.Step();
+            Assert.Equal(0, _writeFailure);
+            Assert.Equal((10u, 11u), (_idle, _move));
+            kiln.Step();
+            if (!failOnRelease)
+            {
+                Assert.Equal((20u, 21u), (_idle, _move));
+                kiln.As(mod, () => Assert.True(ActorAnimations.Release(gait.Lease!)));
+                kiln.Step();
+            }
+            Assert.Equal((1u, 2u), (_idle, _move));
+        }
+        finally
+        {
+            _writeFailure = 0;
+            tables.Remove(Native.Service);
+        }
+    }
+
     private static Dictionary<string, nint> InstallNativeTable(KilnHarness kiln, Native.Table* table)
     {
         var pool = typeof(KilnHarness).GetProperty("TaskPool", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -88,6 +128,7 @@ public sealed unsafe class LocomotionAuthorityTests
     private static int Locomotion(Native.Target* target, uint* idle, uint* move, uint* newIdle, uint* newMove)
     {
         if (target->Layout != _layout || target->Generation != _generation) return 101;
+        if (newIdle != null && _writeFailure != 0) return Interlocked.Exchange(ref _writeFailure, 0);
         *idle = _idle;
         *move = _move;
         if (newIdle != null) _idle = *newIdle;
