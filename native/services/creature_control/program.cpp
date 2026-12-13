@@ -94,6 +94,10 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
 }  // namespace
 
 bool program_register(const KilnWorldApi* world, std::string* why) {
+    if (!world || world->header.size < offsetof(KilnWorldApi, in_program) + sizeof(world->in_program) || !world->in_program) {
+        *why = "kiln.world cannot identify program callbacks on the server tick thread";
+        return false;
+    }
     W = world;
     h_steering = W->component_hash(KilnStr{"SteeringAgent", 13});
     h_behavior = W->component_hash(KilnStr{"DynamicEnemy01BehaviorState", 27});
@@ -122,6 +126,12 @@ bool program_register(const KilnWorldApi* world, std::string* why) {
     logf(KILN_LOG_INFO, "program kiln_creature_control accepted (SYSTEM, host only, other-write ActorInput + SteeringAgent; "
                         "ActorInput slot %d)", g_slot_input);
     return true;
+}
+
+KilnResult control_phase() {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!W) return KILN_ERR_UNAVAILABLE;
+    return W->in_program() ? KILN_ERR_WRONG_THREAD : KILN_OK;
 }
 
 uint32_t program_state(uint32_t* engine_id) {
