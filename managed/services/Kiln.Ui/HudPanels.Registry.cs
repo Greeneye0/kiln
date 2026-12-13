@@ -189,7 +189,7 @@ internal static partial class HudPanels
             {
                 // Only the built-in transforms on HudArrangement are accepted here.
                 if (change(p, Layout(p)) is not { } next) return false;
-                Changes[p] = HudLayout.Normalize(p.Options, next);
+                Changes[p] = p.GamePart != null ? GameLayout(p.Options, next) : HudLayout.Normalize(p.Options, next);
             }
             return true;
         }

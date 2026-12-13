@@ -42,6 +42,7 @@ public sealed class HudPanel : IDisposable
     internal readonly object Identity = new();
     internal readonly HudAnchor? Group;
     internal GameHudPart? GamePart;
+    internal UiRect GameRect;
     internal GameHudPartsPlan.Result? GameResult;
     internal float UnitPixels;
     internal HudPanelOptions Options;

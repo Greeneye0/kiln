@@ -15,6 +15,10 @@ internal static partial class HudPanels
     /// <summary>One part's plan as the tick needs it: the edit and the rectangle on screen in UI units.</summary>
     internal readonly record struct GameSnapshot(bool HasEntry, bool Hidden, float Dx, float Dy, float Scale, UiRect ScreenUnits);
 
+    /// <summary>A game part's layout is the difference from the game's own place: the anchor is always the top left.</summary>
+    internal static HudPanelLayout GameLayout(HudPanelOptions options, HudPanelLayout layout) =>
+        HudLayout.Normalize(options, layout with { Anchor = HudAnchor.TopLeft });
+
     internal static bool IsGameKey(HudPanelKey key) =>
         key.Mod == GameMod && key.Id.StartsWith(GamePrefix, StringComparison.Ordinal);
 
@@ -38,6 +42,7 @@ internal static partial class HudPanels
                     continue;
                 }
                 var options = GameHudPartsPlan.Options(read.Part, read.Rect, scaleReady);
+                var game = read.Rect;
                 if (p == null)
                 {
                     p = new HudPanel(key, "Game", options) { Registered = true, GamePart = read.Part };
@@ -46,10 +51,11 @@ internal static partial class HudPanels
                 else if (p.Options != options)
                 {
                     p.Options = options;
-                    if (Changes.TryGetValue(p, out var draft) && draft is { } d) Changes[p] = HudLayout.Normalize(options, d);
+                    if (Changes.TryGetValue(p, out var draft) && draft is { } d) Changes[p] = GameLayout(options, d);
                 }
+                p.GameRect = game;
                 // the saved layout is what the profile's file says (an applied arrangement wrote it there)
-                p.Saved = HudLayouts.Read(key) is { } saved ? HudLayout.Normalize(options, saved) : null;
+                p.Saved = HudLayouts.Read(key) is { } saved ? GameLayout(options, saved) : null;
             }
         }
     }
@@ -70,7 +76,7 @@ internal static partial class HudPanels
         var inputs = new List<GameHudPartsPlan.Input>();
         foreach (var p in Entries.Values)
             if (p.GamePart is { } part && p.Live)
-                inputs.Add(new(part, new UiRect(p.Options.OffsetX, p.Options.OffsetY, p.Options.Width, p.Options.Height), Layout(p), p.Options));
+                inputs.Add(new(part, p.GameRect, Layout(p), p.Options));
         var plans = GameHudPartsPlan.Plan(inputs, _gameW, _gameH);
         foreach (var input in inputs)
         {
@@ -122,6 +128,6 @@ internal static partial class HudPanels
     {
         if (!float.IsFinite(x) || !float.IsFinite(y)) throw new ArgumentException("HUD coordinates must be finite.");
         if (panel.GameResult is not { } r || !(panel.UnitPixels > 0)) return null;
-        return GameHudPartsPlan.MoveTo(panel.Options, layout, r.Under, _gameW, x / panel.UnitPixels, y / panel.UnitPixels);
+        return GameHudPartsPlan.MoveTo(panel.GameRect, layout, panel.Options.Resizable, r.Under, _gameW, _gameH, x / panel.UnitPixels, y / panel.UnitPixels);
     }
 }

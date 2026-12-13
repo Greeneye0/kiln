@@ -3488,9 +3488,15 @@ Each part that the game has opened (`Seen`) and whose rectangle lies inside the 
 part's name (`game-vitals`), and `GamePart` says which part it is (null for every other entry). Entries appear a frame or
 two after the hooks are in, so read `Hud.Panels` again.
 
-The defaults come from the game's own rectangle: `Units` is `Canvas1080` (one unit is the viewport height divided by 1080),
-the anchor is the top left, the offsets are the game's x and y, and the width and height are the game's. `Resizable` is true
-only where `ui.game_hud_scale` is on. Kiln draws nothing for an entry (`IsVisible` is false, there is no preview): the game
+The entry's `Options` describe the game's own rectangle: `Units` is `Canvas1080` (one unit is the viewport height divided by
+1080), and the width and height are the game's. `Resizable` is true only where `ui.game_hud_scale` is on.
+
+**The layout of a game part is the difference from the game's own place.** `Defaults` and a part nobody touched are
+`OffsetX = 0`, `OffsetY = 0`, `Scale = 1`, not hidden. `OffsetX` and `OffsetY` are how far the player moved the part from
+where the game would draw it, in 1080-high canvas units. The anchor is always the top left and is not used: `SetLayout` with
+another anchor is normalised to `TopLeft` (the offsets are kept as given). So a part the game centres stays centred on any
+display (16:9 or ultrawide), and an untouched part always follows the game, also after another UI scale or a game update.
+Kiln draws nothing for an entry (`IsVisible` is false, there is no preview): the game
 draws the part.
 
 `HudArrangement` works on these entries as on any panel (`MoveTo`, `Resize`, `SetHidden`, `SetLayout`, `Reset`, `ResetAll`,
@@ -3502,18 +3508,20 @@ one edit set for kiln-core, and calls it only when the set changed.
   select it. It hides again when the arrangement ends.
 - **Scale.** kiln-core scales a part about the point of its rectangle nearest a screen edge: its corner, an edge's middle
   or its centre, by the thirds of the HUD space the rectangle's centre is in. Kiln.Ui plans with the same rule, so a
-  snapshot's `Rect` and `ScreenRect` are what the game draws. `MoveTo(p, x, y)` puts the top left of the **drawn**,
-  scaled rectangle at `x, y`, and Kiln finds the move that does it. Near the border between two thirds the pivot can jump
+  snapshot's `Rect` and `ScreenRect` are what the game draws. The offset moves the part first, and the scale then happens
+  about the pivot at the moved place. The saved numbers (offset, scale) therefore do not depend on the display or on the
+  game's own place. `MoveTo(p, x, y)` puts the top left of the **drawn**, scaled rectangle at `x, y` (kept inside the HUD
+  space), and Kiln finds the offset that does it. Near the border between two thirds the pivot can jump
   with a small move, and the drawn rectangle can then differ a little from the one asked for. The managed rule and the
   native one are pinned to the same numbers by a test (`GameHudPartsTests`).
 - **Nested parts.** `Buffs` is laid out inside `Vitals` and `Shroud` inside `Compass`. The outer part's move and scale carry the
-  inner part along. The inner part's layout is relative to the outer part's: with no layout of its own it follows the outer
-  part. Its `GameRect` is the game's own, without the outer part's move. Its `Rect` and `ScreenRect` are the sum: first the
+  inner part along. The inner part's offset is relative to the game's own place inside its outer part: with no layout of its own it
+  follows the outer part. Its `GameRect` is the game's own, without the outer part's move. Its `Rect` and `ScreenRect` are the sum: first the
   inner part's own move and scale, then the outer part's scale about the outer part's pivot, on top of the outer part's move.
   `MoveTo` on the inner part names the screen position, and Kiln takes the outer part's scale and move out again to find
   the inner part's own move.
-- A saved layout is in UI units and anchored like any panel's, so it holds on another resolution by the rules of
-  `HudPanelLayout`. If the game's own rectangle changes, the defaults follow it and a saved layout does not.
+- A saved layout is a difference in UI units, so it holds on another resolution and follows a change of the game's own
+  rectangle (the part keeps the same distance from where the game puts it).
 - A profile switch or a managed reload leaves the HUD as the active profile's saved layouts describe it. When Kiln.Ui
   stops, the edit set is cleared.
 - Kiln never sets the game's own debug outline, and offers no way to.
@@ -3531,7 +3539,8 @@ Seen in a real game on client 27234833 (a local world at 2560x1440, with a test 
 - A `Hide` handle hid the quest tracker, and its release showed it again.
 - `ResetAll` and `Apply` put every part back and left the layout file without entries.
 
-Not verified: a scaled inner part inside a scaled outer part, a part near a third boundary where the pivot changes, a
+Not verified: that the layout as a difference from the game's own place holds on another aspect ratio or UI scale (it is
+planned and tested without the game only), a scaled inner part inside a scaled outer part, a part near a third boundary where the pivot changes, a
 profile switch, a managed reload, another resolution or an ultrawide display, and a controller. The managed planning
 assumes the game's clip area for the scale pivot is the whole measured HUD space, that a part inside another is positioned
 in the outer part's frame, and that the HUD space is a 1080-high canvas (otherwise there are no entries). `Loot` and

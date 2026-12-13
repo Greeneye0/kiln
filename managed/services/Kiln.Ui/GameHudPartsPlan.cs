@@ -117,16 +117,12 @@ internal static class GameHudPartsPlan
         Width = game.Width,
         Height = game.Height,
         Anchor = HudAnchor.TopLeft,
-        OffsetX = game.X,
-        OffsetY = game.Y,
         Units = HudPanelUnits.Canvas1080,
         Resizable = scaleReady,
     };
 
-    private static UiViewport Space(float spaceW) => new(spaceW, CanvasHeight, 1);
-
     /// <summary>Plans the parts with entries. Outer parts first, so an inner part sees its outer part's edit. The layout of an
-    /// inner part is in its outer part's frame: with no layout of its own it follows the outer part.</summary>
+    /// inner part is relative to the game's own place inside its outer part: with no layout of its own it follows the outer part.</summary>
     internal static Result?[] Plan(IReadOnlyList<Input> inputs, float spaceW, float spaceH)
     {
         var results = new Result?[Enum.GetValues<GameHudPart>().Length];
@@ -148,21 +144,15 @@ internal static class GameHudPartsPlan
         return results;
     }
 
+    // The layout of a game part is the difference from the game's own place: OffsetX and OffsetY move the part (UI units), then
+    // the scale happens about kiln-core's pivot at the moved place. Nothing in it depends on the display or on where the game
+    // puts the part, so a saved layout holds on another aspect ratio, UI scale or game update. The anchor is not used.
     private static Result PlanOne(Input input, Parent under, float spaceW, float spaceH)
     {
         var game = input.Game;
-        // No layout (or one equal to the game's own place): the part is where the game puts it, followed by its outer part
-        var geometry = input.Layout == HudLayout.Default(input.Options) ? default : HudLayout.Plan(input.Options, input.Layout, Space(spaceW));
-        if (geometry.Scale <= 0)
-        {
-            var still = under.Apply(game with { X = game.X + under.ShiftX, Y = game.Y + under.ShiftY });
-            return new Result(input.Part, 0, 0, 1, game, still, under);
-        }
-        var s = Math.Clamp(geometry.Scale, ScaleMin, ScaleMax);
-        var d = geometry.Rect;
-        var (x, y) = Solve(d.X, d.Y, game.Width, game.Height, s, under.ShiftX, under.ShiftY, spaceW, spaceH);
-        var dx = Math.Clamp(x - game.X, -MoveMax, MoveMax);
-        var dy = Math.Clamp(y - game.Y, -MoveMax, MoveMax);
+        var dx = Math.Clamp(input.Layout.OffsetX, -MoveMax, MoveMax);
+        var dy = Math.Clamp(input.Layout.OffsetY, -MoveMax, MoveMax);
+        var s = input.Options.Resizable ? Math.Clamp(input.Layout.Scale, ScaleMin, ScaleMax) : 1;
         var place = new UiRect(game.X + dx, game.Y + dy, game.Width, game.Height);
         var own = Forward(place, s, under.ShiftX, under.ShiftY, spaceW, spaceH);
         var screen = under.Apply(own with { X = own.X + under.ShiftX, Y = own.Y + under.ShiftY });
@@ -170,10 +160,23 @@ internal static class GameHudPartsPlan
     }
 
     /// <summary>The layout after the top left of the part's drawing on the screen was moved to (x, y) UI units: the screen
-    /// position goes back through the outer part's transform and move, then the layout's own anchor and offsets.</summary>
-    internal static HudPanelLayout MoveTo(HudPanelOptions options, HudPanelLayout layout, Parent under, float spaceW, float x, float y)
+    /// position goes back through the outer part's transform and move, is kept inside the space, and the unscaled place that
+    /// kiln-core's pivot draws there gives the new offsets.</summary>
+    internal static HudPanelLayout MoveTo(UiRect game, HudPanelLayout layout, bool resizable, Parent under, float spaceW, float spaceH,
+        float x, float y)
     {
+        var s = resizable ? Math.Clamp(layout.Scale, ScaleMin, ScaleMax) : 1;
         var (lx, ly) = under.Invert(x, y);
-        return HudLayout.MoveTo(options, layout, Space(spaceW), lx - under.ShiftX, ly - under.ShiftY);
+        lx -= under.ShiftX;
+        ly -= under.ShiftY;
+        lx = Math.Clamp(lx, 0, Math.Max(0, spaceW - game.Width * s));
+        ly = Math.Clamp(ly, 0, Math.Max(0, spaceH - game.Height * s));
+        var (px, py) = Solve(lx, ly, game.Width, game.Height, s, under.ShiftX, under.ShiftY, spaceW, spaceH);
+        return layout with
+        {
+            Anchor = HudAnchor.TopLeft,
+            OffsetX = Math.Clamp(px - game.X, -MoveMax, MoveMax),
+            OffsetY = Math.Clamp(py - game.Y, -MoveMax, MoveMax),
+        };
     }
 }

@@ -87,7 +87,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     private void Running()
     {
         FakeGameHud.SeeTheHud();
-        SaveLayout(GameHudPart.Quests, new(HudAnchor.TopLeft, 1489.2f, 0));  // as the game has it: wants the hooks, edits nothing
+        SaveLayout(GameHudPart.Quests, new(HudAnchor.TopLeft, 0, 0));  // as the game has it: wants the hooks, edits nothing
         Tick();
         Tick();
     }
@@ -149,7 +149,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     [Fact]
     public void A_saved_layout_in_the_active_profile_wants_the_hooks_at_start()
     {
-        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 320, 220));
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 300, 200));
         GameHudParts.ResetForTests();
         GameHudParts.SubscribeTick = static () => { };
         GameHudParts.Startup();
@@ -237,7 +237,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     public void A_set_that_did_not_change_is_not_sent_again()
     {
         Running();
-        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 70, 20));
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 50, 0));
         Tick();
         var calls = FakeGameHud.SetCalls;
         Tick();
@@ -258,7 +258,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Assert.Equal("Game", vitals.ModName);
         Assert.Equal("Vitals", vitals.Title);
         Assert.Equal(HudPanelUnits.Canvas1080, vitals.Units);
-        Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 20, 20), vitals.Defaults);
+        Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 0, 0), vitals.Defaults);
         Assert.True(vitals.Resizable);
         Assert.Null(vitals.LineGroup);
         Assert.False(vitals.HasPreview);
@@ -281,7 +281,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         FakeGameHud.Ready = FakeGameHud.Parts;  // ui.game_hud_scale did not resolve
         Running();
         Assert.False(Part(GameHudPart.Hotbar).Resizable);
-        SaveLayout(GameHudPart.Hotbar, new(HudAnchor.TopLeft, 717.1f, 813.4f, 1.5f));
+        SaveLayout(GameHudPart.Hotbar, new(HudAnchor.TopLeft, 0, 0, 1.5f));
         Tick();
         Assert.False(Has(GameHudPart.Hotbar));
         Assert.False(Ui.GameHud.ScaleAvailable);
@@ -368,7 +368,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     {
         Owner("editor");
         Running();
-        SaveLayout(GameHudPart.Compass, new(HudAnchor.TopLeft, 786.1f, 20, 1, true));
+        SaveLayout(GameHudPart.Compass, new(HudAnchor.TopLeft, 0, 0, 1, true));
         Tick();
         Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Compass).Flags);
         var lease = Begin();
@@ -428,15 +428,15 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         var lease = Begin();
         Assert.True(lease.Resize(Part(GameHudPart.Hotbar), 1.5f));
         Tick();
-        // 975 x 399.9 does not fit below 813.4 (its top is held at 680.1); at 1.5 the hotbar sits in the bottom middle third:
-        // kiln-core holds its bottom centre still, so its unscaled place moves 162.5 right and not at all down
+        // the offset is 0: the hotbar sits in the bottom middle third, and kiln-core holds its bottom centre (1042.1, 1080)
+        // still, so the drawn rectangle grows left and up
         var edit = Edit(GameHudPart.Hotbar);
         Assert.Equal(1.5f, edit.Scale);
-        Assert.Equal(162.5f, edit.Dx, 2);
+        Assert.Equal(0, edit.Dx, 2);
         Assert.Equal(0, edit.Dy, 2);
         Plan();
         var rect = Part(GameHudPart.Hotbar).Rect;
-        Assert.Equal(717.1f * Ppu, rect.X, 2);
+        Assert.Equal(554.6f * Ppu, rect.X, 2);
         Assert.Equal(680.1f * Ppu, rect.Y, 2);
         Assert.Equal(975 * Ppu, rect.Width, 2);
         Assert.Equal(399.9f * Ppu, rect.Height, 2);
@@ -463,7 +463,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Running();
         Plan();
         // vitals moved by 300, 200: buffs, with no layout of its own, goes with it
-        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 320, 220));
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 300, 200));
         Tick();
         Plan();
         Assert.False(Has(GameHudPart.Buffs));  // kiln-core carries it along: no edit of its own
@@ -471,7 +471,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Assert.Equal(new UiRect(20, 87.8f, 200, 40), Ui.GameHud.Parts[(int)GameHudPart.Buffs].GameRect);  // the game's own, without the move
         Assert.Equal(320 * Ppu, Ui.GameHud.Parts[(int)GameHudPart.Buffs].ScreenRect!.Value.X, 3);
         // vitals scaled by 2 about its top left corner: buffs is scaled with it, about the same point
-        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 20, 20, 2));
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 0, 0, 2));
         Tick();
         Plan();
         Assert.Equal(new UiRect(20 * Ppu, 155.6f * Ppu, 400 * Ppu, 80 * Ppu), Part(GameHudPart.Buffs).Rect);
@@ -496,8 +496,8 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Owner("editor");
         Running();
         Plan();
-        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 320, 220));
-        SaveLayout(GameHudPart.Hotbar, new(HudAnchor.TopLeft, 100, 100, 1.2f));
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 300, 200));
+        SaveLayout(GameHudPart.Hotbar, new(HudAnchor.TopLeft, 0, 0, 1.2f));
         Tick();
         Assert.True(Has(GameHudPart.Vitals) && Has(GameHudPart.Hotbar));
         var lease = Begin();
@@ -522,7 +522,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     public void A_profile_switch_leaves_the_hud_as_the_new_profiles_layout_describes_it()
     {
         Running();
-        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 320, 220));
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 300, 200));
         Tick();
         Assert.Equal(300, Edit(GameHudPart.Vitals).Dx, 2);
         var other = Path.Combine(_dir, "second");
@@ -534,7 +534,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Tick();
         Tick();
         Assert.Equal(300, Edit(GameHudPart.Vitals).Dx, 2);
-        Assert.Equal(320, Part(GameHudPart.Vitals).Layout.OffsetX);
+        Assert.Equal(300, Part(GameHudPart.Vitals).Layout.OffsetX);
     }
 
     [Fact]
@@ -600,6 +600,43 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Assert.Contains("const float fx = (rect[0] + rect[2] * 0.5f - area[0]) / area[2];", text);
         Assert.Contains("*ox = rect[0] + rect[2] * a.ax;", text);
         Assert.Contains("return Xform{top.scale * s, top.tx + top.scale * ox * (1 - s), top.ty + top.scale * oy * (1 - s)};", text);
+    }
+
+    [Fact]
+    public void A_saved_layout_is_the_difference_from_the_games_place_so_a_centred_part_stays_centred_on_any_display()
+    {
+        var layout = new HudPanelLayout(HudAnchor.TopLeft, 10, -20, 1.5f);
+        foreach (var (w, h) in new[] { (1920f, 1080f), (2560f, 1080f) })  // 16:9 and 21:9: the game centres the hotbar itself
+        {
+            var game = new UiRect((w - 650) / 2, 813.4f, 650, 266.6f);
+            var options = GameHudPartsPlan.Options(GameHudPart.Hotbar, game, true);
+            var input = new GameHudPartsPlan.Input(GameHudPart.Hotbar, game, layout, options);
+            var plan = GameHudPartsPlan.Plan([input], w, h)[(int)GameHudPart.Hotbar]!.Value;
+            Assert.Equal(10, plan.Dx);
+            Assert.Equal(-20, plan.Dy);
+            Assert.Equal(1.5f, plan.Scale);
+            // moved 10 right of the game's centre, then scaled about the bottom-middle pivot: still 10 right of the centre
+            Assert.Equal(w / 2 + 10, plan.Screen.X + plan.Screen.Width / 2, 2);
+            Assert.Equal(975, plan.Screen.Width, 2);
+        }
+        // an untouched part follows the game
+        var moved = new UiRect(500, 813.4f, 650, 266.6f);
+        var still = GameHudPartsPlan.Plan([new(GameHudPart.Hotbar, moved, new HudPanelLayout(HudAnchor.TopLeft, 0, 0),
+            GameHudPartsPlan.Options(GameHudPart.Hotbar, moved, true))], 1920, 1080)[(int)GameHudPart.Hotbar]!.Value;
+        Assert.Equal(moved, still.Screen);
+    }
+
+    [Fact]
+    public void SetLayout_with_another_anchor_is_normalised_to_the_top_left()
+    {
+        Owner("editor");
+        Running();
+        var lease = Begin();
+        Assert.True(lease.SetLayout(Part(GameHudPart.Hotbar), new HudPanelLayout(HudAnchor.BottomRight, 12, 5)));
+        Assert.Equal(new HudPanelLayout(HudAnchor.TopLeft, 12, 5), Part(GameHudPart.Hotbar).Layout);
+        Tick();
+        Assert.Equal(12, Edit(GameHudPart.Hotbar).Dx);
+        Assert.True(lease.Cancel());
     }
 
     [Fact]
