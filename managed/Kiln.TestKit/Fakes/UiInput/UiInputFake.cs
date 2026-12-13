@@ -11,7 +11,8 @@
 // the cases both run (Kiln.TestKit.Tests UiInputFakeTests). Since 0.2.0-dev.33 (kiln#271) it has the touch slots too: a
 // test plugs a wired DualSense into a controller slot (PlugDualSense) and plays its touchpad (Touch), and the samples follow
 // native/services/ui/dualsense.h's Feed: one per change, edges never merged, a release flagged RESET at a focus loss, a
-// world change and an unplug, a click held through it up until released. Its rumble slots answer UNAVAILABLE (no motors).
+// world change and an unplug, with held clicks suppressed until release on the same port. Reconnecting starts fresh.
+// Its rumble slots answer UNAVAILABLE (no motors).
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -109,7 +110,7 @@ internal sealed unsafe class UiInputFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) =>
         rows.Add(new CoverageRow("Owned key, mouse and controller presses; the controllers' view", CoverageKind.RecordingFake,
-            [Service, OwnedRow, PadRow],
+            [Service, OwnedRow, PadRow, TouchRow],
             "KeyInput.Listen with KeyListenFlags.Own (and Pointer, Mouse, Pad) and PadInput on the kit's kiln.ui.input: a test " +
             "plays presses (KilnHarness.Input.Down, Repeat, Up), a focus loss, a world change and a press the game saw after all " +
             "(Leak), and reads what reached the game (Game) and Kiln's other key handlers (Others); the ownership rules are the " +

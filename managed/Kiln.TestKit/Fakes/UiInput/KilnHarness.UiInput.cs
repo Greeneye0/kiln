@@ -29,8 +29,9 @@ public sealed partial class KilnHarness
 /// subscribers) were given; they take nothing here. <see cref="SetPad"/> and <see cref="Unplug"/> are what the game's last
 /// poll of a controller read, for <c>PadInput.Read</c>. <see cref="PlugDualSense"/>, <see cref="Touch"/> and
 /// <see cref="UnplugDualSense"/> play a wired DualSense's touchpad for <c>PadInput.Touchpad</c> and <c>PadInput.OnTouchpad</c>
-/// (since 0.2.0-dev.33): one change is one <c>PadTouch</c>, handed to the handlers at once; a press held through Kiln's
-/// release (<see cref="FocusLost"/>, <see cref="WorldChange"/>, the unplug) stays up until it is released.</para>
+/// (since 0.2.0-dev.33). Each change delivers one <c>PadTouch</c> immediately. A press held through
+/// <see cref="FocusLost"/> or <see cref="WorldChange"/> stays up until released. Unplugging releases the old
+/// controller and the next connection starts fresh.</para>
 /// <para><b>Not modelled.</b> The game window, raw input records, the MK_ bits of mouse messages (<see cref="HiddenFromGame"/>
 /// says whether a button is hidden as held), XInput itself, Kiln's menu key and Escape (which come before the owners in the
 /// game), the answers of listeners without Own and of bindings, the cursor (<c>at</c> is the position the press reports),
