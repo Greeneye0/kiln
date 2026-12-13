@@ -117,7 +117,7 @@ public sealed partial class CurrentBuildRidingTestMod
         var lanes = registers.Xmm(6);
         BitConverter.TryWriteBytes(lanes[..4], drive.Velocity.X);
         BitConverter.TryWriteBytes(lanes[4..8], drive.Velocity.Y);
-        registers.Rbx = BitConverter.SingleToUInt32Bits(drive.Velocity.Z);
+        registers.Rbx = (registers.Rbx & ~(nuint)uint.MaxValue) | BitConverter.SingleToUInt32Bits(drive.Velocity.Z);
         if (active) Interlocked.Increment(ref _activeHits);
         else Interlocked.Increment(ref _neutralHits);
     }
