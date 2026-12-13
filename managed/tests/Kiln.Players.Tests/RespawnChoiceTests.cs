@@ -449,4 +449,27 @@ public sealed class RespawnChoiceTests
     {
         Assert.NotNull(GameRespawnChoiceWorld.Instance.Veto(Player, AltarA, new WorldPosition(1, 2, 3)));
     }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("stop")]
+    [InlineData("switch")]
+    public async Task A_real_pending_write_requires_the_original_server_pump(string end)
+    {
+        var replies = new RespawnChoiceReplies();
+        var done = new TaskCompletionSource<RespawnChoiceWrite>();
+        var w = new World { WriteBy = (_, _) => done.Task };
+        var task = RespawnChoiceCore.Set(w, Player, AltarB, replies);
+        replies.Pump(w.Session);
+        Assert.False(task.IsCompleted);
+        if (end == "stop") replies.Stop();
+        if (end == "switch") replies.Pump(++w.Session);
+        w.Preferred = BaseB;
+        done.SetResult(new(true, false, null));
+        if (end == "success") Assert.False(task.IsCompleted);
+        replies.Pump(w.Session);
+        var result = await task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(end == "success", result.Ok);
+        Assert.Equal(end != "success", result.Uncertain);
+    }
 }

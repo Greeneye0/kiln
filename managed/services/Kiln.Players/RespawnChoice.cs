@@ -104,7 +104,8 @@ internal static class RespawnChoiceCore
         return p.Ok && p.BaseId != Guid.Empty ? w.Resolve(p.BaseId) : null;
     }
 
-    internal static async Task<RespawnChoiceResult> Set(IRespawnChoiceWorld w, EntityId player, EntityId altar)
+    internal static async Task<RespawnChoiceResult> Set(IRespawnChoiceWorld w, EntityId player, EntityId altar,
+        RespawnChoiceReplies? replies = null)
     {
         if (!w.OnTickThread) return Refused("requires a live server world on its simulation thread");
         if (_posting) return Refused("a preferred altar change is already delivering its altar action");
@@ -134,27 +135,35 @@ internal static class RespawnChoiceCore
             return Refused("the player, altar or world preference changed during the altar action");
         if (before.BaseId == a.BaseId) return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
 
-        RespawnChoiceWrite written;
+        if (ModContext.CurrentMod is { Alive: false } or { Unloading: true })
+            return Refused("the calling mod unloaded during the altar action");
         try
         {
-            written = await w.Write(before.Entity, a.BaseId);
+            var pending = w.Write(before.Entity, a.BaseId);
+            if (replies != null && !pending.IsCompleted)
+                return await replies.Track(session, pending, Confirm).ConfigureAwait(false);
+            return Confirm(await pending);
         }
         catch (OperationCanceledException)
         {
             return Unconfirmed("the write was cancelled before it completed (the mod unloaded or the world stopped)");
         }
-        if (w.Session != session) return Unconfirmed("the server world changed before the change was confirmed");
-        if (!written.Ok)
-            return written.Uncertain ? Unconfirmed(written.Why ?? "the write did not confirm")
-                : Refused(written.Why ?? "the write was refused");
-        if (!w.OnTickThread) return Unconfirmed("the write completed off the server tick thread, where the value cannot be read back");
-        var after = w.Progress();
-        if (!after.Ok) return Unconfirmed(after.Why ?? "the world's progress entity could not be read back");
-        if (after.Entity != before.Entity || w.Altar(altar) is not { Kind: RespawnKind.Base } live || live.BaseId != a.BaseId)
-            return Unconfirmed("the progress entity or altar changed before confirmation", CurrentOf(w, after));
-        if (after.BaseId != a.BaseId)
-            return Unconfirmed("another change replaced the preferred altar before it was read back", CurrentOf(w, after));
-        return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
+
+        RespawnChoiceResult Confirm(RespawnChoiceWrite written)
+        {
+            if (w.Session != session) return Unconfirmed("the server world changed before the change was confirmed");
+            if (!written.Ok)
+                return written.Uncertain ? Unconfirmed(written.Why ?? "the write did not confirm")
+                    : Refused(written.Why ?? "the write was refused");
+            if (!w.OnTickThread) return Unconfirmed("the write completed off the server tick thread, where the value cannot be read back");
+            var after = w.Progress();
+            if (!after.Ok) return Unconfirmed(after.Why ?? "the world's progress entity could not be read back");
+            if (after.Entity != before.Entity || w.Altar(altar) is not { Kind: RespawnKind.Base } live || live.BaseId != a.BaseId)
+                return Unconfirmed("the progress entity or altar changed before confirmation", CurrentOf(w, after));
+            if (after.BaseId != a.BaseId)
+                return Unconfirmed("another change replaced the preferred altar before it was read back", CurrentOf(w, after));
+            return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
+        }
     }
 
     private static RespawnAltar? CurrentOf(IRespawnChoiceWorld w, RespawnChoiceProgress p) =>
@@ -166,6 +175,7 @@ internal static class RespawnChoiceCore
 internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
 {
     internal static readonly GameRespawnChoiceWorld Instance = new();
+    internal readonly Lazy<RespawnChoiceReplies> Replies = new(RespawnChoiceReplies.Start);
 
     public long Session => Lifecycle.ServerSession;
     public bool OnTickThread => Game.IsTickThread && Backend.Current.OnServerWorldThread &&
@@ -221,7 +231,7 @@ internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
     public async Task<RespawnChoiceWrite> Write(EntityId progress, Guid baseId)
     {
         if (Submit(progress, baseId, out var why) is not { } pending) return new RespawnChoiceWrite(false, false, why);
-        var r = await pending;
+        var r = await pending.ConfigureAwait(false);
         // every status but Written and Unchanged leaves the component as it was (or never ran): a refusal, not a doubt
         return r.Ok ? new RespawnChoiceWrite(true, false, null) : new RespawnChoiceWrite(false, false, $"{r.Status}: {r.Reason}");
     }
@@ -235,7 +245,7 @@ internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
             return WorldWrites.Submit(t, progress, Players.ProgressComponent, 0, baseId.ToByteArray(), whole: false,
                 change: null, who: Players.RespawnChoiceWho);
         }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
             why = e.Message;
             return null;
@@ -343,7 +353,8 @@ public static partial class Players
     {
         Services.RequireTickThread("Players.SetRespawnAltar");
         ServiceCaps.Require(RespawnChoiceCapability);
-        return RespawnChoiceCore.Set(GameRespawnChoiceWorld.Instance, player, altar);
+        var world = GameRespawnChoiceWorld.Instance;
+        return RespawnChoiceCore.Set(world, player, altar, world.OnTickThread ? world.Replies.Value : null);
     }
 
     /// <summary>players.preferred_altar (sigdb, lowered here when its runtime inputs are missing) and players.respawn_choice
