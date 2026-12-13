@@ -188,7 +188,7 @@ enum {
     KILN_GEAR_WRITE_UNCHANGED     = 1u, /* requested slots already held the requested state; nothing marked */
     KILN_GEAR_WRITE_STALE_SESSION = 2u, /* player left, slot changed hands, or server world changed */
     KILN_GEAR_WRITE_NO_COMPONENT  = 3u, /* entity no longer exists or lacks PlayerState */
-    KILN_GEAR_WRITE_OUT_OF_RANGE  = 4u, /* live PlayerState is smaller than reflected playerStateMask range */
+    KILN_GEAR_WRITE_OUT_OF_RANGE  = 4u, /* live PlayerState does not match its reflected layout */
     KILN_GEAR_WRITE_REFUSED       = 5u, /* refused before write (guarded session/layout check or world refusal) */
     KILN_GEAR_WRITE_FAULTED       = 6u, /* guarded read or tracked write faulted; component left unchanged */
     KILN_GEAR_WRITE_DROPPED       = 7u, /* server world closed or tracked-write program unavailable */
@@ -199,8 +199,8 @@ enum {
     KILN_GEAR_FLAG_BITS_KNOWN = 1u << 0, /* SAVED and REPLICATED are known on this build */
     KILN_GEAR_FLAG_SAVED      = 1u << 1, /* engine save-tracking bit is set on PlayerState */
     KILN_GEAR_FLAG_REPLICATED = 1u << 2, /* engine replication bit is set on PlayerState */
-    KILN_GEAR_FLAG_CHECKED    = 1u << 3, /* one-step per-bit readback ran after game programs */
-    KILN_GEAR_FLAG_KEPT       = 1u << 4, /* with CHECKED: written hide bits still held one step later */
+    KILN_GEAR_FLAG_CHECKED    = 1u << 3, /* selected flags were read after a later game update */
+    KILN_GEAR_FLAG_KEPT       = 1u << 4, /* with CHECKED: all requested flags matched at readback */
     KILN_GEAR_FLAG_READ       = 1u << 5, /* before_hidden and after_hidden are valid */
 };
 
@@ -373,10 +373,12 @@ typedef struct KilnPlayerStateApi {
      * gear_visibility: world's thread (server Pre/Post for any player; joined client main thread for local/replicated).
      * set_gear_visibility: server world thread (Pre/Post) only. Writes only the bits selected by `mask` (non-zero
      * subset of KILN_GEAR_SLOT_ALL) to their corresponding state in `hidden`, preserving all unrelated PlayerFlags
-     * bits and untouched slots through kiln.world's tracked-write program. When `session` is non-NULL it must match
-     * the current live server connection both at submit and at apply; when NULL the current live in-game server
-     * connection of `entity` is captured at submit and verified again at apply. `callback` runs once in server Pre
-     * on the tick thread unless the caller owner was revoked. `ticket` is optional. */
+     * bits and untouched slots through kiln.world's tracked-write program. Captures the live connection at submit
+     * (a non-NULL session must match), compares against the latest server Pre snapshot at apply, then rechecks
+     * the live connection at readback. WRITTEN and UNCHANGED describe application only. Require CHECKED and KEPT
+     * to confirm the server flags. Neither proves client rendering or persistence. A non-NULL callback runs once
+     * in a subsequent server Pre if ticks continue and the caller was not revoked. The optional ticket identifies
+     * the underlying write. */
     KilnResult(KILN_CALL* gear_visibility)(KilnEntity entity, KilnPlayerGearVisibility* out);
     KilnResult(KILN_CALL* set_gear_visibility)(KilnOwner owner, KilnEntity entity,
                                                const KilnPlayerInputSession* session,

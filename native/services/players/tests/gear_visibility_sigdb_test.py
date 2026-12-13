@@ -12,12 +12,11 @@ without reading any game executable:
   4. On every pinned program dump, PlayerState has server-side writers (!(flags & 1)) and client-world readers
      (flags & 1), including render_equipment_models_ag2 and local_player_ui_render_setup, satisfying the engine's
      FinalizePrograms replication condition (usage & 0x11 == 0x11), while equipment_visuals reads PlayerState and
-     writes Equipment (confirming Equipment.visualMask is a derived output, not the authoritative state).
+     writes Equipment. These declarations do not establish field copies, packet delivery or visible results.
 """
 import glob
 import json
 import os
-import sys
 import unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
@@ -42,15 +41,16 @@ def resolve_typedef(by_qn, qn):
 class GearVisibilitySigdbTest(unittest.TestCase):
     def test_all_pinned_type_dumps_match_gear_visibility_contract(self):
         files = sorted(glob.glob(os.path.join(REPO, "sigdb", "types", "*", "*.json")))
-        checked = 0
+        checked = set()
         for path in files:
             with open(path, encoding="utf-8") as fh:
                 data = json.load(fh)
             by_qn = {t["qualifiedName"]: t for t in data.get("types", []) if "qualifiedName" in t}
             if "keen::ecs::PlayerState" not in by_qn:
                 # Partial legacy 9-type dump (c5c9fe50...) predates full reflection dumps.
+                self.assertTrue(os.path.basename(path).startswith("c5c9fe50"), path)
                 continue
-            checked += 1
+            checked.add((data["side"], data["exe_sha256"]))
 
             ps = by_qn["keen::ecs::PlayerState"]
             self.assertEqual(ps.get("kind"), 18, path)  # Struct
@@ -94,12 +94,21 @@ class GearVisibilitySigdbTest(unittest.TestCase):
             sm_ty = resolve_typedef(by_qn, flag_fields[0]["type"])
             self.assertEqual(sm_ty.get("kind"), 14, path)  # KILN_TYPE_BITMASK16
             self.assertEqual(sm_ty.get("inner"), "keen::ecs::PlayerSettingFlags", path)
+            self.assertEqual(sm_ty["size"], 2, path)
+            self.assertLessEqual(flag_fields[0]["offset"] + sm_ty["size"], cps["size"], path)
+            self.assertLessEqual(fcs_fields[0]["offset"] + cps["size"], pi["size"], path)
             psf = by_qn["keen::ecs::PlayerSettingFlags"]
             psf_vals = {v["name"]: v["value"] for v in psf.get("values", [])}
             for name in HIDE_NAMES:
                 self.assertIn(name, psf_vals, f"{path}: missing PlayerSettingFlags.{name}")
 
-        self.assertGreaterEqual(checked, 9, "expected all 9 full pinned client+server reflection dumps")
+                self.assertIn(psf_vals[name], range(16), path)
+                self.assertEqual(list(psf_vals.values()).count(psf_vals[name]), 1, path)
+
+        programs = glob.glob(os.path.join(REPO, "sigdb", "programs", "*", "*.json"))
+        self.assertEqual(checked, {(os.path.basename(os.path.dirname(p)), os.path.basename(p)[:-5]) for p in programs})
+        self.assertGreaterEqual(sum(side == "server" for side, _ in checked), 4)
+        self.assertGreaterEqual(sum(side == "client" for side, _ in checked), 5)
 
     def test_all_pinned_program_dumps_show_playerstate_replication_and_consumers(self):
         files = sorted(glob.glob(os.path.join(REPO, "sigdb", "programs", "*", "*.json")))
@@ -131,15 +140,20 @@ class GearVisibilitySigdbTest(unittest.TestCase):
             self.assertGreater(len(server_writers), 0, f"{path}: no server writer of PlayerState")
             self.assertGreater(len(client_readers), 0, f"{path}: no client-world reader of PlayerState")
             self.assertIn("player_control", server_writers, path)
+            control = by_name["player_control"]
+            self.assertTrue(control["update"], path)
+            self.assertEqual(control["interval"], 1, path)
+            self.assertIn("PlayerInput", control["lists"].get("read", []), path)
+            self.assertIn("PlayerState", control["lists"].get("write", []), path)
             self.assertIn("render_equipment_models_ag2", client_readers, path)
             self.assertIn("local_player_ui_render_setup", client_readers, path)
 
-            # equipment_visuals derives Equipment from PlayerState (so Equipment.visualMask is downstream, not authoritative).
+            # The access lists establish component dependencies, not what bits are copied.
             ev = by_name["equipment_visuals"]
             self.assertIn("PlayerState", ev["lists"].get("read", []), path)
             self.assertIn("Equipment", ev["lists"].get("write", []), path)
 
-            # render_equipment_models_ag2 reads PlayerState directly (not Equipment.visualMask).
+            # Optional read access does not require PlayerState on every rendered entity.
             rem = by_name["render_equipment_models_ag2"]
             self.assertIn("PlayerState", rem["lists"].get("read_opt", []), path)
             self.assertNotIn("Equipment", rem["lists"].get("read", []) + rem["lists"].get("read_opt", []), path)

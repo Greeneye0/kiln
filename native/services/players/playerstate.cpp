@@ -1547,13 +1547,14 @@ bool gameplay_known(std::string* why) {
     return false;
 }
 
-KilnResult read_player_state_mask(KilnEntity entity, uint64_t mask_offset, uint32_t* out_mask, uint32_t* out_world) {
+KilnResult read_player_state_mask(KilnEntity entity, uint32_t component_size, uint64_t mask_offset, uint32_t* out_mask, uint32_t* out_world) {
     if (!entity || !out_mask || !out_world) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api || !F.get_component) return KILN_ERR_UNAVAILABLE;
     const bool on_server = g_api->on_world_thread(KILN_WORLD_SERVER);
     const bool on_client = !on_server && g_api->on_world_thread(KILN_WORLD_CLIENT);
     if (!on_server && !on_client) return KILN_ERR_WRONG_THREAD;
 
+    ensure();  // resolves the component hashes even when gear visibility is the first player-state read
     const Worlds w = worlds_here();
     uintptr_t world = 0;
     uint32_t kind = KILN_PLAYERSTATE_SERVER;
@@ -1578,7 +1579,7 @@ KilnResult read_player_state_mask(KilnEntity entity, uint64_t mask_offset, uint3
         kind = KILN_PLAYERSTATE_REPLICATED;
         p = comp_of(w.client, C_PSTATE, entity, &size);
     }
-    if (!p || mask_offset > size || sizeof(uint32_t) > size - mask_offset) return KILN_ERR_NOT_FOUND;
+    if (!p || size != component_size || mask_offset > size || sizeof(uint32_t) > size - mask_offset) return KILN_ERR_NOT_FOUND;
     uint32_t value = 0;
     if (!seh_copy(p + mask_offset, &value, sizeof value)) return KILN_ERR_INTERNAL;
     *out_mask = value;

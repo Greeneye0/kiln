@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: MIT
 // gate: binder playerState (reads and tracked-writes PlayerState.playerStateMask gear visibility bits)
 // Per-slot gear visibility (Helmet, UpperBody, LowerBody, Feet, Gloves): reads and tracked-writes the five
-// Hide* bits of keen::ecs::PlayerState.playerStateMask through kiln.world's tracked-write program so engine
-// replication marks PlayerState and unrelated gameplay bits are preserved inside the step.
+// Hide* bits of keen::ecs::PlayerState.playerStateMask through kiln.world's tracked-write program.
+// Tracking metadata describes the component. Only the requested flags are checked at server readback.
 #include <windows.h>
 
 #include <array>
-#include <atomic>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
+#include "../../core/src/owners_internal.h"
 #include "gear_visibility.h"
 #include "gear_visibility_logic.h"
 #include "kiln_game_enum.hpp"
@@ -38,6 +39,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnPlayersApi* g_players = nullptr;
 const KilnWorldApi* g_world = nullptr;
+const KilnOwnersInternalApi* g_owners = nullptr;
 
 std::mutex g_mutex;
 GearLayout g_layout{};
@@ -48,7 +50,7 @@ uint32_t g_component_hash = 0;
 uintptr_t g_server_world = 0;
 uint64_t g_world_session = 0;
 std::array<KilnPlayerInputSession, KILN_PLAYERS_MAX_SLOTS> g_sessions{};
-std::array<std::array<uint64_t, kGearSlotCount>, KILN_PLAYERS_MAX_SLOTS> g_slot_write_seq{};
+uint64_t g_pre = 0;
 
 struct PendingJob {
     uint64_t id = 0;
@@ -66,13 +68,21 @@ struct PendingJob {
     bool out_of_range = false;
     uint32_t before_hidden = 0;
     uint32_t after_hidden = 0;
-    std::array<uint64_t, kGearSlotCount> applied_seq{};
+    uint64_t applied_pre = 0;
+    bool awaiting_check = false;
+    uint32_t tracking_flags = 0;
+    uint32_t steps = 0;
 };
 
 uint64_t g_next_job_id = 0;
 std::unordered_map<uint64_t, std::unique_ptr<PendingJob>> g_pending;
 
-void KILN_CALL noop_probe(void*) {}
+// kiln.world queues this request under the service so that cleanup always runs. Check the original
+// owner separately. The core registry is thread safe and the probe touches no game memory.
+bool caller_alive(KilnOwner owner) {
+    uint32_t grants = 0;
+    return !owner || (g_owners && g_owners->grants(owner, &grants) == KILN_OK);
+}
 
 bool world_writes_api_present() {
     return g_world &&
@@ -136,9 +146,32 @@ void resolve_layout_locked(bool* has_types_service, bool* types_populated) {
             }
         }
     }
+    // A distinct name for each slot is insufficient if the build aliases a gameplay flag to
+    // one of those bits. Count every enum entry, including names unknown to this version.
     std::array<int64_t, kGearSlotCount> raw_bits{};
-    for (size_t i = 0; i < kGearSlotCount; ++i)
-        raw_bits[i] = game_enum::value(t, kPlayerFlagsType, kGearSlots[i].flag_name);
+    raw_bits.fill(-1);
+    std::array<uint32_t, 32> uses{};
+    const KilnType* flags = t->type_by_name(kstr(kPlayerFlagsType));
+    KilnTypeInfo fi{};
+    fi.size = sizeof fi;
+    bool enum_ok = flags && t->type_info(flags, &fi) == KILN_OK && fi.kind == KILN_TYPE_ENUM;
+    for (uint32_t i = 0; enum_ok && i < fi.field_count; ++i) {
+        KilnStr name{};
+        int64_t bit = -1;
+        if (t->type_enum(flags, i, &name, &bit) != KILN_OK || !name.ptr) {
+            enum_ok = false;
+            break;
+        }
+        if (bit >= 0 && bit < 32) ++uses[static_cast<size_t>(bit)];
+        for (size_t slot = 0; slot < kGearSlots.size(); ++slot) {
+            if (std::string_view(name.ptr, name.len) != kGearSlots[slot].flag_name) continue;
+            if (raw_bits[slot] != -1 || bit < 0 || bit >= 32) enum_ok = false;
+            raw_bits[slot] = bit;
+        }
+    }
+    for (const auto bit : raw_bits) {
+        if (bit >= 0 && bit < 32 && uses[static_cast<size_t>(bit)] != 1) enum_ok = false;
+    }
 
     GearLayout resolved{};
     std::string why;
@@ -146,6 +179,8 @@ void resolve_layout_locked(bool* has_types_service, bool* types_populated) {
         why = "keen::ecs::PlayerState.playerStateMask is missing from the game's reflection";
     } else if (!mask_kind_ok) {
         why = "keen::ecs::PlayerState.playerStateMask is not Bitmask32<keen::ecs::PlayerFlags> on this build";
+    } else if (!enum_ok) {
+        why = "keen::ecs::PlayerFlags could not be read or a gear flag has an ambiguous bit";
     } else if (validate_layout(comp_size, mask_off, mask_size, raw_bits, &resolved, &why)) {
         g_layout = resolved;
         g_layout_why.clear();
@@ -186,7 +221,7 @@ KilnResult query_live_session(KilnEntity entity, uint64_t world_session, KilnPla
     const KilnResult r_get = g_players->get(entity, &cached);
     if (r_get != KILN_OK) return r_get;
     if (!(cached.flags & KILN_PLAYER_FROM_RECORDS) || cached.state != KILN_PLAYER_IN_GAME ||
-        cached.handle != raw.handle || cached.slot != slot || cached.entity != raw.entity)
+        cached.handle != raw.handle || cached.account_id != raw.account_id || cached.slot != slot || cached.entity != raw.entity)
         return KILN_ERR_NOT_FOUND;
 
     *out = {world_session, cached.joined_step, entity, raw.handle, raw.peer, 0};
@@ -221,12 +256,13 @@ void report_capability() {
     bool types_pop = false;
     bool layout_ok = false;
     std::string layout_why;
-    uint32_t comp_hash = 0;
+    uint32_t comp_hash = 0, reflected_size = 0;
     bool world_live = false;
     {
         std::lock_guard lock(g_mutex);
         resolve_layout_locked(&has_types, &types_pop);
         layout_ok = g_layout.valid;
+        reflected_size = g_layout.component_size;
         layout_why = g_layout_why;
         comp_hash = g_component_hash;
         world_live = g_server_world != 0 && g_world_session != 0;
@@ -241,6 +277,11 @@ void report_capability() {
         info.size = sizeof info;
         if (g_world->write_info(kstr(KILN_PLAYERS_SERVICE), comp_hash, &info) == KILN_OK) {
             write_state = info.state;
+            if (info.flags & KILN_WORLD_INFO_NOT_READY) write_state = KILN_WORLD_WRITES_PENDING;
+            if (info.component_size && info.component_size != reflected_size) {
+                layout_ok = false;
+                layout_why = "the world catalog disagrees with the reflected PlayerState size";
+            }
             switch (write_state) {
                 case KILN_WORLD_WRITES_NOT_DECLARED:
                 case KILN_WORLD_WRITES_NOT_LISTED:
@@ -264,6 +305,11 @@ void report_capability() {
         }
     }
 
+    if (!g_owners) {
+        caps->report(g_owner, kstr(kCapabilityRow), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                     kstr("cannot confirm the gear visibility caller is still loaded"));
+        return;
+    }
     const GearCapRow row = capability_row(has_writes, has_records, has_types, types_pop, layout_ok, layout_why,
                                           world_live, write_state, write_why);
     caps->report(g_owner, kstr(kCapabilityRow), row.state, row.reason, kstr(row.text));
@@ -277,12 +323,32 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
         g_server_world = event->event == KILN_WORLD_STARTED ? event->world : 0;
         g_world_session = event->event == KILN_WORLD_STARTED ? event->session : 0;
         g_sessions = {};
-        g_slot_write_seq = {};
     }
     report_capability();
 }
 
+void KILN_CALL on_world_result(const KilnWorldWriteResult* wr, void* user);
+
 void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
+    // A no-op leaves kiln.world's queue immediately. Keep only scalars until one more game
+    // update has run. Count from the change callback so either ordering of Pre subscribers works.
+    std::vector<std::pair<uint64_t, KilnWorldWriteResult>> due;
+    {
+        std::lock_guard lock(g_mutex);
+        ++g_pre;
+        for (const auto& [id, job] : g_pending) {
+            const bool stale = job->session.world_session != g_world_session;
+            if (!stale && (!job->awaiting_check || g_pre - job->applied_pre < 2)) continue;
+            if (stale) job->stale_session = true;
+            KilnWorldWriteResult r{};
+            r.size = sizeof r;
+            r.status = KILN_WORLD_WRITE_UNCHANGED;
+            r.flags = job->tracking_flags;
+            r.steps = job->steps + 1;
+            due.emplace_back(id, r);
+        }
+    }
+    for (auto& [id, r] : due) on_world_result(&r, reinterpret_cast<void*>(static_cast<uintptr_t>(id)));
     refresh_sessions_server_pre();
     if (tick && (tick->step == 1 || tick->step % kCapRefreshEverySteps == 0)) report_capability();
 }
@@ -301,28 +367,17 @@ bool KILN_CALL on_world_change(KilnEntity entity, void* data, uint32_t size, voi
         return false;
     }
     const uint32_t slot = entity - 1;
-    if (!same_session(job.session, g_sessions[slot])) {
+    if (!same_session(job.session, g_sessions[slot]) || !caller_alive(job.caller_owner)) {
         job.stale_session = true;
         return false;
     }
-    if (!data || g_layout.mask_offset > size || g_layout.mask_size > size - g_layout.mask_offset) {
-        job.out_of_range = true;
-        return false;
-    }
-
-    bool changed = false;
     if (!apply_component_bytes(g_layout, static_cast<uint8_t*>(data), size, job.mask, job.requested,
-                               &job.before_hidden, &job.after_hidden, &changed)) {
+                               &job.before_hidden, &job.after_hidden, nullptr)) {
         job.out_of_range = true;
         return false;
     }
     job.applied = true;
-    if (changed) {
-        for (size_t i = 0; i < kGearSlotCount; ++i) {
-            if ((job.mask & kGearSlots[i].abi_bit) != 0) ++g_slot_write_seq[slot][i];
-        }
-    }
-    job.applied_seq = g_slot_write_seq[slot];
+    job.applied_pre = g_pre;
     return true;
 }
 
@@ -342,39 +397,33 @@ void KILN_CALL on_world_result(const KilnWorldWriteResult* wr, void* user) {
     GearLayout layout{};
     uint64_t world_session = 0;
     uint32_t comp_hash = 0;
-    bool superseded = false;
     {
         std::lock_guard lock(g_mutex);
         const auto it = g_pending.find(job_id);
         if (it == g_pending.end()) return;
+        PendingJob& pending = *it->second;
+        if (pending.session.world_session != g_world_session) pending.stale_session = true;
+        if (wr && wr->status == KILN_WORLD_WRITE_UNCHANGED && pending.applied &&
+            pending.session.world_session == g_world_session && g_pre - pending.applied_pre < 2) {
+            pending.awaiting_check = true;
+            pending.tracking_flags = wr->flags;
+            pending.steps = wr->steps;
+            return;
+        }
         job = std::move(it->second);
         g_pending.erase(it);
         layout = g_layout;
         world_session = g_world_session;
         comp_hash = g_component_hash;
-        if (job->entity >= 1 && job->entity <= KILN_PLAYERS_MAX_SLOTS && job->applied) {
-            const uint32_t slot = job->entity - 1;
-            for (size_t i = 0; i < kGearSlotCount; ++i) {
-                if ((job->mask & kGearSlots[i].abi_bit) != 0 &&
-                    g_slot_write_seq[slot][i] != job->applied_seq[i]) {
-                    superseded = true;
-                    break;
-                }
-            }
-        }
     }
-    if (!job || !job->callback) return;
-    if (job->caller_owner != 0 && g_api && g_api->post &&
-        g_api->post(job->caller_owner, &noop_probe, nullptr) == KILN_ERR_REVOKED) {
-        return;
-    }
+    if (!job->callback || !caller_alive(job->caller_owner)) return;
 
     KilnPlayerGearWriteResult out{};
     out.size = sizeof out;
     out.entity = job->entity;
     out.mask = job->mask;
     out.requested = job->requested & job->mask;
-    out.status = wr ? map_write_status(wr->status, job->stale_session, job->out_of_range) : KILN_GEAR_WRITE_DROPPED;
+    out.status = wr ? map_write_status(wr->status, job->stale_session, job->out_of_range) : static_cast<uint32_t>(KILN_GEAR_WRITE_DROPPED);
     out.flags = wr ? map_tracking_flags(wr->flags) : 0u;
     out.steps = wr ? wr->steps : 0u;
 
@@ -392,16 +441,19 @@ void KILN_CALL on_world_result(const KilnWorldWriteResult* wr, void* user) {
         out.flags |= KILN_GEAR_FLAG_READ;
     }
 
-    // Per-bit verification one step later: checks ONLY our requested hide bits, not unrelated PlayerState bytes.
-    if (out.status == KILN_GEAR_WRITE_WRITTEN && wr && (wr->flags & KILN_WORLD_WROTE_CHECKED) != 0 &&
-        !superseded && layout.valid && g_world && g_world->component && comp_hash != 0 &&
-        g_api && g_api->on_world_thread(KILN_WORLD_SERVER) && world_session != 0) {
+    // This is a check of the current flags, irrespective of which producer changed them. In
+    // particular a later gear write can also replace some of the slots from an earlier batch.
+    if (out.status == KILN_GEAR_WRITE_WRITTEN || out.status == KILN_GEAR_WRITE_UNCHANGED) {
         KilnPlayerInputSession live{};
-        if (query_live_session(job->entity, world_session, &live) == KILN_OK && same_session(job->session, live)) {
+        if (!world_session || !g_api->on_world_thread(KILN_WORLD_SERVER) ||
+            query_live_session(job->entity, world_session, &live) != KILN_OK || !same_session(job->session, live)) {
+            out.status = KILN_GEAR_WRITE_STALE_SESSION;
+        } else if (layout.valid && wr && (out.status == KILN_GEAR_WRITE_UNCHANGED ||
+                                         (wr->flags & KILN_WORLD_WROTE_CHECKED) != 0)) {
             uint32_t comp_size = 0;
             const void* comp = g_world->component(job->entity, comp_hash, &comp_size);
             uint32_t live_raw = 0;
-            if (comp && layout.mask_offset <= comp_size && layout.mask_size <= comp_size - layout.mask_offset &&
+            if (comp && comp_size == layout.component_size &&
                 read_u32_guarded(static_cast<const uint8_t*>(comp) + layout.mask_offset, &live_raw)) {
                 out.flags |= KILN_GEAR_FLAG_CHECKED;
                 if (verify_kept_bits(layout, live_raw, job->mask, job->requested)) out.flags |= KILN_GEAR_FLAG_KEPT;
@@ -411,9 +463,9 @@ void KILN_CALL on_world_result(const KilnWorldWriteResult* wr, void* user) {
 
     std::string reason;
     if (out.status == KILN_GEAR_WRITE_STALE_SESSION) {
-        reason = "that player session ended or the slot changed hands before the gear visibility write ran";
+        reason = "that player session ended or the slot changed hands before gear visibility readback";
     } else if (out.status == KILN_GEAR_WRITE_OUT_OF_RANGE) {
-        reason = "the live PlayerState component is smaller than the reflected playerStateMask field";
+        reason = "the live PlayerState component does not match its reflected layout";
     } else if (out.status != KILN_GEAR_WRITE_WRITTEN && out.status != KILN_GEAR_WRITE_UNCHANGED &&
                wr && wr->reason.ptr && wr->reason.len > 0) {
         reason.assign(wr->reason.ptr, wr->reason.len);
@@ -427,6 +479,8 @@ void KILN_CALL on_world_result(const KilnWorldWriteResult* wr, void* user) {
 void ready(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;
+    g_owners = static_cast<const KilnOwnersInternalApi*>(api->service(kstr(KILN_OWNERS_INTERNAL_SERVICE), KILN_OWNERS_INTERNAL_VERSION));
+    if (g_owners && (g_owners->header.size < sizeof *g_owners || !g_owners->grants)) g_owners = nullptr;
     g_players = static_cast<const KilnPlayersApi*>(api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     g_world = static_cast<const KilnWorldApi*>(api->service(kstr(KILN_WORLD_SERVICE), 1));
     if (g_world && g_world->component_hash) {
@@ -434,9 +488,11 @@ void ready(const KilnApi* api, KilnOwner owner) {
         g_component_hash = g_world->component_hash(kstr(kComponentName));
     }
     KilnHandle world_sub = 0;
-    (void)api->subscribe_world(owner, &on_world_event, nullptr, &world_sub);
     KilnHandle tick_sub = 0;
-    (void)api->subscribe_world_tick(owner, KILN_WORLD_SERVER, KILN_TICK_PRE, &on_server_pre, nullptr, &tick_sub);
+    if (api->subscribe_world(owner, &on_world_event, nullptr, &world_sub) != KILN_OK ||
+        api->subscribe_world_tick(owner, KILN_WORLD_SERVER, KILN_TICK_PRE, &on_server_pre, nullptr, &tick_sub) != KILN_OK) {
+        g_world = nullptr;  // no session refresh or no delayed readback: writes must stay unavailable
+    }
     report_capability();
 }
 
@@ -452,7 +508,7 @@ KilnResult KILN_CALL read(KilnEntity entity, KilnPlayerGearVisibility* out) {
 
     uint32_t raw_mask = 0;
     uint32_t world_kind = KILN_PLAYERSTATE_SERVER;
-    const KilnResult rc = read_player_state_mask(entity, layout.mask_offset, &raw_mask, &world_kind);
+    const KilnResult rc = read_player_state_mask(entity, layout.component_size, layout.mask_offset, &raw_mask, &world_kind);
     if (rc != KILN_OK) return rc;
 
     out->world = world_kind;
@@ -477,7 +533,7 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
     }
 
     const GearLayout layout = current_layout();
-    if (!layout.valid || !world_writes_api_present() || !players_records_api_present()) return KILN_ERR_UNAVAILABLE;
+    if (!layout.valid || !g_owners || !world_writes_api_present() || !players_records_api_present()) return KILN_ERR_UNAVAILABLE;
 
     uint64_t world_session = 0;
     uint32_t comp_hash = 0;
@@ -493,7 +549,8 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
     KilnWorldWriteInfo info{};
     info.size = sizeof info;
     if (g_world->write_info(kstr(KILN_PLAYERS_SERVICE), comp_hash, &info) != KILN_OK ||
-        info.state != KILN_WORLD_WRITES_READY) {
+        info.state != KILN_WORLD_WRITES_READY || (info.flags & KILN_WORLD_INFO_NOT_READY) ||
+        (info.component_size && info.component_size != layout.component_size)) {
         return KILN_ERR_UNAVAILABLE;
     }
 
@@ -501,6 +558,7 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
     const KilnResult r_sess = query_live_session(entity, world_session, &live);
     if (r_sess != KILN_OK) return r_sess;
     if (session && !same_session(*session, live)) return KILN_ERR_NOT_FOUND;
+    if (!caller_alive(owner)) return KILN_ERR_REVOKED;
 
     auto job = std::make_unique<PendingJob>();
     uint64_t job_id = 0;

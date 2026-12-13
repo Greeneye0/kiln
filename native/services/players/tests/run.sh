@@ -53,6 +53,9 @@ g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/character_name_test
 # Per-slot gear visibility pure logic, ABI layout and offline sigdb game-record verification (dev.33).
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/gear_visibility_test.cpp" -o "$out/gear_visibility_test"
 "$out/gear_visibility_test"
+g++ "${flags[@]}" -Werror '-D__except(x)=catch(...)' -I"$here/../../content/tests/host" -I"$here/../../../core/abi" \
+    "$here/gear_visibility_runtime_test.cpp" -o "$out/gear_visibility_runtime_test"
+"$out/gear_visibility_runtime_test"
 python3 -I "$here/gear_visibility_sigdb_test.py" -v
 # These are static input files, never launched. Follow the optional exe-dependent items/skills gates.
 fail=0

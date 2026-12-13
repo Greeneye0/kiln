@@ -126,14 +126,14 @@ inline uint32_t apply_hidden(const GearLayout& layout, uint32_t raw_mask, uint32
 }
 
 // Applies gear visibility directly onto a component byte buffer copy (inside kiln.world's change callback).
-// Returns false without modifying `data` if layout is invalid or `size` does not cover playerStateMask.
+// Returns false without modifying `data` if the live size differs from the validated layout.
 inline bool apply_component_bytes(const GearLayout& layout, uint8_t* data, uint32_t size,
                                   uint32_t slot_mask, uint32_t hidden,
                                   uint32_t* before_hidden, uint32_t* after_hidden, bool* changed) {
     if (before_hidden) *before_hidden = 0;
     if (after_hidden) *after_hidden = 0;
     if (changed) *changed = false;
-    if (!layout.valid || !data || !valid_slot_mask(slot_mask) || !valid_hidden_value(hidden)) return false;
+    if (!layout.valid || !data || size != layout.component_size || !valid_slot_mask(slot_mask) || !valid_hidden_value(hidden)) return false;
     if (layout.mask_offset > size || layout.mask_size > size - layout.mask_offset) return false;
     uint32_t current = 0;
     std::memcpy(&current, data + layout.mask_offset, sizeof current);
