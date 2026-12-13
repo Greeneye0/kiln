@@ -244,7 +244,7 @@ public static unsafe partial class ActorAnimations
         return best;
     }
 
-    private static bool Retry(int rc) => rc is 102 or 103; // world.ecs_read Busy or Unreadable
+    private static bool Retry(int rc) => rc is 102 or 103; // world.ecs_read Unreadable or Busy
 
     private static string CaptureReason(EntityId actor, int rc)
     {
