@@ -350,6 +350,20 @@ enum: None, Pending, Active, Removing
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
 
+## RideFlight `upcoming` — Explicit flight configuration for a `RideSeat`.
+- `RideFlight()`
+- `RideFlight(RideFlightMode Mode, FlightProfile? Profile = null, FlightMomentum? Momentum = null)`
+- `Deconstruct(out RideFlightMode Mode, out FlightProfile? Profile, out FlightMomentum? Momentum) -> void`
+- `Equals(RideFlight other) -> bool`
+- `Mode { get; init; } -> RideFlightMode` — Whether the seat uses hover or momentum flight.
+- `Momentum { get; init; } -> FlightMomentum?` — Optional explicit coasting and turning limits for `RideFlightMode.Momentum`.
+- `static operator !=(RideFlight left, RideFlight right) -> bool`
+- `static operator ==(RideFlight left, RideFlight right) -> bool`
+- `Profile { get; init; } -> FlightProfile?` — Optional explicit speed, climb, acceleration and ceiling limits.
+
+## RideFlightMode `upcoming` — The flight controller mode chosen when boarding a flying seat.
+enum: Hover, Momentum
+
 ## RideReason `upcoming` — Why a seat operation was refused or a ride ended.
 enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Unavailable, AuthorityLost, ActionsUnavailable, ProtectionUnavailable, AttachmentRefused, TimedOut, Voluntary, Forced, Disconnected, OwnerUnloaded
 
@@ -358,6 +372,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `RideSeat(AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)`
 - `BoardingRange { get; init; } -> float` — The maximum distance in metres from the rider to the body during boarding.
 - `Body { get; init; } -> AttachmentEntity` — The captured server entity that carries the rider.
+- `Flight { get; init; } -> RideFlight?` — Optional flight controller selection, defaulting to null for an ordinary ground seat.
 - `InheritScale { get; init; } -> bool` — Whether the rider inherits the body's scale.
 - `Offset { get; init; } -> AttachmentOffset` — The rider's position in metres and orientation in the selected frame.
 - `Target { get; init; } -> AttachmentTarget` — The seat frame, defaulting to the body root.

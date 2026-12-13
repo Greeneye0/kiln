@@ -377,8 +377,17 @@ internal static partial class KilnApis
         "M:Kiln.CreatureCommands.Stay", // CreatureCommands.Stay(): via CreatureRef.Inspect()
         "M:Kiln.CreatureCommands.StopGuarding(Kiln.EntityId)", // CreatureCommands.StopGuarding(EntityId): via CreatureCommands.Send(uint, EntityId, float, uint)
         "M:Kiln.CreatureControl.Acquire(Kiln.EntityRef,Kiln.ControlRole,Kiln.ControlRequestId)", // CreatureControl.Acquire(EntityRef, ControlRole, ControlRequestId): via CreatureControl.Table(string)
+        "M:Kiln.CreatureControl.DriveFlight(Kiln.ControlLeaseSnapshot,System.Numerics.Vector3,System.Numerics.Vector3)", // CreatureControl.DriveFlight(ControlLeaseSnapshot, Vector3, Vector3): Services.RequireTickThread
+        "M:Kiln.CreatureControl.DriveGround(Kiln.ControlLeaseSnapshot,Kiln.GroundDriveCommand)", // CreatureControl.DriveGround(ControlLeaseSnapshot, GroundDriveCommand): Services.RequireTickThread
+        "M:Kiln.CreatureControl.InspectFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.InspectFlight(ControlLeaseSnapshot): Services.RequireTickThread
+        "M:Kiln.CreatureControl.LandFlight(Kiln.ControlLeaseSnapshot,Kiln.WorldPosition)", // CreatureControl.LandFlight(ControlLeaseSnapshot, WorldPosition): Services.RequireTickThread
         "M:Kiln.CreatureControl.NewRequestId", // CreatureControl.NewRequestId(): via CreatureControl.Table(string)
         "M:Kiln.CreatureControl.Release(Kiln.ControlLeaseId)", // CreatureControl.Release(ControlLeaseId): via CreatureControl.Table(string)
+        "M:Kiln.CreatureControl.SpawnGroundMover(System.Guid,System.String,Kiln.WorldPosition,System.Single)", // CreatureControl.SpawnGroundMover(Guid, string, WorldPosition, float): Services.RequireTickThread
+        "M:Kiln.CreatureControl.StartFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.StartFlight(ControlLeaseSnapshot): Services.RequireTickThread
+        "M:Kiln.CreatureControl.StartFlight(Kiln.ControlLeaseSnapshot,Kiln.FlightProfile)", // CreatureControl.StartFlight(ControlLeaseSnapshot, FlightProfile): via CreatureControl.StartFlightCore(ControlLeaseSnapshot, FlightProfile?, FlightMomentum?, bool)
+        "M:Kiln.CreatureControl.StartMomentumFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.StartMomentumFlight(ControlLeaseSnapshot): Services.RequireTickThread
+        "M:Kiln.CreatureControl.StartMomentumFlight(Kiln.ControlLeaseSnapshot,Kiln.FlightProfile,Kiln.FlightMomentum)", // CreatureControl.StartMomentumFlight(ControlLeaseSnapshot, FlightProfile, FlightMomentum): via CreatureControl.StartFlightCore(ControlLeaseSnapshot, FlightProfile?, FlightMomentum?, bool)
         "M:Kiln.CreatureControl.WaitActive(Kiln.ControlLeaseId,System.Double)", // CreatureControl.WaitActive(ControlLeaseId, double): via CreatureControl.Table(string)
         "M:Kiln.CreatureGaitDriver.Reset", // CreatureGaitDriver.Reset(): via CreatureGaitDriver.RequireOwner()
         "M:Kiln.CreatureGaitDriver.Stop", // CreatureGaitDriver.Stop(): via CreatureGaitDriver.RequireOwner()
@@ -557,6 +566,7 @@ internal static partial class KilnApis
         "M:Kiln.Gems.WithAttribution(Kiln.GemTriggerContext,System.Action)", // Gems.WithAttribution(GemTriggerContext, Action): via GemDamageTracker.WithAttributionScope(GemTriggerContext, Action)
         "M:Kiln.Gems.WithdrawChestGems(Kiln.EntityId,Kiln.EntityId)", // Gems.WithdrawChestGems(EntityId, EntityId): via GemSources.Withdraw(EntityId, EntityId)
         "M:Kiln.Gems.get_Catalog", // Gems.Catalog.get: Services.RequireTickThread
+        "M:Kiln.GroundMover.Retire", // GroundMover.Retire(): via CreatureControl.RetireGroundMover(ControlBodyKey)
         "M:Kiln.Harvesting.Hit(Kiln.EntityId,Kiln.EntityId)", // Harvesting.Hit(EntityId, EntityId): Game.AssertTickThread
         "M:Kiln.Harvesting.TargetOf(Kiln.EntityId)", // Harvesting.TargetOf(EntityId): Game.AssertTickThread
         "M:Kiln.ImpactInstance.Info", // ImpactInstance.Info(): via Abilities.Impacts.Get(uint)
@@ -784,7 +794,12 @@ internal static partial class KilnApis
         "M:Kiln.Pets.Summon(Kiln.PlayerRef,Kiln.PetId,Kiln.PetRequest)", // Pets.Summon(PlayerRef, PetId, PetRequest): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
         "M:Kiln.Player.Attribute(Kiln.AttributeId)", // Player.Attribute(AttributeId): via AttributeValues.Read(EntityId, AttributeId)
         "M:Kiln.Player.Attributes", // Player.Attributes(): via PlayerAttributeSheet.ReadNow(EntityId)
+        "M:Kiln.Player.HideGear(Kiln.PlayerGearSlots)", // Player.HideGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
+        "M:Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // Player.SetGearVisibility(PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
+        "M:Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots,System.Boolean)", // Player.SetGearVisibility(PlayerGearSlots, bool): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
+        "M:Kiln.Player.ShowGear(Kiln.PlayerGearSlots)", // Player.ShowGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
         "M:Kiln.Player.get_Aim", // Player.Aim.get: via PlayerStates.AimOf(EntityId)
+        "M:Kiln.Player.get_GearVisibility", // Player.GearVisibility.get: via PlayerGearVisibilityRuntime.Read(Player)
         "M:Kiln.PlayerAnimStates.RequestPose(Kiln.EntityId,System.String,System.Int32)", // PlayerAnimStates.RequestPose(EntityId, string, int): via ActorAnimations.RequestPose(EntityId, string, int)
         "M:Kiln.PlayerData.Contains(System.UInt64,System.String)", // PlayerData.Contains(ulong, string): via PlayerData.Bundle(ulong, string)
         "M:Kiln.PlayerData.Get``1(System.UInt64,System.String)", // PlayerData.Get<T>(ulong, string): via PlayerData.Bundle(ulong, string)
@@ -803,8 +818,15 @@ internal static partial class KilnApis
         "M:Kiln.PlayerRef.Resolve", // PlayerRef.Resolve(): Game.AssertTickThread
         "M:Kiln.PlayerRef.get_IsOnline", // PlayerRef.IsOnline.get: via EntityRef.IsAlive.get
         "M:Kiln.PlayerStates.AimOf(Kiln.EntityId)", // PlayerStates.AimOf(EntityId): Game.AssertTickThread
+        "M:Kiln.PlayerStates.GearVisibilityOf(Kiln.EntityId)", // PlayerStates.GearVisibilityOf(EntityId): via PlayerGearVisibilityRuntime.Read(EntityId)
         "M:Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession)", // PlayerStates.InputOf(PlayerInputSession): Game.AssertTickThread
         "M:Kiln.PlayerStates.InputSessionOf(Kiln.EntityId)", // PlayerStates.InputSessionOf(EntityId): Game.AssertTickThread
+        "M:Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId,Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByEntity(EntityId, PlayerGearSlots, PlayerGearSlots, string)
+        "M:Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId,Kiln.PlayerGearSlots,System.Boolean)", // PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, bool): via PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, PlayerGearSlots)
+        "M:Kiln.PlayerStates.SetGearVisibility(Kiln.Player,Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // PlayerStates.SetGearVisibility(Player, PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
+        "M:Kiln.PlayerStates.SetGearVisibility(Kiln.Player,Kiln.PlayerGearSlots,System.Boolean)", // PlayerStates.SetGearVisibility(Player, PlayerGearSlots, bool): via PlayerStates.SetGearVisibility(Player, PlayerGearSlots, PlayerGearSlots)
+        "M:Kiln.PlayerStates.SetGearVisibility(Kiln.PlayerRef,Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // PlayerStates.SetGearVisibility(PlayerRef, PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByRef(PlayerRef, PlayerGearSlots, PlayerGearSlots, string)
+        "M:Kiln.PlayerStates.SetGearVisibility(Kiln.PlayerRef,Kiln.PlayerGearSlots,System.Boolean)", // PlayerStates.SetGearVisibility(PlayerRef, PlayerGearSlots, bool): via PlayerStates.SetGearVisibility(PlayerRef, PlayerGearSlots, PlayerGearSlots)
         "M:Kiln.PlayerStorage.Activate(Kiln.EntityId,System.Int32)", // PlayerStorage.Activate(EntityId, int): via PlayerStorage.Slot(EntityId, int)
         "M:Kiln.PlayerStorage.EntityOf(Kiln.EntityId)", // PlayerStorage.EntityOf(EntityId): via PlayerStorageRuntime.HolderOf(PlayerStorage, EntityId, string)
         "M:Kiln.PlayerStorage.Read(Kiln.EntityId)", // PlayerStorage.Read(EntityId): via PlayerStorage.EntityOf(EntityId)
