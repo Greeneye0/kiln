@@ -465,8 +465,8 @@ playeranim: off: <reason>: the game's graph is untouched, 3 state(s) unavailable
 ```
 
 The same, with every state's status and reason, is in `<game>/kiln/data/playeranim/status.json`. The service is
-`kiln.playeranim`; `"enabled": false` in `<game>/kiln/config/playeranim.json` turns it off (the game's graph is served, and
-mods' player states are unavailable).
+`kiln.playeranim`; `"enabled": false` in `<game>/kiln/config/playeranim.json` turns it off (the game's graph is served,
+`anim.player_states` is unavailable, and no mod's player states are read, so `PlayerAnimStates.Find` returns null).
 
 ### Your manifest, and joining a server
 
