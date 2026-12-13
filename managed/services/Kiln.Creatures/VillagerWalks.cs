@@ -152,7 +152,21 @@ public sealed class VillagerWalk : IDisposable
     {
         State = state;
         var r = new VillagerWalkResult(state, at, state == VillagerWalkState.Arrived ? null : reason ?? state.DisplayName());
-        _done.TrySetResult(r);
+        // ExecuteSynchronously continuations run inline, even when the pump or another mod ended us.
+        // Keep a retired caller identifiable too, so its continuation cannot acquire a service-owned walk.
+        var outer = ModContext.CurrentMod;
+        var sync = SynchronizationContext.Current;
+        try
+        {
+            ModContext.CurrentMod = Mod;
+            SynchronizationContext.SetSynchronizationContext(Mod is { Alive: true, Unloading: false } ? Mod.Scheduler.SynchronizationContext : null);
+            _done.TrySetResult(r);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(sync);
+            ModContext.CurrentMod = outer;
+        }
         return r;
     }
 }

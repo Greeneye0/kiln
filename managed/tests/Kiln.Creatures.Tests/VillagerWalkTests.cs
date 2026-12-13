@@ -1029,4 +1029,34 @@ public sealed class VillagerWalkTests
         Assert.Equal(s.Holds, s.Unholds);
         Assert.Equal([70ul, 71ul], s.Cancels);
     }
+
+    [Fact]
+    public void Inline_completion_cannot_take_the_pumps_or_the_superseding_mods_identity()
+    {
+        var s = new Script();
+        var owner = TestMod("walk-owner");
+        var other = TestMod("other");
+        var saved = ModContext.CurrentMod;
+        try
+        {
+            s.W.CurrentMod = () => ModContext.CurrentMod;
+            ModContext.CurrentMod = owner;
+            var w = s.W.Start(Ann, Far, 1);
+            ModContext? observed = null;
+            VillagerWalk? again = null;
+            w.Completion.ContinueWith(_ =>
+            {
+                observed = ModContext.CurrentMod;
+                again = s.W.Start(Ann, Post, 1);
+            }, TaskContinuationOptions.ExecuteSynchronously);
+            ModContext.CurrentMod = other;
+            owner.Retire();
+            s.Step();
+            Assert.Same(owner, observed);
+            Assert.Same(other, ModContext.CurrentMod);
+            Assert.Equal(VillagerWalkState.Canceled, Result(again!).State);
+            Assert.Equal(0, s.W.Count);
+        }
+        finally { ModContext.CurrentMod = saved; }
+    }
 }
