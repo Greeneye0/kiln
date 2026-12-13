@@ -194,6 +194,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, false);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
     }
 
     private KeyBinding Register(string id, string key, string description, string category)
