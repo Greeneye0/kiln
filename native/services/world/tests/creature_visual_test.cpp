@@ -10,13 +10,17 @@ using namespace kw::attachments;
 
 struct Host {
     VisualRig rig{{1100, 3, 12, 0}, {1}, 6};
+    bool rig_busy = false;
     bool dead = false, loaded = true, qualified = true, refuse_destroy = false, refuse_create = false, unreadable = false;
     uint32_t next = 1200;
     struct Child { uint32_t generation; VisualGuid model; Key parent; };
     std::map<uint32_t, Child> children;
-    bool allowed(KilnOwner owner, const VisualRig& r, uint32_t slot) const {
-        return qualified && owner == 17 && loaded && !dead && same(r.key, rig.key) && rig.graph == r.graph &&
-               slot < kSlotCount && ((rig.slots >> slot) & 1);
+    Identity slots(KilnOwner owner, const VisualRig& r, uint64_t& out) const {
+        if (!qualified || owner != 17 || !loaded || dead || !same(r.key, rig.key) || rig.graph != r.graph)
+            return Identity::Gone;
+        if (rig_busy) return Identity::Unknown;
+        out = rig.slots;
+        return Identity::Alive;
     }
     uint32_t create(Key parent, const VisualGuid& model) {
         if (refuse_create) return 0;
@@ -89,6 +93,25 @@ static void unverified_children() {
     step();
     assert(host.children.size() == 1 && store.status(17, waiting) == KILN_ATTACH_ACTIVE);
     std::puts("creature visuals unverified children passed");
+}
+
+static void busy_rig() {
+    Host host;
+    CreatureVisuals store;
+    auto step = [&] { store.step(host); };
+    auto handle = store.set(host, 17, host.rig, {2}, 2, 0);
+    host.rig_busy = true;
+    assert(!store.set(host, 17, host.rig, {3}, 1, 0));
+    step();
+    assert(host.children.empty() && store.status(17, handle) == KILN_ATTACH_PENDING);
+    host.rig_busy = false;
+    step(); step();
+    host.rig_busy = true;
+    step();
+    assert(host.children.size() == 1 && store.status(17, handle) == KILN_ATTACH_ACTIVE);
+    assert(store.remove(17, handle));
+    step(); step();
+    assert(host.children.empty() && store.status(17, handle) == KILN_ATTACH_ENDED);
 }
 
 static void replacement_slot_lost() {
@@ -242,5 +265,6 @@ int main() {
     std::puts("creature visuals lifecycle passed");
     unverified_children();
     replacement_slot_lost();
+    busy_rig();
     concurrent_requests();
 }

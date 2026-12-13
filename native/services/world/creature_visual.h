@@ -90,11 +90,18 @@ class CreatureVisuals {
         const auto current = inspect(host, live, rig.key);
         const auto proposed = inspect(host, pending, rig.key);
         if (had_live && current == Identity::Gone && pending.model == VisualGuid{}) ending = true;
-        if (!ending && (pending.discard || !host.allowed(owner, rig, pending.model != VisualGuid{} ? pending.slot : live.slot))) {
+        uint64_t slots = 0;
+        if (!ending) {
+            const auto parent = host.slots(owner, rig, slots);
+            if (parent == Identity::Unknown) return true; // retry without issuing a create or destroy
+            if (parent != Identity::Alive) ending = true;
+        }
+        const auto initialized = [slots](const Child& c) { return slots & (uint64_t{1} << c.slot); };
+        if (!ending && (pending.discard || !initialized(pending.model != VisualGuid{} ? pending : live))) {
             // A replacement can lose just its own slot between admission and
             // confirmation. Keep the old look and finish withdrawing any create,
             // even if the new slot comes back before the destroy is confirmed.
-            if (pending.model != VisualGuid{} && live.key.entity && host.allowed(owner, rig, live.slot)) {
+            if (pending.model != VisualGuid{} && live.key.entity && initialized(live)) {
                 if (!pending.key.entity) pending = {};
                 else {
                     pending.discard = true;
@@ -128,8 +135,10 @@ class CreatureVisuals {
 public:
     template<class Host>
     KilnHandle set(Host& host, KilnOwner owner, const VisualRig& rig, VisualGuid model, uint32_t slot, KilnHandle replace) {
+        uint64_t slots = 0;
         if (!owner || !rig.key.entity || !rig.key.generation || !rig.key.world || rig.key.player_session ||
-            model == VisualGuid{} || slot >= kSlotCount || !host.allowed(owner, rig, slot)) return 0;
+            model == VisualGuid{} || slot >= kSlotCount || host.slots(owner, rig, slots) != Identity::Alive ||
+            !(slots & (uint64_t{1} << slot))) return 0;
         std::lock_guard lock(mutex_);
         if (replace) {
             auto it = rows_.find(replace);

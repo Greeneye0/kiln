@@ -222,32 +222,44 @@ uint32_t link_hash = 0, in_range_hash = 0, transient_hash = 0, graph_hash = 0;
 struct VisualHost {
     KilnProgramCtx* ctx = nullptr;
 
-    bool rig(Key key, VisualRig& result) const {
+    Identity rig(Key key, VisualRig& result) const {
         if (!visual_ready || !game.available() || key.player_session || !key.generation ||
-            key.entity <= kiln::entitystamp::kMaxPlayerId || key.world != game.world()) return false;
+            key.entity <= kiln::entitystamp::kMaxPlayerId || key.world != game.world()) return Identity::Gone;
         KilnObjectRef ref{};
-        if (open_entity(key.entity, key.world, &ref) != KILN_OK || ref.generation != key.generation) return false;
+        const auto opened = open_entity(key.entity, key.world, &ref);
+        if (entity_replaced(opened, ref, key.generation)) return Identity::Gone;
+        if (opened != KILN_OK) return Identity::Unknown;
         std::array<uint8_t, 4096> data;
         uint32_t size = 0;
-        if (read(ref, actor_hash, data.data(), actor_size, &size) != Component::Present || size != actor_size ||
-            read(ref, player_hash) != Component::Absent) return false;
+        const auto actor = read(ref, actor_hash, data.data(), actor_size, &size);
+        if (actor == Component::Unknown) return Identity::Unknown;
+        if (actor != Component::Present || size != actor_size) return Identity::Gone;
+        const auto player = read(ref, player_hash);
+        if (player == Component::Unknown) return Identity::Unknown;
+        if (player != Component::Absent) return Identity::Gone;
         uint64_t flags = 0;
         std::memcpy(&flags, data.data() + actor_state, sizeof flags);
-        if (flags & dead_bit) return false;
-        if (read(ref, graph_slots_hash, data.data(), graph_slots_size, &size) != Component::Present ||
-            size != graph_slots_size) return false;
+        if (flags & dead_bit) return Identity::Gone;
+        const auto initialized = read(ref, graph_slots_hash, data.data(), graph_slots_size, &size);
+        if (initialized == Component::Unknown) return Identity::Unknown;
+        if (initialized != Component::Present || size != graph_slots_size) return Identity::Gone;
         std::memcpy(&result.slots, data.data() + graph_initialized, sizeof result.slots);
         const void* graph = template_component(key.entity, graph_hash, &size);
-        if (!graph || size < result.graph.size() || !seh_copy(result.graph.data(), graph, result.graph.size()) ||
-            result.graph == VisualGuid{}) return false;
+        if (!graph || size < result.graph.size() || !seh_copy(result.graph.data(), graph, result.graph.size()))
+            return Identity::Unknown;
+        if (result.graph == VisualGuid{}) return Identity::Gone;
         result.key = key;
-        return true;
+        return Identity::Alive;
     }
 
-    bool allowed(KilnOwner owner, const VisualRig& expected, uint32_t slot) const {
+    Identity slots(KilnOwner owner, const VisualRig& expected, uint64_t& out) const {
+        if (!owner_alive(owner)) return Identity::Gone;
         VisualRig live{};
-        return slot < kSlotCount && owner_alive(owner) && rig(expected.key, live) && live.graph == expected.graph &&
-            (live.slots & (uint64_t{1} << slot));
+        const auto state = rig(expected.key, live);
+        if (state != Identity::Alive) return state;
+        if (live.graph != expected.graph) return Identity::Gone;
+        out = live.slots;
+        return Identity::Alive;
     }
 
     uint32_t create(Key parent, const VisualGuid& model) const {
@@ -665,7 +677,7 @@ KilnResult KILN_CALL visual_probe(KilnOwner owner, KilnEntity entity, VisualRig*
     Key key{};
     const auto rc = open(owner, entity, &key);
     if (rc != KILN_OK) return rc;
-    return VisualHost{}.rig(key, *out) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    return VisualHost{}.rig(key, *out) == Identity::Alive ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 KilnHandle KILN_CALL visual_set(KilnOwner owner, const VisualRig* rig, const VisualGuid* model,
