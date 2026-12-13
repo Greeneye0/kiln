@@ -454,23 +454,23 @@
       "writes": [
         {
           "what": "a villager walking to a point (Villager.WalkTo) held from roaming and tasks through kiln.routines",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:315"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:368"
         },
         {
           "what": "the game's GoTo toward the point",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:497"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:590"
         },
         {
           "what": "his leash widened on the walk's own layer when the point lies beyond it",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:513"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:607"
         }
       ],
       "api": [
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:263-320",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:468-514"
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:293-375",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:555-607"
       ],
       "confidence": "guess",
       "note": "composes villagers.hold, the GoTo command and queries.path; unit-tested over seams, not walked in a game"
@@ -491,19 +491,28 @@
       "writes": [
         {
           "what": "a villager under a Hold order, or an alarmed Watch with no target, walked to a point by the game's return-home walk",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:478"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:47"
+        },
+        {
+          "what": "a temporary home layer and arrival radius for the fighter, scoped to the walk owner",
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:35-45"
+        },
+        {
+          "what": "clear only a matching temporary return and release the private layer owner",
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:61-68"
         },
         {
           "what": "his walk back to the post resumed when the walk ends",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:552"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:676-677"
         }
       ],
       "api": [
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerFights.cs:748-755",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:468-481"
+        "managed/services/Kiln.Creatures/VillagerFights.cs:745-756",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:555-573",
+        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:8-20"
       ],
       "confidence": "guess",
       "note": "needs kiln.creatures' villager_return_to_post; Escort and Attack orders answer Busy; not walked in a game"

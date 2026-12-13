@@ -1410,8 +1410,8 @@
         "sigdb/symbols/server.d/respawn-choice.json:9",
         "native/services/players/tests/respawn_choice_sigdb_test.py:71",
         "native/services/players/tests/respawn_choice_sigdb_test.py:154",
-        "managed/services/Kiln.Players/RespawnChoice.cs:169",
-        "managed/services/Kiln.Players/RespawnChoice.cs:334"
+        "managed/services/Kiln.Players/RespawnChoice.cs:198",
+        "managed/services/Kiln.Players/RespawnChoice.cs:375"
       ],
       "confidence": "checked",
       "note": "static: the altar menu's SetAsPreferredSpawnAltar writes the altar's 16-byte base id at offset 0 of DynamicServerProgress (one value per world); read through kiln.world on the one progress entity; Kiln.Players lowers it without kiln.world or the reflected layouts; not observed in a running game"
@@ -1450,7 +1450,7 @@
           "layouts": [
             "keen::ecs::BaseIdComponent.baseId"
           ],
-          "at": "managed/services/Kiln.Players/RespawnChoice.cs:219"
+          "at": "managed/services/Kiln.Players/RespawnChoice.cs:245"
         }
       ],
       "api": [
@@ -1459,10 +1459,10 @@
       ],
       "evidence": [
         "native/services/players/players.cpp:969",
-        "managed/services/Kiln.Players/RespawnChoice.cs:111",
-        "managed/services/Kiln.Players/RespawnChoice.cs:119",
-        "managed/services/Kiln.Players/RespawnChoice.cs:138",
-        "managed/services/Kiln.Gameplay/RespawnChoiceVeto.cs:21"
+        "managed/services/Kiln.Players/RespawnChoice.cs:118",
+        "managed/services/Kiln.Players/RespawnChoice.cs:129",
+        "managed/services/Kiln.Players/RespawnChoice.cs:159",
+        "managed/services/Kiln.Gameplay/RespawnChoiceVeto.cs:36-43"
       ],
       "confidence": "guess",
       "note": "the same field and size the game's altar action writes (static evidence, server 27235125 and client 27234833); not run in a game yet: the altar menu's mark, an actual respawn there and persistence after a restart are unobserved"
