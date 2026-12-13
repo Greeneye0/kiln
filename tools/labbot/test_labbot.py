@@ -148,7 +148,7 @@ class FakeLab(threading.Thread):
             return {"id": i, "position": [rq["x"], rq["y"], rq["z"]]}
         if op == "standin":
             return {"id": i, "entity": 16, "peer": 0x80000001}
-        if op in ("give", "inventory", "look", "ready", "use", "buffs"):  # dev.32 labbot-2: using items
+        if op in ("give", "inventory", "look", "ready", "use", "buffs", "drive", "motion", "accept"):  # dev.32/dev.33 bot controls
             if op == "inventory":
                 return {"id": i, "slots": [{"slot": "1a2b0003", "item": 3047029804, "name": "Food_T2_Dog_Bait", "count": 3, "category": "Generic"},
                                             {"slot": "1a2b0004", "item": 3047029804, "name": "Food_T2_Dog_Bait", "count": 2, "category": "Generic"}]}
@@ -394,6 +394,32 @@ class LabBotTests(unittest.TestCase):
         port = s.getsockname()[1]
         s.close()
         self.assertEqual(labbot.main(["--port", str(port), "--timeout", "1", "status"]), 2)
+
+    def test_16_drive_motion_and_accept(self):
+        f = self.fake()
+        lab = labbot.Lab(f.port, timeout=3)
+        b = lab.spawn("Bot Alder", timeout=10)
+        b.drive(0.25, 1.0, jump=True, sprint=True)
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"},
+                         {"op": "drive", "id": 1, "x": 0.25, "y": 1.0, "jump": True, "sprint": True, "sneak": False, "glider": False})
+        b.motion()
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "motion", "id": 1})
+        b.accept(4242)
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "accept", "id": 1, "target": 4242})
+        b.accept(4242, offer=0x10)
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "accept", "id": 1, "target": 4242, "offer": 16})
+        self.assertEqual(labbot.main(["--port", str(f.port), "drive", "1", "0.5", "0.25", "sneak", "glider"]), 0)
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"},
+                         {"op": "drive", "id": 1, "x": 0.5, "y": 0.25, "jump": False, "sprint": False, "sneak": True, "glider": True})
+        self.assertEqual(labbot.main(["--port", str(f.port), "motion", "1"]), 0)
+        self.assertEqual(labbot.main(["--port", str(f.port), "accept", "1", "4242", "0x20"]), 0)
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "accept", "id": 1, "target": 4242, "offer": 32})
+        with self.assertRaises(SystemExit) as bad_accept:
+            labbot.main(["--port", str(f.port), "accept", "1"])
+        self.assertEqual(bad_accept.exception.code, 2)
+        with self.assertRaises(SystemExit) as bad_drive:
+            labbot.main(["--port", str(f.port), "drive", "1", "0", "1", "bogus"])
+        self.assertEqual(bad_drive.exception.code, 2)
 
 
 if __name__ == "__main__":

@@ -11,12 +11,17 @@ Gravity, MovementCollider configuration and ordinary hit processing alone.
 
 The private table is separate from mortal attachment admission. Admission still requires qualified placement and a
 bounded recovery route. A fault in the world, record or session check does not authorize an operation on a replacement
-body. The server world requires exact qualification on dedicated 27054986 or 27235125 or hosted 27234833. Hosted prediction and visible behavior remain
-open.
+body. The server world requires exact qualification through `sigdb/symbols/server.d/rider-fall.json`
+(dedicated 27054986 and 27235125) or the client build record (hosted 27234833). Hosted prediction and visible
+behavior remain open.
 
 Build and run `rider_fall_test.cpp` for the session, generation, step and release checks. The explicit
 `kiln-rider-fall-lab` CMake target stages separately from shipping service DLLs. It tests the production table with the
 `Rider Fall Fixture` bot placed in the documented stock lab's 25 m test column.
+
+The fixture evidence below was recorded on dedicated server 27054986. Build 27235125 joined the qualification set with
+the dev.33 symbol port, at the same fall-record offsets (`combat/fall.frame` 176, `combat/fall.pct` and
+`combat/fall.pct2` 12).
 
 The dedicated fixture acquired protection on a generation-zero player and refused stale generation and player-session
 keys. A synthetic lethal percentage at the real fall-infliction check was settled before health changed. The engine

@@ -61,6 +61,7 @@ public sealed partial class CreatureBlocksMod : Mod
         });
 
         Log.Info($"stonelings: {_stoneling.Variant} on {_stoneling.Template}");
+        Events.On<ServerStoppingEvent>(_ => StopBadge());
     }
 
     [Command("stoneling", Description = "a stoneling 10 m from you", Permission = CommandPermission.Admin)]

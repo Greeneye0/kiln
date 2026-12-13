@@ -257,28 +257,12 @@ enum: VanityHead, VanityUpperBody, VanityArms, VanityLowerBody, VanityFeet, Armo
 - `Before { get; init; } -> EquipmentSlotValue` — Before the transaction.
 - `Slot { get; init; } -> EquipmentSlot` — The equipment slot.
 
-## EquipmentSlotChangedEvent `upcoming` — A character's extra equipment changed on the server.
-- `Current { get; } -> InventorySlot?` — The new item, or null if empty.
-- `DisplayName { get; } -> string` — The slot's display name.
-- `Player { get; } -> EntityId` — The character's player entity in this session.
-- `Previous { get; } -> InventorySlot?` — The old item, or null if empty.
-- `Slot { get; } -> ExtraEquipmentSlot` — The declaration that changed.
-
 ## EquipmentSlotValue `0.2.4` — What one equipment slot held at one moment: the item type, the item entity (none for a plain stack), the inventory slot it sits in and the count.
 - `EquipmentSlotValue(ItemId Item, ItemInstanceRef Instance, SlotId Source, int Count)`
 - `Count { get; init; } -> int` — How many; 0 when empty.
 - `Instance { get; init; } -> ItemInstanceRef` — The item entity; `ItemInstanceRef.None` for a plain stack or an empty slot.
 - `Item { get; init; } -> ItemId` — The item type; none when empty.
 - `Source { get; init; } -> SlotId` — The inventory slot that holds it (an equipment page's slot); none when empty.
-
-## EquipmentSlotView `upcoming` — A read-only character-sheet slot from the server, on this player's game.
-- `Count { get; } -> int` — The equipped count, zero when empty.
-- `DisplayName { get; } -> string` — The name of the slot, never null.
-- `FullId { get; } -> string` — Mod id and local id, matching ExtraEquipmentSlot.FullId.
-- `Group { get; } -> string` — The section where the slot appears.
-- `Icon { get; } -> ItemId` — The item icon shown when empty.
-- `Item { get; } -> ItemId` — The equipped item, or ItemId.None.
-- `Level { get; } -> int` — The equipped item's level, zero when unknown.
 
 ## EquipOptions `0.2.2` — Options of `Items.Equip` (and `EquipOptions.DryRun` of `Items.Unequip`).
 enum: None, DryRun, InPlace `0.2.51`
@@ -307,6 +291,13 @@ enum: None, DryRun, InPlace `0.2.51`
 - `To { get; init; } -> SlotId` — Where it is now (a dry run: would be); none when nothing changed.
 - `Unequipped { get; init; } -> bool` — True for `Items.Unequip`.
 
+## ExtraEquipmentChangedEvent `upcoming` — A character's extra equipment changed on the server.
+- `Current { get; } -> InventorySlot?` — The new item, or null if empty.
+- `DisplayName { get; } -> string` — The slot's display name.
+- `Player { get; } -> EntityId` — The character's player entity in this session.
+- `Previous { get; } -> InventorySlot?` — The old item, or null if empty.
+- `Slot { get; } -> ExtraEquipmentSlot` — The declaration that changed.
+
 ## ExtraEquipmentSlot `upcoming` — One mod-defined equipment slot.
 - `Accepts(ItemId item) -> bool` — Whether this item fits, using the same compiled rules as the storage transaction.
 - `DisplayName { get; } -> string` — The name on the character sheet, never null.
@@ -319,6 +310,15 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Order { get; } -> int` — Placement within the group, lower first.
 - `Status(EntityId player) -> PlayerStorageStatus` — Readiness, save pairing and preserved records for this character.
 - `Unequip(EntityId player) -> Task<MoveResult>` — Returns the equipped item to the character's backpack.
+
+## ExtraEquipmentSlotView `upcoming` — A read-only character-sheet slot from the server, on this player's game.
+- `Count { get; } -> int` — The equipped count, zero when empty.
+- `DisplayName { get; } -> string` — The name of the slot, never null.
+- `FullId { get; } -> string` — Mod id and local id, matching ExtraEquipmentSlot.FullId.
+- `Group { get; } -> string` — The section where the slot appears.
+- `Icon { get; } -> ItemId` — The item icon shown when empty.
+- `Item { get; } -> ItemId` — The equipped item, or ItemId.None.
+- `Level { get; } -> int` — The equipped item's level, zero when unknown.
 
 ## FuelChange — One container a water write changed.
 - `FuelChange()`

@@ -41,6 +41,7 @@ public sealed class NativeCommandsTests : KilnTest
     public override void Dispose()
     {
         Lifecycle.Phase = _phase;
+        Commands.KnownModNameOverride = null;
         base.Dispose();
     }
 
@@ -75,9 +76,37 @@ public sealed class NativeCommandsTests : KilnTest
         Assert.NotNull(Permissions.Find("emf:alpha.command.heal"));
         Assert.Contains(Commands.Describe().OfType<System.Text.Json.Nodes.JsonObject>(), j => (string?)j["name"] == "heal");
         Assert.Contains(Commands.List(), i => i.Name == "emf.reload");
-        Assert.Equal("emf:alpha", Commands.OwnerDisplayName(heal));
+        Assert.Equal("Alpha (EMF)", Commands.OwnerDisplayName(heal));
         var help = Run("help");
         Assert.Contains(help.Output, l => l.Contains("heal", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_native_commands_owner_is_named_never_shown_as_its_id()
+    {
+        // sweep s4 D1: the mod Kiln knows by the owner id gives its name; otherwise one is made from the id.
+        Commands.KnownModNameOverride = id => id switch { "emf:alpha" => "Alpha Teleports", "emf:same" => "emf:same", _ => null };
+        Declare(Cmd("heal"), Cmd("warp", owner: 8, ownerId: "emf:beta_mod"), Cmd("glow", owner: 9, ownerId: "kiln.shroud-lights"),
+            Cmd("echo2", owner: 10, ownerId: "emf:same"), Cmd("pack", owner: 11, ownerId: "shroudforge:stone-walls"));
+        Assert.Equal("Alpha Teleports", Commands.OwnerDisplayName(Commands.Find("heal")!));
+        Assert.Equal("Beta Mod (EMF)", Commands.OwnerDisplayName(Commands.Find("warp")!));
+        Assert.Equal("Kiln Shroud Lights", Commands.OwnerDisplayName(Commands.Find("glow")!));
+        Assert.Equal("Same (EMF)", Commands.OwnerDisplayName(Commands.Find("echo2")!));  // a known name that is only the id
+        Assert.Equal("Stone Walls (ShroudForge)", Commands.OwnerDisplayName(Commands.Find("pack")!));
+        Assert.Equal("emf:beta_mod", Commands.Find("warp")!.Owner);  // the id itself is unchanged
+        Commands.KnownModNameOverride = _ => throw new InvalidOperationException("no mod list");
+        Assert.Equal("Alpha (EMF)", Commands.OwnerDisplayName(Commands.Find("heal")!));
+    }
+
+    [Fact]
+    public void A_command_of_a_gone_owner_names_the_owner_in_words()
+    {
+        Declare(Cmd("echo"));
+        _dispatch = _ => 6;  // revoked
+        var result = Run("echo one");
+        Assert.False(result.Ok);
+        Assert.Contains("Alpha (EMF) is gone", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("emf:alpha", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]

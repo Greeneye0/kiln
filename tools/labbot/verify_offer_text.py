@@ -6,7 +6,7 @@ import json
 import time
 import zlib
 
-from labbot import Lab, nt
+from labbot import Lab, LabBotError, nt
 from verify_ride_inputs import report, wait_for, near
 
 CHANNEL = "kiln:content"
@@ -123,10 +123,18 @@ def main():
             assert empty["revision"] > live["revision"], empty
             report("cleared last prompt texts", snapshot=empty)
         finally:
-            for body in bodies:
-                lab.destroy(body)
-            bot.leave()
+            try:
+                for body in bodies:
+                    try:
+                        lab.destroy(body)
+                    except LabBotError:
+                        pass
+            finally:
+                bot.leave()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (AssertionError, LabBotError) as exc:
+        raise SystemExit(str(exc)) from exc

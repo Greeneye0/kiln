@@ -75,7 +75,9 @@ def check_points(body, source, where, error):
         return {}
     if source is None:
         raise error(f"{at}: named points require an authored model")
-    slots = body.get("slots") or {}
+    slots = body.get("slots")
+    if slots is None:
+        slots = {}
     if not isinstance(slots, dict) or len(slots) > len(SLOTS):
         raise error(f"{where}.slots: at most 36 slot-to-joint mappings")
     canonical = {s.lower(): s for s in SLOTS}
@@ -124,9 +126,12 @@ def check_points(body, source, where, error):
         if not isinstance(seat, dict) or set(seat) != {"radius", "height"}:
             raise error(f"{entry}.seat: a rider envelope with radius and height in metres")
         r, h = seat["radius"], seat["height"]
-        if not _number(r) or not _number(h) or r <= 0 or h < 2 * r:
+        if not _number(r) or not _number(h):
             raise error(f"{entry}.seat: positive radius and height at least twice the radius")
-        seats.append((f"{field} ({name})", joint, offset, r, h))
+        rf, hf = struct.unpack("<2f", struct.pack("<2f", r, h))
+        if rf <= 0 or hf < 2 * rf:
+            raise error(f"{entry}.seat: positive radius and height at least twice the radius")
+        seats.append((f"{field} ({name})", joint, offset, rf, hf))
 
     colliders = body.get("colliders")
     if seats and isinstance(colliders, list) and 1 <= len(colliders) <= 2 and (shape := _capsule(colliders[-1])):

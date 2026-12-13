@@ -13,13 +13,24 @@ public sealed class ServerSideMarkerTests
     {
         Assert.True(Attribute.IsDefined(typeof(Attachments), typeof(ServerOnlyAttribute)));
         Assert.True(Attribute.IsDefined(typeof(AttachmentHandle), typeof(ServerOnlyAttribute)));
-        var calls = new (Type Type, string[] Names)[]
-        {
+        AssertServerTick(
             (typeof(Attachments), ["Capture", "Attach", "Watch"]),
             (typeof(ActorAnimations), ["OverrideLocomotion", "OverrideLocomotionStates", "SetLocomotion", "SetLocomotionStates", "Release", "Play"]),
             (typeof(PlayerAnimStates), ["RequestPose"]),
-            (typeof(CreatureHandle), ["StartGaits"]),
-        };
+            (typeof(CreatureHandle), ["StartGaits"]));
+    }
+
+    [Fact]
+    public void Owned_entity_records_bodies_and_player_input_reads_are_marked_server_only()
+    {
+        // sweep s6: the record service and the server's input reads carried only [TickThreadOnly]; the bodies already had both.
+        AssertServerTick(
+            (typeof(OwnedEntityRecords), ["For", "Find", "Create", "Update", "Delete", "DefineBody", "Restore"]),
+            (typeof(PlayerStates), ["InputSessionOf", "InputOf"]));
+    }
+
+    private static void AssertServerTick(params (Type Type, string[] Names)[] calls)
+    {
         foreach (var (type, names) in calls)
         foreach (var name in names)
         {

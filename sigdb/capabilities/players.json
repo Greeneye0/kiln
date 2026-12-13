@@ -1353,7 +1353,7 @@
         "native/services/players/tests/action_holds_sigdb_test.py:75-166"
       ],
       "confidence": "checked",
-      "note": "This row identifies the hint hook. Suppression of actual glider deployment and stamina cost needs its dedicated runtime fixture."
+      "note": "This row identifies the hint hook; logical Glider input suppression in playerHolds/Frame prevents deployment and stamina cost (verified by mods/tests/action-holds-test)."
     },
     "kiln.player_action_holds": {
       "kind": "service",

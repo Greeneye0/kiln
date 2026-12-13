@@ -266,6 +266,50 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; internal init; }
 
+    /// <summary>The creature's name as players read it: never null or empty, and never the <c>mod:name</c> id
+    /// (docs/kiln/modding/display-names.md). The first of: <see cref="CreatureBlock.Name"/>; on a game body, the name of
+    /// the game's creature it is (<see cref="CreatureTemplate.DisplayName"/>, when the game or Kiln's catalog names it);
+    /// a name made from the block's name (<c>"war-horse"</c> is "War Horse"). Since 0.2.0-dev.33.1.</summary>
+    /// <remarks>Any thread. Read again at each call: the game's name is there once the creature catalog is.</remarks>
+    public string DisplayName => NameOf(Block.Name, Name, GameTemplate).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from: <see cref="DisplayNameSource.Mod"/> for
+    /// <see cref="CreatureBlock.Name"/>, the game creature's source (<see cref="DisplayNameSource.Game"/> or
+    /// <see cref="DisplayNameSource.Catalog"/>), or <see cref="DisplayNameSource.Derived"/> for a name made from the
+    /// block's name. Since 0.2.0-dev.33.1.</summary>
+    public DisplayNameSource DisplayNameSource => NameOf(Block.Name, Name, GameTemplate).Source;
+
+    /// <summary>The game creature this one is, on a game body; null on a body of the mod's own (a new template, which
+    /// the game has no name for).</summary>
+    private string? GameTemplate => Info.TemplateGuid == Guid.Empty ? Info.Template : null;
+
+    /// <summary>Tests: the game's name of a creature template, instead of the creature catalog.</summary>
+    internal static Func<string, (string Name, DisplayNameSource Source)?>? GameNameOverride;
+
+    /// <summary>The name chain of <see cref="DisplayName"/>: the block's Name, the game creature's name, the block's
+    /// name as words. Never throws.</summary>
+    internal static (string Name, DisplayNameSource Source) NameOf(string? blockName, string key, string? gameTemplate)
+    {
+        if (DisplayNames.Clean(blockName) is { } own) return (own, DisplayNameSource.Mod);
+        if (gameTemplate is not null && GameName(gameTemplate) is { } game) return game;
+        return (DisplayNames.FromKilnName(key), DisplayNameSource.Derived);
+    }
+
+    private static (string Name, DisplayNameSource Source)? GameName(string template)
+    {
+        try
+        {
+            if (GameNameOverride is { } over) return over(template) is { } o && DisplayNames.Clean(o.Name) is { } n ? (n, o.Source) : null;
+            // a name made from the template's debug name is no game name: the block's own name says more
+            if (!Creatures.Available || Creatures.Template(template) is not { } t || t.DisplayNameSource == DisplayNameSource.Derived) return null;
+            return DisplayNames.Clean(t.DisplayName) is { } name ? (name, t.DisplayNameSource) : null;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return null;  // no catalog to ask: the block's name below
+        }
+    }
+
     /// <summary>Starts selecting authored gaits from this body's measured speed on each authoritative server step.
     /// Returns null when the animation declares no speed gaits. Call after the caller's ground control lease is Active.</summary>
     [ServerOnly]

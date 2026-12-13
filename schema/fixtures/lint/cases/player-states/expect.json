@@ -1,6 +1,6 @@
 {
   "catalog": false,
-  "description": "assets/player-states.json (schema/player-states.schema.json, strict JSON as animcook and kiln.playeranim read it): the format note's example and the sample's file are clean; an unknown key (KL102), a wrong type (KL101), blendIn out of range (KL107), a comment (KL002), a trailing comma (KL003) and a state given twice (KL004, an error: the readers refuse it)",
+  "description": "assets/player-states.json (schema/player-states.schema.json, strict JSON as animcook and kiln.playeranim read it): the format note's example, the sample's file and looping poses are clean; a non-looping pose (KL105), an unknown key (KL102), a wrong type (KL101), blendIn out of range (KL107), a comment (KL002), a trailing comma (KL003) and a state given twice (KL004, an error: the readers refuse it)",
   "diagnostics": [
     {
       "code": "KL107",
@@ -16,6 +16,14 @@
       "file": "comment/assets/player-states.json",
       "line": 2,
       "message": "comments are not allowed: animcook and kiln.playeranim read this file as strict JSON (no comments, no trailing commas)",
+      "severity": "error"
+    },
+    {
+      "code": "KL105",
+      "col": 81,
+      "file": "pose-no-loop/assets/player-states.json",
+      "line": 4,
+      "message": "a pose requires loop: true",
       "severity": "error"
     },
     {

@@ -109,6 +109,9 @@ int main(int argc, char**) {
         fn(call, user);
         return true;
     };
+    // Owner 3 is not one of Kiln's own: an owner made through the public KilnApi (a native plugin named "kiln.*" may
+    // still subscribe to internal functions). Owners 1, 2 and 4 are Kiln services.
+    env.owner_may_alias = [](void*, KilnOwner o) { return o != 3; };
     kiln::gate::GameFunctionsCore core(env);
     gf::bind(core.table());
     const auto storage = kw::storage_of(kw::g_world.load());
@@ -226,9 +229,37 @@ int main(int argc, char**) {
         assert(teardown && gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
         assert(kw::lifetime_current(id, &current) == KILN_OK && current == serial);
     }
-    // A tied subscriber registered later still must not enroll a mismatched ID.
+    // The engine boundary (INT32_MIN) is Kiln's: a later subscriber there that is not Kiln's own still runs on the far
+    // side of the lifetime observers, so they see the record that is actually retired or inserted and the result the
+    // engine returned (sweep s1, job 1213-114032-1982151: before the fix a tied retirement redirect ran after them).
     {
+        uint32_t current = 0;
         auto redirect = gf::world::entityMapEmplace::before(3, [&](auto& ev) { ev.key = &child; }, INT32_MIN);
+        assert(redirect && gf::world::entityMapEmplace::invoke_for_test(map, &other, &id).ok());
+        assert(kw::lifetime_current(id, &current) == KILN_OK && current == serial);
+        assert(kw::lifetime_current(child, &current) == KILN_OK);
+        const uint32_t redirected = current;
+        auto teardown = gf::world::entityRetire::before(3, [&](auto& ev) { ev.record = &child; }, INT32_MIN);
+        assert(teardown && gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
+        assert(kw::lifetime_current(id, &current) == KILN_OK && current == serial);
+        assert(kw::lifetime_current(child, &current) == KILN_ERR_NOT_FOUND);
+        redirect.reset();
+        teardown.reset();
+        // An AFTER there runs after the insertion observer read the engine's result, not before.
+        const auto epoch = kw::lifetime::ledger().epoch();
+        auto rewrite = gf::world::entityMapEmplace::after(3, [&](auto& ev) { ev.set_result(nullptr); }, INT32_MIN);
+        auto rewritten = gf::world::entityMapEmplace::invoke_for_test(map, &other, &child);
+        assert(rewrite && rewritten.ok() && !rewritten.value);
+        assert(kw::lifetime::ledger().epoch() == epoch);
+        assert(kw::lifetime_current(child, &current) == KILN_OK && current != redirected);
+        assert(kw::lifetime_current(id, &current) == KILN_OK && current == serial);
+        assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &child, 0).value == 47);
+        assert(kw::lifetime_current(child, &current) == KILN_ERR_NOT_FOUND);
+    }
+    // Kiln's own subscriptions at the boundary keep registration order among themselves (Kiln subscribes there only
+    // to observe). A tied one registered later still must not enroll a mismatched ID.
+    {
+        auto redirect = gf::world::entityMapEmplace::before(4, [&](auto& ev) { ev.key = &child; }, INT32_MIN);
         assert(redirect && gf::world::entityMapEmplace::invoke_for_test(map, &other, &id).ok());
         assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     }

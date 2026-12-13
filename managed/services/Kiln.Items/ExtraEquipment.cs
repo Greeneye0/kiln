@@ -144,9 +144,9 @@ public sealed class ExtraEquipmentSlot
 /// <summary>A character's extra equipment changed on the server. Current is null after unequip and Previous is null
 /// after equipping an empty slot, including when a saved item is first restored.</summary>
 [ServerOnly]
-public sealed class EquipmentSlotChangedEvent : KilnEvent
+public sealed class ExtraEquipmentChangedEvent : KilnEvent
 {
-    internal EquipmentSlotChangedEvent(ExtraEquipmentSlot slot, EntityId player, InventorySlot? before, InventorySlot? after)
+    internal ExtraEquipmentChangedEvent(ExtraEquipmentSlot slot, EntityId player, InventorySlot? before, InventorySlot? after)
     {
         Slot = slot;
         Player = player;
@@ -174,7 +174,7 @@ internal static class EquipmentWatch
 
     internal static void Tick()
     {
-        if (!Game.IsTickThread || !Events.HasSubscribers<EquipmentSlotChangedEvent>()) { _seen.Clear(); return; }
+        if (!Game.IsTickThread || !Events.HasSubscribers<ExtraEquipmentChangedEvent>()) { _seen.Clear(); return; }
         var slots = PlayerStorageRuntime.EquipmentSlots();
         if (slots.Length == 0 || !Players.Available) { _seen.Clear(); return; }
         Dictionary<(string, uint, EntityId, uint, ulong), InventorySlot> next = [];
@@ -189,7 +189,7 @@ internal static class EquipmentWatch
                 if (after != null) next[key] = after;
                 if (before?.Item != after?.Item || before?.Count != after?.Count || before?.Ref != after?.Ref ||
                     before?.ItemEntity != after?.ItemEntity)
-                    Events.Post(new EquipmentSlotChangedEvent(slot, p.Entity, before, after));
+                    Events.Post(new ExtraEquipmentChangedEvent(slot, p.Entity, before, after));
             }
         }
         _seen = next;
@@ -203,9 +203,9 @@ internal static class EquipmentWatch
 }
 
 /// <summary>A read-only character-sheet slot from the server, on this player's game.</summary>
-public sealed class EquipmentSlotView
+public sealed class ExtraEquipmentSlotView
 {
-    internal EquipmentSlotView(string fullId, string displayName, string group, ItemId icon, ItemId item, int count, int level)
+    internal ExtraEquipmentSlotView(string fullId, string displayName, string group, ItemId icon, ItemId item, int count, int level)
     {
         FullId = fullId;
         DisplayName = displayName;
@@ -236,5 +236,5 @@ public static unsafe partial class Items
 {
     /// <summary>This game's own extra equipment slots in sheet order, including empty ones. Empty before sync or after leaving.</summary>
     [ClientOnly, AnyThread]
-    public static IReadOnlyList<EquipmentSlotView> LocalEquipment => PlayerStorageMirror.LocalEquipment;
+    public static IReadOnlyList<ExtraEquipmentSlotView> LocalExtraEquipment => PlayerStorageMirror.LocalExtraEquipment;
 }

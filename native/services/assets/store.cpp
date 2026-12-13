@@ -1031,7 +1031,12 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
     }
     const uint8_t* keys = nullptr;
     uint64_t gc = 0;
-    game_type_list(S, type, &keys, &gc);
+    // An unreadable game list is not an empty one: callers that look for a free id (playeranim's sequence ids) must not
+    // take the new keys alone for every key of the type.
+    if (!game_type_list(S, type, &keys, &gc)) {
+        if (out_count) *out_count = 0;
+        return KILN_ERR_UNAVAILABLE;
+    }
     std::vector<Key> extra;
     {
         ReadGuard g;

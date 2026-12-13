@@ -382,7 +382,12 @@ struct Player {
     std::vector<Entry> entries;
     std::map<std::string, Holder> holders;
     // Per join, keyed independently so an unbuildable record cannot starve the next slot.
-    std::map<std::string, uint64_t> equipment_retry;
+    struct EquipmentRetry {
+        uint64_t at = 0;                  // no automatic return of the key before this step
+        std::optional<uint32_t> registry; // the last attempt rebuilt nothing: wait for the item registry to change
+        bool announced = false;           // the "returning" line is logged once per removal
+    };
+    std::map<std::string, EquipmentRetry> equipment_retry;
 };
 
 // Only ordinary automatic parking is reversible here. Never use an admin release to resolve
@@ -390,13 +395,16 @@ struct Player {
 inline bool equipment_return_reason(uint32_t reason) {
     return reason == KIS_PARK_UNREGISTERED || reason == KIS_PARK_FILTER || reason == KIS_PARK_OVERFLOW;
 }
-inline bool equipment_return_due(const Player& p, const Entry& e, uint64_t step) {
+// registered: the key has a registration in this world. Its UNREGISTERED records then wait for a missing item
+// definition, and the slot's own restore takes them back when it loads (MissingItems); a return could not rebuild them.
+inline bool equipment_return_due(const Player& p, const Entry& e, uint64_t step, bool registered) {
     if (!p.restored || !p.applied || p.locked || p.leaving || (p.witness.flags & KIS_WITNESS_LEFT) ||
         (!p.paired && p.source != KIS_SOURCE_NEW) || e.row.kind != KIS_ENTRY_PARKED || e.records.empty() ||
-        !equipment_return_reason(e.row.reason) || !equipment_key(e.row.key))
+        !equipment_return_reason(e.row.reason) || (registered && e.row.reason == KIS_PARK_UNREGISTERED) ||
+        !equipment_key(e.row.key))
         return false;
     auto i = p.equipment_retry.find(e.row.key);
-    if (i != p.equipment_retry.end() && step < i->second)
+    if (i != p.equipment_retry.end() && step < i->second.at)
         return false;
     // return_parked takes a whole key. One held row must veto the whole return.
     return std::none_of(p.entries.begin(), p.entries.end(), [&](const Entry& other) {
@@ -404,13 +412,32 @@ inline bool equipment_return_due(const Player& p, const Entry& e, uint64_t step)
                std::strcmp(other.row.key, e.row.key) == 0;
     });
 }
-template <class Submit> inline void schedule_equipment_return(Player& p, uint64_t step, Submit submit) {
+// Registered(key) -> bool; Registry() -> the item registry's size now; Submit(key, announce) -> queued.
+// Every attempt, queued or refused, waits 250 steps before the key's next one, so a refusal neither repeats on
+// every Post nor starves the following keys. A key whose records could not be rebuilt waits for a registry change.
+template <class Registered, class Registry, class Submit>
+inline void schedule_equipment_return(Player& p, uint64_t step, Registered registered, Registry registry,
+                                      Submit submit) {
+    // Forget the keys with nothing left to return (returned, restored to their slot, or now held), so a later
+    // removal starts over and is logged again.
+    for (auto i = p.equipment_retry.begin(); i != p.equipment_retry.end();) {
+        const bool pending = std::any_of(p.entries.begin(), p.entries.end(), [&](const Entry& e) {
+            return i->first == e.row.key && equipment_return_due(p, e, UINT64_MAX, registered(i->first));
+        });
+        i = pending ? std::next(i) : p.equipment_retry.erase(i);
+    }
     for (const auto& e : p.entries) {
-        if (!equipment_return_due(p, e, step))
+        if (!equipment_return_due(p, e, step, registered(std::string(e.row.key))))
             continue;
-        const std::string key(e.row.key);
-        if (submit(key, !p.equipment_retry.count(key)))
-            p.equipment_retry[key] = step + 250;
+        auto& retry = p.equipment_retry[e.row.key];
+        retry.at = step + 250;
+        if (retry.registry) {
+            if (*retry.registry == registry())
+                continue; // still nothing to rebuild it with; the next key may have its turn
+            retry.registry.reset();
+        }
+        if (submit(std::string(e.row.key), !retry.announced))
+            retry.announced = true;
         break;
     }
 }

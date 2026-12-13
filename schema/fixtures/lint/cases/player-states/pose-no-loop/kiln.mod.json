@@ -1,0 +1,9 @@
+{
+  "id": "fixture-ps-pose-no-loop",
+  "name": "Fixture: player states, pose-no-loop",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT"
+}

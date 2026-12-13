@@ -111,6 +111,8 @@ constexpr uint32_t kNoIndex = std::numeric_limits<uint32_t>::max();
 constexpr uint16_t kNoCallerSlot = 0xFFFFu;
 constexpr uint32_t kMaxLutSpan = 16384u;
 constexpr uint32_t kHotTapTypedIsolated = 1u << 0;
+// The engine boundary (kiln_gate_functions.h): the lowest priority, the innermost position of an entry chain.
+constexpr int32_t kEngineBoundary = std::numeric_limits<int32_t>::min();
 
 struct SavedArgs {
     uint64_t gpr[4];
@@ -221,6 +223,7 @@ struct SubRecord {
     uint32_t phase = 0;
     int32_t priority = 0;
     uint64_t seq = 0;
+    bool boundary = false;  // Kiln's own subscription at kEngineBoundary: innermost of its priority (chain_outer)
     std::string owner_name;
     std::string label;
     KilnGameFuncFn fn = nullptr;
@@ -278,10 +281,21 @@ struct SubMeta {
     uint64_t seq = 0;
     SubRecord* rec = nullptr;
     int32_t priority = 0;
-    uint32_t pad = 0;
+    uint32_t boundary = 0;  // SubRecord::boundary
 };
 // kiln-game-value: not a game value: the size of Kiln's own hot-path record, checked so it stays cache-line packed
 static_assert(sizeof(SubMeta) == 32);
+
+// Chain order (kiln_gate_functions.h): whether `a` sits above (outside) `b`. Priority DESC; at the same priority Kiln's
+// own engine-boundary subscriptions sit innermost, below every other subscriber at kEngineBoundary, so a later one
+// that is not Kiln's cannot edit the arguments after them or the result before them; then subscription order (seq
+// ASC). A BEFORE runs on the way in (outermost first), an AFTER on the way out (innermost first).
+template <class A, class B>
+bool chain_outer(const A& a, const B& b) noexcept {
+    if (a.priority != b.priority) return a.priority > b.priority;
+    if (static_cast<bool>(a.boundary) != static_cast<bool>(b.boundary)) return !a.boundary;
+    return a.seq < b.seq;
+}
 
 enum class PlanKind : uint8_t {
     Empty = 0,
@@ -1035,18 +1049,12 @@ struct GameFunctionsCore::Impl {
                 default: break;
             }
         }
-        std::sort(before.begin(), before.end(), [](const auto& a, const auto& b) {
-            return a->priority != b->priority ? a->priority > b->priority : a->seq < b->seq;
-        });
+        std::sort(before.begin(), before.end(), [](const auto& a, const auto& b) { return chain_outer(*a, *b); });
         std::sort(overrides.begin(), overrides.end(), [](const auto& a, const auto& b) {
             return a->seq < b->seq;
         });
-        std::sort(after.begin(), after.end(), [](const auto& a, const auto& b) {
-            return a->priority != b->priority ? a->priority < b->priority : a->seq > b->seq;
-        });
-        std::sort(observe.begin(), observe.end(), [](const auto& a, const auto& b) {
-            return a->priority != b->priority ? a->priority > b->priority : a->seq < b->seq;
-        });
+        std::sort(after.begin(), after.end(), [](const auto& a, const auto& b) { return chain_outer(*b, *a); });
+        std::sort(observe.begin(), observe.end(), [](const auto& a, const auto& b) { return chain_outer(*a, *b); });
 
         auto p = std::make_shared<EntryPlan>();
         p->before_n = static_cast<uint32_t>(before.size());
@@ -1076,7 +1084,7 @@ struct GameFunctionsCore::Impl {
             auto append = [&](const std::vector<std::shared_ptr<SubRecord>>& vec) {
                 for (const auto& s : vec) {
                     p->subs[dst] = HotSub{s->fn, s->user, s->account, s->handle};
-                    p->meta[dst] = SubMeta{s->owner, s->seq, s.get(), s->priority, 0u};
+                    p->meta[dst] = SubMeta{s->owner, s->seq, s.get(), s->priority, s->boundary ? 1u : 0u};
                     p->keep.push_back(s);
                     ++dst;
                 }
@@ -1923,7 +1931,7 @@ struct GameFunctionsCore::Impl {
                     }
                     if (has_active_below) return false;
                 }
-                return a.priority > canceller->priority || (a.priority == canceller->priority && a.seq < canceller->seq);
+                return chain_outer(a, *canceller);
             };
 
             const uint32_t an = plan->after_n;
@@ -2054,7 +2062,7 @@ struct GameFunctionsCore::Impl {
                 }
                 if (has_active_below) return false;
             }
-            return a.priority > canceller->priority || (a.priority == canceller->priority && a.seq < canceller->seq);
+            return chain_outer(a, *canceller);
         };
 
         const uint32_t an = plan->after_n;
@@ -2717,6 +2725,10 @@ KilnResult GameFunctionsCore::subscribe(KilnOwner owner, const KilnGameFuncSubDe
         rec->owner = owner;
         rec->phase = desc->phase;
         rec->priority = desc->priority;
+        // The engine boundary is reserved for Kiln: an advanced mod or an owner made through the public KilnApi
+        // (owner_may_alias false) at kEngineBoundary ranks above Kiln's own there.
+        rec->boundary = desc->priority == kEngineBoundary && !adv_mod &&
+                        (owner == 0 || !impl_->env.owner_may_alias || impl_->env.owner_may_alias(impl_->env.ctx, owner));
         rec->owner_name = owner_label;
         rec->label = sub_label;
         rec->fn = fn;

@@ -96,10 +96,11 @@ A follow `Profile` follows `Follow` (`EntityId.None`: the local player) at `Dist
 metres away in the target's axes and `OffsetWorldY` metres up. The metres are absolute: not added to the game's own
 distance and not scaled with the target. `FreeOrbit` keeps the game's orientation (the player keeps turning the view),
 `FollowHeading` takes the target's upright heading (yaw only: a banking or climbing target does not tilt the view)
-turned by `Rotation`, `FixedWorld` uses `Rotation` as it is. Kiln copies the target's position in each client step
-before the step runs, so the camera follows one completed step behind, without extrapolation. A target the client
-world does not have is refused `TargetUnavailable` (so is a heading camera whose target points straight up or down on
-its first frame); one that disappears later ends the lease `TargetLost`, one not copied for 250 ms `SafetyRejected`.
+turned by `Rotation`, `FixedWorld` uses `Rotation` as it is. Each frame Kiln reads the target's interpolated render
+transform after the simulation step; only when that read fails does it use the copy taken before the last completed
+client step. It never extrapolates. A target the client world does not have is refused `TargetUnavailable` (so is a
+heading camera whose target points straight up or down on its first frame); one that disappears later ends the lease
+`TargetLost`, one with neither a frame's read nor a step's copy for 250 ms `SafetyRejected`.
 A `Shake` moves the camera without turning it, in the camera's own axes, never further than `AmplitudeMetres`; equal
 seeds give equal shakes whatever the frame rate, `Falloff` fades it over the duration's last part, and `End` stops it.
 
@@ -244,8 +245,8 @@ var request = new CameraOverride(Profile: profile, Lens: new CameraLens(60),
 ```
 
 Pass the current total uniform scale relative to the authored body. Rebuild the profile when that scale changes. The pivot
-offset and distance are already absolute metres, and the sampled target is one completed client step behind. The orbit has
-no terrain collision. Submit the request using `Camera.SetLocal` on the client world's step or `Camera.Set` on the server
+offset and distance are already absolute metres. The camera follows the target's interpolated position each frame and
+falls back to the last completed client step only when that read fails. The orbit has no terrain collision. Submit the request using `Camera.SetLocal` on the client world's step or `Camera.Set` on the server
 for the joined player's Kiln client. `Camera.End` blends back to the game's live view. Target loss ends the lease and
 hands the view back immediately.
 

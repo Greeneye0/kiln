@@ -344,7 +344,7 @@ public sealed class QueriesTestMod : Mod
         {
             var strict = request with { RequiredCoverage = BodyPlacementCoverage.FullClearance };
             var measured = await Observe(() => Queries.CheckBodyPlacement(strict),
-                r => r.Status == BodyPlacementStatus.Blocked || r.Reason is "InsufficientCoverage" or "VolumeQueryUnavailable");
+                r => r.Reason is "ColliderInBody" or "InsufficientCoverage" or "VolumeQueryUnavailable");
             Check(!prop.IsNone && measured.Status == BodyPlacementStatus.Blocked && measured.Reason == "ColliderInBody",
                 "placement.off-origin-table", $"table {prop} at {World.Position(prop)}: {Describe(measured)}");
 

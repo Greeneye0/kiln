@@ -299,7 +299,7 @@ class Consumer {
             "Kiln.Api": {"tasks.pool": 12},
             "Kiln.Blocks": {"blocks.affixes": 7, "blocks.affixes.effects": 1, "routines.decisions": 4},
             "Kiln.Content": {"gamedata.buff_registration": 3},
-            "Kiln.Ui": {"ui.values.detail": 1, "ui.values.slot": 1, "ui.values.held": 1, "ui.values.hud": 1},
+            "Kiln.Ui": {"ui.values.detail": 2, "ui.values.slot": 1, "ui.values.held": 1, "ui.values.hud": 1},
         }
         for assembly, caps in expected.items():
             for name, count in caps.items():

@@ -424,6 +424,111 @@ void test_single_hook_multiplexing_and_order() {
     check(log == expected2, "mux: same-priority tie-break (before seq ASC, after seq DESC)");
 }
 
+// ---- Engine boundary: Kiln's own INT32_MIN subscriptions sit innermost, whatever the subscription order --------------
+// Sweep s1 (job 1213-114032-1982151): a tied subscriber registered after the lifetime observer at INT32_MIN edited the
+// retired record after the observer had read it. Advanced mods (5, 7, 8) and an owner made through KilnApi.owner_create
+// (6, owner_may_alias false) rank above Kiln's (1, 2, 3) there.
+void test_engine_boundary_order() {
+    static const std::set<KilnOwner> external{6};
+    const auto may_alias = [](void*, KilnOwner o) { return external.count(o) == 0; };
+    struct Ctx {
+        std::vector<std::string>* log;
+        const char* tag;
+        bool cancel;
+    };
+    const auto cb = [](KilnGameFuncCall* c, void* u) {
+        auto* x = static_cast<Ctx*>(u);
+        x->log->push_back(x->tag);
+        if (x->cancel) c->flags |= KILN_GF_CALL_CANCELLED;
+    };
+    const auto fake_fn = [](KilnCallFrame* f, void* u) -> KilnResult {
+        ++*static_cast<int*>(u);
+        f->rax = 0x1111;
+        return KILN_OK;
+    };
+    {
+        MockHost host;
+        host.side = KILN_SIDE_CLIENT;
+        host.advanced_mod_owners = {5};
+        GameFunctionsEnv env = host.make_env(false);
+        env.owner_may_alias = may_alias;
+        GameFunctionsCore core(env);
+        const KilnGateFunctionsApi* api = core.table();
+        if (!api) return;
+        int fake_ran = 0;
+        KilnHandle fh = 0;
+        check(api->set_fake(0x00360005u, fake_fn, &fake_ran, &fh) == KILN_OK, "boundary: set_fake equipItem");
+        std::vector<std::string> log;
+        auto sub = [&](KilnOwner owner, uint32_t phase, int32_t priority, Ctx* ctx) {
+            KilnGameFuncSubDesc d{};
+            d.size = sizeof(d);
+            d.func_id = 0x00360005u;
+            d.phase = phase;
+            d.priority = priority;
+            KilnHandle h = 0;
+            check(api->subscribe(owner, &d, cb, ctx, &h) == KILN_OK && h, std::string("boundary: subscribe ") + ctx->tag);
+        };
+        Ctx kb{&log, "KB", false}, ka{&log, "KA", false}, mb{&log, "MB", false}, ma{&log, "MA", false};
+        Ctx xb{&log, "XB", false}, xa{&log, "XA", false}, sb{&log, "SB", false}, sa{&log, "SA", false};
+        Ctx hb{&log, "HB", false}, ha{&log, "HA", false};
+        // Kiln's boundary observer first, then tied subscribers: an advanced mod, an external owner, another service.
+        sub(1, KILN_GF_PHASE_BEFORE, INT32_MIN, &kb);
+        sub(1, KILN_GF_PHASE_AFTER, INT32_MIN, &ka);
+        sub(5, KILN_GF_PHASE_BEFORE, INT32_MIN, &mb);
+        sub(5, KILN_GF_PHASE_AFTER, INT32_MIN, &ma);
+        sub(6, KILN_GF_PHASE_BEFORE, INT32_MIN, &xb);
+        sub(6, KILN_GF_PHASE_AFTER, INT32_MIN, &xa);
+        sub(2, KILN_GF_PHASE_BEFORE, INT32_MIN, &sb);
+        sub(2, KILN_GF_PHASE_AFTER, INT32_MIN, &sa);
+        sub(5, KILN_GF_PHASE_BEFORE, 10, &hb);
+        sub(5, KILN_GF_PHASE_AFTER, 10, &ha);
+        KilnCallFrame f{};
+        check(api->invoke_hook_for_test(0x00360005u, &f, 0) == KILN_OK && fake_ran == 1 && f.rax == 0x1111,
+              "boundary: the call ran the fake once");
+        const std::vector<std::string> want = {"HB", "MB", "XB", "KB", "SB", "SA", "KA", "XA", "MA", "HA"};
+        check(log == want, "boundary: Kiln's INT32_MIN BEFOREs run after every editor's, its AFTERs before every other's; "
+                           "Kiln's own keep subscription order");
+    }
+    {
+        // A cancel above the boundary never reaches it: an owner-only AFTER of Kiln's at INT32_MIN does not run even
+        // though it subscribed before the cancelling BEFORE; a mod's tied AFTER that subscribed earlier still does.
+        MockHost host;
+        host.side = KILN_SIDE_CLIENT;
+        host.advanced_mod_owners = {7, 8};
+        GameFunctionsEnv env = host.make_env(false);
+        env.owner_may_alias = may_alias;
+        GameFunctionsCore core(env);
+        const KilnGateFunctionsApi* api = core.table();
+        if (!api) return;
+        int fake_ran = 0;
+        KilnHandle fh = 0;
+        check(api->set_fake(0x00360005u, fake_fn, &fake_ran, &fh) == KILN_OK, "boundary cancel: set_fake equipItem");
+        std::vector<std::string> log;
+        auto sub = [&](KilnOwner owner, uint32_t phase, Ctx* ctx) {
+            KilnGameFuncSubDesc d{};
+            d.size = sizeof(d);
+            d.func_id = 0x00360005u;
+            d.phase = phase;
+            d.priority = INT32_MIN;
+            KilnHandle h = 0;
+            check(api->subscribe(owner, &d, cb, ctx, &h) == KILN_OK && h,
+                  std::string("boundary cancel: subscribe ") + ctx->tag);
+        };
+        Ctx k3a{&log, "K3A", false}, m8a{&log, "M8A", false}, xb{&log, "XB", true}, k1b{&log, "K1B", false};
+        Ctx m7a{&log, "M7A", false};
+        sub(3, KILN_GF_PHASE_AFTER, &k3a);
+        sub(8, KILN_GF_PHASE_AFTER, &m8a);
+        sub(6, KILN_GF_PHASE_BEFORE, &xb);
+        sub(1, KILN_GF_PHASE_BEFORE, &k1b);
+        sub(7, KILN_GF_PHASE_AFTER, &m7a);
+        KilnCallFrame f{};
+        check(api->invoke_hook_for_test(0x00360005u, &f, 0) == KILN_OK && fake_ran == 0,
+              "boundary cancel: the cancelled call skipped the fake");
+        const std::vector<std::string> want = {"XB", "M8A"};
+        check(log == want, "boundary cancel: only the AFTERs above the cancelling BEFORE in chain order ran");
+    }
+}
+
 // ---- Test 2: Cancel in before (allowed vs denied) -------------------------------------------------------------------
 void test_cancel_semantics() {
     MockHost host;
@@ -4394,6 +4499,7 @@ void test_negative_resolve_cache() {
 
 int main() {
     test_single_hook_multiplexing_and_order();
+    test_engine_boundary_order();
     test_cancel_semantics();
     test_override_and_conflicts();
     test_taps_and_write_mask();

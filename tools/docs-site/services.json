@@ -95,11 +95,11 @@
         },
         {
           "name": "abilities.buff_list",
-          "members": 8
+          "members": 9
         },
         {
           "name": "abilities.buffs",
-          "members": 8
+          "members": 9
         },
         {
           "name": "abilities.natives.attach",
@@ -147,7 +147,7 @@
         },
         {
           "name": "kiln.abilities",
-          "members": 12
+          "members": 13
         },
         {
           "name": "kiln.gamedata",
@@ -167,6 +167,7 @@
         "ImpactSample",
         "NewItems",
         "PlayerStates",
+        "SampleClientLoad",
         "UiBlocks"
       ]
     },
@@ -347,6 +348,10 @@
           "members": 28
         },
         {
+          "name": "stations.time_left",
+          "members": 1
+        },
+        {
           "name": "ui.blocks.bindings",
           "members": 1
         },
@@ -409,6 +414,7 @@
         "ModelPhysics",
         "NpcBody",
         "NpcSample",
+        "Paperwing",
         "PetsSample",
         "RarityAnvil",
         "ScreenEffects",
@@ -549,6 +555,7 @@
         "CameraSample",
         "Claims",
         "CreatureAi",
+        "CreatureBlocks",
         "CreatureControlSample",
         "CreatureTweaks",
         "Decisions",
@@ -567,6 +574,7 @@
         "NewItems",
         "NpcSample",
         "OreVein",
+        "Paperwing",
         "PetsSample",
         "QuietServer",
         "QuiverSample",
@@ -632,6 +640,10 @@
           "members": 3
         },
         {
+          "name": "combat.cost",
+          "members": 1
+        },
+        {
           "name": "combat.damage_calc",
           "members": 1
         },
@@ -644,6 +656,14 @@
           "members": 2
         },
         {
+          "name": "combat.regen_rate",
+          "members": 1
+        },
+        {
+          "name": "combat.release",
+          "members": 1
+        },
+        {
           "name": "combat.shelter",
           "members": 1
         },
@@ -653,10 +673,12 @@
         }
       ],
       "samples": [
+        "CreatureBlocks",
         "CritMultiplies",
         "Decisions",
         "EliteVukah",
         "RuleVukah",
+        "SampleClientLoad",
         "WeaponSpeeds"
       ]
     },
@@ -727,7 +749,8 @@
       "name": "CreatureControl",
       "summary": "Leases on a creature's body, for the code that drives it",
       "guides": [
-        "docs/kiln/services/creature-control.md"
+        "docs/kiln/services/creature-control.md",
+        "docs/kiln/modding/controlled-creatures.md"
       ],
       "capabilities": [
         {
@@ -735,12 +758,29 @@
           "members": 1
         },
         {
-          "name": "kiln.creature_control",
+          "name": "creature_control.flight",
           "members": 4
+        },
+        {
+          "name": "creature_control.flight.landing",
+          "members": 1
+        },
+        {
+          "name": "creature_control.flight.profiles",
+          "members": 2
+        },
+        {
+          "name": "creature_control.ground",
+          "members": 2
+        },
+        {
+          "name": "kiln.creature_control",
+          "members": 5
         }
       ],
       "samples": [
-        "CreatureControlSample"
+        "CreatureControlSample",
+        "Paperwing"
       ]
     },
     {
@@ -787,6 +827,7 @@
         "EliteVukah",
         "HungryCrafter",
         "NpcSample",
+        "Paperwing",
         "RuleVukah",
         "TamingSample",
         "VillagerRoutine"
@@ -833,7 +874,8 @@
       "summary": "Player/world interaction events on Kiln's bus (crafting, interaction, loot, pickups, building, terraforming, teleports, natural spawns) and protection zones",
       "guides": [
         "docs/kiln/services/gameplay.md",
-        "docs/kiln/services/gameplay-hammer.md"
+        "docs/kiln/services/gameplay-hammer.md",
+        "docs/kiln/services/ride-seats.md"
       ],
       "capabilities": [
         {
@@ -862,7 +904,7 @@
         },
         {
           "name": "kiln.gameplay",
-          "members": 4
+          "members": 5
         }
       ],
       "samples": [
@@ -986,7 +1028,7 @@
         },
         {
           "name": "items.instances",
-          "members": 4
+          "members": 5
         },
         {
           "name": "items.inventory_kinds",
@@ -1026,12 +1068,13 @@
         },
         {
           "name": "kiln.items",
-          "members": 9
+          "members": 10
         }
       ],
       "samples": [
         "AffixSword",
         "BigCan",
+        "CreatureBlocks",
         "Decisions",
         "FetchNearby",
         "FrostMark",
@@ -1248,7 +1291,8 @@
       "name": "PlayerAnim",
       "summary": "Mods' states in the player's animation graph, merged at boot",
       "guides": [
-        "docs/kiln/services/playeranim.md"
+        "docs/kiln/services/playeranim.md",
+        "docs/kiln/modding/player-states.md"
       ],
       "capabilities": [
         {
@@ -1274,7 +1318,7 @@
         },
         {
           "name": "kiln.players",
-          "members": 12
+          "members": 13
         },
         {
           "name": "kiln.progression",
@@ -1282,11 +1326,11 @@
         },
         {
           "name": "labbot.join",
-          "members": 4
+          "members": 5
         },
         {
           "name": "players.aim",
-          "members": 2
+          "members": 4
         },
         {
           "name": "players.bans",
@@ -1294,6 +1338,14 @@
         },
         {
           "name": "players.character_name",
+          "members": 1
+        },
+        {
+          "name": "players.gear_visibility",
+          "members": 10
+        },
+        {
+          "name": "players.invisible",
           "members": 1
         },
         {
@@ -1306,7 +1358,15 @@
         },
         {
           "name": "players.positions",
+          "members": 3
+        },
+        {
+          "name": "queries.ground",
           "members": 1
+        },
+        {
+          "name": "queries.voxel_ray",
+          "members": 2
         }
       ],
       "samples": [
@@ -1356,7 +1416,7 @@
         },
         {
           "name": "queries.line_of_sight",
-          "members": 1
+          "members": 5
         },
         {
           "name": "queries.overlap_origins",
@@ -1380,7 +1440,8 @@
         }
       ],
       "samples": [
-        "NpcSample"
+        "NpcSample",
+        "Paperwing"
       ]
     },
     {
@@ -1485,7 +1546,7 @@
         },
         {
           "name": "registry.buffs.add",
-          "members": 1
+          "members": 2
         },
         {
           "name": "registry.creatures.add",
@@ -1501,7 +1562,7 @@
         },
         {
           "name": "registry.items.add",
-          "members": 1
+          "members": 2
         },
         {
           "name": "registry.items.remove",
@@ -1517,7 +1578,7 @@
         },
         {
           "name": "registry.perks.add",
-          "members": 1
+          "members": 2
         },
         {
           "name": "registry.recipes.add",
@@ -1629,7 +1690,7 @@
       "capabilities": [
         {
           "name": "kiln.saves",
-          "members": 40
+          "members": 45
         },
         {
           "name": "saves.instance_data",
@@ -1777,6 +1838,7 @@
       ],
       "samples": [
         "CalmBell",
+        "CreatureBlocks",
         "CreatureControlSample",
         "CreatureTweaks",
         "EliteVukah",
@@ -1784,6 +1846,7 @@
         "LightsOut",
         "MapActionsSample",
         "NpcSample",
+        "Paperwing",
         "Schematics",
         "SurvivorBeds"
       ]
@@ -1832,12 +1895,24 @@
       ],
       "capabilities": [
         {
+          "name": "kiln.creatures",
+          "members": 2
+        },
+        {
+          "name": "kiln.gamedata",
+          "members": 4
+        },
+        {
           "name": "taming.native",
           "members": 4
         },
         {
           "name": "taming.native_bait",
           "members": 1
+        },
+        {
+          "name": "taming.produce",
+          "members": 5
         },
         {
           "name": "taming.steps",
@@ -1857,6 +1932,10 @@
         "docs/kiln/modding/terrain-tiles.md"
       ],
       "capabilities": [
+        {
+          "name": "kiln.abilities",
+          "members": 1
+        },
         {
           "name": "kiln.terrain",
           "members": 1
@@ -2053,8 +2132,16 @@
       ],
       "capabilities": [
         {
+          "name": "kiln.gamedata",
+          "members": 7
+        },
+        {
           "name": "vfx.budget",
           "members": 1
+        },
+        {
+          "name": "world.tracked_writes",
+          "members": 7
         }
       ],
       "samples": [
@@ -2092,7 +2179,8 @@
       "name": "World",
       "summary": "Entity access and teleport for mods",
       "guides": [
-        "docs/kiln/services/world.md"
+        "docs/kiln/services/world.md",
+        "docs/kiln/services/attachments.md"
       ],
       "capabilities": [
         {
@@ -2123,6 +2211,7 @@
       "samples": [
         "Budgets",
         "CalmBell",
+        "CreatureBlocks",
         "CreatureControlSample",
         "CreatureTweaks",
         "Decisions",
@@ -2134,6 +2223,7 @@
         "MapActionsSample",
         "MaterialSample",
         "NpcSample",
+        "Paperwing",
         "PetsSample",
         "PlayerStates",
         "ReplWatch",

@@ -2,5 +2,5 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/player-holds.json",
-  "comment": "The stock action sites match on client 27063612, which shares the authority and prediction program bodies."
+  "comment": "The stock action sites match on clients 27063612 and 27234833, which share the authority and prediction program bodies."
 }

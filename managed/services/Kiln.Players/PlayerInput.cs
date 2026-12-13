@@ -128,7 +128,7 @@ public static unsafe partial class PlayerStates
     /// <summary>Captures the current server connection for an entity. Null if no in-game connection exists or the input
     /// reader is unavailable. Capture once when accepting a driver and retain the returned token for later reads.</summary>
     /// <exception cref="InvalidOperationException">Called off the world's thread.</exception>
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public static PlayerInputSession? InputSessionOf(EntityId player)
     {
         Game.AssertTickThread();
@@ -142,7 +142,7 @@ public static unsafe partial class PlayerStates
     /// <summary>Reads the latest server input for this connection. Pre sees the previously completed step's sample;
     /// Post sees the current step's sample if input arrived. Every reader sees the same edges, without consuming them.</summary>
     /// <exception cref="InvalidOperationException">Called off the world's thread.</exception>
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public static PlayerInputSample InputOf(PlayerInputSession session)
     {
         Game.AssertTickThread();

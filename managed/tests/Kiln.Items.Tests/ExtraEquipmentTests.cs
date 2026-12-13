@@ -59,8 +59,8 @@ public sealed class ExtraEquipmentTests : IDisposable
     public async Task CarriedRestoreAndDeathPreserveEquipmentAndPostOnlyChanges()
     {
         var slot = Register();
-        var seen = new List<EquipmentSlotChangedEvent>();
-        _kit.Run(() => Events.On<EquipmentSlotChangedEvent>(seen.Add));
+        var seen = new List<ExtraEquipmentChangedEvent>();
+        _kit.Run(() => Events.On<ExtraEquipmentChangedEvent>(seen.Add));
         _kit.PlayerStorage.Join(_player);
         _kit.PlayerStorage.Restore(_player, PlayerStorageSource.Client, true, 9, new HarnessStorageCopy(slot.Storage.FullKey, 1,
             [new(0, _ring, 1)]));
@@ -142,6 +142,22 @@ public sealed class ExtraEquipmentTests : IDisposable
     }
 
     [Fact]
+    public async Task AKitWithoutCharacterSavesAnswersUnavailableAndMovesNothing()
+    {
+        // What a mod's own TestKit test sees (docs/kiln/modding/inventory.md): no saves.player_storage, no move hook.
+        var slot = Register();
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        _player.Inventory.Put(_ring);
+        var pack = Backpack();
+        Assert.True(_kit.Run(() => slot.Accepts(_ring)));
+        Assert.Equal(ItemsStatus.Unavailable, (await _kit.Run(() => slot.Equip(_player.Entity, pack))).Status);
+        _kit.Step(2);
+        Assert.Null(_kit.Run(() => slot.Equipped(_player.Entity)));
+        Assert.Equal(1, _player.Inventory.Count(_ring));
+    }
+
+    [Fact]
     public async Task UnpairedFallbackRefusesBothDirections()
     {
         var filled = Register();
@@ -169,7 +185,7 @@ public sealed class ExtraEquipmentTests : IDisposable
         var link = Connect(false);
         var first = Assert.Single(link.Updates);
         PlayerStorageMirror.ReceiveSheet(first);
-        var view = Assert.Single(Items.LocalEquipment);
+        var view = Assert.Single(Items.LocalExtraEquipment);
         Assert.Equal((slot.FullId, slot.DisplayName, _ring, 1), (view.FullId, view.DisplayName, view.Item, view.Count));
         Assert.True(first.Allows(0, -1));
         _kit.Run(_mod.Retire);
@@ -178,7 +194,7 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.True(removed.Seq > first.Seq);
         PlayerStorageMirror.ReceiveSheet(removed);
         PlayerStorageMirror.ReceiveSheet(first);
-        Assert.Empty(Items.LocalEquipment);
+        Assert.Empty(Items.LocalExtraEquipment);
     }
 
     private sealed class Link(StorageMirrorViewer viewer) : IStorageMirrorLink
@@ -232,7 +248,7 @@ public sealed class ExtraEquipmentTests : IDisposable
         var sheet = Assert.Single(link.Updates);
         Assert.Equal(_ring, Assert.Single(sheet.Pack).Item);
         Assert.Equal(slot.FullId, Assert.Single(sheet.Slots).FullId);
-        Assert.Empty(Items.LocalEquipment);
+        Assert.Empty(Items.LocalExtraEquipment);
         Pass(5100);
         Assert.Equal(2, link.Updates.Count);
         PlayerStorageMirror.AckSheet(_player.Entity, new(sheet.View, sheet.Seq));
@@ -276,7 +292,7 @@ public sealed class ExtraEquipmentTests : IDisposable
         var link = Connect(true);
         Assert.Empty(link.Updates);
         var sheet = PlayerStorageMirror.Sheet!;
-        Assert.Single(Items.LocalEquipment);
+        Assert.Single(Items.LocalExtraEquipment);
         var moves = 0;
         EquipmentWatch.Move = (from, source, to, count, destination) =>
         {
@@ -290,7 +306,7 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Equal(1, moves);
         Assert.False(PlayerStorageMirror.PickEquipment(sheet, 0, 0));
         PlayerStorageMirror.WorldStopping();
-        Assert.Empty(Items.LocalEquipment);
+        Assert.Empty(Items.LocalExtraEquipment);
     }
 
     [Fact]
