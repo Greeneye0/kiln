@@ -779,29 +779,47 @@ internal sealed class VillagerWalks
 
         WorldPosition? at = null;
         Action? notifyGone = null;
+        object? follow = null, spot = null;
+        // A manual command can install a different order before Finish. Cancellation of the
+        // ticket or an inline completion can also retire the body after the first check.
+        // Only the orders present at release are ours to invalidate.
+        void InvalidateOrders(bool gone)
+        {
+            if (follow != null && ReferenceEquals(follow, Villagers.Follows.GenerationOf(e)) &&
+                (gone || (!w.FollowTarget.IsNone && IncarnationOf(w.FollowTarget) != w.FollowIncarnation)))
+                Attempt(() => Villagers.Follows.Stop(e));
+            if (!gone) return;
+            if (spot != null && ReferenceEquals(spot, Villagers.Holds.GenerationOf(e)))
+                Attempt(() => Villagers.Holds.End(e));
+            if (w.OrderGeneration is { } generation)
+                Attempt(() => notifyGone = VillagerCombat.Fights.ForgetWalkOrder(e, generation));
+        }
+
+        void CheckResumption()
+        {
+            if (follow == null && spot == null && w.OrderGeneration == null) return;
+            if (w.Session != Session() || !ServerThread() || !ServerLive()) return;
+            InvalidateOrders(IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId);
+            if (notifyGone != null) { Attempt(notifyGone); notifyGone = null; }
+        }
+
         Attempt(() =>
         {
             if (w.Incarnation == 0 || w.Session != Session() || !ServerThread() || !ServerLive()) return;
-            if (IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId)
+            if (w.Held || w.Fighter)
+            {
+                follow = Villagers.Follows.GenerationOf(e);
+                spot = Villagers.Holds.GenerationOf(e);
+            }
+            var gone = IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId;
+            InvalidateOrders(gone);
+            if (gone)
             {
                 state = VillagerWalkState.Gone;
                 why = "he left the world";
-                // The ordinary order pumps run next and can still see a valid position
-                // for the replacement. Never resume a paused order against that position.
-                if (w.Held || w.Fighter)
-                {
-                    Attempt(() => Villagers.Follows.Stop(e));
-                    Attempt(() => Villagers.Holds.End(e));
-                    if (w.OrderGeneration is { } generation)
-                        Attempt(() => notifyGone = VillagerCombat.Fights.ForgetWalkOrder(e, generation));
-                }
                 return;
             }
-            if (!w.FollowTarget.IsNone && Villagers.Follows.TargetOf(e) == w.FollowTarget &&
-                IncarnationOf(w.FollowTarget) != w.FollowIncarnation)
-                Villagers.Follows.Stop(e);
-            if (state == VillagerWalkState.Gone) return;
-            at = PositionOf(e);
+            if (state != VillagerWalkState.Gone) at = PositionOf(e);
         });
         // The worker queue holds at most one pending move per (owner, entity). Withdraw it
         // even for task takeover or a manual command that needs no stop. Never touch another world.
@@ -830,8 +848,9 @@ internal sealed class VillagerWalks
             if (!RetiredCallback) _callback = w;
             try
             {
-                if (notifyGone != null) Attempt(notifyGone);
+                if (notifyGone != null) { Attempt(notifyGone); notifyGone = null; }
                 DropPath(w);
+                Attempt(CheckResumption);
                 if (LostIdentity(w) is { } lost && state != lost)
                 {
                     state = lost;
@@ -839,6 +858,7 @@ internal sealed class VillagerWalks
                     at = null;
                 }
                 w.Settle(state, at, why);
+                Attempt(CheckResumption);
             }
             finally { _callback = outer; }
         }

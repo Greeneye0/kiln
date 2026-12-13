@@ -1519,6 +1519,9 @@ public sealed class VillagerWalkTests
     [InlineData("follow")]
     [InlineData("target")]
     [InlineData("cancel")]
+    [InlineData("ticket")]
+    [InlineData("completion")]
+    [InlineData("late-target")]
     public void A_suspended_order_never_steers_a_recycled_villager_or_target(string change)
     {
         var previous = (Villagers.Walks, Villagers.Follows);
@@ -1539,16 +1542,20 @@ public sealed class VillagerWalkTests
             Assert.Equal(VillagerWalkState.PathPending, walk.State);
             game.Commands.Clear();
             if (change == "stay") game.Of(ann).Position = Far;
-            var recycled = change is "target" or "cancel" ? target : ann.Entity;
-            s.W.IncarnationOf = e => e == recycled ? 2u : 1u;
-            if (change == "cancel") walk.Cancel();
+            var recycled = change is "target" or "cancel" or "late-target" ? target : ann.Entity;
+            void Recycle() => s.W.IncarnationOf = e => e == recycled ? 2u : 1u;
+            if (change == "ticket") s.W.CancelPath = _ => Recycle();
+            else if (change is "completion" or "late-target")
+                walk.Completion.ContinueWith(_ => Recycle(), TaskContinuationOptions.ExecuteSynchronously);
+            else Recycle();
+            if (change is "cancel" or "ticket" or "completion" or "late-target") walk.Cancel();
             else s.Step();
             Villagers.Follows.Pump();
             Assert.DoesNotContain(game.Commands, c => c.StartsWith("goto") || c.StartsWith("teleport"));
             Assert.Equal(0, Villagers.Follows.Count);
             Assert.Equal(change switch
             {
-                "cancel" => VillagerWalkState.Canceled,
+                "cancel" or "completion" or "late-target" => VillagerWalkState.Canceled,
                 "target" => VillagerWalkState.Interrupted,
                 _ => VillagerWalkState.Gone,
             }, Result(walk).State);
@@ -1582,5 +1589,32 @@ public sealed class VillagerWalkTests
         s.Leash = 51;
         s.Step(1);
         Assert.Single(s.Widens);
+    }
+
+    [Fact]
+    public void A_late_identity_check_cannot_drop_a_new_follow_using_the_same_entry()
+    {
+        var previous = (Villagers.Walks, Villagers.Follows);
+        try
+        {
+            var game = new FakeVillagerWorld();
+            var ann = game.Add(41, Home);
+            var target = new EntityId(5);
+            game.Others[target] = Far;
+            var s = new Script();
+            s.Npc[ann.Entity] = ann.NpcId;
+            Villagers.Walks = s.W;
+            Villagers.Follows = new VillagerFollows(game);
+            Villagers.Follows.Follow(ann, target, 4, 40, null);
+            using var walk = s.W.Start(ann, Post, 1);
+            using (s.W.ChangeOrder(ann.Entity, "a new Follow"))
+            {
+                s.W.IncarnationOf = _ => 2;
+                Villagers.Follows.Follow(ann, target, 4, 40, null);
+            }
+            Assert.Equal(VillagerWalkState.Gone, Result(walk).State);
+            Assert.True(ann.IsFollowing);
+        }
+        finally { (Villagers.Walks, Villagers.Follows) = previous; }
     }
 }

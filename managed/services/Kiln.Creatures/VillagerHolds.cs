@@ -324,6 +324,9 @@ internal sealed class VillagerHolds
         !_held.TryGetValue(e, out var h) || h.Session != Session() || h.Spot is not { } s ||
         (ReferenceEquals(s.Mod, owner) && s.Moving is not { IsCompleted: false });
 
+    internal object? GenerationOf(EntityId e) =>
+        _held.TryGetValue(e, out var h) && h.Session == Session() ? h.Spot : null;
+
     internal void AfterWalk(EntityId e)
     {
         if (!_held.TryGetValue(e, out var h) || h.Session != Session() || h.Spot is not { } s) return;

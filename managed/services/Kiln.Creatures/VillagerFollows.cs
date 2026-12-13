@@ -100,6 +100,7 @@ internal sealed class VillagerFollows
     {
         public required Villager V;
         public EntityId Target;          // Follow: whom; None for a stay
+        public object? WalkGeneration;    // only allocated when a walk releases this order
         public WorldPosition? Spot;      // Stay: where
         public double Distance, CatchUp;
         public long NextMs, Session;
@@ -181,6 +182,9 @@ internal sealed class VillagerFollows
         !_all.TryGetValue(e, out var f) || f.Session != _game.Session ||
         (ReferenceEquals(f.Owner, owner) && f.Moving is not { IsCompleted: false } &&
             (f.Spot != null || _game.TryGetPosition(f.Target, out _)));
+
+    internal object? GenerationOf(EntityId e) =>
+        _all.TryGetValue(e, out var f) && f.Session == _game.Session ? f.WalkGeneration ??= new() : null;
 
     internal EntityId TargetOf(EntityId e) => IsFollowing(e) ? _all[e].Target : EntityId.None;
 
@@ -268,6 +272,7 @@ internal sealed class VillagerFollows
             };
             _all[v.Entity] = f;
         }
+        f.WalkGeneration = null; // Take can reuse the entry for a different order
         f.Owner = owner;  // a catch-up in flight stays tracked: one teleport at a time
         Watch(owner);
         return f;
