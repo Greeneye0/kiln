@@ -172,6 +172,7 @@ struct IconItem {
     Guid16 guid;
     std::shared_ptr<std::atomic<int32_t>> state;
     bool ok = false;  // false = FAILED (bad PNG, etc.)
+    uint64_t generation = 0;  // earliest refill that could include this registration
 };
 
 std::vector<ResItem> g_items;
@@ -444,17 +445,17 @@ void add_resource_locked(const ResItem& it) {
     carry_sync_key_locked(it.key);
 }
 
-void rebuild_icons_locked() {
+void rebuild_icons_locked(IconItem* changed = nullptr) {
     auto* ic = new IconSnap();
-    static std::atomic<uint64_t> gen{0};
-    ic->gen = gen.fetch_add(1) + 1;
+    ic->gen = g_icon_want.load() + 1;  // the store lock serializes generations
+    if (changed) changed->generation = ic->gen;
     for (auto& i : g_iconv) ic->state[i.guid] = i.state;
     const IconSnap* old = g_icons.exchange(ic, std::memory_order_acq_rel);
     if (old) {
         synchronize();
         delete old;
     }
-    g_icon_want.fetch_add(1);  // the UI cache should refill to learn new icon keys
+    g_icon_want.store(ic->gen);  // the UI cache should refill to learn new icon keys
 }
 
 // resource_put core (under g_mu). Replaces this owner's earlier resource for the same key.
@@ -828,7 +829,8 @@ void icons_after_populate(uint64_t gen_used) {
     const bool populated = ioring_decided() != 0 || (disk_file && !disk_file->refused());
     StoreLock lock;
     for (auto& i : g_iconv)
-        if (i.ok && i.state->load() == KILN_ICON_PENDING) i.state->store(populated ? KILN_ICON_SERVED : KILN_ICON_FAILED);
+        if (i.generation <= gen_used && i.ok && i.state->load() == KILN_ICON_PENDING)
+            i.state->store(populated ? KILN_ICON_SERVED : KILN_ICON_FAILED);
     if (populated) LOGI("assets: the UI texture cache refilled with %zu icon key(s)", g_iconv.size());
     else
         LOGI("assets: the UI texture cache refilled; %zu icon(s) not served this start (the game keeps its own file loading)",
@@ -1315,7 +1317,7 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
     rebuild_resources_locked();
     rebuild_content_locked();
     catalog_changed(kChangeRegistration);
-    rebuild_icons_locked();
+    rebuild_icons_locked(found);
     lock.unlock();
     publish_omissions(reports);
     return KILN_OK;

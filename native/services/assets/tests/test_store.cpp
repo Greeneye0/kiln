@@ -1563,6 +1563,12 @@ int main() {
         check(op_icon_state(disk_icon) == KILN_ICON_PENDING, "disk.icon: a populated key still waits for queue admission");
         box->transition(disk::Queue::Live);
         check(op_icon_state(disk_icon) == KILN_ICON_SERVED, "disk.icon: a populated disk-backed icon is served");
+        const auto before_replace = g_icon_want.load();
+        check(op_icon_register(o, disk_icon, im) == KILN_OK, "disk.icon: replacement while the old refill runs");
+        icons_after_populate(before_replace);
+        check(op_icon_state(disk_icon) == KILN_ICON_PENDING, "disk.icon: an old refill cannot serve a newer icon");
+        icons_after_populate(g_icon_want.load());
+        check(op_icon_state(disk_icon) == KILN_ICON_SERVED, "disk.icon: current refill serves the replacement");
         box->transition(disk::Queue::Closed);
         check(op_icon_state(disk_icon) == KILN_ICON_FAILED, "disk.icon: an earlier served icon loses the withdrawn queue");
         check(op_icon_register(o, disk_icon, im) == KILN_ERR_UNAVAILABLE,
