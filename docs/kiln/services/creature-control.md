@@ -298,6 +298,14 @@ controller intact. Native callers also check for `land_flight` at byte offset 14
     [TickThreadOnly, RequiresCapability("kiln.creature_control")] public static ControlRequestId NewRequestId();
     [TickThreadOnly, RequiresCapability("creature_control")] public static ControlRequestResult Acquire(EntityRef body, ControlRole role, ControlRequestId requestId);
     [TickThreadOnly, RequiresCapability("creature_control.ground")] public static GroundDriveResult DriveGround(ControlLeaseSnapshot authority, GroundDriveCommand command);
+    [TickThreadOnly, RequiresCapability("creature_control.ground")] public static GroundMoverResult SpawnGroundMover(Guid template, string displayName, WorldPosition position, float yawDegrees = 0);
+    [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile);
+    [TickThreadOnly, RequiresCapability("creature_control.flight.profiles")] public static FlightState StartFlight(ControlLeaseSnapshot authority);
+    [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum momentum);
+    [TickThreadOnly, RequiresCapability("creature_control.flight.profiles")] public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority);
+    [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightResult DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look);
+    [TickThreadOnly, RequiresCapability("creature_control.flight")] public static FlightState InspectFlight(ControlLeaseSnapshot authority);
+    [TickThreadOnly, RequiresCapability("creature_control.flight.landing")] public static FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site);
     [TickThreadOnly, RequiresCapability("kiln.creature_control")] public static Task<ControlLeaseResult> WaitActive(ControlLeaseId lease, double timeoutSimSeconds = 0.5);
     [AnyThread, RequiresCapability("kiln.creature_control")] public static ControlLeaseSnapshot? Inspect(ControlLeaseId lease);
     [TickThreadOnly, RequiresCapability("kiln.creature_control")] public static Task<ControlLeaseResult> Release(ControlLeaseId lease);
@@ -324,8 +332,12 @@ controller intact. Native callers also check for `land_flight` at byte offset 14
 | Row | Says |
 |---|---|
 | `kiln.creature_control` | the table is here (the core's row): queries, waits and releases work |
-| `creature_control.ground.jump` | the checked ground jump input layout and the native jump program's write contract are available |
-| `creature_control.ground` | the verified build exposes the body identity counter and ground input layout, and the server world registered the ground program after the broker |
+| `creature_control.ground.jump` | the checked ground jump input layout, `world.entity_incarnation`, `systems.wraps`, and the native `actor_jump` program's write contract are available |
+| `creature_control.ground` | `creature_control`, the world entity lifetime ledger (`world.entity_incarnation`), checked ground input layout, and the server world ground program registered after the broker |
+| `creature_flight.velocity_stores` | static sigdb resolution of both active and neutral velocity store sites in `creature-flight/FlyingStep` |
+| `creature_control.flight` | lab-only scripted hover and momentum flight: requires a marked flight lab, `creature_control`, `world.entity_incarnation`, `queries.voxel_ray`, `creature_flight.velocity_stores`, ordered flight input program, and both checked velocity subscriptions |
+| `creature_control.flight.profiles` | declared default hover and momentum flight profiles (`kiln:movementProfiles`): requires `creature_control.flight`, `kiln.registry.declared`, and `world.entity_incarnation` |
+| `creature_control.flight.landing` | controlled landing (`LandFlight`): requires `creature_control.flight`, `queries.placement_exclusions`, `queries.collider_volume`, `queries.collider_residency`, and qualified collider shape registration (unavailable on current server builds) |
 | `creature_control` | the broker takes new leases: kiln.types matched every field path it reads or writes (below), kiln.world registered its world program and has `write_other`, kiln.creatures has the AI switch, kiln.spawn can retire bodies and kiln.hooks reports owner retirement; lowered (`faulted`) when the program does not run in a server world |
 
 The layout guard resolves every path through the game's own reflection (`kiln.types`, base classes walked) and compares

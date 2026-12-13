@@ -21,6 +21,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 |---|---|
 | [abilities.md](abilities.md) | kiln.abilities: scripted abilities, per-cast tweaks of the game's spells, Kiln natives for Impact programs, action sequences |
 | [assets.md](assets.md) | kiln.assets: mod resources, overrides, icons and retextures |
+| [attachments.md](attachments.md) | kiln.attachments: server-world carry, offsets, and relation lifecycle |
 | [attributes.md](attributes.md) | The game's 307 attributes: the `GameAttributes` catalog and `AttributeId`, `Stat.Of` for any of them, `Player.Attribute` (kiln.attributes) and the Attributes screen (`Player.Attributes`), since 0.2.0-dev.32.37 |
 | [audio.md](audio.md) | kiln.audio / Kiln.Audio: sounds, music, voice-over and narration |
 | [build.md](build.md) | kiln.build: world edits the game saves and replicates |
@@ -67,6 +68,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [quests.md](quests.md) | Kiln.Quests: the quest engine behind the game's own quest UI |
 | [replication.md](replication.md) | kiln.repl / Kiln.Replication: the network inspector: what the server sends each player (counters, watches on one entity, captures), read only |
 | [registry.md](registry.md) | kiln.registry / kiln.registry.live: Kiln-owned data fields, staged edits and explicit live changes with compare-before-write/revert |
+| [ride-seats.md](ride-seats.md) | RideSeats coordinates one driver, a guarded attachment, and operator exit |
 | [rules.md](rules.md) | Kiln.Rules: what players may do, and what it costs them |
 | [rule-zones.md](rule-zones.md) | Rule zones and altar classes (Kiln.Rules): areas with switchable rules (no building, no terraforming, no glider, no respawn here, visitors only), exemptions by group, the smallest zone deciding, kept with the world; a Flame Altar's class gating fast travel to it (since 0.2.0-dev.32.16) |
 | [saves.md](saves.md) | kiln.saves: save events and persistent mod data |
@@ -88,8 +90,6 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [vfx.md](vfx.md) | kiln.vfx / Kiln.Vfx: play any VFX from code |
 | [world-progress.md](world-progress.md) | World progress: the world's flame, difficulty, spires, shrines, bosses, chests and a character's quests |
 | [world.md](world.md) | kiln.world: ECS programs, entity and component access, teleport; `template_component` reads the entity's template value (since 0.2.0-dev.32.9) |
-| [attachments.md](attachments.md) | kiln.attachments: server-world carry, offsets, and relation lifecycle |
-| [ride-seats.md](ride-seats.md) | RideSeats coordinates one driver, a guarded attachment, and operator exit |
 | [worldtables.md](worldtables.md) | kiln.worldtables: the game's shared building-material tables |
 
 ### Service pages added in dev.28

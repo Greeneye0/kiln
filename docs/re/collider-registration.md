@@ -91,7 +91,7 @@ Without R no finite set of resident parts certifies that the shapes that could r
 
 Streamed-in entities are unregistered at Pre, and births in the command phase can be unregistered at Post (above).
 A check would need, for every entity whose origin lies within R of the box, its collider template and handle: bounded
-by G1 again, and over the origin scanner's 16,384-entity limit on a busy world.
+by G1 again, and over the origin scanner's 65,536-entity limit on a busy world.
 
 ## What would qualify it
 

@@ -80,7 +80,9 @@ also when Steam started it); vanilla: cobalt word; safe idle: low fire, amber wo
 The launcher update sits in the header beside the tasks (`shell/UpdateNotice.tsx`): a state word (cobalt "Update",
 ember "Updating", celadon "Restart" and "Updated") and its notice, a popover like the task list that drops open by
 itself when an update is found or was just installed, with no backdrop: one line and its buttons, never an
-explanation (details go to launcher.log).
+explanation (details go to launcher.log). When an update offer appears while the top live notice strip's Update button
+(`shell/LiveNoticeDock.tsx`) is visible, the offer notice briefly holds and then flies into that button (`shell/updateAbsorb.ts`,
+suppressed to a static highlight under reduced motion) so the two do not stay open together.
 A soft warm light follows the pointer across the sheet while the fire burns (`.k-torch`, its own layer; `--mx`, `--my`).
 
 ## Components
