@@ -159,6 +159,7 @@ void pass() {
         uint32_t c;
         rumble::Motors m;
         DWORD result;
+        uint64_t generation;
         bool done;  // XInputSetState or a wired DualSense took it
     } todo[rumble::kControllers];
     uint32_t n = 0;
@@ -168,7 +169,7 @@ void pass() {
         g_mix.expire(now);
         for (uint32_t c = 0; c < rumble::kControllers; ++c) {
             const rumble::Motors m = g_muted ? rumble::Motors{} : g_mix.motors(c, now);
-            if (g_sent.differs(c, m)) todo[n++] = {c, m, ERROR_GEN_FAILURE, false};
+            if (g_sent.differs(c, m)) todo[n++] = {c, m, ERROR_GEN_FAILURE, g_sent.generation(c), false};
         }
         schedule_locked(now);
     }
@@ -199,7 +200,7 @@ void pass() {
                          static_cast<unsigned long>(s.result));
                 }
             }
-            g_sent.sent(s.c, s.m, s.done && s.result == ERROR_SUCCESS);
+            g_sent.complete(s.c, s.generation, s.m, s.done && s.result == ERROR_SUCCESS);
         }
         running = g_sent.any_running();
     }

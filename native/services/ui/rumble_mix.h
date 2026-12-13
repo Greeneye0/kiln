@@ -139,6 +139,7 @@ public:
 // What was last sent to each controller, so that only a change is sent (XInputSetState is a device write). A failed send
 // is sent again at the next change.
 class Sent {
+    uint64_t generation_[kControllers]{};  // a hotplug can retire a slot during a device write
     Motors last_[kControllers]{};
     bool valid_[kControllers]{};  // the last send succeeded
     bool tried_[kControllers]{};  // a send was made
@@ -152,6 +153,10 @@ public:
         if (!valid_[c]) return speed(m.low) || speed(m.high) || speed(last_[c].low) || speed(last_[c].high);
         return speed(last_[c].low) != speed(m.low) || speed(last_[c].high) != speed(m.high);
     }
+    uint64_t generation(uint32_t c) const { return c < kControllers ? generation_[c] : 0; }
+    void complete(uint32_t c, uint64_t generation, Motors m, bool ok) {
+        if (c < kControllers && generation == generation_[c]) sent(c, m, ok);
+    }
     void sent(uint32_t c, Motors m, bool ok) {
         if (c >= kControllers) return;
         last_[c] = m;
@@ -162,6 +167,7 @@ public:
     // (nothing when they are 0: a pad starts at 0).
     void forget(uint32_t c) {
         if (c >= kControllers) return;
+        ++generation_[c];
         last_[c] = {};
         valid_[c] = false;
         tried_[c] = false;

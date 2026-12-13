@@ -98,7 +98,10 @@ int main() {
         Sent s;
         s.sent(2, {0.4f, 0.2f}, true);
         CHECK(!s.differs(2, {0.4f, 0.2f}));
+        const auto previous = s.generation(2);
         s.forget(2);
+        s.complete(2, previous, {0.4f, 0.2f}, true);  // the old slot's delayed write must not mask the new owner's first send
+        CHECK(s.generation(2) != previous);
         CHECK(s.differs(2, {0.4f, 0.2f}));
         CHECK(!s.differs(2, {}));
         CHECK(!s.any_running());
