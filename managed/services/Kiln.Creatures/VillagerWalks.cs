@@ -390,7 +390,7 @@ internal sealed class VillagerWalks
             walk.Order = f.Order;
             walk.OrderGeneration = f.Generation;
         }
-        if (!walk.Fighter && !CanPause(e, walk.Mod))
+        if (!CanPause(e, walk.Mod))
             return Done(walk, VillagerWalkState.Busy, at, "his current order cannot be suspended");
         if (!walk.Fighter && BusyWith(StateOf(e)) is { } busy) return Done(walk, VillagerWalkState.Busy, at, busy);
         if (!(at.DistanceTo(point) <= Queries.MaxPathDistance))
@@ -539,7 +539,7 @@ internal sealed class VillagerWalks
         else if (w.Order is not null) return (VillagerWalkState.Superseded, "his Watch order ended", false);
         if (!w.Fighter && !HeldForWalk(e))
             return (VillagerWalkState.Unavailable, "his home and worker could no longer be held", true);
-        if (!w.Fighter && !CanPause(e, w.Mod))
+        if (!CanPause(e, w.Mod))
             return (VillagerWalkState.Interrupted, "his current order or its target changed", true);
         if (!w.Fighter && BusyWith(StateOf(e)) is { } task)
             return (VillagerWalkState.Interrupted, task, false);

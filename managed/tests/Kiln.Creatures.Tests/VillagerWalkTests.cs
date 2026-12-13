@@ -1409,4 +1409,13 @@ public sealed class VillagerWalkTests
         s.Fight = new(VillagerCombatMode.Fighting, order, EntityId.None);
         Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
     }
+
+    [Fact]
+    public void A_fighter_cannot_skip_a_worker_order_owned_by_someone_else()
+    {
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None) };
+        s.W.CanPause = (_, _) => false;
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        Assert.Empty(s.Paths);
+    }
 }
