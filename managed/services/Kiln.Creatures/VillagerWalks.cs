@@ -267,6 +267,7 @@ internal sealed class VillagerWalks
     };
     internal Action<ModContext, Action> WhenRetired = static (mod, retired) => mod.Retiring += retired;
     internal bool HooksWorldStop;
+    internal bool Scripted;  // TestKit supplies the walk driver and the path result
 
     private readonly Dictionary<EntityId, VillagerWalk> _walks = [];
     // An old walk's completion can issue a command synchronously, even one that completes immediately.
@@ -714,6 +715,7 @@ internal sealed class VillagerWalks
     /// <summary>villagers.walk and villagers.walk.fighting in the capability registry; true when villagers.walk is on.</summary>
     internal static bool Report()
     {
+        if (Villagers.Walks.Scripted) return true;  // the harness owns the capability rows
         var off = WalkOff(Capabilities.Is, Capabilities.Why);
         if (off is null) ServiceCaps.Report(Villagers.WalkCapability, CapabilityState.Available);
         else ServiceCaps.Report(Villagers.WalkCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, off);

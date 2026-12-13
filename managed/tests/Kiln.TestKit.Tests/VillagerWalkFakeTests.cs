@@ -16,6 +16,8 @@ public sealed class VillagerWalkFakeTests
         var hold = new VillagerFightOrder.Hold(Home);
         Assert.True(kiln.Run(() => VillagerCombat.Fight(v, hold)).Ok);
         using var walk = kiln.Run(() => v.WalkTo(Target));
+        Assert.True(kiln.Run(() => Capabilities.Is(Villagers.WalkCapability)),
+            kiln.Run(() => Capabilities.Why(Villagers.WalkCapability)));
         Assert.Equal(VillagerWalkState.PathPending, walk.State);
         kiln.Step(10);
         Assert.Equal(VillagerWalkState.Walking, walk.State);
