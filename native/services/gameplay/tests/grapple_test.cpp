@@ -221,8 +221,13 @@ void reentrant() {
     Registry r;
     SelfRemove s{&r, 0, -1, 0};
     (void)r.add(1, &remove_self, &s, &s.self);
+    std::weak_ptr<Admission> removed;
     const auto t0 = std::chrono::steady_clock::now();
-    const uint32_t d = r.decide(candidate(), call_plain);
+    const uint32_t d = r.decide(candidate(), [&](const Decider& decider, const KilnGrappleCandidate& c, uint32_t* out) {
+        removed = decider.gate;
+        return call_plain(decider, c, out);
+    });
+    check(removed.expired(), "a self-cleared handle is reclaimed when the last reader exits without another write");
     const auto took = std::chrono::steady_clock::now() - t0;
     check(d == KILN_GRAPPLE_REJECT && s.rc == KILN_OK, "a decider that clears itself still answers, and the clear succeeds");
     check(took < std::chrono::milliseconds(50), "clearing from inside a decider does not wait for itself");

@@ -57,22 +57,19 @@ struct Decider {
     std::shared_ptr<Admission> gate = std::make_shared<Admission>();
 };
 
-// Writers (set, clear, a revoked owner, a fault) publish a new immutable list under a mutex. Readers (the game's
-// workers, any number at once) count themselves in before they load the list and out after the last call, so a writer
-// frees an old list only when nobody is inside, and clear can wait a bounded time for calls already inside.
+// Readers pin just the immutable list they walk. Retiring a list never waits on user code,
+// and even a continuous stream of readers cannot keep unrelated generations alive.
 class Registry {
 public:
     struct List {
         std::vector<Decider> items;
     };
 
-    Registry() : current_(std::make_unique<List>()) { live_.store(current_.get()); }
-
     KilnResult add(KilnOwner owner, KilnGrappleDecideFn fn, void* user, KilnHandle* out) {
         if (!owner || !fn) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard<std::mutex> lock(mu_);
         if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
-        auto next = std::make_unique<List>(*current_);
+        auto next = std::make_shared<List>(*live_.load());
         next->items.push_back(Decider{next_handle_++, owner, fn, user});
         if (out) *out = next->items.back().handle;
         publish(std::move(next));
@@ -86,7 +83,7 @@ public:
         std::shared_ptr<Admission> gate;
         {
             std::lock_guard<std::mutex> lock(mu_);
-            auto next = std::make_unique<List>(*current_);
+            auto next = std::make_shared<List>(*live_.load());
             const auto before = next->items.size();
             std::erase_if(next->items, [&](const Decider& d) {
                 if (d.handle != handle) return false;
@@ -114,7 +111,7 @@ public:
     size_t remove_owner(KilnOwner owner) {
         kiln::retire::mark(owner);
         std::lock_guard<std::mutex> lock(mu_);
-        auto next = std::make_unique<List>(*current_);
+        auto next = std::make_shared<List>(*live_.load());
         const auto before = next->items.size();
         std::erase_if(next->items, [&](const Decider& d) {
             if (d.owner != owner) return false;
@@ -127,8 +124,7 @@ public:
     }
 
     size_t size() const {
-        std::lock_guard<std::mutex> lock(mu_);
-        return current_->items.size();
+        return live_.load()->items.size();
     }
 
     // Cheap, racy: false when nobody could be asked (the link's fast exit).
@@ -144,7 +140,7 @@ public:
         if (candidate.size < sizeof candidate || !candidate.player || candidate.player > 1023 || !candidate.target ||
             !candidate.anchor || candidate.original > 1 || candidate.flying_enemy > 1) return KILN_GRAPPLE_ORIGINAL;
         inside_.fetch_add(1, std::memory_order_seq_cst);
-        const List* list = live_.load(std::memory_order_seq_cst);
+        const auto list = live_.load();
         uint32_t running = KILN_GRAPPLE_ORIGINAL;
         KilnHandle faulted = 0;
         for (const Decider& d : list->items) {
@@ -183,19 +179,14 @@ public:
     uint32_t inside() const { return inside_.load(std::memory_order_acquire); }
 
 private:
-    // Under mu_. Old lists stay until nobody is inside (a reader counted in before it loaded the pointer).
-    void publish(std::unique_ptr<List> next) {
-        retired_.push_back(std::move(current_));
-        current_ = std::move(next);
-        any_.store(!current_->items.empty(), std::memory_order_release);
-        live_.store(current_.get(), std::memory_order_seq_cst);
-        if (inside_.load(std::memory_order_seq_cst) == 0) retired_.clear();
+    void publish(std::shared_ptr<List> next) {
+        const bool any = !next->items.empty();
+        live_.store(std::move(next));
+        any_.store(any, std::memory_order_release);
     }
 
-    mutable std::mutex mu_;
-    std::unique_ptr<List> current_;
-    std::vector<std::unique_ptr<List>> retired_;
-    std::atomic<const List*> live_{nullptr};
+    std::mutex mu_;
+    std::atomic<std::shared_ptr<const List>> live_{std::make_shared<List>()};
     std::atomic<uint32_t> inside_{0};
     std::atomic<bool> any_{false};
     KilnHandle next_handle_ = 1;
