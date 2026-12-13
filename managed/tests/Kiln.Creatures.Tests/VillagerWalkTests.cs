@@ -1514,4 +1514,61 @@ public sealed class VillagerWalkTests
         Assert.Null(Result(old).Position);
         Assert.Equal(0, s.W.Count);
     }
+
+    [Theory]
+    [InlineData("stay")]
+    [InlineData("follow")]
+    [InlineData("target")]
+    [InlineData("cancel")]
+    public void A_suspended_order_never_steers_a_recycled_villager_or_target(string change)
+    {
+        var previous = (Villagers.Walks, Villagers.Follows);
+        try
+        {
+            var game = new FakeVillagerWorld();
+            var ann = game.Add(41, Home);
+            var target = new EntityId(5);
+            game.Others[target] = Far;
+            var s = new Script();
+            s.Npc[ann.Entity] = ann.NpcId;
+            Villagers.Walks = s.W;
+            Villagers.Follows = new VillagerFollows(game);
+            s.W.CanPause = Villagers.Follows.CanPause;
+            if (change == "stay") Villagers.Follows.Stay(ann, null);
+            else Villagers.Follows.Follow(ann, target, 4, 40, null);
+            var walk = s.W.Start(ann, Post, 1);
+            Assert.Equal(VillagerWalkState.PathPending, walk.State);
+            game.Commands.Clear();
+            if (change == "stay") game.Of(ann).Position = Far;
+            var recycled = change is "target" or "cancel" ? target : ann.Entity;
+            s.W.IncarnationOf = e => e == recycled ? 2u : 1u;
+            if (change == "cancel") walk.Cancel();
+            else s.Step();
+            Villagers.Follows.Pump();
+            Assert.DoesNotContain(game.Commands, c => c.StartsWith("goto") || c.StartsWith("teleport"));
+            Assert.Equal(0, Villagers.Follows.Count);
+            Assert.Equal(change switch
+            {
+                "cancel" => VillagerWalkState.Canceled,
+                "target" => VillagerWalkState.Interrupted,
+                _ => VillagerWalkState.Gone,
+            }, Result(walk).State);
+        }
+        finally { (Villagers.Walks, Villagers.Follows) = previous; }
+    }
+
+    [Fact]
+    public void A_suspended_watch_is_forgotten_when_the_villager_is_recycled()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        Assert.True(kiln.Run(() => VillagerCombat.Fight(v, new VillagerFightOrder.Watch(Home, 20))).Ok);
+        using var walk = kiln.Run(() => v.WalkTo(Post));
+        Assert.Equal(VillagerWalkState.PathPending, walk.State);
+        Villagers.Walks.IncarnationOf = _ => uint.MaxValue;
+        kiln.Step();
+        Assert.Equal(VillagerWalkState.Gone, walk.State);
+        Assert.Null(kiln.Run(() => VillagerCombat.Get(v)));
+    }
 }

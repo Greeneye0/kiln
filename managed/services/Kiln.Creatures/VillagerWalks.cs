@@ -135,7 +135,8 @@ public sealed class VillagerWalk : IDisposable
     internal readonly Creatures.OwnerKey NativeOwner = Creatures.OwnerKey.Named($"kiln.villagers:walk:{Interlocked.Increment(ref _nextOwner)}");
     internal readonly ModContext? Mod;
     internal readonly long Session;
-    internal uint NpcId, Incarnation;
+    internal uint NpcId, Incarnation, FollowIncarnation;
+    internal EntityId FollowTarget;
     internal bool Fighter, Held, Widened, Sent, WorkerDelivered;
     internal bool Settled => State is not (VillagerWalkState.PathPending or VillagerWalkState.Walking);
     internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
@@ -515,6 +516,8 @@ internal sealed class VillagerWalks
         if (w.CancelRequested) return new(VillagerWalkState.Canceled, "cancelled", true);
         if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
             return new(VillagerWalkState.Gone, "he left the world");
+        if (!w.FollowTarget.IsNone && IncarnationOf(w.FollowTarget) != w.FollowIncarnation)
+            return new(VillagerWalkState.Interrupted, "the followed entity left the world", true);
         // A queued destination can be emitted on any step. Once sent, loss of authority
         // must withdraw it immediately, even between progress samples.
         if (!w.Sent && now < w.NextMs) return null;
@@ -580,6 +583,12 @@ internal sealed class VillagerWalks
             }
         }
         if (!CanPause(e, w.Mod)) return new(busy, "his current order or target cannot be suspended", true);
+        if (starting) w.FollowTarget = Villagers.Follows.TargetOf(e);
+        if (starting && !w.FollowTarget.IsNone)
+        {
+            w.FollowIncarnation = IncarnationOf(w.FollowTarget);
+            if (w.FollowIncarnation == 0) return new(busy, "the followed entity cannot be identified");
+        }
         if (w.Fighter) return null;
         if (!starting && !HeldForWalk(e)) return new(VillagerWalkState.Unavailable, "his home and worker could no longer be held", true);
         return BusyWith(StateOf(e)) is { } task ? new(busy, task) : null;
@@ -773,15 +782,29 @@ internal sealed class VillagerWalks
 
         WorldPosition? at = null;
         var sameOrder = false;
+        Action? notifyGone = null;
         Attempt(() =>
         {
-            if (w.Incarnation == 0 || w.Session != Session() || !ServerThread() || !ServerLive() || state == VillagerWalkState.Gone) return;
+            if (w.Incarnation == 0 || w.Session != Session() || !ServerThread() || !ServerLive()) return;
             if (IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId)
             {
                 state = VillagerWalkState.Gone;
                 why = "he left the world";
+                // The ordinary order pumps run next and can still see a valid position
+                // for the replacement. Never resume a paused order against that position.
+                if (w.Held || w.Fighter)
+                {
+                    Attempt(() => Villagers.Follows.Stop(e));
+                    Attempt(() => Villagers.Holds.End(e));
+                    if (w.OrderGeneration is { } generation)
+                        Attempt(() => notifyGone = VillagerCombat.Fights.ForgetWalkOrder(e, generation));
+                }
                 return;
             }
+            if (!w.FollowTarget.IsNone && Villagers.Follows.TargetOf(e) == w.FollowTarget &&
+                IncarnationOf(w.FollowTarget) != w.FollowIncarnation)
+                Villagers.Follows.Stop(e);
+            if (state == VillagerWalkState.Gone) return;
             at = PositionOf(e);
             sameOrder = w.Fighter && at != null &&
                 FightOf(e) is { Mode: VillagerCombatMode.Fighting } live && SameOrder(w, live);
@@ -818,6 +841,7 @@ internal sealed class VillagerWalks
             if (!RetiredCallback) _callback = w;
             try
             {
+                if (notifyGone != null) Attempt(notifyGone);
                 DropPath(w);
                 if (LostIdentity(w) is { } lost && state != lost)
                 {

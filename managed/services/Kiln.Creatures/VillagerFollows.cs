@@ -182,6 +182,8 @@ internal sealed class VillagerFollows
         (ReferenceEquals(f.Owner, owner) && f.Moving is not { IsCompleted: false } &&
             (f.Spot != null || _game.TryGetPosition(f.Target, out _)));
 
+    internal EntityId TargetOf(EntityId e) => IsFollowing(e) ? _all[e].Target : EntityId.None;
+
     internal void AfterWalk(EntityId e)
     {
         if (!_all.TryGetValue(e, out var f) || f.Session != _game.Session) return;
