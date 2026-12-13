@@ -1851,10 +1851,10 @@
           "additionalProperties": false,
           "properties": {
             "grounded": { "const": "Idle" },
-            "takeoff": { "type": "string", "minLength": 1 },
-            "hover": { "type": "string", "minLength": 1 },
-            "forward": { "type": "string", "minLength": 1 },
-            "touchdown": { "type": "string", "minLength": 1 }
+            "takeoff": { "type": "string", "minLength": 1, "pattern": "\\S" },
+            "hover": { "type": "string", "minLength": 1, "pattern": "\\S" },
+            "forward": { "type": "string", "minLength": 1, "pattern": "\\S" },
+            "touchdown": { "type": "string", "minLength": 1, "pattern": "\\S" }
           }
         },
         "layers": { "type": "array", "items": { "$ref": "#/$defs/animLayer" } },
@@ -1875,7 +1875,7 @@
     "animationGait": {
       "type": "object", "required": ["state", "enterAt", "leaveBelow"], "additionalProperties": false,
       "properties": {
-        "state": { "type": "string", "minLength": 1, "description": "Case-sensitive state name on the cooked graph." },
+        "state": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "Case-sensitive state name on the cooked graph." },
         "enterAt": { "type": "number", "exclusiveMinimum": 0, "description": "Enter at this speed or above, in metres per second." },
         "leaveBelow": { "type": "number", "exclusiveMinimum": 0, "description": "Leave below this speed, in metres per second. Each threshold increases with gait speed." }
       }
