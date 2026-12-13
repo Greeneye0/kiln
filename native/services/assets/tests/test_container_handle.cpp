@@ -5,6 +5,7 @@
 // the game opens Kiln's container once (flags 0x2000080) and closes it, the queue's completion port gets that value back,
 // then the game opens it again (0x60000080) and joins it to the port. Only the handle that joined is answered, and a
 // handle the game closes is forgotten, so a later file that gets the same value reads its own bytes.
+#include "../container_disk.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdarg>
@@ -105,11 +106,8 @@ struct ContentSnap {
 std::atomic<const ContentSnap*> g_content{nullptr};
 std::atomic<uint16_t> g_container_index{0xFFFF};
 std::mutex g_queue_mu;
-uint64_t g_disk_attempt = 2;
-thread_local uint64_t g_disk_admitting = 0;  // owned by on_io_create_override outside container_handle.inc
-bool queue_open = true;
+thread_local bool g_disk_admitting = false;
 void disk_report_queue() {}
-void disk_set_queue(bool opened) { queue_open = opened; }
 std::wstring g_container_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content.dat";
 
 HANDLE WINAPI fake_CreateFileW(LPCWSTR, DWORD, DWORD share, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) {
@@ -250,12 +248,14 @@ int main() {
     HANDLE early = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, nullptr);
     check(!ka::g_disk_open.load(), "disk.open: an unrelated overlapped read before queue creation is ignored");
     ka::hk_CloseHandle(early);
-    ka::g_disk_admitting = 1;
+    ka::disk::Container file(nullptr, "test");
+    ka::disk::active().store(&file);
+    ka::g_disk_admitting = true;
     next_handles = {H(0x4070)};
     HANDLE stale = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, nullptr);
-    check(!ka::g_disk_open.load(), "disk.open: a late open from the previous queue is ignored");
+    check(!ka::g_disk_open.load(), "disk.open: an open outside the opening state is ignored");
     ka::hk_CloseHandle(stale);
-    ka::g_disk_admitting = ka::g_disk_attempt;
+    file.transition(ka::disk::Queue::Opening);
     next_handles = {H(0x4081)};
     std::thread unrelated([] {
         ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
@@ -275,7 +275,7 @@ int main() {
     HANDLE disk = ka::hk_CreateFileW(L"c:/game/kiln/data/assets/KILN-CONTENT-7-a.dat", 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(disk == H(0x4100) && real_shares.back() == (1u | FILE_SHARE_WRITE) && ka::g_disk_open.load() == disk,
           "disk.share: the game's open of Kiln's disk file shares writing too (Kiln's handle writes it)");
-    ka::g_disk_admitting = 0;
+    ka::g_disk_admitting = false;
     next_handles = {H(0x4110)};
     HANDLE late = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, nullptr);
     ka::hk_CloseHandle(late);
@@ -288,9 +288,20 @@ int main() {
     check(read(disk, 0, buf, sizeof buf, &ov) && real_reads.size() == 1 && real_reads[0] == disk && buf[0] == 0xAB,
           "disk.read: a read of the disk file is the file's own (Kiln never answers it)");
     check(ka::ReadGuard::visits == visits, "disk.read: the file read bypassed the in-memory snapshot");
+    file.transition(ka::disk::Queue::Live);
     ka::g_container_index = 2;
     ka::hk_CloseHandle(disk);
-    check(!ka::queue_open && ka::g_container_index == 0xFFFF, "disk.close: retire the map index and capability");
+    check(file.queue() == ka::disk::Queue::Closed && ka::g_container_index == 0xFFFF, "disk.close: retire the map index and capability");
     check(ka::g_disk_open.load() == nullptr, "disk.close: the game's close of the disk file is forgotten");
+    ka::disk::Container duplicate(nullptr, "test");
+    ka::disk::active().store(&duplicate);
+    duplicate.transition(ka::disk::Queue::Opening);
+    ka::g_disk_admitting = true;
+    next_handles = {H(0x4300), H(0x4301)};
+    for (int i = 0; i < 2; ++i)
+        ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+    check(duplicate.queue() == ka::disk::Queue::Ambiguous && !ka::g_disk_open.load(),
+          "disk.open: two qualifying readers cannot identify a single queue handle");
+    ka::disk::active().store(nullptr);
     return failures ? 1 : 0;
 }

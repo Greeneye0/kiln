@@ -113,6 +113,20 @@ struct Result {
     }
 };
 
+// One global map cannot select different archive indices for different queues. The only
+// successful path is Prepared -> Opening -> Live. Every refusal is final for this file.
+enum class Queue { Prepared, Opening, Live, MissingReader, Failed, Closed, Ambiguous };
+inline const char* queue_reason(Queue q) {
+    switch (q) {
+        case Queue::Live: return "the game's async queue opened Kiln's verified content file";
+        case Queue::MissingReader: return "no unbuffered overlapped read handle observed during queue creation";
+        case Queue::Failed: return "the game refused the queue with Kiln's content file";
+        case Queue::Closed: return "the game closed Kiln's content reader. Disk content is off for this process";
+        case Queue::Ambiguous: return "multiple game content queues or readers. Disk content requires one queue and one reader per process";
+        default: return "waiting for the game's queue to open Kiln's content file";
+    }
+}
+
 // The container of one game process. publish() is called under the store's lock (one at a time); the counters are
 // atomics so status can read them from anywhere.
 class Container {
@@ -120,17 +134,20 @@ class Container {
     std::string path_;  // UTF-8, for the game's queue and the log
     Staging out_, back_;
     std::atomic<uint64_t> published_{0}, bytes_{0}, failures_{0}, end_{0};
-    // A read-back may span withdrawal and even acceptance of another queue.
-    std::atomic<uint64_t> queue_{0};  // even accepts publications, odd refuses
+    std::atomic<Queue> queue_{Queue::Prepared};
     std::mutex mu_;  // publish() calls (the store already serializes them; tests call it directly)
 
 public:
     Container(std::unique_ptr<File> file, std::string path) : file_(std::move(file)), path_(std::move(path)) {}
-    void queue_result(bool opened) {
-        auto old = queue_.load();
-        while ((old & 1u) != (opened ? 0u : 1u) && !queue_.compare_exchange_weak(old, old + 1)) {}
+    // Changes serialized by hooks.cpp's g_queue_mu. Writers and capability readers need no queue lock.
+    Queue queue() const { return queue_.load(); }
+    bool refused() const { return queue() > Queue::Live; }
+    void transition(Queue next) {
+        if (refused()) return;
+        if (next == Queue::Opening && queue() != Queue::Prepared) next = Queue::Ambiguous;
+        if (next == Queue::Live && queue() != Queue::Opening) next = Queue::Ambiguous;
+        queue_.store(next);
     }
-    bool refused() const { return (queue_.load(std::memory_order_acquire) & 1u) != 0; }
     const std::string& path() const { return path_; }
     uint64_t published() const { return published_.load(std::memory_order_relaxed); }
     uint64_t bytes() const { return bytes_.load(std::memory_order_relaxed); }
@@ -156,8 +173,7 @@ public:
 
 private:
     Result publish_locked(uint64_t off, const uint8_t* data, size_t len) {
-        const auto epoch = queue_.load(std::memory_order_acquire);
-        if (!file_ || (epoch & 1u)) return {Why::NotOpen, 0};
+        if (!file_ || refused()) return {Why::NotOpen, 0};
         if (off % kAlign) return {Why::Offset, 0};
         if (len > kMaxOffset + 1) return {Why::Range, 0};  // before rounding up
         const uint64_t span = extent_span(len);
@@ -174,7 +190,7 @@ private:
             if (!file_->write_at(off + done, out_.data(), n, &err)) return {Why::Write, err};
             if (!file_->read_at(off + done, back_.data(), n, &err)) return {Why::Read, err};
             if (std::memcmp(out_.data(), back_.data(), n) != 0) return {Why::Mismatch, 0};
-            if (queue_.load(std::memory_order_acquire) != epoch) return {Why::NotOpen, 0};
+            if (refused()) return {Why::NotOpen, 0};
             done += n;
         }
         return {};

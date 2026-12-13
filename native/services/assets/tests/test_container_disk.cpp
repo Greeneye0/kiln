@@ -42,7 +42,6 @@ struct FakeFile final : ka::disk::File {
     std::vector<std::pair<uint64_t, size_t>> write_log;
     size_t align = 4096;
     ka::disk::Container* withdraw = nullptr;
-    bool reopen = false;
     bool misaligned = false;  // a buffer that was not aligned to `align` reached a call
 
     size_t buffer_alignment() const override { return align; }
@@ -77,10 +76,7 @@ struct FakeFile final : ka::disk::File {
         if (reinterpret_cast<uintptr_t>(p) % align) misaligned = true;
         if (at == fail_read_at) return *err = 23, false;  // ERROR_CRC
         get(off, p, n);
-        if (withdraw) {
-            withdraw->queue_result(false);
-            if (reopen) withdraw->queue_result(true);
-        }
+        if (withdraw) withdraw->transition(ka::disk::Queue::Closed);
         if (at == corrupt_read_at && n) p[n / 3] ^= 0x5A;
         *err = 0;
         return true;
@@ -126,10 +122,10 @@ int main(int argc, char** argv) {
         const auto b = bytes(ka::disk::kChunk + 1, 5);
         check(!c.publish(0, b.data(), b.size()).ok() && !c.published() && f->writes == 1,
               "disk.withdraw: a queue lost during read-back cannot publish or start another chunk");
-        c.queue_result(true);
-        f->reopen = true;
-        check(!c.publish(2 * ka::disk::kChunk, b.data(), 1).ok() && !c.published(),
-              "disk.withdraw: re-admission during read-back does not rescue a withdrawn write");
+        c.transition(ka::disk::Queue::Opening);
+        c.transition(ka::disk::Queue::Live);
+        check(!c.publish(2 * ka::disk::kChunk, b.data(), 1).ok() && !c.published() && f->writes == 1,
+              "disk.withdraw: no later queue can readmit the file");
     }
 
     // 1. One unaligned blob at 0: its bytes, then zeros to the next 16 KiB step; written once, read back, counted.
@@ -217,6 +213,9 @@ int main(int argc, char** argv) {
               "disk.large: a length cannot wrap to an empty publication");
         const auto r4 = c.publish(kAlign + 512, b.data(), b.size());
         check(r4.why == ka::disk::Why::Offset && f->writes == writes, "disk.align: an offset off the 16 KiB step is refused");
+        c.transition(ka::disk::Queue::Failed);
+        check(c.publish(2 * kAlign, nullptr, 0).why == ka::disk::Why::NotOpen && f->writes == 2,
+              "disk.queue: later publications refused without a game queue");
     }
 
     // 4. A full disk in the middle of a large blob: refused with the OS error, said as a full disk; the blob before keeps
@@ -265,10 +264,6 @@ int main(int argc, char** argv) {
               "disk.span: extents take whole 16 KiB steps");
         ka::disk::Container none(nullptr, "none");
         check(none.publish(0, nullptr, 0).why == ka::disk::Why::NotOpen, "disk.open: a container without a file refuses");
-        c.queue_result(false);
-        check(c.publish(kAlign, nullptr, 0).why == ka::disk::Why::NotOpen && f->writes == 1,
-              "disk.queue: later publications refused without a game queue");
-        c.queue_result(true);
         f->align = 8192;
         const auto b = bytes(100, 9);
         check(c.publish(kAlign, b.data(), b.size()).ok() && !f->misaligned, "disk.align: the staging buffers follow the volume's sector size");

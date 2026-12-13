@@ -60,9 +60,10 @@ fallback queue can try `"disk"`, which keeps the game's own ring.
   listed. Kiln never reuses that offset. Registrations made before queue creation still depend on queue admission.
 - **Admission.** Kiln needs working content hooks and the game's `CloseHandle` import to track the lifetime of the
   queue. If either is missing or the file cannot be prepared, Kiln logs the reason and uses the `"auto"` decision.
-  The disk capability stays pending until the game opens the file for its queue and accepts that queue. A replacement
-  must supply its own handle. Closing the handle, skipping the open or rejecting the queue withdraws the disk entries
-  and prevents new registrations until another queue is accepted.
+  The disk capability stays pending until the game accepts its queue with one unbuffered overlapped reader opened
+  on the queue creation thread. A single global map can serve only one queue. A second content queue, ambiguous
+  readers, a missing open, queue failure or reader close disables disk publication for the rest of the process.
+  The capability gives the reason. Existing reads retain their bytes and subsequent queues get only the game archives.
 - **Lifetime.**
   - There is one file per game process: `kiln/data/assets/kiln-content-<pid>-<stamp>.dat`. Parallel starts never share one.
   - The file stays open for writing for the process's life and never shrinks. Nothing in it is rewritten, so a read in

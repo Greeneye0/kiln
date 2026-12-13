@@ -28,6 +28,7 @@
 #include <cstdio>
 
 #include "assets.h"
+#include "container_disk.h"
 #include "game_functions/assets.g.h"
 #include "ioring_gate.h"
 #include "services/kiln_hooks.h"
@@ -436,8 +437,7 @@ extern std::wstring g_disk_path;
 extern std::atomic<HANDLE> g_disk_open;  // the game's open of it
 // The verified game open is synchronous inside AsyncIoCreate. A parallel diagnostic open is unrelated.
 std::mutex g_queue_mu;  // never held into game code or capability callbacks
-uint64_t g_disk_attempt = 0;
-thread_local uint64_t g_disk_admitting = 0;
+thread_local bool g_disk_admitting = false;
 struct IoCfg {
     IoPath* paths;
     uint64_t count;
@@ -471,24 +471,32 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     // the game's open share writing for that path only, so Kiln keeps adding blobs registered later.
     const std::string& disk_utf8 = ioring_disk_path();
     const bool disk = !disk_utf8.empty();
-    uint64_t attempt = 0;
+    auto* file = disk ? disk::active().load() : nullptr;
+    bool append = hidden;
     {
         std::lock_guard lock(g_queue_mu);
         g_game_containers.swap(containers);
-        if (disk) {
-            if (!g_disk_on.load()) {
+        if (file) {
+            // A single process-wide map has no queue identity. Never publish a second index,
+            // even if the first reader has closed or the first game call is still in flight.
+            file->transition(disk::Queue::Opening);
+            append = !file->refused();
+            if (append) {
                 g_disk_path = widen(disk_utf8);
                 g_disk_on.store(true, std::memory_order_release);
+            } else {
+                g_container_index = 0xFFFF;
+                g_disk_open.store(nullptr);
             }
-            // The queue can be replaced while the previous call is still inside the game.
-            attempt = ++g_disk_attempt;
-            g_container_index = 0xFFFF;
-            g_disk_open.store(nullptr);
-            if (attempt > 1) disk_set_queue(false);
         }
     }
-    if (attempt > 1) disk_report_queue();
-    if (!hidden && !disk) {
+    if (file && !append) {
+        disk_report_queue();
+        LOGW("assets: %s", disk::queue_reason(file->queue()));
+        (void)ev.call_original();
+        return;
+    }
+    if (!append) {
         (void)ev.call_original();
         LOGI("assets: async IO queue: %llu game container(s), Kiln's left out: nothing for Kiln to serve this start",
              static_cast<unsigned long long>(cfg->count));
@@ -517,35 +525,29 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     if (!disk) g_container_index = static_cast<uint16_t>(old_count);
     const KilnResult orig_rc = [&] {
         struct Admission {
-            uint64_t previous = g_disk_admitting;
+            bool previous = g_disk_admitting;
             ~Admission() { g_disk_admitting = previous; }
         } scope;
-        g_disk_admitting = attempt;
+        g_disk_admitting = disk;
         return ev.call_original();
     }();
     restore_cfg.restore();
     void* q = orig_rc == KILN_OK ? ev.result() : nullptr;
-    if (disk) {
-        bool current, accepted;
+    if (file) {
         {
             std::lock_guard lock(g_queue_mu);
-            current = attempt == g_disk_attempt;
-            accepted = current && q && g_disk_open.load();
-            if (current) {
-                if (!accepted) g_disk_open.store(nullptr);
-                disk_set_queue(accepted);
-                if (accepted) g_container_index = static_cast<uint16_t>(old_count);
-            }
+            file->transition(!q ? disk::Queue::Failed : !g_disk_open.load() ? disk::Queue::MissingReader : disk::Queue::Live);
+            if (file->refused()) g_disk_open.store(nullptr);
+            else g_container_index = static_cast<uint16_t>(old_count);
         }
-        if (current) disk_report_queue();
-        if (q && !accepted) {
-            if (current)
-                LOGW("assets: the game's async IO did not open Kiln's content file %s: content blobs are off", disk_utf8.c_str());
+        disk_report_queue();
+        if (q && file->refused()) {
+            LOGW("assets: %s", disk::queue_reason(file->queue()));
             return;
         }
     }
     if (!q) {
-        // Retry downstream without Kiln's extra path, including for a superseded attempt.
+        // Retry downstream without Kiln's extra path, with the original archive list.
         if (!disk) g_container_index = 0xFFFF;
         LOGE("assets: the async IO queue refused Kiln's container; content blobs are off");
         const auto retry = gf::assets::asyncIoCreate::call_downstream(g_self, 0, ev.platform, ev.cfg);
@@ -641,14 +643,20 @@ HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY
     // violation). Every other file opens as the game asked.
     if (g_disk_on.load(std::memory_order_acquire) && same_path(name, g_disk_path)) {
         HANDLE d = g_CreateFileW(name, access, share | FILE_SHARE_WRITE, sa, disp, flags, tmpl);
-        HANDLE expected = nullptr;
         constexpr DWORD required = FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING;
         if (d && d != INVALID_HANDLE_VALUE && disp == OPEN_EXISTING && (flags & required) == required &&
             access == GENERIC_READ && g_disk_admitting) {
             bool admitted;
             {
                 std::lock_guard lock(g_queue_mu);
-                admitted = g_disk_admitting == g_disk_attempt && g_disk_open.compare_exchange_strong(expected, d);
+                auto* file = disk::active().load();
+                admitted = file && file->queue() == disk::Queue::Opening;
+                if (admitted && g_disk_open.load()) {
+                    file->transition(disk::Queue::Ambiguous);
+                    g_disk_open.store(nullptr);
+                    admitted = false;
+                }
+                if (admitted) g_disk_open.store(d);
             }
             if (admitted && g_disk_opens.fetch_add(1, std::memory_order_relaxed) == 0)
                 LOGI("assets: the game opened Kiln's content file (handle %p, flags 0x%lx)", d, flags);
@@ -698,9 +706,12 @@ BOOL WINAPI hk_CloseHandle(HANDLE h) {
             {
                 std::lock_guard lock(g_queue_mu);
                 if (g_disk_open.load() == h) {
-                    withdrawn = g_container_index.exchange(0xFFFF) != 0xFFFF;
+                    g_container_index = 0xFFFF;
                     g_disk_open.store(nullptr);
-                    if (withdrawn) disk_set_queue(false);
+                    if (auto* file = disk::active().load()) {
+                        file->transition(disk::Queue::Closed);
+                        withdrawn = true;
+                    }
                 }
             }
             if (withdrawn) disk_report_queue();

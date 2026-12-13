@@ -2,6 +2,7 @@
 // Tests the production on_io_create_override from hooks.cpp (io_create.inc, cut out by run.sh) over the real
 // GameFunctionsCore: appending Kiln's container, restoring cfg->paths/cfg->count, I/O ring warning, and
 // downstream fallback retry when the game's AsyncIoCreate refuses Kiln's container.
+#include "../container_disk.h"
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -41,8 +42,7 @@ namespace gf = kiln::gate::functions;
 KilnOwner g_self = 1;
 std::atomic<uint16_t> g_container_index{0xFFFF};
 int queue_state = -1;
-void disk_report_queue() {}
-void disk_set_queue(bool opened) { queue_state = opened; }
+void disk_report_queue() { queue_state = disk::active().load()->queue() == disk::Queue::Live; }
 std::atomic<HANDLE> g_port{nullptr};
 bool g_hidden = true;  // the start's I/O ring decision (assets.cpp's ioring_hidden): hidden = Kiln serves files
 int g_decisions = 0;
@@ -107,7 +107,7 @@ int main() {
             seen_paths.push_back(snap);
             if (cfg && cfg->count == 3 && !ka::g_disk_test_path.empty() && ka::g_container_index != 0xFFFF)
                 log_line('E', "published before open");
-            if (open_disk && cfg && cfg->count > 1) ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));
+            if (open_disk && cfg && cfg->count > 1 && snap.back() == ka::g_disk_test_path) ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));
             if (entered) {
                 auto* e = entered;
                 entered = nullptr;
@@ -350,6 +350,9 @@ int main() {
         ka::g_disk_test_path = "C:\\kiln\\data\\assets\\kiln-content-4242-1f.dat";
         ka::IoPath p[2] = {{"enshrouded_000.dat", 18}, {"enshrouded_001.dat", 18}};
         ka::IoCfg cfg{p, 2};
+        // Independent starts for each lifecycle. A production generation is never reset.
+        ka::disk::Container first_run(nullptr, "a"), missing(nullptr, "b"), failed(nullptr, "c"), overlap(nullptr, "d");
+        ka::disk::active().store(&first_run);
         game.open_disk = true;
         void* q = invoke_live(reinterpret_cast<void*>(1), &cfg);
         check(q == game.ok_queue && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 &&
@@ -360,15 +363,23 @@ int main() {
               "io_create.disk: hk_CreateFileW is armed for the disk file's path");
         check(!log_has('W', "I/O ring") && !log_has('W', "did not join") && log_has('I', "on disk"),
               "io_create.disk: no completion-port warning (the ring reads the file itself)");
+        // An earlier successful queue can still read the global map. A second KFC queue
+        // cannot use a different index, even when it successfully opens a new handle.
+        ka::IoCfg replacement{p, 1};
+        check(invoke_live(reinterpret_cast<void*>(1), &replacement) == game.ok_queue &&
+                  game.seen_paths.back().size() == 1 && ka::g_container_index == 0xFFFF &&
+                  !ka::g_disk_open.load() && ka::queue_state == 0,
+              "io_create.disk: a second live queue withdraws the map and receives only its own archives");
         // the game did not open it: said, so a missing open is never a silent success
         g_logs.clear();
         game.seen_paths.clear();
-        // A previous queue's read handle is still open. It cannot qualify the replacement.
+        ka::disk::active().store(&missing);
         game.open_disk = false;
         (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
-        check(log_has('W', "did not open Kiln's content file"), "io_create.disk: a queue that never opened the file is warned");
+        check(log_has('W', "no unbuffered overlapped read handle"), "io_create.disk: a queue that never opened the file is warned");
         check(ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: no map entries without a game read handle");
         game.fail_with_kiln_container = true;
+        ka::disk::active().store(&failed);
         ka::queue_state = -1;
         game.open_disk = true;  // the game can open the file and still fail to make the queue
         ka::IoCfg one{p, 1};
@@ -377,7 +388,8 @@ int main() {
         check(!ka::g_disk_open.load(), "io_create.disk: a failed queue cannot keep its candidate open in status");
         game.open_disk = false;
         game.fail_with_kiln_container = false;
-        // The old queue returns last. Its stale count cannot replace the newer handle's index.
+        ka::disk::active().store(&overlap);
+        // The old queue returns last. No reader can disambiguate the two queues.
         std::latch entered(1), resume(1);
         game.entered = &entered;
         game.resume = &resume;
@@ -387,13 +399,14 @@ int main() {
         (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
         resume.count_down();
         first.join();
-        check(ka::queue_state == 1 && ka::g_container_index == 2,
-              "io_create.disk: a late queue cannot borrow a replacement handle and publish the wrong index");
+        check(ka::queue_state == 0 && ka::g_container_index == 0xFFFF && !ka::g_disk_open.load(),
+              "io_create.disk: overlapping queues cannot share a global index even when the older call finishes last");
         game.open_disk = false;
         // a hidden ring without the disk keeps the legacy container (the existing path, unchanged)
         g_logs.clear();
         game.seen_paths.clear();
         ka::g_container_index = 0xFFFF;
+        ka::disk::active().store(nullptr);
         ka::g_disk_test_path.clear();
         ka::g_disk_on.store(false);
         ka::g_hidden = true;
