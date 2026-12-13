@@ -422,6 +422,7 @@ KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key);
 KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, size_t* out_len);
 KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* len);
 KilnResult op_when_resources_ready(void(KILN_CALL* fn)(void*), void* user);
+KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count);
 KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t* out_count);
 // loaded_prod.cpp: the loaded-resource reads (kiln_assets.h loaded_snapshot, loaded_list) and their capability row.
 KilnResult op_loaded_snapshot(KilnOwner owner, const KilnAssetKey* key, void* bytes, size_t capacity, size_t* required,

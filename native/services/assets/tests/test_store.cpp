@@ -1211,7 +1211,13 @@ int main() {
         n = 99;
         check(op_resource_list(empty_type, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0,
               "list: an unreadable game list is not an empty one");
+        std::string dump = "previous list";
+        check(resource_list_json(list_type, dump, n) == KILN_ERR_UNAVAILABLE && dump == "previous list",
+              "list dump: a failed enumeration does not replace the previous list");
         g_fake_type_list_readable = true;
+        check(resource_list_json(list_type, dump, n) == KILN_OK && n == 2 &&
+                  dump.find(key_str(game_own)) != std::string::npos && dump.find(key_str(added)) != std::string::npos,
+              "list dump: includes both the game and mod GUIDs");
         check(op_resource_list(list_type, listed, 4, &n) == KILN_OK && n == 2, "list: a readable list again");
         check(op_resource_list(list_type, nullptr, 4, &n) == KILN_ERR_INVALID_ARGUMENT,
               "list: a nonempty result needs a destination when the capacity is sufficient");

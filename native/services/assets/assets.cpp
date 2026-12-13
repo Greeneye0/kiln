@@ -623,10 +623,10 @@ KilnResult dump(const std::string& spec, std::string* report) {
     auto write = [&](const std::string& name, const uint8_t* d, size_t n) {
         HANDLE h = CreateFileW(widen(dir + "\\" + name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
         if (h == INVALID_HANDLE_VALUE) return false;
-        DWORD w;
-        WriteFile(h, d, static_cast<DWORD>(n), &w, nullptr);
+        DWORD w = 0;
+        const bool written = WriteFile(h, d, static_cast<DWORD>(n), &w, nullptr) && w == n;
         CloseHandle(h);
-        return true;
+        return written;
     };
     if (spec.rfind("blob:", 0) == 0) {
         HashK hk;
@@ -645,13 +645,17 @@ KilnResult dump(const std::string& spec, std::string* report) {
     if (spec == "list" || spec.rfind("type:", 0) == 0) {
         bool ok;
         uint32_t type = spec == "list" ? KILN_ASSET_TYPE_UI_TEXTURE : type_hash(spec.substr(5), &ok);
-        std::vector<KilnAssetKey> keys(200000);
+        std::string out;
         size_t cnt = 0;
-        op_resource_list(type, keys.data(), keys.size(), &cnt);
-        json arr = json::array();
-        for (size_t i = 0; i < cnt && i < keys.size(); ++i) arr.push_back(key_str({{0}, keys[i].type, keys[i].part}));
-        std::string out = arr.dump(2);
-        write("list-" + type_name(type) + ".json", reinterpret_cast<const uint8_t*>(out.data()), out.size());
+        const auto rc = resource_list_json(type, out, cnt);
+        if (rc != KILN_OK) {
+            *report = "could not list resources of " + type_name(type);
+            return rc;
+        }
+        if (!write("list-" + type_name(type) + ".json", reinterpret_cast<const uint8_t*>(out.data()), out.size())) {
+            *report = "could not write resource list for " + type_name(type);
+            return KILN_ERR_INTERNAL;
+        }
         *report = std::to_string(cnt) + " resource(s) of " + type_name(type);
         return KILN_OK;
     }

@@ -1061,6 +1061,21 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
     return KILN_OK;
 }
 
+// A diagnostic dump must never replace a previous list with a failed or truncated enumeration.
+KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count) {
+    std::vector<KilnAssetKey> keys(200000);
+    const auto rc = op_resource_list(type, keys.data(), keys.size(), &count);
+    if (rc != KILN_OK) return rc;
+    auto array = nlohmann::json::array();
+    for (size_t i = 0; i < count; ++i) {
+        Key key{};
+        std::memcpy(&key, &keys[i], sizeof key);
+        array.push_back(key_str(key));
+    }
+    json = array.dump(2);
+    return KILN_OK;
+}
+
 KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
