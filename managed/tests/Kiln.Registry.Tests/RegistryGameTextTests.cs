@@ -90,6 +90,16 @@ public sealed class RegistryGameTextTests
     }
 
     [Fact]
+    public void DeclaringAnEditDoesNotRequireTheClientsPresentationCapability()
+    {
+        var methods = typeof(RegistryEntryOperations).GetMethods()
+            .Where(m => m.Name == nameof(RegistryEntryOperations.SetTexts) && m.GetParameters()[1].ParameterType == typeof(RegistryId))
+            .ToArray();
+        Assert.Equal(3, methods.Length);
+        Assert.All(methods, method => Assert.False(method.IsDefined(typeof(RequiresCapabilityAttribute), false)));
+    }
+
+    [Fact]
     public void ADefaultIdOrNoTextIsRefusedBeforeAnythingIsRecorded()
     {
         static void Refused<TException>(Action<RegistryStage> edit) where TException : Exception

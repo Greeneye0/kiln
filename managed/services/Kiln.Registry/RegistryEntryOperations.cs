@@ -165,9 +165,10 @@ public static class RegistryEntryOperations
     /// language, English and finally <c>*</c>. If none match, it uses the original translation. For the same
     /// slot and language the later mod wins, and the conflict report names both. Registry additions take a
     /// regular text edit. Later entry points return RestartRequired. Since 0.2.0-dev.33.</summary>
-    /// <remarks>Only Kiln clients display stock edits. Each client needs the declaration and a verified
-    /// mapping for every requested slot. If a slot is refused, the item keeps its original texts. A dedicated
-    /// server compares shared edits at join and leaves the game's records unchanged.</remarks>
+    /// <remarks>Declare shared edits on both peers. The client reports presentation support through
+    /// <c>registry.items.game_texts</c> and needs a verified mapping for every requested slot. If a slot
+    /// is refused, the item keeps its original texts. A dedicated server compares shared edits at join
+    /// and leaves the game's records unchanged.</remarks>
     /// <example><code>stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" });</code></example>
     /// <param name="entries">The item entries in this Alter or Final pass.</param>
     /// <param name="id">One exact game or registry-added item ID.</param>
@@ -175,7 +176,6 @@ public static class RegistryEntryOperations
     /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
     /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
     /// name nor a description.</exception>
-    [RequiresCapability("registry.items.game_texts")]
     public static void SetTexts(this RegistryEntries<ItemEntry> entries, RegistryId id, RegistryTexts texts)
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
@@ -189,7 +189,6 @@ public static class RegistryEntryOperations
     /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
     /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
     /// name nor a description.</exception>
-    [RequiresCapability("registry.perks.game_texts")]
     public static void SetTexts(this RegistryEntries<PerkEntry> entries, RegistryId id, RegistryTexts texts)
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
@@ -203,7 +202,6 @@ public static class RegistryEntryOperations
     /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
     /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
     /// name nor a description.</exception>
-    [RequiresCapability("registry.buffs.game_texts")]
     public static void SetTexts(this RegistryEntries<BuffEntry> entries, RegistryId id, RegistryTexts texts)
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
