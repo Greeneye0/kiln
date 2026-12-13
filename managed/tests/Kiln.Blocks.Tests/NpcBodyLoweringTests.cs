@@ -328,6 +328,30 @@ public sealed class NpcBodyLoweringTests : IDisposable
     }
 
     [Theory]
+    [InlineData("duration")]
+    [InlineData("overflow")]
+    [InlineData("malformed")]
+    public void Attack_duration_must_be_usable_in_the_sequence(string fault)
+    {
+        using var fixture = new CookedBody();
+        var clip = fixture.Vector["clips"]!["clips"]!["rig.Pose.once"]!;
+        if (fault == "duration") clip["duration"] = double.MaxValue;
+        if (fault == "overflow")
+        {
+            clip["duration"] = 1e20;
+            fixture.Vector["animation"]!["states"]!["motion-jump-0"]!["speed"] = 1e-20;
+        }
+        if (fault == "malformed") clip["duration"] = "bad";
+        fixture.Write();
+        var attack = new AttackBlock { Plays = "motion-jump-0", OnHit = [new EffectBlock { Heal = 1 }] };
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var ai = AIs.Vukah with { Moves = false };
+        Assert.Equal("behaviour.attacks[0].length",
+            Assert.Throws<BlockError>(() => fixture.LowerCreature(body, ai, out _, attack)).Field);
+        fixture.LowerCreature(body, ai, out _, attack with { Length = 1 });
+    }
+
+    [Theory]
     [InlineData("graph", "guid", "animation")]
     [InlineData("graph", "skeleton", "animation")]
     [InlineData("model", "guid", "body.model")]
@@ -535,13 +559,14 @@ public sealed class NpcBodyLoweringTests : IDisposable
         }
 
         internal Lowered LowerCreature(BodyBlock body, AIBlock ai) => LowerCreature(body, ai, out _);
-        internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature)
+        internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature, AttackBlock? attack = null)
         {
             var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
             var (handle, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
             {
                 Name = "Tobin Steed",
                 Body = body,
+                Behaviour = attack == null ? null : new BehaviourBlock { Attacks = [attack] },
                 Animation = BlockJson.Parse<AnimationBlock>(Vector["animation"]!.ToJsonString()),
                 AI = ai,
             });

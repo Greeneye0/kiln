@@ -985,8 +985,15 @@ internal static class NpcCompiler
         var state = a.Plays!.Guid(stateMod)!.Value;
         var length = a.Length;
         if (length == null && own && anim.Block.States.TryGetValue(a.Plays!, out var clip))
+        {
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
+            // Preserve the fallback for older packs without a clip sidecar and for blends.
+            if (length == null && clip.Name != null && File.Exists(Path.Combine(Cooked(ctx, anim.Mod), "clips.json")))
+                throw new BlockError(ctx.Block, $"{path}.length", $"missing or invalid duration for {clip.Name} in clips.json");
+        }
         length ??= Math.Max(a.HitAt + 0.5, 1.2);
+        if (!float.IsFinite((float)length.Value) || (float)length.Value <= 0)
+            throw new BlockError(ctx.Block, $"{path}.length", "the effective sequence duration must be positive and finite at game precision");
         if (a.HitAt >= length) throw new BlockError(ctx.Block, $"{path}.hitAt", $"{a.HitAt} is not inside the attack's {length:0.###} seconds (its clip's length)");
         var delivery = a.Delivery ?? new ConeBlock { Range = (float)a.Range, Angle = (float)a.Angle, Effects = a.OnHit! };
         var lowered = Compiler.LowerDelivery(ctx, low, akey, $"{name}.{aname}", delivery, a.Delivery != null ? $"{path}.delivery" : $"{path}.onHit", primary: false);
