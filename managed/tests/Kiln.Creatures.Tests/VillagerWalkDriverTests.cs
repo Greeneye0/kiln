@@ -105,4 +105,81 @@ public sealed unsafe class VillagerWalkDriverTests
         }
         finally { field.SetValue(null, original); }
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Enqueue(ulong owner, uint entity, CreaturesNative.Vec3 point)
+    {
+        Calls.Add((owner, $"queue {entity} {point.X}"));
+        return CreaturesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Drop(ulong owner, uint entity)
+    {
+        Calls.Add((owner, $"drop {entity}"));
+        return CreaturesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Legacy(CreaturesNative.NpcCommand* command)
+    {
+        Calls.Add((0, $"legacy {command->NpcId} {command->X}"));
+        return CreaturesNative.Ok;
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("command")]
+    [InlineData("task")]
+    [InlineData("retire")]
+    public void An_unemitted_worker_move_is_withdrawn_by_its_owner(string transition)
+    {
+        var field = typeof(CreaturesNative).GetField("_t", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var original = field.GetValue(null);
+        var table = new VillagerAnimStateNative.Table();
+        var t = (CreaturesNative.Table*)&table;
+        t->SendNpcCommand = &Legacy;
+        t->ReleaseOwner = &Release;
+        *(nint*)&t->AiSet = *(nint*)&t->AiGet = 1; // presence checks only
+        *(nint*)&table.NpcGoTo = (nint)(delegate* unmanaged[Cdecl]<ulong, uint, CreaturesNative.Vec3, int>)&Enqueue;
+        *(nint*)&table.NpcGoToDrop = (nint)(delegate* unmanaged[Cdecl]<ulong, uint, int>)&Drop;
+        *(uint*)t = (uint)sizeof(VillagerAnimStateNative.Table);
+        var mod = new ModContext(new ModInfo("a", "a", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 73 };
+        Action? retire = null;
+        var state = VillagerState.Idle;
+        long now = 0;
+        var walks = new VillagerWalks
+        {
+            Clock = () => now, Session = () => 1, OnTickThread = () => true, ServerThread = () => true,
+            ServerLive = () => true, Can = _ => true, CurrentMod = () => mod, WhenRetired = (_, a) => retire = a,
+            PositionOf = _ => new WorldPosition(0, 0, 0), IncarnationOf = _ => 1, NpcOf = _ => 42,
+            StateOf = _ => state, TeleportsOf = _ => 0, FightOf = _ => null,
+            Hold = _ => { }, Unhold = _ => { }, HeldForWalk = _ => true, CanPause = (_, _) => true,
+            HomeOf = _ => new WorldPosition(0, 0, 0), LeashOf = _ => 100, CivilianResume = _ => { },
+            RequestPath = (_, _, _) => null,
+        };
+        Calls.Clear();
+        try
+        {
+            field.SetValue(null, Pointer.Box(t, typeof(CreaturesNative.Table*)));
+            var v = new Villager(new EntityId(41), 42);
+            var walk = walks.Start(v, new WorldPosition(10, 0, 0), 1);
+            walks.Pump();
+            switch (transition)
+            {
+                case "cancel": walk.Cancel(); break;
+                case "command": walks.ChangeOrder(v.Entity, "GoTo", stop: false)?.Dispose(); break;
+                case "task": state = VillagerState.Sleep; now += VillagerWalks.PumpMs; walks.Pump(); break;
+                case "retire": retire!(); break;
+            }
+            Assert.True(walk.Completion.IsCompleted);
+            Assert.Equal([(73UL, "queue 41 10"), (73UL, "drop 41")], Calls);
+            Assert.True(VillagerWalkDriver.WorkerHere);
+            table.NpcGoToDrop = null;
+            Assert.False(VillagerWalkDriver.WorkerHere);
+            *(uint*)t = (uint)sizeof(CreaturesNative.Table);
+            Assert.False(VillagerWalkDriver.WorkerHere);
+        }
+        finally { field.SetValue(null, original); }
+    }
 }

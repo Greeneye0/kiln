@@ -1,18 +1,53 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>The enemy brain's temporary walk. ReleaseOwner removes this request even while the brain is waiting
-/// to start. The hold's own home layer is underneath ours and becomes effective again on release.</summary>
+/// <summary>Withdrawable worker and fighter movement. Workers use a registered owner. Fighter layers and
+/// returns use a unique key so releasing one walk can never remove the underlying order.</summary>
 internal static unsafe class VillagerWalkDriver
 {
+    private static ulong _serviceOwner;
+
+    private static VillagerAnimStateNative.Table* Worker
+    {
+        get
+        {
+            var t = (VillagerAnimStateNative.Table*)CreaturesNative.T;
+            return t != null && t->Base.Header.Size >= (uint)(sizeof(CreaturesNative.Table) + 7 * sizeof(nint)) &&
+                t->NpcGoTo != null && t->NpcGoToDrop != null ? t : null;
+        }
+    }
+
     internal static bool WorkerHere
     {
         get
         {
             var t = CreaturesNative.T;
-            return t != null && t->Header.Size >= (uint)sizeof(CreaturesNative.Table) &&
+            return Worker != null &&
                 t->SendNpcCommand != null && t->AiGet != null && t->AiSet != null && t->ReleaseOwner != null;
         }
+    }
+
+    internal static void QueueWorker(VillagerWalk walk, WorldPosition to)
+    {
+        var t = Worker;
+        if (t == null) throw new NotSupportedException("the worker movement queue is unavailable");
+        // motion.cpp validates a real registry owner and the live entity at emission. AI layer
+        // names are not registered owners. The service needs at most one owner for its own walks.
+        var owner = walk.Mod?.Owner ?? (_serviceOwner != 0 ? _serviceOwner : _serviceOwner = Backend.Current.OwnerCreate("kiln.creatures.walk"));
+        var point = new CreaturesNative.Vec3 { X = to.X, Y = to.Y, Z = to.Z };
+        Creatures.Check(t->NpcGoTo(owner, walk.Villager.Entity.Value, point), "WalkTo worker queue");
+        walk.WorkerOwner = owner;
+    }
+
+    internal static bool WithdrawWorker(VillagerWalk walk)
+    {
+        if (walk.WorkerOwner == 0) return false;
+        var t = Worker;
+        if (t == null) throw new NotSupportedException("the worker movement queue is unavailable");
+        int rc = t->NpcGoToDrop(walk.WorkerOwner, walk.Villager.Entity.Value);
+        if (rc == CreaturesNative.NotFound) return false; // already emitted or retired
+        Creatures.Check(rc, "WalkTo worker withdrawal");
+        return true;
     }
 
     internal static bool FighterHere

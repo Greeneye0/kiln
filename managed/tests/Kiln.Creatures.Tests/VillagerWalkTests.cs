@@ -56,6 +56,7 @@ public sealed class VillagerWalkTests
                 TeleportsOf = _ => Teleports,
                 FightOf = _ => Fight,
                 SendGoTo = (_, p) => GoTos.Add(p),
+                StopWorker = (_, p) => GoTos.Add(p),
                 CanSteer = _ => true,
                 FighterWalk = w => { FighterWalks.Add(w.Target); return true; },
                 FighterRelease = (_, _) => { },
@@ -498,6 +499,7 @@ public sealed class VillagerWalkTests
     public void The_capability_says_what_is_missing()
     {
         Assert.Null(VillagerWalks.WalkOff(_ => true, n => n));
+        Assert.Equal("needs creatures.commands: off", VillagerWalks.WalkOff(n => n != "creatures.commands", _ => "off"));
         Assert.Equal("needs queries.path: off", VillagerWalks.WalkOff(n => n != "queries.path", _ => "off"));
         Assert.Equal("needs villagers.hold: off", VillagerWalks.WalkOff(n => n != Villagers.HoldCapability, _ => "off"));
         Assert.Equal("needs world.entity_incarnation: off", VillagerWalks.WalkOff(n => n != "world.entity_incarnation", _ => "off"));
@@ -825,7 +827,7 @@ public sealed class VillagerWalkTests
         s.PathRefused = true;
         var w = s.W.Start(Ann, Far, 1);
         s.Step();
-        s.W.SendGoTo = (_, _) => throw new InvalidOperationException("no NPC commands");
+        s.W.StopWorker = (_, _) => throw new InvalidOperationException("no NPC commands");
         w.Cancel();
         Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
         Assert.Contains("Stop refused", Result(w).Reason);

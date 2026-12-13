@@ -9,8 +9,7 @@
 // downing and timed expiry keep running.
 //
 // Drivers (one per walk, never both):
-//   civilian (no fight order, or a calm Watch): the private GoTo dispatch HoldAt uses (Villagers.Send, not the public
-//     GoTo, which would end his Follow or HoldAt), resent while he is not walking, under kiln.routines' hold with the
+//   civilian (no fight order, or a calm Watch): the owner-scoped npc_go_to queue, resent while he is not walking, under kiln.routines' hold with the
 //     walk's own reason (KeepHome, NoRoam) and, for a point beyond his leash, the walk's own leash layer on his private
 //     copy ("kiln.villagers:walk"), never a mod's bed or work range layers. A villager in a task of his own (asleep,
 //     seated, eating, talking, on his way to work) is Busy: suspending and resuming those is not proven.
@@ -142,7 +141,7 @@ public sealed class VillagerWalk : IDisposable
     internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
     internal VillagerFightOrder? Order;           // the live fight order object at the start (reference identity)
     internal object? OrderGeneration;
-    internal ulong PathRequest;
+    internal ulong PathRequest, WorkerOwner;
     internal Task<QueryPathResult>? Path;
     internal long PathSinceMs, NextMs, ResendAtMs, TryMs, NextReturnMs;
     internal WorldPosition? TryFrom, LastAt;
@@ -258,7 +257,8 @@ internal sealed class VillagerWalks
     internal Func<EntityId, VillagerState> StateOf = static e => World.TryRead<byte>(e, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     internal Func<EntityId, int?> TeleportsOf = static e => World.TryRead<byte>(e, "TeleportCount", out var c) ? c : null;
     internal Func<EntityId, Fight?> FightOf = static e => VillagerCombat.Fights.WalkView(e);
-    internal Action<uint, WorldPosition> SendGoTo = static (npc, at) => Villagers.Send(1, npc, at, 0);
+    internal Action<VillagerWalk, WorldPosition> SendGoTo = VillagerWalkDriver.QueueWorker;
+    internal Action<uint, WorldPosition> StopWorker = static (npc, at) => Villagers.Send(1, npc, at, 0);
     internal Func<VillagerWalk, bool> CanSteer = VillagerWalkDriver.CanSteer;
     internal Func<VillagerWalk, bool> FighterWalk = VillagerWalkDriver.Queue;
     internal Action<VillagerWalk, bool> FighterRelease = VillagerWalkDriver.Release;
@@ -659,7 +659,7 @@ internal sealed class VillagerWalks
         if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({at.DistanceTo(w.Target):F1} m away)";
         // the first GoTo goes at once (a roam of his own is not the walk); later ones while he is not walking any more
         if (w.Sent && (now < w.ResendAtMs || state == VillagerState.Roam)) return null;
-        SendGoTo(w.NpcId, w.Target);
+        SendGoTo(w, w.Target);
         w.Sent = true;
         w.TryFrom = at;
         w.TryMs = now;
@@ -770,6 +770,10 @@ internal sealed class VillagerWalks
             sameOrder = w.Fighter && at != null &&
                 FightOf(e) is { Mode: VillagerCombatMode.Fighting } live && SameOrder(w, live);
         });
+        // The worker queue holds at most one pending move per (owner, entity). Withdraw it
+        // even for task takeover or a manual command that needs no stop. Never touch another world.
+        if (w.WorkerOwner != 0 && w.Session == Session() && ServerThread())
+            Attempt(() => { if (VillagerWalkDriver.WithdrawWorker(w)) stop = false; });
         if (w.Widened) Attempt(() => ReleaseLeash(w));
         if (w.Held) Attempt(() => Unhold(e));
         if (w.Fighter)
@@ -784,7 +788,7 @@ internal sealed class VillagerWalks
             if (stop && w.Sent) Attempt(() =>
             {
                 if (BusyWith(StateOf(e)) != null || FightOf(e) is { Mode: VillagerCombatMode.Fighting or VillagerCombatMode.Downed }) return;
-                try { SendGoTo(w.NpcId, here); }
+                try { StopWorker(w.NpcId, here); }
                 catch (Exception ex) when (VillagerFights.Refusal(ex)) { why = $"{why}. Stop refused: {ex.Message}"; }
             });
         }
@@ -910,7 +914,7 @@ internal sealed class VillagerWalks
     /// <summary>Why villagers.walk is off; null when on. Pure.</summary>
     internal static string? WalkOff(Func<string, bool> on, Func<string, string> why)
     {
-        foreach (var need in (string[])["kiln.creatures", Villagers.HoldCapability, "queries.path", WorldConcurrent.Capability, "world.entity_incarnation"])
+        foreach (var need in (string[])["kiln.creatures", "creatures.commands", Villagers.HoldCapability, "queries.path", WorldConcurrent.Capability, "world.entity_incarnation"])
             if (!on(need)) return $"needs {need}: {why(need)}";
         return null;
     }

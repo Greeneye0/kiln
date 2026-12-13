@@ -446,6 +446,7 @@
       "inputs": {
         "capabilities": [
           "kiln.creatures",
+          "creatures.commands",
           "villagers.hold",
           "queries.path",
           "world.ecs_read",
