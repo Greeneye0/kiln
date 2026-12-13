@@ -5,8 +5,11 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-public sealed class NpcBodyLoweringTests
+public sealed class NpcBodyLoweringTests : IDisposable
 {
+    private readonly NpcFixtureScope _npc = new();
+    public void Dispose() => _npc.Dispose();
+
     private static JsonNode Vector() => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "npc-motion-vector.json")))!;
 
     [Fact]

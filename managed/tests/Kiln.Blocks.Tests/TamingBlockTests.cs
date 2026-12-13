@@ -10,7 +10,7 @@ namespace Kiln.BlockTests;
 
 public sealed class TamingBlockTests : IDisposable
 {
-    private static readonly (Func<bool> Tick, Func<bool> Client, Func<bool> Running) Real = (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning);
+    private readonly NpcFixtureScope _npc = new(pets: true);
     private readonly Func<string, (ItemId Id, bool Gear)?> _find = PetCompiler.FindItem;
     private readonly Action<TamingDefinition, string> _register = TamingCompiler.Register;
     private readonly Func<bool> _readable = TamingCompiler.ItemsReadable;
@@ -33,7 +33,7 @@ public sealed class TamingBlockTests : IDisposable
 
     public void Dispose()
     {
-        (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning) = Real;
+        _npc.Dispose();
         PetCompiler.FindItem = _find;
         TamingCompiler.Register = _register;
         TamingCompiler.ItemsReadable = _readable;

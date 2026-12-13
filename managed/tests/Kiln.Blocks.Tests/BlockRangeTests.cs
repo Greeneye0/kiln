@@ -8,8 +8,11 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-public sealed class BlockRangeTests
+public sealed class BlockRangeTests : IDisposable
 {
+    private readonly NpcFixtureScope _npc = new();
+    public void Dispose() => _npc.Dispose();
+
     private static string Repo([CallerFilePath] string self = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "../../.."));
     private static readonly JsonObject Schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Repo(), "schema/kiln-blocks.schema.json")))!.AsObject();
     private static readonly JsonArray Cases = JsonNode.Parse(File.ReadAllText(Path.Combine(Repo(), "schema/fixtures/block-ranges.json")))!.AsArray();
