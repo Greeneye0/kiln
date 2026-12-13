@@ -14,10 +14,15 @@
 #include "game_functions/content.g.h"
 #include "game_functions/spawn.g.h"
 #include "game_functions/world.g.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include "internal.h"
+#include "prop_bounds.h"
+#include "prop_bounds_core.h"
 #include "prop_scale.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_items.h"
+#include "services/kiln_model_ref.h"
+#include "services/kiln_queries.h"
 
 namespace kb {
 namespace {
@@ -145,6 +150,7 @@ void props_resolve() {
 
 // The kiln.caps row build.prop_scale: on_ready, then every Pre until decided (cheap once decided).
 void props_scale_caps() {
+    props_geometry_caps();  // 33.x: the prop extent rows, decided on their own
     if (g_scale_row == ScaleRow::Decided) return;
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
@@ -376,6 +382,394 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
     }
     if (count) *count = hits;
     return out && hits > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+// ---- prop extents (33.x, api-geometry; kiln_build.h "Prop extents", prop_bounds_core.h) --------------------------------
+// One walk over the loaded entities of the server world (kiln.spawn find, anywhere) per call: each entity's parent and
+// template (entity_info), its pose (kiln.world transform: CurrentTransform in metres, the world frame for parts too),
+// its Hide.isHidden (kiln.types) and its template's model box (kiln.internal.model_ref, a TEMPLATE reference: the
+// template's ModelResource.model and the resident cooked keen::RenderModel.boundingBox). Never prefiltered by origin.
+namespace {
+
+constexpr uint32_t kMaxDepth = 32;           // parent-chain hops followed before giving up (KILN_BUILD_GEO_REASON_PARTS)
+constexpr double kNeighbourMetres = 256.0;   // one scene cell around the box must be resident for a complete answer
+constexpr double kGridWidth = 10240.0, kGridHeight = 2560.0;  // the overworld's streaming grid (40 x 256 m; queries)
+
+struct HideView {
+    bool ok = false;
+    uint32_t hash = 0;
+    uint64_t off = 0;
+};
+HideView g_hide;
+std::mutex g_geo_mu;  // g_hide and the caps state (the members run on the tick thread; caps from Pre)
+
+enum class GeoRow { Unreported, Pending, Decided };
+GeoRow g_geo_row = GeoRow::Unreported;
+
+bool hide_view() {
+    if (g_hide.ok) return true;
+    const KilnTypesApi* t = kiln::game_enum::types(g_api);
+    uint64_t off = 0;
+    uint32_t sz = 0;
+    if (!t || !kiln::game_enum::field(t, "keen::ecs::Hide", "isHidden", &off, &sz) || sz < 1) return false;
+    g_hide = {true, ecs_hash("Hide"), off};
+    return true;
+}
+
+kpb::Hidden hidden_of(KilnEntity e) {
+    if (!hide_view()) return kpb::Hidden::Unknown;
+    uint32_t csz = 0;
+    const void* c = g_world ? g_world->component(e, g_hide.hash, &csz) : nullptr;
+    if (!c) return kpb::Hidden::No;  // no Hide component: the game's hide flag cannot hide it
+    uint8_t v = 0;
+    if (g_hide.off >= csz || !seh_copy(&v, static_cast<const uint8_t*>(c) + g_hide.off, 1)) return kpb::Hidden::Unknown;
+    return v ? kpb::Hidden::Yes : kpb::Hidden::No;
+}
+
+const KilnModelRefApi* model_ref_api() {
+    const auto* m = static_cast<const KilnModelRefApi*>(g_api->service(kstr(KILN_MODEL_REF_SERVICE), KILN_MODEL_REF_VERSION));
+    return m && m->header.size >= sizeof(KilnModelRefApi) && m->resolve ? m : nullptr;
+}
+
+const KilnWorldLifetimeInternalApi* lifetime_api() {
+    const auto* l = static_cast<const KilnWorldLifetimeInternalApi*>(
+        g_api->service(kstr(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION));
+    return l && l->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
+                   l->header.size >= sizeof(KilnWorldLifetimeInternalApi) && l->current
+               ? l
+               : nullptr;
+}
+
+uint32_t geo_reason(uint32_t model_reason) {
+    switch (model_reason) {
+    case KILN_MODEL_REASON_NO_MODEL_DATA: return KILN_BUILD_GEO_REASON_NO_MODEL_DATA;
+    case KILN_MODEL_REASON_LAYOUT: return KILN_BUILD_GEO_REASON_LAYOUT;
+    case KILN_MODEL_REASON_MODEL_MISSING:
+    case KILN_MODEL_REASON_NOT_FOUND: return KILN_BUILD_GEO_REASON_MODEL_MISSING;
+    default: return KILN_BUILD_GEO_REASON_NOT_READY;
+    }
+}
+
+// One loaded entity, as read once per call.
+struct Row {
+    KilnEntitySnapshot snap{};
+    bool listed = false;
+};
+
+struct Scan {
+    std::unordered_map<KilnEntity, Row> rows;
+    std::unordered_map<KilnEntity, std::vector<KilnEntity>> children;
+    std::vector<KilnEntity> order;  // ascending id
+};
+
+KilnResult scan_loaded(Scan* out) {
+    std::vector<KilnEntity> ids(8192);
+    size_t n = 0;
+    const KilnVec3 zero{0, 0, 0};
+    KilnResult rc = g_spawn->find(nullptr, KilnStr{"", 0}, zero, 0, ids.data(), ids.size(), &n);
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL || (rc == KILN_OK && n > ids.size())) {
+        ids.resize(n);
+        rc = g_spawn->find(nullptr, KilnStr{"", 0}, zero, 0, ids.data(), ids.size(), &n);
+    }
+    if (rc != KILN_OK) return rc;
+    ids.resize(std::min(n, ids.size()));
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    out->rows.reserve(ids.size());
+    for (KilnEntity e : ids) {
+        Row r{};
+        r.snap.size = sizeof r.snap;
+        if (g_spawn->entity_info(e, &r.snap) != KILN_OK) continue;  // gone since the list: not loaded now
+        r.listed = true;
+        out->rows.emplace(e, r);
+        out->order.push_back(e);
+        if (r.snap.parent) out->children[r.snap.parent].push_back(e);
+    }
+    for (auto& [parent, kids] : out->children) std::sort(kids.begin(), kids.end());
+    return KILN_OK;
+}
+
+// The entity and its loaded descendants (breadth first). False when a chain is deeper than kMaxDepth or loops.
+bool parts_of(const Scan& scan, KilnEntity root, std::vector<KilnEntity>* out) {
+    out->clear();
+    out->push_back(root);
+    std::vector<std::pair<KilnEntity, uint32_t>> queue{{root, 0}};
+    std::unordered_map<KilnEntity, bool> seen{{root, true}};
+    for (size_t i = 0; i < queue.size(); ++i) {
+        const auto [e, depth] = queue[i];
+        const auto it = scan.children.find(e);
+        if (it == scan.children.end()) continue;
+        if (depth + 1 > kMaxDepth) return false;
+        for (KilnEntity c : it->second) {
+            if (!seen.emplace(c, true).second) return false;  // a loop
+            out->push_back(c);
+            queue.push_back({c, depth + 1});
+        }
+    }
+    return true;
+}
+
+void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::Part* part) {
+    if (!snap.has_template) {
+        part->model = kpb::PartModel::None;  // no template: no ModelResource route (helpers, markers)
+        return;
+    }
+    if (!mr) {
+        part->model = kpb::PartModel::Unknown;
+        part->model_reason = KILN_BUILD_GEO_REASON_RESOLVER;
+        return;
+    }
+    KilnModelRef ref{};
+    ref.size = sizeof ref;
+    ref.kind = KILN_MODEL_REF_TEMPLATE;
+    std::memcpy(ref.template_guid, snap.template_guid.b, 16);
+    KilnModelDescriptor d{};
+    d.size = sizeof d;
+    const KilnResult rc = mr->resolve(&ref, &d);
+    if (rc != KILN_OK) {
+        part->model = kpb::PartModel::Unknown;
+        part->model_reason = rc == KILN_ERR_NOT_FOUND ? KILN_BUILD_GEO_REASON_MODEL_MISSING : KILN_BUILD_GEO_REASON_NOT_READY;
+        return;
+    }
+    if (d.flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE)) {
+        part->model = kpb::PartModel::None;
+        return;
+    }
+    if (!(d.flags & KILN_MODEL_HAS_BOUNDS)) {
+        part->model = kpb::PartModel::Unknown;
+        part->model_reason = geo_reason(d.reason);
+        return;
+    }
+    part->model = kpb::PartModel::Bounds;
+    std::memcpy(part->lmin, d.local_min, sizeof part->lmin);
+    std::memcpy(part->lmax, d.local_max, sizeof part->lmax);
+    part->geometry_known = (d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY)) != 0;
+    part->geometry = (d.flags & KILN_MODEL_HAS_GEOMETRY) != 0;
+}
+
+kpb::Part read_part(const KilnModelRefApi* mr, KilnEntity e, const Row& row) {
+    kpb::Part p{};
+    part_model(mr, row.snap, &p);
+    KilnTransform t{};
+    if (g_world && g_world->transform(e, &t) == KILN_OK) {
+        p.placed = true;
+        p.pose.pos[0] = t.position.x, p.pose.pos[1] = t.position.y, p.pose.pos[2] = t.position.z;
+        std::memcpy(p.pose.rot, t.rotation, sizeof p.pose.rot);
+        std::memcpy(p.pose.scale, t.scale, sizeof p.pose.scale);
+    }
+    if (p.model == kpb::PartModel::Bounds) p.hidden = hidden_of(e);
+    return p;
+}
+
+uint32_t core_reason(uint32_t r) {
+    if (r == kpb::kReasonUnplaced) return KILN_BUILD_GEO_REASON_UNPLACED;
+    if (r == kpb::kReasonBadBox) return KILN_BUILD_GEO_REASON_BAD_POSE;
+    return r ? r : KILN_BUILD_GEO_REASON_NOT_READY;
+}
+
+// Measures one prop (root and its loaded parts) into out (out->prop already filled). Returns the model extent.
+kpb::Extent measure_into(const Scan& scan, const KilnModelRefApi* mr, KilnEntity root, KilnBuildPropGeometry* out) {
+    std::vector<KilnEntity> ids;
+    const bool whole = parts_of(scan, root, &ids);
+    std::vector<kpb::Part> parts;
+    parts.reserve(ids.size());
+    for (KilnEntity e : ids) {
+        const auto it = scan.rows.find(e);
+        if (it != scan.rows.end()) parts.push_back(read_part(mr, e, it->second));
+    }
+    kpb::Geometry g = kpb::measure(parts.data(), parts.size());
+    if (!whole) g.model = kpb::Extent{false, false, {}, KILN_BUILD_GEO_REASON_PARTS};
+    out->parts = g.parts;
+    if (g.model.known) {
+        if (g.model.any) {
+            out->flags |= KILN_BUILD_GEO_MODEL;
+            for (int a = 0; a < 3; ++a) out->model_min[a] = g.model.box.min[a], out->model_max[a] = g.model.box.max[a];
+        } else {
+            out->flags |= KILN_BUILD_GEO_MODEL_NONE;
+        }
+    } else {
+        out->model_reason = whole ? core_reason(g.model.reason) : KILN_BUILD_GEO_REASON_PARTS;
+    }
+    if (g.visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (g.visible.visible ? KILN_BUILD_GEO_VISIBLE : 0u);
+    // No build has a qualified reading of the parts' physics shapes (docs/re/collider-registration.md): unknown.
+    out->collider_reason = KILN_BUILD_GEO_REASON_UNQUALIFIED;
+    if (const auto* l = lifetime_api()) {
+        uint32_t inc = 0;
+        if (l->current(root, &inc) == KILN_OK) out->incarnation = inc;
+    }
+    return g.model;
+}
+
+bool candidate_kind(const KilnBuildPropInfo& info, uint32_t filter) {
+    if (info.kind == KILN_TEMPLATE_CREATURE || info.kind == KILN_TEMPLATE_NPC) return false;
+    if (!(filter & KILN_BUILD_PROPS_ALL) && info.kind == KILN_TEMPLATE_PICKUP) return false;
+    if ((filter & KILN_BUILD_PROPS_PLACED) && !(info.flags & KILN_BUILD_PROP_PLACED)) return false;
+    if ((filter & KILN_BUILD_PROPS_SAVED) && !(info.flags & KILN_BUILD_PROP_SAVED)) return false;
+    return true;
+}
+
+void geometry_init(KilnBuildPropGeometry* out, KilnEntity e) {
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    out->prop.size = sizeof out->prop;
+    out->prop.entity = e;
+}
+
+// kiln.queries coverage of the box widened by one scene cell around it (clamped to the grid). 0 = resident; else a
+// KILN_BUILD_OVERLAP_* bit.
+uint32_t coverage_of(const KilnVec3& lo, const KilnVec3& hi) {
+    const auto* q = static_cast<const KilnQueriesApi*>(g_api->service(kstr(KILN_QUERIES_SERVICE), KILN_QUERIES_VERSION));
+    if (!q || q->header.size < offsetof(KilnQueriesApi, coverage) + sizeof q->coverage || !q->coverage)
+        return KILN_BUILD_OVERLAP_UNPROVED;
+    if (hi.x < 0 || hi.z < 0 || lo.x >= kGridWidth || lo.z >= kGridWidth) return KILN_BUILD_OVERLAP_UNPROVED;
+    auto clamp = [](double v, double limit) { return std::min(std::max(v, 0.0), std::nextafter(limit, 0.0)); };
+    const KilnVec3 a{clamp(lo.x - kNeighbourMetres, kGridWidth), clamp(lo.y, kGridHeight), clamp(lo.z - kNeighbourMetres, kGridWidth)};
+    const KilnVec3 b{clamp(hi.x + kNeighbourMetres, kGridWidth), clamp(hi.y, kGridHeight), clamp(hi.z + kNeighbourMetres, kGridWidth)};
+    KilnQueryCoverage c{};
+    c.size = sizeof c;
+    if (q->coverage(0, &a, &b, &c) != KILN_OK) return KILN_BUILD_OVERLAP_UNPROVED;
+    if (c.resident) return 0;
+    const std::string_view why = sv(c.reason);
+    return why == "NotResident" ? KILN_BUILD_OVERLAP_UNLOADED : KILN_BUILD_OVERLAP_UNPROVED;
+}
+
+}  // namespace
+
+KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
+    if (!out || out->size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;
+    geometry_init(out, e);
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_spawn || !g_world || !F.props || !server_world()) return KILN_ERR_UNAVAILABLE;
+    if (e >= 1 && e <= 1023) return KILN_ERR_INVALID_ARGUMENT;  // players
+    if (!fill_info(e, &out->prop)) return KILN_ERR_NOT_FOUND;
+    out->prop.size = sizeof out->prop;
+    if (out->prop.kind == KILN_TEMPLATE_CREATURE || out->prop.kind == KILN_TEMPLATE_NPC) return KILN_ERR_INVALID_ARGUMENT;
+    Scan scan;
+    if (const KilnResult rc = scan_loaded(&scan); rc != KILN_OK) return rc;
+    if (!scan.rows.count(e)) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(g_geo_mu);
+    measure_into(scan, model_ref_api(), e, out);
+    return KILN_OK;
+}
+
+KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t capacity,
+                             KilnBuildOverlapResult* result) {
+    if (!q || !result || q->size < sizeof *q || result->size < sizeof *result || q->reserved ||
+        q->extent < KILN_BUILD_EXTENT_MODEL || q->extent > KILN_BUILD_EXTENT_EITHER || (capacity && !out))
+        return KILN_ERR_INVALID_ARGUMENT;
+    for (size_t i = 0; i < capacity; ++i)
+        if (out[i].size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;
+    const double qmin[3] = {q->min.x, q->min.y, q->min.z}, qmax[3] = {q->max.x, q->max.y, q->max.z};
+    if (!kpb::valid_query(qmin, qmax)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t rsize = result->size;
+    std::memset(result, 0, sizeof *result);
+    result->size = rsize;
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_spawn || !g_world || !F.props || !server_world()) return KILN_ERR_UNAVAILABLE;
+    Scan scan;
+    if (const KilnResult rc = scan_loaded(&scan); rc != KILN_OK) return rc;
+    std::lock_guard lock(g_geo_mu);
+    const KilnModelRefApi* mr = model_ref_api();
+    uint32_t incomplete = coverage_of(q->min, q->max);
+    kpb::Seen seen;
+    uint32_t hits = 0;
+    for (KilnEntity e : scan.order) {
+        if (e >= 1 && e <= 1023) continue;
+        const Row& row = scan.rows.at(e);
+        // a candidate is a top-level entity, or one whose parent is not loaded here (it is measured on its own)
+        if (row.snap.parent && scan.rows.count(row.snap.parent)) continue;
+        KilnBuildPropGeometry g{};
+        g.size = sizeof g;
+        geometry_init(&g, e);
+        if (!fill_info(e, &g.prop)) continue;
+        g.prop.size = sizeof g.prop;
+        if (!candidate_kind(g.prop, q->filter)) continue;
+        ++result->scanned;
+        const kpb::Extent model = measure_into(scan, mr, e, &g);
+        if (!seen.insert(e, g.incarnation)) continue;
+        const kpb::Extent collider{};  // unknown: no qualified collider reading (KILN_BUILD_GEO_REASON_UNQUALIFIED)
+        const kpb::Decision d = kpb::decide(q->extent, model, collider, qmin, qmax);
+        if (d.undecided) {
+            ++result->undecided;
+            if ((q->extent & KILN_BUILD_EXTENT_MODEL) && !model.known) incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+            if (q->extent & KILN_BUILD_EXTENT_COLLIDER) incomplete |= KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN;
+            if (g.model_reason == KILN_BUILD_GEO_REASON_PARTS) incomplete |= KILN_BUILD_OVERLAP_PARTS;
+            continue;
+        }
+        if (!d.match_model && !d.match_collider) continue;
+        g.flags |= (d.match_model ? KILN_BUILD_GEO_MATCH_MODEL : 0u) | (d.match_collider ? KILN_BUILD_GEO_MATCH_COLLIDER : 0u);
+        if (hits < capacity) {
+            g.size = out[hits].size;
+            out[hits] = g;
+        }
+        ++hits;
+    }
+    result->count = hits;
+    result->incomplete = incomplete;
+    result->complete = incomplete == 0;
+    return hits > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+// The rows: decided once a server world runs (or at once where the answer cannot change).
+void props_geometry_caps() {
+    std::lock_guard lock(g_geo_mu);
+    if (g_geo_row == GeoRow::Decided) return;
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
+    auto row = [&](const char* name, uint32_t state, uint32_t reason, const char* text) {
+        caps->report(g_owner, kstr(name), state, reason, kstr(text));
+    };
+    // Collider extents: no qualified reading of prop physics shapes on any build (unknown, never guessed).
+    row("build.prop_collider_bounds", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+        "no qualified reading of prop collider shapes on this build: PropGeometry.Collider stays null");
+    KilnBuildInfo bi{};
+    bi.size = sizeof bi;
+    const bool dedicated = g_api->build_info && g_api->build_info(&bi) == KILN_OK && bi.side == KILN_SIDE_SERVER;
+    if (!F.props) {
+        row("build.prop_model_bounds", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "prop reading is off on this build");
+        row("build.props_overlap", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "prop reading is off on this build");
+        g_geo_row = GeoRow::Decided;
+        return;
+    }
+    if (dedicated) {
+        // The dedicated server's data has no keen::RenderModel (docs/re/resources.md): identity only, never a guessed box.
+        const char* why = "the dedicated server has no model data (keen::RenderModel); a hosted world's server has it";
+        row("build.prop_model_bounds", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, why);
+        row("build.props_overlap", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE,
+            "no model extents in this process: every answer is incomplete (Complete = false)");
+        g_geo_row = GeoRow::Decided;
+        return;
+    }
+    if (!world_running()) {
+        if (g_geo_row == GeoRow::Unreported) {
+            row("build.prop_model_bounds", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for a server world");
+            row("build.props_overlap", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for a server world");
+        }
+        g_geo_row = GeoRow::Pending;
+        return;
+    }
+    const KilnModelRefApi* mr = model_ref_api();
+    KilnModelRefStatus st{};
+    st.size = sizeof st;
+    const bool layout = mr && mr->status && mr->status(&st) == KILN_OK && st.layout_ok;
+    if (!mr) {
+        row("build.prop_model_bounds", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+            "kiln.internal.model_ref (kiln.visuals) is not loaded");
+    } else if (!layout) {
+        row("build.prop_model_bounds", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+            "kiln.types has no keen::RenderModel layout Kiln can read on this build");
+    } else {
+        row("build.prop_model_bounds", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    }
+    const bool residency = g_api->feature(kstr("qualified/queries.collider_residency"));
+    if (mr && layout && residency)
+        row("build.props_overlap", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    else
+        row("build.props_overlap", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+            !residency ? "cell residency is not qualified on this build (queries.collider_residency): no answer is complete"
+                       : "no model extents in this process (build.prop_model_bounds)");
+    g_geo_row = GeoRow::Decided;
 }
 
 }  // namespace kb

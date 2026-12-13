@@ -1254,6 +1254,95 @@
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values. Since 0.2.0-dev.32.18 the same row covers a job's own pace (BuildOptions.CellsPerTick/MillisecondsPerTick) and BuildJob.Hold: managed scheduling only, nothing a game build can turn off."
+    },
+    "build.prop_model_bounds": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.build",
+          "kiln.spawn",
+          "kiln.world",
+          "kiln.types",
+          "visuals.model_ref"
+        ],
+        "layouts": [
+          "keen::ecs::Hide.isHidden"
+        ]
+      },
+      "api": [
+        "Build.PropBounds",
+        "PropGeometry.Model",
+        "PropGeometry.HasVisibleModel",
+        "KilnBuildApi.prop_geometry"
+      ],
+      "evidence": [
+        "native/services/build/props.cpp:528",
+        "native/services/build/props.cpp:554",
+        "native/services/build/props.cpp:419",
+        "native/services/build/props.cpp:639",
+        "native/services/build/props.cpp:715",
+        "native/services/build/prop_bounds_core.h:59",
+        "native/services/build/prop_bounds_core.h:148"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x (api-geometry). Each part's keen::RenderModel.boundingBox (kiln.internal.model_ref, TEMPLATE) moved by its own CurrentTransform (kiln.world transform: all eight corners, per-axis scale, rotation, position) and united; Hide.isHidden read through kiln.types. Read only. A dedicated server has no RenderModel data: unavailable (wrong-side) there, unknown never guessed; a hosted world's server step has it"
+    },
+    "build.prop_collider_bounds": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.build"
+        ]
+      },
+      "api": [
+        "PropGeometry.Collider",
+        "PropExtent.Collider"
+      ],
+      "evidence": [
+        "native/services/build/props.cpp:715",
+        "docs/re/collider-registration.md"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x (api-geometry). Reported unavailable on every build: no qualified reading of prop physics shapes or their local transforms yet. PropGeometry.Collider stays null and Collider/Either overlap answers stay incomplete"
+    },
+    "build.props_overlap": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "build.prop_model_bounds",
+          "queries.collider_residency",
+          "kiln.spawn"
+        ]
+      },
+      "api": [
+        "Build.PropsOverlapping",
+        "PropOverlap",
+        "KilnBuildApi.props_overlapping"
+      ],
+      "evidence": [
+        "native/services/build/props.cpp:469",
+        "native/services/build/props.cpp:656",
+        "native/services/build/props.cpp:692",
+        "native/services/build/props.cpp:621",
+        "native/services/build/prop_bounds_core.h:204"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x (api-geometry). Every loaded top-level prop of the filter compared by its extent (never by origin), closed boxes, ascending entity id; Complete only when every candidate's requested extent is known and kiln.queries coverage proves every streaming cell within 256 m of the box resident on that step"
     }
   }
 }
