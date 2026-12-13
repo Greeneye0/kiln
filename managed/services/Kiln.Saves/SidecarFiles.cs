@@ -412,6 +412,15 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         return current ? PruneResult.Done : PruneResult.Unverified;
     }
 
+    private string[] ReadReferences(WorldStore.ManifestName file, (long Size, DateTime Written) stamp, string? world, ref DiskTime disk)
+    {
+        _blobLists.Remove(file.Path);
+        var man = WorldStore.ReadManifest(disk.ReadAll(file.Path), file, world);
+        var names = man["bundles"]!.AsObject().Select(kv => WorldStore.BlobHash(kv.Key, kv.Value)).ToArray();
+        _blobLists[file.Path] = (stamp.Size, stamp.Written, names);
+        return names;
+    }
+
     /// <summary>Drops manifests no world file needs any more, then blobs no kept manifest names.</summary>
     private PruneResult Prune(CommitJob job, uint unix, ref DiskTime disk)
     {
@@ -464,31 +473,39 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             if (!stamps.ContainsKey(WorldStore.CommittedPath(root, job.Rev, unix))) return PruneResult.Unverified;
             var referenced = new HashSet<string>(StringComparer.Ordinal);
             var verified = new HashSet<string>(StringComparer.Ordinal);
+            var cached = new List<WorldStore.ManifestName>();
             foreach (var m in all.Where(m => keep.Contains(m.Path)))
             {
                 if (stagingWaiting()) return PruneResult.Staging;
                 var p = m.Path;
                 var stamp = stamps[p];
-                try
+                if (!check.Contains(p) && _blobLists.TryGetValue(p, out var known) && known.Size == stamp.Size && known.Written == stamp.Written)
                 {
-                    if (!_blobLists.TryGetValue(p, out var known) || known.Size != stamp.Size || known.Written != stamp.Written)
-                    {
-                        var man = WorldStore.ReadManifest(disk.ReadAll(p), m, job.WorldId);
-                        var names = man["bundles"]!.AsObject().Select(kv => WorldStore.BlobHash(kv.Key, kv.Value)).ToArray();
-                        _blobLists[p] = known = (stamp.Size, stamp.Written, names);
-                    }
                     referenced.UnionWith(known.Blobs);
-                    if (!check.Contains(p)) continue;
-                    foreach (var sha in known.Blobs)
-                    {
-                        if (stagingWaiting()) return PruneResult.Staging;
-                        if (verified.Add(sha)) WorldStore.ReadBlob(sha, disk.ReadAll(WorldStore.BlobPath(root, sha)));
-                    }
+                    cached.Add(m);
+                    continue;
                 }
-                catch (Exception e) when (WorldStore.Unreadable(e))
+                var names = ReadReferences(m, stamp, job.WorldId, ref disk);
+                referenced.UnionWith(names);
+                if (!check.Contains(p)) continue;
+                foreach (var sha in names)
                 {
-                    _blobLists.Remove(p);
-                    return PruneResult.Unverified;
+                    if (stagingWaiting()) return PruneResult.Staging;
+                    if (verified.Add(sha)) WorldStore.ReadBlob(sha, disk.ReadAll(WorldStore.BlobPath(root, sha)));
+                }
+            }
+            var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
+            var blobs = disk.List(() => Directory.EnumerateFiles(Path.Combine(root, "blobs"), "*", SearchOption.AllDirectories)
+                .Where(f => File.GetLastWriteTimeUtc(f) < cutoff).ToList());
+            // A restored manifest can have the same size and timestamp as its predecessor.
+            // A cache hit may spare a blob, but a miss must never authorize its deletion.
+            if (blobs.Any(f => !Path.GetFileName(f).Contains(".tmp-", StringComparison.Ordinal) &&
+                               !referenced.Contains(Path.GetFileNameWithoutExtension(f))))
+            {
+                foreach (var m in cached)
+                {
+                    if (stagingWaiting()) return PruneResult.Staging;
+                    referenced.UnionWith(ReadReferences(m, stamps[m.Path], job.WorldId, ref disk));
                 }
             }
             int dropped = 0, blobsDropped = 0;
@@ -498,15 +515,12 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 disk.Delete(m.Path);
                 dropped++;
             }
-            var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
-            var blobs = disk.List(() => Directory.EnumerateFiles(Path.Combine(root, "blobs"), "*", SearchOption.AllDirectories)
-                .Select(f => (f, File.GetLastWriteTimeUtc(f))).ToList());
-            foreach (var (f, written) in blobs)
+            foreach (var f in blobs)
             {
                 var name = Path.GetFileName(f);
                 var tmp = name.Contains(".tmp-", StringComparison.Ordinal);
                 var sha = tmp ? "" : Path.GetFileNameWithoutExtension(name);
-                if ((tmp || !referenced.Contains(sha)) && written < cutoff)
+                if (tmp || !referenced.Contains(sha))
                 {
                     if (stagingWaiting()) return PruneResult.Staging;
                     disk.Delete(f);
@@ -528,6 +542,11 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         {
             SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: pruning the sidecar failed: {e.Message}");
             return PruneResult.IoError;
+        }
+        catch (Exception e) when (WorldStore.Unreadable(e))
+        {
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: deferring pruning because a retained generation could not be verified: {e.Message}");
+            return PruneResult.Unverified;
         }
     }
 }

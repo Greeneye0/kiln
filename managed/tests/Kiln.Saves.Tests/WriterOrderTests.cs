@@ -682,6 +682,78 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void PruningRechecksCachedReferencesBeforeDeletingAnAgedBlob()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 1, 1001);
+        FiveBundles(1);
+        _h.WriteCurrentWorld(1);
+        _h.Save(1); // warm both caches
+        var first = Confirmed(1, 1001);
+        var stamp = File.GetLastWriteTimeUtc(first);
+        Set(0, 9);
+        _h.Save(2);
+        var second = Confirmed(2, 1002);
+        var old = Assert.Single(Store.BlobsOf(first).Except(Store.BlobsOf(second)));
+        var replacement = Assert.Single(Store.BlobsOf(second).Except(Store.BlobsOf(first)));
+        var text = File.ReadAllText(first);
+        File.WriteAllText(first, text.Replace(Path.GetFileNameWithoutExtension(old), Path.GetFileNameWithoutExtension(replacement)));
+        File.SetLastWriteTimeUtc(first, stamp);
+        File.Delete(second);
+        File.SetLastWriteTimeUtc(replacement, DateTime.UtcNow.AddDays(-1));
+        for (uint gen = 3; gen <= 11; gen++)
+        {
+            Set(0, 100 + (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(replacement));
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(9, Value(Store, 0));
+    }
+
+    [Fact]
+    public void ACrashBetweenAnyTwoPruneDeletesPreservesBothTheCurrentAndFallbackSaves()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 40; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 4, 1004);
+        File.Delete(Confirmed(4, 1004)); // revision 3 is the only usable fallback after revision 2 ages out
+        var orphan = Assert.Single(Store.BlobsOf(Confirmed(2, 1002)).Except(Store.BlobsOf(Confirmed(3, 1003))));
+        var live = Assert.Single(Store.BlobsOf(Confirmed(3, 1003)).Except(Store.BlobsOf(Confirmed(2, 1002))));
+        File.SetLastWriteTimeUtc(orphan, DateTime.UtcNow.AddDays(-1));
+        File.SetLastWriteTimeUtc(live, DateTime.UtcNow.AddDays(-1));
+        var crashes = new List<string>();
+        Set(0, 41);
+        _h.WriteCurrentWorld(41);
+        WorldStore.IoHook = op =>
+        {
+            if (op == "delete") crashes.Add(CopyAsACrashLeavesIt());
+        };
+        _h.Save(41);
+        WorldStore.IoHook = _hook;
+        Assert.True(crashes.Count >= 3); // pending, retired manifest, orphan
+        Assert.False(File.Exists(orphan));
+        Assert.False(File.Exists(Confirmed(2, 1002)));
+        foreach (var folder in crashes.Append(_h.Root))
+        {
+            var current = StartOn(folder, 41, world.ToString());
+            Assert.Equal(DataMatch.Exact, current.Match);
+            Assert.Equal(41, Value(current, 0));
+            var prior = StartOn(folder, 4, world.ToString());
+            Assert.Equal(DataMatch.Older, prior.Match);
+            Assert.Equal(3, Value(prior, 0));
+        }
+    }
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();
