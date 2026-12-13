@@ -10,7 +10,7 @@ using namespace kw::attachments;
 
 struct Host {
     VisualRig rig{{1100, 3, 12, 0}, {1}, 6};
-    bool dead = false, loaded = true, qualified = true, refuse_destroy = false, refuse_create = false;
+    bool dead = false, loaded = true, qualified = true, refuse_destroy = false, refuse_create = false, unreadable = false;
     uint32_t next = 1200;
     struct Child { uint32_t generation; VisualGuid model; Key parent; };
     std::map<uint32_t, Child> children;
@@ -35,6 +35,7 @@ struct Host {
         });
     }
     Identity identify(Key& key, Key parent, const VisualGuid& model) {
+        if (unreadable) return Identity::Unknown;
         auto i = children.find(key.entity);
         if (i == children.end() || !same(i->second.parent, parent) || i->second.model != model ||
             (key.generation && i->second.generation != key.generation)) return Identity::Gone;
@@ -45,6 +46,50 @@ struct Host {
         if (!refuse_destroy) children.erase(child.entity);
     }
 };
+
+// Kiln never destroys what it cannot prove is its own child, and keeps tracking it.
+static void unverified_children() {
+    Host host;
+    CreatureVisuals store;
+    auto step = [&] { store.step(host); };
+    // The create ran, but before verification its id holds another template: not ours, never destroyed.
+    auto stray = store.set(host, 17, host.rig, {2}, 2, 0);
+    step();
+    assert(host.children.size() == 1 && store.status(17, stray) == KILN_ATTACH_PENDING);
+    host.children.begin()->second.model = {9};
+    step();
+    assert(host.children.size() == 1 && store.status(17, stray) == KILN_ATTACH_ENDED);
+    // The same for an id now parented elsewhere.
+    host.children.clear();
+    auto moved = store.set(host, 17, host.rig, {2}, 2, 0);
+    step();
+    host.children.begin()->second.parent.generation++;
+    step();
+    assert(host.children.size() == 1 && store.status(17, moved) == KILN_ATTACH_ENDED);
+    // An unreadable child is neither destroyed nor forgotten while its removal waits.
+    host.children.clear();
+    auto kept = store.set(host, 17, host.rig, {2}, 2, 0);
+    step(); step();
+    assert(store.status(17, kept) == KILN_ATTACH_ACTIVE);
+    host.unreadable = true;
+    assert(store.remove(17, kept) && !store.remove(17, kept));
+    assert(!store.set(host, 17, host.rig, {3}, 1, kept));  // no change while it ends
+    step(); step(); step();
+    assert(host.children.size() == 1 && store.status(17, kept) == KILN_ATTACH_ENDING);
+    host.unreadable = false;
+    step(); step();
+    assert(host.children.empty() && store.status(17, kept) == KILN_ATTACH_ENDED);
+    // An unreadable new child stays pending: no second create and no premature Active.
+    auto waiting = store.set(host, 17, host.rig, {2}, 2, 0);
+    step();
+    host.unreadable = true;
+    step(); step();
+    assert(host.children.size() == 1 && store.status(17, waiting) == KILN_ATTACH_PENDING);
+    host.unreadable = false;
+    step();
+    assert(host.children.size() == 1 && store.status(17, waiting) == KILN_ATTACH_ACTIVE);
+    std::puts("creature visuals unverified children passed");
+}
 
 // The program steps on a job worker while tick-thread code requests: a wrap stage or a system hook callback on the tick
 // thread passes kiln.world's tick check mid-step. The table must stay consistent (the TSan build checks the access).
@@ -168,5 +213,6 @@ int main() {
     step();
     assert(host.children.empty());
     std::puts("creature visuals lifecycle passed");
+    unverified_children();
     concurrent_requests();
 }
