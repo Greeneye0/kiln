@@ -138,6 +138,14 @@ internal sealed class ExplosionBudget
         }
     }
 
+    // The ticket was served, but preflight refused the blast. Leave room for the next ticket.
+    public void Release(object owner, int kind, long session, ulong step)
+    {
+        lock (_gate)
+            if (_lanes.TryGetValue((owner, kind), out var lane) && lane.Session == session && lane.Step == step && lane.Used > 0)
+                lane.Used--;
+    }
+
     /// <summary>How many of the owner's tickets of this kind wait.</summary>
     public long Waiting(object owner, int kind)
     {
@@ -412,7 +420,11 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             return Fail(TerrainRefusal.Budget, $"{Explosions.QueueLimit} explosions of this mod are waiting already");
         if (session != world.Session) return Fail(TerrainRefusal.Failed, WorldEnded);
         if (world.Unavailable() is { } gone) return Fail(TerrainRefusal.Failed, gone);
-        if (waited && s.Blockable is { } again && CheckChoice(again) is { } changed) return changed;
+        if (waited && s.Blockable is { } again && CheckChoice(again) is { } changed)
+        {
+            Budget.Release(owner, KindExplosion, session, world.Step);
+            return changed;
+        }
         EntityId entity, look = EntityId.None;
         float hitRadius;
         if (path == ExplosionPath.Carrier)

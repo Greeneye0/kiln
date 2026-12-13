@@ -255,6 +255,21 @@ public sealed class ExplosionGuardTests
         Assert.Single(_w.Impacts);
     }
 
+    [Fact]
+    public async Task AQueuedChoiceThatBecomesUnsupportedDoesNotUseTheNextStepsBudget()
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.ExplosionsPerTick; i++)
+            await core.Explode("mod", At, Spec(ExplosionPath.Carrier, null));
+        var invalid = core.Explode("mod", At, Spec(ExplosionPath.Carrier, true));
+        var valid = Enumerable.Range(0, Explosions.ExplosionsPerTick)
+            .Select(_ => core.Explode("mod", At, Spec(ExplosionPath.Carrier, null))).ToArray();
+        _w.GuardCarrierMissing = "layout changed";
+        _w.Advance();
+        Assert.Equal(TerrainRefusal.Unsupported, (await invalid).Refusal);
+        Assert.All(valid, task => Assert.True(task.IsCompletedSuccessfully));
+    }
+
     // ------------------------------------------------------------------------------------ the pure checks ----------
 
     private static ImpactVariable Var(string name, int size, uint config = 0) =>
