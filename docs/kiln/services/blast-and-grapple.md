@@ -158,7 +158,7 @@ inside the callback is allowed. The last subscription's end removes the native l
 
 | row | available when | otherwise |
 |---|---|---|
-| `gameplay.grapple_eligibility` | kiln.gameplay.grapple resolved the check on this build (ready, or linked) | `symbol-missing` (sigdb `gameplay.grapple_pull_check`), `faulted` (the link could not go in), `service-older` (no kiln.gameplay.grapple) |
+| `gameplay.grapple_eligibility` | kiln.gameplay.grapple resolved the check on this build (ready or linked) and kiln.client can identify the world | `symbol-missing` (sigdb `gameplay.grapple_pull_check`), `faulted` (the link could not go in), `service-older` (no kiln.gameplay.grapple) |
 | `gameplay.grapple_flying_enemy` | as eligibility | as eligibility |
 
 ### Readiness handshake

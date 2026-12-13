@@ -185,6 +185,11 @@ public static unsafe class GrappleTargets
     internal static bool Usable(IGrappleWorld world, out string why)
     {
         var usable = world.State is GrappleNative.StateReady or GrappleNative.StateInstalled;
+        if (usable && world is NativeGrappleWorld && !Client.Available)
+        {
+            why = "kiln.client cannot identify the active world or its local player";
+            return false;
+        }
         why = usable ? "" : world.Reason;  // the reason only when it is needed (a native status copy)
         return usable;
     }
@@ -389,7 +394,7 @@ public static unsafe class GrappleTargets
         var failed = world.State == GrappleNative.StateFailed;
         var missing = world.State == GrappleNative.StateNoTable;
         var reason = missing ? CapabilityReason.ServiceOlder : failed ? CapabilityReason.Faulted : CapabilityReason.SymbolMissing;
-        ServiceCaps.Static(EligibilityCapability, usable, reason, why, Gameplay.Caps.Service);
-        ServiceCaps.Static(FlyingEnemyCapability, usable, reason, why, Gameplay.Caps.Service, EligibilityCapability);
+        ServiceCaps.Static(EligibilityCapability, usable, reason, why, GrappleNative.Name, "kiln.client");
+        ServiceCaps.Static(FlyingEnemyCapability, usable, reason, why, EligibilityCapability);
     }
 }

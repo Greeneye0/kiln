@@ -900,6 +900,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         var native = NativeGrappleWorld.Instance;
         Assert.Equal(GrappleNative.StateReady, native.State);
         Assert.Contains("resolves", native.Reason);
+        // A native hook alone cannot decide which players are eligible for a managed call.
+        Assert.False(GrappleTargets.Usable(native, out var why));
+        Assert.Contains("kiln.client", why);
         Assert.True(native.SetDecider(out _));
         Assert.True(native.SetDecider(out _));  // idempotent
         Assert.Single(Deciders);
