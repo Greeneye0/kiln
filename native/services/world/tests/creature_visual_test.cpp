@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cassert>
 #include <cstdio>
+#include <latch>
 #include <thread>
 #include <vector>
 
@@ -153,11 +154,17 @@ static void replacement_slot_lost() {
 static void concurrent_requests() {
     Host host;
     CreatureVisuals store;
+    std::vector<KilnHandle> handles{store.set(host, 17, host.rig, {2}, 2, 0)};
+    assert(handles.front());
     std::atomic<bool> stop{false};
+    std::latch first_create{1};
     std::thread program([&] {
-        while (!stop.load()) store.step(host);
+        store.step(host);
+        assert(!host.children.empty());
+        first_create.count_down();
+        do { store.step(host); } while (!stop.load());
     });
-    std::vector<KilnHandle> handles;
+    first_create.wait();
     for (int i = 0; i < 400; ++i) {
         const auto handle = store.set(host, 17, host.rig, {2}, 2, 0);
         assert(handle);
