@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.CapabilityReason.NotApplicable = 12 -> Kiln.CapabilityReason
+Kiln.CapabilityReasons
+static Kiln.CapabilityReasons.DisplayName(this Kiln.CapabilityReason reason) -> string!

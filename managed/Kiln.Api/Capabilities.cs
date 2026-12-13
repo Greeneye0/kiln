@@ -69,6 +69,40 @@ public enum CapabilityReason
     /// Kiln skipped the hook. The reason text and the launcher's Conflicts page identify the symbol and, when
     /// known, the module. Check availability before using the feature.</summary>
     Conflict = 11,
+
+    /// <summary><c>not-applicable</c> (since 0.2.0-dev.33) means Kiln has explicit evidence that this game build never
+    /// reads what the row names, for example a registry field no game code reads, so a value set there would change
+    /// nothing. The row stays <see cref="CapabilityState.Unavailable"/> and an edit of it is still refused. Only a
+    /// structured per-build no-reader record gives this reason: a field that is unmapped, unproven or on an unverified
+    /// build keeps <see cref="SymbolMissing"/> or <see cref="Policy"/>.</summary>
+    NotApplicable = 12,
+}
+
+/// <summary>Names of <see cref="CapabilityReason"/> for players and logs.</summary>
+public static class CapabilityReasons
+{
+    /// <summary>The reason's name for players, in English, never null or empty ("Symbol missing", "Not applicable"). A
+    /// code this Kiln has no name for reads "Other reason (&lt;code&gt;)". Any thread.</summary>
+    /// <param name="reason">The reason code.</param>
+    /// <returns>A short label.</returns>
+    [AnyThread]
+    public static string DisplayName(this CapabilityReason reason) => reason switch
+    {
+        CapabilityReason.None => "None",
+        CapabilityReason.SymbolMissing => "Symbol missing",
+        CapabilityReason.ServiceMissing => "Service missing",
+        CapabilityReason.ServiceOlder => "Service older",
+        CapabilityReason.WrongSide => "Wrong side",
+        CapabilityReason.NeedsKilnClient => "Needs Kiln client",
+        CapabilityReason.Policy => "Policy",
+        CapabilityReason.Faulted => "Faulted",
+        CapabilityReason.Offline => "Offline",
+        CapabilityReason.Session => "Waiting for session",
+        CapabilityReason.Unknown => "Unknown capability",
+        CapabilityReason.Conflict => "Conflict",
+        CapabilityReason.NotApplicable => "Not applicable",
+        _ => "Other reason (" + ((int)reason).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+    };
 }
 
 /// <summary>One row of the capability registry: a name, whether it works, and why not.</summary>
@@ -397,6 +431,7 @@ public static unsafe class Capabilities
         CapabilityReason.Session => "session",
         CapabilityReason.Unknown => "unknown",
         CapabilityReason.Conflict => "conflict",
+        CapabilityReason.NotApplicable => "not-applicable",
         _ => "other-" + ((int)reason).ToString(System.Globalization.CultureInfo.InvariantCulture),  // as capabilities.json writes a code it has no name for
     };
 
@@ -658,7 +693,7 @@ public static unsafe class Capabilities
             throw new ArgumentException($"{(int)state} is not a capability state", nameof(state));
         if (reason == CapabilityReason.Unknown)
             throw new ArgumentException("Unknown is never reported: it is what Capabilities.Get answers for a name with no row", nameof(reason));
-        if (reason is < CapabilityReason.None or > CapabilityReason.Conflict)
+        if (reason is < CapabilityReason.None or > CapabilityReason.NotApplicable)
             throw new ArgumentException($"{(int)reason} is not a capability reason", nameof(reason));
         if ((state == CapabilityState.Available) != (reason == CapabilityReason.None))
             throw new ArgumentException(state == CapabilityState.Available

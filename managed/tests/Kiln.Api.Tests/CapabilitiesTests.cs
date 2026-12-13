@@ -554,6 +554,34 @@ public sealed class CapabilitiesTests : KilnTest
     }
 
     [Fact]
+    public void CapabilityReason_not_applicable_is_reported_read_and_explained()
+    {
+        using var caps = Native();
+        const string text = "no reader of movement.slide.lateralAcceleration on this game build";
+        Capabilities.Report("registry.movement.slide.lateralAcceleration", CapabilityState.Unavailable, CapabilityReason.NotApplicable, text);
+        var row = Capabilities.Get("registry.movement.slide.lateralAcceleration");
+        Assert.Equal(CapabilityReason.NotApplicable, row.Reason);
+        Assert.Equal(CapabilityState.Unavailable, row.State);
+        Assert.False(Capabilities.Is("registry.movement.slide.lateralAcceleration"));
+        Assert.Contains($"unavailable: {text} (not-applicable", Capabilities.Why("registry.movement.slide.lateralAcceleration"));
+        // an available row never carries it, and the older codes keep their values
+        Assert.Contains("reason None", Assert.Throws<ArgumentException>(() =>
+            Capabilities.Report("registry.x", CapabilityState.Available, CapabilityReason.NotApplicable)).Message);
+        Assert.Equal(1, (int)CapabilityReason.SymbolMissing);
+        Assert.Equal(11, (int)CapabilityReason.Conflict);
+    }
+
+    [Fact]
+    public void CapabilityReason_display_names_are_never_empty()
+    {
+        for (var i = 0; i <= 14; i++)
+            Assert.False(string.IsNullOrWhiteSpace(((CapabilityReason)i).DisplayName()));
+        Assert.Equal("Not applicable", CapabilityReason.NotApplicable.DisplayName());
+        Assert.Equal("Symbol missing", CapabilityReason.SymbolMissing.DisplayName());
+        Assert.Equal("Other reason (13)", ((CapabilityReason)13).DisplayName());
+    }
+
+    [Fact]
     public void A_conflict_can_be_reported_and_read_back_with_its_module()
     {
         using var caps = Native();
@@ -573,7 +601,7 @@ public sealed class CapabilitiesTests : KilnTest
         Assert.Contains("never reported", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("items.x", CapabilityState.Unavailable, CapabilityReason.Unknown)).Message);
         Assert.Contains("not a capability reason", Assert.Throws<ArgumentException>(() =>
-            Capabilities.Report("items.x", CapabilityState.Unavailable, (CapabilityReason)12)).Message);
+            Capabilities.Report("items.x", CapabilityState.Unavailable, (CapabilityReason)13)).Message);
         Assert.Contains("reason None", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("items.x", CapabilityState.Available, CapabilityReason.Policy)).Message);
         Assert.Contains("needs a reason", Assert.Throws<ArgumentException>(() => Capabilities.Report("items.x", CapabilityState.Unavailable)).Message);
@@ -831,9 +859,10 @@ public sealed class CapabilitiesTests : KilnTest
     public void Reason_codes_have_the_headers_names()
     {
         string[] names = ["none", "symbol-missing", "service-missing", "service-older", "wrong-side", "needs-kiln-client",
-            "policy", "faulted", "offline", "session", "unknown", "conflict"];
+            "policy", "faulted", "offline", "session", "unknown", "conflict", "not-applicable"];
         for (var i = 0; i < names.Length; i++) Assert.Equal(names[i], Capabilities.CodeName((CapabilityReason)i));
         Assert.Equal(11, (int)CapabilityReason.Conflict);  // kiln_caps.h KILN_CAP_REASON_CONFLICT, appended after unknown (10, never stored)
+        Assert.Equal(12, (int)CapabilityReason.NotApplicable);  // kiln_caps.h KILN_CAP_REASON_NOT_APPLICABLE, appended after conflict
         Assert.Equal("other-42", Capabilities.CodeName((CapabilityReason)42));
     }
 
