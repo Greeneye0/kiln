@@ -6865,60 +6865,217 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.33.1",
       "status": "next",
-      "title": "Attach, drive and move anything",
-      "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
+      "title": "Riding framework, equipment slots and creature models",
+      "summary": "Kiln provides the framework for riding, mount, controlled-creature and flight mods, and mods can add equipment slots and fit models to creatures. Player riding and flight stay off until they are checked in a real game. EMF commands join Kiln's command system, and inventory rules stay on during transfers.",
+      "patch": true,
       "features": [
         {
+          "title": "Riding framework",
+          "text": "Mods add ride seats to ground and flying creatures: one player rides and steers, and Kiln handles the controls, the player's held actions and getting off safely. Putting a player in a seat, flight included, stays off until recovery after a fall or a rejoin is checked in a real game.",
+          "area": "api",
+          "gamePending": true,
+          "held": "all"
+        },
+        {
+          "title": "Creature flight",
+          "text": "Hover and momentum flight for creatures a mod controls, with take-off and movement values in a registry data packs can tune. Flight stays in test labs until a safe landing can be checked in a real game.",
+          "area": "api",
+          "gamePending": true,
+          "held": "all"
+        },
+        {
+          "title": "Creatures mods can steer",
+          "text": "Mods drive a creature on the ground and make it jump, or spawn a body with no AI of its own to move around.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
           "title": "Attachments",
-          "text": "Mods put a player, creature or prop on a joint of another entity, with an offset they can change every step; every player sees it, and attaching and detaching are events a mod can refuse.",
-          "area": "api"
+          "text": "Mods attach a creature or prop to another entity, at its root or on a moving joint, with an offset they can change. A mod can refuse an attach or a detach before it happens. Attaching a player follows riding and stays off for now.",
+          "area": "api",
+          "gamePending": true
         },
         {
-          "title": "Player-driven creatures",
-          "text": "A player's movement keys (move, look, jump, sprint) steer a creature or entity a mod controls.",
-          "area": "api"
+          "title": "Extra equipment slots",
+          "text": "Mods add named equipment slots with their own filters to the Character tab, such as a charm slot. The mod decides what an equipped item does. When a slot goes away, Kiln returns its item to the backpack or keeps it parked.",
+          "area": "content",
+          "gamePending": true
         },
         {
-          "title": "Player input as data",
-          "text": "Mods read a player's movement and held keys on the server, typed.",
-          "area": "api"
+          "title": "Models on creatures",
+          "text": "Mods attach, swap and remove models on a creature's moving points, such as a pack on a pet, on wild creatures, tamed pets and restored bodies. The models are cosmetic. Game item models need Kiln on each player's PC.",
+          "area": "content",
+          "gamePending": true
         },
         {
-          "title": "Player actions on hold",
-          "text": "While a mod's state lasts, mods switch off the game's own actions such as the glider, dodging and building, and the fall state and fall damage.",
-          "area": "api"
+          "title": "Hosting a local world with mods",
+          "text": "A hosted world runs its own server world on your PC. On the current client, mods can use creature attachments, extra equipment slots, guarded teleports, fall protection and placement checks there. Joining another player's world leaves control with that host.",
+          "area": "servers",
+          "gamePending": true
         },
         {
-          "title": "Movement modes",
-          "text": "Mods set an entity's movement: ground, jump and flight (hover or momentum), with take-off and a controlled landing; the values are a registry data packs can tune.",
-          "area": "api"
+          "title": "EMF commands in Kiln's command system",
+          "text": "EMF mods' chat commands, such as /tp, /home and /unstuck, show in /help with the mod behind each command, follow permissions.json and work from the console folder and kilnctl cmd, without the old [EMF] prefix or line cap. Native mods can add commands the same way. By matenm (#273).",
+          "area": "compat",
+          "kind": "improved",
+          "gamePending": true
         },
         {
-          "title": "Animations from code",
-          "text": "Mods play, blend and cancel animation states on creatures and players from code, drive a movement graph by speed, and give players full-body poses of their own.",
-          "area": "api"
+          "title": "Interaction prompts in a mod's own words",
+          "text": "The server sends a mod's custom prompt text to players with Kiln, and prompts work on things that move. A prompt turns off when the game changes or replaces its object.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Teleports check what they move",
+          "text": "A teleport stops instead of going ahead when Kiln can't confirm the player or thing it moves, or the spawn point it moves them to. Closing a world cancels teleports still waiting.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Worlds and connections kept apart",
+          "text": "Returning to the menu or a world load that stops early clears what that world set up, including prompts and waiting EMF commands. A reconnect with another account starts a fresh session.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Quick Stack, R and Move All keep transfer rules",
+          "text": "These transfers no longer switch Kiln's transfer rules off until a restart, so protected slots and container rules stay on from the first transfer.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The right save folder for a world you host",
+          "text": "Kiln finds a hosted world's save folder by matching the world itself, even with several Steam accounts or two install paths on one PC. When it can't tell, it leaves the folder unknown instead of guessing.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Creative mode says what arrived",
+          "text": "When you receive an item, the reply gives how many reached your backpack and tells you if the rest did not fit.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Update notice flies into the Update button",
+          "text": "When a Kiln update arrives while the launcher's notice strip already shows its Update button, the update toast flies into that button instead of sitting beside it. With reduced motion, the button lights up. HTR's idea.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Main-menu warning for template-heavy startup packs",
+          "text": "At the main menu, Kiln warns when EML or ShroudForge packs add 72 or more new root templates, biggest first, so you can trim them before loading a world (#272).",
+          "area": "compat",
+          "gamePending": true
+        },
+        {
+          "title": "Support reports name skipped ShroudForge mods",
+          "text": "When ShroudForge had no game profile on the last start, the support report names the skipped mods and the Kiln version that ran then, and asks for a restart if Kiln changed since.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "SKILLS page limit warning",
+          "text": "The SKILLS page shows at most 256 nodes. Kiln counts a skill tree against that 256-node limit, logs a warning when it is over, and links mod section entry nodes to their roots (#274).",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Clearer stock buttons in the in-game overlay",
+          "text": "Button labels in Kiln's in-game windows stay readable over bright scenes. Custom themes are untouched.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Action holds and player input on the server",
+          "text": "While a mod needs it, it holds back the game's own actions such as moving, the glider, dodging and building, and reads the player's movement and held keys on the server.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Animations, gaits and poses",
+          "text": "Mods change how creatures move and animate, switch a creature's gait by its speed, give players looping full-body poses, and release them on unload. Player animation status names each refusal.",
+          "area": "api",
+          "gamePending": true
         },
         {
           "title": "Bodies of any shape",
-          "text": "Creature bodies from a mod's own skeleton, flying ones too, with bounds and named attach points, not only copies of the game's bases.",
-          "area": "content"
+          "text": "Custom creature bodies from a mod's own skeleton, flying ones too, with bounds and named attach points, not only copies of the game's bases.",
+          "area": "content",
+          "gamePending": true
         },
         {
-          "title": "Cameras per entity",
-          "text": "A camera profile that follows an entity, with its own distance, height and bounds, while the mouse still turns it.",
-          "area": "api"
-        },
-        {
-          "title": "E prompts in a mod's own words",
-          "text": "The server sends an interaction prompt's text, so players need nothing extra installed to read it, and prompts work on things that move.",
-          "area": "api"
+          "title": "Follow cameras",
+          "text": "A camera that follows a mod's entity at its own distance, framed to the size of its body, while the mouse still turns it. It stays on that entity when the game replaces your player.",
+          "area": "api",
+          "gamePending": true
         },
         {
           "title": "Owned things saved with the character",
-          "text": "Anything a player owns, not only pets, is saved with their character and comes back.",
-          "area": "servers"
+          "text": "Mods save what a player owns, not only pets, with their character, and placement checks make sure the spot is clear before its body comes back.",
+          "area": "servers",
+          "gamePending": true,
+          "held": "hosted"
+        },
+        {
+          "title": "Gear shown or hidden by slot",
+          "text": "Mods hide or show a player's gear one slot at a time, kept per world and character.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Entity IDs that can't be mixed up",
+          "text": "Kiln tracks each entity's lifetime in the world, so a mod's old reference can't reach a new entity that reuses its number.",
+          "area": "core"
+        },
+        {
+          "title": "Names for creatures and pets",
+          "text": "Creatures show their mod's name for them, the game creature's name or their key in words, such as “War Horse”, and a pet with no name of its own takes its creature's, so players see a real name.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Clearer creature cook errors",
+          "text": "animcook, bodyrig, kiln lint and Kiln name the field at fault in a creature block's rig, animation clips, gaits, flight roles, stats and attacks, also on servers. Older cooks still load.",
+          "area": "tools",
+          "kind": "improved"
+        },
+        {
+          "title": "Creature samples",
+          "text": "CreatureControlSample, CreatureBlocks and Paperwing show /stroll, /jointprop and scripted flight, and clean up what they spawn. Paperwing ships as source and needs a cook.",
+          "area": "tools",
+          "gamePending": true
+        },
+        {
+          "title": "Steadier replication",
+          "text": "Kiln resends what did not go out, keeps newer updates when an older entity leaves, and takes back values whose mod is gone.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Resource lists and asset dumps",
+          "text": "A resource list Kiln can't read says so instead of coming back empty. The asset dump writes Windows-safe names, keeps resource parts apart and reports an incomplete write.",
+          "area": "tools",
+          "kind": "improved"
+        },
+        {
+          "title": "Lighter server steps",
+          "text": "Better server performance: Kiln stops copying the command list every server step and allocates less for commands, action holds and owned bodies.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
         }
       ]
     }
