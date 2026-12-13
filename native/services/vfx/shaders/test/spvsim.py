@@ -427,6 +427,14 @@ class Sim:
                     new = {234: old + v, 235: old - v, 240: old & v, 241: old | v, 242: old ^ v}[op]
                 p.buf.put_u32(p.off, new & U32)
                 vals[a[1]] = old
+            elif op in (229, 230):  # OpAtomicExchange, OpAtomicCompareExchange (the vanilla model modules' hash map insert)
+                p = val(a[2])
+                old = p.buf.u32(p.off) if p.kind == "mem" else self._local_get(p, frame)
+                if op == 229:
+                    p.buf.put_u32(p.off, val(a[5]) & U32)
+                elif old == val(a[7]) & U32:
+                    p.buf.put_u32(p.off, val(a[6]) & U32)
+                vals[a[1]] = old
             elif op == 227:
                 p = val(a[2])
                 vals[a[1]] = p.buf.u32(p.off)
