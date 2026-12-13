@@ -8,9 +8,9 @@
   "verified": true,
   "note": "runtime-verified (three launches, GE-Proton11-11): boot (side client, sigdb 187/187 with the client.d overlays), SimStep + WorldDestroy hooks; main menu idle; hosted worlds Host_Online and Host_Offline: server world 60 steps/s on the GameServer thread, client world 60 and prediction on the main thread, local player; two hosted sessions per process with every service re-binding the next world (players LEFT at the close, saves reading the Steam cloud world2.ksd and reporting each load, settings refusing save() on a client, spawn keyed by the world GUID, items re-verified, time on the server world's Daytime/WeatherSystem); clean exits. Not covered: service write paths on the client (give/take, spawn, teleport, time set, weather reset), kiln.ui/kiln.net, joining a remote server.",
   "declared": {
-    "symbols": 2024,
-    "constants": 2128,
-    "features": 442
+    "symbols": 2030,
+    "constants": 2137,
+    "features": 444
   },
   "features": {
     "abilities.attributes": true,
@@ -398,6 +398,8 @@
     "ui.error_popup": true,
     "ui.game_compass": true,
     "ui.game_hints": false,
+    "ui.game_hud_parts": true,
+    "ui.game_hud_scale": true,
     "ui.gemforge.inspect": true,
     "ui.gemforge.sources": true,
     "ui.hud.banner": true,
@@ -1613,7 +1615,10 @@
     "ui/UiNodeSize": "0x11cf290",
     "ui/UiPlate": "0xb82c40",
     "ui/UiPlaySound": "0xa4f230",
+    "ui/UiPopTransform": "0x11c2780",
+    "ui/UiPushTransform": "0x11c49d0",
     "ui/UiRegistryDestroy": "0x11a5d60",
+    "ui/UiScopeClose": "0xa3ffa0",
     "ui/UiScopeOpen": "0xa3ca30",
     "ui/UiStateIsNew": "0x11bacb0",
     "ui/UiStateNop": "0xa3b820",
@@ -3283,9 +3288,13 @@
     "ui/compass.half_span_mrad": "0x550",
     "ui/compass.quarter": "0x13a",
     "ui/compass.y": "0x2c",
+    "ui/ctx.clip": "0x21d0",
     "ui/ctx.draw_list": "0x6ce0",
     "ui/ctx.kind": "0x8",
     "ui/ctx.kind_draw": "0x4",
+    "ui/ctx.xform_count": "0x4210",
+    "ui/ctx.xform_index": "0x4208",
+    "ui/ctx.xforms": "0x21e0",
     "ui/data.craft_recipe": "0x31ed8",
     "ui/data.loca_pool": "0x33ce8",
     "ui/data.station_recipe": "0x31ed0",
@@ -3296,6 +3305,8 @@
     "ui/detail.scrollScope": "0x1048",
     "ui/detail.unlocked": "0x2e",
     "ui/detail.view": "0x18",
+    "ui/dl.xform_flag": "0x352d2",
+    "ui/dl.xform_index": "0x3522c",
     "ui/eb.cache_count": "0xc000",
     "ui/eb.draw_bias": "-0x200",
     "ui/eb.hud_scale": "0x2c8",
@@ -3466,6 +3477,7 @@
     "ui/model.views": "0x2d8",
     "ui/model.viewsCount": "0x2e0",
     "ui/node.owner": "0x50",
+    "ui/node.pos": "0x70",
     "ui/node.rect": "0x114",
     "ui/node.ui": "0x50",
     "ui/owner.ctx": "0x18",
@@ -3496,6 +3508,7 @@
     "ui/registry.owner": "0x10",
     "ui/registry.pool": "0x35360",
     "ui/scope.node": "0x8",
+    "ui/scope.outline": "0x20",
     "ui/screen_rows.AltarUpgrade.value_frame": "0x430",
     "ui/screen_rows.AltarUpgrade.value_list": "0x140",
     "ui/screen_rows.AltarUpgrade.value_node": "0x438",
@@ -3562,6 +3575,7 @@
     "ui/view.rarity": "0x2c",
     "ui/view.slotIndex": "0x4",
     "ui/view.stride": "0x48",
+    "ui/xform.entry_size": "0x10",
     "ui/xp.frameObj": "0x40",
     "ui/xp.labelStyle": "0x10bbc",
     "ui/xp.smallSize": "0x10b9c",
@@ -9787,6 +9801,34 @@
         "ui.game_hints": "needs @ui/ActionHint.text, ui/hint.text, ui/hint.text_flag",
         "ui/hint.text": "0 captures, need 1",
         "ui/hint.text_flag": "0 captures, need 1"
+      }
+    },
+    "ui-game-hud-parts": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/ClipTest.clip": "static",
+        "@ui/UiNodePos.store": "static",
+        "@ui/UiScopeOpen.hud": "static",
+        "ui/UiPopTransform": "static",
+        "ui/UiPushTransform": "static",
+        "ui/UiScopeClose": "static"
+      },
+      "constants": {
+        "ui/ctx.clip": "static",
+        "ui/ctx.xform_count": "static",
+        "ui/ctx.xform_index": "static",
+        "ui/ctx.xforms": "static",
+        "ui/dl.xform_flag": "static",
+        "ui/dl.xform_index": "static",
+        "ui/node.pos": "static",
+        "ui/scope.outline": "static",
+        "ui/xform.entry_size": "static"
+      },
+      "features": {
+        "ui.game_hud_parts": "static",
+        "ui.game_hud_scale": "static"
       }
     },
     "ui-hooks": {
