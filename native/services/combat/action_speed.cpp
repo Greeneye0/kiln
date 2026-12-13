@@ -863,11 +863,16 @@ void refresh_local_player() {
 
 // The attack sequence ids of every row's arsenal, as kiln.creatures reads it now (tick thread). Returns how many rows
 // have their attacks known; `why` says what was missing for the others.
-uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<cs::RowInput>* out, std::string* why) {
+uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<cs::RowInput>* out, std::string* why, bool reuse_stock) {
     out->clear();
     uint32_t known = 0;
     std::unordered_map<std::string, std::vector<uint32_t>> by_arsenal;  // one arsenal_info per arsenal and call
-    std::vector<char> buf(16384);
+    // Rate changes and unresolved neighbours do not invalidate known stock records.
+    if (reuse_stock)
+        for (const auto& row : g_cinputs)
+            if (row.attacks_known)
+                by_arsenal.try_emplace(std::string(reinterpret_cast<const char*>(row.arsenal.b), sizeof row.arsenal.b), row.attacks);
+    std::vector<char> buf;
     for (const KilnCreatureRate& r : rows) {
         cs::RowInput in;
         in.entity = r.entity, in.incarnation = r.incarnation, in.rate = r.rate;
@@ -880,6 +885,7 @@ uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<
             if (it == by_arsenal.end()) {
                 std::vector<uint32_t> ids;
                 size_t len = 0;
+                if (buf.empty()) buf.resize(16384);
                 KilnResult rc = g_creatures->arsenal_info(&guid, buf.data(), buf.size(), &len);
                 if (rc == KILN_ERR_BUFFER_TOO_SMALL && len > 0 && len < (16u << 20)) {
                     buf.resize(len + 1);
@@ -935,7 +941,7 @@ void creatures_refresh(bool force) {
         })) return;
     std::vector<cs::RowInput> next;
     std::string why;
-    creature_inputs(g_crows, &next, &why);
+    creature_inputs(g_crows, &next, &why, !layered && !was_layered);
     if (!force && same_inputs(next, g_cinputs)) return;
     // Last host override cleared. Its client may run before the relay sends its revocation.
     if (next.empty() && g_ctable.any()) {

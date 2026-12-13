@@ -95,6 +95,10 @@ int main() {
     const auto initial = descriptions;
     creatures_server_pre(1);
     assert(descriptions == initial);  // a stable stock GUID needs no JSON rebuild
+    row.rate = 3;
+    assert(t_set_creature_rates(&row, 1) == KILN_OK && descriptions == initial);
+    row.rate = 2;
+    assert(t_set_creature_rates(&row, 1) == KILN_OK && descriptions == initial);
     arsenal = 2;
     empty = true;
     creatures_server_pre(2);
