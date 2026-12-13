@@ -28,6 +28,24 @@ def fixture_bot(lab, name, group="least"):
         raise
 
 
+def check_seat_sample(state, request, *, count=1, session=None, closed=False):
+    """The lab returns attempts for the entire fixture, including other riders."""
+    assert state.get("body") == request["target"], state
+    attempts = state["attempts"]
+    if len(attempts) < count and session is None:
+        return state
+    assert len(attempts) == count, state
+    attempt = attempts[-1]
+    assert attempt["rider"] == request["guest"], attempt
+    if session is not None:
+        assert attempt["id"] == session, attempt
+    if closed:
+        assert attempt["initial"] != "Active" and attempt["status"] != "Active", attempt
+        if attempt["status"] in ("Ended", "Refused"):
+            assert not state["attachmentInstalled"] and not state["slotInstalled"] and state["held"] == "None", state
+    return state
+
+
 def wait_for(sample, predicate, description, *, seconds=12):
     end = time.monotonic() + seconds
     while True:

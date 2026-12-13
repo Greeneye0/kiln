@@ -452,6 +452,23 @@ class LabBotTests(unittest.TestCase):
             with self.subTest(sample=sample), self.assertRaises(AssertionError):
                 speed_of(sample)
 
+    def test_seat_samples_require_the_requested_body_rider_and_session(self):
+        from verify_ride_inputs import check_seat_sample
+        request = dict(guest=12, target=25)
+        attempt = dict(id="1/25/2/1", rider=12, initial="Boarding", status="Ended")
+        state = dict(body=25, attempts=[attempt], attachmentInstalled=False, slotInstalled=False, held="None")
+        check_seat_sample(state, request, session=attempt["id"])
+        check_seat_sample(state, request, closed=True)
+        check_seat_sample(state, request, count=2, closed=True)  # still waiting for the next attempt
+        for bad in (dict(state, body=26), dict(state, attempts=[dict(attempt, rider=13)]),
+                    dict(state, attempts=[attempt, attempt]), dict(state, slotInstalled=True),
+                    dict(state, attempts=[dict(attempt, status="Active")]),
+                    dict(state, attempts=[dict(attempt, initial="Active")])):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                check_seat_sample(bad, request, closed=True)
+        with self.assertRaises(AssertionError):
+            check_seat_sample(state, request, session="1/25/2/2")
+
     def test_offer_result_must_belong_to_the_current_request(self):
         from verify_ride_inputs import result_for
         request = dict(target=10, guest=11, offer=12, queuedStep=20)

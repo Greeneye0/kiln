@@ -4,7 +4,7 @@
 import argparse
 
 from labbot import Lab, LabBotError
-from verify_ride_inputs import fixture_bot, near, report, wait_for
+from verify_ride_inputs import check_seat_sample, fixture_bot, near, report, wait_for
 
 
 def main():
@@ -36,14 +36,14 @@ def main():
             for count, bot in enumerate((a, b, a), 1):
                 wait_for(state, lambda s: s.get("offered"), "Sit offer available")
                 request = bot.accept(target)
-                read_seat = lambda: lab.call("seat_state", id=bot.id)
+                read_seat = lambda: check_seat_sample(lab.call("seat_state", id=bot.id), request,
+                                                      count=count, closed=True)
                 current = wait_for(read_seat, lambda s: len(s["attempts"]) == count and
                                    s["attempts"][-1]["status"] in ("Ended", "Refused"), "terminal board attempt")
                 report("board rollback", request=request, result=current)
                 attempt = current["attempts"][-1]
                 assert attempt["initial"] == "Boarding" and attempt["status"] == "Ended", attempt
                 assert attempt["reason"] == "ProtectionUnavailable", attempt
-                assert not current["attachmentInstalled"] and current["held"] == "None", current
                 assert len({row["id"] for row in current["attempts"]}) == count, current
 
             command = b.command(f"rides end {attempt['id']}")

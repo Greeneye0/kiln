@@ -13,7 +13,7 @@ import math
 import time
 
 from labbot import Lab, LabBotError
-from verify_ride_inputs import fixture_bot, horizontal, near, report, wait_for
+from verify_ride_inputs import check_seat_sample, fixture_bot, horizontal, near, report, wait_for
 
 
 def spawn_height(template):
@@ -56,8 +56,8 @@ def run_closed(lab, rider, template, mode):
         fixture_installed = True
         offer = lambda: lab.call("offer_state", target=target)
         wait_for(offer, lambda s: s.get("offered"), "Sit offer installed for closed flight check")
-        rider.accept(target)
-        read_seat = lambda: lab.call("seat_state", id=rider.id)
+        request = rider.accept(target)
+        read_seat = lambda: check_seat_sample(lab.call("seat_state", id=rider.id), request, closed=True)
         current = wait_for(
             read_seat,
             lambda s: s["attempts"] and s["attempts"][-1]["status"] in ("Ended", "Refused"),
@@ -65,7 +65,6 @@ def run_closed(lab, rider, template, mode):
         )
         attempt = current["attempts"][-1]
         assert attempt["reason"] in ("Unavailable", "AuthorityLost", "ProtectionUnavailable"), attempt
-        assert not current["attachmentInstalled"] and not current["slotInstalled"] and current["held"] == "None", current
         report("closed flight seat", mode=mode, attempt=attempt, state=current)
     finally:
         try:
@@ -92,8 +91,12 @@ def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_
         offer = lambda: lab.call("offer_state", target=target)
         wait_for(offer, lambda s: s.get("offered"), f"Sit offer installed for {mode} flyer")
 
-        read_seat = lambda: lab.call("seat_state", id=rider.id)
-        rider.accept(target)
+        request = rider.accept(target)
+        session_id = None
+
+        def read_seat():
+            return check_seat_sample(lab.call("seat_state", id=rider.id), request, session=session_id)
+
         active = wait_for(
             read_seat,
             lambda s: s["attempts"] and s["attempts"][-1]["status"] == "Active",
