@@ -36,7 +36,10 @@ internal static unsafe class VillagerWalkDriver
     internal static bool AllowsReturn(EnemyState state, EntityId guard, EnemyFeatures features)
     {
         const EnemyFeatures required = EnemyFeatures.Move | EnemyFeatures.ReturnHome;
-        return state != EnemyState.Combat && guard.IsNone && (features & required) == required;
+        // These are the only states where the native update can consume a return.
+        // Queuing behind another task would let it start later without a fresh decision.
+        return state is (EnemyState.Idle or EnemyState.WaitAtHome or EnemyState.ReturnHome) &&
+            guard.IsNone && (features & required) == required;
     }
 
     internal static bool Queue(VillagerWalk walk)

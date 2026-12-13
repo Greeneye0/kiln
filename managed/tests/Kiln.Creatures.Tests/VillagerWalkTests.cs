@@ -1389,4 +1389,13 @@ public sealed class VillagerWalkTests
         using var next = s.W.Start(Ann, Post, 1);
         Assert.Equal(VillagerWalkState.PathPending, next.State);
     }
+
+    [Theory]
+    [InlineData(EnemyState.Investigate)]
+    [InlineData(EnemyState.FleeHome)]
+    [InlineData(EnemyState.ControlledByAttack)]
+    [InlineData(EnemyState.Dead)]
+    [InlineData(EnemyState.Invalid)]
+    public void A_return_cannot_be_queued_behind_an_unrelated_brain_task(EnemyState state) =>
+        Assert.False(VillagerWalkDriver.AllowsReturn(state, EntityId.None, EnemyFeatures.Move | EnemyFeatures.ReturnHome));
 }
