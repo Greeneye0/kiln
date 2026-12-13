@@ -19,10 +19,14 @@
 
 namespace kiln::devbridge {
 
-std::vector<std::string> command_names(bool with_screenshot, bool with_load_world) {
+std::vector<std::string> command_names(bool with_screenshot, bool with_load_world, bool with_hud) {
     std::vector<std::string> k = {"hello", "console", "state", "mods", "log", "wait"};
     if (with_screenshot) k.push_back("screenshot");
     if (with_load_world) k.push_back("load_world");
+    if (with_hud) {
+        k.push_back("hud_parts");
+        k.push_back("hud_edit");
+    }
     k.push_back("quit");
     return k;
 }
@@ -268,9 +272,28 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         if (!h.exe_sha256.empty()) o.str("exe_sha256", h.exe_sha256);
         o.boolean("verified", h.verified).boolean("hooks_enabled", h.hooks_enabled);
         o.str("process", h.dedicated ? "dedicated server" : "client").num("pid", h.pid);
-        o.num("protocol", kProtocolVersion).raw("commands", strings_json(command_names(shot_listed(), load_world_listed())));
+        o.num("protocol", kProtocolVersion).raw("commands", strings_json(command_names(shot_listed(), load_world_listed(), hud_listed())));
         o.raw("events", "[]").num("max_clients", kMaxClients);
         reply_ok(c, r.id, o.members());
+    }
+    // ---- hud_parts, hud_edit ----
+    bool hud_listed() const { return src.hud_parts && src.hud_edit; }
+    void hud_reply(ClientId c, const Request& r, const HudAnswer& a) {
+        if (!a.ok) return reply_error(c, r.id, a.code.empty() ? code::kUnavailable : a.code, a.error);
+        reply_ok(c, r.id, a.members);
+    }
+    void do_hud_parts(ClientId c, const Request& r) {
+        if (!src.hud_parts) return reply_error(c, r.id, code::kUnavailable, "hud_parts is not available");
+        hud_reply(c, r, src.hud_parts());
+    }
+    void do_hud_edit(ClientId c, const Request& r) {
+        const json::Value* list = r.body.get("edits");
+        if (!list) return bad(c, r.id, "hud_edit needs \"edits\": an array of {\"part\", \"dx\", \"dy\", \"scale\", \"hidden\", \"outline\"} (an empty one clears)");
+        std::vector<KilnUiGameHudPartEdit> edits;
+        std::string err;
+        if (!parse_hud_edits(*list, &edits, &err)) return bad(c, r.id, err);
+        if (!src.hud_edit) return reply_error(c, r.id, code::kUnavailable, "hud_edit is not available");
+        hud_reply(c, r, src.hud_edit(edits));
     }
     void do_quit(ClientId c, const Request& r) {
         if (!src.quit) return reply_error(c, r.id, code::kUnavailable, "quit is not available");
@@ -569,9 +592,11 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         if (cmd == "wait") return do_wait(c, r);
         if (cmd == "screenshot") return do_screenshot(c, r);
         if (cmd == "load_world") return do_load_world(c, r);
+        if (cmd == "hud_parts") return do_hud_parts(c, r);
+        if (cmd == "hud_edit") return do_hud_edit(c, r);
         if (cmd == "quit") return do_quit(c, r);
         reply_error(c, r.id, code::kUnknownCommand,
-                    "unknown command '" + cmd + "' (commands: " + joined(command_names(shot_listed(), load_world_listed())) + ")");
+                    "unknown command '" + cmd + "' (commands: " + joined(command_names(shot_listed(), load_world_listed(), hud_listed())) + ")");
     }
 };
 

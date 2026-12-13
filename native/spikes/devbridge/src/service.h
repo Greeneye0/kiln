@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "hud.h"
 #include "log_ring.h"
 
 namespace kiln::devbridge {
@@ -118,6 +119,10 @@ struct Sources {
     // "unavailable" and hello does not list it. The source keeps the request's own timeout (timeout_ms); the service only
     // keeps a backstop.
     std::function<Refusal(const LoadWorldParams&, std::function<void(const LoadWorldReply&)> done)> load_world;
+    // hud_parts and hud_edit (docs/kiln/devbridge.md): kiln.ui.gamehud's parts, answered at once. Not set: the commands answer
+    // "unavailable" and hello does not list them.
+    std::function<HudAnswer()> hud_parts;
+    std::function<HudAnswer(const std::vector<KilnUiGameHudPartEdit>&)> hud_edit;
 };
 
 struct Output {
@@ -154,7 +159,7 @@ private:
 };
 
 // The commands, for hello and the error for an unknown one; screenshot only where it can be taken, load_world only where
-// a source starts it.
-std::vector<std::string> command_names(bool with_screenshot = false, bool with_load_world = false);
+// a source starts it, hud_parts and hud_edit only where a source is given.
+std::vector<std::string> command_names(bool with_screenshot = false, bool with_load_world = false, bool with_hud = false);
 
 }  // namespace kiln::devbridge

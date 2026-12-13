@@ -1,7 +1,7 @@
 # kiln-devbridge (a developer tool, never shipped)
 
 `native/spikes/devbridge/`. A plugin that lets a script talk to a running game over a named pipe, in the line protocol of
-EMF's debug bridge (protocol 1): `hello`, `state`, `wait`, `log`, `mods`, `console`, `screenshot`, `load_world` (only on a qualified game build, see below), `quit`. It is for people who build
+EMF's debug bridge (protocol 1): `hello`, `state`, `wait`, `log`, `mods`, `console`, `screenshot`, `load_world` (only on a qualified game build, see below), `hud_parts` and `hud_edit` (a game client, see below), `quit`. It is for people who build
 and test Kiln and its mods. It is **not** part of any release, a player never gets it, and it is off unless two switches
 are set.
 
@@ -58,6 +58,8 @@ kiln.log says `dev bridge: on, pipe ...` as a warning, so a log never hides that
 | `console` | `text` (one line, up to 2000 bytes), `timeout_ms` (default 10000, up to 120000) | `status` (`ran`, `unknown`, `refused`, `needs_world`, `crashed`), `output[]`, `command_ok`, `error`, `running`, `truncated`, `log_seq`. Error `timeout` |
 | `screenshot` | `overlay` (true/false, default true), `max_width` (16-16384; default: the picture's own width) | `path` (absolute, UTF-8), `width`, `height`, `hdr`, `overlay` (always `false`), `note` (when `overlay` was true or left out). Errors `busy`, `timeout`, `unavailable`, `refused`, `bad_request` |
 | `load_world` | `slot` (1-10) and `character` (1-16), both needed; `expect_name`; `timeout_ms` (1000-600000, default 180000); `test_refuse` (true/false) | `slot`, `character`, `world`, `character_name`, `ms`, when the world runs. Errors `unavailable`, `refused`, `timeout`, `busy`, `bad_request`. **Only on a qualified game build** |
+| `hud_parts` | | `ready{bits, parts, scale}`, `space{w, h}` (the HUD's space in UI units), `parts[{id, name, seen, drawn, edited, x, y, w, h}]` for the 13 HUD parts. Errors `unavailable`. **Game client only; needs a core with the HUD parts** |
+| `hud_edit` | `edits`: an array of `{"part": <name or 0-12>, "dx", "dy", "scale", "hidden", "outline"}`; missing fields are 0, 0, 1, false, false; `[]` clears | `result` (the KilnResult by name, `"OK"`), `count`, `ready`. Errors `bad_request` (a malformed list, or `INVALID_ARGUMENT` from Kiln: nothing kept), `unavailable` |
 | `quit` | | `quitting: true`; then `WM_CLOSE` to the game's window 300 ms later. Refused on a dedicated server |
 
 **load_world** `{"id":11,"cmd":"load_world","slot":1,"character":1,"expect_name":"<character name>"}` starts a **LOCAL** save
@@ -234,6 +236,17 @@ print(b.hello(), b.state(), b.console("time"), b.log(since=0))
 `unknown_command`, and `b.load_world(...)` gets `unavailable` on a build that is not qualified. A client change to find `kiln-bridge-<pid>` (a
 `--bridge kiln` switch that reads `devbridge.txt`) would be a small patch in the EMF repo; none is made here.
 
+**hud_parts and hud_edit** drive kiln.ui.gamehud's HUD parts ([game-hud.md](services/game-hud.md) "HUD parts"). Both first call
+`prepare(PARTS | PART_SCALE)` on the pipe thread (the first call installs the taps once, briefly stopping the game's other
+threads, as the menu hooks do; the rest are the table's thread-safe calls), so a first `hud_parts` in the main menu is enough to
+switch the hooks on. Names: vitals, buffs, hotbar, compass, shroud, quests, oxygen, loot, boss, crosshair, chat, notifications,
+multitool (or 0-12). `hud_edit` replaces the whole set of edits: send every edit you want kept; Kiln refuses a move past 4000
+units, a scale outside 0.5-2 and a part twice, whole. `hud_parts` gives the game's own rectangle of each part (one frame old,
+without Kiln's edit); `seen` and `drawn` say whether the game opened and closed the part's scope. On a core whose
+`kiln.ui.gamehud` table is shorter than the HUD parts' (`header.size`), or without the service, both answer `unavailable` and say so.
+Example: `{"id":1,"cmd":"hud_edit","edits":[{"part":"hotbar","dy":-30,"scale":0.8},{"part":"chat","hidden":true}]}`.
+Not checked in a game.
+
 ## Tests
 - `native/spikes/devbridge/tests/run.sh`: Linux host tests (g++, ASan and UBSan; doctest): JSON reader and writer, protocol
   framing and limits, log ring and the `kiln.log` tailer (rotation, partial last line, long lines, bad UTF-8), the console
@@ -242,7 +255,7 @@ print(b.hello(), b.state(), b.console("time"), b.log(since=0))
   sizes, box filter, file names and retention, `load_world`'s state machine against a fake game (every post only in the UI
   frame, the guard and its lingering, refusals before anything is posted, record states, a non-empty queue, timeouts before
   and after the start, unreadable memory, and a second layout with every number moved), and the service against fake sources
-  (including the `screenshot` and `load_world` request rules and the busy rule), and the wiring of `load_world` to the game: sigdb
+  (including the `screenshot` and `load_world` request rules and the busy rule), the `hud_parts` and `hud_edit` request rules, edit-list reading and answers against a fake `kiln.ui.gamehud` table (an older core's too), and the wiring of `load_world` to the game: sigdb
   constants into the layout (a missing, zero or out-of-range constant refuses it), the poster ids (none zero, none equal to
   another or to the delete command) and the poster check against a fake piece of code (a changed byte, an unreadable one, a site
   outside the poster). The host also checks startup against short, server, unqualified and incomplete client API tables,
