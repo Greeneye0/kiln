@@ -227,7 +227,7 @@ struct CanvasClip {
 };
 
 // One canvas in the game's UI pass (the UI thread, inside the play state's root frame).
-CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, std::string* fault) {
+CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const char** fault) {
     alignas(16) uint8_t scope[kCanvasScope] = {};
     // UiScopeOpen uses the hash. Its name receiver returns without keeping the string on this build.
     // Include the session so a retained handle cannot reuse the old world's node-local renderer state.
@@ -281,20 +281,20 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, std::stri
             }
             if (stack.at(1)) {
                 if (!canvas_call(g_cs.clip_pop, ctx)) {
-                    if (fault->empty()) *fault = "ClipPop faulted";
+                    if (!*fault) *fault = "ClipPop faulted";
                 } else if (!stack.at(0)) {
-                    if (fault->empty()) *fault = "the UI clip stack did not come back";
+                    if (!*fault) *fault = "the UI clip stack did not come back";
                 }
-            } else if (fault->empty()) {
+            } else if (!*fault) {
                 *fault = "the UI clip stack moved under the map draw";
             }
         }
         if (!env().write || !env().write(rect_at, saved, sizeof saved)) {
-            if (fault->empty()) *fault = "restoring the canvas node's rectangle failed";
+            if (!*fault) *fault = "restoring the canvas node's rectangle failed";
         }
-        if (fault->empty()) out = CanvasDrew::drawn;
+        if (!*fault) out = CanvasDrew::drawn;
     }
-    if (!canvas_call(g_cs.frame_end, at(scope)) && fault->empty()) {
+    if (!canvas_call(g_cs.frame_end, at(scope)) && !*fault) {
         *fault = "UiFrameEnd faulted";
         out = CanvasDrew::faulted;
     }
@@ -318,7 +318,7 @@ void on_canvas_close_impl() {
     uint64_t frame = 0;
     KilnUiScreen screen{};
     if (env().screen && env().screen(&screen)) frame = screen.frame + 1;  // kiln.ui's last completed frame is the one before
-    std::string fault;
+    const char* fault = nullptr;
     bool any = false;
     for (CanvasDraw& d : items) {
         d.state = KILN_MAP_CANVAS_WAITING;
@@ -330,7 +330,7 @@ void on_canvas_close_impl() {
             d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_OFF_SCREEN;
         else if (!f.map_ready || !mapcanvas::project(d.world, d.clip, f.world_w, f.world_d, &d.p))
             d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
-        else if (!fault.empty()) d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
+        else if (fault) d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
         else {
             const CanvasDrew r = canvas_draw_one(d, f, &fault);
             if (r == CanvasDrew::drawn) d.state = KILN_MAP_CANVAS_DRAWN, d.why = KILN_MAP_CANVAS_WHY_NONE, any = true;
@@ -365,9 +365,9 @@ void on_canvas_close_impl() {
         }
     }
     t_hud_drew = t_hud_drew || any;
-    if (!fault.empty()) {
+    if (fault) {
         logf(KILN_LOG_ERROR, "kiln.map: drawing a map canvas failed (%s): map canvases are off until the game restarts",
-             fault.c_str());
+             fault);
         if (env().row_off) env().row_off(kCanvasRow, "a game call faulted while drawing a map canvas (kiln.log)");
         canvas_set_off(canvas_why_text(KILN_MAP_CANVAS_WHY_FAULTED));
     }
