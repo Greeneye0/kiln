@@ -79,12 +79,13 @@ HUD is the screen (or the canvas asks for every screen):
 
 1. it opens a UI scope of Kiln's own (one stable node per canvas, never a game widget's);
 2. saves that node's rectangle and sets the whole world map's rectangle for the canvas's scale and offset;
-3. pushes the canvas's clip rectangle on the game's UI clip stack and checks the stack grew by one;
+3. checks the parent clip and scissor, pushes the rectangle and checks that both stacks grew by one;
 4. calls the game's map draw with a view block of Kiln's (the scale, the world's size, the game's fit) under a
    structured-exception guard, with kiln.map's own map-draw links told to ignore the call (no recursion into the map
    view, layers or control);
-5. pops the clip if the stack is where step 3 left it and checks it came back; restores the node's rectangle; closes the
-   scope.
+5. pops only a complete pair on the same draw list, checks both depths and the rectangle restore, then closes the scope.
+   If the game faults midway through a stack operation, Kiln disables the feature. It cannot unwind an incomplete
+   game operation safely.
 
 The game's map must be ready (its frame context, play data, world size and map material all present). Without a client
 world, on another screen, with the map not ready or in a layout pass, the canvas waits; nothing is called. A fault in

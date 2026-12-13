@@ -37,7 +37,16 @@ MapCtx g_mc;
 // The UI context UiScopeOpen stores at scope[0] (kind 4 + a draw list: a pass that records draws) and the nodes it finds.
 struct UiCtx {
     std::vector<uint8_t> ctx = std::vector<uint8_t>(0x6d00);
-    uint64_t list = 0x4242;
+    uint64_t list[12] = {};
+    float parent[4] = {0, 0, 1920, 1080};
+    uint16_t index = 0;
+    bool partial = false;
+    void initialize() {
+        FakeGame::put(ctx.data(), kDepth - 8, reinterpret_cast<uintptr_t>(parent));
+        FakeGame::put(ctx.data(), kDepth, int64_t{1});
+        list[10] = reinterpret_cast<uintptr_t>(&index);
+        list[11] = 1;
+    }
     void wire(bool drawing) {
         FakeGame::put(ctx.data(), lay::kKind, uint32_t{drawing ? 4u : 2u});
         FakeGame::put(ctx.data(), lay::kList, drawing ? reinterpret_cast<uintptr_t>(&list) : uintptr_t{0});
@@ -91,10 +100,12 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         pushes.push_back(r);
         if (a != reinterpret_cast<uintptr_t>(g_ui.ctx.data()) || c != 1) return false;
         FakeGame::put(g_ui.ctx.data(), kDepth, g_ui.depth() + 1);
+        if (!g_ui.partial) ++g_ui.list[11];
         calls.emplace_back("push");
     } else if (fn == kPop) {
         if (a != reinterpret_cast<uintptr_t>(g_ui.ctx.data())) return false;
         FakeGame::put(g_ui.ctx.data(), kDepth, g_ui.depth() - 1);
+        --g_ui.list[11];
         calls.emplace_back("pop");
     } else if (fn == kDraw) {
         Drawn d{};
@@ -140,6 +151,7 @@ void measured() {
     fake::symbols["menu/UiFrameCtx"] = reinterpret_cast<uintptr_t>(&g_mc.frame_ctx);
     fake::symbols["map/FitBase"] = reinterpret_cast<uintptr_t>(&g_mc.fit_base);
     fake::constants["ui/ctx.clip_depth"] = kDepth;
+    fake::constants["map/canvas.scissor_depth"] = 0x58;
     fake::constants["map/view.fit"] = 0x58;
     fake::constants["map/canvas.frame_play"] = kFramePlay;
     fake::constants["map/canvas.frame_draw"] = kFrameDraw;
@@ -167,6 +179,7 @@ void reset() {
     g_mc = MapCtx{};
     g_mc.wire();
     g_ui = UiCtx{};
+    g_ui.initialize();
     g_ui.wire(true);
     nodes.clear();
     calls.clear();
@@ -376,7 +389,7 @@ void draws() {
     const std::vector<std::string> want = {"open kilnMapCanvas1", "push", "draw kilnMapCanvas1", "pop", "close"};
     CHECK(calls == want, "one frame: scope open, clip push, MapCanvasDraw, clip pop, scope close (in that order)");
     CHECK(drawn.size() == 1 && near(drawn[0].zoom, 0.28) && drawn[0].size[0] == 10240 && drawn[0].size[1] == 10240 &&
-              near(drawn[0].fit, 0.2) && drawn[0].guarded && drawn[0].depth == 1,
+              near(drawn[0].fit, 0.2) && drawn[0].guarded && drawn[0].depth == 2,
           "MapCanvasDraw gets zoom 0.28 units a metre, the world's size, the game's fit, inside Kiln's guard, clip pushed");
     CHECK(drawn.size() == 1 && near(drawn[0].rect[0], 1740 - 1500 * 0.28, 1e-2) &&
               near(drawn[0].rect[1], 180 - (10240 - 1500) * 0.28, 1e-2) && near(drawn[0].rect[2], 10240 * 0.28, 1e-2) &&
@@ -387,7 +400,7 @@ void draws() {
           "the clip pushed is the canvas's rectangle");
     float after[4];
     std::memcpy(after, nodes["kilnMapCanvas1"].data() + 0x114, sizeof after);
-    CHECK(std::memcmp(after, kStale, sizeof after) == 0 && g_ui.depth() == 0 && hash_ok,
+    CHECK(std::memcmp(after, kStale, sizeof after) == 0 && g_ui.depth() == 1 && g_ui.list[11] == 1 && hash_ok,
           "after: the node's rectangle is the game's again, the clip depth is back, the name's hash is the game's");
     CHECK(fake::draw_calls == before + 1, "kiln.map's MapCanvasDraw link passed Kiln's own call to the game");
     KilnResult rc;
@@ -419,7 +432,7 @@ void draws() {
     drawn.clear();
     frame(g);
     CHECK(drawn.size() == 2 && drawn[0].node == "kilnMapCanvas1" && drawn[1].node == "kilnMapCanvas2" &&
-              near(drawn[1].zoom, 100.0 / 10240) && g_ui.depth() == 0,
+              near(drawn[1].zoom, 100.0 / 10240) && g_ui.depth() == 1 && g_ui.list[11] == 1,
           "two canvases: two scopes, each clip pushed and popped");
     i = info(h2);
     CHECK(i.state == KILN_MAP_CANVAS_DRAWN && near(i.visible.min_x, -5120) && near(i.visible.max_x, 15360) &&
@@ -521,7 +534,7 @@ void readiness_and_passes() {
 }
 
 void faults_and_owners() {
-    for (uintptr_t at : {kOpen, kPush, kDraw, kPop}) {
+    for (uintptr_t at : {kOpen, kPush, kDraw, kPop, kEnd}) {
         reset();
         FakeGame g;
         const KilnMapApi* t = map_table();
@@ -537,10 +550,10 @@ void faults_and_owners() {
         if (nodes.count("kilnMapCanvas1")) std::memcpy(after, nodes["kilnMapCanvas1"].data() + 0x114, sizeof after);
         const bool restored = at == kOpen || std::memcmp(after, kStale, sizeof after) == 0;
         // UiScopeOpen's own fault: whether it opened is unknown, so Kiln does not close what it may not have opened
-        CHECK(g_ui.depth() == 0 && count("close") == (at == kOpen ? 0 : 1) && restored &&
+        CHECK(g_ui.depth() == 1 && g_ui.list[11] == 1 && count("close") == (at == kOpen ? 0 : 1) && restored &&
                   count("draw kilnMapCanvas2") == 0,
               "a fault (%s): the clip is popped, the rectangle restored, the scope closed (unless the open faulted), nothing more drawn",
-              at == kOpen ? "UiScopeOpen" : at == kPush ? "ClipPush" : at == kDraw ? "MapCanvasDraw" : "ClipPop");
+              at == kOpen ? "UiScopeOpen" : at == kPush ? "ClipPush" : at == kDraw ? "MapCanvasDraw" : at == kPop ? "ClipPop" : "UiFrameEnd");
         KilnMapCanvasInfo i = info(h);
         CHECK(i.state == KILN_MAP_CANVAS_OFF && i.why == KILN_MAP_CANVAS_WHY_FAULTED &&
                   std::find(lay::offs.begin(), lay::offs.end(), "map.canvas") != lay::offs.end() &&
@@ -889,6 +902,40 @@ void skipped_hud() {
     g_passes = {true};
 }
 
+void clip_failures() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Clip", {0, 0, 100, 100}, 20, 20, 50, 50);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    FakeGame::put(g_ui.ctx.data(), kDepth, int64_t{0});
+    frame(g);
+    CHECK(!count("push") && drawn.empty() && info(h).state != KILN_MAP_CANVAS_DRAWN,
+          "ClipPush(intersect) requires an existing parent clip");
+    FakeGame::put(g_ui.ctx.data(), kDepth, int64_t{1});
+    g_ui.list[11] = 0;
+    frame(g);
+    CHECK(!count("push") && drawn.empty(), "ClipPop requires a parent scissor index");
+    g_ui.list[11] = 1;
+    g_ui.partial = true;
+    frame(g);
+    CHECK(count("push") == 1 && !count("pop") && drawn.empty() && info(h).state == KILN_MAP_CANVAS_OFF,
+          "a partial push never draws or pops the caller's scissor");
+    reset();
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    const auto write = env().write;
+    env().write = [](uintptr_t dst, const void* src, size_t n) {
+        if (n == sizeof kStale && !std::memcmp(src, kStale, n)) return false;
+        std::memcpy(reinterpret_cast<void*>(dst), src, n);
+        return true;
+    };
+    frame(g);
+    env().write = write;
+    CHECK(info(h).state == KILN_MAP_CANVAS_OFF && count("close") == 1, "failed rectangle restore cannot publish DRAWN");
+}
+
 void run() {
     install();
     arithmetic();
@@ -898,6 +945,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    clip_failures();
     skipped_hud();
     pan_world_lifetime();
     pan_rollback();

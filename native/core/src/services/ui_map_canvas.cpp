@@ -36,6 +36,7 @@ constexpr size_t kCanvasScope = 0x40;  // kiln-game-value: UiScopeOpen fills 0x2
 struct CanvasSites {
     uintptr_t close = 0, scope_open = 0, frame_end = 0, draw = 0, clip_push = 0, clip_pop = 0, frame_ctx = 0, fit_base = 0;
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
+    int64_t scissor_depth = 0;
     int64_t zoom = 0, size = 0, fit = 0, hud_flags = 0, hide_hud = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
@@ -185,7 +186,37 @@ struct CanvasDraw {
     mapcanvas::Projection p{};
 };
 
-enum class CanvasDrew { drawn, not_draw_pass, faulted };
+enum class CanvasDrew { drawn, not_draw_pass, not_ready, faulted };
+
+// ClipPush(intersect) reads the previous rectangle. ClipPop removes both stacks and reads the previous
+// scissor index unconditionally. Never pop an outer clip after a partial push or a change of draw list.
+struct CanvasClip {
+    uintptr_t ctx, list;
+    uint64_t clips = 0, scissors = 0;
+
+    bool depths(uint64_t* a, uint64_t* b) const {
+        uintptr_t current = 0;
+        return game_read(ctx + g_cs.draw_list, &current) && current == list &&
+               game_read(ctx + g_cs.clip_depth, a) && game_read(list + g_cs.scissor_depth, b);
+    }
+
+    bool ready() {
+        if (!depths(&clips, &scissors) || !clips || !scissors || clips >= (1 << 20) || scissors >= (1 << 20))
+            return false;
+        uintptr_t rects = 0, indices = 0;
+        float parent[4];
+        uint16_t index = 0;
+        return game_read(ctx + g_cs.clip_depth - sizeof(uintptr_t), &rects) && rects &&
+               env().read(parent, rects + (clips - 1) * sizeof parent, sizeof parent) &&
+               game_read(list + g_cs.scissor_depth - sizeof(uintptr_t), &indices) && indices &&
+               game_read(indices + (scissors - 1) * sizeof index, &index);
+    }
+
+    bool at(uint64_t extra) const {
+        uint64_t a = 0, b = 0;
+        return depths(&a, &b) && a == clips + extra && b == scissors + extra;
+    }
+};
 
 // One canvas in the game's UI pass (the UI thread, inside the play state's root frame).
 CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, std::string* fault) {
@@ -210,9 +241,9 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, std::stri
     CanvasDrew out = CanvasDrew::not_draw_pass;
     float saved[4] = {};
     const uintptr_t rect_at = node + static_cast<uintptr_t>(g_cs.node_rect);
-    int64_t depth0 = 0, depth = 0;
-    if (drawing && env().read(saved, rect_at, sizeof saved) &&
-        game_read(ctx + static_cast<uintptr_t>(g_cs.clip_depth), &depth0) && depth0 >= 0 && depth0 < (1 << 20)) {
+    CanvasClip stack{ctx, list};
+    if (drawing) out = CanvasDrew::not_ready;
+    if (drawing && env().read(saved, rect_at, sizeof saved) && stack.ready()) {
         out = CanvasDrew::faulted;
         alignas(16) uint8_t view[kCanvasView] = {};
         const float size[2] = {f.world_w, f.world_d};
@@ -226,27 +257,28 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, std::stri
         } else {
             if (!canvas_call(g_cs.clip_push, ctx, at(clip), 1)) {
                 *fault = "ClipPush faulted";
-            } else if (!game_read(ctx + static_cast<uintptr_t>(g_cs.clip_depth), &depth) || depth != depth0 + 1) {
-                *fault = "the UI clip stack did not grow by one";
+            } else if (!stack.at(1)) {
+                *fault = "the UI clip and scissor stacks did not both grow by one";
             } else {
                 map_set_canvas_call(true);
                 const bool drew = canvas_call(g_cs.draw, at(scope), at(view));
                 map_set_canvas_call(false);
                 if (!drew) *fault = "MapCanvasDraw faulted";
             }
-            // pop what was pushed (the depth says), whatever happened in between
-            if (game_read(ctx + static_cast<uintptr_t>(g_cs.clip_depth), &depth) && depth == depth0 + 1) {
+            if (stack.at(1)) {
                 if (!canvas_call(g_cs.clip_pop, ctx)) {
                     if (fault->empty()) *fault = "ClipPop faulted";
-                } else if (!game_read(ctx + static_cast<uintptr_t>(g_cs.clip_depth), &depth) || depth != depth0) {
+                } else if (!stack.at(0)) {
                     if (fault->empty()) *fault = "the UI clip stack did not come back";
                 }
             } else if (fault->empty()) {
                 *fault = "the UI clip stack moved under the map draw";
             }
-            env().write(rect_at, saved, sizeof saved);
-            if (fault->empty()) out = CanvasDrew::drawn;
         }
+        if (!env().write || !env().write(rect_at, saved, sizeof saved)) {
+            if (fault->empty()) *fault = "restoring the canvas node's rectangle failed";
+        }
+        if (fault->empty()) out = CanvasDrew::drawn;
     }
     if (!canvas_call(g_cs.frame_end, at(scope)) && fault->empty()) {
         *fault = "UiFrameEnd faulted";
@@ -288,6 +320,7 @@ void on_canvas_close_impl() {
         else {
             const CanvasDrew r = canvas_draw_one(d, f, &fault);
             if (r == CanvasDrew::drawn) d.state = KILN_MAP_CANVAS_DRAWN, d.why = KILN_MAP_CANVAS_WHY_NONE, any = true;
+            else if (r == CanvasDrew::not_ready) d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
             else if (r == CanvasDrew::not_draw_pass) d.why = KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS;
             else d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
         }
@@ -388,6 +421,7 @@ void map_canvas_plan() {
     const Const consts[] = {{"ui/scope.node", &s.scope_node, 0x30},       {"ui/node.rect", &s.node_rect, 0x1000},
                             {"ui/ctx.kind", &s.ctx_kind, 0x1000},         {"ui/ctx.kind_draw", &s.kind_draw, 0xff},
                             {"ui/ctx.draw_list", &s.draw_list, 0x100000}, {"ui/ctx.clip_depth", &s.clip_depth, 0x100000},
+                            {"map/canvas.scissor_depth", &s.scissor_depth, 0x100000},
                             {"map/view.zoom", &s.zoom, 0x3f8},            {"map/view.size", &s.size, 0x3f8},
                             {"map/view.fit", &s.fit, 0x3fc},              {"map/canvas.frame_play", &s.frame_play, 0x10000},
                             {"map/canvas.frame_draw", &s.frame_draw, 0x10000}, {"map/canvas.play_data", &s.play_data, 0x10000},
@@ -408,6 +442,8 @@ void map_canvas_plan() {
         for (const Const& x : consts)
             if (why.empty() && (!env().constant(x.name, x.out) || !small(*x.out, x.hi)))
                 why = std::string("map.canvas: ") + x.name + " did not resolve or looks wrong";
+        if (why.empty() && (s.clip_depth < 8 || s.scissor_depth < 8))
+            why = "map.canvas: invalid UI stack offsets";
         if (why.empty() && (!env().call_map_canvas || !env().write))
             why = "map.canvas: this kiln-core cannot call the game's UI from a canvas";
     }

@@ -46,7 +46,7 @@ spec = importlib.util.spec_from_file_location('mct', Path(__file__).with_name('m
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
 OLDER = (26430625, 27054636, 27063612, 27093864)
-CANVAS = {'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
+CANVAS = {'map/canvas.scissor_depth': 0x58, 'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
           'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
           'ui/ctx.clip_depth': 0x1b0, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.fit': 0x58,
           'map/canvas.frame_play': 0xd0, 'map/canvas.frame_draw': 0xc8, 'map/canvas.play_data': 0x38,
@@ -189,12 +189,20 @@ def run(exe, h):
           struct.unpack_from('<I', img, pop + 16)[0] == val['ui/ctx.draw_list'],
           f'{build}: ClipPop decrements the clip depth (+{depth:#x}) with no test, then pops the draw list\'s scissor '
           'in a kind-4 context (the kind and the draw list are kiln-ui\'s ui/ctx.* values)')
+    scissor = val['map/canvas.scissor_depth']
+    check(img[pop + 20:pop + 32] == bytes.fromhex('49 ff 48 58 49 8b 50 58 49 8b 40 50') and scissor == 0x58,
+          f'{build}: ClipPop also decrements the draw list scissor depth and reads its previous index')
     # ClipPush: rbx = the context's clip stack {data, count} at + clip_depth - 8; inc qword [rbx + 8] pushes
     end_push = next(f[1] for f in funcs if f[0] == push)
     body = bytes(img[push:end_push])
     check(b'\x48\x8d\x9f' + struct.pack('<I', depth - 8) in body and b'\x48\xff\x43\x08' in body,
           f'{build}: ClipPush pushes on the same stack (lea rbx, [rdi + {depth - 8:#x}]; inc qword [rbx + 8]: '
           f'the depth at +{depth:#x})')
+    check(bytes.fromhex('f3 0f 10 44 c8 f8 f3 0f 58 44 c8 f0') in body,
+          f'{build}: ClipPush with intersection reads the previous 16-byte clip')
+    scissor_push = call_target(img, push + 0x191)
+    check(scissor_push and bytes.fromhex('66 89 1c 48 48 ff 46 58') in img[scissor_push:scissor_push + 0x100],
+          f'{build}: the draw list pushes a 16-bit index and increments the same scissor depth')
     pushes, pops = h['calls_to'](image, push), h['calls_to'](image, pop)
     check(pushes and pops, f'{build}: the game calls ClipPush ({len(pushes)} sites) and ClipPop ({len(pops)}) itself')
     draw = rva['ui/MapCanvasDraw']

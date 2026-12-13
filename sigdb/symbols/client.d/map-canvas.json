@@ -34,7 +34,7 @@
       "comment": "ClipPop(ctx) (27234833 0x11f1540): dec [ctx + ui/ctx.clip_depth]; in a draw pass (ctx kind 4) the draw list's scissor index too. No underflow check: Kiln pairs every push with one pop and checks the depth came back.",
       "find": [
         {
-          "pattern": "CC 48 FF 89 {ui/ctx.clip_depth:d32} 83 79 08 04 75 ?? 4C 8B 81 E0 6C 00 00 49 FF 48 58",
+          "pattern": "CC 48 FF 89 {ui/ctx.clip_depth:d32} 83 79 08 04 75 ?? 4C 8B 81 E0 6C 00 00 49 FF 48 {map/canvas.scissor_depth:d8} 49 8B 50 58 49 8B 40 50 0F B7 54 50 FE",
           "offset": 1
         }
       ]
@@ -74,6 +74,7 @@
     }
   },
   "constants": {
+    "map/canvas.scissor_depth": {"min_votes": 1},
     "map/canvas.hud_flags": {"min_votes": 1},
     "map/canvas.hide_hud": {"min_votes": 1},
     "ui/ctx.clip_depth": {"min_votes": 1},
@@ -105,6 +106,7 @@
       "constants": [
         "map/canvas.hud_flags",
         "map/canvas.hide_hud",
+        "map/canvas.scissor_depth",
         "ui/scope.node",
         "ui/node.rect",
         "ui/ctx.kind",
@@ -137,6 +139,7 @@
             "constants": {
               "map/canvas.hud_flags": 176,
               "map/canvas.hide_hud": 4096,
+              "map/canvas.scissor_depth": 88,
               "ui/scope.node": 8,
               "ui/node.rect": 276,
               "ui/ctx.kind": 8,

@@ -93,6 +93,7 @@
         "constants": [
           "map/canvas.hud_flags",
           "map/canvas.hide_hud",
+          "map/canvas.scissor_depth",
           "ui/scope.node",
           "ui/node.rect",
           "ui/ctx.kind",
