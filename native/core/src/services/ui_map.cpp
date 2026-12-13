@@ -1849,7 +1849,7 @@ const KilnMapApi* map_table() { return &g_map_api; }
 bool map_native_ensure() { return map_ensure(); }
 bool map_installed() { return g_inst.load(std::memory_order_acquire) == 2; }
 bool map_refused() { return g_inst.load(std::memory_order_acquire) == -1; }
-uintptr_t map_frame_sys10() { return t_map ? t_map->sys10 : 0; }
+uintptr_t map_frame_sys10() { return t_map && t_map_frames.depth == 1 ? t_map->sys10 : 0; }
 uint32_t map_zoom_room() { return g_ctl.zoom.load() ? g_ctl.zl.max_steps : 0; }
 
 void map_owner_retired(KilnOwner owner) {

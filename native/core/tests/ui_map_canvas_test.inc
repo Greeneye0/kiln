@@ -294,12 +294,17 @@ void reset() {
 
 // One UI frame of the play state: the M map's draw when `map` (the game's map first, as PlayStateUi's HUD screen draws
 // it), then the play HUD's visibility scope close (Kiln's canvases). `passes`: whether each pass's UI context records draws.
-bool g_map = false;
+bool g_map = false, nested_hud = false;
 std::vector<bool> g_passes = {true};
 uint8_t g_hud = ctl::kInGame;
 uint64_t g_frame = 900;
 void inner(void*, void*) {
     ++fake::frame_calls;
+    if (nested_hud) {
+        nested_hud = false;
+        frame_hook()(g_game->sys10(), nullptr);
+        return;
+    }
     for (bool drawing : g_passes) {
         g_ui.wire(drawing);
         if (g_map)
@@ -1285,6 +1290,22 @@ void detail_extent() {
     g_mc.wire();
 }
 
+void nested_frame() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Nested", {0, 0, 100, 100}, 20, 20, 50, 50);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    nested_hud = true;
+    frame(g);
+    nested_hud = false;
+    CHECK(calls.empty() && info(h).state == KILN_MAP_CANVAS_WAITING,
+          "an inner HUD close must not use the outer UI system or publish a draw");
+    frame(g);
+    CHECK(drawn.size() == 1 && info(h).state == KILN_MAP_CANVAS_DRAWN, "the next outer frame still draws");
+}
+
 void clip_transforms() {
     reset();
     FakeGame g;
@@ -1460,6 +1481,7 @@ void run() {
     actual_submission();
     tile_grid();
     clip_transforms();
+    nested_frame();
     detail_extent();
     scissor_entries();
     clip_failures();
