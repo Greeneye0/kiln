@@ -64,6 +64,14 @@ private void RegisterCharm(ItemId charm)
   slot first when several fit. With a controller, press the right stick to focus, use the D-pad and A, then B
   to leave. Both ends of a drag are in Kiln's panel. The vanilla inventory grid has its own drag handler.
   A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
+- Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
+  `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 8 player storages and
+  takes one 8-slot page of the 256 slots all mods' storages share (32 pages). Past either limit the call throws an
+  `InvalidOperationException` naming it; a slot with a `Where` filter declared before the world has loaded its items
+  is checked once it has, and is then logged as not registered instead.
+- `Accepts`, `Equipped`, `Equip` and `Unequip` run on the server tick thread. In Kiln.TestKit, `Equip` and
+  `Unequip` answer `ItemsStatus.Unavailable` (the kit has no checked moves or character saves); test the
+  declaration, the filter with `Accepts` and your change handler there, and the moves on a real server.
 
 **Effects are up to your mod.** The game still has 20 built-in equipment slots. Extra slots grant no automatic
 stats, perks, appearance or set bonuses and are outside `Items.CaptureSet`. They stay equipped through death.
