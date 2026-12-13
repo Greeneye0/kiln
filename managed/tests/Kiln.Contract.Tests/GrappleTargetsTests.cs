@@ -247,7 +247,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         _world.Peers = hs.Snapshot([peer]);
         using var x = Sub(Mod("a", 500), "x", _ => GrappleDecision.Accept);
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
-        Assert.Null(hs.Reply(peer, request));
+        Assert.Null(hs.Snapshot([peer]).Reply(peer, request));
         Assert.True(hs.FromClient(peer, request with { Seq = 2 }));
         _world.Peers = hs.Snapshot([peer]);
         Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
@@ -269,7 +269,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         var hs = new GrappleHandshake(p => GrappleNet.Assignment(p, player, slot));
         var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
         Assert.False(hs.FromClient(peer, request));
-        Assert.Null(hs.Reply(peer, request));
+        Assert.Null(hs.Snapshot([peer]).Reply(peer, request));
         slot = raw;
         Assert.False(hs.FromClient(peer, request));
         Assert.True(hs.FromClient(peer, request with { Seq = 2 }));
@@ -279,7 +279,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         player = player with { JoinedStep = 24 };
         hs.ValidateAssignments();
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
-        Assert.Null(hs.Reply(peer, request));
+        Assert.Null(hs.Snapshot([peer]).Reply(peer, request));
         Assert.True(hs.FromClient(peer, request with { Seq = 3 }));
         _world.Peers = hs.Snapshot([peer]);
         Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
@@ -289,6 +289,28 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         hs.ValidateAssignments();
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
         Assert.False(hs.FromClient(peer, request with { Seq = 3 }));
+    }
+
+    [Fact]
+    public void AuthorityCannotAcknowledgeAConflictedSlotForPrediction()
+    {
+        var hs = Handshake();
+        var matched = Peer(6, P1.Value);
+        var other = Peer(7, P1.Value);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        var declaration = new GrappleHello(1, 8, 1, request.Regs);
+        Assert.True(hs.FromClient(matched, request));
+        var published = hs.Snapshot([matched, other]);
+        Assert.Empty(published.ByPlayer);
+        Assert.True(published.SameConnections([matched, other]));
+        Assert.False(published.SameConnections([matched]));
+        Assert.False(published.SameConnections([matched, Peer(7, P1.Value)]));
+        Assert.Null(published.Reply(matched, declaration));
+        other.State = NetPeerState.Closed;
+        published = hs.Snapshot([matched, other]);
+        Assert.NotNull(published.Reply(matched, declaration));
+        other.State = NetPeerState.Ready;
+        Assert.Null(published.Reply(matched, declaration));
     }
 
     // ---- decisions ----
@@ -838,10 +860,10 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         var request = new GrappleHello(1, 2, 1, [Reg("a/x")]);
         var declaration = new GrappleHello(1, 4, 8, [Reg("a/x")]);
         joined.Request(link, request, P2);
-        Assert.Null(host.Reply(peer, declaration));
+        Assert.Null(host.Snapshot([peer]).Reply(peer, declaration));
         Assert.False(joined.FromServer(link, declaration));
         Assert.True(host.FromClient(peer, request));
-        var reply = Assert.IsType<GrappleHello>(host.Reply(peer, declaration));
+        var reply = Assert.IsType<GrappleHello>(host.Snapshot([peer]).Reply(peer, declaration));
         Assert.False(joined.FromServer(Peer(NetNative.PeerServer), reply));
         Assert.True(joined.FromServer(link, reply));
         Assert.True(joined.Acknowledged(link));
@@ -864,7 +886,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Single(hs.Snapshot([peer]).ByPlayer);
         now += GrappleHandshake.RenewMs * 3;
         Assert.Empty(hs.Snapshot([peer]).ByPlayer);
-        Assert.Null(hs.Reply(peer, reply));
+        Assert.Null(hs.Snapshot([peer]).Reply(peer, reply));
         Assert.False(hs.FromClient(peer, registration));
         Assert.True(hs.FromClient(peer, registration with { Seq = 8 }));
         Assert.Single(hs.Snapshot([peer]).ByPlayer);
@@ -891,7 +913,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         var declaration = new GrappleHello(1, 7, 5, [Reg("b/y"), rule]);
         client.Request(link, request, P2);
         Assert.True(server.FromClient(peer, Send(request)));
-        Assert.True(client.FromServer(link, Send(server.Reply(peer, declaration)!)));
+        Assert.True(client.FromServer(link, Send(server.Snapshot([peer]).Reply(peer, declaration)!)));
         Assert.Equal(declaration.Regs, client.Snapshot([]).Server);
         client.Request(link, request with { Seq = 4 }, P2);
         Assert.Equal(declaration.Regs, client.Snapshot([]).Server); // identical renewal in flight
@@ -964,7 +986,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         peer.Channels = new() { [GrappleNet.ChannelName] = 1 };
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
         Assert.Empty(hs.Snapshot([peer]).ByPlayer);
-        Assert.Null(hs.Reply(peer, request));
+        Assert.Null(hs.Snapshot([peer]).Reply(peer, request));
         Assert.False(hs.FromClient(peer, request));
         Assert.True(hs.FromClient(peer, request with { Seq = 2 }));
         _world.Peers = hs.Snapshot([peer]);
@@ -986,7 +1008,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
         Assert.Equal(GrappleDecision.Accept, Ask(P2, Wolf));
         Assert.False(hs.FromClient(first, request));
-        Assert.Null(hs.Reply(first, request));
+        Assert.Null(hs.Snapshot([first, other]).Reply(first, request));
         Assert.True(hs.FromClient(first, request with { Seq = 2 }));
         _world.Peers = hs.Snapshot([first, other]);
         Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));

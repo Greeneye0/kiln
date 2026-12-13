@@ -81,6 +81,24 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
         return true;
     }
 
+    // Acknowledging a slot enables prediction. Use the same unique, live assignment as the selector.
+    public GrappleHello? Reply(NetPeer peer, GrappleHello declaration)
+    {
+        var player = peer.Player.Value;
+        if (sources is null || !ByPlayer.ContainsKey(player) || !Current(player) ||
+            sources[player] is not { } request || !request.Owns(peer)) return null;
+        return declaration with { AckSession = request.Hello.Session, AckSeq = request.Hello.Seq };
+    }
+
+    internal bool SameConnections(IReadOnlyList<NetPeer> peers)
+    {
+        if (connections is null) return peers.Count == 0;
+        if (connections.Length != peers.Count) return false;
+        for (var i = 0; i < connections.Length; ++i)
+            if (!ReferenceEquals(connections[i], peers[i])) return false;
+        return true;
+    }
+
     internal GrapplePeers ForWorld(ClientState role, uint authority, uint prediction) =>
         (role == ClientState.Remote ? clientWorld == prediction : serverWorld == authority) ? this : Empty;
 
@@ -222,10 +240,6 @@ internal sealed class GrappleHandshake(Func<NetPeer, ulong> assignment, Func<lon
         if (stamp == 0) next.End();
         return stamp != 0;
     }
-
-    public GrappleHello? Reply(NetPeer peer, GrappleHello declaration) =>
-        _byPeer.TryGetValue(peer, out var request) && request.Current(Now)
-            ? declaration with { AckSession = request.Hello.Session, AckSeq = request.Hello.Seq } : null;
 
     public bool FromServer(NetPeer link, GrappleHello? hello)
     {
@@ -377,12 +391,10 @@ internal static class GrappleNet
                 if (!ReferenceEquals(link, peer) || !State.FromServer(peer, hello)) return;
                 _nextRequest = State.RenewAt;
             }
-            else
-            {
-                if (!peers.Contains(peer) || !State.FromClient(peer, hello)) return;
-                reply = State.Reply(peer, Current());
-            }
-            GrappleTargets.Publish(State.Snapshot(peers));
+            else if (!peers.Contains(peer) || !State.FromClient(peer, hello)) return;
+            var snapshot = State.Snapshot(peers);
+            GrappleTargets.Publish(snapshot);
+            if (!peer.IsServer) reply = snapshot.Reply(peer, Current());
         }
         if (reply is not null) _channel?.SendTo(peer, reply);
     }
@@ -411,16 +423,18 @@ internal static class GrappleNet
                     State.Request(link, request, local);
                     _nextRequest = now + 1000;
                 }
+                // A newly connected peer can claim an existing slot before the periodic refresh.
+                if (!_dirty && request is null && now < _nextRefresh && GrappleTargets.Published.SameConnections(peers)) return;
+                var snapshot = State.Snapshot(peers);
                 if (_dirty && peers.Count != 0)
                 {
                     var declaration = Current();
                     foreach (var peer in peers)
-                        if (State.Reply(peer, declaration) is { } reply) (replies ??= []).Add((peer, reply));
+                        if (snapshot.Reply(peer, declaration) is { } reply) (replies ??= []).Add((peer, reply));
                 }
-                if (!_dirty && request is null && now < _nextRefresh) return;
                 _dirty = false;
                 _nextRefresh = now + 500;
-                GrappleTargets.Publish(State.Snapshot(peers));
+                GrappleTargets.Publish(snapshot);
             }
             if (request is not null && ReferenceEquals(link, Network.Server)) _channel?.SendToServer(request);
             if (replies is not null)

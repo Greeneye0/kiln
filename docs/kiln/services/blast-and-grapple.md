@@ -185,6 +185,7 @@ facts and supplied facts. A side whose link is unavailable declares an empty lis
   connection against the live slot. An early or unverifiable request stays unmatched. The client retries with a
   new sequence. The server rechecks the player session each step. A leave, lost channel, missing record or changed
   assignment retires the declaration even if the same ID reappears. A new declaration must have a newer sequence.
+  When two live connections claim one slot the authority suppresses both decisions and acknowledgements for it.
   The server sends updated registrations to declaring peers when its rules change. Neither side sends decisions.
 - A new connection or world starts unmatched, even with reused machine handles or player slots. The host’s own
   player needs no network declaration. Changes travel asynchronously, so a new match can take a round trip.
