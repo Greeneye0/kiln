@@ -238,6 +238,33 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALateHostedIdentityUsesTheMatchingWorldFileDate(bool unidentifiedLoad)
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var world = Guid.NewGuid();
+        var file = Path.Combine(_h.Root, "savegame", "world0.ksd");
+        FakeSavesTable.Paths[SavesNative.PathWorldFile] = file;
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 9, 0, world);
+        var key = InstanceHarness.Store.GetBundleRaw("world/unit", "unit").Keys["seq"] = new WorldStore.Slot { Json = "10" };
+        _h.Save(1);
+        key.Json = "20";
+        _h.StageOnly(1);
+        InstanceHarness.Store.Commit(1, 900, SaveReason.Request);
+        InstanceHarness.Written();
+        SavesRuntime.LabCloseWorld();
+        if (unidentifiedLoad) Dispatch(SavesNative.EvLoaded, 19, 1, Guid.Empty);
+        Assert.False(SavesRuntime.WorldDataReady);
+        Dispatch(SavesNative.EvSaving, 20, 2, world);
+        Assert.Equal("10", InstanceHarness.Store.FindBundle("world/unit")?.Keys["seq"].Json);
+        Assert.True(SavesRuntime.WorldDataReady);
+    }
+
+    [Theory]
     [InlineData(10ul)]
     [InlineData(0ul)]
     public void A_delayed_write_from_a_previous_visit_cannot_replace_the_reopened_world(ulong oldSeq)

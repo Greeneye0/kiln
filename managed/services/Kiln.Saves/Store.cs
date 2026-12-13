@@ -1034,7 +1034,7 @@ internal sealed unsafe class WorldStore
             if (f.Read(b) != b.Length || b[0] != (byte)'S' || b[1] != (byte)'V' || b[2] != (byte)'2' || b[3] != (byte)'C') return null;
             return new Header(new Guid(b.Slice(0x0C, 16)), BitConverter.ToUInt32(b[0x1C..]), BitConverter.ToUInt32(b[0x20..]));
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }

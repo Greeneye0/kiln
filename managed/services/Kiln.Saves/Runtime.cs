@@ -257,7 +257,7 @@ internal static unsafe class SavesRuntime
         get
         {
             if (!Ensure()) return true;
-            if (Store.LoadDeferred) return false;  // not read yet: the writer is still busy with the world's folder
+            if (Store.LoadDeferred) return false;  // the world's folder could not be read yet
             var st = SavesNative.ReadStatus();
             var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
@@ -273,10 +273,19 @@ internal static unsafe class SavesRuntime
     private static void OpenBeforeSave(string? id, uint revision)
     {
         if (Store.ProvisionalWorld == Guid.Empty)
-            Store.OnWorldLoaded(revision == 1 ? null : id, revision - 1, 0, revision == 1);
+        {
+            var prior = revision - 1;
+            uint unix = 0;
+            if (prior != 0 && Guid.TryParse(id, out var world) &&
+                WorldStore.ReadHeader(WorldFile) is { } header && header.Guid == world && header.Revision == prior)
+                unix = header.Unix;
+            Store.OnWorldLoaded(prior == 0 ? null : id, prior, unix, prior == 0);
+        }
         if (id != null) Store.AdoptWorld(id);
         _boundFromSave = true;
-        InstanceCapabilities.Refresh();
+        if (_loadedEventDeferred != null) _loadedEventSeen = true;
+        if (Store.LoadDeferred) InstanceCapabilities.Refresh();
+        else LoadedAfterAll();
     }
 
     internal static string? WorldId => Store.WorldId ?? GuidOf(SavesNative.ReadStatus())?.ToString();
@@ -535,9 +544,16 @@ internal static unsafe class SavesRuntime
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;
-                _loadedEventSeen = true;
                 var newWorld = (ev.Flags & SavesNative.FlagNewWorld) != 0;
                 NewWorldSession = newWorld;
+                // The slot or account may be ambiguous before native can provide
+                // the identity. Only NEW_WORLD authorizes a fresh provisional store.
+                if (!newWorld && id == null && NeedsHostedLoad)
+                {
+                    _loadedEventDeferred = (ev.Revision, false);
+                    break;
+                }
+                _loadedEventSeen = true;
                 Store.OnWorldLoaded(id, ev.Revision, ev.WorldUnix, newWorld);
                 InstanceCapabilities.Refresh();
                 if (Store.LoadDeferred) _loadedEventDeferred = (ev.Revision, newWorld);
