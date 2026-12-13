@@ -11,7 +11,7 @@ describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
     const f = (en as unknown as { doctor: { finding: Record<string, Record<string, unknown>> } }).doctor.finding;
     for (const c of CHECKS) {
-      const w = c === "kiln-files" ? ["foreign", "missing", "changed"].map((k) => f[c][k] as Record<string, unknown>) : [f[c]];
+      const w = c === "kiln-files" ? ["foreign", "missing", "changed", "both"].map((k) => f[c][k] as Record<string, unknown>) : [f[c]];
       for (const x of w) {
         expect(x?.title, c).toBeTruthy();
         expect(typeof x?.text, c).toBe("string");

@@ -8282,6 +8282,10 @@
           "title": "Some of Kiln's files are missing",
           "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
         },
+        "both": {
+          "title": "Some Kiln files are missing and others have changed",
+          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+        },
         "changed": {
           "title": "Some of Kiln's files changed",
           "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
@@ -8310,7 +8314,7 @@
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
       "switchOff": "Switches off the line {line} in kiln/chain.ini.",
-      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file itself.",
+      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
       "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
       "onlyThere": "These mods stop running until you add them in the Library: {names}"
     },
@@ -8411,7 +8415,7 @@
       "skillCosts": "Игрокам, чьи деревья талантов опираются на более дешёвые навыки убранного мода, игра сбросит всё дерево при следующем входе.",
       "changesCharacters": "Добавляет моды, которые меняют персонажей, когда игроки входят.",
       "replaceByHand": "Заменяет моды, которые кто-то положил на сервер вручную (они попадут в резервные копии лаунчера).",
-      "doctorSteam": "Steam проверит файлы игры и заново скачает те, что отличаются. Kiln не меняет ни одного файла.",
+      "doctorSteam": "Steam проверит файлы игры и заново скачает те, что отличаются. Kiln записывает запрос. Данные игры изменяет только Steam.",
       "doctorMove": "Перемещает {file} в резервные копии Kiln Doctor.",
       "doctorSwitchOff": "Отключает строку {line} в kiln/chain.ini.",
       "doctorOnlyThere": "Эти моды перестанут работать, пока вы не добавите их в «Библиотеке»: {names}",

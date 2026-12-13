@@ -8285,6 +8285,10 @@
           "title": "Some of Kiln's files are missing",
           "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
         },
+        "both": {
+          "title": "Some Kiln files are missing and others have changed",
+          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+        },
         "changed": {
           "title": "Some of Kiln's files changed",
           "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
@@ -8313,7 +8317,7 @@
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
       "switchOff": "Switches off the line {line} in kiln/chain.ini.",
-      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file itself.",
+      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
       "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
       "onlyThere": "These mods stop running until you add them in the Library: {names}"
     },
@@ -8412,7 +8416,7 @@
       "skillCosts": "如果玩家的天赋树依赖被移除模组中更便宜的技能，游戏会在他们下次加入时重置整棵天赋树。",
       "changesCharacters": "它会添加在玩家加入时更改角色的模组。",
       "replaceByHand": "它会替换有人手动放到服务器上的模组（它们会移到启动器的备份中）。",
-      "doctorSteam": "Steam 会检查游戏文件，并重新下载不一致的文件。Kiln 不改动任何文件。",
+      "doctorSteam": "Steam 会检查游戏文件，并重新下载不一致的文件。Kiln 会记录此次请求。只有 Steam 会更改游戏数据。",
       "doctorMove": "把 {file} 移到 Kiln Doctor 的备份中。",
       "doctorSwitchOff": "关闭 kiln/chain.ini 中的 {line} 这一行。",
       "doctorOnlyThere": "这些模组在你把它们加入库之前不会运行：{names}",

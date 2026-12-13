@@ -8000,6 +8000,10 @@
           "title": "Some of Kiln's files are missing",
           "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
         },
+        "both": {
+          "title": "Some Kiln files are missing and others have changed",
+          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+        },
         "changed": {
           "title": "Some of Kiln's files changed",
           "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
@@ -8028,7 +8032,7 @@
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
       "switchOff": "Switches off the line {line} in kiln/chain.ini.",
-      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file itself.",
+      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
       "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
       "onlyThere": "These mods stop running until you add them in the Library: {names}"
     },
@@ -8127,7 +8131,7 @@
       "skillCosts": "제거되는 모드의 저렴한 스킬에 의존하는 특성 트리를 가진 플레이어는 다음 접속 때 게임이 트리 전체를 초기화합니다.",
       "changesCharacters": "플레이어가 접속할 때 캐릭터를 바꾸는 모드를 추가합니다.",
       "replaceByHand": "누군가 서버에 직접 넣은 모드를 교체합니다(교체된 모드는 런처 백업으로 옮겨집니다).",
-      "doctorSteam": "Steam이 게임 파일을 확인하고 다른 파일을 다시 내려받습니다. Kiln은 파일을 바꾸지 않습니다.",
+      "doctorSteam": "Steam이 게임 파일을 확인하고 다른 파일을 다시 내려받습니다. Kiln은 요청을 기록합니다. 게임 데이터는 Steam만 변경합니다.",
       "doctorMove": "{file} 파일을 Kiln Doctor 백업으로 옮깁니다.",
       "doctorSwitchOff": "kiln/chain.ini의 {line} 줄을 끕니다.",
       "doctorOnlyThere": "이 모드들은 라이브러리에 추가할 때까지 실행되지 않습니다: {names}",

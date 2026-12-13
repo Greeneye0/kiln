@@ -242,6 +242,14 @@ async fn server_mods_remove(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
 
 // ---------------------------------------------------------------- Kiln Doctor
 
+/// A truncated name or list would let the player approve changes they cannot see.
+fn doctor_name(value: &str) -> Result<&str, Error> {
+    if super::confirm::clean(value) != value {
+        return Err(Error::new(ErrorCode::Refused, "Review this repair on the Doctor page. The popup cannot show every name in full."));
+    }
+    Ok(value)
+}
+
 async fn ask_doctor_repair(a: Value) -> Result<Question, Error> {
     use kiln_manage::doctor::{ChangeOp, FixKind};
     let game_id = str_arg(&a, "game_id")?;
@@ -263,17 +271,17 @@ async fn ask_doctor_repair(a: Value) -> Result<Question, Error> {
         _ => "doctor_chain_off",
     };
     let loader = f.args.get("loader").cloned().unwrap_or_default();
-    let mut q = Question::new(key, &[("loader", &loader)]).line("game", &[("path", &path)]);
+    let mut q = Question::new(key, &[("loader", &loader)]).line("game", &[("path", doctor_name(&path)?)]);
     for c in &fix.changes {
         q = match c.op {
-            ChangeOp::Move => q.line("doctorMove", &[("file", &c.path)]),
-            ChangeOp::SwitchOff => q.line("doctorSwitchOff", &[("line", c.line.as_deref().unwrap_or_default())]),
+            ChangeOp::Move => q.line("doctorMove", &[("file", doctor_name(&c.path)?)]),
+            ChangeOp::SwitchOff => q.line("doctorSwitchOff", &[("line", doctor_name(c.line.as_deref().unwrap_or_default())?)]),
             ChangeOp::SteamVerify => q.line("doctorSteam", &[]),
             ChangeOp::Install => q,
         };
     }
     if let Some(names) = f.args.get("onlyThere").filter(|n| !n.is_empty()) {
-        q = q.line("doctorOnlyThere", &[("names", names)]);
+        q = q.line("doctorOnlyThere", &[("names", doctor_name(names)?)]);
     }
     // the repair runs only as the player saw it: the token of this plan
     Ok(q.line_if(fix.undo, "doctorUndo", &[]).keep(json!({"token": fix.token})))
@@ -302,12 +310,12 @@ async fn ask_doctor_undo(a: Value) -> Result<Question, Error> {
     if !rec.can_undo() {
         return Err(Error::new(ErrorCode::Refused, format!("Kiln Doctor's repair {record_id} has nothing to undo (it was undone, failed, or changed no file).")));
     }
-    let mut q = Question::new("doctor_undo", &[("when", &rec.at)]).line("game", &[("path", &path)]);
+    let mut q = Question::new("doctor_undo", &[("when", &rec.at)]).line("game", &[("path", doctor_name(&path)?)]);
     for m in &rec.files {
-        q = q.line("doctorPutBack", &[("file", &m.from)]);
+        q = q.line("doctorPutBack", &[("file", doctor_name(&m.from)?)]);
     }
     for change in rec.changes.iter().filter(|c| c.op == kiln_manage::doctor::ChangeOp::SwitchOff) {
-        q = q.line("doctorChainBack", &[("line", change.line.as_deref().unwrap_or_default())]);
+        q = q.line("doctorChainBack", &[("line", doctor_name(change.line.as_deref().unwrap_or_default())?)]);
     }
     Ok(q)
 }

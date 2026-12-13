@@ -164,7 +164,7 @@ pub const EN: &[(&str, &str)] = &[
     ("line.skillCosts", "Players whose talent trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join."),
     ("line.changesCharacters", "It adds mods that change characters when players join."),
     ("line.replaceByHand", "It replaces mods someone put on the server by hand (they go into the launcher's backups)."),
-    ("line.doctorSteam", "Steam checks the game's files and downloads the ones that differ. Kiln changes no file."),
+    ("line.doctorSteam", "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data."),
     ("line.doctorMove", "Moves {file} into Kiln Doctor's backups."),
     ("line.doctorSwitchOff", "Switches off the line {line} in kiln/chain.ini."),
     ("line.doctorOnlyThere", "These mods stop running until you add them in the Library: {names}"),

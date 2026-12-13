@@ -1472,6 +1472,18 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
         }
         assert!(untouched(), "{tool} ran without an answer");
         if *tool == "doctor_repair" || *tool == "doctor_undo" {
+            if *tool == "doctor_repair" {
+                let before = read(&chain);
+                let long = format!("{}gone.dll\n", "sub/".repeat(80));
+                std::fs::write(&chain, &long).unwrap();
+                let count = asks(&host);
+                let _short = ShortAnswers::new(300);
+                let (t, err) = call(port, &token, tool, with.clone());
+                assert!(err && t.contains("Doctor page"), "{t}");
+                assert_eq!(asks(&host), count, "cannot approve a truncated name");
+                assert_eq!(read(&chain), long);
+                std::fs::write(&chain, before).unwrap();
+            }
             // A new line arriving while the popup is open must invalidate either direction.
             let before = read(&chain);
             let edited = format!("{before}chain/another.dll\n");

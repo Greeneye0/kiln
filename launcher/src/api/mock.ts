@@ -1749,10 +1749,10 @@ function doctorFindings(gameId: string): DoctorFinding[] {
   }];
   const all: DoctorFinding[] = [
     { id: "game-data-not-steam", check: "game-data", level: "problem",
-      title: "The game's data files are not the ones Steam installed, and there is no clean copy of them.",
+      title: "The game's data files differ from Steam's files and there is no clean backup.",
       text: "enshrouded.kfc has 9437201 bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing). ShroudForge and EML mods need a clean copy of the game's data, so they can't load.",
       args: { what: "enshrouded.kfc has 9437201 bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing)", size: "9437201", steamSize: "9437184" },
-      fix: { kind: "doctor", action: "steam-verify", changes: [{ op: "steam-verify", path: "" }], lines: ["Steam checks the game's files (steam://validate/1203620) and downloads the ones that differ. Kiln changes no file."],
+      fix: { kind: "doctor", action: "steam-verify", changes: [{ op: "steam-verify", path: "" }], lines: ["Steam checks the game's files (steam://validate/1203620) and downloads the ones that differ. Kiln records the request. Only Steam changes game data."],
         undo: false, gameClosed: true, steps: [], token: "mock-gd-1" } },
     { id: "outside-loader-eml", check: "outside-loader", level: "problem",
       title: "Enshrouded ModLoader's own loader runs next to Kiln, so Kiln doesn't load your Enshrouded ModLoader mods.",
@@ -1768,15 +1768,16 @@ function doctorFindings(gameId: string): DoctorFinding[] {
         lines: ["Switch off the line chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone; Undo switches it on again)."], undo: true, gameClosed: true, steps: [], token: "mock-cm-1" } },
   ];
   const running = !!live(gameId);
-  return all.filter((f) => !doctorFixed.has(f.id) && !(running && f.check === "game-data"))
+  return all.filter((f) => !doctorFixed.has(f.id) && !((running || doctorVerifying) && f.check === "game-data"))
     .map((f) => (running || doctorVerifying) && f.fix?.gameClosed
       ? { ...f, fix: { ...f.fix, blocked: running ? "Close the game first." : "Wait for Steam to finish." } } : f);
 }
 function doctorScanOf(gameId: string): DoctorScan {
   gameOf(gameId);
   return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings: doctorFindings(gameId),
-    history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying ? { ...r, state: "done" } : { ...r }) : [],
-    skipped: live(gameId) ? ["Close the game to check its data files."] : [] };
+    history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying && !live(gameId) ? { ...r, state: "done" } : { ...r }) : [],
+    skipped: live(gameId) ? ["Close the game to check its data files."]
+      : gameId === steamGame.id && doctorVerifying ? ["Wait for Steam to finish before checking the game data."] : [] };
 }
 
 const handlers: Record<string, Handler> = {

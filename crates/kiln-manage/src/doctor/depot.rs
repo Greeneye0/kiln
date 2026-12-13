@@ -204,15 +204,18 @@ pub fn depotcache_dirs(library: &Path, roots: &[SteamRoot]) -> Vec<PathBuf> {
     v
 }
 
-/// What Steam installed for `app_id` in `library`, from its appmanifest and the depot manifests it names.
-pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed {
+pub(super) fn app_record(library: &Path, app_id: u32) -> Result<Option<(crate::steam::AppManifest, String)>> {
     let acf = library.join("steamapps").join(format!("appmanifest_{app_id}.acf"));
-    let text = match std::fs::read(&acf) {
-        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
-        Err(e) => return Installed::Unknown(format!("Steam's appmanifest_{app_id}.acf could not be read ({e})")),
-    };
-    let Some(app) = crate::steam::app_manifest_from_text(library, &text).ok().filter(|a| a.app_id == app_id) else {
-        return Installed::Unknown("The app record does not match this game.".into());
+    let Some(bytes) = super::read_bounded(&acf, 4 << 20)? else { return Ok(None) };
+    let text = String::from_utf8(bytes).map_err(|_| super::refused("Steam's app record is unreadable."))?;
+    let app = crate::steam::app_manifest_from_text(library, &text)?;
+    Ok((app.app_id == app_id).then_some((app, text)))
+}
+
+/// What Steam installed for the app in this library, from its appmanifest and the depot manifests it names.
+pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed {
+    let Ok(Some((app, text))) = app_record(library, app_id) else {
+        return Installed::Unknown("Steam's app record is unavailable or belongs to another game.".into());
     };
     let build = app.build_id;
     let depots = installed_depots(&text);
@@ -226,14 +229,7 @@ pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed 
         let name = format!("{depot}_{manifest}.manifest");
         for dir in &dirs {
             let path = dir.join(&name);
-            let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-            if !meta.is_file() || crate::hash::is_reparse_point(&meta) || meta.len() > MAX_MANIFEST {
-                continue;
-            }
-            use std::io::Read;
-            let Ok(file) = std::fs::File::open(&path) else { continue };
-            let mut bytes = Vec::new();
-            if file.take(MAX_MANIFEST + 1).read_to_end(&mut bytes).is_err() { continue; }
+            let Ok(Some(bytes)) = super::read_bounded(&path, MAX_MANIFEST) else { continue };
             let Ok(m) = parse(&bytes) else { continue };
             if m.encrypted || m.depot != depot.parse().ok() || m.gid != manifest.parse().ok() || m.gid.is_none() || m.depot.is_none() {
                 continue;

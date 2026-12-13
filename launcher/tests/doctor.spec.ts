@@ -64,7 +64,9 @@ test("Steam's file check opens Steam, waits, and offers no Undo", async ({ page 
   await expect(rec).toContainText("Asked Steam to check the game's files");
   await expect(rec).toContainText("Waiting for Steam");
   await expect(rec.getByRole("button")).toHaveCount(0);
-  await expect(data.getByRole("button")).toBeDisabled();
+  await expect(data).toHaveCount(0);
+  await expect(list.locator('[data-finding="chain-missing"]').getByRole("button")).toBeDisabled();
+  await expect(list).toContainText("Wait for Steam to finish before checking the game data.");
   await page.evaluate(() => (window as unknown as { __kilnMock: { finishDoctorSteam(): void } }).__kilnMock.finishDoctorSteam());
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(rec).toContainText("Done");

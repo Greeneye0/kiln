@@ -7739,6 +7739,10 @@
           "title": "Some of Kiln's files are missing",
           "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
         },
+        "both": {
+          "title": "Some Kiln files are missing and others have changed",
+          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+        },
         "changed": {
           "title": "Some of Kiln's files changed",
           "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
@@ -7767,7 +7771,7 @@
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
       "switchOff": "Switches off the line {line} in kiln/chain.ini.",
-      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file itself.",
+      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
       "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
       "onlyThere": "These mods stop running until you add them in the Library: {names}"
     },
@@ -7866,7 +7870,7 @@
       "skillCosts": "外す Mod の安いスキルに頼るタレントツリーを持つプレイヤーは、次に参加したときにゲームによってツリー全体がリセットされます。",
       "changesCharacters": "プレイヤーの参加時にキャラクターを変更する Mod を追加します。",
       "replaceByHand": "誰かが手作業でサーバーに置いた Mod を置き換えます（それらはランチャーのバックアップに移されます）。",
-      "doctorSteam": "Steam がゲームファイルを確認し、違うものをダウンロードし直します。Kiln はファイルを変更しません。",
+      "doctorSteam": "Steam がゲームファイルを確認し、違うものをダウンロードし直します。Kiln はリクエストを記録します。ゲームデータを変更するのは Steam だけです。",
       "doctorMove": "{file} を Kiln Doctor のバックアップに移します。",
       "doctorSwitchOff": "kiln/chain.ini の {line} 行をオフにします。",
       "doctorOnlyThere": "これらの Mod は、ライブラリに追加するまで動かなくなります: {names}",

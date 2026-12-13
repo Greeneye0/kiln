@@ -9284,6 +9284,10 @@
           "title": "Some of Kiln's files are missing",
           "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
         },
+        "both": {
+          "title": "Some Kiln files are missing and others have changed",
+          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+        },
         "changed": {
           "title": "Some of Kiln's files changed",
           "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
@@ -9312,7 +9316,7 @@
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
       "switchOff": "Switches off the line {line} in kiln/chain.ini.",
-      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file itself.",
+      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
       "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
       "onlyThere": "These mods stop running until you add them in the Library: {names}"
     },
@@ -9411,7 +9415,7 @@
       "skillCosts": "Ai giocatori i cui alberi dei talenti dipendono dalle abilità più economiche di una mod rimossa, il gioco azzererà l'intero albero al prossimo accesso.",
       "changesCharacters": "Aggiunge mod che cambiano i personaggi quando i giocatori entrano.",
       "replaceByHand": "Sostituisce mod che qualcuno ha messo a mano sul server (finiscono nei backup del launcher).",
-      "doctorSteam": "Steam verifica i file del gioco e riscarica quelli diversi. Kiln non modifica nessun file.",
+      "doctorSteam": "Steam verifica i file del gioco e riscarica quelli diversi. Kiln registra la richiesta. Solo Steam modifica i dati di gioco.",
       "doctorMove": "Sposta {file} nei backup di Kiln Doctor.",
       "doctorSwitchOff": "Disattiva la riga {line} in kiln/chain.ini.",
       "doctorOnlyThere": "Queste mod smettono di funzionare finché non le aggiungi nella Libreria: {names}",

@@ -140,7 +140,7 @@ fn installed_depots_reads_the_appmanifest() {
     assert!(depot::installed_depots("garbage {").is_empty());
 }
 
-// ---------------------------------------------------------------- game data (KR-PRC8's case)
+// ---------------------------------------------------------------- game data
 
 #[test]
 fn game_data_compares_with_steams_record_and_its_clean_copy() {
@@ -244,21 +244,22 @@ fn steam_updating_blocks_the_fix() {
     let fx = Fx::new("updating", Platform::Windows);
     fx.steam_lists(b"steam header", 8);
     fx.write("enshrouded.kfc", b"modded");
+    let f = fx.finding("game-data-not-steam").unwrap();
+    fx.write("kiln/chain.ini", b"gone.dll");
     let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
     let text = std::fs::read_to_string(&acf).unwrap().replace("\"StateFlags\"\t\t\"4\"", "\"StateFlags\"\t\t\"1026\"");
     std::fs::write(&acf, text).unwrap();
     let s = fx.scan();
     assert!(s.steam_updating);
-    for f in &s.findings {
-        if let Some(fix) = &f.fix
-            && fix.game_closed
-        {
-            assert!(fix.blocked.as_deref().unwrap_or_default().contains("Steam is updating"), "{}", f.id);
-        }
-    }
+    assert!(!s.findings.iter().any(|f| f.check == Check::GameData), "ignore a partial download");
+    let fix = s.findings.iter().find(|f| f.check == Check::ChainMissing).unwrap().fix.as_ref().unwrap();
+    assert!(fix.blocked.as_deref().unwrap().contains("Steam is updating"));
+    let err = repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap_err();
+    assert_eq!(err.code, ErrorCode::SteamUpdating);
+    assert!(history(&fx.game).is_empty());
 }
 
-// ---------------------------------------------------------------- chain.ini (KR-TPU9, KR-PMSU)
+// ---------------------------------------------------------------- chain.ini
 
 #[test]
 fn switch_off_lines_marks_only_matching_chain_and_late_lines() {
@@ -647,6 +648,9 @@ fn repeated_repairs_never_reuse_backups_and_undo_refuses_changed_history() {
     let mut edited: serde_json::Value = serde_json::from_str(&fx.read(HISTORY)).unwrap();
     edited["records"][0]["files"][0]["from"] = "../moved.dll".into();
     fx.write(HISTORY, &serde_json::to_vec(&edited).unwrap());
+    let scan = fx.scan();
+    assert!(!scan.history.iter().any(|r| r.id == b.id && r.can_undo()), "never preview a forged Undo");
+    assert!(scan.skipped.iter().any(|s| s.contains("backup record")));
     assert!(undo(&fx.install, &b.id, By::Mcp).is_err());
     assert!(!fx.game.parent().unwrap().join("moved.dll").exists());
     assert_eq!(std::fs::read(fx.game.join(&b.files[0].backup)).unwrap(), second);
@@ -796,4 +800,18 @@ fn report_never_includes_free_text_or_undo_snapshots() {
         }
     }
     assert!(r.files.iter().all(|(name, _)| !name.contains("doctor/backups")));
+}
+
+#[test]
+fn preview_requires_the_game_lock_folder_and_bounded_records() {
+    let fx = Fx::new("bounds", Platform::Windows);
+    fx.steam_lists(b"steam", 9);
+    std::fs::remove_dir(fx.game.join("kiln")).unwrap();
+    let f = fx.finding("game-data-not-steam").unwrap();
+    assert!(f.fix.unwrap().blocked.unwrap().contains("Runtime"));
+    fx.write("kiln/chain.ini", b"missing.dll");
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    std::fs::OpenOptions::new().write(true).open(acf).unwrap().set_len(4 * 1024 * 1024 + 1).unwrap();
+    assert!(fx.finding("chain-missing").unwrap().fix.unwrap().blocked.is_some());
+    assert!(fx.finding("game-data-not-steam").is_none());
 }

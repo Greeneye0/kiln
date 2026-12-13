@@ -7920,6 +7920,10 @@
           "title": "Some of Kiln's files are missing",
           "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
         },
+        "both": {
+          "title": "Some Kiln files are missing and others have changed",
+          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+        },
         "changed": {
           "title": "Some of Kiln's files changed",
           "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
@@ -7948,7 +7952,7 @@
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
       "switchOff": "Switches off the line {line} in kiln/chain.ini.",
-      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file itself.",
+      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
       "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
       "onlyThere": "These mods stop running until you add them in the Library: {names}"
     },
@@ -8047,7 +8051,7 @@
       "skillCosts": "Jogadores cujas árvores de talentos dependem das habilidades mais baratas de um mod removido terão a árvore inteira redefinida pelo jogo na próxima vez que entrarem.",
       "changesCharacters": "Adiciona mods que mudam personagens quando os jogadores entram.",
       "replaceByHand": "Substitui mods que alguém colocou no servidor à mão (eles vão para os backups do launcher).",
-      "doctorSteam": "O Steam verifica os arquivos do jogo e baixa de novo os que estão diferentes. O Kiln não muda nenhum arquivo.",
+      "doctorSteam": "O Steam verifica os arquivos do jogo e baixa de novo os que estão diferentes. O Kiln registra a solicitação. Só o Steam altera os dados do jogo.",
       "doctorMove": "Move {file} para os backups do Kiln Doctor.",
       "doctorSwitchOff": "Desliga a linha {line} em kiln/chain.ini.",
       "doctorOnlyThere": "Estes mods param de rodar até você adicioná-los na Biblioteca: {names}",

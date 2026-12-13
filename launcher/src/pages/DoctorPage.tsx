@@ -28,8 +28,10 @@ const TONE: Record<DoctorFinding["level"], Tone> = { problem: "err", warning: "w
 const STATE_TONE: Record<DoctorRecord["state"], Tone> = { done: "ok", waiting: "warn", failed: "err", undone: "idle" };
 
 /** The kiln-files finding's case: another DLL at dinput8.dll, files missing, or files changed. */
-function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "changed" {
-  return f.args.proxy ? "foreign" : Number(f.args.missing ?? 0) > 0 ? "missing" : "changed";
+function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "changed" | "both" {
+  if (f.args.proxy) return "foreign";
+  if (Number(f.args.missing ?? 0) === 0) return "changed";
+  return Number(f.args.changed ?? 0) > 0 ? "both" : "missing";
 }
 
 /** The finding's words in the player's language (the backend's English when this launcher has no words for it). */
@@ -140,7 +142,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
             return (
               <Card key={f.id} data-finding={f.id} title={<span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}>
                 <StatusPill tone={TONE[f.level]}>{t(`doctor.level.${f.level}`)}</StatusPill>{w.title}</span>} actions={fixButton(f)}>
-                <p style={{ margin: 0 }}>{w.text}</p>
+                <p style={{ margin: 0, overflowWrap: "anywhere" }}>{w.text}</p>
                 {f.fix?.kind === "advice" && f.fix.steps.length > 0 && (
                   <ol className="k-doctor-steps" style={{ margin: "10px 0 0", paddingLeft: 22 }}>
                     {(hasKey(`doctor.steps.${f.check}`) ? t(`doctor.steps.${f.check}`).split("\n") : f.fix.steps).map((s, i) => <li key={i}>{s}</li>)}
@@ -167,8 +169,8 @@ function DoctorFor({ game }: { game: GameInstall }) {
         </>}>
         {asking && asked && (
           <div className="k-stack" style={{ gap: 10 }}>
-            <p style={{ margin: 0 }}>{t("doctor.confirm.lead", { path: game.path })}</p>
-            <ul style={{ margin: 0, paddingLeft: 20 }} aria-label={t("doctor.confirm.listLabel")}>
+            <p style={{ margin: 0, overflowWrap: "anywhere" }}>{t("doctor.confirm.lead", { path: game.path })}</p>
+            <ul style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }} aria-label={t("doctor.confirm.listLabel")}>
               {asked.changes.map((c, i) => <li key={i}>{changeLine(t, c)}</li>)}
               {asking.args.onlyThere && <li>{t("doctor.change.onlyThere", { names: asking.args.onlyThere })}</li>}
             </ul>
@@ -185,7 +187,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
           </Button>
         </>}>
         {undoing && (
-          <ul style={{ margin: 0, paddingLeft: 20 }}>
+          <ul style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }}>
             <li>{t("doctor.confirm.lead", { path: game.path })}</li>
             {(undoing.files ?? []).map((m) => <li key={m.from}>{t("doctor.undo.file", { file: m.from })}</li>)}
             {undoing.changes.filter((c) => c.op === "switch-off").map((c) =>

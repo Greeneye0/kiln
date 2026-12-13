@@ -6,6 +6,21 @@ use crate::engine_mods::refuse_symlink_path;
 use crate::util::{io_at, write_atomic_exclusive};
 use std::fs;
 
+const MAX_SNAPSHOT: u64 = 8 << 20;
+const MAX_HISTORY: u64 = 32 << 20;
+
+fn write_record(path: &Path, bytes: &[u8], max: u64) -> Result<()> {
+    if bytes.len() as u64 > max {
+        return Err(refused("This repair record is too large. Kiln Doctor cannot save it safely."));
+    }
+    write_atomic_exclusive(path, bytes)
+}
+
+fn read_record<T: serde::de::DeserializeOwned>(path: &Path, max: u64) -> Result<Option<T>> {
+    let Some(bytes) = read_bounded(path, max)? else { return Ok(None) };
+    Ok(Some(serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?))
+}
+
 fn changed() -> Error {
     Error::new(ErrorCode::Conflict, "Something changed since the check. Check again and review the changes.")
 }
@@ -58,7 +73,7 @@ impl Backup {
         if !rec.files.is_empty() {
             fs::create_dir(dir.join("files")).map_err(io_at(&dir, "creating"))?;
         }
-        write_atomic_exclusive(&dir.join("record.json"), &serde_json::to_vec(&(rec, self))?)
+        write_record(&dir.join("record.json"), &serde_json::to_vec(&(rec, self))?, MAX_SNAPSHOT)
     }
 
     fn load(install: &GameInstall, rec: &RepairRecord) -> Result<Self> {
@@ -69,7 +84,7 @@ impl Backup {
         }
         let path = install.path.join(BACKUPS).join(&rec.id).join("record.json");
         refuse_symlink_path(&install.path, &path)?;
-        let (original, data): (RepairRecord, Self) = crate::util::read_json(&path)?
+        let (original, data): (RepairRecord, Self) = read_record(&path, MAX_SNAPSHOT)?
             .ok_or_else(|| Error::not_found("The repair's backup record is missing."))?;
         if &original != rec || rec.id != data.id(install, rec)? {
             return Err(changed());
@@ -78,8 +93,12 @@ impl Backup {
     }
 }
 
+pub(super) fn has_snapshot(install: &GameInstall, rec: &RepairRecord) -> bool {
+    Backup::load(install, rec).is_ok()
+}
+
 fn lines(rec: &RepairRecord) -> Vec<String> {
-    rec.changes.iter().filter_map(|c| c.line.clone()).collect()
+    rec.changes.iter().filter(|c| c.op == ChangeOp::SwitchOff).filter_map(|c| c.line.clone()).collect()
 }
 
 fn prepare(input: &ScanInput<'_>, rec: &mut RepairRecord, token: &str) -> Result<Backup> {
@@ -140,13 +159,23 @@ fn prepare(input: &ScanInput<'_>, rec: &mut RepairRecord, token: &str) -> Result
     Ok(data)
 }
 
+// A backup id detects stale consent. It is not a signature, so independently check what would be restored.
+fn verified_loader(path: &Path, rec: &RepairRecord) -> Result<(String, u64)> {
+    let (engine, hash, size) = loader_bytes(path).ok_or_else(changed)?;
+    if rec.action != "set-aside-loader" || rec.finding != format!("outside-loader-{}", engine_word(engine)) {
+        return Err(changed());
+    }
+    Ok((hash, size))
+}
+
 fn check_chain(game: &Path, rec: &RepairRecord, data: &Backup, undo: bool) -> Result<()> {
     let entries = lines(rec);
     let Some((before, after)) = &data.chain else {
         return if entries.is_empty() { Ok(()) } else { Err(changed()) };
     };
     let expected = if undo { after } else { before };
-    if chain_bytes(game)?.as_deref() != Some(expected.as_bytes())
+    if before.len() > crate::chain::MAX_BYTES || after.len() > crate::chain::MAX_BYTES
+        || chain_bytes(game)?.as_deref() != Some(expected.as_bytes())
         || before == after || switch_off_lines(before, &entries) != *after
     {
         return Err(Error::new(ErrorCode::Conflict, "kiln/chain.ini changed. Kiln Doctor will leave it alone."));
@@ -158,7 +187,7 @@ fn check_chain(game: &Path, rec: &RepairRecord, data: &Backup, undo: bool) -> Re
             }
         } else {
             let path = game_file(game, &format!("kiln/{entry}"))?.ok_or_else(changed)?;
-            if Some(&crate::hash::sha256_file(&path)?.0) != data.targets.get(&entry) {
+            if Some(&verified_loader(&path, rec)?.0) != data.targets.get(&entry) {
                 return Err(changed());
             }
         }
@@ -166,7 +195,7 @@ fn check_chain(game: &Path, rec: &RepairRecord, data: &Backup, undo: bool) -> Re
     Ok(())
 }
 
-fn check_file(game: &Path, m: &MovedFile, undo: bool) -> Result<(PathBuf, PathBuf)> {
+fn check_file(game: &Path, rec: &RepairRecord, m: &MovedFile, undo: bool) -> Result<(PathBuf, PathBuf)> {
     let live = game.join(&m.from);
     let kept = game.join(&m.backup);
     refuse_symlink_path(game, &kept)?;
@@ -182,7 +211,7 @@ fn check_file(game: &Path, m: &MovedFile, undo: bool) -> Result<(PathBuf, PathBu
         }
         (live, kept)
     };
-    let (sha, size) = crate::hash::sha256_file(&from)?;
+    let (sha, size) = verified_loader(&from, rec)?;
     if sha != m.sha256 || size != m.size {
         return Err(changed());
     }
@@ -205,7 +234,7 @@ fn apply(install: &GameInstall, rec: &RepairRecord, data: &Backup, undo: bool, c
         if !movable(&m.from) || m.backup != format!("{BACKUPS}/{}/files/{}", rec.id, m.from) {
             return Err(changed());
         }
-        check_file(game, m, undo)?;
+        check_file(game, rec, m, undo)?;
     }
     idle(install)?;
     let mut moved = 0;
@@ -213,10 +242,10 @@ fn apply(install: &GameInstall, rec: &RepairRecord, data: &Backup, undo: bool, c
     let chain = game.join(crate::paths::game::CHAIN);
     let result = (|| {
         for m in &rec.files {
-            let (from, to) = check_file(game, m, undo)?;
+            let (from, to) = check_file(game, rec, m, undo)?;
             move_new(&from, &to)?;
             moved += 1;
-            check_file(game, m, !undo)?;
+            check_file(game, rec, m, !undo)?;
         }
         if let Some((before, after)) = &data.chain {
             check_chain(game, rec, data, undo)?;
@@ -232,7 +261,7 @@ fn apply(install: &GameInstall, rec: &RepairRecord, data: &Backup, undo: bool, c
                 .and_then(|_| write_atomic_exclusive(&chain, if undo { after } else { before }.as_bytes())).is_err();
         }
         for m in rec.files[..moved].iter().rev() {
-            if check_file(game, m, !undo).and_then(|(from, to)| move_new(&from, &to)).is_err() {
+            if check_file(game, rec, m, !undo).and_then(|(from, to)| move_new(&from, &to)).is_err() {
                 incomplete = true;
             }
         }
@@ -327,7 +356,7 @@ pub fn undo(install: &GameInstall, record_id: &str, by: By) -> Result<RepairReco
 pub(super) fn read_history(game: &Path) -> Result<History> {
     let path = game.join(HISTORY);
     refuse_symlink_path(game, &path)?;
-    let Some(history) = crate::util::read_json::<History>(&path)? else {
+    let Some(history) = read_record::<History>(&path, MAX_HISTORY)? else {
         return Ok(History { format: 1, records: Vec::new() });
     };
     let mut ids = std::collections::HashSet::new();
@@ -340,7 +369,7 @@ pub(super) fn read_history(game: &Path) -> Result<History> {
 fn write_history(game: &Path, h: &History) -> Result<()> {
     let path = game.join(HISTORY);
     refuse_symlink_path(game, &path)?;
-    write_atomic_exclusive(&path, &serde_json::to_vec_pretty(h)?)
+    write_record(&path, &serde_json::to_vec_pretty(h)?, MAX_HISTORY)
 }
 
 pub(super) fn push_history(game: &Path, rec: RepairRecord) -> Result<()> {
