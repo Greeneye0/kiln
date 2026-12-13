@@ -12,6 +12,7 @@ internal static class OwnedEntityRuntime
 
     private static readonly Dictionary<string, Definition> Definitions = new(StringComparer.Ordinal);
     private static readonly Dictionary<OwnedRestoreKey, string> Active = [];
+    private static List<OwnedRestoreKey>? _tickKeys = [];
     private static readonly Dictionary<EntityId, Witness> Bodies = [];
     private static readonly GameWorld World = new();
     private static readonly OwnedRestoreClaims Claims = new(World);
@@ -108,12 +109,7 @@ internal static class OwnedEntityRuntime
     internal static void Tick()
     {
         if (Active.Count == 0 || World.ServerSession == 0) return;
-        SyncWorld();
-        foreach (var key in Active.Keys.ToArray())
-        {
-            Claims.Reconcile(key);
-            if (!Claims.Holds(key)) Active.Remove(key);
-        }
+        if (!SyncWorld()) ReconcileActive();
     }
 
     internal static bool IsOwnedBody(EntityId entity) =>
@@ -133,16 +129,36 @@ internal static class OwnedEntityRuntime
         return OwnedRestoreBodyEvidence.SpawnedByClaim;
     }
 
-    private static void SyncWorld()
+    // True when the server world changed and the active records were reconciled against it.
+    private static bool SyncWorld()
     {
         var session = World.ServerSession;
-        if (session == _bodyWorld) return;
+        if (session == _bodyWorld) return false;
         Bodies.Clear();
         _bodyWorld = session;
-        foreach (var key in Active.Keys.ToArray())
+        ReconcileActive();
+        return true;
+    }
+
+    // Runs every server step while bodies are active. It walks a copy of the keys, because a reconcile can retire a
+    // body and change Active; the copy is a reused list so the step allocates nothing (a nested walk gets its own).
+    private static void ReconcileActive()
+    {
+        var keys = _tickKeys ?? [];
+        _tickKeys = null;
+        try
         {
-            Claims.Reconcile(key);
-            if (!Claims.Holds(key)) Active.Remove(key);
+            keys.AddRange(Active.Keys);
+            foreach (var key in keys)
+            {
+                Claims.Reconcile(key);
+                if (!Claims.Holds(key)) Active.Remove(key);
+            }
+        }
+        finally
+        {
+            keys.Clear();
+            _tickKeys = keys;
         }
     }
 
