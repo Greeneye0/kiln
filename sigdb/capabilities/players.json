@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:1025",
-        "native/services/players/players.cpp:1093",
+        "native/services/players/players.cpp:1033",
+        "native/services/players/players.cpp:1101",
         "native/plugins/emf/src/commands.cpp:288",
         "native/plugins/emf/src/commands.cpp:505",
         "native/plugins/emf/src/commands.cpp:722",
@@ -956,7 +956,7 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1081"
+          "at": "native/services/players/players.cpp:1089"
         }
       ],
       "api": [
@@ -965,7 +965,7 @@
       "evidence": [
         "native/services/players/players.cpp:223-228",
         "native/services/players/players.cpp:940-944",
-        "native/services/players/players.cpp:1080-1087"
+        "native/services/players/players.cpp:1088-1095"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"
@@ -1383,6 +1383,87 @@
         "native/services/players/tests/action_holds_test.cpp:8-74"
       ],
       "confidence": "checked"
+    },
+    "players.preferred_altar": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Players",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.types"
+        ],
+        "layouts": [
+          "keen::ecs::BaseIdComponent.baseId",
+          "keen::ecs::PlayerSpawnPoint.target"
+        ]
+      },
+      "api": [
+        "Players.PreferredRespawnAltar",
+        "RespawnAltar"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/respawn-choice.json:9",
+        "native/services/players/tests/respawn_choice_sigdb_test.py:71",
+        "native/services/players/tests/respawn_choice_sigdb_test.py:154",
+        "managed/services/Kiln.Players/RespawnChoice.cs:169",
+        "managed/services/Kiln.Players/RespawnChoice.cs:334"
+      ],
+      "confidence": "checked",
+      "note": "static: the altar menu's SetAsPreferredSpawnAltar writes the altar's 16-byte base id at offset 0 of DynamicServerProgress (one value per world); read through kiln.world on the one progress entity; Kiln.Players lowers it without kiln.world or the reflected layouts; not observed in a running game"
+    },
+    "players.respawn_choice": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Players",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "world.tracked_writes",
+          "gameplay.altar_actions"
+        ],
+        "features": [
+          "players.preferred_altar",
+          "players.records"
+        ],
+        "layouts": [
+          "keen::ecs::BaseIdComponent.baseId",
+          "keen::ecs::PlayerSpawnPoint.target"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the world's preferred base id (16 bytes at offset 0 of DynamicServerProgress on the one progress entity), a tracked write under kiln.players' declared name after the game's ExtendBase check and Kiln's gameplay veto (protected objects, zones, AltarActionEvent SetAsSpawn); confirmed by a read back in the same server session",
+          "constants": [
+            "players/progress.preferred_base.size"
+          ],
+          "layouts": [
+            "keen::ecs::BaseIdComponent.baseId"
+          ],
+          "at": "managed/services/Kiln.Players/RespawnChoice.cs:219"
+        }
+      ],
+      "api": [
+        "Players.SetRespawnAltar",
+        "RespawnChoiceResult"
+      ],
+      "evidence": [
+        "native/services/players/players.cpp:969",
+        "managed/services/Kiln.Players/RespawnChoice.cs:111",
+        "managed/services/Kiln.Players/RespawnChoice.cs:119",
+        "managed/services/Kiln.Players/RespawnChoice.cs:138",
+        "managed/services/Kiln.Gameplay/RespawnChoiceVeto.cs:21"
+      ],
+      "confidence": "guess",
+      "note": "the same field and size the game's altar action writes (static evidence, server 27235125 and client 27234833); not run in a game yet: the altar menu's mark, an actual respawn there and persistence after a restart are unobserved"
     }
   }
 }

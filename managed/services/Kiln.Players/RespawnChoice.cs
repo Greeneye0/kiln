@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: MIT
+// Players.PreferredRespawnAltar and Players.SetRespawnAltar (dev.33 api-movement Q2): the world's preferred spawn altar, the
+// one the Flame Altar menu's "Set as preferred spawn altar" picks.
+//
+// Static evidence (server 27235125, client 27234833; docs/kiln/services/villager-walk-and-travel.md "Respawn altar"):
+// base_player_action's SetAsPreferredSpawnAltar branch reads the altar's BaseIdComponent.baseId (16 bytes) and writes it at
+// offset 0 of DynamicServerProgress on the world's progress entity (sigdb players.preferred_altar,
+// sigdb/symbols/{server,client}.d/respawn-choice.json). home_base marks the altar whose baseId equals that value
+// (ClientBaseIdComponent.isPreferredSpawnAltar). The game keeps ONE such value per world, not one per player; the game's own
+// check is the user group's CanExtendBase only.
+//
+// The per-character respawn record (KnownCharacter base and scene) is a different thing: the game updates it when a player
+// walks into a spawn point's trigger (player_update_important_locations' PlayerSpawnInfoChangeEvent). Players.RespawnPointOf
+// reads that record (PlayerRespawn.cs). Nothing here writes it.
+//
+// The change uses kiln.world's tracked write (the game's own write tracking, so the save and replication see it) under
+// kiln.players' declared name (native/services/players/players.cpp), after the game's own check and the gameplay veto
+// (RespawnChoiceVeto, connected by Kiln.Gameplay: AltarActionEvent, zones, protected objects). Confirmed by reading the value
+// back after the write completed in the same server session.
+namespace Kiln;
+
+/// <summary>A Flame Altar picked as the world's preferred spawn altar (<see cref="Players.PreferredRespawnAltar"/>). Since
+/// dev.33.</summary>
+/// <param name="BaseId">The base's id: the altar's <c>BaseIdComponent.baseId</c>, stable across restarts (the altar's
+/// entity id is per session).</param>
+/// <param name="Altar">The altar entity in the server world now; <see cref="EntityId.None"/> when no loaded altar carries
+/// that base id (its area is not loaded, or the altar is gone).</param>
+/// <param name="Position">Where the altar stands; null when it is not in the world now.</param>
+public sealed record RespawnAltar(Guid BaseId, EntityId Altar, WorldPosition? Position)
+{
+    /// <summary>True when the altar is in the server world now (<see cref="Altar"/> is set).</summary>
+    public bool InWorld => !Altar.IsNone;
+
+    /// <summary>In words, never null or empty: "Flame Altar", or "Flame Altar (not in the world now)".</summary>
+    public string DisplayName => InWorld ? "Flame Altar" : "Flame Altar (not in the world now)";
+}
+
+/// <summary>Outcome of <see cref="Players.SetRespawnAltar"/>. Since dev.33.</summary>
+/// <param name="Ok">True when the world's preferred spawn altar is the requested altar now (read back after the write, or
+/// it already was).</param>
+/// <param name="Current">The world's preferred spawn altar as read last; null when none is set or it could not be read.</param>
+/// <param name="Reason">Why it was refused or is not confirmed; null when <paramref name="Ok"/>.</param>
+public sealed record RespawnChoiceResult(bool Ok, RespawnAltar? Current, string? Reason) : IKilnResult
+{
+    /// <summary>True when the write was asked for but its effect could not be confirmed (the world changed, another change
+    /// replaced it, or the read back failed): the altar may or may not be the preferred one. Do not repeat blindly: read
+    /// <see cref="Players.PreferredRespawnAltar"/>.</summary>
+    public bool Uncertain { get; init; }
+
+    /// <summary>In words, never null or empty: "Respawn altar set", "Respawn altar change unconfirmed" or "Respawn altar not
+    /// set".</summary>
+    public string DisplayName => Ok ? "Respawn altar set" : Uncertain ? "Respawn altar change unconfirmed" : "Respawn altar not set";
+
+    /// <summary>A one-line description.</summary>
+    public override string ToString() => Reason is null ? DisplayName : $"{DisplayName}: {Reason}";
+}
+
+/// <summary>What the respawn-altar change reads and writes; the game's world in production (<see cref="GameRespawnChoiceWorld"/>),
+/// a script in tests.</summary>
+internal interface IRespawnChoiceWorld
+{
+    /// <summary>The server world's session (changes with each world start and stop).</summary>
+    long Session { get; }
+    /// <summary>True on the server tick thread.</summary>
+    bool OnTickThread { get; }
+    /// <summary>The player's live record; null when no player in game has that entity.</summary>
+    RespawnChoicePlayer? Player(EntityId player);
+    /// <summary>The altar's base id, spawn kind and position; null when the entity has no base id (not a Flame Altar).</summary>
+    RespawnChoiceAltarFacts? Altar(EntityId altar);
+    /// <summary>The world's progress entity and its preferred base id.</summary>
+    RespawnChoiceProgress Progress();
+    /// <summary>The loaded altar with that base id, or none.</summary>
+    RespawnAltar Resolve(Guid baseId);
+    /// <summary>The gameplay veto (zones, protected objects, AltarActionEvent): null to go ahead, else why it is refused.</summary>
+    string? Veto(EntityId player, EntityId altar, WorldPosition? at);
+    /// <summary>The tracked write of the preferred base id.</summary>
+    Task<RespawnChoiceWrite> Write(EntityId progress, Guid baseId);
+}
+
+internal readonly record struct RespawnChoicePlayer(bool InGame, bool PermissionsKnown, PlayerPermissions Permissions);
+
+internal readonly record struct RespawnChoiceAltarFacts(Guid BaseId, RespawnKind? Kind, WorldPosition? Position);
+
+internal readonly record struct RespawnChoiceProgress(bool Ok, EntityId Entity, Guid BaseId, string? Why);
+
+internal readonly record struct RespawnChoiceWrite(bool Ok, bool Uncertain, string? Why);
+
+/// <summary>The decision and confirmation logic of <see cref="Players.SetRespawnAltar"/>, over a world interface. Pure.</summary>
+internal static class RespawnChoiceCore
+{
+    internal static RespawnChoiceResult Refused(string why, RespawnAltar? current = null) => new(false, current, why);
+
+    internal static RespawnChoiceResult Unconfirmed(string why, RespawnAltar? current = null) =>
+        new(false, current, why) { Uncertain = true };
+
+    /// <summary>The world's preferred altar now; null when none is set or it cannot be read.</summary>
+    internal static RespawnAltar? Current(IRespawnChoiceWorld w)
+    {
+        var p = w.Progress();
+        return p.Ok && p.BaseId != Guid.Empty ? w.Resolve(p.BaseId) : null;
+    }
+
+    internal static async Task<RespawnChoiceResult> Set(IRespawnChoiceWorld w, EntityId player, EntityId altar)
+    {
+        if (player.IsNone) return Refused("no player given");
+        if (altar.IsNone) return Refused("no altar given");
+        var session = w.Session;
+        if (w.Player(player) is not { InGame: true } p) return Refused($"no player in game has entity {player}");
+        // the game's own check (base_player_action): the user group's CanExtendBase, its only test
+        if (!p.PermissionsKnown) return Refused("the player's user group rights are not known (the game asks for ExtendBase)");
+        if ((p.Permissions & PlayerPermissions.ExtendBase) == 0)
+            return Refused("the player's user group may not extend bases (the game's own check for this altar action)");
+        if (w.Altar(altar) is not { } a || a.BaseId == Guid.Empty)
+            return Refused($"entity {altar} is not a Flame Altar (no base id)");
+        if (a.Kind is not RespawnKind.Base)
+            return Refused($"entity {altar} is not a base spawn point (a Flame Altar's PlayerSpawnPoint is Base)");
+        var before = w.Progress();
+        if (!before.Ok) return Refused(before.Why ?? "the world's progress entity was not found");
+        if (w.Veto(player, altar, a.Position) is { } veto) return Refused(veto, CurrentOf(w, before));
+        if (before.BaseId == a.BaseId) return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
+
+        RespawnChoiceWrite written;
+        try
+        {
+            written = await w.Write(before.Entity, a.BaseId);
+        }
+        catch (OperationCanceledException)
+        {
+            return Unconfirmed("the write was cancelled before it completed (the mod unloaded or the world stopped)");
+        }
+        if (w.Session != session) return Unconfirmed("the server world changed before the change was confirmed");
+        if (!written.Ok)
+            return written.Uncertain ? Unconfirmed(written.Why ?? "the write did not confirm")
+                : Refused(written.Why ?? "the write was refused");
+        if (!w.OnTickThread) return Unconfirmed("the write completed off the server tick thread, where the value cannot be read back");
+        var after = w.Progress();
+        if (!after.Ok) return Unconfirmed(after.Why ?? "the world's progress entity could not be read back");
+        if (after.BaseId != a.BaseId)
+            return Unconfirmed("another change replaced the preferred altar before it was read back", CurrentOf(w, after));
+        return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
+    }
+
+    private static RespawnAltar? CurrentOf(IRespawnChoiceWorld w, RespawnChoiceProgress p) =>
+        p.Ok && p.BaseId != Guid.Empty ? w.Resolve(p.BaseId) : null;
+}
+
+/// <summary>The game's world behind <see cref="IRespawnChoiceWorld"/>: kiln.world reads, the player list and the tracked
+/// write under kiln.players' declared name.</summary>
+internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
+{
+    internal static readonly GameRespawnChoiceWorld Instance = new();
+
+    public long Session => Lifecycle.ServerSession;
+    public bool OnTickThread => Game.IsTickThread;
+
+    public RespawnChoicePlayer? Player(EntityId player) =>
+        Players.Find(player) is { } p ? new RespawnChoicePlayer(p.InGame, p.PermissionsKnown, p.Permissions) : null;
+
+    public RespawnChoiceAltarFacts? Altar(EntityId altar)
+    {
+        if (Players.RespawnChoiceLayoutNow() is not { } l) return null;
+        Span<byte> id = stackalloc byte[16];
+        if (!World.TryReadAt(altar, "BaseIdComponent", l.BaseIdOffset, id)) return null;
+        RespawnKind? kind = World.TryRead<byte>(altar, "PlayerSpawnPoint", out var target) &&
+                            Players.SpawnTypeOf(target) is { } k ? k : null;
+        return new RespawnChoiceAltarFacts(new Guid(id), kind, World.Position(altar));
+    }
+
+    public RespawnChoiceProgress Progress()
+    {
+        var found = World.Find(Players.ProgressComponent);
+        if (found.Count != 1)
+            return new RespawnChoiceProgress(false, EntityId.None, Guid.Empty, found.Count == 0
+                ? "the world has no progress entity (DynamicServerProgress) now"
+                : $"the world has {found.Count} entities with DynamicServerProgress (one expected)");
+        Span<byte> id = stackalloc byte[16];
+        return World.TryReadAt(found[0], Players.ProgressComponent, 0, id)
+            ? new RespawnChoiceProgress(true, found[0], new Guid(id), null)
+            : new RespawnChoiceProgress(false, found[0], Guid.Empty, "the world's DynamicServerProgress could not be read");
+    }
+
+    public RespawnAltar Resolve(Guid baseId)
+    {
+        if (Players.RespawnChoiceLayoutNow() is { } l)
+        {
+            Span<byte> id = stackalloc byte[16];
+            foreach (var e in World.Find("BaseIdComponent"))
+                if (World.TryReadAt(e, "BaseIdComponent", l.BaseIdOffset, id) && new Guid(id) == baseId &&
+                    World.TryRead<byte>(e, "PlayerSpawnPoint", out _))
+                    return new RespawnAltar(baseId, e, World.Position(e));
+        }
+        return new RespawnAltar(baseId, EntityId.None, null);
+    }
+
+    public string? Veto(EntityId player, EntityId altar, WorldPosition? at)
+    {
+        if (Players.RespawnChoiceVeto is { } veto) return veto(player, altar, at);
+        // Kiln.Gameplay connects the veto when it loads; its native service without the managed seam would let a change
+        // pass protections it cannot ask: refuse.
+        return ServiceCaps.Probe("kiln.gameplay")
+            ? "the gameplay veto is not connected (Kiln.Gameplay without its respawn-choice seam): refused so that protections hold"
+            : null;
+    }
+
+    public async Task<RespawnChoiceWrite> Write(EntityId progress, Guid baseId)
+    {
+        if (Submit(progress, baseId, out var why) is not { } pending) return new RespawnChoiceWrite(false, false, why);
+        var r = await pending;
+        // every status but Written and Unchanged leaves the component as it was (or never ran): a refusal, not a doubt
+        return r.Ok ? new RespawnChoiceWrite(true, false, null) : new RespawnChoiceWrite(false, false, $"{r.Status}: {r.Reason}");
+    }
+
+    private static unsafe Task<WorldWriteResult>? Submit(EntityId progress, Guid baseId, out string? why)
+    {
+        try
+        {
+            var t = WorldWrites.Use("Players.SetRespawnAltar", progress);
+            why = null;
+            return WorldWrites.Submit(t, progress, Players.ProgressComponent, 0, baseId.ToByteArray(), whole: false,
+                change: null, who: Players.RespawnChoiceWho);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            why = e.Message;
+            return null;
+        }
+    }
+}
+
+public static partial class Players
+{
+    /// <summary>The sigdb feature for the field (static evidence: base_player_action's write of the preferred base id).</summary>
+    internal const string PreferredAltarCapability = "players.preferred_altar";
+
+    /// <summary>The change: the field, the player records, the altar action's layout and kiln.players' tracked write.</summary>
+    internal const string RespawnChoiceCapability = "players.respawn_choice";
+
+    /// <summary>The component that holds the world's preferred base id at offset 0 (kiln.world's name for it).</summary>
+    internal const string ProgressComponent = "DynamicServerProgress";
+
+    /// <summary>kiln.players' declared name for its tracked writes (native/services/players/players.cpp).</summary>
+    internal const string RespawnChoiceWho = "kiln.players";
+
+    /// <summary>The gameplay veto, connected by Kiln.Gameplay (RespawnChoiceVeto.cs there): null to go ahead, else why it is
+    /// refused. Arguments: player, altar, the altar's position.</summary>
+    internal static Func<EntityId, EntityId, WorldPosition?, string?>? RespawnChoiceVeto;
+
+    internal readonly record struct RespawnChoiceLayout(int BaseIdOffset);
+
+    private static RespawnChoiceLayout? _respawnChoiceLayout;
+    private static string _respawnChoiceWhy = "kiln.types has not read the game's reflection yet";
+    private static bool _respawnChoiceLowered;
+
+    internal static RespawnKind? SpawnTypeOf(byte target) => SpawnTypes.TryFrom(target, out var kind, out _) ? kind : null;
+
+    /// <summary>BaseIdComponent.baseId's place from the game's reflection (16 bytes); null when it is not there.</summary>
+    internal static RespawnChoiceLayout? RespawnChoiceLayoutNow()
+    {
+        lock (RespawnGate)
+        {
+            if (_respawnChoiceLayout is { } l) return l;
+            if (!GameTypes.Available) return null;
+            _respawnChoiceLayout = ResolveRespawnChoiceLayout(ReflectedField, out _respawnChoiceWhy);
+            return _respawnChoiceLayout;
+        }
+    }
+
+    /// <summary>A struct field's offset and size from the game's reflection; null when the type or field is not there.</summary>
+    private static (int Offset, int Size)? ReflectedField(string type, string field) =>
+        GameTypes.Find(type) is { Kind: GameTypeKind.Struct } t && t.Field(field) is { } f ? (f.Offset, f.Type.Size) : null;
+
+    /// <summary>The layout from a field lookup (type, field) → (offset, size). Pure.</summary>
+    internal static RespawnChoiceLayout? ResolveRespawnChoiceLayout(Func<string, string, (int Offset, int Size)?> field, out string why)
+    {
+        if (field("keen::ecs::BaseIdComponent", "baseId") is not { Size: 16 } id)
+        {
+            why = "the game's reflection has no 16-byte keen::ecs::BaseIdComponent.baseId on this build";
+            return null;
+        }
+        if (field("keen::ecs::PlayerSpawnPoint", "target") is not { Offset: 0, Size: 1 })
+        {
+            why = "the game's reflection has no one-byte keen::ecs::PlayerSpawnPoint.target at offset 0 on this build";
+            return null;
+        }
+        why = "";
+        return new RespawnChoiceLayout(id.Offset);
+    }
+
+    /// <summary>The world's preferred spawn altar (since dev.33): the Flame Altar the altar menu's "Set as preferred spawn
+    /// altar" picked, marked as preferred on every altar's menu. The game keeps one per world, shared by every player; a
+    /// player's own respawn point (the last spawn point they walked into) is <see cref="RespawnPointOf"/>. Server, tick
+    /// thread; a host reads its server world.</summary>
+    /// <returns>The altar; null when the world has none set or its progress entity is not there. When the base id is set
+    /// but no loaded altar carries it, <see cref="RespawnAltar.Altar"/> is <see cref="EntityId.None"/>.</returns>
+    /// <exception cref="KilnUnavailableException"><c>players.preferred_altar</c> is off (no static evidence for this game
+    /// build, kiln.world or the game's reflection missing).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(PreferredAltarCapability)]
+    public static RespawnAltar? PreferredRespawnAltar()
+    {
+        Services.RequireTickThread("Players.PreferredRespawnAltar");
+        ServiceCaps.Require(PreferredAltarCapability);
+        return RespawnChoiceCore.Current(GameRespawnChoiceWorld.Instance);
+    }
+
+    /// <summary>Makes <paramref name="altar"/> the world's preferred spawn altar on behalf of <paramref name="player"/>, as the
+    /// altar menu's "Set as preferred spawn altar" does (since dev.33). The game's own check applies: the player's user group
+    /// must be allowed to extend bases. Kiln's gameplay veto applies too: zones and protected objects that deny
+    /// <c>GameplayActions.Altar</c>, and handlers of <c>AltarActionEvent</c> (posted with <c>Action</c> SetAsSpawn), refuse it.
+    /// The value is one per world (every player's altar menu shows the same preferred altar); a player's own last respawn
+    /// point (<see cref="RespawnPointOf"/>) is not changed. Written through the game's write tracking, so the save and every
+    /// client see it; confirmed by reading it back in the same server session. Server, tick thread; a host runs it on its
+    /// server world, a joined client cannot.</summary>
+    /// <param name="player">The player who makes the choice (an in-game player of the server world).</param>
+    /// <param name="altar">A Flame Altar in the server world now (an entity with the game's base id and a Base spawn point).</param>
+    /// <returns>Ok with <see cref="RespawnChoiceResult.Current"/> the altar; refused with a reason (nothing written); or
+    /// <see cref="RespawnChoiceResult.Uncertain"/> when the write was asked for and its effect could not be confirmed.</returns>
+    /// <exception cref="KilnUnavailableException"><c>players.respawn_choice</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(RespawnChoiceCapability)]
+    public static Task<RespawnChoiceResult> SetRespawnAltar(EntityId player, EntityId altar)
+    {
+        Services.RequireTickThread("Players.SetRespawnAltar");
+        ServiceCaps.Require(RespawnChoiceCapability);
+        return RespawnChoiceCore.Set(GameRespawnChoiceWorld.Instance, player, altar);
+    }
+
+    /// <summary>players.preferred_altar (sigdb, lowered here when its runtime inputs are missing) and players.respawn_choice
+    /// (the change) in the capability registry (from PlayersCaps.Report).</summary>
+    internal static void ReportRespawnChoiceCapability()
+    {
+        if (!World.Available)
+        {
+            ServiceCaps.LowerOff(PreferredAltarCapability, CapabilityReason.ServiceMissing, "kiln.world is not loaded");
+            ServiceCaps.Static(RespawnChoiceCapability, false, CapabilityReason.ServiceMissing, "kiln.world is not loaded", "kiln.world");
+            _respawnChoiceLowered = true;
+            return;
+        }
+        if (RespawnChoiceLayoutNow() is null)
+        {
+            if (!GameTypes.Available)
+            {
+                ServiceCaps.Session(RespawnChoiceCapability, false, "waits for kiln.types (the game's reflection)", "kiln.world",
+                    PreferredAltarCapability);
+                return;
+            }
+            ServiceCaps.LowerOff(PreferredAltarCapability, CapabilityReason.SymbolMissing, _respawnChoiceWhy);
+            ServiceCaps.Static(RespawnChoiceCapability, false, CapabilityReason.SymbolMissing, _respawnChoiceWhy, PreferredAltarCapability);
+            _respawnChoiceLowered = true;
+            return;
+        }
+        if (_respawnChoiceLowered) ServiceCaps.TakeBackOff(PreferredAltarCapability);
+        _respawnChoiceLowered = false;
+        string[] needs = [PreferredAltarCapability, "players.records", "gameplay.altar_actions", World.TrackedWritesCapability];
+        var info = WorldWrites.Info(ProgressComponent, RespawnChoiceWho);
+        if (info.State == WorldWriteState.Pending)
+        {
+            ServiceCaps.Session(RespawnChoiceCapability, false, "waits for a server world (the tracked write program)", needs);
+            return;
+        }
+        var why = RespawnChoiceOff(info.State, info.Reason, info.ComponentSize, needs.FirstOrDefault(n => !Capabilities.Is(n)));
+        ServiceCaps.Static(RespawnChoiceCapability, why is null,
+            info.State == WorldWriteState.NotDeclared ? CapabilityReason.ServiceMissing : CapabilityReason.SymbolMissing,
+            why ?? "", needs);
+    }
+
+    /// <summary>Why players.respawn_choice is off; null when it is on. Pure.</summary>
+    internal static string? RespawnChoiceOff(WorldWriteState state, string? reason, int componentSize, string? missingInput)
+    {
+        if (state != WorldWriteState.Ready)
+            return $"kiln.players' tracked write of {ProgressComponent} is not ready ({state})" + (reason is null ? "" : $": {reason}");
+        if (componentSize is > 0 and < 16)
+            return $"{ProgressComponent} is {componentSize} bytes on this build (16 expected at least)";
+        return missingInput is null ? null : $"needs {missingInput}: {Capabilities.Why(missingInput)}";
+    }
+}

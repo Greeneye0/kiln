@@ -963,6 +963,14 @@ void declare_invisible_writes() {
     if (rc == KILN_OK) logf(KILN_LOG_INFO, "players: tracked writes of Hide and PlayerState declared");
     else logf(KILN_LOG_INFO, "players: tracked writes of Hide and PlayerState not declared (%d): invisible weapons and "
                              "gear visibility writes stay off", static_cast<int>(rc));
+    // dev.33 api-movement Q2 (Players.SetRespawnAltar, RespawnChoice.cs): the world's preferred spawn altar is the BaseId at
+    // offset 0 of DynamicServerProgress (base_player_action's SetAsPreferredSpawnAltar write; sigdb players.preferred_altar).
+    // A separate declaration, so that a build without that component leaves the two above as they were.
+    const KilnStr progress[] = {{"DynamicServerProgress", 21}};
+    const KilnResult prc = w->write_declare(g_owner, KilnStr{KILN_PLAYERS_SERVICE, sizeof(KILN_PLAYERS_SERVICE) - 1}, progress, 1);
+    if (prc == KILN_OK) logf(KILN_LOG_INFO, "players: tracked write of DynamicServerProgress declared (respawn altar choice)");
+    else logf(KILN_LOG_INFO, "players: tracked write of DynamicServerProgress not declared (%d): Players.SetRespawnAltar stays off",
+              static_cast<int>(prc));
 }
 
 void KILN_CALL on_ready(void*) {

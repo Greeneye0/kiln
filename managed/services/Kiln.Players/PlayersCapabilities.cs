@@ -61,6 +61,7 @@ internal static unsafe class PlayersCaps
         JumpNative.ReportCapability();  // players.jump_selection: installed, not just a resolved signature
         Players.ReportCharacterNameCapability();
         Players.ReportInvisibleCapability();  // players.invisible (0.2.0-dev.32.37): kiln.world and the game's reflection
+        Players.ReportRespawnChoiceCapability();  // players.preferred_altar, players.respawn_choice (dev.33): field, records, tracked write
         PlayerGearVisibilityRuntime.ReportCapability();  // players.gear_visibility (dev.33): tracked PlayerState.playerStateMask write
         var players = Players.TableHere;
         if (!players) ServiceCaps.LowerFeatures(Service, Features);
