@@ -55,6 +55,9 @@ internal static unsafe class CreatureSpeedCaps
         else if ((v.Parts & CreatureSpeedNative.Presentation) == 0)
             ServiceCaps.Report(Presentation, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
                 $"this game client plays creatures' attacks at the game's timing: {why}");
+        else if (joined && !CreatureAttackSpeedRelay.TrackingViewer)
+            ServiceCaps.Report(Presentation, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                "joined presentation needs kiln.repl.net replica generation tracking");
         else
             ServiceCaps.Report(Presentation, CapabilityState.Available);
     }

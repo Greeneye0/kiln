@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Creature attack speed on kiln:speed (ActionSpeedRelay's channel, v1, required: false): message CreatureInstances (7,
 // since 0.2.0-dev.33). The authority sends the attack instances it plays at a rate (entity, sequence id, trigger time:
-// the sequence runtime id the game replicates, and the rate), never its local serials or incarnations:
+// the sequence runtime id the game replicates, the rate and this peer's replica create tick), never its local serials or incarnations:
 //  - a snapshot (every instance now) to each client when its Kiln handshake is done (a client still on its loading screen
 //    keeps it: the instances match nothing until the creature's replica plays them) and every 50 steps while any exist;
 //  - in between, the changes of each step (an instance at rate 1 is one that ended), numbered 1, 2, 3 ... in a session: a
@@ -16,14 +16,14 @@
 // server's (presentation never decides a hit).
 namespace Kiln;
 
-internal static unsafe class CreatureAttackSpeedRelay
+internal static unsafe partial class CreatureAttackSpeedRelay
 {
     public const ushort MsgCreatures = 7;
     internal const int MaxRows = CreatureSpeedNative.MaxInstances;
     internal const long LingerMs = 3000;   // a client keeps an ended instance this long
     internal const ulong SnapshotEvery = 50;
 
-    internal readonly record struct Row(uint Entity, uint Sequence, long Trigger, float Rate);
+    internal readonly record struct Row(uint Entity, uint Sequence, long Trigger, float Rate, uint CreateTick = 0);
     internal sealed record CreatureMsg(byte Version, uint Session, uint Seq, bool Snapshot, Row[] Rows);
 
     private static readonly object Lock = new();
@@ -34,11 +34,11 @@ internal static unsafe class CreatureAttackSpeedRelay
     private static bool _snapshotDue;
     private static long _sentSession = -1;
     // a client (or a host's own client world): the instances it may play, with the time an ended one ended
-    private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt)> Kept = new();
+    private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt, uint CreateTick)> Kept = new();
     private static uint _session, _lastSeq;
     // A later snapshot from an earlier world on this connection must never move the viewer backwards.
     private static readonly HashSet<uint> Retired = new();
-    private static bool _haveSession, _gap, _dirty;
+    private static bool _haveSession, _gap, _dirty, _ownView;
     private static long _received, _sentCount;
 
     // ---- seams (tests) ----
@@ -80,7 +80,7 @@ internal static unsafe class CreatureAttackSpeedRelay
     {
         w.Byte(m.Version).UInt32(m.Session).UInt32(m.Seq).Byte(m.Snapshot ? (byte)0 : (byte)1);
         w.UInt16((ushort)m.Rows.Length);
-        foreach (var r in m.Rows) w.UInt32(r.Entity).UInt32(r.Sequence).Int64(r.Trigger).Single(r.Rate);
+        foreach (var r in m.Rows) w.UInt32(r.Entity).UInt32(r.Sequence).Int64(r.Trigger).Single(r.Rate).UInt32(r.CreateTick);
     }
 
     internal static CreatureMsg Decode(ref NetReader r)
@@ -95,7 +95,7 @@ internal static unsafe class CreatureAttackSpeedRelay
         int n = r.UInt16();
         if (n > MaxRows) throw new NetFormatException($"{ActionSpeedRelay.ChannelName}: {n} creature instances (at most {MaxRows})");
         var rows = new Row[n];
-        for (var i = 0; i < n; i++) rows[i] = new Row(r.UInt32(), r.UInt32(), r.Int64(), r.Single());
+        for (var i = 0; i < n; i++) rows[i] = new Row(r.UInt32(), r.UInt32(), r.Int64(), r.Single(), r.UInt32());
         return new CreatureMsg(version, session, seq, kind == 0, rows);
     }
 
@@ -119,6 +119,7 @@ internal static unsafe class CreatureAttackSpeedRelay
     /// a while ago.</summary>
     internal static void Tick(ulong step)
     {
+        TrackReplicas();
         if (IsServerSide())
         {
             ServerTick(step);
@@ -150,7 +151,12 @@ internal static unsafe class CreatureAttackSpeedRelay
                 _seq = 0;
             }
             var next = new Dictionary<(uint, uint, long), float>();
-            foreach (var r in now) next[(r.Entity, r.Sequence, r.Trigger)] = r.Rate;
+            SentEntities.Clear();
+            foreach (var r in now)
+            {
+                next[(r.Entity, r.Sequence, r.Trigger)] = r.Rate;
+                SentEntities.Add(r.Entity);
+            }
             var diff = new List<Row>();
             foreach (var (k, rate) in next)
                 if (!_sent.TryGetValue(k, out var was) || was != rate) diff.Add(new Row(k.Item1, k.Item2, k.Item3, rate));
@@ -159,8 +165,10 @@ internal static unsafe class CreatureAttackSpeedRelay
             _sent = next;
             if (diff.Count > 0) changes = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), ++_seq, false, diff.Take(MaxRows).ToArray());
             _snapshotDue |= changes is not null;
-            if (step % SnapshotEvery == 17 && (next.Count > 0 || _snapshotDue))
+            if (_replicaChanged || (step % SnapshotEvery == 17 && (next.Count > 0 || _snapshotDue)))
             {
+                if (_replicaChanged && changes is null) ++_seq;
+                _replicaChanged = false;
                 snapshot = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(next));
                 _snapshotDue = false;  // includes the final removal, even on an otherwise idle server
             }
@@ -188,7 +196,10 @@ internal static unsafe class CreatureAttackSpeedRelay
                 Interlocked.Add(ref _sentCount, hook(m));
                 return;
             }
-            if (ActionSpeedRelay.Channel is { } ch) Interlocked.Add(ref _sentCount, ch.SendToAll(m));
+            if (ActionSpeedRelay.Channel is not { } ch) return;
+            foreach (var peer in Network.Peers)
+                if (peer.State == NetPeerState.Ready && peer.HasChannel(ActionSpeedRelay.ChannelName) &&
+                    ch.SendTo(peer, ForPeer(m, peer.Id))) Interlocked.Increment(ref _sentCount);
         }
         catch (Exception e)
         {
@@ -203,7 +214,11 @@ internal static unsafe class CreatureAttackSpeedRelay
         lock (Lock)
         {
             if (_sentSession != CreatureAttackSpeedState.Session()) return new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), 0, true, []);
-            return new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(_sent));
+            // A handshake may fall between a body replacement and the next relay sweep. Never
+            // relabel yesterday's instance with the replica generation of its replacement.
+            var current = _sent.Count == 0 ? [] : Poll().Where(r =>
+                _sent.TryGetValue((r.Entity, r.Sequence, r.Trigger), out var rate) && rate == r.Rate).ToArray();
+            return new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, current);
         }
     }
 
@@ -214,8 +229,10 @@ internal static unsafe class CreatureAttackSpeedRelay
         {
             _sent = new Dictionary<(uint, uint, long), float>();
             _seq = 0;
-            _snapshotDue = false;
+            _replicaChanged = _snapshotDue = false;
             _sentSession = -1;
+            SentEntities.Clear();
+            // Send tracking belongs to the world's peer events. The first Set may follow this world's creates.
         }
         ClearRemote();  // Client.IsHosting may already be false while the server is stopping.
     }
@@ -234,13 +251,14 @@ internal static unsafe class CreatureAttackSpeedRelay
         var now = Now();
         lock (Lock)
         {
-            if (!_haveSession || m.Session != _session)
+            if (!_haveSession || m.Session != _session || own != _ownView)
             {
                 if (Retired.Contains(m.Session)) return;
                 if (_haveSession) Retired.Add(_session);
                 // another server world (or the first message): nothing kept belongs to it
                 Kept.Clear();
                 _session = m.Session;
+                _ownView = own;
                 _haveSession = true;
                 _lastSeq = 0;
                 _gap = false;
@@ -255,10 +273,10 @@ internal static unsafe class CreatureAttackSpeedRelay
                     if (!Playable(r)) continue;
                     var k = (r.Entity, r.Sequence, r.Trigger);
                     present.Add(k);
-                    Kept[k] = (r.Rate, 0);
+                    Kept[k] = (r.Rate, 0, r.CreateTick);
                 }
                 foreach (var (k, v) in Kept.ToList())
-                    if (!present.Contains(k) && v.EndedAt == 0) Kept[k] = (v.Rate, now);
+                    if (!present.Contains(k) && v.EndedAt == 0) Kept[k] = (v.Rate, now, v.CreateTick);
                 _lastSeq = m.Seq;
                 _gap = false;
                 _dirty = true;
@@ -284,18 +302,17 @@ internal static unsafe class CreatureAttackSpeedRelay
                     var k = (r.Entity, r.Sequence, r.Trigger);
                     if (r.Rate == 1.0f || !Playable(r))
                     {
-                        if (Kept.TryGetValue(k, out var v) && v.EndedAt == 0) Kept[k] = (v.Rate, now);
+                        if (Kept.TryGetValue(k, out var v) && v.EndedAt == 0) Kept[k] = (v.Rate, now, v.CreateTick);
                     }
                     else
                     {
-                        Kept[k] = (r.Rate, 0);
+                        Kept[k] = (r.Rate, 0, r.CreateTick);
                     }
                 }
                 _lastSeq = m.Seq;
                 _dirty = true;
             }
         }
-        _ = own;
         PushIfDirty();
     }
 
@@ -328,7 +345,8 @@ internal static unsafe class CreatureAttackSpeedRelay
                 foreach (var key in Kept.OrderByDescending(kv => kv.Value.EndedAt == 0).ThenByDescending(kv => kv.Value.EndedAt)
                              .Skip(MaxRows).Select(kv => kv.Key).ToArray())
                     Kept.Remove(key);
-            list = Kept.OrderBy(kv => kv.Key.Entity).Select(kv => new CreatureSpeedNative.Instance
+            list = Kept.Where(kv => _ownView || (kv.Value.CreateTick != 0 && kv.Value.CreateTick == Generation(0, kv.Key.Entity)))
+                .OrderBy(kv => kv.Key.Entity).Select(kv => new CreatureSpeedNative.Instance
             {
                 Entity = kv.Key.Entity, Sequence = kv.Key.Sequence, TriggerTime = kv.Key.Trigger, Rate = kv.Value.Rate,
             }).ToArray();
@@ -348,7 +366,8 @@ internal static unsafe class CreatureAttackSpeedRelay
         {
             Kept.Clear();
             Retired.Clear();
-            _haveSession = false;
+            Generations.Remove(0);
+            _ownView = _haveSession = false;
             _lastSeq = 0;
             _gap = false;
             _dirty = true;
@@ -361,7 +380,7 @@ internal static unsafe class CreatureAttackSpeedRelay
     {
         get
         {
-            lock (Lock) return new Dictionary<(uint, uint, long), (float, long)>(Kept);
+            lock (Lock) return Kept.ToDictionary(kv => kv.Key, kv => (kv.Value.Rate, kv.Value.EndedAt));
         }
     }
 
@@ -377,7 +396,10 @@ internal static unsafe class CreatureAttackSpeedRelay
             Kept.Clear();
             Retired.Clear();
             _session = _lastSeq = 0;
-            _haveSession = _gap = _dirty = false;
+            Generations.Clear();
+            SentEntities.Clear();
+            _trackSession = -1;
+            _replicaChanged = _ownView = _haveSession = _gap = _dirty = false;
         }
     }
 

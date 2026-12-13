@@ -612,6 +612,8 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         Swap(typeof(CreatureAttackSpeedState), nameof(CreatureAttackSpeedState.IsJoinedClient), (Func<bool>)(() => _joined));
         Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.IsServerSide), (Func<bool>)(() => !_joined));
         Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.IsOwnCopy), (Func<bool>)(() => _hosting));
+        Replica(Wolf, 42);
+        Replica(Bat, 42);
         Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.Now), (Func<long>)(() => _now));
         Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.SendToAllHook),
             (Func<CreatureAttackSpeedRelay.CreatureMsg, int>)(m =>
@@ -631,9 +633,109 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     private static CreatureSpeedNative.Instance I(uint e, uint s, long t, float r) => new() { Entity = e, Sequence = s, TriggerTime = t, Rate = r };
     private static CreatureAttackSpeedRelay.CreatureMsg Msg(uint session, uint seq, bool snapshot, params CreatureAttackSpeedRelay.Row[] rows) =>
         new(ActionSpeedRelay.WireVersion, session, seq, snapshot, rows);
-    private static CreatureAttackSpeedRelay.Row R(uint e, uint s, long t, float r) => new(e, s, t, r);
+    private CreatureAttackSpeedRelay.Row R(uint e, uint s, long t, float r) => new(e, s, t, r, _joined ? 42u : 0u);
+
+    private static void Replica(uint entity, uint generation, uint peer = 0, byte kind = 1) =>
+        CreatureAttackSpeedRelay.TrackBatch(peer != 0, [new() { Peer = peer, Entity = entity, Tick = generation, Kind = kind }]);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint TrackCaps() => 3;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeTrack(ulong owner, uint direction,
+        delegate* unmanaged[Cdecl]<CreatureAttackSpeedRelay.TrackEvent*, uint, void*, void> callback,
+        void* user, ulong* handle)
+    {
+        if (owner != 19 || direction != (nuint)user) return CreatureSpeedNative.ErrInvalidArgument;
+        *handle = direction;
+        var e = new CreatureAttackSpeedRelay.TrackEvent { Peer = direction == 1 ? 7u : 0u, Entity = Wolf, Tick = 99, Kind = 1 };
+        callback(&e, 1, user);
+        return CreatureSpeedNative.Ok;
+    }
+
+    [Fact]
+    public void Replica_tracking_checks_the_v1_prefix_and_uses_both_native_directions()
+    {
+        _joined = true;
+        Assert.Equal(16, sizeof(CreatureAttackSpeedRelay.TrackEvent));
+        Assert.Equal(sizeof(ServiceHeader) + 3 * sizeof(nint), sizeof(CreatureAttackSpeedRelay.TrackApi));
+        Swap(typeof(CreatureAttackSpeedRelay), "_trackOwner", 19ul);
+        Swap(typeof(CreatureAttackSpeedRelay), "_sendTrack", 0ul);
+        Swap(typeof(CreatureAttackSpeedRelay), "_receiveTrack", 0ul);
+        var table = Alloc<CreatureAttackSpeedRelay.TrackApi>();
+        table->Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(CreatureAttackSpeedRelay.TrackApi) - 1 };
+        table->Capabilities = &TrackCaps;
+        table->Track = &FakeTrack;
+        Backend.Tables["kiln.repl.net"] = (nint)table;
+        CreatureAttackSpeedRelay.BeginTrack(false);
+        Assert.False(CreatureAttackSpeed.PresentationAvailable);
+        table->Header.Size++;
+        CreatureAttackSpeedRelay.BeginTrack(true);
+        CreatureAttackSpeedRelay.BeginTrack(false);
+        Assert.True(CreatureAttackSpeed.PresentationAvailable);
+        var view = CreatureAttackSpeedRelay.ForPeer(Msg(77, 1, true, R(Wolf, Seq1, 1000, 2)), 7);
+        Assert.Equal(99u, Assert.Single(view.Rows).CreateTick);
+        CreatureAttackSpeedRelay.Receive(view);
+        Assert.Single(LastRemote);
+    }
+
+    [Fact]
+    public void Only_the_peer_specific_create_matches_even_when_a_new_body_repeats_the_runtime_key()
+    {
+        _joined = true;
+        Replica(Wolf, 42, peer: 7);
+        Replica(Wolf, 98, peer: 8);
+        var view = Msg(77, 2, true, R(Wolf, Seq1, 1000, 2));
+        var old = CreatureAttackSpeedRelay.ForPeer(view, 7);
+        Assert.Empty(CreatureAttackSpeedRelay.ForPeer(view, 9).Rows);
+        Assert.Equal(98u, CreatureAttackSpeedRelay.ForPeer(view, 8).Rows.Single().CreateTick);
+        CreatureAttackSpeedRelay.Receive(old);
+        Assert.Single(LastRemote);
+        Replica(Wolf, 0, kind: 2);
+        Assert.Empty(LastRemote);
+        Replica(Wolf, 43);
+        CreatureAttackSpeedRelay.Receive(old);
+        Assert.Empty(LastRemote);
+        Replica(Wolf, 43, peer: 7);
+        CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.ForPeer(view with { Seq = 3 }, 7));
+        Assert.Single(LastRemote);
+        Replica(0, 0, kind: 5);
+        Assert.Empty(LastRemote);
+        _session++;
+        Assert.Empty(CreatureAttackSpeedRelay.ForPeer(view, 7).Rows);
+        Replica(Wolf, 76, peer: 7);
+        CreatureAttackSpeedRelay.ServerReset();  // lazy session reset after the new world's create
+        Assert.Equal(76u, CreatureAttackSpeedRelay.ForPeer(view, 7).Rows.Single().CreateTick);
+        Replica(0, 0, peer: 7, kind: 4);
+        Assert.Empty(CreatureAttackSpeedRelay.ForPeer(view, 7).Rows);
+    }
+
+    [Fact]
+    public void A_late_create_gets_a_numbered_view_and_a_stale_join_poll_cannot_relabel_a_gone_body()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        Replica(Wolf, 42, peer: 7);
+        CreatureAttackSpeedRelay.Tick(2);
+        Assert.True(_sent[^1].Snapshot);
+        Assert.Equal(2u, _sent[^1].Seq);
+        Assert.Equal(42u, CreatureAttackSpeedRelay.ForPeer(_sent[^1], 7).Rows.Single().CreateTick);
+        CreatureSpeedFake.Instances = [];
+        Replica(Wolf, 43, peer: 7);
+        Assert.Empty(CreatureAttackSpeedRelay.InitialFor()!.Rows);
+    }
 
     private static (uint, uint, long, float)[] LastRemote => CreatureSpeedFake.Remote.Count == 0 ? [] : CreatureSpeedFake.Remote[^1];
+
+    [Fact]
+    public void A_join_snapshot_without_a_replica_identity_cannot_scale_a_reused_body()
+    {
+        _joined = true;
+        // This body can play the identical runtime key. The snapshot names no replica generation.
+        CreatureAttackSpeedRelay.Receive(Msg(77, 1, true, new CreatureAttackSpeedRelay.Row(Wolf, Seq1, 1000, 2)));
+        Assert.Empty(LastRemote);
+    }
 
     [Fact]
     public void A_late_snapshot_cannot_restore_an_old_session()
@@ -680,7 +782,9 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         CreatureAttackSpeed.Set(C(Wolf), 2);
         CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
         CreatureAttackSpeedRelay.Tick(1);
-        CreatureAttackSpeedRelay.Receive(_sent.Single());
+        Replica(Wolf, 42, peer: 7);
+        CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.ForPeer(_sent.Single(), 7));
+        Assert.Single(LastRemote);
         CreatureSpeedFake.Instances = [];
         CreatureAttackSpeed.Clear(C(Wolf));
         CreatureAttackSpeedRelay.Tick(2);  // lost
@@ -733,11 +837,12 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     [Fact]
     public void The_message_round_trips_and_bad_input_is_refused()
     {
+        _joined = true;
         var m = Msg(0xA1B2C3D4, 42, false, R(Wolf, Seq1, 123456789012, 0.5f), R(Bat, Seq2, -5, 1.0f));
         var w = new NetWriter();
         CreatureAttackSpeedRelay.Encode(w, m);
         var bytes = w.WrittenSpan.ToArray();
-        Assert.Equal(1 + 4 + 4 + 1 + 2 + 2 * 20, bytes.Length);
+        Assert.Equal(1 + 4 + 4 + 1 + 2 + 2 * 24, bytes.Length);
         var r = new NetReader(bytes);
         var back = CreatureAttackSpeedRelay.Decode(ref r);
         Assert.Equal((m.Version, m.Session, m.Seq, m.Snapshot), (back.Version, back.Session, back.Seq, back.Snapshot));
@@ -815,9 +920,13 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     public void A_handshake_before_the_player_keeps_the_snapshot_for_the_replica()
     {
         _joined = true;
+        Replica(0, 0, kind: 4);
         // the client's Kiln handshake is done while it still loads (no player, no creature replica yet)
         CreatureAttackSpeedRelay.Receive(Msg(77, 4, true, R(Wolf, Seq1, 1000, 0.5f), R(Bat, Seq2, 50, 2.0f)));
         Assert.Equal(2, CreatureAttackSpeedRelay.Playing.Count);
+        Assert.Empty(LastRemote);
+        Replica(Bat, 42);
+        Replica(Wolf, 42);
         Assert.Equal([(Bat, Seq2, 50L, 2.0f), (Wolf, Seq1, 1000L, 0.5f)], LastRemote);
         // the next change continues the snapshot's numbering
         CreatureAttackSpeedRelay.Receive(Msg(77, 5, false, R(Bat, Seq2, 50, 1.0f)));

@@ -93,7 +93,10 @@ internal static unsafe class ActionSpeedRelay
                         static (ref NetReader r) => DecodeItemRates(ref r), static (m, ctx) => OnItemRates(m), NetDirection.ToClient)
                     .Register<CreatureAttackSpeedRelay.CreatureMsg>(CreatureAttackSpeedRelay.MsgCreatures,
                         static (m, w) => CreatureAttackSpeedRelay.Encode(w, m), static (ref NetReader r) => CreatureAttackSpeedRelay.Decode(ref r),
-                        static (m, ctx) => CreatureAttackSpeedRelay.OnMessage(m), NetDirection.ToClient);
+                        static (m, ctx) =>
+                        {
+                            if (ReferenceEquals(Network.Server, ctx.Sender)) CreatureAttackSpeedRelay.OnMessage(m);
+                        }, NetDirection.ToClient);
                 _ready = Events.On<NetPeerReadyEvent>(static e => SendInitial(e.Peer));
                 Network.Disconnected += static _ =>
                 {
@@ -411,7 +414,7 @@ internal static unsafe class ActionSpeedRelay
         if (sentRates && ch.SendTo(peer, ToKindMsg(view))) Interlocked.Increment(ref _sent);
         if (sentRates && view.HasClasses && ch.SendTo(peer, ToClassMsg(view))) Interlocked.Increment(ref _sent);
         if (sentRates && view.ItemRates.Count > 0 && ch.SendTo(peer, ToItemMsg(view))) Interlocked.Increment(ref _sent);
-        if (CreatureAttackSpeedRelay.InitialFor() is { } creatures && ch.SendTo(peer, creatures)) Interlocked.Increment(ref _sent);
+        if (CreatureAttackSpeedRelay.InitialFor() is { } creatures && ch.SendTo(peer, CreatureAttackSpeedRelay.ForPeer(creatures, peer.Id))) Interlocked.Increment(ref _sent);
         if (sentItems || sentRates)
             SpeedLog.Info($"sent {peer.Name} (0x{peer.Id:x}{(peer.Player.IsNone ? ", loading" : $", player {peer.Player.Value}")}) " +
                           $"{(sentRates ? Describe(view) : "no rates (every value is 1)")}{(sentItems ? $" and {items!.Length} classified items" : "")}");

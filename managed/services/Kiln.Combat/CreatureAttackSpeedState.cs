@@ -46,7 +46,8 @@ internal static unsafe class CreatureAttackSpeedState
         get
         {
             var s = CreatureSpeedNative.Read();
-            return s is { } v && (v.Parts & CreatureSpeedNative.Presentation) != 0;
+            return s is { } v && (v.Parts & CreatureSpeedNative.Presentation) != 0 &&
+                (!IsJoinedClient() || CreatureAttackSpeedRelay.TrackingViewer);
         }
     }
 
@@ -67,6 +68,8 @@ internal static unsafe class CreatureAttackSpeedState
         if ((v.Parts & CreatureSpeedNative.Authority) != 0 && (v.Parts & CreatureSpeedNative.Ledger) == 0 &&
             !detail.Contains("ledger", StringComparison.Ordinal))
             reasons.Add("no server world runs here now (the lifetime ledger covers a running server world)");
+        if (IsJoinedClient() && !CreatureAttackSpeedRelay.TrackingViewer)
+            reasons.Add("no replica generation track on this client (kiln.repl.net)");
         return reasons.Count == 0 ? null : string.Join("; ", reasons);
     }
 
