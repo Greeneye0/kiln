@@ -84,11 +84,11 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
     }
 }
 
-/// <summary>The shown texts of an entry a mod adds (items, perks, buffs: the registries whose page lists them): its name and its
-/// description. Null: not given (an add keeps its like entry's; an edit leaves it as it is). Since 0.2.0-dev.32.37.</summary>
-/// <remarks>Kiln clients show them in tooltips, the inventory, crafting and the HUD through kiln.content's texts, the path its new
-/// items' names take. A vanilla client is never sent an added entry (an added item reaches it as an empty slot), so it shows none
-/// of them.</remarks>
+/// <summary>Name and description for a registry addition or an exact stock entry that supports text edits.
+/// An omitted slot keeps the existing text. Since 0.2.0-dev.32.37.</summary>
+/// <remarks>The game client resolves each slot for the current language. A stock edit requires the corresponding
+/// <c>registry.&lt;registry&gt;.game_texts</c> capability and a GameStart Alter or Final pass. The original stock
+/// text remains visible to clients without Kiln.</remarks>
 [Experimental("KILNX031")]
 public sealed record RegistryTexts
 {
@@ -97,6 +97,24 @@ public sealed record RegistryTexts
 
     /// <summary>The description players see (an item's tooltip text, a perk's or a buff's description).</summary>
     public RegistryText? Description { get; init; }
+
+    /// <summary>A nonempty label for this edit, available on either side. Uses an English name, a wildcard name,
+    /// then the first nonblank translation. A description-only or empty edit gets a generic label. This reads
+    /// only the supplied texts, so it also works before the game loads its language table.</summary>
+    public string DisplayName
+    {
+        get
+        {
+            if (Name is { } name)
+            {
+                if (name["en"] is { } english && !string.IsNullOrWhiteSpace(english)) return english;
+                if (name["*"] is { } fallback && !string.IsNullOrWhiteSpace(fallback)) return fallback;
+                foreach (var value in name.Languages.Values)
+                    if (!string.IsNullOrWhiteSpace(value)) return value;
+            }
+            return Description is null ? "Entry texts" : "Entry description";
+        }
+    }
 
     // the IR's members: "name" / "description"; an empty text set is refused (nothing to give)
     internal void WriteTo(JsonObject edit, string parameter)

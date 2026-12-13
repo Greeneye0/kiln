@@ -160,15 +160,16 @@ public static class RegistryEntryOperations
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(pattern, texts);
     }
-    /// <summary>Gives the ONE item <paramref name="id"/> names its own name and description (alter or final pass), without
-    /// changing any other entry, even one whose name is the same game text. <paramref name="id"/> is exact, never a pattern: a
-    /// game item (<c>RegistryId.Game("…")</c>) or an item a mod added (then the same as the pattern overload). On a game item
-    /// Kiln gives that item's record a text tag of its own for each slot you give; a slot you leave null shows the game's own
-    /// text. Languages follow Kiln's rule for every text (the game's language, its primary language, then "en", then "*"); a text
-    /// with neither "en" nor "*" shows the game's own text in the languages it lacks. When two mods give the same slot and language, the later in load order shows
-    /// and Conflicts names both. GameStart only: a later entry point's edit is RestartRequired. Kiln clients show the texts;
-    /// a client without Kiln shows the game's. Since 0.2.0-dev.33.</summary>
+    /// <summary>Sets the name or description of one item by exact ID during GameStart Alter or Final.
+    /// Other items sharing the original text keep it. The client chooses its current language, then its primary
+    /// language, English and finally <c>*</c>. If none match, it uses the original translation. For the same
+    /// slot and language the later mod wins, and the conflict report names both. Registry additions take a
+    /// regular text edit. Later entry points return RestartRequired. Since 0.2.0-dev.33.</summary>
     /// <example><code>stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" });</code></example>
+    /// <param name="entries">The item entries in this Alter or Final pass.</param>
+    /// <param name="id">One exact game or registry-added item ID.</param>
+    /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>
+    /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
     /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
     /// name nor a description.</exception>
     [RequiresCapability("registry.items.game_texts")]
@@ -176,10 +177,13 @@ public static class RegistryEntryOperations
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
     }
-    /// <summary>Gives the ONE perk <paramref name="id"/> names its own name and description, as
-    /// <see cref="SetTexts(RegistryEntries{ItemEntry}, RegistryId, RegistryTexts)"/> does for an item. In 0.2.0-dev.33 Kiln has no
-    /// perk record text backend yet: <c>registry.perks.game_texts</c> is unavailable and registry.json lists the edit as
-    /// refused, by name, for a game perk; a perk a mod added takes it as a plain texts edit. Since 0.2.0-dev.33.</summary>
+    /// <summary>Sets the name or description of a registry-added perk by exact ID during GameStart Alter
+    /// or Final. Stock perks currently lack a text backend. Kiln reports <c>registry.perks.game_texts</c>
+    /// as unavailable and names refused stock edits in the registry report. Since 0.2.0-dev.33.</summary>
+    /// <param name="entries">The perk entries in this Alter or Final pass.</param>
+    /// <param name="id">One exact game or registry-added perk ID.</param>
+    /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>
+    /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
     /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
     /// name nor a description.</exception>
     [RequiresCapability("registry.perks.game_texts")]
@@ -187,10 +191,13 @@ public static class RegistryEntryOperations
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
     }
-    /// <summary>Gives the ONE buff <paramref name="id"/> names its own name and description, as
-    /// <see cref="SetTexts(RegistryEntries{ItemEntry}, RegistryId, RegistryTexts)"/> does for an item. In 0.2.0-dev.33 Kiln has no
-    /// buff record text backend yet: <c>registry.buffs.game_texts</c> is unavailable and registry.json lists the edit as
-    /// refused, by name, for a game buff; a buff a mod added takes it as a plain texts edit. Since 0.2.0-dev.33.</summary>
+    /// <summary>Sets the name or description of a registry-added buff by exact ID during GameStart Alter
+    /// or Final. Stock buffs currently lack a text backend. Kiln reports <c>registry.buffs.game_texts</c>
+    /// as unavailable and names refused stock edits in the registry report. Since 0.2.0-dev.33.</summary>
+    /// <param name="entries">The buff entries in this Alter or Final pass.</param>
+    /// <param name="id">One exact game or registry-added buff ID.</param>
+    /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>
+    /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
     /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
     /// name nor a description.</exception>
     [RequiresCapability("registry.buffs.game_texts")]

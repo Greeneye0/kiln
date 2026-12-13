@@ -15,6 +15,16 @@ public sealed class RegistryGameTextTests
             (_, _, _) => "10", (_, _) => ["game:wood"]);
 
     [Fact]
+    public void TextLabelsHaveAnEffectiveNameEvenBeforeTheGameStarts()
+    {
+        Assert.Equal("Plank", new RegistryTexts { Name = new() { ["*"] = "Board", ["en"] = "Plank" } }.DisplayName);
+        Assert.Equal("Brett", new RegistryTexts { Name = new() { ["de"] = "Brett" } }.DisplayName);
+        Assert.False(string.IsNullOrWhiteSpace(new RegistryTexts { Description = "Strong" }.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new RegistryTexts { Name = "   " }.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new RegistryTexts().DisplayName));
+    }
+
+    [Fact]
     public void SetTextsByIdOptsInToOneGameEntry()
     {
         var alter = Frame(RegistryPhase.Alter); using var scope = alter.Enter(); var view = DataRegistry.For(alter);
