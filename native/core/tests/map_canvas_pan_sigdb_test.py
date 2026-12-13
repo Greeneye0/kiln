@@ -229,7 +229,8 @@ def run(exe, h):
           f'{build}: the shader and material gates bypass the entire seven-byte terrain confirmation site')
     window = hits_of(image, canvas_doc['symbols']['@map/canvas.window']['find'][0]['pattern'])[0]
     check(call_target(img, draw + 0xb6) == window, f'{build}: MapCanvasDraw calls the measured window getter')
-    check(rva['@map/canvas.lod'] == draw + 0x17d and
+    lod = hits_of(image, canvas_doc['symbols']['@map/canvas.lod']['find'][0]['pattern'], draw, draw + 576)
+    check(lod == [draw + 0x17d] and
           img[draw + 0x1d6:draw + 0x1dd] == bytes.fromhex('48 8d 81 40 f5 00 00') and
           img[draw + 0x23d:draw + 0x241] == bytes.fromhex('48 83 c2 1c'),
           f'{build}: the map detail rows are relative to their signed offset and have a 28-byte stride')
