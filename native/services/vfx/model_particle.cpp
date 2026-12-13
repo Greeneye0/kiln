@@ -129,8 +129,7 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
             g_learned[key] = std::move(a);
             g_dirty = true;
         }
-        if (!g_queue.pending.empty() || !g_dirty || g_header.game.empty()) return;
-        g_dirty = false;
+        if (!due(g_queue, g_header, &g_dirty)) return;
         text = to_json(g_header, bounded(g_learned, g_queue.wanted));
         file = table_file(api);
     }

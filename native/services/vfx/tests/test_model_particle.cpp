@@ -191,6 +191,19 @@ void queue() {
     // again() takes back only keys it knows
     full.again({"item:0x7fffffff"});
     CHECK(!full.pending.count("item:0x7fffffff"));
+
+    // the table is written once nothing is pending and an answer changed. With no game build known there is no file: the learner
+    // goes idle (its idle poll) instead of staying dirty and asking the resolver on every step of both worlds.
+    Queue w;
+    w.want("item:0x0000abcd");
+    bool dirty = true;
+    CHECK(!due(w, hh, &dirty) && dirty);  // a key is still pending
+    CHECK(w.take(gen, 16).size() == 1);
+    CHECK(due(w, hh, &dirty) && !dirty);
+    CHECK(!due(w, hh, &dirty) && !dirty);  // nothing changed since
+    dirty = true;
+    CHECK(!due(w, Header{}, &dirty));
+    CHECK(!dirty);
 }
 
 #ifdef MODEL_COOK_TEST

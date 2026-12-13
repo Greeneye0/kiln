@@ -239,6 +239,16 @@ void resolve_batch(const std::vector<std::string>& todo, Resolve&& resolve, std:
     }
 }
 
+// After a tick's answers are in (under the learner's lock): true when the table is to be written now, which is when no key is
+// pending and an answer changed. *dirty is cleared then, and also when there is no file to write (no game build known: load() never
+// ran, or the build has no hash). The learner then idles (it polls twice a second) instead of asking the resolver on every step of
+// both worlds for the rest of the session.
+inline bool due(const Queue& q, const Header& h, bool* dirty) {
+    if (!q.pending.empty() || !*dirty) return false;
+    *dirty = false;
+    return !h.game.empty();
+}
+
 // The table to write: what this session asked for first, then what earlier starts carried, at most kMaxKeys (to_json's and
 // from_json's bound). Carried keys of mods that are gone stay while there is room, but never push out a key a cook asks for now.
 inline Table bounded(const Table& learned, const std::set<std::string>& wanted) {
