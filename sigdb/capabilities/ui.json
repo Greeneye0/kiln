@@ -2763,15 +2763,19 @@
         "kiln.ui.input rumble_state"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:74-80",
-        "native/services/ui/dualsense.h:92-100",
-        "native/services/ui/dualsense.cpp:247-260",
-        "native/services/ui/dualsense.cpp:268-284",
+        "native/services/ui/dualsense.h:75-81",
+        "native/services/ui/dualsense.h:93-101",
+        "native/services/ui/dualsense.cpp:252-265",
+        "native/services/ui/dualsense.cpp:273-289",
         "native/services/ui/rumble.cpp:181-183",
-        "native/services/ui/dualsense.cpp:330-363"
+        "native/services/ui/dualsense.cpp:335-368",
+        "native/services/ui/dualsense.h:599-605",
+        "native/services/ui/dualsense.h:438-446",
+        "native/services/ui/dualsense.cpp:377-381",
+        "native/services/ui/dualsense.cpp:420-423"
       ],
       "confidence": "checked",
-      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied). Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
+      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
     },
     "ui.pad_touch": {
       "kind": "service-row",
@@ -2793,11 +2797,11 @@
         "kiln.ui.input touch_read"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:119-133",
-        "native/services/ui/dualsense.h:254-295",
-        "native/services/ui/dualsense.h:298-331",
-        "native/services/ui/dualsense.cpp:515-530",
-        "native/services/ui/dualsense.cpp:531-569",
+        "native/services/ui/dualsense.h:120-134",
+        "native/services/ui/dualsense.h:255-296",
+        "native/services/ui/dualsense.h:299-332",
+        "native/services/ui/dualsense.cpp:539-554",
+        "native/services/ui/dualsense.cpp:555-593",
         "managed/services/Kiln.Ui/PadTouch.cs:351-389"
       ],
       "confidence": "checked",

@@ -74,8 +74,8 @@ public sealed record PadTouch(int Controller, bool Clicked, bool ClickDown, IRea
 
     /// <summary>A release Kiln made, not the player: the game window lost the front, the world changed, or the controller
     /// was unplugged or stopped answering. <see cref="Clicked"/> is false and every finger lifted. A click held across
-    /// focus or world changes, or a reader restart on the same connected device, counts again after release.
-    /// A new history starts after Kiln observes the device disappear.</summary>
+    /// focus or world changes, or already down when Kiln starts reading the controller (also after a replug), counts
+    /// again only after it is released.</summary>
     public bool Reset { get; init; }
 
     /// <summary>Changes before this one were dropped: Kiln keeps 256 and this mod's handlers fell that far behind (a long

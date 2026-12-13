@@ -48,11 +48,11 @@ public sealed class TouchpadPing : Mod
   and a second finger are unverified and omitted from the API.
 - **Kiln's releases.** When the game window loses the front, the world changes or the controller is unplugged, Kiln sends
   a release with `t.Reset` set. A held click stays released across focus and world changes
-  until the player lets go. The same rule applies if the reader restarts while the controller stays connected.
-  Kiln starts a fresh history after it sees the device disappear.
+  until the player lets go. The same goes for a click already down when Kiln starts reading the controller, including
+  after a replug.
 - **Cleanup.** Dispose the subscription in `OnUnload`. Kiln also ends it when the mod unloads.
 - **No backend.** `PadInput.Touchpad(c)` never throws for one: `Available` is false and `Reason` says why (none
-  connected, Bluetooth, Steam Input has it, an Xbox controller).
+  connected, Bluetooth, Steam Input has it, an Xbox controller, Wine/Proton).
 - **Subscription unavailable.** On a dedicated server or older Kiln, or if the UI tick or first history read fails,
   `OnTouchpad` throws `KilnUnavailableException` for `ui.pad_touch`. On a supported client you can subscribe before plugging in.
 

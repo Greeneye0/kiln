@@ -113,9 +113,11 @@ correct with and without served blobs. Proton cannot show this.
   `PadInput.Touchpad`, `PadInput.OnTouchpad`). It needs the game window to be up; until then it is asked again at the next
   call.
 - **Unavailable.** If Windows' HID libraries cannot be loaded, both rows are UNAVAILABLE with the reason, and XInput
-  rumble works as before.
+  rumble works as before. Under Wine/Proton both rows are UNAVAILABLE (service-missing) from the start: Kiln loads no
+  HID library, starts no scan and opens no controller, so Linux players keep the game's own controller handling.
 - **Scanning.** Once started, Kiln looks for controllers every second and at each device change. It opens a controller
-  after a successful query only, and a controller that failed is retried after 5 s.
+  after a successful query only, and a controller that failed is retried after 5 s. A device listing that fails is not
+  an unplug: Kiln keeps the last good listing until one succeeds.
 - **The rows.** They are PENDING until a wired DualSense opens and starts its reader, then AVAILABLE ("a wired DualSense at controller
   N"). When all four slots belong to XInput and a wired pad is waiting, the reason says there is no free slot.
   Other reasons cover missing devices, Bluetooth, Steam Input, unsupported Sony controllers and failed opens.
@@ -124,9 +126,10 @@ correct with and without served blobs. Proton cannot show this.
 
 Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
 
-- **XInput first.** A slot with an XInput controller is XInput's. The scan checks the loaded XInput libraries
-  for connected controllers even before the first game poll or when the input hook is off. A newly discovered
-  slot receives its current effects after Kiln stops any displaced USB output.
+- **XInput first.** A slot with an XInput controller is XInput's. While a wired DualSense is listed or still open, the
+  scan also asks the loaded XInput libraries which slots are connected, even before the first game poll or when the
+  input hook is off. A newly discovered slot receives its current effects after Kiln stops any displaced USB output.
+  Without a wired DualSense the scan asks nothing, so the game's own polls alone choose the active controller.
 - **Placement.** Each wired DualSense takes the lowest slot no XInput controller has, in device-path order, and keeps it.
   Bluetooth and unsupported controllers only appear in slots left over after placement.
 - **Moves.** If an XInput controller arrives at its slot, the DualSense moves to another free slot. Its motors are set to
@@ -134,8 +137,8 @@ Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
 - **Steam Input.** With Steam's overlay loaded and an XInput controller connected, Kiln leaves every wired
   DualSense to Steam to avoid driving one pad twice. Its slot is Occupied. This rule also applies if the XInput
   controller is a separate Xbox pad. Kiln cannot tell whether Steam actually mapped the DualSense.
-  A new virtual slot waits until Kiln has attempted to silence USB output. If the device stays connected
-  through a Steam takeover, a click held when USB reading resumes must be released before it counts again.
+  Steam can present the pad at another slot before any poll reports it. While the overlay is loaded and a wired route
+  is open, rumble starting at a slot no scan has placed waits for the scan that silences USB output; stops never wait.
 - **What `PadRumble.State(c)` says.** `Backend` is `DualSenseUsb`, `XInput` or `None`, and `Reason` says why in a
   sentence.
 
@@ -179,9 +182,9 @@ No report is ever sent to a controller Kiln does not serve.
 
   At focus loss and client world changes, unread presses are discarded before the next UI tick.
   A click held on the same controller through either change, or pressed while the window was in the back, stays
-  up until the player releases it. When a reader restarts on a continuously detected device, Kiln also waits
-  for an up report before counting a press. This covers a failed read, Steam takeover and all four slots being
-  occupied. A scan without the device starts a fresh history, even if the same USB path returns.
+  up until the player releases it. Whenever Kiln starts reading a controller (the first open, a retry after a failed
+  read, the end of a Steam takeover or of all four slots being taken, a replug), it waits for an up report before
+  counting a press, so a click already down never counts as new.
 - **Delivery.** `PadInput.OnTouchpad` hands samples over on the game's UI thread, once per UI frame, in order. Changes
   from before the subscription are not handed over. The subscription ends when it is disposed or when its mod unloads.
   `PadInput.Touchpad(c)` never throws for a missing backend: `Available` is false and `Reason` says why.
