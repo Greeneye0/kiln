@@ -73,8 +73,8 @@ public sealed record PadTouch(int Controller, bool Clicked, bool ClickDown, IRea
     public bool ClickUp { get; init; }
 
     /// <summary>A release Kiln made, not the player: the game window lost the front, the world changed, or the controller
-    /// was unplugged or stopped answering. <see cref="Clicked"/> is false and every finger lifted; a click held through it
-    /// counts again only once it is released and pressed.</summary>
+    /// was unplugged or stopped answering. <see cref="Clicked"/> is false and every finger lifted. A click held across
+    /// focus or world changes counts again after release. A reconnected device starts a fresh history.</summary>
     public bool Reset { get; init; }
 
     /// <summary>Changes before this one were dropped: Kiln keeps 256 and this mod's handlers fell that far behind (a long
@@ -187,7 +187,7 @@ public static unsafe partial class PadInput
     /// says which), in order, on the game's UI thread once per frame: the click pressed or released (never merged, so a
     /// press and release between two frames are two calls), a finger put down, moved or lifted, and Kiln's own release
     /// (<see cref="PadTouch.Reset"/>) when the game window loses the front, the world changes or the controller is
-    /// unplugged. Nothing comes while the game window is not in front. Changes from before the call are not handed over.
+    /// unplugged. No new player input comes while the game is in the background. Earlier changes are not replayed.
     /// Dispose the result to stop; it stops by itself when the calling mod unloads. A subscription can wait for a wired
     /// controller to be connected. Any thread. Since 0.2.0-dev.33.
     /// </summary>
