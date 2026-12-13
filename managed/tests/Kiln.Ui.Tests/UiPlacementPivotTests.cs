@@ -537,6 +537,22 @@ public sealed unsafe class UiPlacementPivotTests : IDisposable
     }
 
     [Fact]
+    public void A_frame_without_a_viewport_does_not_consume_the_pending_first_placement()
+    {
+        var w = Window(Corner with { AutoResize = false });
+        w.MoveTo(0.25f, 0.5f, 0, 0);
+        w.Resize(360, 240);
+        Viewport(0, 0, 1);
+        var noViewport = Frame(w);
+        Assert.Null(noViewport.Pos);
+        Assert.Null(noViewport.Size);
+        Viewport(1920, 1080, 1);
+        var (pos, size) = Frame(w);
+        At((480, 540, Always, 0, 0), pos);
+        Assert.Equal((360f, 240f, Always), size);
+    }
+
+    [Fact]
     public void The_placement_measures_the_window_not_a_child_region_its_draw_opens()
     {
         var w = Window(Corner, draw: _ => _inner = (130, 90, 200, 120));  // UiKit.BeginBody's child region

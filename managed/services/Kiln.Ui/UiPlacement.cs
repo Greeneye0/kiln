@@ -291,6 +291,10 @@ internal sealed class UiPlacer
         return Explicit(plan, vp, move, size, appearing, effective);
     }
 
+    // Beginning at 0 x 0 would spend FirstUseEver / Appearing and any queued calls without placing the pivot.
+    internal bool WaitForViewport(in UiViewport vp, UiWindowOptions o) =>
+        !vp.Valid && (Id != null && RememberPivot != null || o.Position != null && o.FirstUsePivot != null);
+
     /// <summary>A window's frame: its FirstUseEver options as before, the remembered placement whenever it appears, the
     /// waiting calls over both.</summary>
     public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)

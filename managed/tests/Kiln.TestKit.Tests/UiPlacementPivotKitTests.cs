@@ -95,6 +95,26 @@ public sealed class UiPlacementPivotKitTests
     }
 
     [Fact]
+    public void The_first_pivot_waits_for_a_valid_viewport_in_both_frame_paths()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<HandsMod>(new ModManifest("kit-viewport"));
+        kiln.Step();
+        var kit = kiln.UiPlacement;
+        kit.Restart();
+        using var w = kiln.As(mod, () => Ui.Window("Shelf", _ => { }, Corner with { StartOpen = true }));
+        w.MoveTo(0.25f, 0.5f, 0, 0);
+        kit.ViewportWidth = 0;
+        Assert.Null(kit.Frame(w));
+        Assert.Empty(kit.FrameWindows());
+        Assert.Null(w.RememberedPlacement);
+        kit.ViewportWidth = 1920;
+        var drawn = kit.FrameWindows()[w];
+        Assert.Equal(0.25f, drawn.Left, 4);
+        Assert.Equal(0.5f, drawn.Top, 4);
+    }
+
+    [Fact]
     public void A_retitled_window_with_a_note_keeps_its_remembered_placement()
     {
         using var kiln = new KilnHarness();

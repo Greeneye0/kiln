@@ -109,6 +109,7 @@ public sealed class HarnessUiPlacement
         }
         var o = window.Options;
         var vp = Viewport;
+        if (window.Placer.WaitForViewport(vp, o)) return null;
         var plan = window.Placer.PlanWindow(vp, o);
         var content = (ContentSize.Width * vp.SafeScale, ContentSize.Height * vp.SafeScale);
         Draw(w, window.Placer, vp, plan, content, autoFit: o.AutoResize);
@@ -168,6 +169,7 @@ public sealed class HarnessUiPlacement
         {
             foreach (var window in dock.Order)
             {
+                if (window.Placer.WaitForViewport(vp, window.Options)) continue;
                 var w = _windows.GetOrCreateValue(window);
                 var plan = dock.Place(window, window.Placer.PlanWindow(vp, window.Options, w.Drag != null || w.Player != null));
                 var content = (ContentSize.Width * vp.SafeScale, ContentSize.Height * vp.SafeScale);
