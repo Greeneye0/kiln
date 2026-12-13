@@ -161,7 +161,9 @@ struct Arena {
 struct HostMem final : Mem {
     Arena* a = nullptr;
     uintptr_t bad_read = 0, bad_write = 0;  // an access that covers this address fails
+    Pager* clear_on_read = nullptr;
     bool read(void* dst, uintptr_t src, size_t n) override {
+        if (clear_on_read) std::exchange(clear_on_read, nullptr)->clear();
         if (!a->has(src, n) || (bad_read && bad_read >= src && bad_read < src + n)) return false;
         std::memcpy(dst, reinterpret_cast<const void*>(src), n);
         return true;
@@ -1401,6 +1403,20 @@ void test_changes() {
         k.pager->clear();
         CHECK(!k.pager->snapshot(k.page, &nodes, &pending) && pending);
         CHECK(!k.pager->snapshot(k.arena.alloc(G::STATE_SIZE), &nodes, &pending) && !pending);
+    }
+    {  // Deliver a world event between looking up a page and publishing its snapshot or replacement.
+        World k(tree_264(), &l);
+        k.in.view_half = 1e9f;
+        k.frame();
+        std::vector<KilnSkillsCanvasNode> nodes;
+        bool pending = false;
+        k.mem.clear_on_read = k.pager.get();
+        CHECK(!k.pager->snapshot(k.page, &nodes, &pending) && pending);
+        CHECK(k.frame().nodes.size() == 264);
+        k.mem.clear_on_read = k.pager.get();
+        k.d_init(k.hud, k.records);
+        CHECK(k.pager->served() == 0);
+        CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
     }
     // faults: a read that fails in Update, a write that fails while the nodes draw; back to the game's 256-node page
     for (int which = 0; which < 3; ++which) {

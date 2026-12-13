@@ -808,6 +808,7 @@ public:
     // again at their next update.
     void clear() {
         std::lock_guard lock(mu_);
+        ++generation_;
         for (const auto& kv : map_) reinit_.insert(kv.first);
         map_.clear();
     }
@@ -836,12 +837,14 @@ public:
         uintptr_t records = 0;
         RecordsSig sig{};
         const bool ok = serving() && m_.rd(at(state, L_.ui_records), &records) && records == sc->sig.ui_records &&
-                        read_records_sig(m_, records, L_, sig) && sig == sc->sig && export_canvas_nodes(m_, *sc, L_, out);
+                        read_records_sig(m_, records, L_, sig) && sig == sc->sig &&
+                        export_canvas_nodes(m_, *sc, L_, out) && find(state) == sc;
         if (pending) *pending = !ok;
         return ok;
     }
 
     void on_init(uintptr_t state, uintptr_t ui_records) {
+        const auto generation = generation_.load();
         ops_.init(state, ui_records);  // always: the block is the game's own until Kiln knows the tree does not fit
         if (!state) return;
         {
@@ -875,10 +878,11 @@ public:
             return drop(state);
         }
         sc->last_update = tick_;
-        store(state, std::move(sc));
+        if (!store(state, std::move(sc), generation)) empty_page(state);
     }
 
     void on_update(uintptr_t state) {
+        const auto generation = generation_.load();
         ++tick_;
         if (state && !reinit_if_dropped(state)) return;
         if (!serving() || !state) return ops_.update(state);
@@ -912,7 +916,7 @@ public:
             adopt_picks(*rebuilt, picks);
             rebuilt->slot0_id = sc->slot0_id;
             sc = std::move(rebuilt);
-            store(state, sc);
+            if (!store(state, sc, generation)) return empty_page(state);
         } else if (!sc) {
             // the game's Init saw a tree that fit; one that grew past the page's caps since gets a sidecar now
             if (sig == last_fit_) return ops_.update(state);
@@ -926,7 +930,7 @@ public:
                 return fail_update(state, "reading the page's picks");
             adopt_picks(*built, picks);
             sc = std::move(built);
-            store(state, sc);
+            if (!store(state, sc, generation)) return empty_page(state);
         } else if (sc->space != Sidecar::Space::Frame) {
             // between frames the block holds the page's picks (DrawNodes, the tooltip and the focus code write them)
             Picks picks{};
@@ -1032,9 +1036,15 @@ private:
         return it == map_.end() ? nullptr : it->second;
     }
     std::shared_ptr<Sidecar> live(uintptr_t state) const { return serving() && state ? find(state) : nullptr; }
-    void store(uintptr_t state, std::shared_ptr<Sidecar> sc) {
+    bool store(uintptr_t state, std::shared_ptr<Sidecar> sc, uint64_t generation) {
         std::lock_guard lock(mu_);
+        // A world event can arrive while Init or Update is reading the old world's records.
+        if (generation != generation_.load()) {
+            reinit_.insert(state);
+            return false;
+        }
         map_[state] = std::move(sc);
+        return true;
     }
     void drop(uintptr_t state) {
         std::lock_guard lock(mu_);
@@ -1099,6 +1109,7 @@ private:
     const PageLayout L_;
     std::function<void(const char*)> on_fault_;
     std::atomic<bool> enabled_{false}, faulted_{false};
+    std::atomic<uint64_t> generation_{0};
     mutable std::mutex mu_;
     std::unordered_map<uintptr_t, std::shared_ptr<Sidecar>> map_;
     std::unordered_set<uintptr_t> reinit_;

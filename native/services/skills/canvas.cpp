@@ -66,6 +66,8 @@ uint64_t g_probe_ms = 0;  // the last probe (one every PROBE_EVERY_MS while none
 constexpr uint64_t kProbeEveryMs = 2000;
 
 std::mutex g_mu;  // the copy, the glide and the detail
+uint64_t g_world_generation = 0;
+bool g_expire_tree = false;
 Copy g_copy;
 bool g_have = false;
 uint64_t g_copy_ms = 0;
@@ -221,7 +223,7 @@ void drop_glide_locked(const char* why) {
 }
 
 // One read of the page (UI thread, before the page draws).
-void work(bool glide) {
+void work(bool glide, uint64_t generation) {
     GameMem m;
     const uint64_t now = now_ms();
     if (!g_sys || !looks_like_system(m, g_sys, L)) {
@@ -255,6 +257,7 @@ void work(bool glide) {
         bool glide_fault = false;
         {
             std::lock_guard lock(g_mu);
+            if (generation != g_world_generation) return;
             uint64_t ns = 0;
             if (!g_glide.waiting || !live) {
                 // cancelled meanwhile, or not this frame
@@ -285,6 +288,7 @@ void work(bool glide) {
         return set_text(g_skip, sizeof g_skip, why ? why : "no copy");
     }
     std::lock_guard lock(g_mu);
+    if (generation != g_world_generation) return;
     g_copy = std::move(c);
     g_have = true;
     g_copy_ms = now;
@@ -298,18 +302,27 @@ void on_page_before(gf::skills::treePage::BeforeEvent&) {
     g_draw_ms.store(now, std::memory_order_relaxed);
     if (g_on.load(std::memory_order_relaxed) && !g_fault.load(std::memory_order_relaxed)) {
         bool waiting;
+        uint64_t generation;
         {
             std::lock_guard lock(g_mu);
+            generation = g_world_generation;
+            if (g_expire_tree) {
+                g_tree = 0;  // only the UI thread touches the kept block
+                g_expire_tree = false;
+            }
             if (g_glide.waiting && glide_expired(g_glide.asked_ms, now)) drop_glide_locked("the page was not drawn in time");
             waiting = g_glide.waiting;
         }
-        if (waiting || demanded(g_read_ms.load(std::memory_order_relaxed), now)) work(waiting);
+        if (waiting || demanded(g_read_ms.load(std::memory_order_relaxed), now)) work(waiting, generation);
     }
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (!ev || ev->kind != KILN_WORLD_CLIENT || (ev->event != KILN_WORLD_STOPPING && ev->event != KILN_WORLD_STARTED)) return;
     std::lock_guard lock(g_mu);
+    ++g_world_generation;
+    g_expire_tree = true;
+    g_draw_ms.store(0, std::memory_order_relaxed);
     g_copy = Copy{};  // another session's page must not show
     g_have = false;
     drop_glide_locked("the client world changed");
