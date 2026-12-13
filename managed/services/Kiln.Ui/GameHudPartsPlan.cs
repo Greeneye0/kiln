@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The geometry of the game's HUD parts as Kiln.Ui plans it (0.2.0-dev.32.39): where the player's layout puts a part, the edit
+// The geometry of the game's HUD parts as Kiln.Ui plans it (0.2.0-dev.33): where the player's layout puts a part, the edit
 // (dx, dy, scale) that makes kiln-core's hooks draw it there, and the rectangle the game will draw. No state, no game: the
 // scale pivot mirrors kiln-core's own rule (native/core/src/services/ui_gamehud_parts_core.h: auto_anchor, anchor_point,
 // scaled_about), and a test pins both to the same numbers. docs/kiln/ui.md, "The game's own HUD parts".

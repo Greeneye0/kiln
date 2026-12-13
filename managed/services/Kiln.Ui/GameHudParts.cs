@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The game's HUD parts in Kiln.Ui (0.2.0-dev.32.39): kiln-core's kiln.ui.gamehud moves, hides and scales the game's own HUD
+// The game's HUD parts in Kiln.Ui (0.2.0-dev.33): kiln-core's kiln.ui.gamehud moves, hides and scales the game's own HUD
 // pieces (native/core/abi/services/kiln_ui_gamehud.h); this reads them for mods (Ui.GameHud), keeps the mods' hide handles,
 // turns the player's layouts (Hud.Panels entries with GamePart) into the one edit set kiln-core keeps, and decides when the
 // hooks are wanted at all. docs/kiln/ui.md, "The game's own HUD parts"; docs/kiln/services/game-hud.md.

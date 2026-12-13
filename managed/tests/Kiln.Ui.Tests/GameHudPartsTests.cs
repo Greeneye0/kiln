@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The game's HUD parts in Kiln.Ui (0.2.0-dev.32.39) without the game: the 40-byte table binding and its header.size guard, the
+// The game's HUD parts in Kiln.Ui (0.2.0-dev.33) without the game: the 40-byte table binding and its header.size guard, the
 // demand rule (nothing is hooked until something needs it), the entries of Hud.Panels, the edit set (move, scale about kiln-core's
 // pivot, hide, nested parts), drafts, saved layouts across a reload and a profile switch, the mods' hide handles, and an older
 // core. kiln-core's half is native/core/tests/ui_gamehud_parts_test.cpp.

@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 2 of 4
 
+## InventoryScreenKind `0.2.12` — Which of the game's inventory screens is open.
+enum: Backpack, Chest
+
 ## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
 enum: Backpack, Chest, All
 

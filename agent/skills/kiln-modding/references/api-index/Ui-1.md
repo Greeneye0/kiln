@@ -276,13 +276,13 @@ enum: Star, Diamond, Dot
 enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool
 
 ## GameHudPartInfo `upcoming` — One of the game's own HUD parts as `GameHud.Parts` reports it.
-- `DisplayName { get; } -> string` — Readable summary for tools and logs.
+- `DisplayName { get; } -> string` — The part's name for players, in Kiln's language: "Hotbar", "Quest tracker".
 - `Drawn { get; } -> bool` — The part was drawn in the latest completed UI frame.
 - `GameRect { get; } -> UiRect` — The rectangle the game laid the part out at, in UI units (the game's 1080-high canvas: one unit is a pixel of a...
 - `IsHidden { get; } -> bool` — The part is hidden on purpose, by the player's layout or by a mod's `GameHud.Hide`.
 - `Name { get; } -> string` — The part's word as the game page and the layout file know it: `"vitals"`, `"hotbar"`.
 - `Part { get; } -> GameHudPart` — Which part.
-- `ScreenRect { get; } -> UiRect?` — The rectangle where the part is drawn now, in display pixels, with the player's layout applied (and an open...
+- `ScreenRect { get; } -> UiRect?` — The rectangle where the part is placed now, in display pixels, with the player's layout applied (and an open...
 - `Seen { get; } -> bool` — The game has opened the part's scope since Kiln hooked the HUD: the part exists on this build and screen.
 
 ## GameHudResult `0.2.41` — The answer of `GameHints.Set` and `GameCompass.Set`.
@@ -520,6 +520,3 @@ enum: Right, Left, Below
 - `InventoryScreenChangedEvent(InventoryScreen? previous, InventoryScreen? current)`
 - `Current { get; } -> InventoryScreen?` — The screen after the change; null when none is open.
 - `Previous { get; } -> InventoryScreen?` — The screen before the change; null when none was open.
-
-## InventoryScreenKind `0.2.12` — Which of the game's inventory screens is open.
-enum: Backpack, Chest

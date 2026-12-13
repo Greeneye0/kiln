@@ -164,7 +164,9 @@ public sealed class HudPanelSnapshot
     public HudAnchor? LineGroup { get; }
     /// <summary>The game's own HUD part this entry arranges, or null for a mod's panel and a line box. Kiln draws nothing
     /// for it (<see cref="IsVisible"/> is false, there is no preview): the game does, as kiln-core moves, hides and scales
-    /// it. See <see cref="Ui.GameHud"/>. Since 0.2.0-dev.32.39.</summary>
+    /// it. Its <see cref="Layout"/> is the difference from the game's own place, not a screen position: offsets in
+    /// 1080-high canvas units from where the game draws the part, the anchor always top left, scale 1 and no offset when
+    /// untouched. See <see cref="Ui.GameHud"/>. Since 0.2.0-dev.33.</summary>
     public GameHudPart? GamePart { get; }
 }
 

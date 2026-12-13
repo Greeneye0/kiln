@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The game's own HUD parts as entries of Hud.Panels (0.2.0-dev.32.39): key mod "@kiln", id "game-<name>", owner "Game", like
+// The game's own HUD parts as entries of Hud.Panels (0.2.0-dev.33): key mod "@kiln", id "game-<name>", owner "Game", like
 // the shared line boxes' "hud-lines-<anchor>". An entry's default options are the game's own rectangle in 1080-high canvas
 // units from the top left. Kiln draws nothing for it: GameHudParts turns the entries' effective layouts (saved, or an open
 // arrangement's draft) into the edit set kiln-core applies. docs/kiln/ui.md, "The game's own HUD parts".

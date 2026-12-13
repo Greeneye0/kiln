@@ -3406,9 +3406,9 @@ Draw ordinary content only on `KILN_OK` with `KILN_HUD_PANEL_VISIBLE` set.
 
 ## The game's own HUD parts
 
-Since dev.32.39, a client mod can read where the game draws its own HUD pieces and hide one. The player can move,
+Since dev.33, a client mod can read where the game draws its own HUD pieces and hide one. The player can move,
 hide and scale them in a HUD editor. This is `Ui.GameHud`, on top of kiln-core's `kiln.ui.gamehud`
-([services/game-hud.md](services/game-hud.md#hud-parts-uigame_hud_parts-uigame_hud_scale-since-020-dev3238)).
+([services/game-hud.md](services/game-hud.md#hud-parts-uigame_hud_parts-uigame_hud_scale-since-020-dev33)).
 It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hud_scale` (scale).
 
 | `GameHudPart` | The piece | Notes |
@@ -3432,7 +3432,8 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 `Ui.GameHud.Parts` is a list of detached copies, one per part, in the order above. Each has `Seen`, `Drawn`, the
 game's own rectangle in UI units (`GameRect`, a pixel of a 1920x1080 screen) and the rectangle where the part is
 drawn now in display pixels (`ScreenRect`, null when Kiln cannot tell). `ScreenRect` has the player's layout applied. Use
-it to put your own panel beside the hotbar wherever the player moved it.
+it to put your own panel beside the hotbar wherever the player moved it. A hidden part, or one the game is not drawing
+(`Drawn` is false), keeps the place it would have. `DisplayName` is the part's name for players in Kiln's language.
 
 ```csharp
 void PlaceBesideHotbar()
@@ -3478,7 +3479,8 @@ installed when **any** of these holds, and not otherwise:
 
 With none of them, Kiln.Ui asks for nothing: no hook, no tick work, no frames. Once installed the hooks stay in until the
 game ends, but with nothing wanted Kiln clears its edit set (every part is as the game has it) and does no more than look
-at the four conditions each UI frame. An older kiln-core without the parts (a 24-byte table) leaves all of it inert:
+at the four conditions each UI frame; kiln-core still checks each part as the game opens it (one guarded read and a
+compare). An older kiln-core without the parts (a 24-byte table) leaves all of it inert:
 `PartsAvailable` is false and `UnavailableReason` says why.
 
 ### Arrange the parts
@@ -3528,7 +3530,8 @@ one edit set for kiln-core, and calls it only when the set changed.
 
 ### Seen in a game, and not verified
 
-Seen in a real game on client 27234833 (a local world at 2560x1440, with a test mod):
+Seen in a real game on client 27234833 (a local world at 2560x1440, with a test mod). This was before the saved layout became
+the difference from the game's own place: the layout then held the moved place itself.
 
 - The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 13 parts, and `Hud.Panels`
   has entries for vitals, buffs, hotbar, compass, shroud, quests and chat.
@@ -3539,8 +3542,8 @@ Seen in a real game on client 27234833 (a local world at 2560x1440, with a test 
 - A `Hide` handle hid the quest tracker, and its release showed it again.
 - `ResetAll` and `Apply` put every part back and left the layout file without entries.
 
-Not verified: that the layout as a difference from the game's own place holds on another aspect ratio or UI scale (it is
-planned and tested without the game only), a scaled inner part inside a scaled outer part, a part near a third boundary where the pivot changes, a
+Not verified: the layout as a difference from the game's own place, saved and loaded again (it is planned and tested
+without the game only) and on another aspect ratio or UI scale, a scaled inner part inside a scaled outer part, a part near a third boundary where the pivot changes, a
 profile switch, a managed reload, another resolution or an ultrawide display, and a controller. The managed planning
 assumes the game's clip area for the scale pivot is the whole measured HUD space, that a part inside another is positioned
 in the outer part's frame, and that the HUD space is a 1080-high canvas (otherwise there are no entries). `Loot` and

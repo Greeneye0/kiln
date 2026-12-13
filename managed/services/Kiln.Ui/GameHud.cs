@@ -121,7 +121,7 @@ public readonly record struct GameHudResult(bool Ok, string Reason) : IKilnResul
 }
 
 /// <summary>The pieces of the game's own HUD that Kiln can move, hide and scale (<see cref="Ui.GameHud"/>). The numbers are
-/// kiln-core's part ids. Since 0.2.0-dev.32.39.</summary>
+/// kiln-core's part ids. Since 0.2.0-dev.33.</summary>
 public enum GameHudPart
 {
     /// <summary>Health, mana and stamina.</summary>
@@ -153,7 +153,7 @@ public enum GameHudPart
 }
 
 /// <summary>One of the game's own HUD parts as <see cref="Ui.GameHud.Parts"/> reports it. A detached copy: read the list
-/// again to see changes. Since 0.2.0-dev.32.39.</summary>
+/// again to see changes. Since 0.2.0-dev.33.</summary>
 public sealed class GameHudPartInfo
 {
     internal GameHudPartInfo(GameHudPart part, bool seen, bool drawn, UiRect gameRect, UiRect? screenRect, bool hidden)
@@ -181,8 +181,9 @@ public sealed class GameHudPartInfo
     /// of a 1920x1080 screen), without Kiln's edits. Empty until the part was drawn once. For a part inside another part
     /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>) the outer part's move is not in it.</summary>
     public UiRect GameRect { get; }
-    /// <summary>The rectangle where the part is drawn now, in display pixels, with the player's layout applied (and an
-    /// open arrangement's draft): a mod's own panel can sit beside it. For a part inside another part the outer part's move
+    /// <summary>The rectangle where the part is placed now, in display pixels, with the player's layout applied (and an
+    /// open arrangement's draft): a mod's own panel can sit beside it. The game draws it there while <see cref="Drawn"/> is
+    /// true; a hidden part, or one the game is not drawing, keeps the place it would have. For a part inside another part the outer part's move
     /// and scale are in it. Null while Kiln cannot tell: the part was not seen, its rectangle is not in screen space
     /// (<see cref="GameHudPart.Crosshair"/>), or no frame has measured the display yet.</summary>
     public UiRect? ScreenRect { get; }
@@ -201,9 +202,9 @@ public static partial class Ui
     /// <see cref="HudPanelSnapshot.GamePart"/> set. Client only; capabilities <c>ui.game_hud_parts</c> and
     /// <c>ui.game_hud_scale</c> (kiln-core's kiln.ui.gamehud). Kiln hooks the game's HUD only while something needs it: a mod
     /// reading <see cref="Parts"/>, an open arrangement, a saved layout of a part in the active profile, or a live
-    /// <see cref="Hide"/> handle; a player who uses none of these pays nothing. Seen in a game test on one build (move, hide,
-    /// scale); a read of <see cref="Parts"/> and an arrangement of the parts are not yet seen in a real game. Since
-    /// 0.2.0-dev.32.39.</summary>
+    /// <see cref="Hide"/> handle; a player who uses none of these pays nothing. Seen in a game on one build: a read of
+    /// <see cref="Parts"/>, a <see cref="Hide"/> handle, and an arrangement that moved, scaled, hid and saved the parts. A
+    /// saved layout as the difference from the game's own place is not yet seen in a game. Since 0.2.0-dev.33.</summary>
     [ClientOnly]
     public static class GameHud
     {
@@ -373,7 +374,7 @@ internal static unsafe class GameHudNative
     public const int PartCount = 13;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
-    public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.32.39)";
+    public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33)";
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Hint

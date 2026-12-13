@@ -2,7 +2,7 @@
  * kiln.ui.gamehud v1, client only, since 0.2.0-dev.32.13. Kiln's entries in the game's own HUD pieces, for Kiln.Ui's
  * GameHints and GameCompass, and (since 0.2.0-dev.33, appended: the table grew from 24 to 40 bytes, callers check
  * header.size) moving, hiding and scaling the game's HUD parts. Internal to Kiln: not a mod API (mods use
- * Kiln.Ui.GameHints and Kiln.Ui.GameCompass).
+ * Kiln.Ui.GameHints, Kiln.Ui.GameCompass and, for the parts, Kiln.Ui.GameHud).
  * After Greeneye's MIT mods (GreeneyeDS / Greeneye0: Quick Deposit, The Worst Map Mod, Find) and, for the parts, EMF's HUD editor
  * (MIT, EMF contributors); docs/kiln/services/game-hud.md.
  *
