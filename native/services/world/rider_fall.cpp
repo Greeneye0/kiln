@@ -2,7 +2,7 @@
 #include <cmath>
 #include <initializer_list>
 
-#include "../../core/src/entity_stamp.h"
+#include "rider_identity.h"
 #include "rider_fall_book.h"
 #include "rider_fall_internal.h"
 #include "services/kiln_caps.h"
@@ -29,7 +29,8 @@ Book book;
 std::mutex book_mutex;
 std::atomic<uint32_t> armed_count{0};
 std::atomic<uintptr_t> armed_world{0};
-kiln::entitystamp::Source players;
+uintptr_t prepared_world = 0;
+uint64_t prepared_session = 0;
 const KilnCapsApi* caps = nullptr;
 const KilnRiderFallCombatApi* combat = nullptr;
 uint32_t fall_hash = 0;
@@ -100,7 +101,7 @@ void report(std::string_view why) {
 
 bool on_tick() { return g_api->on_tick_thread() && !game_in_slice(); }
 
-enum class Identity { same, gone, unavailable };
+using rider_identity::Identity;
 
 Identity identity(const Key& key) {
     if (key.world != game_world_session(KILN_WORLD_SERVER)) return Identity::gone;
@@ -110,9 +111,7 @@ Identity identity(const Key& key) {
     if (result == KILN_ERR_NOT_FOUND || result == KILN_ECS_ERR_STALE ||
         (result == KILN_OK && ref.generation != key.generation)) return Identity::gone;
     if (result != KILN_OK) return Identity::unavailable;
-    uint64_t stamp = 0;
-    return players.now(key.entity, kiln::entitystamp::kPlayers, &stamp) && stamp == key.session
-        ? Identity::same : Identity::gone;
+    return rider_identity::player(g_api, key.entity, key.session);
 }
 
 struct Sample {
@@ -122,6 +121,7 @@ struct Sample {
 };
 
 Sample sample(const Key& key) {
+    if (prepared_world != g_world.load(std::memory_order_acquire) || prepared_session != key.world) return {};
     uint32_t n = 0;
     const void* fall = component(key.entity, fall_hash, &n);
     if (!fall || n != sizeof(Fall) || !region_writable(reinterpret_cast<uintptr_t>(fall), n)) return {};
@@ -166,7 +166,7 @@ KilnResult KILN_CALL begin(uint64_t world, KilnEntity child, uint32_t gen, uint6
         armed_count.fetch_add(1, std::memory_order_release);
     }
     // Combat Pre may already have run. Publish interest before requesting taps, outside the worker's lock.
-    if (!combat->arm()) {
+    if (!combat->arm() || world_ptr != g_world.load(std::memory_order_acquire) || identity(key) != Identity::same) {
         std::lock_guard lock(book_mutex);
         if (book.release(token) && armed_count.fetch_sub(1, std::memory_order_acq_rel) == 1)
             armed_world.store(0, std::memory_order_release);
@@ -197,12 +197,11 @@ KilnResult KILN_CALL release(KilnHandle handle) {
 bool KILN_CALL armed() { return armed_count.load(std::memory_order_acquire) != 0; }
 
 bool KILN_CALL suppress(KilnEntity entity, uintptr_t world, const float* record, uint64_t current_step) {
-    if (!world || world != armed_world.load(std::memory_order_acquire) || !armed()) return false;
-    uint64_t stamp = 0;
-    if (!players.now(entity, kiln::entitystamp::kPlayers, &stamp)) return false;
-    const auto session = game_world_session(KILN_WORLD_SERVER);
+    if (!world || world != armed_world.load(std::memory_order_acquire) || !armed() ||
+        world != g_world.load(std::memory_order_acquire) || !entity || entity > MaxPlayer) return false;
     std::lock_guard lock(book_mutex);
-    return book.matches(entity, session, stamp, record, current_step);
+    const auto& key = book.at(entity).key;
+    return book.matches(entity, key.world, key.session, record, current_step) && identity(key) == Identity::same;
 }
 
 const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
@@ -211,7 +210,6 @@ const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
 
 void init() {
     static_assert(kiln::entitystamp::kMaxPlayerId == MaxPlayer);
-    players.init(g_api);
     caps = service<KilnCapsApi>(KILN_CAPS_SERVICE, 1);
     KilnBuildInfo build{};
     build.size = sizeof build;
@@ -222,18 +220,18 @@ void init() {
 }
 
 void pre(const KilnTickInfo* tick) {
-    if (!tick) return;
-    step = tick->step;
+    if (!tick || tick->world_kind != KILN_WORLD_SERVER) return;
+    prepared_world = g_world.load(std::memory_order_acquire);
+    prepared_session = game_world_session(KILN_WORLD_SERVER);
+    step = prepared_world && prepared_session ? tick->step : 0;
     const auto why = blocked();
     report(why);
     if (!armed()) return;
-    const auto world = g_world.load(std::memory_order_acquire);
-    if (!world || world != armed_world.load(std::memory_order_acquire)) {
+    if (!prepared_world || prepared_world != armed_world.load(std::memory_order_acquire)) {
         std::lock_guard lock(book_mutex);
         book.clear();
         armed_count.store(0, std::memory_order_release);
         armed_world.store(0, std::memory_order_release);
-        if (!world) step = 0;
         return;
     }
     std::lock_guard lock(book_mutex);
@@ -246,8 +244,8 @@ void pre(const KilnTickInfo* tick) {
                 armed_world.store(0, std::memory_order_release);
             continue;
         }
-        const auto state = why.empty() && same == Identity::same ? sample(hold.key) : Sample{};
-        const bool applied = state.fall && reset(state);
+        const auto state = step && why.empty() && same == Identity::same ? sample(hold.key) : Sample{};
+        const bool applied = state.fall && identity(hold.key) == Identity::same && reset(state);
         book.arm(hold.handle, hold.key, applied ? &state.fall->percentage : nullptr, step);
     }
 }
@@ -258,6 +256,7 @@ void stopping() {
     armed_count.store(0, std::memory_order_release);
     armed_world.store(0, std::memory_order_release);
     step = 0;
+    prepared_world = prepared_session = 0;
 }
 
 }  // namespace kw::rider_fall

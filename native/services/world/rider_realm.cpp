@@ -61,13 +61,14 @@ bool KILN_CALL resolve(const KilnAttachmentKey* rider, uint32_t* realm) {
         (!book.frame(rider->world, window.step) && !server_live(rider->world, window.step)))
         return false;
 
+    // A failed refresh must also withdraw a proof issued earlier in this Pre.
+    book.invalidate(rider->entity);
     const auto* attachments = static_cast<const KilnAttachmentsApi*>(
         g_api->service(kstr(KILN_ATTACHMENTS_SERVICE), KILN_ATTACHMENTS_VERSION));
     KilnAttachmentKey observed{};
     const KilnResult opened = attachments && attachments->header.size >= sizeof(*attachments) && attachments->open
                                   ? attachments->open(g_owner, rider->entity, &observed) : KILN_ERR_UNAVAILABLE;
     if (!identity(opened, observed, *rider, [&] { return lab_player && lab_player(*rider); })) return false;
-    book.invalidate(rider->entity);
     uint32_t bytes{};
     if (!component(rider->entity, collider, &bytes) || !bytes ||
         !component(rider->entity, movement, &bytes) || !bytes || !shared_geometry(g_api->server_world()))

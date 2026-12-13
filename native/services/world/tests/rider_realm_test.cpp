@@ -307,6 +307,8 @@ int main() {
     book.stop();
     assert(!current(relog, 0, 918));
 
+    book.begin(54, 918);
+    assert(!current(relog, 0, 918) && !current(other, 0, 918)); // same step and session after a restart
     book.begin(55, 918);
     assert(!current(relog, 0, 918));
     auto next_world = relog;
@@ -363,5 +365,9 @@ int main() {
     assert(!realm_api->resolve(&rider, &realm_after));
     fake_contracts_ok = true;
     assert(realm_api->resolve(&rider, &realm_after) && realm_after == 0);
+    assert(realm_api->current(&rider, 0, 921));
+    ++fake_open_key.player_session;
+    assert(!realm_api->resolve(&rider, &realm_after));
+    assert(!realm_api->current(&rider, 0, 921));
     kw::rider_realm::stopping();
 }

@@ -4,7 +4,7 @@
 // Beta 1 owner decision is pending (only a disposable lab server with the lab-only marker opens it, below), and
 // implements bounded forced recovery for riders that hold core protection: the candidate ladder's searches, one guarded
 // stock move at a time, and native verification after each move.
-#include "../../core/src/entity_stamp.h"
+#include "rider_identity.h"
 #include "attachment_core.h"
 #include "attachment_lab_rider.h"
 #include "rider_fall_internal.h"
@@ -39,8 +39,6 @@ constexpr uint64_t kSettleSteps = 120;
 // the stock resolver lifts a shallow penetration a few centimetres a step, which must not pass as standing.
 constexpr uint32_t kClears = 5;
 constexpr double kStill = 0.01;
-
-kiln::entitystamp::Source players;
 
 struct Agent {
     KilnAttachmentKey key{};
@@ -157,9 +155,9 @@ Live KILN_CALL live(const KilnAttachmentKey* r) {
     if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE || (rc == KILN_OK && ref.generation != r->generation))
         return Live::Replaced;
     if (rc != KILN_OK) return Live::Unknown;
-    uint64_t session = 0;
-    if (!players.now(r->entity, kiln::entitystamp::kPlayers, &session) || session != r->player_session)
-        return Live::Replaced;
+    const auto session = rider_identity::player(g_api, r->entity, r->player_session);
+    if (session == rider_identity::Identity::gone) return Live::Replaced;
+    if (session != rider_identity::Identity::same) return Live::Unknown;
     if (!F.dead || L.actor_state < 0) return Live::Unknown;
     uint32_t size = 0;
     const auto* actor = static_cast<const uint8_t*>(component(r->entity, kActor, &size));
@@ -553,7 +551,6 @@ constexpr RiderRecoveryDestinationsApi api{
 }  // namespace
 
 void rider_recovery_provider_ready() {
-    players.init(g_api);
     lab_marker = marker_present();
     guard_primed = false;
     if (g_api->register_service(g_owner, kstr(kRiderRecoveryDestinationsService), &api) != KILN_OK)

@@ -158,6 +158,7 @@ struct FakePlayerSlot {
 FakePlayerSlot fake_slots[32]{};
 uint32_t fake_target_bonus_reads = 0;
 
+bool fake_roster_error = false;
 bool KILN_CALL fake_combat_is_ready() { return fake_combat_ready; }
 bool KILN_CALL fake_combat_arm() {
     ++fake_combat_arm_calls;
@@ -171,6 +172,7 @@ const KilnRiderFallCombatApi fake_combat{
 };
 
 KilnResult KILN_CALL fake_players_get(KilnEntity entity, KilnPlayer* out) {
+    if (fake_roster_error) return KILN_ERR_UNAVAILABLE;
     if (!entity || entity >= 32 || !fake_slots[entity].in_game) return KILN_ERR_NOT_FOUND;
     const auto& s = fake_slots[entity];
     out->entity = entity;
@@ -318,6 +320,8 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
 
     // Failed lazy tap arm rolls back the reservation, count and armed_world without mutating any component.
     kw::g_world.store(0x40000);
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h) != KILN_OK && !h);
+    kw::rider_fall::pre(&tick);
     fake_combat_arm_ok = false;
     fake_combat_arm_calls = 0;
     fake_combat_saw_armed = false;
@@ -340,6 +344,14 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     assert(!svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 101));
     assert(!svc_fall->suppress(17, 0x40000, &fake_slots[17].fall.percentage, 100));
     assert(fake_slots[16].target_bonus.value == 0.25f && fake_target_bonus_reads == 0);
+
+    ++fake_slots[16].generation;
+    assert(!svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 100));
+    --fake_slots[16].generation;
+    kw::g_world.store(0x50000);
+    assert(!svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 100));
+    assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h) != KILN_OK && !h);
+    kw::g_world.store(0x40000);
 
     // Second rider boards concurrently; Pre resets DynamicFallDamage + Velocity only, never EnemyTargetSelectionBonus.
     assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h17) == KILN_OK && h17 && svc_fall->valid(h17));
@@ -380,6 +392,21 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     KilnHandle h_new_world = 0;
     assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h_new_world) == KILN_OK && svc_fall->valid(h_new_world));
 
+    fake_roster_error = true;
+    fake_slots[16].velocity.y = -10;
+    ++tick.step;
+    kw::rider_fall::pre(&tick);
+    assert(svc_fall->armed() && !svc_fall->valid(h_new_world) && fake_slots[16].velocity.y == -10);
+    fake_roster_error = false;
+    ++tick.step;
+    kw::rider_fall::pre(&tick);
+    assert(svc_fall->valid(h_new_world) && fake_slots[16].velocity.y == 0);
+    ++fake_world_session; // world session recycled the pointer
+    assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h) != KILN_OK && !h);
+    ++tick.step;
+    kw::rider_fall::pre(&tick);
+    assert(!svc_fall->armed() && !svc_fall->valid(h_new_world));
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h_new_world) == KILN_OK);
     // stopping() clears holds and resets step until the next world's Pre runs.
     kw::rider_fall::stopping();
     assert(!svc_fall->armed() && !svc_fall->valid(h_new_world));

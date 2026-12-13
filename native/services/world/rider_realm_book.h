@@ -15,6 +15,7 @@ template <size_t MaxPlayer> class Book {
 public:
     void begin(uint64_t world, uint64_t step) {
         stop();
+        epoch_.fetch_add(1); // the same (world, step) can be reused after STOPPING
         world_.store(world);
         step_.store(step);
     }
@@ -37,6 +38,7 @@ public:
         if (phase != KILN_WINDOW_PRE || !player(key) || !frame(key.world, step)) return false;
         auto& proof = proofs_[key.entity];
         proof.version.fetch_add(1);
+        proof.epoch.store(epoch_.load());
         proof.world.store(key.world);
         proof.step.store(step);
         proof.session.store(key.player_session);
@@ -58,12 +60,13 @@ public:
     bool current(const KilnAttachmentKey& key, uint32_t realm, uint64_t step, IsLive is_live) const {
         if (!player(key) || !frame(key.world, step)) return false;
         const auto& proof = proofs_[key.entity];
+        const auto epoch = epoch_.load();
         const auto version = proof.version.load();
         if (!version || version % 2) return false;
-        return proof.world.load() == key.world && proof.step.load() == step &&
+        return proof.epoch.load() == epoch && proof.world.load() == key.world && proof.step.load() == step &&
             proof.session.load() == key.player_session && proof.generation.load() == key.generation &&
             proof.realm.load() == realm && proof.version.load() == version && frame(key.world, step) &&
-            is_live(key.world, step);
+            is_live(key.world, step) && epoch_.load() == epoch;
     }
 
     static bool player(const KilnAttachmentKey& key) {
@@ -72,12 +75,12 @@ public:
 
 private:
     struct Proof {
-        std::atomic<uint64_t> version{}, world{}, step{}, session{};
+        std::atomic<uint64_t> version{}, epoch{}, world{}, step{}, session{};
         std::atomic<uint32_t> generation{}, realm{};
     };
 
     std::array<Proof, MaxPlayer + 1> proofs_;
-    std::atomic<uint64_t> world_{}, step_{};
+    std::atomic<uint64_t> epoch_{}, world_{}, step_{};
 };
 
 // The rider's identity for a proof: the exact key kiln.attachments opens. Only while kiln.attachments is held (the
