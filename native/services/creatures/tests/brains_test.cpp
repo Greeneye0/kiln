@@ -1171,6 +1171,8 @@ void test_return_to_post_validation_cleanup_and_pre_fallback() {
 
     const KilnVec3 post{50.0, 10.0, 60.0};
     const KilnVec3 bad{std::nan(""), 0.0, 0.0};
+    const KilnVec3 too_far{0.0, -1e100, 0.0};  // finite as a double, infinite in the brain's float3
+    CHECK(villager_return_to_post_api(42, 10, &too_far) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(villager_return_to_post_api(0, 10, &post) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(villager_return_to_post_api(42, 0, &post) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(villager_return_to_post_api(42, 10, &bad) == KILN_ERR_INVALID_ARGUMENT);

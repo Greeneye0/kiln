@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "internal.h"
 #include "../owner_retire.h"
@@ -878,7 +879,9 @@ KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, 
         return KILN_OK;
     }
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
-    if (!std::isfinite(post->x) || !std::isfinite(post->y) || !std::isfinite(post->z)) return KILN_ERR_INVALID_ARGUMENT;
+    // The ABI accepts doubles, but both homeZonePosition and movementTarget are float3.
+    for (double v : {post->x, post->y, post->z})
+        if (!std::isfinite(v) || std::abs(v) > std::numeric_limits<float>::max()) return KILN_ERR_INVALID_ARGUMENT;
     if (!entity_exists(e)) return KILN_ERR_NOT_FOUND;
     if (g_armed < 0) brains_pre();
     if (g_armed != 1 || !is_body(e)) return KILN_ERR_UNAVAILABLE;

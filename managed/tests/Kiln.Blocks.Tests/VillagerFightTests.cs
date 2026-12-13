@@ -203,6 +203,8 @@ public sealed class VillagerFightTests
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, CatchUp: 5), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home, 20, 10), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(new WorldPosition(double.NaN, 0, 0)), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(new WorldPosition(0, -1e100, 0)), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Watch(new WorldPosition(0, 0, double.MaxValue)), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Watch(Home, CalmAfter: TimeSpan.FromSeconds(-1)), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Attack(Gunther), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Level = 0 }, mod));

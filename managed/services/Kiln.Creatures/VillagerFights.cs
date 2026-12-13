@@ -167,8 +167,9 @@ internal sealed class VillagerFights
 
     private static void Finite(WorldPosition p, string name)
     {
-        if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z))
-            throw new ArgumentOutOfRangeException(name, p, "not a finite position");
+        // The enemy brain stores the post in a float3. Reject overflow before applying any part of the order.
+        if (!(Math.Abs(p.X) <= float.MaxValue && Math.Abs(p.Y) <= float.MaxValue && Math.Abs(p.Z) <= float.MaxValue))
+            throw new ArgumentOutOfRangeException(name, p, "the post must fit in a finite float3");
     }
 
     private static void Within(double v, double min, double max, string name)
