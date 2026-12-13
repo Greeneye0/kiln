@@ -369,3 +369,34 @@ fn post_validation_needs_live_sizes_even_with_backups_and_a_success_message() {
     assert_eq!(r.after.last.as_ref(), Some(&r.record));
     assert_eq!(r.after.files[0].path, DATA_FILES[0]);
 }
+
+#[test]
+fn update_errors_and_external_starts_are_not_a_positive_match() {
+    let fx = Fx::new("busy-after", 4);
+    let acf = fx.dir.join(format!("steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(&acf, text.replace("\"StateFlags\"", "\"UpdateResult\" \"5\" \"StateFlags\"")).unwrap();
+    assert_eq!(fx.check(false).state, ServerFiles::Differs);
+    std::fs::write(&acf, text).unwrap();
+    fx.write(EXE, 3);
+    let active = std::cell::Cell::new(false);
+    let result = repair(&fx.dirs, "one", "One", &fx.dir, &fx.check(false).token, By::Launcher, &[], &|| active.get(),
+        &mut |_, _| { fx.put_steams_files(); active.set(true); Ok(None) }, &mut NoProgress).unwrap();
+    assert_eq!(result.record.state, RecordState::Waiting);
+    assert_eq!(fx.check(true).last.unwrap().state, RecordState::Waiting);
+    assert_eq!(fx.check(false).last.unwrap().state, RecordState::Done);
+}
+
+#[test]
+fn backup_rejects_untrusted_receipt_names_and_oversize_receipts() {
+    let fx = Fx::new("unsafe-receipt", 4);
+    fx.kiln_installed();
+    let path = fx.dir.join(crate::paths::game::RECEIPT);
+    let receipt = std::fs::read_to_string(&path).unwrap();
+    for bad in ["NUL.dll", "../x.dll", "x.dll:stream"] {
+        std::fs::write(&path, receipt.replace("dinput8.dll", bad)).unwrap();
+        assert!(fx.check(false).token.is_empty());
+    }
+    std::fs::write(&path, format!("{receipt}{}", " ".repeat(2 << 20))).unwrap();
+    assert!(fx.check(false).token.is_empty());
+}

@@ -234,7 +234,9 @@ fn installed_with(library: &Path, app_id: u32, roots: &[SteamRoot], all: bool, w
     }
     if all {
         let count = crate::vdf::parse(&text).ok().and_then(|v| Some(v.get("AppState")?.get("InstalledDepots")?.entries().len()));
-        if count != Some(depots.len()) || app.state_flags == 0 {
+        if count != Some(depots.len()) || app.state_flags == 0
+            || depots.iter().any(|(id, manifest)| id.parse::<u32>().unwrap_or_default() == 0 || manifest.parse::<u64>().unwrap_or_default() == 0)
+        {
             return Installed::Unknown("SteamCMD's installation record is incomplete.".into());
         }
     }

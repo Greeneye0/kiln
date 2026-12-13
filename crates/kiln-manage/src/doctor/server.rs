@@ -12,7 +12,7 @@
 //!   missing `enshrouded_server.exe` or an unfinished SteamCMD run (`StateFlags` not 4) still tells; anything else is
 //!   [`ServerFiles::Unknown`].
 //! - [`repair`] runs only the plan its preview showed ([`ServerCheck::token`]). It takes the Doctor's lock of the server
-//!   and the folder's Kiln lock (a start of a server with Kiln holds it, [`crate::state::lock_game`]), then checks that
+//!   and the folder lock shared with starts and updates, plus Kiln’s lock if installed. It checks that
 //!   the server is stopped under them, and again right before SteamCMD runs. The page offers the server's own Stop
 //!   first, with its own confirm.
 //! - What SteamCMD may change: only files Steam lists. Kiln's files in the `kiln` folder, the world saves, logs and
@@ -20,7 +20,7 @@
 //!   receipt, outside `kiln/`: [`ServerCheck::kept`]) could share a name with one of Steam's, so they are copied to the
 //!   launcher's data folder first (`doctor/servers/<id>/<record id>/files/`), each copy checked by SHA-256. The data
 //!   files are not copied (they are Steam's, several GB): when they carry mods ([`ServerCheck::data_mods`]) SteamCMD may
-//!   put Steam's back; the clean copy stays and the server's next start with mods writes them again.
+//!   restore the originals. The mod writer must check the base again at the next modded start.
 //! - There is no Undo: SteamCMD's downloads cannot be taken back. The server's "Update game" installs no Kiln
 //!   afterwards, so neither does this; when Kiln's files are missing or replaced afterwards, it says so
 //!   ([`ServerRepair::kiln_files_missing`]) and the page offers the server's own "Install Kiln".
@@ -263,11 +263,11 @@ fn compare(dir: &Path, roots: &[SteamRoot], strict: bool) -> Compared {
         }
     }
     if differ.is_empty() {
-        if state_flags(dir).is_none() {
+        let Some(flags) = state_flags(dir) else {
             return Compared { state: ServerFiles::Unknown, files: Vec::new(), count: 0,
                 reason: Some("SteamCMD's installation record is unavailable.".into()), data_mods };
-        }
-        if let Some(flags) = state_flags(dir).filter(|f| *f != 4) {
+        };
+        if flags != 4 {
             return Compared { state: ServerFiles::Differs, files: Vec::new(), count: 0, reason: unfinished(flags), data_mods };
         }
         return Compared { state: ServerFiles::Ok, files: Vec::new(), count: 0, reason: None, data_mods };
@@ -283,12 +283,23 @@ fn compare(dir: &Path, roots: &[SteamRoot], strict: bool) -> Compared {
     Compared { state: ServerFiles::Differs, files: differ, count, reason: Some(reason), data_mods }
 }
 
+fn server_receipt(dir: &Path) -> Result<Option<crate::install::InstallReceipt>> {
+    let path = dir.join(crate::paths::game::RECEIPT);
+    crate::engine_mods::refuse_symlink_path(dir, &path)?;
+    let Some(bytes) = super::read_bounded(&path, 2 << 20)? else { return Ok(None) };
+    let receipt: crate::install::InstallReceipt = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+    if receipt.format != 1 || receipt.files.len() > 4096 { return Err(changed()); }
+    for f in &receipt.files {
+        crate::bundle::safe_rel_path(&f.path)?;
+        if f.path.split('/').any(crate::winpath::dos_device_name) { return Err(changed()); }
+    }
+    Ok(Some(receipt))
+}
+
 /// Bind the preview to the actual bytes, not just the lengths. A missing receipt is normal on
 /// a vanilla server. An unreadable receipt or a link cannot be taken as "nothing to copy".
 fn kiln_beside_program(dir: &Path) -> Result<Vec<(String, String, u64)>> {
-    let receipt_path = dir.join(crate::paths::game::RECEIPT);
-    crate::engine_mods::refuse_symlink_path(dir, &receipt_path)?;
-    let Some(receipt) = crate::install::read_receipt(dir)? else { return Ok(Vec::new()) };
+    let Some(receipt) = server_receipt(dir)? else { return Ok(Vec::new()) };
     let mut out = Vec::new();
     for f in receipt.files {
         let rel = f.path.replace('\\', "/");
@@ -314,7 +325,14 @@ pub fn check(dirs: &DataDirs, id: &str, name: &str, dir: &Path, running: bool, r
 }
 
 fn check_files(dirs: &DataDirs, id: &str, name: &str, dir: &Path, running: bool, roots: &[SteamRoot], strict: bool) -> ServerCheck {
+    let digest = || super::depot::app_record(dir, APP).ok().flatten().map(|(_, text)| crate::hash::sha256_hex(text.as_bytes()));
+    let before = digest();
     let mut c = compare(dir, roots, strict);
+    let after = digest();
+    if before != after || (c.state == ServerFiles::Ok && after.is_none()) || (strict && running) {
+        c = Compared { state: ServerFiles::Unknown, files: Vec::new(), count: 0, data_mods: c.data_mods,
+            reason: Some("The server or its installed build changed during the check.".into()) };
+    }
     let data_mods = c.data_mods || BACKUP_FILES.iter().any(|file| dir.join(file).is_file());
     let backup = kiln_beside_program(dir);
     let safe_to_copy = backup.is_ok();
@@ -322,7 +340,7 @@ fn check_files(dirs: &DataDirs, id: &str, name: &str, dir: &Path, running: bool,
     let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
     let mut parts = vec!["steamcmd-validate".to_string(), id.to_string(), name.to_string(), dir.display().to_string(),
         real.display().to_string(), format!("{:?}", c.state), c.reason.clone().unwrap_or_default()];
-    if let Ok(Some((_, text))) = super::depot::app_record(dir, APP) { parts.push(crate::hash::sha256_hex(text.as_bytes())); }
+    if let Some(hash) = after { parts.push(hash); }
     parts.push(serde_json::to_string(&c.files).expect("file list"));
     c.files.truncate(LIST_MAX);
     parts.push(format!("count {} data mods {}", c.count, data_mods));
@@ -399,8 +417,7 @@ pub fn repair(
     validate: &mut Validate<'_>,
     progress: &mut dyn Progress,
 ) -> Result<ServerRepair> {
-    // one Doctor repair of a server at a time; then the folder's Kiln lock (a start with Kiln and Kiln's installer hold
-    // it); a folder without Kiln has none
+    // One history writer per server ID, then the shared folder lock, then the optional Kiln lock.
     crate::engine_mods::refuse_symlink_path(&dirs.root, &lock_path(dirs, id))?;
     let _doctor = crate::state::lock_file(&lock_path(dirs, id), LOCK_WAIT, &|| false, "Kiln Doctor is already working on this server.")?;
     let _operation = crate::server::run::lock_operation(dir)?;
@@ -572,7 +589,7 @@ fn keep(dirs: &DataDirs, id: &str, record: &str, dir: &Path, kept: &[String]) ->
 
 /// Files of Kiln's install in the server (its receipt, config files aside) that are not there.
 fn kiln_missing(dir: &Path) -> Vec<String> {
-    let Ok(Some(receipt)) = crate::install::read_receipt(dir) else { return Vec::new() };
+    let Ok(Some(receipt)) = server_receipt(dir) else { return Vec::new() };
     receipt
         .files
         .iter()
