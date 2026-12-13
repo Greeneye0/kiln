@@ -447,9 +447,11 @@ public sealed unsafe class PadTouchTests : IDisposable
     {
         _refuseTick = true;
         var got = new List<PadTouch>();
-        using var sub = PadInput.OnTouchpad(got.Add);  // still a subscription: it never fires
+        Assert.Throws<KilnUnavailableException>(() => PadInput.OnTouchpad(got.Add));
         Assert.Equal(0, _uiTick);
+        Assert.Equal(0, PadTouchPump.Subscribers);
         _refuseTick = false;
+        using var sub = PadInput.OnTouchpad(got.Add);
         _readResult = 3;  // UNAVAILABLE: no DualSense backend here
         Push(clicked: true, down: true);
         Assert.Equal(0, PadTouchPump.Pump());

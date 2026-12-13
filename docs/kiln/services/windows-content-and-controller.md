@@ -178,9 +178,9 @@ No report is ever sent to a controller Kiln does not serve.
 - **Delivery.** `PadInput.OnTouchpad` hands samples over on the game's UI thread, once per UI frame, in order. Changes
   from before the subscription are not handed over. The subscription ends when it is disposed or when its mod unloads.
   `PadInput.Touchpad(c)` never throws for a missing backend: `Available` is false and `Reason` says why.
-- **Refusal.** `PadInput.OnTouchpad` throws `KilnUnavailableException` (`ui.pad_touch`) only on a Kiln before
-  0.2.0-dev.33, which has no touch slots. Elsewhere, including a dedicated server, the subscription is made and fires
-  only when samples come.
+- **Refusal.** `PadInput.OnTouchpad` throws `KilnUnavailableException` (`ui.pad_touch`) when the input table or UI tick
+  is missing or refused, including on a dedicated server or older Kiln. On a supported client a subscription can
+  wait for a controller to be connected.
 
 ### The C table (`kiln_ui_input.h`, appended)
 

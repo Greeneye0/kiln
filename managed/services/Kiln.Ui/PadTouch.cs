@@ -188,12 +188,12 @@ public static unsafe partial class PadInput
     /// press and release between two frames are two calls), a finger put down, moved or lifted, and Kiln's own release
     /// (<see cref="PadTouch.Reset"/>) when the game window loses the front, the world changes or the controller is
     /// unplugged. Nothing comes while the game window is not in front. Changes from before the call are not handed over.
-    /// Dispose the result to stop; it stops by itself when the calling mod unloads. Where no controller is read (a
-    /// dedicated server, no wired DualSense backend) the subscription never fires. Any thread. Since 0.2.0-dev.33.
+    /// Dispose the result to stop; it stops by itself when the calling mod unloads. A subscription can wait for a wired
+    /// controller to be connected. Any thread. Since 0.2.0-dev.33.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
-    /// <exception cref="KilnUnavailableException">This Kiln has no touchpad (before 0.2.0-dev.33): capability
-    /// <see cref="TouchpadCapability"/>.</exception>
+    /// <exception cref="KilnUnavailableException">The touchpad table or client UI tick is unavailable
+    /// (including on a dedicated server or older Kiln). See <see cref="TouchpadCapability"/>.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
     /// <example><code>
     /// IDisposable? touch;
@@ -257,13 +257,13 @@ internal static unsafe class PadTouchPump
     {
         var mod = UiModCalls.Caller ?? ModContext.OwnerOf(handler);
         UiModCalls.RequireAlive(mod);
+        EnsureTick();
         var sub = new Sub(handler, mod);
         lock (PumpLock)
         {
             sub.Since = Newest();  // changes already published are not this subscriber's (and the first read starts the look)
             lock (Lock) _subs = [.. _subs, sub];
         }
-        EnsureTick();
         if (mod is not null)
         {
             mod.Retiring += sub.Dispose;
@@ -276,9 +276,12 @@ internal static unsafe class PadTouchPump
     {
         lock (Lock)
         {
-            if (_tick != 0 || !UiNative.HasGameUi || UiNative.T->SubscribeUiTick == null) return;
+            if (_tick != 0) return;
             ulong handle = 0;
-            if (UiNative.T->SubscribeUiTick(0, &OnTick, null, &handle) == UiNative.Ok && handle != 0) _tick = handle;
+            if (!UiNative.HasGameUi || UiNative.T->SubscribeUiTick == null ||
+                UiNative.T->SubscribeUiTick(0, &OnTick, null, &handle) != UiNative.Ok || handle == 0)
+                throw new KilnUnavailableException(PadInput.TouchpadCapability, "the client UI tick is unavailable");
+            _tick = handle;
         }
     }
 
@@ -382,7 +385,7 @@ internal static unsafe class PadTouchPump
     };
 
     /// <summary>Tests: no subscribers, nothing read, no tick.</summary>
-    internal static void ResetForTests()
+    internal static void ResetForTests(bool manualTick = false)
     {
         lock (PumpLock)
         lock (Lock)
@@ -390,7 +393,7 @@ internal static unsafe class PadTouchPump
             foreach (var s in _subs) s.Dispose();
             _subs = [];
             _after = 0;
-            _tick = 0;
+            _tick = manualTick ? ulong.MaxValue : 0;  // TestKit pumps on the caller thread
         }
     }
 }

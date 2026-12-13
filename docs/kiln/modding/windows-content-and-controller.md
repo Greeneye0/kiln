@@ -22,13 +22,20 @@ public sealed class TouchpadPing : Mod
         var pad = PadInput.Touchpad(0);
         Log.Info(pad.Available ? "touchpad ready" : $"no touchpad yet: {pad.Reason}");
 
-        _touch = PadInput.OnTouchpad(t =>
+        try
         {
-            if (t.ClickDown)
-                PadRumble.Play(t.Controller, 0.2f, 0.6f, TimeSpan.FromMilliseconds(120));
-            if (t.Fingers is [{ Active: true } finger, ..])
-                Log.Info($"controller {t.Controller}: finger at {finger.X:P0} from the left");
-        });
+            _touch = PadInput.OnTouchpad(t =>
+            {
+                if (t.ClickDown)
+                    PadRumble.Play(t.Controller, 0.2f, 0.6f, TimeSpan.FromMilliseconds(120));
+                if (t.Fingers is [{ Active: true } finger, ..])
+                    Log.Info($"controller {t.Controller}: finger at {finger.X:P0} from the left");
+            });
+        }
+        catch (KilnUnavailableException e)
+        {
+            Log.Info($"Touchpad events unavailable this start ({e.Message})");
+        }
     }
 
     public override void OnUnload() => _touch?.Dispose();
@@ -44,7 +51,8 @@ public sealed class TouchpadPing : Mod
 - **Cleanup.** Dispose the subscription in `OnUnload`. Kiln also ends it when the mod unloads.
 - **No backend.** `PadInput.Touchpad(c)` never throws for one: `Available` is false and `Reason` says why (none
   connected, Bluetooth, Steam Input has it, an Xbox controller).
-- **Older Kiln.** On a Kiln before 0.2.0-dev.33, `OnTouchpad` throws `KilnUnavailableException` for `ui.pad_touch`.
+- **No client UI tick or touch table.** On a dedicated server or older Kiln, or if the UI tick refuses the handler,
+  `OnTouchpad` throws `KilnUnavailableException` for `ui.pad_touch`. On a supported client you can subscribe before plugging in.
 
 ## Which controller rumbles
 

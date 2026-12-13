@@ -96,7 +96,7 @@ internal sealed unsafe class UiInputFake : IKitFake
     public void Start(KilnHarness harness)
     {
         lock (Shared) Subs.Clear();
-        PadTouchPump.ResetForTests();  // its touch samples are numbered from 1 again
+        PadTouchPump.ResetForTests(manualTick: true);  // its touch samples are numbered from 1 again
     }
 
     public void BeforeStep(KilnHarness harness, ulong step) { }
