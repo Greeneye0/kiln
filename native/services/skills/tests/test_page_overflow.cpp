@@ -1238,6 +1238,19 @@ void test_changes() {
         k.pager->enable();
         CHECK(k.frame().nodes.size() == 264 && k.pager->served() == 1);
     }
+    for (bool cleared : {false, true}) {  // A world can drop its records before opening a different, smaller tree.
+        World k(tree_264(), &l);
+        k.in.view_half = 1e9f;
+        k.frame();
+        const auto ids = k.order();
+        if (cleared) k.pager->clear();
+        put<uintptr_t>(k.page + G::UIREC, 0);
+        k.d_update(k.page);
+        CHECK(!get<uint16_t>(k.page + G::NCOUNT) && !get<uint16_t>(k.page + G::LCOUNT));
+        for (size_t i = 200; i < ids.size(); ++i) k.remove_node(ids[i]);
+        put<uintptr_t>(k.page + G::UIREC, k.records);
+        CHECK(k.frame().nodes.size() == 200 && !k.pager->faulted());
+    }
     // A world or idle drop must reconsider all four caps, including a ninth neighbour or a 33rd root.
     for (bool many_roots : {false, true}) {
         Tree t = make_tree(100, many_roots ? 33 : 1, 0, 53);

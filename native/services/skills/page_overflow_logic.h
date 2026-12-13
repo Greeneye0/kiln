@@ -856,14 +856,19 @@ public:
 
     void on_update(uintptr_t state) {
         ++tick_;
-        if (state) reinit_if_dropped(state);
+        if (state && !reinit_if_dropped(state)) return;
         if (!serving() || !state) return ops_.update(state);
         uintptr_t records = 0;
         if (!m_.rd(at(state, L_.ui_records), &records)) return fail_update(state, "reading the page's records pointer");
         auto sc = find(state);
         if (!records) {
-            drop(state);
-            return ops_.update(state);
+            if (!sc) return ops_.update(state);
+            {
+                std::lock_guard lock(mu_);
+                map_.erase(state);
+                reinit_.insert(state);
+            }
+            return empty_page(state);
         }
         auto& sig = scratch_;
         if (!read_records_sig(m_, records, L_, sig)) return fail_update(state, "reading the skill tree's records");
@@ -1032,26 +1037,37 @@ private:
     }
     void fail_update(uintptr_t state, const char* what) {
         fail(what);
-        reinit_if_dropped(state);
-        ops_.update(state);
+        if (reinit_if_dropped(state)) ops_.update(state);
     }
+
+    // The old proxy entries can point into a world that is gone. Hide them until Init has new records.
+    void empty_page(uintptr_t state) {
+        (void)m_.wr(at(state, L_.node_count), uint16_t{0});
+        (void)m_.wr(at(state, L_.link_count), uint16_t{0});
+        (void)m_.wr(at(state, L_.root_count), uint8_t{0});
+        (void)m_.wr(at(state, L_.visited_count), uint16_t{0});
+        for (auto offset : {L_.active, L_.hovered, L_.selected, L_.nearest})
+            (void)m_.wr(at(state, offset), static_cast<uint64_t>(L_.none_index));
+    }
+
     // A block whose sidecar was dropped while it held proxy slots gets the game's Init once, so its entries are the
     // game's own again (and no pick points at a proxy), projected as the page would have this frame. Best effort: this
     // also runs after a fault.
-    void reinit_if_dropped(uintptr_t state) {
-        bool again = false;
+    bool reinit_if_dropped(uintptr_t state) {
         {
             std::lock_guard lock(mu_);
-            again = reinit_.erase(state) != 0;
+            if (!reinit_.contains(state)) return true;
         }
         uintptr_t records = 0;
-        const uint64_t none = static_cast<uint64_t>(L_.none_index);
-        if (again && m_.rd(at(state, L_.ui_records), &records) && records) {
-            on_init(state, records);  // recheck root and neighbour overflow too, unless a fault disabled serving
-            (void)project_inline(m_, state, L_);
-            (void)(m_.wr(at(state, L_.active), none) && m_.wr(at(state, L_.hovered), none) &&
-                   m_.wr(at(state, L_.selected), none));
+        if (!m_.rd(at(state, L_.ui_records), &records) || !records) {
+            empty_page(state);
+            return false;  // keep the marker until on_init actually refills this block
         }
+        on_init(state, records);
+        (void)project_inline(m_, state, L_);
+        for (auto offset : {L_.active, L_.hovered, L_.selected})
+            (void)m_.wr(at(state, offset), static_cast<uint64_t>(L_.none_index));
+        return true;
     }
 
     Mem& m_;
