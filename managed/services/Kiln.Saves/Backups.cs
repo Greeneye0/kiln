@@ -202,6 +202,8 @@ internal static class SavesBackups
             !expected.Remove($"worlds/{backup.WorldId}/manifests/{Path.GetFileName(manifests[0].Path)}"))
             throw new InvalidDataException("Missing or mismatched sidecar manifest");
         var man = WorldStore.ReadManifest(File.ReadAllBytes(manifests[0].Path), manifests[0], backup.WorldId);
+        if (man["world"] is { } id && id.GetValue<string>() != backup.WorldId)
+            throw new InvalidDataException("Noncanonical backup world id");
         var bundles = man["bundles"]!.AsObject();
         if (bundles.Count != backup.DataBundles) throw new InvalidDataException("Wrong number of sidecar bundles");
         var blobs = new HashSet<string>(StringComparer.Ordinal);
@@ -232,7 +234,16 @@ internal static class SavesBackups
         var b = all.LastOrDefault(x => Path.GetFileName(x.Directory) == name) ?? all.LastOrDefault(x => x.Name == name)
                 ?? throw new ArgumentException($"no backup '{name}' in {Dir}", nameof(name));
         string indexHash;
-        try { indexHash = ValidateRestore(b); }
+        try
+        {
+            // The native reader accepts a single portable directory name. Reject
+            // a renamed or imported backup it cannot consume before superseding a request.
+            var leaf = Path.GetFileName(b.Directory);
+            if (leaf.Length == 0 || leaf[0] is '.' or '_' || leaf.EndsWith('.') ||
+                leaf.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+                throw new InvalidDataException("Unsupported backup folder name");
+            indexHash = ValidateRestore(b);
+        }
         catch (Exception e) when (WorldStore.Unreadable(e) || e is NullReferenceException)
         {
             throw new InvalidDataException($"Cannot restore backup '{name}': {e.Message}", e);

@@ -650,6 +650,7 @@ public class WriterOrderTests : IDisposable
 
     [Theory]
     [InlineData("world name")]
+    [InlineData("folder name")]
     [InlineData("missing format")]
     [InlineData("missing time")]
     [InlineData("missing count")]
@@ -678,6 +679,7 @@ public class WriterOrderTests : IDisposable
                 doc["saveFiles"]![0] = "other.ksd";
                 rows[0]!["path"] = "savegame/other.ksd";
                 break;
+            case "folder name": break;
             case "missing format": doc.Remove("format"); break;
             case "missing time": doc.Remove("worldUnix"); break;
             case "missing count": doc.Remove("dataBundles"); break;
@@ -694,6 +696,7 @@ public class WriterOrderTests : IDisposable
             case "incomplete row": rows[0] = null; break;
         }
         File.WriteAllText(index, doc.ToJsonString());
+        if (damage == "folder name") Directory.Move(bad.Directory, bad.Directory + " imported");
         Assert.Throws<InvalidDataException>(() => SavesBackups.StageRestore("bad"));
         Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
     }
