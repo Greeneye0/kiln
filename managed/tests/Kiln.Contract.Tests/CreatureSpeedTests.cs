@@ -293,7 +293,8 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         CreatureAttackSpeed.Set(C(Wolf), 1.0);
         Mod.Retire();
         As(Mod);
-        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 3));
+        var refused = Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 3));
+        Assert.StartsWith("CreatureAttackSpeed.Set: ", refused.Message);  // a mod's log names the API like every other refusal
         Assert.Empty(CreatureSpeedFake.Last);
     }
 

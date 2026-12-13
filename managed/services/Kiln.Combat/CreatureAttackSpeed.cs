@@ -57,7 +57,8 @@ public static class CreatureAttackSpeed
     /// <param name="multiplier">Finite and above 0: 1.0 the game's timing, 2.0 twice as fast, 0.5 half as fast.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="multiplier"/> is 0 or less, NaN or infinite.</exception>
     /// <exception cref="ArgumentException"><paramref name="creature"/> is <see cref="EntityRef.None"/> or a player.</exception>
-    /// <exception cref="InvalidOperationException">Called on a joined client, or not on the tick thread.</exception>
+    /// <exception cref="InvalidOperationException">Called on a joined client, off the server world's tick thread, or while the
+    /// calling mod unloads.</exception>
     /// <exception cref="KilnUnavailableException">The capability is off, the ledger is busy, the table of 1024 bodies
     /// is full or the native update was refused. See <see cref="Reason"/> for availability.</exception>
     [TickThreadOnly]

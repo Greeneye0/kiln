@@ -132,12 +132,12 @@ internal static unsafe class CreatureAttackSpeedState
         {
             if (Stopping || Session() != session)
                 throw CreatureSpeedCaps.Off(Capability, "CreatureAttackSpeed.Set: the server world changed or stopped");
-            if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+            if (mod is { Alive: false }) throw Unloading();
             Watch(mod);
             if (mod is { Alive: false })
             {
                 Watched.Remove(mod);
-                throw new InvalidOperationException("the mod is unloading");
+                throw Unloading();
             }
             NewSessionLocked();
             var key = (object?)mod ?? NoMod;
@@ -190,6 +190,9 @@ internal static unsafe class CreatureAttackSpeedState
             throw new InvalidOperationException(
                 $"CreatureAttackSpeed.{api}: a joined client cannot set creature attack speeds; only the host or the server sets them");
     }
+
+    private static InvalidOperationException Unloading() =>
+        new("CreatureAttackSpeed.Set: the calling mod is unloading; Kiln has dropped or is dropping its values");
 
     private static void Check(EntityRef creature, string api)
     {
