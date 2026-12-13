@@ -475,6 +475,33 @@ void fail_closed_edge_tests() {
     Manager mgr_fw(l, 64, fail_write, ca.ops());
     assert(mgr_fw.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::Refused);
     assert(ca.live_allocs.load() == 0);
+
+    // A guarded copy can fault after writing a prefix. Never free the pointer left in the live arena.
+    for (size_t prefix : {sizeof(uintptr_t), 2 * sizeof(uintptr_t)}) {
+        fail_write.user = &prefix;
+        fail_write.write = [](uintptr_t dst, const void* src, size_t n, void* user) {
+            std::memcpy(reinterpret_cast<void*>(dst), src, std::min(n, *static_cast<size_t*>(user)));
+            return false;
+        };
+        Manager partial(l, 64, fail_write, ca.ops());
+        assert(partial.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::Refused);
+        assert(w.arena()->data == w.inline_buf() && w.arena()->count == 100 && w.arena()->cap == 100);
+        assert(ca.live_allocs.load() == 0 && partial.stats().active_worlds == 0);
+    }
+    // When the restore also fails, keep ownership through the original destructor.
+    bool first = true;
+    fail_write.user = &first;
+    fail_write.write = [](uintptr_t dst, const void* src, size_t n, void* user) {
+        auto& initial = *static_cast<bool*>(user);
+        if (initial) std::memcpy(reinterpret_cast<void*>(dst), src, n);
+        initial = false;
+        return false;
+    };
+    Manager retained(l, 64, fail_write, ca.ops());
+    assert(retained.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::Refused);
+    assert(w.arena()->data != w.inline_buf() && ca.live_allocs.load() == 1 && retained.stats().live_slabs == 1);
+    w.destroy_storage();
+    assert(retained.release_storage(w.ts_ptr()) == 1 && ca.live_allocs.load() == 0);
 }
 
 // ---- Hook installation, original-byte verification and live callback harness (modeled on altar_ui_guard_test.cpp) ----

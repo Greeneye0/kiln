@@ -151,7 +151,7 @@ enum class EnsureResult {
     OkFast,      // existing inline buffer or current Kiln slab already has enough room (no mutation)
     OkSwitched,  // allocated a new Kiln-owned slab and switched arena header to it
     NoOp,        // arena already has an allocator set (managed externally; left untouched)
-    Refused,     // unreadable, foreign relocation, oversized component count, or OOM (left untouched)
+    Refused,     // unreadable, foreign relocation, oversized component count, OOM or failed publication
 };
 
 struct EnsureOutcome {
@@ -312,7 +312,22 @@ class Manager {
             return out;
         }
 
-        // Write {data, count=0, cap=slab_cap} as one contiguous 24-byte header update; leave grow and alloc intact.
+        // Book ownership before publishing. Neither map insertion nor vector growth may throw after the game has
+        // a pointer into the slab. The previous active slab stays current until the whole header is in place.
+        try {
+            worlds_[storage].slabs.push_back({slab_mem, slab_bytes, slab_align, slab_cap});
+        } catch (const std::bad_alloc&) {
+            const auto it = worlds_.find(storage);
+            if (it != worlds_.end() && it->second.slabs.empty()) worlds_.erase(it);
+            alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
+            oom_failures_.fetch_add(1, std::memory_order_relaxed);
+            out.detail = "out of memory tracking template span slab";
+            return out;
+        }
+        auto it = worlds_.find(storage);
+        WorldSlabs& ws = it->second;
+
+        // Write {data, count=0, cap=slab_cap} and leave grow and alloc intact.
         struct HeadWrite {
             uintptr_t data;
             uint64_t count;
@@ -322,13 +337,21 @@ class Manager {
         static_assert(sizeof(HeadWrite) == 3 * sizeof(uint64_t));
         const HeadWrite next{reinterpret_cast<uintptr_t>(slab_mem), 0, slab_cap};
         if (!mem_.write(arena, &next, sizeof next, mem_.user)) {
-            alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
+            // A guarded memcpy can fault after changing some words. Try to restore even when the same page
+            // boundary will fault again. Keep the slab until destruction unless the old header is confirmed.
+            const HeadWrite old{hdr.data, hdr.count, hdr.cap};
+            HeadWrite observed{};
+            mem_.write(arena, &old, sizeof old, mem_.user);
+            if (mem_.read(arena, &observed, sizeof observed, mem_.user) &&
+                std::memcmp(&old, &observed, sizeof old) == 0) {
+                ws.slabs.pop_back();
+                if (ws.slabs.empty()) worlds_.erase(it);
+                alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
+            }
             out.detail = "failed writing template span arena header";
             return out;
         }
 
-        WorldSlabs& ws = worlds_[storage];
-        ws.slabs.push_back({slab_mem, slab_bytes, slab_align, slab_cap});
         ws.current_slab = next.data;
         ws.current_cap = slab_cap;
         ws.prior_used += hdr.count;

@@ -63,7 +63,7 @@
     "native/services/content/gamedata_span_arena.cpp:361": "if (hooks->detour_typed_checked(owner, dtor_addr",
     "native/services/content/gamedata_span_arena.cpp:369": "if (hooks->detour_typed_checked(owner, reg_addr",
     "native/services/content/gamedata_span_arena.h:179-184": "// Invariant: every overflow",
-    "native/services/content/gamedata_span_arena.h:324": "if (!mem_.write(arena",
+    "native/services/content/gamedata_span_arena.h:339": "if (!mem_.write(arena",
     "native/services/content/include/kiln_registry_host.h:32-37": "#define KILN_REGISTRY_HOST_SERVICE",
     "native/services/content/loot_roll.cpp:73-89": "void* job = *reinterpret_cast",
     "native/services/content/loot_roll.cpp:86-88": "auto& levels = *reinterpret_cast",

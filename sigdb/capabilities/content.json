@@ -1389,7 +1389,7 @@
             "gamedata/ts.span_grow",
             "gamedata/ts.span_alloc"
           ],
-          "at": "native/services/content/gamedata_span_arena.h:324"
+          "at": "native/services/content/gamedata_span_arena.h:339"
         }
       ],
       "evidence": [
