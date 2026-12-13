@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Runtime.CompilerServices;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -9,11 +10,22 @@ namespace MapTests;
 public sealed class MapCanvasTestKitTests
 {
     [Theory]
-    [InlineData(HarnessSide.DedicatedServer)]
-    [InlineData(HarnessSide.HostingClient)]
-    [InlineData(HarnessSide.JoinedClient)]
-    public void MissingProducerIsSafeAcrossHarnessSides(HarnessSide side)
+    [InlineData(nameof(HarnessSide.DedicatedServer))]
+    [InlineData(nameof(HarnessSide.HostingClient))]
+    [InlineData(nameof(HarnessSide.JoinedClient))]
+    public void MissingProducerIsSafeAcrossHarnessSides(string side)
     {
+        // TestKit installs a process-wide backend, including an owner factory. Keep even its module
+        // initializer inside the save/restore so the other map fixtures still see their original host.
+        var previous = Backend.Current;
+        try { Exercise(side); }
+        finally { Backend.Current = previous; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Exercise(string name)
+    {
+        var side = Enum.Parse<HarnessSide>(name);
         using var kit = new KilnHarness(new KilnHarnessOptions { Side = side });
         kit.Step();
         var world = new MapWorldBounds(100, 200, 1100, 1200);
