@@ -116,7 +116,8 @@ public static partial class Build
     public static unsafe PropGeometry? PropBounds(EntityId entity)
     {
         var t = PropGeometryNative.Of(Require("Build.PropBounds"));
-        if (t == null) throw GeometryOlder();
+        if (t == null) throw GeometryOlder(GeometryCaps.ModelBounds);
+        if (!ServerWorldLinks.Here) throw new BuildException("no server world on this thread", BuildNative.Unavailable);
         PropGeometryNative.Geometry g = default;
         g.Size = (uint)sizeof(PropGeometryNative.Geometry);
         var rc = t->PropGeometry(entity.Value, &g);
@@ -131,7 +132,7 @@ public static partial class Build
     /// still matches. Known matches are listed even when another prop's extent is unknown; <see cref="PropOverlap.Complete"/>
     /// says whether the list is all of them. Since 33.x.</summary>
     /// <exception cref="ArgumentException">A coordinate is NaN or infinite.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="extent"/> is not a <see cref="PropExtent"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="extent"/> is not a <see cref="PropExtent"/> or the filter has unknown bits.</exception>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
     /// <exception cref="BuildException">No server world runs in this process (a joined client or the menu).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -143,8 +144,11 @@ public static partial class Build
         if (!Finite(min) || !Finite(max)) throw new ArgumentException("a corner is NaN or infinite", nameof(min));
         if (extent != PropExtent.Model)
             throw new ArgumentOutOfRangeException(nameof(extent), extent, "not a PropExtent");
+        if ((filter & ~(PropFilter.All | PropFilter.Saved | PropFilter.Placed)) != 0)
+            throw new ArgumentOutOfRangeException(nameof(filter), filter, "unrecognized prop filter bits");
         var t = PropGeometryNative.Of(Require("Build.PropsOverlapping"));
-        if (t == null) throw GeometryOlder();
+        if (t == null) throw GeometryOlder(GeometryCaps.Overlap);
+        if (!ServerWorldLinks.Here) throw new BuildException("no server world on this thread", BuildNative.Unavailable);
         var q = new PropGeometryNative.OverlapQuery
         {
             Size = (uint)sizeof(PropGeometryNative.OverlapQuery), Extent = (uint)extent, Filter = (uint)filter,
@@ -152,7 +156,7 @@ public static partial class Build
             Max = new(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z)),
         };
         var cap = 64;
-        while (true)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
             var buf = new PropGeometryNative.Geometry[cap];
             for (var i = 0; i < cap; i++) buf[i].Size = (uint)sizeof(PropGeometryNative.Geometry);
@@ -160,25 +164,30 @@ public static partial class Build
             r.Size = (uint)sizeof(PropGeometryNative.OverlapResult);
             int rc;
             fixed (PropGeometryNative.Geometry* b = buf) rc = t->PropsOverlapping(&q, b, (nuint)cap, &r);
-            if (rc == BuildNative.BufferTooSmall || r.Count > cap)
+            if (rc == BuildNative.BufferTooSmall)
             {
-                cap = (int)r.Count + 16;
+                if (r.Count <= cap || r.Count > int.MaxValue / sizeof(PropGeometryNative.Geometry))
+                    throw new BuildException("invalid prop overlap capacity");
+                cap = (int)r.Count;
                 continue;
             }
             Check(rc, "props_overlapping");
+            if (r.Count > cap || r.Scanned > int.MaxValue || r.Undecided > int.MaxValue)
+                throw new BuildException("invalid prop overlap count");
             var list = new List<PropGeometry>((int)r.Count);
             fixed (PropGeometryNative.Geometry* b = buf)
                 for (var i = 0; i < (int)r.Count; i++) list.Add(PropGeometryNative.ToGeometry(b + i, ToProp(&b[i].Prop), matchable: true));
             return PropGeometryNative.ToOverlap(list, r);
         }
+        throw new BuildException("prop overlap changed during the server step");
     }
 
     private static bool Finite(WorldPosition p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z);
 
-    private static KilnUnavailableException GeometryOlder()
+    private static KilnUnavailableException GeometryOlder(string capability)
     {
         Rows.Ensure();
-        return ServiceCaps.Unavailable(GeometryCaps.ModelBounds, "kiln.build is older than prop extents (33.x)");
+        return ServiceCaps.Unavailable(capability, "kiln.build is older than prop extents (33.x)");
     }
 }
 
@@ -232,7 +241,7 @@ internal static unsafe class PropGeometryNative
     /// <summary>The table with prop extents when this kiln.build has them, else null.</summary>
     public static Table* Of(BuildNative.Table* t) =>
         t != null && sizeof(Geometry) == 288 && sizeof(OverlapQuery) == 64 && sizeof(OverlapResult) == 24 && sizeof(Table) == 256 &&
-        t->Header.Size >= (uint)sizeof(Table) && ((Table*)t)->PropGeometry != null && ((Table*)t)->PropsOverlapping != null
+        t->Header.Version >= 1 && t->Header.Size >= (uint)sizeof(Table) && ((Table*)t)->PropGeometry != null && ((Table*)t)->PropsOverlapping != null
             ? (Table*)t
             : null;
 
@@ -253,14 +262,18 @@ internal static unsafe class PropGeometryNative
 
     public static PropGeometry ToGeometry(Geometry* g, PlacedProp prop, bool matchable)
     {
-        var modelKnown = (g->Flags & (FModel | FModelNone)) != 0;
-        WorldAabb? model = (g->Flags & FModel) != 0
+        var hasModel = (g->Flags & FModel) != 0;
+        var empty = (g->Flags & FModelNone) != 0;
+        var modelKnown = hasModel != empty && g->ModelReason == 0;
+        for (var i = 0; hasModel && modelKnown && i < 3; i++)
+            modelKnown = double.IsFinite(g->ModelMin[i]) && double.IsFinite(g->ModelMax[i]) && g->ModelMin[i] <= g->ModelMax[i];
+        WorldAabb? model = modelKnown && hasModel
             ? new(new(g->ModelMin[0], g->ModelMin[1], g->ModelMin[2]), new(g->ModelMax[0], g->ModelMax[1], g->ModelMax[2]))
             : null;
-        bool? visible = (g->Flags & FVisibleKnown) != 0 ? (g->Flags & FVisible) != 0 : null;
+        bool? visible = modelKnown && (g->Flags & FVisibleKnown) != 0 ? hasModel && (g->Flags & FVisible) != 0 : null;
         var reason = new StringBuilder();
         if (!modelKnown) reason.Append("model: ").Append(ReasonText(g->ModelReason == 0 ? 3 : g->ModelReason));
-        PropExtent? matched = matchable && (g->Flags & FMatchModel) != 0 ? PropExtent.Model : null;
+        PropExtent? matched = matchable && model is not null && (g->Flags & FMatchModel) != 0 ? PropExtent.Model : null;
         return new PropGeometry(prop, model, visible, reason.ToString())
         {
             ModelKnown = modelKnown, MatchedBy = matched, Parts = (int)g->Parts,
@@ -274,7 +287,8 @@ internal static unsafe class PropGeometryNative
         if ((r.Incomplete & IUnloaded) != 0) parts.Add("a streaming cell of the box is not loaded");
         if ((r.Incomplete & IUnproved) != 0) parts.Add("cell residency could not be checked");
         if ((r.Incomplete & IParts) != 0) parts.Add("a prop's parts could not be followed");
-        var complete = r.Complete != 0 && r.Incomplete == 0;
+        var complete = r.Complete == 1 && r.Incomplete == 0 && r.Undecided == 0 && r.Count == matches.Count &&
+                       r.Count <= r.Scanned && matches.All(m => m is { ModelKnown: true, Model: not null, MatchedBy: PropExtent.Model });
         if (!complete && parts.Count == 0) parts.Add("not every candidate could be decided");
         return new PropOverlap(matches, complete, complete ? "" : string.Join("; ", parts))
         {

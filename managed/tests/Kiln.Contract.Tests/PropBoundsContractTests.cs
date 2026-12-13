@@ -22,6 +22,7 @@ public sealed class PropBoundsContractTests : ContractTest
     [Fact]
     public void PropBounds_ArgumentsAreCheckedBeforeTheService()
     {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(default, default, filter: (PropFilter)8));
         Assert.Throws<ArgumentException>(() => Build.PropsOverlapping(new(double.NaN, 0, 0), new(1, 1, 1)));
         Assert.Throws<ArgumentException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, double.PositiveInfinity, 1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, 1, 1), (PropExtent)0));

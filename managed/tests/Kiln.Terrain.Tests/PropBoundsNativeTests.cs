@@ -5,6 +5,7 @@
 // PropBoundsContractTests, the geometry native/services/build/tests/prop_bounds_test.sh.
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln;
 using Xunit;
 
@@ -25,6 +26,57 @@ public sealed unsafe class PropBoundsNativeTests
         // KILN_BUILD_EXTENT_* and the managed enum are the same numbers
         Assert.Equal(1, (int)PropExtent.Model);
         Assert.Null(PropGeometryNative.Of(null));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Bounds(uint id, PropGeometryNative.Geometry* result) => BuildNative.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Overlap(PropGeometryNative.OverlapQuery* query, PropGeometryNative.Geometry* rows,
+        nuint capacity, PropGeometryNative.OverlapResult* result) => BuildNative.Ok;
+
+    [Fact]
+    public void PropBounds_RequiresBothAppendedMembersAndTheFullTable()
+    {
+        PropGeometryNative.Table table = default;
+        var prefix = (BuildNative.Table*)&table;
+        prefix->Header.Version = 1;
+        table.PropGeometry = &Bounds;
+        table.PropsOverlapping = &Overlap;
+        Assert.Equal(240, Marshal.OffsetOf<PropGeometryNative.Table>(nameof(table.PropGeometry)).ToInt32());
+        Assert.Equal(248, Marshal.OffsetOf<PropGeometryNative.Table>(nameof(table.PropsOverlapping)).ToInt32());
+        foreach (var size in new uint[] { 136, 184, 240, 248, 255 })
+        {
+            prefix->Header.Size = size;
+            Assert.True(PropGeometryNative.Of(prefix) == null);
+        }
+        prefix->Header.Size = 256;
+        Assert.True(PropGeometryNative.Of(prefix) == &table);
+        table.PropsOverlapping = null;
+        Assert.True(PropGeometryNative.Of(prefix) == null);
+        table.PropsOverlapping = &Overlap;
+        table.PropGeometry = null;
+        Assert.True(PropGeometryNative.Of(prefix) == null);
+    }
+
+    [Fact]
+    public void PropBounds_UnqualifiedOrCorruptRowsCannotCertifyVisibilityOrCompleteness()
+    {
+        var g = new PropGeometryNative.Geometry
+        {
+            Flags = PropGeometryNative.FModel | PropGeometryNative.FVisibleKnown | PropGeometryNative.FVisible |
+                    PropGeometryNative.FMatchModel, ModelReason = 9,
+        };
+        var row = PropGeometryNative.ToGeometry(&g, Lantern(), true);
+        Assert.False(row.ModelKnown);
+        Assert.Null(row.HasVisibleModel);
+        Assert.Null(row.MatchedBy);
+        g.ModelReason = 0;
+        g.ModelMin[0] = double.NaN;
+        Assert.Null(PropGeometryNative.ToGeometry(&g, Lantern(), true).Model);
+        Assert.False(PropGeometryNative.ToOverlap([], new() { Complete = 1, Undecided = 1 }).Complete);
+        Assert.False(PropGeometryNative.ToOverlap([], new() { Complete = 2 }).Complete);
+        Assert.False(PropGeometryNative.ToOverlap([], new() { Complete = 1, Count = 1 }).Complete);
     }
 
     [Fact]
