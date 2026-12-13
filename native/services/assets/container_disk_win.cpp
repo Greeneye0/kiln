@@ -88,10 +88,10 @@ void sweep(const std::wstring& dir, const std::string& own) {
     const std::wstring pattern = dir + L"\\" + widen(disk::kPrefix) + L"*" + widen(disk::kSuffix);
     HANDLE f = FindFirstFileW(pattern.c_str(), &fd);
     if (f != INVALID_HANDLE_VALUE) {
+        std::unique_ptr<void, decltype(&FindClose)> search(f, &FindClose);
         do {
             if (!(fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) listed.push_back(narrow(fd.cFileName));
         } while (FindNextFileW(f, &fd));
-        FindClose(f);
     }
     size_t gone = 0, kept = 0;
     for (const std::string& n : disk::sweep_names(listed, own)) {
