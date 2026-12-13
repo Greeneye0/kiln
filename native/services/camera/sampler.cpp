@@ -53,7 +53,7 @@ void Sampler::take(uint32_t entity, uint32_t epoch, uint64_t step, Sample* out) 
     switch (source_->read(entity, &p)) {
     case SampleSource::Read::Fault:
         note_fault(epoch);
-        out->state = kSampleNone;  // nothing usable: a pose request ends SafetyRejected when its samples go stale
+        out->state = kSampleNone;  // the follow capability stays off until the next world
         return;
     case SampleSource::Read::Absent:
         out->state = kSampleAbsent;
