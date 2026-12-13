@@ -107,8 +107,14 @@ bool due() { return false; }
 bool record(const Frame&) { return false; }
 void after_present() {}
 }
-namespace kui::scene {
-void after_present() {}  // scene surfaces (0.2.0-dev.33): hk_present calls it after each present
+namespace kui::scene {  // scene surfaces (0.2.0-dev.33): none in this harness (draw and hk_present call them)
+bool due() { return false; }
+bool plan(const kui::faces::Frame&) { return false; }
+bool prepare(const kui::faces::Frame&) { return false; }
+bool samples_depth() { return false; }
+void record(VkCommandBuffer, VkRenderPass, VkExtent2D) {}
+void device_gone(VkDevice) {}
+void after_present() {}
 }
 
 namespace bridge {
