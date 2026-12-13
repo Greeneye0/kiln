@@ -32,6 +32,7 @@
     "native/plugins/emf/src/commands.cpp:555": "return game_admin(entity",
     "native/plugins/emf/src/net/net_service.cpp:270": "from.admin = d_.is_admin",
     "native/services/items/names.cpp:68-139": "// 0 found, 1 no such",
+    "native/services/players/action_holds.cpp:262-264": "uint64_t suppressed_inputs",
     "native/services/players/action_holds.cpp:274": "void on_frame(KilnRegisters",
     "native/services/players/action_holds.cpp:302": "if (filtered != logical",
     "native/services/players/action_holds.cpp:305": "void on_movement(KilnRegisters",
