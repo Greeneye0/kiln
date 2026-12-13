@@ -562,6 +562,10 @@ bool playback_tests() {
     say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_OK && rest == 10 && walk == 20 &&
         fake.locomotion[0] == 30 && fake.locomotion[1] == 40,
         "playback: in-place locomotion exchange writes both requested values and returns the previous pair");
+    fake.world.in_program = []() -> uint32_t { return 1; };
+    say(playback::sequence_change(&target, 42, &idle, &queued) == KILN_ERR_WRONG_THREAD,
+        "playback: reject in-program requests before consulting the boot registry");
+    fake.world.in_program = []() -> uint32_t { return 0; };
     const bool idle_ok = cap_ok && playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing == 0 &&
                          playback::sequence_change(&target, p1, &idle, &queued) == KILN_OK && queued.id == p1;
     say(idle_ok, "playback: idle player reports playing=0 and starts saddle pose");

@@ -454,8 +454,10 @@ KilnResult KILN_CALL sequence_frame(const KilnPaTarget* target, KilnPaFrame* fra
 
 KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequence, const KilnPaSequence* expected,
                                      KilnPaSequence* queued) {
-    if (!expected || !queued || !stop_id || (sequence && !sequences.contains(sequence)) ||
-        (expected->id && !sequences.contains(expected->id)) || (!sequence && !expected->id))
+    if (!target || !expected || !queued || (!sequence && !expected->id)) return KILN_ERR_INVALID_ARGUMENT;
+    // Resource readiness populates the registry before the first server tick.
+    if (auto rc = phase(); rc != KILN_OK) return rc;
+    if (!stop_id || (sequence && !sequences.contains(sequence)) || (expected->id && !sequences.contains(expected->id)))
         return KILN_ERR_INVALID_ARGUMENT;
     KilnPaFrame frame{};
     if (auto rc = sequence_frame(target, &frame); rc != KILN_OK) return rc;
