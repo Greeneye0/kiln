@@ -698,6 +698,35 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
     }
 
+    [Theory]
+    [InlineData("close")]
+    [InlineData("failed")]
+    [InlineData("timeout")]
+    public void ABackupCannotFollowTheHostIntoAnotherWorld(string ending)
+    {
+        using var native = new FakeSavesTable(hosted: true, requests: true);
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        var save = Saves.Request();
+        var backup = Saves.Backup("first");
+        Assert.False(save.IsCompleted);
+        Assert.False(backup.IsCompleted);
+        if (ending == "close") SavesRuntime.LabCloseWorld();
+        else
+        {
+            var ev = new SavesNative.Event { Kind = SavesNative.EvFailed, Seq = 12, Reason = (uint)SaveReason.Request,
+                Flags = ending == "timeout" ? SavesNative.FlagTimeout : 0, SaveSeq = ending == "timeout" ? 0ul : 11ul };
+            typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [ev]);
+        }
+        Assert.True(save.IsCompletedSuccessfully);
+        Assert.False(save.GetAwaiter().GetResult().Success);
+        Assert.True(backup.IsFaulted);
+        Assert.IsType<InvalidOperationException>(backup.Exception!.InnerException);
+        Assert.Empty(SavesBackups.List());
+    }
+
     [Fact]
     public void ACompletedBackupNamedPartialCanBeListedAndRestored()
     {

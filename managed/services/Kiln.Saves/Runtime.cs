@@ -142,7 +142,7 @@ internal static unsafe class SavesRuntime
         return Store.Root;
     }
 
-    private static bool _shutdownAnnounced;
+    private static bool _shutdownAnnounced, _closingHosted;
     private static ulong _savingSeq, _snapshotSeq;
 
     /// <summary>The game's load was reported while the world's mod data could not be read yet (a deferred load): its
@@ -179,7 +179,22 @@ internal static unsafe class SavesRuntime
     /// would ever open the next world, so it stays as it was there.</summary>
     private static void CloseHostedWorld()
     {
-        DrainEvents();
+        lock (Gate) _closingHosted = true;
+        try
+        {
+            DrainEvents();
+            // The native queue coalesces backup and save callers. It drops the request at
+            // world stop, even if no failure event reaches this pump before the close.
+            CompleteRequests(default, false, "the hosted world closed before the save completed", closing: true);
+            _savingSeq = _snapshotSeq = 0;
+            _savingRevision = 0;
+            DetachHostedWorld();
+        }
+        finally { lock (Gate) _closingHosted = false; }
+    }
+
+    private static void DetachHostedWorld()
+    {
         NewWorldSession = false;
         _worldFile = null;
         if (SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.CanLoad) == 0)
@@ -286,22 +301,32 @@ internal static unsafe class SavesRuntime
         if (!Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
         var p = Enqueue(reason, out var error);
         if (p == null) return Task.FromResult(new SaveResult(false, reason, 0, TimeSpan.Zero, error));
-        p.Save = new TaskCompletionSource<SaveResult>();
-        return p.Save.Task;
+        return p.Save!.Task;
     }
 
     internal static Task<BackupInfo> Backup(string name)
     {
         if (!Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
         SavesBackups.CheckName(name);
-        var p = Enqueue(SaveReason.Backup, out var error);
+        var p = Enqueue(SaveReason.Backup, out var error, name);
         if (p == null) return Task.FromException<BackupInfo>(new InvalidOperationException($"backup '{name}' not started: {error}"));
-        p.BackupName = name;
-        p.Backup = new TaskCompletionSource<BackupInfo>();
-        return p.Backup.Task;
+        return p.Backup!.Task;
     }
 
-    private static Pending? Enqueue(SaveReason reason, out string? error)
+    private static Pending? Enqueue(SaveReason reason, out string? error, string? name = null)
+    {
+        lock (Gate)
+        {
+            if (_closingHosted)
+            {
+                error = "the hosted world is closing";
+                return null;
+            }
+            return EnqueueLocked(reason, name, out error);
+        }
+    }
+
+    private static Pending? EnqueueLocked(SaveReason reason, string? name, out string? error)
     {
         var t = SavesNative.T!;
         var st = SavesNative.ReadStatus();
@@ -319,19 +344,22 @@ internal static unsafe class SavesRuntime
         }
         var mod = ModContext.CurrentMod;
         var p = new Pending { Reason = reason, AfterSeq = s.LastSeq, Mod = mod };
-        lock (Gate)
+        if (name == null) p.Save = new TaskCompletionSource<SaveResult>();
+        else
         {
-            Requests.Add(p);
-            if (mod != null && Watched.Add(mod))
-                mod.Retiring += () =>
-                {
-                    lock (Gate)
-                    {
-                        Requests.RemoveAll(r => ReferenceEquals(r.Mod, mod));
-                        Watched.Remove(mod);
-                    }
-                };
+            p.BackupName = name;
+            p.Backup = new TaskCompletionSource<BackupInfo>();
         }
+        Requests.Add(p);
+        if (mod != null && Watched.Add(mod))
+            mod.Retiring += () =>
+            {
+                lock (Gate)
+                {
+                    Requests.RemoveAll(r => ReferenceEquals(r.Mod, mod));
+                    Watched.Remove(mod);
+                }
+            };
         return p;
     }
 
@@ -464,7 +492,8 @@ internal static unsafe class SavesRuntime
             case SavesNative.EvFailed:
             {
                 var timeout = (ev.Flags & SavesNative.FlagTimeout) != 0;
-                if (timeout) CompleteRequests(ev, false, "the game did not accept the save request within 60 s");
+                CompleteRequests(ev, false, timeout ? "the game did not accept the save request within 60 s" :
+                    $"the game could not write the save (result {ev.Result})");
                 Log(LogLevel.Warn, $"Kiln.Saves: save {(timeout ? "request timed out" : $"write failed (result {ev.Result})")} ({Saves.Text(reason)})");
                 if (Events.HasSubscribers<WorldSavedEvent>())
                     Events.Post(new WorldSavedEvent(reason, false, ev.Revision, Store.WorldId, WorldFile,
@@ -499,16 +528,15 @@ internal static unsafe class SavesRuntime
             Events.Post(new WorldLoadedEvent(Store.WorldId, e.Revision, e.NewWorld, WorldFile, Store.Match));
     }
 
-    private static void CompleteRequests(in SavesNative.Event ev, bool success, string? error)
+    private static void CompleteRequests(in SavesNative.Event ev, bool success, string? error, bool closing = false)
     {
         List<Pending> done;
-        var saveSeq = ev.SaveSeq;
-        var kind = ev.Kind;
-        var reason = (SaveReason)ev.Reason;
+        // A failure before acceptance (timeout or world stop) has only its event sequence.
+        // Later requests must survive an older write's delayed failure.
+        var cutoff = !success && ev.SaveSeq == 0 ? ev.Seq : ev.SaveSeq;
         lock (Gate)
         {
-            // Written: every request made before the save was accepted. Timeout: the requests of that reason.
-            done = Requests.Where(p => kind == SavesNative.EvWritten ? saveSeq > p.AfterSeq : p.Reason == reason).ToList();
+            done = Requests.Where(p => closing || cutoff > p.AfterSeq).ToList();
             foreach (var p in done) Requests.Remove(p);
         }
         foreach (var p in done)
@@ -518,7 +546,7 @@ internal static unsafe class SavesRuntime
             try
             {
                 if (p.Save != null)
-                    p.Save.TrySetResult(new SaveResult(success, (SaveReason)ev.Reason, ev.Revision, TimeSpan.FromMilliseconds(ev.DurationMs), error));
+                    p.Save.TrySetResult(new SaveResult(success, closing ? p.Reason : (SaveReason)ev.Reason, ev.Revision, TimeSpan.FromMilliseconds(ev.DurationMs), error));
                 if (p.Backup != null)
                 {
                     if (!success) p.Backup.TrySetException(new InvalidOperationException($"backup '{p.BackupName}' failed: {error}"));
