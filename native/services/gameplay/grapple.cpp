@@ -94,6 +94,7 @@ void KILN_CALL on_pull_check(KilnRegisters* r, void*) {
     c.player = player_of(r->rbp);
     c.target = static_cast<KilnEntity>(r->r13);
     c.anchor = static_cast<KilnEntity>(r->rdi);
+    if (!c.player || !c.target || !c.anchor) return;
     c.original = original ? 1 : 0;
     c.flying_enemy = flying_enemy ? 1 : 0;
     uint32_t faults = 0;

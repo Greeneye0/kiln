@@ -333,6 +333,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     public void JoinedClientReadinessReportsTheFactsBothSidesSupply()
     {
         _world.Role = ClientState.Remote;
+        _world.LocalPlayer = P1;
         var a = Mod("a", 45);
         using var x = Sub(a, "x", _ => GrappleDecision.Accept, GrappleFacts.Grounded);
         _world.Peers = Server(Reg("a/x", requires: GrappleFacts.Grounded, supplied: GrappleFacts.None));
@@ -370,6 +371,20 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         var r = Readiness(a, "x");
         Assert.True(r.Ready);
         Assert.Contains("1 of 3", r.Reason);
+    }
+
+    [Fact]
+    public void RemoteRequiresThisClientsKnownPlayerAndALiveLink()
+    {
+        _world.Role = ClientState.Remote;
+        _world.Peers = Server(Reg("a/x"));
+        using var rule = Sub(Mod("a", 37), "x", _ => GrappleDecision.Accept);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        _world.LocalPlayer = P1;
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        _world.State = GrappleNative.StateFailed;
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
     }
 
     // ---- the handshake ----
@@ -799,6 +814,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleNative.Reject, fn(&c, null));
         c.FlyingEnemy = 1;
         Assert.Equal(GrappleNative.Accept, fn(&c, null));
+        c.Anchor = 0;
+        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        c.Anchor = 0x9000;
         c.Player = 0;
         Assert.Equal(GrappleNative.Original, fn(&c, null));
         c.Size = 8;  // short: refused

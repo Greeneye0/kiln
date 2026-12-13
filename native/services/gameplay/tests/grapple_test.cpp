@@ -144,6 +144,18 @@ void teardown() {
     }
 }
 
+void unknowns() {
+    Registry r;
+    Calls calls;
+    User a{1, KILN_GRAPPLE_ACCEPT, &calls};
+    (void)r.add(1, &decide_fn, &a, nullptr);
+    for (auto field : {&KilnGrappleCandidate::player, &KilnGrappleCandidate::target, &KilnGrappleCandidate::anchor}) {
+        auto c = candidate();
+        c.*field = 0;
+        check(r.decide(c, call_plain) == KILN_GRAPPLE_ORIGINAL && calls.order.empty(), "unknown identity skips native deciders");
+    }
+}
+
 void faults() {
     Registry r;
     Calls calls;
@@ -230,6 +242,7 @@ int main() {
     folds();
     registry();
     teardown();
+    unknowns();
     faults();
     reentrant();
     threads();

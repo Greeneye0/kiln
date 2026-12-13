@@ -244,8 +244,9 @@ public static unsafe class GrappleTargets
     internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy)
     {
         var subs = Volatile.Read(ref _subs);
-        if (subs.Length == 0 || player.IsNone || target.IsNone) return GrappleDecision.Original;  // unknown identity: the game's
+        if (subs.Length == 0 || !player.IsPlayer || target.IsNone) return GrappleDecision.Original;  // unknown identity: the game's
         var world = World;
+        if (!world.DispatchEnabled) return GrappleDecision.Original;
         var role = world.Role;
         var local = world.LocalPlayer;
         var peers = world.Peers;
@@ -268,7 +269,7 @@ public static unsafe class GrappleTargets
     {
         ClientState.DedicatedServer => peers.PeerMatches(player.Value, sub),
         ClientState.Hosting => (!local.IsNone && player == local) || peers.PeerMatches(player.Value, sub),
-        ClientState.Remote => peers.ServerMatches(sub),
+        ClientState.Remote => player == local && peers.ServerMatches(sub),
         _ => false,
     };
 
@@ -333,9 +334,10 @@ public static unsafe class GrappleTargets
                     ? req & (GrappleFacts)s.Supplied
                     : GrappleFacts.None;
                 var matched = local & authority;
-                var ready = usable && missing == GrappleFacts.None && peers.ServerMatches(sub);
+                var ready = usable && world.LocalPlayer.IsPlayer && missing == GrappleFacts.None && peers.ServerMatches(sub);
                 var reason = !usable ? why
                     : missing != GrappleFacts.None ? $"Joined client{missingText}"
+                    : !world.LocalPlayer.IsPlayer ? "Joined client: waiting for the local player"
                     : ready ? "Joined client: matched with the server; the prediction asks this subscriber"
                     : server is null ? "Joined client: the server declared no registration of this id (no Kiln, no kiln:grapple, not this mod, or its link is off): the game's answer stays"
                     : server.Revision != sub.Revision ? $"Joined client: the server runs revision \"{server.Revision}\" of it (here \"{sub.Revision}\"): the game's answer stays"

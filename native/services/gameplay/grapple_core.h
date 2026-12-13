@@ -123,6 +123,8 @@ public:
     // its call keeps the running answer. Returns the folded decision (KILN_GRAPPLE_ORIGINAL when nobody spoke).
     template <class Call>
     uint32_t decide(const KilnGrappleCandidate& candidate, Call&& call, uint32_t* faults = nullptr) {
+        if (faults) *faults = 0;
+        if (!candidate.player || !candidate.target || !candidate.anchor) return KILN_GRAPPLE_ORIGINAL;
         inside_.fetch_add(1, std::memory_order_seq_cst);
         ++depth_;
         const List* list = live_.load(std::memory_order_seq_cst);

@@ -13,6 +13,9 @@ internal interface IGrappleWorld
     /// <summary>A <c>GrappleNative.State*</c> value.</summary>
     int State { get; }
 
+    // A real dispatch is already inside the installed link. Avoid the locking status query on an ECS worker.
+    bool DispatchEnabled => State is GrappleNative.StateReady or GrappleNative.StateInstalled;
+
     /// <summary>Why the state is what it is (never empty).</summary>
     string Reason { get; }
 
@@ -116,7 +119,7 @@ internal static unsafe class GrappleNative
     {
         try
         {
-            if (c == null || c->Size < (uint)sizeof(Candidate)) return Original;
+            if (c == null || c->Size < (uint)sizeof(Candidate) || c->Anchor == 0 || c->FlyingEnemy > 1 || c->Original > 1) return Original;
             return GrappleTargets.Decide(new EntityId(c->Player), new EntityId(c->Target), c->Original != 0, c->FlyingEnemy != 0) switch
             {
                 GrappleDecision.Accept => Accept,
@@ -139,6 +142,8 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
     private readonly object _gate = new();
     private ulong _handle, _owner;
     private IKilnBackend? _backend;
+
+    public bool DispatchEnabled => true;
 
     public int State => GrappleNative.Read() is { } s ? (int)s.State : GrappleNative.StateNoTable;
 
