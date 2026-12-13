@@ -137,7 +137,8 @@ public sealed class VillagerWalk : IDisposable
     internal readonly ModContext? Mod;
     internal readonly long Session;
     internal uint NpcId, Incarnation;
-    internal bool Fighter, Held, Widened, Sent, Settled;
+    internal bool Fighter, Held, Widened, Sent;
+    internal bool Settled => State is not (VillagerWalkState.PathPending or VillagerWalkState.Walking);
     internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
     internal VillagerFightOrder? Order;           // the live fight order object at the start (reference identity)
     internal object? OrderGeneration;
@@ -287,9 +288,9 @@ internal sealed class VillagerWalks
     internal bool HooksWorldStop;
     internal bool Scripted;  // TestKit supplies the walk driver and the path result
 
+    // One slot per entity, including the short reservation while a displaced walk completes.
+    // Only the walk in this slot can acquire steering. A terminal state never owns the slot.
     private readonly Dictionary<EntityId, VillagerWalk> _walks = [];
-    // An old walk's completion can issue a command synchronously, even one that completes immediately.
-    private readonly Dictionary<EntityId, VillagerWalk> _replacing = [];
     private sealed class Retirement { public volatile bool Retired; }
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
@@ -337,23 +338,23 @@ internal sealed class VillagerWalks
         if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
         if (!Can(Villagers.WalkCapability))
             return Done(walk, VillagerWalkState.Unavailable, null, $"{Villagers.WalkCapability} is off: {Why(Villagers.WalkCapability)}");
-        _replacing.Remove(e);
         if (_walks.TryGetValue(e, out var old))
         {
             var changedWorld = old.Session != walk.Session;
             var generation = changedWorld ? 0 : IncarnationOf(e);
             if (!changedWorld && generation == 0)
                 return Done(walk, VillagerWalkState.Unavailable, null, "the server cannot identify this villager's incarnation");
-            var replaced = generation != old.Incarnation;
+            var replaced = old.Incarnation != 0 && generation != old.Incarnation;
             if (!changedWorld && !replaced && !Retired(old.Mod) && !ReferenceEquals(old.Mod, walk.Mod))
                 return Done(walk, VillagerWalkState.Busy, PositionOf(e), "another mod's walk leads him now");
-            _replacing[e] = walk;
+            // Reserve before notifying the previous owner. Reentrant commands see an ordinary
+            // request with no resources yet. They either refuse it or settle it exactly once.
+            _walks[e] = walk;
             if (changedWorld) End(old, VillagerWalkState.Interrupted, "the server world changed", stop: false);
             else if (replaced) End(old, VillagerWalkState.Gone, "he left the world", stop: false);
             else if (Retired(old.Mod)) End(old, VillagerWalkState.Canceled, "the mod unloaded");
             else End(old, VillagerWalkState.Superseded, "a newer WalkTo");
-            if (!_replacing.Remove(e, out var pending) || !ReferenceEquals(pending, walk))
-                return Done(walk, VillagerWalkState.Superseded, null, "a command during the previous walk's completion");
+            if (walk.Settled) return walk;
         }
         if (walk.Session != Session() || walk.Session == _stoppingSession || !ServerLive())
             return Done(walk, VillagerWalkState.Interrupted, null, "the server world changed");
@@ -433,7 +434,6 @@ internal sealed class VillagerWalks
     internal IDisposable? ChangeOrder(EntityId e, string reason, bool interrupted = false, bool stop = true)
     {
         if (!OnTickThread() || !ServerThread()) return null;
-        _replacing.Remove(e);
         return _walks.TryGetValue(e, out var w)
             ? End(w, interrupted ? VillagerWalkState.Interrupted : VillagerWalkState.Superseded, reason, stop, defer: true)
             : null;
@@ -719,7 +719,7 @@ internal sealed class VillagerWalks
     private IDisposable? End(VillagerWalk w, VillagerWalkState state, string? why, bool stop = true, bool defer = false)
     {
         if (w.Settled) return null;
-        w.Settled = true;
+        w.State = state;
         var e = w.Villager.Entity;
         if (_walks.TryGetValue(e, out var cur) && ReferenceEquals(cur, w)) _walks.Remove(e);
         // A refused read or reset must not prevent any independent release or strand Completion.
@@ -737,7 +737,7 @@ internal sealed class VillagerWalks
         var sameOrder = false;
         Attempt(() =>
         {
-            if (w.Session != Session() || !ServerThread() || !ServerLive() || state == VillagerWalkState.Gone ||
+            if (w.Incarnation == 0 || w.Session != Session() || !ServerThread() || !ServerLive() || state == VillagerWalkState.Gone ||
                 IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId) return;
             at = PositionOf(e);
             sameOrder = w.Fighter && at != null &&
@@ -773,7 +773,8 @@ internal sealed class VillagerWalks
 
     private VillagerWalk Done(VillagerWalk w, VillagerWalkState state, WorldPosition? at, string? why)
     {
-        w.Settled = true;
+        var e = w.Villager.Entity;
+        if (_walks.TryGetValue(e, out var current) && ReferenceEquals(w, current)) _walks.Remove(e);
         w.Settle(state, at, why);
         return w;
     }
@@ -849,7 +850,6 @@ internal sealed class VillagerWalks
     internal void Clear()
     {
         _stoppingSession = Session();
-        _replacing.Clear();
         foreach (var w in _walks.Values.ToList()) End(w, VillagerWalkState.Interrupted, "the server world stopped", stop: false);
     }
 

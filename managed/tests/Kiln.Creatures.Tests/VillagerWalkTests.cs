@@ -1304,4 +1304,22 @@ public sealed class VillagerWalkTests
         Assert.Equal(0, follows.Count);
         Assert.Equal(0, h.Count);
     }
+
+    [Fact]
+    public void A_foreign_walk_cannot_steal_the_reservation_during_replacement()
+    {
+        var s = new Script { Mod = TestMod("issuer") };
+        var old = s.W.Start(Ann, Far, 1);
+        VillagerWalk? foreign = null;
+        old.Completion.ContinueWith(_ =>
+        {
+            s.Mod = TestMod("other");
+            foreign = s.W.Start(Ann, Far, 1);
+        }, TaskContinuationOptions.ExecuteSynchronously);
+        var next = s.W.Start(Ann, Post, 1);
+        Assert.NotNull(foreign);
+        Assert.Equal(VillagerWalkState.Busy, Result(foreign).State);
+        Assert.Equal(VillagerWalkState.PathPending, next.State);
+        next.Dispose();
+    }
 }
