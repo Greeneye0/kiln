@@ -4,6 +4,21 @@ using Xunit;
 
 namespace Kiln.Contract.Tests;
 
+public sealed class OfferThreadTests : ContractTest
+{
+    [Fact]
+    public void Offer_queries_require_the_tick_before_synchronizing_the_world()
+    {
+        Backend.TickThread = false;
+        Assert.Throws<InvalidOperationException>(() => Offers.Status(new EntityId(2048)));
+        Assert.Throws<InvalidOperationException>(() => Offers.IsActive(new EntityId(2048)));
+        Assert.Throws<InvalidOperationException>(() => Offers.List());
+        Backend.TickThread = true;
+        Assert.Equal(OfferStatus.None, Offers.Status(new EntityId(2048)));
+        Assert.Empty(Offers.List());
+    }
+}
+
 public sealed class OfferTextSyncTests
 {
     [Fact]

@@ -16,6 +16,7 @@ public sealed class AnimationLease
     internal AnimationLease() { }
 
     /// <summary>The status of this request. Read on the server tick.</summary>
+    [ServerOnly, TickThreadOnly]
     public AnimationPlaybackStatus Status { get; internal set; }
 }
 
@@ -172,6 +173,7 @@ public static unsafe partial class ActorAnimations
 
     private static void Step(in TickInfo tick)
     {
+        if (Layers.Count == 0) return;
         var table = PlayerAnimNative.Get();
         foreach (var (target, layers) in Layers)
         {
@@ -212,13 +214,20 @@ public static unsafe partial class ActorAnimations
             var newIdle = desired.Idle ?? idle;
             var newMoving = desired.Moving ?? moving;
             if (newIdle != idle || newMoving != moving)
+            {
                 rc = table->Locomotion(&target, &idle, &moving, &newIdle, &newMoving);
+                // The layout moved after the read. Keep the original pair until the next read
+                // checks the spawn again and recomputes the write against the live values.
+                if (rc == StaleTarget) return;
+            }
             if (rc == 0) layers.Locomotion = layer;
         }
         if (Retry(rc)) return;
         layers.HasLocomotion = rc == 0 && winner is not null;
-        foreach (var request in layers.Requests.Where(r => r.Sequence == 0).ToArray())
+        for (var i = layers.Requests.Count - 1; i >= 0; i--)
         {
+            var request = layers.Requests[i];
+            if (request.Sequence != 0) continue;
             if (rc != 0) End(request, AnimationPlaybackStatus.Unavailable);
             else request.Lease.Status = request == winner ? AnimationPlaybackStatus.Playing : AnimationPlaybackStatus.Waiting;
         }
@@ -235,7 +244,7 @@ public static unsafe partial class ActorAnimations
         return best;
     }
 
-    private static bool Retry(int rc) => rc is 102 or 103; // world.ecs_read Busy or Unreadable
+    private static bool Retry(int rc) => rc is 102 or 103; // world.ecs_read Unreadable or Busy
 
     private static string CaptureReason(EntityId actor, int rc)
     {

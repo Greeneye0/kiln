@@ -189,6 +189,7 @@ public static class Offers
     /// <summary>Where the calling mod's offer on <paramref name="entity"/> stands.</summary>
     public static OfferStatus Status(EntityId entity)
     {
+        Services.RequireTickThread("Offers.Status");
         Gameplay.Used();
         SyncWorld();
         var owner = ModContext.CurrentMod;
@@ -201,6 +202,7 @@ public static class Offers
     /// <summary>The offers of every mod: entity, owner mod id ("kiln" for none), verb id, accepts (for admin tools).</summary>
     public static IReadOnlyList<(EntityId Entity, string Owner, uint Verb, long Accepts)> List()
     {
+        Services.RequireTickThread("Offers.List");
         Gameplay.Used();
         SyncWorld();
         return Entries.Values.Where(e => !e.Removing && !e.Lost && SameEntity(e))

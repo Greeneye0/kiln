@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // A pet's name for players (owner 11-29: every type that names a game thing has DisplayName, never null or empty, with its
 // DisplayNameSource; docs/kiln/modding/display-names.md): its definition's Name (Mod), else its body's name (the
-// creature's: Kiln's creature catalog, else made from its template name; a creature block's Name, else made from its
-// block name), else one made from the definition id; never the definition id as it stands. PetSnapshot.Label and
+// creature's: Kiln's creature catalog, else made from its template name. A block uses its Name, then its game body's
+// catalog name, then its key in words), else one made from the definition id. PetSnapshot.Label and
 // PetViewEntry.Label carry the same name; the view's wire carries the source (flags bits 5-6) and a client of a view from an
 // older server still never shows the id.
 using Kiln;
@@ -177,7 +177,7 @@ public sealed class PetDisplayNameTests : IDisposable
     }
 
     [Fact]
-    public void A_creature_block_names_a_pet_by_its_Name_else_by_one_made_from_its_block_name()
+    public void Pets_use_the_registered_creature_label_and_source()
     {
         PetCreatures.RegisterBlock("mod-a:shadow-wolf", "mod-a:shadow-wolf", Guid.NewGuid(), "mod-a:shadow-wolf", 20, "Shadow Wolf", DisplayNameSource.Derived);
         Assert.True(Pets.DefineAs(new PetDefinition { Id = "mod-a:shade", Creature = "mod-a:shadow-wolf" }, "mod-a").Ok);

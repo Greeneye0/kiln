@@ -74,8 +74,10 @@ public sealed unsafe class SequenceArchetypeTests
         }
     }
 
-    [Fact]
-    public void Sequence_retries_next_tick_when_capture_is_transiently_unreadable_during_layout_move()
+    [Theory]
+    [InlineData(102)] // Unreadable
+    [InlineData(103)] // Busy
+    public void Sequence_retries_next_tick_when_capture_is_transiently_unavailable_during_layout_move(int failure)
     {
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("seq-retry"));
@@ -96,9 +98,9 @@ public sealed unsafe class SequenceArchetypeTests
             kiln.Step();
             Assert.Equal(AnimationPlaybackStatus.Playing, req.Lease!.Status);
 
-            // Archetype moves while Capture transiently returns Unreadable (103): layer must survive and stay Playing.
+            // The layer must stay Playing through a transient capture failure.
             _layout++;
-            _captureFailOnce = 103;
+            _captureFailOnce = failure;
             kiln.Step();
             Assert.Equal(0, _captureFailOnce);
             Assert.Equal(AnimationPlaybackStatus.Playing, req.Lease!.Status);
@@ -107,10 +109,10 @@ public sealed unsafe class SequenceArchetypeTests
             kiln.Step();
             Assert.Equal(AnimationPlaybackStatus.Playing, req.Lease!.Status);
 
-            // Release while another layout move hits transient Unreadable (103): must retry next tick and stop cleanly.
+            // A release during another layout move must retry and stop cleanly.
             kiln.As(mod, () => Assert.True(ActorAnimations.Release(req.Lease!)));
             _layout++;
-            _captureFailOnce = 103;
+            _captureFailOnce = failure;
             kiln.Step();
             Assert.Equal(0, _captureFailOnce);
             Assert.Equal(0u, _stopCalls);
@@ -127,8 +129,10 @@ public sealed unsafe class SequenceArchetypeTests
         }
     }
 
-    [Fact]
-    public void Locomotion_retries_next_tick_when_capture_is_transiently_unreadable_during_layout_move()
+    [Theory]
+    [InlineData(102)] // Unreadable
+    [InlineData(103)] // Busy
+    public void Locomotion_retries_next_tick_when_capture_is_transiently_unavailable_during_layout_move(int failure)
     {
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("loco-retry"));
@@ -152,9 +156,9 @@ public sealed unsafe class SequenceArchetypeTests
             Assert.Equal(0x28689701u, _locoIdle);
             Assert.Equal(0x25369c6du, _locoMoving);
 
-            // Archetype moves while Capture transiently returns Unreadable (103): locomotion layer must survive.
+            // The locomotion layer must survive a transient capture failure.
             _layout++;
-            _captureFailOnce = 103;
+            _captureFailOnce = failure;
             kiln.Step();
             Assert.Equal(0, _captureFailOnce);
             Assert.Equal(AnimationPlaybackStatus.Playing, req.Lease!.Status);
@@ -165,7 +169,7 @@ public sealed unsafe class SequenceArchetypeTests
 
             kiln.As(mod, () => Assert.True(ActorAnimations.Release(req.Lease!)));
             _layout++;
-            _captureFailOnce = 103;
+            _captureFailOnce = failure;
             kiln.Step();
             Assert.Equal(0, _captureFailOnce);
             Assert.Equal(0x28689701u, _locoIdle);

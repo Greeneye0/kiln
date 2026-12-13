@@ -139,6 +139,7 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : "size"), $"a game body has its own; this is for a model of yours");
         foreach (var (c, i) in (b.Colliders ?? []).Select((c, i) => (c, i)))
         {
+            if (c is null) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a capsule or sphere is required");
             if (c.Shape is not ("capsule" or "sphere")) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}].shape"), $"\"{c.Shape}\": capsule or sphere");
             if (!double.IsFinite(c.Radius) || !double.IsFinite(c.Height) || c.Radius <= 0 || c.Height < c.Radius * 2 && c.Shape == "capsule")
                 throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a finite radius above 0, a finite height of 0 or more, and a capsule at least as high as it is wide");
@@ -222,12 +223,22 @@ internal static class NpcCompiler
 
     private static void CheckAi(BlockContext ctx, AIBlock a, string path)
     {
+        if (a.Tune != null)
+        {
+            foreach (var (key, value) in a.Tune)
+            {
+                if (string.IsNullOrWhiteSpace(key)) throw new BlockError(ctx.Block, Join(path, "tune"), "a field path is required");
+                if (value == null || (double.TryParse(value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var d) && !double.IsFinite(d)))
+                    throw new BlockError(ctx.Block, Join(path, $"tune[{key}]"), "a string, boolean or finite number is required");
+            }
+        }
         foreach (var (field, v) in new[] { ("sight", a.Sight), ("aggro", a.Aggro), ("leash", a.Leash) })
-            if (v is < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, field), $"{v} is outside 0..1000 metres");
+            if (v is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, field), $"{v} is outside 0..1000 metres");
         // 0.2.0-dev.30.6 took 0 to 1000 and used it as written (0: a decision at every AI update), and so does this release
-        if (a.PickEvery is < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds");
+        if (a.PickEvery is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds");
         if (a.PickEvery is 0 or > 60) ctx.Tolerate(Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds; it is used as written{(a.PickEvery == 0 ? ": a decision at every AI update" : "")}");
-        if (a.SightAngle is < 0 or > 180) throw new BlockError(ctx.Block, Join(path, "sightAngle"), $"{a.SightAngle} is outside 0..180 degrees");
+        if (a.SightAngle is double.NaN or < 0 or > 180) throw new BlockError(ctx.Block, Join(path, "sightAngle"), $"{a.SightAngle} is outside 0..180 degrees");
         if (a.PickTargetName is { } n && NpcRuntime.Lookup(NpcRuntime.Targets, n) == null)
             throw new BlockError(ctx.Block, Join(path, "pickTarget"), $"no target picker \"{n}\": register it with Blocks.Target(\"{n}\", npc => ...) in OnLoad");
         if (a.Template != null && Creatures.Available && Creatures.Template(a.Template) is null)
@@ -338,18 +349,30 @@ internal static class NpcCompiler
     {
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{graph}.graph.json"))
                 ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it");
+        BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again");
+        static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        if (j is not JsonObject || !Guid.TryParse(Text(j["guid"]), out var guid) ||
+            !Guid.TryParse(Text(j["skeleton"]), out var skeleton)) throw Invalid("graph or skeleton GUID");
+        if (j["states"] is not JsonObject rows) throw Invalid("states");
         var states = new Dictionary<string, (uint, Guid?, string?)>(StringComparer.Ordinal);
-        foreach (var (k, v) in j["states"]?.AsObject() ?? [])
+        foreach (var (k, v) in rows)
         {
-            var id = Convert.ToUInt32(v!["id"]!.GetValue<string>()[2..], 16);
-            states[k] = (id, Guid.TryParse(v["guid"]?.GetValue<string>(), out var g) ? g : null, v["engine"]?.GetValue<string>());
+            if (v is not JsonObject || Text(v["id"]) is not { } hash || !hash.StartsWith("0x", StringComparison.Ordinal) ||
+                !uint.TryParse(hash.AsSpan(2), System.Globalization.NumberStyles.AllowHexSpecifier,
+                    System.Globalization.CultureInfo.InvariantCulture, out var id)) throw Invalid($"state ID for {k}");
+            states[k] = (id, Guid.TryParse(Text(v["guid"]), out var g) ? g : null, Text(v["engine"]));
         }
-        var slots = (j["slots"]?.AsObject() ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<int>());
+        if (j["slots"] is not (null or JsonObject)) throw Invalid("slots");
+        var slots = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (key, value) in (j["slots"] as JsonObject) ?? [])
+        {
+            if (value is not JsonValue index || !index.TryGetValue<int>(out var slot)) throw Invalid($"slot {key}");
+            slots[key] = slot;
+        }
         var slotJoints = (j["slotJoints"] as JsonObject)?.Where(x => x.Value is JsonValue v && v.TryGetValue<string>(out _))
             .ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
         var jointCount = j["jointCount"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
-        return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()),
-            states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
+        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>

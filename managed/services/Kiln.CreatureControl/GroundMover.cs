@@ -24,7 +24,7 @@ public sealed class GroundMover
 
     /// <summary>Revokes the mover's lease immediately and requests retirement at the next safe server step.</summary>
     /// <returns>True when retirement was accepted. If the mover is gone, stale or owned by another mod, returns false.</returns>
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     [RequiresCapability("kiln.creature_control")]
     public bool Retire() => CreatureControl.RetireGroundMover(Body);
 }

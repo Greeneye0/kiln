@@ -130,7 +130,7 @@ public sealed class CreatureVisualAttachment
     public string DisplayName { get; }
 
     /// <summary>Pending until the server sees the child, then Active. Removed and stale handles report Ended.</summary>
-    [TickThreadOnly]
+    [ServerOnly, TickThreadOnly]
     public AttachmentStatus Status => CreatureVisuals.Status(this);
 
     /// <summary>Requests another look on the same creature. A refused request leaves this attachment alone.</summary>

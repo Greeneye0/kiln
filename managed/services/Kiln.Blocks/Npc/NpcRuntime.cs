@@ -271,13 +271,15 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// the game's creature it is (<see cref="CreatureTemplate.DisplayName"/>, when the game or Kiln's catalog names it);
     /// a name made from the block's name (<c>"war-horse"</c> is "War Horse"). Since 0.2.0-dev.33.1.</summary>
     /// <remarks>Any thread. Read again at each call: the game's name is there once the creature catalog is.</remarks>
-    public string DisplayName => NameOf(Block.Name, Name, GameTemplate).Name;
+    public string DisplayName => PlayerName.Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from: <see cref="DisplayNameSource.Mod"/> for
     /// <see cref="CreatureBlock.Name"/>, the game creature's source (<see cref="DisplayNameSource.Game"/> or
     /// <see cref="DisplayNameSource.Catalog"/>), or <see cref="DisplayNameSource.Derived"/> for a name made from the
     /// block's name. Since 0.2.0-dev.33.1.</summary>
-    public DisplayNameSource DisplayNameSource => NameOf(Block.Name, Name, GameTemplate).Source;
+    public DisplayNameSource DisplayNameSource => PlayerName.Source;
+
+    internal (string Name, DisplayNameSource Source) PlayerName => NameOf(Block.Name, Name, GameTemplate);
 
     /// <summary>The game creature this one is, on a game body; null on a body of the mod's own (a new template, which
     /// the game has no name for).</summary>

@@ -196,7 +196,6 @@ internal static class TamingCompiler
         // the creatures: game ids pass as written; a creature block by its <mod>:<name>, registered with Kiln.Pets' resolver
         if (t.Creatures is not { Count: > 0 }) throw new BlockError(ctx.Block, "creatures", "a taming names the creatures it tames (a creatures registry id game:<name>, or a creature block)");
         var creatures = new List<string>();
-        var blocks = new List<PetCreatureInfo>();
         for (var i = 0; i < t.Creatures.Count; i++)
         {
             var at = $"creatures[{i}]";
@@ -209,9 +208,8 @@ internal static class TamingCompiler
                 continue;
             }
             if (c.Name is { } prefix && prefix.EndsWith('*')) throw new BlockError(ctx.Block, at, $"\"{prefix}\": a prefix (*) names game creatures only (game:animal_wildlife_dog_*)");
-            var (cid, info) = PetCompiler.CreatureOf(ctx, c, $"{name}.creature{i}", at);
+            var (cid, _) = PetCompiler.CreatureOf(ctx, low, c, $"{name}.creature{i}", at);
             creatures.Add(cid);
-            if (info is not null) blocks.Add(info);
         }
 
         // the pet: a pet block (compiled now when written inline), or a pet id a mod defined in code
@@ -326,7 +324,6 @@ internal static class TamingCompiler
         var blockName = ctx.Block;
         low.AfterCommit(() =>
         {
-            foreach (var b in blocks) PetCreatures.RegisterBlock(b.Id, b.Variant!, b.Template, b.Id, b.LevelMax, b.DisplayName, b.NameSource);
             if (late.Count == 0) Commit(def, mod, blockName);
             else BlockRuntime.AddReady(owner, problem => Late(def, mod, blockName, late, problem));
         });

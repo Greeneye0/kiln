@@ -149,7 +149,8 @@ public sealed class NpcBodyLoweringTests
     [InlineData("sizeHeight", "body.size")]
     [InlineData("radius", "body.colliders[0]")]
     [InlineData("height", "body.colliders[0]")]
-    public void Authored_creature_refuses_nonfinite_geometry_before_lowering(string input, string field)
+    [InlineData("null", "body.colliders[0]")]
+    public void Authored_creature_refuses_invalid_geometry_before_lowering(string input, string field)
     {
         using var fixture = new CookedBody();
         var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
@@ -160,10 +161,102 @@ public sealed class NpcBodyLoweringTests
             "widthOverflow" => body with { Size = new BodySize(double.MaxValue, 2) },
             "sizeHeight" => body with { Size = new BodySize(0.5, double.PositiveInfinity) },
             "radius" => body with { Colliders = [Sphere.Of(double.PositiveInfinity)] },
+            "null" => body with { Colliders = [null!] },
             _ => body with { Colliders = [Capsule.Of(0.5, double.NaN)] },
         };
         var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, AIs.Vukah with { Moves = false }));
         Assert.Equal(field, error.Field);
+    }
+
+    [Theory]
+    [InlineData("sight")]
+    [InlineData("sightAngle")]
+    [InlineData("pickEvery")]
+    public void Authored_creature_rejects_nonfinite_ai_fields(string field)
+    {
+        using var fixture = new CookedBody();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var ai = AIs.Vukah with { Moves = false };
+        ai = field switch
+        {
+            "sight" => ai with { Sight = double.NaN },
+            "sightAngle" => ai with { SightAngle = double.NaN },
+            _ => ai with { PickEvery = double.NaN },
+        };
+        Assert.Equal($"ai.{field}", Assert.Throws<BlockError>(() => fixture.LowerCreature(body, ai)).Field);
+    }
+
+    [Theory]
+    [InlineData("", "2", "ai.tune")]
+    [InlineData("value", null, "ai.tune[value]")]
+    [InlineData("value", "NaN", "ai.tune[value]")]
+    [InlineData("value", "1e999", "ai.tune[value]")]
+    public void Authored_creature_rejects_invalid_tuning_before_emitting_json(string key, string? value, string field)
+    {
+        using var fixture = new CookedBody();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var ai = AIs.Vukah with { Moves = false, Tune = new Dictionary<string, string> { [key] = value! } };
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, ai));
+        Assert.Equal(field, error.Field);
+    }
+
+    [Theory]
+    [InlineData("slot")]
+    [InlineData("id")]
+    [InlineData("guid")]
+    [InlineData("states")]
+    public void Malformed_cooked_graphs_identify_the_animation_in_the_block_error(string badField)
+    {
+        using var fixture = new CookedBody();
+        var graph = fixture.Vector["graph"]!;
+        if (badField == "slot") graph["slots"]!["HandR"] = null;
+        else if (badField == "id") graph["states"]!["Idle"]!["id"] = "zz1490bed7";
+        else graph[badField] = 42;
+        fixture.Write();
+        var error = Assert.Throws<BlockError>(() => fixture.Define());
+        Assert.Equal("animation", error.Field);
+        Assert.Contains("tobin.animation.tobin.body", error.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Flight_roles_publish_the_cooked_state_ids_and_lower_each_sequence_to_its_own_field()
+    {
+        using var fixture = new CookedBody();
+        var rows = fixture.AddFlightRoles();
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var low = fixture.LowerCreature(body, AIs.Vukah with { Moves = false }, out var handle);
+        Assert.Equal(new CreatureFlightStates(0x1490bed7, 0x9e3b2ab9, 0x0fe4eeae, 0xd4e35897, 0x6e507ec7), handle.FlightStates);
+        var fields = low.Json["templates"]![0]!["fields"]!;
+        Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
+        Assert.Equal((string)rows["takeoff"]!["sequence"]!, (string?)fields["Flying.startFlyingSequence"]);
+        Assert.Equal((string)rows["hover"]!["sequence"]!, (string?)fields["Flying.hoverSequence"]);
+        Assert.Equal((string)rows["forward"]!["sequence"]!, (string?)fields["Flying.flyingSequence"]);
+        Assert.Equal((string)rows["touchdown"]!["sequence"]!, (string?)fields["Flying.stopFlyingSequence"]);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("duplicate")]
+    [InlineData("sequence")]
+    [InlineData("id")]
+    [InlineData("guid")]
+    public void Flight_roles_refuse_missing_repeated_or_stale_cooked_metadata(string change)
+    {
+        using var fixture = new CookedBody();
+        var rows = fixture.AddFlightRoles();
+        if (change == "missing") rows.Remove("forward");
+        else if (change == "duplicate")
+        {
+            fixture.Vector["animation"]!["flightRoles"]!["forward"] = "motion-sit-1";
+            foreach (var field in new[] { "state", "id", "guid" })
+                rows["forward"]![field] = rows["hover"]![field]!.DeepClone();
+        }
+        else rows["forward"]![change] = rows["hover"]![change]!.DeepClone();
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, AIs.Vukah with { Moves = false }));
+        Assert.Equal("animation.flightRoles.forward", error.Field);
     }
 
     [Fact]
@@ -263,16 +356,40 @@ public sealed class NpcBodyLoweringTests
 
         internal JsonNode Lower() => Compile().Low.Json["npc"]!;
 
-        internal Lowered LowerCreature(BodyBlock body, AIBlock ai)
+        internal JsonObject AddFlightRoles()
+        {
+            var graph = Vector["graph"]!;
+            var rows = new JsonObject();
+            var mapping = JsonNode.Parse("""
+                {"grounded":"Idle","takeoff":"motion-jump-0","hover":"motion-sit-1",
+                 "forward":"motion-sleep-1","touchdown":"motion-sit-2"}
+                """)!.AsObject();
+            foreach (var (role, state) in mapping)
+            {
+                var row = graph["states"]![(string)state!]!.DeepClone().AsObject();
+                row.Remove("engine");
+                row["state"] = (string)state!;
+                if (role != "grounded")
+                    row["sequence"] = BlockIds.Derive((string)Vector["mod"]!, "flight-sequence", $"{graph["name"]}.{role}").ToString();
+                rows[role] = row;
+            }
+            graph["flightRoles"] = rows;
+            Vector["animation"]!["flightRoles"] = mapping;
+            return rows;
+        }
+
+        internal Lowered LowerCreature(BodyBlock body, AIBlock ai) => LowerCreature(body, ai, out _);
+        internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature)
         {
             var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
-            var (_, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
+            var (handle, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
             {
                 Name = "Tobin Steed",
                 Body = body,
                 Animation = BlockJson.Parse<AnimationBlock>(Vector["animation"]!.ToJsonString()),
                 AI = ai,
             });
+            creature = Assert.IsType<CreatureHandle>(handle);
             return low;
         }
 

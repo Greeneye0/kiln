@@ -124,7 +124,7 @@ internal static class PetCompiler
         if (p.Creature is null) throw new BlockError(ctx.Block, "creature", "a pet needs a creature");
 
         // the creature: a game creature by its registry id, or a creature block (compiled now when written inline)
-        var (creatureId, block) = CreatureOf(ctx, p.Creature, $"{name}.creature", "creature");
+        var (creatureId, block) = CreatureOf(ctx, low, p.Creature, $"{name}.creature", "creature");
         if ((p.Movement ?? new()).Mode == PetMovementMode.Brain &&
             (block is null || CreatureHandleOf(ctx, p.Creature, $"{name}.creature", "creature").Info.Brain is null))
             throw new BlockError(ctx.Block, "movement.mode", "brain needs a creature block whose behaviour has a brain (BehaviourBlock.Brain); its brain moves the pet");
@@ -161,7 +161,6 @@ internal static class PetCompiler
         low.Json["pet"] = JsonNode.Parse(PetsRuntime.CanonicalJson(def));
         low.AfterCommit(() =>
         {
-            if (block is not null) PetCreatures.RegisterBlock(block.Id, block.Variant!, block.Template, block.Id, block.LevelMax, block.DisplayName, block.NameSource);
             var result = Kiln.Pets.DefineAs(def, mod);
             if (!result.Ok) BlocksBridge.Log(LogLevel.Error, $"blocks: {mod}: {ctx.Block}: Pets.Define refused it: {result.Reason}");
         });
@@ -177,7 +176,7 @@ internal static class PetCompiler
     /// <summary>A creature a pet or a taming names: a game creature by its creatures registry id (no block info), or a
     /// creature block by <c>&lt;mod&gt;:&lt;name&gt;</c> with what Kiln.Pets registers for it (an inline one is compiled now as
     /// <paramref name="inlineName"/>). Errors name <paramref name="path"/>.</summary>
-    internal static (string Id, PetCreatureInfo? Block) CreatureOf(BlockContext ctx, PartRef<CreatureBlock> r, string inlineName, string path)
+    internal static (string Id, PetCreatureInfo? Block) CreatureOf(BlockContext ctx, Lowered low, PartRef<CreatureBlock> r, string inlineName, string path)
     {
         if (r.Name is { } named && named.StartsWith("game:", StringComparison.Ordinal))
         {
@@ -187,11 +186,22 @@ internal static class PetCompiler
         var handle = CreatureHandleOf(ctx, r, inlineName, path);
         var id = $"{handle.Mod.ToLowerInvariant()}:{handle.Name.ToLowerInvariant()}";
         var info = handle.Info;
-        var template = info.TemplateGuid != Guid.Empty ? info.TemplateGuid : Creatures.Available && Creatures.Template(info.Template) is { } t ? t.Id : Guid.Empty;
-        var gameMax = Creatures.Available && Creatures.Template(info.Template) is { } gt ? gt.LevelMax : 0;
-        // its name for players (a pet's name when its definition gives none): the block's Name, else one made from the block's
-        // name ("wolf-pet" is "Wolf Pet"), never the block name as it stands (docs/kiln/modding/display-names.md)
-        var (shown, source) = DisplayNames.Pick(null, null, handle.Block.Name, handle.Name, id);
+        var catalog = Creatures.Available ? Creatures.Template(info.Template) : null;
+        var template = info.TemplateGuid != Guid.Empty ? info.TemplateGuid : catalog?.Id ?? Guid.Empty;
+        var gameMax = catalog?.LevelMax ?? 0;
+        var (shown, source) = handle.PlayerName;
+        low.AfterCommit(() =>
+        {
+            var registered = PetCreatures.RegisterBlock(id, info.Variant, template, id, gameMax, shown, source);
+            // A host can define pets and tamings in the main menu before the creature catalog is ready.
+            // Refresh once with content, keeping catalog reads off the snapshot path.
+            if (source == DisplayNameSource.Derived && info.TemplateGuid == Guid.Empty && catalog is null)
+                BlockRuntime.AddReady(ctx.Mod, _ =>
+                {
+                    var name = handle.PlayerName;
+                    if (name.Source != DisplayNameSource.Derived) PetCreatures.RefreshBlockName(registered, name.Name, name.Source);
+                });
+        });
         return (id, new PetCreatureInfo(id, template, info.Variant, gameMax, shown, NameSource: source));
     }
 

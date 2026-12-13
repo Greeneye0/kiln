@@ -53,7 +53,7 @@ public sealed unsafe class VillagerTableTests
     }
 
     [Fact]
-    public void TheTableEndsWithTheVillagerFunctions()
+    public void TheExtendedTablePreservesTheVillagerStateOffset()
     {
         Assert.Equal(8 + 20 * sizeof(nint), sizeof(PlayerAnimNative.Table));  // kiln_playeranim.h: the header and 20 functions
         PlayerAnimNative.Table x = default;

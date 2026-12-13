@@ -64,9 +64,11 @@ public sealed unsafe class LocomotionAuthorityTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Failed_gait_write_keeps_the_original_restore_values(bool failOnRelease)
+    [InlineData(false, 103)]
+    [InlineData(true, 103)]
+    [InlineData(false, 101)]
+    [InlineData(true, 101)]
+    public void Failed_gait_write_keeps_the_original_restore_values(bool failOnRelease, int failure)
     {
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("gait-retry"));
@@ -82,7 +84,7 @@ public sealed unsafe class LocomotionAuthorityTests
             Assert.Equal((10u, 11u), (_idle, _move));
             if (failOnRelease) kiln.As(mod, () => Assert.True(ActorAnimations.Release(gait.Lease!)));
             else kiln.As(mod, () => Assert.True(ActorAnimations.SetLocomotionStates(gait.Lease!, 20, 21)));
-            _writeFailure = 103;
+            _writeFailure = failure;
             kiln.Step();
             Assert.Equal(0, _writeFailure);
             Assert.Equal((10u, 11u), (_idle, _move));
@@ -190,7 +192,11 @@ public sealed unsafe class LocomotionAuthorityTests
     private static int Locomotion(Native.Target* target, uint* idle, uint* move, uint* newIdle, uint* newMove)
     {
         if (target->Layout != _layout || target->Generation != _generation) return 101;
-        if (newIdle != null && _writeFailure != 0) return Interlocked.Exchange(ref _writeFailure, 0);
+        if (newIdle != null && _writeFailure != 0)
+        {
+            if (_writeFailure == 101) _layout++; // Same actor moved between the read and the checked write.
+            return Interlocked.Exchange(ref _writeFailure, 0);
+        }
         *idle = _idle;
         *move = _move;
         if (newIdle != null) _idle = *newIdle;

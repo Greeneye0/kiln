@@ -128,19 +128,65 @@ public sealed class PetBlockTests : IDisposable
         Assert.Equal("pets-e:inline-pet.creature", inline["creature"]!.GetValue<string>());
     }
 
-    // owner 11-29 (display names): a pet whose definition gives no name is named by its creature block: the block's Name,
-    // else one made from its block name, never the block name as it stands
+    // No catalog at compile time. The block key still gives a readable fallback.
     [Fact]
-    public void A_creature_block_names_a_pet_by_its_Name_else_by_one_made_from_its_block_name()
+    public void A_creature_block_without_a_catalog_names_a_pet_by_its_Name_else_by_its_key_in_words()
     {
         var mod = Mod("pets-names");
         Compiler.Define(mod, "shadow-wolf", new CreatureBlock { Body = Bodies.Vukah });
         Compiler.Define(mod, "fang", new CreatureBlock { Body = Bodies.Vukah, Name = "Nightfang" });
         var ctx = new BlockContext(mod, "names");
-        var (_, plain) = PetCompiler.CreatureOf(ctx, "shadow-wolf", "a.creature", "creature");
-        Assert.Equal(("Shadow Wolf", DisplayNameSource.Derived), (plain!.DisplayName, plain.NameSource));   // red: "shadow-wolf"
-        var (_, named) = PetCompiler.CreatureOf(ctx, "fang", "b.creature", "creature");
+        var (_, plain) = PetCompiler.CreatureOf(ctx, new Lowered(mod), "shadow-wolf", "a.creature", "creature");
+        Assert.Equal(("Shadow Wolf", DisplayNameSource.Derived), (plain!.DisplayName, plain.NameSource));
+        var (_, named) = PetCompiler.CreatureOf(ctx, new Lowered(mod), "fang", "b.creature", "creature");
         Assert.Equal(("Nightfang", DisplayNameSource.Mod), (named!.DisplayName, named.NameSource));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Pets_share_the_creature_name_even_when_the_catalog_arrives_after_load(bool late)
+    {
+        var mod = Mod(late ? "pets-late-catalog" : "pets-catalog");
+        var ready = !late;
+        CreatureHandle.GameNameOverride = template => ready && template == Bodies.Vukah.Template
+            ? ("Vukah Warrior", DisplayNameSource.Catalog) : null;
+        try
+        {
+            Compiler.Define(mod, "wolf-pet", new CreatureBlock { Body = Bodies.Vukah });
+            Compiler.Define(mod, "fang", new CreatureBlock { Body = Bodies.Vukah, Name = "  Nightfang  " });
+            Compiler.Lower(mod, "wolf", new PetBlock { Creature = "wolf-pet" }).Low.CommitAfter();
+            Compiler.Lower(mod, "named", new PetBlock { Creature = "fang" }).Low.CommitAfter();
+            var definition = PetsRuntime.Definition($"{mod.Id}:wolf")!;
+            var named = PetsRuntime.Definition($"{mod.Id}:named")!;
+            if (late) Assert.Equal(("Wolf Pet", DisplayNameSource.Derived), PetNames.Of(definition, definition.Id));
+            ready = true;
+            foreach (var check in mod.ReadyChecks.ToList()) check(problem => Assert.Fail(problem));
+            Assert.Equal(("Vukah Warrior", DisplayNameSource.Catalog), PetNames.Of(definition, definition.Id));
+            Assert.Equal(("Nightfang", DisplayNameSource.Mod), PetNames.Of(named, named.Id));
+            Assert.Equal(("Rex", DisplayNameSource.Mod), PetNames.Of(definition with { Name = "Rex" }, definition.Id));
+        }
+        finally { CreatureHandle.GameNameOverride = null; }
+    }
+
+    [Fact]
+    public void A_late_catalog_refresh_does_not_replace_a_newer_creature_registration()
+    {
+        var mod = Mod("pets-refresh");
+        var id = $"{mod.Id}:wolf-pet";
+        Compiler.Define(mod, "wolf-pet", new CreatureBlock { Body = Bodies.Vukah });
+        Compiler.Lower(mod, "wolf", new PetBlock { Creature = "wolf-pet" }).Low.CommitAfter();
+        var replacement = Guid.NewGuid();
+        PetCreatures.RegisterBlock(id, id, replacement, id, 20, "New wolf");
+        CreatureHandle.GameNameOverride = _ => ("Old wolf", DisplayNameSource.Catalog);
+        try
+        {
+            foreach (var check in mod.ReadyChecks.ToList()) check(problem => Assert.Fail(problem));
+            var current = PetCreatures.Resolve(id, out _)!;
+            Assert.Equal((replacement, 20, "New wolf", DisplayNameSource.Mod),
+                (current.Template, current.LevelMax, current.DisplayName, current.NameSource));
+        }
+        finally { CreatureHandle.GameNameOverride = null; }
     }
 
     [Fact]
