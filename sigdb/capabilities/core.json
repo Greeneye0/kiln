@@ -207,7 +207,8 @@
       "inputs": {
         "capabilities": [
           "client.build_cursor_query",
-          "tick"
+          "tick",
+          "build.read"
         ],
         "literals": []
       },
@@ -215,12 +216,12 @@
         {
           "symbol": "client/CursorQueryObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client_build_cursor_service.cpp:77"
+          "at": "native/core/src/services/client_build_cursor_service.cpp:88"
         }
       ],
       "writes": [
         {
-          "what": "while the active session of the live client world has a target: the cursor query's result in client_cursor's frame (the 32.32 position, the surface normal, hovered material from the explicit target or exact current hit, otherwise 0, set 1), which the game's building cursor, ghost and sent cursor input are made of; the server judges the placement as always",
+          "what": "while the active session of the live client world has a target: the cursor query's result in client_cursor's frame (the 32.32 position, the surface normal, hovered material from the explicit target, exact current hit, or live client voxel terrain sample, otherwise 0, set 1), which the game's building cursor, ghost and sent cursor input are made of; the server judges the placement as always",
           "via": [
             "client/CursorQueryObserved",
             "client/CursorQuery"
@@ -232,11 +233,11 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:323",
+          "at": "native/core/src/services/client_build_cursor.cpp:482",
           "literals": [
             "native/core/src/services/client_build_cursor.cpp:14 the result's position: 3 x i64 at +0 (24 bytes)",
             "native/core/src/services/client_build_cursor.cpp:15 kFixedOne=2^32 (the game's WorldPosition is 32.32 fixed point)",
-            "native/core/src/services/client_build_cursor.cpp:321 set 1 and hovered material from the explicit target, the exact current hit, or 0 (no voxel)"
+            "native/core/src/services/client_build_cursor.cpp:460 set 1 and hovered material from the explicit target, the exact current hit, a live client voxel terrain sample, or 0 (no terrain / unavailable)"
           ]
         }
       ],
@@ -249,14 +250,16 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:650-679",
-        "native/core/src/services/client_build_cursor_service.cpp:80",
-        "native/core/src/services/client_build_cursor_service.cpp:69-135",
-        "native/core/src/services/client_build_cursor.cpp:161-179",
-        "native/core/src/services/client_build_cursor.cpp:287-324",
+        "native/core/src/services/client_build_cursor_service.cpp:91",
+        "native/core/src/services/client_build_cursor_service.cpp:80-150",
+        "native/core/src/services/client_build_cursor.cpp:198-216",
+        "native/core/src/services/client_build_cursor.cpp:324-438",
+        "native/core/src/services/client_build_cursor.cpp:440-489",
+        "native/core/src/services/client_build_cursor_voxel.cpp:331-399",
         "sigdb/symbols/client.d/client-build-cursor.json:6-60"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.16. The mid link is installed at the first begin of the process; with no session (or no target) it writes nothing. The result's field offsets are per-build sigdb captures checked against each other (make_layout); the position's size and fixed-point scale are compiled in."
+      "note": "since 0.2.0-dev.32.16. The mid link is installed at the first begin of the process; with no session (or no target) it writes nothing. The result's field offsets are per-build sigdb captures checked against each other (make_layout); the position's size and fixed-point scale are compiled in. Live client terrain sampling uses build.read opportunistically and falls back to 0 when build.read or the target tile is unavailable."
     },
     "client.build_cursor_query": {
       "kind": "sigdb-feature",
@@ -274,7 +277,7 @@
         {
           "symbol": "client/CursorQueryObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client_build_cursor_service.cpp:77"
+          "at": "native/core/src/services/client_build_cursor_service.cpp:88"
         }
       ],
       "writes": [
@@ -291,7 +294,7 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:323"
+          "at": "native/core/src/services/client_build_cursor.cpp:482"
         }
       ],
       "api": [
@@ -300,7 +303,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/client-build-cursor.json:6-96",
-        "native/core/src/services/client_build_cursor_service.cpp:108-139"
+        "native/core/src/services/client_build_cursor_service.cpp:119-150"
       ],
       "confidence": "checked",
       "note": "the query's call site, its store of a hit, the transform builder's read of it and client_cursor's material copy, all on clients 26430625, 27054636, 27063612, 27093864 and 27234833 (tools/sigport/tests/test_client_build_cursor.py)"
@@ -1425,7 +1428,7 @@
         {
           "symbol": "client/CursorQueryObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client_build_cursor_service.cpp:77"
+          "at": "native/core/src/services/client_build_cursor_service.cpp:88"
         }
       ],
       "writes": [
@@ -1440,14 +1443,14 @@
             "client/cursorq.valid",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:323"
+          "at": "native/core/src/services/client_build_cursor.cpp:482"
         }
       ],
       "api": [
         "Kiln.BuildCursor"
       ],
       "evidence": [
-        "native/core/src/services/client_build_cursor_service.cpp:141-176"
+        "native/core/src/services/client_build_cursor_service.cpp:152-195"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; four members (begin, set, end, status); begin and set check client.build_cursor's producer and refuse while it is off; the hook is the lazy producer installed at the first begin"
