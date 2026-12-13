@@ -3,10 +3,9 @@ using System.Text;
 
 namespace Kiln;
 
-/// <summary>One existing rigid visual attachment of a creature (since 0.2.0-dev.33): a child entity the game attached to a
-/// slot of the creature's rig, with a model of its own (a weapon, a lantern). Hit zones, weak spots, VFX links and parts of the
-/// creature's own skinned model are never listed. An attachment names exactly the child incarnation it was listed with: after
-/// that child is despawned or replaced, its live model reference expires. This snapshot is read-only.</summary>
+/// <summary>A read-only snapshot of a rigid child on a creature's rig, such as a lantern. Combat helpers, links
+/// without their own model and skinned meshes are excluded. The live model reference expires when this child is
+/// despawned or replaced. Since 33.x.</summary>
 public sealed class CreatureAttachment
 {
     internal CreatureAttachment(EntityRef parent, in VisualsNative.AttachmentData row, string point, string templateName)
@@ -22,8 +21,8 @@ public sealed class CreatureAttachment
     /// <summary>The creature the attachment hangs on (the reference <see cref="CreatureAttachments.List"/> was given).</summary>
     public EntityRef Parent { get; }
 
-    /// <summary>The slot on the creature's rig, as the game build's own slot catalog names it (keen::AttachmentSlot: "HandR",
-    /// "HandL", "Generic03" ...). For display and grouping; it never selects another child.</summary>
+    /// <summary>The game's slot label on the creature's rig, such as "HandR" or "Generic03".
+    /// Use it for display and grouping only.</summary>
     public string Point { get; }
 
     /// <summary>The attachment's look: a live model reference bound to this child incarnation (not portable, never saved).
@@ -37,7 +36,7 @@ public sealed class CreatureAttachment
     public override string ToString() => DisplayName;
 }
 
-/// <summary>Lists a creature's existing rigid visual attachments (since 0.2.0-dev.33). See
+/// <summary>Lists a creature's existing rigid visual attachments (since 33.x). See
 /// docs/kiln/modding/prop-geometry-and-attachments.md.</summary>
 public static class CreatureAttachments
 {
@@ -55,6 +54,7 @@ public static class CreatureAttachments
     /// <exception cref="KilnUnavailableException">Kiln cannot list attachments here now (the reason says why: no server
     /// world, no entity incarnation ledger on this build, a layout or model resolver that is missing): never an empty
     /// list.</exception>
+    /// <exception cref="InvalidOperationException">Called outside the tick thread.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(ListCapability)]
     public static IReadOnlyList<CreatureAttachment> List(EntityRef creature)
     {
@@ -66,6 +66,7 @@ public static class CreatureAttachments
     /// <summary><see cref="List"/> without exceptions for an unsupported or absent creature: false with the reason instead
     /// (an empty list and true is a valid answer: no attachments).</summary>
     /// <remarks>Has the same whole-world scan cost as <see cref="List"/>.</remarks>
+    /// <exception cref="InvalidOperationException">Called outside the tick thread.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(ListCapability)]
     public static bool TryList(EntityRef creature, out IReadOnlyList<CreatureAttachment> attachments, out string reason)
     {

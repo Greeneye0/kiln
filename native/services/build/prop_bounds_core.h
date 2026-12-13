@@ -98,7 +98,7 @@ inline bool overlaps(const Box& b, const double qmin[3], const double qmax[3]) {
 
 // What the resolver said about one part's model (kiln.internal.model_ref, a TEMPLATE reference).
 enum class PartModel : uint8_t {
-    None,     // known: the part has no model (no template, no ModelResource, or an empty model reference)
+    None,     // known: the part has no model (no ModelResource or an empty model reference)
     Bounds,   // the model's local box is known (lmin/lmax); geometry says whether LOD 0 draws anything
     Unknown,  // not known here (no model data in this process, layout, not ready, missing resource, no resolver)
 };

@@ -406,14 +406,6 @@ typedef struct KilnBuildBlockResult {
     double milliseconds;     /* time inside the engine's writer */
 } KilnBuildBlockResult;
 
-/* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
- * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
- * reflected item/rate, with fractional volume per owner and server session (legacy calls use the service owner).
- * Building cells contribute 1; terrain contributes fill/255. Drops spawn at the protected sphere's centre or box centre
- * only after exact verified success. Any requested unavailable mode refuses ALL before mutation. A pickup failure returns
- * UNAVAILABLE/DROP_FAILED with verified removal and actual delivered item counts; later breaks remain enabled.
- * No compensation: once the writer starts, errors may leave committed blocks. Never retry a DROP_FAILED edit.
- * Normal policy preflight refuses the complete box, not a best-effort subset. */
 /* ---- Prop extents (since 33.x, api-geometry; capabilities build.prop_model_bounds,
  * build.props_overlap). A prop is a top-level entity with all loaded entities whose parent chain reaches it (its parts).
  * Its model extent is the closed world box (metres, +Y up) enclosing every part's model box: the eight corners of
@@ -444,7 +436,7 @@ enum {
     KILN_BUILD_GEO_REASON_UNPLACED = 5,      /* a part with a model has no readable CurrentTransform */
     KILN_BUILD_GEO_REASON_RESOLVER = 6,      /* kiln.internal.model_ref is not loaded (kiln.visuals) */
     KILN_BUILD_GEO_REASON_BAD_POSE = 7,      /* a part's transform or box is not finite */
-    KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part's parent chain could not be followed (a missing parent or cycle) */
+    KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part changed incarnation or its parent chain could not be followed */
     KILN_BUILD_GEO_REASON_UNQUALIFIED = 9,   /* no qualified reading of this extent on this build */
 };
 
@@ -485,6 +477,14 @@ typedef struct KilnBuildOverlapResult {
     uint32_t undecided;  /* candidates whose requested extents could neither match nor be ruled out */
 } KilnBuildOverlapResult;
 
+/* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
+ * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
+ * reflected item/rate, with fractional volume per owner and server session (legacy calls use the service owner).
+ * Building cells contribute 1; terrain contributes fill/255. Drops spawn at the protected sphere's centre or box centre
+ * only after exact verified success. Any requested unavailable mode refuses ALL before mutation. A pickup failure returns
+ * UNAVAILABLE/DROP_FAILED with verified removal and actual delivered item counts; later breaks remain enabled.
+ * No compensation: once the writer starts, errors may leave committed blocks. Never retry a DROP_FAILED edit.
+ * Normal policy preflight refuses the complete box, not a best-effort subset. */
 typedef struct KilnBuildApi {
     KilnServiceHeader header; /* { sizeof(KilnBuildApi), KILN_BUILD_VERSION } */
 
@@ -576,7 +576,7 @@ typedef struct KilnBuildApi {
      * the Gate's records as the *_by members; 0 counts under kiln.build itself. ---- */
     KilnResult(KILN_CALL* write_blocks)(KilnOwner owner, const KilnBuildBlockWrite* write, KilnBuildBlockResult* result);
     /* ---- since 33.x at offset 240 (check header.size; api-geometry): prop extents ("Prop extents" above). Tick
-     * thread (the server world's step, a host's too). Each call walks the loaded entities once.
+     * thread (the server world's step, a host's too). The loaded-entity walk can repeat if the buffer fills.
      * prop_geometry: one entity and its loaded descendants. KILN_ERR_NOT_FOUND: no such entity;
      * KILN_ERR_INVALID_ARGUMENT: a short record, or a creature/NPC (not a prop); KILN_ERR_UNAVAILABLE: props are off
      * on this build or no server world runs. KILN_OK with the extents that are known (flags, reasons).

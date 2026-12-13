@@ -62,7 +62,7 @@ public sealed record WorldAabb(WorldPosition Min, WorldPosition Max)
 /// transform); null when unknown or when the prop has no model.</param>
 /// <param name="HasVisibleModel">True: some part draws known geometry and is not hidden (the game's Hide flag); false:
 /// known to draw nothing (no model, an empty model, or hidden); null: not known. Independent of camera and occlusion.</param>
-/// <param name="Reason">Why an extent is unknown, as players read it; empty when every extent is known.</param>
+/// <param name="Reason">Why the model extent is unknown. A known extent can still have unknown visibility.</param>
 public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVisibleModel, string Reason)
 {
     /// <summary>The model extent is known: <see cref="Model"/> is the box, or null because the prop has no model.</summary>
@@ -280,7 +280,7 @@ internal static unsafe class PropGeometryNative
         5 => "a part has no readable transform",
         6 => "the model resolver (kiln.visuals) is not loaded",
         7 => "a part's transform is not finite",
-        8 => "a part's parent chain could not be followed",
+        8 => "a part changed or its parent chain could not be followed",
         9 => "not qualified on this game build",
         _ => $"unknown ({reason})",
     };

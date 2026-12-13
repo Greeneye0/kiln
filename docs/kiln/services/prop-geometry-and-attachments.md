@@ -27,11 +27,11 @@ Positions are in world metres. Y points up. A `WorldAabb` includes both corners,
 | true | null | No model extent |
 | false | null | Missing evidence. Read `Reason`. |
 
-`HasVisibleModel` describes first-LOD model geometry and the known hide flag, independent of camera position or occlusion. Null means unknown. `Parts` counts the measured entities.
+`HasVisibleModel` describes first-LOD model geometry and the known hide flag, independent of camera position or occlusion. An indexed mesh with missing vertices or an invalid material reference leaves the model unknown. Visibility can also be unknown when the box is known. `Parts` counts the measured entities.
 
 ## Overlaps
 
-Pass finite corners in either order. The default compares model boxes of placed props. The filter follows `Build.Props`. A giant prop can reach into the selection from outside it. Results are sorted by entity id. Use one overlap call for a region because each call examines the loaded entities.
+Pass finite corners in either order. The default compares model boxes of placed props. The filter follows `Build.Props`. A giant prop can reach into the selection from outside it. When the server can track entity lifetimes, replacing a measured root or child during the read leaves that prop undecided. Results are sorted by entity id. Use one overlap call for a region because each call examines the loaded entities.
 
 `Matches` retains known hits even when `Complete` is false. `Scanned` counts candidates and `Undecided` counts unresolved candidates. `Complete` concerns the loaded prop set and requires coverage of the query cells. It cannot rule out an unloaded giant whose origin is elsewhere. Check `Reason` for missing evidence. Neither a model box nor a resident cell establishes collision or clearance.
 
