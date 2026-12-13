@@ -66,7 +66,7 @@ public static class CreatureAttackSpeed
     public static void Set(EntityRef creature, double multiplier) => CreatureAttackSpeedState.Set(creature, multiplier);
 
     /// <summary>Removes this mod's multiplier for the creature (the other mods' stay). Nothing to clear is fine, also on a
-    /// joined client (where a mod never has one). Server or host, tick thread.</summary>
+    /// joined client or after server stop. Server or host, tick thread while the world is running.</summary>
     /// <exception cref="InvalidOperationException">The caller has authority but is outside the server tick thread.</exception>
     [TickThreadOnly]
     [ServerOnly]

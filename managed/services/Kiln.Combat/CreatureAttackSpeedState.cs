@@ -166,7 +166,9 @@ internal static unsafe class CreatureAttackSpeedState
 
     public static void Clear(EntityRef creature)
     {
-        if (IsJoinedClient()) return;  // a joined client never set one: nothing of this mod's to clear (cleanup code may run there)
+        // A host can unload a mod back on the menu thread after the server stopped.
+        // Its owners have already retired, just as on a joined client.
+        if (IsJoinedClient() || Stopping) return;
         if (creature.IsNone || creature.Id.IsPlayer) return;
         Services.RequireTickThread("CreatureAttackSpeed.Clear");
         if (!ServerWorldLinks.Here) throw new InvalidOperationException("CreatureAttackSpeed.Clear requires the server world's thread");

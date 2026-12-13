@@ -230,6 +230,18 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void Cleanup_after_host_stop_is_quiet_on_the_menu_thread()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Events.Post(new ServerStoppingEvent(0, "menu"));
+        Backend.ServerWorldThread = false;
+        var pushes = CreatureSpeedFake.Pushed.Count;
+        CreatureAttackSpeed.Clear(C(Wolf));
+        Assert.Equal(pushes, CreatureSpeedFake.Pushed.Count);
+        Assert.Empty(CreatureSpeedFake.Last);
+    }
+
+    [Fact]
     public void A_deferred_install_refusal_retires_the_product()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2);
