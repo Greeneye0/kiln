@@ -77,27 +77,30 @@ story is [villager-moves.md](villager-moves.md).
 ## Server actor animation
 
 An animation sequence is declared in the mod's `OnBoot` and available once that boot generation has committed and
-the game has loaded its resources. Use the state GUID from the actor's authored animation. Its graph transitions
-determine the blend.
+the game has loaded its resources. Set `"boot": true` and supply the state GUID from the actor's authored
+animation as `rearState`. Its graph transitions determine the blend. Keep the returned lease with the actor.
+Releasing it in the same callback can cancel the request before the next step runs.
 
 ```csharp
 public override void OnBoot(BootContext boot)
 {
-    ActorAnimations.DefineSequence(boot, "rear", rearState, TimeSpan.FromSeconds(1.6));
+    if (!ActorAnimations.DefineSequence(boot, "rear", rearState, TimeSpan.FromSeconds(1.6)))
+        throw new InvalidOperationException("Could not declare the rear sequence");
 }
 
-// Server tick
-AnimationRequest request = ActorAnimations.Play(horse, "rear", priority: 10);
-if (request.Lease is { } animation)
+// Call once on the server tick. The caller keeps the lease to inspect Status on later ticks.
+private AnimationLease? Rear(EntityId horse)
 {
-    // Inspect Status on a following step, or release the animation early.
-    ActorAnimations.Release(animation);
+    var request = ActorAnimations.Play(horse, "rear", priority: 10);
+    if (!request.Ok) Log.Warn($"Rear refused: {request.Reason}");
+    return request.Lease;
 }
 ```
 
 Each actor has one action-sequence winner. Higher priority interrupts a lower request, and equal priority preserves
 the first live request. Native actions have priority over playback requests. A sequence can complete or end when its
-actor is replaced, dies, or takes a different native action. Unloading the requesting mod releases its requests.
+actor is replaced, dies, or takes a different native action. To stop early, call `ActorAnimations.Release(lease)`
+on the server tick. Unloading the requesting mod releases its requests.
 
 The generated sequence contains a single animation event. Its release checks the actor's exact pending or active
 sequence instance before touching the animation. Use gameplay APIs for ability, cost, and damage cancellation.
@@ -125,20 +128,29 @@ skeleton and must be in place. The server and each joining client need the mod a
 ```csharp
 public override void OnBoot(BootContext boot)
 {
-    PlayerAnimStates.DefinePose(boot, "saddle", "mounted-loop", blendIn: 0.2f);
+    var state = PlayerAnimStates.DefinePose(boot, "saddle", "mounted-loop", blendIn: 0.2f);
+    if (state.Status == PlayerAnimStateStatus.Refused)
+        throw new InvalidOperationException(state.Reason);
 }
 
-// On the server tick after the ride starts
-var pose = PlayerAnimStates.RequestPose(rider, "saddle", priority: 10);
+// Call once for each active ride on the server tick. Store the result with that ride.
+private AnimationLease? OnSeated(EntityId rider)
+{
+    var pose = PlayerAnimStates.RequestPose(rider, "saddle", priority: 10);
+    if (!pose.Ok) Log.Warn($"Pose refused: {pose.Reason}");
+    return pose.Lease;
+}
 
-// On dismount
-if (pose.Lease is { } lease) ActorAnimations.Release(lease);
+// Call on the server tick when that ride ends.
+private void OnDismount(AnimationLease? lease)
+{
+    if (lease != null) ActorAnimations.Release(lease);
+}
 ```
 
 Set `"boot": true`, `"side": "both"`, and `"clients": "mod"` in the manifest. A file definition may instead set
-`"kind": "pose"` and name a plain full-body neighbour in `SM_Main`, for example `Parry_FullBody`. The graph forces
-its clip to loop. Inspect the boot
-result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
+`"kind": "pose"` and name a plain full-body neighbour in `SM_Main`, for example `Parry_FullBody`. The graph loops the clip and refuses an explicit
+`"loop": false`. Inspect the boot result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
 The graph signature used at join includes only poses with a served animation sequence.
 
 A native hit or emote can interrupt the pose. It resumes after the native action ends if the request is still live
