@@ -397,6 +397,8 @@ internal sealed unsafe class WorldStore
     // Older manifests can lack metadata. When present it must agree with the file the loader selected.
     internal static JsonObject ReadManifest(byte[] bytes, ManifestName file, string? world)
     {
+        if (file.Displaced && !file.Path.EndsWith(".saved-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".json", StringComparison.Ordinal))
+            throw new InvalidDataException("displaced manifest checksum mismatch");
         var man = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?.AsObject()
                   ?? throw new InvalidDataException("empty manifest");
         if ((man.TryGetPropertyValue("format", out var format) && format?.GetValue<uint>() != 1) ||

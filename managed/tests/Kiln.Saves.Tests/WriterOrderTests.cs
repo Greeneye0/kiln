@@ -768,6 +768,24 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void AnAlteredDisplacedCopyIsNotLoaded()
+    {
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.Save(2);
+        var path = Confirmed(2, 1002);
+        var bytes = File.ReadAllBytes(path);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var displaced = path[..^5] + ".saved-" + hash + ".json";
+        File.Move(path, displaced);
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        File.WriteAllText(displaced, """{"bundles":{}}""");
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
+    [Fact]
     public void AFailedReplayCannotBackUpThePreviousConfirmation()
     {
         using var native = new FakeSavesTable();
