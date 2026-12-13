@@ -178,8 +178,8 @@ void KILN_CALL map_world_event(const KilnWorldEvent* event, void*) {
     }
 }
 
-bool map_world_sample(const KilnSessionInfo& s, uint64_t* session, bool* live) {
-    if (!s.lifecycle) return false;
+bool map_world_sample(bool lifecycle, uint64_t* session, bool* live) {
+    if (!lifecycle) return false;
     const uint64_t epoch = g_map_world.load(std::memory_order_acquire);
     *session = epoch >> 1;
     *live = (epoch & 1) != 0;

@@ -960,7 +960,7 @@ void world_publication() {
     static KilnSessionInfo s{};
     s.lifecycle = 1;
     s.state = KILN_SESSION_HOST;  // the server can be live before or after its client
-    env().map_world = [](uint64_t* session, bool* live) { return map_world_sample(s, session, live); };
+    env().map_world = [](uint64_t* session, bool* live) { return map_world_sample(s.lifecycle, session, live); };
     const auto* t = map_table();
     const KilnMapWorldBounds b{0, 0, 2000, 10240};
     KilnHandle h = 0;

@@ -938,9 +938,9 @@ void wire() {
     KilnHandle world_events = 0;
     if (tick::subscribe_world(0, &map_world_event, nullptr, &world_events) == KILN_OK) {
         e.map_world = [](uint64_t* session, bool* live) {
-            KilnSessionInfo s{};
-            s.size = sizeof s;
-            return tick::session(&s) == KILN_OK && map_world_sample(s, session, live);
+            // Only the lifecycle guard and the client's published epoch are needed here.
+            // Avoid querying all three world pointers and clocks at every HUD scope.
+            return map_world_sample(tick::lifecycle(), session, live);
         };
     }
     e.native_image = &native_image;
