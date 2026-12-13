@@ -561,7 +561,6 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
         ("defaultSequence.value", sizeof(uint)), ("defaultVerbId.value", sizeof(uint)));
     private bool _layoutWarned;
     private WorldTable* _w;
-    private bool _looked;
 
     private static uint Hash(string name)
     {
@@ -570,17 +569,8 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
         return h;
     }
 
-    private WorldTable* W
-    {
-        get
-        {
-            if (_looked) return _w;
-            _looked = true;
-            var w = Services.Get<WorldTable>("kiln.world", 1);
-            if (w != null && w->Header.Size >= (uint)sizeof(WorldTable)) _w = w;
-            return _w;
-        }
-    }
+    // A probe can precede service publication. Cache only a successful lookup.
+    private WorldTable* W => _w != null ? _w : (_w = Services.Get<WorldTable>("kiln.world", 1));
 
     private static delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint, uint, int> ChangeFn =>
         GameplayNative.ComponentChange(GameplayNative.T);

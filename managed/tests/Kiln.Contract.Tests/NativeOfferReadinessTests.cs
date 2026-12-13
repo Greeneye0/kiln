@@ -75,4 +75,13 @@ public sealed unsafe class NativeOfferReadinessTests : FakeTableTest
         Swap(typeof(Gameplay), "_listening", 1);
         Assert.True(Offers.Available);
     }
+
+    [Fact]
+    public void Offers_recover_when_the_world_table_arrives_after_the_first_probe()
+    {
+        Swap(typeof(Gameplay), "_listening", 1);
+        Assert.False(Offers.Available);
+        PublishWorld();
+        Assert.True(Offers.Available);
+    }
 }
