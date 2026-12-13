@@ -2011,6 +2011,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
         note_row(fo);
     }
     if (previous) {
+        out.game_texts = previous->game_texts;  // a later pass is not a new GameStart
         s.fields = previous->fields; // summaries travel with the chains: exclusive/yield stay exact
         for (const auto& [ref, definition] : previous->definitions) {
             if (!s.entry(ref.registry, ref.id) && !prepared) {
@@ -2131,12 +2132,12 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
         }
     }
     c.generation = 0;
+    if (!previous) refuse_unsafe_item_removals(c, s);
+    check_references(c, s, prepared != nullptr);
     // 0.2.0-dev.33 F: the game entries' own texts as every stage left them (a removed entry shows none)
     for (const EntryRef& ref : c.game_text_refs)
         if (const EntryState* x = s.entry(ref.registry, ref.id); x && !x->removed && !x->added && !x->game_texts.texts.empty())
             out.game_texts[ref] = x->game_texts;
-    if (!previous) refuse_unsafe_item_removals(c, s);
-    check_references(c, s, prepared != nullptr);
     if (!previous) {
         for (const EntryRef& ref : out.added) {
             const EntryState* e = s.entry(ref.registry, ref.id);

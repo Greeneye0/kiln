@@ -1163,7 +1163,8 @@ void look_for_other_hooks(bool force) {
 // 0.2.0-dev.33 F: the composed game entries' own texts go to kiln.content (nc_registry_game_texts), which gives each listed item's
 // record a text tag of its own on the client world; what this side cannot do is refused by name (each mod that gave a text) and
 // leaves the plan's texts. An unchanged set does nothing there, so the same start's handoff again (a world load) is free.
-void hand_game_texts(const RegistryLive& in, Result* result) {
+void hand_game_texts(RegistryLive& in) {
+    Result* result = &in.result;
     std::vector<GameTextRow> rows;
     for (const auto& [ref, texts] : result->game_texts) {
         const std::string key = ref.registry + "|" + ref.id;
@@ -1186,6 +1187,8 @@ void hand_game_texts(const RegistryLive& in, Result* result) {
             r.reason = why->second;
             r.registry = it->first.registry;
             r.id = it->first.id;
+            r.field = "game_texts";
+            in.pre_refused.push_back(r);
             result->refused.push_back(std::move(r));
         }
         it = result->game_texts.erase(it);
@@ -1431,8 +1434,8 @@ void bind_service() {
         in.runtime_writes = &runtime_writes_now;
         wire_entries(in);  // the older front-ends' definitions are adopted at each world's begin (registry_live.cpp), a deferred base's when it is installed
         registry_entries_start(&in);  // the added entries, and the links between game skill nodes (review-gate-g6b: with no entry too)
+        hand_game_texts(in);
         Result reconciled = in.result;
-        hand_game_texts(in, &reconciled);  // 0.2.0-dev.33 F: game entries' own texts, presentation on the client world's records
         const auto schema = in.schema;
         registry_live_install(std::move(in));
         // the Gate (DESIGN 1.1): the registries are its definitions kinds; a core without the Gate takes none

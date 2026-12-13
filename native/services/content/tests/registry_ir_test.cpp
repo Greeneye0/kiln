@@ -705,6 +705,7 @@ int main() {
             // compose after (a pack reload): the established game texts stay
             const Result after = compose(t, gb, {}, {mod("a", {own})}, gt);
             CHECK(after.game_texts.count({"items", "game:potion"}), "a composition after the start keeps the game texts");
+            CHECK(compose_after(t, gb, gt, {}).game_texts == gt.game_texts, "a later pass with no text edits preserves the GameStart plan");
             // refusals: a pattern, a where, traits, no text, an add or remove, a value that is no boolean
             for (const auto& [edits, says] : std::vector<std::pair<std::string, std::string>>{
                      {R"([{"registry": "items", "select": "game:pot*", "gameTexts": true, "name": "x"}])", "exact id"},

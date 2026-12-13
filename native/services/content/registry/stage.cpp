@@ -1433,6 +1433,15 @@ struct Runner::Impl {
         return KILN_CAP_REASON_NONE;
     }
 
+    // A live report may contain just the fields that changed, or a fresh composition of the original
+    // batches. Neither can replace the accepted GameStart presentation plan or revive a refused slot.
+    void keep_game_texts(Result& next) const {
+        next.game_texts = result.game_texts;
+        std::erase_if(next.refused, [](const Refusal& r) { return r.field == "game_texts"; });
+        for (const auto& r : result.refused)
+            if (r.field == "game_texts") next.refused.push_back(r);
+    }
+
     void report_caps() {
         if (!env.report_cap) return;
         const bool verified_build = rm.verified();  // a record of another regmap/common enables nothing (review3 S4)
@@ -2968,7 +2977,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     uint32_t edits = 0;
     for (const auto& [ref, fo] : d.result.fields)
         for (const ChainRow& c : fo.chain) edits += c.kind == WriterKind::Registry;
-    d.counts.edits = edits + static_cast<uint32_t>(d.result.added.size() + d.result.removed.size());
+    d.counts.edits = edits + static_cast<uint32_t>(d.result.added.size() + d.result.removed.size() + d.result.game_texts.size());
     return boot;
 }
 
@@ -3063,6 +3072,7 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
                     for (const auto& [ref, fo] : d.boot_fields)
                         if (reward(ref)) data.result.fields[ref] = fo;
                     d.base = std::move(data.base); d.old = std::move(data.old);
+                    d.keep_game_texts(data.result);
                     d.live_result = std::move(data.result); d.result = d.live_result;
                     d.ids = std::move(data.ids); d.nums = std::move(data.nums); d.decoded = std::move(data.decoded);
                     d.meta.base.origin = origin;
@@ -3509,6 +3519,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             std::string index_text;
             {
                 std::lock_guard l2(d_->mu);
+                if (application || !d_->installing_live) d_->keep_game_texts(r);
                 // registry-rollback: a world started on this plan; without a refused edit it is the last good plan, and the good
                 // one before it stays its "previous" (plans/index.json)
                 if (world_event && !d_->meta.plan.hash.empty() && d_->env.write_data) {
@@ -3536,7 +3547,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 d_->result = r;
                 d_->counts.refused = static_cast<uint32_t>(refusal_count(r.refused));
                 d_->counts.conflicts = static_cast<uint32_t>(r.lines.size() + d_->meta.hook_lines.size());
-                d_->counts.edits = static_cast<uint32_t>(r.added.size() + r.removed.size());
+                d_->counts.edits = static_cast<uint32_t>(r.added.size() + r.removed.size() + r.game_texts.size());
                 for (const auto& [ref, field] : r.fields)
                     for (const auto& row : field.chain) d_->counts.edits += row.kind == WriterKind::Registry;
                 if (application) {

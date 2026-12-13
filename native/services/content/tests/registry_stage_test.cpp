@@ -466,6 +466,17 @@ void stock_text_stage(const std::string& dir) {
             check(report.contains("gameTexts") && report["gameTexts"].size() == 1 && report["counts"]["refused"] == 0,
                   "a stock text plan reaches the live handoff: " + report["refused"].dump());
         }
+        if (live.report && live.result) {
+            Result sparse = *live.result;
+            sparse.game_texts.clear();
+            sparse.refused.clear();
+            if (!verified) sparse.game_texts[{"items", "game:plank"}].texts["name"]["de"] = name;
+            live.report(std::move(sparse), true);
+            const auto again = json::parse(files.report);
+            check(verified ? again.contains("gameTexts") && again.at("gameTexts") == report["gameTexts"]
+                           : !again.contains("gameTexts") && again.at("counts").at("refused") == 1,
+                  "world reports retain exactly the GameStart decisions on texts");
+        }
         return report["bootSync"];
     };
     Files unsupported;
