@@ -65,7 +65,7 @@ public sealed class VillagerWalkTests
                 Unhold = _ => Unholds++,
                 HomeOf = _ => Home,
                 LeashOf = _ => Leash,
-                Widen = (_, r) => { Widens.Add(r); return true; },
+                Widen = (_, r) => { Widens.Add(r); Leash = r + 1; return true; },
                 ReleaseLeash = _ => Narrows++,
                 RequestPath = (e, from, to) =>
                 {
@@ -757,6 +757,7 @@ public sealed class VillagerWalkTests
         var ben = new Villager(new EntityId(42), 42);
         s.Npc[ben.Entity] = ben.NpcId;
         s.At[ben.Entity] = Home;
+        s.W.LeashOf = _ => 51;  // two independent original ranges
         var one = s.W.Start(Ann, Far, 1);
         var two = s.W.Start(ben, Far, 1);
         s.Step();
@@ -1110,5 +1111,28 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Unavailable, w.State);
         Assert.Equal([Far, Home], s.GoTos);
         Assert.Equal(1, s.Unholds);
+    }
+
+    [Fact]
+    public void A_later_smaller_layer_or_home_change_cannot_shorten_a_walk_in_progress()
+    {
+        var s = new Script { PathRefused = true };
+        var home = Home;
+        s.W.HomeOf = _ => home;
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        Assert.Single(s.Widens);
+        s.Leash = 10;
+        s.W.RangesChanged(Ann.Entity);
+        Assert.True(s.Leash > 60);
+        home = new WorldPosition(-500, 0, 0);
+        s.Step();
+        Assert.True(s.Leash > 560);
+        s.Leash = 10;
+        s.W.Widen = (_, _) => false;
+        s.Step();
+        Assert.Equal(VillagerWalkState.Unavailable, w.State);
+        Assert.Equal(1, s.Narrows);
+        Assert.Equal([Far, Home], s.GoTos);
     }
 }

@@ -422,6 +422,7 @@ internal sealed class VillagerHolds
     public void RangesChanged(EntityId e)
     {
         if (_held.TryGetValue(e, out var h) && h.Session == Session() && h.Spot is { } s) Reach(s);
+        Villagers.Walks.RangesChanged(e);
     }
 
     /// <summary>Adds a reason to the villager's one hold. <paramref name="keepHome"/> (since 0.2.0-dev.32.3): a Kiln
@@ -568,7 +569,11 @@ internal sealed class VillagerHolds
             if (h.Spot is not { } s) continue;
             if (Walking(e))
             {
-                if (now >= s.UntilMs) Drop(e, ForSpot);  // suspend steering only, never the deadline
+                if (now >= s.UntilMs)
+                {
+                    Drop(e, ForSpot);  // suspend steering only, never the deadline
+                    if (s.Widened) Villagers.Walks.RangesChanged(e);
+                }
                 continue;
             }
             if (now < s.NextMs) continue;

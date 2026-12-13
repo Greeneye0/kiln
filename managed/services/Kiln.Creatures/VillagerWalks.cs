@@ -392,7 +392,7 @@ internal sealed class VillagerWalks
         {
             walk.Held = true;
             Hold(v);
-            if (!HeldForWalk(e))
+            if (!HeldForWalk(e) || !Reach(walk, at))
             {
                 End(walk, VillagerWalkState.Unavailable, "his home and worker could not be held", stop: false);
                 return walk;
@@ -611,9 +611,9 @@ internal sealed class VillagerWalks
             w.NextReturnMs = now + FighterRetryMs;
             return null;
         }
-        if (!w.Widened && !Reach(w))
+        if (!Reach(w, at))
         {
-            End(w, VillagerWalkState.Unavailable, "his home, worker or walking range could not be held", stop: false);
+            End(w, VillagerWalkState.Unavailable, "his walking range could not be held");
             return null;
         }
         var state = StateOf(e);
@@ -636,15 +636,34 @@ internal sealed class VillagerWalks
     }
 
     // The walk's own leash layer when the point lies beyond his leash (as HoldAt's: the game would take him home on the way).
-    private bool Reach(VillagerWalk w)
+    private bool Reach(VillagerWalk w, WorldPosition at)
     {
         // A timed HoldAt may initially cover the walk, then remove its own range while we are moving.
         if (HomeOf(w.Villager) is not { } home) return false;
         var leash = LeashOf(w.Villager);
-        var need = home.DistanceTo(w.Target) + w.ArriveRadius;
+        var need = home.DistanceTo(at);
+        if (w.State == VillagerWalkState.Walking) need = Math.Max(need, home.DistanceTo(w.Target) + w.ArriveRadius);
         if (double.IsFinite(leash) && need <= leash - VillagerFollows.LeashTrigger) return true;
         var radius = Math.Ceiling((need + VillagerFollows.LeashMargin) / VillagerFollows.LeashStep) * VillagerFollows.LeashStep;
-        return w.Widened = Widen(w, radius);
+        if (!Widen(w, radius)) return false;  // an earlier layer still needs releasing
+        w.Widened = true;
+        return true;
+    }
+
+    // SetRanges and a timed HoldAt can change the effective layer after this step's walk pump.
+    internal void RangesChanged(EntityId e)
+    {
+        if (!OnTickThread() || !ServerThread() || !_walks.TryGetValue(e, out var w) || w.Fighter ||
+            w.Session != Session() || !ServerLive()) return;
+        try
+        {
+            if (IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId || PositionOf(e) is not { } at) return;
+            if (!Reach(w, at)) End(w, VillagerWalkState.Unavailable, "his walking range could not be held");
+        }
+        catch (Exception ex) when (VillagerFights.Refusal(ex))
+        {
+            End(w, VillagerWalkState.Unavailable, ex.Message);
+        }
     }
 
     private bool Arrived(VillagerWalk w, WorldPosition at) =>
