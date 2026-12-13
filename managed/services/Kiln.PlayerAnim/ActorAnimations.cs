@@ -95,11 +95,19 @@ public static unsafe partial class ActorAnimations
         return true;
     }
 
-    /// <summary>Releases an owned request. Cleanup runs before the next server simulation step.</summary>
+    /// <summary>Releases an owned request. Cleanup runs before the next server simulation step. Safe to call from the
+    /// mod's <see cref="Mod.OnUnload"/> or after the server world ended: Kiln has already released those requests, so
+    /// this returns false.</summary>
     [TickThreadOnly]
     public static bool Release(AnimationLease lease)
     {
-        if (!TryOwn(lease, out var request)) return false;
+        ArgumentNullException.ThrowIfNull(lease);
+        Game.AssertTickThread();
+        // Release is cleanup, so it does not require a live server world or a mod that is still loading. An unloading
+        // mod's requests ended when its unload began, and Step ended a gone world's requests, so the lookup misses.
+        if (ModContext.CurrentMod is not { } owner)
+            throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
+        if (!Requests.TryGetValue(lease, out var request) || request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
         return true;
     }
