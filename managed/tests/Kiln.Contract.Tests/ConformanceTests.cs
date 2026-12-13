@@ -110,6 +110,7 @@ public sealed class ConformanceTests : ContractTest
         ["kiln.gamedata"] = "Kiln.Content, at its start (VfxCarried's template setters in Kiln.Vfx name it, since 0.2.0-dev.32.37: the templates are kiln.gamedata's)",
         ["world.tracked_writes"] = "Kiln.World, at its start (VfxCarried's entity setters in Kiln.Vfx name it, since 0.2.0-dev.32.37: the write queue is kiln.world's)",
         ["client.skill_input"] = "the core's row (caps.cpp, kiln.client.skill_input's verdict), built with the core's other rows (ClientSkills.Unlock/Unlearn/ResetAll in Kiln.Skills name it, since 0.2.0-dev.32.9)",
+        ["attachments.visuals"] = "kiln.world's attachment service, with attachments.root and attachments.slot at its start (CreatureVisuals and its handles in Kiln.Blocks name it, since 0.2.0-dev.33; the visual commands are kiln.world's)",
     };
 
     internal static readonly Dictionary<string, string> ThreadBySide = new(StringComparer.Ordinal)
