@@ -133,6 +133,8 @@ Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
 - **Steam Input.** With Steam's overlay loaded and an XInput controller connected, Kiln leaves every wired
   DualSense to Steam to avoid driving one pad twice. Its slot is Occupied. This rule also applies if the XInput
   controller is a separate Xbox pad. Kiln cannot tell whether Steam actually mapped the DualSense.
+  A new virtual slot waits until Kiln has attempted to silence USB output. If the device stays connected
+  through a Steam takeover, a click held when USB reading resumes must be released before it counts again.
 - **What `PadRumble.State(c)` says.** `Backend` is `DualSenseUsb`, `XInput` or `None`, and `Reason` says why in a
   sentence.
 

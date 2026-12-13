@@ -353,6 +353,37 @@ int main() {
         CHECK(!m.rumble(1, 1, 0, &result));
         m.shutdown();
     }
+    // A seam between raw reports and acquisition of the next world must not resurrect a held click
+    // when Steam borrows a USB controller and gives it back before physical release.
+    {
+        FakeTransport t;
+        t.devices = {usb("borrowed")};
+        Manager m(&t);
+        m.rescan(0, false, 1);
+        auto held = touch(true, true, 50);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), 2);
+        m.rescan(2, true, 3);
+        m.world(4);
+        m.rescan(0, false, 5);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), 6);
+        Sample out[8];
+        const auto count = m.read(0, out, 8);
+        CHECK(count && std::none_of(out, out + count, [](const Sample& s) { return s.clicked || s.click_down; }));
+        auto up = report();
+        m.on_report(t.tokens["borrowed"], up.data(), up.size(), 7);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), 8);
+        auto n = m.read(0, out, 8);
+        CHECK(n && out[n - 1].click_down);
+        m.rescan(2, true, 9);
+        t.devices.clear();
+        m.rescan(2, true, 10);
+        t.devices = {usb("borrowed")};
+        m.rescan(0, false, 11);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), 12);
+        n = m.read(0, out, 8);
+        CHECK(n && out[n - 1].click_down && out[n - 1].time_ms == 12);
+        m.shutdown();
+    }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
         CHECK(usb_product("usb\\vid_054c&pid_0ce6&mi_03\\id") == kDualSense);
