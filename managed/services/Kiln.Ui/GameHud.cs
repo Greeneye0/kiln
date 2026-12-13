@@ -211,11 +211,11 @@ public static partial class Ui
         public const string ScaleCapability = "ui.game_hud_scale";
 
         /// <summary>The parts can be read, moved and hidden here (capability <c>ui.game_hud_parts</c>): a game client whose HUD
-        /// scopes Kiln found, with a kiln-core that has the parts. Reading this asks Kiln to hook the HUD (see the class
-        /// remarks), which happens at the next UI frame: until then it can be true while <see cref="Parts"/> is empty.
+        /// scopes Kiln found, with a kiln-core that has the parts. A check only: it does not hook the HUD (reading
+        /// <see cref="Parts"/> does), so it can be true while <see cref="Parts"/> is still empty.
         /// <see cref="UnavailableReason"/> says why not. Any thread.</summary>
         [AnyThread, CapabilityGuard(Capability)]
-        public static bool PartsAvailable => GameHudParts.Available(out _, wantRead: true);
+        public static bool PartsAvailable => GameHudParts.Available(out _, wantRead: false);
 
         /// <summary>The parts can be scaled here too (capability <c>ui.game_hud_scale</c>); when false a layout's scale is
         /// kept but the game draws every part at its own size. Any thread.</summary>

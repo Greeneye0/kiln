@@ -286,7 +286,7 @@ namespace DocSnippets.docs_ui_38
 #line 3438 "docs/kiln/ui.md"
 void PlaceBesideHotbar()
 {
-    if (!Ui.GameHud.PartsAvailable) return;  // also asks Kiln to hook the HUD: the list is empty until the next frame
+    if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
     if (!Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var hotbar) || hotbar.ScreenRect is not { } r) return;
     var x = r.X + r.Width + 8;  // eight pixels to its right, where it is now
     var y = r.Y;

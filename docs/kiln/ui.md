@@ -3437,7 +3437,7 @@ it to put your own panel beside the hotbar wherever the player moved it.
 ```csharp
 void PlaceBesideHotbar()
 {
-    if (!Ui.GameHud.PartsAvailable) return;  // also asks Kiln to hook the HUD: the list is empty until the next frame
+    if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
     if (!Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var hotbar) || hotbar.ScreenRect is not { } r) return;
     var x = r.X + r.Width + 8;  // eight pixels to its right, where it is now
     var y = r.Y;
@@ -3473,7 +3473,7 @@ installed when **any** of these holds, and not otherwise:
 1. the active profile has a saved layout of a part (`_hud-layout.json`, mod `@kiln`, id `game-<name>`);
 2. a HUD arrangement is open (`Hud.BeginArrangement`);
 3. a mod holds a `Ui.GameHud.Hide` handle;
-4. a mod read `Ui.GameHud.Parts`, `TryGetPart` or `PartsAvailable` in the last five seconds. Read again to keep it going.
+4. a mod read `Ui.GameHud.Parts` or `TryGetPart` in the last five seconds (`PartsAvailable` is a check only). Read again.
    While it holds, the overlay also draws frames, because the pixel rectangles need the measured display.
 
 With none of them, Kiln.Ui asks for nothing: no hook, no tick work, no frames. Once installed the hooks stay in until the

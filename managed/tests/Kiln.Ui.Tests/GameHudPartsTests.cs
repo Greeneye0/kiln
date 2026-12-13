@@ -703,4 +703,22 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Assert.DoesNotContain(Hud.Panels, p => p.GamePart != null);
         Assert.True(FakeGameHud.PartsCalls > calls);  // still asked each frame (cheap), never more than that
     }
+
+    // ---- review (kiln#279): the capability guards hook nothing ----
+
+    [Fact]
+    public void Checking_availability_alone_hooks_nothing()
+    {
+        FakeGameHud.SeeTheHud();
+        Assert.True(Ui.GameHud.PartsAvailable);
+        Assert.True(Ui.GameHud.ScaleAvailable);
+        Assert.Equal("", Ui.GameHud.UnavailableReason);
+        for (var i = 0; i < 3; i++) Tick();
+        Assert.Empty(FakeGameHud.PrepareKinds);  // a guard is not a read: no hook for the session
+        Assert.Equal(0u, GameHudParts.Demand);
+        Assert.Equal(0, GameHudParts.TickRequests);
+        Assert.Empty(Ui.GameHud.Parts);  // the read is what asks for the hooks
+        Tick();
+        Assert.Single(FakeGameHud.PrepareKinds);
+    }
 }

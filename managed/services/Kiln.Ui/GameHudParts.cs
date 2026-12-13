@@ -15,7 +15,8 @@ internal static unsafe class GameHudParts
     //  1. the active profile has a saved layout of a game part (_hud-layout.json, mod "@kiln", id "game-*");
     //  2. an arrangement is open (Hud.BeginArrangement);
     //  3. a live Ui.GameHud.Hide handle;
-    //  4. a mod read Ui.GameHud.Parts (or an Available property) in the last ReadWindowMs.
+    //  4. a mod read Ui.GameHud.Parts or TryGetPart in the last ReadWindowMs (the Available properties are checks only: a
+    //     capability guard that hooked the HUD would hook it for the session for every mod that merely asks).
     // Once installed the hooks stay (kiln-core has no way back); with nothing wanted the edit set is cleared and the tick does no
     // more than look at the four conditions.
     internal const long ReadWindowMs = 5000;
@@ -58,7 +59,7 @@ internal static unsafe class GameHudParts
     {
         get
         {
-            if (!Available(out _, wantRead: true)) return false;
+            if (!Available(out _, wantRead: false)) return false;
             return Capabilities.Is(Ui.GameHud.ScaleCapability) && (_prepared == 0 || _scaleReady);
         }
     }
