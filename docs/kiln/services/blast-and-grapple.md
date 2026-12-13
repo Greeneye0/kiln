@@ -90,8 +90,7 @@ unchanged client presentation.
 public static class GrappleTargets                      // Kiln.Gameplay, since 33.x
 {
     const string EligibilityCapability   = "gameplay.grapple_eligibility";
-    const string GroundedCapability      = "gameplay.grapple_grounded";
-    const string FactionAndTameCapability = "gameplay.grapple_faction_tame";
+    const string FlyingEnemyCapability      = "gameplay.grapple_flying_enemy";
     static string DisplayName { get; }
     static bool Available { get; }                      // the eligibility row's check, any thread
     static IDisposable Subscribe(string id, string revision, GrappleFacts requires,
@@ -99,9 +98,9 @@ public static class GrappleTargets                      // Kiln.Gameplay, since 
     static GrappleReadiness Readiness(string id);
 }
 enum GrappleDecision { Original, Accept, Reject }
-[Flags] enum GrappleFacts { None = 0, Grounded = 1, FactionAndTame = 2 }
+[Flags] enum GrappleFacts { None = 0, FlyingEnemy = 1 }
 record GrappleCandidate(EntityId Player, EntityId Target, bool Original, bool HasPullAnchor,
-                        bool? Grounded, bool? Hostile, bool? Wild, bool? Tamed, string DisplayName);
+                        bool? FlyingEnemy, string DisplayName);
 record GrappleReadiness(GrappleFacts Local, GrappleFacts Authority, GrappleFacts Matched,
                         string Reason, string DisplayName) { bool Ready { get; init; } }
 ```
@@ -117,10 +116,10 @@ subscriber may answer instead:
 - Only the eligibility check changes. Range, line of sight, how the prompt and the pull work, swing points, pull-self
   anchors, toggles, input and stamina stay on the game's route; other anchor types are never asked about.
 
-**Facts.** `Original` is the game's own answer. `Grounded` is false for a flying enemy (the one fact the game's rule
-reads: an enemy actor that is also flying) and true otherwise; `HasPullAnchor` is always true. `Hostile`, `Wild` and
-`Tamed` are null: the game's check reads no faction, wildlife or tame data on the supported builds, so
-`gameplay.grapple_faction_tame` is unavailable and a subscription that requires `FactionAndTame` is never asked.
+**Candidate facts**
+
+`Original` is the game’s own answer. `FlyingEnemy` means the selector found both enemy and flying behavior.
+A false value says nothing about ground contact, faction, wildlife or tame status. `HasPullAnchor` is always true.
 `Target` is the anchor's root actor (the anchor itself when it has none); a server-sent actor has the same id in a
 client's world.
 
@@ -160,8 +159,7 @@ inside the callback is allowed. The last subscription's end removes the native l
 | row | available when | otherwise |
 |---|---|---|
 | `gameplay.grapple_eligibility` | kiln.gameplay.grapple resolved the check on this build (ready, or linked) | `symbol-missing` (sigdb `gameplay.grapple_pull_check`), `faulted` (the link could not go in), `service-older` (no kiln.gameplay.grapple) |
-| `gameplay.grapple_grounded` | as eligibility | as eligibility |
-| `gameplay.grapple_faction_tame` | never on the supported builds | `symbol-missing` |
+| `gameplay.grapple_flying_enemy` | as eligibility | as eligibility |
 
 ### Readiness handshake
 

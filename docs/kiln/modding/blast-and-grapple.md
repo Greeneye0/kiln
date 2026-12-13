@@ -67,8 +67,8 @@ public sealed class HookRules : Mod
     {
         if (!GrappleTargets.Available) return;  // this game build's check is not linked: the game decides alone
         // "1": bump it whenever the answer for the same candidate could change (a new rule, a changed config)
-        _rule = GrappleTargets.Subscribe("ground-only", "1", GrappleFacts.Grounded, c =>
-            c.Grounded == true ? GrappleDecision.Accept   // anything that is not a flying enemy, skill or not
+        _rule = GrappleTargets.Subscribe("flight-rule", "1", GrappleFacts.FlyingEnemy, c =>
+            c.FlyingEnemy == false ? GrappleDecision.Accept   // anything that is not a flying enemy, skill or not
             : GrappleDecision.Reject);                    // never a flying enemy
     }
 
@@ -83,19 +83,19 @@ GrappleTargets.Subscribe("count", "1", GrappleFacts.None, c => GrappleDecision.O
 ```
 
 - **Both sides need your mod.** The server asks your rule for a player only when that player's client runs the same mod
-  with the same `id`, `revision` and facts; a joined client predicts with it only when the server does. Anywhere else the
-  game's answer stays, so a player without your mod is never out of step with the server. A host's own player is always
+  with the same `id`, `revision` and facts; a joined client predicts with it after the server acknowledges a match.
+  A player without your mod keeps the game’s answer for this rule. A host's own player is always
   asked.
 - **Keep the callback tiny.** It runs on the game's worker threads, maybe several at once: read only the candidate (no
   world reads, no waiting). An exception keeps the game's answer and is logged once.
-- **Several mods:** each is asked in load order; the last `Accept` or `Reject` wins.
-- **Facts:** `Grounded` (false for a flying enemy) is supplied; `Hostile`, `Wild` and `Tamed` are not on any supported
-  build (`gameplay.grapple_faction_tame` is unavailable), so a rule that requires `FactionAndTame` is never asked.
+- **Several mods** run in the server’s order on both sides. The last explicit `Accept` or `Reject` wins.
+- **FlyingEnemy** tells you whether the selector found both enemy and flying behavior. It cannot tell you
+  whether the actor touches the ground or is tame, wild or hostile to this player.
 
 Check where it stands, for a status line or a log:
 
 ```csharp
-var r = GrappleTargets.Readiness("ground-only");
+var r = GrappleTargets.Readiness("flight-rule");
 Log.Info(r.Ready ? "hook rule active" : $"hook rule waiting: {r.Reason}");
 ```
 
@@ -103,8 +103,8 @@ Log.Info(r.Ready ? "hook rule active" : $"hook rule waiting: {r.Reason}");
 
 ```csharp
 using var kiln = new KilnHarness();                    // a host with its own player 1
-using var rule = kiln.Run(() => GrappleTargets.Subscribe("ground-only", "1", GrappleFacts.Grounded,
-    c => c.Grounded == true ? GrappleDecision.Accept : GrappleDecision.Reject));
+using var rule = kiln.Run(() => GrappleTargets.Subscribe("flight-rule", "1", GrappleFacts.FlyingEnemy,
+    c => c.FlyingEnemy == false ? GrappleDecision.Accept : GrappleDecision.Reject));
 Assert.True(kiln.Grapple.Eligible(new EntityId(1), wolf, original: false));
 kiln.Grapple.ConnectClient(new EntityId(2), sameMods: false);   // a player without the mod
 Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(new EntityId(2), wolf));

@@ -97,7 +97,7 @@ public sealed class HarnessGrapple
     /// <param name="player">The player the game picks a target for.</param>
     /// <param name="target">The candidate actor.</param>
     /// <param name="original">The game's own answer (its skill rule).</param>
-    /// <param name="flyingEnemy">The game sees a flying enemy (<c>GrappleCandidate.Grounded</c> false).</param>
+    /// <param name="flyingEnemy">The game sees a flying enemy (<c>GrappleCandidate.FlyingEnemy</c> true).</param>
     public GrappleDecision Offer(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false)
     {
         lock (State.Lock) State.Offers++;

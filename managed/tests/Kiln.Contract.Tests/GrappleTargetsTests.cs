@@ -112,7 +112,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         GrappleTargets.Decide(player, target, original, flyingEnemy);
 
     private static GrappleReg Reg(string key, string revision = "1", GrappleFacts requires = GrappleFacts.None,
-        GrappleFacts supplied = GrappleFacts.Grounded) => new(key, revision, (int)requires, (int)supplied);
+        GrappleFacts supplied = GrappleFacts.FlyingEnemy) => new(key, revision, (int)requires, (int)supplied);
 
     /// <summary>The authority's snapshot: each player's client declared <paramref name="regs"/>.</summary>
     private static GrapplePeers Clients(params (EntityId Player, GrappleReg[] Regs)[] clients)
@@ -209,16 +209,15 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     [Fact]
     public void TheCandidateCarriesTheGamesFacts()
     {
-        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.Grounded)]));
+        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.FlyingEnemy)]));
         var seen = new List<GrappleCandidate>();
-        using var x = Sub(Mod("a", 24), "x", c => { seen.Add(c); return GrappleDecision.Original; }, GrappleFacts.Grounded);
+        using var x = Sub(Mod("a", 24), "x", c => { seen.Add(c); return GrappleDecision.Original; }, GrappleFacts.FlyingEnemy);
         Ask(P1, Wolf, original: true, flyingEnemy: false);
         Ask(P1, Bat, original: false, flyingEnemy: true);
         Assert.Equal(2, seen.Count);
-        Assert.Equal((P1, Wolf, true, true, (bool?)true), (seen[0].Player, seen[0].Target, seen[0].Original, seen[0].HasPullAnchor, seen[0].Grounded));
-        Assert.Equal((Bat, false, (bool?)false), (seen[1].Target, seen[1].Original, seen[1].Grounded));
-        Assert.All(seen, c => Assert.Equal((null, null, null), (c.Hostile, c.Wild, c.Tamed)));
-        Assert.All(seen, c => Assert.Equal(GrappleFacts.Grounded, c.Facts));
+        Assert.Equal((P1, Wolf, true, true, (bool?)false), (seen[0].Player, seen[0].Target, seen[0].Original, seen[0].HasPullAnchor, seen[0].FlyingEnemy));
+        Assert.Equal((Bat, false, (bool?)true), (seen[1].Target, seen[1].Original, seen[1].FlyingEnemy));
+        Assert.All(seen, c => Assert.Equal(GrappleFacts.FlyingEnemy, c.Facts));
         Assert.All(seen, c => Assert.False(string.IsNullOrWhiteSpace(c.DisplayName)));
     }
 
@@ -246,17 +245,16 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     [Fact]
     public void AMissingRequiredFactSkipsTheSubscriber()
     {
-        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.FactionAndTame), Reg("a/y", requires: GrappleFacts.Grounded)]));
+        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.FlyingEnemy, supplied: GrappleFacts.None), Reg("a/y", requires: GrappleFacts.FlyingEnemy)]));
         var a = Mod("a", 35);
         var asked = 0;
-        using var x = Sub(a, "x", _ => { asked++; return GrappleDecision.Accept; }, GrappleFacts.FactionAndTame);
+        using var x = Sub(a, "x", _ => { asked++; return GrappleDecision.Accept; }, GrappleFacts.FlyingEnemy);
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
         Assert.Equal(0, asked);
-        using var y = Sub(a, "y", _ => GrappleDecision.Reject, GrappleFacts.Grounded);
+        using var y = Sub(a, "y", _ => GrappleDecision.Reject, GrappleFacts.FlyingEnemy);
         Assert.Equal(GrappleDecision.Reject, Ask(P1, Wolf, original: true));
         Assert.Equal(0, asked);
-        Assert.False(Readiness(a, "x").Ready);
-        Assert.Contains("not supplied here", Readiness(a, "x").Reason);
+        Assert.Contains("0 of 1", Readiness(a, "x").Reason);
     }
 
     [Fact]
@@ -279,7 +277,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         _world.Peers = Clients(
             (P1, [Reg("a/x")]),
             (P2, [Reg("a/x", revision: "2")]),                                   // another revision
-            (P3, [Reg("a/x", requires: GrappleFacts.Grounded)]));               // other facts
+            (P3, [Reg("a/x", requires: GrappleFacts.FlyingEnemy)]));               // other facts
         var askedFor = new List<EntityId>();
         using var x = Sub(Mod("a", 41), "x", c => { askedFor.Add(c.Player); return GrappleDecision.Accept; });
         Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
@@ -292,8 +290,8 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     [Fact]
     public void AClientThatDoesNotSupplyARequiredFactIsUnmatched()
     {
-        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.Grounded, supplied: GrappleFacts.None)]));
-        using var x = Sub(Mod("a", 42), "x", _ => GrappleDecision.Accept, GrappleFacts.Grounded);
+        _world.Peers = Clients((P1, [Reg("a/x", requires: GrappleFacts.FlyingEnemy, supplied: GrappleFacts.None)]));
+        using var x = Sub(Mod("a", 42), "x", _ => GrappleDecision.Accept, GrappleFacts.FlyingEnemy);
         Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
     }
 
@@ -327,8 +325,8 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         _world.Peers = Server(Reg("a/x", revision: "0"));
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
         Assert.Contains("revision \"0\"", Readiness(a, "x").Reason);
-        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.Grounded));
-        Assert.Contains("the server requires Grounded", Readiness(a, "x").Reason);
+        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.FlyingEnemy));
+        Assert.Contains("the server requires Flying enemy", Readiness(a, "x").Reason);
         _world.Peers = Server(Reg("a/x"));
         Assert.Equal(GrappleDecision.Accept, Ask(P2, Wolf));
         var r = Readiness(a, "x");
@@ -342,16 +340,16 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         _world.Role = ClientState.Remote;
         _world.LocalPlayer = P1;
         var a = Mod("a", 45);
-        using var x = Sub(a, "x", _ => GrappleDecision.Accept, GrappleFacts.Grounded);
-        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.Grounded, supplied: GrappleFacts.None));
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept, GrappleFacts.FlyingEnemy);
+        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.FlyingEnemy, supplied: GrappleFacts.None));
         var r = Readiness(a, "x");
         Assert.False(r.Ready);
-        Assert.Equal((GrappleFacts.Grounded, GrappleFacts.None, GrappleFacts.None), (r.Local, r.Authority, r.Matched));
-        Assert.Contains("lacks Grounded", r.Reason);
-        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.Grounded));
+        Assert.Equal((GrappleFacts.FlyingEnemy, GrappleFacts.None, GrappleFacts.None), (r.Local, r.Authority, r.Matched));
+        Assert.Contains("lacks Flying enemy", r.Reason);
+        _world.Peers = Server(Reg("a/x", requires: GrappleFacts.FlyingEnemy));
         r = Readiness(a, "x");
         Assert.True(r.Ready);
-        Assert.Equal((GrappleFacts.Grounded, GrappleFacts.Grounded, GrappleFacts.Grounded), (r.Local, r.Authority, r.Matched));
+        Assert.Equal((GrappleFacts.FlyingEnemy, GrappleFacts.FlyingEnemy, GrappleFacts.FlyingEnemy), (r.Local, r.Authority, r.Matched));
     }
 
     [Fact]
@@ -636,11 +634,11 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     public void TheDeclarationListsLiveRegistrationsOnlyWhileTheLinkIsUsable()
     {
         var a = Mod("a", 52);
-        var x = Sub(a, "x", _ => GrappleDecision.Accept, GrappleFacts.Grounded, revision: "r1");
+        var x = Sub(a, "x", _ => GrappleDecision.Accept, GrappleFacts.FlyingEnemy, revision: "r1");
         using var y = Sub(a, "y", _ => GrappleDecision.Accept);
         var hello = GrappleNet.Declaration(77, 3);
         Assert.Equal((1, 77L, 3L), (hello.Format, hello.Session, hello.Seq));
-        Assert.Equal([Reg("a/x", "r1", GrappleFacts.Grounded), Reg("a/y")], hello.Regs);
+        Assert.Equal([Reg("a/x", "r1", GrappleFacts.FlyingEnemy), Reg("a/y")], hello.Regs);
         x.Dispose();
         Assert.Equal([Reg("a/y")], GrappleNet.Declaration(77, 4).Regs);
         _world.State = GrappleNative.StateFailed;
@@ -813,15 +811,12 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     {
         GrappleTargets.ReportRows();
         Assert.Equal(CapabilityState.Available, Capabilities.Get(GrappleTargets.EligibilityCapability).State);
-        Assert.Equal(CapabilityState.Available, Capabilities.Get(GrappleTargets.GroundedCapability).State);
-        var ft = Capabilities.Get(GrappleTargets.FactionAndTameCapability);
-        Assert.Equal(CapabilityState.Unavailable, ft.State);
-        Assert.Contains("faction", ft.ReasonText);
+        Assert.Equal(CapabilityState.Available, Capabilities.Get(GrappleTargets.FlyingEnemyCapability).State);
         _world.State = GrappleNative.StateFailed;
         _world.Reason = "linking the Grounding Hook's pull-target check failed";
         GrappleTargets.ReportRows();
         Assert.Equal(CapabilityState.Unavailable, Capabilities.Get(GrappleTargets.EligibilityCapability).State);
-        Assert.Equal(CapabilityState.Unavailable, Capabilities.Get(GrappleTargets.GroundedCapability).State);
+        Assert.Equal(CapabilityState.Unavailable, Capabilities.Get(GrappleTargets.FlyingEnemyCapability).State);
     }
 
     [Fact]
@@ -829,9 +824,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     {
         Assert.False(string.IsNullOrWhiteSpace(GrappleTargets.DisplayName));
         foreach (var d in Enum.GetValues<GrappleDecision>().Append((GrappleDecision)9)) Assert.False(string.IsNullOrWhiteSpace(d.DisplayName()));
-        foreach (var f in new[] { GrappleFacts.None, GrappleFacts.Grounded, GrappleFacts.FactionAndTame, (GrappleFacts)7 })
+        foreach (var f in new[] { GrappleFacts.None, GrappleFacts.FlyingEnemy, (GrappleFacts)7 })
             Assert.False(string.IsNullOrWhiteSpace(f.DisplayName()));
-        Assert.Equal("Pull target 5 for player 1", new GrappleCandidate(P1, new EntityId(5), false, true, null, null, null, null, "").DisplayName);
+        Assert.Equal("Pull target 5 for player 1", new GrappleCandidate(P1, new EntityId(5), false, true, null, "").DisplayName);
         var r = new GrappleReadiness(GrappleFacts.None, GrappleFacts.None, GrappleFacts.None, " ", null!);
         Assert.False(string.IsNullOrWhiteSpace(r.Reason));
         Assert.False(string.IsNullOrWhiteSpace(r.DisplayName));
@@ -913,7 +908,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
 
         // the decider answers through GrappleTargets (here on the fake world's roles and peers)
         _world.Peers = Clients((P1, [Reg("a/x")]));
-        using var x = Sub(Mod("a", 91), "x", c => c.Grounded == true ? GrappleDecision.Reject : GrappleDecision.Accept);
+        using var x = Sub(Mod("a", 91), "x", c => c.FlyingEnemy == false ? GrappleDecision.Reject : GrappleDecision.Accept);
         var fn = (delegate* unmanaged[Cdecl]<GrappleNative.Candidate*, void*, uint>)Deciders[0].Fn;
         var c = new GrappleNative.Candidate { Size = 20, Player = P1.Value, Target = Wolf.Value, Anchor = 0x9000, Original = 1 };
         Assert.Equal(GrappleNative.Reject, fn(&c, null));

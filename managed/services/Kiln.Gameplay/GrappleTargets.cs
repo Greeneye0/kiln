@@ -28,21 +28,16 @@ namespace Kiln;
 /// <para>Threads: <see cref="Subscribe"/>, <see cref="Readiness"/> and disposing a subscription: any thread. The callback
 /// runs on the game's worker thread inside its targeting, possibly on several at once: it reads only its
 /// <see cref="GrappleCandidate"/> (no world reads, no waiting) and returns fast.</para>
-/// <para>Capability rows: <see cref="EligibilityCapability"/> (the native link resolves on this build),
-/// <see cref="GroundedCapability"/> (<see cref="GrappleCandidate.Grounded"/>) and <see cref="FactionAndTameCapability"/>
-/// (off: the game's check reads no faction, wildlife or tame data on the supported builds).</para>
+/// <para><see cref="EligibilityCapability"/> covers the native link.
+/// <see cref="FlyingEnemyCapability"/> covers <see cref="GrappleCandidate.FlyingEnemy"/>.</para>
 /// </remarks>
 public static unsafe class GrappleTargets
 {
     /// <summary>Capability row: the native link resolves on this build and is not failed (kiln-gameplay).</summary>
     public const string EligibilityCapability = "gameplay.grapple_eligibility";
 
-    /// <summary>Capability row: <see cref="GrappleCandidate.Grounded"/> is supplied (the game's own fact for the check).</summary>
-    public const string GroundedCapability = "gameplay.grapple_grounded";
-
-    /// <summary>Capability row: <see cref="GrappleCandidate.Hostile"/>, <see cref="GrappleCandidate.Wild"/> and
-    /// <see cref="GrappleCandidate.Tamed"/> are supplied. Off on the supported builds.</summary>
-    public const string FactionAndTameCapability = "gameplay.grapple_faction_tame";
+    /// <summary>Capability row: <see cref="GrappleCandidate.FlyingEnemy"/> is supplied (the game's own fact for the check).</summary>
+    public const string FlyingEnemyCapability = "gameplay.grapple_flying_enemy";
 
     /// <summary>A never-empty name of this API.</summary>
     public static string DisplayName => "Grounding Hook pull targets";
@@ -125,10 +120,10 @@ public static unsafe class GrappleTargets
 
     // ---- internals ----
 
-    internal const GrappleFacts AllFacts = GrappleFacts.Grounded | GrappleFacts.FactionAndTame;
+    internal const GrappleFacts AllFacts = GrappleFacts.FlyingEnemy;
 
-    /// <summary>The facts this build supplies: <see cref="GrappleFacts.Grounded"/> with the link; never faction and tame.</summary>
-    internal const GrappleFacts Supplied = GrappleFacts.Grounded;
+    /// <summary>The facts this build supplies: <see cref="GrappleFacts.FlyingEnemy"/> with the link.</summary>
+    internal const GrappleFacts Supplied = GrappleFacts.FlyingEnemy;
 
     internal sealed class ModState
     {
@@ -265,8 +260,7 @@ public static unsafe class GrappleTargets
             var sub = order is null ? subs[i] : FindMatch(subs, order[i]);
             if (sub is null || Volatile.Read(ref sub.Active) == 0 || (sub.Requires & Supplied) != sub.Requires) continue;
             if (order is null && !Allowed(sub, player, role, local, peers)) continue;
-            candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, Grounded: !flyingEnemy,
-                Hostile: null, Wild: null, Tamed: null, DisplayName: "");
+            candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, FlyingEnemy: flyingEnemy, DisplayName: "");
             if (Call(sub, candidate) is not { } answer)
             {
                 fault = true;
@@ -371,8 +365,7 @@ public static unsafe class GrappleTargets
         }
     }
 
-    /// <summary>The rows of <see cref="EligibilityCapability"/>, <see cref="GroundedCapability"/> and
-    /// <see cref="FactionAndTameCapability"/>, reported again under a new registry binding or when a missing service appears.</summary>
+    /// <summary>Report the eligibility and flying enemy rows when the registry or native binding changes.</summary>
     internal static readonly ServiceCapRows Rows = new(GrappleNative.Name, ReportRows);
 
     /// <summary>Kiln.Gameplay's start (GameplayStartup): the rows before a mod asks, and the handshake's channel.</summary>
@@ -391,9 +384,6 @@ public static unsafe class GrappleTargets
         var missing = world.State == GrappleNative.StateNoTable;
         var reason = missing ? CapabilityReason.ServiceOlder : failed ? CapabilityReason.Faulted : CapabilityReason.SymbolMissing;
         ServiceCaps.Static(EligibilityCapability, usable, reason, why, Gameplay.Caps.Service);
-        ServiceCaps.Static(GroundedCapability, usable, reason, why, Gameplay.Caps.Service, EligibilityCapability);
-        // off for its own reason on every build Kiln knows (not for a missing service): no needs
-        ServiceCaps.Static(FactionAndTameCapability, false, CapabilityReason.SymbolMissing,
-            "the game's pull-target check reads no faction, wildlife or tame data on this build; Kiln supplies none");
+        ServiceCaps.Static(FlyingEnemyCapability, usable, reason, why, Gameplay.Caps.Service, EligibilityCapability);
     }
 }

@@ -660,26 +660,7 @@
       "confidence": "checked",
       "note": "since 33.x: reported by Kiln.Gameplay (available: kiln.gameplay.grapple ready or linked; unavailable: symbol-missing, faulted when the link could not go in, service-older without the table). A subscriber is asked only where the peer matches its registration (channel kiln:grapple v1): on the authority for a player whose client declared it (a host's own player always), on a joined client when the server declared it"
     },
-    "gameplay.grapple_faction_tame": {
-      "kind": "managed-row",
-      "sides": [
-        "client",
-        "server"
-      ],
-      "producer": "Kiln.Gameplay",
-      "class": 1,
-      "api": [
-        "Kiln.GrappleCandidate.Hostile",
-        "Kiln.GrappleCandidate.Wild",
-        "Kiln.GrappleCandidate.Tamed"
-      ],
-      "evidence": [
-        "managed/services/Kiln.Gameplay/GrappleTargets.cs:374"
-      ],
-      "confidence": "checked",
-      "note": "unavailable on every supported build: the selector's program lists read no faction, tame or wildlife component (docs/kiln/services/blast-and-grapple.md, 'Grapple selector evidence'); Kiln supplies none"
-    },
-    "gameplay.grapple_grounded": {
+    "gameplay.grapple_flying_enemy": {
       "kind": "managed-row",
       "sides": [
         "client",
@@ -693,14 +674,14 @@
         ]
       },
       "api": [
-        "Kiln.GrappleCandidate.Grounded"
+        "Kiln.GrappleCandidate.FlyingEnemy"
       ],
       "evidence": [
         "managed/services/Kiln.Gameplay/GrappleTargets.cs:258",
         "native/services/gameplay/grapple.cpp:38"
       ],
       "confidence": "checked",
-      "note": "Grounded = not (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
+      "note": "FlyingEnemy = (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
     },
     "gameplay.grapple_pull_check": {
       "kind": "sigdb-feature",

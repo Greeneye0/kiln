@@ -12,13 +12,13 @@ public sealed class GrappleHarnessTests
 
     // "pull wolves, never bats": a decision a mod might make from the game's facts
     private static GrappleDecision WolvesNotBats(GrappleCandidate c) =>
-        c.Grounded == true ? GrappleDecision.Accept : GrappleDecision.Reject;
+        c.FlyingEnemy == false ? GrappleDecision.Accept : GrappleDecision.Reject;
 
     [Fact]
     public void AHostsOwnPlayerIsAskedWithoutAPeer()
     {
         using var kiln = new KilnHarness();
-        using var sub = kiln.Run(() => GrappleTargets.Subscribe("wolves", "1", GrappleFacts.Grounded, WolvesNotBats));
+        using var sub = kiln.Run(() => GrappleTargets.Subscribe("wolves", "1", GrappleFacts.FlyingEnemy, WolvesNotBats));
         Assert.True(kiln.Run(() => GrappleTargets.Available));
         Assert.Equal(GrappleDecision.Accept, kiln.Grapple.Offer(Host, Wolf));
         Assert.True(kiln.Grapple.Eligible(Host, Wolf, original: false));
@@ -26,7 +26,7 @@ public sealed class GrappleHarnessTests
         Assert.Equal(3, kiln.Grapple.Offers);
         var ready = kiln.Run(() => GrappleTargets.Readiness("wolves"));
         Assert.True(ready.Ready);
-        Assert.Equal(GrappleFacts.Grounded, ready.Matched);
+        Assert.Equal(GrappleFacts.FlyingEnemy, ready.Matched);
         Assert.False(string.IsNullOrWhiteSpace(ready.Reason));
         Assert.False(string.IsNullOrWhiteSpace(kiln.Grapple.DisplayName));
     }
@@ -35,7 +35,7 @@ public sealed class GrappleHarnessTests
     public void OtherPlayersAreAskedOnlyWhenTheirClientsMatch()
     {
         using var kiln = new KilnHarness();
-        using var sub = kiln.Run(() => GrappleTargets.Subscribe("wolves", "1", GrappleFacts.Grounded, WolvesNotBats));
+        using var sub = kiln.Run(() => GrappleTargets.Subscribe("wolves", "1", GrappleFacts.FlyingEnemy, WolvesNotBats));
         kiln.Grapple.ConnectClient(Guest);
         kiln.Grapple.ConnectClient(Stranger, sameMods: false);
         Assert.Equal(GrappleDecision.Accept, kiln.Grapple.Offer(Guest, Wolf));
@@ -52,7 +52,7 @@ public sealed class GrappleHarnessTests
         using var kiln = new KilnHarness();
         kiln.Grapple.Role = ClientState.Remote;
         kiln.Grapple.LocalPlayer = Guest;
-        using var sub = kiln.Run(() => GrappleTargets.Subscribe("wolves", "1", GrappleFacts.Grounded, WolvesNotBats));
+        using var sub = kiln.Run(() => GrappleTargets.Subscribe("wolves", "1", GrappleFacts.FlyingEnemy, WolvesNotBats));
         Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(Guest, Bat, original: true, flyingEnemy: true));
         Assert.False(kiln.Run(() => GrappleTargets.Readiness("wolves")).Ready);
         kiln.Grapple.ServerMatches = true;
@@ -61,13 +61,12 @@ public sealed class GrappleHarnessTests
     }
 
     [Fact]
-    public void AThrowingSubscriberAndOneThatNeedsMissingFactsKeepTheGamesAnswer()
+    public void AThrowingSubscriberCancelsAnEarlierOverride()
     {
         using var kiln = new KilnHarness();
+        using var first = kiln.Run(() => GrappleTargets.Subscribe("first", "1", GrappleFacts.None, _ => GrappleDecision.Reject));
         using var faulty = kiln.Run(() => GrappleTargets.Subscribe("faulty", "1", GrappleFacts.None, _ => throw new InvalidOperationException("boom")));
-        using var tame = kiln.Run(() => GrappleTargets.Subscribe("tame", "1", GrappleFacts.FactionAndTame, _ => GrappleDecision.Accept));
         Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(Host, Wolf, original: true));
-        Assert.False(kiln.Run(() => GrappleTargets.Readiness("tame")).Ready);
     }
 
     [Fact]

@@ -26,15 +26,9 @@ public enum GrappleFacts
     /// <summary>No fact beyond the candidate's identity and the game's own answer.</summary>
     None = 0,
 
-    /// <summary><see cref="GrappleCandidate.Grounded"/>: the game's own fact for this check (row
-    /// <see cref="GrappleTargets.GroundedCapability"/>).</summary>
-    Grounded = 1,
-
-    /// <summary><see cref="GrappleCandidate.Hostile"/>, <see cref="GrappleCandidate.Wild"/> and
-    /// <see cref="GrappleCandidate.Tamed"/> (row <see cref="GrappleTargets.FactionAndTameCapability"/>). The game's check
-    /// reads no faction, wildlife or tame data on the supported builds, so Kiln does not supply them yet: a subscriber
-    /// that requires them is never asked.</summary>
-    FactionAndTame = 2,
+    /// <summary><see cref="GrappleCandidate.FlyingEnemy"/>: the game's own fact for this check (row
+    /// <see cref="GrappleTargets.FlyingEnemyCapability"/>).</summary>
+    FlyingEnemy = 1,
 }
 
 /// <summary>Display names of the grapple values.</summary>
@@ -53,10 +47,9 @@ public static class GrappleNames
     public static string DisplayName(this GrappleFacts facts)
     {
         if (facts == GrappleFacts.None) return "No facts";
-        var parts = new List<string>(3);
-        if ((facts & GrappleFacts.Grounded) != 0) parts.Add("Grounded");
-        if ((facts & GrappleFacts.FactionAndTame) != 0) parts.Add("Faction and tame");
-        var unknown = facts & ~(GrappleFacts.Grounded | GrappleFacts.FactionAndTame);
+        var parts = new List<string>(2);
+        if ((facts & GrappleFacts.FlyingEnemy) != 0) parts.Add("Flying enemy");
+        var unknown = facts & ~(GrappleFacts.FlyingEnemy);
         if (unknown != 0) parts.Add($"Facts 0x{(int)unknown:x}");
         return string.Join(", ", parts);
     }
@@ -69,14 +62,11 @@ public static class GrappleNames
 /// server's id in a client's world too, so the same actor has the same id on the authority and in the prediction.</param>
 /// <param name="Original">The game's own answer (its skill rule).</param>
 /// <param name="HasPullAnchor">The actor has a pull anchor (always true here: the game only finds anchors).</param>
-/// <param name="Grounded">The actor is not a flying enemy (the fact the game's rule itself uses: a flying enemy needs a
-/// different skill). Null where the fact is not known.</param>
-/// <param name="Hostile">Not supplied yet (<see cref="GrappleFacts.FactionAndTame"/>): null.</param>
-/// <param name="Wild">Not supplied yet: null.</param>
-/// <param name="Tamed">Not supplied yet: null.</param>
+/// <param name="FlyingEnemy">True when the selector found both enemy and flying behavior on the actor.
+/// False says nothing about contact with the ground. Null if unknown.</param>
 /// <param name="DisplayName">A never-empty label for logs and lists.</param>
 public sealed record GrappleCandidate(EntityId Player, EntityId Target, bool Original, bool HasPullAnchor,
-    bool? Grounded, bool? Hostile, bool? Wild, bool? Tamed, string DisplayName)
+    bool? FlyingEnemy, string DisplayName)
 {
     private readonly string _displayName = Name(DisplayName, Player, Target);
 
@@ -87,11 +77,8 @@ public sealed record GrappleCandidate(EntityId Player, EntityId Target, bool Ori
         init => _displayName = Name(value, Player, Target);
     }
 
-    /// <summary>The facts this candidate carries (<see cref="GrappleFacts.Grounded"/> when <see cref="Grounded"/> is
-    /// known, <see cref="GrappleFacts.FactionAndTame"/> when all three of those are).</summary>
-    public GrappleFacts Facts =>
-        (Grounded is null ? GrappleFacts.None : GrappleFacts.Grounded) |
-        (Hostile is null || Wild is null || Tamed is null ? GrappleFacts.None : GrappleFacts.FactionAndTame);
+    /// <summary>The facts known for this candidate.</summary>
+    public GrappleFacts Facts => FlyingEnemy is null ? GrappleFacts.None : GrappleFacts.FlyingEnemy;
 
     private static string Name(string? given, EntityId player, EntityId target) =>
         string.IsNullOrWhiteSpace(given) ? $"Pull target {target.Value} for player {player.Value}" : given;
