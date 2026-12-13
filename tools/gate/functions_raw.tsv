@@ -23,6 +23,7 @@ native/services/combat/combat.cpp	symbol_lookup 1
 native/services/combat/costregen.cpp	symbol_lookup 3
 native/services/content/content.cpp	symbol_lookup 1
 native/services/content/gamedata_bootview_eml.cpp	fn_cast 3
+native/services/content/gamedata_span_arena.cpp	raw_hook 3, symbol_lookup 1
 native/services/content/newcontent.cpp	symbol_lookup 1
 native/services/content/registry/altar_ui_guard.cpp	symbol_lookup 1
 native/services/creatures/creatures.cpp	symbol_lookup 2

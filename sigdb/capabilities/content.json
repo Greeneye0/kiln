@@ -90,7 +90,7 @@
         {
           "symbol": "content/DefaultInventoryAcquire",
           "mode": "observe",
-          "at": "native/services/content/content.cpp:1504"
+          "at": "native/services/content/content.cpp:1505"
         }
       ],
       "writes": [
@@ -99,16 +99,16 @@
           "via": [
             "content/DefaultInventoryAcquire"
           ],
-          "at": "native/services/content/content.cpp:691-702"
+          "at": "native/services/content/content.cpp:692-703"
         }
       ],
       "api": [
         "Content.Drops"
       ],
       "evidence": [
-        "native/services/content/content.cpp:704-728",
-        "native/services/content/content.cpp:1483",
-        "native/services/content/content.cpp:1502-1508"
+        "native/services/content/content.cpp:705-729",
+        "native/services/content/content.cpp:1484",
+        "native/services/content/content.cpp:1503-1509"
       ],
       "confidence": "checked",
       "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
@@ -219,7 +219,7 @@
         "ContentEntry.Set"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1461-1465",
+        "native/services/content/content.cpp:1462-1466",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",
@@ -261,7 +261,7 @@
         "Content.LevelGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1491-1501",
+        "native/services/content/content.cpp:1492-1502",
         "native/services/content/store.cpp:1433-1448"
       ],
       "confidence": "checked",
@@ -394,7 +394,7 @@
         "Content.Loot"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1474-1482",
+        "native/services/content/content.cpp:1475-1483",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "guess",
@@ -803,7 +803,7 @@
         "Content.Recipes"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1466-1473",
+        "native/services/content/content.cpp:1467-1474",
         "native/services/content/store.cpp:1280-1353"
       ],
       "confidence": "guess",
@@ -854,7 +854,7 @@
         "Content.Reflection"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1453-1460"
+        "native/services/content/content.cpp:1454-1461"
       ],
       "confidence": "checked",
       "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
@@ -1004,7 +1004,7 @@
             "content/clamp.max_stack"
           ],
           "literals": [
-            "native/services/content/content.cpp:1487 clamp.max_stack must be 0x14",
+            "native/services/content/content.cpp:1488 clamp.max_stack must be 0x14",
             "native/services/content/store.cpp:1420 opcode bytes 0x76 / 0xEB"
           ],
           "at": "native/services/content/store.cpp:1420"
@@ -1014,7 +1014,7 @@
         "Content.StackGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1484-1490",
+        "native/services/content/content.cpp:1485-1491",
         "native/services/content/store.cpp:1414-1429"
       ],
       "confidence": "checked"
@@ -1323,6 +1323,82 @@
       ],
       "confidence": "checked"
     },
+    "gamedata.template_span_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/client.d/gamedata.json:50",
+        "sigdb/symbols/server.d/gamedata.json:50"
+      ],
+      "confidence": "checked"
+    },
+    "gamedata.template_span_overflow": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.template_span_layout"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.read_original",
+          "hooks.code_state"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gamedata/RegisterTemplateInfo",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_span_arena.cpp:369"
+        },
+        {
+          "symbol": "gamedata/DestroyTemplateStorage",
+          "mode": "observe",
+          "at": "native/services/content/gamedata_span_arena.cpp:361"
+        }
+      ],
+      "writes": [
+        {
+          "what": "switches the world template span arena header to a Kiln-owned overflow slab (cap <= inline_cap, alloc 0) before RegisterTemplateInfo runs out of inline room, freeing slabs after DestroyTemplateStorage",
+          "via": [
+            "gamedata/RegisterTemplateInfo",
+            "gamedata/DestroyTemplateStorage"
+          ],
+          "constants": [
+            "gamedata/tmpl.array",
+            "gamedata/span.arena",
+            "gamedata/tmplres.comp_count",
+            "gamedata/sarr.count",
+            "gamedata/sarr.cap",
+            "gamedata/sarr.grow",
+            "gamedata/sarr.alloc",
+            "gamedata/sarr.inline_buf",
+            "gamedata/span.entry_shift",
+            "gamedata/span.inline_cap",
+            "gamedata/ts.span_arena",
+            "gamedata/ts.span_grow",
+            "gamedata/ts.span_alloc"
+          ],
+          "at": "native/services/content/gamedata_span_arena.h:324"
+        }
+      ],
+      "evidence": [
+        "native/services/content/gamedata_span_arena.h:179-184",
+        "native/services/content/gamedata_span_arena.cpp:101-186"
+      ],
+      "confidence": "checked",
+      "note": "prevents the 340,000-entry BaseDynamicArray fatal on world load with template-heavy packs without moving earlier TemplateInfo spans (#272)"
+    },
     "kiln.base_rules": {
       "kind": "service",
       "sides": [
@@ -1380,7 +1456,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_content.h:69",
-        "native/services/content/content.cpp:1452-1516",
+        "native/services/content/content.cpp:1453-1517",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",

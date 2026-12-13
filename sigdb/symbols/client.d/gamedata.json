@@ -46,6 +46,110 @@
           "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 57 85 C9 74 ?? 4C 8B 5A {gamedata/buffreg.collection:d8} 4D 85 DB 74 ?? 41 8B 53 04"
         }
       ]
+    },
+    "@gamedata/RegisterTemplateInfo.span1": {
+      "comment": "First SpanArenaAlloc call in RegisterTemplateInfo (template-component span): captures gamedata/span.arena and gamedata/SpanArenaAlloc.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "44 8B 45 08 48 8D 55 E0 48 8D 8F {gamedata/span.arena:d32} E8 {gamedata/SpanArenaAlloc:rel32}"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.span2": {
+      "comment": "Second SpanArenaAlloc call in RegisterTemplateInfo (dynamic-component span): second vote for gamedata/span.arena and gamedata/SpanArenaAlloc.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "44 8B 85 30 04 00 00 48 8D 55 E0 48 8D 8F {gamedata/span.arena:d32} E8 {gamedata/SpanArenaAlloc:rel32}"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.comp_count1": {
+      "comment": "First components-count read of TemplateResource in RegisterTemplateInfo (cmp dword ptr [rbx+comp_count], 0).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 2560
+          },
+          "pattern": "83 7B {gamedata/tmplres.comp_count:d8} 00 4C 8D 35 ?? ?? ?? ?? 48 8D 44 24 31 48 C7 45 08 00 00 00 00"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.comp_count2": {
+      "comment": "Loop-end components-count read of TemplateResource in RegisterTemplateInfo (mov eax, [rbx+comp_count]; cmp rcx, rax; jae).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 2560
+          },
+          "pattern": "8B 43 {gamedata/tmplres.comp_count:d8} 48 3B C8 0F 83 ?? ?? ?? ?? 4C 8B 75 18 4C 8B 7D 10"
+        }
+      ]
+    },
+    "@gamedata/SpanArenaAlloc.fields": {
+      "comment": "SpanArenaAlloc capacity check: reads count, cap and grow callback before the bump fast path.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/SpanArenaAlloc",
+            "size": 200
+          },
+          "pattern": "48 8B 51 {gamedata/sarr.count:d8} 4C 8D 41 {gamedata/sarr.cap:d8} 48 03 D6 48 89 54 24 40 49 3B 10 76 31 48 8B 41 {gamedata/sarr.grow:d8}"
+        }
+      ]
+    },
+    "@gamedata/SpanArenaAlloc.fast": {
+      "comment": "SpanArenaAlloc fast path: advances count by n and returns data + (old_count << entry_shift) without touching grow or allocator.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/SpanArenaAlloc",
+            "size": 200
+          },
+          "pattern": "48 8B 4F {gamedata/sarr.count:d8} 48 89 73 08 48 8D 04 31 48 8B 74 24 38 48 C1 E1 {gamedata/span.entry_shift:d8} 48 03 0F 48 89 47 {gamedata/sarr.count:d8} 48 8B C3 48 89 0B"
+        }
+      ]
+    },
+    "gamedata/DestroyTemplateStorage": {
+      "comment": "TemplateStorage::~TemplateStorage(storage + tmpl.array): destroys templateByGuid, calls SpanArenaSetCapacity(this + ts.span_arena, 0, false), clears arena alloc/grow, then destroys templates.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F9 48 81 C1 ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 33 C0 48 8D 8F {gamedata/ts.span_arena:d32} 33 D2 E8 {gamedata/SpanArenaSetCapacity:rel32} 33 F6 45 33 C0 33 D2 48 89 B7 {gamedata/ts.span_alloc:d32} 48 8B CF 48 89 B7 {gamedata/ts.span_grow:d32} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@gamedata/SpanArenaSetCapacity.entry": {
+      "comment": "SpanArenaSetCapacity entry: loads oldCap = [rcx + sarr.cap], rsi = newCap, rdi = this.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/SpanArenaSetCapacity",
+            "size": 64
+          },
+          "pattern": "4C 8B 71 {gamedata/sarr.cap:d8} 48 8B F2 48 8B F9 49 3B D6 75 0B"
+        }
+      ]
+    },
+    "@gamedata/SpanArenaSetCapacity.inline_reset": {
+      "comment": "SpanArenaSetCapacity inline-reset fast path: when oldCap <= inline_cap, (alloc & 1) == 0 and newCap <= oldCap (including newCap == 0 in DestroyTemplateStorage), zeroes data/count/cap and returns true without calling allocator->free.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/SpanArenaSetCapacity",
+            "size": 200
+          },
+          "pattern": "4D 85 F6 74 09 F6 41 {gamedata/sarr.alloc:d8} 01 49 8B D6 74 05 BA {gamedata/span.inline_cap:d32} 48 39 71 {gamedata/sarr.count:d8} 4C 8B FE 48 8B 29 4C 0F 42 79 {gamedata/sarr.count:d8} 48 89 5C 24 60 49 81 FE {gamedata/span.inline_cap:d32} 77 22 48 3B F2 77 1D 33 DB 4C 89 79 {gamedata/sarr.count:d8} 48 85 F6 48 89 71 {gamedata/sarr.cap:d8} 48 8D 41 {gamedata/sarr.inline_buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ??"
+        }
+      ]
     }
   },
   "constants": {
@@ -62,6 +166,42 @@
       "min_votes": 1
     },
     "gamedata/buffreg.collection": {
+      "min_votes": 1
+    },
+    "gamedata/span.arena": {
+      "min_votes": 2
+    },
+    "gamedata/tmplres.comp_count": {
+      "min_votes": 2
+    },
+    "gamedata/sarr.count": {
+      "min_votes": 6
+    },
+    "gamedata/sarr.cap": {
+      "min_votes": 3
+    },
+    "gamedata/sarr.grow": {
+      "min_votes": 1
+    },
+    "gamedata/sarr.alloc": {
+      "min_votes": 1
+    },
+    "gamedata/sarr.inline_buf": {
+      "min_votes": 1
+    },
+    "gamedata/span.entry_shift": {
+      "min_votes": 1
+    },
+    "gamedata/span.inline_cap": {
+      "min_votes": 2
+    },
+    "gamedata/ts.span_arena": {
+      "min_votes": 1
+    },
+    "gamedata/ts.span_grow": {
+      "min_votes": 1
+    },
+    "gamedata/ts.span_alloc": {
       "min_votes": 1
     }
   },
@@ -83,6 +223,37 @@
         "gamedata/tmpl.array",
         "gamedata/tarr.cap",
         "gamedata/tarr.count"
+      ]
+    },
+    "gamedata.template_span_layout": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.span1",
+        "@gamedata/RegisterTemplateInfo.span2",
+        "@gamedata/RegisterTemplateInfo.comp_count1",
+        "@gamedata/RegisterTemplateInfo.comp_count2",
+        "gamedata/SpanArenaAlloc",
+        "@gamedata/SpanArenaAlloc.fields",
+        "@gamedata/SpanArenaAlloc.fast",
+        "gamedata/DestroyTemplateStorage",
+        "gamedata/SpanArenaSetCapacity",
+        "@gamedata/SpanArenaSetCapacity.entry",
+        "@gamedata/SpanArenaSetCapacity.inline_reset"
+      ],
+      "constants": [
+        "gamedata/tmpl.array",
+        "gamedata/span.arena",
+        "gamedata/tmplres.comp_count",
+        "gamedata/sarr.count",
+        "gamedata/sarr.cap",
+        "gamedata/sarr.grow",
+        "gamedata/sarr.alloc",
+        "gamedata/sarr.inline_buf",
+        "gamedata/span.entry_shift",
+        "gamedata/span.inline_cap",
+        "gamedata/ts.span_arena",
+        "gamedata/ts.span_grow",
+        "gamedata/ts.span_alloc"
       ]
     },
     "gamedata.buff_lookup": {

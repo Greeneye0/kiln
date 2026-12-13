@@ -119,9 +119,29 @@ templates.
   1 && init(R)) *R = 2`), not at app start.
 - RegisterTemplateInfo: map `storage+0x745810` (HashMap GUID → TemplateInfo*, grows by itself), TemplateInfo array
   inline at `storage+0x280` `{data, count +8, cap +0x10 = 13000, grow callback +0x18}` (growing it would move the array:
-  every TemplateInfo* would dangle), span arena `storage+0x2155e8` (cap 340,000 entries). `force` 0 returns an existing
-  GUID's info unchanged. TemplateInfo (0xA8 B): GUID, interned name, family, component bitset, two spans of
+  every TemplateInfo* would dangle), span arena `storage+0x2155e8` (`SmallDynamicArray<ComponentSpanEntry, 340000>`,
+  `0x53020` entries * 16 B inline at `+0x28`, `alloc +0x20 = 0`). `force` 0 returns an existing GUID's info unchanged.
+  TemplateInfo (0xA8 B): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
   `{typeIndex, data pointer into the blob}`, own index `+0x98`.
+- **Template span arena overflow (#272)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
+  four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
+  `storage_ctor` (init inline buffer at `+0x28`, cap `0x53020`, `alloc = 0`) and twice in `RegisterTemplateInfo`
+  (`SpanArenaAlloc` client `0x9e4ed0` / server `0x67de50` on `27234833`/`27235125`), and `TemplateStorage+0x215368`
+  (`span.arena - tmpl.array`) only in `DestroyTemplateStorage` (`TemplateStorage::~dtor`, client `0x964730` / server
+  `0x5fd260`), which calls `SpanArenaSetCapacity(arena, 0, false)` (client `0xa05340` / server `0x69f370`). Each element
+  of `TemplateResource.components` (`+0x14`) produces at most 2 span entries: one in the `+0x78` or the `+0x88` span,
+  plus, for a `+0x88` component whose type has `[desc+0x48] != 0`, a default entry in the `+0x78` span (client
+  `0x9d2220..0x9d257b`); an unknown component type returns 0 before either `SpanArenaAlloc`. In
+  `SpanArenaSetCapacity`, whenever `oldCap <= inline_cap (0x53020)` and `(alloc & 1) == 0`, `newCap == 0` takes an
+  inline-reset fast path (`+0x62..+0x7a`) that zeroes `{data, count, cap}` and jumps directly to `mov al, 1; ... ret`
+  without calling `allocator->free`; the copy path frees the old buffer only when `oldCap > inline_cap` (`+0x150`), and
+  a grow past `oldCap` with `alloc == 0` stops at the same `No allocator set` fatal as vanilla (`+0x18e`) without
+  touching the inline buffer. Kiln (`gamedata_span_arena.{h,cpp}`, sigdb feature
+  `gamedata.template_span_layout`, service capability `gamedata.template_span_overflow`) verifies those bytes and hooks
+  `RegisterTemplateInfo` (before) and `DestroyTemplateStorage` (after): when `cap - count < 2 * components`, it leaves
+  the inline buffer and prior slabs untouched in place and switches `{data, count=0, cap}` to a Kiln-owned slab with
+  `cap <= inline_cap` (`65536` entries = 1 MiB default, `alloc` still `0`), then frees the storage's slabs after
+  `DestroyTemplateStorage` returns. Earlier `TemplateInfo+0x78/+0x88` spans never move or dangle.
 - createEntity (0x623ce0) locks the resource by GUID (0x5f3aa0: ByKey + Data of `{guid, 0x39768775}`) and gets the info
   from the map; template-only components get the blob pointer in the entity's template slot, dynamic ones a copy.
 - Kiln's clone: the base resource's bytes (self-contained: every offset in it is self-relative) with the name appended,
@@ -234,7 +254,10 @@ candidate map's arrays with `rd()` (a guarded copy through a call) before walkin
 3. The client's cost prediction with a changed ManaCost (docs/re/abilities.md §8.1).
 4. The arsenal's GUID → id step for `actionSequence` (not traced): decides whether an attack can point at a cloned
    sequence.
-5. Span arena headroom at run time (`*(storage+0x2155f0)`); Kiln checks only the TemplateInfo count.
+5. ~~Span arena headroom at run time (`*(storage+0x2155f0)`); Kiln checks only the TemplateInfo count.~~ Resolved in
+   `gamedata_span_arena.{h,cpp}` (#272): `gamedata.template_span_overflow` spills the arena into Kiln-owned slabs on
+   world load and runtime clones, and `ensure_info` refuses cleanly when overflow is inactive or OOM. Live-client
+   verification with an 85-template creature pack still pending.
 
 ## 8. Lab results (lab `gamedata`) **[rt]**
 ```

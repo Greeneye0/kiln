@@ -1659,6 +1659,33 @@ void test_blocks_owner_base_resolution_and_remove_components() {
     }
 }
 
+void test_span_arena_runtime_clone_refusal() {
+    std::printf("-- test_span_arena_runtime_clone_refusal (#272)\n");
+    const uint64_t reg_before = fake::tstorage.count;
+    kc::gd::span_arena::runtime_bridge().prepare.store(
+        [](uintptr_t, uintptr_t, std::string* err) -> bool {
+            if (err) *err = "the world's template span arena is full (340000 of 340000, needs up to 240)";
+            return false;
+        },
+        std::memory_order_release);
+
+    KilnResult rc = KILN_OK;
+    const auto refused = define_tmpl({
+        {"guid", "60000000-0000-4000-8000-000000000008"}, {"name", "Clone_SpanArenaFull"}, {"base", "Base_Bare"},
+    }, &rc);
+    check(!refused.value("ok", true) &&
+              refused.value("error", "").find("template span arena is full") != std::string::npos,
+          "runtime clone refuses cleanly when span arena has no headroom: " + refused.dump());
+    check(fake::tstorage.count == reg_before, "RegisterTemplateInfo is not called when span headroom check fails");
+
+    kc::gd::span_arena::runtime_bridge().prepare.store(nullptr, std::memory_order_release);
+    const auto allowed = define_tmpl({
+        {"guid", "60000000-0000-4000-8000-000000000008"}, {"name", "Clone_SpanArenaFull"}, {"base", "Base_Bare"},
+    }, &rc);
+    check(rc == KILN_OK && allowed.value("ok", false), "same runtime clone registers once span headroom is available");
+    check(fake::tstorage.count == reg_before + 1, "RegisterTemplateInfo runs once headroom is restored");
+}
+
 }  // namespace
 
 int main() {
@@ -1668,6 +1695,7 @@ int main() {
     test_empty_grow_arrays();
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
+    test_span_arena_runtime_clone_refusal();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }
