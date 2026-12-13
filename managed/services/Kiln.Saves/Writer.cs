@@ -775,8 +775,6 @@ internal sealed unsafe class SaveWriter
     /// (<see cref="TryExclusive{T}"/>).</summary>
     public bool WriteFailed(string root, uint gen) => _files.Failed(root, gen);
 
-    internal JsonObject ReadLiveBlob(string path, string sha, byte[] bytes) => _files.ReadLiveBlob(path, sha, bytes);
-
     private sealed class ReaderJob : Job;
 
     /// <summary>What <see cref="_running"/> holds while <see cref="TryExclusive{T}"/> reads.</summary>
@@ -1078,6 +1076,34 @@ internal struct DiskTime
         Checks++;
         Note("checking", path, ms);
         return r;
+    }
+
+    // Compare against the immutable staging without allocating another copy of a large bundle.
+    public bool Matches(string path, ReadOnlySpan<byte> expected)
+    {
+        var t = Now();
+        try
+        {
+            WorldStore.Io("read");
+            using var input = File.OpenRead(path);
+            if (input.Length != expected.Length) return false;
+            Span<byte> buffer = stackalloc byte[8192];
+            while (!expected.IsEmpty)
+            {
+                var part = buffer[..Math.Min(buffer.Length, expected.Length)];
+                input.ReadExactly(part);
+                if (!part.SequenceEqual(expected[..part.Length])) return false;
+                expected = expected[part.Length..];
+            }
+            return true;
+        }
+        finally
+        {
+            var ms = Since(t);
+            ReadMs += ms;
+            Reads++;
+            Note("reading", path, ms);
+        }
     }
 
     public byte[] ReadAll(string path)

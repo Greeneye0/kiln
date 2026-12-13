@@ -307,7 +307,7 @@ public sealed class StageWriteTests : IDisposable
             var snapshot = log.Single("Kiln.Saves: staged mod data generation 2 (autosave, snapshot staging)");
             Assert.Equal(LogLevel.Info, snapshot.Level);
             Assert.Contains("manifest unchanged: nothing written", snapshot.Text);
-            Assert.Matches(@"files \d+\.\d ms: no file written; 6 checked in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else\)$", snapshot.Text);
+            Assert.Matches(@"files \d+\.\d ms: no file written; 6 checked in \d+\.\d ms; 6 read in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else\)$", snapshot.Text);
             ItemsAddUp(snapshot.Text);
             confirmed = log.Single("Kiln.Saves: confirmed mod data generation 2 ");
             Assert.Equal(LogLevel.Info, confirmed.Level);

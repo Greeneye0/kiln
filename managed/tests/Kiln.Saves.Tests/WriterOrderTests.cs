@@ -592,6 +592,23 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void AStagingChecksSameLengthBlobsEvenBeforeALoadReportsDamage()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        var blob = Store.BlobsOf(Confirmed(1, 1001)).First();
+        var bytes = File.ReadAllBytes(blob);
+        var stamp = File.GetLastWriteTimeUtc(blob);
+        File.WriteAllBytes(blob, new byte[bytes.Length]);
+        File.SetLastWriteTimeUtc(blob, stamp);
+        _h.Save(2);
+        Assert.Equal(bytes, File.ReadAllBytes(blob));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
+    [Fact]
     public void ACompletedBackupNamedPartialCanBeListedAndRestored()
     {
         using var native = new FakeSavesTable();

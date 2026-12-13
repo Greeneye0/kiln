@@ -431,7 +431,7 @@ internal sealed unsafe class WorldStore
                 var sha = BlobHash(scope, entry);
                 Io("read");
                 var path = BlobPath(sha);
-                bundles.Add((scope, Writer.ReadLiveBlob(path, sha, File.ReadAllBytes(path))));
+                bundles.Add((scope, ReadBlob(sha, File.ReadAllBytes(path))));
             }
             return true;
         }
