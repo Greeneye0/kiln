@@ -444,6 +444,11 @@ internal static unsafe class SavesRuntime
         if ((ev.Flags & SavesNative.FlagHasGuid) != 0)
             fixed (byte* g = ev.Guid) guid = SavesNative.ToGuid(g);
         var id = guid is { } x && x != Guid.Empty ? x.ToString() : null;
+        // A delayed completion must not confirm another world's staging, including
+        // its storage and owned records, even if the revisions happen to coincide.
+        if (ev.Kind is SavesNative.EvSaving or SavesNative.EvSnapshot or SavesNative.EvWritten &&
+            id != null && Store.WorldId is { } current && !string.Equals(current, id, StringComparison.OrdinalIgnoreCase))
+            return;
         switch (ev.Kind)
         {
             case SavesNative.EvSaving:
@@ -471,6 +476,8 @@ internal static unsafe class SavesRuntime
             }
             case SavesNative.EvWritten:
             {
+                if (_savingSeq != 0 && ev.SaveSeq != 0 &&
+                    (ev.SaveSeq < _savingSeq || (ev.SaveSeq == _savingSeq && _savingRevision != 0 && ev.Revision != _savingRevision))) break;
                 _worldFile = null;
                 if (id != null) Store.AdoptWorld(id);
                 var matchingOwnedSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&

@@ -196,10 +196,16 @@ public sealed class OwnedEntityRecordsTests : IDisposable
         Dispatch(SavesNative.EvSaving, 10, 1, world);
         Dispatch(SavesNative.EvWritten, 11, 1, world, saveSeq: 9, unix: 1001);
         Assert.False(horse.Receipt.IsCompleted);
+        InstanceHarness.Written();
+        Assert.False(File.Exists(WorldStore.CommittedPath(_h.Root, 1, 1001)));
+        Assert.True(File.Exists(WorldStore.PendingPath(_h.Root, 1)));
 
         Dispatch(SavesNative.EvSaving, 20, 2, world);
         Dispatch(SavesNative.EvWritten, 21, 2, Guid.NewGuid(), saveSeq: 20, unix: 1002);
         Assert.False(horse.Receipt.IsCompleted);
+        InstanceHarness.Written();
+        Assert.False(File.Exists(WorldStore.CommittedPath(_h.Root, 2, 1002)));
+        Assert.True(File.Exists(WorldStore.PendingPath(_h.Root, 2)));
 
         Dispatch(SavesNative.EvSaving, 30, 3, world);
         Dispatch(SavesNative.EvWritten, 31, 3, world, saveSeq: 30, unix: 1003);
