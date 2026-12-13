@@ -201,9 +201,18 @@ test("Deck: Check says when it checked, why a check failed, and toasts the answe
   await expect(page.locator(".deck-toasts", { hasText: "Kiln is up to date (0.2.0-dev.42)" })).toBeVisible();
 });
 
+// A normal locator retry can jump over the entire 260 ms fade. Step through the hold
+// with the page clock paused so we can inspect the departing card before it unmounts.
+async function pauseOfferClock(page: Page) {
+  const start = Date.now();
+  await page.clock.install({ time: new Date(start) });
+  await page.clock.pauseAt(new Date(start + 60_000));
+}
+
 test("offer with strip visible flies into the strip Update button, marks it, and never stays beside the strip", async ({ page }) => {
   await open(page);
-  await mock(page, "offer", "0.2.0-dev.43", "Release notes for 0.2.0-dev.43.");
+  await pauseOfferClock(page);
+  await mock(page, "set", { phase: "available", available: { version: "0.2.0-dev.43", notes: "Release notes for 0.2.0-dev.43." } });
 
   const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
   const strip = page.getByTestId("live-update-strip");
@@ -214,22 +223,34 @@ test("offer with strip visible flies into the strip Update button, marks it, and
   await expect(stripBtn).not.toHaveAttribute("data-update-absorbed", "true");
 
   // Wait for the black-hole flight to begin after the brief hold.
+  await page.clock.fastForward(2000);
   const flying = page.locator('.k-upd-pop[data-update-flight="flying"]');
   await expect(flying).toBeVisible({ timeout: 4000 });
   const vars = await flying.evaluate((el) => {
     const st = (el as HTMLElement).style;
-    return { dx: st.getPropertyValue("--bh-dx"), dy: st.getPropertyValue("--bh-dy"), spin: st.getPropertyValue("--bh-spin") };
+    // Keyboard focus must not land on a hidden action while the card is leaving.
+    const action = el.querySelector("button")!;
+    action.focus();
+    return {
+      dx: st.getPropertyValue("--bh-dx"),
+      dy: st.getPropertyValue("--bh-dy"),
+      spin: st.getPropertyValue("--bh-spin"),
+      focused: document.activeElement === action,
+    };
   });
+  expect(vars.focused).toBe(false);
   expect(vars.dx).toMatch(/^-?\d+(\.\d+)?px$/);
   expect(vars.dy).toMatch(/^-?\d+(\.\d+)?px$/);
   expect(vars.spin).toMatch(/^-?\d+deg$/);
 
   // Flight lands: the toast is gone and the strip button is marked.
+  await page.clock.resume();
   await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 3000 });
   await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
   await expect(stripBtn).toHaveClass(/is-absorbed/);
 
   // Re-opening from the tray for the same offer must not leave the toast up beside the strip; it pulses the strip button.
+  await expect(stripBtn).not.toHaveAttribute("data-absorb-pulse", "true");
   await page.evaluate(() => (window as unknown as { __kilnMock: { tray: { click: (k: string, t?: string) => void } } }).__kilnMock.tray.click("open", "update"));
   await expect(stripBtn).toHaveAttribute("data-absorb-pulse", "true");
   await expect(page.locator(".k-upd-pop")).toHaveCount(0);
@@ -323,14 +344,17 @@ test("with no strip visible (auto-check off or strip hidden), the offer toast st
 test("unmeasurable strip button rect falls back to plain fade, and resize mid-flight still lands cleanly", async ({ page }) => {
   // Part 1: unmeasurable target rect -> plain fade fallback.
   await open(page);
-  await mock(page, "offer", "0.2.0-dev.43");
+  await pauseOfferClock(page);
+  await mock(page, "set", { phase: "available", available: { version: "0.2.0-dev.43" } });
   const stripBtn = page.getByTestId("live-update-action");
   await expect(stripBtn).toBeVisible();
   await stripBtn.evaluate((el) => {
     el.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
   });
 
+  await page.clock.fastForward(2000);
   await expect(page.locator('.k-upd-pop[data-update-flight="fading"]')).toBeVisible({ timeout: 4000 });
+  await page.clock.fastForward(260);
   await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 2000 });
   await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
 
@@ -340,10 +364,13 @@ test("unmeasurable strip button rect falls back to plain fade, and resize mid-fl
   });
 
   // Part 2: resize mid-flight on a fresh offer -> lands cleanly with no error.
-  await mock(page, "offer", "0.2.0-dev.44");
+  await mock(page, "set", { phase: "available", available: { version: "0.2.0-dev.44" } });
+  await expect(page.getByRole("dialog", { name: "Kiln 0.2.0-dev.44" })).toBeVisible();
+  await page.clock.fastForward(2000);
   const flying = page.locator('.k-upd-pop[data-update-flight="flying"]');
   await expect(flying).toBeVisible({ timeout: 4000 });
   await page.setViewportSize({ width: 1060, height: 760 });
+  await page.clock.resume();
   await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 3000 });
   await expect(page.getByTestId("live-update-action")).toHaveAttribute("data-update-absorbed", "true");
 });

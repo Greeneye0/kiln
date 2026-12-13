@@ -151,8 +151,13 @@ internal sealed class SidecarClientCore
                 _createdAfterGap?.Remove(entity);
                 _resyncOnCreate.Remove(entity);
                 foreach (var ext in _values.Keys.ToList()) Drop(ext, entity);
-                foreach (var key in _pending.Keys.Where(k => k.Entity == entity).ToList()) _pending.Remove(key);
-                foreach (var key in _ordered.Keys.Where(k => k.Entity == entity).ToList()) _ordered.Remove(key);
+                // Sidecar frames can precede the native destroy list for the previous occupant. Keep
+                // a newer create's waiting value and ordering watermark until its own create arrives.
+                foreach (var (key, pending) in _pending)
+                    if (key.Entity == entity && (tick == 0 || pending.CreateTick <= tick || !_ordered.ContainsKey(key)))
+                        _pending.Remove(key);
+                foreach (var (key, order) in _ordered)
+                    if (key.Entity == entity && (tick == 0 || order.Create <= tick)) _ordered.Remove(key);
                 break;
             case ReplNetNative.TrackPeerGone:
                 _live.Clear();
@@ -205,31 +210,45 @@ internal sealed class SidecarClientCore
             }
     }
 
-    /// <summary>Values that waited 5 s for their create: what to ask for again (at most 256, at most once a second); they
-    /// stop waiting.</summary>
-    public List<SidecarWire.ResyncItem> Due(double now)
+    /// <summary>Request fresh values after a gap or 5 s waiting for a create. Only a batch accepted by the
+    /// transport stops waiting. Tests without a transport accept the batch directly.</summary>
+    public IReadOnlyList<SidecarWire.ResyncItem> Due(double now, Func<IReadOnlyList<SidecarWire.ResyncItem>, bool>? send = null)
     {
-        var due = new List<SidecarWire.ResyncItem>();
-        if (now - _lastResync < ResyncSeconds) return due;
-        foreach (var (entity, createTick) in _resyncOnCreate.Where(pair => pair.Value != 0).Take(SidecarWire.MaxResync).ToArray())
+        if (now - _lastResync < ResyncSeconds || (_resyncOnCreate.Count == 0 && _pending.Count == 0)) return [];
+        List<SidecarWire.ResyncItem>? due = null;
+        foreach (var (entity, createTick) in _resyncOnCreate)
         {
-            due.Add(new(entity, createTick));
-            _resyncOnCreate.Remove(entity);
+            if (createTick == 0) continue;
+            (due ??= []).Add(new(entity, createTick));
+            if (due.Count == SidecarWire.MaxResync) break;
         }
-        foreach (var (key, p) in _pending.ToList())
+        List<(uint Entity, ushort Ext)>? selected = null;
+        foreach (var (key, p) in _pending)
         {
             if (now - p.Since < PendingSeconds) continue;
-            _pending.Remove(key);
             if (_createdAfterGap is { } confirmed && !confirmed.Contains(key.Entity) &&
                 _defs.TryGetValue(key.Ext, out var def) && def.Local?.StrictOrder == true)
             {
                 _resyncOnCreate.TryAdd(key.Entity, 0);
+                _pending.Remove(key);
                 continue;
             }
-            if (due.Count < SidecarWire.MaxResync && !due.Contains(new SidecarWire.ResyncItem(key.Entity, p.CreateTick)))
-                due.Add(new SidecarWire.ResyncItem(key.Entity, p.CreateTick));
+            var request = new SidecarWire.ResyncItem(key.Entity, p.CreateTick);
+            if (due?.Contains(request) != true)
+            {
+                if (due?.Count == SidecarWire.MaxResync) continue;
+                (due ??= []).Add(request);
+            }
+            (selected ??= []).Add(key);
         }
-        if (due.Count > 0) _lastResync = now;
+        if (due is null) return [];
+        _lastResync = now;
+        if (send != null && !send(due)) return due;
+        foreach (var item in due)
+            if (_resyncOnCreate.TryGetValue(item.Entity, out var tick) && tick == item.CreateTick && tick != 0)
+                _resyncOnCreate.Remove(item.Entity);
+        if (selected != null)
+            foreach (var key in selected) _pending.Remove(key);
         return due;
     }
 
@@ -340,13 +359,13 @@ internal static unsafe class SidecarClient
             if (_track == 0 && !_trackRefused && Sidecars.Registered().Length > 0) BeginTrack();
             Core.Tracking = _track != 0;
             var now = Environment.TickCount64 / 1000.0;
-            var due = Core.Due(now);
-            if (due.Count > 0 && Sidecars.Channel is { } ch && Network.Server is { } server)
+            Core.Due(now, static due =>
             {
+                if (Sidecars.Channel is not { } ch || Network.Server is not { } server) return false;
                 var w = new NetWriter();
                 SidecarWire.WriteResync(w, due);
-                ch.SendRaw(server, SidecarWire.Resync, w.ToArray());
-            }
+                return ch.SendRaw(server, SidecarWire.Resync, w.ToArray());
+            });
             Announce();
             Core.Publish();
         }

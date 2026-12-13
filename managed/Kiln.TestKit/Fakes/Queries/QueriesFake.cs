@@ -345,21 +345,30 @@ internal sealed unsafe class QueriesFake : IKitFake
                 return FakeTables.Ok;
             }
             state.PlacementScans++;
-            if (world.Count > 4096)
+            // Match the current batch scanner's occupied-record bound. With exclusions the
+            // bounded find path instead limits the number of transforms, before exclusions.
+            var transforms = world.With(WorldAbi.CurrentTransform) ?? [];
+            if (count == 0 ? world.Count > 65536 : transforms.Count > 4096)
             {
                 answer->Reason = Str("OriginScanLimit");
                 return FakeTables.Ok;
             }
             var exclusions = new ReadOnlySpan<uint>(excluded, (int)count);
-            foreach (var id in world.Entities)
+            foreach (var id in transforms)
             {
-                if (exclusions.Contains(id) || world.PositionOf(id) is not { } p) continue;
+                if (exclusions.Contains(id)) continue;
+                if (world.PositionOf(id) is not { } p)
+                {
+                    answer->Total = 0;
+                    answer->Reason = Str("OriginUnreadable");
+                    return FakeTables.Ok;
+                }
                 if (Math.Abs(p.X - req->Center.X) <= req->HalfExtents.X &&
                     Math.Abs(p.Y - req->Center.Y) <= req->HalfExtents.Y &&
                     Math.Abs(p.Z - req->Center.Z) <= req->HalfExtents.Z)
                 {
                     answer->Total = 1;
-                    break;
+                    if (count != 0) break; // The batch scan validates the rest of the map too.
                 }
             }
             answer->Ok = 1;

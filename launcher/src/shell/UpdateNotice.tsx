@@ -531,6 +531,7 @@ function Card({
       role={animating ? undefined : "dialog"}
       aria-label={animating ? undefined : title}
       aria-hidden={animating || undefined}
+      {...(animating ? { inert: "" } : {})}
       data-update-flight={animating ? flight.kind : undefined}
       onMouseEnter={frame?.onMouseEnter}
       onMouseLeave={frame?.onMouseLeave}

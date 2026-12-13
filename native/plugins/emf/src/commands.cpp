@@ -600,7 +600,7 @@ void commands_on_ready() {
         logf(KILN_LOG_INFO, "EMF commands run through Kiln.Chat (kiln.chat.commands)");
     }
     if (!S.chat) {
-        logf(KILN_LOG_INFO, "kiln.chat is not available: EMF commands run from emf\\commands.txt only, on_chat is off");
+        logf(KILN_LOG_INFO, "kiln.chat is not available. Player chat and on_chat are off. EMF still reads emf\\commands.txt");
         return;
     }
     KilnChatStatus st{};

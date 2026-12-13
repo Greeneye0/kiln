@@ -72,6 +72,32 @@ public sealed class BodyPlacementTests
     }
 
     [Fact]
+    public void An_unreadable_transform_cannot_yield_a_clear_body_box()
+    {
+        using var kiln = Started();
+        var broken = kiln.Entities.Create();
+        kiln.Entities.SetBytes(broken, "CurrentTransform", new byte[1]);
+        var result = kiln.Run(() => Queries.CheckBodyPlacement(Spot));
+        Assert.Equal(BodyPlacementStatus.Unresolved, result.Status);
+        Assert.Equal("OriginUnreadable", result.Reason);
+        Assert.Null(result.Candidate);
+    }
+
+    [Fact]
+    public void A_sampled_scan_can_read_a_world_larger_than_the_fallback_transform_buffer()
+    {
+        using var kiln = Started();
+        kiln.Run(() =>
+        {
+            for (int i = 0; i < 4097; ++i) kiln.Entities.Create();
+        });
+        kiln.Entities.Create(new WorldPosition(100, 11, 200));
+        var result = kiln.Run(() => Queries.CheckBodyPlacement(Spot));
+        Assert.Equal(BodyPlacementStatus.Blocked, result.Status);
+        Assert.Equal("EntityOriginInBody", result.Reason);
+    }
+
+    [Fact]
     public void A_low_roof_over_a_corner_blocks_a_clear_centre()
     {
         using var kiln = Started();

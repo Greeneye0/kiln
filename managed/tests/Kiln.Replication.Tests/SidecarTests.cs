@@ -190,9 +190,76 @@ public sealed class SidecarTests : IDisposable
         Assert.Null(client.Get(ext.Id, child));
         Assert.Empty(client.Due(12));
         client.OnTrack(ReplNetNative.TrackCreated, child, 103);
-        Assert.Equal(new SidecarWire.ResyncItem(child, 103), Assert.Single(client.Due(13)));
+        var request = new SidecarWire.ResyncItem(child, 103);
+        Assert.Equal(request, Assert.Single(client.Due(13, _ => false)));
+        Assert.Empty(client.Due(13.5));
+        Assert.Equal(request, Assert.Single(client.Due(14)));
+        Assert.Empty(client.Due(15));
         client.OnUpdate([new SidecarWire.Value(child, 103, ext.Id, bytes)], 3, 104);
         Assert.NotNull(client.Get(ext.Id, child));
+    }
+
+    [Fact]
+    public void A_point_for_a_newer_create_can_arrive_before_the_old_destroy_list()
+    {
+        var point = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        var early = new SidecarWire.Value(5000, 104, point.Id, new byte[point.Size]);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 100);
+        client.OnUpdate([early], 1, 105);
+        client.OnTrack(ReplNetNative.TrackDestroyed, 5000, 103);
+        Assert.Null(client.Get(point.Id, 5000));
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 104);
+        Assert.Equal(104u, client.Get(point.Id, 5000)?.Ct);
+
+        // The same ordering must retain a newer clear's watermark against a late update.
+        client.OnClear([new(5000, 110, point.Id)], 112);
+        client.OnTrack(ReplNetNative.TrackLeft, 5000, 109);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 110);
+        client.OnUpdate([early with { CreateTick = 110 }], 2, 111);
+        Assert.Null(client.Get(point.Id, 5000));
+    }
+
+    [Fact]
+    public void Waiting_for_a_new_create_after_a_gap_does_not_allocate_each_frame()
+    {
+        var point = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 100);
+        client.OnUpdate([new(5000, 100, point.Id, new byte[point.Size])], 1, 101);
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        Assert.Empty(client.Due(10));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; ++i) client.Due(11 + i);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 120);
+        Assert.Equal(new SidecarWire.ResyncItem(5000, 120), Assert.Single(client.Due(1011)));
+    }
+
+    [Fact]
+    public void A_full_gap_replay_leaves_other_expired_requests_for_the_next_batch()
+    {
+        var (water, client, _) = ClientWith(tracking: true);
+        var point = AttachmentPointSidecar.Register(_name + ".point");
+        _dispose.Add(point);
+        client.OnDefs(Sidecars.Defs());
+        var entities = Enumerable.Range(1, SidecarWire.MaxResync).Select(i => (uint)i).ToArray();
+        foreach (var entity in entities) client.OnTrack(ReplNetNative.TrackCreated, entity, 100);
+        client.OnUpdate(entities.Select(e => new SidecarWire.Value(e, 100, point.Id, new byte[point.Size])).ToArray(), 0, 101);
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        foreach (var entity in entities) client.OnTrack(ReplNetNative.TrackCreated, entity, 102);
+        client.OnUpdate([V(900, 103, 1, water.Id)], 1);
+
+        Assert.Equal(SidecarWire.MaxResync, client.Due(7).Count);
+        Assert.Empty(client.Due(7.5));
+        var request = new SidecarWire.ResyncItem(900, 103);
+        Assert.Equal(request, Assert.Single(client.Due(8, _ => false)));
+        Assert.Equal(request, Assert.Single(client.Due(9)));
+        Assert.Empty(client.Due(10));
     }
 
     [Fact]

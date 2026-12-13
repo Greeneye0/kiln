@@ -36,6 +36,18 @@ public sealed class ExtraEquipmentTests : IDisposable
     });
 
     [Fact]
+    public void CheckingAnEmptyEquipmentListDoesNotAllocateEachTick()
+    {
+        _kit.Run(() =>
+        {
+            Assert.Empty(PlayerStorageRuntime.EquipmentSlots());
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; ++i) PlayerStorageRuntime.EquipmentSlots();
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
+    }
+
+    [Fact]
     public void DeclarationAndFilterBelongToOneMod()
     {
         Assert.Throws<ArgumentException>(() => Register("_bag"));
@@ -282,6 +294,25 @@ public sealed class ExtraEquipmentTests : IDisposable
         Pass();
         Assert.Empty(link.Updates.Last().Slots);
         Assert.Equal(ItemsStatus.Dropped, link.Updates.Last().Result);
+    }
+
+    [Fact]
+    public void ReplacingTheLocalEntityInOnePassKeepsTheNewHostsSheet()
+    {
+        var slot = Ready();
+        Connect(true);
+        var old = Assert.Single(Items.LocalExtraEquipment);
+        Assert.True(old.Item.IsNone);
+
+        var next = _kit.Players.Join("Replacement", 2, position: default(WorldPosition));
+        _kit.PlayerStorage.JoinAndRestore(next, new HarnessStorageCopy(slot.Storage.FullKey, 1, [new(0, _ring, 1)]));
+        _kit.Step();
+        var p = _kit.Run(() => Players.Find(next.Entity))!;
+        PlayerStorageMirror.UseLinkForTests(new Link(new(p.Entity, p.AccountId, true, p.Handle, p.JoinedStep)));
+        Pass();
+        Assert.Equal(_ring, Assert.Single(Items.LocalExtraEquipment).Item);
+        Pass();
+        Assert.Equal(_ring, Assert.Single(Items.LocalExtraEquipment).Item);
     }
 
     [Fact]
