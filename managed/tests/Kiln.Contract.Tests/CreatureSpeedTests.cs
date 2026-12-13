@@ -205,6 +205,16 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     private static EntityRef C(uint id) => new(new EntityId(id), 0);
 
     [Fact]
+    public void A_client_world_callback_cannot_clear_host_authority()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Backend.ServerWorldThread = false;
+        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Clear(C(Wolf)));
+        Assert.Equal(2, CreatureAttackSpeed.Get(C(Wolf)));
+        Assert.Equal(2f, Assert.Single(CreatureSpeedFake.Last).Rate);
+    }
+
+    [Fact]
     public void The_first_owner_cannot_take_the_service_stop_handler_with_it()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2.0);

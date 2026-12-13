@@ -69,7 +69,7 @@ public static class CreatureAttackSpeed
 
     /// <summary>Removes this mod's multiplier for the creature (the other mods' stay). Nothing to clear is fine, also on a
     /// joined client (where a mod never has one). Server or host, tick thread.</summary>
-    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="InvalidOperationException">The caller has authority but is outside the server tick thread.</exception>
     [TickThreadOnly]
     [ServerOnly]
     public static void Clear(EntityRef creature) => CreatureAttackSpeedState.Clear(creature);

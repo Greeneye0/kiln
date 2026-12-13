@@ -164,6 +164,7 @@ internal static unsafe class CreatureAttackSpeedState
         if (IsJoinedClient()) return;  // a joined client never set one: nothing of this mod's to clear (cleanup code may run there)
         if (creature.IsNone || creature.Id.IsPlayer) return;
         Services.RequireTickThread("CreatureAttackSpeed.Clear");
+        if (!ServerWorldLinks.Here) throw new InvalidOperationException("CreatureAttackSpeed.Clear requires the server world's thread");
         if (creature.HasSerial && !TrySerial(creature, out _)) return;
         var mod = ModContext.CurrentMod;
         lock (Gate)
