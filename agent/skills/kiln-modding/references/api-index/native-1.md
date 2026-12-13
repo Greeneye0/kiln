@@ -260,6 +260,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_chat.h `KilnChatApi.inject_by` @96 `0.2.33`
 - kiln_chat.h `KilnChatApi.send_tagged_by` @104 `0.2.39` — since 0.2.0-dev.32.11 (GitHub issue 44 phase 2, rich chat lines): send_by with the line's tag2.
 
+## services/kiln_chat_commands.h — service `kiln.chat.commands`
+### KilnChatCommandsApi — 40 bytes
+- kiln_chat_commands.h `KilnChatCommandsApi.set` @8 `upcoming` — Add or replace only this owner's command of that name.
+- kiln_chat_commands.h `KilnChatCommandsApi.remove` @16 `upcoming` — NOT_FOUND: no such command owned by this owner.
+- kiln_chat_commands.h `KilnChatCommandsApi.visit` @24 `upcoming` — Immutable declaration snapshot in registration order, callbacks outside the registry lock, with its...
+- kiln_chat_commands.h `KilnChatCommandsApi.dispatch` @32 `upcoming` — Trusted host bridge for Kiln.Chat, not a network endpoint: the sender's identity and rights come from...
+
 ## services/kiln_client.h — service `kiln.client`
 ### KilnClientApi — 80 bytes
 - kiln_client.h `KilnClientApi.state` @8
@@ -542,10 +549,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_decisions.h `KilnDecisionsApiV1.window_faulted` @168 `0.2.4` — Core only: a window call of this service faulted ('code' is the exception code); the core makes no further...
 - kiln_decisions.h `KilnDecisionsApiV1.is_stopped` @176 `0.2.4` — Any thread, lock-free.
 - kiln_decisions.h `KilnDecisionsApiV1.answer_by` @184 `0.2.33` — ======== appended since 0.2.0-dev.32 (the Gate, lane G10).
-
-## services/kiln_eml.h — service `kiln.eml`
-### KilnEmlApi — 40 bytes
-- kiln_eml.h `KilnEmlApi.add_mod` @8 `0.2.0` — Adds one EML mod folder (with mod.json) or .zip to this start's run, from an engine plugin that owns the...
-- kiln_eml.h `KilnEmlApi.phase` @16 `0.2.0` — KILN_EML_*
-- kiln_eml.h `KilnEmlApi.state_json` @24 `0.2.0` — The run's result as JSON, the same text as \<game>/kiln/state/eml.json (format 1: mods[] with id, version...
-- kiln_eml.h `KilnEmlApi.stand_aside` @32 `0.2.0` — v2: reserve the startup data writer for a runtime that runs EML itself.

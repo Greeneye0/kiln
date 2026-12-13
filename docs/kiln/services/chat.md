@@ -474,6 +474,37 @@ are ignored; read when first needed and again whenever the file changes, so an e
 A bad value is logged (`kiln.chat: .../chat.json: unknownCommands must be "reply" or "passThrough" ...; ignored`) and
 the default applies.
 
+## Native commands (`kiln.chat.commands`, since 0.2.0-dev.32.39)
+
+A native owner (a plugin, kiln-emf and its mods) declares chat commands in a small registry of its own, the independent v1
+table in `native/core/abi/services/kiln_chat_commands.h` (`kiln.chat.commands`, `native/core/src/services/chat_commands.cpp`).
+It changes no slot of `kiln.chat`. Kiln.Chat reads the registry and runs each declared command through its own command
+system, so a native command shows in `/help`, `Commands.Describe`, the command index, the console folder and `kilnctl
+cmd`, and answers to Kiln's permissions.
+The owner no longer claims "/name" lines in its own `kiln.chat` subscription.
+
+| Function | Contract |
+|---|---|
+| `set(owner, spec, fn, user)` | Copy the name (1-48 of letters, digits, `_ . - :`, not case sensitive), description, usage and flags; add or replace only this owner's command of that name. `KILN_CHAT_COMMAND_PLAYERS` in `flags`: every player may run it, else admins (the level of its permission node). Any thread. |
+| `remove(owner, name)` | Remove only that owner's command; `NOT_FOUND` for none, `REVOKED` for a retired owner. Any thread. |
+| `visit(visitor, user, revision)` | Snapshot of the declarations in registration order, with a revision that grows with every set, remove, retirement and fault; the visitor runs outside the lock, strings are borrowed for the call. A null visitor reads just the revision. Any thread. |
+| `dispatch(owner, name, request, reply, reply_user)` | Kiln.Chat's bridge, only on the current server world's tick thread; checks the live owner and name, a known source and the reply function. The owner's function runs guarded inside it. A fault answers `INTERNAL` and removes that registration alone. |
+
+Two owners may declare the same name; the registry keeps both and Kiln.Chat refuses the second with a log line, by the rule
+every command name follows. Owner retirement removes all of an owner's declarations. There is no count cap and no game
+memory is read; the `kiln.chat.commands` capability row says whether the table is there.
+
+**Answers are not synchronous.** The owner's `KilnChatCommandFn(request, reply, reply_user, user)` answers through
+`reply(&{size, kind, text}, reply_user)`: any number of `KILN_CHAT_COMMAND_REPLY_LINE` lines, then one final
+`DONE`, `REFUSED` or `FAILED` (the last two with a reason the sender is told). It may do so before it returns or in a later
+step on the tick thread, as kiln-emf runs EMF commands after the world's step. `reply` and `reply_user` stay valid until the
+final reply; calls after it, or after Kiln.Chat gave up on the run, are dropped. `KILN_OK` from `dispatch` means the owner
+was called, not that the run has ended. The request carries the declared name, the argument line as typed (not split), the
+source (`CONSOLE`, `PLAYER`, `REMOTE`), the player's entity and account, and whether Kiln's rules count the sender an
+admin. Kiln has already let the sender run it; the owner may still refuse (`REFUSED`).
+
+Host evidence: `native/core/tests/test-chat-commands.sh` (C11 header, production service, registry and fault boundary).
+
 ## C (native plugins)
 ```c
 const KilnChatApi* c = api->service(KilnStr{"kiln.chat", 9}, 1);

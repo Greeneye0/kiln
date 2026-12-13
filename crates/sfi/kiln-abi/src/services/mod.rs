@@ -14,6 +14,7 @@ pub mod kiln_camera;
 pub mod kiln_capacity;
 pub mod kiln_caps;
 pub mod kiln_chat;
+pub mod kiln_chat_commands;
 pub mod kiln_client;
 pub mod kiln_client_build_cursor;
 pub mod kiln_client_crosshair;
