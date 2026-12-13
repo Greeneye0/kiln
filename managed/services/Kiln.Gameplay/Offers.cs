@@ -76,6 +76,7 @@ public static class Offers
         CheckPlayerInRange = 0x50311280u;
     internal const int VerifySteps = 10, UpkeepSteps = 30;
     private const byte DefaultRange = 32;
+    private const int QueueFull = 5; // KILN_ERR_BUFFER_TOO_SMALL
 
     internal sealed class Spec
     {
@@ -93,6 +94,7 @@ public static class Offers
         public readonly uint Hash = hash;
         public readonly bool Add = add;
         public int Waited;
+        public bool RetryRemove;
     }
 
     internal sealed class Entry
@@ -374,8 +376,11 @@ public static class Offers
         var w = World;
         if (w.Exists(e.Entity) && SameEntity(e) && (!w.Has(e.Entity, InteractionOfferRuntime) || StillOurs(e)))
             foreach (var hash in new[] { InteractionOfferRuntime, ClientInteractionOffer, CheckPlayerInRange })
-                if (e.Added.Contains(hash) && w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false) == 0)
-                    e.Pending.Add(new Change(hash, false));
+                if (e.Added.Contains(hash))
+                {
+                    var rc = w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false);
+                    if (rc is 0 or QueueFull) e.Pending.Add(new Change(hash, false) { RetryRemove = rc == QueueFull });
+                }
         if (e.Pending.Count == 0) Entries.Remove(e.Entity);
     }
 
@@ -414,6 +419,19 @@ public static class Offers
                         if (c.Add) e.Added.Add(c.Hash);
                         else e.Added.Remove(c.Hash);
                         e.Pending.RemoveAt(i);
+                    }
+                    else if (exists && c.RetryRemove)
+                    {
+                        // Only retry an unqueued removal. Recheck ownership after every wait,
+                        // and start the verification clock only once the queue accepts it.
+                        if (w.Has(e.Entity, InteractionOfferRuntime) && !StillOurs(e))
+                        {
+                            e.Pending.RemoveAt(i);
+                            continue;
+                        }
+                        var rc = w.Change(e.Owner?.Owner ?? 0, e.Entity, c.Hash, null, false);
+                        if (rc == 0) c.RetryRemove = false;
+                        else if (rc != QueueFull) e.Pending.RemoveAt(i);
                     }
                     else if (!exists || ++c.Waited >= VerifySteps)
                     {

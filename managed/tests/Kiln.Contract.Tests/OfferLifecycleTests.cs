@@ -95,4 +95,37 @@ public sealed class OfferLifecycleTests : ContractTest
         Assert.Empty(_world.Components);
         Assert.False(Offers.Wanted);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Removal_retries_components_that_did_not_fit_in_the_native_queue(int room)
+    {
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        Advance();
+        Assert.Equal(3, _world.Components.Count);
+        _world.Capacity = room;
+        Assert.True(Offers.Remove(Target));
+        _world.Capacity = 256;
+        Advance();
+        Advance();
+        Assert.Empty(_world.Components);
+        Assert.False(Offers.Wanted);
+    }
+
+    [Fact]
+    public void Removal_does_not_retry_over_the_games_replacement_offer()
+    {
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        Advance();
+        _world.Capacity = 0;
+        Assert.True(Offers.Remove(Target));
+        BitConverter.TryWriteBytes(_world.Components[Offers.InteractionOfferRuntime].AsSpan(16), OfferVerbs.Open);
+        _world.Capacity = 256;
+        Advance();
+        Advance();
+        Assert.Equal(3, _world.Components.Count);
+        Assert.False(Offers.Wanted);
+    }
 }
