@@ -335,7 +335,8 @@ public static unsafe class Capabilities
     /// <param name="name">1 to 96 bytes of <c>[A-Za-z0-9._/-]</c>.</param>
     /// <param name="state">The new state. <see cref="CapabilityState.Pending"/> makes the name session-dependent for good.</param>
     /// <param name="reason"><see cref="CapabilityReason.None"/> exactly when <paramref name="state"/> is available; never
-    /// <see cref="CapabilityReason.Unknown"/>.</param>
+    /// <see cref="CapabilityReason.Unknown"/>; <see cref="CapabilityReason.NotApplicable"/> only with
+    /// <see cref="CapabilityState.Unavailable"/>.</param>
     /// <param name="text">The reason in words (cut at 512 bytes).</param>
     /// <exception cref="ArgumentException">A bad name, state or reason, or <see cref="CapabilityState.Pending"/> for a
     /// name the core reports itself (a sigdb feature, <c>kiln.&lt;service&gt;</c>).</exception>
