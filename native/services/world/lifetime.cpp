@@ -43,6 +43,7 @@ uintptr_t g_record_id = 0;  // spawn/record.id
 uintptr_t g_inserted = 0;   // world/lifetime.emplace_inserted: the "inserted" byte of the emplace's result
 std::atomic<bool> g_covering{false};
 std::atomic<bool> g_observer_failed{false};
+std::atomic<bool> g_reported_live{false};
 const char* g_off = "kiln.world's lifetime ledger has not started";  // static strings only
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
@@ -214,13 +215,22 @@ void lifetime_ready() {
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (!caps || !caps->report) return;
     const char* refusal = lifetime_refusal();
-    caps->report(g_owner, ks(kRow), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE,
-                 refusal ? (g_api->feature(ks(kFeature)) ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_POLICY) : KILN_CAP_REASON_NONE,
-                 ks(refusal ? refusal : "entity incarnations from the engine's emplace and lower retirement routine"));
+    const auto reason = !refusal ? KILN_CAP_REASON_NONE :
+        g_api->feature(ks(kFeature)) ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_POLICY;
+    if (caps->report(g_owner, ks(kRow), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE, reason,
+                     ks(refusal ? refusal : "entity incarnations from the engine's emplace and lower retirement routine")) == KILN_OK)
+        g_reported_live.store(!refusal);
+}
+
+void lifetime_pre() {
+    // Report a permanent suspension from a drained server boundary. Reporting can
+    // notify mods synchronously, so it cannot run in an engine observer or under the ledger lock.
+    if (g_reported_live.load(std::memory_order_relaxed) && !lifetime::ledger().active()) lifetime_ready();
 }
 
 void lifetime_world_stopping(const KilnWorldEvent& event) {
     if (!g_covering.load(std::memory_order_acquire)) return;
+    if (event.kind == KILN_WORLD_SERVER) lifetime_pre();
     auto& ledger = lifetime::ledger();
     // A hosting client's server, client and prediction storage may stop independently.
     // An unidentifiable storage is the only case that needs a global invalidation.

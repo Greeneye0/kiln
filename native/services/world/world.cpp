@@ -193,6 +193,7 @@ bool resolve() {
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     game_programs_pre(KILN_WORLD_SERVER, tick);
+    lifetime_pre();
     const uint64_t runs = g_internal_runs.load(std::memory_order_acquire);
     const bool live = programs_step_ran(runs);
     g_world_live.store(live, std::memory_order_relaxed);

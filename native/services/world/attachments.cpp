@@ -393,9 +393,20 @@ bool cap_ready(std::string_view name) {
     return caps && caps->find && caps->find(ks(name), &row) == KILN_OK && row.state == KILN_CAP_AVAILABLE;
 }
 
+bool refresh_lifetime() {
+    if (!lifetime_qualified) return false;
+    const char* why = lifetime_refusal();
+    if (!why) return true;
+    lifetime_qualified = contract_present = point_contract_present = visual_ready = false;
+    report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    return false;
+}
+
 void KILN_CALL pre(const KilnTickInfo*, void*) {
     const uint64_t world = game.world();
-    if (world != checked_world) {
+    if (refresh_lifetime() && world != checked_world) {
         checked_world = world;
         contract_present = false;
         if (world && program) {
@@ -452,8 +463,9 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     }
     visual_ready = false;
     visuals.world_stopping();
-    report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     lifecycle.world_stopping();
+    if (!refresh_lifetime()) return;
+    report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.slot", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
 }
