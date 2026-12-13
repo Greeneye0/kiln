@@ -16,7 +16,7 @@
 //     seated, eating, talking, on his way to work) is Busy: suspending and resuming those is not proven.
 //   fighter (a Hold, or a Watch while alarmed, with no target): the game's own ReturnHome walk on the navigation grid,
 //     started toward the point by kiln.creatures' villager_return_to_post (the b-villager-hold lane's evidence). The
-//     game stops that walk 1.5 m from the end of its path, so a fighter has arrived within 2 m. An Escort or an Attack
+//     walk tightens the path walker’s stopping distance to fit the requested radius. An Escort or an Attack
 //     steers him with the guard order or a held target every few seconds: Busy, not overridden.
 // Arrival is the villager's own 3D distance to the point, also when he already stands there; never a ticket. Before
 // the drive one path query (the walk profile: 0.5 m across, 2 m up) says whether the grid has a route: no start node or
@@ -103,7 +103,7 @@ public sealed class VillagerWalk : IDisposable
     /// <summary>The point.</summary>
     public WorldPosition Target { get; }
 
-    /// <summary>Within this many metres (3D) he has arrived, as asked (a fighter's walk counts 2 m at least).</summary>
+    /// <summary>Within this many metres (3D) he has arrived, for civilians and fighters alike.</summary>
     public double ArriveRadius { get; }
 
     /// <summary>Where the walk is now.</summary>
@@ -181,8 +181,8 @@ public sealed partial class Villager
     /// options stay as they are, and nothing is teleported. Since dev.33.</summary>
     /// <param name="point">Where to (a finite position, at most <see cref="Queries.MaxPathDistance"/> metres from him: farther
     /// is <see cref="VillagerWalkState.Unreachable"/>).</param>
-    /// <param name="arriveRadius">Metres, measured in 3D, within which he has arrived (more than 0; default 1). A fighter's
-    /// walk is the game's walk home, which stops 1.5 m short: it counts 2 m at least.</param>
+    /// <param name="arriveRadius">Metres, measured in 3D, within which he has arrived (positive and finite, default 1).
+    /// A path ending outside this radius cannot count as arrival.</param>
     /// <returns>The walk; its <see cref="VillagerWalk.Completion"/> is already complete when he stands there now or the walk
     /// cannot start (<see cref="VillagerWalkState.Busy"/>, <see cref="VillagerWalkState.Unavailable"/>, ...).</returns>
     /// <exception cref="ArgumentOutOfRangeException">A point that is not finite, or a radius that is not a positive finite
@@ -211,7 +211,7 @@ internal sealed class VillagerWalks
 {
     internal const long PumpMs = 250, ResendMs = 4000, StallMs = 4000, FighterRetryMs = 3000, PathWaitMs = 15_000;
     internal const int StallLimit = 3;
-    internal const double StoodMetres = 1, JumpMetres = 12, FighterArriveMetres = 2, ProgressMetres = 1;
+    internal const double StoodMetres = 1, JumpMetres = 12, ProgressMetres = 1;
     internal const long JumpMs = 2500;
 
     internal readonly record struct Fight(VillagerCombatMode Mode, VillagerFightOrder Order, EntityId Target, object? Generation = null);
@@ -528,7 +528,7 @@ internal sealed class VillagerWalks
     }
 
     private bool Arrived(VillagerWalk w, WorldPosition at) =>
-        at.DistanceTo(w.Target) <= (w.Fighter ? Math.Max(w.ArriveRadius, FighterArriveMetres) : w.ArriveRadius);
+        at.DistanceTo(w.Target) <= w.ArriveRadius;
 
     private static string? BusyWith(VillagerState s) => s switch
     {

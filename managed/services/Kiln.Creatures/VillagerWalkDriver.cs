@@ -17,6 +17,16 @@ internal static unsafe class VillagerWalkDriver
             var home = new CreaturesNative.Value();
             if (t == null || t->Get(e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok ||
                 t->Set(owner, e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok) return false;
+            // ReturnHome copies the template radius every update. Leave room for the grid endpoint
+            // to differ from the requested position. The final decision always uses real 3D distance.
+            var component = new CreaturesNative.Utf8("Enemy01BehaviorState");
+            var path = new CreaturesNative.Utf8("homeZoneSetup.radius");
+            var radius = Math.Min(GameVillagerCombat.PostArriveRadius, walk.ArriveRadius * 0.75);
+            var value = new CreaturesNative.Utf8(radius.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            fixed (byte* a = component.Bytes)
+            fixed (byte* b = path.Bytes)
+            fixed (byte* v = value.Bytes)
+                if (t->AiSet(owner, e.Value, component.Str(a), path.Str(b), value.Str(v)) != CreaturesNative.Ok) return false;
         }
         return VillagerPostNative.ReturnToPost(owner, e, walk.Target);
     }

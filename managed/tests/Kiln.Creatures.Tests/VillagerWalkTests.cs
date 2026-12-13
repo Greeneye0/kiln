@@ -398,8 +398,11 @@ public sealed class VillagerWalkTests
         s.Step();
         Assert.Equal([Far], s.FighterWalks);
         Assert.Empty(s.GoTos);  // never both drivers
-        s.At[Ann.Entity] = new WorldPosition(58.6, 0, 0);  // the game's walk stops 1.5 m short: within 2 m is there
+        s.At[Ann.Entity] = new WorldPosition(58.6, 0, 0);
         s.Step(5000);
+        Assert.False(w.Completion.IsCompleted);
+        s.At[Ann.Entity] = new WorldPosition(59, 0, 0);
+        s.Step();
         Assert.True(Result(w).Ok);
         Assert.Equal(1, s.Resumes);
         Assert.Equal(0, s.Unholds);
@@ -567,5 +570,17 @@ public sealed class VillagerWalkTests
         s.Step();
         Assert.Equal(VillagerWalkState.Superseded, Result(w).State);
         Assert.Equal(0, s.Resumes);
+    }
+
+    [Fact]
+    public void A_fighter_cannot_arrive_outside_the_requested_3D_radius()
+    {
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None), PathRefused = true };
+        var w = s.W.Start(Ann, new WorldPosition(0, 1.4, 0), 1);
+        s.Step();
+        Assert.False(w.Completion.IsCompleted);
+        s.At[Ann.Entity] = new WorldPosition(0, 0.5, 0);
+        s.Step();
+        Assert.True(Result(w).Ok);
     }
 }
