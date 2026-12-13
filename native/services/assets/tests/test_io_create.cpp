@@ -102,7 +102,7 @@ int main() {
             seen_paths.push_back(snap);
             if (cfg && cfg->count == 3 && !ka::g_disk_test_path.empty() && ka::g_container_index != 0xFFFF)
                 log_line('E', "published before open");
-            if (open_disk) ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));
+            if (open_disk && cfg && cfg->count > 1) ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));
             if (fail_all) return nullptr;
             if (fail_with_kiln_container && cfg && cfg->count > 1) return nullptr;
             return (fail_with_kiln_container && cfg && cfg->count == 1) ? fallback_queue : ok_queue;
@@ -359,9 +359,12 @@ int main() {
         check(ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: no map entries without a game read handle");
         game.fail_with_kiln_container = true;
         ka::queue_state = -1;
+        game.open_disk = true;  // the game can open the file and still fail to make the queue
         ka::IoCfg one{p, 1};
         check(invoke_live(reinterpret_cast<void*>(1), &one) == game.fallback_queue &&
                   ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: fallback refuses disk admission");
+        check(!ka::g_disk_open.load(), "io_create.disk: a failed queue cannot keep its candidate open in status");
+        game.open_disk = false;
         game.fail_with_kiln_container = false;
         // a hidden ring without the disk keeps the legacy container (the existing path, unchanged)
         g_logs.clear();

@@ -513,7 +513,10 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
         // Kiln's container broke the queue (should not happen: an empty file opens like the game's empty ones). Try
         // again without it so the game still starts.
         g_container_index = 0xFFFF;
-        if (disk) disk_report_queue(false);
+        if (disk) {
+            g_disk_open.store(nullptr);  // the failed call may have opened the file before rejecting the queue
+            disk_report_queue(false);
+        }
         LOGE("assets: the async IO queue refused Kiln's container; content blobs are off");
         const auto retry = gf::assets::asyncIoCreate::call_downstream(g_self, 0, ev.platform, ev.cfg);
         ev.set_result(retry.ok() ? retry.value : nullptr);
