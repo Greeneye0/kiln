@@ -120,6 +120,29 @@ void registry() {
     check(r.size() == 13, "no fixed subscriber count");
 }
 
+void drain_only_this_handle() {
+    Registry r;
+    User a{1, KILN_GRAPPLE_ACCEPT, nullptr}, b{2, KILN_GRAPPLE_REJECT, nullptr};
+    KilnHandle first = 0, later = 0;
+    (void)r.add(1, &decide_fn, &a, &first);
+    (void)r.add(2, &decide_fn, &b, &later);
+    std::atomic<bool> inside{false}, release{false};
+    uint32_t decision = 0;
+    std::thread worker([&] {
+        decision = r.decide(candidate(), [&](const Decider& d, const KilnGrappleCandidate& c, uint32_t* out) {
+            inside = true;
+            while (!release.load()) std::this_thread::yield();
+            return call_plain(d, c, out);
+        });
+    });
+    while (!inside.load()) std::this_thread::yield();
+    check(r.remove(later, std::chrono::microseconds(0)) == KILN_OK, "unrelated blocked call cannot make clear busy");
+    check(r.remove(first, std::chrono::microseconds(0)) == KILN_GAMEPLAY_GRAPPLE_ERR_BUSY, "a call in this handle is busy");
+    release = true;
+    worker.join();
+    check(decision == KILN_GRAPPLE_ACCEPT && !r.any(), "the admitted answer completes but the later handle stays closed");
+}
+
 void teardown() {
     for (bool retire : {false, true}) {
         Registry r;
@@ -247,6 +270,7 @@ int main() {
     folds();
     registry();
     teardown();
+    drain_only_this_handle();
     unknowns();
     faults();
     reentrant();

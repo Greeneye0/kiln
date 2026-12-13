@@ -42,14 +42,19 @@ constexpr bool result_of(bool original, uint32_t decision) {
     return decision == KILN_GRAPPLE_ACCEPT ? true : decision == KILN_GRAPPLE_REJECT ? false : original;
 }
 
+// Count admission before checking closure. Either the closer sees that count, or the caller
+// sees closed and never enters user code. All snapshots of a handle refer to the same gate.
+struct Admission {
+    std::atomic<bool> active{true};
+    std::atomic<uint32_t> inflight{0};
+};
+
 struct Decider {
     KilnHandle handle = 0;
     KilnOwner owner = 0;
     KilnGrappleDecideFn fn = nullptr;
     void* user = nullptr;
-    // All snapshots of this handle share admission. Removing a later subscriber from a callback must
-    // close it even in the list the dispatch is already walking.
-    std::shared_ptr<std::atomic<bool>> active = std::make_shared<std::atomic<bool>>(true);
+    std::shared_ptr<Admission> gate = std::make_shared<Admission>();
 };
 
 // Writers (set, clear, a revoked owner, a fault) publish a new immutable list under a mutex. Readers (the game's
@@ -74,23 +79,35 @@ public:
         return KILN_OK;
     }
 
-    // Removes one decider: no new call reaches it. Waits up to `wait` for calls inside the list to return, unless the
+    // Removes one decider: no new call reaches it. Waits up to `wait` for calls inside that handle to return, unless the
     // caller is itself inside a decider (it would wait for itself). KILN_GAMEPLAY_GRAPPLE_ERR_BUSY: removed, but a
     // call was still inside after the wait.
     KilnResult remove(KilnHandle handle, std::chrono::microseconds wait = std::chrono::microseconds(2000)) {
+        std::shared_ptr<Admission> gate;
         {
             std::lock_guard<std::mutex> lock(mu_);
             auto next = std::make_unique<List>(*current_);
             const auto before = next->items.size();
             std::erase_if(next->items, [&](const Decider& d) {
                 if (d.handle != handle) return false;
-                d.active->store(false, std::memory_order_release);
+                gate = d.gate;
+                gate->active.store(false);
                 return true;
             });
             if (next->items.size() == before) return KILN_ERR_NOT_FOUND;
             publish(std::move(next));
         }
-        return settle(wait) ? KILN_OK : KILN_GAMEPLAY_GRAPPLE_ERR_BUSY;
+        if (executing_) {
+            // A caller clearing itself may finish. Never wait for a different or nested call here.
+            const uint32_t own = executing_ == gate.get() ? 1 : 0;
+            return gate->inflight.load() <= own ? KILN_OK : KILN_GAMEPLAY_GRAPPLE_ERR_BUSY;
+        }
+        const auto until = std::chrono::steady_clock::now() + wait;
+        while (gate->inflight.load() != 0) {
+            if (std::chrono::steady_clock::now() >= until) return KILN_GAMEPLAY_GRAPPLE_ERR_BUSY;
+            std::this_thread::yield();
+        }
+        return KILN_OK;
     }
 
     // Every decider of `owner` (a revoked owner): removed without a wait.
@@ -101,7 +118,7 @@ public:
         const auto before = next->items.size();
         std::erase_if(next->items, [&](const Decider& d) {
             if (d.owner != owner) return false;
-            d.active->store(false, std::memory_order_release);
+            d.gate->active.store(false);
             return true;
         });
         const size_t gone = before - next->items.size();
@@ -127,16 +144,25 @@ public:
         if (candidate.size < sizeof candidate || !candidate.player || candidate.player > 1023 || !candidate.target ||
             !candidate.anchor || candidate.original > 1 || candidate.flying_enemy > 1) return KILN_GRAPPLE_ORIGINAL;
         inside_.fetch_add(1, std::memory_order_seq_cst);
-        ++depth_;
         const List* list = live_.load(std::memory_order_seq_cst);
         uint32_t running = KILN_GRAPPLE_ORIGINAL;
         KilnHandle faulted = 0;
         for (const Decider& d : list->items) {
             uint32_t answer = KILN_GRAPPLE_ORIGINAL;
-            if (!d.active->load(std::memory_order_acquire)) continue;
-            if (!call(d, candidate, &answer)) {
+            Admission& gate = *d.gate;
+            gate.inflight.fetch_add(1);
+            if (!gate.active.load()) {
+                gate.inflight.fetch_sub(1);
+                continue;
+            }
+            const auto* outer = executing_;
+            executing_ = &gate;
+            const bool ok = call(d, candidate, &answer);
+            executing_ = outer;
+            if (!ok) gate.active.store(false);
+            gate.inflight.fetch_sub(1);
+            if (!ok) {
                 faulted = d.handle;
-                d.active->store(false, std::memory_order_release);
                 running = KILN_GRAPPLE_ORIGINAL;
                 break;
             }
@@ -146,7 +172,6 @@ public:
             }
             running = fold(running, answer);
         }
-        --depth_;
         inside_.fetch_sub(1, std::memory_order_seq_cst);
         if (faulted) {
             (void)remove(faulted, std::chrono::microseconds(0));
@@ -167,18 +192,6 @@ private:
         if (inside_.load(std::memory_order_seq_cst) == 0) retired_.clear();
     }
 
-    bool settle(std::chrono::microseconds wait) {
-        if (depth_ > 0) return inside_.load(std::memory_order_seq_cst) <= static_cast<uint32_t>(depth_);
-        const auto until = std::chrono::steady_clock::now() + wait;
-        while (inside_.load(std::memory_order_seq_cst) != 0) {
-            if (std::chrono::steady_clock::now() >= until) return false;
-            std::this_thread::yield();
-        }
-        std::lock_guard<std::mutex> lock(mu_);
-        if (inside_.load(std::memory_order_seq_cst) == 0) retired_.clear();
-        return true;
-    }
-
     mutable std::mutex mu_;
     std::unique_ptr<List> current_;
     std::vector<std::unique_ptr<List>> retired_;
@@ -186,7 +199,7 @@ private:
     std::atomic<uint32_t> inside_{0};
     std::atomic<bool> any_{false};
     KilnHandle next_handle_ = 1;
-    static inline thread_local int depth_ = 0;
+    static inline thread_local const Admission* executing_ = nullptr;
 };
 
 }  // namespace kg::grapple
