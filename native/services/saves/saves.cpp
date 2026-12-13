@@ -236,27 +236,31 @@ std::vector<std::filesystem::path> steam_remote_dirs() {
     return out;
 }
 
-// Of several Steam accounts' folders the one whose world<index>.ksd changed last (the account that plays now).
-std::filesystem::path steam_dir_for(unsigned index) {
-    std::error_code ec;
-    std::filesystem::path best;
-    std::filesystem::file_time_type best_t{};
+// A different account can have a newer file in the same slot. Only a unique matching header identifies the folder.
+std::filesystem::path steam_dir_for(const std::wstring& name, const uint8_t (&guid)[16], uint32_t rev, bool have) {
+    if (g_steam_dirs.size() == 1) return g_steam_dirs.front();
+    if (!have || zero16(guid)) return {};
+    std::filesystem::path match;
     for (const auto& d : g_steam_dirs) {
-        const auto f = d / (L"world" + std::to_wstring(index) + L".ksd");
-        const auto t = std::filesystem::last_write_time(f, ec);
-        if (ec) continue;
-        if (best.empty() || t > best_t) best = d, best_t = t;
+        Header h;
+        if (!read_header(d / name, &h) || !kiln::saves::matches_world(h, guid, rev)) continue;
+        if (!match.empty()) {
+            // A Proton install path and the registry can name the same folder through different mounts.
+            std::error_code ec;
+            if (!std::filesystem::equivalent(match, d, ec) || ec) return {};
+        } else match = d;
     }
-    return best.empty() && !g_steam_dirs.empty() ? g_steam_dirs.front() : best;
+    return match;
 }
 
-std::filesystem::path world_file_for(uint16_t slot) {
+std::filesystem::path world_file_for(uint16_t slot, const uint8_t (&guid)[16], uint32_t rev, bool have) {
     const unsigned lo = slot & 0xFFu;
     if (lo < 1 || lo > 10) return {};
     const std::wstring name = L"world" + std::to_wstring(lo - 1) + L".ksd";
     if (!g_client) return g_save_dir / name;
     const unsigned storage = slot >> 8;
-    const std::filesystem::path dir = storage == 1 ? steam_dir_for(lo - 1) : (storage == 0 ? g_local_dir : std::filesystem::path{});
+    const auto dir = storage == 1 ? steam_dir_for(name, guid, rev, have)
+                                  : (storage == 0 ? g_local_dir : std::filesystem::path{});
     if (dir.empty()) return {};
     return dir / name;
 }
@@ -571,7 +575,7 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
     uint32_t rev = 0;
     uint16_t slot = 0;
     const bool have = read_save2(save2, guid, &rev, &slot);
-    std::filesystem::path file = world_file_for(slot);
+    std::filesystem::path file = world_file_for(slot, guid, rev, have);
     Header h;
     const bool hdr = !file.empty() && read_header(file, &h);
     double dur;
@@ -580,8 +584,11 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
     uint64_t n_auto;
     {
         std::lock_guard lk(g_mu);
-        if (!file.empty()) g_world_file = file;
-        if (g_client && !file.empty()) g_save_dir = file.parent_path();  // SAVE_DIR: the hosted world's folder
+        // A failed save can leave the preceding revision on disk. Keep the already identified slot in that case.
+        if (!file.empty() || (g_client && result == 0)) {
+            g_world_file = file;
+            if (g_client) g_save_dir = file.parent_path();
+        }
         KilnSaveEvent ev{};
         ev.kind = result == 0 ? KILN_SAVE_EVENT_WRITTEN : KILN_SAVE_EVENT_FAILED;
         ev.reason = reason = g_current_reason;
@@ -667,23 +674,25 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     uint16_t s2slot = 0;
     const bool have = read_save2(save2, guid, &rev, &s2slot);
     if (!slot) slot = s2slot;
-    std::filesystem::path file = world_file_for(slot);
+    std::filesystem::path file = world_file_for(slot, guid, rev, have);
     Header h;
     const bool hdr = !file.empty() && read_header(file, &h);
     {
         std::lock_guard lk(g_mu);
-        if (!file.empty()) g_world_file = file;
-        if (g_client && !file.empty()) g_save_dir = file.parent_path();  // SAVE_DIR: the hosted world's folder
+        if (g_client || !file.empty()) g_world_file = file;
+        if (g_client) g_save_dir = file.parent_path();  // unknown if several accounts could own this slot
         KilnSaveEvent ev{};
         ev.kind = KILN_SAVE_EVENT_LOADED;
         ev.slot = slot;
         ev.revision = have ? rev : (hdr ? h.revision : 0);
-        ev.world_unix = hdr ? h.unix_s : 0;
+        // Do not pair the in-memory identity with a different world's generation or a stale revision.
+        const bool compatible = hdr && (!have || (zero16(guid) ? h.revision == rev : kiln::saves::matches_world(h, guid, rev)));
+        ev.world_unix = compatible ? h.unix_s : 0;
         if (kiln::saves::new_world_file(file, hdr, have, rev, !zero16(guid))) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
         if (have && !zero16(guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, guid, 16);
-        } else if (hdr) {
+        } else if (compatible && !zero16(h.guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, h.guid, 16);
         }
@@ -938,6 +947,7 @@ void drop_world(const char* why) {
         g_st.world_unix = 0;
         g_st.pending_request = 0;
         g_world_file.clear();
+        if (g_client) g_save_dir = !g_steam_dirs.empty() ? g_steam_dirs.front() : g_local_dir;
         g_current_save_seq = 0;
         g_current_reason = 0;
         g_snapshot_stage.clear();
@@ -1013,6 +1023,7 @@ KilnResult KILN_CALL t_path(int32_t kind, char* buf, size_t cap, size_t* out_len
     switch (kind) {
         case KILN_SAVES_PATH_SAVE_DIR: {
             std::lock_guard lk(g_mu);
+            if (g_save_dir.empty()) return KILN_ERR_NOT_FOUND;
             s = u8s(g_save_dir);
             break;
         }
