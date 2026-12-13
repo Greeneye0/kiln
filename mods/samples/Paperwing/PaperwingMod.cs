@@ -88,8 +88,8 @@ public sealed class PaperwingMod : Mod
     private WorldPosition Position() =>
         _body.IsAlive && World.Position(_body) is { } at ? at : throw new CommandException("The Paperwing has left the world.");
 
-    private static WorldPosition Floor(WorldPosition from) =>
-        Queries.RaycastVoxels(from, from with { Y = from.Y - 30 }) is { Ok: true, Hit: { } hit }
+    private static WorldPosition Floor(WorldPosition start) =>
+        Queries.RaycastVoxels(start, start with { Y = start.Y - 30 }) is { Ok: true, Hit: { } hit }
             ? hit.Position : throw new CommandException("No landing surface was found below the route.");
 
     private async Task WaitFor(ControlLeaseSnapshot grant, FlightPhase target, int ticks)

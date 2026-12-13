@@ -63,6 +63,7 @@ class Paperwing(unittest.TestCase):
             (root / "assets").mkdir()
             subprocess.run([sys.executable, "-I", str(root / "make-paperwing.py")], check=True)
             doc = json.loads((root / "models/paperwing.gltf").read_text())
+            self.assertEqual(json.loads((sample / "models/paperwing.gltf").read_text()), doc)
             nodes = doc["nodes"]
             joints = {nodes[n]["name"] for n in doc["skins"][0]["joints"]}
             self.assertTrue({"foil_l", "foil_r", "saddle"} <= joints)
