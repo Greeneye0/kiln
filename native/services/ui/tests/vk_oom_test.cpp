@@ -303,7 +303,12 @@ template<class T> void tag_output(T set, uint32_t mode) {
         ImGui_ImplVulkan_KilnSetTextureOutputMode(set, mode);
 }
 namespace captured_source {
-struct Gpu { VkFormat format; VkColorSpaceKHR colorspace; uint64_t ext; };
+struct Gpu {
+    VkFormat format; VkColorSpaceKHR colorspace; uint64_t ext;
+    bool world = false;  // a world capture's texture (0.2.0-dev.33): it samples the shown slot's external texture
+    int shown = -1;
+    struct Slot { uint64_t ext = 0; } slots[2];
+};
 namespace krtex { struct Texture { uint32_t state = KILN_RENDER_TEXTURE_READY; void* gpu = nullptr; }; }
 struct Core {
     krtex::Texture texture;
@@ -347,6 +352,16 @@ void captured_output() {
         ImGui_ImplVulkan_RemoveTexture(capture); draw();
         check(drawn_modes == std::vector<uint32_t>{mode, mode, mode, mode}, "descriptor removal clears its native-output tag before handle reuse");
     }
+    captured_source::Gpu world{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 0};
+    world.world = true;
+    world.slots[0].ext = 104, world.slots[1].ext = 101;
+    captured_source::g_core.texture.gpu = &world;
+    uint64_t world_id = 0;
+    check(!captured_source::texture_sample(1, &world_id), "a world texture with no copy shown samples nothing");
+    world.shown = 1;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 101, "a world texture samples its shown slot's external texture");
+    ImGui_ImplVulkan_RemoveTexture(capture);
+    captured_source::g_core.texture.gpu = nullptr;
     finish();
 }
 namespace faces_output {
