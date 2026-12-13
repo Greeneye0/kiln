@@ -19,7 +19,9 @@ internal sealed class RespawnChoiceFake : IKitFake
     public void Register() => FakeTables.Features([Players.PreferredAltarCapability, Players.RespawnChoiceCapability]);
     public void Start(KilnHarness harness)
     {
-        Players.ScriptedRespawnWorld = KitFakes.State<World>(harness);
+        var world = KitFakes.State<World>(harness);
+        world.HasServer = harness.Options.Side != HarnessSide.JoinedClient;
+        Players.ScriptedRespawnWorld = world;
         ServiceCaps.TakeBackOff(Players.PreferredAltarCapability);
         ServiceCaps.Report(Players.RespawnChoiceCapability, CapabilityState.Available);
     }
@@ -36,7 +38,8 @@ internal sealed class RespawnChoiceFake : IKitFake
         private readonly Dictionary<(EntityId, uint, ulong), Guid> _characters = [];
         private Guid _preferred;
         public long Session => Lifecycle.ServerSession;
-        public bool OnTickThread => Game.IsTickThread && Lifecycle.Phase is ServerPhase.Starting or ServerPhase.Running;
+        internal bool HasServer;
+        public bool OnTickThread => HasServer && Game.IsTickThread && Lifecycle.Phase is ServerPhase.Starting or ServerPhase.Running;
 
         public RespawnChoicePlayer? Player(EntityId player)
         {

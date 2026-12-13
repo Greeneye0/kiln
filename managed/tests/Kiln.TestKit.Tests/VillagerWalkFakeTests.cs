@@ -112,4 +112,14 @@ public sealed class VillagerWalkFakeTests
         Assert.Equal(VillagerWalkState.Superseded, replacement.State);
         Assert.IsType<VillagerFightOrder.Hold>(kiln.Run(() => VillagerCombat.Get(v))!.Order);
     }
+
+    [Fact]
+    public void Joined_clients_cannot_steer_a_villager()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.JoinedClient });
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        using var walk = kiln.Run(() => v.WalkTo(Target));
+        Assert.Equal(VillagerWalkState.Unavailable, walk.State);
+    }
 }

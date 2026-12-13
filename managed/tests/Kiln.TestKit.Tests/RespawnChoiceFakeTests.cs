@@ -32,4 +32,17 @@ public sealed class RespawnChoiceFakeTests
         next.Boot();
         Assert.Null(next.Run(Players.PreferredRespawnAltar));
     }
+
+    [Fact]
+    public async Task A_joined_client_cannot_make_a_world_choice()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.JoinedClient });
+        kiln.Boot();
+        var player = kiln.Players.Join("Builder", rights: PlayerPermissions.ExtendBase);
+        var altar = new EntityId(700);
+        kiln.AddRespawnAltar(altar, Guid.NewGuid(), new WorldPosition(1, 2, 3));
+        kiln.Step(2);
+        Assert.False((await kiln.Run(() => Players.SetRespawnAltar(player.Entity, altar))).Ok);
+        Assert.Null(kiln.Run(Players.PreferredRespawnAltar));
+    }
 }
