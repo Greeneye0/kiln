@@ -1475,13 +1475,13 @@ int main() {
         check(off_a >= 0 && off_b > off_a && off_a % static_cast<int64_t>(disk::kAlign) == 0 && off_b % static_cast<int64_t>(disk::kAlign) == 0,
               "disk: each has its own 16 KiB step (" + std::to_string(off_a) + ", " + std::to_string(off_b) + ")");
         op_blob_remove(o, &a);
-        check(op_blob_add(o, C.data(), C.size(), &c) == KILN_OK && offset_of(c) > off_b && offset_of(b) == off_b,
-              "disk.offsets: a removal moves nothing and its offset is not handed out again (before: packed again)");
+        check(op_blob_add(o, C.data(), C.size(), &c) == KILN_OK && offset_of(c) == off_b && offset_of(b) == off_a,
+              "legacy.offsets: until disk admission, a removal packs the remaining extents as before");
         KilnContentHash game{4, 0xD15C, 0xD15C, 0xD15C};
         check(op_blob_override(o, &game, "OLD1", 4) == KILN_OK, "disk: an override of a game hash");
         const int64_t off_old = offset_of(game);
-        check(op_blob_override(o, &game, "NEW2", 4) == KILN_OK && offset_of(game) > off_old,
-              "disk.offsets: the same owner's replacement takes a new offset (a read in flight keeps the old bytes)");
+        check(op_blob_override(o, &game, "NEW2", 4) == KILN_OK && offset_of(game) == off_old,
+              "legacy.offsets: replacements keep their place until disk admission");
 
         // admission that fails (the disk refuses the first write): nothing changes, no container is active
         auto* bad = new MemFile;
@@ -1495,6 +1495,8 @@ int main() {
         const int bad_writes = bad->writes;
         check(op_blob_add(o, D.data(), D.size(), &d) == KILN_OK && bad->writes == bad_writes, "disk.admit: later blobs never touch it");
 
+        KilnContentHash empty{};
+        check(op_blob_add(o, nullptr, 0, &empty) == KILN_OK, "disk.admit: empty registration before the decision");
         // admission: every registered blob is in the file at its offset before the store switches over
         auto* mem = new MemFile;
         auto* box = new disk::Container(std::unique_ptr<disk::File>(mem), "mem.dat");
@@ -1503,6 +1505,15 @@ int main() {
                   mem->bytes(offset_of(d), D.size()) == D && mem->bytes(offset_of(game), 4) == "NEW2",
               "disk.admit: every blob the content map lists is in the file at its offset");
 
+        const auto old = offset_of(game);
+        const auto empty_end = offset_of(empty) + static_cast<int64_t>(disk::kAlign);
+        check(op_blob_override(o, &game, "KEEP", 4) == KILN_OK && offset_of(game) >= empty_end && offset_of(game) > old &&
+                  mem->bytes(old, 4) == "NEW2", "disk.offsets: a replaced registration remains readable at its old offset");
+        const auto removed = offset_of(game);
+        op_blob_remove(o, &game);
+        check(op_blob_override(o, &game, "NEW2", 4) == KILN_OK && offset_of(game) > removed &&
+                  mem->bytes(removed, 4) == "KEEP", "disk.offsets: a removed registration remains readable after a new put");
+        check(!store_disk_admit(box, &why), "disk.admit: a second admission cannot rewrite active extents");
         // after admission: written and read back before the snapshot lists it
         KilnContentHash e{};
         const int writes = mem->writes;
@@ -1542,7 +1553,7 @@ int main() {
               "disk.icon: an icon whose pixels the disk refuses is refused, no UI texture registered");
         check(op_icon_register(o, disk_icon, im) == KILN_OK, "disk.icon: once the disk takes them the icon registers");
         op_icon_remove(o, disk_icon);
-        for (KilnContentHash* x : {&b, &c, &d, &e, &g}) op_blob_remove(o, x);
+        for (KilnContentHash* x : {&b, &c, &d, &e, &g, &empty}) op_blob_remove(o, x);
         op_blob_remove(o, &game);
         disk::active().store(nullptr);  // the rest of the process's tests run without it
     }

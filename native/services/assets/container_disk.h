@@ -36,7 +36,7 @@
 
 namespace ka::disk {
 
-// The store's extent alignment (store.cpp place()): every extent starts on it, every write is a multiple of it.
+// The store's extent alignment (store.cpp rebuild_content_locked): every extent starts on it, every write is a multiple of it.
 inline constexpr uint64_t kAlign = 0x4000;
 // The content map's offset field is 48 bits (hooks.cpp build_merged): an offset past it cannot be advertised.
 inline constexpr uint64_t kMaxOffset = (uint64_t{1} << 48) - 1;
