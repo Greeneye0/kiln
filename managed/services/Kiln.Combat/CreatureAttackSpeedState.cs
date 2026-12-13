@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Kiln.CreatureAttackSpeed's state: each mod's value per creature body (ModContext; the body is kiln.world's lifetime
 // ledger incarnation captured at Set), their product (the effective rate), the native table (kiln.combat.speed's creature
-// members, which apply it) and the kiln:speed CreatureInstances relay (CreatureAttackSpeedRelay).
-// docs/kiln/services/creature-attack-speed.md.
-//
-// The authority (a dedicated server or a host) owns the values; a joined client has none of its own: it plays the attack
-// instances the server relays. A value belongs to one body: when the creature's id comes back for another body (the
-// ledger's incarnation changed), the value is gone; when the server world stops or another one starts, every value goes.
+// members, which apply it). Hosts present only a matching live authority record in the native clock.
+// No joined presentation until a peer CREATE can be tied to the body that produced it.
 namespace Kiln;
 
 internal static unsafe class CreatureAttackSpeedState
 {
     public const string Capability = "combat.creature_speed";
+    internal const string JoinedReason = "a joined client uses game timing because the replica tracker cannot verify the body at creation";
     public const string ClientCapability = "combat.creature_speed.client";
 
     private readonly record struct Value(uint Incarnation, ulong Serial, double Multiplier);
@@ -47,8 +44,8 @@ internal static unsafe class CreatureAttackSpeedState
         get
         {
             var s = CreatureSpeedNative.Read();
-            return s is { } v && (v.Parts & CreatureSpeedNative.Presentation) != 0 &&
-                (!IsJoinedClient() || CreatureAttackSpeedRelay.TrackingViewer);
+            const uint required = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger | CreatureSpeedNative.Presentation;
+            return !IsJoinedClient() && s is { } v && (v.Parts & required) == required;
         }
     }
 
@@ -69,8 +66,6 @@ internal static unsafe class CreatureAttackSpeedState
         if ((v.Parts & CreatureSpeedNative.Authority) != 0 && (v.Parts & CreatureSpeedNative.Ledger) == 0 &&
             !detail.Contains("ledger", StringComparison.Ordinal))
             reasons.Add("no server world runs here now (the lifetime ledger covers a running server world)");
-        if (IsJoinedClient() && !CreatureAttackSpeedRelay.TrackingViewer)
-            reasons.Add("no replica generation track on this client (kiln.repl.net)");
         return reasons.Count == 0 ? null : string.Join("; ", reasons);
     }
 
@@ -157,7 +152,6 @@ internal static unsafe class CreatureAttackSpeedState
                 throw CreatureSpeedCaps.Off(Capability, "CreatureAttackSpeed.Set: the native service refused the rate table");
             }
         }
-        ActionSpeedRelay.Start();
     }
 
     public static void Clear(EntityRef creature)
@@ -181,7 +175,7 @@ internal static unsafe class CreatureAttackSpeedState
     {
         if (IsJoinedClient())
             throw new InvalidOperationException(
-                $"CreatureAttackSpeed.{api}: a joined client cannot set creature attack speeds; the host or the server sets them, and Kiln plays them here");
+                $"CreatureAttackSpeed.{api}: a joined client cannot set creature attack speeds; only the host or the server sets them");
     }
 
     private static void Check(EntityRef creature, string api)
@@ -332,7 +326,6 @@ internal static unsafe class CreatureAttackSpeedState
         if (now == _session) return;
         if (_session != -1)
         {
-            CreatureAttackSpeedRelay.ServerReset();
             // STARTED independently resets native storage. A failed cleanup from a destroying
             // thread cannot attest that this world's first, otherwise identical table is live.
             if (_applied.Count > 0) Push(new());
@@ -352,7 +345,6 @@ internal static unsafe class CreatureAttackSpeedState
             ByMod.Clear();
         }
         if (had) Apply();
-        CreatureAttackSpeedRelay.ServerReset();
     }
 
     private static void Watch(ModContext? mod)
@@ -391,20 +383,9 @@ internal static unsafe class CreatureAttackSpeedState
     }
 
     /// <summary>Kiln's service tick: a new server world session drops the last one's values; every 30 steps the bodies are
-    /// checked (gone ones drop their values). The relay runs in ActionSpeedRelay's sweep, and here while kiln:speed is not open.</summary>
+    /// checked (gone ones drop their values).</summary>
     internal static void Tick(ulong step)
     {
-        // without kiln:speed (no kiln.net here) the relay's own tick never started: a host's client world still gets its
-        // authority's instances, in process
-        if (ActionSpeedRelay.Channel is null)
-            try
-            {
-                CreatureAttackSpeedRelay.Tick(step);
-            }
-            catch (Exception e)
-            {
-                SpeedLog.Warn($"creature attack instances: {e.Message}");
-            }
         bool stale;
         lock (Gate) stale = _session != -1 && Session() != _session && ByMod.Count > 0;
         if (stale)
@@ -434,6 +415,5 @@ internal static unsafe class CreatureAttackSpeedState
             _tick?.Dispose();
             _stopping = _tick = null;
         }
-        CreatureAttackSpeedRelay.Reset();
     }
 }

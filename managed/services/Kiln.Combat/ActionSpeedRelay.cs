@@ -15,9 +15,6 @@
 //  - ItemRates (6, since 0.2.0-dev.32.37): the effective item factors (every mod's SetItem and the items registry's
 //    attackSpeed, multiplied), with every Rates and again when the registry's factors change. A client of an older Kiln
 //    drops it and predicts without item factors; the server stays in charge.
-//  - CreatureInstances (7, since 0.2.0-dev.33): the creature attack instances the authority plays at a rate
-//    (CreatureAttackSpeedRelay: snapshots and numbered changes per server world session). A client of an older Kiln drops
-//    it and plays creatures at the game's timing.
 // The server sends both when a client's Kiln handshake is done, and again once that client has a player (in game): a
 // joining client does the handshake on its loading screen, and a client whose kiln:speed came after its handshake is
 // only served then. A client keeps what arrives before it is in game and applies it once it is (since
@@ -52,9 +49,6 @@ internal static unsafe class ActionSpeedRelay
     private static IReadOnlyDictionary<uint, byte> _lastItemClasses = new Dictionary<uint, byte>();  // client: their classes
 
     public static bool Open => _channel is not null;
-
-    /// <summary>The channel, once open (CreatureAttackSpeedRelay sends on it).</summary>
-    internal static NetChannel? Channel => _channel;
     public static long Sent => Interlocked.Read(ref _sent);
     public static long Received => Interlocked.Read(ref _received);
 
@@ -90,19 +84,9 @@ internal static unsafe class ActionSpeedRelay
                     .Register<KindRatesMsg>(MsgKindRates, static (m, w) => EncodeKindRates(w, m),
                         static (ref NetReader r) => DecodeKindRates(ref r), static (m, ctx) => OnKindRates(m), NetDirection.ToClient)
                     .Register<ItemRatesMsg>(MsgItemRates, static (m, w) => EncodeItemRates(w, m),
-                        static (ref NetReader r) => DecodeItemRates(ref r), static (m, ctx) => OnItemRates(m), NetDirection.ToClient)
-                    .Register<CreatureAttackSpeedRelay.CreatureMsg>(CreatureAttackSpeedRelay.MsgCreatures,
-                        static (m, w) => CreatureAttackSpeedRelay.Encode(w, m), static (ref NetReader r) => CreatureAttackSpeedRelay.Decode(ref r),
-                        static (m, ctx) =>
-                        {
-                            if (ReferenceEquals(Network.Server, ctx.Sender)) CreatureAttackSpeedRelay.OnMessage(m);
-                        }, NetDirection.ToClient);
+                        static (ref NetReader r) => DecodeItemRates(ref r), static (m, ctx) => OnItemRates(m), NetDirection.ToClient);
                 _ready = Events.On<NetPeerReadyEvent>(static e => SendInitial(e.Peer));
-                Network.Disconnected += static _ =>
-                {
-                    ActionSpeedState.ClearRemote();
-                    CreatureAttackSpeedRelay.ClearRemote();
-                };
+                Network.Disconnected += static _ => ActionSpeedState.ClearRemote();
                 _tick ??= ServiceTick.Add("kiln action speed relay", static (in TickInfo t) => Sweep(t.Step));
             }
             catch (Exception e)
@@ -414,7 +398,6 @@ internal static unsafe class ActionSpeedRelay
         if (sentRates && ch.SendTo(peer, ToKindMsg(view))) Interlocked.Increment(ref _sent);
         if (sentRates && view.HasClasses && ch.SendTo(peer, ToClassMsg(view))) Interlocked.Increment(ref _sent);
         if (sentRates && view.ItemRates.Count > 0 && ch.SendTo(peer, ToItemMsg(view))) Interlocked.Increment(ref _sent);
-        if (CreatureAttackSpeedRelay.InitialFor() is { } creatures && ch.SendTo(peer, CreatureAttackSpeedRelay.ForPeer(creatures, peer.Id))) Interlocked.Increment(ref _sent);
         if (sentItems || sentRates)
             SpeedLog.Info($"sent {peer.Name} (0x{peer.Id:x}{(peer.Player.IsNone ? ", loading" : $", player {peer.Player.Value}")}) " +
                           $"{(sentRates ? Describe(view) : "no rates (every value is 1)")}{(sentItems ? $" and {items!.Length} classified items" : "")}");
@@ -468,15 +451,6 @@ internal static unsafe class ActionSpeedRelay
     // maybe after clients joined), and each client again once it has a player (Due).
     private static void Sweep(ulong step)
     {
-        // creature attack instances (since 0.2.0-dev.33): the server's changes every step, a client's ended ones expire
-        try
-        {
-            CreatureAttackSpeedRelay.Tick(step);
-        }
-        catch (Exception e)
-        {
-            SpeedLog.Warn($"creature attack instances: {e.Message}");
-        }
         // the items registry's attackSpeed factors (kiln.combat.speed holds them): a change goes to the view and the clients
         if (_channel is not null && IsServerSide()) ActionSpeedState.CheckRegistry();
         if (step % 50 != 11 || _channel is not { } ch || !IsServerSide()) return;

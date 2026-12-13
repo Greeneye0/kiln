@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Kiln.CreatureAttackSpeed (Kiln 0.2.0-dev.33) controls a creature's arsenal attacks.
-// The state, the native table and the kiln:speed relay are CreatureAttackSpeedState.cs,
-// CreatureAttackSpeedNative.cs and CreatureAttackSpeedRelay.cs. docs/kiln/services/creature-attack-speed.md.
+// The state and native table are CreatureAttackSpeedState.cs and CreatureAttackSpeedNative.cs.
+// See docs/kiln/services/creature-attack-speed.md.
 namespace Kiln;
 
 /// <summary>Scales a creature's arsenal attack sequences. Each mod's multiplier contributes to a product
@@ -12,8 +12,8 @@ namespace Kiln;
 /// <para>The server or host scales the sequence clock and the actor's graph delta during a matching attack.
 /// Other sequences, hit reactions and death triggers retain their normal timing. Blended movement can advance
 /// with the swing. The server decides hits. Extra melee contact sampling covers players only.</para>
-/// <para>Joined Kiln clients can apply the relayed rate to a matching replica and attack instance. Older clients
-/// retain game timing. <see cref="PresentationAvailable"/> reports local support.</para>
+/// <para>Hosts can present a matching live attack. Joined clients use game timing because the
+/// replica tracker cannot verify which body produced a create.</para>
 /// <para>Lifetime: a value belongs to the creature's body when it was set. It goes when the body goes (the id may come back
 /// for another creature), when the mod unloads, and when the server world stops or another one starts.</para>
 /// <para>Players are not creatures here: their attacks are <see cref="ActionSpeed"/>'s, and neither reads the other.</para>
@@ -39,18 +39,16 @@ public static class CreatureAttackSpeed
     [AnyThread]
     public static bool Available => CreatureAttackSpeedState.Available && !CreatureAttackSpeedState.IsJoinedClient();
 
-    /// <summary>Whether this client supports attack presentation for matching instances
-    /// (<c>combat.creature_speed.client</c>). False on dedicated servers and joined clients without replica tracking.</summary>
+    /// <summary>Whether the host supports local playback of a matching live attack
+    /// (<c>combat.creature_speed.client</c>). False on dedicated servers and joined clients.</summary>
     [AnyThread]
     public static bool PresentationAvailable => CreatureAttackSpeedState.PresentationAvailable;
 
     /// <summary>Why <see cref="Available"/> or <see cref="PresentationAvailable"/> is false, or null when both parts this
     /// process can have work.</summary>
     [AnyThread]
-    public static string? Reason =>
-        CreatureAttackSpeedState.IsJoinedClient()
-            ? "a joined client: the server sets creature attack speeds" + (CreatureAttackSpeedState.Reason() is { } r ? $"; {r}" : "")
-            : CreatureAttackSpeedState.Reason();
+    public static string? Reason => CreatureAttackSpeedState.IsJoinedClient()
+        ? CreatureAttackSpeedState.JoinedReason : CreatureAttackSpeedState.Reason();
 
     /// <summary>Sets this mod's multiplier for the creature's attacks; it replaces this mod's earlier value for the same
     /// creature. Every mod's values for the creature multiply. Server or host only, tick thread.</summary>
