@@ -6,18 +6,20 @@ ui.game_hud_parts and ui.game_hud_scale); no game process.
 1. The names ui_native_gamehud.cpp reads for the parts are what the two features list (move and hide: the scope and node
    numbers; scale: the drawing context's too), the gate functions the taps use are declared with the right capability and
    modes (schema/registry/gameFunctions.json), and the part table's hashes are the FNV-1a 64 of the scope names.
-2. With the client exe (KILN_CLIENT_EXE, read as a file, never run; never the installed game unless the caller points at it
-   and it is the build below): both features resolve on client 27234833 (enshrouded.exe 598f0973), each new symbol exactly
-   once at the RVA below (EMF 0.6.24's signatures name the same four), each constant at its value, and the static anchors
-   the layout rests on hold:
+2. On every client build Kiln has a record of (sigdb/builds/client), with its exe: the copy under
+   /mnt/Dongus/kiln-wave/sfi/out/binaries/client-<build>/ or the launcher's exe cache (read as files, never run; never the
+   installed game), or only KILN_CLIENT_EXE when it is set: both features resolve, each name of the service resolves to
+   what the build's record says, and the scopes of eleven of the thirteen parts are opened with their FNV-1a 64 hash as a
+   constant in the game's code, through UiScopeOpen (directly or through a wrapper that calls it); lootLogRoot and
+   multiToolRoot are NOT: the game names those two nodes after wrapping an existing node (0xa43910 on 27234833, then the
+   node's name setter 0x11fdef0) and no hash of theirs is in the exe, so kiln-core cannot tell them by their hash (printed
+   as a note, not checked: docs say so). A build whose exe is not on this machine is skipped and named.
+3. On client 27234833 (enshrouded.exe 598f0973): each new symbol at the RVA below (EMF 0.6.24's signatures name the same
+   four), each constant at its value, and the static anchors the layout rests on hold:
    - UiScopeOpen stores the layout node at scope + 8 and clears the outline byte at scope + 0x20; UiScopeClose tests it;
    - UiPopTransform's index arithmetic is the 16-byte entry with its index at +0xc (ui/xform.entry_size, a fixed value);
    - the node position is stored by a two-float setter, mov [rcx + 0x70], rdx;
-   - the clip test reads the context's clip area at 0x21d0..0x21dc through the owner's context at +0x18;
-   - the scopes of eleven of the thirteen parts are opened with their FNV-1a 64 hash as a constant in the game's code, through
-     UiScopeOpen (directly or through a wrapper that calls it); lootLogRoot and multiToolRoot are NOT: the game names those two
-     nodes after wrapping an existing node (0xa43910, then the node's name setter 0x11fdef0) and no hash of theirs is in the
-     exe, so on this build kiln-core cannot tell them by their hash (printed as a note, not checked: docs say so).
+   - the clip test reads the context's clip area at 0x21d0..0x21dc through the owner's context at +0x18.
    A changed byte in a pattern turns the feature off.
 """
 import copy
@@ -95,30 +97,125 @@ check([i for i, _ in scopes] == ['vitals', 'buffs', 'hotbar', 'compass', 'shroud
 check(fnv64('playerStatusParent') == 0x9f1a106062b445da and fnv64('doPlayStateUi()') == 0xf5139eefe5b90316,
       'the FNV-1a 64 helper matches EMF\'s hashes')
 
-# 2. the exe
-exe = Path(os.environ.get('KILN_CLIENT_EXE') or '/nonexistent/enshrouded.exe')
-if not exe.is_file():
-    print(f'ui game hud parts sigdb: {checks} passed; no client exe (set KILN_CLIENT_EXE), resolve checks skipped')
+# 2. every client build with an exe here
+SERVICE = 'ui-game-hud-parts'
+NEWEST = 27234833
+BINARIES = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
+EXE_CACHE = Path.home() / '.local/state/kiln/exe-cache'
+NAMES = ['playerStatusParent', 'buffRow', 'doActionbar', 'compassSurvivalMeterParent', 'meterParent', 'journalInfo',
+         'headDiveAndGliderParent', 'lootLogRoot', 'bossRoot', 'crosshairAligner', 'chatParent', 'notificationParent',
+         'multiToolRoot', 'doPlayStateUi()']
+
+records = {}
+for f in sorted((root / 'sigdb/builds/client').glob('*.json')):
+    r = json.loads(f.read_text())
+    records[r['sha256']] = r
+check(len({r['steam_build'] for r in records.values()}) == len(records) >= 6, f'{len(records)} client build records')
+for r in records.values():
+    svc = r.get('services', {}).get(SERVICE, {})
+    check(set(svc.get('features', {})) == {'ui.game_hud_parts', 'ui.game_hud_scale'} and
+          set(svc.get('symbols', {})) == set(doc['symbols']) and
+          set(svc.get('constants', {})) == set(doc['constants']),
+          f'the {r["steam_build"]} record lists every name of {SERVICE}')
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 22), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+exes = {}  # sha -> path
+if os.environ.get('KILN_CLIENT_EXE'):
+    given = Path(os.environ['KILN_CLIENT_EXE'])
+    if given.is_file():
+        exes[sha256(given)] = given
+else:
+    for sha, r in records.items():
+        for c in (BINARIES / f'client-{r["steam_build"]}/enshrouded.exe', EXE_CACHE / f'{sha}.exe'):
+            if c.is_file():
+                check(sha256(c) == sha, f'{c} is client {r["steam_build"]}')
+                exes[sha] = c
+                break
+unknown = [str(p) for sha, p in exes.items() if sha not in records]
+check(not unknown, f'every exe given is a build Kiln has a record of ({unknown})')
+missing = sorted(r['steam_build'] for sha, r in records.items() if sha not in exes)
+if not exes:
+    print(f'ui game hud parts sigdb: {checks} passed; no client exe here (set KILN_CLIENT_EXE), resolve checks skipped')
     sys.exit(0)
-raw = exe.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6':
-    print(f'ui game hud parts sigdb: {checks} passed; KILN_CLIENT_EXE is not client 27234833, anchor checks skipped')
-    sys.exit(0)
-image = Image(exe)
-img = image.img
-lo, hi = image.text_va, image.text_va + len(image.text)
 
 test_doc = {'symbols': {}, 'constants': {}, 'features': {}}
 for d in parts.values():
     for k in ('symbols', 'constants', 'features'):
         test_doc[k].update(copy.deepcopy(d.get(k, {})))
-found, consts, feats = Resolver(image, copy.deepcopy(test_doc)).run()
-check(feats['ui.game_hud_parts'] and feats['ui.game_hud_scale'], 'features ui.game_hud_parts and ui.game_hud_scale resolve on 27234833')
+
+
+def rel(img, at):
+    return at + 5 + struct.unpack_from('<i', img, at + 1)[0]
+
+
+resolved = {}  # build -> (image, found, consts)
+for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build']):
+    r = records[sha]
+    b = r['steam_build']
+    image = Image(exe)
+    found, consts, feats = Resolver(image, copy.deepcopy(test_doc)).run()
+    resolved[b] = (image, found, consts)
+    check(feats['ui.game_hud_parts'] and feats['ui.game_hud_scale'] and r['features'].get('ui.game_hud_parts') is True and
+          r['features'].get('ui.game_hud_scale') is True, f'{b}: features ui.game_hud_parts and ui.game_hud_scale resolve, as its record says')
+    for n in doc['symbols']:
+        if n.startswith('@'):  # a probe: a pattern that must match, with no address of its own
+            check(found[n]['ok'], f'{b}: {n} matches exactly once')
+        else:
+            check(found[n]['ok'] and found[n]['rva'] == int(r['symbols'][n], 16), f'{b}: {n} at {r["symbols"][n]}, as its record says')
+    for n in doc['constants']:
+        check(consts[n]['ok'] and consts[n]['value'] == int(r['constants'][n], 16), f'{b}: {n} = {r["constants"][n]}, as its record says')
+
+    # the parts' scope names and hashes
+    img = image.img
+    bimg = bytes(img)
+    lo, hi = image.text_va, image.text_va + len(image.text)
+    OPEN = found['ui/UiScopeOpen']['rva']
+    check(all(bimg.find(b'\0' + n.encode() + b'\0') > 0 for n in NAMES), f'{b}: the exe holds all 13 scope names and the UI space\'s as strings')
+
+    def opens_scope(at):
+        """a call within 150 bytes after the hash constant that is UiScopeOpen or a function that calls it in its first 64 bytes"""
+        for off in range(0, 150):
+            if bimg[at + off] != 0xe8:
+                continue
+            t = rel(img, at + off)
+            if t == OPEN:
+                return True
+            if lo <= t < hi and any(bimg[t + k] == 0xe8 and rel(img, t + k) == OPEN for k in range(0, 64)):
+                return True
+        return False
+
+    noted = []
+    for n in NAMES:
+        h = struct.pack('<Q', fnv64(n))
+        sites = [lo + m.start() for m in re.finditer(re.escape(h), bimg[lo:hi], re.S)]
+        if not sites:
+            noted.append(n)
+            continue
+        check(any(opens_scope(s + 8) for s in sites), f'{b}: "{n}": its FNV-1a 64 hash is a constant in the game\'s code, followed by a UiScopeOpen call')
+    check(noted == ['lootLogRoot', 'multiToolRoot'], f'{b}: only lootLogRoot and multiToolRoot have no hash constant in the exe (noted: {noted})')
+    print(f'NOTE {b}: {noted} are not opened through UiScopeOpen with their hash on this build: kiln-core cannot see them by hash here')
+
+if missing:
+    print(f'NOTE no exe here for client {missing}: skipped')
+
+# 3. the static anchors on 27234833
+if NEWEST not in resolved:
+    print(f'ui game hud parts sigdb: {checks} passed; no client {NEWEST} exe here, its anchor checks skipped')
+    sys.exit(0)
+image, found, consts = resolved[NEWEST]
+img = image.img
+lo, hi = image.text_va, image.text_va + len(image.text)
 rva = {n: found[n]['rva'] for n in ('ui/UiScopeOpen', 'ui/UiScopeClose', 'ui/UiPushTransform', 'ui/UiPopTransform')}
 check(rva == {'ui/UiScopeOpen': 0xa43890, 'ui/UiScopeClose': 0xa46e00, 'ui/UiPushTransform': 0x11f39d0,
               'ui/UiPopTransform': 0x11f1780}, 'UiScopeOpen 0xa43890, UiScopeClose 0xa46e00, UiPushTransform 0x11f39d0, UiPopTransform 0x11f1780')
-for p in ('@ui/UiScopeOpen.hud', '@ui/UiNodePos.store', '@ui/ClipTest.clip'):
-    check(found[p]['ok'], f'{p} matches exactly once')
 vals = {n: consts[n]['value'] for n in move['constants'] + scale['constants']}
 check(vals == {'ui/scope.node': 0x8, 'ui/scope.outline': 0x20, 'ui/node.pos': 0x70, 'ui/node.rect': 0x114, 'ui/node.owner': 0x50,
                'ui/owner.ctx': 0x18, 'ui/ctx.kind': 0x8, 'ui/ctx.kind_draw': 0x4, 'ui/ctx.draw_list': 0x6ce0,
@@ -127,10 +224,6 @@ check(vals == {'ui/scope.node': 0x8, 'ui/scope.outline': 0x20, 'ui/node.pos': 0x
       'scope node 8, outline 0x20, node position 0x70, rect 0x114, owner 0x50, context 0x18, kind 8 = 4, draw list 0x6ce0, clip 0x21d0, '
       'transform entries 0x21e0, index 0x4208, count 0x4210, entry 16, draw list index 0x3522c, flag 0x352d2')
 check(consts['ui/scope.outline'].get('source', '').startswith('2 captures'), 'the outline offset has its two votes (open and close)')
-
-
-def rel(at):
-    return at + 5 + struct.unpack_from('<i', img, at + 1)[0]
 
 
 def hit(pattern):
@@ -171,37 +264,4 @@ check(len(clip) == 1 and img[clip[0] + 25:clip[0] + 32] == bytes.fromhex('0F2F90
       "the clip test reads the context's clip x at +0x21d0 and its width at +0x21d8 through the owner's context at +0x18")
 check(img[clip[0] + 55:clip[0] + 62] == bytes.fromhex('0F2F98D4210000'), 'and its y at +0x21d4')
 
-# the parts' scope names and hashes
-OPEN = rva['ui/UiScopeOpen']
-names = ['playerStatusParent', 'buffRow', 'doActionbar', 'compassSurvivalMeterParent', 'meterParent', 'journalInfo',
-         'headDiveAndGliderParent', 'lootLogRoot', 'bossRoot', 'crosshairAligner', 'chatParent', 'notificationParent',
-         'multiToolRoot', 'doPlayStateUi()']
-bimg = bytes(img)
-check(all(bimg.find(b'\0' + n.encode() + b'\0') > 0 for n in names), 'the exe holds all 13 scope names and the UI space\'s as strings')
-
-
-def opens_scope(at):
-    """a call within 150 bytes after the hash constant that is UiScopeOpen or a function that calls it in its first 64 bytes"""
-    for off in range(0, 150):
-        if bimg[at + off] != 0xe8:
-            continue
-        t = rel(at + off)
-        if t == OPEN:
-            return True
-        if lo <= t < hi and any(bimg[t + k] == 0xe8 and rel(t + k) == OPEN for k in range(0, 64)):
-            return True
-    return False
-
-
-noted = []
-for n in names:
-    h = struct.pack('<Q', fnv64(n))
-    sites = [lo + m.start() for m in re.finditer(re.escape(h), bimg[lo:hi], re.S)]
-    if not sites:
-        noted.append(n)
-        continue
-    check(any(opens_scope(s + 8) for s in sites), f'"{n}": its FNV-1a 64 hash is a constant in the game\'s code, followed by a UiScopeOpen call')
-check(noted == ['lootLogRoot', 'multiToolRoot'], f'only lootLogRoot and multiToolRoot have no hash constant in the exe (noted: {noted})')
-print(f'NOTE ui game hud parts: {noted} are not opened through UiScopeOpen with their hash on this build '
-      '(0xa43910 wraps an existing node, 0x11fdef0 names it): kiln-core cannot see them by hash here')
 print(f'ui game hud parts sigdb: {checks} passed')

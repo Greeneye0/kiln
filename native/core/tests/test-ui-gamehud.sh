@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # kiln.ui.gamehud (0.2.0-dev.32.13): its public header as C11, the key-hint bar's rules without the game
-# (src/services/ui_gamehud_core.h) and the HUD parts' rules without the game (src/services/ui_gamehud_parts_core.h, 0.2.0-dev.32.38)
-# with ASan/UBSan, and the HUD parts' sigdb definitions against a client exe where one is at hand (KILN_CLIENT_EXE):
+# (src/services/ui_gamehud_core.h) and the HUD parts' rules without the game (src/services/ui_gamehud_parts_core.h, 0.2.0-dev.33)
+# with ASan/UBSan, and the HUD parts' sigdb definitions against every client build's exe at hand (the wave's read-only copies
+# and the exe cache, or only KILN_CLIENT_EXE when it is set):
 #   native/core/tests/test-ui-gamehud.sh
 # Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
 set -euo pipefail
