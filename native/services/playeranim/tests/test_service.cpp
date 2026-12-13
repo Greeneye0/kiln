@@ -48,7 +48,11 @@ KilnResult ready(void(KILN_CALL* fn)(void*), void* user) {
     return KILN_OK;
 }
 void log(KilnOwner, int32_t, KilnStr s) { std::cout << std::string_view(s.ptr, s.len) << std::endl; }
-KilnResult tick(KilnOwner, int32_t, KilnTickFn, void*, KilnHandle*) { return KILN_OK; }
+KilnTickFn watch_tick{};
+KilnResult tick(KilnOwner, int32_t, KilnTickFn fn, void*, KilnHandle*) {
+    watch_tick = fn;
+    return KILN_OK;
+}
 uint32_t side() { return KILN_SIDE_SERVER; }
 
 // The villager merge's lifecycle (villager_locked): a fake kiln.caps (the villagers.combat.body row, the reports), kiln.assets
@@ -939,6 +943,22 @@ int main(int argc, char** argv) {
     on_ready(nullptr);
     const bool closed = with_file && define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
     std::cout << (closed ? "PASS" : "FAIL") << " failed resource subscription closes boot declarations" << std::endl;
+    // No player-states.json anywhere. A committed pose still needs an unload notice.
+    g_started = false;
+    g_folders.clear(); g_dir_of.clear(); g_watched.clear(); g_states.clear(); g_errors.clear();
+    watch_tick = nullptr;
+    assets.when_resources_ready = ready;
+    boot_committed_mods["kiln-warhorse"] = 1;
+    g_boot_poses[{"kiln-warhorse", "saddle"}] = {1, {{"clip", "clip_a"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}}};
+    on_ready(nullptr);
+    g_mods_last = read_mods_state(R"({"pid":42,"mods":[{"id":"kiln-warhorse","state":"loaded"}]})", 42);
+    const fs::path mods_file = root + "/state/mods.json";
+    fs::create_directories(mods_file.parent_path());
+    std::ofstream(mods_file) << R"({"pid":42,"mods":[]})";
+    fs::last_write_time(mods_file, fs::file_time_type::clock::now() + std::chrono::seconds(1));
+    if (watch_tick) watch_tick(nullptr, nullptr);
+    const bool watched = g_changes.size() == 1 && g_changes[0].starts_with("mod kiln-warhorse is gone");
+    std::cout << (watched ? "PASS" : "FAIL") << " OnBoot-only pose author unload is reported" << std::endl;
     fs::remove_all(root);
-    return incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
 }

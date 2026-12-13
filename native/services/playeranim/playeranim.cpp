@@ -804,6 +804,8 @@ void merge_boot_poses() {
     }
 }
 
+void watch_mods();
+
 void KILN_CALL on_resources_ready(void*) {
     std::lock_guard lock(g_mu);
     if (g_started) return;
@@ -822,11 +824,12 @@ void KILN_CALL on_resources_ready(void*) {
         villager_off("the villager merge faulted");
     }
     villager_publish();
-    if (g_state.load() != KILN_PA_WAITING) {  // no player state to merge (on_ready decided it): only the villager graph
+    if (g_state.load() != KILN_PA_WAITING) {  // neither files nor boot poses requested a player merge
         write_status();
         return;
     }
     try {
+        watch_mods();  // merge_boot_poses has now added the OnBoot-only authors
         merge_locked();
     } catch (const std::exception& e) {
         go_off(std::string("the merge failed: ") + e.what());
@@ -843,7 +846,7 @@ void KILN_CALL on_resources_ready(void*) {
 // at from a tick at most once a second; never touches the graph.
 std::mutex g_watch_mu;                 // the look below; one tick thread at a time
 std::atomic<int64_t> g_next_look{0};   // steady clock, ms
-std::set<std::string> g_watched;       // mods with player states (set in on_ready, then read only)
+std::set<std::string> g_watched;       // mods with player states (set at resource readiness, then read only)
 fs::path g_mods_file;
 fs::file_time_type g_mods_time{};
 fs::file_time_type g_watch_since{};  // a mods.json written before this is the last session's (Wine reuses pids)
@@ -879,7 +882,6 @@ void KILN_CALL on_tick(const KilnTickInfo*, void*) { look_at_mods(); }
 // The server world's ticks, and on a client its own world's (a joined client has no server world).
 void watch_mods() {
     g_mods_file = to_path(api_path(KILN_PATH_STATE)) / L"mods.json";
-    g_watch_since = fs::file_time_type::clock::now();
     for (const auto& [id, dir] : g_dir_of) g_watched.insert(id);
     KilnHandle h = 0;
     if (g_api->subscribe_tick(g_self, KILN_TICK_PRE, &on_tick, nullptr, &h) != KILN_OK) PA_W("playeranim: no server tick: mods that go or change are not reported");
@@ -1199,6 +1201,7 @@ void KILN_CALL on_ready(void*) {
         villager_publish();
         return;
     }
+    g_watch_since = fs::file_time_type::clock::now();
     size_t files = 0;
     try {
         for (const std::string& dir : mod_folders()) {
@@ -1231,11 +1234,11 @@ void KILN_CALL on_ready(void*) {
         // No file states. OnBoot poses may still require a player graph merge at resource readiness.
         g_state.store(KILN_PA_UNTOUCHED);
         for (const std::string& e : g_errors) PA_W("playeranim: %s", e.c_str());
-        g_row_text = files == 0 ? std::string("no mod defines a player state: the merge was not run; the game's player graph is served")
-                                : std::to_string(files) + " player-states.json file(s) with no state in them: the merge was not run; the game's player graph is served";
+        g_row_text = files == 0 ? std::string("no player-states.json files found")
+                                : std::to_string(files) + " player-states.json file(s) with no state in them";
+        g_row_text += ". The game's graph is served unless a mod defines a pose in OnBoot.";
         report_row();
-        if (files == 0) PA_I("playeranim: no mod defines a player state: the game's graph is untouched");
-        else PA_I("playeranim: %zu player-states.json file(s), no state in them: the game's graph is untouched", files);
+        PA_I("playeranim: %s", g_row_text.c_str());
         write_status();
         // the villager graph's merge still waits for the resource service (bodies are decided after this, in the boot generation)
         const auto* assets = g_assets;
@@ -1251,7 +1254,6 @@ void KILN_CALL on_ready(void*) {
     }
     g_state.store(KILN_PA_WAITING);
     PA_I("playeranim: %zu player state(s) of %zu mod(s) to merge when the game's resources come up", states, g_mods.size());
-    watch_mods();
     const auto* assets = g_assets;  // the table is process-lived; everything else below is protected again on failure
     lock.unlock();  // assets may call on_resources_ready synchronously, and it takes g_mu itself
     if (assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
