@@ -168,6 +168,27 @@ def side_check(label, side, path):
                 entering.append(f"{i.address:#x}->{t:#x}")
     check(not entering, f"{label}: no branch enters the stretch from outside it ({', '.join(entering) or 'none'})")
 
+    # The updater uses the very same accessor for currentEntityId and for the selector's third argument.
+    # Check both call sites, rather than inferring what that home slot holds from the selector alone.
+    update = 0xd70c0 if side == "server" else 0x2ec770
+    caller = list(md.disasm(bytes(image.img[update:update + 0x510]), update))
+    current = syms["world/CurrentEntityId"]["rva"]
+    calls = {int(i.op_str, 16): n for n, i in enumerate(caller)
+             if i.mnemonic == "call" and i.op_str.startswith("0x")}
+    player, select = calls.get(current, -1), calls.get(entry, -1)
+    check(5 < player < select and caller[player - 5].op_str == "rcx, r14" and
+          caller[select - 10].op_str == "r8, r14" and
+          [i.op_str for i in caller[:select] if writes(i, {"r14", "r14d", "r14w", "r14b"})] == ["r14, rcx"],
+          f"{label}: the updater passes its currentEntityId accessor to the selector")
+    check(by_addr[site + 13].op_str == "r8, qword ptr [r14 + 0x140]" and by_addr[site + 13].mnemonic == "mov",
+          f"{label}: the accepted path overwrites r8 immediately after the branch")
+    skip = int(by_addr[site + 7].op_str, 16)
+    advance = [i for i in body if skip <= i.address <= skip + 0x22]
+    check(len(advance) == 8 and advance[3].mnemonic == "inc" and advance[3].op_str == "ax" and
+          advance[-1].mnemonic == "jb" and int(advance[-1].op_str, 16) <= load.address and
+          all("r8" not in i.op_str for i in advance),
+          f"{label}: the rejected path advances to the next candidate without using r8")
+
     # the predicate's table
     pins = list(md.disasm(bytes(image.img[pred:pred + 0x5b]), pred))
     pby = {i.address: i for i in pins}
