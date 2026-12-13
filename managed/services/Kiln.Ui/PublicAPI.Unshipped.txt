@@ -1,4 +1,2 @@
 #nullable enable
 Kiln.UiCharacterPreview.DisplayName.get -> string!
-const Kiln.Ui.World.LocalSilhouetteCapability = "ui.local_silhouette" -> string!
-static Kiln.Ui.World.LocalSilhouette(Kiln.Color tint) -> System.IDisposable!

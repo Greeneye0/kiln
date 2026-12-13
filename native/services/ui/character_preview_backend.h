@@ -17,7 +17,6 @@
 #include <vector>
 #include "character_preview_core.h"
 #include "character_preview_inputs.h"
-#include "local_silhouette_core.h"
 #include "services/kiln_caps.h"
 
 namespace kpreview {

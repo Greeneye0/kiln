@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # The appearance lane's native UI tests (api-appearance G and S, 33.x), the part of run.sh they touch: kiln.preview's
-# lifetime core, its engine backend over fakes with ui.character_preview's and ui.character_preview.entity's rows, invisible
-# players' client side, and the local silhouette's rules. Linux host only: no game, GPU or Wine.
+# lifetime core, its engine backend over fakes with ui.character_preview's row (the local preview, unchanged), and invisible
+# players' client side (ui.self_invisible, unchanged). The entity preview and the local silhouette are held with no API, row
+# or native code. Linux host only: no game, GPU or Wine.
 #   KILN_OUT=<dir> native/services/ui/tests/appearance_test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,9 +23,4 @@ g++ "${flags[@]}" "$here/character_preview_backend_test.cpp" "$here/../../../cor
 "$out/character_preview_backend_test"
 echo "== self_invisible_test"
 bash "$here/self_invisible_test.sh"
-if [[ -f $here/local_silhouette_test.cpp ]]; then
-    echo "== local_silhouette_test"
-    g++ "${flags[@]}" "$here/local_silhouette_test.cpp" -o "$out/local_silhouette_test"
-    "$out/local_silhouette_test"
-fi
 echo "appearance: all checks passed"

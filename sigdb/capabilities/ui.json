@@ -1964,30 +1964,6 @@
       "confidence": "checked",
       "note": "the UI's current language read from the loca pool"
     },
-    "ui.local_silhouette": {
-      "kind": "service-row",
-      "sides": [
-        "client"
-      ],
-      "producer": "kiln.ui",
-      "class": 1,
-      "inputs": {
-        "capabilities": [
-          "ui.character_preview_backend"
-        ]
-      },
-      "api": [
-        "Ui.World.LocalSilhouette",
-        "Ui.World.LocalSilhouetteCapability"
-      ],
-      "evidence": [
-        "native/services/ui/character_preview.cpp:1286-1289",
-        "native/services/ui/local_silhouette_core.h:20-28",
-        "managed/services/Kiln.Ui/LocalSilhouette.cs:31"
-      ],
-      "confidence": "guess",
-      "note": "held (reported off, policy): the hidden local body's evaluated pose and skin palette, a material-independent mask drawn from them, a per-frame local body match and occlusion are not proved; no extra pass is drawn. The managed leases compose in load order; ui.self_invisible is untouched"
-    },
     "ui.main_menu": {
       "kind": "sigdb-feature",
       "sides": [

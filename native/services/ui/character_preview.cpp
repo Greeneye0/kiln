@@ -1271,20 +1271,6 @@ void preview_unload() {
     teardown.reset();
     predicate.reset();
 }
-// ui.local_silhouette: the same on every report, so once at ready.
-static void report_entity_capability() {
-    std::lock_guard cap(g_cap_mu);
-    if (!g_caps || !g_caps->report) return;
-    bool client = true;
-    {
-        std::lock_guard lock(g_preview_mu);
-        client = g_cap_client;
-    }
-    // ui.local_silhouette: held; a pass would reuse this renderer's lifetime (local_silhouette_core.h)
-    const kui::silhouette::Row sil = kui::silhouette::capability_row(client);
-    constexpr char sil_name[] = "ui.local_silhouette";
-    g_caps->report(g_preview_owner, KilnStr{sil_name, sizeof sil_name - 1}, sil.state, sil.reason, KilnStr{sil.text, std::strlen(sil.text)});
-}
 void preview_ready(const KilnApi* api, KilnOwner owner) {
     if (!api || !api->service) return;
     const KilnGateFunctionsApi* gf_api = kiln::gate::functions::bind_from(api);
@@ -1320,6 +1306,5 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
     // available; again on every change of the overlay's state and after a fault (report_capability_now)
     kui::vk::set_overlay_listener(&on_overlay_changed);
     report_capability_now();
-    report_entity_capability();
 }
 }
