@@ -247,7 +247,7 @@ public sealed class ActionHoldsTestMod : Mod
         var platform = Build.BoxBetween(deck with { X = deck.X - 2, Z = deck.Z - 3 },
             deck with { X = deck.X + 6, Z = deck.Z + 3, Y = deck.Y + 0.5 });
         var target = Enumerable.Repeat(Voxel.Of(128), checked((int)platform.Count)).ToArray();
-        var staged = await Build.WriteAsync(platform, target, new BuildOptions { Flags = BuildFlags.GameSave, Journal = false });
+        var staged = await Build.WriteAsync(platform, target, new BuildOptions { Flags = BuildFlags.Transient, Journal = false });
         Require(staged.Ok, staged.Reason ?? "cannot stage a temporary deck above the shroud");
         var landing = await Teleport.To(entity, deck with { Y = deck.Y + 2 }, new TeleportOptions { FindGround = false });
         Require(landing.Ok, landing.Reason ?? "cannot reach the fixture deck");
