@@ -110,7 +110,7 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
 public sealed class MapCanvas : IDisposable
 {
     internal readonly object Gate = new();
-    private MapCanvasView _view;
+    private volatile MapCanvasView _view;
     private volatile bool _disposed;
 
     internal MapCanvas(ModContext? mod, MapCanvasView view)
@@ -124,9 +124,11 @@ public sealed class MapCanvas : IDisposable
     internal string? Dormant { get; set; }  // why it was never made natively ("" or null: see MapCanvasRuntime.StateOf)
 
     /// <summary>The view as set last (<see cref="Map.DrawCanvas"/>, <see cref="Update"/>).</summary>
+    [AnyThread]
     public MapCanvasView View => _view;
 
     /// <summary>The canvas's name for players and logs (the view's). Never null or empty.</summary>
+    [AnyThread]
     public string DisplayName => _view.DisplayName;
 
     /// <summary>The canvas was drawn in the last UI frame of the in-game HUD. False while no world is loaded, while a game
@@ -154,6 +156,7 @@ public sealed class MapCanvas : IDisposable
 
     /// <summary>The canvas is gone: disposed, or its mod unloaded. It never draws again and every call on it does
     /// nothing.</summary>
+    [AnyThread]
     public bool IsDisposed => _disposed;
 
     /// <summary>Shows another part of the world, moves the rectangle or renames the canvas, from the next UI frame on
@@ -161,15 +164,17 @@ public sealed class MapCanvas : IDisposable
     /// <param name="view">The new view.</param>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
     /// <exception cref="ArgumentException">As <see cref="Map.DrawCanvas"/>.</exception>
+    /// <exception cref="InvalidOperationException">The native service refused an update to an existing canvas.
+    /// <see cref="View"/> still describes the last accepted view.</exception>
     [AnyThread]
     public void Update(MapCanvasView view)
     {
-        MapCanvasRuntime.Check(view, nameof(view));
         lock (Gate)
         {
             if (_disposed) return;
-            _view = view;
+            MapCanvasRuntime.Check(view, nameof(view));
             MapCanvasRuntime.Update(this, view);
+            _view = view;
         }
     }
 

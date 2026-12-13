@@ -227,6 +227,25 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void RejectedUpdatesKeepTheLastAcceptedView()
+    {
+        var c = Draw();
+        var first = c.View;
+        var next = first with { DisplayName = "New place" };
+        FakeMapV5.UpdateRc = MapNative.InvalidArgument;
+        Assert.Throws<ArgumentException>(() => c.Update(next));
+        Assert.Same(first, c.View);
+        FakeMapV5.UpdateRc = MapNative.Internal;
+        Assert.Throws<InvalidOperationException>(() => c.Update(next));
+        Assert.Same(first, c.View);
+        FakeMapV5.UpdateRc = MapNative.Unavailable;
+        Assert.Throws<InvalidOperationException>(() => c.Update(next));
+        Assert.Same(first, c.View);
+        c.Dispose();
+        c.Update(null!);
+    }
+
+    [Fact]
     public void TheMirrorsMatchKilnMapV5()
     {
         Assert.Equal(216, sizeof(MapNative.Table));

@@ -244,11 +244,12 @@ internal static unsafe class MapCanvasRuntime
         }
     }
 
-    // under canvas.Gate, not disposed: the view is already the canvas's
+    // Under canvas.Gate. The caller publishes the new view only after this succeeds.
     internal static void Update(MapCanvas canvas, MapCanvasView view)
     {
+        if (canvas.Handle == 0) return;  // a dormant canvas has only a managed view
         var t = MapCanvasNative.T5;
-        if (canvas.Handle == 0 || t == null) return;
+        if (t == null) throw new InvalidOperationException("kiln.map no longer provides map canvases");
         var d = DescOf(view, out var name);
         int rc;
         fixed (byte* p = name)
@@ -257,8 +258,8 @@ internal static unsafe class MapCanvasRuntime
             rc = t->CanvasUpdate(canvas.Handle, &d);
         }
         if (rc == MapNative.InvalidArgument) throw new ArgumentException("kiln.map refused the canvas's view", nameof(view));
-        if (rc != MapNative.Ok && rc != MapNative.NotFound && rc != MapNative.Revoked)
-            MapCalls.Log(LogLevel.Warn, $"map canvas '{view.DisplayName}': update answered {rc}");
+        if (rc != MapNative.Ok)
+            throw new InvalidOperationException($"map canvas '{view.DisplayName}': update answered {rc}");
     }
 
     internal static void Dispose(MapCanvas canvas)
