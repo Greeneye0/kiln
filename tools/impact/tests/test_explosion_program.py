@@ -250,6 +250,14 @@ class ExplosionGuard(unittest.TestCase):
         vm.run()
         return vm
 
+    def test_existing_native_sites_keep_their_identity(self):
+        # Native attachments use the ECALL site as well as the program. These are the original
+        # explosion_area.bin sites before Blockable, including the debuff after the new branch.
+        calls = [(i.args[0], i.args[1]) for i in ops.decode(build().code) if i.op.name == "ECALL"]
+        self.assertEqual(len(calls), len(set(site for site, _ in calls)))
+        self.assertIn((0xc2aac3ba, 0xb04d0e7a), calls)
+        self.assertIn((0xc3aac54d, 0x91f30b26), calls)
+
     def test_the_defaults_leave_the_choice_unset(self):
         p = build()
         self.assertEqual(0, Vm(p, []).read(p.var_index("SetBlockable::value")))

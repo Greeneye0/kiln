@@ -93,11 +93,11 @@ hit:    ecall getTransform(_, $targetPos, $target)
         brt chosen
         ecall applyDamage($blocked, $root, $target, $targetPos, $HitNormal::value, $HitDirection::value, $AttackMod::value, _, $NoiseRange::value, _, _, _, $PushBackStrength::value, $hitReactionType::value, $Damage1::value, $AttackCategory::value, _, _, _, _, _, _, _, _, _)
         br landed                   ; the original call: args[19] unconnected (the game: can be blocked)
-chosen: ecall applyDamage($blocked, $root, $target, $targetPos, $HitNormal::value, $HitDirection::value, $AttackMod::value, _, $NoiseRange::value, _, _, _, $PushBackStrength::value, $hitReactionType::value, $Damage1::value, $AttackCategory::value, _, _, _, $CanBeBlocked::value, _, _, _, _, _)
+chosen: ecall applyDamage($blocked, $root, $target, $targetPos, $HitNormal::value, $HitDirection::value, $AttackMod::value, _, $NoiseRange::value, _, _, _, $PushBackStrength::value, $hitReactionType::value, $Damage1::value, $AttackCategory::value, _, _, _, $CanBeBlocked::value, _, _, _, _, _) site chosen_damage
 landed: brf next                    ; the hit did not land: no debuff
         gload $HasDebuff::value
         brf next
-        ecall applyBuff($DebuffType::value, $target, _, _, $DebuffDuration::value)
+        ecall applyBuff($DebuffType::value, $target, _, _, $DebuffDuration::value) site 0xc3aac54d    ; preserve the original debuff site for attachments
         pop
         br next
 done:   gload $Linger::value        ; end = now + linger, kept on the stack
