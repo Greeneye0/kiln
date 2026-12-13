@@ -497,6 +497,7 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
 // place (keeps its place, takes a new sequence, origin and generation).
 KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const HashK* fixed, bool is_override,
                            HashK* out, uint32_t gen) {
+    if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;  // ContentHash.size and BCryptHash's length
     const HashK h = fixed ? *fixed : content_hash_of(data, len);
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
     const uint8_t* copy = keep_copy(data, len);
@@ -515,6 +516,7 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
         g_next_offset += disk::extent_span(len);
         const disk::Result r = c->publish(offset, copy, len);
         if (!r.ok()) {
+            ::operator delete(const_cast<uint8_t*>(copy));  // no snapshot ever owned these bytes
             LOGW("assets: owner %llu blob %s refused: Kiln's content file %s: %s", static_cast<unsigned long long>(owner),
                  hash_str(h).c_str(), c->path().c_str(), r.text().c_str());
             return KILN_ERR_UNAVAILABLE;

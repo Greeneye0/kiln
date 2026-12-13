@@ -1319,10 +1319,15 @@ void warn_late_locked(const std::string& who) {
 // The disk container for this start (assets.disk_container): Kiln's file is made and every blob registered so far is
 // written to it and read back (store_disk_admit). Before the I/O ring lock: the store's lock comes first everywhere.
 bool disk_admit(std::string* why) {
-    disk::Container* c = disk_container_open(why);
+    std::unique_ptr<disk::Container> c(disk_container_open(why));
     if (!c) return false;
-    if (!store_disk_admit(c, why)) return false;  // the file stays open, unused; a later start's sweep deletes it
     g_disk_path = c->path();
+    if (!store_disk_admit(c.get(), why)) {
+        c.reset();
+        DeleteFileW(widen(g_disk_path).c_str());
+        return false;
+    }
+    (void)c.release();  // active for the process, including outstanding reads
     return true;
 }
 

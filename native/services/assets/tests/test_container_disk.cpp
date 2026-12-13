@@ -177,6 +177,8 @@ int main(int argc, char** argv) {
         const auto r3 = c.publish(last + kAlign, b.data(), b.size());
         check(r3.why == ka::disk::Why::Range && f->writes == writes && c.failures() == 1,
               "disk.large: an extent that would cross 2^48 is refused before any write");
+        check(c.publish(0, b.data(), SIZE_MAX).why == ka::disk::Why::Range && f->writes == writes,
+              "disk.large: a length cannot wrap to an empty publication");
         const auto r4 = c.publish(kAlign + 512, b.data(), b.size());
         check(r4.why == ka::disk::Why::Offset && f->writes == writes, "disk.align: an offset off the 16 KiB step is refused");
     }

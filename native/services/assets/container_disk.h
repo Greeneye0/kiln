@@ -153,6 +153,7 @@ private:
     Result publish_locked(uint64_t off, const uint8_t* data, size_t len) {
         if (!file_ || refused()) return {Why::NotOpen, 0};
         if (off % kAlign) return {Why::Offset, 0};
+        if (len > kMaxOffset + 1) return {Why::Range, 0};  // before rounding up
         const uint64_t span = extent_span(len);
         if (off > kMaxOffset || span > kMaxOffset - off + 1) return {Why::Range, 0};  // the extent ends at 2^48 at most
         const size_t align = std::max<size_t>(file_->buffer_alignment(), 16);

@@ -1525,6 +1525,8 @@ int main() {
         const uint64_t gen = g_content_gen.load();
         mem->fail_write_at = mem->writes;
         KilnContentHash f{};
+        check(op_blob_add(o, F.data(), uint64_t{1} << 32, &f) == KILN_ERR_INVALID_ARGUMENT && mem->writes == mem->fail_write_at,
+              "disk.full: a blob too large for its hash is refused before copying");
         check(op_blob_add(o, F.data(), F.size(), &f) == KILN_ERR_UNAVAILABLE, "disk.full: a blob the disk refuses is refused to its caller");
         f = KilnContentHash{12, 0, 0, 0};
         {

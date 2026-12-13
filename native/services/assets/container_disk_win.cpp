@@ -27,8 +27,8 @@ class WinFile final : public disk::File {
 
 public:
     WinFile(HANDLE h, size_t sector) : h_(h), sector_(sector) {}
-    // Never closed: the game holds the same file open for the process's life, and a later start's sweep deletes it.
-    ~WinFile() override = default;
+    // Only an unadmitted generation is destroyed. An active file lives until the process exits.
+    ~WinFile() override { CloseHandle(h_); }
     size_t buffer_alignment() const override { return sector_; }
 
     bool write_at(uint64_t off, const uint8_t* data, size_t n, uint32_t* err) override {
