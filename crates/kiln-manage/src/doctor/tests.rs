@@ -222,7 +222,7 @@ fn steam_verify_opens_steam_waits_and_is_done_once_steams_files_are_back() {
     assert_eq!(s.history[0].state, RecordState::Done);
     assert_eq!(fx.read(HISTORY), before, "a check writes nothing");
     // the report's lines carry it
-    let lines = history_lines(&fx.game);
+    let (_, lines) = report_history(&fx.game).unwrap();
     assert!(lines[0].contains("launcher steam-verify for game-data-not-steam (waiting)"), "{lines:?}");
 }
 
@@ -763,4 +763,37 @@ fn depot_lookup_checks_identity_and_tries_the_next_library() {
     assert!(fx.finding("game-data-not-steam").is_none());
     fx.install.app_id = crate::SERVER_APP_ID;
     assert!(fx.finding("game-data-not-steam").is_none());
+}
+
+#[test]
+fn report_never_includes_free_text_or_undo_snapshots() {
+    let fx = Fx::new("redact", Platform::Windows);
+    fx.write("kiln/chain.ini", b"gone.dll\n[profile]\n; private notes");
+    let f = fx.finding("chain-missing").unwrap();
+    repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    assert!(!fx.read(HISTORY).contains("private notes"));
+    let mut h: serde_json::Value = serde_json::from_str(&fx.read(HISTORY)).unwrap();
+    for k in ["summary", "error", "chainBefore", "finding", "by", "undoneAt", "id"] {
+        h["records"][0][k] = r"C:\Users\TestPerson\private".into();
+    }
+    h["records"][0]["changes"][0]["line"] = "/mnt/private/TestPerson/missing.dll".into();
+    fx.write(HISTORY, &serde_json::to_vec(&h).unwrap());
+    let input = crate::report::ReportInput {
+        game_dir: Some(fx.game.clone()), dirs: Some(DataDirs::at(fx.root.join("launcher"))), roots: Some(Vec::new()),
+        redactor: Some(crate::report::Redactor::new(Some(r"C:\Users\TestPerson"), Some("TestPerson"), None)),
+        ..Default::default()
+    };
+    let r = crate::report::build(&input);
+    let line = &r.findings.iter().find(|f| f.id == "doctor-repairs").unwrap().text;
+    let file = |name: &str| serde_json::from_slice::<serde_json::Value>(&r.files.iter().find(|f| f.0 == name).unwrap().1).unwrap();
+    let attachment = file("game/kiln/doctor/history.json");
+    assert_eq!(attachment["format"], 1);
+    assert_eq!(attachment["records"][0]["action"], "chain-off");
+    assert_eq!(file("report.json")["format"], 1);
+    for text in [line.clone(), attachment.to_string()] {
+        for private in ["TestPerson", "private", "Users", "/mnt", "chainBefore", "missing.dll"] {
+            assert!(!text.contains(private), "{text}");
+        }
+    }
+    assert!(r.files.iter().all(|(name, _)| !name.contains("doctor/backups")));
 }

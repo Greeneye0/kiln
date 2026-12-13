@@ -232,7 +232,6 @@ impl RepairRecord {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct History {
     format: u32,
-    #[serde(default)]
     records: Vec<RepairRecord>,
 }
 
@@ -1050,17 +1049,36 @@ pub fn history(game: &Path) -> Vec<RepairRecord> {
     read_history(game).unwrap_or_default().records
 }
 
-/// For the support report: one line per repair that ran ("2026-12-12T23:15:00Z launcher steam-verify (waiting): ...").
-pub fn history_lines(game: &Path) -> Vec<String> {
-    history(game)
-        .iter()
-        .map(|r| {
-            let state = serde_json::to_value(r.state).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-            let undone = r.undone_at.as_deref().map(|u| format!(", undone {u}")).unwrap_or_default();
-            let err = r.error.as_deref().map(|e| format!(" Error: {e}")).unwrap_or_default();
-            format!("{} {} {} for {} ({state}{undone}): {}{err}", r.at, r.by, r.action, r.finding, r.summary)
-        })
-        .collect()
+/// The attachment and finding use the same snapshot. Only known identifiers and normalized
+/// times leave this module. A path in a chain line, a local error or an unknown field stays local.
+pub(crate) fn report_history(game: &Path) -> Result<(serde_json::Value, Vec<String>)> {
+    let mut rows = Vec::new();
+    let mut lines = Vec::new();
+    let time = |s: &str| crate::util::parse_rfc3339(s).map(crate::util::rfc3339);
+    for r in read_history(game)?.records {
+        let finding = match r.action.as_str() {
+            "chain-off" => "chain-missing".to_owned(),
+            "steam-verify" => "game-data-not-steam".to_owned(),
+            "set-aside-loader" => r.finding.strip_prefix("outside-loader-")
+                .and_then(|name| serde_json::from_value::<crate::engines::Engine>(name.into()).ok())
+                .filter(|&e| hosted_engine(e))
+                .map(|e| format!("outside-loader-{}", engine_word(e)))
+                .unwrap_or_else(|| "outside-loader".into()),
+            _ => continue,
+        };
+        let by = match r.by.as_str() { "launcher" => "launcher", "mcp" => "mcp", _ => "unknown" };
+        let at = time(&r.at).unwrap_or_else(|| "unknown".into());
+        let undone = r.undone_at.as_deref().and_then(time);
+        let state = serde_json::to_value(r.state)?;
+        let mut row = serde_json::json!({"at": at, "by": by, "action": r.action, "finding": finding, "state": state});
+        let suffix = if let Some(when) = undone {
+            row["undoneAt"] = when.clone().into();
+            format!(", undone {when}")
+        } else { String::new() };
+        lines.push(format!("{at} {by} {} for {finding} ({}{suffix})", r.action, state.as_str().unwrap_or("unknown")));
+        rows.push(row);
+    }
+    Ok((serde_json::json!({"format": 1, "records": rows}), lines))
 }
 
 /// The finding the support report lists for the launcher's Doctor (`doctor-offers`): what Kiln Doctor would fix now.
@@ -1069,7 +1087,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
         .findings
         .iter()
         .filter(|f| f.fix.as_ref().is_some_and(|x| x.kind != FixKind::Advice))
-        .map(|f| format!("{} ({})", f.title.trim_end_matches('.'), f.id))
+        .map(|f| format!("({})", f.id))
         .collect();
     if fixable.is_empty() {
         return None;

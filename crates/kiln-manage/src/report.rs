@@ -3291,7 +3291,6 @@ pub fn build(input: &ReportInput) -> Report {
     }
 
     check_sf_mod_bundled_newer(&mut cx, game);
-    check_doctor_history(&mut cx, game);
 
     // ---- raw files
     let mut state_files: Vec<String> = std::fs::read_dir(game.join(crate::paths::game::STATE))
@@ -4024,9 +4023,10 @@ fn add_early_files(cx: &mut Ctx, game: &Path) -> Vec<String> {
     for n in &state {
         cx.add_file(&format!("{}/{n}", crate::paths::game::STATE));
     }
-    for f in [crate::paths::game::PROFILE, crate::paths::game::CHAIN, "kiln/kiln.json", crate::paths::game::RECEIPT, crate::paths::game::EMF_CHAIN, crate::doctor::HISTORY] {
+    for f in [crate::paths::game::PROFILE, crate::paths::game::CHAIN, "kiln/kiln.json", crate::paths::game::RECEIPT, crate::paths::game::EMF_CHAIN] {
         cx.add_file(f);
     }
+    check_doctor_history(cx, game);
     add_listings(cx, game);
     state
 }
@@ -4239,10 +4239,18 @@ fn check_sf_mod_bundled_newer(cx: &mut Ctx, game: &Path) {
 /// The repairs Kiln Doctor ran in this game (the launcher's Doctor page; `kiln/doctor/history.json`, which the report
 /// carries too): the newest [`DOCTOR_LINES`], with when, who asked, and whether it is done, waiting, failed or undone.
 fn check_doctor_history(cx: &mut Ctx, game: &Path) {
-    let lines = crate::doctor::history_lines(game);
+    let (mut attachment, lines) = match crate::doctor::report_history(game) {
+        Ok(result) => result,
+        Err(_) => {
+            cx.err(crate::doctor::HISTORY, "Could not read the repair history. It was left out.");
+            return;
+        }
+    };
     if lines.is_empty() {
         return;
     }
+    redact_json(&mut attachment);
+    cx.add_text(&format!("game/{}", crate::doctor::HISTORY), &attachment.to_string(), None);
     let more = lines.len().saturating_sub(DOCTOR_LINES);
     let mut text = format!("Kiln Doctor ran {} {} in this game (newest first): {}", lines.len(),
         if lines.len() == 1 { "repair" } else { "repairs" }, lines[..lines.len().min(DOCTOR_LINES)].join(" | "));
