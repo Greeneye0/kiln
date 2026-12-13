@@ -389,8 +389,8 @@ void rules() {
               rep(0, "t.bad", U, KILN_CAP_REASON_POLICY) == KILN_ERR_INVALID_ARGUMENT &&
               rep(b, "t.bad", U, KILN_CAP_REASON_POLICY) == KILN_ERR_REVOKED && get("t.bad").rc == KILN_ERR_NOT_FOUND,
           "bad arguments: state, NONE exactly with available, UNKNOWN, owner 0; a revoked owner");
-    CHECK(rep(d, "t.future", U, 12, "a newer code") == KILN_OK && is("t.future", U, 12),
-          "an unnamed reason after CONFLICT is kept for newer callers");
+    CHECK(rep(d, "t.future", U, 13, "a newer code") == KILN_OK && is("t.future", U, 13),
+          "an unnamed reason after NOT_APPLICABLE is kept for newer callers");
     KilnCapRow small{};
     small.size = sizeof(KilnCapRow) - 1;
     KilnCapRow out{};
