@@ -1305,6 +1305,8 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
         STARTUP_GRAPHICS_FILE => return (Kiln, "game-graphics"),
         "game/kiln/profile.json" => return (Settings, "profile"),
         "game/kiln/chain.ini" | "game/dinput8-chain.ini" => return (Settings, "chain"),
+        // (0.2.0-dev.33) the repairs Kiln Doctor ran (doctor::HISTORY)
+        "game/kiln/doctor/history.json" => return (Settings, "doctor"),
         "game/kiln/kiln.json" => return (Settings, "kiln-json"),
         "game/kiln/.install.json" => return (Settings, "receipt"),
         "listings/game-folder.txt" => return (Listings, "game-folder"),

@@ -520,6 +520,8 @@ fn the_support_report_carries_the_history_and_names_the_repairs() {
     assert!(named.text.contains("launcher chain-off for chain-missing (done)"), "{}", named.text);
     let file = report.files.iter().find(|(n, _)| n == "game/kiln/doctor/history.json").expect("history.json in the report");
     assert!(String::from_utf8_lossy(&file.1).contains("chain-off"));
+    let listed = crate::report::contents(&report).files.into_iter().find(|f| f.path == "game/kiln/doctor/history.json").unwrap();
+    assert_eq!((listed.group, listed.about.as_str(), listed.excludable), (crate::report::FileGroup::Settings, "doctor", false));
     // no history, no finding
     let clean = Fx::new("report-history-none", Platform::Windows);
     let input = crate::report::ReportInput { game_dir: Some(clean.game.clone()), ..input };

@@ -5713,6 +5713,7 @@
       "state": "What Kiln saw at the last start",
       "profile": "Your profile: which mods are on",
       "chain": "Which other loaders start with the game",
+      "doctor": "The repairs Kiln Doctor ran in this game",
       "kiln-json": "Kiln's settings in the game folder",
       "receipt": "Which Kiln files are installed, with their checksums",
       "game-folder": "The names in the game folder",
@@ -5796,6 +5797,7 @@
     "catalog": "Catalog",
     "runtime": "Runtime",
     "logs": "Logs",
+    "doctor": "Doctor",
     "conflicts": "Conflicts",
     "saves": "Saves",
     "editor": "Editor",
@@ -9447,6 +9449,138 @@
       "other": "Imported {count} files"
     },
     "importedBackupDetail": "Pre-import safety backup: {backupId}"
+  },
+  "doctor": {
+    "title": "Doctor",
+    "noGame": "Add the game first: Kiln Doctor checks a game's folder.",
+    "checking": "Checking the game…",
+    "sub": {
+      "found": {
+        "one": "Found {count} thing to look at.",
+        "other": "Found {count} things to look at."
+      },
+      "clean": "Nothing to fix.",
+      "checked": "Checked {ago}."
+    },
+    "checkAgain": "Check again",
+    "unreadable": "Kiln Doctor couldn't check this game",
+    "clean": {
+      "title": "Kiln Doctor found nothing to fix",
+      "hint": "If the game still won't start with mods, save a support report on the Logs page and send it to us."
+    },
+    "running": {
+      "title": "The game is running",
+      "text": "Close the game before a fix: Kiln Doctor changes nothing while it runs."
+    },
+    "steamBusy": {
+      "title": "Steam is busy with the game",
+      "text": "Steam is updating or checking the game's files. Wait until it's done, then check again."
+    },
+    "level": {
+      "problem": "Problem",
+      "warning": "Warning",
+      "info": "Note"
+    },
+    "fix": "Fix",
+    "fixAria": "Fix: {title}",
+    "openRuntime": "Open Runtime",
+    "openPlay": "Open Play",
+    "blocked": "Not now: {why}",
+    "skippedLabel": "What Kiln Doctor couldn't check",
+    "finding": {
+      "game-data": {
+        "title": "The game's data files aren't the ones Steam installed",
+        "text": "{what}. ShroudForge and EML mods need a clean copy of the game's data, so they can't load. The fix asks Steam to check the game's files: Steam puts its own files back, and the next start through Kiln makes a new clean copy."
+      },
+      "outside-loader": {
+        "title": "{loader}'s own loader stops Kiln from loading your {loader} mods",
+        "text": "{files} is {loader}'s own loader. While it's in the game folder, Kiln steps aside and your profile's {loader} mods don't load through Kiln. The fix moves it into a backup folder, and Undo puts it back."
+      },
+      "chain-missing": {
+        "title": "Kiln's chain-load list names a file that's gone",
+        "text": "kiln/chain.ini lists {files}, but the file is gone, so every start reports it as failed. The fix switches the line off. Nothing that loads now stops loading, and Undo switches it on again."
+      },
+      "kiln-files": {
+        "foreign": {
+          "title": "Another mod's installer replaced Kiln's dinput8.dll",
+          "text": "dinput8.dll in the game folder isn't Kiln's now ({proxy}), so Kiln doesn't start. The fix puts Kiln {version}'s file back and keeps the other one running through Kiln."
+        },
+        "missing": {
+          "title": "Some of Kiln's files are missing",
+          "text": "Missing: {files}. An antivirus often removes files like these. The fix installs Kiln {version} again; your mods, profiles and settings stay."
+        },
+        "changed": {
+          "title": "Some of Kiln's files changed",
+          "text": "Changed: {files}. The fix puts Kiln {version}'s own files back; the changed ones are kept in a backup."
+        }
+      },
+      "unlisted-mods": {
+        "title": {
+          "one": "{count} mod in the game folder doesn't load",
+          "other": "{count} mods in the game folder don't load"
+        },
+        "text": "{mods}. They're in the game folder, but your profile doesn't load them. On Play, each one has a button to add it."
+      },
+      "kiln-update": {
+        "title": "Some mods need a newer Kiln",
+        "text": "{mods} need a newer Kiln than {installed}, the one in the game."
+      },
+      "steam-system32": {
+        "title": "Steam runs with a Windows setting that skips Kiln",
+        "text": "Steam picked up Windows' \"prefer System32\" rule from an updater or installer, so games it starts load Windows' own dinput8.dll instead of Kiln's. Restarting Steam clears it."
+      }
+    },
+    "steps": {
+      "steam-system32": "Close the game.\nIn Steam, open the Steam menu and pick Exit.\nStart Steam again.\nPress Play in the Kiln Launcher.",
+      "kiln-update": "Update the Kiln Launcher: the update brings the newer Kiln these mods need."
+    },
+    "change": {
+      "move": "Moves {file} into Kiln Doctor's backups.",
+      "switchOff": "Switches off the line {line} in kiln/chain.ini.",
+      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file itself.",
+      "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
+      "onlyThere": "These mods stop running until you add them in the Library: {names}"
+    },
+    "confirm": {
+      "lead": "This is what changes:",
+      "listLabel": "What changes",
+      "undo": "You can undo it from the Repairs list on this page.",
+      "noFiles": "There's nothing to undo: Kiln changes no file.",
+      "runtime": "Your mods, profiles and settings stay.",
+      "gameClosed": "Keep the game closed until it's done.",
+      "cancel": "Cancel",
+      "yes": "Fix it",
+      "working": "Working…"
+    },
+    "undo": {
+      "title": "Undo this repair?",
+      "yes": "Undo",
+      "file": "Puts {file} back in the game folder.",
+      "chain": "kiln/chain.ini goes back to how it was."
+    },
+    "toast": {
+      "done": "Fixed. Kiln Doctor checked the game again.",
+      "waiting": "Steam is checking the game's files. Kiln Doctor checks again when it's done.",
+      "undone": "Undone."
+    },
+    "state": {
+      "done": "Done",
+      "waiting": "Waiting for Steam",
+      "failed": "Failed",
+      "undone": "Undone"
+    },
+    "action": {
+      "steam-verify": "Asked Steam to check the game's files",
+      "set-aside-loader": "Set another loader aside",
+      "chain-off": "Switched off a chain-load line"
+    },
+    "history": {
+      "title": "Repairs",
+      "sub": "What Kiln Doctor did in this game, newest first.",
+      "byAssistant": "asked by your AI assistant",
+      "undo": "Undo",
+      "undoAria": "Undo the repair from {when}"
+    }
   },
   "mcpConfirm": {
     "heading": "Your AI assistant asks",

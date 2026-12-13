@@ -15,6 +15,8 @@ export const NAV_MAIN: NavItem[] = [
   { get label() { return t("nav.catalog"); }, to: "/catalog" },
   { get label() { return t("nav.runtime"); }, to: "/runtime" },
   { get label() { return t("nav.logs"); }, to: "/logs" },
+  // Kiln Doctor (pages/DoctorPage.tsx): checks the game and offers fixes
+  { get label() { return t("nav.doctor"); }, to: "/doctor" },
   { get label() { return t("nav.conflicts"); }, to: "/conflicts" },
   { get label() { return t("nav.saves"); }, to: "/saves" },
   { get label() { return t("nav.editor"); }, to: "/editor" },

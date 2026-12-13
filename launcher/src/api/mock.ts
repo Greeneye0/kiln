@@ -16,6 +16,7 @@ import type {
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
 import type { Preflight, StartWarning, StartFailure } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
+import type { DoctorFinding, DoctorRecord, DoctorScan } from "./commands";
 import { adminMockHandlers } from "../admin/mock";
 import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServers";
 import { updateMockHandlers } from "./mockUpdate";
@@ -1732,6 +1733,43 @@ function startStages(id: string, pid: number, world: string, remote?: MockServer
 type Handler = (args: Record<string, unknown>) => unknown;
 const S = (v: unknown) => String(v ?? "");
 
+// ---------------------------------------------------------------- Kiln Doctor (kiln_manage::doctor)
+
+/** The findings the mock's Doctor has fixed (until an Undo), and its repairs, newest first. */
+const doctorFixed = new Set<string>();
+const doctorHistory: DoctorRecord[] = [];
+function doctorFindings(gameId: string): DoctorFinding[] {
+  if (FRESH || gameId !== steamGame.id) return [];
+  const all: DoctorFinding[] = [
+    { id: "game-data-not-steam", check: "game-data", level: "problem",
+      title: "The game's data files are not the ones Steam installed, and there is no clean copy of them.",
+      text: "enshrouded.kfc has 9437201 bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing). ShroudForge and EML mods need a clean copy of the game's data, so they can't load.",
+      args: { what: "enshrouded.kfc has 9437201 bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing)", size: "9437201", steamSize: "9437184" },
+      fix: { kind: "doctor", action: "steam-verify", changes: [{ op: "steam-verify", path: "" }], lines: ["Steam checks the game's files (steam://validate/1203620) and downloads the ones that differ. Kiln changes no file."],
+        undo: false, gameClosed: true, steps: [], token: "mock-gd-1" } },
+    { id: "outside-loader-eml", check: "outside-loader", level: "problem",
+      title: "Enshrouded ModLoader's own loader runs next to Kiln, so Kiln doesn't load your Enshrouded ModLoader mods.",
+      text: "dbghelp.dll is EML's own loader. While it is in the game folder, Kiln steps aside for it.",
+      args: { loader: "EML", files: "dbghelp.dll", onlyThere: "" },
+      fix: { kind: "doctor", action: "set-aside-loader", changes: [{ op: "move", path: "dbghelp.dll", to: "kiln/doctor/backups/<this repair>/files/dbghelp.dll", size: 482304 }],
+        lines: ["Move dbghelp.dll out of the game folder into kiln/doctor/backups/ (kept; Undo puts it back)."], undo: true, gameClosed: true, steps: [], token: "mock-ol-1" } },
+    { id: "chain-missing", check: "chain-missing", level: "warning",
+      title: "Kiln's chain-load list names a DLL that is gone.",
+      text: "kiln/chain.ini lists chain\\chain-loader-dinput8.dll to load with Kiln, but the file is gone.",
+      args: { files: "chain\\chain-loader-dinput8.dll", count: "1" },
+      fix: { kind: "doctor", action: "chain-off", changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "chain\\chain-loader-dinput8.dll" }],
+        lines: ["Switch off the line chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone; Undo switches it on again)."], undo: true, gameClosed: true, steps: [], token: "mock-cm-1" } },
+  ];
+  const running = !!live(gameId);
+  return all.filter((f) => !doctorFixed.has(f.id))
+    .map((f) => running && f.fix?.gameClosed ? { ...f, fix: { ...f.fix, blocked: "enshrouded.exe is running: close the game first." } } : f);
+}
+function doctorScanOf(gameId: string): DoctorScan {
+  gameOf(gameId);
+  return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: false, findings: doctorFindings(gameId),
+    history: doctorHistory.map((r) => ({ ...r })), skipped: [] };
+}
+
 const handlers: Record<string, Handler> = {
   shroudlink_notice: (a) => {
     const p = a.profile as Profile;
@@ -2261,6 +2299,45 @@ const handlers: Record<string, Handler> = {
     return reject("refused", "Direct restoration of shared archive backups cannot verify ownership. Disable EML mods and start the game through Kiln: its archive writer restores only output it can prove it wrote (earlier Kiln versions' too); other loaders' data is kept. When it cannot prove that, it leaves the data alone and says why (Logs > Engines); then enable any EML mod for one start and disable it again, or use Steam's \"Verify integrity of game files\".");
   },
 
+  // Kiln Doctor (kiln_manage::doctor): three findings its own repairs fix; repair and undo as the backend does them
+  doctor_scan: (a) => doctorScanOf(S(a.gameId)),
+  doctor_repair: (a) => {
+    const gameId = S(a.gameId), id = S(a.findingId);
+    gameOf(gameId);
+    const f = doctorFindings(gameId).find((x) => x.id === id) ?? reject("not_found", `Kiln Doctor finds no "${id}" now: check again.`);
+    if (f.fix?.kind !== "doctor") reject("refused", `"${id}" is repaired by the launcher itself, not by Kiln Doctor.`);
+    if (f.fix.token !== S(a.token)) reject("conflict", "Something changed since the check: check again, then look at the repair before you say yes.");
+    if (live(gameId)) reject("game_running", "enshrouded.exe is running: close the game first.");
+    const at = new Date().toISOString();
+    const rec: DoctorRecord = { id: `${at.replace(/[-:]/g, "").replace(/\.\d+/, "")}-${f.fix.action}`, action: f.fix.action!, finding: id, at, by: "launcher",
+      state: "done", summary: "", changes: f.fix.changes };
+    if (f.fix.action === "steam-verify") {
+      openedUrls.push("steam://validate/1203620");
+      rec.state = "waiting";
+      rec.summary = "Asked Steam to verify the game's files (steam://validate/1203620). Check again once Steam is done.";
+    } else if (f.fix.action === "set-aside-loader") {
+      rec.files = [{ from: "dbghelp.dll", backup: `kiln/doctor/backups/${rec.id}/files/dbghelp.dll`, size: 482304, sha256: "9f".repeat(32) }];
+      rec.summary = "Set EML's own loader aside (dbghelp.dll). Kiln runs its mods again; Undo puts it back.";
+    } else {
+      rec.chainBefore = "[chain]\nchain\\chain-loader-dinput8.dll\n";
+      rec.chainAfter = "[chain]\n; chain\\chain-loader-dinput8.dll\n";
+      rec.summary = "Switched off chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone). Undo switches it on again.";
+    }
+    doctorFixed.add(id);
+    doctorHistory.unshift(rec);
+    return rec;
+  },
+  doctor_undo: (a) => {
+    const gameId = S(a.gameId), id = S(a.recordId);
+    gameOf(gameId);
+    if (live(gameId)) reject("game_running", "enshrouded.exe is running: close the game first.");
+    const rec = doctorHistory.find((r) => r.id === id) ?? reject("not_found", `No Kiln Doctor repair ${id}.`);
+    if (rec.state !== "done" || (!rec.files?.length && rec.chainBefore === undefined)) reject("refused", "This repair has nothing to undo.");
+    rec.state = "undone";
+    rec.undoneAt = new Date().toISOString();
+    doctorFixed.delete(rec.finding);
+    return { ...rec };
+  },
   // mods in the game folder Kiln did not put there (kiln_manage::found)
   found_scan: (a) => foundScan(S(a.gameId), profiles.get(S(a.profileId)) ?? reject("not_found", `No profile '${S(a.profileId)}'.`)),
   // where each mod of the profile is installed in the game (kiln_manage::mod_folder): what "Open folder" opens
