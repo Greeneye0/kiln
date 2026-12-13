@@ -16,6 +16,10 @@ static void test_book_fall_holds() {
     assert(book.valid(handle) && !book.arm(0, first, &record, 10));
     assert(book.arm(handle, first, &record, 10));
     assert(book.matches(16, 4, 101, &record, 10));
+    assert(book.current(handle, first, 10) && !book.current(handle, first, 11));
+    assert(!book.current(handle, same_slot, 10) && !book.current(handle, another, 10));
+    assert(!book.current(handle, {4, 16, 0, 102}, 10) && !book.current(handle, {4, 16, 8, 101}, 10));
+    assert(!book.current(handle, {5, 16, 0, 101}, 10));
     assert(!book.matches(16, 5, 101, &record, 10));
     assert(!book.matches(16, 4, 102, &record, 10));
     assert(!book.matches(16, 4, 101, &other_record, 10));
@@ -24,13 +28,18 @@ static void test_book_fall_holds() {
     assert(!book.matches(15, 4, 103, &record, 10));
     assert(book.release(handle) && !book.valid(handle));
     assert(!book.matches(16, 4, 101, &record, 10));
-    assert(!book.release(handle));
+    assert(!book.release(handle) && !book.current(handle, first, 10));
     const auto second = book.begin(same_slot);
     assert(second && second != handle && !book.arm(handle, first, &record, 11));
     assert(book.arm(second, same_slot, &record, 11));
     assert(book.matches(16, 4, 102, &record, 11));
+    assert(book.current(second, same_slot, 11) && !book.current(handle, same_slot, 11));
+    assert(book.arm(second, same_slot, nullptr, 12) && !book.current(second, same_slot, 12));
+    assert(!book.current(second, same_slot, 11));
+    assert(book.arm(second, same_slot, &record, 13) && book.current(second, same_slot, 13));
     book.clear();
-    assert(!book.valid(second) && !book.matches(16, 4, 102, &record, 11));
+    assert(!book.current(second, same_slot, 13));
+    assert(!book.valid(second) && !book.matches(16, 4, 102, &record, 13));
     assert(book.begin(same_slot) != second);
 }
 
@@ -363,12 +372,16 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     assert(fake_slots[16].velocity.x == 0.0f && fake_slots[16].velocity.y == 0.0f && fake_slots[16].velocity.z == 0.0f);
     assert(fake_slots[16].target_bonus.value == 0.25f && fake_slots[17].target_bonus.value == 0.25f &&
            fake_target_bonus_reads == 0);
+    const KilnAttachmentKey child{16, 2, fake_world_session, s16};
+    assert(kw::rider_fall::current(h16, child, 101) && !kw::rider_fall::current(h16, child, 100));
+    assert(!kw::rider_fall::current(h17, child, 101));
     assert(svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 101));
     assert(svc_fall->suppress(17, 0x40000, &fake_slots[17].fall.percentage, 101));
 
     // Releasing rider 16 immediately allows its next normal fall (suppress == false) while rider 17 stays protected.
     assert(svc_fall->release(h16) == KILN_OK);
     assert(!svc_fall->valid(h16) && !svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 101));
+    assert(!kw::rider_fall::current(h16, child, 101));
     assert(svc_fall->armed() && svc_fall->valid(h17) && svc_fall->suppress(17, 0x40000, &fake_slots[17].fall.percentage, 101));
     // Double release is idempotent; a stale handle cannot release a replacement hold on the same entity slot.
     assert(svc_fall->release(h16) == KILN_OK);

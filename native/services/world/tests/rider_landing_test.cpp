@@ -149,6 +149,7 @@ KilnResult KILN_CALL fake_pad_target(const KilnAttachmentKey*, const KilnAttachm
 bool KILN_CALL fake_stock_ready() { return true; }
 RiderRecoveryTeleportRequest submitted{};
 uint64_t fake_step = 2085;
+bool fake_protected = true;
 KilnResult KILN_CALL fake_stock_submit(const RiderRecoveryTeleportRequest* request, uint64_t* ticket) {
     submitted = *request;
     *ticket = 123;
@@ -354,6 +355,11 @@ int64_t m_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294967
 }  // namespace
 
 namespace kw {
+namespace rider_fall {
+bool current(KilnHandle h, const KilnAttachmentKey&, uint64_t step) {
+    return fake_protected && h == 9 && step == fake_step;
+}
+}  // namespace rider_fall
 const KilnApi* g_api = &fake_api;
 KilnOwner g_owner = 7;
 Layout L{};
@@ -720,6 +726,18 @@ static void control3_landing_regressions() {
         assert(std::string_view(last_refusal()) == "PathBlocked");
         stop();
         fake_los_wall = false;
+        // Teleport Pre runs before fall Pre. A later failed reset or release revokes this very step's move.
+        assert(check(c, &why) == Verdict::Clear && move(c, 9, done, nullptr, &ticket) == KILN_OK);
+        ++fake_step;
+        assert(submitted.revalidate(&submitted, fake_step));
+        assert(submitted.current(&submitted, fake_step));
+        fake_protected = false;
+        assert(!submitted.current(&submitted, fake_step));
+        fake_protected = true;
+        assert(!submitted.revalidate(&submitted, fake_step + 1));
+        assert(!submitted.current(&submitted, fake_step));
+        stop();
+
         // A same-column segment still needs a path through the intervening floor.
         fake_ground_y = 49;
         assert(line_of_sight(rider, fake_rider_pos, {100, 47, 100}, &why) == Verdict::Blocked);

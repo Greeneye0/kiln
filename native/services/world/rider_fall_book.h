@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace kw::rider_fall {
@@ -22,7 +23,8 @@ struct Hold {
     uint64_t step = 0;
 };
 
-// The production caller serializes mutations and reads. The book only retains an address as a comparison token.
+// The tick thread serializes mutations. Only current() reads the published proof without the book lock.
+// The stock fall record address is only a comparison token and never enters that proof.
 class Book {
 public:
     uint64_t begin(Key key) {
@@ -30,6 +32,12 @@ public:
             holds_[key.entity].handle || serial_ == (UINT64_MAX >> 10)) return 0;
         const uint64_t handle = (++serial_ << 10) | key.entity;
         holds_[key.entity] = {handle, key};
+        auto& proof = proofs_[key.entity];
+        proof.world.store(key.world);
+        proof.generation.store(key.generation);
+        proof.session.store(key.session);
+        proof.step.store(0);
+        proof.handle.store(handle);
         return handle;
     }
 
@@ -44,7 +52,18 @@ public:
         if (!hold || hold->key != key) return false;
         hold->fall_record = record;
         hold->step = step;
+        proofs_[key.entity].step.store(record ? step : 0);
         return true;
+    }
+
+    // Each handle is unique for the lifetime of the book. Its key never changes. Only a successful
+    // arm for this step authorizes a move, even if an earlier Pre already validated the destination.
+    bool current(uint64_t handle, Key key, uint64_t step) const {
+        if (!handle || !step || !key.entity || key.entity > MaxPlayer) return false;
+        const auto& proof = proofs_[key.entity];
+        return proof.handle.load() == handle && proof.world.load() == key.world &&
+               proof.session.load() == key.session && proof.generation.load() == key.generation &&
+               proof.step.load() == step && proof.handle.load() == handle;
     }
 
     bool matches(uint32_t entity, uint64_t world, uint64_t session, const float* record, uint64_t step) const {
@@ -57,11 +76,15 @@ public:
     bool release(uint64_t handle) {
         auto* hold = lookup(handle);
         if (!hold) return false;
+        proofs_[hold->key.entity].handle.store(0);
         *hold = {};
         return true;
     }
 
-    void clear() { holds_ = {}; }
+    void clear() {
+        for (const auto& hold : holds_) if (hold.handle) proofs_[hold.key.entity].handle.store(0);
+        holds_ = {};
+    }
 
 private:
     const Hold* lookup(uint64_t handle) const {
@@ -72,6 +95,12 @@ private:
         return const_cast<Hold*>(static_cast<const Book&>(*this).lookup(handle));
     }
 
+    static_assert(std::atomic<uint64_t>::is_always_lock_free && std::atomic<uint32_t>::is_always_lock_free);
+    struct Proof {
+        std::atomic<uint64_t> handle{}, world{}, session{}, step{};
+        std::atomic<uint32_t> generation{};
+    };
+    std::array<Proof, MaxPlayer + 1> proofs_{};
     std::array<Hold, MaxPlayer + 1> holds_{};
     uint64_t serial_ = 0;
 };

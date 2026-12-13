@@ -550,6 +550,11 @@ void next_step() {
 
 // ---- kw:: leaves required by rider_landing.cpp and placement_origins.cpp ----
 namespace kw {
+namespace rider_fall {
+bool current(KilnHandle h, const KilnAttachmentKey& rider, uint64_t step) {
+    return h == kProtectionHandle && rider.entity == kRiderEntity && step == g_step;
+}
+}  // namespace rider_fall
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = kWorldOwner;
 Layout L{};
@@ -755,6 +760,7 @@ int main() {
             CHECK(reval_ok, ("strict 20k Gate on 22,498 entities: final Pre revalidation succeeds (refusal=" +
                              std::string(kw::landing::last_refusal()) + ")")
                                 .c_str());
+            CHECK(g_submitted_req.current(&g_submitted_req, g_step), "guarded stock worker accepts the same step");
             KilnTeleportResult done{};
             done.size = sizeof done;
             done.entity = kRiderEntity;

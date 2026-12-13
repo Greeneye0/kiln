@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // These tables are private to trusted, build-matched Kiln services.
 #pragma once
-
 #include "kiln_api.h"
+#include "services/kiln_attachments.h"
 
 #define KILN_RIDER_FALL_SERVICE "kiln.internal.rider_fall"
 #define KILN_RIDER_FALL_VERSION 1u
@@ -33,4 +33,6 @@ namespace kw::rider_fall {
 void init();
 void pre(const KilnTickInfo* tick);
 void stopping();
+// Lock-free at stock application, after the consuming step's fall reset.
+bool current(KilnHandle protection, const KilnAttachmentKey& rider, uint64_t step);
 }

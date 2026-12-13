@@ -208,6 +208,12 @@ const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
                            &begin, &valid, &release, &suppress, &armed};
 }
 
+bool current(KilnHandle protection, const KilnAttachmentKey& rider, uint64_t current_step) {
+    const auto world = armed_world.load(std::memory_order_acquire);
+    return world && world == g_world.load(std::memory_order_acquire) &&
+           book.current(protection, {rider.world, rider.entity, rider.generation, rider.player_session}, current_step);
+}
+
 void init() {
     static_assert(kiln::entitystamp::kMaxPlayerId == MaxPlayer);
     caps = service<KilnCapsApi>(KILN_CAPS_SERVICE, 1);

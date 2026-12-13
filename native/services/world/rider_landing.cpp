@@ -363,11 +363,14 @@ bool exact_request(const RiderRecoveryTeleportRequest& q, const Candidate& c) {
 bool KILN_CALL revalidate(const RiderRecoveryTeleportRequest* request, uint64_t step) {
     const Frame frame;
     flight.proof_step.store(0, std::memory_order_release);
-    if (!flight.ticket || !exact_request(*request, flight.candidate) || frame.realm != flight.realm) {
+    KilnTickInfo tick{};
+    if (!request || !step || !now(&tick) || tick.step != step || !flight.ticket ||
+        !exact_request(*request, flight.candidate) || frame.realm != flight.realm) {
         flight.refusal = "GuardMismatch";
         return false;
     }
-    if (!flight.fall || !flight.fall->valid || !flight.fall->valid(flight.protection)) {
+    const auto* fall = service<KilnRiderFallApi>(KILN_RIDER_FALL_SERVICE, KILN_RIDER_FALL_VERSION);
+    if (!fall || fall != flight.fall || !fall->valid || !fall->valid(flight.protection)) {
         flight.refusal = "ProtectionLost";
         return false;
     }
@@ -396,11 +399,11 @@ bool KILN_CALL revalidate(const RiderRecoveryTeleportRequest* request, uint64_t 
     return true;
 }
 
-// The worker, immediately before the one-row stock write: the realm proof and the same step's revalidation only.
+// Teleport Pre runs before fall Pre. Require the reset for this exact rider and step at the stock write.
 bool KILN_CALL current(const RiderRecoveryTeleportRequest* request, uint64_t step) {
     const auto& c = flight.candidate;
-    return step && flight.proof_step.load(std::memory_order_acquire) == step && exact_request(*request, c) &&
-           flight.realm->current(&c.rider, c.realm, step);
+    return request && step && flight.proof_step.load(std::memory_order_acquire) == step && exact_request(*request, c) &&
+           flight.realm->current(&c.rider, c.realm, step) && rider_fall::current(flight.protection, c.rider, step);
 }
 
 void KILN_CALL receipt(const KilnTeleportResult* result, void*) {
