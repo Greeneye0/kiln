@@ -51,6 +51,8 @@ public sealed class PropBoundsContractTests : ContractTest
         Assert.True(a.Contains(new(1, 1, 1)));
         Assert.False(a.Contains(new(-0.0001, 0.5, 0.5)));
         Assert.Equal(new WorldPosition(0.5, 0.5, 0.5), a.Center);
+        var extreme = new WorldPosition(double.MaxValue, -double.MaxValue, 0);
+        Assert.Equal(extreme, new WorldAabb(extreme, extreme).Center);
     }
 
     [Fact]
@@ -62,6 +64,8 @@ public sealed class PropBoundsContractTests : ContractTest
         var g = new PropGeometry(Lantern(), null, null, "model: x");
         Assert.False(string.IsNullOrEmpty(g.DisplayName));
         Assert.Equal(Lantern().DisplayName, g.DisplayName);
+        Assert.False(string.IsNullOrEmpty(new PropGeometry(null!, null, null, "").DisplayName));
+        Assert.False(string.IsNullOrEmpty(new PropOverlap(null!, false, "").DisplayName));
         Assert.Equal("0 props", new PropOverlap([], true, "").DisplayName);
         Assert.Equal("1 prop (maybe more)", new PropOverlap([g], false, "why").DisplayName);
         Assert.Equal("2 props", new PropOverlap([g, g], true, "").DisplayName);

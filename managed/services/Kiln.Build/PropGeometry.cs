@@ -31,7 +31,9 @@ public static class PropExtents
 public sealed record WorldAabb(WorldPosition Min, WorldPosition Max)
 {
     /// <summary>The box's centre.</summary>
-    public WorldPosition Center => new((Min.X + Max.X) / 2, (Min.Y + Max.Y) / 2, (Min.Z + Max.Z) / 2);
+    public WorldPosition Center => new(Midpoint(Min.X, Max.X), Midpoint(Min.Y, Max.Y), Midpoint(Min.Z, Max.Z));
+
+    private static double Midpoint(double a, double b) => double.IsFinite(a + b) ? (a + b) / 2 : a / 2 + b / 2;
 
     /// <summary>Whether <paramref name="position"/> is inside or on the box.</summary>
     public bool Contains(WorldPosition position) =>
@@ -59,7 +61,7 @@ public sealed record WorldAabb(WorldPosition Min, WorldPosition Max)
 public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVisibleModel, string Reason)
 {
     /// <summary>The model extent is known: <see cref="Model"/> is the box, or null because the prop has no model.</summary>
-    public bool ModelKnown { get; init; }
+    public bool ModelKnown { get; init; } = Model is not null;
 
     /// <summary>Which extent matched the query box (<see cref="Build.PropsOverlapping"/> only; null from
     /// <see cref="Build.PropBounds"/>).</summary>
@@ -69,7 +71,7 @@ public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVi
     public int Parts { get; init; }
 
     /// <summary>The prop's name as players read it (<see cref="PlacedProp.DisplayName"/>); never null or empty.</summary>
-    public string DisplayName => Prop.DisplayName;
+    public string DisplayName => Prop?.DisplayName ?? "Prop";
 }
 
 /// <summary>The props whose extent meets a box (<see cref="Build.PropsOverlapping"/>). Since 33.x.</summary>
@@ -87,7 +89,7 @@ public sealed record PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Compl
     public int Undecided { get; init; }
 
     /// <summary>The answer as players read it; never null or empty.</summary>
-    public string DisplayName => Matches.Count == 1
+    public string DisplayName => Matches is null ? "Props" : Matches.Count == 1
         ? Complete ? "1 prop" : "1 prop (maybe more)"
         : Complete ? $"{Matches.Count} props" : $"{Matches.Count} props (maybe more)";
 }
