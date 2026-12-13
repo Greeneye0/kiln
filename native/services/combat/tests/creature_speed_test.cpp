@@ -470,6 +470,9 @@ static void players_identical() {
     SeqFrame cr(5000, seq_of(1), 5, kPrimary, 0xAA);  // a creature with a "melee item" and no row
     seq_clock_all(cr.r, e.L, e.env(kAuthority, kProgSim), e.counters, e.cenv(), e.cc);
     CHECK(cr.elapsed == 33'333'333);
+    SeqFrame reaction(5000, seq_of(1), 5, kHitReaction, 0);
+    seq_clock_all(reaction.r, e.L, e.env(kAuthority, kProgSim), e.counters, e.cenv(), e.cc);
+    CHECK(e.cc.kept == 0);  // unrelated reactions do not appear in the rated-body count
 }
 
 // ---- presentation: exact instances only; never the local ledger ----

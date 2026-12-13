@@ -704,17 +704,17 @@ inline float authority_clock(uint32_t entity, const uint8_t* seq, int64_t* elaps
     int64_t trigger = 0;
     std::memcpy(&sequence, seq + env.L.seq_id, 4);
     std::memcpy(&trigger, seq + env.L.trigger_time, 8);
-    if (env.L.excluded(seq)) {
-        env.authority->put(entity, Records::Cache{}, step);
-        c.kept.fetch_add(1, std::memory_order_relaxed);
-        return 1.0f;
-    }
     Hit hit;
     bool busy = false;
     if (!env.table->find(entity, sequence, &hit, &busy)) {
         if (busy) c.busy.fetch_add(1, std::memory_order_relaxed);
         // no row (any more): a record left from before goes to 1, so the graph stops following it
         env.authority->put(entity, Records::Cache{}, step);
+        return 1.0f;
+    }
+    if (env.L.excluded(seq)) {
+        env.authority->put(entity, Records::Cache{}, step);
+        c.kept.fetch_add(1, std::memory_order_relaxed);
         return 1.0f;
     }
     Records::Cache cache = env.authority->cached(entity);
