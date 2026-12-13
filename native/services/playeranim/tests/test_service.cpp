@@ -210,7 +210,9 @@ bool playback_tests() {
         t.fields.push_back(std::move(f));
         t.has_fields = true;
     };
-    auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true) {
+    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback };
+    auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true,
+                        BadLayout bad = BadLayout::None) {
         TypeDb db;
         db.add(make_type("keen::bool", K_BOOL, 1, 1));
         db.add(make_type("keen::uint8", K_U8, 1, 1));
@@ -221,7 +223,7 @@ bool playback_tests() {
         {
             auto t = make_type("keen::ecs::DynamicNetworkLocomotion", K_STRUCT, 8, 4);
             add_field(t, "currentIdleAnimation", "keen::uint32", 0);
-            add_field(t, "currentWalkAnimation", "keen::uint32", 4);
+            add_field(t, "currentWalkAnimation", "keen::uint32", bad == BadLayout::Locomotion ? 2 : 4);
             db.add(std::move(t));
         }
         db.add(make_type("keen::BlobString", K_BLOB_STRING, 8, 4));
@@ -326,7 +328,7 @@ bool playback_tests() {
             auto t = make_type("keen::actor::SequenceRuntimeId", K_STRUCT, 24, 8);
             add_field(t, "sequenceId", "keen::uint32", 0);
             add_field(t, "triggerTime", "keen::int64", 8);
-            add_field(t, "callIndex", "keen::uint8", 16);
+            add_field(t, "callIndex", "keen::uint8", bad == BadLayout::Runtime ? 15 : 16);
             db.add(std::move(t));
         }
         {
@@ -336,7 +338,7 @@ bool playback_tests() {
         }
         {
             auto t = make_type("keen::actor::PlaybackContext", K_STRUCT, 8, 8);
-            add_field(t, "state", "keen::uint8", 0);
+            add_field(t, "state", "keen::uint8", bad == BadLayout::Playback ? 8 : 0);
             db.add(std::move(t));
         }
         {
@@ -353,7 +355,8 @@ bool playback_tests() {
         }
         {
             auto t = make_type("keen::ecs::ActorInput", K_STRUCT, 24, 8);
-            add_field(t, "triggerContext", "keen::actor::ActionSequenceTriggerContext", 0);
+            add_field(t, "triggerContext", bad == BadLayout::TriggerType ? "keen::actor::SequenceRuntimeId" :
+                      "keen::actor::ActionSequenceTriggerContext", 0);
             db.add(std::move(t));
         }
         db.finish();
@@ -611,6 +614,16 @@ bool playback_tests() {
     const uint32_t p1 = fnv_guid(pose1_id), p2 = fnv_guid(pose2_id);
 
     uint32_t rest = 30, walk = 40;
+    playback::load_layouts(build_db(true, true, true, BadLayout::Locomotion));
+    say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_ERR_UNAVAILABLE &&
+        fake.locomotion[0] == 10 && fake.locomotion[1] == 20,
+        "playback: overlapping locomotion fields refuse the exchange before writing");
+    for (const auto malformed : {BadLayout::Runtime, BadLayout::TriggerType, BadLayout::Playback}) {
+        playback::load_layouts(build_db(true, true, true, malformed));
+        say(playback::sequence_frame(&target, &frame) == KILN_ERR_UNAVAILABLE,
+            "playback: refuse an aliased ticket, unrelated trigger type or out-of-bounds nested state");
+    }
+    playback::load_layouts(db);
     say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_OK && rest == 10 && walk == 20 &&
         fake.locomotion[0] == 30 && fake.locomotion[1] == 40,
         "playback: in-place locomotion exchange writes both requested values and returns the previous pair");

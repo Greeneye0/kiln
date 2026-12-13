@@ -93,21 +93,26 @@ const Field* field(const TypeDb& db, const Type* t, std::string_view name) {
     return nullptr;
 }
 
-bool offset(const TypeDb& db, const Type* t, std::string_view path, size_t len, size_t* out) {
+bool offset(const TypeDb& db, const Type* t, std::string_view path, size_t len, size_t* out, const Type* expected = nullptr) {
     size_t result = 0;
-    const size_t bound = t ? t->size : 0;
     for (;;) {
         const auto dot = path.find('.');
         const auto* f = field(db, t, path.substr(0, dot));
-        if (!f || !f->t || f->offset > bound - result || f->t->size > bound - result - f->offset) return false;
+        // Each member must fit its immediate container, including a nested playback context.
+        if (!f || !f->t || f->offset > t->size || f->t->size > t->size - f->offset) return false;
         result += f->offset;
         t = f->t;
         if (dot == path.npos) break;
         path.remove_prefix(dot + 1);
     }
-    if (!t || t->size != len) return false;
+    if (!t || t->size != len || (expected && db.resolve(t) != expected)) return false;
     *out = result;
     return true;
+}
+
+// Called after offset has bounded both ranges to a reflected component.
+bool separate(size_t a, size_t len_a, size_t b, size_t len_b) {
+    return a + len_a <= b || b + len_b <= a;
 }
 
 uint64_t bit(const TypeDb& db, const char* type, const char* name) {
@@ -257,7 +262,7 @@ void load_layouts(const TypeDb& db) {
     layout = {};
     const auto* loco = db.get(kLocomotion);
     if (loco && offset(db, loco, "currentIdleAnimation", 4, &layout.idle) &&
-        offset(db, loco, "currentWalkAnimation", 4, &layout.moving) && layout.idle != layout.moving)
+        offset(db, loco, "currentWalkAnimation", 4, &layout.moving) && separate(layout.idle, 4, layout.moving, 4))
         layout.size = loco->size;
 
     const auto* actor = db.get(kActor);
@@ -290,12 +295,17 @@ void load_layouts(const TypeDb& db) {
     if (!actor || !input || !context || !runtime || !layout.dead_mask || !active || active > 128) return;
     if (!offset(db, actor, "currentState", 8, &layout.state) ||
         !offset(db, actor, "currentAction.playbackContext.state", 1, &layout.playing) ||
-        !offset(db, actor, "sequenceRuntimeId", runtime->size, &layout.active) ||
-        !offset(db, input, "triggerContext", context->size, &layout.context) ||
-        !offset(db, context, "sequenceRuntimeId", runtime->size, &layout.id) || layout.id != 0 ||
+        !offset(db, actor, "sequenceRuntimeId", runtime->size, &layout.active, runtime) ||
+        !separate(layout.state, 8, layout.playing, 1) ||
+        !separate(layout.state, 8, layout.active, runtime->size) ||
+        !separate(layout.playing, 1, layout.active, runtime->size) ||
+        !offset(db, input, "triggerContext", context->size, &layout.context, context) ||
+        !offset(db, context, "sequenceRuntimeId", runtime->size, &layout.id, runtime) || layout.id != 0 ||
         !offset(db, runtime, "sequenceId", 4, &layout.id) ||
         !offset(db, runtime, "triggerTime", 8, &layout.time) ||
-        !offset(db, runtime, "callIndex", 1, &layout.call)) return;
+        !offset(db, runtime, "callIndex", 1, &layout.call) ||
+        !separate(layout.id, 4, layout.time, 8) || !separate(layout.id, 4, layout.call, 1) ||
+        !separate(layout.time, 8, layout.call, 1)) return;
     layout.actor_size = actor->size;
     layout.input_size = input->size;
     layout.context_size = context->size;
