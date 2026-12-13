@@ -59,6 +59,22 @@ public sealed class SpeedGaitTests
         Assert.Equal("animation.gaits[1].state", error.Field);
     }
 
+    [Theory]
+    [InlineData("states")]
+    [InlineData("states[trot]")]
+    [InlineData("states[trot].blend.clips")]
+    public void Invalid_gait_clips_report_the_animation_field(string field)
+    {
+        var clip = field == "states[trot].blend.clips" ? new Clip { Blend = new BlendSpace { Clips = null! } } : null;
+        var animation = new AnimationBlock
+        {
+            Clips = "horse.gltf", Idle = "Idle", Gaits = [new("trot", 1, .75)],
+            States = field == "states" ? null! : new Dictionary<AnimState, Clip> { ["trot"] = clip! },
+        };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("gait-test", 1), "horse", animation));
+        Assert.Equal(field, error.Field);
+    }
+
     [Fact]
     public void Speed_sampling_uses_horizontal_distance_and_rejects_gaps_or_identity_changes()
     {

@@ -172,6 +172,7 @@ internal static class NpcCompiler
     {
         var gaits = Join(path, "gaits");
         SpeedGaits.Validate(ctx, a.Gaits, gaits);
+        if (a.States == null) throw new BlockError(ctx.Block, Join(path, "states"), "a map of state names to clips is required");
         if (a.Template != null && a.Clips != null) throw new BlockError(ctx.Block, Join(path, "clips"), $"an animation is the game's graph of {a.Template} or clips of yours, not both");
         if (a.Template == null && a.Clips == null) throw new BlockError(ctx.Block, Join(path, "clips"), "an animation is a glTF of the mod with its clips, or a game creature's: say clips, or start from a premade (like)");
         if (a.Template != null)
@@ -205,7 +206,7 @@ internal static class NpcCompiler
 
     private static void CheckClip(BlockContext ctx, Clip c, string path)
     {
-        if (c.Name == null && c.Blend == null) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
+        if (c == null || (c.Name == null && c.Blend == null)) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
         if (c.Name is { Length: 0 }) ctx.Tolerate(path, "a glTF animation's name, or a blend; no glTF animation has an empty name, so the cook makes no clip of it");
         if (c.BlendIn is < 0) ctx.Tolerate($"{path}.blendIn", $"{c.BlendIn} must be at least 0; the cook writes it into the graph as written");
         // refused on every clip, also a hit clip (0.2.0-dev.30.6 loaded one): at 0 or below the clip never ends, and the hit layer leaves its
@@ -213,7 +214,7 @@ internal static class NpcCompiler
         if (c.Speed is <= 0) throw new BlockError(ctx.Block, $"{path}.speed", $"{c.Speed} must be more than 0");
         if (c.Blend is { } b)
         {
-            if (b.Clips.Count < 2) throw new BlockError(ctx.Block, $"{path}.blend.clips", "a blend mixes two animations or more");
+            if (b.Clips is not { Count: >= 2 }) throw new BlockError(ctx.Block, $"{path}.blend.clips", "a blend mixes two animations or more");
             foreach (var k in b.Clips.Keys)
                 // refused also when not finite (0.2.0-dev.30.6 loaded "NaN" and "1e999"): the cook wrote it into the game's blend space, NaN weights
                 if (!double.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !double.IsFinite(point))
