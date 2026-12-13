@@ -418,6 +418,36 @@ public sealed unsafe class UiPlacementPivotTests : IDisposable
     }
 
     [Fact]
+    public void A_fractional_pivot_round_trips_without_a_spurious_migration()
+    {
+        var pivot = (1f / 3, 2f / 3);
+        var o = Corner with { RememberPivot = pivot };
+        var w = Window(o);
+        _rect = (80, 60, 450, 300);
+        Frame(w);
+        Restart(w);
+        var saved = Window(o).RememberedPlacement!;
+        Assert.Equal(pivot, (saved.PivotX, saved.PivotY));
+    }
+
+    [Fact]
+    public void ImGui_truncating_restored_pixels_does_not_walk_the_corner_up_or_left()
+    {
+        var w = Window(Corner);
+        _rect = (100, 50, 400, 300);
+        Frame(w);
+        for (var i = 0; i < 3; ++i)
+        {
+            Restart(w);
+            w = Window(Corner);
+            var pos = Frame(w).Pos!.Value;
+            _rect = (MathF.Truncate(pos.X), MathF.Truncate(pos.Y), 400, 300 + 50 * i);
+            Assert.Equal((100f, 50f), (_rect.X, _rect.Y));
+            Frame(w);
+        }
+    }
+
+    [Fact]
     public void The_placement_measures_the_window_not_a_child_region_its_draw_opens()
     {
         var w = Window(Corner, draw: _ => _inner = (130, 90, 200, 120));  // UiKit.BeginBody's child region

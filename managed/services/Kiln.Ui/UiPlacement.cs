@@ -330,7 +330,14 @@ internal sealed class UiPlacer
                 if (appearing) _clampPending = true;
             }
             var (ax, ay, px, py) = AnchorOf(r, RememberPivot, vp);
-            var (x, y) = ClampAnchor(vp, ax * vp.Width, ay * vp.Height, px, py, known);
+            var x = ax * vp.Width;
+            var y = ay * vp.Height;
+            if (RememberPivot != null)
+            {
+                x = RestorePixel(x, vp.Width);
+                y = RestorePixel(y, vp.Height);
+            }
+            (x, y) = ClampAnchor(vp, x, y, px, py, known);
             plan = plan.WithPos(x, y, UiPlan.Appearing, px, py);
         }
         if (size is { } z)
@@ -350,6 +357,14 @@ internal sealed class UiPlacer
                 plan = plan.WithPos(cx, cy, UiPlan.Always, 0, 0);
         }
         return Explicit(plan, vp, move, size, appearing, effective);
+    }
+
+    // ImGui truncates positions. Undo the file's six-decimal rounding error at pixel boundaries, e.g.
+    // 100 / 1920 saved as 0.052083 otherwise comes back at 99.99936 and lands on pixel 99.
+    private static float RestorePixel(float pixel, float extent)
+    {
+        var nearest = MathF.Round(pixel);
+        return MathF.Abs(pixel - nearest) <= extent * 0.000001f ? nearest : pixel;
     }
 
     /// <summary>Where to put a remembered window: the point <paramref name="pivot"/> of it (null: the centre, as before 33.x) at
@@ -698,8 +713,8 @@ internal static class UiPlacements
                             {
                                 ["x"] = Math.Round((double)a.X, 6),
                                 ["y"] = Math.Round((double)a.Y, 6),
-                                ["pivotX"] = Math.Round((double)a.PivotX, 6),
-                                ["pivotY"] = Math.Round((double)a.PivotY, 6),
+                                ["pivotX"] = a.PivotX,
+                                ["pivotY"] = a.PivotY,
                             };
                         ids[k.Id] = o;
                     }
