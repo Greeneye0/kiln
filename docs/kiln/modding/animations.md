@@ -450,11 +450,12 @@ player states in any mod, nothing is read and the game's graph is the game's own
 its reason, and the others load; `PlayerAnimStates.Find` gives the reason. A merge that cannot be proven on the installed game
 (a game update changed the format) serves nothing: the game's graph stays, and every state is reported unavailable.
 
-What kiln.log says, one of these per start, and a warning line with the reason for each refused state:
+What kiln.log says, one of these per start (when only `OnBoot` poses define states, the second line comes first and the
+merge's own line follows it), and a warning line with the reason for each refused state:
 
 ```
 playeranim: 3 state(s) of 1 mod(s) merged into the player's graph: 3 machine(s), 437260 -> 438620 bytes, 67 ms (types 4.7, clip facts 0.1, merge 62.4, put 0.1), hash b92020749983197c
-playeranim: no mod defines a player state: the game's graph is untouched
+playeranim: no mod defines a player state in a player-states.json: the game's graph is untouched unless a mod defines a pose in OnBoot
 playeranim: no player state could be merged (1 refused): the game's graph is untouched
 playeranim: off: <reason>: the game's graph is untouched, 3 state(s) unavailable
 ```

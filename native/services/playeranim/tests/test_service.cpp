@@ -47,7 +47,11 @@ KilnResult ready(void(KILN_CALL* fn)(void*), void* user) {
     fn(user);  // kiln.assets calls synchronously when already up; the callback must be able to take g_mu.
     return KILN_OK;
 }
-void log(KilnOwner, int32_t, KilnStr s) { std::cout << std::string_view(s.ptr, s.len) << std::endl; }
+std::string logged;  // every kiln.log line since the last clear
+void log(KilnOwner, int32_t, KilnStr s) {
+    logged.append(s.ptr, s.len).push_back('\n');
+    std::cout << std::string_view(s.ptr, s.len) << std::endl;
+}
 KilnTickFn watch_tick{};
 KilnResult tick(KilnOwner, int32_t, KilnTickFn fn, void*, KilnHandle*) {
     watch_tick = fn;
@@ -959,7 +963,12 @@ int main(int argc, char** argv) {
     assets.when_resources_ready = ready;
     boot_committed_mods["kiln-warhorse"] = 1;
     g_boot_poses[{"kiln-warhorse", "saddle"}] = {1, {{"clip", "clip_a"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}}};
+    logged.clear();
     on_ready(nullptr);
+    // the documented line (docs/kiln/modding/animations.md) that mods/tests/player-anim-test looks for
+    const bool no_file_line = logged.find("playeranim: no mod defines a player state in a player-states.json: the game's graph is "
+                                          "untouched unless a mod defines a pose in OnBoot\n") != std::string::npos;
+    std::cout << (no_file_line ? "PASS" : "FAIL") << " no player-states.json logs the documented line" << std::endl;
     g_mods_last = read_mods_state(R"({"pid":42,"mods":[{"id":"kiln-warhorse","state":"loaded"}]})", 42);
     const fs::path mods_file = root + "/state/mods.json";
     fs::create_directories(mods_file.parent_path());
@@ -969,5 +978,5 @@ int main(int argc, char** argv) {
     const bool watched = g_changes.size() == 1 && g_changes[0].starts_with("mod kiln-warhorse is gone");
     std::cout << (watched ? "PASS" : "FAIL") << " OnBoot-only pose author unload is reported" << std::endl;
     fs::remove_all(root);
-    return watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
 }

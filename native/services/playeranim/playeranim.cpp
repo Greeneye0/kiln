@@ -1234,11 +1234,12 @@ void KILN_CALL on_ready(void*) {
         // No file states. OnBoot poses may still require a player graph merge at resource readiness.
         g_state.store(KILN_PA_UNTOUCHED);
         for (const std::string& e : g_errors) PA_W("playeranim: %s", e.c_str());
-        g_row_text = files == 0 ? std::string("no player-states.json files found")
-                                : std::to_string(files) + " player-states.json file(s) with no state in them";
-        g_row_text += ". The game's graph is served unless a mod defines a pose in OnBoot.";
+        // the log line keeps "no mod defines a player state" (docs/kiln/modding/animations.md, mods/tests/player-anim-test)
+        const std::string why = files == 0 ? std::string("no mod defines a player state in a player-states.json")
+                                           : std::to_string(files) + " player-states.json file(s), no state in them";
+        g_row_text = why + ": the game's player graph is served unless a mod defines a pose in OnBoot";
         report_row();
-        PA_I("playeranim: %s", g_row_text.c_str());
+        PA_I("playeranim: %s: the game's graph is untouched unless a mod defines a pose in OnBoot", why.c_str());
         write_status();
         // the villager graph's merge still waits for the resource service (bodies are decided after this, in the boot generation)
         const auto* assets = g_assets;
