@@ -613,21 +613,20 @@ void commands_on_ready() {
     logf(KILN_LOG_INFO, "players' chat: %s", g_chat_on ? "EMF commands and on_chat on (kiln.chat)" : "subscribe failed");
 }
 
-// The server world is going: a command Kiln.Chat started and that waits for the next step will never run here. Each answers
-// "refused", with the reason. (Commands from commands.txt and the chat subscription stay queued, as before.)
+// Refuse queued Kiln.Chat runs and discard player input bound to the departing server world.
+// Only commands.txt runs are independent of the world and may wait for the next server step.
 void commands_world_stopping(uint8_t kind) {
     if (kind != KILN_WORLD_SERVER) return;
     std::vector<std::shared_ptr<CommandRun>> gone;
     {
         std::lock_guard lock(g_mutex);
-        for (auto it = g_queue.begin(); it != g_queue.end();) {
-            if ((*it)->kiln_reply) {
-                gone.push_back(*it);
-                it = g_queue.erase(it);
-            } else {
-                ++it;
-            }
-        }
+        g_lines.clear();
+        g_lines_told = false;
+        std::erase_if(g_queue, [&](const auto& run) {
+            if (!run->kiln_reply) return run->sender.from_chat != 0;
+            gone.push_back(run);
+            return true;
+        });
     }
     for (auto& run : gone) finish_run(run, "the world it was meant for is gone");
 }
