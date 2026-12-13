@@ -257,9 +257,10 @@ int main(int argc, char**) {
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK && serial != first);
+    const auto rehosted = serial;
     entry.fresh = 0;
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
-    assert(kw::lifetime_current(id, &serial) == KILN_OK && first != serial);
+    assert(kw::lifetime_current(id, &serial) == KILN_OK && rehosted != serial);
     auto result = gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0);
     assert(result.ok() && result.value == 47);
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
