@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt process plumbing (the staged-restore journal: renames, copies and flushes save files on disk before the
+// world opens; reads no game memory)
 #pragma once
 #include "restore_inventory.h"
 
