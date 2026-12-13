@@ -409,6 +409,22 @@ internal sealed class VillagerWalks
         if (_walks.TryGetValue(e, out var w)) End(w, VillagerWalkState.Superseded, by, stop: by is "Release" or "StopFollowing" or "Follow");
     }
 
+    // Revoke the lease before changing either driver. Deliver completion after the new order and
+    // its events are installed, so a synchronous continuation sees the new state and can replace it.
+    internal IDisposable? ChangeOrder(EntityId e, string reason, bool interrupted = false, bool stop = true)
+    {
+        if (!OnTickThread() || !ServerThread()) return null;
+        _replacing.Remove(e);
+        return _walks.TryGetValue(e, out var w)
+            ? End(w, interrupted ? VillagerWalkState.Interrupted : VillagerWalkState.Superseded, reason, stop, defer: true)
+            : null;
+    }
+
+    private sealed class Completion(Action finish) : IDisposable
+    {
+        public void Dispose() => finish();
+    }
+
     // Called from Villagers.Pump (tick thread, Pre), before Follow's and HoldAt's pumps.
     internal void Pump()
     {
@@ -655,9 +671,9 @@ internal sealed class VillagerWalks
     }
 
     // Ends a walk exactly once: query, hold, layer, the fighter's post walk, then the completion.
-    private void End(VillagerWalk w, VillagerWalkState state, string? why, bool stop = true)
+    private IDisposable? End(VillagerWalk w, VillagerWalkState state, string? why, bool stop = true, bool defer = false)
     {
-        if (w.Settled) return;
+        if (w.Settled) return null;
         w.Settled = true;
         var e = w.Villager.Entity;
         if (_walks.TryGetValue(e, out var cur) && ReferenceEquals(cur, w)) _walks.Remove(e);
@@ -699,8 +715,14 @@ internal sealed class VillagerWalks
                 catch (Exception ex) when (VillagerFights.Refusal(ex)) { why = $"{why}. Stop refused: {ex.Message}"; }
             });
         }
-        DropPath(w);  // cancellation can reenter, so all effects must already be released
-        w.Settle(state, at, why);
+        void Finish()
+        {
+            DropPath(w);  // cancellation can reenter, so all effects must already be released
+            w.Settle(state, at, why);
+        }
+        if (defer) return new Completion(Finish);
+        Finish();
+        return null;
     }
 
     private VillagerWalk Done(VillagerWalk w, VillagerWalkState state, WorldPosition? at, string? why)

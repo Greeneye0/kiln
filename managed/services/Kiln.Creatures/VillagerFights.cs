@@ -252,6 +252,7 @@ internal sealed class VillagerFights
         if (f is not { WorkerSkipped: true } && _game.StateOf(v.Entity) == VillagerState.WaitingCloseToPlayer)
             return No(VillagerCombatRefusal.Busy, $"villager {v.Entity}: a player is talking with him");
         if (Refused(order) is { } r) return r;
+        using var walk = Villagers.Walks.ChangeOrder(v.Entity, "a new fight order");
         var fresh = f == null;
         if (f == null)
         {
@@ -264,8 +265,8 @@ internal sealed class VillagerFights
         {
             if (fresh) _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
             if (from == VillagerCombatMode.Downed) GetUp(f);
-            if (f.Mode == VillagerCombatMode.Fighting && (!ReferenceEquals(f.Order, order) ||
-                Villagers.Walks.LeadsOrder(v.Entity, f.OrderGeneration))) _game.StopOrders(v.Entity);
+            if (f.Mode == VillagerCombatMode.Fighting && (!ReferenceEquals(f.Order, order) || walk != null))
+                _game.StopOrders(v.Entity);
             f.OrderGeneration = new();  // a reissued order can reuse the same record
             f.Order = order;
             f.Options = options;
@@ -307,6 +308,7 @@ internal sealed class VillagerFights
         if (!_all.TryGetValue(e, out var f)) return Ok();  // no order: nothing to do
         if (!ReferenceEquals(f.Mod, mod))
             return No(VillagerCombatRefusal.OrderedByAnotherMod, $"villager {f.V.Entity}: mod {f.Mod?.Info.Id ?? "?"}'s order holds him");
+        using var walk = Villagers.Walks.ChangeOrder(e, "Stand");
         End(f, VillagerCombatChange.Stand);
         return Ok();
     }
@@ -550,6 +552,7 @@ internal sealed class VillagerFights
     {
         if (!_all.TryGetValue(e, out var f) || f.Mode == VillagerCombatMode.Downed) return;
         var from = f.Mode;
+        using var walk = Villagers.Walks.ChangeOrder(e, "he was downed", interrupted: true, stop: false);
         f.Mode = VillagerCombatMode.Downed;
         f.DownSinceMs = _game.NowMs;
         ForgetReturn(f);
@@ -689,6 +692,7 @@ internal sealed class VillagerFights
                     if (f.Mode == VillagerCombatMode.Civilian)
                     {
                         if (!near || _game.StateOf(e) == VillagerState.WaitingCloseToPlayer) return;
+                        using var walk = Villagers.Walks.ChangeOrder(e, "his Watch was alarmed", interrupted: true);
                         if (Engage(f, out var why)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
                         else Refused(f, VillagerCombatMode.Civilian, why);
                         return;
@@ -697,6 +701,7 @@ internal sealed class VillagerFights
                     else if (f.CalmSinceMs < 0) f.CalmSinceMs = now;
                     else if (now - f.CalmSinceMs >= (long)(x.CalmAfter > TimeSpan.Zero ? x.CalmAfter : DefaultCalm).TotalMilliseconds)
                     {
+                        using var walk = Villagers.Walks.ChangeOrder(e, "his Watch calmed down", interrupted: true);
                         Civilian(f);
                         Changed(f, VillagerCombatMode.Fighting, VillagerCombatChange.Calm);
                         return;

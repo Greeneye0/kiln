@@ -73,4 +73,43 @@ public sealed class VillagerWalkFakeTests
         using var another = next.Run(() => other.WalkTo(Target));
         Assert.Equal(VillagerWalkState.PathPending, another.State);
     }
+
+    [Theory]
+    [InlineData("same order")]
+    [InlineData("stand")]
+    [InlineData("down")]
+    public void A_queued_return_is_released_before_the_next_game_update(string change)
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        var hold = new VillagerFightOrder.Hold(Home);
+        Assert.True(kiln.Run(() => VillagerCombat.Fight(v, hold)).Ok);
+        using var walk = kiln.Run(() => v.WalkTo(Target));
+        kiln.Step(10);
+        Assert.Contains(kiln.VillagerCombat.Calls, c => c.Contains("walk fighter"));
+        if (change == "down") kiln.VillagerCombat.Down(v);
+        else if (change == "stand") Assert.True(kiln.Run(() => VillagerCombat.Stand(v)).Ok);
+        else Assert.True(kiln.Run(() => VillagerCombat.Order(v, hold)).Ok);
+        Assert.Equal(change == "down" ? VillagerWalkState.Interrupted : VillagerWalkState.Superseded, walk.State);
+        Assert.Single(kiln.VillagerCombat.Calls, c => c.Contains("release walk"));
+        kiln.Step(10);
+        Assert.Single(kiln.VillagerCombat.Calls, c => c.Contains("release walk"));
+    }
+
+    [Fact]
+    public void A_fight_command_from_completion_beats_the_walk_being_started()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        var first = kiln.Run(() => v.WalkTo(Target));
+        VillagerCombatResult? command = null;
+        first.Completion.ContinueWith(_ => command = VillagerCombat.Fight(v, new VillagerFightOrder.Hold(Home)),
+            TaskContinuationOptions.ExecuteSynchronously);
+        using var replacement = kiln.Run(() => v.WalkTo(Target));
+        Assert.True(command?.Ok);
+        Assert.Equal(VillagerWalkState.Superseded, replacement.State);
+        Assert.IsType<VillagerFightOrder.Hold>(kiln.Run(() => VillagerCombat.Get(v))!.Order);
+    }
 }
