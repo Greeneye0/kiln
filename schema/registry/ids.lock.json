@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.20",
+      "version": "0.1.21",
       "since": "0.1.0",
       "history": [
         {
@@ -8924,6 +8924,9 @@
         },
         {
           "version": "0.1.20"
+        },
+        {
+          "version": "0.1.21"
         }
       ],
       "fields": {
@@ -24834,6 +24837,56 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "creatureFlight.flyingStep": {
+          "id": 595,
+          "since": "0.1.21",
+          "kind": "function",
+          "side": "server",
+          "stability": "internal",
+          "symbol": "creature-flight/FlyingStep",
+          "modes": [],
+          "taps": [
+            "activeVelocityStore",
+            "neutralVelocityStore"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "activeVelocityStore",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "iterator:constOpaquePtr@rsi",
+                "destination:constOpaquePtr@rax",
+                "velocityXY:xmm128@xmm6",
+                "velocityZ:u64@rbx"
+              ],
+              "writes": [
+                "velocityXY:xmm128@xmm6",
+                "velocityZ:u64@rbx"
+              ]
+            },
+            {
+              "name": "neutralVelocityStore",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "iterator:constOpaquePtr@rsi",
+                "destination:constOpaquePtr@rax",
+                "velocityXY:xmm128@xmm6",
+                "velocityZ:u64@rbx"
+              ],
+              "writes": [
+                "velocityXY:xmm128@xmm6",
+                "velocityZ:u64@rbx"
+              ]
+            }
+          ]
         }
       },
       "retired": {},

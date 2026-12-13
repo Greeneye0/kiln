@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.20, experimental (KILNX035)
+- Version: 0.1.21, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -608,6 +608,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `queries.colliderVolume` | Collider Volume Overlap | server | serverTick | internal | call | `queries.collider_volume` | `queries/ColliderVolume` | - |
 | `world.entityRetire` | Retire Entity Record | server | any | internal | before | `world.entity_incarnation` | `world/EntityRetire` | - |
 | `world.entityMapEmplace` | Insert Entity Record | server | any | internal | before, after | `world.entity_incarnation` | `world/EntityMapEmplace` | - |
+| `creatureFlight.flyingStep` | Flying Creature Movement | server | jobWorker | internal | taps only | `creature_flight.velocity_stores` | `creature-flight/FlyingStep` | activeVelocityStore, neutralVelocityStore |
 
 ## Signatures and taps
 
@@ -7150,4 +7151,19 @@ Brackets insertion in the entity map. The lifetime ledger invalidates the previo
 - Stability: internal; capability: `world.entity_incarnation`
 - Parameters: map: opaquePtr (rcx), out: opaquePtr (rdx), key: constOpaquePtr (r8)
 - Returns: `opaquePtr`
+
+### `creatureFlight.flyingStep`
+
+Updates a flying creature during the server movement step. Active input and neutral input use separate velocity stores. Flight control requires both.
+
+- Stable id: `0x00360253`
+- Symbol: `creature-flight/FlyingStep` (server, jobWorker, win64)
+- Stability: internal; capability: `creature_flight.velocity_stores`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `activeVelocityStore` | `creature-flight/ActiveVelocityStore` | modify | yes | `creature_flight.velocity_stores` | iterator:constOpaquePtr (rsi), destination:constOpaquePtr (rax), velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) | velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) |
+| `neutralVelocityStore` | `creature-flight/NeutralVelocityStore` | modify | yes | `creature_flight.velocity_stores` | iterator:constOpaquePtr (rsi), destination:constOpaquePtr (rax), velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) | velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) |
 

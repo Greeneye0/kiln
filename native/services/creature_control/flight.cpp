@@ -8,10 +8,10 @@
 #include "flight_landing.h"
 #include "flight_momentum.h"
 #include "flight_profiles.h"
+#include "game_functions/creatureFlight.g.h"
 #include "game_functions/world.g.h"
 #include "ground.h"
 #include "internal.h"
-#include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_queries.h"
 #include "services/kiln_registry.h"
@@ -69,7 +69,11 @@ KilnHandle program = 0;
 int32_t input_slot = -1;
 uint32_t actor_hash = 0, velocity_hash = 0, flying_hash = 0, dynamic_hash = 0;
 GroundLayout input_layout{};
-kiln::MidHook2 active_hook, neutral_hook;
+namespace flying = kiln::gate::functions::creatureFlight::flyingStep;
+using ActiveTap = flying::tap_activeVelocityStore;
+using NeutralTap = flying::tap_neutralVelocityStore;
+KilnHandle active_tap = 0, neutral_tap = 0;
+std::atomic<bool> stores_faulted{false};
 bool registered = false, landing_available = false, profiles_available = false;
 uint32_t movement_hash = 0;
 uint32_t collider_config_hash = 0, collider_hash = 0, transform_hash = 0;
@@ -275,7 +279,8 @@ LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounde
 }
 
 struct RegisterWrite {
-    KilnRegisters& regs;
+    KilnXmm& xy;
+    uint64_t& z;
     const Frame& frame;
 };
 
@@ -283,18 +288,19 @@ bool apply_velocity(void* data) {
     auto& write = *static_cast<RegisterWrite*>(data);
     if (world_stopping(write.frame.authority.body.world_epoch)) return false;
     const auto& v = write.frame.velocity;
-    std::memcpy(write.regs.xmm6.bytes, &v.x, sizeof v.x);
-    std::memcpy(write.regs.xmm6.bytes + 4, &v.y, sizeof v.y);
+    std::memcpy(write.xy.bytes, &v.x, sizeof v.x);
+    std::memcpy(write.xy.bytes + 4, &v.y, sizeof v.y);
     // The engine's store reads EBX; leave the register's upper word alone for the continuation.
-    write.regs.rbx = (write.regs.rbx & ~uintptr_t{0xffffffffu}) | std::bit_cast<uint32_t>(v.z);
+    write.z = (write.z & ~uintptr_t{0xffffffffu}) | std::bit_cast<uint32_t>(v.z);
     return true;
 }
 
-void velocity_store(KilnRegisters& r, FlightStore store) {
-    if (!frame_ready.load(std::memory_order_acquire) || !r.rsi || !r.rax) return;
+template <typename Event>
+void velocity_store(Event& event, FlightStore store) {
+    if (!frame_ready.load(std::memory_order_acquire) || !event.iterator || !event.destination) return;
     const uintptr_t storage = server_storage.load(std::memory_order_acquire);
     if (!storage) return;
-    const auto ctx = *reinterpret_cast<const uintptr_t*>(r.rsi);
+    const auto ctx = *static_cast<const uintptr_t*>(event.iterator);
     const uintptr_t job = ctx ? *reinterpret_cast<const uintptr_t*>(ctx) : 0;
     // The first job member is the world identity also used by kiln.world's own program.
     // The separate world/job.storage member is an accessor for ReadOther and WriteOther.
@@ -305,7 +311,7 @@ void velocity_store(KilnRegisters& r, FlightStore store) {
     const bool allow_ridden = ridden_flight_allowed();
     for (const auto& f : frames) {
         if (!f.flying || f.authority.body.entity != entity || (store == ActiveStore && !f.allow_active_store)) continue;
-        RegisterWrite write{r, f};
+        RegisterWrite write{event.velocityXY, event.velocityZ, f};
         if (g_broker->with_flight_authority(f.owner, f.authority.lease, f.authority.body, f.authority.transition_sequence,
                                             allow_ridden, &apply_velocity, &write))
             std::atomic_ref(f.stores_observed).fetch_or(store, std::memory_order_relaxed);
@@ -313,8 +319,16 @@ void velocity_store(KilnRegisters& r, FlightStore store) {
     }
 }
 
-void active_velocity_store(KilnRegisters& r) { velocity_store(r, ActiveStore); }
-void neutral_velocity_store(KilnRegisters& r) { velocity_store(r, NeutralStore); }
+void active_velocity_store(ActiveTap::ModifyEvent& event) { velocity_store(event, ActiveStore); }
+void neutral_velocity_store(NeutralTap::ModifyEvent& event) { velocity_store(event, NeutralStore); }
+
+// Either tap can be disabled on a job worker. Stop using the pair immediately.
+// The next server Pre owns the flight map and capability reports.
+void store_disabled(KilnHandle) {
+    stores_faulted.store(true, std::memory_order_release);
+    frame_ready.store(false, std::memory_order_release);
+    server_storage.store(0, std::memory_order_release);
+}
 
 struct InputWrite {
     uint8_t* data;
@@ -375,10 +389,6 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     }
 }
 
-bool symbol(std::string_view name, uintptr_t* out) {
-    return g_api->symbol(str(name), out) == KILN_OK && *out;
-}
-
 void status(uint32_t reason, const std::string& why) {
     if (reason == reported) return;
     reported = reason;
@@ -425,10 +435,11 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         *why = "flight needs the terrain voxel column query";
         return false;
     }
-    uintptr_t active = 0, neutral = 0;
+    const auto active = ActiveTap::address();
+    const auto neutral = NeutralTap::address();
     if (!g_api->feature(str("creature_flight.velocity_stores")) ||
         !kiln::gate::functions::world::currentEntityId::is_resolved() ||
-        !symbol("creature-flight/ActiveVelocityStore", &active) || !symbol("creature-flight/NeutralVelocityStore", &neutral) ||
+        !active || !neutral || !ActiveTap::is_resolved() || !NeutralTap::is_resolved() ||
         active == neutral || g_api->constant(str("world.storage"), &storage_offset) != KILN_OK || storage_offset < 0) {
         *why = "flight needs both checked stores and the server world identity in the job context";
         return false;
@@ -475,13 +486,19 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         *why = "the world refused the flight input program";
         return false;
     }
-    if (!active_hook.install_checked(g_api, g_owner, active, &active_velocity_store, "creature-flight/active") ||
-        !neutral_hook.install_checked(g_api, g_owner, neutral, &neutral_velocity_store, "creature-flight/neutral")) {
-        active_hook.revoke();
-        neutral_hook.revoke();
-        *why = "kiln.hooks could not install both flight stores";
+    auto active_sub = ActiveTap::modify<&active_velocity_store>(g_owner, 0, 0, "creature-flight/active", &store_disabled);
+    if (!active_sub) {
+        *why = "flight could not subscribe to the active velocity store";
         return false;
     }
+    auto neutral_sub = NeutralTap::modify<&neutral_velocity_store>(g_owner, 0, 0, "creature-flight/neutral", &store_disabled);
+    if (!neutral_sub) {
+        *why = "flight could not subscribe to the neutral velocity store";
+        return false;
+    }
+    // After both succeed the core retires them with the service owner. No DLL teardown callback.
+    active_tap = active_sub.detach();
+    neutral_tap = neutral_sub.detach();
     registered = true;
     return true;
 }
@@ -489,7 +506,8 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
 void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tick, uint64_t sim_ns) {
     if (!registered) return;
     frame_ready.store(false, std::memory_order_release);
-    if (!flight_runtime_allowed()) {
+    const bool faulted = stores_faulted.load(std::memory_order_acquire);
+    if (faulted || !flight_runtime_allowed()) {
         {
             std::lock_guard lock(flights_mu);
             flights.clear();
@@ -499,7 +517,8 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         step = tick ? tick->step : 0;
         now_ns = sim_ns;
         server_storage.store(0, std::memory_order_release);
-        status(KILN_CAP_REASON_POLICY, "EntityLifetimeUnverified: flight lab switch requires an active kiln.labbot session");
+        if (faulted) status(KILN_CAP_REASON_FAULTED, "a flight velocity store was disabled");
+        else status(KILN_CAP_REASON_POLICY, "EntityLifetimeUnverified: flight lab switch requires an active kiln.labbot session");
         return;
     }
     {
@@ -789,8 +808,12 @@ bool flight_owns_body(KilnEntity entity) {
 void flight_reset_for_test() {
     frame_ready.store(false, std::memory_order_release);
     server_storage.store(0, std::memory_order_release);
-    active_hook.revoke();
-    neutral_hook.revoke();
+    if (const auto* api = kiln::gate::functions::bound(); api && api->unsubscribe) {
+        if (active_tap) api->unsubscribe(active_tap);
+        if (neutral_tap) api->unsubscribe(neutral_tap);
+    }
+    active_tap = neutral_tap = 0;
+    stores_faulted.store(false, std::memory_order_release);
     {
         std::lock_guard lock(flights_mu);
         flights.clear();

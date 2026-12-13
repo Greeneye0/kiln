@@ -19,11 +19,11 @@
 #include "flight_math.h"
 #include "flight_momentum.h"
 #include "flight_profiles.h"
+#include "game_functions/creatureFlight.g.h"
 #include "game_functions/world.g.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_gate_functions.h"
-#include "services/kiln_hooks.h"
 #include "services/kiln_queries.h"
 #include "services/kiln_registry_declared.h"
 #include "services/kiln_world.h"
@@ -54,6 +54,7 @@ void flight_profiles_report(uint32_t reason, const std::string&) { g_last_profil
 namespace {
 
 using namespace kcc;
+namespace fly = kiln::gate::functions::creatureFlight::flyingStep;
 
 int g_pass = 0, g_fail = 0;
 #define CHECK(expr)                                                                                  \
@@ -202,12 +203,14 @@ struct Harness {
     KilnEntity current_entity_result = 0;
     uint32_t current_entity_calls = 0;
 
-    // Hooks state
-    KilnMidFn active_thunk = nullptr;
-    void* active_user = nullptr;
-    KilnMidFn neutral_thunk = nullptr;
-    void* neutral_user = nullptr;
-    bool hooks_fail = false;
+    struct StoreTap {
+        KilnGameTapFn fn = nullptr;
+        void* user = nullptr;
+        KilnGameFuncDestroyFn destroy = nullptr;
+        KilnGameFuncDisabledFn disabled = nullptr;
+    };
+    std::array<StoreTap, 2> taps{};
+    bool refuse_neutral = false;
 
     // Feature / symbol toggles
     bool feature_voxel_ray = true;
@@ -226,7 +229,6 @@ struct Harness {
     KilnWorldApi world_api{};
     KilnQueriesApi queries_api{};
     KilnRegistryDeclaredApi profiles_api{};
-    KilnHooksApi hooks_api{};
     KilnCapsApi caps_api{};
     KilnGateFunctionsApi gf_api{};
 
@@ -245,7 +247,6 @@ struct Harness {
     static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
         if (is_str(name, KILN_QUERIES_SERVICE)) return &g_h->queries_api;
         if (is_str(name, KILN_REGISTRY_DECLARED_SERVICE)) return &g_h->profiles_api;
-        if (is_str(name, KILN_HOOKS_SERVICE)) return &g_h->hooks_api;
         if (is_str(name, KILN_CAPS_SERVICE)) return &g_h->caps_api;
         if (is_str(name, KILN_GATE_FUNCTIONS_SERVICE)) return &g_h->gf_api;
         return nullptr;
@@ -254,18 +255,6 @@ struct Harness {
         if (is_str(name, "queries.voxel_ray")) return g_h->feature_voxel_ray;
         if (is_str(name, "creature_flight.velocity_stores")) return g_h->feature_velocity_stores;
         return false;
-    }
-    static KilnResult KILN_CALL api_symbol(KilnStr name, uintptr_t* out) {
-        if (is_str(name, "creature-flight/ActiveVelocityStore")) {
-            *out = g_h->sym_active;
-            return g_h->sym_active ? KILN_OK : KILN_ERR_NOT_FOUND;
-        }
-        if (is_str(name, "creature-flight/NeutralVelocityStore")) {
-            *out = g_h->sym_neutral;
-            return g_h->sym_neutral ? KILN_OK : KILN_ERR_NOT_FOUND;
-        }
-        *out = 0;
-        return KILN_ERR_NOT_FOUND;
     }
     static KilnResult KILN_CALL api_constant(KilnStr name, int64_t* out) {
         if (is_str(name, "world.storage")) {
@@ -389,27 +378,33 @@ struct Harness {
         return KILN_OK;
     }
 
-    static KilnResult KILN_CALL hooks_mid2_checked(KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn fn,
-                                                   void* user, KilnHandle* out, uint32_t* unchecked) {
-        if (unchecked) *unchecked = 0;
-        if (g_h->hooks_fail) return KILN_ERR_UNAVAILABLE;
-        if (target == g_h->sym_active) {
-            g_h->active_thunk = fn;
-            g_h->active_user = user;
-            *out = 501;
-            return KILN_OK;
-        }
-        if (target == g_h->sym_neutral) {
-            g_h->neutral_thunk = fn;
-            g_h->neutral_user = user;
-            *out = 502;
-            return KILN_OK;
-        }
-        return KILN_ERR_INVALID_ARGUMENT;
+    static uintptr_t KILN_CALL tap_address(uint32_t id, uint32_t index) {
+        if (id != fly::kStableId) return 0;
+        if (index == fly::tap_activeVelocityStore::kTapIndex) return g_h->sym_active;
+        if (index == fly::tap_neutralVelocityStore::kTapIndex) return g_h->sym_neutral;
+        return 0;
     }
-    static KilnResult KILN_CALL hooks_revoke(KilnHandle h) {
-        if (h == 501) { g_h->active_thunk = nullptr; g_h->active_user = nullptr; }
-        if (h == 502) { g_h->neutral_thunk = nullptr; g_h->neutral_user = nullptr; }
+    static uint32_t KILN_CALL tap_state(uint32_t id, uint32_t index) {
+        return tap_address(id, index) ? KILN_GF_STATE_RESOLVED : KILN_GF_STATE_UNRESOLVED;
+    }
+    static KilnResult KILN_CALL subscribe_tap(KilnOwner owner, const KilnGameFuncTapDesc* desc,
+                                               KilnGameTapFn fn, void* user, KilnHandle* out) {
+        if (owner != g_owner || !desc || !fn || !out || desc->mode != KILN_GF_TAP_MODIFY ||
+            !(desc->flags & KILN_GF_SUB_CHECKED) || !tap_address(desc->func_id, desc->tap_index) ||
+            desc->tap_index >= g_h->taps.size()) return KILN_ERR_INVALID_ARGUMENT;
+        if (g_h->refuse_neutral && desc->tap_index == fly::tap_neutralVelocityStore::kTapIndex)
+            return KILN_ERR_UNAVAILABLE;
+        auto& tap = g_h->taps[desc->tap_index];
+        CHECK(!tap.fn);
+        tap = {fn, user, desc->destroy_user, desc->on_disabled};
+        *out = 501 + desc->tap_index;
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL unsubscribe(KilnHandle h) {
+        if (h < 501 || h > 502) return KILN_ERR_NOT_FOUND;
+        auto& tap = g_h->taps[h - 501];
+        if (tap.destroy) tap.destroy(tap.user);
+        tap = {};
         return KILN_OK;
     }
 
@@ -451,7 +446,6 @@ struct Harness {
         api.size = sizeof api;
         api.service = &api_service;
         api.feature = &api_feature;
-        api.symbol = &api_symbol;
         api.constant = &api_constant;
         api.world = &api_world;
 
@@ -473,16 +467,16 @@ struct Harness {
         profiles_api.header = {sizeof profiles_api, KILN_REGISTRY_DECLARED_VERSION};
         profiles_api.resolved_json = &profiles_resolved_json;
 
-        hooks_api.header = {sizeof hooks_api, 2};
-        hooks_api.mid2_checked = &hooks_mid2_checked;
-        hooks_api.revoke = &hooks_revoke;
-
         caps_api.header = {sizeof caps_api, KILN_CAPS_VERSION};
         caps_api.find = &caps_find;
 
         gf_api.header = {sizeof gf_api, KILN_GATE_FUNCTIONS_VERSION};
         gf_api.call = &gf_call;
         gf_api.state = &gf_state;
+        gf_api.tap_address = &tap_address;
+        gf_api.tap_state = &tap_state;
+        gf_api.subscribe_tap = &subscribe_tap;
+        gf_api.unsubscribe = &unsubscribe;
 
         g_api = &api;
         g_broker = &broker;
@@ -496,6 +490,7 @@ struct Harness {
 
     ~Harness() {
         flight_reset_for_test();
+        CHECK(!taps[0].fn && !taps[1].fn);
         kiln::gate::functions::bind(nullptr);
         g_broker = nullptr;
         g_api = nullptr;
@@ -583,7 +578,7 @@ struct Harness {
         }
     }
 
-    // Invokes the installed active or neutral mid-hook with a valid job/context layout pointing to server_storage
+    // Invokes the installed active or neutral flight tap with a valid job/context layout pointing to server_storage
     // (or wrong_storage=true to test filtering). Returns the resulting xmm6 x/y and rbx z + upper 32 bits.
     struct StoreOutcome {
         FlightVector velocity;
@@ -602,10 +597,12 @@ struct Harness {
         std::memcpy(regs.xmm6.bytes, &initial.x, 4);
         std::memcpy(regs.xmm6.bytes + 4, &initial.y, 4);
         regs.rbx = (uint64_t{rbx_upper_in} << 32) | std::bit_cast<uint32_t>(initial.z);
-        KilnMidFn fn = active ? active_thunk : neutral_thunk;
-        void* user = active ? active_user : neutral_user;
-        CHECK(fn != nullptr);
-        fn(&regs, user);
+        const auto& tap = taps[active ? fly::tap_activeVelocityStore::kTapIndex : fly::tap_neutralVelocityStore::kTapIndex];
+        CHECK(tap.fn != nullptr);
+        const uint64_t tail = 0xfedcba9876543210ULL;
+        std::memcpy(regs.xmm6.bytes + 8, &tail, sizeof tail);
+        if (tap.fn) tap.fn(&regs, 0, tap.user);
+        CHECK(std::memcmp(regs.xmm6.bytes + 8, &tail, sizeof tail) == 0);
         StoreOutcome out{};
         std::memcpy(&out.velocity.x, regs.xmm6.bytes, 4);
         std::memcpy(&out.velocity.y, regs.xmm6.bytes + 4, 4);
@@ -678,6 +675,25 @@ bool HarnessGame::destroy(KilnEntity e) {
 
 // 1. Registration & gameFunctions (world.currentEntityId) checks
 void test_registration_and_gamefunctions_current_entity_id() {
+    {
+        Harness h;
+        h.sym_active = 0;
+        CHECK(!h.register_flight());
+        h.sym_active = kActiveTarget;
+        h.refuse_neutral = true;
+        CHECK(!h.register_flight());
+        CHECK(!h.taps[0].fn && !h.taps[1].fn);
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        CHECK(h.taps[0].fn && h.taps[1].fn);
+        CHECK(h.taps[0].disabled && h.taps[1].disabled);
+        h.tick();
+        if (h.taps[1].disabled) h.taps[1].disabled(502, h.taps[1].user);
+        h.tick();
+        CHECK(g_last_flight_cap == KILN_CAP_REASON_FAULTED);
+    }
     {
         Harness h;
         h.current_entity_state = KILN_GF_STATE_UNRESOLVED;

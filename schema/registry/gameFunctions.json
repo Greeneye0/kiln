@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -23063,6 +23063,104 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "creatureFlight.flyingStep",
+      "displayName": "Flying Creature Movement",
+      "side": "server",
+      "thread": "jobWorker",
+      "symbol": "creature-flight/FlyingStep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "creature_flight.velocity_stores",
+      "doc": "Updates a flying creature during the server movement step. Active input and neutral input use separate velocity stores. Flight control requires both.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "activeVelocityStore",
+          "symbol": "creature-flight/ActiveVelocityStore",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "iterator",
+              "reg": "rsi",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "destination",
+              "reg": "rax",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "velocityXY",
+              "reg": "xmm6",
+              "type": "xmm128"
+            },
+            {
+              "name": "velocityZ",
+              "reg": "rbx",
+              "type": "u64"
+            }
+          ],
+          "writes": [
+            {
+              "name": "velocityXY",
+              "reg": "xmm6",
+              "type": "xmm128"
+            },
+            {
+              "name": "velocityZ",
+              "reg": "rbx",
+              "type": "u64"
+            }
+          ],
+          "notes": "The active branch commits the current creature's velocity. Change only the two low floats of velocityXY and the low float of velocityZ while the flight lease is active."
+        },
+        {
+          "name": "neutralVelocityStore",
+          "symbol": "creature-flight/NeutralVelocityStore",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "iterator",
+              "reg": "rsi",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "destination",
+              "reg": "rax",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "velocityXY",
+              "reg": "xmm6",
+              "type": "xmm128"
+            },
+            {
+              "name": "velocityZ",
+              "reg": "rbx",
+              "type": "u64"
+            }
+          ],
+          "writes": [
+            {
+              "name": "velocityXY",
+              "reg": "xmm6",
+              "type": "xmm128"
+            },
+            {
+              "name": "velocityZ",
+              "reg": "rbx",
+              "type": "u64"
+            }
+          ],
+          "notes": "The neutral branch commits the current creature's velocity. Change only the two low floats of velocityXY and the low float of velocityZ while the flight lease is active."
+        }
+      ]
     }
   ]
 }
