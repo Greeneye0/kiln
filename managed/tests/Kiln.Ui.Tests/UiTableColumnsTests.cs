@@ -221,6 +221,16 @@ public sealed unsafe class UiTableColumnsTests : IDisposable
     }
 
     [Fact]
+    public void A_later_name_must_fit_the_native_signed_16_bit_UTF8_offset()
+    {
+        var label = new string('é', 16384);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.BeginTable("t", true, new UiTableColumn(label), new UiTableColumn("B")));
+        Assert.Empty(Calls);
+        Assert.True(Ui.BeginTable("t", true, new UiTableColumn(label[..^1]), new UiTableColumn("B")));
+        Ui.EndTable();
+    }
+
+    [Fact]
     public void Null_columns_are_refused_before_the_table_begins()
     {
         Assert.Throws<ArgumentNullException>(() => Ui.BeginTable("t", true, (UiTableColumn[])null!));

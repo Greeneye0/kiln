@@ -6,6 +6,7 @@
 // input_flags; a kiln.ui without it draws the header row as before, labels at the left). The old
 // BeginTable(id, params string[]) keeps its flags and its columns exactly as before.
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Kiln;
 
@@ -75,9 +76,10 @@ public sealed unsafe partial class UiDraw
     /// column's <see cref="UiTableColumn.HeaderAlign"/>. False: no header row (draw your own first row if you want one); the
     /// names are still the columns' names in the table's right-click menu.</param>
     /// <param name="columns">The columns, left to right: 1 to 64 (kiln.ui's table; none or more: false).</param>
-    /// <exception cref="ArgumentNullException"><paramref name="columns"/> or one of them is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="columns"/> or a column or its name is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A <see cref="UiTableColumn.Width"/> that is negative or not a finite number,
-    /// a non-finite total scaled width or stretch weight, or an unknown <see cref="UiTableColumn.Sizing"/> or
+    /// a non-finite total scaled width or stretch weight, a name starting beyond byte 32767 of the table's UTF-8
+    /// name buffer (nonempty names include a terminator), or an unknown <see cref="UiTableColumn.Sizing"/> or
     /// <see cref="UiTableColumn.HeaderAlign"/>. Checked before the table begins, so a bad column never leaves a table open.</exception>
     /// <remarks>Render thread, inside a window or frame callback. The required <paramref name="showHeaders"/> keeps
     /// <c>BeginTable(id)</c>, <c>BeginTable(id, null)</c> and <c>BeginTable(id, "A", "B")</c> on the older overload.
@@ -87,9 +89,18 @@ public sealed unsafe partial class UiDraw
         ArgumentNullException.ThrowIfNull(columns);
         var scale = Scale;
         float fixedWidth = 0, stretchWeight = 0;
+        long nameOffset = 0;
         foreach (var c in columns)
         {
             ArgumentNullException.ThrowIfNull(c, nameof(columns));
+            ArgumentNullException.ThrowIfNull(c.Name, nameof(columns));
+            if (c.Name.Length != 0)
+            {
+                // ImGui 1.93 stores each nonempty label's starting byte offset as ImS16 (TableSetupColumn).
+                if (nameOffset > short.MaxValue)
+                    throw new ArgumentOutOfRangeException(nameof(columns), "Column names exceed the native table's UTF-8 offset range.");
+                nameOffset += Encoding.UTF8.GetByteCount(c.Name) + 1L;
+            }
             if (!(float.IsFinite(c.Width) && c.Width >= 0))
                 throw new ArgumentOutOfRangeException(nameof(columns), c.Width, $"column '{c.DisplayName}': Width is a finite number, 0 or more");
             if (c.Sizing is not (UiColumnSizing.Stretch or UiColumnSizing.Fixed))
