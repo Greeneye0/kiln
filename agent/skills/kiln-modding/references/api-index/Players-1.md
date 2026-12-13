@@ -114,14 +114,14 @@ enum: Server, Prediction
 - `Entity { get; init; } -> EntityId` — The player's entity (1..16 on this build: slot + 1).
 - `Equipment { get; } -> PlayerEquipment?` — What the player wears and holds.
 - `static explicit operator PlayerRef(Player player) -> PlayerRef` — This player as a `PlayerRef`: the Steam id, the character id and, while the player is in game, the session entity...
-- `GearVisibility { get; } -> PlayerGearVisibility?` `upcoming` — Current per-slot gear visibility read from `PlayerState.playerStateMask`; null when unreadable.
-- `GetActionHoldAvailability(PlayerActions actions) -> PlayerActionHoldAvailability` `upcoming` — Checks the requested actions for this connection in server Pre or Post.
+- `GearVisibility { get; } -> PlayerGearVisibility?` `0.2.58` — Current per-slot gear visibility read from `PlayerState.playerStateMask`; null when unreadable.
+- `GetActionHoldAvailability(PlayerActions actions) -> PlayerActionHoldAvailability` `0.2.58` — Checks the requested actions for this connection in server Pre or Post.
 - `Handle { get; init; } -> uint` — The game's connection handle (slot | generation \<\< 6); 0 when unknown.
 - `Health { get; } -> int?` — The player's health; null when it cannot be read (`Player.Snapshot`).
 - `HealthMax { get; } -> int?` — The player's maximum health; null when it cannot be read.
 - `HeldItem { get; } -> PlayerItem` — The item in hand.
-- `HideGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `upcoming` — Hides all gear slots in `slots` for this live player session.
-- `HoldActions(PlayerActions actions) -> PlayerActionHold` `upcoming` — Holds all requested actions before the game consumes them.
+- `HideGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Hides all gear slots in `slots` for this live player session.
+- `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them.
 - `InGame { get; } -> bool` — The player is logged in: `Player.State` is `PlayerState.InGame`.
 - `Is(PlayerStateId state) -> bool` — True when the player is in this state; false when not, or when it cannot be read (see `Player.Check`).
 - `IsAdmin { get; init; } -> bool` — The game's own admin bit (it gates the admin client's actions).
@@ -159,9 +159,9 @@ enum: Server, Prediction
 - `PermissionsKnown { get; init; } -> bool` — True when `Player.Permissions` was read from the game's player record.
 - `Position { get; init; } -> WorldPosition?` — Where the player stands (metres), as of the last step; null when unknown.
 - `Progression { get; } -> PlayerProgression` — Level, experience, skill tree and skill points of this player (kiln.progression).
-- `SetGearVisibility(PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Atomically updates the specified gear slots for this live player session (see `PlayerStates.SetGearVisibility`).
-- `SetGearVisibility(PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Hides or shows the specified gear slots for this live player session (see `PlayerStates.SetGearVisibility`).
-- `ShowGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `upcoming` — Shows all gear slots in `slots` for this live player session.
+- `SetGearVisibility(PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Atomically updates the specified gear slots for this live player session (see `PlayerStates.SetGearVisibility`).
+- `SetGearVisibility(PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Hides or shows the specified gear slots for this live player session (see `PlayerStates.SetGearVisibility`).
+- `ShowGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Shows all gear slots in `slots` for this live player session.
 - `ShroudTimeLeft { get; } -> TimeSpan?` — The Shroud timer the game shows.
 - `Slot { get; init; } -> int` — The game's player slot (0..15).
 - `Snapshot() -> PlayerSnapshot?` — Everything at once, one read: states, action, health and the rest.
@@ -204,18 +204,18 @@ enum: Server, Prediction
 - `Step { get; } -> ulong` — The world step the action was seen starting in.
 - `Trigger { get; } -> PlayerStateId` — What started it: `PlayerStateId.ActionPrimary`, `PlayerStateId.ActionEvade`, `PlayerStateId.ActionGlider`, ...
 
-## PlayerActionHold `upcoming` — A hold owned by the mod that acquired it.
+## PlayerActionHold `0.2.58` — A hold owned by the mod that acquired it.
 - `Dispose() -> void` — Releases this hold once.
 - `IsInstalled { get; } -> bool` — Whether this live hold is installed on the local game or confirmed by its current joined client.
 
-## PlayerActionHoldAvailability `upcoming` — The action gates available to a player and the actions held by any mod.
+## PlayerActionHoldAvailability `0.2.58` — The action gates available to a player and the actions held by any mod.
 - `PlayerActionHoldAvailability()`
 - `PlayerActionHoldAvailability(PlayerActions Available, PlayerActions Held, string Reason)`
 - `Available { get; init; } -> PlayerActions` — The requested actions with a qualified hold gate for this connection.
 - `Held { get; init; } -> PlayerActions` — The aggregate of actions currently held for this connection by any mod.
 - `Reason { get; init; } -> string` — Why a requested gate is unavailable, or an empty string when every requested gate is available.
 
-## PlayerActions `upcoming` — Player actions that Kiln can hold independently when their game gates are qualified.
+## PlayerActions `0.2.58` — Player actions that Kiln can hold independently when their game gates are qualified.
 enum: None, Movement, Glider, Dodge, Building
 
 ## PlayerAim `0.2.2` — Where a player's camera is and where it looks, as the player's client last sent it.
@@ -451,10 +451,10 @@ enum: VanityHead, VanityUpperBody, VanityArms, VanityLowerBody, VanityFeet, Armo
 - `Step { get; } -> ulong` — The server-world step it was seen in.
 - `Withheld { get; } -> bool` — True: a quest reward `KnowledgeScope.WithholdExperience` kept from being paid (its...
 
-## PlayerGearSlots `upcoming` — The five armour visibility slots controlled by the game's per-character gear hide flags.
+## PlayerGearSlots `0.2.58` — The five armour visibility slots controlled by the game's per-character gear hide flags.
 enum: None, Helmet, UpperBody, LowerBody, Feet, Gloves, All
 
-## PlayerGearVisibility `upcoming` — Immutable snapshot of a player's per-slot gear visibility read from `PlayerState.playerStateMask`.
+## PlayerGearVisibility `0.2.58` — Immutable snapshot of a player's per-slot gear visibility read from `PlayerState.playerStateMask`.
 - `PlayerGearVisibility()`
 - `PlayerGearVisibility(PlayerGearSlots Known, PlayerGearSlots Hidden, PlayerStateOrigin Source)`
 - `CheckHidden(PlayerGearSlots slot) -> bool?` — Checks one named gear visibility slot: true if hidden, false if shown, null if unknown on this build.
@@ -466,7 +466,7 @@ enum: None, Helmet, UpperBody, LowerBody, Feet, Gloves, All
 - `Shown { get; } -> PlayerGearSlots` — The known slots that are currently shown.
 - `Source { get; init; } -> PlayerStateOrigin` — Where the read came from (server authority, client prediction, or replicated client world).
 
-## PlayerGearVisibilityResult `upcoming` — The answer to a per-slot gear visibility write (`PlayerStates.SetGearVisibility` and its overloads).
+## PlayerGearVisibilityResult `0.2.58` — The answer to a per-slot gear visibility write (`PlayerStates.SetGearVisibility` and its overloads).
 - `PlayerGearVisibilityResult(EntityId Entity, PlayerGearSlots Slots, PlayerGearSlots RequestedHidden, PlayerGearSlots? BeforeHidden, PlayerGearSlots? AfterHidden, PlayerGearVisibilityStatus Status, string? Reason, bool? Kept, bool? SaveTracked, bool? ReplicationTracked, bool? Persisted)`
 - `AfterHidden { get; init; } -> PlayerGearSlots?` — The hidden slots right after the write; null when nothing was read.
 - `BeforeHidden { get; init; } -> PlayerGearSlots?` — The hidden slots read right before the write; null when nothing was read.
@@ -483,7 +483,7 @@ enum: None, Helmet, UpperBody, LowerBody, Feet, Gloves, All
 - `Slots { get; init; } -> PlayerGearSlots` — The gear slots the call asked to update.
 - `Status { get; init; } -> PlayerGearVisibilityStatus` — What became of the write.
 
-## PlayerGearVisibilityStatus `upcoming` — What became of a per-slot gear visibility write (`PlayerGearVisibilityResult.Status`).
+## PlayerGearVisibilityStatus `0.2.58` — What became of a per-slot gear visibility write (`PlayerGearVisibilityResult.Status`).
 enum: Written, Unchanged, StaleSession, NoComponent, OutOfRange, Refused, Faulted, Dropped
 
 ## PlayerGlideEvent — A player started or stopped gliding.
@@ -500,13 +500,13 @@ enum: Written, Unchanged, StaleSession, NoComponent, OutOfRange, Refused, Faulte
 - `Now { get; } -> int` — The selected action bar slot now; -1 when unknown.
 - `Player { get; } -> Player` — The player whose action bar or held item changed.
 
-## PlayerInputButtons `upcoming` — Typed action bits.
+## PlayerInputButtons `0.2.58` — Typed action bits.
 enum: None, Jump, Sprint, Sneak
 
-## PlayerInputFields `upcoming` — Fields supported by the build or present on one server input sample.
+## PlayerInputFields `0.2.58` — Fields supported by the build or present on one server input sample.
 enum: None, Move, Look, Jump, Sprint, Sneak
 
-## PlayerInputSample `upcoming` — An immutable server input snapshot.
+## PlayerInputSample `0.2.58` — An immutable server input snapshot.
 - `PlayerInputSample()`
 - `PlayerInputSample(PlayerInputStatus Status, PlayerInputSource Source, PlayerInputFields Fields, ulong SampleStep, ulong ReadStep, Vector2 Move, Vector3 Look, PlayerInputButtons Held, PlayerInputButtons Pressed, PlayerInputButtons Released)`
 - `AgeSteps { get; } -> ulong?` — Server steps elapsed since the sample was observed, or null if it has not been observed.
@@ -521,16 +521,16 @@ enum: None, Move, Look, Jump, Sprint, Sneak
 - `Source { get; init; } -> PlayerInputSource` — The origin of the most recent sample of this session, when known.
 - `Status { get; init; } -> PlayerInputStatus` — Whether the input is fresh, stale, or unavailable.
 
-## PlayerInputSession `upcoming` — Identifies one player connection in one server world.
+## PlayerInputSession `0.2.58` — Identifies one player connection in one server world.
 - `Entity { get; } -> EntityId` — The reusable entity ID.
 - `Equals(PlayerInputSession other) -> bool`
 - `static operator !=(PlayerInputSession left, PlayerInputSession right) -> bool`
 - `static operator ==(PlayerInputSession left, PlayerInputSession right) -> bool`
 
-## PlayerInputSource `upcoming` — Where the server obtained the input.
+## PlayerInputSource `0.2.58` — Where the server obtained the input.
 enum: None, Replicated, Synthetic
 
-## PlayerInputStatus `upcoming` — Usability of the sample at the time of the read.
+## PlayerInputStatus `0.2.58` — Usability of the sample at the time of the read.
 enum: Unavailable, Stale, Fresh
 
 ## PlayerItem — An item a player has or uses.

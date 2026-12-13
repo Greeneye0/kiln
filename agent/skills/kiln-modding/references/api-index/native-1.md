@@ -144,16 +144,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_attachments.h — service `kiln.attachments`, `kiln.attachment_points`
 ### KilnAttachmentsApi — 72 bytes
-- kiln_attachments.h `KilnAttachmentsApi.open` @8 `upcoming`
-- kiln_attachments.h `KilnAttachmentsApi.attach` @16 `upcoming` — Creates or replaces a relation owned by owner.
-- kiln_attachments.h `KilnAttachmentsApi.update` @24 `upcoming`
-- kiln_attachments.h `KilnAttachmentsApi.query` @32 `upcoming` — Exact owned receipt.
-- kiln_attachments.h `KilnAttachmentsApi.end` @40 `upcoming`
-- kiln_attachments.h `KilnAttachmentsApi.watch` @48 `upcoming`
-- kiln_attachments.h `KilnAttachmentsApi.unwatch` @56 `upcoming`
-- kiln_attachments.h `KilnAttachmentsApi.force_end` @64 `upcoming` — Optional tail.
+- kiln_attachments.h `KilnAttachmentsApi.open` @8 `0.2.58`
+- kiln_attachments.h `KilnAttachmentsApi.attach` @16 `0.2.58` — Creates or replaces a relation owned by owner.
+- kiln_attachments.h `KilnAttachmentsApi.update` @24 `0.2.58`
+- kiln_attachments.h `KilnAttachmentsApi.query` @32 `0.2.58` — Exact owned receipt.
+- kiln_attachments.h `KilnAttachmentsApi.end` @40 `0.2.58`
+- kiln_attachments.h `KilnAttachmentsApi.watch` @48 `0.2.58`
+- kiln_attachments.h `KilnAttachmentsApi.unwatch` @56 `0.2.58`
+- kiln_attachments.h `KilnAttachmentsApi.force_end` @64 `0.2.58` — Optional tail.
 ### KilnAttachmentPointsApi — 16 bytes
-- kiln_attachments.h `KilnAttachmentPointsApi.observe_point` @8 `upcoming` — Read-only, tick thread.
+- kiln_attachments.h `KilnAttachmentPointsApi.observe_point` @8 `0.2.58` — Read-only, tick thread.
 
 ## services/kiln_attributes.h — service `kiln.attributes`
 ### KilnAttributesApi — 32 bytes
@@ -275,10 +275,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_chat_commands.h — service `kiln.chat.commands`
 ### KilnChatCommandsApi — 40 bytes
-- kiln_chat_commands.h `KilnChatCommandsApi.set` @8 `upcoming` — Add or replace only this owner's command of that name.
-- kiln_chat_commands.h `KilnChatCommandsApi.remove` @16 `upcoming` — NOT_FOUND: no such command owned by this owner.
-- kiln_chat_commands.h `KilnChatCommandsApi.visit` @24 `upcoming` — Immutable declaration snapshot in registration order, callbacks outside the registry lock, with its...
-- kiln_chat_commands.h `KilnChatCommandsApi.dispatch` @32 `upcoming` — Trusted host bridge for Kiln.Chat, not a network endpoint: the sender's identity and rights come from...
+- kiln_chat_commands.h `KilnChatCommandsApi.set` @8 `0.2.58` — Add or replace only this owner's command of that name.
+- kiln_chat_commands.h `KilnChatCommandsApi.remove` @16 `0.2.58` — NOT_FOUND: no such command owned by this owner.
+- kiln_chat_commands.h `KilnChatCommandsApi.visit` @24 `0.2.58` — Immutable declaration snapshot in registration order, callbacks outside the registry lock, with its...
+- kiln_chat_commands.h `KilnChatCommandsApi.dispatch` @32 `0.2.58` — Trusted host bridge for Kiln.Chat, not a network endpoint: the sender's identity and rights come from...
 
 ## services/kiln_client.h — service `kiln.client`
 ### KilnClientApi — 80 bytes
@@ -468,7 +468,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.text_language` @288 `0.2.45` — text_language: the selected, effective and fallback languages of the game's texts and whether their tables...
 - kiln_content.h `KilnContentApi.item_name` @296 `0.2.45` — item_name: the name of an item of the client world's item registry (its ItemInfo.name tag's text) as the...
 - kiln_content.h `KilnContentApi.own_text` @304 `0.2.56` — own_text: the text Kiln itself gives a loca tag id: the names and descriptions of new content...
-- kiln_content.h `KilnContentApi.replace_offer_texts` @312 `upcoming` — dev.33: replace the active custom-offer text snapshot in the client process (thread-safe).
+- kiln_content.h `KilnContentApi.replace_offer_texts` @312 `0.2.58` — dev.33: replace the active custom-offer text snapshot in the client process (thread-safe).
 
 ## services/kiln_creature_control.h — service `kiln.creature_control`
 ### KilnCreatureControlApi — 152 bytes
@@ -483,13 +483,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.root_policy` @72 `0.2.3` — 1: deny every outgoing effect of hits whose root is this entity (a quarantined or retired body of this...
 - kiln_creature_control.h `KilnCreatureControlApi.next_request` @80 `0.2.3` — A new request id for the owner (unique, increasing; allocate just before acquire_control).
 - kiln_creature_control.h `KilnCreatureControlApi.release_body` @88 `0.2.3` — Drops the owner's binding reference.
-- kiln_creature_control.h `KilnCreatureControlApi.drive_ground` @96 `upcoming` — Queues a command under the caller's exact winning input lease.
-- kiln_creature_control.h `KilnCreatureControlApi.spawn_mover` @104 `upcoming` — Spawn and bind a transient ground mover as the owner's exclusive body, then request its Vehicle lease.
-- kiln_creature_control.h `KilnCreatureControlApi.retire_mover` @112 `upcoming` — Revoke authority now, retire the exact owned body at the next safe Pre.
-- kiln_creature_control.h `KilnCreatureControlApi.start_flight` @120 `upcoming` — Flight operations are tick-thread only.
-- kiln_creature_control.h `KilnCreatureControlApi.drive_flight` @128 `upcoming`
-- kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `upcoming`
-- kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `upcoming` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
+- kiln_creature_control.h `KilnCreatureControlApi.drive_ground` @96 `0.2.58` — Queues a command under the caller's exact winning input lease.
+- kiln_creature_control.h `KilnCreatureControlApi.spawn_mover` @104 `0.2.58` — Spawn and bind a transient ground mover as the owner's exclusive body, then request its Vehicle lease.
+- kiln_creature_control.h `KilnCreatureControlApi.retire_mover` @112 `0.2.58` — Revoke authority now, retire the exact owned body at the next safe Pre.
+- kiln_creature_control.h `KilnCreatureControlApi.start_flight` @120 `0.2.58` — Flight operations are tick-thread only.
+- kiln_creature_control.h `KilnCreatureControlApi.drive_flight` @128 `0.2.58`
+- kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `0.2.58`
+- kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
 ### KilnCreaturesApi — 424 bytes
@@ -544,7 +544,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.anim_state_set` @392 `0.2.54` — Tick thread.
 - kiln_creatures.h `KilnCreaturesApi.anim_state_get` @400 `0.2.54` — Tick thread.
 - kiln_creatures.h `KilnCreaturesApi.anim_state_status` @408 `0.2.54` — Any thread.
-- kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `upcoming` — Tick thread (since 0.2.0-dev.33).
+- kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `0.2.58` — Tick thread (since 0.2.0-dev.33).
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes

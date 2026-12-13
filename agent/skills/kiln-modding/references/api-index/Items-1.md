@@ -291,14 +291,14 @@ enum: None, DryRun, InPlace `0.2.51`
 - `To { get; init; } -> SlotId` — Where it is now (a dry run: would be); none when nothing changed.
 - `Unequipped { get; init; } -> bool` — True for `Items.Unequip`.
 
-## ExtraEquipmentChangedEvent `upcoming` — A character's extra equipment changed on the server.
+## ExtraEquipmentChangedEvent `0.2.58` — A character's extra equipment changed on the server.
 - `Current { get; } -> InventorySlot?` — The new item, or null if empty.
 - `DisplayName { get; } -> string` — The slot's display name.
 - `Player { get; } -> EntityId` — The character's player entity in this session.
 - `Previous { get; } -> InventorySlot?` — The old item, or null if empty.
 - `Slot { get; } -> ExtraEquipmentSlot` — The declaration that changed.
 
-## ExtraEquipmentSlot `upcoming` — One mod-defined equipment slot.
+## ExtraEquipmentSlot `0.2.58` — One mod-defined equipment slot.
 - `Accepts(ItemId item) -> bool` — Whether this item fits, using the same compiled rules as the storage transaction.
 - `DisplayName { get; } -> string` — The name on the character sheet, never null.
 - `Equip(EntityId player, InventorySlot from) -> Task<MoveResult>` — Moves one item from the character's backpack into this empty slot.
@@ -311,7 +311,7 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Status(EntityId player) -> PlayerStorageStatus` — Readiness, save pairing and preserved records for this character.
 - `Unequip(EntityId player) -> Task<MoveResult>` — Returns the equipped item to the character's backpack.
 
-## ExtraEquipmentSlotView `upcoming` — A read-only character-sheet slot from the server, on this player's game.
+## ExtraEquipmentSlotView `0.2.58` — A read-only character-sheet slot from the server, on this player's game.
 - `Count { get; } -> int` — The equipped count, zero when empty.
 - `DisplayName { get; } -> string` — The name of the slot, never null.
 - `FullId { get; } -> string` — Mod id and local id, matching ExtraEquipmentSlot.FullId.

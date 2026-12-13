@@ -216,22 +216,22 @@ enum: Server, ClientPrediction, Replicated
 - `static ClientActions { get; } -> IReadOnlyList<PlayerClientActionInfo>` — The actions a client can send on this build, named by the game's own fields: "changeEquipmentAction"...
 - `static EquipmentOf(EntityId player) -> PlayerEquipment?` — What the player has equipped and holds.
 - `static Find(string gameName, PlayerStateSource source = PlayerStateSource.None) -> PlayerStateId?` — Finds a state by the game's name, in one source or in all (the first match).
-- `const GearVisibilityCapability = "players.gear_visibility" -> string` `upcoming` — Capability row for per-slot gear visibility writes (`players.gear_visibility`): requires `kiln.playerstate`...
-- `static GearVisibilityOf(EntityId player) -> PlayerGearVisibility?` `upcoming` — Reads the player's current per-slot gear visibility from `PlayerState.playerStateMask`.
+- `const GearVisibilityCapability = "players.gear_visibility" -> string` `0.2.58` — Capability row for per-slot gear visibility writes (`players.gear_visibility`): requires `kiln.playerstate`...
+- `static GearVisibilityOf(EntityId player) -> PlayerGearVisibility?` `0.2.58` — Reads the player's current per-slot gear visibility from `PlayerState.playerStateMask`.
 - `static InfoOf(PlayerStateId state) -> PlayerStateInfo?` — The state's row in `PlayerStates.All`; null when the running game does not have it.
-- `static InputFields { get; } -> PlayerInputFields` `upcoming` — The fields the server input reader can obtain on this build.
-- `static InputOf(PlayerInputSession session) -> PlayerInputSample` `upcoming` — Reads the latest server input for this connection.
-- `static InputSessionOf(EntityId player) -> PlayerInputSession?` `upcoming` — Captures the current server connection for an entity.
+- `static InputFields { get; } -> PlayerInputFields` `0.2.58` — The fields the server input reader can obtain on this build.
+- `static InputOf(PlayerInputSession session) -> PlayerInputSample` `0.2.58` — Reads the latest server input for this connection.
+- `static InputSessionOf(EntityId player) -> PlayerInputSession?` `0.2.58` — Captures the current server connection for an entity.
 - `static Is(EntityId player, PlayerStateId state) -> bool` — True when the player is in the state; false when not, or when unknown.
 - `static NameOf(PlayerStateId state) -> string` — The game's name of a state, also for one this Kiln has no constant for.
 - `static Raw(PlayerStateSource source, int raw) -> PlayerStateId` — The id of a raw bit or value of a source, with or without a constant in this Kiln.
 - `static Read(EntityId player) -> PlayerSnapshot?` — Reads a player now (the world's thread), or gives the last tick's copy (other threads; null until there is one).
-- `static SetGearVisibility(EntityId player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Atomically updates all gear slots selected by `slots` to the hidden/shown states in `hidden` (restricted to `slots`)...
-- `static SetGearVisibility(EntityId player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Requests a tracked server write for the selected slots.
-- `static SetGearVisibility(Player player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Session-pinned batch overload of `PlayerStates.SetGearVisibility`.
-- `static SetGearVisibility(Player player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Session-pinned overload of `PlayerStates.SetGearVisibility`: verifies that `player` is still the live session...
-- `static SetGearVisibility(PlayerRef player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Identity-checked batch overload of `PlayerStates.SetGearVisibility` for a `PlayerRef`.
-- `static SetGearVisibility(PlayerRef player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `upcoming` — Identity-checked overload of `PlayerStates.SetGearVisibility` for a `PlayerRef`: refuses offline or stale session...
+- `static SetGearVisibility(EntityId player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Atomically updates all gear slots selected by `slots` to the hidden/shown states in `hidden` (restricted to `slots`)...
+- `static SetGearVisibility(EntityId player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Requests a tracked server write for the selected slots.
+- `static SetGearVisibility(Player player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Session-pinned batch overload of `PlayerStates.SetGearVisibility`.
+- `static SetGearVisibility(Player player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Session-pinned overload of `PlayerStates.SetGearVisibility`: verifies that `player` is still the live session...
+- `static SetGearVisibility(PlayerRef player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Identity-checked batch overload of `PlayerStates.SetGearVisibility` for a `PlayerRef`.
+- `static SetGearVisibility(PlayerRef player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Identity-checked overload of `PlayerStates.SetGearVisibility` for a `PlayerRef`: refuses offline or stale session...
 - `static SourceOf(PlayerStateId state) -> PlayerStateSource` — Which source a state belongs to.
 - `static Status { get; } -> PlayerStateServiceStatus?` — What works on this build.
 

@@ -350,7 +350,7 @@ enum: None, Pending, Active, Removing
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
 
-## RideFlight `upcoming` — Explicit flight configuration for a `RideSeat`.
+## RideFlight `0.2.58` — Explicit flight configuration for a `RideSeat`.
 - `RideFlight()`
 - `RideFlight(RideFlightMode Mode, FlightProfile? Profile = null, FlightMomentum? Momentum = null)`
 - `Deconstruct(out RideFlightMode Mode, out FlightProfile? Profile, out FlightMomentum? Momentum) -> void`
@@ -361,13 +361,13 @@ enum: None, Pending, Active, Removing
 - `static operator ==(RideFlight left, RideFlight right) -> bool`
 - `Profile { get; init; } -> FlightProfile?` — Optional explicit speed, climb, acceleration and ceiling limits.
 
-## RideFlightMode `upcoming` — The flight controller mode chosen when boarding a flying seat.
+## RideFlightMode `0.2.58` — The flight controller mode chosen when boarding a flying seat.
 enum: Hover, Momentum
 
-## RideReason `upcoming` — Why a seat operation was refused or a ride ended.
+## RideReason `0.2.58` — Why a seat operation was refused or a ride ended.
 enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Unavailable, AuthorityLost, ActionsUnavailable, ProtectionUnavailable, AttachmentRefused, TimedOut, Voluntary, Forced, Disconnected, OwnerUnloaded
 
-## RideSeat `upcoming` — A seat for one driver with an offset in the selected frame.
+## RideSeat `0.2.58` — A seat for one driver with an offset in the selected frame.
 - `RideSeat()`
 - `RideSeat(AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)`
 - `BoardingRange { get; init; } -> float` — The maximum distance in metres from the rider to the body during boarding.
@@ -377,12 +377,12 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `Offset { get; init; } -> AttachmentOffset` — The rider's position in metres and orientation in the selected frame.
 - `Target { get; init; } -> AttachmentTarget` — The seat frame, defaulting to the body root.
 
-## RideSeats `upcoming` — Boards, drives and exits a server-world seat while holding the winning creature lease.
+## RideSeats `0.2.58` — Boards, drives and exits a server-world seat while holding the winning creature lease.
 - `static Board(RideSeat seat, EntityId player) -> RideSnapshot` — Reserves the seat and starts boarding.
 - `static End(RideSessionId id) -> RideSnapshot` — Requests a voluntary exit.
 - `static Inspect(RideSessionId id) -> RideSnapshot` — Reads a seat session owned by the calling mod.
 
-## RideSessionId `upcoming` — Identifies one ride of one body generation in a server world.
+## RideSessionId `0.2.58` — Identifies one ride of one body generation in a server world.
 - `RideSessionId()`
 - `RideSessionId(ulong World, EntityId Body, uint BodyGeneration, ulong Sequence)`
 - `Body { get; init; } -> EntityId` — The reusable entity ID of the body carrying the rider.
@@ -390,7 +390,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `Sequence { get; init; } -> ulong` — The sequence assigned to this ride.
 - `World { get; init; } -> ulong` — The server world session in which boarding began.
 
-## RideSnapshot `upcoming` — The current state of a seat session.
+## RideSnapshot `0.2.58` — The current state of a seat session.
 - `RideSnapshot()`
 - `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
 - `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
@@ -399,7 +399,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `Rider { get; init; } -> EntityId` — The player's entity ID, when known.
 - `Status { get; init; } -> RideStatus` — The current session phase or request outcome.
 
-## RideStatus `upcoming` — The phase of one seat session.
+## RideStatus `0.2.58` — The phase of one seat session.
 enum: Refused, Boarding, Active, Exiting, Ended
 
 ## TeleportedEvent — A watched entity was teleported this step (its TeleportCount changed).

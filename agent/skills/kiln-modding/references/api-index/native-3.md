@@ -29,10 +29,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_player_action_holds.h — service `kiln.player_action_holds`
 ### KilnPlayerActionHoldsApi — 40 bytes
-- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.status` @8 `upcoming`
-- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire` @16 `upcoming`
-- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.release` @24 `upcoming`
-- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.is_installed` @32 `upcoming` — True if this live hold is installed locally or confirmed by its current peer.
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.status` @8 `0.2.58`
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire` @16 `0.2.58`
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.release` @24 `0.2.58`
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.is_installed` @32 `0.2.58` — True if this live hold is installed locally or confirmed by its current peer.
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 168 bytes
@@ -51,11 +51,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_state` @104 `0.2.30` — the villager graph (appended in 0.2.0-dev.31.33, villager combat; check header.size before calling) ----...
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_graph_hash` @112 `0.2.30` — 16 hex digits of the served villager graph (as graph_hash); "0000000000000000" when it is the game's own.
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_enters` @120 `0.2.30` — 1: the served villager graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a...
-- kiln_playeranim.h `KilnPlayerAnimApi.capture` @128 `upcoming` — Runtime actor animation.
-- kiln_playeranim.h `KilnPlayerAnimApi.locomotion` @136 `upcoming`
-- kiln_playeranim.h `KilnPlayerAnimApi.sequence_asset` @144 `upcoming` — Looks up a registered actor or pose sequence by its full GUID.
-- kiln_playeranim.h `KilnPlayerAnimApi.sequence_frame` @152 `upcoming`
-- kiln_playeranim.h `KilnPlayerAnimApi.sequence_change` @160 `upcoming` — Start a proven sequence when idle or when the given ticket still owns the actor.
+- kiln_playeranim.h `KilnPlayerAnimApi.capture` @128 `0.2.58` — Runtime actor animation.
+- kiln_playeranim.h `KilnPlayerAnimApi.locomotion` @136 `0.2.58`
+- kiln_playeranim.h `KilnPlayerAnimApi.sequence_asset` @144 `0.2.58` — Looks up a registered actor or pose sequence by its full GUID.
+- kiln_playeranim.h `KilnPlayerAnimApi.sequence_frame` @152 `0.2.58`
+- kiln_playeranim.h `KilnPlayerAnimApi.sequence_change` @160 `0.2.58` — Start a proven sequence when idle or when the given ticket still owns the actor.
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 120 bytes
@@ -99,11 +99,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.client_action_interest` @168 `0.2.9` — since 0.2.0-dev.29: check header.size ---- A selective hold (kiln.decisions' typed equipment verdict)...
 - kiln_playerstate.h `KilnPlayerStateApi.attributes_field` @176 `0.2.56` — since 0.2.0-dev.32.37: check header.size ---- The game's Attributes screen...
 - kiln_playerstate.h `KilnPlayerStateApi.attributes_bytes` @184 `0.2.56`
-- kiln_playerstate.h `KilnPlayerStateApi.input_fields` @192 `upcoming` — Read-only server input. input_fields is the build's supported field mask (0 when intake is unavailable).
-- kiln_playerstate.h `KilnPlayerStateApi.input_session` @200 `upcoming`
-- kiln_playerstate.h `KilnPlayerStateApi.read_input` @208 `upcoming`
-- kiln_playerstate.h `KilnPlayerStateApi.gear_visibility` @216 `upcoming` — Per-slot gear visibility read and tracked write (PlayerState.playerStateMask Hide* bits). gear_visibility...
-- kiln_playerstate.h `KilnPlayerStateApi.set_gear_visibility` @224 `upcoming`
+- kiln_playerstate.h `KilnPlayerStateApi.input_fields` @192 `0.2.58` — Read-only server input. input_fields is the build's supported field mask (0 when intake is unavailable).
+- kiln_playerstate.h `KilnPlayerStateApi.input_session` @200 `0.2.58`
+- kiln_playerstate.h `KilnPlayerStateApi.read_input` @208 `0.2.58`
+- kiln_playerstate.h `KilnPlayerStateApi.gear_visibility` @216 `0.2.58` — Per-slot gear visibility read and tracked write (PlayerState.playerStateMask Hide* bits). gear_visibility...
+- kiln_playerstate.h `KilnPlayerStateApi.set_gear_visibility` @224 `0.2.58`
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 64 bytes
@@ -159,8 +159,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.door_release_owner` @152 `0.2.47`
 - kiln_queries.h `KilnQueriesApi.playable_bounds` @160 `0.2.51` — playable_bounds: any thread (a copy of what the game's setter last gave).
 - kiln_queries.h `KilnQueriesApi.shroud_sample` @168 `0.2.51`
-- kiln_queries.h `KilnQueriesApi.placement_origins_by` @176 `upcoming` — Since dev.33.
-- kiln_queries.h `KilnQueriesApi.placement_volume_by` @184 `upcoming` — Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live...
+- kiln_queries.h `KilnQueriesApi.placement_origins_by` @176 `0.2.58` — Since dev.33.
+- kiln_queries.h `KilnQueriesApi.placement_volume_by` @184 `0.2.58` — Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live...
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes

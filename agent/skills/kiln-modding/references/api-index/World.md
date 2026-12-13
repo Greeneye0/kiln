@@ -16,35 +16,35 @@
 ## AreaLeaseEnd `0.2.42` — Why a kept area ended (`AreaLease.End`).
 enum: Live, Released, Expired, OwnerRetired, WorldStopped, PlayerLeft, Forgotten
 
-## AttachmentEntity `upcoming` — A server-world entity incarnation captured for an attachment.
+## AttachmentEntity `0.2.58` — A server-world entity incarnation captured for an attachment.
 - `Id { get; } -> EntityId` — The entity's ID.
 - `World { get; } -> ulong` — The world session in which this entity was captured.
 
-## AttachmentHandle `upcoming` — A mod's authority over one relation.
+## AttachmentHandle `0.2.58` — A mod's authority over one relation.
 - `Current { get; } -> AttachmentSnapshot` — The latest verified state of this relation.
 - `End() -> AttachmentSnapshot` — Requests a voluntary end.
 - `Id { get; } -> ulong` — The unique, process-local ID of this relation.
 - `Update(AttachmentOffset offset) -> AttachmentSnapshot` — Proposes a change to the local offset.
 
-## AttachmentNotice `upcoming` — An attachment proposal or confirmed result, identified by the relation ID.
+## AttachmentNotice `0.2.58` — An attachment proposal or confirmed result, identified by the relation ID.
 - `AttachmentNotice()`
 - `AttachmentNotice(AttachmentPhase Phase, AttachmentSnapshot Snapshot)`
 - `Phase { get; init; } -> AttachmentPhase` — The stage of the attachment change being reported.
 - `Snapshot { get; init; } -> AttachmentSnapshot` — The proposed or confirmed relation at that stage.
 
-## AttachmentOffset `upcoming` — A position in metres and a unit quaternion in the selected parent frame.
+## AttachmentOffset `0.2.58` — A position in metres and a unit quaternion in the selected parent frame.
 - `AttachmentOffset()`
 - `AttachmentOffset(Vector3 Position, Quaternion Orientation)`
 - `Orientation { get; init; } -> Quaternion` — Unit quaternion relative to the selected frame.
 - `Position { get; init; } -> Vector3` — Position relative to the selected frame, in metres.
 
-## AttachmentPhase `upcoming` — A stage in the ordered stream of attachment notices.
+## AttachmentPhase `0.2.58` — A stage in the ordered stream of attachment notices.
 enum: BeforeEnd, BeforeAttach, Attached, Updated, FinalEnd
 
-## AttachmentReason `upcoming` — Why an attachment change was refused or ended.
+## AttachmentReason `0.2.58` — Why an attachment change was refused or ended.
 enum: None, Voluntary, Replaced, ParentGone, ChildGone, ParentDied, ChildDied, Disconnected, OwnerUnloaded, WorldEnded, CapabilityLost, EngineConflict, Vetoed, Busy, Stale, Cycle, GuardUnavailable, PointUnavailable, Invalid, NotOwner, WorldMismatch, Forced
 
-## AttachmentRelation `upcoming` — An attachment's requested endpoints, frame, and local offset.
+## AttachmentRelation `0.2.58` — An attachment's requested endpoints, frame, and local offset.
 - `AttachmentRelation()`
 - `AttachmentRelation(AttachmentEntity Parent, AttachmentEntity Child, AttachmentTarget Target, AttachmentOffset Offset, bool InheritScale)`
 - `Child { get; init; } -> AttachmentEntity` — The captured entity to carry.
@@ -53,13 +53,13 @@ enum: None, Voluntary, Replaced, ParentGone, ChildGone, ParentDied, ChildDied, D
 - `Parent { get; init; } -> AttachmentEntity` — The captured entity that carries the child.
 - `Target { get; init; } -> AttachmentTarget` — The root or animated slot on the parent that supplies the frame.
 
-## Attachments `upcoming` — Server-world attachments with generation checks and mod ownership.
+## Attachments `0.2.58` — Server-world attachments with generation checks and mod ownership.
 - `static Attach(AttachmentRelation relation) -> AttachmentStart` — Proposes a relation or replaces this mod's current relation for the child.
 - `static Capture(EntityRef entity) -> AttachmentEntity?` — Captures this entity's world and generation.
 - `static RootAvailable { get; } -> bool` — Whether the root attachment program is available in the current world.
 - `static Watch(Func<AttachmentNotice, bool> callback) -> IDisposable` — Watches attachment changes until disposed or this mod unloads.
 
-## AttachmentSnapshot `upcoming` — The observed or proposed phase of a particular relation.
+## AttachmentSnapshot `0.2.58` — The observed or proposed phase of a particular relation.
 - `AttachmentSnapshot()`
 - `AttachmentSnapshot(ulong Id, AttachmentStatus Status, AttachmentReason Reason, AttachmentRelation Relation)`
 - `Id { get; init; } -> ulong` — The process-local relation identifier, or zero when no relation was issued.
@@ -67,17 +67,17 @@ enum: None, Voluntary, Replaced, ParentGone, ChildGone, ParentDied, ChildDied, D
 - `Relation { get; init; } -> AttachmentRelation` — The proposed or observed endpoints and transform, when known.
 - `Status { get; init; } -> AttachmentStatus` — The proposal's or relation's current phase.
 
-## AttachmentStart `upcoming` — The result of proposing an attachment.
+## AttachmentStart `0.2.58` — The result of proposing an attachment.
 - `AttachmentStart(AttachmentHandle? Handle, AttachmentSnapshot Snapshot)`
 - `Handle { get; init; } -> AttachmentHandle?` — The owned handle for an accepted proposal, or null when the proposal was refused.
 - `Ok { get; } -> bool` — Whether the attachment proposal was accepted.
 - `Reason { get; } -> string?` — Why Kiln refused this proposal.
 - `Snapshot { get; init; } -> AttachmentSnapshot` — The pending proposal or the reason for refusal.
 
-## AttachmentStatus `upcoming` — The current phase of the attachment.
+## AttachmentStatus `0.2.58` — The current phase of the attachment.
 enum: Refused, Pending, Active, Ending, Ended
 
-## AttachmentTarget `upcoming` — The parent frame in which an attachment's offset is applied.
+## AttachmentTarget `0.2.58` — The parent frame in which an attachment's offset is applied.
 - `static Point(byte slot) -> AttachmentTarget` — A numbered server animation slot.
 - `static Root { get; } -> AttachmentTarget` — The body's root frame.
 

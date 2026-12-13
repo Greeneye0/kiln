@@ -130,7 +130,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `static Define(string name, AffixPoolBlock block) -> AffixPoolHandle` `0.2.2` — Defines an affix pool (which items roll which affixes) as the calling mod's: the same as `Affixes.DefinePool` and a...
 - `static Define(string name, BuildingMaterialBlock block) -> TableBlockHandle<BuildingMaterialBlock>` — Defines a new building material as the calling mod's.
 - `static Define(string name, BuildingMaterialPoolBlock block, DefinitionRegistrationOptions options) -> DefinitionRegistrationResult` `0.2.4` — Returns whether a pool is in the served boot table, durably accepted for the next start, or refused.
-- `static Define(string name, CreatureVisualBlock block) -> CreatureVisualHandle` `upcoming` — Defines one reusable visual template.
+- `static Define(string name, CreatureVisualBlock block) -> CreatureVisualHandle` `0.2.58` — Defines one reusable visual template.
 - `static Define(string name, DialogueBlock block) -> DialogueHandle` — Defines a dialogue as the calling mod's.
 - `static Define(string name, LootTableBlock block) -> LootTableHandle` — Defines a loot table as the calling mod's.
 - `static Define(string name, MaterialBlock block) -> MaterialBlockHandle` — Defines a material as the calling mod's.

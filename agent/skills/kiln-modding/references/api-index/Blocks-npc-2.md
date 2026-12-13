@@ -54,7 +54,7 @@ enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
 ## NpcEffectOn — Where a rule's effect lands.
 enum: Target, Self
 
-## NpcHandle `upcoming` — The result of defining a roster NPC block.
+## NpcHandle `0.2.58` — The result of defining a roster NPC block.
 - `AttachmentPoints { get; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>` — The body's verified named points.
 - `DisplayName { get; } -> string` — The NPC's name as players read it, in English (`NpcBlock.Name`).
 - `VisualBounds { get; } -> BodyVisualBounds?` — The body's authored visual extents, when supplied.

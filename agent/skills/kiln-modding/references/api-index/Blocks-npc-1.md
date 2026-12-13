@@ -11,8 +11,8 @@
 - `Clips { get; init; } -> string?` — The glTF file of the mod (its path in the mod's folder): its armature is the skeleton, its animations the clips.
 - `Dead { get; init; } -> Clip?` — Plays when it dies, and holds its last frame.
 - `Fall { get; init; } -> Clip?` — The clip the engine's Fall state plays.
-- `FlightRoles { get; init; } -> FlightRolesBlock?` `upcoming` — Optional authored flight animation roles for a creature cloned from a native flying template.
-- `Gaits { get; init; } -> IReadOnlyList<AnimationGaitBlock>?` `upcoming` — Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.
+- `FlightRoles { get; init; } -> FlightRolesBlock?` `0.2.58` — Optional authored flight animation roles for a creature cloned from a native flying template.
+- `Gaits { get; init; } -> IReadOnlyList<AnimationGaitBlock>?` `0.2.58` — Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.
 - `Hit { get; init; } -> Clip?` — Plays over everything when it is hit (the engine's hit overlay).
 - `Idle { get; init; } -> Clip?` — The clip the engine's Idle state plays.
 - `IdleCombat { get; init; } -> Clip?` — The clip the engine's IdleCombat state plays.
@@ -31,7 +31,7 @@
 - `Template { get; init; } -> string?` — A game creature whose graph this is (the premades).
 - `Walk { get; init; } -> Clip?` — The clip the engine's Walk state plays.
 
-## AnimationGaitBlock `upcoming` — A gait on an authored animation graph, selected from measured horizontal speed.
+## AnimationGaitBlock `0.2.58` — A gait on an authored animation graph, selected from measured horizontal speed.
 - `AnimationGaitBlock(string State, double EnterAt, double LeaveBelow)`
 - `EnterAt { get; init; } -> double` — Select this gait at this speed or faster, in metres per second.
 - `LeaveBelow { get; init; } -> double` — On a decrease, leave this gait below this speed in metres per second.
@@ -112,7 +112,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `static readonly Villager -> BodyBlock` — A villager: the fisher's body.
 - `static readonly Vukah -> BodyBlock` — The Vukah's body.
 
-## BodyAttachmentPoint `upcoming` — A point resolved for one cooked graph and skeleton, independent of any entity or attachment lifetime.
+## BodyAttachmentPoint `0.2.58` — A point resolved for one cooked graph and skeleton, independent of any entity or attachment lifetime.
 - `Graph { get; } -> Guid` — The cooked animation graph that defines this mapping.
 - `Joint { get; } -> string` — The source rig's mapped joint name.
 - `JointIndex { get; } -> int` — The joint's index on that skeleton.
@@ -122,7 +122,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Slot { get; } -> Slot` — The engine slot to follow on this rig.
 
 ## BodyBlock — What a creature is: a model of yours on its skeleton (cooked when the mod builds), or a game creature's body (`Bodies`).
-- `AttachmentPoints { get; init; } -> IReadOnlyList<BodyPointBlock>?` `upcoming` — Named runtime points on this authored body's animation slots.
+- `AttachmentPoints { get; init; } -> IReadOnlyList<BodyPointBlock>?` `0.2.58` — Named runtime points on this authored body's animation slots.
 - `Chains { get; init; } -> IReadOnlyList<ModelChainBlock>?` `0.2.17` — Joint chains of `BodyBlock.Model`'s skeleton the game swings, cooked into the model when the mod builds.
 - `Cloth { get; init; } -> IReadOnlyList<ModelClothBlock>?` `0.2.17` — Primitives of `BodyBlock.Model` the game simulates as cloth, cooked into the model when the mod builds (a body in...
 - `Colliders { get; init; } -> IReadOnlyList<ColliderBlock>?` — Its collision: the first shape for hits, the second for what it bumps into; one shape is both.
@@ -135,19 +135,19 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Slots { get; init; } -> IDictionary<Slot, string>?` — The game's attachment slots on the joints of its skeleton: where gear hangs and hits come from.
 - `Template { get; init; } -> string?` — A game creature whose body this is (the premades).
 - `Tool { get; init; } -> string?` — The item that summons a roster NPC of this body, which a `RosterBlock`'s tool starts from.
-- `VisualBounds { get; init; } -> BodyVisualBounds?` `upcoming` — Optional visual extents for framing this body, in unscaled root-local metres.
+- `VisualBounds { get; init; } -> BodyVisualBounds?` `0.2.58` — Optional visual extents for framing this body, in unscaled root-local metres.
 - `Workshop { get; init; } -> string?` — A game NPC's workshop: what a vendor on this body sells from (`0x...`).
 
-## BodyFraming `upcoming` — Builds an orbit profile from body authoring data.
+## BodyFraming `0.2.58` — Builds an orbit profile from body authoring data.
 - `static Orbit(EntityId target, BodyVisualBounds bounds, float instanceScale, float viewAngleDegrees = 60, float padding = 1.15, float minimumDistance = 1) -> CameraProfile` — Centres a `CameraRotationMode.FreeOrbit` profile on the bounds and fits their enclosing sphere.
 
-## BodyPointBlock `upcoming` — A name for an animation slot mapped in the body's `BodyBlock.Slots`.
+## BodyPointBlock `0.2.58` — A name for an animation slot mapped in the body's `BodyBlock.Slots`.
 - `Name { get; init; } -> string` — The case-sensitive lookup name.
 - `Offset { get; init; } -> Vector3` — Metres along the unscaled joint's local axes.
 - `Seat { get; init; } -> BodySeatBlock?` — An optional rider capsule for the cook's rest-pose clearance checks.
 - `Slot { get; init; } -> Slot` — The engine slot whose joint supplies the point's origin and axes.
 
-## BodySeatBlock `upcoming` — An upright rider capsule with its base at the seat, in unscaled body metres for cook diagnostics.
+## BodySeatBlock `0.2.58` — An upright rider capsule with its base at the seat, in unscaled body metres for cook diagnostics.
 - `BodySeatBlock(float Radius, float Height)`
 - `Height { get; init; } -> float` — Full height including caps, at least twice the radius.
 - `Radius { get; init; } -> float` — Positive radius.
@@ -157,7 +157,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Height { get; init; } -> double` — Its height in metres, above 0.
 - `Radius { get; init; } -> double` — Half its width in metres, 0 or more.
 
-## BodyVisualBounds `upcoming` — Visual extents in metres relative to the body's unscaled root, with +X right, +Y up and +Z forward.
+## BodyVisualBounds `0.2.58` — Visual extents in metres relative to the body's unscaled root, with +X right, +Y up and +Z forward.
 - `BodyVisualBounds(Vector3 Min, Vector3 Max)`
 - `Max { get; init; } -> Vector3` — Maximum along each local axis.
 - `Min { get; init; } -> Vector3` — Minimum along each local axis.
@@ -211,7 +211,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Stats { get; init; } -> CreatureStats?` — What it is worth in a fight: its level, its damage and experience factors, and the damage it takes of each kind.
 - `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
 
-## CreatureFlightStates `upcoming` — The five declared flight animation state IDs from the body's cooked graph.
+## CreatureFlightStates `0.2.58` — The five declared flight animation state IDs from the body's cooked graph.
 - `CreatureFlightStates()`
 - `CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown)`
 - `Forward { get; init; } -> uint` — The looping state for forward flight.
@@ -220,7 +220,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Takeoff { get; init; } -> uint` — The one-shot state for leaving the ground.
 - `Touchdown { get; init; } -> uint` — The one-shot state for making contact at the end of a landing.
 
-## CreatureGaitDriver `upcoming` — Selects authored ground animation gaits using motion measured while a mod holds the body.
+## CreatureGaitDriver `0.2.58` — Selects authored ground animation gaits using motion measured while a mod holds the body.
 - `MeasuredSpeed { get; } -> double?` — The measured horizontal speed in metres per second over up to the last 200 ms of game time.
 - `Reason { get; } -> string?` — Why the driver is waiting or a request was refused.
 - `RequestedState { get; } -> uint?` — The graph input id requested for movement.
@@ -229,17 +229,17 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 
 ## CreatureHandle — What `Blocks.Define` gives back for a creature: its variant, template and arsenal, and a way to spawn it.
 - `Arsenal { get; } -> Guid?` — Its arsenal, when its behaviour has attacks or rules; null otherwise.
-- `AttachmentPoints { get; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>` `upcoming` — The body's verified named points.
-- `DisplayName { get; } -> string` `upcoming` — The creature's name as players read it: never null or empty, and never the `mod:name` id...
-- `DisplayNameSource { get; } -> DisplayNameSource` `upcoming` — Where `CreatureHandle.DisplayName` comes from: `DisplayNameSource.Mod` for `CreatureBlock.Name`, the game creature's...
-- `FlightStates { get; } -> CreatureFlightStates?` `upcoming` — The body's checked flight animation state IDs, when supplied by its cook.
+- `AttachmentPoints { get; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>` `0.2.58` — The body's verified named points.
+- `DisplayName { get; } -> string` `0.2.58` — The creature's name as players read it: never null or empty, and never the `mod:name` id...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.58` — Where `CreatureHandle.DisplayName` comes from: `DisplayNameSource.Mod` for `CreatureBlock.Name`, the game creature's...
+- `FlightStates { get; } -> CreatureFlightStates?` `0.2.58` — The body's checked flight animation state IDs, when supplied by its cook.
 - `Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns one with all its parts.
-- `StartGaits(ControlLeaseId lease, int priority = 0) -> CreatureGaitDriver?` `upcoming` — Starts selecting authored gaits from this body's measured speed on each authoritative server step.
-- `StartGaits(RideSessionId ride, int priority = 0) -> CreatureGaitDriver?` `upcoming` — Starts selecting authored gaits for the calling mod's active ride on this creature template.
+- `StartGaits(ControlLeaseId lease, int priority = 0) -> CreatureGaitDriver?` `0.2.58` — Starts selecting authored gaits from this body's measured speed on each authoritative server step.
+- `StartGaits(RideSessionId ride, int priority = 0) -> CreatureGaitDriver?` `0.2.58` — Starts selecting authored gaits for the calling mod's active ride on this creature template.
 - `States { get; } -> IReadOnlyDictionary<string, uint>` — The state ids its animation answers to, by name.
 - `Template { get; } -> string` — The template its creatures are: a game creature's, or a new one for a body of its own.
 - `Variant { get; } -> string` — The kiln.creatures variant every creature of this block is: `/creature spawn` takes it.
-- `VisualBounds { get; } -> BodyVisualBounds?` `upcoming` — The body's authored visual extents, when supplied.
+- `VisualBounds { get; } -> BodyVisualBounds?` `0.2.58` — The body's authored visual extents, when supplied.
 
 ## CreatureStats — What a creature is worth in a fight.
 - `Damage { get; init; } -> double?` — Its share of damage dealt, 1 as the game has it.
@@ -247,13 +247,13 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Level { get; init; } -> int?` — 1..60: its health and damage follow from it as the game scales them.
 - `Takes { get; init; } -> IDictionary<DamageKind, double>` — Damage it takes of a kind, 1 as normal, 0 immune.
 
-## CreatureVisualAttachment `upcoming` — One transient child of a specific live creature.
+## CreatureVisualAttachment `0.2.58` — One transient child of a specific live creature.
 - `Change(CreatureVisualHandle look) -> bool` — Requests another look on the same creature.
 - `DisplayName { get; } -> string` — The original definition name of this attachment.
 - `Remove() -> bool` — Requests teardown.
 - `Status { get; } -> AttachmentStatus` — Pending until the server sees the child, then Active.
 
-## CreatureVisualBlock `upcoming` — A reusable rigid visual on an animated creature point.
+## CreatureVisualBlock `0.2.58` — A reusable rigid visual on an animated creature point.
 - `BodyPoints { get; init; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>?` — For a cooked body, pass its `CreatureHandle.AttachmentPoints`.
 - `BodyScale { get; init; } -> float` — Uniform body scale used to convert an authored point's offset into metres, once.
 - `DisplayName { get; } -> string` — The model name, or a fallback for an incomplete definition.
@@ -263,16 +263,16 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Rotation { get; init; } -> Quaternion` — Local unit quaternion.
 - `Scale { get; init; } -> float` — Positive uniform scale of the attached model, independent of the body scale.
 
-## CreatureVisualHandle `upcoming` — A defined visual, shared by all creatures wearing this look.
+## CreatureVisualHandle `0.2.58` — A defined visual, shared by all creatures wearing this look.
 - `Attach(EntityRef creature) -> CreatureVisualAttachment?` — Requests a visual on this live creature.
 - `DisplayName { get; } -> string` — This look's definition name.
 
-## CreatureVisuals `upcoming` — Animated rigid visuals on stock, tamed and authored creatures.
+## CreatureVisuals `0.2.58` — Animated rigid visuals on stock, tamed and authored creatures.
 - `static Available { get; } -> bool` — Whether the running server supports parented visual children.
 - `static DisplayName { get; } -> string` — The service name for a menu or log.
 - `static Points(EntityRef creature, IReadOnlyDictionary<string, BodyAttachmentPoint>? bodyPoints = null) -> IReadOnlyList<string>` — Initialized point names on the live rig.
 
-## FlightRolesBlock `upcoming` — Case-sensitive state names in an authored creature's animation graph.
+## FlightRolesBlock `0.2.58` — Case-sensitive state names in an authored creature's animation graph.
 - `Forward { get; init; } -> string?` — A looping forward flight state.
 - `Grounded { get; init; } -> string?` — The graph's engine Idle state, used on the ground.
 - `Hover { get; init; } -> string?` — A looping stationary flight state.

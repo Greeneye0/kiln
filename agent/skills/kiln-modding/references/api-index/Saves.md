@@ -316,7 +316,7 @@ enum: Set, Removed, Moved, Gone
 - `Match { get; } -> InstanceMatch` — How its record found this item.
 - `Uid { get; } -> ItemUid` — The id.
 
-## OwnedEntityBodyDefinition `upcoming` — Declares the world body of an owned definition and the upright bounds it occupies at yaw zero.
+## OwnedEntityBodyDefinition `0.2.58` — Declares the world body of an owned definition and the upright bounds it occupies at yaw zero.
 - `OwnedEntityBodyDefinition(string Id, TemplateInfo Template, uint PayloadVersion, double HalfWidth, double HalfDepth, double Height)`
 - `DisplayName { get; } -> string` — The template's name for players.
 - `HalfDepth { get; init; } -> double` — The body's Z half extent in metres.
@@ -326,12 +326,12 @@ enum: Set, Removed, Moved, Gone
 - `PayloadVersion { get; init; } -> uint` — The owned payload version this definition supports.
 - `Template { get; init; } -> TemplateInfo` — The body's Kiln spawn template.
 
-## OwnedEntityChange `upcoming` — A change in the live record service, with separate confirmation of the world's save.
+## OwnedEntityChange `0.2.58` — A change in the live record service, with separate confirmation of the world's save.
 - `OwnedEntityChange(OwnedEntityRecord Record, Task<OwnedEntityReceipt?> Receipt)`
 - `Receipt { get; init; } -> Task<OwnedEntityReceipt?>` — Completes when the exact revision is saved, or with null if superseded without confirmation or the world closes.
 - `Record { get; init; } -> OwnedEntityRecord` — The revision produced by the change.
 
-## OwnedEntityReceipt `upcoming` — Confirmation that the game wrote a world file and Kiln confirmed the sidecar containing this record revision.
+## OwnedEntityReceipt `0.2.58` — Confirmation that the game wrote a world file and Kiln confirmed the sidecar containing this record revision.
 - `OwnedEntityReceipt(string WorldId, CharacterKey Owner, Guid Id, ulong RecordRevision, uint WorldRevision, uint WorldUnix, bool Deleted)`
 - `Deleted { get; init; } -> bool` — Whether this revision is a deletion.
 - `Id { get; init; } -> Guid` — The stable record ID.
@@ -341,7 +341,7 @@ enum: Set, Removed, Moved, Gone
 - `WorldRevision { get; init; } -> uint` — The revision of the written world file.
 - `WorldUnix { get; init; } -> uint` — The UTC Unix seconds from the world file header.
 
-## OwnedEntityRecord `upcoming` — A character's saved entity record in the open world.
+## OwnedEntityRecord `0.2.58` — A character's saved entity record in the open world.
 - `OwnedEntityRecord(Guid Id, CharacterKey Owner, string Definition, string DisplayName, uint PayloadVersion, string PayloadJson, bool DesiredPresence, ulong Revision)`
 - `Definition { get; init; } -> string` — The namespaced definition ID.
 - `DesiredPresence { get; init; } -> bool` — Whether the record requests a body when the owner is present.
@@ -352,7 +352,7 @@ enum: Set, Removed, Moved, Gone
 - `PayloadVersion { get; init; } -> uint` — The mod's version for the saved payload.
 - `Revision { get; init; } -> ulong` — The record's revision within this world, starting at 1.
 
-## OwnedEntityRecords `upcoming` — Character-owned entity records stored with this server world's saves.
+## OwnedEntityRecords `0.2.58` — Character-owned entity records stored with this server world's saves.
 - `static Create(CharacterKey owner, string definition, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange` — Creates an independent record for a definition in the calling mod's namespace.
 - `static DefineBody(OwnedEntityBodyDefinition definition) -> void` — Registers a body's template and bounds for this mod load.
 - `static Delete(OwnedEntityRecord expected) -> OwnedEntityChange?` — Deletes the current revision in this world session.
@@ -361,7 +361,7 @@ enum: Set, Removed, Moved, Gone
 - `static Restore(OwnedEntityRecord expected, WorldPosition feet) -> OwnedEntityRestoreResult` — Restores the current record at the supplied feet position in the overworld, or returns its existing qualified body.
 - `static Update(OwnedEntityRecord expected, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange?` — Updates the record if the supplied snapshot is current in this world session and the payload version stays the same...
 
-## OwnedEntityRestoreResult `upcoming` — The current result of an owned-body restore request.
+## OwnedEntityRestoreResult `0.2.58` — The current result of an owned-body restore request.
 - `OwnedEntityRestoreResult()`
 - `OwnedEntityRestoreResult(EntityRef Body, string? Reason)`
 - `Body { get; init; } -> EntityRef` — The live generation of this record, or `EntityRef.None` when no body was published.

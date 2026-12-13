@@ -1,6 +1,6 @@
 # PlayerAnim (Kiln.PlayerAnim)
 
-## ActorAnimations `upcoming` — Animation-only requests on the authoritative server world.
+## ActorAnimations `0.2.58` — Animation-only requests on the authoritative server world.
 - `static DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` — Declares a one-shot animation of an actor during the mod's `Mod.OnBoot`.
 - `static OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0) -> AnimationRequest` — Supplies the actor's declared idle and moving states.
 - `static OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) -> AnimationRequest` — Supplies idle and moving state IDs from a body's animation registry.
@@ -9,13 +9,13 @@
 - `static SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving) -> bool` — Updates an owned locomotion request in place.
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
 
-## AnimationLease `upcoming` — A world- and spawn-qualified request owned by the mod that made it.
+## AnimationLease `0.2.58` — A world- and spawn-qualified request owned by the mod that made it.
 - `Status { get; } -> AnimationPlaybackStatus` — The status of this request.
 
-## AnimationPlaybackStatus `upcoming` — The life of an animation request.
+## AnimationPlaybackStatus `0.2.58` — The life of an animation request.
 enum: Waiting, Playing, Completed, Interrupted, Released, Unavailable
 
-## AnimationRequest `upcoming` — The result of requesting an animation layer for a server actor.
+## AnimationRequest `0.2.58` — The result of requesting an animation layer for a server actor.
 - `AnimationRequest(AnimationLease? Lease, string? Reason)`
 - `Lease { get; init; } -> AnimationLease?` — The mod-owned request handle, or null if the request was refused.
 - `Ok { get; } -> bool` — The request belongs to the calling mod and was accepted.
@@ -63,20 +63,20 @@ enum: Off, Waiting, Untouched, Merged
 - `Status { get; init; } -> PlayerAnimStateStatus` — Live, Refused, Pending (defined from code, in the graph from the next start) or Unavailable.
 
 ## PlayerAnimStateKind `0.2.1` — How a sequence enters a state.
-enum: State, Overlay, Pose `upcoming`
+enum: State, Overlay, Pose `0.2.58`
 
 ## PlayerAnimStates `0.2.1` — Mods' states in the player's animation graph (`kiln.playeranim`).
 - `static All { get; } -> IReadOnlyList<PlayerAnimStateInfo>` — Every state mods define, by mod id, then name.
 - `static Available { get; } -> bool` — True when the native service `kiln.playeranim` is here.
 - `static Define(PlayerAnimState state) -> PlayerAnimDefineResult` — Requests a player-state definition from the calling mod's code.
-- `static DefinePose(BootContext boot, string name, string clip, float blendIn = 0.15) -> PlayerAnimDefineResult` `upcoming` — Declares a looping full-body player pose in the calling mod's OnBoot.
+- `static DefinePose(BootContext boot, string name, string clip, float blendIn = 0.15) -> PlayerAnimDefineResult` `0.2.58` — Declares a looping full-body player pose in the calling mod's OnBoot.
 - `static Find(string mod, string name) -> PlayerAnimStateInfo?` — Mod `mod`'s state `name`, from its `assets/player-states.json` or from code, with its status.
 - `static FindGameStates(string name) -> IReadOnlyList<PlayerAnimGameState>` — The game's own states with this name, `State` or `Machine/State`.
 - `static Graph { get; } -> PlayerAnimGraphState` — What the player's graph is on this side: `PlayerAnimGraphState.Off` without the service.
 - `static GraphHash { get; } -> string` — Which graph this side serves: 16 hex digits (the first 8 bytes of SHA-256 over the served graph), all zero when it...
 - `static GuidOf(string mod, string name) -> Guid` — The GUID of mod `mod`'s state `name`, by the rule alone (no lookup): UUIDv5 of `<mod>:state:<name>` in Kiln's id...
 - `static IdOf(Guid state) -> uint` — A state's id in the graph: FNV-1a-32 of its GUID's 16 bytes in the game's order (`Guid.ToByteArray`), as `BlockIds.Fnv`.
-- `static RequestPose(EntityId player, string name, int priority = 0) -> AnimationRequest` `upcoming` — Requests a pose from this mod's live player graph.
+- `static RequestPose(EntityId player, string name, int priority = 0) -> AnimationRequest` `0.2.58` — Requests a pose from this mod's live player graph.
 
 ## PlayerAnimStateStatus `0.2.1` — Where a mod's state stands.
 enum: Live, Refused, Pending, Unavailable
