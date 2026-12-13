@@ -877,7 +877,9 @@ public sealed class VillagerWalkTests
             TeleportsOf = _ => 0, StateOf = _ => VillagerState.Idle,
             SendGoTo = (_, _) => commands++, Walking = _ => true,
         };
-        h.Start(Ann, Post, TimeSpan.FromMilliseconds(500));
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Boot();
+        kiln.Run(() => h.Start(Ann, Post, TimeSpan.FromMilliseconds(500)));
         h.Retain(Ann.Entity, Ann.NpcId, VillagerHolds.ForWalk);
         now = 501;
         h.Pump();
@@ -899,8 +901,10 @@ public sealed class VillagerWalkTests
         f.Follow(ann, target, 4, 40, null);
         Assert.False(f.CanPause(ann.Entity, TestMod("other")));
         var s = new Script();
+        s.Npc[ann.Entity] = ann.NpcId;
         s.W.CanPause = f.CanPause;
         var w = s.W.Start(ann, Far, 1);
+        Assert.Equal(VillagerWalkState.PathPending, w.State);
         game.Others.Remove(target);
         s.Step();
         Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
