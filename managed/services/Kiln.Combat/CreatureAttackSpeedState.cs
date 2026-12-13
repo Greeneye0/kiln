@@ -79,15 +79,13 @@ internal static unsafe class CreatureAttackSpeedState
         lock (Gate)
         {
             if (_session != Session()) return 1.0;  // values of another server world session (it stopped unseen)
-            var p = 1.0;
-            var any = false;
+            var p = new Product();
             foreach (var values in ByMod.Values)
                 if (values.TryGetValue(e, out var v) && (rc == CreatureSpeedNative.ErrBusy || v.Incarnation == now))
                 {
-                    p *= v.Multiplier;
-                    any = true;
+                    p.Multiply(v.Multiplier);
                 }
-            return any ? Saturate(p) : 1.0;
+            return p.Rate;
         }
     }
 
@@ -191,6 +189,27 @@ internal static unsafe class CreatureAttackSpeedState
 
     internal static double Saturate(double v) => Math.Clamp(v, CreatureSpeedNative.RateFloor, CreatureSpeedNative.RateCeil);
 
+    // Keep the significand near one. Huge or tiny intermediate products can cancel before the final clamp.
+    private struct Product()
+    {
+        private double _significand = 1;
+        private long _exponent;
+
+        internal void Multiply(double value)
+        {
+            var e = Math.ILogB(value);
+            _significand *= Math.ScaleB(value, -e);
+            _exponent += e;
+            if (_significand >= 2)
+            {
+                _significand *= 0.5;
+                ++_exponent;
+            }
+        }
+
+        internal readonly double Rate => Saturate(Math.ScaleB(_significand, (int)Math.Clamp(_exponent, -64L, 64L)));
+    }
+
     // ---- the product ----
 
     /// <summary>The effective rows: per creature, the bodies' values of every mod multiplied (bodies the ledger says are gone
@@ -215,11 +234,11 @@ internal static unsafe class CreatureAttackSpeedState
             // the body: the ledger's answer, or (no answer now) the newest one a mod set its value for
             var inc = current[e].Rc == CreatureSpeedNative.Ok ? current[e].Incarnation
                 : ByMod.Values.Where(v => v.ContainsKey(e)).Max(v => v[e].Incarnation);
-            var p = 1.0;
+            var product = new Product();
             foreach (var values in ByMod.Values)
-                if (values.TryGetValue(e, out var v) && v.Incarnation == inc) p *= v.Multiplier;
-            p = Saturate(p);
-            if (p != 1.0) rows[e] = (inc, p);
+                if (values.TryGetValue(e, out var v) && v.Incarnation == inc) product.Multiply(v.Multiplier);
+            var rate = product.Rate;
+            if (rate != 1.0) rows[e] = (inc, rate);
         }
         return rows;
     }

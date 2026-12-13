@@ -226,6 +226,22 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         Assert.Empty(CreatureSpeedFake.Last);
     }
 
+    [Theory]
+    [InlineData(600)]
+    [InlineData(-600)]
+    public void Only_the_final_product_saturates(int exponent)
+    {
+        CreatureAttackSpeed.Set(C(Wolf), Math.ScaleB(1, exponent));
+        As(_other);
+        CreatureAttackSpeed.Set(C(Wolf), Math.ScaleB(1, exponent));
+        As(HostAccess.CreateContext(new ModInfo("third", "Third", "1.0.0", "."), 79, "."));
+        CreatureAttackSpeed.Set(C(Wolf), Math.ScaleB(1, -exponent));
+        As(HostAccess.CreateContext(new ModInfo("fourth", "Fourth", "1.0.0", "."), 80, "."));
+        CreatureAttackSpeed.Set(C(Wolf), Math.ScaleB(2, -exponent));
+        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));
+        Assert.Equal([(Wolf, 3u, 2f)], CreatureSpeedFake.Last);
+    }
+
     [Fact]
     public void Two_mods_values_multiply_and_each_replaces_only_its_own()
     {
