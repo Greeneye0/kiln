@@ -359,8 +359,14 @@ public sealed record ExplosionResult(bool Exploded, ExplosionPath Path)
     /// <see cref="ExplosionLook.None"/>.</summary>
     public string Carrier { get; init; } = "";
 
-    /// <summary>The look's name for players (<see cref="ExplosionLooks.DisplayName"/>), never null.</summary>
-    public string DisplayName { get; init; } = "";
+    private readonly string _displayName = "Explosion";
+
+    /// <summary>The look's name for players (<see cref="ExplosionLooks.DisplayName"/>), or <c>Explosion</c> when unspecified.</summary>
+    public string DisplayName
+    {
+        get => _displayName;
+        init => _displayName = string.IsNullOrWhiteSpace(value) ? "Explosion" : value;
+    }
 
     /// <summary>The radius the blast hits within, in metres.</summary>
     public float HitRadius { get; init; }
@@ -368,8 +374,9 @@ public sealed record ExplosionResult(bool Exploded, ExplosionPath Path)
     /// <summary>The crater's result, or null when none was asked for.</summary>
     public TerrainDamageResult? Terrain { get; init; }
 
-    /// <summary>Why it did not start (<see cref="TerrainRefusal.Budget"/>, <see cref="TerrainRefusal.Failed"/>), else
-    /// <see cref="TerrainRefusal.None"/>.</summary>
+    /// <summary>Why it did not start. An unavailable explicit guard choice returns <see cref="TerrainRefusal.Unsupported"/>.
+    /// Other failures return <see cref="TerrainRefusal.Budget"/> or <see cref="TerrainRefusal.Failed"/>.
+    /// A started blast returns <see cref="TerrainRefusal.None"/>.</summary>
     public TerrainRefusal Refusal { get; init; }
 
     /// <summary>What happened, in plain words, never null.</summary>

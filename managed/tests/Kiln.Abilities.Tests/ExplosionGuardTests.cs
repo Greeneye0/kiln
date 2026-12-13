@@ -30,6 +30,9 @@ public sealed class ExplosionGuardTests
         Assert.Equal("TNT blast, 2.5 m", spec.DisplayName);
         Assert.Equal("No effect, 0.5 m", (spec with { Look = ExplosionLook.None, Radius = 0.5f }).DisplayName);
         foreach (var r in Enum.GetValues<TerrainRefusal>()) Assert.False(string.IsNullOrWhiteSpace(r.DisplayName()));
+        var result = new ExplosionResult(false, ExplosionPath.Exact);
+        Assert.Equal("Explosion", result.DisplayName);
+        Assert.Equal("Explosion", (result with { DisplayName = "  " }).DisplayName);
         Assert.Equal("Refusal 99", ((TerrainRefusal)99).DisplayName());
     }
 
