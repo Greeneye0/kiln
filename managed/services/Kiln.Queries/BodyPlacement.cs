@@ -290,7 +290,7 @@ public static unsafe partial class Queries
         var volume = QueriesNative.Volume;
         if (checks == 0 && placement == null) return (false, false, "OriginQueryUnavailable", 0);
         if (checks != 0 && volume == null) return (false, false, "InsufficientCoverage", 0);
-        var shape = BodyPlacementBox(request, checks != 0);
+        var shape = BodyPlacementBox(request);
         var answer = new QueriesNative.EntityResult { Size = (uint)sizeof(QueriesNative.EntityResult) };
         int rc;
         fixed (uint* ids = excluded)
@@ -302,17 +302,15 @@ public static unsafe partial class Queries
         return (answer.Ok != 0, answer.Total != 0, Reason(answer.Reason), answer.Written);
     }
 
-    internal static QueriesNative.EntityRequest BodyPlacementBox(BodyPlacementRequest request, bool volume)
+    internal static QueriesNative.EntityRequest BodyPlacementBox(BodyPlacementRequest request)
     {
         var halfHeight = request.Height / 2;
         var centerY = request.Origin.Y + halfHeight;
-        if (volume)
-        {
-            // Rounding the centre can otherwise put a reconstructed face inside the requested volume.
-            var top = request.Origin.Y + request.Height;
-            var enclosingHeight = Math.Max(centerY - request.Origin.Y, top - centerY);
-            if (enclosingHeight > halfHeight) halfHeight = Math.BitIncrement(enclosingHeight);
-        }
+        // Both the inclusive origin scan and the volume checks must reach the requested
+        // faces even if the centre rounded away from one of them.
+        var top = request.Origin.Y + request.Height;
+        var enclosingHeight = Math.Max(centerY - request.Origin.Y, top - centerY);
+        if (enclosingHeight > halfHeight) halfHeight = Math.BitIncrement(enclosingHeight);
         return new QueriesNative.EntityRequest
         {
             Size = (uint)sizeof(QueriesNative.EntityRequest),
