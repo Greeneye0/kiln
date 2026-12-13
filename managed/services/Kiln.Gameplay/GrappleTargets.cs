@@ -103,7 +103,7 @@ public static unsafe class GrappleTargets
         }
         if (linkWhy is not null)
         {
-            ReportRows();  // a refused link turns the rows off (outside the lock: a row change reaches listeners)
+            ReportRows();  // Permanent failures lower the rows. An unchecked thread allows a later retry.
             throw ServiceCaps.Unavailable(EligibilityCapability, linkWhy);
         }
         Changed?.Invoke();

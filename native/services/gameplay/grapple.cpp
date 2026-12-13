@@ -32,7 +32,6 @@ namespace {
 namespace gf = kiln::gate::functions;
 
 constexpr const char* kFeature = "gameplay.grapple_pull_check";
-constexpr int kInstallAttempts = 3;  // checked installs refused for unchecked threads before the link gives up
 
 // The predicate's own signature (Win64: rcx, rdx, r8b, r9b, then the fifth argument on the stack).
 using Predicate = bool (*)(void* skill_tree, void* skills, uint8_t type, uint8_t first, uint8_t flying_enemy);
@@ -43,7 +42,6 @@ Predicate g_predicate = nullptr;
 int64_t g_ctx = -1;
 std::atomic<uint32_t> g_state{KILN_GRAPPLE_STATE_UNBOUND};
 std::mutex g_install_mu;  // the install and the reason
-int g_attempts = 0;
 char g_reason[256] = "the sigdb feature gameplay.grapple_pull_check is not resolved on this game build";
 std::atomic<uint64_t> g_asked{0}, g_accepted{0}, g_rejected{0}, g_faults{0};
 
@@ -133,7 +131,7 @@ KilnResult install_link() {
         g_state.store(KILN_GRAPPLE_STATE_INSTALLED, std::memory_order_release);
         return KILN_OK;
     }
-    if (rc == KILN_HOOKS_ERR_UNCHECKED && ++g_attempts < kInstallAttempts) {
+    if (rc == KILN_HOOKS_ERR_UNCHECKED) {
         KG_W("kiln.gameplay.grapple: linking was refused: %u thread(s) could not be checked; a later decider tries again", unchecked);
         set_reason("linking was refused: threads that could not be checked (a later decider tries again; kiln-gameplay's log says which)");
         return KILN_ERR_UNAVAILABLE;
