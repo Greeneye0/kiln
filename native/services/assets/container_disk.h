@@ -120,13 +120,17 @@ class Container {
     std::string path_;  // UTF-8, for the game's queue and the log
     Staging out_, back_;
     std::atomic<uint64_t> published_{0}, bytes_{0}, failures_{0}, end_{0};
-    std::atomic<bool> refused_{false};
+    // A read-back may span withdrawal and even acceptance of another queue.
+    std::atomic<uint64_t> queue_{0};  // even accepts publications, odd refuses
     std::mutex mu_;  // publish() calls (the store already serializes them; tests call it directly)
 
 public:
     Container(std::unique_ptr<File> file, std::string path) : file_(std::move(file)), path_(std::move(path)) {}
-    void queue_result(bool opened) { refused_.store(!opened, std::memory_order_release); }
-    bool refused() const { return refused_.load(std::memory_order_acquire); }
+    void queue_result(bool opened) {
+        auto old = queue_.load();
+        while ((old & 1u) != (opened ? 0u : 1u) && !queue_.compare_exchange_weak(old, old + 1)) {}
+    }
+    bool refused() const { return (queue_.load(std::memory_order_acquire) & 1u) != 0; }
     const std::string& path() const { return path_; }
     uint64_t published() const { return published_.load(std::memory_order_relaxed); }
     uint64_t bytes() const { return bytes_.load(std::memory_order_relaxed); }
@@ -152,7 +156,8 @@ public:
 
 private:
     Result publish_locked(uint64_t off, const uint8_t* data, size_t len) {
-        if (!file_ || refused()) return {Why::NotOpen, 0};
+        const auto epoch = queue_.load(std::memory_order_acquire);
+        if (!file_ || (epoch & 1u)) return {Why::NotOpen, 0};
         if (off % kAlign) return {Why::Offset, 0};
         if (len > kMaxOffset + 1) return {Why::Range, 0};  // before rounding up
         const uint64_t span = extent_span(len);
@@ -169,6 +174,7 @@ private:
             if (!file_->write_at(off + done, out_.data(), n, &err)) return {Why::Write, err};
             if (!file_->read_at(off + done, back_.data(), n, &err)) return {Why::Read, err};
             if (std::memcmp(out_.data(), back_.data(), n) != 0) return {Why::Mismatch, 0};
+            if (queue_.load(std::memory_order_acquire) != epoch) return {Why::NotOpen, 0};
             done += n;
         }
         return {};

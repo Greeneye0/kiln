@@ -41,6 +41,8 @@ struct FakeFile final : ka::disk::File {
     int fail_read_at = -1;
     std::vector<std::pair<uint64_t, size_t>> write_log;
     size_t align = 4096;
+    ka::disk::Container* withdraw = nullptr;
+    bool reopen = false;
     bool misaligned = false;  // a buffer that was not aligned to `align` reached a call
 
     size_t buffer_alignment() const override { return align; }
@@ -75,6 +77,10 @@ struct FakeFile final : ka::disk::File {
         if (reinterpret_cast<uintptr_t>(p) % align) misaligned = true;
         if (at == fail_read_at) return *err = 23, false;  // ERROR_CRC
         get(off, p, n);
+        if (withdraw) {
+            withdraw->queue_result(false);
+            if (reopen) withdraw->queue_result(true);
+        }
         if (at == corrupt_read_at && n) p[n / 3] ^= 0x5A;
         *err = 0;
         return true;
@@ -112,6 +118,19 @@ std::vector<uint8_t> bytes(size_t n, uint32_t seed) {
 int main(int argc, char** argv) {
     const std::string scratch = argc > 1 ? argv[1] : "/tmp/kiln-container-disk-test";
     std::filesystem::create_directories(scratch);
+
+    {
+        auto* f = new FakeFile;
+        ka::disk::Container c(std::unique_ptr<ka::disk::File>(f), "withdraw.dat");
+        f->withdraw = &c;
+        const auto b = bytes(ka::disk::kChunk + 1, 5);
+        check(!c.publish(0, b.data(), b.size()).ok() && !c.published() && f->writes == 1,
+              "disk.withdraw: a queue lost during read-back cannot publish or start another chunk");
+        c.queue_result(true);
+        f->reopen = true;
+        check(!c.publish(2 * ka::disk::kChunk, b.data(), 1).ok() && !c.published(),
+              "disk.withdraw: re-admission during read-back does not rescue a withdrawn write");
+    }
 
     // 1. One unaligned blob at 0: its bytes, then zeros to the next 16 KiB step; written once, read back, counted.
     {
