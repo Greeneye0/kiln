@@ -33,6 +33,9 @@ constexpr char kFeature[] = "qualified/world.entity_incarnation";
 
 namespace retire = kiln::gate::functions::world::entityRetire;
 namespace emplace = kiln::gate::functions::world::entityMapEmplace;
+// BEFORE runs high to low, AFTER low to high. Observe the arguments after
+// other subscribers have edited them and the result before any postprocessing.
+constexpr int32_t kEngineBoundary = INT32_MIN;
 uintptr_t g_map = 0;        // spawn/storage.entity_map: the entity map inside a storage
 uintptr_t g_record_id = 0;  // spawn/record.id
 uintptr_t g_inserted = 0;   // world/lifetime.emplace_inserted: the "inserted" byte of the emplace's result
@@ -96,11 +99,13 @@ void after_emplace(const emplace::AfterEvent& event) {
     if (--depth >= std::size(pending)) return;
     const auto entry = pending[depth];
     uintptr_t record = 0;
+    uint32_t id = 0;
     uint8_t fresh = 0;
     if (event.unwinding() || event.cancelled() || !entry.out || event.result() != entry.out ||
         event.out != entry.out || reinterpret_cast<uintptr_t>(event.map) - g_map != entry.storage ||
+        !event.key || !seh_copy(&id, event.key, sizeof id) || id != entry.id ||
         !seh_copy(&record, entry.out, sizeof record) ||
-        !seh_copy(&fresh, static_cast<const uint8_t*>(entry.out) + g_inserted, sizeof fresh)) {
+        !seh_copy(&fresh, static_cast<const uint8_t*>(entry.out) + g_inserted, sizeof fresh) || fresh > 1) {
         lifetime::ledger().invalidate("an entity map emplace could not be confirmed");
         return;
     }
@@ -174,9 +179,9 @@ void lifetime_init() {
     g_record_id = static_cast<uintptr_t>(id);
     g_inserted = static_cast<uintptr_t>(inserted);
     // The ledger runs only with both points observed: one without the other would miss births or retirements.
-    auto retirement = retire::before(g_owner, &before_retire, 0, 0, "world/EntityRetire", &observer_disabled);
-    auto opening = emplace::before(g_owner, &before_emplace, 0, 0, "world/EntityMapEmplace", &observer_disabled);
-    auto closing = emplace::after(g_owner, &after_emplace, 0, 0, "world/EntityMapEmplace", &observer_disabled);
+    auto retirement = retire::before(g_owner, &before_retire, kEngineBoundary, KILN_GF_SUB_CHECKED, "world/EntityRetire", &observer_disabled);
+    auto opening = emplace::before(g_owner, &before_emplace, kEngineBoundary, KILN_GF_SUB_CHECKED, "world/EntityMapEmplace", &observer_disabled);
+    auto closing = emplace::after(g_owner, &after_emplace, kEngineBoundary, KILN_GF_SUB_CHECKED, "world/EntityMapEmplace", &observer_disabled);
     if (!retirement || !opening || !closing) {
         g_off = "the entity retirement and insertion observers could not all be installed";
         return;  // the scoped subscriptions roll back together

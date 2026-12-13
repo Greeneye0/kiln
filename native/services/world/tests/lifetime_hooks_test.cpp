@@ -31,6 +31,7 @@ bool seh_copy(uintptr_t, void* out, size_t n) {
 namespace gf = kiln::gate::functions;
 struct Entry { void* record; uint8_t fresh; };
 static bool qualified = true;
+static bool fail_install = true, fault_retire = false;
 
 int main() {
     KilnApi api{};
@@ -58,11 +59,21 @@ int main() {
     kw::g_api = kq::g_api = &api;
     kw::L.world_storage = 128;
     kiln::gate::GameFunctionsEnv env{};
-    env.resolve_symbol = [](void*, std::string_view, uintptr_t* out) { *out = 0x1000; return true; };
+    env.resolve_symbol = [](void*, std::string_view name, uintptr_t* out) {
+        *out = name == "world/EntityMapEmplace" ? 0x2000 : 0x1000;
+        return true;
+    };
     env.feature_on = [](void*, std::string_view) { return true; };
-    env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*, KilnHandle* h) -> KilnResult {
+    env.install_entry_hook = [](void*, uint32_t, uintptr_t at, uint32_t, uint32_t, bool checked, KilnTypedFn, void*, KilnHandle* h) -> KilnResult {
+        assert(checked);
+        if (fail_install && at == 0x2000) return KILN_ERR_UNAVAILABLE;
         *h = 1;
         return KILN_OK;
+    };
+    env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
+        if (fault_retire && call->func_id == gf::world::entityRetire::kStableId) return false;
+        fn(call, user);
+        return true;
     };
     kiln::gate::GameFunctionsCore core(env);
     gf::bind(core.table());
@@ -70,12 +81,13 @@ int main() {
     void* map = reinterpret_cast<void*>(storage + 64);
     uint32_t id = 1025, child = 2049, serial = 0;
     Entry other{&child, 1};
-    bool nested = false, bad_result = false;
+    bool nested = false, bad_result = false, unwind = false;
     auto insert = gf::world::entityMapEmplace::set_fake([&](void* m, void* out, const void* key) -> void* {
         assert(m == map && (key == &id || key == &child));
         // Even reusing the same pointer and id, the old serial must be gone before the original.
         uint32_t current = 0;
         assert(kw::lifetime_current(*static_cast<const uint32_t*>(key), &current) == KILN_ERR_NOT_FOUND);
+        if (unwind) throw 42;
         if (nested && key == &id) {
             assert(gf::world::entityMapEmplace::invoke_for_test(map, &other, &child).ok());
             assert(kw::lifetime_current(child, &current) == KILN_OK);
@@ -83,15 +95,21 @@ int main() {
         }
         return bad_result ? nullptr : out;
     });
-    auto retire = gf::world::entityRetire::set_fake([&](void*, const void*, uint8_t) -> uint64_t {
+    auto retire = gf::world::entityRetire::set_fake([&](void*, const void* record, uint8_t) -> uint64_t {
         uint32_t current = 0;
-        assert(kw::lifetime_current(id, &current) == KILN_ERR_NOT_FOUND);
+        assert(kw::lifetime_current(*static_cast<const uint32_t*>(record), &current) ==
+               (fault_retire ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND));
         return 47;
     });
     qualified = false;
     kw::lifetime_init();
     assert(kw::lifetime_refusal());
     qualified = true;
+    kw::lifetime_init();
+    assert(kw::lifetime_refusal());
+    KilnGameFuncInfo info{sizeof info};
+    assert(core.info(gf::world::entityRetire::kStableId, &info) == KILN_OK && !info.subscriber_count);
+    fail_install = false;
     kw::lifetime_init();
     assert(!kw::lifetime_refusal());
     Entry entry{&id, 1};
@@ -110,8 +128,46 @@ int main() {
     uint32_t child_serial = 0;
     assert(kw::lifetime_current(id, &serial) == KILN_OK);
     assert(kw::lifetime_current(child, &child_serial) == KILN_OK && serial != child_serial);
-    // A missing result leaves neither the old ID nor any other serial trusted.
     nested = false;
+    // The registry permits before handlers to replace the key. Invalidate the actual
+    // target before the original, even if the caller supplied a different ID.
+    {
+        auto redirect = gf::world::entityMapEmplace::before(3, [&](auto& ev) { ev.key = &child; }, -10);
+        assert(redirect && gf::world::entityMapEmplace::invoke_for_test(map, &other, &id).ok());
+        uint32_t current = 0;
+        assert(kw::lifetime_current(child, &current) == KILN_OK && current != child_serial);
+        assert(kw::lifetime_current(id, &current) == KILN_OK && current == serial);
+        auto teardown = gf::world::entityRetire::before(3, [&](auto& ev) { ev.record = &child; }, -10);
+        assert(teardown && gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
+        assert(kw::lifetime_current(id, &current) == KILN_OK && current == serial);
+    }
+    // A tied subscriber registered later still must not enroll a mismatched ID.
+    {
+        auto redirect = gf::world::entityMapEmplace::before(3, [&](auto& ev) { ev.key = &child; }, INT32_MIN);
+        assert(redirect && gf::world::entityMapEmplace::invoke_for_test(map, &other, &id).ok());
+        assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
+    }
+    entry.fresh = 2;
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
+    entry.fresh = 1;
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &other, &child).ok());
+    // Use the throwing core seam directly. The generated test wrapper is noexcept.
+    KilnCallFrame frame{};
+    frame.gpr[0] = reinterpret_cast<uintptr_t>(map);
+    frame.gpr[1] = reinterpret_cast<uintptr_t>(&entry);
+    frame.gpr[2] = reinterpret_cast<uintptr_t>(&id);
+    unwind = true;
+    try {
+        core.invoke_hook_for_test(gf::world::entityMapEmplace::kStableId, &frame, 0);
+        assert(false);
+    } catch (int value) { assert(value == 42); }
+    unwind = false;
+    assert(kw::depth == 0 && kw::lifetime_current(child, &child_serial) == KILN_ERR_NOT_FOUND);
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
+    assert(kw::lifetime_current(id, &serial) == KILN_OK);
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &other, &child).ok());
+    // A missing result leaves neither the old ID nor any other serial trusted.
     bad_result = true;
     const auto epoch = kw::lifetime::ledger().epoch();
     auto failed = gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id);
@@ -119,7 +175,8 @@ int main() {
     assert(kw::lifetime::ledger().epoch() != epoch);
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     assert(kw::lifetime_current(child, &child_serial) == KILN_ERR_NOT_FOUND);
-    kw::observer_disabled(0);
+    fault_retire = true;
+    assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
     assert(kw::lifetime_refusal());
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
 
