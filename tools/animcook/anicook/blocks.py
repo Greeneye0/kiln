@@ -32,6 +32,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import bodyrig
+from .playerstates import f32
 
 ENGINE_FIELDS = {"idle": "Idle", "walk": "Walk", "run": "Run", "sprint": "Sprint", "idleCombat": "IdleCombat", "fall": "Fall", "idleSneak": "IdleSneak",
                  "sneak": "Sneak", "dead": "Dead", "stun": "Stun"}
@@ -181,6 +182,8 @@ def check_flight_roles(roles, states, clips, where):
     at = f"{where}, flightRoles"
     if not isinstance(roles, dict):
         raise BlocksError(f"{at}: expected an object of state names")
+    if not isinstance(states, dict):
+        raise BlocksError(f"{at}: expected a states object")
     for extra in sorted(roles.keys() - FLIGHT_ROLES.keys()):
         raise BlocksError(f"{at}.{extra}: unknown flight role")
     used = set()
@@ -191,13 +194,22 @@ def check_flight_roles(roles, states, clips, where):
             raise BlocksError(f"{path}: required state name")
         if name not in states:
             raise BlocksError(f"{path}: no state {name!r} in this graph")
-        if role == "grounded" and states[name].get("engine") != "Idle":
+        state = states[name]
+        if not isinstance(state, dict) or not isinstance(state.get("clip"), str):
+            raise BlocksError(f"{path}: needs a single cooked clip")
+        if role == "grounded" and state.get("engine") != "Idle":
             raise BlocksError(f"{path}: the engine's grounded Idle state is required")
         if name in used:
             raise BlocksError(f"{path}: state {name!r} already serves another flight role")
         used.add(name)
-        state = states[name]
-        clip = clips.get(state.get("clip"))
+        speed = state.get("speed", 1)
+        try:
+            valid = type(speed) in (int, float) and 0 < f32(speed) < float("inf")
+        except OverflowError:
+            valid = False
+        if not valid:
+            raise BlocksError(f"{path}: speed must be a positive finite float32")
+        clip = clips.get(state["clip"])
         if clip is None:
             raise BlocksError(f"{path}: needs a single cooked clip")
         if state.get("loop", clip["loop"]) != loop:
