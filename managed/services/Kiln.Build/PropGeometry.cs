@@ -119,6 +119,7 @@ public static partial class Build
     /// for many props use <see cref="PropsOverlapping"/>. On a dedicated server the model extent is unknown (its game data
     /// has no models; <c>build.prop_model_bounds</c>). Since 33.x.</summary>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
+    /// <exception cref="BuildException">No server world runs in this process (a joined client or the menu).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
@@ -142,6 +143,7 @@ public static partial class Build
     /// <exception cref="ArgumentException">A coordinate is NaN or infinite.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="extent"/> is not a <see cref="PropExtent"/>.</exception>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
+    /// <exception cref="BuildException">No server world runs in this process (a joined client or the menu).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
