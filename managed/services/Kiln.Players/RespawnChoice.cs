@@ -404,7 +404,7 @@ public static partial class Players
             return;
         }
         var info = WorldWrites.Info(ProgressComponent, RespawnChoiceWho);
-        if (info.State == WorldWriteState.Pending)
+        if (info.State == WorldWriteState.Pending || (info.State == WorldWriteState.Ready && !info.FactsKnown))
         {
             ServiceCaps.Session(RespawnChoiceCapability, false, "waits for a server world (the tracked write program)", needs);
             return;
@@ -420,7 +420,7 @@ public static partial class Players
     {
         if (state != WorldWriteState.Ready)
             return $"kiln.players' tracked write of {ProgressComponent} is not ready ({state})" + (reason is null ? "" : $": {reason}");
-        if (componentSize is > 0 and < 16)
+        if (componentSize < 16)
             return $"{ProgressComponent} is {componentSize} bytes on this build (16 expected at least)";
         return missingInput is null ? null : $"needs {missingInput}: {Capabilities.Why(missingInput)}";
     }

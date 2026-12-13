@@ -344,7 +344,6 @@ public sealed class RespawnChoiceTests
     public void The_change_is_off_with_a_reason_until_the_tracked_write_is_ready()
     {
         Assert.Null(Players.RespawnChoiceOff(WorldWriteState.Ready, null, 16, null));
-        Assert.Null(Players.RespawnChoiceOff(WorldWriteState.Ready, null, 0, null));  // size not published yet
         Assert.Null(Players.RespawnChoiceOff(WorldWriteState.Ready, null, 64, null));
         Assert.Equal("kiln.players' tracked write of DynamicServerProgress is not ready (NotDeclared): an older kiln.players",
             Players.RespawnChoiceOff(WorldWriteState.NotDeclared, "an older kiln.players", 16, null));
@@ -545,5 +544,11 @@ public sealed class RespawnChoiceTests
         Assert.False((await result).Ok);
         Assert.Equal(before ? 0 : 1, w.Vetoes.Count);
         Assert.Empty(w.Writes);
+    }
+
+    [Fact]
+    public void A_ready_program_without_this_worlds_component_facts_does_not_advertise_writes()
+    {
+        Assert.NotNull(Players.RespawnChoiceOff(WorldWriteState.Ready, null, 0, null));
     }
 }
