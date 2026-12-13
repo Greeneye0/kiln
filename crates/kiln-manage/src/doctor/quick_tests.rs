@@ -1,0 +1,227 @@
+//! The quick check before Play on temp-dir fixtures (synthetic games and Steam records; no real install is read).
+
+use super::*;
+use crate::game::PathMode;
+use crate::steam::{SteamFlavor, SteamRoot};
+
+const APP: u32 = crate::CLIENT_APP_ID;
+const DEPOT: &str = "1203621";
+const MANIFEST: &str = "5550001112223334446";
+
+struct Fx {
+    root: PathBuf,
+    game: PathBuf,
+    dirs: DataDirs,
+    install: GameInstall,
+    roots: Vec<SteamRoot>,
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Fx {
+    fn new(name: &str) -> Fx {
+        let root = std::env::temp_dir().join(format!("kiln-doctor-quick-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let steam = root.join("steam");
+        let game = steam.join("steamapps/common/Enshrouded");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::create_dir_all(steam.join("depotcache")).unwrap();
+        std::fs::write(
+            steam.join(format!("steamapps/appmanifest_{APP}.acf")),
+            format!(
+                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{APP}\"\n\t\"installdir\"\t\t\"Enshrouded\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"buildid\"\t\t\"777\"\n\
+                 \t\"InstalledDepots\"\n\t{{\n\t\t\"{DEPOT}\"\n\t\t{{\n\t\t\t\"manifest\"\t\t\"{MANIFEST}\"\n\t\t\t\"size\"\t\t\"100\"\n\t\t}}\n\t}}\n}}\n"
+            ),
+        )
+        .unwrap();
+        let install = GameInstall {
+            id: format!("q-{name}"),
+            kind: GameKind::Client,
+            path: game.clone(),
+            exe: "enshrouded.exe".into(),
+            app_id: APP,
+            library: Some(steam.clone()),
+            platform: Platform::Windows,
+            prefix: None,
+            build_id: Some("777".into()),
+            exe_sha256: None,
+            steam_flavor: None,
+            path_mode: PathMode::Native,
+            source: "steam".into(),
+        };
+        let dirs = DataDirs::at(root.join("launcher"));
+        let roots = vec![SteamRoot { path: steam.clone(), flavor: SteamFlavor::Native }];
+        Fx { root, game, dirs, install, roots }
+    }
+
+    fn input(&self) -> ScanInput<'_> {
+        ScanInput { dirs: &self.dirs, install: &self.install, roots: Some(&self.roots), install_state: None, steam_prefers_system32: None }
+    }
+
+    fn quick(&self) -> Quick {
+        check(&self.input(), BUDGET)
+    }
+
+    fn write(&self, rel: &str, data: &[u8]) {
+        let p = self.game.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, data).unwrap();
+    }
+
+    /// Steam's record: `files` (name, size, SHA-1 of `kfc` for enshrouded.kfc).
+    fn steam_lists(&self, files: &[(&str, u64, Option<[u8; 20]>)]) {
+        let m = depot::build_manifest(files, false);
+        std::fs::write(self.root.join(format!("steam/depotcache/{DEPOT}_{MANIFEST}.manifest")), m).unwrap();
+    }
+
+    fn profile_with_eml(&self) {
+        self.write(
+            crate::paths::game::PROFILE,
+            br#"{"format": 1, "id": "p", "generation": 1, "dropins": false, "mods": {"eml": [{"id": "some-eml-mod", "path": "lib/some-eml-mod", "enabled": true}]}}"#,
+        );
+    }
+
+    /// Kiln's install receipt listing `files` (all written unless named in `gone`), with Kiln's proxy as dinput8.dll.
+    fn kiln_installed(&self, files: &[&str], gone: &[&str]) {
+        let list: Vec<serde_json::Value> = files.iter().map(|f| serde_json::json!({"path": f, "sha256": "00"})).collect();
+        let receipt = serde_json::json!({
+            "format": 1, "installId": "t", "installed": "2026-12-12T00:00:00Z",
+            "runtime": {"version": "0.2.0-dev.33.0"}, "side": "client", "files": list,
+        });
+        self.write(crate::paths::game::RECEIPT, serde_json::to_string(&receipt).unwrap().as_bytes());
+        for f in files.iter().filter(|f| !gone.contains(f)) {
+            let bytes = if *f == "dinput8.dll" { crate::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"") } else { b"kiln file".to_vec() };
+            self.write(f, &bytes);
+        }
+    }
+}
+
+fn sha1_of(b: &[u8]) -> [u8; 20] {
+    use sha1::{Digest, Sha1};
+    let mut a = [0u8; 20];
+    a.copy_from_slice(&Sha1::digest(b));
+    a
+}
+
+fn ids(q: &Quick) -> Vec<&str> {
+    q.findings.iter().map(|f| f.id.as_str()).collect()
+}
+
+#[test]
+fn quick_check_compares_the_data_files_by_size_and_never_hashes_them() {
+    let fx = Fx::new("sizes");
+    let kfc = b"steam's own header file";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.write("enshrouded.kfc", kfc);
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    assert!(fx.quick().findings.is_empty());
+    // another size, no clean copy: the same finding and fix as the Doctor page's
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
+    let q = fx.quick();
+    assert_eq!(ids(&q), ["game-data-not-steam"]);
+    let page = scan(&fx.input()).findings.into_iter().find(|f| f.id == "game-data-not-steam").unwrap();
+    assert_eq!(q.findings[0], page, "the quick check's finding is the page's (its fix and token too)");
+    // the same size with other bytes: only the page's check (it hashes the header file) sees it
+    fx.write("enshrouded.kfc", b"steam's own header filX");
+    assert!(fx.quick().findings.is_empty(), "no hashing before Play");
+    assert!(scan(&fx.input()).findings.iter().any(|f| f.id == "game-data-not-steam"));
+}
+
+#[test]
+fn quick_check_finds_outside_loaders_chain_lines_and_missing_kiln_files() {
+    let fx = Fx::new("cheap");
+    fx.profile_with_eml();
+    fx.write("dbghelp.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    fx.write("kiln/chain.ini", b"[chain]\nchain\\gone.dll\n");
+    fx.kiln_installed(&["dinput8.dll", "kiln/kiln-core.dll", "kiln/plugins/kiln-eml.dll"], &["kiln/plugins/kiln-eml.dll"]);
+    let q = fx.quick();
+    assert_eq!(ids(&q), ["outside-loader-eml", "kiln-files", "chain-missing"], "worst first");
+    let kiln = q.findings.iter().find(|f| f.id == "kiln-files").unwrap();
+    assert_eq!(kiln.args["missing"], "1");
+    assert_eq!(kiln.fix.as_ref().unwrap().kind, FixKind::RuntimeRepair);
+    assert!(!q.timed_out);
+    // the page's check lists the same three (it hashes Kiln's files too, so its "changed" count may differ)
+    let page: Vec<String> = scan(&fx.input()).findings.into_iter().map(|f| f.id).collect();
+    for id in ids(&q) {
+        assert!(page.iter().any(|p| p == id), "{id} on the page too");
+    }
+    // another loader at dinput8.dll is Kiln's files' finding as well
+    fx.write("kiln/plugins/kiln-eml.dll", b"kiln file");
+    fx.write("dinput8.dll", &crate::pe::build_test_dll(&["DirectInput8Create"], b"EML_LOG_FILE_PATH"));
+    let q = fx.quick();
+    let kiln = q.findings.iter().find(|f| f.id == "kiln-files").expect("a foreign dinput8.dll");
+    assert_eq!(kiln.args["missing"], "0");
+    assert!(kiln.args.contains_key("proxy"));
+}
+
+#[test]
+fn quick_check_out_of_time_or_failing_never_stops_the_start() {
+    let fx = Fx::new("late");
+    fx.write("kiln/chain.ini", b"[chain]\nchain\\gone.dll\n");
+    let q = check(&fx.input(), Duration::ZERO);
+    assert!(q.timed_out);
+    assert!(q.findings.is_empty());
+    assert_eq!(q.skipped.len(), 4, "{:?}", q.skipped);
+    assert!(log_line(&q).contains("out of time, the start went on"), "{}", log_line(&q));
+    // nothing readable at all (no Steam record, no profile, no receipt, an unreadable chain.ini): no finding, no panic
+    std::fs::write(fx.game.join("kiln/chain.ini"), [0xff, 0xfe, 0x00]).unwrap();
+    let q = fx.quick();
+    assert!(q.findings.is_empty(), "{:?}", ids(&q));
+    assert!(!q.timed_out);
+}
+
+#[test]
+fn quick_check_log_line_names_what_it_found() {
+    let fx = Fx::new("log");
+    let q = fx.quick();
+    assert!(log_line(&q).starts_with(&format!("quick check before Play in {}: no problems (", fx.install.id)), "{}", log_line(&q));
+    fx.write("kiln/chain.ini", b"[chain]\nchain\\gone.dll\n");
+    let q = fx.quick();
+    assert!(log_line(&q).contains(": chain-missing ("), "{}", log_line(&q));
+}
+
+/// The time on a game folder shaped like a real install: Steam's record of every file of the game (sizes; the
+/// resources file at its real size, sparse where the file system allows), Kiln installed (receipt of 40 files), a
+/// chain.ini, a profile of 25 mods with their folders, and EML's loader next to the game. Run with `--nocapture` for the
+/// number (REPORT.md); the bound here only catches a check that turned heavy (the target is well under 100 ms).
+#[test]
+fn quick_check_time_on_a_full_sized_game() {
+    let fx = Fx::new("timing");
+    let kfc: Vec<u8> = (0..9_400_000u32).map(|i| (i % 251) as u8).collect();
+    let res_size: u64 = if cfg!(unix) { 48 << 30 } else { 64 << 20 };
+    let mut files: Vec<(String, u64, Option<[u8; 20]>)> = vec![
+        ("enshrouded.kfc".into(), kfc.len() as u64, Some(sha1_of(&kfc))),
+        ("enshrouded.kfc_resources".into(), res_size, None),
+        ("enshrouded.exe".into(), 3, None),
+    ];
+    for i in 0..30 {
+        files.push((format!("redist/file{i}.dll"), 10, None));
+    }
+    let refs: Vec<(&str, u64, Option<[u8; 20]>)> = files.iter().map(|(n, s, h)| (n.as_str(), *s, *h)).collect();
+    fx.steam_lists(&refs);
+    fx.write("enshrouded.kfc", &kfc);
+    std::fs::File::create(fx.game.join("enshrouded.kfc_resources")).unwrap().set_len(res_size).unwrap();
+    let kiln: Vec<String> = (0..39).map(|i| format!("kiln/plugins/part{i}.dll")).chain(["dinput8.dll".to_string()]).collect();
+    let kiln_refs: Vec<&str> = kiln.iter().map(String::as_str).collect();
+    fx.kiln_installed(&kiln_refs, &[]);
+    fx.write("kiln/chain.ini", b"[chain]\nchain\\present.dll\n[late]\n");
+    fx.write("kiln/chain/present.dll", b"MZ");
+    let mods: Vec<String> = (0..25).map(|i| format!(r#"{{"id": "mod-{i}", "path": "lib/mod-{i}", "enabled": true}}"#)).collect();
+    fx.write(crate::paths::game::PROFILE, format!(r#"{{"format": 1, "id": "p", "generation": 1, "dropins": false, "mods": {{"eml": [{}]}}}}"#, mods.join(",")).as_bytes());
+    for i in 0..25 {
+        fx.write(&format!("kiln/mods/mod-{i}/mod.json"), b"{}");
+    }
+    fx.write("dbghelp.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    // the first run after the launcher starts, then later ones (the proxy's class is remembered while unchanged)
+    let first = fx.quick();
+    let mut later: Vec<u64> = (0..5).map(|_| fx.quick().ms).collect();
+    later.sort_unstable();
+    eprintln!("quick check on a full-sized game: first {} ms, then median {} ms (max {} ms); found {:?}", first.ms, later[2], later[4], ids(&first));
+    assert!(ids(&first).contains(&"outside-loader-eml"), "{:?}", ids(&first));
+    assert!(!first.timed_out);
+    assert!(first.ms < 1000, "{} ms", first.ms);
+}

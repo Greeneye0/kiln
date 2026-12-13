@@ -23,7 +23,10 @@
 //! report summarizes. Nothing here needs administrator rights, and nothing lowers a protection (no antivirus, Windows
 //! security or UAC setting is read or written).
 
+pub mod admin;
 pub mod depot;
+pub mod quick;
+pub mod server;
 mod transaction;
 pub use transaction::{repair, undo};
 use transaction::read_history;
@@ -399,6 +402,11 @@ fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option
 }
 
 fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFinding>, String> {
+    game_data(input, true)
+}
+
+/// [`check_game_data`]; `hash: false` compares sizes only (the quick check before Play, [`quick`]).
+fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<DoctorFinding>, String> {
     let install = input.install;
     if install.kind != GameKind::Client {
         return Ok(None);
@@ -419,9 +427,9 @@ fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFi
         }
     };
     let read = |name, hash| file_facts(game, name, hash).map_err(|_| format!("Kiln could not read {name}. Check again when the files are available."));
-    let header = read(DATA_FILES[0], true)?;
+    let header = read(DATA_FILES[0], hash)?;
     let resources = read(DATA_FILES[1], false)?;
-    let backup = read(BACKUP_FILES[0], true)?;
+    let backup = read(BACKUP_FILES[0], hash)?;
     let backup_resources = read(BACKUP_FILES[1], false)?;
     let facts = (header, resources, backup, backup_resources);
     let steam = depot::installed(library, install.app_id, roots);
@@ -430,14 +438,16 @@ fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFi
         depot::Installed::Unknown(_) => None,
     };
     let Some((kfc, res)) = listed.filter(|(k, r)| k.sha1.is_some() && k.size > 0 && r.size > 0) else {
-        // A prior failure does not prove that a backup present now is bad.
-        if (backup.is_none() || backup_resources.is_none()) && sf_clean_copy_failure(game, install.platform != Platform::Windows) {
+        // A prior failure does not prove that a backup present now is bad. The quick check before Play never shows a
+        // finding from an earlier start's record: only a mismatch with Steam's list now.
+        if hash && (backup.is_none() || backup_resources.is_none()) && sf_clean_copy_failure(game, install.platform != Platform::Windows) {
             let what = "ShroudForge could not use a clean copy at the last start and the backup is incomplete";
             return Ok(Some(game_data_finding(input, what, None, &serde_json::to_string(&facts).unwrap())));
         }
         return Err("Steam's file list is unavailable. Kiln could not check the game data.".into());
     };
-    let wanted = (Some((kfc.size, kfc.sha1)), Some((res.size, None)));
+    // the quick check before Play compares sizes only: the header's SHA-1 is the full check's
+    let wanted = (Some((kfc.size, if hash { kfc.sha1 } else { None })), Some((res.size, None)));
     if (header, resources) == wanted || (backup, backup_resources) == wanted {
         return Ok(None);
     }

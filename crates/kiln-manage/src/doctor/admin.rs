@@ -1,0 +1,929 @@
+//! Kiln Doctor's administrator-only Windows fixes (owner 2026-12-12: "UAC prompts"; catalog #23;
+//! docs/kiln/launcher/doctor.md "Windows settings"). Windows settings outside the game folder that stop the game from
+//! loading Kiln, each fixed behind Windows' own administrator prompt (UAC), each with an Undo.
+//!
+//! **The allowlist** ([`Action`]): nothing else can be changed, and only these values, found by the helper itself:
+//! - `ifeo-debugger`: `Debugger` on `HKLM\...\Image File Execution Options\enshrouded.exe` (and on its UseFilter
+//!   subkeys for this game's exe): Windows starts that program instead of the game. Removed.
+//! - `ifeo-verifier`: Application Verifier on the same keys (`VerifierDlls`, and the verifier bit 0x100 of
+//!   `GlobalFlag`; its other bits stay). Removed.
+//! - `appcompat-layer`: the all-users compatibility layer of this game's exe (`HKLM\...\AppCompatFlags\Layers`, the value
+//!   named by the exe's full path): its compatibility modes and "run as administrator" go, display settings stay.
+//! - `knowndlls-dinput8` (**lowers a Windows protection**): a `KnownDLLs` entry for `dinput8.dll`. Removed (Windows'
+//!   default list has no such entry); takes effect after a restart.
+//! - `mitigation-prefer-system32` (**lowers a Windows protection**): exploit protection's "Prefer System32 images" in
+//!   `MitigationOptions` of `IFEO\enshrouded.exe` (and its UseFilter subkeys for this exe). Set back to Windows' default
+//!   for the game only; every other mitigation bit stays.
+//!
+//! **Detection** ([`scan`]) runs unelevated: reading HKLM needs no administrator rights.
+//!
+//! **The repair** runs in a minimal elevated helper: the launcher writes a plan file ([`Plan`]) and starts its own exe
+//! with [`HELPER_ARG`] and the `runas` verb (UAC). The helper ([`run_plan`]) accepts only a plan that names one
+//! [`Action`] and the hashes of the values the preview showed ([`Entry::hash`]): it lists the candidates itself from the
+//! compiled-in places, changes exactly those whose hash the plan names and only if every hash still matches one
+//! (otherwise nothing: a value that changed since the preview is refused). No key, value name or data crosses from the
+//! unelevated side, except the game exe's path, which only selects among this game's entries. Before any change it
+//! records the exact old values in `HKLM\SOFTWARE\Kiln\Doctor\Undo\<request>` ([`UNDO_KEY`]): a key ordinary users can
+//! read but not write, so Undo can never be made to write data the player didn't have. Undo ([`Plan::Undo`]) writes
+//! the old values back only while the values are still as the repair left them, then deletes the record. The helper
+//! shows no window, uses no network, writes no file and reports by exit code ([`Exit`]).
+//!
+//! **Protections**: the two that lower a Windows protection are never offered among other fixes; the page says plainly
+//! what is lowered and why, the player chooses it on its own, the choice is remembered ([`Choices`]) and Undo puts the
+//! protection back. A declined UAC prompt changes nothing and is not an error ([`Elevated::Declined`]).
+
+use crate::{Error, ErrorCode, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The launcher's one-shot elevated mode: `<launcher> --kiln-doctor-elevated <plan file>`.
+pub const HELPER_ARG: &str = "--kiln-doctor-elevated";
+/// `HKLM\` + this: the game's Image File Execution Options.
+pub const IFEO: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\enshrouded.exe";
+/// `HKLM\` + this: all-users compatibility layers, one value per program path.
+pub const LAYERS: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+/// `HKLM\` + this: KnownDLLs.
+pub const KNOWN_DLLS: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs";
+/// `HKLM\` + this: the helper's undo records (admin-only: users can read, not write).
+pub const UNDO_KEY: &str = r"SOFTWARE\Kiln\Doctor\Undo";
+/// The game's exe name: every key and value here is about it.
+pub const GAME_EXE: &str = "enshrouded.exe";
+/// A plan file larger than this is refused.
+pub const PLAN_MAX: u64 = 16 * 1024;
+/// An undo record larger than this is not written (nor read).
+pub const RECORD_MAX: usize = 64 * 1024;
+/// `GlobalFlag`'s Application Verifier bit (FLG_APPLICATION_VERIFIER).
+pub const FLG_APPLICATION_VERIFIER: u32 = 0x100;
+/// `MitigationOptions`: the "Prefer System32 images" field (PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32
+/// in WinBase.h: 2 bits at 60; 1 = always on, 2 = always off, 0 = Windows' default).
+pub const PREFER_SYSTEM32_SHIFT: u32 = 60;
+pub const PREFER_SYSTEM32_MASK: u64 = 0x3 << PREFER_SYSTEM32_SHIFT;
+pub const PREFER_SYSTEM32_ON: u64 = 0x1 << PREFER_SYSTEM32_SHIFT;
+
+// ---------------------------------------------------------------- the registry
+
+/// A registry value's data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "data", rename_all = "kebab-case")]
+pub enum RegData {
+    Sz(String),
+    ExpandSz(String),
+    MultiSz(Vec<String>),
+    Dword(u32),
+    Qword(u64),
+    Binary(Vec<u8>),
+    /// Any other type (its number and bytes): never written by the Doctor except back as it was.
+    Other { kind: u32, bytes: Vec<u8> },
+}
+
+impl RegData {
+    /// The data in words for a preview: text as it is, numbers in hex, bytes as hex pairs.
+    pub fn text(&self) -> String {
+        match self {
+            RegData::Sz(s) | RegData::ExpandSz(s) => s.clone(),
+            RegData::MultiSz(v) => v.join("; "),
+            RegData::Dword(n) => format!("0x{n:08x}"),
+            RegData::Qword(n) => format!("0x{n:016x}"),
+            RegData::Binary(b) | RegData::Other { bytes: b, .. } => b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" "),
+        }
+    }
+
+    fn string(&self) -> Option<&str> {
+        match self {
+            RegData::Sz(s) | RegData::ExpandSz(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+/// HKLM (the 64-bit view), as the Doctor reads and the helper changes it. Key paths are relative to HKLM, `\`
+/// separated. The Windows one is [`win::Hklm`]; tests use [`Fake`]. A missing key reads as empty, never as an error.
+pub trait Registry {
+    fn value(&self, key: &str, name: &str) -> Result<Option<RegData>>;
+    /// Every value of `key` (name, data).
+    fn values(&self, key: &str) -> Result<Vec<(String, RegData)>>;
+    /// The names of `key`'s subkeys.
+    fn subkeys(&self, key: &str) -> Result<Vec<String>>;
+    /// Writes a value, making the key when it is not there.
+    fn set(&mut self, key: &str, name: &str, data: &RegData) -> Result<()>;
+    /// Removes a value (Ok when it is gone already).
+    fn delete(&mut self, key: &str, name: &str) -> Result<()>;
+    /// Removes a key without subkeys (Ok when it is gone already). Used for the helper's own undo records only.
+    fn delete_key(&mut self, key: &str) -> Result<()>;
+}
+
+/// An in-memory registry for tests (keys compared without case, as Windows does).
+#[derive(Debug, Clone, Default)]
+pub struct Fake {
+    /// lower-case key -> (value name -> (name as written, data)); keys made by [`Registry::set`] or [`Fake::put`].
+    keys: BTreeMap<String, BTreeMap<String, (String, RegData)>>,
+    /// The write with this number (counted from 0, failed ones too) fails, to test rollback.
+    pub fail_at: Option<usize>,
+    /// Writes tried so far.
+    pub writes: usize,
+}
+
+impl Fake {
+    pub fn put(&mut self, key: &str, name: &str, data: RegData) {
+        self.keys.entry(key.to_lowercase()).or_default().insert(name.to_lowercase(), (name.to_string(), data));
+    }
+
+    fn write(&mut self) -> Result<()> {
+        let n = self.writes;
+        self.writes += 1;
+        if self.fail_at == Some(n) {
+            return Err(Error::new(ErrorCode::Permission, "access denied (test)"));
+        }
+        Ok(())
+    }
+}
+
+impl Registry for Fake {
+    fn value(&self, key: &str, name: &str) -> Result<Option<RegData>> {
+        Ok(self.keys.get(&key.to_lowercase()).and_then(|k| k.get(&name.to_lowercase())).map(|(_, d)| d.clone()))
+    }
+
+    fn values(&self, key: &str) -> Result<Vec<(String, RegData)>> {
+        Ok(self.keys.get(&key.to_lowercase()).map(|k| k.values().cloned().collect()).unwrap_or_default())
+    }
+
+    fn subkeys(&self, key: &str) -> Result<Vec<String>> {
+        let prefix = format!("{}\\", key.to_lowercase());
+        let mut out: Vec<String> = self
+            .keys
+            .keys()
+            .filter_map(|k| k.strip_prefix(&prefix))
+            .filter_map(|rest| rest.split('\\').next())
+            .map(str::to_string)
+            .collect();
+        out.dedup();
+        Ok(out)
+    }
+
+    fn set(&mut self, key: &str, name: &str, data: &RegData) -> Result<()> {
+        self.write()?;
+        self.put(key, name, data.clone());
+        Ok(())
+    }
+
+    fn delete(&mut self, key: &str, name: &str) -> Result<()> {
+        self.write()?;
+        if let Some(k) = self.keys.get_mut(&key.to_lowercase()) {
+            k.remove(&name.to_lowercase());
+        }
+        Ok(())
+    }
+
+    fn delete_key(&mut self, key: &str) -> Result<()> {
+        self.write()?;
+        self.keys.remove(&key.to_lowercase());
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- the allowlist
+
+/// The fixes the helper may carry out: nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Action {
+    IfeoDebugger,
+    IfeoVerifier,
+    AppcompatLayer,
+    KnowndllsDinput8,
+    MitigationPreferSystem32,
+}
+
+pub const ACTIONS: [Action; 5] =
+    [Action::IfeoDebugger, Action::IfeoVerifier, Action::AppcompatLayer, Action::KnowndllsDinput8, Action::MitigationPreferSystem32];
+
+impl Action {
+    /// Its id (the finding's too).
+    pub fn id(self) -> &'static str {
+        match self {
+            Action::IfeoDebugger => "ifeo-debugger",
+            Action::IfeoVerifier => "ifeo-verifier",
+            Action::AppcompatLayer => "appcompat-layer",
+            Action::KnowndllsDinput8 => "knowndlls-dinput8",
+            Action::MitigationPreferSystem32 => "mitigation-prefer-system32",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Action> {
+        ACTIONS.into_iter().find(|a| a.id() == id)
+    }
+
+    /// Fixing it lowers a Windows protection: chosen on its own, never among other fixes.
+    pub fn lowers_protection(self) -> bool {
+        matches!(self, Action::KnowndllsDinput8 | Action::MitigationPreferSystem32)
+    }
+}
+
+/// One registry value a fix changes: where, what it is now and what it becomes (None: removed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    /// Relative to HKLM.
+    pub key: String,
+    pub name: String,
+    pub data: RegData,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<RegData>,
+}
+
+impl Entry {
+    /// The fingerprint a plan names this value by: its key, name and data (case of the key ignored).
+    pub fn hash(&self) -> String {
+        let data = serde_json::to_string(&self.data).unwrap_or_default();
+        crate::hash::sha256_hex(format!("{}\0{}\0{data}", self.key.to_lowercase(), self.name.to_lowercase()).as_bytes())
+    }
+}
+
+/// `path` is a full local Windows path whose file is the game's exe (`C:\...\enshrouded.exe`, `\\?\C:\...`).
+pub fn is_game_exe_path(path: &str) -> bool {
+    let p = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let b = p.as_bytes();
+    let local = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
+    let file = p.rsplit(['\\', '/']).next().unwrap_or("");
+    local && file.eq_ignore_ascii_case(GAME_EXE) && !p.chars().any(char::is_control) && p.len() <= 1024 && !p.contains("..")
+}
+
+/// Two Windows paths name the same file (case and separators ignored, `\\?\` dropped).
+fn same_path(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.strip_prefix(r"\\?\").unwrap_or(s).replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    norm(a) == norm(b)
+}
+
+/// The IFEO keys that apply to this game: `IFEO\enshrouded.exe` itself, and each UseFilter subkey whose `FilterFullPath`
+/// is this exe.
+fn ifeo_keys(reg: &dyn Registry, exe: &str) -> Vec<String> {
+    let mut keys = vec![IFEO.to_string()];
+    for sub in reg.subkeys(IFEO).unwrap_or_default() {
+        if sub.contains('\\') || sub.is_empty() {
+            continue;
+        }
+        let key = format!(r"{IFEO}\{sub}");
+        if reg.value(&key, "FilterFullPath").ok().flatten().as_ref().and_then(RegData::string).is_some_and(|p| same_path(p, exe)) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
+/// A `GlobalFlag` value as a number (REG_DWORD, or REG_SZ in hex `0x...` or decimal).
+fn global_flag(d: &RegData) -> Option<u32> {
+    match d {
+        RegData::Dword(n) => Some(*n),
+        RegData::Sz(s) => {
+            let s = s.trim();
+            match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                Some(h) => u32::from_str_radix(h, 16).ok(),
+                None => s.parse().ok(),
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `MitigationOptions`' first 64 bits (REG_QWORD, or the first 8 bytes of REG_BINARY, little endian).
+fn mitigation_bits(d: &RegData) -> Option<u64> {
+    match d {
+        RegData::Qword(n) => Some(*n),
+        RegData::Binary(b) if b.len() >= 8 => Some(u64::from_le_bytes(b[..8].try_into().ok()?)),
+        _ => None,
+    }
+}
+
+fn with_mitigation_bits(d: &RegData, bits: u64) -> Option<RegData> {
+    match d {
+        RegData::Qword(_) => Some(RegData::Qword(bits)),
+        RegData::Binary(b) if b.len() >= 8 => {
+            let mut b = b.clone();
+            b[..8].copy_from_slice(&bits.to_le_bytes());
+            Some(RegData::Binary(b))
+        }
+        _ => None,
+    }
+}
+
+/// Compatibility flags that only change how the game is drawn (DPI, fullscreen optimizations, colours): players set
+/// these on purpose, and they don't stop Kiln. The layer fix keeps them.
+pub const DISPLAY_FLAGS: [&str; 11] = [
+    "HIGHDPIAWARE", "DPIUNAWARE", "GDIDPISCALING", "DISABLEDXMAXIMIZEDWINDOWEDMODE", "640X480", "256COLOR", "16BITCOLOR",
+    "PERPROCESSSYSTEMDPIFORCEOFF", "PERPROCESSSYSTEMDPIFORCEON", "DISABLETHEMES", "TRANSFORMLEGACYCOLORMANAGED",
+];
+
+/// A layer value's flags (the `~` and `$` markers left out).
+pub fn layer_flags(value: &str) -> Vec<String> {
+    value.split_whitespace().filter(|w| *w != "~" && *w != "$").map(str::to_string).collect()
+}
+
+/// The layer value without its non-display flags (None: nothing left, the value goes).
+fn layer_without_modes(value: &str) -> Option<String> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut kept = false;
+    for w in value.split_whitespace() {
+        if w == "~" || w == "$" {
+            out.push(w);
+        } else if DISPLAY_FLAGS.iter().any(|f| f.eq_ignore_ascii_case(w)) {
+            out.push(w);
+            kept = true;
+        }
+    }
+    kept.then(|| out.join(" "))
+}
+
+/// The values action `a` would change now, each with what it becomes. The helper and the scan both use this: nothing
+/// outside these places is ever a candidate.
+pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
+    let mut out = Vec::new();
+    let entry = |key: &str, name: &str, data: RegData, after: Option<RegData>| Entry { key: key.to_string(), name: name.to_string(), data, after };
+    match a {
+        Action::IfeoDebugger => {
+            for key in ifeo_keys(reg, exe) {
+                if let Ok(Some(d)) = reg.value(&key, "Debugger") {
+                    out.push(entry(&key, "Debugger", d, None));
+                }
+            }
+        }
+        Action::IfeoVerifier => {
+            for key in ifeo_keys(reg, exe) {
+                if let Ok(Some(d)) = reg.value(&key, "VerifierDlls") {
+                    out.push(entry(&key, "VerifierDlls", d, None));
+                }
+                if let Ok(Some(d)) = reg.value(&key, "GlobalFlag")
+                    && let Some(n) = global_flag(&d).filter(|n| n & FLG_APPLICATION_VERIFIER != 0)
+                {
+                    let rest = n & !FLG_APPLICATION_VERIFIER;
+                    let after = (rest != 0).then(|| match &d {
+                        RegData::Sz(_) => RegData::Sz(format!("0x{rest:08x}")),
+                        _ => RegData::Dword(rest),
+                    });
+                    out.push(entry(&key, "GlobalFlag", d, after));
+                }
+            }
+        }
+        Action::AppcompatLayer => {
+            if !is_game_exe_path(exe) {
+                return out;
+            }
+            for (name, d) in reg.values(LAYERS).unwrap_or_default() {
+                let Some(v) = d.string() else { continue };
+                if !same_path(&name, exe) || !is_game_exe_path(&name) {
+                    continue;
+                }
+                if layer_flags(v).iter().all(|f| DISPLAY_FLAGS.iter().any(|d| d.eq_ignore_ascii_case(f))) {
+                    continue; // display settings only: nothing that stops Kiln
+                }
+                let after = layer_without_modes(v).map(|s| if matches!(d, RegData::ExpandSz(_)) { RegData::ExpandSz(s) } else { RegData::Sz(s) });
+                out.push(entry(LAYERS, &name, d, after));
+            }
+        }
+        Action::KnowndllsDinput8 => {
+            for (name, d) in reg.values(KNOWN_DLLS).unwrap_or_default() {
+                if d.string().is_some_and(|s| s.trim().eq_ignore_ascii_case("dinput8.dll")) {
+                    out.push(entry(KNOWN_DLLS, &name, d, None));
+                }
+            }
+        }
+        Action::MitigationPreferSystem32 => {
+            for key in ifeo_keys(reg, exe) {
+                if let Ok(Some(d)) = reg.value(&key, "MitigationOptions")
+                    && let Some(bits) = mitigation_bits(&d).filter(|b| b & PREFER_SYSTEM32_MASK == PREFER_SYSTEM32_ON)
+                    && let Some(after) = with_mitigation_bits(&d, bits & !PREFER_SYSTEM32_MASK)
+                {
+                    out.push(entry(&key, "MitigationOptions", d, Some(after)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A change the helper may write (to apply or to undo): only the allowlisted places, names and data shapes. A second
+/// guard after [`candidates`]: undo records are checked with it too.
+pub fn allowed(key: &str, name: &str, data: Option<&RegData>) -> bool {
+    let ifeo_key = {
+        let k = key.to_lowercase();
+        let base = IFEO.to_lowercase();
+        k == base || k.strip_prefix(&format!("{base}\\")).is_some_and(|sub| !sub.is_empty() && !sub.contains('\\'))
+    };
+    let text = |d: Option<&RegData>| d.is_none_or(|d| d.string().is_some());
+    if ifeo_key {
+        return match name.to_lowercase().as_str() {
+            "debugger" | "verifierdlls" => text(data),
+            "globalflag" => data.is_none_or(|d| global_flag(d).is_some()),
+            "mitigationoptions" => data.is_none_or(|d| mitigation_bits(d).is_some()),
+            _ => false,
+        };
+    }
+    if key.eq_ignore_ascii_case(LAYERS) {
+        return is_game_exe_path(name) && text(data);
+    }
+    if key.eq_ignore_ascii_case(KNOWN_DLLS) {
+        return data.is_none_or(|d| d.string().is_some_and(|s| s.trim().eq_ignore_ascii_case("dinput8.dll")));
+    }
+    false
+}
+
+// ---------------------------------------------------------------- the plan and the helper
+
+/// What the launcher asks the elevated helper. Written and read as a [`PlanFile`] and strictly checked by
+/// [`Plan::parse`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Plan {
+    /// Carry out `action` on exactly the values whose [`Entry::hash`] is in `expect`.
+    Apply { request: String, action: Action, exe: String, expect: Vec<String> },
+    /// Put back what the repair with this request changed (its record in [`UNDO_KEY`]).
+    Undo { request: String, record: String },
+}
+
+/// The plan file (JSON): `{"format":1,"op":"apply","request":..,"action":..,"exe":..,"expect":[..]}` or
+/// `{"format":1,"op":"undo","request":..,"record":..}`. Any other field is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlanFile {
+    pub format: u32,
+    /// `apply` or `undo`.
+    pub op: String,
+    pub request: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<Action>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
+}
+
+fn is_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+impl Plan {
+    /// The plan file's bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let f = match self {
+            Plan::Apply { request, action, exe, expect } => PlanFile {
+                format: 1, op: "apply".into(), request: request.clone(), action: Some(*action), exe: Some(exe.clone()), expect: Some(expect.clone()), record: None,
+            },
+            Plan::Undo { request, record } => PlanFile {
+                format: 1, op: "undo".into(), request: request.clone(), action: None, exe: None, expect: None, record: Some(record.clone()),
+            },
+        };
+        serde_json::to_vec(&f).unwrap_or_default()
+    }
+
+    /// Reads and checks a plan file's bytes: format 1, a 128-bit request id, and either an allowlisted action with the
+    /// game's exe path and 1 to 16 value hashes, or an undo of a 128-bit record id. Nothing else.
+    pub fn parse(bytes: &[u8]) -> Result<Plan> {
+        let bad = |why: &str| Error::new(ErrorCode::Refused, format!("Kiln Doctor's plan is not allowed: {why}"));
+        if bytes.len() as u64 > PLAN_MAX {
+            return Err(bad("too large"));
+        }
+        let f: PlanFile = serde_json::from_slice(bytes).map_err(|e| bad(&e.to_string()))?;
+        if f.format != 1 || !is_hex(&f.request, 32) {
+            return Err(bad("format or request id"));
+        }
+        match (f.op.as_str(), f.action, f.exe, f.expect, f.record) {
+            ("apply", Some(action), Some(exe), Some(expect), None) => {
+                if !is_game_exe_path(&exe) {
+                    return Err(bad("the game's exe path"));
+                }
+                if expect.is_empty() || expect.len() > 16 || !expect.iter().all(|h| is_hex(h, 64)) {
+                    return Err(bad("the values to change"));
+                }
+                Ok(Plan::Apply { request: f.request, action, exe, expect })
+            }
+            ("undo", None, None, None, Some(record)) if is_hex(&record, 32) => Ok(Plan::Undo { request: f.request, record }),
+            _ => Err(bad("not an apply or an undo")),
+        }
+    }
+}
+
+/// A new request id (128 bits, hex): unique on this PC, never secret (an undo record is found only in the admin-only
+/// store).
+pub fn request_id() -> String {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::hash::sha256_hex(format!("{t}-{}-{n}", std::process::id()).as_bytes())[..32].to_string()
+}
+
+/// One value an undo record keeps: before the repair, and after it (None: absent).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Kept {
+    pub key: String,
+    pub name: String,
+    pub before: RegData,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<RegData>,
+}
+
+/// The helper's undo record (`HKLM\SOFTWARE\Kiln\Doctor\Undo\<id>`, value `record`, JSON).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoRecord {
+    pub format: u32,
+    /// The repair's request id.
+    pub id: String,
+    pub action: Action,
+    /// When (RFC 3339 UTC).
+    pub at: String,
+    /// The game exe the repair was for.
+    pub exe: String,
+    pub changes: Vec<Kept>,
+}
+
+/// The helper's exit codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Done = 0,
+    /// Nothing changed: the values are not what the preview showed (check again), or the undo record is gone.
+    Refused = 2,
+    /// Nothing changed: the plan asks for something outside the allowlist, or is not a plan.
+    NotAllowed = 3,
+    /// A write failed; what was written is put back.
+    Failed = 4,
+}
+
+impl Exit {
+    pub fn from_code(code: u32) -> Option<Exit> {
+        [Exit::Done, Exit::Refused, Exit::NotAllowed, Exit::Failed].into_iter().find(|e| *e as u32 == code)
+    }
+}
+
+fn record_key(id: &str) -> String {
+    format!(r"{UNDO_KEY}\{id}")
+}
+
+/// Writes `data` (None: removes the value).
+fn write(reg: &mut dyn Registry, key: &str, name: &str, data: Option<&RegData>) -> Result<()> {
+    match data {
+        Some(d) => reg.set(key, name, d),
+        None => reg.delete(key, name),
+    }
+}
+
+/// Puts each (key, name, data) back, newest first, ignoring errors (a rollback does what it can).
+fn roll_back(reg: &mut dyn Registry, done: &[(String, String, Option<RegData>)]) {
+    for (key, name, data) in done.iter().rev() {
+        let _ = write(reg, key, name, data.as_ref());
+    }
+}
+
+/// Writes `changes` (key, name, new data) in order and reads each back; on any failure puts back what was written
+/// (`old`) and fails.
+fn write_all(reg: &mut dyn Registry, changes: &[(String, String, Option<RegData>, Option<RegData>)]) -> std::result::Result<(), String> {
+    let mut done: Vec<(String, String, Option<RegData>)> = Vec::new();
+    for (key, name, old, new) in changes {
+        let ok = write(reg, key, name, new.as_ref()).map_err(|e| e.message).and_then(|()| match reg.value(key, name) {
+            Ok(now) if now == *new => Ok(()),
+            Ok(_) => Err(format!("{key}\\{name} did not take the change")),
+            Err(e) => Err(e.message),
+        });
+        done.push((key.clone(), name.clone(), old.clone()));
+        if let Err(e) = ok {
+            roll_back(reg, &done);
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// The elevated helper's work for one plan file's bytes (the launcher's [`HELPER_ARG`] mode runs it on HKLM). Returns
+/// the exit code and a line for the helper's own diagnostics.
+pub fn run_plan(bytes: &[u8], reg: &mut dyn Registry, now: &str) -> (Exit, String) {
+    let plan = match Plan::parse(bytes) {
+        Ok(p) => p,
+        Err(e) => return (Exit::NotAllowed, e.message),
+    };
+    match plan {
+        Plan::Apply { request, action, exe, expect } => {
+            let live = candidates(reg, action, &exe);
+            let mut chosen: Vec<Entry> = Vec::new();
+            for h in &expect {
+                match live.iter().find(|e| &e.hash() == h) {
+                    Some(e) if !chosen.contains(e) => chosen.push(e.clone()),
+                    Some(_) => {}
+                    None => return (Exit::Refused, "a value changed since the check".into()),
+                }
+            }
+            if chosen.iter().any(|e| !allowed(&e.key, &e.name, Some(&e.data)) || !allowed(&e.key, &e.name, e.after.as_ref())) {
+                return (Exit::NotAllowed, "a value outside the allowlist".into());
+            }
+            if reg.values(&record_key(&request)).map(|v| !v.is_empty()).unwrap_or(true) {
+                return (Exit::Refused, "this request ran already".into());
+            }
+            let record = UndoRecord {
+                format: 1,
+                id: request.clone(),
+                action,
+                at: now.to_string(),
+                exe: exe.clone(),
+                changes: chosen.iter().map(|e| Kept { key: e.key.clone(), name: e.name.clone(), before: e.data.clone(), after: e.after.clone() }).collect(),
+            };
+            let json = serde_json::to_string(&record).unwrap_or_default();
+            if json.len() > RECORD_MAX {
+                return (Exit::NotAllowed, "the undo record would be too large".into());
+            }
+            // the old values first: no change without its undo record
+            if let Err(e) = reg.set(&record_key(&request), "record", &RegData::Sz(json)) {
+                return (Exit::Failed, format!("the undo record could not be written: {}", e.message));
+            }
+            let writes: Vec<_> = chosen.iter().map(|e| (e.key.clone(), e.name.clone(), Some(e.data.clone()), e.after.clone())).collect();
+            match write_all(reg, &writes) {
+                Ok(()) => (Exit::Done, format!("{} changed {} value(s)", action.id(), writes.len())),
+                Err(why) => {
+                    let _ = reg.delete_key(&record_key(&request));
+                    (Exit::Failed, why)
+                }
+            }
+        }
+        Plan::Undo { record, .. } => {
+            let rec = match read_record(reg, &record) {
+                Some(r) => r,
+                None => return (Exit::Refused, "no undo record".into()),
+            };
+            if rec.changes.iter().any(|k| !allowed(&k.key, &k.name, Some(&k.before)) || !allowed(&k.key, &k.name, k.after.as_ref())) {
+                return (Exit::NotAllowed, "the undo record names a value outside the allowlist".into());
+            }
+            for k in &rec.changes {
+                if reg.value(&k.key, &k.name).ok().flatten() != k.after {
+                    return (Exit::Refused, format!("{}\\{} changed since the repair", k.key, k.name));
+                }
+            }
+            let writes: Vec<_> = rec.changes.iter().map(|k| (k.key.clone(), k.name.clone(), k.after.clone(), Some(k.before.clone()))).collect();
+            match write_all(reg, &writes) {
+                Ok(()) => {
+                    let _ = reg.delete_key(&record_key(&record));
+                    (Exit::Done, format!("{} undone", rec.action.id()))
+                }
+                Err(why) => (Exit::Failed, why),
+            }
+        }
+    }
+}
+
+fn read_record(reg: &dyn Registry, id: &str) -> Option<UndoRecord> {
+    if !is_hex(id, 32) {
+        return None;
+    }
+    let d = reg.value(&record_key(id), "record").ok().flatten()?;
+    let s = d.string()?;
+    if s.len() > RECORD_MAX {
+        return None;
+    }
+    serde_json::from_str::<UndoRecord>(s).ok().filter(|r| r.id == id && r.format == 1)
+}
+
+/// The undo records the helper keeps, newest first (readable without administrator rights).
+pub fn undo_records(reg: &dyn Registry) -> Vec<UndoRecord> {
+    let mut v: Vec<UndoRecord> = reg.subkeys(UNDO_KEY).unwrap_or_default().iter().filter_map(|id| read_record(reg, id)).collect();
+    v.sort_by(|a, b| b.at.cmp(&a.at));
+    v
+}
+
+/// The elevated mode's entry (`<launcher> --kiln-doctor-elevated <plan file>`): reads the plan (bounded), runs it on
+/// HKLM, exits with [`Exit`]. Writes no file; shows nothing.
+pub fn helper_main(plan_file: &Path) -> i32 {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(plan_file).and_then(|f| f.take(PLAN_MAX + 1).read_to_end(&mut bytes));
+    if read.is_err() {
+        return Exit::NotAllowed as i32;
+    }
+    #[cfg(windows)]
+    {
+        let (code, _) = run_plan(&bytes, &mut win::Hklm::new(), &crate::util::now_rfc3339());
+        code as i32
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = bytes;
+        Exit::NotAllowed as i32
+    }
+}
+
+// ---------------------------------------------------------------- what the page shows
+
+/// One Windows setting found, with its fix.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminFinding {
+    /// The action's id ([`Action::id`]).
+    pub id: String,
+    pub action: Action,
+    pub level: crate::report::Level,
+    /// English (the launcher says `doctor.admin.<id>.*`).
+    pub title: String,
+    pub text: String,
+    /// The values the fix changes, with what each becomes (the preview).
+    pub entries: Vec<Entry>,
+    /// Values for the launcher's words (the debugger's program, the flags).
+    #[serde(default)]
+    pub args: BTreeMap<String, String>,
+    /// The fix lowers a Windows protection: chosen on its own, with what is lowered said plainly.
+    pub lowers_protection: bool,
+    /// The player chose to keep this protection (when, RFC 3339): the page shows it quietly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    /// The hashes the plan names ([`Entry::hash`]): a fresh scan's must match.
+    pub token: String,
+}
+
+/// The Windows settings check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminScan {
+    /// Windows only (elsewhere nothing is read and the page shows nothing).
+    pub supported: bool,
+    pub findings: Vec<AdminFinding>,
+    /// Repairs that can be undone (the helper's records), newest first.
+    pub undo: Vec<UndoRecord>,
+}
+
+/// What the player chose for the fixes that lower a protection (`<data>/doctor/choices.json`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choices {
+    #[serde(default)]
+    pub format: u32,
+    /// Action id -> when the player chose to keep the protection.
+    #[serde(default)]
+    pub keep: BTreeMap<String, String>,
+    /// Action id -> when the player chose to lower it (the repair ran).
+    #[serde(default)]
+    pub lowered: BTreeMap<String, String>,
+}
+
+pub fn choices_path(dirs: &crate::paths::DataDirs) -> std::path::PathBuf {
+    dirs.root.join("doctor").join("choices.json")
+}
+
+pub fn read_choices(dirs: &crate::paths::DataDirs) -> Choices {
+    crate::util::read_json::<Choices>(&choices_path(dirs)).ok().flatten().unwrap_or_default()
+}
+
+/// Remembers the player's choice for `action` (one that lowers a protection): `keep` it, or that it was lowered.
+pub fn remember(dirs: &crate::paths::DataDirs, action: Action, keep: bool) -> Result<Choices> {
+    if !action.lowers_protection() {
+        return Err(Error::invalid(format!("{} lowers no protection: there is no choice to remember", action.id())));
+    }
+    let mut c = read_choices(dirs);
+    c.format = 1;
+    let now = crate::util::now_rfc3339();
+    if keep {
+        c.lowered.remove(action.id());
+        c.keep.insert(action.id().into(), now);
+    } else {
+        c.keep.remove(action.id());
+        c.lowered.insert(action.id().into(), now);
+    }
+    let p = choices_path(dirs);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
+    }
+    crate::util::write_json_atomic(&p, &c)?;
+    Ok(c)
+}
+
+/// Forgets a "keep" choice (the player wants to see the offer again).
+pub fn forget(dirs: &crate::paths::DataDirs, action: Action) -> Result<Choices> {
+    let mut c = read_choices(dirs);
+    c.format = 1;
+    c.keep.remove(action.id());
+    crate::util::write_json_atomic(&choices_path(dirs), &c)?;
+    Ok(c)
+}
+
+fn finding_words(a: Action, entries: &[Entry]) -> (crate::report::Level, String, String, BTreeMap<String, String>) {
+    use crate::report::Level;
+    let mut args = BTreeMap::new();
+    let first = entries.first().map(|e| e.data.text()).unwrap_or_default();
+    match a {
+        Action::IfeoDebugger => {
+            args.insert("program".into(), first.clone());
+            (Level::Problem, "Windows starts another program instead of the game.".into(), format!(
+                "A debugger setting for enshrouded.exe (Image File Execution Options) names {first}. Windows starts that program \
+                 instead of the game, so Kiln never loads. The fix removes this one setting. Undo puts it back."), args)
+        }
+        Action::IfeoVerifier => (Level::Problem, "Windows' Application Verifier is on for the game.".into(),
+            "Application Verifier is a developer tool. It loads its own checks into the game, which can stop Kiln from \
+             loading. The fix switches it off for enshrouded.exe only. Undo switches it on again.".into(), args),
+        Action::AppcompatLayer => {
+            let flags: Vec<String> = entries.iter().flat_map(|e| e.data.string().map(layer_flags).unwrap_or_default()).collect();
+            let gone: Vec<&String> = flags.iter().filter(|f| !DISPLAY_FLAGS.iter().any(|d| d.eq_ignore_ascii_case(f))).collect();
+            args.insert("flags".into(), gone.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
+            (Level::Warning, "The game is set to run in a compatibility mode for all users.".into(), format!(
+                "Windows' compatibility settings for this game's exe (all users) say: {}. A compatibility mode or \"run as \
+                 administrator\" can stop Kiln from loading. The fix clears those; display settings stay. Undo puts them back.",
+                gone.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")), args)
+        }
+        Action::KnowndllsDinput8 => (Level::Problem, "Windows always loads its own dinput8.dll, so the game never loads Kiln.".into(),
+            "KnownDLLs is a Windows protection: DLLs on its list always load from Windows' own folder, never from a program's \
+             folder. Windows doesn't list dinput8.dll by default; a tool added it. While it's listed, the game loads Windows' \
+             dinput8.dll and never Kiln's. Removing it lowers that protection for dinput8.dll only, back to Windows' \
+             default, for every program. It takes effect after a restart. Undo puts it back.".into(), args),
+        Action::MitigationPreferSystem32 => (Level::Problem, "Exploit protection makes the game load Windows' DLLs first.".into(),
+            "\"Prefer System32 images\" is an exploit protection setting for enshrouded.exe. With it, the game loads Windows' \
+             dinput8.dll instead of Kiln's. Switching it off lowers that protection for the game only, back to Windows' \
+             default; your other exploit protection settings stay. Undo switches it on again.".into(), args),
+    }
+}
+
+/// The Windows settings that stop this game (`exe`: its full path) from loading Kiln. Reads only.
+pub fn scan(reg: &dyn Registry, exe: &str, choices: &Choices) -> AdminScan {
+    let mut findings = Vec::new();
+    for a in ACTIONS {
+        let entries = candidates(reg, a, exe);
+        if entries.is_empty() {
+            continue;
+        }
+        let (level, title, text, args) = finding_words(a, &entries);
+        let kept = a.lowers_protection().then(|| choices.keep.get(a.id()).cloned()).flatten();
+        let mut hashes: Vec<String> = entries.iter().map(Entry::hash).collect();
+        hashes.sort();
+        findings.push(AdminFinding {
+            id: a.id().into(),
+            action: a,
+            level: if kept.is_some() { crate::report::Level::Info } else { level },
+            title,
+            text,
+            entries,
+            args,
+            lowers_protection: a.lowers_protection(),
+            kept,
+            token: hashes.join(","),
+        });
+    }
+    findings.sort_by(|a, b| a.level.cmp(&b.level).then(a.action.cmp(&b.action)));
+    AdminScan { supported: true, findings, undo: undo_records(reg) }
+}
+
+/// The plan for finding `id` of a fresh scan, the one whose preview showed `token`. Refused when it changed since.
+pub fn plan_for(scan: &AdminScan, id: &str, token: &str, exe: &str, request: &str) -> Result<Plan> {
+    let f = scan.findings.iter().find(|f| f.id == id).ok_or_else(|| Error::not_found(format!("Kiln Doctor finds no \"{id}\" now: check again.")))?;
+    if f.token != token {
+        return Err(Error::new(ErrorCode::Conflict, "The Windows setting changed since the check: check again, then look at the repair before you say yes."));
+    }
+    Ok(Plan::Apply { request: request.into(), action: f.action, exe: exe.into(), expect: f.entries.iter().map(Entry::hash).collect() })
+}
+
+/// How the elevated helper's run ended, as the launcher sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Elevated {
+    /// The helper ran and exited with this.
+    Exited(u32),
+    /// The player said No to Windows' prompt: nothing changed.
+    Declined,
+}
+
+/// What the launcher tells the page after a repair or an undo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminOutcome {
+    /// `done`, `declined` (the UAC prompt was answered No: nothing changed).
+    pub state: String,
+    pub action: Action,
+    /// The request (an apply's undo record id).
+    pub request: String,
+    /// English, one sentence.
+    pub summary: String,
+}
+
+/// The outcome of a helper run, or the error the page shows (a refusal says "check again"; a failure says nothing was
+/// left half changed).
+pub fn outcome(e: Elevated, action: Action, request: &str, undo: bool) -> Result<AdminOutcome> {
+    let what = if undo { "Undo" } else { "The fix" };
+    match e {
+        Elevated::Declined => Ok(AdminOutcome {
+            state: "declined".into(),
+            action,
+            request: request.into(),
+            summary: "Windows' administrator prompt was answered No. Nothing was changed.".into(),
+        }),
+        Elevated::Exited(code) => match Exit::from_code(code) {
+            Some(Exit::Done) => Ok(AdminOutcome {
+                state: "done".into(),
+                action,
+                request: request.into(),
+                summary: if undo { format!("{} is back as it was.", action.id()) } else { format!("{} is fixed. Undo puts it back.", action.id()) },
+            }),
+            Some(Exit::Refused) => Err(Error::new(ErrorCode::Conflict, format!("{what} changed nothing: the Windows setting is not as the check showed. Check again."))),
+            Some(Exit::NotAllowed) => Err(Error::new(ErrorCode::Refused, format!("{what} changed nothing: Kiln Doctor's helper refused it."))),
+            Some(Exit::Failed) => Err(Error::new(ErrorCode::Permission, format!("{what} could not change the setting; what it had changed is back as it was."))),
+            None => Err(Error::new(ErrorCode::Internal, format!("Kiln Doctor's helper ended with {code}."))),
+        },
+    }
+}
+
+#[cfg(windows)]
+pub mod win;
+
+#[cfg(test)]
+#[path = "admin_tests.rs"]
+mod tests;
