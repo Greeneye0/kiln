@@ -556,6 +556,23 @@ void terrain_material_sampling() {
     check(sample(15.00, 100.25, 12.25, 1, 0, 0, &mat) && mat == 5,
           "voxel: vertical terrain face probes along -normal and reads 5");
 
+    // A diagonal can cross two cell faces between consecutive sample points. Starting in (33,201),
+    // it enters (33,200) after 2.5 cm and (32,200) after 10 cm.
+    world.set(32, 200, 24, kFarmSoil, 255);
+    world.set(33, 200, 24, 143, 255);
+    check(!sample(16.56, 100.52, 12.25, 0.6f, 0.8f, 0, &mat) && mat == 0,
+          "voxel: an angled probe stops at the corner of a building block before soil");
+    world.set(33, 200, 24, 2, 255);
+    check(sample(16.56, 100.52, 12.25, 0.6f, 0.8f, 0, &mat) && mat == 2,
+          "voxel: an angled probe reports the first terrain cell before soil");
+    world.set(33, 200, 24, 143, 255);
+    check(!sample(16.44, 100.38, 12.25, 0.6f, 0.8f, 0, &mat) && mat == 0,
+          "voxel: the outward surface check cannot skip a building block corner");
+    check(sample(16.5625, 100.5625, 12.25, 0.707107f, 0.707107f, 0, &mat) && mat == kFarmSoil,
+          "voxel: crossing two faces together only touches the adjacent block");
+    check(sample(15.97, 99.95, 11.93, -0.57735f, -0.57735f, -0.57735f, &mat) && mat == kFarmSoil,
+          "voxel: a probe stepping across three positive faces reaches the fourth cell");
+
     // Unloaded tile, wrong session, out-of-bounds (including y < 0), unavailable geometry
     world.loaded = false;
     check(!sample(10.25, 100.50, 12.25, 0, 1, 0, &mat) && mat == 0, "voxel: unloaded tile reads 0");

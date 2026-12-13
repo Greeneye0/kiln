@@ -179,6 +179,39 @@ bool world_to_cell(const double p[3], const VoxelGridGeom& g, int32_t out[3]) {
     return true;
 }
 
+// A segment shorter than one cell crosses at most one face per axis. Step simultaneous
+// crossings together so merely touching an edge does not sample either adjacent column.
+struct Probe {
+    int32_t cells[4][3]{};
+    int count = 0;
+};
+
+Probe trace_cells(const VoxelGridGeom& g, const double pos[3], const double n[3], double distance) {
+    Probe probe;
+    int32_t cell[3];
+    double crossing[3];
+    for (int a = 0; a < 3; ++a) {
+        const double p = (pos[a] - g.origin[a]) / g.cell_size;
+        if (!(p >= -1 && p < g.cells_max[a] + 1)) return {};
+        cell[a] = static_cast<int32_t>(std::floor(p));
+        const double step = n[a] * distance;
+        crossing[a] = step == 0 ? 2 : (cell[a] + (step > 0 ? 1 : 0) - p) / step;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (cell[0] >= 0 && cell[0] < g.cells_max[0] && cell[1] >= 0 && cell[1] < g.cells_max[1] &&
+            cell[2] >= 0 && cell[2] < g.cells_max[2])
+            std::memcpy(probe.cells[probe.count++], cell, sizeof cell);
+        const double next = std::fmin(crossing[0], std::fmin(crossing[1], crossing[2]));
+        if (next > 1) break;
+        for (int a = 0; a < 3; ++a) {
+            if (crossing[a] != next) continue;
+            cell[a] += n[a] * distance > 0 ? 1 : -1;
+            crossing[a] = 2;
+        }
+    }
+    return probe;
+}
+
 bool is_building_cell(uint16_t v) {
     const uint8_t mat = static_cast<uint8_t>(v & 0xffu);
     const uint8_t fill = static_cast<uint8_t>(v >> 8);
@@ -341,40 +374,20 @@ bool sample_terrain_material(const int64_t fixed[3], const float normal[3], uint
     for (int a = 0; a < 3; ++a) n[a] /= nlen;
 
     const double s = g.cell_size;
-    // Probe from the target point inward along -normal:
-    //   0         : target already inside a surface cell
-    //   s / 50    : 1 cm inward (crosses exact cell boundary such as a flat bed's top face)
-    //   s / 4 ..  : gentle slope dip along a snapped row (a low prop can still have soil in reach)
-    const double inward_t[5] = {0.0, -s / 50.0, -s / 4.0, -s / 2.0, -3.0 * s / 4.0};
-    // Optional outward points used only when the target cell itself is full solid (fill 255): handles a
-    // slightly rising 1-cell soil layer over deeper dirt without latching onto an overhang above air.
-    const double outward_t[2] = {s / 2.0, 3.0 * s / 2.0};
-
-    int32_t in_cells[5][3]{};
-    bool in_ok[5]{};
-    for (int i = 0; i < 5; ++i) {
-        const double p[3] = {pos[0] + inward_t[i] * n[0], pos[1] + inward_t[i] * n[1], pos[2] + inward_t[i] * n[2]};
-        in_ok[i] = world_to_cell(p, g, in_cells[i]);
-    }
     // The surface itself (at target or 1 cm inward) must lie inside the voxel grid.
-    if (!in_ok[0] && !in_ok[1]) return false;
-
-    int32_t out_cells[2][3]{};
-    bool out_ok[2]{};
-    bool out_above_top = false;
-    for (int i = 0; i < 2; ++i) {
-        const double p[3] = {pos[0] + outward_t[i] * n[0], pos[1] + outward_t[i] * n[1], pos[2] + outward_t[i] * n[2]};
-        out_ok[i] = world_to_cell(p, g, out_cells[i]);
-        if (i == 1 && !out_ok[1]) {
-            // Above the vertical top of the grid (with X/Z in bounds) is open sky.
-            const double fx = std::floor((p[0] - g.origin[0]) / s);
-            const double fy = std::floor((p[1] - g.origin[1]) / s);
-            const double fz = std::floor((p[2] - g.origin[2]) / s);
-            out_above_top = std::isfinite(fx) && std::isfinite(fy) && std::isfinite(fz) && fx >= 0.0 &&
-                            fx < static_cast<double>(g.cells_max[0]) && fz >= 0.0 &&
-                            fz < static_cast<double>(g.cells_max[2]) && fy >= static_cast<double>(g.cells_max[1]);
-        }
-    }
+    int32_t surface[3];
+    const bool inside = world_to_cell(pos, g, surface);
+    const double inset[3] = {pos[0] - s * n[0] / 50, pos[1] - s * n[1] / 50, pos[2] - s * n[2] / 50};
+    if (!inside && !world_to_cell(inset, g, surface)) return false;
+    const Probe inward = trace_cells(g, pos, n, -0.75);
+    const Probe outward = inside ? trace_cells(g, pos, n, 0.5) : Probe{};
+    // Only a full target cell can be under a rising surface layer. Look for air beyond that layer.
+    const double sky[3] = {pos[0] + 1.5 * s * n[0], pos[1] + 1.5 * s * n[1], pos[2] + 1.5 * s * n[2]};
+    int32_t sky_cell[3]{};
+    const bool sky_in_grid = outward.count > 1 && world_to_cell(sky, g, sky_cell);
+    const bool above_top = sky[1] >= g.origin[1] + g.cells_max[1] * s &&
+                           sky[0] >= g.origin[0] && sky[0] < g.origin[0] + g.cells_max[0] * s &&
+                           sky[2] >= g.origin[2] && sky[2] < g.origin[2] + g.cells_max[2] * s;
 
     int32_t bmin[3] = {INT32_MAX, INT32_MAX, INT32_MAX};
     int32_t bmax[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
@@ -384,12 +397,9 @@ bool sample_terrain_material(const int64_t fixed[3], const float normal[3], uint
             if (c[a] > bmax[a]) bmax[a] = c[a];
         }
     };
-    for (int i = 0; i < 5; ++i)
-        if (in_ok[i]) include(in_cells[i]);
-    if (in_ok[0]) {
-        if (out_ok[0]) include(out_cells[0]);
-        if (out_ok[1]) include(out_cells[1]);
-    }
+    for (int i = 0; i < inward.count; ++i) include(inward.cells[i]);
+    for (int i = 1; i < outward.count; ++i) include(outward.cells[i]);
+    if (sky_in_grid) include(sky_cell);
 
     uint32_t dims[3]{};
     size_t count = 1;
@@ -412,22 +422,21 @@ bool sample_terrain_material(const int64_t fixed[3], const float normal[3], uint
         return buf[(z * dims[1] + y) * dims[0] + x];
     };
 
-    for (int i = 0; i < 5; ++i) {
-        if (!in_ok[i]) continue;
-        const uint16_t v = cell_at(in_cells[i]);
+    for (int i = 0; i < inward.count; ++i) {
+        const uint16_t v = cell_at(inward.cells[i]);
         if (is_building_cell(v)) return false;
         if (is_terrain_cell(v)) {
             uint16_t chosen = v;
             // If the target point itself sits inside a full solid cell, check one step outward for a thin top
             // surface layer (with open air beyond it) so a gently rising soil bed reports its top soil.
-            if (i == 0 && static_cast<uint8_t>(v >> 8) == kFullFill && out_ok[0] &&
-                (out_cells[0][0] != in_cells[0][0] || out_cells[0][1] != in_cells[0][1] ||
-                 out_cells[0][2] != in_cells[0][2])) {
-                const uint16_t above = cell_at(out_cells[0]);
-                const bool sky_above = out_above_top || (out_ok[1] && !is_occupied_cell(cell_at(out_cells[1])));
-                // A floor blocks soil even when another occupied cell sits on top of the floor.
-                if (is_building_cell(above)) return false;
-                if (sky_above && is_terrain_cell(above)) chosen = above;
+            if (i == 0 && static_cast<uint8_t>(v >> 8) == kFullFill && outward.count > 1) {
+                const bool sky_above = above_top || (sky_in_grid && !is_occupied_cell(cell_at(sky_cell)));
+                for (int j = 1; j < outward.count; ++j) {
+                    const uint16_t above = cell_at(outward.cells[j]);
+                    if (is_building_cell(above)) return false;
+                    if (!is_terrain_cell(above)) break;
+                    if (sky_above) chosen = above;
+                }
             }
             if (out_material) *out_material = static_cast<uint8_t>(chosen & 0xffu);
             return true;
