@@ -760,16 +760,14 @@ inline void seq_clock_all(KilnRegisters& r, const Layout& L, const Env& env, Cou
 
 // Site 06.
 inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, const CEnv& ce) {
-    if (!ce.active()) return graph_bind(r, L, env);
+    graph_bind(r, L, env);  // sole writer of player slots, including their expiry
+    if (!ce.active()) return;
     if (env.mark.program != kProgGraph || env.mark.scope == kScopeNone || !r.rax) return;
     const int64_t slot = env.mark.scope == kPresentation ? L.client_actor : L.server_actor;
     if (!slot || !r.rbp) return;
     uint32_t actor = 0;
     std::memcpy(&actor, reinterpret_cast<const uint8_t*>(r.rbp) + slot, 4);
-    // Rebinding the pointer to the other kind of actor clears its old entry, without allocating a slot.
     const bool player = is_player(actor);
-    if (player) graph_bind(r, L, env);
-    else env.bindings->put(r.rax, 1.0f, env.now_ms);  // retire an old player binding on pointer reuse
     CreatureBindings::Record record;
     const auto scope = env.mark.scope;
     const auto* records = scope == kAuthority ? ce.authority : scope == kPresentation && ce.presentation_on ? ce.presentation : nullptr;
@@ -780,6 +778,12 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
             record.actor = actor, record.scope = scope, record.step = env.mark.step, record.version = in.version;
         }
     }
+    // A dormant player slot can outlive a short loan of its pointer. Mask
+    // it in creature storage until the player binds again, without touching its age.
+    if (!player && !record.actor && !env.rates->scaling() && env.bindings->get(r.rax, env.now_ms) != 1.0f) {
+        record.actor = actor;  // no scope, hence no scaling
+        record.table = ce.table->generation();
+    }
     ce.bindings->put(r.rax, record, env.now_ms);
 }
 
@@ -787,20 +791,16 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
 inline void graph_eval_all(KilnRegisters& r, const Env& env, Counters& c, const CEnv& ce, CCounters& cc) {
     if (!ce.active()) return graph_eval(r, env, c);
     if ((r.r8 & 0xFF) != 0) return;
-    float rate = env.rates->scaling() ? env.bindings->get(r.rcx, env.now_ms) : 1.0f;
-    const bool player = rate != 1.0f;
-    if (!player) {
-        const auto b = ce.bindings->get(r.rcx, env.now_ms);
-        if (!b.actor || b.table != ce.table->generation()) return;
-        rate = graph_rate(static_cast<uint8_t>(b.scope), b.actor, b.step, ce, &b.version);
-    }
+    const auto b = ce.bindings->get(r.rcx, env.now_ms);
+    if (!b.actor || b.table != ce.table->generation()) return graph_eval(r, env, c);
+    const float rate = graph_rate(static_cast<uint8_t>(b.scope), b.actor, b.step, ce, &b.version);
     if (rate == 1.0f) return;
     float s;
     std::memcpy(&s, r.xmm3.bytes, 4);
     const float t = scale_delta(s, rate);
     if (bits(t) == bits(s)) return;
     std::memcpy(r.xmm3.bytes, &t, 4);
-    (player ? c.graph : cc.graph).fetch_add(1, std::memory_order_relaxed);
+    cc.graph.fetch_add(1, std::memory_order_relaxed);
 }
 
 }  // namespace kc::speed::creature

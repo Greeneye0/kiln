@@ -408,6 +408,7 @@ static void players_identical() {
     CHECK(a.rates.set(d, p, 1, &any) && b.rates.set(d, p, 1, &any));
     b.rows({row(5000, 7, 0.5f, {1}), row(3, 1, 9.0f, {1})});  // a player id in the table is never read (managed refuses it)
     const auto calls = g_entity_calls.load();
+    unsigned samples = 0;
     std::mt19937 rng(7);
     for (int i = 0; i < 2000; ++i) {
         const uint32_t player = 1 + rng() % 6;
@@ -417,8 +418,12 @@ static void players_identical() {
         const uint32_t at = 100 + i / 3;
         SeqFrame fa(player, seq_of(1), 5, trig, item), fb(player, seq_of(1), 5, trig, item);
         fa.elapsed = fb.elapsed = 1 + static_cast<int64_t>(rng() % 60'000'000);
-        seq_clock(fa.r, a.L, a.env(scope, kProgSim, at, 4), a.counters);
-        seq_clock_all(fb.r, b.L, b.env(scope, kProgSim, at, 4), b.counters, b.cenv(), b.cc);
+        SeqSeen sa{}, sb{};
+        seq_clock(fa.r, a.L, a.env(scope, kProgSim, at, 4), a.counters, &sa);
+        seq_clock_all(fb.r, b.L, b.env(scope, kProgSim, at, 4), b.counters, b.cenv(), b.cc, &sb);
+        CHECK(sa.entity == sb.entity && sa.kind == sb.kind && bits(sa.rate) == bits(sb.rate) &&
+              sa.before == sb.before && sa.after == sb.after && sa.seq == sb.seq && sa.sub == sb.sub);
+        samples += sa.entity != 0;
         CHECK(fa.elapsed == fb.elapsed);
         CHECK(std::memcmp(fa.seq, fb.seq, sizeof fa.seq) == 0);
         CHECK(a.records.recent(scope, player, at) == b.records.recent(scope, player, at));
@@ -441,6 +446,7 @@ static void players_identical() {
         graph_eval_all(actual, b.env(kScopeNone, kProgNone, 0, 0, i), b.counters, b.cenv(), b.cc);
         CHECK(std::memcmp(&expected, &actual, sizeof actual) == 0);
     }
+    CHECK(samples > 0);
     CHECK(g_entity_calls == calls + 4000);  // one entity lookup per call for both hook paths
     CHECK(a.counters.seq == b.counters.seq && a.counters.unmarked == b.counters.unmarked);
     CHECK(a.counters.graph > 0 && a.counters.graph == b.counters.graph);
@@ -467,6 +473,26 @@ static void players_identical() {
     auto mixed = player_graph;
     graph_eval(player_graph, a.env(kScopeNone, kProgNone, 0, 0, 3002), a.counters);
     graph_eval_all(mixed, b.env(kScopeNone, kProgNone, 0, 0, 3002), b.counters, b.cenv(), b.cc);
+    CHECK(std::memcmp(&player_graph, &mixed, sizeof mixed) == 0);
+    // While players are disabled, a creature borrowing the graph cannot own the
+    // dormant player binding. Returning it to the player must recover the original bytes.
+    for (auto* world : {&a, &b}) CHECK(world->rates.set(normal, nullptr, 0, &any) && !any);
+    const uint32_t npc = 6000;
+    std::memcpy(storage + 0x100 + a.L.server_actor, &npc, 4);
+    graph_bind(player_graph, a.L, a.env(kAuthority, kProgGraph, 999, 4, 3003));
+    graph_bind_all(player_graph, b.L, b.env(kAuthority, kProgGraph, 999, 4, 3003), b.cenv());
+    CHECK(b.rates.set(d, p, 1, &any));
+    std::memcpy(mixed.xmm3.bytes, &delta, 4);
+    graph_eval_all(mixed, b.env(kScopeNone, kProgNone, 0, 0, 3004), b.counters, b.cenv(), b.cc);
+    CHECK(std::memcmp(mixed.xmm3.bytes, &delta, 4) == 0);
+    CHECK(b.rates.set(normal, nullptr, 0, &any));
+    std::memcpy(storage + 0x100 + a.L.server_actor, &actor, 4);
+    graph_bind(player_graph, a.L, a.env(kAuthority, kProgGraph, 999, 4, 3005));
+    graph_bind_all(player_graph, b.L, b.env(kAuthority, kProgGraph, 999, 4, 3005), b.cenv());
+    CHECK(a.rates.set(d, p, 1, &any) && b.rates.set(d, p, 1, &any));
+    std::memcpy(player_graph.xmm3.bytes, &delta, 4);
+    graph_eval(player_graph, a.env(kScopeNone, kProgNone, 0, 0, 3006), a.counters);
+    graph_eval_all(mixed, b.env(kScopeNone, kProgNone, 0, 0, 3006), b.counters, b.cenv(), b.cc);
     CHECK(std::memcmp(&player_graph, &mixed, sizeof mixed) == 0);
     // with no creature rows at all, seq_clock_all is seq_clock (and creature ids keep the game's timing)
     auto c_p = std::make_unique<World>();
@@ -666,12 +692,24 @@ static void graphs() {
     // No clock for this step means no proof of an attack, even on the same body.
     bind(kAuthority, 5000, inst, 94, 6137);
     CHECK(eval(inst, 0.02f, 6138) == 0.02f);
+    // Reusing every expired player pointer on creatures while players are off
+    // must not refresh the 10 s player-slot lease and starve the next player.
+    const float normal[3] = {1, 1, 1};
+    CHECK(w.rates.set(normal, nullptr, 0, &any) && !any);
+    bind(kAuthority, 6000, other, 94, 17000);
+    for (uintptr_t p = 0; p < Bindings::kSlots - 1; ++p)
+        bind(kAuthority, 6000, reinterpret_cast<uint8_t*>(0x400000 + (p << 8)), 94, 17000);
+    CHECK(w.rates.set(d, nullptr, 0, &any));
+    auto* next = reinterpret_cast<uint8_t*>(0x800000);
+    w.records.put(kAuthority, 3, 2.5f, 94);
+    bind(kAuthority, 3, next, 94, 17001);
+    CHECK(eval(next, 0.02f, 17002) == 0.02f * 2.5f);
     // every creature row cleared and no player rate: graph_bind_all / graph_eval_all are the players' bodies again
     w.rows({});
     const float ones[3] = {1, 1, 1};
     CHECK(w.rates.set(ones, nullptr, 0, &any) && !any);
-    bind(kAuthority, 5000, inst, 92, 7000);
-    CHECK(eval(inst, 0.02f, 7001) == 0.02f);
+    bind(kAuthority, 5000, inst, 94, 18000);
+    CHECK(eval(inst, 0.02f, 18001) == 0.02f);
 }
 
 // ---- a replay of the clock against the game's event selection ----
