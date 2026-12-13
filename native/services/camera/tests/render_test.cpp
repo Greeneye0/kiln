@@ -1412,6 +1412,85 @@ void test_render_refresh_follow_target() {
     CHECK(spy.calls == before_mid_stop + 1 && g.pose_is_stock());
 }
 
+void test_follow_rejoin_blend() {
+    Rig g(kAllLocal);
+    g.source.put(5, 400, 0, 0);
+    auto q = follow_request(g, profile_of(5, 4, KILN_CAMERA_FREE_ORBIT));
+    Result first;
+    g.apply(30, q, &first);
+    g.later(0);
+    g.pre();
+    CHECK(first.r.ok && near(g.position(), {400, 0, -4}, 1e-6));
+
+    // No stock render between worlds. A new rider reuses the same entity numbers.
+    g.core.world_stopping(kClient, 1);
+    g.core.world_started(kClient, 2);
+    g.frames.world_started(2, kWorld);
+    g.sampler.world_started(2);
+    g.set_stock(10, 2, 0);
+    g.source.put(5, 20, 0, 0);
+    g.pre();
+    q.blend_in_ms = 100;
+    Result second;
+    g.apply(30, q, &second);
+    g.later(0);
+    CHECK(g.pose_is_stock());
+    g.pre();
+    CHECK(second.r.ok);
+    g.frame(50);
+    CHECK(near(g.position(), {15, 1, -2}, 1e-6));
+    g.frame(50);
+    CHECK(near(g.position(), {20, 0, -4}, 1e-6));
+}
+
+void test_follow_pre_teardown() {
+    Rig g(kAllLocal);
+    g.source.put(5, 10, 0, 0);
+    auto q = follow_request(g, profile_of(5, 4, KILN_CAMERA_FREE_ORBIT), 500);
+    q.blend_out_ms = 100;
+    Result first, ended;
+    const auto lease = g.apply(30, q, &first);
+    g.later(0);
+    g.pre();
+    CHECK(first.r.ok);
+    CHECK(g.core.end(30, lease, &on_done, &ended, kOnClient) == KILN_OK);
+    uint32_t targets[kSampleSlots];
+    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 0);
+    g.later(0);
+    g.later(100);
+    g.pre();
+    CHECK(ended.r.ok && g.pose_is_stock());
+    Result second;
+    g.apply(30, q, &second);
+    g.later(0);
+    g.pre();
+    CHECK(second.r.ok);
+    g.clock.ms(500);
+    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 0);
+    g.pre();
+    CHECK(g.core.live_leases() == 0);
+}
+
+void test_expired_staged_follow() {
+    Rig g(kAllLocal);
+    g.source.put(5, 10, 0, 0);
+    auto q = follow_request(g, profile_of(5, 4, KILN_CAMERA_FREE_ORBIT), 500);
+    Result first, update;
+    const auto lease = g.apply(30, q, &first);
+    g.later(0);
+    g.pre();
+    CHECK(first.r.ok);
+    q.profile.follow_entity = 6;
+    q.duration_ms = 50;
+    CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &update, kOnClient) == KILN_OK);
+    g.clock.ms(50);  // the new duration elapsed before the first render of this revision
+    uint32_t targets[kSampleSlots];
+    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 1 && targets[0] == 5);
+    g.later(0);
+    CHECK(update.seen && !update.r.ok && update.r.reason_code == KILN_CAMERA_REASON_EXPIRED_UPDATE);
+    CHECK(g.core.active_revision(lease) == 1 && near(g.position(), {10, 0, -4}, 1e-6));
+}
+
 // Transitions, turning on ticked == 0 frames, expiry refresh skip, late join, and teardown while blending out.
 void test_follow_transitions_late_join_and_teardown() {
     struct RefreshSpy {
@@ -1547,6 +1626,9 @@ int main(int argc, char** argv) {
                  {"capability_lost", test_capability_lost},
                  {"outcome_overrun", test_outcome_ring_overrun},
                  {"render_refresh", test_render_refresh_follow_target},
+                 {"rejoin_blend", test_follow_rejoin_blend},
+                 {"pre_teardown", test_follow_pre_teardown},
+                 {"expired_staged", test_expired_staged_follow},
                  {"follow_transitions", test_follow_transitions_late_join_and_teardown}};
     if (argc > 1) {
         for (const auto& t : named)

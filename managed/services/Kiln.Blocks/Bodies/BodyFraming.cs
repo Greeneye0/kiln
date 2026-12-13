@@ -17,7 +17,8 @@ public sealed record BodyVisualBounds([property: JsonRequired] Vector3 Min, [pro
 public static class BodyFraming
 {
     /// <summary>Centres a <see cref="CameraRotationMode.FreeOrbit"/> profile on the bounds and fits their enclosing sphere.
-    /// The camera uses absolute distances in metres and follows one completed client step behind. The profile has no terrain collision.</summary>
+    /// Distances are absolute metres. The camera follows the rendered transform when available and falls back to the last completed
+    /// client step. The profile has no terrain collision.</summary>
     /// <param name="target">The entity to follow. <see cref="EntityId.None"/> follows the local player.</param>
     /// <param name="bounds">The author's visual envelope, including any animation or visual parts to keep in frame.</param>
     /// <param name="instanceScale">The target's total uniform scale relative to the authored body.</param>

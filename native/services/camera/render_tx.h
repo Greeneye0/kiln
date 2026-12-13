@@ -91,6 +91,21 @@ struct Plan {
     // ---- set by the client Pre, read by the render path ----
     std::atomic<bool> stop{false};             // write nothing for it from now on (bypasses the mailbox)
     std::atomic<int64_t> release_ns{0};        // End: blend out from this time
+
+    bool usable(uint32_t live_epoch) const {
+        return live_epoch && epoch == live_epoch && !stop.load(std::memory_order_acquire) &&
+               (!alive || alive->load(std::memory_order_acquire)) && !refusal.load(std::memory_order_acquire) &&
+               !end_reason.load(std::memory_order_acquire) && !released.load(std::memory_order_acquire);
+    }
+    bool expired(int64_t now) const {
+        // A Preserve update already has a running clock before its first frame.
+        const int64_t first = first_ns.load(std::memory_order_acquire);
+        const int64_t start = first ? first : t0_ns;
+        return start && now - start >= static_cast<int64_t>(request.req.duration_ms) * 1'000'000;
+    }
+    uint32_t sample_target(uint32_t live_epoch, int64_t now) const {
+        return usable(live_epoch) && !release_ns.load(std::memory_order_acquire) && !expired(now) ? follow() : 0;
+    }
 };
 
 class LocalBackend final : public Backend {
@@ -219,6 +234,7 @@ private:
     std::shared_ptr<Plan> r_active_, r_staged_;
     uint64_t r_gen_ = 0;
     Run run_active_, run_staged_;
+    uint32_t last_epoch_ = 0;
     View last_out_;
     bool last_overridden_ = false;  // last frame's view was ours
     SampleSet r_samples_{};

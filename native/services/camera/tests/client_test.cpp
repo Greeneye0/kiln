@@ -661,6 +661,9 @@ int main(int argc, char** argv) {
         CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
         CHECK(v.pose.position[0] > 3.5);  // still near (4, 2, 0) at start of blend-out, not snapped to stock (0, 1.7, 0)
 
+        pre();
+        CHECK(horse_reads == hr);  // Pre must also stop sampling the released target.
+
         // 6. World teardown clears mid-blend-out camera cleanly, and World 2 starts healthy.
         world_event(KILN_WORLD_STOPPING, 1);
         frame();

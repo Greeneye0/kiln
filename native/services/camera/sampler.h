@@ -2,11 +2,9 @@
 // gate: binder localCamera (the game client's camera as it was drawn and kiln.camera's local render transaction: the
 // client-owned kind localCamera's views and its LOCAL_VISUAL leases, schema/registry/localCamera.json; DESIGN 8.1 G15)
 // kiln.camera's client sampler (chapter 03, 4.2, 2.13): in the client world's Pre(N), before the step runs, it copies
-// the RenderTransform of the local player (and, for a follow profile, of its target) through the game's GetComponent:
-// the results of completed step N-1, values only, with the step, the capture time and the world's epoch. The render
-// transaction uses those copies, never the game's memory: one completed client step of deliberate follow latency, no
-// extrapolation, no lookup inside the simulation or the render path. If the renderer draws again before the next Pre,
-// it reuses the newest copies and their age grows.
+// the RenderTransform of the local player and live follow targets from completed step N-1. These values are the
+// fallback for the render transaction. On the main thread after simulation, the selection hook refreshes only live
+// follow targets from this frame's interpolated transforms, including frames without a Pre. Neither path extrapolates.
 //
 // Threads. sample() runs on the client world's thread in its Pre (strictly single-writer for last_ and SampleBoard);
 // sample_into() fills a caller-owned SampleSet without touching last_ or SampleBoard (used by the render-path follow

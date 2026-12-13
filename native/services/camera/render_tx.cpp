@@ -241,6 +241,7 @@ bool LocalBackend::step() {
             Plan& s = *staged_;
             const bool shown = s.first_selection.load(std::memory_order_acquire) != 0;
             uint32_t refusal = s.refusal.load(std::memory_order_acquire);
+            if (!shown && !refusal && s.expired(now)) refusal = KILN_CAMERA_REASON_EXPIRED_UPDATE;
             if (const uint32_t follow = s.follow(); follow && !shown && !refusal) {
                 // this Pre's sampler asked for the target and the client world does not have it: TargetUnavailable
                 SampleSet set;
@@ -260,9 +261,7 @@ bool LocalBackend::step() {
 
         if (active_) {
             Plan& a = *active_;
-            const KilnCameraRequest& q = a.request.req;
-            const int64_t t0 = a.first_ns.load(std::memory_order_acquire);
-            const bool expired = t0 && now - t0 >= static_cast<int64_t>(q.duration_ms) * 1'000'000;
+            const bool expired = a.expired(now);
             const uint64_t frame = frames_->published();
             bool over = true;
             if (a.released.load(std::memory_order_acquire) || (expired && a.release_ns.load(std::memory_order_acquire))) {
@@ -313,9 +312,11 @@ void LocalBackend::flush(std::vector<Report>& reports) {
 uint32_t LocalBackend::targets(uint32_t* out, uint32_t max) const {
     std::lock_guard<std::mutex> lock(m_);
     uint32_t n = 0;
+    const uint32_t epoch = frames_->epoch();
+    const int64_t now = clock_->now_ns();
     for (const std::shared_ptr<Plan>* p : {&active_, &staged_}) {
         if (!*p || n >= max) continue;
-        const uint32_t follow = (*p)->follow();
+        const uint32_t follow = (*p)->sample_target(epoch, now);
         if (follow && follow != (*p)->request.req.player_entity) out[n++] = follow;
     }
     return n;
@@ -436,6 +437,11 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
 void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) {
     c_frames_.fetch_add(1, std::memory_order_relaxed);
     const uint32_t epoch = frames_->epoch();
+    // There may be no stock frame between worlds. Never blend from a view drawn in another world.
+    if (epoch != last_epoch_) {
+        last_epoch_ = epoch;
+        last_overridden_ = false;
+    }
     // the mailbox, tried once: a busy one keeps last frame's plans
     if (mail_m_.try_lock()) {
         if (mail_gen_ != r_gen_) {
@@ -476,10 +482,6 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         return;
     }
 
-    const auto usable = [&](const std::shared_ptr<Plan>& p) {
-        return p && epoch && p->epoch == epoch && !p->stop.load(std::memory_order_acquire) && (!p->alive || p->alive->load(std::memory_order_acquire)) &&
-               !p->refusal.load(std::memory_order_acquire) && !p->end_reason.load(std::memory_order_acquire) && !p->released.load(std::memory_order_acquire);
-    };
     const bool can_write = !write_fault_.load(std::memory_order_acquire) && !frames_->faulted();
     uint64_t live_caps = 0;
     bool refreshed = false;
@@ -493,12 +495,9 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
             bool want_player = false;
             const int64_t check_now = clock_->now_ns();
             for (const std::shared_ptr<Plan>* pp : {&r_staged_, &r_active_}) {
-                if (!usable(*pp)) continue;
+                if (!*pp) continue;
                 const Plan& p = **pp;
-                if (p.release_ns.load(std::memory_order_acquire)) continue;
-                const int64_t t0 = p.first_ns.load(std::memory_order_acquire);
-                if (t0 && check_now - t0 >= static_cast<int64_t>(p.request.req.duration_ms) * 1'000'000) continue;
-                const uint32_t follow = p.follow();
+                const uint32_t follow = p.sample_target(epoch, check_now);
                 if (!follow) continue;
                 if (follow == p.request.req.player_entity) {
                     want_player = true;
@@ -541,7 +540,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     if (can_write) {
         uint32_t code = 0, end = 0;
         // the staged revision first: it replaces the live one from the frame it can be shown
-        if (usable(r_staged_) && cap_ready(*r_staged_)) {
+        if (r_staged_ && r_staged_->usable(epoch) && cap_ready(*r_staged_)) {
             switch (evaluate(*r_staged_, run_staged_, natural, last_overridden_, r_samples_, now, &out, &code, &end)) {
             case Eval::Write: shown = r_staged_.get(); break;
             case Eval::Refused:
@@ -557,7 +556,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
             case Eval::Nothing: break;
             }
         }
-        if (!shown && usable(r_active_) && cap_ready(*r_active_)) {
+        if (!shown && r_active_ && r_active_->usable(epoch) && cap_ready(*r_active_)) {
             code = end = 0;
             switch (evaluate(*r_active_, run_active_, natural, last_overridden_, r_samples_, now, &out, &code, &end)) {
             case Eval::Write: shown = r_active_.get(); break;
