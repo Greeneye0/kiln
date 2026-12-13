@@ -405,6 +405,17 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.False(hs.FromServer(new GrappleHello(1, 1, 1, [Reg("a/x", supplied: (GrappleFacts)255)])));
     }
 
+    [Fact]
+    public void ThePredictionFoldsMatchingRulesInAuthorityOrder()
+    {
+        _world.Role = ClientState.Remote;
+        _world.LocalPlayer = P1;
+        _world.Peers = Server(Reg("b/y"), Reg("a/x"));
+        using var a = Sub(Mod("a", 48), "x", _ => GrappleDecision.Accept);
+        using var b = Sub(Mod("b", 49), "y", _ => GrappleDecision.Reject);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+    }
+
     // ---- the handshake ----
 
     [Fact]

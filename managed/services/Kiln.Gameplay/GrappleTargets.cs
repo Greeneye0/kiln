@@ -53,8 +53,8 @@ public static unsafe class GrappleTargets
 
     /// <summary>
     /// Asks <paramref name="decide"/> about every pull-target candidate whose <paramref name="requires"/> facts are known,
-    /// where the other side matches this registration (see <see cref="GrappleTargets"/>). Subscriptions are asked in the
-    /// order they were made (a mod that subscribes in OnLoad: in load order); the last <see cref="GrappleDecision.Accept"/>
+    /// where the other side matches this registration (see <see cref="GrappleTargets"/>). Both sides use the server's mod load
+    /// order and each mod's subscription order. The last <see cref="GrappleDecision.Accept"/>
     /// or <see cref="GrappleDecision.Reject"/> wins, <see cref="GrappleDecision.Original"/> keeps the answer before it.
     /// Dispose the result to stop; the subscription also ends when the mod unloads. Any thread.
     /// </summary>
@@ -256,10 +256,15 @@ public static unsafe class GrappleTargets
         var peers = world.Peers;
         GrappleCandidate? candidate = null;
         var running = GrappleDecision.Original;
-        foreach (var sub in subs)
+        // A joined client may load the same mods in a different order. The declaration preserves the
+        // authority's order. Never let a client's list reorder the server's own subscriptions.
+        var order = role == ClientState.Remote ? peers.Server : null;
+        if (role == ClientState.Remote && (order is null || player != local)) return GrappleDecision.Original;
+        for (var i = 0; i < (order?.Length ?? subs.Length); ++i)
         {
-            if (Volatile.Read(ref sub.Active) == 0 || (sub.Requires & Supplied) != sub.Requires) continue;
-            if (!Allowed(sub, player, role, local, peers)) continue;
+            var sub = order is null ? subs[i] : FindMatch(subs, order[i]);
+            if (sub is null || Volatile.Read(ref sub.Active) == 0 || (sub.Requires & Supplied) != sub.Requires) continue;
+            if (order is null && !Allowed(sub, player, role, local, peers)) continue;
             candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, Grounded: !flyingEnemy,
                 Hostile: null, Wild: null, Tamed: null, DisplayName: "");
             if (Call(sub, candidate) is not { } answer)
@@ -270,6 +275,13 @@ public static unsafe class GrappleTargets
             if (answer is GrappleDecision.Accept or GrappleDecision.Reject) running = answer;
         }
         return running;
+    }
+
+    private static Subscription? FindMatch(Subscription[] subs, GrappleReg reg)
+    {
+        foreach (var sub in subs)
+            if (GrapplePeers.Matches(reg, sub)) return sub;
+        return null;
     }
 
     /// <summary>The handshake's rule for one subscription and player: see <see cref="GrappleTargets"/>.</summary>
