@@ -66,8 +66,10 @@ fallback queue can try `"disk"`, which keeps the game's own ring.
   - The file stays open for writing for the process's life and never shrinks. Nothing in it is rewritten, so a read in
     flight for a blob that was replaced or removed still reads the bytes that were there.
   - A mod's unload removes its registrations from the content map. Their bytes stay in the file until the process ends.
-  - A later start deletes the files of earlier processes once none holds them. Kiln picks every path itself; mods supply
-    none.
+  - Disk use grows with every registration, including replacements and partial writes. Kiln cannot reclaim
+    extents while the game may still read them. A full disk refuses writes.
+  - The next client start attempts cleanup even if the player has switched back to `"auto"`. An open writer denies
+    delete sharing, so a parallel game keeps its file. Kiln chooses the paths under its data folder.
 - **The game's open.** The ring opens the file with read sharing only. Kiln's hook adds write sharing for Kiln's own file
   alone, so Kiln can keep appending blobs registered after `OnLoad`. Kiln answers none of the ring's reads.
 

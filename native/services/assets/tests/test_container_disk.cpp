@@ -246,7 +246,9 @@ int main(int argc, char** argv) {
         check(ka::disk::is_container_name(a) && !ka::disk::is_container_name("kiln-content.dat") &&
                   !ka::disk::is_container_name("kiln-content-1-.dat") && !ka::disk::is_container_name("kiln-content--1.dat") &&
                   !ka::disk::is_container_name("kiln-content-1-xyz.dat") && !ka::disk::is_container_name("kiln-content-1-a.dat.bak") &&
-                  !ka::disk::is_container_name("kiln-content-1x-a.dat") && !ka::disk::is_container_name("../kiln-content-1-a.dat"),
+                  !ka::disk::is_container_name("kiln-content-1x-a.dat") && !ka::disk::is_container_name("kiln-content-0001-ff.dat") &&
+                  !ka::disk::is_container_name("kiln-content-4294967296-a.dat") &&
+                  !ka::disk::is_container_name("kiln-content-1-fffffffffffffffff.dat") && !ka::disk::is_container_name("../kiln-content-1-a.dat"),
               "disk.names: only Kiln's own container names match");
         const auto swept = ka::disk::sweep_names({a, b, c, "kiln-content.dat", "notes.txt", "kiln-content-1-a.dat.bak"}, a);
         check(swept == std::vector<std::string>({c, b}), "disk.sweep: other starts' containers only (sorted), never the own one");

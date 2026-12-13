@@ -26,6 +26,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -194,13 +195,14 @@ inline bool is_container_name(const std::string& name) {
     const std::string mid = name.substr(np, name.size() - np - ns);
     const size_t dash = mid.find('-');
     if (dash == 0 || dash == std::string::npos || dash + 1 == mid.size()) return false;
-    for (size_t i = 0; i < mid.size(); ++i) {
-        const char c = mid[i];
-        if (i == dash) continue;
-        const bool dec = c >= '0' && c <= '9', hex = dec || (c >= 'a' && c <= 'f');
-        if (i < dash ? !dec : !hex) return false;
-    }
-    return true;
+    uint32_t pid = 0;
+    uint64_t stamp = 0;
+    const char* cut = mid.data() + dash;
+    const char* end = mid.data() + mid.size();
+    auto p = std::from_chars(mid.data(), cut, pid);
+    auto t = std::from_chars(cut + 1, end, stamp, 16);
+    return p.ec == std::errc{} && p.ptr == cut && pid && t.ec == std::errc{} && t.ptr == end &&
+           file_name(pid, stamp) == name;
 }
 
 // The names a start's sweep tries to delete: every container name but its own (a file another running game holds is
