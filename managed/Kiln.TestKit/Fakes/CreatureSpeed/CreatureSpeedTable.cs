@@ -140,7 +140,7 @@ internal static unsafe class CreatureSpeedTable
             if (r.Entity == 0 || IsPlayer(r.Entity) || r.Incarnation == 0 || !float.IsFinite(r.Value) || r.Value <= 0 || !next.TryAdd(r.Entity, (r.Incarnation, r.Value)))
                 return FakeTables.InvalidArgument;
         }
-        if ((Parts(h) & CreatureSpeedAbi.Authority) == 0) return FakeTables.Unavailable;
+        if (next.Values.Any(v => v.Item2 != 1.0f) && (Parts(h) & CreatureSpeedAbi.Authority) == 0) return FakeTables.Unavailable;
         var s = KitFakes.State<CreatureSpeedFakeState>(h);
         lock (s.Lock)
         {
@@ -189,7 +189,7 @@ internal static unsafe class CreatureSpeedTable
     private static int SetRemote(CreatureSpeedAbi.Instance* rows, uint count)
     {
         if ((count > 0 && rows == null) || count > CreatureSpeedAbi.InstancesMax) return FakeTables.InvalidArgument;
-        if (FakeTables.Active(CreatureSpeedAbi.Service) is not { } h || (Parts(h) & CreatureSpeedAbi.Presentation) == 0) return FakeTables.Unavailable;
+        if (FakeTables.Active(CreatureSpeedAbi.Service) is not { } h || (count > 0 && (Parts(h) & CreatureSpeedAbi.Presentation) == 0)) return FakeTables.Unavailable;
         var s = KitFakes.State<CreatureSpeedFakeState>(h);
         lock (s.Lock)
         {

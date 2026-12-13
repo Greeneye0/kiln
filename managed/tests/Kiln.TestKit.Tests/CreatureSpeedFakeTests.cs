@@ -96,7 +96,7 @@ public sealed class CreatureSpeedFakeTests
         using var kiln = new KilnHarness();
         kiln.Step();
         kiln.CreatureAttackSpeed.Place(new EntityId(5000));
-        kiln.Load<TkCreatureSpeedMod>(new ModManifest("tk-cs-a"));
+        var mod = kiln.Load<TkCreatureSpeedMod>(new ModManifest("tk-cs-a"));
         kiln.Step();
         kiln.CreatureAttackSpeed.Busy = true;
         Assert.Equal(["refused KilnUnavailableException"], Run(kiln, "tk-cs-a-set 5000 2"));
@@ -107,6 +107,8 @@ public sealed class CreatureSpeedFakeTests
         Assert.False(kiln.Run(() => CreatureAttackSpeed.Available));
         Assert.Equal(["refused KilnUnavailableException"], Run(kiln, "tk-cs-a-set 5000 3"));
         Assert.False(kiln.Run(() => Capabilities.Is("combat.creature_speed")));
+        kiln.Unload(mod);
+        Assert.Equal(0, kiln.CreatureAttackSpeed.Rows);
     }
 
     [Fact]

@@ -117,7 +117,7 @@ internal static unsafe class CreatureSpeedFake
     private static int SetRemote(CreatureSpeedNative.Instance* rows, uint count)
     {
         if ((count > 0 && rows == null) || count > CreatureSpeedNative.MaxInstances) return CreatureSpeedNative.ErrInvalidArgument;
-        if ((Parts & CreatureSpeedNative.Presentation) == 0) return CreatureSpeedNative.ErrUnavailable;
+        if (count > 0 && (Parts & CreatureSpeedNative.Presentation) == 0) return CreatureSpeedNative.ErrUnavailable;
         var list = new (uint, uint, long, float)[count];
         for (var i = 0; i < count; i++) list[i] = (rows[i].Entity, rows[i].Sequence, rows[i].TriggerTime, rows[i].Rate);
         LastLocalIncarnation = count != 0 ? rows[0].LocalIncarnation : 0;
