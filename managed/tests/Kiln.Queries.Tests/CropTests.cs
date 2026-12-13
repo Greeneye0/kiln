@@ -8,7 +8,11 @@ using Xunit;
 
 namespace QueriesTests;
 
-// the crop answers and the watch are process-wide (CropReads, CropWatch): the two crop classes run one after the other
+// Both crop fixtures install and reset the process-wide world outside KilnHarness's lifetime.
+// Another collection's service startup can otherwise initialize the real adapter during that swap.
+[CollectionDefinition("crops", DisableParallelization = true)]
+public sealed class CropCollection;
+
 [Collection("crops")]
 public sealed class CropTests : IDisposable
 {
