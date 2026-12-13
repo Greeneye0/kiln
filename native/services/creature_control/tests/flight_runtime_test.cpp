@@ -81,6 +81,7 @@ struct FakeEntity {
     bool exists = true;
     bool has_flying = true;
     bool has_dynamic = true;
+    uint32_t input_size = g_layout.input_size;
     bool has_velocity = true;
     bool has_movement = true;
     bool has_collider = true;
@@ -290,6 +291,7 @@ struct Harness {
         if (is_str(name, "MovementColliderConfig")) return 6;
         if (is_str(name, "MovementCollider")) return 7;
         if (is_str(name, "CurrentTransform")) return 8;
+        if (is_str(name, "ActorInput")) return 9;
         return 0;
     }
     static const void* KILN_CALL world_component(KilnEntity e, uint32_t h, uint32_t* size) {
@@ -308,7 +310,7 @@ struct Harness {
             case 5: return ent.has_movement ? ret(ent.movement_bytes.data(), static_cast<uint32_t>(ent.movement_bytes.size())) : nullptr;
             case 7: return ent.has_collider ? ret(ent.collider_bytes.data(), static_cast<uint32_t>(ent.collider_bytes.size())) : nullptr;
             case 8: return ent.has_transform ? ret(ent.transform_bytes.data(), static_cast<uint32_t>(ent.transform_bytes.size())) : nullptr;
-            case 9: return g_h->fail_input_write ? nullptr : ret(ent.input_bytes.data(), static_cast<uint32_t>(ent.input_bytes.size()));
+            case 9: return ent.input_size ? ret(ent.input_bytes.data(), ent.input_size) : nullptr;
             default: return nullptr;
         }
     }
@@ -357,8 +359,8 @@ struct Harness {
     static void* KILN_CALL world_write_other(KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) {
         auto it = g_h->entities.find(e);
         if (it == g_h->entities.end() || !it->second.exists) return nullptr;
-        if (g_h->fail_input_write) return nullptr;
-        if (size) *size = static_cast<uint32_t>(it->second.input_bytes.size());
+        if (g_h->fail_input_write || !it->second.input_size) return nullptr;
+        if (size) *size = it->second.input_size;
         return it->second.input_bytes.data();
     }
     static KilnResult KILN_CALL world_program_emit(KilnProgramCtx*, KilnStr event_name, const void* payload, uint32_t size) {
@@ -802,6 +804,13 @@ void test_grounded_takeoff_collider_gate_and_retry() {
         KilnFlightState state{}; state.size = sizeof state;
         CHECK(flight_start(kOwner, &auth, &profile, &state) == KILN_OK && state.result == KILN_FLIGHT_UNSUPPORTED_BODY);
         CHECK(!flight_owns_body(2009));
+        body.has_collider = true;
+        body.input_size = g_layout.input_size - 1;
+        CHECK(flight_start(kOwner, &auth, &profile, &state) == KILN_OK && state.result == KILN_FLIGHT_UNSUPPORTED_BODY);
+        CHECK(!flight_owns_body(2009));
+        body.input_size = 0;
+        CHECK(flight_start(kOwner, &auth, &profile, &state) == KILN_OK && state.result == KILN_FLIGHT_UNSUPPORTED_BODY);
+        CHECK(!flight_owns_body(2009));
     }
     {
         Harness h;
@@ -1222,7 +1231,7 @@ void test_dependency_loss_and_registration_rollback() {
         CHECK(!h.program_each && !h.taps[0].fn && !h.taps[1].fn);
         CHECK(h.register_flight());
     }
-    for (int missing = 0; missing < 7; ++missing) {
+    for (int missing = 0; missing < 8; ++missing) {
         Harness h;
         switch (missing) {
             case 0: h.world_api.header.size = offsetof(KilnWorldApi, template_component); break;
@@ -1232,6 +1241,7 @@ void test_dependency_loss_and_registration_rollback() {
             case 4: h.missing_hash = "Velocity"; break;
             case 5: h.fail_slot = true; break;
             case 6: h.refuse_neutral = true; break;
+            case 7: h.missing_hash = "ActorInput"; break;
         }
         CHECK(!h.register_flight());
         CHECK(!h.program_each && !h.taps[0].fn && !h.taps[1].fn);
@@ -1270,7 +1280,7 @@ KilnFlightAuthority armed(Harness& h, KilnEntity id, bool momentum = false) {
 }
 
 void test_idle_interrupt_and_renewal() {
-    for (int loss = 0; loss < 7; ++loss) {
+    for (int loss = 0; loss < 8; ++loss) {
         Harness h;
         CHECK(h.register_flight());
         auto& body = h.add_entity(2051);
@@ -1288,6 +1298,7 @@ void test_idle_interrupt_and_renewal() {
             case 4: body.has_dynamic = false; break;
             case 5: body.actor_flags = kReadyBit; break;
             case 6: body.actor_flags = kReadyBit | kGroundedBit; break; // no controlled touchdown
+            case 7: body.input_size = g_layout.input_size - 1; break;
         }
         if (loss == 1 || loss == 2) {
             CHECK(!flight_owns_body(2051));
@@ -1458,9 +1469,9 @@ void test_ground_cleanup_and_resubmission() {
     command.transition_sequence = lease.transition_sequence;
     command.move_x = 1;
     uint32_t result = KILN_GROUND_UNAVAILABLE;
-    h.fail_input_write = true;
+    body.input_size = 0;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_UNSUPPORTED_BODY);
-    h.fail_input_write = false;
+    body.input_size = g_layout.input_size;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
     h.tick();
     CHECK(body.read_input_world_move().x == 1);
