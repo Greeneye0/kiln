@@ -78,8 +78,11 @@ into the ordinary inventory, map and menu screens. For each live, visible canvas
 
 1. Open a UI scope with a stable node for each canvas and client session.
 2. Save the node's rectangle and set the whole world map's rectangle for the canvas's scale and offset.
-3. Check the parent clip, scissor and any active transform, then push the canvas rectangle. Both stacks must grow by one. The new
-   scissor index must refer to the appended rectangle, and the intersection must have positive area.
+3. Check the parent clip, scissor and any active transform, then push the canvas rectangle. ClipPush appends to three
+   of the game's slices (the clips, the scissor rectangles and the scissor indices) without testing their storage, and
+   a full clip or index slice without a change function is the game's fatal error, which never returns. Each slice
+   must be coherent and have a readable slot or a change function before the push. Both stacks must grow by one. The
+   new scissor index must refer to the appended rectangle, and the intersection must have positive area.
 4. Call the game's map draw under a structured-exception guard with the scale, world size and fit in a temporary
    view. Kiln's map view, layers and control hooks ignore this call.
 5. Check the last recorded command at `ui/MapFogLayer`, immediately after the terrain quad. It must belong to
@@ -88,8 +91,9 @@ into the ordinary inventory, map and menu screens. For each live, visible canvas
 6. Restore the caller's texture, shader, flags and material binding while preserving submitted geometry and draw
    order. If a fault leaves a sub-layer pushed, Kiln checks the context, list, stack depth and saved layer before
    attempting to pop it.
-7. Pop only a complete clip and scissor pair on the same draw list, with the same parent scissor index
-   and readable transform state. Check the depths, restore the rectangle and close the scope.
+7. Pop only a complete clip and scissor pair on the same draw list, with the same parent scissor index, readable
+   transform state and the clip the game reads on top after the pop. Check the depths, restore the rectangle and close
+   the scope.
    If the game faults midway through a stack operation, Kiln disables the feature. It cannot unwind an incomplete
    game operation safely.
 
@@ -212,7 +216,8 @@ Rows and citations: `sigdb/capabilities/map.json`.
 
 Both features are qualified **static** on client 27234833 only (`level: static`, one exe): every pattern resolves once,
 each constant is read from the exe, and `native/core/tests/map_canvas_pan_sigdb_test.py` proves the sites from the exe
-file (read, never run): the HUD link precedes the shared root close and both full-screen branches bypass its bytes; the clip push and pop are the game's clip stack on the same depth; the map draw reads its
+file (read, never run): the HUD link precedes the shared root close and both full-screen branches bypass its bytes; the clip push and pop are the game's clip stack on the same depth, and the push appends to slices with a capacity
+and change function (a full fixed slice ends in the game's fatal error); the map draw reads its
 view block only at the scale and the fit (its sub-layer callee only at the scale); the fit base is 2048; the view update
 keeps its view in one register for its whole body, its frame size gives the return address's place, the merge window has
 no branch target and nothing position-dependent, and the map menu's return follows its call of the update. On other
