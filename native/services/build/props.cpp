@@ -564,7 +564,7 @@ kpb::Part read_part(const KilnModelRefApi* mr, KilnEntity e, const Row& row) {
 uint32_t core_reason(uint32_t r) {
     if (r == kpb::kReasonUnplaced) return KILN_BUILD_GEO_REASON_UNPLACED;
     if (r == kpb::kReasonBadBox) return KILN_BUILD_GEO_REASON_BAD_POSE;
-    return r ? r : KILN_BUILD_GEO_REASON_NOT_READY;
+    return r ? r : uint32_t{KILN_BUILD_GEO_REASON_NOT_READY};
 }
 
 // Measures one prop (root and its loaded parts) into out (out->prop already filled). Returns the model extent.
@@ -588,9 +588,9 @@ kpb::Extent measure_into(const Scan& scan, const KilnModelRefApi* mr, KilnEntity
             out->flags |= KILN_BUILD_GEO_MODEL_NONE;
         }
     } else {
-        out->model_reason = whole ? core_reason(g.model.reason) : KILN_BUILD_GEO_REASON_PARTS;
+        out->model_reason = whole ? core_reason(g.model.reason) : uint32_t{KILN_BUILD_GEO_REASON_PARTS};
     }
-    if (g.visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (g.visible.visible ? KILN_BUILD_GEO_VISIBLE : 0u);
+    if (g.visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (g.visible.visible ? uint32_t{KILN_BUILD_GEO_VISIBLE} : 0u);
     if (const auto* l = lifetime_api()) {
         uint32_t inc = 0;
         if (l->current(root, &inc) == KILN_OK) out->incarnation = inc;
