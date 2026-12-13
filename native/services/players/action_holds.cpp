@@ -430,7 +430,7 @@ uint32_t projected_peer_mask(const KilnPlayer& player) {
 }
 
 bool in_server_tick() {
-    return g_api->on_world_thread(KILN_WORLD_SERVER) && !(g_world && g_world->in_program && g_world->in_program());
+    return g_api->on_world_thread(KILN_WORLD_SERVER) && g_world && g_world->in_program && !g_world->in_program();
 }
 
 KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint32_t actions,
@@ -692,7 +692,8 @@ void install() {
     g_owners = service<KilnOwnersInternalApi>(KILN_OWNERS_INTERNAL_SERVICE, 1, offsetof(KilnOwnersInternalApi, owner_id));
     const auto* hooks = hooks_v2(g_api);
     KilnHandle handle = 0;
-    if (!g_players || !g_players->subscribe || !g_owners || !g_owners->grants ||
+    if (!g_players || !g_players->get || !g_players->subscribe || !g_world || !g_world->in_program ||
+        !g_owners || !g_owners->grants ||
         !hooks || hooks->header.size < offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) ||
         !hooks->subscribe_owner_retiring || hooks->subscribe_owner_retiring(g_owner, &on_owner_retiring, nullptr, &handle) != KILN_OK ||
         g_players->subscribe(g_owner, &on_player, nullptr, &handle) != KILN_OK ||
@@ -722,6 +723,7 @@ void ready(const KilnApi* api, KilnOwner owner) {
                                        offsetof(KilnPlayersApi, raw_slot) + sizeof(void*));
     g_world = service<KilnWorldApi>(KILN_WORLD_SERVICE, 4, offsetof(KilnWorldApi, in_program) + sizeof(void*));
     g_client = service<KilnClientApi>(KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION, offsetof(KilnClientApi, state) + sizeof(void*));
+    if (g_client && !g_client->state) g_client = nullptr;
     install();
     api->register_service(owner, str(KILN_PLAYER_ACTION_HOLDS_SERVICE), &kTable);
     api->register_service(owner, str(KILN_PLAYER_HOLDS_LINK), &kLink);

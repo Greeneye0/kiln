@@ -255,6 +255,12 @@ void consumers() {
     assert(!holds::player_machine(cached, machine));
     live_account = 7;
     KilnHandle both = 0, glide = 0;
+    KilnWorldApi phases{};
+    holds::g_world = &phases;
+    assert(holds::acquire(11, 1, stamp, holds::Move, &both) == KILN_ERR_WRONG_THREAD && !both);
+    phases.in_program = []() -> uint32_t { return 1; };
+    assert(holds::acquire(11, 1, stamp, holds::Move, &both) == KILN_ERR_WRONG_THREAD && !both);
+    phases.in_program = []() -> uint32_t { return 0; };
     assert(holds::acquire(11, 1, stamp, holds::Move | holds::Glide, &both) == KILN_OK);
     assert(holds::acquire(22, 1, stamp, holds::Glide, &glide) == KILN_OK);
     resolved = false;
