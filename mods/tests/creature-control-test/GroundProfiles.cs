@@ -9,6 +9,8 @@ namespace CreatureControlTest;
 public sealed partial class CreatureControlTestMod
 {
     private const uint ProfileClocks = 120;
+    private uint _profileClock;
+    private void SampleProfileClock(in TickInfo tick) => _profileClock = tick.Clock;
 
     private async Task GroundProfiles(WorldPosition at)
     {
@@ -20,10 +22,8 @@ public sealed partial class CreatureControlTestMod
         var upper = Path.Combine(modRoot, "movement-profile-upper", "content", "ground.json");
         if (!Check(File.Exists(lower) && File.Exists(upper), "both no-op registry sections installed at startup")) return;
 
-        ulong ready = 0;
-        uint clock = 0;
-        Context.Tick.Pre += (in TickInfo tick) => clock = tick.Clock;
-        Content.OnReady(e => ready = e.Generation);
+        ulong ready = Content.Status() is { Ready: true } current ? current.Generation : 0;
+        using var reloads = Events.On<ContentReadyEvent>(e => ready = e.Generation);
         for (var wait = 0; ready == 0 && wait < 180; wait++) await Steps(1);
         if (!Check(ready != 0, "profile registry started")) return;
 
@@ -182,16 +182,16 @@ public sealed partial class CreatureControlTestMod
         {
             var command = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
             var start = Pos(LiveFixture(body));
-            var began = clock;
+            var began = _profileClock;
             var step = 0;
-            for (; clock - began < ProfileClocks && step < 120; step++)
+            for (; _profileClock - began < ProfileClocks && step < 120; step++)
             {
                 var result = CreatureControl.DriveGround(lease, command);
                 if (result != GroundDriveResult.Queued)
                     throw new InvalidOperationException($"profile ground command {step} refused: {result}");
                 await Steps(1);
             }
-            var elapsed = clock - began;
+            var elapsed = _profileClock - began;
             if (elapsed < ProfileClocks) throw new TimeoutException("profile movement clock did not advance");
             var delta = (Pos(LiveFixture(body)).X - start.X) * ProfileClocks / elapsed;
             Check(double.IsFinite(delta) && delta > 0.2,

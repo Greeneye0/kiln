@@ -217,7 +217,9 @@ public sealed partial class CreatureControlTestMod : Mod
         Info($"anchor {at}");
         if (File.Exists(Path.Combine(Context.DataDirectory, "movement-profiles")))
         {
-            await GroundProfiles(at);
+            Context.Tick.Pre += SampleProfileClock;
+            try { await GroundProfiles(at); }
+            finally { Context.Tick.Pre -= SampleProfileClock; }
             return;
         }
         if (File.Exists(Path.Combine(Context.DataDirectory, "ground-mover-only")))
