@@ -1054,7 +1054,7 @@ std::string hooks_status_json() {
                   "{\"resources\":%s,\"resourcesWhy\":\"%s\",\"content\":%s,\"contentWhy\":\"%s\",\"container\":%d,"
                   "\"containerOpen\":%s,\"port\":%s,\"reads\":%llu,\"readBytes\":%llu,\"readMisses\":%llu,"
                   "\"uiIcons\":%s,\"uiWhy\":\"%s\",\"uiCache\":%s,\"populates\":%llu,\"service\":\"%p\","
-                  "\"resourceHooks\":\"%s\",\"ioRing\":\"%s\",\"diskContainer\":%s,\"diskOpen\":%s}",
+                  "\"resourceHooks\":\"%s\",\"ioRing\":\"%s\"%s}",
                   g_res_on ? "true" : "false", g_res_why.c_str(), g_content_on ? "true" : "false", g_content_why.c_str(),
                   g_container_index == 0xFFFF ? -1 : static_cast<int>(g_container_index.load()), (g_file.load() || g_disk_open.load()) ? "true" : "false",
                   g_port.load() ? "true" : "false", static_cast<unsigned long long>(g_reads.load()),
@@ -1062,8 +1062,9 @@ std::string hooks_status_json() {
                   g_ui_on ? "true" : "false", g_ui_why.c_str(), g_ui_cache.load() ? "true" : "false",
                   static_cast<unsigned long long>(g_populates.load()), reinterpret_cast<void*>(g_S.load()),
                   g_res_hooks_note.load(std::memory_order_acquire),
-                  ioring_decided() < 0 ? "undecided" : ioring_decided() ? "hidden" : "game", ioring_disk() ? "true" : "false",
-                  g_disk_open.load() ? "true" : "false");
+                  ioring_decided() < 0 ? "undecided" : ioring_decided() ? "hidden" : "game",
+                  !ioring_disk() ? "" : g_disk_open.load() ? ",\"diskContainer\":true,\"diskOpen\":true"
+                                                           : ",\"diskContainer\":true,\"diskOpen\":false");
     return b;
 }
 
