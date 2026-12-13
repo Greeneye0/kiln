@@ -347,22 +347,24 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         var dir = new DirectoryInfo(job.SaveDir);
         var files = disk.List(() =>
         {
-            var found = new List<(FileInfo File, bool Live)>();
-            foreach (var entry in dir.EnumerateFileSystemInfos())
+            var found = new List<(FileInfo File, bool Live, bool Active)>();
+            IEnumerable<DirectoryInfo> folders = job.Hosted ? HostedSaveFolders.Inventory(dir) : [dir];
+            foreach (var folder in folders)
+            foreach (var entry in folder.EnumerateFileSystemInfos())
             {
                 if (entry.Name.Equals("backup", StringComparison.OrdinalIgnoreCase))
                 {
                     if (entry is not DirectoryInfo backup) throw new IOException($"{entry.FullName} is not a backup folder");
-                    foreach (var copy in backup.EnumerateFiles()) found.Add((copy, false));
+                    foreach (var copy in backup.EnumerateFiles()) found.Add((copy, false, false));
                 }
                 else if (entry is FileInfo file && file.Name.StartsWith("world", StringComparison.OrdinalIgnoreCase) &&
-                         file.Name.EndsWith(".ksd", StringComparison.OrdinalIgnoreCase)) found.Add((file, true));
+                         file.Name.EndsWith(".ksd", StringComparison.OrdinalIgnoreCase)) found.Add((file, true, ReferenceEquals(dir, folder)));
             }
             return found;
         });
         if (_headers.Count > 4096) _headers.Clear();
         var current = false;
-        foreach (var (file, live) in files)
+        foreach (var (file, live, active) in files)
         {
             if (stagingWaiting()) return PruneResult.Staging;
             var path = file.FullName;
@@ -384,7 +386,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 return PruneResult.Unverified;
             if (header.Guid != world) continue;
             if (header.Revision == 0 || header.Unix == 0) return PruneResult.Unverified;
-            if (live && header.Revision == job.Rev && (unix == 0 || unix == header.Unix)) current = true;
+            if (active && header.Revision == job.Rev && (unix == 0 || unix == header.Unix)) current = true;
             wanted.Add((header.Revision, header.Unix));
         }
         return current ? PruneResult.Done : PruneResult.Unverified;

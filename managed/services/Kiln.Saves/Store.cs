@@ -790,7 +790,11 @@ internal sealed unsafe class WorldStore
         else owned?.Finish(0);
         // Refresh the native path without disk I/O. A pruning interrupted by a staging or an unknown save folder
         // retries at the next confirmation, using that confirmation's folder and world identity.
-        job.SaveDir = Saves.SaveDirectory;
+        if (SavesNative.ReadStatus() is { } status)
+        {
+            job.SaveDir = Saves.SaveDirectory;
+            job.Hosted = (status.Features & SavesNative.ClientHosted) != 0;
+        }
         Generation = rev;
         Match = DataMatch.Exact;
         _loadedRevision = rev;

@@ -265,6 +265,7 @@ internal sealed unsafe class SaveWriter
         public string? WorldFile;  // when the event had no file time: its header is read here
         public OwnedRecordStore.Batch? OwnedRecords;
         public uint OwnedWorldUnix;
+        public bool Hosted;
         public string? SaveDir;    // pruning keeps the generations of the world files in it (and its backup/)
     }
 

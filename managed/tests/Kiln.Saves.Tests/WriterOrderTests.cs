@@ -517,6 +517,41 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void PruningOneSteamAccountRespectsAnotherAccountsWorldAndBackups()
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        var world = Guid.NewGuid();
+        OpenFolder(_h.Root, world.ToString());
+        var users = Path.Combine(Temp("steam"), "userdata");
+        var first = Path.Combine(users, "1", "1203620", "remote");
+        var second = Path.Combine(users, "2", "1203620", "remote");
+        var local = new DirectoryInfo(Temp("other-backend"));
+        HostedSaveFolders.OtherRoots = () => [local];
+        FakeSavesTable.WriteWorldHeader(Path.Combine(local.FullName, "world0.ksd"), world, 4, 1004);
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = first;
+        FakeSavesTable.WriteWorldHeader(Path.Combine(second, "world0.ksd"), world, 2, 1002);
+        FakeSavesTable.WriteWorldHeader(Path.Combine(second, "backup", "world0.ksd.backup-3"), world, 1, 1001);
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 41; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(Confirmed(1, 1001)));
+        Assert.True(File.Exists(Confirmed(2, 1002)));
+        Assert.False(File.Exists(Confirmed(3, 1003)));
+        Assert.True(File.Exists(Confirmed(4, 1004)));
+        Store.CloseWorld();
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = second;
+        OpenFolder(_h.Root, world.ToString());
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();
