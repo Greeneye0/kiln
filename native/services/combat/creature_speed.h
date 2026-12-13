@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "speed_core.h"
+#include "services/kiln_spawn.h"  // KilnGuid
 
 namespace kc::speed::creature {
 
@@ -180,6 +181,7 @@ struct RowInput {
     float rate = 1.0f;
     std::vector<uint32_t> attacks;  // sorted, distinct sequence ids (empty: the arsenal is not known; nothing is an attack)
     bool attacks_known = false;
+    KilnGuid arsenal{};  // tick-side cache key, never consulted by the hooks
 };
 
 struct Hit {

@@ -144,6 +144,7 @@ std::mutex g_cmu;                          // the rows as set and the table's la
 std::vector<KilnCreatureRate> g_crows;
 std::vector<cs::RowInput> g_cinputs;
 std::string g_cdetail;                     // why a creature part is off
+bool g_clayered = false;                   // a Kiln arsenal may have changed under an existing GUID
 bool g_cdeps_checked = false;              // live creature service layouts, after every DLL has run on_ready
 bool g_crecords_used = false;              // the server's Pre swept records since the table was last empty
 
@@ -872,6 +873,7 @@ uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<
         KilnGuid guid{};
         uint32_t found = 0;
         if (g_creatures && g_creatures->arsenal_of(r.entity, &guid, &found) == KILN_OK && found) {
+            in.arsenal = guid;
             const std::string key(reinterpret_cast<const char*>(guid.b), sizeof guid.b);
             auto it = by_arsenal.find(key);
             if (it == by_arsenal.end()) {
@@ -907,7 +909,8 @@ bool same_inputs(const std::vector<cs::RowInput>& a, const std::vector<cs::RowIn
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i)
         if (a[i].entity != b[i].entity || a[i].incarnation != b[i].incarnation || a[i].rate != b[i].rate ||
-            a[i].attacks != b[i].attacks || a[i].attacks_known != b[i].attacks_known)
+            a[i].attacks != b[i].attacks || a[i].attacks_known != b[i].attacks_known ||
+            std::memcmp(a[i].arsenal.b, b[i].arsenal.b, sizeof a[i].arsenal.b) != 0)
             return false;
     return true;
 }
@@ -915,6 +918,20 @@ bool same_inputs(const std::vector<cs::RowInput>& a, const std::vector<cs::RowIn
 // Reads every row's attacks again and replaces the table when anything changed (tick thread, outside programs).
 void creatures_refresh(bool force) {
     std::lock_guard lock(g_cmu);
+    // Stock records are stable, but a creature may switch records at any Pre. A Kiln layer
+    // may also replace an existing GUID in place. The service exposes a layer count, no revision,
+    // so read each distinct arsenal once per Pre while layered and once after the last removal.
+    KilnRulesStatus rules{};
+    rules.size = sizeof rules;
+    const bool layered = !g_crows.empty() && (g_creatures->rules_status(&rules) != KILN_OK || rules.arsenals != 0);
+    const bool was_layered = g_clayered;
+    g_clayered = layered;
+    if (!force && !layered && !was_layered && std::all_of(g_cinputs.begin(), g_cinputs.end(), [](const auto& row) {
+            KilnGuid guid{};
+            uint32_t known = 0;
+            return row.attacks_known && g_creatures->arsenal_of(row.entity, &guid, &known) == KILN_OK && known &&
+                   std::memcmp(guid.b, row.arsenal.b, sizeof guid.b) == 0;
+        })) return;
     std::vector<cs::RowInput> next;
     std::string why;
     creature_inputs(g_crows, &next, &why);
@@ -925,8 +942,8 @@ void creatures_refresh(bool force) {
 }
 
 // The server's Pre: the authority's records swept (no step through 64 Pres, or no row any more), the attacks read again
-// every 128 steps while rows exist (an arsenal a mod defined, or one a creature switched to).
-void creatures_server_pre(uint64_t step) {
+// when their source changed. Do this outside the clock, binding and graph callbacks.
+void creatures_server_pre(uint64_t) {
     if (!(g_cparts.load(std::memory_order_relaxed) & KILN_CREATURE_SPEED_AUTHORITY)) return;
     if (!g_cdeps_checked) {
         KilnCreaturesStatus status{};
@@ -950,7 +967,7 @@ void creatures_server_pre(uint64_t step) {
             bool busy = false;
             return !g_ctable.find(e, 0, &h, &busy) && !busy;
         });
-        if ((step & 127) == 13 && (!g_api->on_tick_thread || g_api->on_tick_thread())) creatures_refresh(false);
+        if (!g_api->on_tick_thread || g_api->on_tick_thread()) creatures_refresh(false);
     } else if (g_crecords_used) {
         g_crec_auth.clear();
         g_crecords_used = false;
@@ -969,6 +986,7 @@ void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
         g_crec_auth.clear();
         g_crecords_used = false;
         g_cdeps_checked = false;
+        g_clayered = false;
         g_cremote.replace(nullptr, 0);
     } else if (event->kind == KILN_WORLD_CLIENT && event->event == KILN_WORLD_STOPPING) {
         g_crec_pres.clear();

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The native ABI setters over the same partial-install outcomes that the player installer can return.
 #include "../creature_speed.h"
+#include "services/kiln_creatures.h"
 #include <cassert>
+#include <unordered_map>
 
 using namespace kc::speed;
 namespace cs = kc::speed::creature;
@@ -11,17 +13,18 @@ static std::mutex g_cmu;
 static cs::CreatureTable g_ctable;
 static cs::Records g_crec_auth, g_crec_pres;
 static std::vector<cs::RowInput> g_cinputs;
-static bool g_crecords_used, g_cdeps_checked;
+static bool g_crecords_used, g_cdeps_checked, g_clayered;
 static cs::RemoteInstances g_cremote;
 static std::vector<KilnCreatureRate> g_crows;
 static std::atomic<uint32_t> g_cparts{KILN_CREATURE_SPEED_AUTHORITY | KILN_CREATURE_SPEED_PRESENTATION};
 static std::atomic<bool> g_active{false};
 static bool g_graph_on, g_seq_on;
 static bool in_program_now() { return false; }
-static void creatures_refresh(bool) {
-    cs::RowInput in{5000, 1, 2, {3}, true};
-    g_ctable.replace(&in, static_cast<uint32_t>(g_crows.size()));
-}
+static KilnCreaturesApi creatures{};
+static const KilnCreaturesApi* g_creatures = &creatures;
+static std::string g_cdetail;
+static uint32_t arsenal = 1, authored = 0, descriptions = 0;
+static bool empty = false;
 static KilnResult activate() {
     g_active = true;
     return g_seq_on ? KILN_OK : KILN_ERR_UNAVAILABLE;
@@ -31,6 +34,25 @@ static KilnResult activate() {
 int main() {
     api.on_tick_thread = [] { return true; };
     api.server_world = [] { return uintptr_t{1}; };
+    creatures.status = [](KilnCreaturesStatus* s) -> KilnResult { s->arsenals = true; return KILN_OK; };
+    creatures.rules_status = [](KilnRulesStatus* s) -> KilnResult {
+        s->writer = s->attacks = true;
+        s->arsenals = authored;
+        return KILN_OK;
+    };
+    creatures.arsenal_of = [](KilnEntity, KilnGuid* guid, uint32_t* found) -> KilnResult {
+        guid->b[0] = static_cast<uint8_t>(arsenal);
+        *found = arsenal != 0;
+        return KILN_OK;
+    };
+    creatures.arsenal_info = [](const KilnGuid*, char* buf, size_t cap, size_t* len) -> KilnResult {
+        ++descriptions;
+        const char* json = empty ? R"({"attacks":[]})" : R"({"attacks":[{"sequence":"12345678-1234-5678-1234-000000000001"}]})";
+        *len = std::strlen(json);
+        assert(*len < cap);
+        std::memcpy(buf, json, *len + 1);
+        return KILN_OK;
+    };
     KilnCreatureRate row{5000, 1, 2, 0};
     KilnCreatureInstance instance{5000, 3, 100, 2, 0};
     for (bool partial : {false, true}) {
@@ -47,6 +69,29 @@ int main() {
     assert(t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE && !g_ctable.any());
     api.server_world = [] { return uintptr_t{1}; };
     assert(t_set_creature_rates(&row, 1) == KILN_OK && g_ctable.any());
+    assert(g_cinputs.size() == 1 && g_cinputs[0].attacks.size() == 1);
+    const auto initial = descriptions;
+    creatures_server_pre(1);
+    assert(descriptions == initial);  // a stable stock GUID needs no JSON rebuild
+    arsenal = 2;
+    empty = true;
+    creatures_server_pre(2);
+    assert(g_cinputs[0].attacks.empty());  // cached stock membership expired at the switch
+    authored = 1;
+    empty = false;
+    creatures_server_pre(3);
+    assert(g_cinputs[0].attacks.size() == 1);
+    empty = true;  // same GUID edited in place
+    creatures_server_pre(4);
+    assert(g_cinputs[0].attacks.empty());
+    authored = 0;
+    empty = false;
+    creatures_server_pre(5);
+    assert(g_cinputs[0].attacks.size() == 1);  // last layer removed
+    arsenal = 0;
+    creatures_server_pre(6);
+    assert(!g_cinputs[0].attacks_known && g_cinputs[0].attacks.empty());
+    arsenal = 1;
     assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK && g_cremote.any());
     assert(t_set_creature_rates(nullptr, 0) == KILN_OK && !g_ctable.any());
     assert(t_set_remote_creature_instances(nullptr, 0) == KILN_OK && !g_cremote.any());
