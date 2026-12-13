@@ -626,7 +626,7 @@ void frame_begin(const Frame& f) {
     g_core.each_live([&](krtex::Texture& t) {
         auto* g = static_cast<Gpu*>(t.gpu);
         // a world capture waits: its two images, the copy pipeline and the read-back buffer are made here (never on the
-        // game's render thread); a presented-picture record it had goes once no frame uses it
+        // game's render thread); a presented-picture record it had is held (still shown) until the first copy is published
         if (t.pending && t.world && fn && (!g || !g->world || (t.want_pixels && !g->mapped))) {
             WorldDev* wd = world_dev_locked(fn, f.device);
             if (!wd) {
