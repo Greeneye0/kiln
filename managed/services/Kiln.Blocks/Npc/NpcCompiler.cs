@@ -768,8 +768,8 @@ internal static class NpcCompiler
     {
         var stats = c.Stats ?? new CreatureStats();
         if (stats.Level is < 1 or > 60) throw new BlockError(ctx.Block, "stats.level", $"{stats.Level} is outside 1..60");
-        if (stats.Damage is < 0 or > 100) throw new BlockError(ctx.Block, "stats.damage", $"{stats.Damage} is outside 0..100");
-        if (stats.Experience is < 0 or > 100) throw new BlockError(ctx.Block, "stats.experience", $"{stats.Experience} is outside 0..100");
+        if (stats.Damage is double.NaN or < 0 or > 100) throw new BlockError(ctx.Block, "stats.damage", $"{stats.Damage} is outside 0..100");
+        if (stats.Experience is double.NaN or < 0 or > 100) throw new BlockError(ctx.Block, "stats.experience", $"{stats.Experience} is outside 0..100");
         var off = own ? OwnStatesOff : EnemyFeatures.None;
         if (!moves) off |= EnemyFeatures.Move | EnemyFeatures.Roaming | EnemyFeatures.Patrol | EnemyFeatures.Run;
         if (ai.Fights == false) off |= EnemyFeatures.Combat;
@@ -781,7 +781,7 @@ internal static class NpcCompiler
         var resist = new Dictionary<DamageKind, float>();
         foreach (var (k, v) in stats.Takes ?? new Dictionary<DamageKind, double>())
         {
-            if (v is < 0 or > 10) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} is outside 0..10");
+            if (v is double.NaN or < 0 or > 10) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} is outside 0..10");
             resist[k] = (float)v;
         }
         return new CreatureVariant

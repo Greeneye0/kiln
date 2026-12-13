@@ -275,6 +275,20 @@ public sealed class BlockRangeTests
     }
 
     [Fact]
+    public void Creature_stats_must_be_finite_before_variant_serialization_or_registration()
+    {
+        var mod = new ModBlocks("stats-values", 1) { ManifestClients = "mod" };
+        void Refuses(CreatureStats stats, string field)
+        {
+            var creature = new CreatureBlock { Body = Bodies.Vukah, Stats = stats };
+            Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "beast", creature)).Field);
+        }
+        Refuses(new() { Damage = double.NaN }, "stats.damage");
+        Refuses(new() { Experience = double.NaN }, "stats.experience");
+        Refuses(new() { Takes = { [DamageKind.Fire] = double.NaN } }, "stats.takes[Fire]");
+    }
+
+    [Fact]
     public void Nonfinite_spawn_chance_does_not_reach_registration()
     {
         var mod = new ModBlocks("spawn-values", 1) { ManifestClients = "mod" };
