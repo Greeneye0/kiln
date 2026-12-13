@@ -4,7 +4,8 @@
 // profile) but not scored, for what came after the plates. Today: a mod's own sections in the rail (Ui.AddMenuSection,
 // 0.2.0-dev.32.3): Flame Altars' two and Hearth & Home's one under the Mods caption between Conflicts and Developer, the
 // rail full (16, it scrolls), a large Kiln size (the rows give way), a controller; the Commands section (PR #169's command
-// browser, on the rail in a world only) with a server's sample list, a shortened one and a server that shares none. The plates
+// browser, on the rail in a world only) with a server's sample list, a shortened one and a server that shares none; the HUD editor's
+// page and arrange mode (HudScenes.cs). The plates
 // themselves have no mod section and no world (gate.sh proves they did not move). The mod UI kit's sample (KitSample.cs): a
 // mod's screen made of UiKit and the widget set. Output: $KILN_OUT/preview/shell/<scene>.png.
 using System.Runtime.CompilerServices;
@@ -34,6 +35,22 @@ internal static unsafe class ShellScenes
         ["commands-controller"] = new(1920, 1080, r => Commands(r, SampleCommands(false), "pet")) { Input = "xbox" },
         ["commands-shortened"] = new(1920, 1080, r => Commands(r, SampleCommands(true), "help")),
         ["commands-unsupported"] = new(1920, 1080, r => Commands(r, null, null)),
+        // the HUD editor (HudScenes.cs): the page in a world with nothing changed, with entries moved, scaled and hidden, with a controller,
+        // with the pause menu open, with the overlay off, with a mod's editor holding the lease, on a game build without the HUD parts
+        // or without scaling; and the arrange mode over a stand-in HUD: a drag near the middle of the screen (the snap's guide), an
+        // inner part selected, the question about unsaved changes, a controller with a hidden part selected
+        ["hud"] = new(1920, 1080, r => HudScenes.Page(r, new())),
+        ["hud-edited"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true })),
+        ["hud-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Downs = 2 })) { Input = "xbox" },
+        ["hud-paused"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Screen = ScreenKind.PauseMenu })),
+        ["hud-overlay-off"] = new(1920, 1080, r => HudScenes.Page(r, new() { OverlayOff = true, Empty = true })),
+        ["hud-busy"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, EditorBusy = true })),
+        ["hud-noparts"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoParts = true })),
+        ["hud-noscale"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoScale = true, Downs = 1 })),
+        ["hud-arrange"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.DragHotbar)),
+        ["hud-arrange-inner"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.InnerPart)),
+        ["hud-arrange-discard"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.Discard)),
+        ["hud-arrange-controller"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.PadHidden)) { Input = "xbox" },
         // a mod's Settings form of 13 rows (the row density, 0.2.0-dev.32.3), at 100 % and at the player's Kiln size 150 %
         ["settings-many"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)),
         ["settings-many-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)) { UiScale = 1.5f },
