@@ -215,6 +215,7 @@ struct Harness {
     // Feature / symbol toggles
     bool feature_voxel_ray = true;
     bool feature_velocity_stores = true;
+    std::string_view missing_landing_feature;
     uintptr_t sym_active = kActiveTarget;
     uintptr_t sym_neutral = kNeutralTarget;
     bool caps_held_landing = false;
@@ -252,6 +253,10 @@ struct Harness {
         return nullptr;
     }
     static bool KILN_CALL api_feature(KilnStr name) {
+        if (is_str(name, "qualified/queries.collider_volume") ||
+            is_str(name, "qualified/queries.collider_residency") ||
+            is_str(name, "qualified/queries.collider_registration"))
+            return !is_str(name, g_h->missing_landing_feature);
         if (is_str(name, "queries.voxel_ray")) return g_h->feature_voxel_ray;
         if (is_str(name, "creature_flight.velocity_stores")) return g_h->feature_velocity_stores;
         return false;
@@ -675,6 +680,18 @@ bool HarnessGame::destroy(KilnEntity e) {
 
 // 1. Registration & gameFunctions (world.currentEntityId) checks
 void test_registration_and_gamefunctions_current_entity_id() {
+    // A controller can fly without a landing query. Never promise a seat a
+    // controlled touchdown if no position can be certified on this build.
+    for (const auto* missing : {"qualified/queries.collider_registration", "qualified/queries.collider_residency",
+                                "qualified/queries.collider_volume"}) {
+        Harness h;
+        h.missing_landing_feature = missing;
+        CHECK(h.register_flight());
+        h.tick();
+        CHECK(g_last_flight_cap == KILN_CAP_REASON_NONE);
+        CHECK(g_last_landing_cap == KILN_CAP_REASON_POLICY);
+        CHECK(h.events_out_count == 1);
+    }
     {
         Harness h;
         h.sym_active = 0;

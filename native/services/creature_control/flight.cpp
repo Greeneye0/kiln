@@ -461,13 +461,20 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         !kiln_caps_held(caps, str("creature_control.flight.profiles"));
     if (profiles_available) flight_profiles_report(KILN_CAP_REASON_SESSION, "awaiting the ordered flight program in the server world");
     else flight_profiles_report(KILN_CAP_REASON_SYMBOL_MISSING, "default flight needs the guarded movement fields and kiln:movementProfiles");
-    landing_available = landing_layout && collider_hash &&
+    // The query can return a clear box only with all three proofs. In particular
+    // a resident, empty overlap alone cannot certify the absence of a collider.
+    const bool placement_qualified = g_api->feature(str("qualified/queries.collider_volume")) &&
+        g_api->feature(str("qualified/queries.collider_residency")) &&
+        g_api->feature(str("qualified/queries.collider_registration"));
+    collider_config_hash = world->component_hash(str("MovementColliderConfig"));
+    transform_hash = world->component_hash(str("CurrentTransform"));
+    landing_available = placement_qualified && landing_layout && collider_hash && collider_config_hash && transform_hash &&
         queries->header.size >= offsetof(KilnQueriesApi, placement_volume_by) + sizeof(queries->placement_volume_by) &&
         queries->placement_volume_by && !kiln_caps_held(caps, str("creature_control.flight.landing"));
     if (landing_available) {
-        collider_config_hash = world->component_hash(str("MovementColliderConfig"));
-        transform_hash = world->component_hash(str("CurrentTransform"));
         landing_report(KILN_CAP_REASON_SESSION, "awaiting the ordered flight program in the server world");
+    } else if (!placement_qualified) {
+        landing_report(KILN_CAP_REASON_POLICY, "controlled landing needs verified collider overlap, residency and registration");
     } else {
         landing_report(KILN_CAP_REASON_SERVICE_MISSING, "controlled landing needs loaded body-volume checks and matching layout");
     }

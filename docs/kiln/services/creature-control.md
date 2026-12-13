@@ -270,9 +270,10 @@ or 30 seconds total approach time, aborts the request. If the body remains airbo
 can finish with neutral or absent steering input as long as the lease remains active. Releasing the lease or
 being preempted stops all controller writes for that transition. The next lease or native AI then owns the body.
 
-The landing row `creature_control.flight.landing` requires the full loaded-volume query. A build or location
-where collider residency is uncertain cannot certify a landing. Native callers check for `land_flight`
-at byte offset 144.
+Check `creature_control.flight.landing` before starting a flight that needs a controlled touchdown.
+The build must qualify collider overlap, residency and shape registration. The server still checks the
+actual site on approach. Server build 27235125 lacks registration evidence, so this capability stays
+unavailable there even in a flight lab. Native callers also check for `land_flight` at byte offset 144.
 
 ## Managed face
 ```csharp
