@@ -1292,7 +1292,7 @@ void creatures_ready() {
     // the instance's identity and trigger come from the game's reflection only (no compiled-in offsets): without it the
     // creature parts stay off
     int64_t sid = -1, ttime = -1, ttype = -1;
-    const bool fields = field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid) &&
+    bool fields = field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid) &&
                         field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.triggerTime", &ttime) &&
                         field_path("keen::actor::ActionSequence", "triggerContext.triggerType", &ttype) && sid >= 0 && ttime >= 0 &&
                         ttype >= 0;
@@ -1300,10 +1300,11 @@ void creatures_ready() {
     int64_t hit = -1, death = -1;
     if (enum_value("keen::actor::ActionSequenceTrigger", "HitReaction", &hit)) g_clayout.hit_reaction = static_cast<int32_t>(hit);
     if (enum_value("keen::actor::ActionSequenceTrigger", "Death", &death)) g_clayout.death = static_cast<int32_t>(death);
+    fields = fields && g_clayout.ok();
     const bool sites = (g_parts & (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS)) ==
                        (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS);
     if (!sites) why += "the sequence and graph sites or kiln.world's wraps are off (see kiln.combat.speed's status); ";
-    if (!fields) why += "the game's ActionSequence sequenceRuntimeId fields were not found (kiln.types); ";
+    if (!fields) why += "the game's sequence runtime fields or HitReaction and Death triggers are missing (kiln.types); ";
     g_creatures = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, std::strlen(KILN_CREATURES_SERVICE)},
                                                                       KILN_CREATURES_VERSION));
     if (g_creatures && (g_creatures->header.size < offsetof(KilnCreaturesApi, arsenal_info) + sizeof(void*) ||

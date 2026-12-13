@@ -572,7 +572,15 @@ struct CLayout {
     int64_t trigger_time = 8;     // triggerContext.sequenceRuntimeId.triggerTime (keen::Time, int64 ns)
     int64_t trigger_type = 0x18;  // triggerContext.triggerType (u16)
     int32_t hit_reaction = -1, death = -1;  // keen::actor::ActionSequenceTrigger HitReaction, Death (-1: the build lacks them)
-    bool ok() const { return seq_id >= 0 && trigger_time >= 0 && trigger_type >= 0; }
+    bool ok() const {
+        return seq_id >= 0 && trigger_time >= 0 && trigger_type >= 0 && hit_reaction >= 0 && hit_reaction <= 0xffff &&
+               death >= 0 && death <= 0xffff && hit_reaction != death;
+    }
+    bool excluded(const uint8_t* seq) const {
+        uint16_t type = 0;
+        std::memcpy(&type, seq + trigger_type, sizeof type);
+        return type == hit_reaction || type == death;
+    }
 };
 
 struct CCounters {
@@ -609,10 +617,13 @@ inline float authority_clock(uint32_t entity, const uint8_t* seq, int64_t* elaps
     if (!env.table || !env.table->any() || !env.authority || !seq || !elapsed || !env.L.ok()) return 1.0f;
     uint32_t sequence = 0;
     int64_t trigger = 0;
-    uint16_t type = 0;
     std::memcpy(&sequence, seq + env.L.seq_id, 4);
     std::memcpy(&trigger, seq + env.L.trigger_time, 8);
-    std::memcpy(&type, seq + env.L.trigger_type, 2);
+    if (env.L.excluded(seq)) {
+        env.authority->put(entity, Records::Cache{}, step);
+        c.kept.fetch_add(1, std::memory_order_relaxed);
+        return 1.0f;
+    }
     Hit hit;
     bool busy = false;
     if (!env.table->find(entity, sequence, &hit, &busy)) {
@@ -636,8 +647,7 @@ inline float authority_clock(uint32_t entity, const uint8_t* seq, int64_t* elaps
     if (same_instance) {
         rate = cache.rate;
     } else {
-        const bool excluded = (env.L.hit_reaction >= 0 && type == env.L.hit_reaction) || (env.L.death >= 0 && type == env.L.death);
-        rate = hit.attack && !excluded && sequence != 0 ? hit.rate : 1.0f;
+        rate = hit.attack && sequence != 0 ? hit.rate : 1.0f;
         cache.valid = true, cache.sequence = sequence, cache.trigger = trigger, cache.incarnation = hit.incarnation;
         cache.generation = hit.generation, cache.rate = rate;
     }
@@ -667,7 +677,7 @@ inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* el
     std::memcpy(&sequence, seq + env.L.seq_id, 4);
     std::memcpy(&trigger, seq + env.L.trigger_time, 8);
     float rate = 1.0f;
-    if (sequence) {
+    if (sequence && !env.L.excluded(seq)) {
         Instance in;
         if (host && env.authority->instance(entity, &in) && in.sequence == sequence && in.trigger == trigger) rate = in.rate;
         else if (remote) rate = env.remote->rate(entity, sequence, trigger);

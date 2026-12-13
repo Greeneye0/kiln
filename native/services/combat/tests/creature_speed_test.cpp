@@ -344,6 +344,14 @@ static void transitions() {
         return f.elapsed;
     };
     CHECK(step(seq_of(1), 10, kExternalTrigger, 100) == 66'666'666);
+    // An interruption may reuse the runtime key. The current trigger always wins on both clocks.
+    CHECK(step(seq_of(1), 10, kHitReaction, 100) == 33'333'333);
+    CHECK(step(seq_of(1), 10, kExternalTrigger, 100) == 66'666'666);
+    CHECK(step(seq_of(1), 10, kDeath, 100) == 33'333'333);
+    CHECK(step(seq_of(1), 10, kExternalTrigger, 100) == 66'666'666);
+    w.CL.death = -1;
+    CHECK(!w.CL.ok());
+    w.CL.death = kDeath;
     // the table changed (another mod's value, a clear): the same instance takes the new rate at once
     w.rows({row(5000, 7, 4.0f, {1, 2})});
     CHECK(step(seq_of(1), 10, kExternalTrigger, 101) == 133'333'332);
@@ -436,6 +444,11 @@ static void presentation() {
     CHECK(step(5000, seq_of(2), 60, kPresentation, 11) == 99'999'999);
     CHECK(step(0x80000005u, seq_of(3), 70, kPresentation, 11) == 16'666'667);
     CHECK(w.presentation.recent(5000, 11) == 3.0f);
+    for (uint16_t type : {kHitReaction, kDeath}) {
+        SeqFrame interrupted(5000, seq_of(1), 50, type);
+        seq_clock_all(interrupted.r, w.L, w.env(kPresentation, kProgSim, 11), w.counters, ce, w.cc);
+        CHECK(interrupted.elapsed == 33'333'333 && w.presentation.recent(5000, 11) == 1.0f);
+    }
     // another trigger time (the next swing, or a new body under the same id): the game's
     CHECK(step(5000, seq_of(1), 51, kPresentation, 12) == 33'333'333);
     CHECK(w.presentation.recent(5000, 12) == 1.0f);
