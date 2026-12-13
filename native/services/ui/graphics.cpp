@@ -577,25 +577,22 @@ void graphics_start(bool optiscaler, bool streamline) {
     for (const auto& w : warnings) logf(KILN_LOG_WARN, "graphics: kiln.json %s", w.c_str());
     gfx::AsideFiles files;
     try {
-        // the upscaler files' contents are read (a known size only: the game's libxess.dll, 78 MB) when the swap is wanted,
-        // the one thing they decide; once per game start
+        // the upscaler files' contents are read (a known size only: the game's libxess.dll, 78 MB) when the swap is wanted
+        // and another upscaler file is next to them, where they decide which files are named; a libxess.dll alone is not
         files = gfx::detect_aside_files(u8path(api_path(KILN_PATH_GAME)), optiscaler, streamline, s.wants_swap());
     } catch (...) {
     }
     // (0.2.0-dev.33) one plain line on every start with an upscaler file next to the game: which file, and whether Kiln's
     // upscaler steps aside for it, whatever upscaler is chosen (a chosen one that steps aside: upscale_start's line)
     for (const auto& f : files.game_own)
-        logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is the game's own XeSS (a copy Kiln knows by its size and "
+        logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is the game's own copy (Kiln knows it by its size and "
              "SHA-256): Kiln's upscaler does not step aside for it", f.c_str());
-    if (!files.xess_alone.empty()) {
-        if (s.wants_swap())
-            logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is not a copy Kiln knows; no other upscaler tool's files "
-                 "are next to it, so Kiln takes it for the game's own XeSS (a game update) and does not step aside for it. If "
-                 "Kiln's upscaler misbehaves, a Kiln report with this line helps", files.xess_alone.c_str());
-        else
-            logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is taken for the game's own XeSS (no other upscaler "
-                 "tool's files are next to it): Kiln's upscaler would not step aside for it", files.xess_alone.c_str());
-    }
+    if (!files.xess_alone.empty())
+        logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is taken for the game's own XeSS: no other upscaler tool's "
+             "files are next to it, so Kiln's upscaler does not step aside for it%s", files.xess_alone.c_str(),
+             files.xess_alone_sized || !s.wants_swap() ? ""
+                 : ". Its size is not that of the copy the game ships (a game update?): if Kiln's upscaler misbehaves, a Kiln "
+                   "report with this line helps");
     if (!files.upscaler.empty() && !s.wants_swap()) {
         std::string found;
         for (const auto& f : files.upscaler) found += (found.empty() ? "" : ", ") + f;

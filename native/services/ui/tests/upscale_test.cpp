@@ -93,9 +93,10 @@ static void aside(const std::string& tmp) {
     fs::remove_all(game);
 }
 
-// (0.2.0-dev.33) The game's own libxess.dll (since its 2026-12-01 patch) is no other tool's: Kiln knows its copy by size and
-// SHA-256 and does not step aside for it; an unknown copy alone is taken for the game's own (logged); next to another
-// tool's upscaler file, Kiln steps aside for that tool and names an unknown libxess.dll too.
+// (0.2.0-dev.33) The game's own libxess.dll (since its 2026-12-01 patch) is no other tool's: alone it is taken for the
+// game's own whatever its contents (not read: 78 MB on every start would decide nothing; logged with its size); next to
+// another tool's upscaler file, Kiln knows the game's copy by size and SHA-256, steps aside for that tool and names an
+// unknown libxess.dll too.
 static void aside_game_xess(const std::string& tmp) {
     namespace fs = std::filesystem;
     const fs::path game = fs::path(tmp) / "upscale-aside-xess";
@@ -115,13 +116,14 @@ static void aside_game_xess(const std::string& tmp) {
     const std::string sha = h.hex();
     CHECK(gfx::file_sha256(game / "libxess.dll") == sha && gfx::file_sha256(game / "none.dll").empty());
     const gfx::KnownUpscalerFile known[] = {{"libxess.dll", game_copy.size(), sha.c_str()}};
-    // the known copy alone: no step aside, and it is the game's own
-    auto a = gfx::detect_aside_files(game, false, false, true, known, 1);
-    CHECK(a.bits == 0 && a.files.empty() && a.game_own == std::vector<std::string>{"libxess.dll"} && a.xess_alone.empty());
-    // not read when the swap is not wanted: the size is a known one, the contents unchecked; alone, still no reason
+    // the known copy alone: no step aside, taken for the game's own, and not read (no SHA-256): the size says it is the
+    // game's copy's; the same when the swap is not wanted
     CHECK(gfx::check_copy(game / "libxess.dll", "libxess.dll", false, known, 1).copy == gfx::Copy::unchecked);
+    const std::string sized = "libxess.dll (" + std::to_string(game_copy.size()) + " bytes, the size of the copy the game ships)";
+    auto a = gfx::detect_aside_files(game, false, false, true, known, 1);
+    CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty() && a.xess_alone == sized && a.xess_alone_sized);
     a = gfx::detect_aside_files(game, false, false, false, known, 1);
-    CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty() && a.xess_alone == "libxess.dll (" + std::to_string(game_copy.size()) + " bytes)");
+    CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty() && a.xess_alone == sized && a.xess_alone_sized);
     // the known copy next to another tool's file: Kiln steps aside for that tool, and names only its file
     std::ofstream(game / "libxess_dx11.dll") << "x";
     a = gfx::detect_aside_files(game, false, false, true, known, 1);
@@ -131,22 +133,26 @@ static void aside_game_xess(const std::string& tmp) {
     // ... and next to OptiScaler (found by its own DLL): the OptiScaler reason only
     a = gfx::detect_aside_files(game, true, false, true, known, 1);
     CHECK(a.bits == gfx::kAsideOptiScaler && a.files.empty() && (a.bits & gfx::kAsideUpscale));
-    // an unknown copy of the same size (another build): not known; alone, it is taken for the game's own and its
-    // SHA-256 is in the note the log gets
+    // an unknown copy of the same size (another build): not known when read; alone it is not read, and taken for the
+    // game's own
     std::string other = game_copy;
     other[0] = 'T';
     std::ofstream(game / "libxess.dll", std::ios::binary | std::ios::trunc) << other;
     auto c = gfx::check_copy(game / "libxess.dll", "libxess.dll", true, known, 1);
     CHECK(c.copy == gfx::Copy::unknown && c.size == game_copy.size() && c.sha256.size() == 64 && c.sha256 != sha);
     a = gfx::detect_aside_files(game, false, false, true, known, 1);
-    CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty());
-    CHECK(a.xess_alone.find("libxess.dll (") == 0 && a.xess_alone.find(c.sha256) != std::string::npos);
-    // an unknown copy of another size: not read at all
+    CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty() && a.xess_alone == sized);
+    // ... next to another tool's file it is read: named, with the tool's file
+    std::ofstream(game / "libxess_fg.dll") << "x";
+    a = gfx::detect_aside_files(game, false, false, true, known, 1);
+    CHECK(a.bits == gfx::kAsideUpscaler && a.files == (std::vector<std::string>{"libxess.dll", "libxess_fg.dll"}) && a.xess_alone.empty());
+    fs::remove(game / "libxess_fg.dll");
+    // an unknown copy of another size: not read at all, and no size note
     std::ofstream(game / "libxess.dll", std::ios::binary | std::ios::trunc) << "an OptiScaler-sized libxess.dll";
     c = gfx::check_copy(game / "libxess.dll", "libxess.dll", true, known, 1);
     CHECK(c.copy == gfx::Copy::unknown && c.sha256.empty());
     a = gfx::detect_aside_files(game, false, false, true, known, 1);
-    CHECK(a.bits == 0 && a.xess_alone.find("bytes)") != std::string::npos);
+    CHECK(a.bits == 0 && !a.xess_alone_sized && a.xess_alone.size() > 7 && a.xess_alone.compare(a.xess_alone.size() - 7, 7, " bytes)") == 0);
     // an unknown copy next to another tool's file: Kiln steps aside, and names both (the list's order)
     std::ofstream(game / "amd_fidelityfx_dx12.dll") << "x";
     a = gfx::detect_aside_files(game, false, false, true, known, 1);

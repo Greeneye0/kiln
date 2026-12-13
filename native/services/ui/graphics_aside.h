@@ -101,7 +101,7 @@ inline std::string file_sha256(const std::filesystem::path& p) {
 }
 
 // `file` (named `name` in kUpscalerFiles) against `known`. The contents are read only when its size is one `known` has for
-// that name and `content` is true: once per game start (graphics_start), never per frame or per settings read.
+// that name and `content` is true: at most once per game start (graphics_start), never per frame or per settings read.
 inline CopyCheck check_copy(const std::filesystem::path& file, const char* name, bool content, const KnownUpscalerFile* known, size_t n) {
     CopyCheck out;
     std::error_code ec;
@@ -152,14 +152,18 @@ struct AsideFiles {
     std::vector<std::string> files;  // what was found, relative to the game folder ("Streamline/sl.interposer.dll")
     std::vector<std::string> upscaler;  // the upscaler files of another tool that set kAsideUpscaler (also in `files`)
     std::vector<std::string> game_own;  // upscaler files Kiln knows as the game's own (kKnownUpscalerFiles): no reason
-    std::string xess_alone;             // a kGameXessFile not known (or not read) alone, taken for the game's own:
-                                        // "libxess.dll (N bytes[, SHA-256 x])"
+    std::string xess_alone;             // a kGameXessFile with no other tool's upscaler file next to it, taken for the
+                                        // game's own (not read): "libxess.dll (N bytes[, the size of the copy the game
+                                        // ships][, SHA-256 x])"
+    bool xess_alone_sized = false;      // its size is that of a copy in kKnownUpscalerFiles
 };
 
 // The game folder's files. `optiscaler` / `streamline`: what the overlay guard found at start (overlay_guard.cpp: its
 // OptiScaler check reads the DLL's contents; its Streamline check also counts a loaded sl.interposer.dll). `content`:
-// read the upscaler files whose size is a known one (check_copy); graphics_start asks it only when an upscaler other than
-// the game's own is chosen (the swap is all kAsideUpscaler stops). `known`/`n`: the copies Kiln knows (the tests' own).
+// read the upscaler files whose size is a known one (check_copy) when another upscaler file is next to them (they decide
+// only which files are named then: a libxess.dll alone is no reason whatever its contents, so 78 MB are not read on
+// every start, as the launcher's game::graphics_step_aside); graphics_start asks it only when an upscaler other than the
+// game's own is chosen (the swap is all kAsideUpscaler stops). `known`/`n`: the copies Kiln knows (the tests' own).
 inline AsideFiles detect_aside_files(const std::filesystem::path& game, bool optiscaler, bool streamline, bool content = true,
                                      const KnownUpscalerFile* known = kKnownUpscalerFiles,
                                      size_t n = sizeof kKnownUpscalerFiles / sizeof kKnownUpscalerFiles[0]) {
@@ -179,24 +183,30 @@ inline AsideFiles detect_aside_files(const std::filesystem::path& game, bool opt
     if (has("dlsstweaks.ini")) out.bits |= kAsideDlssTweaks;
     if (has("nvngx.dll") | has("_nvngx.dll")) out.bits |= kAsideNvngx;
     // the upscaler DLLs: the game's own copies are no reason; any other tool's file is (and names an unknown libxess.dll
-    // next to it too); an unknown libxess.dll alone is taken for the game's own
+    // next to it too); a libxess.dll alone is taken for the game's own, and its contents are not read
+    std::vector<const char*> present;
+    for (const char* f : kUpscalerFiles) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(game / f, ec)) present.push_back(f);
+    }
+    const auto is_xess = [](const char* f) { return std::string(f) == kGameXessFile; };
+    bool others = false;
+    for (const char* f : present) others |= !is_xess(f);
     struct Found {
         const char* name;
         CopyCheck check;
     };
     std::vector<Found> found;
-    for (const char* f : kUpscalerFiles) {
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(game / f, ec)) found.push_back({f, check_copy(game / f, f, content, known, n)});
-    }
-    const auto is_xess = [](const char* f) { return std::string(f) == kGameXessFile; };
+    for (const char* f : present) found.push_back({f, check_copy(game / f, f, content && others, known, n)});
     bool tool = false;
     for (const auto& f : found) tool |= f.check.copy != Copy::known && !is_xess(f.name);
     for (const auto& f : found) {
         if (f.check.copy == Copy::known) {
             out.game_own.emplace_back(f.name);
         } else if (!tool && is_xess(f.name)) {
+            out.xess_alone_sized = f.check.copy == Copy::unchecked;
             out.xess_alone = std::string(f.name) + " (" + std::to_string(f.check.size) + " bytes" +
+                             (out.xess_alone_sized ? ", the size of the copy the game ships" : "") +
                              (f.check.sha256.empty() ? std::string() : ", SHA-256 " + f.check.sha256) + ")";
         } else {
             out.files.emplace_back(f.name);
