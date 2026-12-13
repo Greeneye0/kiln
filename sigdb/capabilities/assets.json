@@ -276,7 +276,7 @@
             "native/services/assets/hooks.cpp:159 0x100000000 (DataSpan.flags the game returns)",
             "native/services/assets/assets.h:105 TypeList {u8 error, pad, u32, keys, count}",
             "native/services/assets/assets.h:112 KeyOfResult {u8 error, pad, u32, key[32]}",
-            "native/services/assets/assets.h:290 0x70000000 (kSynthBase, synthetic handles)",
+            "native/services/assets/assets.h:289 0x70000000 (kSynthBase, synthetic handles)",
             "native/services/assets/hooks.cpp:180 0x12 (KeyOfResult.error for an unknown synthetic handle)",
             "native/services/assets/vfx_preflight.h:11 0xe64ee036 (the VFX resource type hash merged into ResourcesByType)"
           ],
