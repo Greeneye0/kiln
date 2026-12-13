@@ -589,6 +589,38 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(backup, SavesBackups.StageRestore("restore.partial"));
     }
 
+    [Theory]
+    [InlineData("world")]
+    [InlineData("manifest")]
+    [InlineData("blob")]
+    [InlineData("extra")]
+    [InlineData("missing")]
+    public void APartialRestoreCannotReplaceAnAlreadyStagedGoodBackup(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var good = SavesBackups.Create("good", 1, 1001, SaveReason.Backup);
+        SavesBackups.StageRestore("good");
+        var bad = SavesBackups.Create("damaged", 1, 1001, SaveReason.Backup);
+        var copy = Path.Combine(bad.Directory, "worlds", world.ToString());
+        var manifest = Directory.GetFiles(Path.Combine(copy, "manifests")).Single();
+        switch (damage)
+        {
+            case "world": File.AppendAllText(Path.Combine(bad.Directory, "savegame", "world0.ksd"), "short"); break;
+            case "manifest": File.WriteAllText(manifest, "{}"); break;
+            case "blob": File.WriteAllText(Directory.GetFiles(Path.Combine(copy, "blobs"), "*.json", SearchOption.AllDirectories)[0], "{}"); break;
+            case "extra": File.Copy(manifest, Path.Combine(copy, "manifests", "0000000010.pending.json")); break;
+            case "missing": File.Delete(manifest); break;
+        }
+        Assert.Throws<InvalidDataException>(() => SavesBackups.StageRestore("damaged"));
+        Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(17, Value(Store, 0));
+    }
+
     [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {

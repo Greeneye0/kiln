@@ -121,7 +121,7 @@ internal static class SavesBackups
                 reason ?? SaveReason.Unknown, (j["files"] as JsonArray)?.Count ?? 0, j["bytes"]?.GetValue<long>() ?? 0,
                 j["dataBundles"]?.GetValue<int>() ?? 0);
         }
-        catch (Exception e) when (e is IOException or JsonException or NullReferenceException or FormatException or InvalidOperationException)
+        catch (Exception e) when (WorldStore.Unreadable(e) || e is NullReferenceException)
         {
             return null;
         }
@@ -135,6 +135,51 @@ internal static class SavesBackups
             .Select(Read).OfType<BackupInfo>().OrderBy(b => b.Created).ToList();
     }
 
+    // The native restore copies the entire sidecar folder over the current world. Check both
+    // missing and extra files before replacing a previous restore request, including a backup
+    // that was interrupted or damaged after it was created.
+    private static void ValidateRestore(BackupInfo backup)
+    {
+        var dir = backup.Directory;
+        var doc = JsonNode.Parse(File.ReadAllBytes(Path.Combine(dir, "backup.json")),
+            documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })!.AsObject();
+        if (!Guid.TryParseExact(backup.WorldId, "D", out var world) || world == Guid.Empty ||
+            doc["saveFiles"] is not JsonArray { Count: 1 } saves || saves[0]?.GetValue<string>() is not { Length: > 0 } name ||
+            Path.GetFileName(name) != name || doc["files"] is not JsonArray files)
+            throw new InvalidDataException("Incomplete world backup");
+        var expected = new Dictionary<string, (long Size, string Hash)>(StringComparer.Ordinal);
+        foreach (var row in files)
+        {
+            var rel = row!["path"]!.GetValue<string>();
+            var value = (row["size"]!.GetValue<long>(), row["sha256"]!.GetValue<string>());
+            if (!expected.TryAdd(rel, value) && expected[rel] != value) throw new InvalidDataException($"Conflicting backup entries for {rel}");
+        }
+        var side = Path.Combine(dir, "worlds", backup.WorldId);
+        var save = Path.Combine(dir, "savegame", name);
+        foreach (var path in Directory.EnumerateFiles(side, "*", SearchOption.AllDirectories).Prepend(save))
+        {
+            var rel = Path.GetRelativePath(dir, path).Replace('\\', '/');
+            if (!expected.Remove(rel, out var recorded)) throw new InvalidDataException($"Unexpected backup file {rel}");
+            using var stream = File.OpenRead(path);
+            if (stream.Length != recorded.Size || Convert.ToHexStringLower(SHA256.HashData(stream)) != recorded.Hash)
+                throw new InvalidDataException($"Damaged backup file {rel}");
+        }
+        if (expected.Count != 0 || WorldStore.ReadHeader(save) != new WorldStore.Header(world, backup.Revision, backup.WorldUnix))
+            throw new InvalidDataException("Missing backup files or mismatched world header");
+        var manifests = WorldStore.ListManifests(Path.Combine(side, "manifests"));
+        if (manifests.Count != 1 || Path.GetFileName(manifests[0].Path) != doc["dataManifest"]?.GetValue<string>() ||
+            !WorldStore.Candidates(manifests, backup.Revision, backup.WorldUnix).Any())
+            throw new InvalidDataException("Missing or mismatched sidecar manifest");
+        var man = WorldStore.ReadManifest(File.ReadAllBytes(manifests[0].Path), manifests[0], backup.WorldId);
+        var bundles = man["bundles"]!.AsObject();
+        if (bundles.Count != backup.DataBundles) throw new InvalidDataException("Wrong number of sidecar bundles");
+        foreach (var (scope, entry) in bundles)
+        {
+            var sha = WorldStore.BlobHash(scope, entry);
+            WorldStore.ReadBlob(sha, File.ReadAllBytes(WorldStore.BlobPath(side, sha)));
+        }
+    }
+
     internal static BackupInfo StageRestore(string name)
     {
         if (!SavesRuntime.Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
@@ -145,6 +190,11 @@ internal static class SavesBackups
         var all = List();
         var b = all.LastOrDefault(x => Path.GetFileName(x.Directory) == name) ?? all.LastOrDefault(x => x.Name == name)
                 ?? throw new ArgumentException($"no backup '{name}' in {Dir}", nameof(name));
+        try { ValidateRestore(b); }
+        catch (Exception e) when (WorldStore.Unreadable(e) || e is NullReferenceException)
+        {
+            throw new InvalidDataException($"Cannot restore backup '{name}': {e.Message}", e);
+        }
         var req = new JsonObject
         {
             ["backup"] = Path.GetFileName(b.Directory),
