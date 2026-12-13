@@ -363,7 +363,7 @@ void attachments_ready(const KilnCapsApi* caps) {
     std::string why;
     uint32_t reason = KILN_CAP_REASON_NONE;
     if (!model_data_available()) {
-        reason = KILN_CAP_REASON_SERVICE_MISSING;
+        reason = KILN_CAP_REASON_WRONG_SIDE;
         why = "dedicated servers have no RenderModel data to verify rigid attachments";
     } else if (!spawn_api() || !world_api() || !model_ref_api() || !lifetime_api()) {
         reason = KILN_CAP_REASON_SERVICE_MISSING;

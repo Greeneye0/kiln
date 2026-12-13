@@ -19,7 +19,7 @@ uint64_t session = 7;
 uintptr_t core_world = 100, storage_world = 100;
 uint32_t spawn_state = KILN_SPAWN_WORLD_RUNNING;
 bool layout_ok = true, replace_child = false, replace_parent = false, parent_unreadable = false, missing_type = false;
-uint32_t child_epoch = 0, parent_epoch = 0, stray_parent = 7000;
+uint32_t child_epoch = 0, parent_epoch = 0, stray_parent = 7000, row_state = 0, row_reason = 0;
 uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
 bool conflicting_model = false, wrong_template = false;
 bool midstep = false, child = true, stray = false, unreadable = false, truncated = false, fail_model = false;
@@ -186,5 +186,13 @@ int main() {
     assert(list() == KILN_OK && result.ok && !result.total);
     side = KILN_SIDE_SERVER;
     assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_MODEL);
+    // The row says why: a dedicated server is the wrong side for model data, not a missing service.
+    KilnCapsApi caps{};
+    caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) == "visuals.creature_attachments") row_state = state, row_reason = reason;
+        return KILN_OK;
+    };
+    kav::attachments_ready(&caps);
+    assert(row_state == KILN_CAP_UNAVAILABLE && row_reason == KILN_CAP_REASON_WRONG_SIDE);
     std::puts("attachment enumeration runtime: PASS");
 }
