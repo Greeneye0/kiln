@@ -399,6 +399,12 @@ void cook_tests() {
         {R"({"burst":1,"model":"prop: Lantern"})", "particles[0].model"},
         {R"({"burst":1,"model":"prop:"})", "particles[0].model"},
         {R"({"burst":1,"model":"prop:a\u0001b"})", "particles[0].model"},
+        // GameModelRef's rule (string.Trim, char.IsControl): no Unicode white space at either end, no C1 control anywhere
+        {R"({"burst":1,"model":"prop:\u00a0Lantern"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:Lantern\u3000"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:Lantern\u2028"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:a\u0085b"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:a\u009fb"})", "particles[0].model"},
         {R"({"burst":1,"model":"Prop_Lantern_01"})", "particles[0].model"},
         {R"({"burst":1,"model":7})", "particles[0].model"},
         // a per-play model is not built: no key for it (a data file that names one is refused, not quietly drawn without it)
@@ -423,6 +429,9 @@ void cook_tests() {
         CHECK(ok.r.errors.empty() && ok.r.blocks.size() == 1);
         const Cooked no = cook(R"({"particles":[{"burst":1,"model":"prop:)" + std::string(128, 'a') + R"("}]})", known);
         CHECK(has(no.r.errors, "particles[0].model"));
+        // other characters are fine, white space too when it is inside
+        const Cooked inside = cook(R"({"particles":[{"burst":1,"model":"prop:a\u00a0b \u00e9\u4e2d\ud83d\ude00"}]})", known);
+        CHECK(inside.r.errors.empty() && inside.r.blocks.size() == 1);
     }
 }
 #endif

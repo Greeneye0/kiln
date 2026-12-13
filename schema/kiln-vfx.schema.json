@@ -84,7 +84,7 @@
         },
         "model": {
           "type": "string",
-          "pattern": "^(item:(0[xX](?=[0-9a-fA-F]{1,8}$)0*[1-9a-fA-F][0-9a-fA-F]*|0*[1-9][0-9]{0,9})|prop:[^\\s\\x00-\\x1f\\x7f]([^\\x00-\\x1f\\x7f]{0,125}[^\\s\\x00-\\x1f\\x7f])?)$",
+          "pattern": "^(item:(0[xX](?=[0-9a-fA-F]{1,8}$)0*[1-9a-fA-F][0-9a-fA-F]*|0*[1-9][0-9]{0,9})|prop:[^\\x00-\\x20\\x7f-\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]([^\\x00-\\x1f\\x7f-\\x9f]{0,125}[^\\x00-\\x20\\x7f-\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])?)$",
           "description": "Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start."
         },
         "spinAxis": { "$ref": "#/$defs/vec3", "description": "With model: the axis spin and roll turn the model about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). Default [0, 1, 0]." },

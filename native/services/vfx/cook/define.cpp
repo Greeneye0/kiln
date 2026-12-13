@@ -276,9 +276,16 @@ const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "
                                              "emissive", "material", "shape", "align", "stretch", "shader", "model",  "spinAxis",
                                              "orbit", "comment"};
 
+// .NET's char.IsWhiteSpace, what GameModelRef's string.Trim takes off: a prop key starts and ends with none of these.
+bool white_space(uint32_t cp) {
+    return (cp >= 0x09 && cp <= 0x0d) || cp == 0x20 || cp == 0x85 || cp == 0xa0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200a) ||
+           cp == 0x2028 || cp == 0x2029 || cp == 0x202f || cp == 0x205f || cp == 0x3000;
+}
+
 // A portable Kiln.GameModelRef key, read as GameModelRef.TryParse reads it: "item:0x1234abcd" or "item:305441741" (a nonzero
-// ItemId) or "prop:<template name>" (1 to 127 UTF-8 bytes, no surrounding spaces, no control characters). *canonical is the form
-// GameModelRef.Key writes ("item:0x%08x", the prop key as given), so one model has one key in the learned table.
+// ItemId) or "prop:<template name>" (1 to 127 UTF-8 bytes; no white space at either end and no control character, C0, DEL or C1,
+// as char.IsWhiteSpace and char.IsControl say). *canonical is the form GameModelRef.Key writes ("item:0x%08x", the prop key as
+// given), so one model has one key in the learned table.
 bool model_key(const std::string& text, std::string* canonical, std::string* why) {
     if (text.compare(0, 5, "item:") == 0) {
         const std::string s = text.substr(5);
@@ -310,19 +317,28 @@ bool model_key(const std::string& text, std::string* canonical, std::string* why
     }
     if (text.compare(0, 5, "prop:") == 0) {
         const std::string k = text.substr(5);
-        auto space = [](unsigned char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
         if (k.empty()) *why = "a prop model needs the template name after prop:";
         else if (k.size() > 127) *why = "a prop key has at most 127 UTF-8 bytes";
-        else if (space(static_cast<unsigned char>(k.front())) || space(static_cast<unsigned char>(k.back()))) *why = "a prop key has no surrounding spaces";
         else {
-            for (size_t i = 0; i < k.size(); ++i) {
+            // code points (the text came through a JSON parser, so it is UTF-8)
+            std::vector<uint32_t> cps;
+            for (size_t i = 0; i < k.size();) {
                 const auto c = static_cast<unsigned char>(k[i]);
-                const bool c1 = c == 0xc2 && i + 1 < k.size() && static_cast<unsigned char>(k[i + 1]) >= 0x80 && static_cast<unsigned char>(k[i + 1]) <= 0x9f;
-                if (c < 0x20 || c == 0x7f || c1) {
+                const size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xe ? 3 : (c >> 3) == 0x1e ? 4 : 1;
+                uint32_t cp = n == 1 ? c : c & (0x7fu >> n);
+                for (size_t j = 1; j < n && i + j < k.size(); ++j) cp = cp << 6 | (static_cast<unsigned char>(k[i + j]) & 0x3fu);
+                cps.push_back(cp);
+                i += n;
+            }
+            if (white_space(cps.front()) || white_space(cps.back())) {
+                *why = "a prop key has no surrounding spaces";
+                return false;
+            }
+            for (const uint32_t cp : cps)
+                if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) {
                     *why = "a prop key has no control characters";
                     return false;
                 }
-            }
             *canonical = text;
             return true;
         }

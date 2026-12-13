@@ -1287,9 +1287,12 @@ class Schema(Base):
     def test_a_model_key_the_schema_takes_the_builder_takes(self):
         # api-appearance D: the schema's "model" pattern is the builder's model_key (cook/define.cpp): no zero item, at most 8 hex
         # digits, a prop key without surrounding spaces or control characters, 1 to 127 bytes
-        takes = ["item:0x1234abcd", "item:0xABCD", "item:0x0000abcd", "item:305441741", "prop:Prop_Lantern_01", "prop:a b", "prop:" + "a" * 127]
+        # GameModelRef's own rule: string.Trim's white space (char.IsWhiteSpace) at neither end, no char.IsControl (C0, DEL, C1)
+        takes = ["item:0x1234abcd", "item:0xABCD", "item:0x0000abcd", "item:305441741", "prop:Prop_Lantern_01", "prop:a b", "prop:" + "a" * 127,
+                 "prop:a\u00a0b", "prop:\ufeffLantern", "prop:Lantern\u00e9"]
         refuses = ["item:0", "item:0x0", "item:0x00000000", "item:0x123456789", "item:", "prop:", "prop: Lantern", "prop:Lantern ",
-                   "prop:a\u0001b", "prop:" + "a" * 128, "Prop_Lantern_01", "live", "none"]
+                   "prop:a\u0001b", "prop:" + "a" * 128, "Prop_Lantern_01", "live", "none",
+                   "prop:\u00a0Lantern", "prop:Lantern\u3000", "prop:Lantern\u2028", "prop:\tLantern", "prop:a\u0085b", "prop:a\u009fb"]
         for i, key in enumerate(takes + refuses):
             with self.subTest(key):
                 block = {"particles": [{"burst": 1, "model": key}]}
