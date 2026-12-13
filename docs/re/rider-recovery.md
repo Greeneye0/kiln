@@ -58,7 +58,7 @@ kiln.world's server Pre opens the rider realm proofs for the step before the tel
 
 ## Identity on this build
 
-The realm proof takes the rider's identity from `kiln.attachments.open`. While the entity lifetime hold keeps kiln.attachments closed (open answers UNAVAILABLE on 27054986), no proof can be published and every guarded move is refused: on a player's server the recovery would end Stranded without moving anyone. That cannot happen today, because mortal admission is refused. The lab drill installs a direct player-record check that stands in only for that refusal.
+The realm proof takes the rider's identity from `kiln.attachments.open`, backed by the qualified entity lifetime ledger (`world.entity_incarnation`, qualified on dedicated servers 27054986 and 27235125). On any unqualified build or client where the entity lifetime hold keeps `kiln.attachments` closed (`open` answers `UNAVAILABLE`), no proof can be published and every guarded move is refused: on a player's server the recovery would end Stranded without moving anyone. That cannot happen today, because mortal admission stays refused by default. Without the mortal-admission lab marker, the lab drill installs a direct player-record check that stands in only for that refusal.
 
 ## Lab-only mortal admission
 
