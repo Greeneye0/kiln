@@ -187,7 +187,7 @@ public static class Offers
         Gameplay.Used();
         SyncWorld();
         var owner = ModContext.CurrentMod;
-        if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) || e.Lost || !SameEntity(e))
+        if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) || e.Lost || !Present(e))
             return OfferStatus.None;
         if (e.Removing) return OfferStatus.Removing;
         return e.Pending.Count > 0 ? OfferStatus.Pending : OfferStatus.Active;
@@ -199,7 +199,7 @@ public static class Offers
         Services.RequireTickThread("Offers.List");
         Gameplay.Used();
         SyncWorld();
-        return Entries.Values.Where(e => !e.Removing && !e.Lost && SameEntity(e))
+        return Entries.Values.Where(e => !e.Removing && !e.Lost && Present(e))
             .Select(e => (new EntityId(e.Entity), ModInvoke.Name(e.Owner), e.Spec.Verb, e.Accepts)).ToList();
     }
 
@@ -263,6 +263,13 @@ public static class Offers
 
     private static bool StillOurs(Entry e) => SameEntity(e) && World.ReadRuntime(e.Entity) is { } got &&
         got.Sequence == e.Spec.Sequence && got.Verb == e.Spec.Verb;
+
+    private static bool HasSupport(Entry e) =>
+        World.Has(e.Entity, ClientInteractionOffer) && World.Has(e.Entity, CheckPlayerInRange);
+
+    private static bool Complete(Entry e) => StillOurs(e) && HasSupport(e);
+
+    private static bool Present(Entry e) => e.Removing || e.Pending.Count > 0 ? SameEntity(e) : Complete(e);
 
     private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
     {
@@ -367,7 +374,7 @@ public static class Offers
         var w = World;
         if (w.Exists(e.Entity) && SameEntity(e) && (!w.Has(e.Entity, InteractionOfferRuntime) || StillOurs(e)))
             foreach (var hash in new[] { InteractionOfferRuntime, ClientInteractionOffer, CheckPlayerInRange })
-                if (e.Added.Contains(hash))
+                if (e.Added.Contains(hash) && w.Has(e.Entity, hash))
                 {
                     var rc = w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false);
                     if (rc is 0 or QueueFull) e.Pending.Add(new Change(hash, false) { RetryRemove = rc == QueueFull });
@@ -436,6 +443,13 @@ public static class Offers
                 }
                 if (e.Pending.Count > 0) continue;
                 _textsDirty |= e.Spec.Text != null;
+                // Queued components can land on different steps. Verify the whole offer before
+                // activation, including components the entity already had when we queued it.
+                if (exists && !e.Lost && !e.Removing && !Complete(e))
+                {
+                    e.Lost = true;
+                    Log(e, "did not land: its offer changed during verification");
+                }
                 if (!exists) Entries.Remove(e.Entity);
                 else if (e.Lost || e.Removing)
                 {
@@ -456,10 +470,13 @@ public static class Offers
             {
                 if (e.Pending.Count > 0 || e.Removing || e.Lost) continue;
                 var here = w.Exists(e.Entity);
-                if (here && StillOurs(e)) continue;
-                Entries.Remove(e.Entity);
+                if (here && Complete(e)) continue;
+                // A required component can disappear after activation too. Retire only
+                // our remaining additions, with the same replacement guard as Remove.
+                e.Removing = e.Lost = e.RemovesSent = true;
+                SendRemoves(e);
                 _textsDirty |= e.Spec.Text != null;
-                Log(e, here ? "dropped: its offer is not Kiln's now" : "dropped: the entity is gone");
+                Log(e, here ? "dropped: its offer changed or lost a component" : "dropped: the entity is gone");
             }
         }
         PublishTexts();
@@ -469,7 +486,7 @@ public static class Offers
     {
         if (!_textsDirty) return;
         _textsDirty = false;
-        OfferTextSync.Publish(Entries.Values.Where(e => e.Spec.Text != null && e.Pending.Count == 0 && !e.Removing && !e.Lost && StillOurs(e))
+        OfferTextSync.Publish(Entries.Values.Where(e => e.Spec.Text != null && e.Pending.Count == 0 && !e.Removing && !e.Lost && Complete(e))
             .Select(e => new OfferTextSync.Text(e.Spec.Verb, e.Spec.Text!)).Distinct());
     }
 
@@ -493,7 +510,7 @@ public static class Offers
     internal static bool RejectRequest(uint guest, Entry? entry)
     {
         if (entry == null) return false;
-        if (entry.Removing || entry.Lost || entry.Owner is { Alive: false }) return true;
+        if (entry.Pending.Count > 0 || entry.Removing || entry.Lost || entry.Owner is { Alive: false } || !HasSupport(entry)) return true;
         var w = World;
         return w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to ||
                !(from.DistanceTo(to) <= entry.Spec.Range);
@@ -504,7 +521,7 @@ public static class Offers
     {
         SyncWorld();
         if (guest == 0 || !Entries.TryGetValue(host, out var e) || e.Pending.Count > 0 || e.Removing || e.Lost) return;
-        if (!StillOurs(e) || e.Owner is { Alive: false }) return;  // the id is another entity's now
+        if (!Complete(e) || e.Owner is { Alive: false }) return;
         e.Accepts++;
         var h = e.Handler;
         ModInvoke.Run(e.Owner, () => h(new OfferAccepted(new EntityId(guest), new EntityId(host))), "an offer handler");

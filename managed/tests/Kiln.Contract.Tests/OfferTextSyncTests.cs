@@ -103,16 +103,16 @@ public sealed class OfferTextSyncTests
     }
 }
 
-/// <summary>Content-sync fixtures share one process with the offer tests. OfferLifecycleTests puts Lifecycle.Phase back to
-/// Booting (the default) after each test, which starts a new server session. Its next custom prompt ("Inspect") is then
-/// published under a real epoch and stays in OfferTextSync's served snapshot. Every later join carries an offer-text
-/// <c>@definitions</c> entry that the fixtures' fake tables do not expect.</summary>
+/// <summary>Offer and content fixtures share one process. Removing the last prompt publishes a tombstone
+/// that later joins would still export. Reset the served snapshot and the process-wide tag history together.</summary>
 internal static class OfferTextFixture
 {
     /// <summary>Starts this test with no offer texts served and no join export pending.</summary>
     internal static void ForgetServed()
     {
         OfferTextSync.StopServing();
+        var known = typeof(OfferTextSync).GetField("Known", BindingFlags.Static | BindingFlags.NonPublic)!;
+        ((Dictionary<uint, string>)known.GetValue(null)!).Clear();
         var pending = typeof(ContentSync).GetField("_offerJoinExport", BindingFlags.Static | BindingFlags.NonPublic)
                       ?? throw new InvalidOperationException("ContentSync._offerJoinExport not found");
         pending.SetValue(null, Enum.ToObject(pending.FieldType, 0));  // JoinExport.None

@@ -5,8 +5,11 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-public sealed class NpcBodyLoweringTests
+public sealed class NpcBodyLoweringTests : IDisposable
 {
+    private readonly NpcFixtureScope _npc = new();
+    public void Dispose() => _npc.Dispose();
+
     private static JsonNode Vector() => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "npc-motion-vector.json")))!;
 
     [Fact]
@@ -130,6 +133,137 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData("box", "body.size")]
+    [InlineData("axis", "body.size")]
+    [InlineData("clips", "motions.optionalFallback")]
+    [InlineData("duration", "motions.optionalFallback")]
+    [InlineData("manifest", "body.model")]
+    public void Malformed_cooked_sidecars_report_the_affected_block_field(string fault, string field)
+    {
+        using var fixture = new CookedBody { Client = false };
+        switch (fault)
+        {
+            case "box": fixture.Vector["model"]!["boundingBox"] = 1; break;
+            case "axis": fixture.Vector["model"]!["boundingBox"]!["min"]!["y"] = "invalid"; break;
+            case "clips": fixture.Vector["clips"]!["clips"] = new JsonArray(); break;
+            case "duration": fixture.Vector["clips"]!["clips"]!["rig.Pose"]!["duration"] = "invalid"; break;
+        }
+        fixture.Write();
+        if (fault == "manifest")
+        {
+            File.Delete(fixture.PathOf("model"));
+            File.WriteAllText(fixture.PathOf("manifest"), "[]");
+        }
+        Assert.Equal(field, Assert.Throws<BlockError>(() => fixture.Lower()).Field);
+    }
+
+    [Theory]
+    [InlineData("graph", "animation")]
+    [InlineData("model", "body.model")]
+    [InlineData("clips", "motions.optionalFallback")]
+    public void Duplicate_sidecar_fields_are_reported_as_block_errors(string kind, string field)
+    {
+        using var fixture = new CookedBody();
+        var path = fixture.PathOf(kind);
+        var json = File.ReadAllText(path);
+        File.WriteAllText(path, json.Insert(1, "\"dup\":1,\"dup\":2,"));
+        Assert.Equal(field, Assert.Throws<BlockError>(() => fixture.Lower()).Field);
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("unknown")]
+    public void Authored_slots_are_validated_even_without_named_points(string fault)
+    {
+        var mod = new ModBlocks("rig-test", 1) { ManifestClients = "mod" };
+        var slot = fault == "empty" ? Slot.Head : (Slot)255;
+        var body = new BodyBlock { Model = "body.glb", Slots = new Dictionary<Slot, string> { [slot] = fault == "empty" ? " " : "head" } };
+        Assert.Equal($"slots[{slot}]", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "rig", body)).Field);
+    }
+
+    [Theory]
+    [InlineData("short")]
+    [InlineData("missing")]
+    [InlineData("inverted")]
+    [InlineData("overflow")]
+    [InlineData("floatOverflow")]
+    public void Creature_bounds_reject_invalid_axes_before_emitting_template_fields(string fault)
+    {
+        using var fixture = new CookedBody();
+        var box = fixture.Vector["model"]!["boundingBox"]!;
+        switch (fault)
+        {
+            case "short": box["min"] = new JsonArray(0); break;
+            case "missing": box["max"]!.AsObject().Remove("z"); break;
+            case "inverted": box["min"]!["x"] = 5; break;
+            case "overflow": box["max"]!["x"] = double.MaxValue; break;
+            case "floatOverflow": box["max"]!["x"] = float.MaxValue; break;
+        }
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString()) with { Scale = 2 };
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, AIs.Vukah with { Moves = false }));
+        Assert.Equal("body.model", error.Field);
+    }
+
+    [Fact]
+    public void Array_bounds_keep_their_order_and_scale_once()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["model"]!["boundingBox"] = JsonNode.Parse("""{"min":[-1,0,-2],"max":[1,3,2]}""");
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString()) with { Scale = 2 };
+        var low = fixture.LowerCreature(body, AIs.Vukah with { Moves = false });
+        var fields = low.Json["templates"]![0]!["fields"]!;
+        Assert.Equal(-4, (double)fields["Enemy01BehaviorState.defaultLocalBoundingBoxMin.z"]!);
+        Assert.Equal(6, (double)fields["Enemy01BehaviorState.defaultLocalBoundingBoxMax.y"]!);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Cooked_slots_alias_only_when_their_joint_names_match(bool sameName, bool sameIndex)
+    {
+        using var fixture = new CookedBody();
+        if (sameName) fixture.Vector["body"]!["slots"]!["HandR"] = "head";
+        if (sameIndex) fixture.Vector["graph"]!["slots"]!["HandR"] = 1;
+        fixture.Write();
+        if (sameName == sameIndex) Assert.IsType<NpcHandle>(fixture.Define());
+        else Assert.StartsWith("body.slots[", Assert.Throws<BlockError>(() => fixture.Define()).Field, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "missing")]
+    [InlineData(false, "missing")]
+    [InlineData(true, "negative")]
+    [InlineData(false, "negative")]
+    [InlineData(true, "overflow")]
+    [InlineData(false, "overflow")]
+    [InlineData(true, "joint")]
+    [InlineData(false, "joint")]
+    public void Required_slots_must_match_the_cooked_graph_even_without_renderer_output(bool client, string fault)
+    {
+        using var fixture = new CookedBody { Client = client };
+        var graph = fixture.Vector["graph"]!;
+        graph["jointCount"] = 3;
+        switch (fault)
+        {
+            case "missing": graph["slots"]!.AsObject().Remove("HandR"); break;
+            case "negative": graph["slots"]!["HandR"] = -1; break;
+            case "overflow": graph["slots"]!["HandR"] = 3; break;
+            case "joint": graph["slotJoints"] = JsonNode.Parse("""{"HandR":"head"}"""); break;
+        }
+        fixture.Write();
+        if (!client)
+        {
+            File.Delete(fixture.PathOf("model"));
+            File.WriteAllText(fixture.PathOf("manifest"), Manifest().ToJsonString());
+        }
+        Assert.Equal("body.slots[HandR]", Assert.Throws<BlockError>(() => fixture.Lower()).Field);
+    }
+
+    [Theory]
     [InlineData(true, true)]    // a game client always has the sidecar its renderer cooked
     [InlineData(false, false)]  // a server row that is not renderer-skipped: the sidecar is missing, not skipped
     public void Without_the_sidecar_a_client_or_an_unskipped_row_still_says_not_cooked(bool client, bool skipped)
@@ -146,6 +280,10 @@ public sealed class NpcBodyLoweringTests
     [InlineData("scale", "body.scale")]
     [InlineData("size", "body.size")]
     [InlineData("widthOverflow", "body.size")]
+    [InlineData("floatWidthOverflow", "body.size")]
+    [InlineData("floatHeightOverflow", "body.size")]
+    [InlineData("floatScaleUnderflow", "body.scale")]
+    [InlineData("floatColliderOverflow", "body.colliders[0]")]
     [InlineData("sizeHeight", "body.size")]
     [InlineData("radius", "body.colliders[0]")]
     [InlineData("height", "body.colliders[0]")]
@@ -159,6 +297,10 @@ public sealed class NpcBodyLoweringTests
             "scale" => body with { Scale = double.NaN },
             "size" => body with { Size = new BodySize(double.NaN, 2) },
             "widthOverflow" => body with { Size = new BodySize(double.MaxValue, 2) },
+            "floatWidthOverflow" => body with { Size = new BodySize(float.MaxValue, 2) },
+            "floatHeightOverflow" => body with { Size = new BodySize(0.5, double.MaxValue) },
+            "floatScaleUnderflow" => body with { Scale = double.Epsilon },
+            "floatColliderOverflow" => body with { Colliders = [Sphere.Of(1e50)] },
             "sizeHeight" => body with { Size = new BodySize(0.5, double.PositiveInfinity) },
             "radius" => body with { Colliders = [Sphere.Of(double.PositiveInfinity)] },
             "null" => body with { Colliders = [null!] },
@@ -201,6 +343,44 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData("duration")]
+    [InlineData("overflow")]
+    [InlineData("malformed")]
+    public void Attack_duration_must_be_usable_in_the_sequence(string fault)
+    {
+        using var fixture = new CookedBody();
+        var clip = fixture.Vector["clips"]!["clips"]!["rig.Pose.once"]!;
+        if (fault == "duration") clip["duration"] = double.MaxValue;
+        if (fault == "overflow")
+        {
+            clip["duration"] = 1e20;
+            fixture.Vector["animation"]!["states"]!["motion-jump-0"]!["speed"] = 1e-20;
+        }
+        if (fault == "malformed") clip["duration"] = "bad";
+        fixture.Write();
+        var attack = new AttackBlock { Plays = "motion-jump-0", OnHit = [new EffectBlock { Heal = 1 }] };
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var ai = AIs.Vukah with { Moves = false };
+        Assert.Equal("behaviour.attacks[0].length",
+            Assert.Throws<BlockError>(() => fixture.LowerCreature(body, ai, out _, attack)).Field);
+        fixture.LowerCreature(body, ai, out _, attack with { Length = 1 });
+    }
+
+    [Fact]
+    public void An_attack_on_a_tolerated_empty_clip_keeps_the_length_fallback()
+    {
+        // An empty clip name is only a warning (the cook makes no clip of it), so clips.json has no duration for it to give.
+        using var fixture = new CookedBody();
+        fixture.Vector["animation"]!["states"]!["motion-jump-0"]!["clip"] = "";
+        fixture.Write();
+        var attack = new AttackBlock { Plays = "motion-jump-0", OnHit = [new EffectBlock { Heal = 1 }] };
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var low = fixture.LowerCreature(body, AIs.Vukah with { Moves = false }, out _, attack);
+        Assert.Contains(low.Tolerated, t => t.Field.Contains("motion-jump-0", StringComparison.Ordinal));
+        Assert.Equal(1.2, (double)low.Json["sequences"]![0]!["fields"]!["length"]!, 12);
+    }
+
+    [Theory]
     [InlineData("graph", "guid", "animation")]
     [InlineData("graph", "skeleton", "animation")]
     [InlineData("model", "guid", "body.model")]
@@ -228,6 +408,8 @@ public sealed class NpcBodyLoweringTests
 
     [Theory]
     [InlineData("slot")]
+    [InlineData("slotJoints")]
+    [InlineData("jointCount")]
     [InlineData("id")]
     [InlineData("guid")]
     [InlineData("states")]
@@ -236,6 +418,7 @@ public sealed class NpcBodyLoweringTests
         using var fixture = new CookedBody();
         var graph = fixture.Vector["graph"]!;
         if (badField == "slot") graph["slots"]!["HandR"] = null;
+        else if (badField == "jointCount") graph["jointCount"] = 256;
         else if (badField == "id") graph["states"]!["Idle"]!["id"] = "zz1490bed7";
         else graph[badField] = 42;
         fixture.Write();
@@ -405,13 +588,16 @@ public sealed class NpcBodyLoweringTests
         }
 
         internal Lowered LowerCreature(BodyBlock body, AIBlock ai) => LowerCreature(body, ai, out _);
-        internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature)
+        internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature, AttackBlock? attack = null)
         {
             var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
+            PartRef<BehaviourBlock>? behaviour = null;
+            if (attack != null) behaviour = new BehaviourBlock { Attacks = [attack] };
             var (handle, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
             {
                 Name = "Tobin Steed",
                 Body = body,
+                Behaviour = behaviour,
                 Animation = BlockJson.Parse<AnimationBlock>(Vector["animation"]!.ToJsonString()),
                 AI = ai,
             });

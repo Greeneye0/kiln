@@ -116,7 +116,7 @@ public sealed unsafe class AimNativeDispatchTests : IDisposable
     public void ZoneGround_requires_a_live_world_and_exact_precomputed_floor_and_writes_both_results_together()
     {
         var e = AbilitiesDispatch.AddSync(ZoneGround.NativeName, ZoneGround.Call, null);
-        var phase = Lifecycle.Phase;
+        using var lifecycle = new ServerPhaseScope();
         try
         {
             Lifecycle.Phase = ServerPhase.Running;
@@ -152,7 +152,6 @@ public sealed unsafe class AimNativeDispatchTests : IDisposable
         }
         finally
         {
-            Lifecycle.Phase = phase;
             AbilitiesDispatch.RemoveSync(e);
         }
     }

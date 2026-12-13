@@ -411,7 +411,9 @@ public sealed class PlacesTests : IDisposable
     public void TheWarmupResetsPlacesBetweenWorlds()
     {
         Places.Read = Reader(World());
-        var phase = Lifecycle.Phase;
+        using var lifecycle = new ServerPhaseScope();
+        var world = typeof(PlacesWarmup).GetField("_world", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var previous = world.GetValue(null);
         var step = typeof(PlacesWarmup).GetMethod("Step", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         try
         {
@@ -428,7 +430,7 @@ public sealed class PlacesTests : IDisposable
         }
         finally
         {
-            Lifecycle.Phase = phase;
+            world.SetValue(null, previous);
         }
     }
 

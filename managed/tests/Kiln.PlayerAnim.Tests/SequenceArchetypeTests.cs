@@ -31,10 +31,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("seq-archetype"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -69,8 +67,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -82,10 +79,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("seq-retry"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -124,8 +119,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -137,10 +131,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("loco-retry"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -180,8 +172,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -193,10 +184,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-swap"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -233,8 +222,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -246,10 +234,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-preempt"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -314,8 +300,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -325,10 +310,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-reject"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -355,8 +338,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -366,10 +348,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-chain"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -407,8 +387,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -420,10 +399,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-pending-cancel"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -475,8 +452,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -488,10 +464,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-dropped-swap"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -522,8 +496,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -536,10 +509,8 @@ public sealed unsafe class SequenceArchetypeTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-stop"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             ResetState();
@@ -581,8 +552,7 @@ public sealed unsafe class SequenceArchetypeTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -606,7 +576,7 @@ public sealed unsafe class SequenceArchetypeTests
         _lastExpected = default;
     }
 
-    private static Dictionary<string, nint> InstallNativeTable(KilnHarness kiln, Native.Table* table)
+    private static AnimationTableScope InstallNativeTable(KilnHarness kiln, Native.Table* table)
     {
         var pool = typeof(KilnHarness).GetProperty("TaskPool", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(kiln)!;
@@ -619,11 +589,7 @@ public sealed unsafe class SequenceArchetypeTests
         table->SequenceAsset = &SequenceAsset;
         table->SequenceFrame = &SequenceFrame;
         table->SequenceChange = &SequenceChange;
-        var backend = typeof(KilnHarness).Assembly.GetType("Kiln.TestKit.KitBackend")!;
-        var tables = (Dictionary<string, nint>)backend.GetField("_tables", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(backend.GetProperty("Instance")!.GetValue(null))!;
-        tables.Add(Native.Service, (nint)table);
-        return tables;
+        return new AnimationTableScope(kiln, (nint)table);
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -9,7 +9,7 @@ namespace Kiln.BlockTests;
 
 public sealed class LootLoweringTests : IDisposable
 {
-    private static readonly (Func<bool> Tick, Func<bool> Client, Func<bool> Running) Real = (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning);
+    private readonly NpcFixtureScope _npc = new();
 
     public LootLoweringTests()
     {
@@ -19,7 +19,7 @@ public sealed class LootLoweringTests : IDisposable
         NpcServerSide.ServerRunning = () => false;
     }
 
-    public void Dispose() => (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning) = Real;
+    public void Dispose() => _npc.Dispose();
 
     private static ModBlocks Mod(string id, string clients = "kiln") => new(id, 1) { ManifestClients = clients };
 

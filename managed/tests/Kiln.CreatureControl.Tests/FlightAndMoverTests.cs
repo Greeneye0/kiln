@@ -507,6 +507,7 @@ public sealed unsafe class FlightAndMoverTests
                 Assert.False(refused.Ok);
                 Assert.Contains("AiInhibited", refused.Reason);
             });
+            kiln.Step();  // let the broker forget the retired mover before removing its table
         }
         finally
         {

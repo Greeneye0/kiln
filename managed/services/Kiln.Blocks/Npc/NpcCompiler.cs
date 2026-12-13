@@ -126,13 +126,16 @@ internal static class NpcCompiler
     {
         if (b.Template == null && b.Model == null) throw new BlockError(ctx.Block, Join(path, "model"), "a body is a model of the mod (a glTF file) or a game creature's: say model, or start from a premade (like)");
         if (b.Template != null && b.Model != null) throw new BlockError(ctx.Block, Join(path, "model"), $"a body is the game's {b.Template} or a model of yours, not both");
-        if (b.Scale is { } scale && (!double.IsFinite(scale) || scale is <= 0 or > 20))
+        // The game consumes these dimensions as floats. A finite double can still
+        // become infinity or lose a required positive extent during conversion.
+        if (b.Scale is { } scale && (!double.IsFinite(scale) || (float)scale <= 0 || scale > 20))
             throw new BlockError(ctx.Block, Join(path, "scale"), $"{scale} must be more than 0 and at most 20");
         if (b.Model != null)
         {
             CheckFile(ctx, b.Model, Join(path, "model"));
             // MovementColliderConfig.width is the full diameter.
-            if (b.Size is { } s && (!double.IsFinite(s.Radius * 2) || s.Radius < 0 || !double.IsFinite(s.Height) || s.Height <= 0))
+            if (b.Size is { } s && (!float.IsFinite((float)(s.Radius * 2)) || s.Radius < 0 ||
+                !float.IsFinite((float)s.Height) || (float)s.Height <= 0))
                 throw new BlockError(ctx.Block, Join(path, "size"), "a finite width of 0 or more and a finite height above 0");
         }
         else if (b.Colliders != null || b.Slots != null || b.Size != null)
@@ -141,7 +144,8 @@ internal static class NpcCompiler
         {
             if (c is null) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a capsule or sphere is required");
             if (c.Shape is not ("capsule" or "sphere")) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}].shape"), $"\"{c.Shape}\": capsule or sphere");
-            if (!double.IsFinite(c.Radius) || !double.IsFinite(c.Height) || c.Radius <= 0 || c.Height < c.Radius * 2 && c.Shape == "capsule")
+            if (!float.IsFinite((float)c.Radius) || (float)c.Radius <= 0 || !double.IsFinite(c.Height) ||
+                c.Shape == "capsule" && (c.Height < c.Radius * 2 || !float.IsFinite((float)(c.Height - c.Radius * 2))))
                 throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a finite radius above 0, a finite height of 0 or more, and a capsule at least as high as it is wide");
             // a capsule below 0 is refused above (under twice its radius); a sphere's height is not used (lowered: length 0, offset its radius)
             if (c.Height < 0) ctx.Tolerate(Join(path, $"colliders[{i}].height"), $"{c.Height} must be at least 0; a sphere does not use its height, so it is ignored");
@@ -208,20 +212,25 @@ internal static class NpcCompiler
     {
         if (c == null || (c.Name == null && c.Blend == null)) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
         if (c.Name is { Length: 0 }) ctx.Tolerate(path, "a glTF animation's name, or a blend; no glTF animation has an empty name, so the cook makes no clip of it");
-        if (c.BlendIn is { } blendIn && !double.IsFinite(blendIn))
-            throw new BlockError(ctx.Block, $"{path}.blendIn", "a finite number of seconds is required");
+        if (c.BlendIn is { } blendIn && !float.IsFinite((float)blendIn))
+            throw new BlockError(ctx.Block, $"{path}.blendIn", "the blend time must be finite at game precision");
         if (c.BlendIn is < 0) ctx.Tolerate($"{path}.blendIn", $"{c.BlendIn} must be at least 0; the cook writes it into the graph as written");
         // refused on every clip, also a hit clip (0.2.0-dev.30.6 loaded one): at 0 or below the clip never ends, and the hit layer leaves its
         // play state only at the clip's end, so after the first hit the creature would stay in that pose
-        if (c.Speed is { } speed && (!double.IsFinite(speed) || speed <= 0))
-            throw new BlockError(ctx.Block, $"{path}.speed", $"{speed} must be more than 0 and finite");
+        if (c.Speed is { } speed && (!float.IsFinite((float)speed) || (float)speed <= 0))
+            throw new BlockError(ctx.Block, $"{path}.speed", $"{speed} must be more than 0 and finite at game precision");
         if (c.Blend is { } b)
         {
+            if (c.Name != null) throw new BlockError(ctx.Block, $"{path}.blend", "choose either a clip or a blend");
+            if (string.IsNullOrWhiteSpace(b.Input)) throw new BlockError(ctx.Block, $"{path}.blend.input", "a blend needs a named input");
             if (b.Clips is not { Count: >= 2 }) throw new BlockError(ctx.Block, $"{path}.blend.clips", "a blend mixes two animations or more");
-            foreach (var k in b.Clips.Keys)
+            foreach (var (k, name) in b.Clips)
+            {
                 // refused also when not finite (0.2.0-dev.30.6 loaded "NaN" and "1e999"): the cook wrote it into the game's blend space, NaN weights
-                if (!double.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !double.IsFinite(point))
-                    throw new BlockError(ctx.Block, $"{path}.blend.clips", $"\"{k}\" is not a number: the input's value where that animation plays");
+                if (!float.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !float.IsFinite(point))
+                    throw new BlockError(ctx.Block, $"{path}.blend.clips", $"\"{k}\" must be a finite blend position");
+                if (string.IsNullOrWhiteSpace(name)) throw new BlockError(ctx.Block, $"{path}.blend.clips[{k}]", "a glTF animation name is required");
+            }
         }
     }
 
@@ -262,7 +271,7 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, Join(path, "brain"), $"no brain \"{bn}\": register it with Blocks.Brain(\"{bn}\", () => new MyBrain()) in OnLoad");
         if (b.PickAttackName is { } pn && NpcRuntime.Lookup(NpcRuntime.AttackPicks, pn) == null)
             throw new BlockError(ctx.Block, Join(path, "pickAttack"), $"no attack picker \"{pn}\": register it with Blocks.AttackPicker(\"{pn}\", npc => ...) in OnLoad");
-        if (b.PickEvery is <= 0 or > 60) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{b.PickEvery} must be more than 0 and at most 60 seconds");
+        if (b.PickEvery is double.NaN or <= 0 or > 60) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{b.PickEvery} must be more than 0 and at most 60 seconds");
         var attacks = b.Attacks ?? [];
         if (attacks.Count > 32) throw new BlockError(ctx.Block, Join(path, "attacks"), $"{attacks.Count} attacks: an arsenal holds 32");
         if ((b.Rules?.Count ?? 0) > 32) throw new BlockError(ctx.Block, Join(path, "rules"), $"{b.Rules!.Count} rules: an arsenal holds 32");
@@ -287,29 +296,33 @@ internal static class NpcCompiler
     {
         if (a.Name is { } n && (n.Length == 0 || n.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' and not '.')))
             throw new BlockError(ctx.Block, Join(path, "name"), "letters, digits, '-', '_' and '.'");
-        if (a.Range <= 0 || a.Range > 200) throw new BlockError(ctx.Block, Join(path, "range"), $"{a.Range} must be more than 0 and at most 200 metres");
-        if (a.MinRange is { } min && (min < 0 || min >= a.Range)) throw new BlockError(ctx.Block, Join(path, "minRange"), $"{min} must be at least 0 and less than its range {a.Range}");
-        if (a.Cooldown is < 0) throw new BlockError(ctx.Block, Join(path, "cooldown"), $"{a.Cooldown} is less than 0");
-        if (a.Chance is < 0 or > 1) throw new BlockError(ctx.Block, Join(path, "chance"), $"{a.Chance} is outside 0..1");
+        if (a.Range is double.NaN or <= 0 or > 200) throw new BlockError(ctx.Block, Join(path, "range"), $"{a.Range} must be more than 0 and at most 200 metres");
+        if (a.MinRange is { } min && (!double.IsFinite(min) || min < 0 || min >= a.Range)) throw new BlockError(ctx.Block, Join(path, "minRange"), $"{min} must be at least 0 and less than its range {a.Range}");
+        if (a.Cooldown is { } cd && (!double.IsFinite(cd) || cd < 0)) throw new BlockError(ctx.Block, Join(path, "cooldown"), $"{a.Cooldown} must be finite and at least 0");
+        if (a.Chance is double.NaN or < 0 or > 1) throw new BlockError(ctx.Block, Join(path, "chance"), $"{a.Chance} is outside 0..1");
         // NaN fails every comparison: written this way it is refused, not taken for a full circle
         if (!(a.Angle > 0 && a.Angle <= 360)) throw new BlockError(ctx.Block, Join(path, "angle"), $"{a.Angle} must be more than 0 and at most 360 degrees");
         if (a.Sequence == null)
         {
-            if (a.Length is <= 0 or > 30) throw new BlockError(ctx.Block, Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds");
-            if (a.HitAt < 0) throw new BlockError(ctx.Block, Join(path, "hitAt"), $"{a.HitAt} must be at least 0 seconds");
+            if (a.Length is double.NaN or <= 0 or > 30) throw new BlockError(ctx.Block, Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds");
+            if (!double.IsFinite(a.HitAt) || a.HitAt < 0) throw new BlockError(ctx.Block, Join(path, "hitAt"), $"{a.HitAt} must be finite and at least 0 seconds");
             if (a.Length is { } len && a.HitAt >= len) throw new BlockError(ctx.Block, Join(path, "hitAt"), $"{a.HitAt} must be less than the attack's length {len} seconds");
         }
         else
         {
+            if (a.Sequence == Guid.Empty) throw new BlockError(ctx.Block, Join(path, "sequence"), "a game sequence needs a nonempty GUID");
             if (a.Plays != null || a.OnHit != null || a.Delivery != null) throw new BlockError(ctx.Block, Join(path, "sequence"), "a game sequence plays as it is: no plays, onHit or delivery with it");
             // 0.2.0-dev.30.6 returned here before checking them: a game sequence plays as it is and uses neither
             const string unused = "; a game sequence plays as it is, so it is ignored";
-            if (a.Length is <= 0 or > 30) ctx.Tolerate(Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds{unused}");
-            if (a.HitAt < 0) ctx.Tolerate(Join(path, "hitAt"), $"{a.HitAt} must be at least 0 seconds{unused}");
+            if (a.Length is double.NaN or <= 0 or > 30) ctx.Tolerate(Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds{unused}");
+            if (!double.IsFinite(a.HitAt) || a.HitAt < 0) ctx.Tolerate(Join(path, "hitAt"), $"{a.HitAt} must be finite and at least 0 seconds{unused}");
             else if (a.Length is { } slen && a.HitAt >= slen) ctx.Tolerate(Join(path, "hitAt"), $"{a.HitAt} must be less than the attack's length {slen} seconds{unused}");
             return;
         }
         if (a.Plays == null) throw new BlockError(ctx.Block, Join(path, "plays"), "the state the attack plays: one of the animation's");
+        // Even without a readable game catalog, a sequence must name a state by GUID.
+        if (a.Plays.Guid(ctx.Mod.Id) is not { } state || state == Guid.Empty)
+            throw new BlockError(ctx.Block, Join(path, "plays"), $"a sequence names a state by GUID, and {a.Plays} has none known: play a state of your own, or a game state by its GUID");
         if (a.OnHit is not { Count: > 0 } && a.Delivery == null) throw new BlockError(ctx.Block, Join(path, "onHit"), "an attack that does nothing: give it onHit or a delivery");
         if (a.OnHit is { Count: > 0 } && a.Delivery != null) throw new BlockError(ctx.Block, Join(path, "delivery"), "a delivery carries its own effects: onHit is for a blow");
         if (a.OnHit != null && a.Delivery != null) ctx.Tolerate(Join(path, "onHit"), "a delivery carries its own effects: onHit is for a blow; this empty one is ignored");
@@ -329,10 +342,15 @@ internal static class NpcCompiler
             if (used) throw new BlockError(ctx.Block, Join(path, field), problem);
             ctx.Tolerate(Join(path, field), problem + UnusedRule);
         }
-        if (r.Every <= 0 || r.Every > 3600) Bad("every", $"{r.Every} must be more than 0 and at most 3600 seconds");
-        if (r.Cooldown < 0) Bad("cooldown", $"{r.Cooldown} is less than 0");
-        if (r.Chance is < 0 or > 1) Bad("chance", $"{r.Chance} is outside 0..1");
-        if (r.Do.Count == 0) Bad("do", "a rule that does nothing");
+        if (r.Every is double.NaN or <= 0 or > 3600) Bad("every", $"{r.Every} must be more than 0 and at most 3600 seconds");
+        if (!double.IsFinite(r.Cooldown) || r.Cooldown < 0) Bad("cooldown", $"{r.Cooldown} must be finite and at least 0");
+        if (r.Chance is double.NaN or < 0 or > 1) Bad("chance", $"{r.Chance} is outside 0..1");
+        if (r.When == null) Bad("when", "a condition list is required");
+        else for (var i = 0; i < r.When.Count; i++)
+            if (r.When[i] == null) Bad($"when[{i}]", "a condition is required");
+        if (r.Do is not { Count: > 0 }) Bad("do", "a rule that does nothing");
+        else for (var i = 0; i < r.Do.Count; i++)
+            if (r.Do[i] == null) Bad($"do[{i}]", "an action is required");
     }
 
     // ---- cooked files -----------------------------------------------------------------------------------------------
@@ -345,7 +363,9 @@ internal static class NpcCompiler
 
     private static JsonNode? ReadJson(string file)
     {
-        try { return File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file)) : null; }
+        // Reject duplicates while parsing, before lazy JsonObject lookup can throw on a field access.
+        try { return File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file),
+            documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) : null; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
@@ -380,9 +400,23 @@ internal static class NpcCompiler
             if (value is not JsonValue index || !index.TryGetValue<int>(out var slot)) throw Invalid($"slot {key}");
             slots[key] = slot;
         }
-        var slotJoints = (j["slotJoints"] as JsonObject)?.Where(x => x.Value is JsonValue v && v.TryGetValue<string>(out _))
-            .ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
-        var jointCount = j["jointCount"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
+        // Older cooks omit the joint metadata. If present it must describe a real skeleton.
+        Dictionary<string, string>? slotJoints = null;
+        if (j.AsObject().TryGetPropertyValue("slotJoints", out var names))
+        {
+            if (names is not JsonObject joints) throw Invalid("slotJoints");
+            slotJoints = new(StringComparer.Ordinal);
+            foreach (var (key, value) in joints)
+            {
+                var joint = Text(value);
+                if (string.IsNullOrWhiteSpace(joint)) throw Invalid($"joint for {key}");
+                slotJoints[key] = joint;
+            }
+        }
+        var jointCount = 0;
+        if (j.AsObject().TryGetPropertyValue("jointCount", out var size) &&
+            (size is not JsonValue count || !count.TryGetValue(out jointCount) || jointCount is < 1 or > 255))
+            throw Invalid("jointCount");
         return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
     }
 
@@ -427,7 +461,8 @@ internal static class NpcCompiler
         var stem = model.Replace('/', '_');
         var dir = Cooked(ctx, mod);
         if (File.Exists(Path.Combine(dir, $"{stem}.model.json"))) return null;
-        if (ReadJson(Path.Combine(dir, "npc-bodies.v1.json"))?["entries"] is not JsonArray entries) return null;
+        if (ReadJson(Path.Combine(dir, "npc-bodies.v1.json")) is not JsonObject manifest ||
+            manifest["entries"] is not JsonArray entries) return null;
         foreach (var e in entries)
         {
             try
@@ -451,8 +486,10 @@ internal static class NpcCompiler
         if (c.Name == null) return null;
         var key = $"{skeleton}.{c.Name}" + ((c.Loop ?? loopDefault) ? "" : ".once");
         if (c.RootMotion == true) key += ".rm";
-        var d = ReadJson(Path.Combine(Cooked(ctx, mod), "clips.json"))?["clips"]?[key]?["duration"]?.GetValue<double>();
-        return d / (c.Speed ?? 1);
+        if (ReadJson(Path.Combine(Cooked(ctx, mod), "clips.json")) is not JsonObject sidecar ||
+            sidecar["clips"] is not JsonObject clips || clips[key] is not JsonObject clip ||
+            clip["duration"] is not JsonValue value || !value.TryGetValue<double>(out var duration)) return null;
+        return duration / (c.Speed ?? 1);
     }
 
     // ---- creatures --------------------------------------------------------------------------------------------------
@@ -539,8 +576,6 @@ internal static class NpcCompiler
             var hash = plays.Hash(own ? p.Anim.Mod : mod);
             if (!states.Values.Any(s => s.Hash == hash))
                 throw new BlockError(ctx.Block, path, $"\"{plays}\" is not a state of {(own ? $"animation {p.Anim.Name}" : $"{graph.Name}'s graph")}; it has {StateList()}. A sequence that sets a state its graph lacks plays nothing, and the hit that follows the clip never comes");
-            if (plays.Guid(own ? p.Anim.Mod : mod) == null)
-                throw new BlockError(ctx.Block, path, $"a sequence names a state by GUID, and the engine's {plays} has none known: play a state of your own");
         }
         var phases = bh.Phases?.ToHashSet(StringComparer.Ordinal);
 
@@ -601,7 +636,9 @@ internal static class NpcCompiler
         var spawns = c.Spawns ?? [];
         foreach (var (s, i) in spawns.Select((s, i) => (s, i)))
         {
-            if (s.Chance is < 0 or > 1) throw new BlockError(ctx.Block, $"spawns[{i}].chance", $"{s.Chance} is outside 0..1");
+            if (s == null) throw new BlockError(ctx.Block, $"spawns[{i}]", "a spawn rule is required");
+            if (string.IsNullOrWhiteSpace(s.Replaces)) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", "a game creature name is required");
+            if (s.Chance is double.NaN or < 0 or > 1) throw new BlockError(ctx.Block, $"spawns[{i}].chance", $"{s.Chance} is outside 0..1");
             if (s.NightOnly && s.DayOnly) throw new BlockError(ctx.Block, $"spawns[{i}]", "night only or day only, not both");
             if (Creatures.Available && Creatures.Template(s.Replaces) is null) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", $"the game has no creature \"{s.Replaces}\"");
         }
@@ -672,13 +709,26 @@ internal static class NpcCompiler
         var scale = body.Scale ?? 1;
         if (body.Scale is { } s) t["ScaleComponent.uniformScale"] = s;
         // what the server culls and aims by: the model's own bounds
-        if (box?["min"] is { } mn && box["max"] is { } mx)
+        if (box != null)
         {
-            static double At(JsonNode v, string axis, int i) => (v is JsonArray a ? a[i] : v[axis])?.GetValue<double>() ?? 0;
+            double At(string end, string axis, int i)
+            {
+                var coordinate = (box as JsonObject)?[end] switch
+                {
+                    JsonArray { Count: >= 3 } a => a[i],
+                    JsonObject v => v[axis],
+                    _ => null,
+                };
+                return coordinate is JsonValue n && n.TryGetValue<double>(out var value) ? value * scale : double.NaN;
+            }
             foreach (var (axis, i) in new[] { ("x", 0), ("y", 1), ("z", 2) })
             {
-                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMin.{axis}"] = At(mn, axis, i) * scale;
-                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMax.{axis}"] = At(mx, axis, i) * scale;
+                var min = At("min", axis, i);
+                var max = At("max", axis, i);
+                if (!float.IsFinite((float)min) || !float.IsFinite((float)max) || min > max)
+                    throw new BlockError(ctx.Block, "body.model", $"the cooked model needs finite, ordered {axis} bounds after scaling");
+                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMin.{axis}"] = min;
+                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMax.{axis}"] = max;
             }
         }
         if (body.Size is { } size)
@@ -738,8 +788,8 @@ internal static class NpcCompiler
     {
         var stats = c.Stats ?? new CreatureStats();
         if (stats.Level is < 1 or > 60) throw new BlockError(ctx.Block, "stats.level", $"{stats.Level} is outside 1..60");
-        if (stats.Damage is < 0 or > 100) throw new BlockError(ctx.Block, "stats.damage", $"{stats.Damage} is outside 0..100");
-        if (stats.Experience is < 0 or > 100) throw new BlockError(ctx.Block, "stats.experience", $"{stats.Experience} is outside 0..100");
+        if (stats.Damage is double.NaN or < 0 or > 100) throw new BlockError(ctx.Block, "stats.damage", $"{stats.Damage} is outside 0..100");
+        if (stats.Experience is double.NaN or < 0 or > 100) throw new BlockError(ctx.Block, "stats.experience", $"{stats.Experience} is outside 0..100");
         var off = own ? OwnStatesOff : EnemyFeatures.None;
         if (!moves) off |= EnemyFeatures.Move | EnemyFeatures.Roaming | EnemyFeatures.Patrol | EnemyFeatures.Run;
         if (ai.Fights == false) off |= EnemyFeatures.Combat;
@@ -751,7 +801,7 @@ internal static class NpcCompiler
         var resist = new Dictionary<DamageKind, float>();
         foreach (var (k, v) in stats.Takes ?? new Dictionary<DamageKind, double>())
         {
-            if (v is < 0 or > 10) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} is outside 0..10");
+            if (v is double.NaN or < 0 or > 10) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} is outside 0..10");
             resist[k] = (float)v;
         }
         return new CreatureVariant
@@ -930,8 +980,15 @@ internal static class NpcCompiler
         var state = a.Plays!.Guid(stateMod)!.Value;
         var length = a.Length;
         if (length == null && own && anim.Block.States.TryGetValue(a.Plays!, out var clip))
+        {
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
+            // Preserve the fallback for older packs without a clip sidecar, for blends, and for the tolerated empty name the cook makes no clip of.
+            if (length == null && !string.IsNullOrEmpty(clip.Name) && File.Exists(Path.Combine(Cooked(ctx, anim.Mod), "clips.json")))
+                throw new BlockError(ctx.Block, $"{path}.length", $"the cooked clips.json has no usable duration for {clip.Name}: cook again, or give the attack a length");
+        }
         length ??= Math.Max(a.HitAt + 0.5, 1.2);
+        if (!float.IsFinite((float)length.Value) || (float)length.Value <= 0)
+            throw new BlockError(ctx.Block, $"{path}.length", "the effective sequence duration must be positive and finite at game precision");
         if (a.HitAt >= length) throw new BlockError(ctx.Block, $"{path}.hitAt", $"{a.HitAt} is not inside the attack's {length:0.###} seconds (its clip's length)");
         var delivery = a.Delivery ?? new ConeBlock { Range = (float)a.Range, Angle = (float)a.Angle, Effects = a.OnHit! };
         var lowered = Compiler.LowerDelivery(ctx, low, akey, $"{name}.{aname}", delivery, a.Delivery != null ? $"{path}.delivery" : $"{path}.onHit", primary: false);
@@ -1016,6 +1073,7 @@ internal static class NpcCompiler
             // A dedicated server's cook makes no renderer output (no <stem>.model.json): its model GUID is in the body manifest, and
             // the bounds are the client's to check (a game client always has the sidecar its cook made)
             Guid model, skeleton;
+            JsonNode? box = null;
             if (ServerModel(ctx, mod, ModelName(body.Block.Model!)) is { } serverModel)
             {
                 model = serverModel;
@@ -1023,11 +1081,11 @@ internal static class NpcCompiler
             }
             else
             {
-                (model, skeleton, var box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block);
-                NpcBodyRig.Cooked(ctx, body.Block, graph, skeleton);
+                (model, skeleton, box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block);
                 if (box == null) throw new BlockError(ctx.Block, "body.size", "the cooked model has no bounds; cook again");
-                NpcBodyRig.Geometry(ctx, body.Block, box);
             }
+            NpcBodyRig.Cooked(ctx, body.Block, graph, skeleton);
+            if (box != null) NpcBodyRig.Geometry(ctx, body.Block, box);
             ownBody = new JsonObject
             {
                 ["model"] = model.ToString(), ["graph"] = graph.Guid.ToString(), ["skeleton"] = skeleton.ToString(),

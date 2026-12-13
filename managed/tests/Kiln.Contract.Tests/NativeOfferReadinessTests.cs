@@ -15,7 +15,7 @@ public sealed unsafe class NativeOfferReadinessTests : FakeTableTest
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint, uint, int> ComponentChange;
     }
 
-    private readonly ServerPhase _previous = Lifecycle.Phase;
+    private readonly ServerPhaseScope _lifecycle = new();
 
     public NativeOfferReadinessTests()
     {
@@ -32,7 +32,7 @@ public sealed unsafe class NativeOfferReadinessTests : FakeTableTest
 
     public override void Dispose()
     {
-        Lifecycle.Phase = _previous;
+        _lifecycle.Dispose();
         base.Dispose();
     }
 
