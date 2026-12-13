@@ -19,6 +19,28 @@ internal sealed class OwnedRecordStore(WorldStore world)
 
     internal bool Unmatched => world.FindBundle(StateScope)?.Keys.ContainsKey(UncertainKey) == true;
 
+    // Reconciliation checks the same claim before and after reading the body every step.
+    // Keep only active lookups warm. A write replaces the JSON string, even for a deletion.
+    internal sealed class ActiveRecord(OwnedRestoreKey key, string definition)
+    {
+        internal string Definition { get; } = definition;
+        private readonly string _scope = ServiceCharacters.Scope(Service, key.Owner);
+        private readonly string _name = key.Id.ToString("N");
+        private string? _json;
+        private OwnedEntityRecord? _record;
+
+        internal OwnedEntityRecord? Current(WorldStore store, string mod)
+        {
+            if (!InNamespace(Definition, mod)) return null;
+            var json = store.FindBundle(_scope)?.Keys.GetValueOrDefault(_name)?.Json;
+            if (_record?.Session == store.Session && ReferenceEquals(json, _json)) return _record;
+            _record = store.OwnedRecords.Read(key.Owner, key.Id, json) is { Deleted: false } data &&
+                data.Record.Definition == Definition ? data.Record : null;
+            _json = json;
+            return _record;
+        }
+    }
+
     internal void OnLoad(DataMatch match)
     {
         // An older sidecar may predate a creation or deletion. Carry the refusal across subsequent saves, which

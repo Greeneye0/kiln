@@ -11,7 +11,7 @@ internal static class OwnedEntityRuntime
     private sealed record Witness(OwnedRestoreClaim Claim, EntityRef Body, ulong NativeSession, ConcurrentEntity? Native);
 
     private static readonly Dictionary<string, Definition> Definitions = new(StringComparer.Ordinal);
-    private static readonly Dictionary<OwnedRestoreKey, string> Active = [];
+    private static readonly Dictionary<OwnedRestoreKey, OwnedRecordStore.ActiveRecord> Active = [];
     private static List<OwnedRestoreKey>? _tickKeys = [];
     private static readonly Dictionary<EntityId, Witness> Bodies = [];
     private static readonly GameWorld World = new();
@@ -36,7 +36,7 @@ internal static class OwnedEntityRuntime
         {
             if (Definitions.GetValueOrDefault(definition.Id) == entry)
                 Definitions.Remove(definition.Id);
-            foreach (var key in Active.Where(kv => kv.Value == definition.Id).Select(kv => kv.Key).ToArray())
+            foreach (var key in Active.Where(kv => kv.Value.Definition == definition.Id).Select(kv => kv.Key).ToArray())
                 Claims.Reconcile(key);
         };
     }
@@ -56,7 +56,8 @@ internal static class OwnedEntityRuntime
 
         SyncWorld();
         var key = new OwnedRestoreKey(record.Owner, record.Id);
-        Active[key] = record.Definition;
+        if (!Active.TryGetValue(key, out var active) || active.Definition != record.Definition)
+            Active[key] = new(key, record.Definition);
         var old = Claims.Live(key);
         if (!old.IsNone) return new(old, null);
 
@@ -141,7 +142,7 @@ internal static class OwnedEntityRuntime
     }
 
     // Runs every server step while bodies are active. It walks a copy of the keys, because a reconcile can retire a
-    // body and change Active; the copy is a reused list so the step allocates nothing (a nested walk gets its own).
+    // body and change Active. Reuse the key list between steps (a nested walk gets its own).
     private static void ReconcileActive()
     {
         var keys = _tickKeys ?? [];
@@ -178,8 +179,8 @@ internal static class OwnedEntityRuntime
         {
             var store = SavesRuntime.Store;
             if (ServerSession == 0 || !SavesRuntime.WorldDataReady || store.OwnedRecords.Unmatched ||
-                !Active.TryGetValue(key, out var id) || !Definitions.TryGetValue(id, out var def) || !def.Mod.Alive ||
-                store.OwnedRecords.Find(key.Owner, key.Id, def.Namespace) is not { DesiredPresence: true } record ||
+                !Active.TryGetValue(key, out var active) || !Definitions.TryGetValue(active.Definition, out var def) || !def.Mod.Alive ||
+                active.Current(store, def.Namespace) is not { DesiredPresence: true } record ||
                 record.PayloadVersion != def.Spec.PayloadVersion) return null;
             try
             {
@@ -202,7 +203,7 @@ internal static class OwnedEntityRuntime
             if (Placement is not { } attempt) return false;
             if (!Spawn.Available || !Spawn.WorldRunning || !WorldConcurrent.IsAvailable ||
                 Capabilities.Get("spawn.destroy").State != CapabilityState.Available ||
-                !Active.TryGetValue(claim.Key, out var id) || !Definitions.TryGetValue(id, out var def))
+                !Active.TryGetValue(claim.Key, out var active) || !Definitions.TryGetValue(active.Definition, out var def))
             {
                 attempt.Refusal = "OwnedTransientSpawnUnavailable";
                 return false;
