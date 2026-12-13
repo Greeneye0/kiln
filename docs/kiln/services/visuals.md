@@ -1,8 +1,6 @@
 # kiln.visuals / Kiln.Visuals: equipment and glider visual overrides
 
-For models on animated points of wolves, pets and other creatures, see [creature visuals](../modding/creature-attachments.md).
-
-Since 0.2.0-dev.32.30. `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)).
+Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
 
 | Part | Where | What |
 |---|---|---|
