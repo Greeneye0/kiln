@@ -6,11 +6,12 @@ namespace Kiln.Contract.Tests;
 public sealed class OfferLifecycleTests : ContractTest
 {
     private static readonly EntityId Target = new(2048);
-    private readonly ServerPhase _previous = Lifecycle.Phase;
+    private readonly ServerPhaseScope _lifecycle = new();
     private readonly OfferWorld _world = new();
 
     public OfferLifecycleTests()
     {
+        Lifecycle.Phase = ServerPhase.Booting;
         Lifecycle.Phase = ServerPhase.Running;
         Offers.Reset();
         Offers.World = _world;
@@ -18,8 +19,9 @@ public sealed class OfferLifecycleTests : ContractTest
 
     public override void Dispose()
     {
+        _lifecycle.Dispose();
         Offers.Reset();
-        Lifecycle.Phase = _previous;
+        OfferTextFixture.ForgetServed();
         base.Dispose();
     }
 
@@ -68,6 +70,10 @@ public sealed class OfferLifecycleTests : ContractTest
         Advance();
         Assert.Equal(OfferStatus.Active, Offers.Status(Target));
 
+        var peer = new NetPeer(123) { Properties = new Dictionary<string, string> { [OfferTextSync.Property] = "1" } };
+        Assert.True(OfferTextSync.PeerReady(peer));
+        Assert.Contains("Inspect", OfferTextSync.WithDefinitions("{}"));
+
         // Hosting stopped. The mod is still loaded and ServerSession advances only at the next boot.
         Lifecycle.Phase = ServerPhase.Idle;
         Backend.ServerWorldThread = false;
@@ -77,6 +83,8 @@ public sealed class OfferLifecycleTests : ContractTest
         Assert.Empty(Offers.List());
         Assert.False(Offers.Wanted);
         Assert.False(Offers.Available);
+        Assert.True(OfferTextSync.PeerReady(peer));
+        Assert.DoesNotContain("Inspect", OfferTextSync.WithDefinitions("{}"));
         Assert.False(Offers.TryAdd(Target, "Inspect", 0, _ => { }, out _));
     }
 

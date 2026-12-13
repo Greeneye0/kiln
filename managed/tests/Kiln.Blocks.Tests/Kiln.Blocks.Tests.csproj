@@ -20,6 +20,7 @@
     <ProjectReference Include="../../Kiln.Analyzers/src/Kiln.ImpactNatives/Kiln.ImpactNatives.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <!-- the SDK's KilnImpactNatives task, run on this assembly's generated entries (NativesGeneratedTests) -->
     <ProjectReference Include="../../Kiln.Sdk/Kiln.Sdk.csproj" />
+    <Compile Include="../Kiln.Contract.Tests/ServerPhaseScope.cs" Link="Shared/ServerPhaseScope.cs" />
     <!-- AffixTests: affixes are item data, so they run on Kiln.Saves' real instance store over its tests' fake game. -->
     <Compile Include="../Kiln.Saves.Tests/InstanceHarness.cs" Link="Saves/InstanceHarness.cs" />
     <Compile Include="../Kiln.Saves.Tests/FakeSavesTable.cs" Link="Saves/FakeSavesTable.cs" />
