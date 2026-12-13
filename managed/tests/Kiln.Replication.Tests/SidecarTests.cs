@@ -222,6 +222,37 @@ public sealed class SidecarTests : IDisposable
         Assert.Null(client.Get(point.Id, 5000));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void An_older_destroy_cannot_cancel_gap_replay_for_a_newer_point(bool oldCreate, bool secondGap)
+    {
+        var point = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 100);
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        var value = new SidecarWire.Value(5000, 104, point.Id, new byte[point.Size]);
+        client.OnUpdate([value], 1, 105);
+        if (secondGap) client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        if (oldCreate) client.OnTrack(ReplNetNative.TrackCreated, 5000, 102);
+        Assert.Empty(client.Due(7)); // bytes expired or discarded, no proof of create 104 yet
+        client.OnTrack(ReplNetNative.TrackDestroyed, 5000, 103);
+        Assert.Empty(client.Due(8));
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 104);
+        Assert.Null(client.Get(point.Id, 5000));
+        Assert.Equal(new SidecarWire.ResyncItem(5000, 104), Assert.Single(client.Due(9)));
+        client.OnUpdate([value], 10, 106);
+        Assert.Equal(104u, client.Get(point.Id, 5000)?.Ct);
+        Assert.Empty(client.Due(11));
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        client.OnTrack(ReplNetNative.TrackLeft, 5000, 104);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 108);
+        Assert.Empty(client.Due(12)); // the matching destroy still consumes the request
+    }
+
     [Fact]
     public void Waiting_for_a_new_create_after_a_gap_does_not_allocate_each_frame()
     {
