@@ -293,7 +293,9 @@ WinTransport* g_transport = nullptr;
 HANDLE g_wake = nullptr, g_thread = nullptr;
 std::atomic<int> g_state{0};  // 0 not started, 1 running, 2 failed to start, 3 exited
 std::string g_why;            // why it did not start (g_state 2)
-std::atomic<bool> g_exit{false}, g_foreground{true};
+std::atomic<bool> g_exit{false};
+std::mutex g_focus_mu;
+bool g_foreground = true;  // last window focus, including changes before discovery starts
 std::atomic<uint32_t> g_caps_said{0xFFFFFFFFu};
 
 void report_row(const char* name, uint32_t state, uint32_t reason, const std::string& text) {
@@ -341,6 +343,11 @@ void report_rows() {
 bool steam_overlay() { return GetModuleHandleW(L"GameOverlayRenderer64.dll") != nullptr; }
 
 DWORD WINAPI scan_thread(void*) {
+    {
+        // CreateThread can run immediately. Finish startup before the first reader or motor callback.
+        std::lock_guard lk(g_start_mu);
+        if (g_state.load() != 1) return 0;
+    }
     while (!g_exit.load(std::memory_order_acquire)) {
         input_probe_xinput();
         g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64());
@@ -379,7 +386,6 @@ bool dualsense_start() {
     }
     g_transport = new WinTransport(g_hid);
     g_mgr = new ds::Manager(g_transport);
-    g_mgr->focus(g_foreground.load(), GetTickCount64());
     g_mgr->on_slot_changed = [](int c) {
         dualsense_devices_changed();  // refresh the capability rows promptly after a failed read
         rumble_pad_connected(static_cast<uint32_t>(c));  // the motors as the effects ask, on whichever backend has it now
@@ -392,6 +398,10 @@ bool dualsense_start() {
     if (!g_thread) {
         if (g_wake) CloseHandle(g_wake);
         g_wake = nullptr;
+        delete g_mgr;
+        g_mgr = nullptr;
+        delete g_transport;
+        g_transport = nullptr;
         g_why = "cannot start DualSense discovery";
         g_state.store(2, std::memory_order_release);
         lk.unlock();
@@ -399,8 +409,12 @@ bool dualsense_start() {
         report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
         return false;
     }
-    g_state.store(1, std::memory_order_release);
-    g_mgr->focus(g_foreground.load(), GetTickCount64());  // a focus change during startup
+    {
+        std::lock_guard focus(g_focus_mu);
+        g_mgr->focus(g_foreground, GetTickCount64());
+        g_state.store(1, std::memory_order_release);
+    }
+    lk.unlock();
     logf(KILN_LOG_INFO, "ui: DualSense: looking for wired DualSense controllers (rumble and touch; Bluetooth ones are never written)");
     return true;
 }
@@ -446,7 +460,8 @@ uint64_t dualsense_samples(uint32_t controller) {
 }
 
 void dualsense_focus(bool foreground) {
-    g_foreground.store(foreground);  // the window can lose focus before the first subscriber
+    std::lock_guard lk(g_focus_mu);
+    g_foreground = foreground;
     if (dualsense_running()) g_mgr->focus(foreground, GetTickCount64());
 }
 
