@@ -136,9 +136,11 @@ internal sealed class UiPlacer
     private bool _appearing = true;
     // render thread only: the rect drawn last, in pixels
     private (float X, float Y, float W, float H)? _last;
-    // render thread only: an opt-in pivot placement (RememberPivot, FirstUsePivot) was put where the window's size was a guess;
-    // the next frame, once ImGui gave it its size, keeps it inside the viewport once
-    private bool _clampPending;
+    // Begin may accept content on a hidden measurement frame. Wait for a visible outer rect before clamping.
+    private enum ClampPhase { None, Measuring, Ready }
+    private ClampPhase _clamp;
+    internal bool ClampReady => _clamp == ClampPhase.Ready;
+    private const uint WindowHidden = 8; // KILN_UI_WINDOW_STATE_HIDDEN in kiln_ui.h
 
     /// <summary>The owning mod's id (Kiln's own: "kiln").</summary>
     public string Mod { get; }
@@ -297,8 +299,7 @@ internal sealed class UiPlacer
         var s = vp.Scale;
         var plan = default(UiPlan);
         // a pending clamp waits for a frame that knows the size (a new appearance decides again)
-        var clampAfter = _clampPending && !appearing;
-        if (appearing) _clampPending = false;
+        if (appearing) _clamp = ClampPhase.None;
         if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s, UiPlan.FirstUseEver);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
         var remembered = Remembered;
@@ -319,7 +320,7 @@ internal sealed class UiPlacer
         var pivotPlacement = remembered != null && RememberPivot != null || firstPivot;
         if (pivotPlacement && o.AutoResize && size is null) known = null;
         if (appearing && pivotPlacement && (remembered != null || Id != null || _last is null))
-            _clampPending = true;
+            _clamp = ClampPhase.Measuring;
 
         if (remembered is { } r)
         {
@@ -345,12 +346,12 @@ internal sealed class UiPlacer
             else plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, UiPlan.FirstUseEver);
         }
         var effective = size is null && !appearing && _last is { } last ? (last.W, last.H) : known;
-        if (clampAfter && _last is { } drawn && vp.Valid)
+        if (ClampReady && _last is { } drawn && vp.Valid)
         {
             // the first frame after a pivot placement whose size was a guess: ImGui has the real size now. Moved back inside
             // the viewport once (never again while it stays open: the player may drag it where they like); a MoveTo or
             // Resize of the mod's own in this frame wins
-            _clampPending = false;
+            _clamp = ClampPhase.None;
             var (cx, cy) = ClampAnchor(vp, drawn.X, drawn.Y, 0, 0, (drawn.W, drawn.H));
             if (move is null && size is null && (MathF.Abs(cx - drawn.X) >= 0.5f || MathF.Abs(cy - drawn.Y) >= 0.5f))
                 plan = plan.WithPos(cx, cy, UiPlan.Always, 0, 0);
@@ -409,6 +410,12 @@ internal sealed class UiPlacer
     public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false)
     {
         if (!visible || !vp.Valid || !(w > 0 && h > 0) || !float.IsFinite(x + y + w + h)) return;
+        if (_clamp == ClampPhase.Measuring || (_last is null && RememberPivot != null))
+        {
+            // Current root, before the mod's body opens any children. Older UIs have no hidden bit.
+            if (UiNative.ReadWindowState("") is { } state && (state.Flags & WindowHidden) != 0) return;
+            if (_clamp == ClampPhase.Measuring) _clamp = ClampPhase.Ready;
+        }
         _last = (x, y, w, h);
         var p = UiPlacement.FromPixels(vp, x, y, w, h);
         lock (_lock) _placement = p;

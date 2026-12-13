@@ -29,6 +29,7 @@ bool KILN_CALL t_window_state(KilnStr name, KilnUiWindowState* out) {
         if (w) {
             found = true;
             s.flags = KILN_UI_WINDOW_STATE_EXISTS;
+            if (w->Hidden) s.flags |= KILN_UI_WINDOW_STATE_HIDDEN;
             if (g.MovingWindow && g.MovingWindow->RootWindow == w) s.flags |= KILN_UI_WINDOW_STATE_MOVING;
             if (window_resizing(w)) s.flags |= KILN_UI_WINDOW_STATE_RESIZING;
             s.x = w->Pos.x;

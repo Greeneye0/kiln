@@ -494,6 +494,33 @@ public sealed unsafe class UiPlacementPivotTests : IDisposable
         Assert.Equal(FirstUseEver, Frame(w).Pos!.Value.Cond);
     }
 
+    private static uint _stateFlags;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte State(NativeStr name, UiNative.WindowState* state)
+    {
+        state->Flags = UiNative.WindowExists | _stateFlags;
+        return 1;
+    }
+
+    [Fact]
+    public void Hidden_measurement_does_not_replace_the_saved_rect_or_consume_the_clamp()
+    {
+        var saved = new UiPlacements.Entry(0.9f, 0.9f, 200, 100) { Anchor = (0.85f, 0.85f, 0, 0) };
+        UiPlacements.Put("busyhands", true, "Hands", saved);
+        UiNative.WindowStateOverride = &State;
+        _stateFlags = 8;  // hidden while measuring, but Begin returns true
+        var w = Window(Corner);
+        _rect = (60, 60, 32, 32);
+        Frame(w);
+        Assert.Null(w.Placement);
+        Assert.Equal(saved, UiPlacements.Get("busyhands", true, "Hands"));
+        _stateFlags = 0;
+        _rect = (1632, 918, 400, 300);
+        Frame(w);
+        At((1520, 780, Always, 0, 0), Frame(w).Pos);
+    }
+
     [Fact]
     public void The_placement_measures_the_window_not_a_child_region_its_draw_opens()
     {

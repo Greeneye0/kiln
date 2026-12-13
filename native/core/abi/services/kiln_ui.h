@@ -357,12 +357,12 @@ typedef struct KilnUiPopups {
     KilnUiPopupRect rect[KILN_UI_POPUPS_MAX];
 } KilnUiPopups;
 
-/* window_state (GitHub issue 149): a Kiln window as Dear ImGui has it now, read only. Coordinates: the overlay's pixels
- * (the space of window_rect and set_next_window_pos). */
+/* window_state (GitHub issue 149): a Kiln window as Dear ImGui has it now, in overlay pixels (as window_rect). */
 enum {
     KILN_UI_WINDOW_STATE_EXISTS = 1u, /* ImGui knows the window (it was begun in this or an earlier frame); x..height are set */
     KILN_UI_WINDOW_STATE_MOVING = 2u, /* the player holds it to drag it (ImGui's moving window, whichever part was clicked) */
     KILN_UI_WINDOW_STATE_RESIZING = 4u, /* the player holds one of its resize grips or borders */
+    KILN_UI_WINDOW_STATE_HIDDEN = 8u, /* since dev.33: includes the initial measurement frame even if begin returns true */
 };
 typedef struct KilnUiWindowState {
     uint32_t size;       /* set to sizeof(KilnUiWindowState) before calling window_state() */
