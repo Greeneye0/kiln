@@ -664,7 +664,7 @@ void client_world() {
     fake::set_language(1);
     fake::ui_draws(kNameTag);  // the game's first lookup: the pool is kept
     host_thread_id = 7;        // kiln.ui's UI thread: Kiln may ask the game's own table
-    fake::client_world_thread = true;  // the handoff runs on the client world's thread: the records take the set now
+    fake::client_world_thread = true;
     fake::client_world_live = true;
     fake::map_init();
     g_lvl5 = fake::add_item(kLvl5, 0x50, kSharedName, kSharedDesc);
@@ -679,10 +679,21 @@ Rows frost_lance(const std::map<std::string, std::string>& name = {{"en", "Frost
     return {{"items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "name", name, "frost-mod", kLvl5Guid}};
 }
 
+// Drive the two production phases separately. Only declaration failures belong in failed.
+void submit_and_step(const Rows& rows, std::map<std::string, std::string>* failed) {
+    kc::nc_registry_game_texts(rows, failed);
+    if (fake::client_world_live && fake::client_world_thread)
+        kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+}
+
+bool logged_reason(std::string_view text) {
+    return std::any_of(fake::lines.begin(), fake::lines.end(), [&](const auto& line) { return line.find(text) != std::string::npos; });
+}
+
 void case_lost_stop() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto own = tag_at(g_lvl5, 0x48);
     fake::refuse_puts = true;
     KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
@@ -693,10 +704,10 @@ void case_lost_stop() {
     ws.world = fake::kClientWorld;
     ws.ireg = fake::current_registry;
     ws.session = fake::client_session = 2;
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(fake::puts == 1 && tag_at(g_lvl5, 0x48) == own, "the next world cannot execute the old undo even at identical addresses");
-    kc::nc_registry_game_texts(frost_lance(), &failed);
-    check(fake::puts == 1 && !failed.empty(), "refuse to layer a new edit on an unresolved private tag");
+    submit_and_step(frost_lance(), &failed);
+    check(fake::puts == 1 && logged_reason("restart before editing"), "refuse to layer a new edit on an unresolved private tag");
     check(tag_at(g_lvl6, 0x48) == kNameTag && fake::ui_draws(kNameTag) == "Ice Bolt", "the shared twin is unchanged");
 }
 
@@ -704,14 +715,14 @@ void case_registry_swap() {
     client_world();
     std::map<std::string, std::string> failed;
     fake::during_lookup = [] { fake::current_registry = 0; };
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "a cached world state is insufficient after the registry changes");
 }
 
 void case_stale_registry_undo() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto own = tag_at(g_lvl5, 0x48);
     fake::current_registry = 0;
     KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
@@ -723,12 +734,12 @@ void case_stale_registry_undo() {
 void case_identity_reuse() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto own = tag_at(g_lvl5, 0x48);
     g_lvl5[4] ^= 1;
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
     check(fake::puts == 1 && fake::ui_draws(own) == "Ice Bolt", "a reused item cannot display the prior identity's text");
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(fake::puts == 1 && !kc::text_for(own, fake::pool), "withdrawal leaves the other identity alone");
 }
 
@@ -736,7 +747,7 @@ void case_moved_reference() {
     client_world();
     std::map<std::string, std::string> failed;
     fake::during_lookup = [] { kc::game_text_guid(g_lvl5 + 4, 0, 0, g_lvl6 + 0x48); };
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto twin = tag_at(g_lvl6, 0x48);
     check(tag_at(g_lvl5, 0x48) != twin && !kc::text_for(twin, fake::pool),
           "a formerly free tag now on a different item cannot be published");
@@ -745,13 +756,39 @@ void case_moved_reference() {
           "a fresh search uses a different tag");
 }
 
+void case_stale_failure() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    g_lvl5[4] ^= 1;
+    const auto lookups = fake::lookups;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(failed.empty() && !fake::puts && fake::lookups == lookups, "even a main thread handoff only declares the plan");
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(logged_reason("different object"), "first world refused a different identity");
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
+    kc::on_world(&stop, nullptr);
+    fake::client_world_live = false;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(failed.empty(), "an unchanged menu handoff cannot report a past session's refusal");
+    auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    g_lvl5[4] ^= 1;
+    ws.world = fake::kClientWorld;
+    ws.ireg = fake::current_registry;
+    ws.session = fake::client_session = 2;
+    fake::client_world_live = true;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "handoff cannot write outside Pre");
+    kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    check(fake::puts == 1 && fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Frost Lance", "the next session retries the installed plan");
+}
+
 void case_identity_undo() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto own = tag_at(g_lvl5, 0x48);
     std::memcpy(g_lvl5, &kLvl6, 4);  // stale map still resolves kLvl5, address and GUID unchanged
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(own != kNameTag && fake::puts == 1 && tag_at(g_lvl5, 0x48) == own, "undo cannot write to a different item number");
 }
 
@@ -759,7 +796,7 @@ void case_identity_lookup() {
     client_world();
     std::map<std::string, std::string> failed;
     fake::during_lookup = [] { g_lvl5[4] ^= 1; };
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "recheck the item after invoking downstream subscribers");
 }
 
@@ -770,7 +807,7 @@ void case_new_plan_lookup() {
         std::map<std::string, std::string> nested;
         kc::nc_registry_game_texts({}, &nested);
     };
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
     check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "a withdrawn plan cannot resume after a nested lookup");
 }
@@ -778,7 +815,7 @@ void case_new_plan_lookup() {
 void case_host_takeover() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto own = tag_at(g_lvl5, 0x48);
     fake::client_world_thread = false;
     kc::nc_world_stopping(fake::kClientWorld);  // content.cpp hands the active store from client to hosted server
@@ -795,8 +832,8 @@ void case_slot_failure() {
     Rows rows = frost_lance();
     rows.push_back({"items", rows[0].id, kLvl5, "description", {{"*", "Details"}}, "frost-mod", kLvl5Guid});
     fake::refuse_addr = reinterpret_cast<uintptr_t>(g_lvl5 + 0x68);
-    kc::nc_registry_game_texts(rows, &failed);
-    check(!failed.empty() && tag_at(g_lvl5, 0x48) == kNameTag && tag_at(g_lvl5, 0x68) == kDescTag &&
+    submit_and_step(rows, &failed);
+    check(logged_reason("could not be written") && tag_at(g_lvl5, 0x48) == kNameTag && tag_at(g_lvl5, 0x68) == kDescTag &&
           kc::g_ws[KILN_WORLD_CLIENT].game_text_applied.empty(), "a refused pair leaves neither a changed name nor an orphan lookup");
 }
 
@@ -810,7 +847,7 @@ void case_wait_pair() {
         kc::game_text_guid(g_lvl5 + 4, 2, i, guid);
         fake::tables[1][kc::fnv1a(guid, 16)] = "Taken";
     }
-    kc::nc_registry_game_texts(rows, &failed);
+    submit_and_step(rows, &failed);
     check(!fake::puts && kc::g_ws[KILN_WORLD_CLIENT].game_text_applied.empty(), "a pending slot keeps the whole plan private");
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
     check(fake::puts == 2 && fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Frost Lance" &&
@@ -820,7 +857,7 @@ void case_wait_pair() {
 void case_reuse_lookup() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto own = tag_at(g_lvl5, 0x48);
     const auto before = kc::g_text_arena.size();
     const auto* view = kc::text_for(own, fake::pool);
@@ -846,7 +883,7 @@ void case_offer_collision() {
     kc::RetainedOfferText prompt(tag, "Open");
     kc::g_offer_texts.store(std::make_shared<kc::OfferTextMap>(kc::OfferTextMap{{tag, &prompt.view}}));
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(tag_at(g_lvl5, 0x48) != tag && fake::ui_draws(tag) == "Open", "item tags cannot shadow a custom offer");
 }
 
@@ -864,17 +901,17 @@ void case_lang_gate() {
     client_world();
     kc::g_loca_lang_off = 0;
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance({{"de", "Frostlanze"}}), &failed);
+    submit_and_step(frost_lance({{"de", "Frostlanze"}}), &failed);
     check(!failed.empty() && !fake::puts, "a localized edit needs the game's language selector");
     failed.clear();
-    kc::nc_registry_game_texts(frost_lance({{"*", "Frost Lance"}}), &failed);
+    submit_and_step(frost_lance({{"*", "Frost Lance"}}), &failed);
     check(failed.empty() && fake::puts == 1, "a wildcard remains usable without a language selector");
 }
 
 void case_record() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance({{"de", "Frostlanze"}}), &failed);
+    submit_and_step(frost_lance({{"de", "Frostlanze"}}), &failed);
     const auto own = tag_at(g_lvl5, 0x48);
     uint32_t downstream = 0;
     check(own != kNameTag && !fake::ui_record(own, &downstream) && downstream == kNameTag,
@@ -891,7 +928,7 @@ void case_record() {
               !std::memcmp(rec + 4 + offset, "Frostlanze", length), "record has the private id and the translated BlobString");
     check(!fake::ui_record(tag_at(g_lvl6, 0x48), &downstream) && downstream == kNameTag,
           "the twin still resolves its own game record");
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(!fake::ui_record(own, &downstream) && downstream == own && rec && !std::memcmp(rec + 24, "Frostlanze", 10),
           "withdrawal removes the record lookup and preserves a view the UI already holds");
 }
@@ -899,7 +936,7 @@ void case_record() {
 void case_shared_tag() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance({{"en", "Frost Lance"}}), &failed);
+    submit_and_step(frost_lance({{"en", "Frost Lance"}}), &failed);
     check(failed.empty(), "an item's name: nothing refused");
     const uint32_t own = tag_at(g_lvl5, 0x48);
     check(own != kNameTag && own != 0, "its record names a Kiln tag of its own");
@@ -917,14 +954,14 @@ void case_shared_tag() {
     fake::set_language(1);
     Rows rows = frost_lance();
     rows.push_back({"items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "description", {{"*", "A lance of frost."}}, "frost-mod", kLvl5Guid});
-    kc::nc_registry_game_texts(rows, &failed);
+    submit_and_step(rows, &failed);
     const uint32_t desc = tag_at(g_lvl5, 0x68);
     check(failed.empty() && desc != kDescTag && desc != own, "the description gets a Kiln tag of its own, not the name's");
     check(tag_at(g_lvl5, 0x48) == own, "the name keeps the same Kiln tag when the set changes");
     check(fake::ui_draws(desc) == "A lance of frost.", "the UI draws it");
     check(tag_at(g_lvl6, 0x68) == kDescTag && fake::ui_draws(kDescTag) == "Shards of ice.", "the other item's description stays the game's");
     // a name in German alone (no "en", no "*"): every other language shows the game's own text of the record's tag
-    kc::nc_registry_game_texts(frost_lance({{"de", "Frostlanze"}}), &failed);
+    submit_and_step(frost_lance({{"de", "Frostlanze"}}), &failed);
     const uint32_t de = tag_at(g_lvl5, 0x48);
     check(failed.empty() && de != kNameTag, "a German-only name: a Kiln tag");
     check(fake::ui_draws(de) == "Ice Bolt", "English: the game's own text (the tag it stands in for): " + fake::ui_draws(de));
@@ -935,14 +972,14 @@ void case_shared_tag() {
 void case_unchanged_and_cleared() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const uint32_t own = tag_at(g_lvl5, 0x48);
     const int puts = fake::puts, flushes = fake::flushes;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(fake::puts == puts && fake::flushes == flushes && tag_at(g_lvl5, 0x48) == own, "the same set again (a world load's handoff): nothing done");
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
     check(fake::puts == puts, "and the world's next sync does nothing either");
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(failed.empty() && tag_at(g_lvl5, 0x48) == kNameTag, "an empty set: the record names the game's tag again");
     check(kc::text_for(own, fake::pool) == nullptr && kc::text_fallback(own) == 0, "and the Kiln tag's texts and stand-in are gone");
     check(fake::ui_draws(kNameTag) == "Ice Bolt", "the game's text shows");
@@ -957,16 +994,16 @@ void case_collision() {
     const uint32_t taken = kc::fnv1a(first, 16);
     kc::set_texts(taken, kc::TextSet{{"*", "Someone else's"}});
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const uint32_t own = tag_at(g_lvl5, 0x48);
     check(failed.empty() && own != taken && own != kNameTag, "a derived tag Kiln already uses is not taken: the next derivation is");
     check(fake::ui_draws(taken) == "Someone else's" && fake::ui_draws(own) == "Frost Lance", "both texts answer");
     // a derived tag the game's own table has
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     uint8_t second[16];
     kc::game_text_guid(guid, 0, 1, second);
     fake::tables[1][kc::fnv1a(second, 16)] = "A game text";
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const uint32_t third = tag_at(g_lvl5, 0x48);
     check(failed.empty() && third != taken && third != kc::fnv1a(second, 16), "a derived tag the game's own table names is not taken either");
     check(fake::ui_draws(third) == "Frost Lance", "the item's text answers");
@@ -984,13 +1021,13 @@ void case_other_language_collision() {
     std::memcpy(g_lvl6 + 0x48, guid, 16);
     const auto taken = tag_at(g_lvl6, 0x48);
     fake::tables[3][taken] = "Eisbolzen";
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     fake::set_language(3);
     check(tag_at(g_lvl5, 0x48) != taken && fake::ui_draws(taken) == "Eisbolzen", "a tag only used in German still belongs to its item");
     const auto own = tag_at(g_lvl5, 0x48);
     kc::set_texts(own, kc::TextSet{{"de", "Later writer"}});
     kc::set_text_fallback(own, kNameTag);  // same value as the private tag's old fallback
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(fake::ui_draws(own) == "Later writer" && kc::text_fallback(own) == kNameTag,
           "release leaves a later writer's lookup and identical fallback intact");
 }
@@ -1000,7 +1037,7 @@ void case_wait_for_table() {
     auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
     std::map<std::string, std::string> failed;
     kc::g_loca_pool.store(nullptr);
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(!fake::puts, "no pool is not proof that a tag is free");
     fake::ui_draws(kNameTag);
     fake::loading = true;
@@ -1021,7 +1058,7 @@ void case_wait_for_table() {
 void case_new_session() {
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const uint32_t own = tag_at(g_lvl5, 0x48);
     fake::client_world_thread = false;
     kc::fake_store_reset();  // hosted server stops first, resetting the store on its own thread
@@ -1043,7 +1080,7 @@ void case_other_thread() {
     client_world();
     fake::client_world_thread = false;  // the handoff on another thread: no game memory written there
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);  // the early registry callback
     check(failed.empty() && fake::puts == 0 && tag_at(g_lvl5, 0x48) == kNameTag, "another thread: nothing written yet");
     fake::client_world_thread = true;
@@ -1052,7 +1089,7 @@ void case_other_thread() {
     check(own != kNameTag && fake::ui_draws(own) == "Frost Lance", "the client world's next sync applies it");
     // an empty set from another thread: the Kiln tag keeps its text until the record names the game's tag again
     fake::client_world_thread = false;
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     std::string err;
     kc::store_flush(&err);  // a server pack or any other store user
     check(tag_at(g_lvl5, 0x48) == own && fake::ui_draws(own) == "Frost Lance", "still the Kiln tag, with its text, until the sync");
@@ -1061,11 +1098,11 @@ void case_other_thread() {
     check(tag_at(g_lvl5, 0x48) == kNameTag && kc::text_for(own, fake::pool) == nullptr, "the sync gives the game's tag back, then the Kiln tag goes");
     // A menu handoff has no authority to dereference the last world's records.
     fake::client_world_thread = true;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(tag_at(g_lvl5, 0x48) == own, "applied again on the world's thread");
     fake::client_world_thread = false;
     fake::client_world_live = false;
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(tag_at(g_lvl5, 0x48) == own && fake::ui_draws(own) == "Frost Lance", "no world never authorizes an off-thread write");
     fake::client_world_live = fake::client_world_thread = true;
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
@@ -1077,7 +1114,7 @@ void case_join_stop() {
     auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
     std::map<std::string, std::string> failed;
     fake::client_world_live = false;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(tag_at(g_lvl5, 0x48) == kNameTag, "a join abandoned before the first step writes nothing");
     fake::client_world_live = true;
     kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
@@ -1093,7 +1130,7 @@ void case_join_stop() {
     kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
     kc::on_world(&stop, nullptr);
     check(ws.session == 2 && tag_at(g_lvl5, 0x48) == own, "a stale stop cannot retire a host at a reused address");
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(std::memcmp(g_lvl5 + 0x48, kSharedName, 16) == 0, "last release restores the game bytes");
 }
 
@@ -1102,14 +1139,14 @@ void case_guarded_undo() {
     auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
     std::map<std::string, std::string> failed;
     fake::lifecycle = false;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(!failed.empty() && !fake::puts, "no client stop callback means no edit");
     failed.clear();
     fake::lifecycle = true;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     const auto tag = tag_at(g_lvl5, 0x48);
     fake::refuse_puts = true;
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(tag != kNameTag && tag_at(g_lvl5, 0x48) == tag && fake::ui_draws(tag) == "Ice Bolt", "failed undo keeps only the original fallback");
     fake::refuse_puts = false;
     const auto bits = fake::bits[0];
@@ -1119,9 +1156,9 @@ void case_guarded_undo() {
     fake::bits[0] = bits;
     kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
     check(tag_at(g_lvl5, 0x48) == kNameTag && !kc::text_for(tag, fake::pool), "a later client step retries undo");
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     std::memcpy(g_lvl5 + 0x48, kSharedDesc, 16);
-    kc::nc_registry_game_texts({}, &failed);
+    submit_and_step({}, &failed);
     check(tag_at(g_lvl5, 0x48) == kDescTag, "undo leaves a later writer's bytes alone");
 }
 
@@ -1130,25 +1167,21 @@ void case_reused_number() {
     std::map<std::string, std::string> failed;
     auto rows = frost_lance();
     rows[0].guid.clear();
-    kc::nc_registry_game_texts(rows, &failed);
+    submit_and_step(rows, &failed);
     check(!fake::puts && !failed.empty(), "missing object identity cannot authorize a write");
     failed.clear();
     g_lvl5[4] ^= 1;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
-    check(!fake::puts && !failed.empty() && tag_at(g_lvl5, 0x48) == kNameTag, "a different object with the same item number is never edited");
+    submit_and_step(frost_lance(), &failed);
+    check(!fake::puts && logged_reason("different object") && tag_at(g_lvl5, 0x48) == kNameTag, "a different object with the same item number is never edited");
 }
 
 void case_missing_item() {
     client_world();
     std::map<std::string, std::string> failed;
     Rows rows = {{"items", "not_in_this_world", kMissing, "name", {{"en", "Nothing"}}, "frost-mod", kLvl5Guid}};
-    kc::nc_registry_game_texts(rows, &failed);
-    check(failed.count("items|not_in_this_world") && failed["items|not_in_this_world"].find("not in this world's item registry") != std::string::npos,
-          "an item the world's registry lacks: refused by name: " + (failed.empty() ? std::string("(none)") : failed.begin()->second));
-    check(fake::puts == 0, "nothing layered");
-    bool logged = false;
-    for (const auto& l : fake::lines) logged |= l.find("not_in_this_world keeps the game's texts") != std::string::npos;
-    check(logged, "and logged");
+    submit_and_step(rows, &failed);
+    check(failed.empty() && !fake::puts && logged_reason("not_in_this_world keeps the game's texts: the game item is not in this world's item registry"),
+          "a missing item is refused by name in the client log without changing the GameStart result");
 }
 
 void case_refused() {
@@ -1157,7 +1190,7 @@ void case_refused() {
     Rows rows = {{"perks", "perk_x", 0x1234, "name", {{"en", "X"}}, "a", {}},
                  {"buffs", "buff_y", 0x2345, "description", {{"en", "Y"}}, "b", {}},
                  {"items", "no_number", 0, "name", {{"en", "Z"}}, "c", {}}};
-    kc::nc_registry_game_texts(rows, &failed);
+    submit_and_step(rows, &failed);
     check(failed.count("perks|perk_x") && failed["perks|perk_x"].find("no record text backend for perks") != std::string::npos, "a perk: refused, no backend");
     check(failed.count("buffs|buff_y") && failed["buffs|buff_y"].find("no record text backend for buffs") != std::string::npos, "a buff: refused, no backend");
     check(failed.count("items|no_number") && failed["items|no_number"].find("no stable numeric identity") != std::string::npos, "an item without a number: refused");
@@ -1172,7 +1205,7 @@ void case_server() {
     fake::client = false;
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(failed.empty() && fake::puts == 0 && tag_at(g_lvl5, 0x48) == kNameTag, "a dedicated server: nothing refused, nothing layered");
     std::string why;
     bool server_ok = kc::nc_registry_game_text_support("items", &why);
@@ -1184,7 +1217,7 @@ void case_no_hook() {
     kc::g_text_on = false;
     kc::g_text_off = "needs content.loca: the game's text lookup did not resolve on this build";
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(failed.count("items|ammo_t1_spell_ice_bolt_lvl5") && failed.begin()->second.find("content.loca") != std::string::npos,
           "a client without the text lookup hook: refused with why: " + (failed.empty() ? std::string("(none)") : failed.begin()->second));
     check(fake::puts == 0 && tag_at(g_lvl5, 0x48) == kNameTag, "nothing layered: the record keeps its game tag (never a blank name)");
@@ -1195,7 +1228,7 @@ void case_bad_layout() {
     std::map<std::string, std::string> failed;
     check(kc::layouts(), "the normal layouts load");
     kc::L.i_guid = kc::L.item.size - 4;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(!failed.empty() && !fake::puts, "an out-of-range identity field is refused before reading the item");
 }
 
@@ -1203,11 +1236,11 @@ void case_no_field() {
     kc::g_no_description_field = true;
     client_world();
     std::map<std::string, std::string> failed;
-    kc::nc_registry_game_texts(frost_lance(), &failed);
+    submit_and_step(frost_lance(), &failed);
     check(failed.empty() && fake::puts == 1, "a valid name does not need the description field");
     Rows pair = frost_lance();
     pair.push_back({"items", pair[0].id, kLvl5, "description", {{"*", "Details"}}, "frost-mod", kLvl5Guid});
-    kc::nc_registry_game_texts(pair, &failed);
+    submit_and_step(pair, &failed);
     check(failed.count("items|ammo_t1_spell_ice_bolt_lvl5") && failed.begin()->second.find("description") != std::string::npos &&
           tag_at(g_lvl5, 0x48) == kNameTag, "a requested missing description refuses the pair");
 }
@@ -1216,6 +1249,7 @@ void case_no_field() {
 
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
+        {"a session refusal cannot poison a new handoff", &case_stale_failure},
         {"a lookup changes a different item", &case_moved_reference},
         {"a published tag loses its item", &case_identity_reuse},
         {"live singleton replaced before stop", &case_stale_registry_undo},

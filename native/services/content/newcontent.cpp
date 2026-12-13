@@ -1116,6 +1116,7 @@ struct WorldState {
     uint64_t game_text_search = 0;
     std::map<GameTextKey, uint64_t> game_text_attempts;
     std::map<GameTextKey, GameTextApplied> game_text_applied;
+    std::set<std::string> game_text_refused;  // item IDs refused only for this client and plan
     uint64_t done = 0;  // the definition version fully handled in this world
     uintptr_t ireg = 0, rreg = 0;
     bool names_built = false;
@@ -5804,7 +5805,6 @@ struct GameTextWant {
 };
 std::vector<GameTextWant> g_game_text_want;
 std::atomic<uint64_t> g_game_text_gen{0};
-std::map<std::string, std::string> g_game_text_failed;  // registry|id -> reason
 decltype(&write_batch) g_game_text_write = nullptr;  // installed with the handoff, as for the menu writer
 bool g_game_text_linked = false;
 
@@ -5998,22 +5998,22 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
     if (ws.game_text_search != generation) {
         ws.game_text_search = generation;
         ws.game_text_attempts.clear();
+        ws.game_text_refused.clear();
     }
     std::unordered_set<uint32_t> reserved;
     void* pool = g_loca_pool.load(std::memory_order_acquire);
     if (!g_game_text_want.empty() && (!pool || !on_main_thread() || !game_text_references(ws.ireg, &reserved))) return;
-    g_game_text_failed.clear();
     // The lookup runs downstream subscribers, which can replace the plan or end the world reentrantly.
     const auto want = g_game_text_want;
     const auto world = ws.world, registry = ws.ireg;
     const auto session = ws.session;
-    auto refuse = [](const GameTextWant& w, const std::string& why) {
-        auto& was = g_game_text_failed[w.registry + "|" + w.id];
-        if (was != why) LOGW("registry texts: %s %s keeps the game's texts: %s", w.registry.c_str(), w.id.c_str(), why.c_str());
-        was = why;
+    auto refuse = [&](const GameTextWant& w, const std::string& why) {
+        if (ws.game_text_refused.insert(w.id).second)
+            LOGW("registry texts: %s %s keeps the game's texts: %s (mods: %s)", w.registry.c_str(), w.id.c_str(), why.c_str(), w.mods.c_str());
     };
     std::vector<std::pair<const GameTextWant*, GameTextApplied>> pending;
     for (const GameTextWant& w : want) {
+        if (ws.game_text_refused.count(w.id)) continue;
         auto fail = [&](const std::string& why) { refuse(w, why); };
         if (!g_text_on) { fail("the hook on the game's text lookup (content/LocaLookup) is not in: " + g_text_off); continue; }
         const uintptr_t info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, w.num));
@@ -6085,7 +6085,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
     // that item's earlier slots as well. A failed undo keeps its backing and retries next Pre.
     for (auto& [row, applied] : pending) {
         const auto& w = *row;
-        if (g_game_text_failed.count(w.registry + "|" + w.id)) continue;
+        if (ws.game_text_refused.count(w.id)) continue;
         const auto addr = applied.addr;
         const auto info = addr - (w.slot == 0 ? L.i_name : L.i_desc);
         uint32_t id = 0;
@@ -6125,7 +6125,8 @@ bool nc_registry_game_text_slot(const std::string& slot, const TextSet& texts, s
     return true;
 }
 
-// A worker, menu or hosted server handoff publishes intent only. Client Pre also runs after an early registry load.
+// The handoff only publishes intent, even on the main thread. Only client Pre may
+// apply it. A world-local refusal cannot change GameStart admission or the join digest.
 bool nc_registry_game_text_support(const std::string& registry, std::string* why);
 
 void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::string, std::string>* failed) {
@@ -6160,12 +6161,7 @@ void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::
     if (want != g_game_text_want) {
         g_game_text_write = &write_batch;
         g_game_text_want = std::move(want);
-        g_game_text_failed.clear();
         g_game_text_gen.fetch_add(1);
-    }
-    if (client && g_api->on_world_thread && g_api->on_world_thread(KILN_WORLD_CLIENT)) {
-        game_texts_sync(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT]);
-        failed->insert(g_game_text_failed.begin(), g_game_text_failed.end());
     }
 }
 
