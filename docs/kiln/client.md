@@ -6,8 +6,9 @@ host), the game runs a full server world in the same process, and all of Kiln's 
 it joins someone else's world, only the client world runs locally. RE evidence: `docs/re/client.md`.
 
 Status: first measured on client build 26404966 (`sigdb/builds/client/ce6fdba6….json`, `"verified": true`; the numbers
-below are from it). The current clients, 27093864, 27063612 and 27054636, are checked from the game's code only and have not run
-in a real game. **Runtime-verified** on 26404966: two launches through Steam (GE-Proton11-11), a new throwaway world
+below are from it). For hosted observations on client 27234833 and features still awaiting in-game tests, see the
+[dev.33 release notes](release-notes/0.2.0-dev.33.md#what-ran-on-a-hosted-world).
+**Runtime-verified** on 26404966: two launches through Steam (GE-Proton11-11), a new throwaway world
 hosted online (Host_Online) and offline (Host_Offline), two hosted sessions in one process, two clean exits. The server
 regression passes too: `build c5c9fe50…: verified`, all services load, tick-stats format unchanged. Not covered by
 these runs: joining a remote world (REMOTE), service write paths on the client, kiln.ui / kiln.net. Joined sessions ran
@@ -286,20 +287,20 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
     name, and `"remove": {"symbols": [], "constants": [], "features": []}` drops base entries.
   - `client.d/<name>.json` without `"extends"` is a standalone client definition (e.g. `net.json`, `ui.json`).
 - Overlays today: `assets`, `chat`, `content`, `emf`, `gameplay`, `pacing`, `quests`, `rules`, `saves`, `skills` and
-  `time` (`.json`; patterns that differ on the client). The newest client build records are 27093864
-  (`sigdb/builds/client/12360f80….json`, a static port from 27063612), 27063612
-  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 410 features declared and
-  all 410 on (`skills.canvas` and, since 0.2.0-dev.33, `skills.page_overflow` also need a qualified build: all three are; `ui.entity_screens.nav`, since
-  0.2.0-dev.32.16, is on for all four client builds). Since 0.2.0-dev.32.14
+  `time` (`.json`; patterns that differ on the client). The client build records for 27234833
+  (`sigdb/builds/client/598f0973….json`), 27093864 (`12360f80….json`), 27063612 (`20f1d447….json`) and
+  27054636 (`9dc2f50d….json`) qualify for `skills.canvas` and, since 0.2.0-dev.33, `skills.page_overflow`.
+  These [SKILLS page checks](services/skills.md#the-skills-page-past-256-nodes-skillspage_overflow-since-020-dev33)
+  are static. Neither feature is qualified on 26430625. Since 0.2.0-dev.32.16, `ui.entity_screens.nav` supports
+  navigation in entity screens. Since 0.2.0-dev.32.14
   `ui.gemforge.sources`, `stations.stock_ui` and `net.client_guard` are on there (the guard ported to the newer create
   reader, [network](../re/network.md) "The guard on a Kiln client"), as are the new `limits.altar_ui_layout`,
   `rules.active_altar_placement` and `rules.active_altar_removal` (and since 0.2.0-dev.32.16 `markers.map_delete`, the
   map's Remove on a Kiln marker: [markers](services/markers.md#the-players-map-remove-playerdeleted)), and the client no longer declares
-  `net.disconnect`, the dedicated server's ([network](network.md#admission)). All
-  are static ports, ported and checked from the game's code, not seen in a real game ([release notes
-  0.2.0-dev.32.5](release-notes/0.2.0-dev.32.5.md) to [0.2.0-dev.32.9](release-notes/0.2.0-dev.32.9.md)). 26430625
-  (`5d9ef2f1….json`, 388 of the 410 features on) is the last build seen in a real game: it booted in a real
-  client on 2026-11-05 with Kiln's checks passing; on 26404966 (`ce6fdba6…`) `content.loot` was off.
+  `net.disconnect`, the dedicated server's ([network](network.md#admission)). For earlier static ports, see [release notes
+  0.2.0-dev.32.5](release-notes/0.2.0-dev.32.5.md) to [0.2.0-dev.32.9](release-notes/0.2.0-dev.32.9.md).
+  Client 26430625 (`5d9ef2f1….json`) booted on 2026-11-05 with Kiln's checks passing. On 26404966
+  (`ce6fdba6…`) `content.loot` was off.
 - Tools:
   - `tools/sigport/sigdb_check.py sigdb/symbols/client.json <exe>` resolves exactly what the core will see.
   - `tools/sigport/sidecompare.py <server exe> <client exe>` compares the two sides function by function.

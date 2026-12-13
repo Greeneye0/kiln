@@ -284,8 +284,8 @@ What the issue asked that this release does not do, and what each would take:
   additional slots. `skills.shadow_ui` updates levels and unlocks on the screen; it does not change how many nodes the
   page holds.
 - **Reading the counts.** Use `GameTreeStatus.Nodes` for the total. `GameTreeStatus.FreeNodes` counts unused native
-  unlock slots. For example, 243 game nodes and 13 shadow nodes fill the page while leaving 13 native slots free.
-  A fourteenth shadow node overflows the page even though those native slots are still available.
+  unlock slots. For example, 243 game nodes and 13 shadow nodes fill the game's inline array while leaving 13 native
+  unlock slots free. A fourteenth shadow node needs `skills.page_overflow` to show all 257 nodes on the page.
 - `PlayerSkillsUi` (the replicated component that every "is X unlocked" check and the screen read) keeps **256 mask
   bits by tree index** and **100 level bytes by levelIndex**. Svn 1287369 uses 243 nodes and levelIndex 0..90. That
   leaves **13 native slots, 9 of them for nodes with levels**.
@@ -703,7 +703,7 @@ kiln#274. The page's UI state block (`SkillTreePageState`, 0x5e08 bytes) has fix
 512 links, 8 neighbours per entry and 256 visited ids for the respec walk. The game's `Init` fills them from the UI's
 node records and stops at each cap, so a 264-node tree drew 256 nodes and `SkillTreeCanvas.Nodes` listed 256. Kiln
 hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`, `CanUnlearn`, `DrawNodes`,
-`DrawNode`, `DrawLink`, `BestNode`; `sigdb/symbols/client.d/skills-page.json`) and changes no game bytes:
+`DrawNode`, `DrawLink`, `BestNode` in `sigdb/symbols/client.d/skills-page.json`) and keeps the game's state block the same size.
 
 - **Within the caps** every hook passes straight to the game: the page is the game's own.
 - **Past any cap** the game's `Init` still runs, then Kiln keeps the whole tree in its own copy: every node's entry,
@@ -794,7 +794,7 @@ zoom × position (game UI units), mapped to client pixels with the game's UI sca
 Reads answer from that copy on any thread (`View.AgeMilliseconds`).
 
 Capability `skills.canvas` (sigdb, `client.d/skills-canvas.json`): qualified on client 27063612, the build Find's
-offsets are for, and on 27054636 and 27093864, where every name resolves to the same value and the page's code (its draw
+offsets are for, and on 27054636, 27093864 and 27234833, where every name resolves to the same value and the page's code (its draw
 function, the probe's functions, the state store's lookup and what they call) is the same instructions (checked statically);
 26430625 has another layout and stays off. Off on a dedicated server and after a fault (until the game restarts). Not
 yet tried in a real game: the probe, the walk, the copy, the glide and the highlights' place on the screen are proven

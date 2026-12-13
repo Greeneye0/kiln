@@ -5,14 +5,14 @@ gel-skilltree, 0.2.0-dev.32.14) on explicit read-only client exes; nothing is ru
 
     python3 -I native/services/skills/tests/canvas_sigdb_test.py [client.exe ...]
 
-Without arguments it takes KILN_CLIENT_EXE and the three measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612, 27093864) when they exist; a missing exe is skipped, and with none the test is. Per exe:
+Without arguments it takes KILN_CLIENT_EXE and the five measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
+(26430625, 27054636, 27063612, 27093864, 27234833) when available. Missing files are skipped. Per exe:
   1. every pattern of skills-canvas.json matches exactly once (the page's state lookups inside skills/TreePage);
-  2. on 27054636, 27063612 and 27093864 the composed client set resolves skills.canvas, the tree lookup calls Kiln's own
+  2. on 27054636, 27063612, 27093864 and 27234833 the composed client set resolves skills.canvas, the tree lookup calls Kiln's own
      ui/UiFrameState and ui/UiStateIsNew, and the captured hashes and sizes are the ones GreeneyeDS' Find has for the
      build of 2026-12-01 (find-enshrouded src/skills.cpp: tree 0x63a805ac6a134425 / 0x5e08, canvas 0x533fcbac610aea36);
-  3. 27054636, 27063612 and 27093864 are the feature's qualification, each with its measured constants this exe's (the fixed ones
-     the file's own values);
+  3. the qualification lists those four builds. Each row matches its executable's measured constants and the
+     fixed constants in the symbol file.
   4. on 26430625 (another layout: Find's notes give it other hashes and offsets) the canvas lookup does not resolve, so
      the feature is off there;
   5. with 27054636 and 27063612 both given (review-gel-skilltree: why 27054636 qualifies on static evidence alone): the
@@ -20,7 +20,7 @@ Without arguments it takes KILN_CLIENT_EXE and the three measured clients under 
      call are the same instructions on both, byte for byte but for relocations (rel32 targets out of the function,
      rip-relative displacements, image-relative table addresses that moved with their section or function);
   6. with 27063612 and 27093864 both given (int3214: why 27093864, the December 3 hotfix client, qualifies on static
-     evidence alone): the same comparison between those two.
+     evidence alone): the same comparison between those two. The test also compares 27093864 with 27234833.
 """
 import copy
 import hashlib
