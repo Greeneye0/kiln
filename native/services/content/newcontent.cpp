@@ -5839,10 +5839,11 @@ bool write_game_tag(uintptr_t addr, const uint8_t bytes[16]) {
 
 // Resolve through the current map before touching a record. Never revert another writer or a recycled address.
 // A failed undo keeps both the original bytes and the lookup alive for a retry.
-bool game_texts_restore(const WorldState& ws) {
+bool game_texts_restore(const WorldState& ws, uint32_t only_item = 0) {
     if (!game_texts_here(ws)) return false;
     for (auto it = g_game_text_applied.begin(); it != g_game_text_applied.end();) {
         const auto& [key, a] = *it;
+        if (only_item && key.first != only_item) { ++it; continue; }
         const auto info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, key.first));
         const auto off = key.second == 0 ? L.i_name : L.i_desc;
         uint8_t item[16], now[16];
@@ -5859,7 +5860,9 @@ bool game_texts_restore(const WorldState& ws) {
         drop_game_text(a);
         it = g_game_text_applied.erase(it);
     }
-    return g_game_text_applied.empty();
+    if (!only_item) return g_game_text_applied.empty();
+    const auto left = g_game_text_applied.lower_bound({only_item, 0});
+    return left == g_game_text_applied.end() || left->first.first != only_item;
 }
 
 void game_texts_stop(WorldState& ws) {
@@ -5894,13 +5897,14 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
     const auto want = g_game_text_want;
     const auto world = ws.world, registry = ws.ireg;
     const auto session = ws.session;
+    auto refuse = [](const GameTextWant& w, const std::string& why) {
+        auto& was = g_game_text_failed[w.registry + "|" + w.id];
+        if (was != why) LOGW("registry texts: %s %s keeps the game's texts: %s", w.registry.c_str(), w.id.c_str(), why.c_str());
+        was = why;
+    };
+    std::vector<std::pair<const GameTextWant*, GameTextApplied>> pending;
     for (const GameTextWant& w : want) {
-        const std::string key = w.registry + "|" + w.id;
-        auto fail = [&](const std::string& why) {
-            auto& was = g_game_text_failed[key];
-            if (was != why) LOGW("registry texts: %s %s keeps the game's texts: %s", w.registry.c_str(), w.id.c_str(), why.c_str());
-            was = why;
-        };
+        auto fail = [&](const std::string& why) { refuse(w, why); };
         if (!g_text_on) { fail("the hook on the game's text lookup (content/LocaLookup) is not in: " + g_text_off); continue; }
         const uintptr_t info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, w.num));
         if (!info || nc_is_new(KILN_CONTENT_ITEMS, w.num)) { fail("the game item is not in this world's item registry"); continue; }
@@ -5933,10 +5937,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
         auto& attempt = ws.game_text_attempts[{w.num, w.slot}];
         const auto start = attempt;
         for (; attempt <= UINT32_MAX; ++attempt) {
-            if (attempt - start == 64) {
-                game_texts_restore(ws);
-                return;
-            }
+            if (attempt - start == 64) return;
             game_text_guid(applied.item, w.slot, static_cast<uint32_t>(attempt), applied.written);
             const uint32_t tag = fnv1a(applied.written, 16);
             if (!tag || tag == original || reserved.count(tag)) continue;
@@ -5944,31 +5945,51 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
             const bool looked_up = call_lookup(pool, tag, &r);
             if (world != ws.world || session != ws.session || registry != ws.ireg || generation != g_game_text_gen.load() ||
                 !game_texts_here(ws)) return;
-            if (!looked_up || (r.error && r.error != 0x1f)) {
-                game_texts_restore(ws);
-                return;
-            }
+            if (!looked_up || (r.error && r.error != 0x1f)) return;
             if (!r.error) continue;
             std::lock_guard text_lock(g_text_mu);
             const auto& shard = text_shard(tag);
             const auto* cur = shard.load();
             if ((cur && cur->count(tag)) || text_fallback(tag)) continue;
-            set_texts_locked(tag, w.texts, 0);
-            set_text_fallback_locked(tag, original);
-            applied.entry = shard.load()->at(tag);
+            reserved.insert(tag);
             applied.tag = tag;
             break;
         }
         if (!applied.tag) { fail("no free text tag for it"); continue; }
-        auto [it, inserted] = g_game_text_applied.emplace(GameTextKey{w.num, w.slot}, applied);
-        uint8_t now[16];
-        if (!inserted || map_get(ws.ireg + E.items_map, w.num) != info || !rdv(info + L.i_id, id) || id != w.num ||
-            !rd(info + L.i_guid, now, 16) || std::memcmp(now, applied.item, 16) || store_game_original(addr, 16, under) ||
-            !rd(addr, now, 16) || std::memcmp(now, applied.original, 16) || !write_game_tag(addr, applied.written)) {
+        pending.emplace_back(&w, applied);
+    }
+
+    // Resolve every lookup before making any tag visible. If the game rejects a write, unwind
+    // that item's earlier slots as well. A failed undo keeps its backing and retries next Pre.
+    for (auto& [row, applied] : pending) {
+        const auto& w = *row;
+        if (g_game_text_failed.count(w.registry + "|" + w.id)) continue;
+        const auto addr = applied.addr;
+        const auto info = addr - (w.slot == 0 ? L.i_name : L.i_desc);
+        uint32_t id = 0;
+        uint8_t now[16], under[16];
+        bool ready = map_get(ws.ireg + E.items_map, w.num) == info && rdv(info + L.i_id, id) && id == w.num &&
+                     rd(info + L.i_guid, now, 16) && !std::memcmp(now, applied.item, 16) && !store_game_original(addr, 16, under) &&
+                     rd(addr, now, 16) && !std::memcmp(now, applied.original, 16);
+        if (ready) {
+            std::lock_guard text_lock(g_text_mu);
+            const auto& shard = text_shard(applied.tag);
+            const auto* cur = shard.load();
+            ready = !(cur && cur->count(applied.tag)) && !text_fallback(applied.tag);
+            if (ready) {
+                set_texts_locked(applied.tag, w.texts, 0);
+                set_text_fallback_locked(applied.tag, applied.fallback);
+                applied.entry = shard.load()->at(applied.tag);
+            }
+        }
+        if (ready) {
+            auto [it, inserted] = g_game_text_applied.emplace(GameTextKey{w.num, w.slot}, applied);
+            if (inserted && write_game_tag(addr, applied.written)) continue;
             if (inserted) g_game_text_applied.erase(it);
             drop_game_text(applied);
-            fail("the item's tag changed or could not be written");
         }
+        refuse(w, "the item's tag changed or could not be written");
+        if (!game_texts_restore(ws, w.num)) return;
     }
     ws.game_text_attempts.clear();
     ws.game_text_done = ws.game_text_search;
@@ -6006,6 +6027,8 @@ void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::
         }
         if (!t.empty()) want.push_back({registry, id, num, index, std::move(t), mods, expected});
     }
+    // A refusal is reported per item. Never publish its other slot as a successful edit.
+    std::erase_if(want, [&](const auto& w) { return failed->count(w.registry + "|" + w.id); });
     if (want != g_game_text_want) {
         g_game_text_write = &write_batch;
         g_game_text_want = std::move(want);

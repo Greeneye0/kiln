@@ -306,6 +306,7 @@ struct Layer { KilnOwner owner; uint64_t seq; std::vector<uint8_t> bytes; std::s
 struct Slot { std::vector<uint8_t> original; std::vector<Layer> layers; bool dirty = false; };
 std::map<uintptr_t, Slot> slots;
 int puts = 0, flushes = 0;
+uintptr_t refuse_addr = 0;
 bool refuse_puts = false;
 
 // ---- the client world's item registry: the engine's HashMap<u32, ItemInfo*> (E.hm_* offsets; E.items_map is 0)
@@ -524,7 +525,7 @@ std::string read_blob_string(uintptr_t) { return ""; }
 uint64_t next_code_seq() { return 1; }
 size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
     if (!fake::client_world_thread || !fake::client_world_live) std::abort();
-    if (fake::refuse_puts) return 0;
+    if (fake::refuse_puts || writes.at(0).addr == fake::refuse_addr) return 0;
     for (const Write& w : writes) {
         ++fake::puts;
         std::memcpy(reinterpret_cast<void*>(w.addr), w.bytes, w.n);
@@ -675,6 +676,34 @@ void case_host_takeover() {
     KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
     kc::on_world(&stop, nullptr);  // no intervening client Pre
     check(tag_at(g_lvl5, 0x48) == kNameTag && !kc::text_for(own, fake::pool), "client stop still owns the undo after store takeover");
+}
+
+void case_slot_failure() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    Rows rows = frost_lance();
+    rows.push_back({"items", rows[0].id, kLvl5, "description", {{"*", "Details"}}, "frost-mod", kLvl5Guid});
+    fake::refuse_addr = reinterpret_cast<uintptr_t>(g_lvl5 + 0x68);
+    kc::nc_registry_game_texts(rows, &failed);
+    check(!failed.empty() && tag_at(g_lvl5, 0x48) == kNameTag && tag_at(g_lvl5, 0x68) == kDescTag &&
+          kc::g_game_text_applied.empty(), "a refused pair leaves neither a changed name nor an orphan lookup");
+}
+
+void case_wait_pair() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    Rows rows = frost_lance();
+    rows.push_back({"items", rows[0].id, kLvl5, "description", {{"*", "Details"}}, "frost-mod", kLvl5Guid});
+    uint8_t guid[16];
+    for (int i = 0; i < 70; ++i) {
+        kc::game_text_guid(g_lvl5 + 4, 2, i, guid);
+        fake::tables[1][kc::fnv1a(guid, 16)] = "Taken";
+    }
+    kc::nc_registry_game_texts(rows, &failed);
+    check(!fake::puts && kc::g_game_text_applied.empty(), "a pending slot keeps the whole plan private");
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(fake::puts == 2 && fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Frost Lance" &&
+          fake::ui_draws(tag_at(g_lvl5, 0x68)) == "Details", "the retry commits both slots once");
 }
 
 void case_shared_tag() {
@@ -986,6 +1015,8 @@ int main() {
         {"identity after the downstream lookup", &case_identity_lookup},
         {"withdrawn during the downstream lookup", &case_new_plan_lookup},
         {"hosted store changes world before client stop", &case_host_takeover},
+        {"one refused slot in a pair", &case_slot_failure},
+        {"second slot pending", &case_wait_pair},
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},
