@@ -14,10 +14,9 @@
 //
 // Content (assets.content): ContentSubmit looks a ContentHash up in the KFC content map (KfcContentMap(reader) =
 // header + 0x30: {buckets, keys, values} self-relative arrays; bucket = hash0 & (n-1); value {u48 offset,
-// u16 container, u32 0, u32 0}), and the async IO queue reads that container file with ReadFile + IOCP. Kiln adds one
-// container (AsyncIoCreate gets one more path: an empty file in kiln/data/assets), answers KfcContentMap with a
-// merged map in which mod blobs and overridden game hashes point into that container, and answers the game's ReadFile
-// calls on that one handle from memory (IAT hooks; the completion is posted to the queue's port as the IO would).
+// u16 container, u32 0, u32 0}). A merged map points mod blobs and overridden game hashes at an extra AsyncIoCreate
+// path. The memory backend answers ReadFile on an empty placeholder and posts IOCP completions. The opt-in disk
+// backend supplies a verified file that the game reads directly. The stock path leaves the map and queue unchanged.
 //
 // UI icons (assets.ui_icons, client): UiTexturePopulate(cache) runs every UI frame and returns while the byte
 // cache+uitex.populated is 1; else it lists every UiTextureResource (ResourcesByType) and inserts unknown keys.
