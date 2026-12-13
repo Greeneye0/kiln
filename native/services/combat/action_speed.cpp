@@ -144,6 +144,7 @@ std::mutex g_cmu;                          // the rows as set and the table's la
 std::vector<KilnCreatureRate> g_crows;
 std::vector<cs::RowInput> g_cinputs;
 std::string g_cdetail;                     // why a creature part is off
+bool g_cdeps_checked = false;              // live creature service layouts, after every DLL has run on_ready
 bool g_crecords_used = false;              // the server's Pre swept records since the table was last empty
 
 bool creatures_on() { return g_ctable.any() || g_cremote.any(); }
@@ -927,6 +928,21 @@ void creatures_refresh(bool force) {
 // every 128 steps while rows exist (an arsenal a mod defined, or one a creature switched to).
 void creatures_server_pre(uint64_t step) {
     if (!(g_cparts.load(std::memory_order_relaxed) & KILN_CREATURE_SPEED_AUTHORITY)) return;
+    if (!g_cdeps_checked) {
+        KilnCreaturesStatus status{};
+        status.size = sizeof status;
+        KilnRulesStatus rules{};
+        rules.size = sizeof rules;
+        // arsenal_info needs the writer's layout even though Combat only reads its JSON.
+        if (!g_creatures || g_creatures->status(&status) != KILN_OK || !status.arsenals ||
+            g_creatures->rules_status(&rules) != KILN_OK || !rules.writer || !rules.attacks) {
+            g_cparts.fetch_and(~KILN_CREATURE_SPEED_AUTHORITY);
+            std::lock_guard lock(g_cmu);
+            g_cdetail = "kiln.creatures cannot read attacks on this build (arsenals, arsenal_writer or attacks)";
+            return;
+        }
+        g_cdeps_checked = true;
+    }
     if (g_ctable.any()) {
         g_crecords_used = true;
         g_crec_auth.sweep(64, [](uint32_t e) {
@@ -1087,7 +1103,7 @@ KilnResult KILN_CALL t_set_creature_rates(const KilnCreatureRate* rows, uint32_t
         std::sort(all.begin(), all.end());
         if (std::adjacent_find(all.begin(), all.end()) != all.end()) return KILN_ERR_INVALID_ARGUMENT;
     }
-    if (!next.empty() && (!(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY) ||
+    if (!next.empty() && (!g_api->server_world() || !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY) ||
                           (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
                           !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)))
         return KILN_ERR_UNAVAILABLE;
@@ -1135,7 +1151,7 @@ KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     std::memset(reinterpret_cast<uint8_t*>(out) + sizeof(uint32_t), 0, sizeof *out - sizeof(uint32_t));
     uint32_t parts = g_cparts.load();
-    if (g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK) parts |= KILN_CREATURE_SPEED_LEDGER;
+    if (g_api->server_world() && g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK) parts |= KILN_CREATURE_SPEED_LEDGER;
     out->parts = parts;
     out->rows = g_ctable.size();
     out->dropped = g_ctable.dropped();
@@ -1323,8 +1339,9 @@ void creatures_ready() {
     if (!fields) why += "the game's sequence runtime fields or HitReaction and Death triggers are missing (kiln.types); ";
     g_creatures = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, std::strlen(KILN_CREATURES_SERVICE)},
                                                                       KILN_CREATURES_VERSION));
-    if (g_creatures && (g_creatures->header.size < offsetof(KilnCreaturesApi, arsenal_info) + sizeof(void*) ||
-                        !g_creatures->arsenal_of || !g_creatures->arsenal_info))
+    if (g_creatures && (g_creatures->header.size < offsetof(KilnCreaturesApi, rules_status) + sizeof(void*) ||
+                        !g_creatures->status || !g_creatures->arsenal_of || !g_creatures->arsenal_info || !g_creatures->rules_status ||
+                        !feat("creatures.arsenals") || !feat("creatures.attacks") || !feat("creatures.arsenal_writer")))
         g_creatures = nullptr;
     const auto* l = static_cast<const KilnWorldLifetimeInternalApi*>(g_api->service(
         KilnStr{KILN_WORLD_LIFETIME_INTERNAL_SERVICE, sizeof(KILN_WORLD_LIFETIME_INTERNAL_SERVICE) - 1},

@@ -27,6 +27,7 @@ static KilnResult activate() {
 
 int main() {
     api.on_tick_thread = [] { return true; };
+    api.server_world = [] { return uintptr_t{1}; };
     KilnCreatureRate row{5000, 1, 2, 0};
     KilnCreatureInstance instance{5000, 3, 100, 2, 0};
     for (bool partial : {false, true}) {
@@ -39,6 +40,9 @@ int main() {
         assert(!g_cremote.any());
     }
     g_graph_on = g_seq_on = true;
+    api.server_world = [] { return uintptr_t{0}; };
+    assert(t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE && !g_ctable.any());
+    api.server_world = [] { return uintptr_t{1}; };
     assert(t_set_creature_rates(&row, 1) == KILN_OK && g_ctable.any());
     assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK && g_cremote.any());
     assert(t_set_creature_rates(nullptr, 0) == KILN_OK && !g_ctable.any());
