@@ -164,11 +164,12 @@ internal static unsafe class CreatureAttackSpeedState
         var mod = ModContext.CurrentMod;
         lock (Gate)
         {
+            NewSessionLocked();
             var key = (object?)mod ?? NoMod;
             if (!ByMod.TryGetValue(key, out var values) || !values.Remove(creature.Id.Value)) return;
             if (values.Count == 0) ByMod.Remove(key);
+            ApplyLocked();
         }
-        Apply();
     }
 
     private static void Refuse(string api)
@@ -266,12 +267,6 @@ internal static unsafe class CreatureAttackSpeedState
         return rows;
     }
 
-    /// <summary>Recomputes and pushes the effective rows to the native table (when they changed).</summary>
-    internal static void Apply()
-    {
-        lock (Gate) ApplyLocked();
-    }
-
     // Commit only a successful publication. A failed removal leaves the last published rows for a cleanup retry.
     private static bool ApplyLocked()
     {
@@ -338,13 +333,11 @@ internal static unsafe class CreatureAttackSpeedState
     /// <summary>The server world stops (a dedicated server's shutdown, a hosted session's end): every value goes.</summary>
     internal static void WorldStopping()
     {
-        bool had;
         lock (Gate)
         {
-            had = ByMod.Count > 0 || _applied.Count > 0;
             ByMod.Clear();
+            if (_applied.Count > 0) ApplyLocked();
         }
-        if (had) Apply();
     }
 
     private static void Watch(ModContext? mod)
@@ -356,13 +349,12 @@ internal static unsafe class CreatureAttackSpeedState
     /// <summary>A mod unloads: its values go.</summary>
     internal static void Retire(ModContext mod)
     {
-        bool had;
         lock (Gate)
         {
             Watched.Remove(mod);
-            had = ByMod.Remove(mod);
+            NewSessionLocked();
+            if (ByMod.Remove(mod)) ApplyLocked();
         }
-        if (had) Apply();
     }
 
     private static void EnsureWatchers()
@@ -386,18 +378,10 @@ internal static unsafe class CreatureAttackSpeedState
     /// checked (gone ones drop their values).</summary>
     internal static void Tick(ulong step)
     {
-        bool stale;
-        lock (Gate) stale = _session != -1 && Session() != _session && ByMod.Count > 0;
-        if (stale)
+        lock (Gate)
         {
-            lock (Gate) NewSessionLocked();
-            Apply();
-        }
-        else if (step % 30 == 7)
-        {
-            bool any;
-            lock (Gate) any = ByMod.Count > 0 || _applied.Count > 0;
-            if (any) Apply();
+            NewSessionLocked();
+            if (step % 30 == 7 && (ByMod.Count > 0 || _applied.Count > 0)) ApplyLocked();
         }
     }
 
