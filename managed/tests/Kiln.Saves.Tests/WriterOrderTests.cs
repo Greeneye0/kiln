@@ -746,6 +746,28 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void APreparationFailureCannotPromoteTheSupersededStaging()
+    {
+        var files = new SidecarFiles(() => false);
+        SaveWriter.StageJob Stage() => new()
+        {
+            Root = _h.Root, WorldId = Store.WorldId, Epoch = Store.Session, Gen = 2, Reason = SaveReason.Request,
+            Late = false, Snapshot = true, Bundles = [], CreatedUnixMs = 1, Kiln = "test",
+        };
+        files.Run(Stage());
+        var next = Stage();
+        next.PrepareBundles = () => throw new InvalidDataException("cannot encode instances");
+        Assert.Throws<InvalidDataException>(() => files.Run(next));
+        files.Run(new SaveWriter.CommitJob
+        {
+            Root = _h.Root, WorldId = Store.WorldId, Epoch = Store.Session, Rev = 2, Unix = 1002, Reason = SaveReason.Request,
+            Prune = false,
+        });
+        Assert.False(File.Exists(Confirmed(2, 1002)));
+        Assert.True(files.Failed(_h.Root, 2));
+    }
+
+    [Fact]
     public void AFailedReplayCannotBackUpThePreviousConfirmation()
     {
         using var native = new FakeSavesTable();

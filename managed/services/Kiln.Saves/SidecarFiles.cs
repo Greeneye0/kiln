@@ -69,7 +69,18 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             _headers.Clear();
             _blobLists.Clear();
         }
-        if (job is StageJob s) WriteStaging(s);
+        if (job is StageJob s)
+        {
+            try { WriteStaging(s); }
+            catch
+            {
+                // The writer logs unexpected failures (including instance encoding). Its
+                // confirmation must not promote the preceding snapshot from memory or disk.
+                _byGen.Remove(s.Gen);
+                MarkFailed(s.Root, s.Gen, true);
+                throw;
+            }
+        }
         else if (job is CommitJob c) WriteConfirmation(c);
     }
 
@@ -197,7 +208,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                c.Bundles == job.Key && disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
         if (!unchanged)
         {
-            if (before == null) PreserveCollision(pending, ref disk);
+            if (before is not { Written: true }) PreserveCollision(pending, ref disk);
             _blobLists.Remove(pending);
             WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
         }
