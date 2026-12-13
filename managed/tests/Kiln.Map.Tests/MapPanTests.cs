@@ -93,6 +93,31 @@ public sealed unsafe class MapPanTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void NativeLimitsCannotKeepOldManagedWorldsAlive()
+    {
+        uint session = 1;
+        MapPanRuntime.SessionOverride = () => session;
+        var attempts = 0;
+        FakeMapV5.Removing = () => ++attempts;
+        Map.LimitPan(Island);
+        FakeMapV5.LiveLimits.Clear();
+        // A native mod always gets in first, so the managed side never observes IDLE.
+        FakeMapV5.LiveLimits[90] = MapCanvasNative.BoundsOf(Island);
+        Map.LimitPan(Island);  // still at the menu after session 1
+        session = 2;
+        Map.LimitPan(Island);
+        Assert.Equal(3, FakeMapV5.LiveLimits.Count);
+        session = 3;
+        FakeMapV5.LiveLimits.Clear();
+        FakeMapV5.LiveLimits[91] = MapCanvasNative.BoundsOf(Island);
+        Map.LimitPan(Island);
+        _mod.Retire();
+        // Only session 2's possible menu registration and the current registration need a removal.
+        Assert.Equal(2, attempts);
+        Assert.Equal(91ul, Assert.Single(FakeMapV5.LiveLimits).Key);
+    }
+
+    [Fact]
     public void AnEndedLimitDisposesQuietly()
     {
         var limit = Map.LimitPan(Island);

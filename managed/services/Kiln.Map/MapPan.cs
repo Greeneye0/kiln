@@ -62,6 +62,7 @@ internal sealed class MapPanLimit : IDisposable
     internal MapWorldBounds Bounds { get; }
     internal ulong Handle { get; set; }  // kiln.map's handle, 0 when there is none (a limit that does nothing)
     internal bool IsDisposed => _disposed;
+    internal uint RegisteredBySession { get; set; }
 
     public void Dispose() => MapPanRuntime.Remove(this);
 
@@ -82,6 +83,8 @@ internal static unsafe class MapPanRuntime
 {
     private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit");
     private static readonly object Registrations = new();
+    internal static Func<uint>? SessionOverride;
+    private static uint _lastSession;
 
     internal static bool Available(out string why, out MapWorldBounds? bounds)
     {
@@ -138,7 +141,7 @@ internal static unsafe class MapPanRuntime
         if (mod is { Alive: false }) return Inactive("the mod unloaded");
         var t = MapCanvasNative.T5;
         if (!Available(out var why, out var active) || t == null) return Inactive(why);
-        if (active == null) Mine.DropExpired();
+        if (active == null) Mine.DropExpired(static _ => true);
         var owner = MapCanvasNative.OwnerOf(mod);
         if (owner == 0) throw new InvalidOperationException("the pan limit has no native owner");
         int rc;
@@ -152,6 +155,13 @@ internal static unsafe class MapPanRuntime
         switch (rc)
         {
             case MapNative.Ok when limit.Handle != 0:
+                // A native mod may register first in every world, so we may never see IDLE.
+                // Read after registration to give the handle a conservative upper bound.
+                // A menu registration can still apply in the next client session.
+                uint session = SessionOverride?.Invoke() ?? ClientEvents.Session;
+                if (session > _lastSession && session > 1)
+                    Mine.DropExpired(x => x.RegisteredBySession < session - 1);
+                _lastSession = limit.RegisteredBySession = session;
                 Mine.Watch(mod, limit);
                 return limit;
             case MapNative.BufferTooSmall:
@@ -185,5 +195,10 @@ internal static unsafe class MapPanRuntime
         if (rc != MapNative.Ok && rc != MapNative.NotFound) MapCalls.Log(LogLevel.Warn, $"ending {limit} answered {rc}");
     }
 
-    internal static void ResetForTests() => Mine.Clear();
+    internal static void ResetForTests()
+    {
+        SessionOverride = null;
+        _lastSession = 0;
+        Mine.Clear();
+    }
 }
