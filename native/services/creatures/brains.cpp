@@ -61,7 +61,7 @@ constexpr uint8_t kStateCombat = 6;
 constexpr uint8_t kStateReturnHome = 7;
 constexpr uint8_t kStateWaitAtHome = 9;
 constexpr uint8_t kWalkerStateUnknown = 15;
-constexpr float kSamePostSq = 0.05f * 0.05f;  // kiln-game-value: Kiln accepts 5 cm of drift for the same post
+constexpr float kSamePostSq = 0.05f * 0.05f;  // kiln-game-value: not a game value: Kiln allows 5 cm of post drift
 
 const KilnWorldApi* W = nullptr;
 const KilnCapsApi* g_caps = nullptr;
