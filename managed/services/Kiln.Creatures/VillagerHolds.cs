@@ -318,6 +318,23 @@ internal sealed class VillagerHolds
     /// <summary>Since 0.2.0-dev.32.3: his native hold keeps his home (<see cref="KeepHome"/>).</summary>
     internal bool KeepsHome(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & KeepHome) != 0 && h.Session == Session();
 
+    internal Func<EntityId, bool> Walking = static e => Villagers.Walks.IsWalking(e);
+
+    internal bool CanPause(EntityId e, ModContext? owner) =>
+        !_held.TryGetValue(e, out var h) || h.Session != Session() || h.Spot is not { } s ||
+        (ReferenceEquals(s.Mod, owner) && s.Moving is not { IsCompleted: false });
+
+    internal void AfterWalk(EntityId e)
+    {
+        if (!_held.TryGetValue(e, out var h) || h.Session != Session() || h.Spot is not { } s) return;
+        if (Clock() >= s.UntilMs) { Drop(e, ForSpot); return; }
+        ResetAttempts(s);
+        s.Last = null;
+        s.Stuck = 0;
+        s.ReturnDue = false;
+        s.NextMs = s.ResendAtMs = 0;
+    }
+
     internal bool WalkReady(EntityId e) => _held.TryGetValue(e, out var h) && h.Session == Session() &&
         h.Native && (h.Reasons & ForWalk) != 0 && (h.Flags & (NoRoam | KeepHome | SkipWorker | Passive)) == (NoRoam | KeepHome);
 
@@ -547,8 +564,13 @@ internal sealed class VillagerHolds
         var now = Clock();
         foreach (var (e, h) in _held.ToList())
         {
-            if (h.Spot is not { } s || now < s.NextMs) continue;
-            if (Villagers.Walks.IsWalking(e)) continue;  // since dev.33: a WalkTo leads him; the spot waits for its end
+            if (h.Spot is not { } s) continue;
+            if (Walking(e))
+            {
+                if (now >= s.UntilMs) Drop(e, ForSpot);  // suspend steering only, never the deadline
+                continue;
+            }
+            if (now < s.NextMs) continue;
             s.NextMs = now + PumpMs;
             if (PositionOf(e) is not { } at)
             {
@@ -634,7 +656,7 @@ internal sealed class VillagerHolds
         if (reason is null) return true;  // a spent ray budget: the next look, not a ray on every step
         s.Told = true;  // before posting: a handler may renew the same spot
         Post(new VillagerHoldUnreachableEvent(s.V, s.At, at, reason.Value, s.Stalls, s.Mod?.Info));
-        return _held.TryGetValue(e, out var still) && still == h && h.Spot == s;
+        return _held.TryGetValue(e, out var still) && still == h && h.Spot == s && !Walking(e);
     }
 
     private VillagerHoldUnreachableReason? UnreachableReason(Spot s)
@@ -705,7 +727,7 @@ internal sealed class VillagerHolds
         var ev = new VillagerHoldMovedEvent(s.V, s.At, from, at, reason, s.Mod?.Info) { Return = returns };
         Post(ev);
         // the handler may have ended the hold (Release) or given a new one (HoldAt, Follow)
-        if (!_held.TryGetValue(e, out var still) || still != h || h.Spot != s) return false;
+        if (!_held.TryGetValue(e, out var still) || still != h || h.Spot != s || Walking(e)) return false;
         s.Landing = null;
         s.ReturnDue = ev.Return;
         s.ResendAtMs = Math.Min(s.ResendAtMs, now);  // no return now (a handler's no, the 10 s, no teleport here): the GoTo at once

@@ -177,6 +177,19 @@ internal sealed class VillagerFollows
     /// <summary>Since 0.2.0-dev.32.3: a Stay runs (not a Follow).</summary>
     internal bool IsStaying(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is not null && f.Session == _game.Session;
 
+    internal bool CanPause(EntityId e, ModContext? owner) =>
+        !_all.TryGetValue(e, out var f) || f.Session != _game.Session ||
+        (ReferenceEquals(f.Owner, owner) && f.Moving is not { IsCompleted: false } &&
+            (f.Spot != null || _game.TryGetPosition(f.Target, out _)));
+
+    internal void AfterWalk(EntityId e)
+    {
+        if (!_all.TryGetValue(e, out var f) || f.Session != _game.Session) return;
+        f.Aim = f.StandFrom = null;  // time spent walking elsewhere is not a failed Follow
+        f.NextMs = 0;
+        ReachNow(f);
+    }
+
     internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true,
         long noPathMs = NoPathCatchUpMs)
     {

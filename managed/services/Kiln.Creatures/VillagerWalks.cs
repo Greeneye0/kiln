@@ -257,8 +257,13 @@ internal sealed class VillagerWalks
         return (t.Request, t.Completion);  // even immediate refusals carry a specific terminal status
     };
     internal Action<ulong> CancelPath = static request => Queries.CancelPath(request);
-    /// <summary>A Follow, Stay or HoldAt of his that steers him again once the walk ends.</summary>
-    internal Func<EntityId, bool> OtherDriver = static e => Villagers.IsFollowing(e) || Villagers.Follows.IsStaying(e) || Villagers.Holds.IsHeld(e);
+    internal Func<EntityId, ModContext?, bool> CanPause = static (e, owner) =>
+        Villagers.Follows.CanPause(e, owner) && Villagers.Holds.CanPause(e, owner);
+    internal Action<EntityId> CivilianResume = static e =>
+    {
+        Villagers.Follows.AfterWalk(e);
+        Villagers.Holds.AfterWalk(e);
+    };
     internal Action<ModContext, Action> WhenRetired = static (mod, retired) => mod.Retiring += retired;
     internal bool HooksWorldStop;
 
@@ -335,6 +340,8 @@ internal sealed class VillagerWalks
             walk.Order = f.Order;
             walk.OrderGeneration = f.Generation;
         }
+        if (!walk.Fighter && !CanPause(e, walk.Mod))
+            return Done(walk, VillagerWalkState.Busy, at, "his current order cannot be suspended");
         if (!walk.Fighter && BusyWith(StateOf(e)) is { } busy) return Done(walk, VillagerWalkState.Busy, at, busy);
         if (!(at.DistanceTo(point) <= Queries.MaxPathDistance))
             return Done(walk, VillagerWalkState.Unreachable, at,
@@ -381,7 +388,7 @@ internal sealed class VillagerWalks
     {
         if (!OnTickThread() || !ServerThread()) return;
         _replacing.Remove(e);
-        if (_walks.TryGetValue(e, out var w)) End(w, VillagerWalkState.Superseded, by, stop: false);
+        if (_walks.TryGetValue(e, out var w)) End(w, VillagerWalkState.Superseded, by, stop: by is "Release" or "StopFollowing" or "Follow");
     }
 
     // Called from Villagers.Pump (tick thread, Pre), before Follow's and HoldAt's pumps.
@@ -459,6 +466,8 @@ internal sealed class VillagerWalks
             if (live.Mode != VillagerCombatMode.Civilian) return (VillagerWalkState.Interrupted, "his Watch was alarmed", false);
         }
         else if (w.Order is not null) return (VillagerWalkState.Superseded, "his Watch order ended", false);
+        if (!w.Fighter && !CanPause(e, w.Mod))
+            return (VillagerWalkState.Interrupted, "his current order or its target changed", true);
         if (!w.Fighter && BusyWith(StateOf(e)) is { } task)
             return (VillagerWalkState.Interrupted, task, false);
         var teleports = TeleportsOf(e);
@@ -647,9 +656,10 @@ internal sealed class VillagerWalks
             FighterRelease(w, sameOrder);
             if (sameOrder) FighterResume(e);
         }
-        else if (sameWorld && state != VillagerWalkState.Superseded)
+        else if (at is { } here && NpcOf(e) == w.NpcId)
         {
-            if (stop && w.Sent && at is { } here && !OtherDriver(e) && NpcOf(e) == w.NpcId)
+            if (state != VillagerWalkState.Superseded) CivilianResume(e);
+            if (stop && w.Sent && BusyWith(StateOf(e)) == null && FightOf(e) is not { Mode: VillagerCombatMode.Fighting or VillagerCombatMode.Downed })
             {
                 try { SendGoTo(w.NpcId, here); }
                 catch (Exception ex) when (VillagerFights.Refusal(ex)) { why = $"{why}. Stop refused: {ex.Message}"; }

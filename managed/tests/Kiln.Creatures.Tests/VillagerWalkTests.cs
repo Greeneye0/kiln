@@ -76,7 +76,8 @@ public sealed class VillagerWalkTests
                 },
                 CancelPath = r => Cancels.Add(r),
                 WhenRetired = (_, a) => Retired.Add(a),
-                OtherDriver = _ => false,
+                CanPause = (_, _) => true,
+                CivilianResume = _ => { },
             };
         }
 
@@ -860,5 +861,51 @@ public sealed class VillagerWalkTests
         var s = new Script();
         Assert.Equal(VillagerWalkState.Unreachable, Result(s.W.Start(Ann, new WorldPosition(201, 0, 0), 250)).State);
         Assert.Equal(VillagerWalkState.PathPending, s.W.Start(Ann, new WorldPosition(200, 0, 0), 1).State);
+    }
+
+    [Fact]
+    public void An_expiring_HoldAt_drops_only_its_own_reason_during_the_walk()
+    {
+        long now = 0;
+        var commands = 0;
+        var h = new VillagerHolds
+        {
+            Clock = () => now, Session = () => 3, CurrentMod = () => null, Available = () => true,
+            NativeFlags = () => VillagerHolds.KeepHome | VillagerHolds.NoRoam,
+            NativeHoldWith = (_, _) => true, NativeRelease = _ => { },
+            PositionOf = _ => Home, HomeOf = _ => Home, LeashOf = _ => 51,
+            TeleportsOf = _ => 0, StateOf = _ => VillagerState.Idle,
+            SendGoTo = (_, _) => commands++, Walking = _ => true,
+        };
+        h.Start(Ann, Post, TimeSpan.FromMilliseconds(500));
+        h.Retain(Ann.Entity, Ann.NpcId, VillagerHolds.ForWalk);
+        now = 501;
+        h.Pump();
+        Assert.False(h.IsHeld(Ann.Entity));
+        Assert.True(h.WalkReady(Ann.Entity));
+        h.AfterWalk(Ann.Entity);
+        h.Pump();
+        Assert.Equal(1, commands);
+    }
+
+    [Fact]
+    public void A_follow_checks_ownership_and_target_departure_while_steering_is_suspended()
+    {
+        var game = new FakeVillagerWorld();
+        var ann = game.Add(41, Home);
+        var target = new EntityId(5);
+        game.Others[target] = Post;
+        var f = new VillagerFollows(game);
+        f.Follow(ann, target, 4, 40, null);
+        Assert.False(f.CanPause(ann.Entity, TestMod("other")));
+        var s = new Script();
+        s.W.CanPause = f.CanPause;
+        var w = s.W.Start(ann, Far, 1);
+        game.Others.Remove(target);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+        Assert.Empty(s.GoTos);
+        f.Pump();
+        Assert.Equal(0, f.Count);
     }
 }

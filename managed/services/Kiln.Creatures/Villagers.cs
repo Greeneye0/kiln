@@ -172,7 +172,11 @@ public sealed partial class Villager
     /// <summary>Ends a <see cref="Follow"/> or a <see cref="Stay"/>. Its home and bed are as they were; a villager farther
     /// from home than its leash is taken home by the game (its own teleport), otherwise its routine goes on where it
     /// is.</summary>
-    public void StopFollowing() => Villagers.StopFollow(Entity);
+    public void StopFollowing()
+    {
+        Villagers.Walks.Supersede(Entity, "StopFollowing");
+        Villagers.StopFollow(Entity);
+    }
 
     /// <summary>The villager, its roster id and its state now, for a log line.</summary>
     public override string ToString() => $"villager {Entity} (0x{NpcId:x8}) {State}";
