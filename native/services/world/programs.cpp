@@ -1934,6 +1934,13 @@ void programs_client_pre(const KilnTickInfo*) {
 // that row the per-entity check, the bounded wait and the latch are the only guard. The row says whether a world runs
 // and which guarantee the stop has.
 void programs_world_event(const KilnWorldEvent* e) {
+    // Registration publishes the server pointer. On a host its thread can outlive
+    // that world, so drop the matching pointer before any more component reads.
+    if (e && e->kind == KILN_WORLD_SERVER && e->event == KILN_WORLD_STOPPING) {
+        uintptr_t retiring = e->world;
+        if (retiring && g_world.compare_exchange_strong(retiring, 0)) g_world_live.store(false);
+        return;
+    }
     if (!e || e->kind != KILN_WORLD_CLIENT || !g_client_on.load()) return;
     if (e->event == KILN_WORLD_STARTED) {
         if (!g_latched.load())

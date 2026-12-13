@@ -7,6 +7,17 @@ mkdir -p "$out"
 "$here/ai_target_codec_test.sh"
 "$here/test-gate-ai-target.sh"
 "$here/lifetime_hooks_test.sh"
+# The engine and write integration cases already run below under both sanitizers.
+"$here/lifetime_test.sh" --ledger-only
+python3 -I "$here/entity_lifetime_sigdb_test.py" Definitions Dependents
+"$here/attachment_test.sh"
+"$here/placement_find_test.sh"
+"$here/rider_fall_test.sh"
+"$here/rider_landing_test.sh"
+"$here/rider_realm_test.sh"
+"$here/rider_recovery_test.sh"
+"$here/rider_recovery_provider_test.sh"
+"$here/rider_teleport_test.sh"
 # Placement scans read both ordinary and colliderless CurrentTransform rows in bounded typed columns.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/placement_origins_test.cpp" -o "$out/placement_origins_test"

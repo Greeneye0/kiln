@@ -230,9 +230,12 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
     players = static_cast<const KilnPlayersApi*>(a->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     if (players && players->header.size < offsetof(KilnPlayersApi, get) + sizeof(players->get)) players = nullptr;
     world = static_cast<const KilnWorldApi*>(a->service(str(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
-    if (world && world->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open)) world = nullptr;
+    if (world && (world->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open) ||
+                  !world->in_program || !world->entity_open || !world->component ||
+                  !world->game_program_find || !world->game_program_contract)) world = nullptr;
     abilities = static_cast<const KilnAbilitiesApi*>(a->service(str(KILN_ABILITIES_SERVICE), KILN_ABILITIES_VERSION));
-    if (abilities && abilities->header.size < offsetof(KilnAbilitiesApi, sequence_play) + sizeof(abilities->sequence_play))
+    if (abilities && (abilities->header.size < offsetof(KilnAbilitiesApi, sequence_play) + sizeof(abilities->sequence_play) ||
+                      !abilities->sequence_play))
         abilities = nullptr;
     report_actor_lifetime();
 }
@@ -288,11 +291,13 @@ void load_layouts(const TypeDb& db) {
 
 bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint32_t duration, std::string_view name,
                        bool allow_actions) {
-    if (!assets || !assets->resource_put || !assets->resource_list || !api || id.zero() || duration == 0 || duration > 216'000)
+    if (!assets || assets->header.size < offsetof(KilnAssetsApi, resource_list) + sizeof(assets->resource_list) ||
+        !assets->resource_put || !assets->resource_list || !api || id.zero() || duration == 0 || duration > 216'000)
         return false;
     if (!sequences_bridge)
         sequences_bridge = static_cast<const kiln::animation::Bridge*>(api->service(str(kiln::animation::service), 1));
-    if (!sequences_bridge || sequences_bridge->header.size < sizeof(kiln::animation::Bridge)) return false;
+    if (!sequences_bridge || sequences_bridge->header.size < sizeof(kiln::animation::Bridge) ||
+        !sequences_bridge->stage || !sequences_bridge->ready) return false;
     const auto* root = db.get(kSequence);
     const auto* seqs = field(db, root, "subSequences");
     const auto* st = seqs ? db.resolve(seqs->t) : nullptr;
@@ -317,10 +322,11 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     if (hash == 0 || hash == stop_id || sequences.contains(hash)) return false;
     // The game's registry uses 32-bit ids, even when kiln.assets would accept the full GUID.
     size_t count = 0;
-    assets->resource_list(fnv1a(kSequence), nullptr, 0, &count);
-    if (count > 65'536) return false;
+    const auto probe = assets->resource_list(fnv1a(kSequence), nullptr, 0, &count);
+    if ((probe != KILN_OK && (probe != KILN_ERR_BUFFER_TOO_SMALL || !count)) || count > 65'536) return false;
     std::vector<KilnAssetKey> keys(count);
-    if (count && assets->resource_list(fnv1a(kSequence), keys.data(), keys.size(), &count) != KILN_OK) return false;
+    if (count && (assets->resource_list(fnv1a(kSequence), keys.data(), keys.size(), &count) != KILN_OK ||
+                  count != keys.size())) return false;
     for (const auto& key : keys)
         if (fnv1a(key.guid, 16) == hash) return false;
 

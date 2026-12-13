@@ -76,7 +76,7 @@ FLAGS = ['g++', '-std=c++20', '-O1', '-g', '-pthread', '-w', '-fsanitize=address
          '-I%s' % (ROOT / 'third_party')]
 WORLD_SOURCES = ['tests/ecs_writes_test.cpp', 'ecs_writes.cpp', 'ecs_write_hold.cpp', 'ecs_write_policy.cpp',
                  'ecs_engine.cpp', 'ecs_lookup.cpp', 'ecs_reads.cpp', 'lifetime_ledger.cpp']
-ENGINE_SOURCES = ['engine.cpp', 'identity.cpp', 'resolve.cpp', 'gate.cpp', 'resource_guard.cpp', 'invoke.cpp',
+ENGINE_SOURCES = ['engine.cpp', 'profiles.cpp', 'profile_image.cpp', 'identity.cpp', 'resolve.cpp', 'gate.cpp', 'resource_guard.cpp', 'invoke.cpp',
                   'tests/host/memory_host.cpp', 'tests/host/invoke_host.cpp']
 
 
@@ -106,6 +106,13 @@ def main():
             print('the engine sources do not build: %s' % rel)
             return 2
         engine_objects.append(obj)
+    # The unmutated suite must link and pass on this runner before any failure can count as a killed mutant.
+    exe = scratch / 'mutant'
+    types = ROOT.parent / 'sigdb/types'
+    if (subprocess.run(FLAGS + [str(o) for o in [*base.values(), *engine_objects]] + ['-o', str(exe)]).returncode or
+            subprocess.run([str(exe), str(types)], timeout=600).returncode):
+        print('the unmutated test did not pass')
+        return 2
     survived = 0
     ran = 0
     only = sys.argv[2] if len(sys.argv) == 3 else None
@@ -124,7 +131,6 @@ def main():
             continue
         path.write_text(text.replace(old, new), encoding='utf-8')
         mutated = objects / 'mutant.o'
-        exe = scratch / 'mutant'
         objs = [mutated if rel == file else base[rel] for rel in WORLD_SOURCES] + engine_objects
         if not compile_one(path, mutated) or subprocess.run(FLAGS + [str(o) for o in objs] + ['-o', str(exe)],
                                                             capture_output=True).returncode != 0:
@@ -133,7 +139,7 @@ def main():
             continue
         ran += 1
         try:
-            r = subprocess.run([str(exe), str(ROOT.parent / 'sigdb/types')], capture_output=True, timeout=600)
+            r = subprocess.run([str(exe), str(types)], capture_output=True, timeout=600)
             killed = r.returncode != 0
         except subprocess.TimeoutExpired:
             killed = True

@@ -260,7 +260,8 @@ bool live_image(std::string* why) {
 bool build_types(std::string* why, uint32_t* code = nullptr) {
     if (g_db) return true;
     if (code) *code = KILN_CAP_REASON_FAULTED;
-    if (!g_types || g_types->header.size < offsetof(KilnTypesApi, type_at) + sizeof(void*)) {
+    if (!g_types || g_types->header.size < offsetof(KilnTypesApi, type_at) + sizeof(void*) ||
+        !g_types->type_count || !g_types->type_at) {
         *why = "kiln.types isn't there, so the game's type layouts are unknown";
         if (code) *code = KILN_CAP_REASON_SERVICE_MISSING;
         return false;
@@ -716,11 +717,12 @@ void merge_locked() {
 
 bool boot_committed(const std::string& mod, uint64_t generation) {
     const auto* boot = static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION));
-    if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state)) return false;
+    if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state) ||
+        !boot->owner_state) return false;
     KilnBootOwnerStateV1 status{};
     status.size = sizeof status;
     return boot->owner_state({mod.data(), mod.size()}, &status) == KILN_OK &&
-           status.generation == generation && status.state == 2;  // BootModState.Committed
+           status.generation == generation && status.state == KILN_BOOT_STATE_COMMITTED;
 }
 
 void actor_resources() {
@@ -1056,6 +1058,7 @@ KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
     try {
         const auto mod = doc.at("mod").get<std::string>();
         const auto name = doc.at("name").get<std::string>();
+        if (!doc.at("generation").is_number_unsigned()) return KILN_ERR_INVALID_ARGUMENT;
         const auto generation = doc.at("generation").get<uint64_t>();
         if (mod.empty() || mod.size() > 64 || mod.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.") != std::string::npos ||
             name.empty() || name.size() > 256 || name.find('/') != std::string::npos || name.find('\0') != std::string::npos || !generation)
@@ -1070,7 +1073,8 @@ KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
             g_boot_poses.emplace(key, std::pair{generation, *pose});
             return KILN_OK;
         }
-        const auto duration = doc.at("duration").get<uint32_t>();
+        if (!doc.at("duration").is_number_unsigned()) return KILN_ERR_INVALID_ARGUMENT;
+        const auto duration = doc.at("duration").get<uint64_t>();
         Guid state;
         if (duration < 6 || duration > 216'000 || !Guid::parse(doc.at("state").get<std::string>(), &state) || state.zero())
             return KILN_ERR_INVALID_ARGUMENT;
@@ -1079,7 +1083,7 @@ KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
             return it->second.generation == generation && it->second.duration == duration && it->second.state == state
                 ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
         if (g_actor_sequences.size() >= 512) return KILN_ERR_BUFFER_TOO_SMALL;
-        g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, state, duration});
+        g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, state, static_cast<uint32_t>(duration)});
         return KILN_OK;
     } catch (const ojson::exception&) {
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1161,7 +1165,7 @@ Config read_config() {
 ModStates refused_file(const std::string& text, const std::string& mod, const std::string& why) {
     std::set<std::string> names;
     bool states = false;
-    (void)ojson::parse(text, [&](int depth, ojson::parse_event_t event, ojson& value) {
+    [[maybe_unused]] const auto diagnostic = ojson::parse(text, [&](int depth, ojson::parse_event_t event, ojson& value) {
         if (event == ojson::parse_event_t::key) {
             if (depth == 1) states = value == "states";
             else if (depth == 2 && states) names.insert(value.get<std::string>());
@@ -1186,11 +1190,12 @@ void KILN_CALL on_ready(void*) {
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1}, KILN_ASSETS_VERSION));
     g_types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
     playback::bind(g_api, g_self, g_assets, g_types);
-    if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*)) {
+    if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*) ||
+        !g_assets->when_resources_ready || !g_assets->resource_read || !g_assets->resource_put) {
         g_assets = nullptr;
-        go_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);
+        go_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
         publish();
-        villager_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);
+        villager_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
         villager_publish();
         return;
     }
@@ -1223,7 +1228,7 @@ void KILN_CALL on_ready(void*) {
     size_t states = 0;
     for (const ModStates& m : g_mods) states += m.states.size();
     if (states == 0) {
-        // nothing to merge: nothing is read from the game, nothing is put
+        // No file states. OnBoot poses may still require a player graph merge at resource readiness.
         g_state.store(KILN_PA_UNTOUCHED);
         for (const std::string& e : g_errors) PA_W("playeranim: %s", e.c_str());
         g_row_text = files == 0 ? std::string("no mod defines a player state: the merge was not run; the game's player graph is served")
@@ -1237,6 +1242,7 @@ void KILN_CALL on_ready(void*) {
         lock.unlock();
         if (assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
             lock.lock();
+            g_started = true;  // no callback can consume further boot declarations
             villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
             villager_publish();
             write_status();
@@ -1250,6 +1256,7 @@ void KILN_CALL on_ready(void*) {
     lock.unlock();  // assets may call on_resources_ready synchronously, and it takes g_mu itself
     if (assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
         lock.lock();
+        g_started = true;
         go_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
         publish();
         villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);

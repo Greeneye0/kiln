@@ -7,3 +7,7 @@ mkdir -p "$out"
 ${CXX:-g++} -std=c++20 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined \
     "$here/rider_teleport_test.cpp" -o "$out/rider-teleport-test"
 "$out/rider-teleport-test"
+${CXX:-g++} -std=c++20 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections -I"$here/../../../core/abi" \
+    "$here/teleport_world_test.cpp" -o "$out/teleport-world-test"
+"$out/teleport-world-test"

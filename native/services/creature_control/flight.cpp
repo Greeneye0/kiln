@@ -339,7 +339,7 @@ void velocity_store(Event& event, FlightStore store) {
     if (!job || *reinterpret_cast<const uintptr_t*>(job) != storage) return;
     KilnEntity entity = 0;
     const auto eid_call = kiln::gate::functions::world::currentEntityId::call(g_owner, reinterpret_cast<void*>(ctx), &entity);
-    if (!eid_call.ok() || !entity) return;
+    if (!eid_call.ok() || !eid_call.value || !entity) return;
     const bool allow_ridden = ridden_flight_allowed();
     for (const auto& f : frames) {
         if (!f.flying || f.authority.body.entity != entity || (store == ActiveStore && !f.allow_active_store)) continue;

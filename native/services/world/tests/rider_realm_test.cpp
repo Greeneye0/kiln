@@ -205,7 +205,13 @@ static void service_pre_order() {
     uint32_t realm = 99;
     assert(realm_api->resolve(&rider, &realm) && realm == 0);
     assert(realm_api->current(&rider, 0, 918));
+    fake_step = 919;
+    assert(!realm_api->resolve(&rider, &realm)); // cached frame no longer matches the live server
+    fake_step = 918;
+    assert(!realm_api->current(&rider, 0, 918));
+    assert(realm_api->resolve(&rider, &realm));
     set_window(918, KILN_WINDOW_POST);
+    assert(!realm_api->resolve(&rider, &realm) && !realm_api->current(&rider, 0, 918));
     post_cb(&tick, post_user);
     assert(!realm_api->current(&rider, 0, 918));
 

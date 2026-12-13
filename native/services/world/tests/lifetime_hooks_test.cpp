@@ -138,6 +138,33 @@ int main(int argc, char**) {
     kw::lifetime_init(true);
     assert(!kw::lifetime_refusal());
     Entry entry{&id, 1};
+    // A host's client may keep the same numeric ID after the server world shuts down.
+    auto& ledger = kw::lifetime::ledger();
+    const auto client_storage = kw::storage_of(0x30000);
+    ledger.inserted(storage, id, 1, true);
+    ledger.inserted(client_storage, id, 2, true);
+    assert(kw::lifetime_current(id, &serial) == KILN_OK);
+    uint32_t client_serial = 0;
+    assert(ledger.lookup(client_storage, id, 2, &client_serial) == kw::lifetime::Answer::Enrolled);
+    assert(client_serial != serial);
+    const auto stop = [](uint32_t kind, uintptr_t world) {
+        kw::lifetime_world_stopping({sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, kind, 1, world});
+    };
+    stop(KILN_WORLD_SERVER, kw::g_world.load());
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
+    assert(ledger.lookup(client_storage, id, 2, &serial) == kw::lifetime::Answer::Enrolled && serial == client_serial);
+    ledger.inserted(storage, id, 1, true);
+    uint32_t hosted = 0;
+    assert(kw::lifetime_current(id, &hosted) == KILN_OK && hosted != client_serial);
+    for (uintptr_t n = 0; n < 6; ++n) {
+        const auto world = 0x40000 + n * 0x1000;
+        ledger.inserted(kw::storage_of(world), id, 3, true);
+        stop(KILN_WORLD_PREDICTION, world);
+        assert(ledger.stats().storages == 2 && ledger.stats().entries == 2);
+        assert(ledger.lookup(kw::storage_of(world), id, 3, &serial) == kw::lifetime::Answer::Unenrolled);
+    }
+    stop(KILN_WORLD_CLIENT, 0x30000);
+    assert(ledger.stats().storages == 1 && kw::lifetime_current(id, &serial) == KILN_OK && serial == hosted);
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK);
     const auto first = serial;

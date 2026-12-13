@@ -461,6 +461,7 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     ++bot_id;
     assert(!svc_fall->suppress(16, 0x50000, &fake_slots[16].fall.percentage, tick.step));
     fake_on_tick = true;
+    assert(!svc_fall->valid(h_new_world)); // a replacement loses the old protection even before the next Pre
     fake_slots[16].velocity.y = -20;
     ++tick.step;
     kw::rider_fall::pre(&tick);

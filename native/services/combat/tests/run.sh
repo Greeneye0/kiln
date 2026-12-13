@@ -36,15 +36,20 @@ from pathlib import Path
 import sys
 here, out = map(Path, sys.argv[1:])
 combat = (here / "../combat.cpp").read_text()
+i = combat.index("struct CombatTapSubs {")
+j = combat.index("\n};", i) + 3
+k = combat.index("void sync_mid_hooks(bool force_disarm, bool fast_path) {")
+l = combat.index("void install_mid_hooks() {", k)
 a = combat.index("static const KilnRiderFallCombatApi table")
 b = combat.index("constexpr const char name[]", a)
-(out / "rider_combat_under_test.h").write_text(combat[a:b])
+(out / "rider_combat_under_test.h").write_text(
+    combat[i:j] + "\nCombatTapSubs g_tap_subs;\n" + combat[k:l] + combat[a:b])
 world = (here / "../../world/rider_fall.cpp").read_text()
 a = world.index("KilnResult KILN_CALL begin(")
 b = world.index("bool KILN_CALL suppress(", a)
 (out / "rider_begin_under_test.h").write_text(world[a:b])
 PYCODE
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= -I"$here/../../../core/abi" -I"$out" \
     "$here/rider_fall_test.cpp" -o "$out/rider-fall-test"
 "$out/rider-fall-test"
 if [[ -z ${KILN_ATTR_RESOURCE:-} && -n ${KILN_GAME_DIR:-} && -n ${KILN_SERVER_EXE:-} ]]; then

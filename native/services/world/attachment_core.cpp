@@ -250,9 +250,11 @@ State Lifecycle::query(KilnOwner owner, KilnHandle handle) {
 
 State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
     Row* row = row_for(handle);
-    if (!row || row->current.state.handle != handle) return answer(KILN_ATTACH_STALE);
+    if (!row) return answer(KILN_ATTACH_STALE);
     const Link link = row->current;
     if (link.state.owner != owner || !game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
+    if (link.state.handle != handle)
+        return row->pending.state.state == KILN_ATTACH_ENDING ? row->pending.state : answer(KILN_ATTACH_BUSY);
     if (link.guard) {
         if (const auto reason = exit_loss(game_, link.state.relation)) {
             retire(*row, reason);
@@ -295,8 +297,19 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
 
 State Lifecycle::force_end(KilnOwner owner, KilnHandle handle) {
     Row* row = row_for(handle);
-    if (!row || row->current.state.handle != handle) return query(owner, handle);
+    if (!row) return query(owner, handle);
     if (row->current.state.owner != owner || !game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
+    if (row->current.state.handle != handle) {
+        // A replacement owns a separate receipt. Invalidate its scheduled write immediately.
+        // Advance reconciles the worker result before deciding which relation is installed.
+        auto& state = row->pending.state;
+        if (state.state != KILN_ATTACH_ENDING) {
+            state.state = KILN_ATTACH_ENDING;
+            state.reason = KILN_ATTACH_FORCED;
+            ++row->revision;
+        }
+        return state;
+    }
     const auto loss = exit_loss(game_, row->current.state.relation);
     retire(*row, loss ? loss : static_cast<uint32_t>(KILN_ATTACH_FORCED));
     return row->current.state;
@@ -305,7 +318,8 @@ State Lifecycle::force_end(KilnOwner owner, KilnHandle handle) {
 void Lifecycle::retire(Row& row, uint32_t reason) {
     if (row.current.state.state == KILN_ATTACH_ENDING) {
         const auto previous = row.current.state.reason;
-        const bool upgrade = previous == KILN_ATTACH_VOLUNTARY && (reason == KILN_ATTACH_FORCED || target_loss(reason));
+        const bool upgrade = previous == KILN_ATTACH_VOLUNTARY &&
+            (reason == KILN_ATTACH_FORCED || reason == KILN_ATTACH_OWNER_UNLOADED || target_loss(reason));
         if (terminal_loss(previous) || (!terminal_loss(reason) && !upgrade)) return;
     }
     if (row.current.guard && reason != KILN_ATTACH_VOLUNTARY)
@@ -361,6 +375,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         // Confirm the command first, also when the owner has retired since it was issued. Teardown keeps precedence:
         // a change the engine accepted earlier but shows only after an end began is removed below, never published.
         uint32_t confirmed_phase = 0;
+        const bool cancelled = pending.state.state == KILN_ATTACH_ENDING;
         if (row.submitted && pending.state.handle && current.state.state != KILN_ATTACH_ENDING &&
             matches(child, pending.bytes, pending.state.relation)) {
             const bool changed_handle = pending.state.handle != current.state.handle;
@@ -373,7 +388,16 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             row.tries = 0;
             ++row.revision;
             emit_ended();
-            confirmed_phase = changed_handle ? KILN_ATTACH_ATTACHED : KILN_ATTACH_UPDATED;
+            if (cancelled) retire(row, KILN_ATTACH_FORCED);
+            else confirmed_phase = changed_handle ? KILN_ATTACH_ATTACHED : KILN_ATTACH_UPDATED;
+        } else if (cancelled && current.state.state != KILN_ATTACH_ENDING &&
+                   (!row.submitted || matches(child, current.bytes, current.state.relation))) {
+            // The replacement did not take effect. Keep the confirmed link and its receipt.
+            finish_pending(KILN_ATTACH_FORCED);
+            row.submitted = false;
+            row.tries = 0;
+            ++row.revision;
+            emit_ended();
         }
         if (row.submitted && current.state.state == KILN_ATTACH_PENDING && matches(child, current.bytes, current.state.relation)) {
             current.state.state = KILN_ATTACH_ACTIVE;

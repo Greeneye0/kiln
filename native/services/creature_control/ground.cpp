@@ -14,7 +14,7 @@ constexpr uint64_t kFlying = uint64_t{1} << 39;  // reflection guard
 
 const KilnWorldApi* world = nullptr;
 KilnHandle program = 0;
-uint32_t required_hashes[std::size(kRequired)]{};
+uint32_t input_hash = 0, required_hashes[std::size(kRequired)]{};
 int32_t input_slot = -1, read_slots[std::size(kRequired)]{};
 GroundLayout layout{};
 bool registered = false;
@@ -24,6 +24,11 @@ std::mutex feed_mu;
 GroundFeeds queued;
 GroundFeeds applied;
 std::atomic<bool> has_work{false};
+
+bool has_input(KilnEntity entity) {
+    uint32_t size = 0;
+    return world->component(entity, input_hash, &size) && size >= layout.input.size;
+}
 
 bool has_ground_actor(const void* actor, uint32_t size) {
     if (!actor || size < g_layout.actor_state + sizeof(uint64_t)) return false;
@@ -37,6 +42,16 @@ bool has_ground_actor(const void* actor, uint32_t size) {
 bool has_authority(const GroundFeed& f) {
     return f.body.world_epoch == active_epoch && !world_stopping(active_epoch) &&
            g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence);
+}
+
+// A busy incarnation ledger can deny a write without revoking the lease.
+// Use the published transition only to track cleanup. drive() still checks lifetime.
+bool same_transition(const GroundFeed& f) {
+    KilnControlState state{};
+    state.size = sizeof state;
+    return f.body.world_epoch == active_epoch && !world_stopping(active_epoch) &&
+           g_broker->query(f.lease, &state) == KILN_OK && state.lease_state == KILN_CONTROL_ACTIVE &&
+           state.winning_lease == f.lease && state.transition_sequence == f.sequence;
 }
 
 struct GroundWrite {
@@ -73,11 +88,13 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     {
         std::lock_guard lock(feed_mu);
         next.swap(queued);
+        // A submit after this drain must be able to wake the next step.
+        has_work.store(false, std::memory_order_release);
     }
     std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
-    settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, has_authority);
+    settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, same_transition);
     applied.swap(next);
-    has_work.store(!applied.empty(), std::memory_order_release);
+    if (!applied.empty()) has_work.store(true, std::memory_order_release);
 }
 
 }  // namespace
@@ -102,8 +119,9 @@ bool ground_program_register(const KilnWorldApi* w, std::string* why) {
         *why = "kiln.world refused the ground drive program";
         return false;
     }
+    input_hash = world->component_hash(kInput);
     input_slot = world->program_slot(program, KILN_SLOT_OTHER_WRITE, kInput);
-    if (input_slot < 0) {
+    if (!input_hash || input_slot < 0) {
         world->unregister_program(program);
         program = 0;
         *why = "the ground drive program has no ActorInput write slot";
@@ -136,9 +154,9 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id, uint64_t step) {
         if (!usable && active_epoch == epoch) {
             // The feed can no longer neutralize a body in this world. Releasing returns it through broker recovery.
             for (const auto& [_, f] : applied)
-                if (has_authority(f)) g_broker->stop_ground(f.owner, f.lease);
+                if (same_transition(f)) g_broker->stop_ground(f.owner, f.lease);
             for (const auto& [_, f] : queued)
-                if (has_authority(f)) g_broker->stop_ground(f.owner, f.lease);
+                if (same_transition(f)) g_broker->stop_ground(f.owner, f.lease);
         }
         applied.clear();
         queued.clear();
@@ -161,9 +179,7 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id, uint64_t step) {
 }
 
 bool ground_shape(KilnEntity entity) {
-    if (!registered) return false;
-    uint32_t size = 0;
-    if (!world->component(entity, world->component_hash(kInput), &size) || size < layout.input.size) return false;
+    if (!registered || !has_input(entity)) return false;
     for (const auto hash : required_hashes)
         if (!world->component(entity, hash, nullptr)) return false;
     return true;
@@ -182,7 +198,7 @@ KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint3
     *result = KILN_GROUND_NO_AUTHORITY;
     if (!has_authority(f)) return KILN_OK;
     *result = KILN_GROUND_UNSUPPORTED_BODY;
-    if (flight_owns_body(q->body.entity)) return KILN_OK;
+    if (flight_owns_body(q->body.entity) || !has_input(q->body.entity)) return KILN_OK;
     uint32_t size = 0;
     const auto* actor = world->component(q->body.entity, required_hashes[0], &size);
     if (!has_ground_actor(actor, size)) return KILN_OK;

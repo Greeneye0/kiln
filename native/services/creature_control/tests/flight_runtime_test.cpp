@@ -206,6 +206,8 @@ struct Harness {
     KilnResult current_entity_call_rc = KILN_OK;
     KilnEntity current_entity_result = 0;
     uint32_t current_entity_calls = 0;
+    bool current_entity_null = false;
+    bool lifetime_busy = false;
 
     struct StoreTap {
         KilnGameTapFn fn = nullptr;
@@ -239,6 +241,7 @@ struct Harness {
     KilnGateFunctionsApi gf_api{};
 
     static int32_t KILN_CALL lifetime_same(KilnEntity e, uint32_t incarnation) {
+        if (g_h->lifetime_busy) return 0;
         auto it = g_h->entities.find(e);
         return it != g_h->entities.end() && it->second.exists && it->second.incarnation &&
                        it->second.incarnation == incarnation
@@ -305,6 +308,7 @@ struct Harness {
             case 5: return ent.has_movement ? ret(ent.movement_bytes.data(), static_cast<uint32_t>(ent.movement_bytes.size())) : nullptr;
             case 7: return ent.has_collider ? ret(ent.collider_bytes.data(), static_cast<uint32_t>(ent.collider_bytes.size())) : nullptr;
             case 8: return ent.has_transform ? ret(ent.transform_bytes.data(), static_cast<uint32_t>(ent.transform_bytes.size())) : nullptr;
+            case 9: return g_h->fail_input_write ? nullptr : ret(ent.input_bytes.data(), static_cast<uint32_t>(ent.input_bytes.size()));
             default: return nullptr;
         }
     }
@@ -449,7 +453,7 @@ struct Harness {
         if (g_h->current_entity_call_rc != KILN_OK) return g_h->current_entity_call_rc;
         auto* out_entity = reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(frame->gpr[1]));
         *out_entity = g_h->current_entity_result;
-        frame->rax = frame->gpr[1];
+        frame->rax = g_h->current_entity_null ? 0 : frame->gpr[1];
         return KILN_OK;
     }
 
@@ -766,10 +770,17 @@ void test_registration_and_gamefunctions_current_entity_id() {
         CHECK(h.current_entity_calls == calls_before + 1);
         CHECK(faulted.velocity.x == 4 && faulted.velocity.y == 5 && faulted.velocity.z == 6 && faulted.rbx_upper == 0x12345678u);
 
-        // Resolved world.currentEntityId writes velocity and preserves upper 32 bits of RBX.
+        // A null game result invalidates even a populated out parameter.
         h.current_entity_call_rc = KILN_OK;
-        const auto neutral = h.invoke_store(false, 2000, {4, 5, 6}, 0xABCD1234u);
+        h.current_entity_null = true;
+        const auto missing = h.invoke_store(false, 2000, {4, 5, 6}, 0x12345678u);
         CHECK(h.current_entity_calls == calls_before + 2);
+        CHECK(missing.velocity.x == 4 && missing.velocity.y == 5 && missing.velocity.z == 6 && missing.rbx_upper == 0x12345678u);
+
+        // Resolved world.currentEntityId writes velocity and preserves upper 32 bits of RBX.
+        h.current_entity_null = false;
+        const auto neutral = h.invoke_store(false, 2000, {4, 5, 6}, 0xABCD1234u);
+        CHECK(h.current_entity_calls == calls_before + 3);
         CHECK(neutral.velocity.x == 0 && neutral.velocity.y == 0 && neutral.velocity.z == 0 && neutral.rbx_upper == 0xABCD1234u);
 
         // Active store still refused before neutral witness is recorded by next Pre.
@@ -1427,6 +1438,64 @@ void test_landing_requires_current_evidence() {
     h.tick();
     CHECK(h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
 }
+void test_ground_cleanup_and_resubmission() {
+    Harness h;
+    auto& body = h.add_entity(2060);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    const auto lease = h.grant_lease(2060);
+    auto& world = h.world_api;
+    world.component_hash = [](KilnStr name) -> uint32_t { return Harness::is_str(name, "ActorInput") ? 9 : 1; };
+    world.read_other = [](KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) -> const void* {
+        return Harness::world_component(e, 1, size);
+    };
+    std::string why;
+    CHECK(ground_program_register(&world, &why));
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    KilnGroundDriveCommand command{};
+    command.size = sizeof command;
+    command.body = lease.body;
+    command.lease = lease.lease;
+    command.transition_sequence = lease.transition_sequence;
+    command.move_x = 1;
+    uint32_t result = KILN_GROUND_UNAVAILABLE;
+    h.fail_input_write = true;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_UNSUPPORTED_BODY);
+    h.fail_input_write = false;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 1);
+    // The Pre still sees a live body, but the worker gets no lifetime answer for the stop.
+    h.lifetime_busy = true;
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 1);
+    h.lifetime_busy = false;
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 0);
+
+    // Submit between the worker draining its queue and completing the stop.
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 1);
+    static KilnGroundDriveCommand pending{};
+    pending = command;
+    pending.move_x = -1;
+    world.write_other = [](KilnProgramCtx* ctx, uint64_t slot, KilnEntity e, uint32_t* size) -> void* {
+        g_h->world_api.write_other = &Harness::world_write_other;
+        uint32_t queued = KILN_GROUND_UNAVAILABLE;
+        CHECK(ground_submit(kOwner, &pending, &queued) == KILN_OK && queued == KILN_GROUND_QUEUED);
+        return Harness::world_write_other(ctx, slot, e, size);
+    };
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 0);
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == -1);
+    ground_program_update(0, 0, 0);
+}
 void test_ground_program_dependencies() {
     Harness h;
     std::string why;
@@ -1464,6 +1533,7 @@ int main() {
     test_idle_interrupt_and_renewal();
     test_landing_requires_current_evidence();
     test_ground_program_dependencies();
+    test_ground_cleanup_and_resubmission();
     std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

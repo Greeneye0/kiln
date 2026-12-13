@@ -234,8 +234,14 @@ void lifetime_ready() {
                  ks(refusal ? refusal : "entity incarnations from the engine's emplace and lower retirement routine"));
 }
 
-void lifetime_world_stopping() {
+void lifetime_world_stopping(const KilnWorldEvent& event) {
     if (!g_covering.load(std::memory_order_acquire)) return;
+    auto& ledger = lifetime::ledger();
+    // A hosting client's server, client and prediction storage may stop independently.
+    // An unidentifiable storage is the only case that needs a global invalidation.
+    if (!event.world || L.world_storage <= 0 || event.world > UINTPTR_MAX - static_cast<uintptr_t>(L.world_storage))
+        return ledger.invalidate("the stopping world's storage could not be identified");
+    if (event.kind != KILN_WORLD_SERVER) return ledger.storage_stopped(storage_of(event.world));
     const lifetime::Stats s = lifetime::ledger().stats();
     KW_I("entity lifetime ledger: the server world stops after %llu births, %llu rebirths, %llu retirements (%llu of ids "
          "without an incarnation, %llu of other records), %llu unrecorded, %llu invalidations, %llu entries in %llu "
@@ -245,7 +251,7 @@ void lifetime_world_stopping() {
          static_cast<unsigned long long>(s.mismatched), static_cast<unsigned long long>(s.unrecorded),
          static_cast<unsigned long long>(s.invalidations), static_cast<unsigned long long>(s.entries),
          static_cast<unsigned long long>(s.storages), s.last_serial, s.epoch);
-    lifetime::ledger().invalidate("the server world stopped");
+    ledger.storage_stopped(storage_of(event.world));
 }
 
 }  // namespace kw

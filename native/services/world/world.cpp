@@ -438,9 +438,10 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     programs_world_event(event);
     client_attachment_slots::world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area
+    if (event && event->event == KILN_WORLD_STOPPING && event->kind < KILN_WORLD_KINDS)
+        lifetime_world_stopping(*event);
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
     if (stopping) {
-        lifetime_world_stopping();
         rider_fall::stopping();
         rider_teleport_stop();
         landing::stop();
