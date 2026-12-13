@@ -95,6 +95,9 @@ int main() {
     ref.serial = incarnation;
     ref.session = session;
     assert(resolver->resolve(&ref, &d) == KILN_OK && (d.flags & KILN_MODEL_LIVE));
+    ref.world_kind = KILN_WORLD_CLIENT;  // v1 has no client incarnation ledger: refused, never resolved as the server's
+    assert(resolver->resolve(&ref, &d) == KILN_ERR_INVALID_ARGUMENT && !d.flags);
+    ref.world_kind = KILN_WORLD_SERVER;
     world.server_world = [] { return uintptr_t{200}; };
     assert(resolver->resolve(&ref, &d) != KILN_OK && !d.flags);
     world.server_world = api.server_world;
