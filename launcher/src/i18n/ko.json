@@ -7942,277 +7942,271 @@
   },
   "doctor": {
     "title": "Doctor",
-    "noGame": "Add the game first so Kiln Doctor can check its folder.",
-    "partial": "Some checks could not finish.",
-    "checking": "Checking the game…",
+    "noGame": "Kiln Doctor가 게임 폴더를 확인할 수 있도록 먼저 게임을 추가하세요.",
+    "partial": "일부 확인을 끝내지 못했습니다.",
+    "checking": "게임 확인 중…",
     "sub": {
       "found": {
-        "one": "Found {count} thing to look at.",
-        "other": "Found {count} things to look at."
+        "other": "확인할 항목 {count}개를 찾았습니다."
       },
-      "clean": "Nothing to fix.",
-      "checked": "Checked {ago}."
+      "clean": "고칠 것이 없습니다.",
+      "checked": "마지막 확인: {ago}."
     },
-    "checkAgain": "Check again",
-    "unreadable": "Kiln Doctor couldn't check this game",
+    "checkAgain": "다시 확인",
+    "unreadable": "Kiln Doctor가 이 게임을 확인하지 못했습니다",
     "clean": {
-      "title": "Kiln Doctor found nothing to fix",
-      "hint": "If the game still won't start with mods, save a support report on the Logs page and send it to us."
+      "title": "Kiln Doctor가 고칠 것을 찾지 못했습니다",
+      "hint": "모드를 켜고도 게임이 시작되지 않으면 로그 페이지에서 지원 보고서를 저장해 보내 주세요."
     },
     "running": {
-      "title": "The game is running",
-      "text": "Close the game before fixing or undoing a change."
+      "title": "게임이 실행 중입니다",
+      "text": "복구하거나 변경을 되돌리기 전에 게임을 닫으세요."
     },
     "steamBusy": {
-      "title": "Steam is busy with the game",
-      "text": "Steam is updating or checking the game's files. Wait until it's done, then check again."
+      "title": "Steam이 게임을 처리하는 중입니다",
+      "text": "Steam이 게임 파일을 업데이트하거나 확인하는 중입니다. 끝날 때까지 기다린 뒤 다시 확인하세요."
     },
     "level": {
-      "problem": "Problem",
-      "warning": "Warning",
-      "info": "Note"
+      "problem": "문제",
+      "warning": "경고",
+      "info": "참고"
     },
-    "fix": "Fix",
-    "fixAria": "Fix: {title}",
-    "openRuntime": "Open Runtime",
-    "openPlay": "Open Play",
-    "blocked": "Not now: {why}",
-    "skippedLabel": "What Kiln Doctor couldn't check",
+    "fix": "복구",
+    "fixAria": "복구: {title}",
+    "openRuntime": "런타임 열기",
+    "openPlay": "플레이 열기",
+    "blocked": "지금은 안 됩니다: {why}",
+    "skippedLabel": "Kiln Doctor가 확인하지 못한 항목",
     "finding": {
       "game-data": {
-        "title": "The game may need a clean copy of its data",
-        "text": "{what}. ShroudForge and EML mods need a clean copy. Ask Steam to check the game files and replace any that differ."
+        "title": "게임에 데이터의 깨끗한 사본이 필요할 수 있습니다",
+        "text": "{what}. ShroudForge와 EML 모드에는 깨끗한 사본이 필요합니다. Steam에 게임 파일을 확인하고 다른 파일을 교체하도록 요청하세요."
       },
       "outside-loader": {
-        "title": "{loader}'s own loader stops Kiln from loading your {loader} mods",
-        "text": "Kiln steps aside when {loader} loads from {files}. The fix backs up the loader or switches off its entry in kiln/chain.ini. Undo puts it back."
+        "title": "{loader} 자체 로더 때문에 Kiln이 {loader} 모드를 불러오지 못합니다",
+        "text": "{loader}이(가) {files}에서 로드되면 Kiln은 비켜섭니다. 복구는 이 로더를 백업하거나 kiln/chain.ini의 해당 항목을 끕니다. 실행 취소하면 원래대로 돌아옵니다."
       },
       "chain-missing": {
-        "title": "Kiln's chain-load list names a file that's gone",
-        "text": "kiln/chain.ini lists {files}, but the file is gone, so every start reports it as failed. The fix switches the line off. Nothing that loads now stops loading, and Undo switches it on again."
+        "title": "Kiln의 체인 로드 목록에 없는 파일이 있습니다",
+        "text": "kiln/chain.ini에 {files} 파일이 적혀 있지만 그 파일이 없어서, 시작할 때마다 실패로 보고됩니다. 복구는 그 줄을 끕니다. 지금 로드되는 것은 멈추지 않으며, 실행 취소하면 다시 켭니다."
       },
       "kiln-files": {
         "foreign": {
-          "title": "Another mod's installer replaced Kiln's dinput8.dll",
-          "text": "dinput8.dll in the game folder isn't Kiln's now ({proxy}), so Kiln doesn't start. Open Runtime to review the repair options for Kiln {version}."
+          "title": "다른 모드의 설치 프로그램이 Kiln의 dinput8.dll을 교체했습니다",
+          "text": "게임 폴더의 dinput8.dll은 이제 Kiln의 것이 아니므로({proxy}) Kiln이 시작되지 않습니다. 런타임을 열어 Kiln {version} 버전의 복구 옵션을 확인하세요."
         },
         "missing": {
-          "title": "Some of Kiln's files are missing",
-          "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
+          "title": "Kiln 파일 일부가 없습니다",
+          "text": "Kiln {version} 버전에서 없는 파일에는 {files} 등이 있습니다. 런타임을 열어 복구 옵션을 확인하세요."
         },
         "both": {
-          "title": "Some Kiln files are missing and others have changed",
-          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+          "title": "Kiln 파일 일부가 없고 다른 일부는 변경되었습니다",
+          "text": "없는 파일 {missing}개, 변경된 파일 {changed}개입니다. 런타임을 열어 Kiln {version} 버전의 복구 옵션을 확인하세요."
         },
         "changed": {
-          "title": "Some of Kiln's files changed",
-          "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
+          "title": "Kiln 파일 일부가 변경되었습니다",
+          "text": "Kiln {version} 버전에서 변경된 파일에는 {files} 등이 있습니다. 런타임을 열어 복구 옵션을 확인하세요."
         }
       },
       "unlisted-mods": {
         "title": {
-          "one": "{count} mod in the game folder doesn't load",
-          "other": "{count} mods in the game folder don't load"
+          "other": "게임 폴더의 모드 {count}개가 로드되지 않습니다"
         },
-        "text": "{mods}. They're in the game folder, but your profile doesn't load them. On Play, each one has a button to add it."
+        "text": "{mods}. 게임 폴더에 있지만 프로필이 불러오지 않습니다. 플레이 페이지에서 각 모드에 추가 버튼이 있습니다."
       },
       "kiln-update": {
-        "title": "Some mods need a newer Kiln",
-        "text": "{mods} need a newer Kiln than {installed}, the one in the game."
+        "title": "더 새로운 Kiln이 필요한 모드가 있습니다",
+        "text": "{mods}에는 게임에 들어 있는 {installed}보다 새로운 Kiln이 필요합니다."
       },
       "steam-system32": {
-        "title": "Steam runs with a Windows setting that skips Kiln",
-        "text": "Steam picked up Windows' \"prefer System32\" rule from an updater or installer, so games it starts load Windows' own dinput8.dll instead of Kiln's. Restarting Steam clears it."
+        "title": "Steam이 Kiln을 건너뛰게 하는 Windows 설정으로 실행되고 있습니다",
+        "text": "Steam이 업데이트 프로그램이나 설치 프로그램에서 Windows의 “prefer System32” 규칙을 이어받아, Steam이 시작하는 게임이 Kiln의 dinput8.dll 대신 Windows의 dinput8.dll을 불러옵니다. Steam을 다시 시작하면 해결됩니다."
       }
     },
     "steps": {
-      "steam-system32": "Close the game.\nIn Steam, open the Steam menu and pick Exit.\nStart Steam again.\nPress Play in the Kiln Launcher.",
-      "kiln-update": "Update the Kiln Launcher: the update brings the newer Kiln these mods need."
+      "steam-system32": "게임을 닫습니다.\nSteam에서 Steam 메뉴를 열고 종료를 선택합니다.\nSteam을 다시 시작합니다.\nKiln Launcher에서 플레이를 누릅니다.",
+      "kiln-update": "Kiln Launcher를 업데이트하세요. 업데이트하면 이 모드들에 필요한 더 새로운 Kiln이 들어옵니다."
     },
     "change": {
-      "move": "Moves {file} into Kiln Doctor's backups.",
-      "switchOff": "Switches off the line {line} in kiln/chain.ini.",
-      "steamVerify": "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data.",
-      "install": "Installs Kiln {version} into the game folder again. Files it replaces go into kiln/backups.",
-      "onlyThere": "These mods stop running until you add them in the Library: {names}"
+      "move": "{file} 파일을 Kiln Doctor 백업으로 옮깁니다.",
+      "switchOff": "kiln/chain.ini의 {line} 줄을 끕니다.",
+      "steamVerify": "Steam이 게임 파일을 확인하고 다른 파일을 다시 내려받습니다. Kiln은 요청을 기록합니다. 게임 데이터는 Steam만 변경합니다.",
+      "install": "Kiln {version} 버전을 게임 폴더에 다시 설치합니다. 교체되는 파일은 kiln/backups에 들어갑니다.",
+      "onlyThere": "이 모드들은 라이브러리에 추가할 때까지 실행되지 않습니다: {names}"
     },
     "confirm": {
-      "lead": "Game folder — {path}",
-      "listLabel": "What changes",
-      "undo": "You can undo it from the Repairs list on this page.",
-      "noFiles": "There's nothing to undo in Kiln. Steam may replace changed game files.",
-      "gameClosed": "Keep the game closed until it's done.",
-      "cancel": "Cancel",
-      "yes": "Fix it",
-      "working": "Working…"
+      "lead": "게임 폴더 — {path}",
+      "listLabel": "바뀌는 내용",
+      "undo": "이 페이지의 복구 기록 목록에서 되돌릴 수 있습니다.",
+      "noFiles": "Kiln에서 되돌릴 것은 없습니다. Steam이 변경된 게임 파일을 교체할 수 있습니다.",
+      "gameClosed": "끝날 때까지 게임을 닫아 두세요.",
+      "cancel": "취소",
+      "yes": "복구하기",
+      "working": "처리 중…"
     },
     "undo": {
-      "title": "Undo this repair?",
-      "yes": "Undo",
-      "file": "Puts {file} back in the game folder.",
-      "chain": "Switches {line} back on in kiln/chain.ini."
+      "title": "이 복구를 되돌릴까요?",
+      "yes": "실행 취소",
+      "file": "{file} 파일을 게임 폴더로 되돌립니다.",
+      "chain": "kiln/chain.ini의 {line} 줄을 다시 켭니다."
     },
     "toast": {
-      "done": "Repair complete. Checking again…",
-      "waiting": "Asked Steam to check the game files. Kiln Doctor will check again.",
-      "undone": "Undone."
+      "done": "복구가 끝났습니다. 다시 확인하는 중…",
+      "waiting": "Steam에 게임 파일 확인을 요청했습니다. Kiln Doctor가 다시 확인합니다.",
+      "undone": "되돌렸습니다."
     },
     "state": {
-      "done": "Done",
-      "waiting": "Waiting for Steam",
-      "failed": "Failed",
-      "undone": "Undone"
+      "done": "완료",
+      "waiting": "Steam 대기 중",
+      "failed": "실패",
+      "undone": "되돌림"
     },
     "action": {
-      "steam-verify": "Asked Steam to check the game's files",
-      "set-aside-loader": "Set another loader aside",
-      "chain-off": "Switched off a chain-load line",
-      "steamcmd-validate": "SteamCMD checked a server's files"
+      "steam-verify": "Steam에 게임 파일 확인을 요청함",
+      "set-aside-loader": "다른 로더를 따로 치워 둠",
+      "chain-off": "체인 로드 줄을 끔",
+      "steamcmd-validate": "SteamCMD가 서버 파일을 확인함"
     },
     "history": {
-      "title": "Repairs",
-      "sub": "What Kiln Doctor did in this game, newest first.",
-      "byAssistant": "asked by your AI assistant",
-      "undo": "Undo",
-      "undoAria": "Undo the repair from {when}"
+      "title": "복구 기록",
+      "sub": "Kiln Doctor가 이 게임에서 한 작업입니다. 최신순.",
+      "byAssistant": "AI 어시스턴트가 요청함",
+      "undo": "실행 취소",
+      "undoAria": "{when}의 복구 되돌리기"
     },
     "quick": {
-      "title": "Kiln Doctor found something before this start",
+      "title": "Kiln Doctor가 이번 시작 전에 문제를 찾았습니다",
       "lead": {
-        "one": "Kiln Doctor's quick check before Play found a problem that can stop your mods from loading:",
-        "other": "Kiln Doctor's quick check before Play found {count} problems that can stop your mods from loading:"
+        "other": "플레이 전 Kiln Doctor의 빠른 확인에서 모드 로드를 막을 수 있는 문제 {count}개를 찾았습니다:"
       },
-      "listAria": "What Kiln Doctor found",
-      "note": "Nothing was changed. Fix opens Kiln Doctor, where you see the repair before anything changes. Play anyway starts the game as it is.",
-      "deck": "Nothing was changed. To fix it, open Kiln Doctor in the launcher on the desktop. Play anyway starts the game as it is.",
-      "playAnyway": "Play anyway",
-      "fix": "Fix",
-      "open": "Open Kiln Doctor",
-      "gone": "Kiln Doctor finds nothing to fix there now."
+      "listAria": "Kiln Doctor가 찾은 항목",
+      "note": "아무것도 바꾸지 않았습니다. 복구를 누르면 Kiln Doctor가 열리며, 무언가 바뀌기 전에 복구 내용을 볼 수 있습니다. 그대로 플레이는 게임을 지금 상태로 시작합니다.",
+      "deck": "아무것도 바꾸지 않았습니다. 복구하려면 데스크톱의 런처에서 Kiln Doctor를 여세요. 그대로 플레이는 게임을 지금 상태로 시작합니다.",
+      "playAnyway": "그대로 플레이",
+      "fix": "복구",
+      "open": "Kiln Doctor 열기",
+      "gone": "Kiln Doctor가 지금은 그 부분에서 고칠 것을 찾지 못합니다."
     },
     "restore": {
-      "sub": "For when another mod loader left its game data in the game folder and every EML mod fails.",
-      "when": "Kiln looks at this only when you ask. Use it when EML mods fail after another mod loader was in the game folder.",
-      "check": "Check the game's data",
-      "again": "Check the game's data again",
-      "checking": "Checking the game's data…",
-      "nothing": "Nothing to restore: the game's data has no leftover files from another loader.",
-      "pointer": "The last start found game data Kiln can't prove it wrote. Restoring the game's data is in Kiln Doctor now.",
-      "openDoctor": "Open Kiln Doctor"
+      "sub": "다른 모드 로더가 게임 폴더에 게임 데이터를 남겨서 모든 EML 모드가 실패할 때를 위한 기능입니다.",
+      "when": "Kiln은 요청할 때만 이것을 살펴봅니다. 다른 모드 로더가 게임 폴더에 있었던 뒤 EML 모드가 실패하면 사용하세요.",
+      "check": "게임 데이터 확인",
+      "again": "게임 데이터 다시 확인",
+      "checking": "게임 데이터 확인 중…",
+      "nothing": "복원할 것이 없습니다. 게임 데이터에 다른 로더가 남긴 파일이 없습니다.",
+      "pointer": "마지막 시작에서 Kiln이 직접 썼다고 증명할 수 없는 게임 데이터가 발견되었습니다. 게임 데이터 복원은 이제 Kiln Doctor에 있습니다.",
+      "openDoctor": "Kiln Doctor 열기"
     },
     "servers": {
-      "title": "Servers on this PC",
-      "sub": "Kiln Doctor compares each server's files with the list SteamCMD keeps.",
-      "again": "Check the servers again",
+      "title": "이 PC의 서버",
+      "sub": "Kiln Doctor는 각 서버의 파일을 SteamCMD가 보관하는 목록과 비교합니다.",
+      "again": "서버 다시 확인",
       "state": {
-        "ok": "Files OK",
-        "differs": "Files differ",
-        "unknown": "Can't compare"
+        "ok": "파일 정상",
+        "differs": "파일이 다름",
+        "unknown": "비교할 수 없음"
       },
       "differs": {
-        "one": "{count} file of this server isn't the one Steam ships. A broken or half-finished update can do that, and the server may not start.",
-        "other": "{count} files of this server aren't the ones Steam ships. A broken or half-finished update can do that, and the server may not start."
+        "other": "이 서버의 파일 {count}개가 Steam이 배포하는 파일과 다릅니다. 업데이트가 깨졌거나 중간에 멈추면 이런 일이 생길 수 있으며, 서버가 시작되지 않을 수 있습니다."
       },
-      "unknown": "Kiln can't compare this server's files. SteamCMD can still check them.",
-      "filesLabel": "Files of {name} that differ",
-      "fileMissing": "{file} is missing",
-      "fileSize": "{file} is {size}, Steam's is {steam}",
+      "unknown": "Kiln이 이 서버의 파일을 비교할 수 없습니다. SteamCMD는 여전히 확인할 수 있습니다.",
+      "filesLabel": "{name} 서버에서 다른 파일",
+      "fileMissing": "{file} 파일이 없습니다",
+      "fileSize": "{file} 파일은 {size}, Steam 쪽은 {steam}입니다",
       "more": {
-        "one": "and {count} more",
-        "other": "and {count} more"
+        "other": "그 외 {count}개"
       },
-      "runningHint": "The server is running. Stop it first, then Kiln Doctor can check its files.",
-      "stop": "Stop the server first",
-      "stopAria": "Stop {name} first",
-      "stopTitle": "Stop {name}?",
-      "stopText": "{name} saves the world and stops. Players on it are disconnected. You can start it again from its page.",
-      "stopYes": "Stop the server",
-      "fixAria": "Fix the files of {name}",
-      "fixTitle": "Check the files of {name}?",
-      "change": "SteamCMD checks every file of {name} against Steam's and downloads the ones that differ. It's the same check the server's Update runs.",
-      "folder": "Folder: {dir}",
-      "backup": "First, Kiln copies its own files next to the server program to the launcher's data folder, in case SteamCMD replaces them:",
-      "backupLabel": "Kiln's files copied first",
-      "noBackup": "Kiln's own files aren't Steam's, so SteamCMD leaves them alone. Nothing needs a copy.",
-      "dataMods": "This server's game data carries mods. SteamCMD may put Steam's data back. The clean copy stays, and the server's next start with mods adds them again.",
-      "keeps": "Your worlds and settings stay. Keep the server stopped until it's done.",
-      "kilnNote": "Kiln isn't installed again here. If Kiln's files are gone or replaced afterwards, the server's page offers Install Kiln.",
-      "flowTitle": "Checking the files of {name}",
-      "step": "SteamCMD checks the files",
-      "flowDone": "SteamCMD checked the files of {name}.",
-      "fixedOk": "They match Steam's now.",
+      "runningHint": "서버가 실행 중입니다. 먼저 중지하면 Kiln Doctor가 파일을 확인할 수 있습니다.",
+      "stop": "먼저 서버 중지",
+      "stopAria": "먼저 {name} 서버 중지",
+      "stopTitle": "{name} 서버를 중지할까요?",
+      "stopText": "{name} 서버는 월드를 저장하고 중지됩니다. 접속 중인 플레이어는 연결이 끊깁니다. 서버 페이지에서 다시 시작할 수 있습니다.",
+      "stopYes": "서버 중지",
+      "fixAria": "{name} 서버 파일 복구",
+      "fixTitle": "{name} 서버 파일을 확인할까요?",
+      "change": "SteamCMD가 {name} 서버의 모든 파일을 Steam의 파일과 비교하고 다른 파일을 내려받습니다. 서버의 업데이트가 실행하는 확인과 같습니다.",
+      "folder": "폴더: {dir}",
+      "backup": "먼저 Kiln이 서버 프로그램 옆에 있는 자신의 파일을 런처의 데이터 폴더로 복사합니다. SteamCMD가 교체할 경우를 대비한 것입니다:",
+      "backupLabel": "먼저 복사한 Kiln 파일",
+      "noBackup": "Kiln 자체 파일은 Steam의 파일이 아니므로 SteamCMD가 건드리지 않습니다. 복사할 것이 없습니다.",
+      "dataMods": "이 서버의 게임 데이터에는 모드가 들어 있습니다. SteamCMD가 Steam의 데이터를 다시 넣을 수 있습니다. 깨끗한 사본은 그대로 있고, 서버를 모드와 함께 다음에 시작하면 다시 추가됩니다.",
+      "keeps": "월드와 설정은 그대로 유지됩니다. 끝날 때까지 서버를 중지한 상태로 두세요.",
+      "kilnNote": "여기서는 Kiln을 다시 설치하지 않습니다. 나중에 Kiln 파일이 없어지거나 교체되면 서버 페이지에 Kiln 설치가 표시됩니다.",
+      "flowTitle": "{name} 서버 파일 확인 중",
+      "step": "SteamCMD가 파일을 확인하는 중",
+      "flowDone": "SteamCMD가 {name} 서버의 파일 확인을 마쳤습니다.",
+      "fixedOk": "이제 Steam의 파일과 일치합니다.",
       "stillDiffers": {
-        "one": "{count} file still differs. Check again later, or update the server from its page.",
-        "other": "{count} files still differ. Check again later, or update the server from its page."
+        "other": "파일 {count}개가 여전히 다릅니다. 나중에 다시 확인하거나 서버 페이지에서 서버를 업데이트하세요."
       },
-      "kilnMissing": "Kiln's files in the server are gone or replaced now: install Kiln again from the server's page.",
-      "waiting": "SteamCMD is done, but Kiln couldn't compare the files afterwards. Check again later.",
-      "openServer": "Open the server",
-      "canceled": "Stopped before it was done.",
-      "last": "Kiln Doctor's last check: {state}, {ago}."
+      "kilnMissing": "서버의 Kiln 파일이 없어졌거나 교체되었습니다. 서버 페이지에서 Kiln을 다시 설치하세요.",
+      "waiting": "SteamCMD는 끝났지만 Kiln이 이후에 파일을 비교하지 못했습니다. 나중에 다시 확인하세요.",
+      "openServer": "서버 열기",
+      "canceled": "끝나기 전에 중지되었습니다.",
+      "last": "Kiln Doctor의 마지막 확인: {state}, {ago}."
     },
     "admin": {
-      "title": "Windows settings",
-      "sub": "Settings outside the game folder that stop Windows from loading Kiln. Changing them needs an administrator.",
-      "clean": "Nothing in Windows' settings stops Kiln from loading.",
-      "fix": "Fix",
-      "yes": "Fix it",
-      "uac": "Windows asks for an administrator's yes. If you say No there, nothing changes.",
-      "undoNote": "Undo puts it back as it was, from the list on this page.",
-      "waitingUac": "Waiting for Windows…",
-      "declined": "Nothing was changed: Windows' administrator prompt was answered No.",
-      "done": "Fixed. Undo puts it back.",
-      "doneRestart": "Fixed. Restart Windows for it to take effect. Undo puts it back.",
-      "undone": "Put back as it was.",
-      "changeValue": "Changes {name} in {key} from {from} to {to}.",
-      "removeValue": "Removes {name} ({value}) from {key}.",
-      "putBack": "Puts back {name} in {key}: {value}.",
-      "defaultValue": "the default value",
-      "protectionBadge": "Lowers a protection",
-      "protectionTitle": "Lower a Windows protection?",
-      "keep": "Keep the protection",
-      "lowerYes": "Lower it and fix",
-      "keepNote": "If you keep the protection, Kiln Doctor remembers that and shows this quietly from now on. Kiln can't load into the game while it's on.",
-      "keptPill": "Kept",
-      "keptText": "You chose to keep this Windows protection ({ago}). Kiln can't load into the game while it's on.",
-      "showAgain": "Show the fix again",
-      "kept": "Kept. Kiln Doctor won't ask again.",
-      "shownAgain": "The fix is offered again.",
-      "undoTitle": "Changes Kiln Doctor made in Windows",
-      "undoAria": "Undo the Windows change from {when}",
-      "undoProtection": "This turns the Windows protection on again, so Kiln can't load into the game.",
+      "title": "Windows 설정",
+      "sub": "게임 폴더 밖에 있으면서 Windows가 Kiln을 불러오지 못하게 하는 설정입니다. 변경하려면 관리자 권한이 필요합니다.",
+      "clean": "Kiln 로드를 막는 Windows 설정이 없습니다.",
+      "fix": "복구",
+      "yes": "복구하기",
+      "uac": "Windows가 관리자의 승인(예)을 요청합니다. 거기서 아니요를 선택하면 아무것도 바뀌지 않습니다.",
+      "undoNote": "이 페이지의 목록에서 실행 취소하면 원래대로 돌아옵니다.",
+      "waitingUac": "Windows를 기다리는 중…",
+      "declined": "아무것도 바꾸지 않았습니다. Windows 관리자 확인에서 아니요를 선택했습니다.",
+      "done": "복구했습니다. 실행 취소하면 원래대로 돌아옵니다.",
+      "doneRestart": "복구했습니다. 적용하려면 Windows를 다시 시작하세요. 실행 취소하면 원래대로 돌아옵니다.",
+      "undone": "원래대로 되돌렸습니다.",
+      "changeValue": "{key}의 {name}을(를) {from}에서 {to}(으)로 바꿉니다.",
+      "removeValue": "{key}에서 {name}({value})을(를) 제거합니다.",
+      "putBack": "{key}에 {name}을(를) 다시 넣습니다: {value}.",
+      "defaultValue": "기본값",
+      "protectionBadge": "보호 수준을 낮춤",
+      "protectionTitle": "Windows 보호 수준을 낮출까요?",
+      "keep": "보호 유지",
+      "lowerYes": "낮추고 복구하기",
+      "keepNote": "보호를 유지하면 Kiln Doctor가 이를 기억하고 앞으로는 조용히 표시합니다. 보호가 켜져 있는 동안 Kiln은 게임에 로드될 수 없습니다.",
+      "keptPill": "유지됨",
+      "keptText": "이 Windows 보호를 유지하기로 선택했습니다({ago}). 보호가 켜져 있는 동안 Kiln은 게임에 로드될 수 없습니다.",
+      "showAgain": "복구 다시 표시",
+      "kept": "유지했습니다. Kiln Doctor가 다시 묻지 않습니다.",
+      "shownAgain": "복구를 다시 표시합니다.",
+      "undoTitle": "Kiln Doctor가 Windows에서 한 변경",
+      "undoAria": "{when}의 Windows 변경 되돌리기",
+      "undoProtection": "이렇게 하면 Windows 보호가 다시 켜지므로 Kiln은 게임에 로드될 수 없습니다.",
       "ifeo-debugger": {
-        "title": "Windows starts another program instead of the game",
-        "text": "A debugger setting for enshrouded.exe names {program}. Windows starts that program instead of the game, so Kiln never loads. Trainers and old tools leave this behind. The fix removes this one setting.",
-        "done": "Removed a debugger setting for the game"
+        "title": "Windows가 게임 대신 다른 프로그램을 시작합니다",
+        "text": "enshrouded.exe의 디버거 설정이 {program}을(를) 가리키고 있습니다. Windows가 게임 대신 그 프로그램을 시작하므로 Kiln이 로드되지 않습니다. 트레이너와 오래된 도구가 이 설정을 남기곤 합니다. 복구는 이 설정 하나만 제거합니다.",
+        "done": "게임의 디버거 설정을 제거함"
       },
       "ifeo-verifier": {
-        "title": "Windows' Application Verifier is on for the game",
-        "text": "Application Verifier is a developer tool. It loads its own checks into the game, which can stop Kiln from loading. The fix switches it off for enshrouded.exe only.",
-        "done": "Switched off Application Verifier for the game"
+        "title": "Windows의 Application Verifier가 게임에 켜져 있습니다",
+        "text": "Application Verifier는 개발자용 도구입니다. 자체 검사를 게임에 불러와 Kiln이 로드되지 못하게 할 수 있습니다. 복구는 enshrouded.exe에 대해서만 이를 끕니다.",
+        "done": "게임의 Application Verifier를 끔"
       },
       "appcompat-layer": {
-        "title": "The game runs in a compatibility mode for all users",
-        "text": "Windows' compatibility settings for the game (for all users) say: {flags}. A compatibility mode or \"run as administrator\" can stop Kiln from loading. The fix clears those; display settings stay.",
-        "done": "Cleared the game's compatibility mode"
+        "title": "게임이 모든 사용자에게 호환 모드로 실행됩니다",
+        "text": "게임에 대한 Windows 호환성 설정(모든 사용자)은 다음과 같습니다: {flags}. 호환 모드나 “관리자 권한으로 실행”은 Kiln이 로드되지 못하게 할 수 있습니다. 복구는 이 설정을 지우며, 화면 표시 설정은 그대로 둡니다.",
+        "done": "게임의 호환 모드를 지움"
       },
       "knowndlls-dinput8": {
-        "title": "Windows always loads its own dinput8.dll",
-        "text": "dinput8.dll was added to Windows' KnownDLLs list, so the game always loads Windows' copy and never Kiln's. Windows doesn't list it by default.",
-        "done": "Took dinput8.dll off Windows' KnownDLLs list",
-        "lowers": "KnownDLLs is a Windows protection: DLLs on the list always load from Windows' own folder, never from a program's folder.",
-        "why": "Kiln is a dinput8.dll in the game folder. While dinput8.dll is on the list, the game never loads Kiln.",
-        "scope": "This takes dinput8.dll off the list, back to Windows' default, for every program on this PC. It takes effect after a restart.",
-        "tick": "I understand this lowers a Windows protection for dinput8.dll on this PC."
+        "title": "Windows가 항상 자체 dinput8.dll을 불러옵니다",
+        "text": "dinput8.dll이 Windows의 KnownDLLs 목록에 추가되어, 게임이 항상 Windows의 사본을 불러오고 Kiln의 것은 불러오지 않습니다. Windows는 기본적으로 이 파일을 목록에 넣지 않습니다.",
+        "done": "Windows의 KnownDLLs 목록에서 dinput8.dll을 뺌",
+        "lowers": "KnownDLLs는 Windows 보호 기능입니다. 목록에 있는 DLL은 항상 Windows 자체 폴더에서 불러오며, 프로그램 폴더에서는 불러오지 않습니다.",
+        "why": "Kiln은 게임 폴더에 있는 dinput8.dll입니다. dinput8.dll이 목록에 있는 동안 게임은 Kiln을 불러오지 않습니다.",
+        "scope": "이렇게 하면 dinput8.dll을 목록에서 빼서 Windows 기본값으로 되돌리며, 이 PC의 모든 프로그램에 적용됩니다. Windows를 다시 시작한 뒤에 적용됩니다.",
+        "tick": "이 PC에서 dinput8.dll에 대한 Windows 보호 수준이 낮아지는 것을 이해했습니다."
       },
       "mitigation-prefer-system32": {
-        "title": "Exploit protection makes the game load Windows' DLLs first",
-        "text": "\"Prefer System32 images\" is on for enshrouded.exe in Windows' exploit protection, so the game loads Windows' dinput8.dll instead of Kiln's.",
-        "done": "Switched off \"Prefer System32 images\" for the game",
-        "lowers": "\"Prefer System32 images\" is an exploit protection: the program loads DLLs from Windows' own folder before its own folder.",
-        "why": "Kiln is a dinput8.dll in the game folder. With this on, the game never loads Kiln.",
-        "scope": "This switches it off for enshrouded.exe only, back to Windows' default. Your other exploit protection settings stay.",
-        "tick": "I understand this lowers an exploit protection for enshrouded.exe."
+        "title": "악용 방지 때문에 게임이 Windows의 DLL을 먼저 불러옵니다",
+        "text": "Windows 악용 방지에서 enshrouded.exe에 “Prefer System32 images”가 켜져 있어, 게임이 Kiln의 dinput8.dll 대신 Windows의 dinput8.dll을 불러옵니다.",
+        "done": "게임의 “Prefer System32 images”를 끔",
+        "lowers": "“Prefer System32 images”는 악용 방지 기능입니다. 프로그램이 자기 폴더보다 먼저 Windows 자체 폴더에서 DLL을 불러옵니다.",
+        "why": "Kiln은 게임 폴더에 있는 dinput8.dll입니다. 이것이 켜져 있으면 게임은 Kiln을 불러오지 않습니다.",
+        "scope": "이렇게 하면 enshrouded.exe에 대해서만 이를 끄고 Windows 기본값으로 되돌립니다. 다른 악용 방지 설정은 그대로 유지됩니다.",
+        "tick": "enshrouded.exe에 대한 악용 방지 수준이 낮아지는 것을 이해했습니다."
       }
     }
   },
