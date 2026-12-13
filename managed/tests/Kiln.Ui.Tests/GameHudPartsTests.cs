@@ -653,4 +653,54 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         }
         Assert.True(held > 20);
     }
+
+    // ---- review (kiln#279): kiln-core turned the parts or scale off ----
+
+    [Fact]
+    public void When_kiln_core_turns_scale_off_the_entries_and_rectangles_are_what_the_game_draws()
+    {
+        Running();
+        SaveLayout(GameHudPart.Hotbar, new(HudAnchor.TopLeft, 0, 0, 1.5f));
+        Tick();
+        Plan();
+        Tick();
+        Assert.Equal(975 * Ppu, Part(GameHudPart.Hotbar).Rect.Width, 2);
+        Assert.Equal(1.5f, Edit(GameHudPart.Hotbar).Scale);
+        // a transform kiln-core could not pop: scale is off for the session and its row says so; moving and hiding go on
+        FakeUiTable.Features.Remove(Ui.GameHud.ScaleCapability);
+        Tick();
+        Plan();
+        Tick();
+        Assert.False(Ui.GameHud.ScaleAvailable);
+        Assert.False(Part(GameHudPart.Hotbar).Resizable);
+        Assert.Equal(650 * Ppu, Part(GameHudPart.Hotbar).Rect.Width, 2);  // what the game draws now, not 1.5 times it
+        Assert.Equal(650 * Ppu, Ui.GameHud.Parts[(int)GameHudPart.Hotbar].ScreenRect!.Value.Width, 2);
+        Assert.False(Has(GameHudPart.Hotbar));  // its scale was its only edit
+    }
+
+    [Fact]
+    public void When_kiln_core_turns_the_parts_off_nothing_claims_them_any_more()
+    {
+        Owner("mod");
+        Running();
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 300, 200));
+        Tick();
+        Plan();
+        Tick();
+        Assert.NotEmpty(Ui.GameHud.Parts);
+        Assert.Contains(Hud.Panels, p => p.GamePart == GameHudPart.Vitals);
+        FakeGameHud.Fault();  // a read of the game's HUD memory failed: off for the session
+        Tick();
+        Plan();
+        Assert.False(Ui.GameHud.PartsAvailable);
+        Assert.NotEqual("", Ui.GameHud.UnavailableReason);
+        Assert.Empty(Ui.GameHud.Parts);
+        Assert.False(Ui.GameHud.TryGetPart(GameHudPart.Vitals, out _));
+        Assert.DoesNotContain(Hud.Panels, p => p.GamePart != null);  // nothing left to arrange
+        Assert.Throws<KilnUnavailableException>(() => Ui.GameHud.Hide(GameHudPart.Chat));
+        var calls = FakeGameHud.PartsCalls;
+        Tick();
+        Assert.DoesNotContain(Hud.Panels, p => p.GamePart != null);
+        Assert.True(FakeGameHud.PartsCalls > calls);  // still asked each frame (cheap), never more than that
+    }
 }

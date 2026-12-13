@@ -18,6 +18,9 @@ internal static unsafe class FakeGameHud
     public static int PartsCalls;
     public static readonly List<GameHudNative.PartEdit[]> Sets = [];
     public static GameHudNative.PartEdit[] Current = [];
+    /// <summary>set_part_edits answers INVALID_ARGUMENT (nothing kept) while this is set; Refused counts those calls.</summary>
+    public static bool Refuse;
+    public static int Refused;
     private static bool _prepared;
     private static GameHudNative.PartsTable* _table;
 
@@ -47,6 +50,8 @@ internal static unsafe class FakeGameHud
         PartsCalls = 0;
         Sets.Clear();
         Current = [];
+        Refuse = false;
+        Refused = 0;
         _prepared = false;
         FakeUiTable.Features.Clear();
         if (_table != null) NativeMemory.Free(_table);
@@ -70,6 +75,15 @@ internal static unsafe class FakeGameHud
     }
 
     public static int SetCalls => Sets.Count;
+
+    /// <summary>kiln-core turned the parts off for the session (a failed read or write of the game's memory): parts and
+    /// set_part_edits answer UNAVAILABLE, and both capability rows are off.</summary>
+    public static void Fault()
+    {
+        _prepared = false;
+        FakeUiTable.Features.Remove(Ui.GameHud.Capability);
+        FakeUiTable.Features.Remove(Ui.GameHud.ScaleCapability);
+    }
 
     /// <summary>kiln-core still holds the edits of a managed life that went away: the hooks are in, this set is applied.</summary>
     public static void OldLife(params GameHudNative.PartEdit[] edits)
@@ -112,6 +126,11 @@ internal static unsafe class FakeGameHud
     private static int SetEdits(GameHudNative.PartEdit* edits, uint count)
     {
         if (!_prepared) return 3;  // UNAVAILABLE: the parts are not ready
+        if (Refuse)
+        {
+            Refused++;
+            return 1;  // INVALID_ARGUMENT, nothing kept
+        }
         var set = new GameHudNative.PartEdit[count];
         for (var i = 0; i < count; i++) set[i] = edits[i];
         Sets.Add(set);

@@ -36,6 +36,7 @@ internal static unsafe class GameHudParts
     private static GameHudNative.PartEdit[] _pushed = [];
     private static int _prepared;  // 0 not yet, 1 ready, -1 refused
     private static bool _scaleReady;
+    private static bool _off;  // the parts went off after they were prepared (Off ran): tick thread
     private static long _readUntil;
     private static bool _readDemand;
     private static string? _profile;
@@ -212,8 +213,18 @@ internal static unsafe class GameHudParts
             HookUnload();
         }
         if (_prepared < 0) return;
-        if (!ReadParts(p, out var reads, out var w, out var h)) return;
-        HudPanels.SyncGameParts(reads, w, h, _scaleReady);
+        // kiln-core turns the parts off for the session after a failed read or write of the game's memory, and scale alone
+        // after a transform it could not pop; it says so in the capability rows (at this read). From then on nothing here
+        // claims more than the game draws: no entries to arrange and no copies once the parts are off, and plans at scale 1
+        // once scale is off.
+        if (!ReadParts(p, out var reads, out var w, out var h) || !Capabilities.Is(Ui.GameHud.Capability))
+        {
+            Off();
+            return;
+        }
+        _off = false;
+        var scaleOn = _scaleReady && Capabilities.Is(Ui.GameHud.ScaleCapability);
+        HudPanels.SyncGameParts(reads, w, h, scaleOn);
         var arranging = HudPanels.Arranging;
         var plans = HudPanels.PlanGameParts();
         var ppu = HudPanels.GameUnitPixels();
@@ -223,7 +234,7 @@ internal static unsafe class GameHudParts
         {
             var part = (GameHudPart)i;
             var plan = plans[i];
-            var scale = _scaleReady ? plan.Scale : 1;
+            var scale = scaleOn ? plan.Scale : 1;
             // an open arrangement shows what the player's layout or a mod hides, so an editor can select it
             var hidden = !arranging && (plan.Hidden || IsHiddenByMod(part));
             if (hidden || Math.Abs(plan.Dx) > 0.001f || Math.Abs(plan.Dy) > 0.001f || Math.Abs(scale - 1) > 0.0001f)
@@ -238,6 +249,16 @@ internal static unsafe class GameHudParts
         }
         Volatile.Write(ref _info, infos);
         if (!Same(edits, _pushed)) PushEdits(edits.ToArray());
+    }
+
+    // The parts are off (kiln-core turned them off for the session, or their row is off): the entries and the copies go, once.
+    // kiln-core applies no edit while off, so the edit set is left to it.
+    private static void Off()
+    {
+        if (_off) return;
+        _off = true;
+        Volatile.Write(ref _info, []);
+        HudPanels.ResetGameParts();
     }
 
     private static void RefreshSaved()
@@ -311,6 +332,7 @@ internal static unsafe class GameHudParts
         _pushed = [];
         _prepared = 0;
         _scaleReady = false;
+        _off = false;
         _readUntil = 0;
         _readDemand = false;
         _profile = null;
