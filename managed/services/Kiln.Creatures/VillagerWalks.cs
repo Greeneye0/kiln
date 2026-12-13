@@ -418,6 +418,14 @@ internal sealed class VillagerWalks
         if (OnTickThread() && ServerThread()) End(walk, VillagerWalkState.Canceled, "cancelled");
     }
 
+    // A synchronous completion can run from ModContext.Retire after the last cleanup callback
+    // was captured. Accepting an order then would leave it without any future owner cleanup.
+    internal IDisposable? Manual(EntityId e, string reason, bool stop = true)
+    {
+        if (ModContext.CurrentMod is { Alive: false }) throw new InvalidOperationException("the mod has unloaded");
+        return ChangeOrder(e, reason, stop: stop);
+    }
+
     // Revoke the lease before changing either driver. Deliver completion after the new order and
     // its events are installed, so a synchronous continuation sees the new state and can replace it.
     internal IDisposable? ChangeOrder(EntityId e, string reason, bool interrupted = false, bool stop = true)

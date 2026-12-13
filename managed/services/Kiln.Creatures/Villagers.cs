@@ -104,7 +104,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void GoTo(WorldPosition target)
     {
-        using var walk = Villagers.Walks.ChangeOrder(Entity, "GoTo", stop: false);
+        using var walk = Villagers.Walks.Manual(Entity, "GoTo", stop: false);
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
         Villagers.Send(1, NpcId, target, 0);
@@ -116,7 +116,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void Teleport(WorldPosition at, float yawDegrees = 0)
     {
-        using var walk = Villagers.Walks.ChangeOrder(Entity, "Teleport", stop: false);
+        using var walk = Villagers.Walks.Manual(Entity, "Teleport", stop: false);
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
         Villagers.Send(0, NpcId, at, yawDegrees);
@@ -131,7 +131,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void Stay()
     {
-        using var walk = Villagers.Walks.ChangeOrder(Entity, "Stay");
+        using var walk = Villagers.Walks.Manual(Entity, "Stay");
         Villagers.Holds.End(Entity);
         Villagers.Follows.Stay(this, ModContext.CurrentMod);
         // since 0.2.0-dev.32.3 (Living Legends #51): a passive hold keeps his home (it decides nothing)
@@ -174,7 +174,7 @@ public sealed partial class Villager
     /// is.</summary>
     public void StopFollowing()
     {
-        using var walk = Villagers.Walks.ChangeOrder(Entity, "StopFollowing");
+        using var walk = Villagers.Walks.Manual(Entity, "StopFollowing");
         Villagers.StopFollow(Entity);
     }
 
@@ -267,7 +267,7 @@ public static unsafe partial class Villagers
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp, double? start = null, bool reAim = true,
         long noPathMs = VillagerFollows.NoPathCatchUpMs, bool keepHome = true)
     {
-        using var walk = Walks.ChangeOrder(v.Entity, "Follow");
+        using var walk = Walks.Manual(v.Entity, "Follow");
         Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
         Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod, start, reAim, noPathMs);  // the mod's unload ends it (VillagerFollows)
         HoldForFollow(v, keepHome);  // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)

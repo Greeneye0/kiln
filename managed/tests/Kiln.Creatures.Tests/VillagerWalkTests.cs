@@ -1211,4 +1211,34 @@ public sealed class VillagerWalkTests
         Assert.Null(Result(first).Position);
         next.Cancel();
     }
+
+    [Fact]
+    public void A_retiring_walk_callback_cannot_install_new_orders_after_owner_cleanup()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        var owner = TestMod("retired-orders");
+        VillagerCombatResult? fight = null;
+        Exception? release = null;
+        kiln.Run(() =>
+        {
+            var outer = ModContext.CurrentMod;
+            try
+            {
+                ModContext.CurrentMod = owner;
+                var walk = v.WalkTo(Post);
+                walk.Completion.ContinueWith(_ =>
+                {
+                    fight = VillagerCombat.Fight(v, new VillagerFightOrder.Hold(Home));
+                    release = Record.Exception(v.Release);
+                }, TaskContinuationOptions.ExecuteSynchronously);
+                owner.Retire();
+            }
+            finally { ModContext.CurrentMod = outer; }
+        });
+        Assert.False(fight?.Ok);
+        Assert.IsType<InvalidOperationException>(release);
+        Assert.Null(kiln.Run(() => VillagerCombat.Get(v)));
+    }
 }

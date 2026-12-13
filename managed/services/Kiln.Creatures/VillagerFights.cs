@@ -235,6 +235,7 @@ internal sealed class VillagerFights
     {
         Check(order, v.Entity);
         Check(options);
+        if (mod is { Alive: false }) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
         Sync();
         if (_game.Unavailable() is { } off) return No(VillagerCombatRefusal.Unavailable, off);
         if (!_game.HasBody(v.Entity))
