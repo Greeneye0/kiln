@@ -32,8 +32,9 @@ public sealed class BillboardMod : Mod
             Log.Info($"no billboard here: {Capabilities.Why(Render.SurfacePassCapability)}");
             return;
         }
-        if (_picture is null)
+        if (_picture is null || _picture.State == RenderTextureState.Ended)   // a world change ends a texture too
         {
+            _picture?.Dispose();
             _picture = Render.CreateTexture(512, 256, "Billboard picture");
             var queued = _picture.CaptureWorldEvery(TimeSpan.FromMilliseconds(250));   // the world without the HUD
             if (queued != RenderTextureReason.None) Log.Info($"capture refused: {queued.DisplayName()}");

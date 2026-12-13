@@ -38,8 +38,9 @@ public sealed class BillboardMod : Mod
             Log.Info($"no billboard here: {Capabilities.Why(Render.SurfacePassCapability)}");
             return;
         }
-        if (_picture is null)
+        if (_picture is null || _picture.State == RenderTextureState.Ended)   // a world change ends a texture too
         {
+            _picture?.Dispose();
             _picture = Render.CreateTexture(512, 256, "Billboard picture");
             var queued = _picture.CaptureWorldEvery(TimeSpan.FromMilliseconds(250));   // the world without the HUD
             if (queued != RenderTextureReason.None) Log.Info($"capture refused: {queued.DisplayName()}");
@@ -75,8 +76,9 @@ public sealed class BillboardMod : Mod
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a
   surface on a wall from flickering into it.
 - **World changes.** A surface ends when the client world it was made in stops (`Reason = WorldChanged`): leaving to the
-  menu, joining another world. Call `Update` (or `DrawSurface`) again in the new world. A surface made at the menu joins
-  the next world.
+  menu, joining another world. Call `Update` (or `DrawSurface`) again in the new world. Its render texture ends with the
+  world too (`RenderTextureState.Ended`): make a new one first, as the example does, or the surface shows `NoTexture`. A
+  surface made at the menu joins the next world.
 - **Moving it.** `Update` with the new placement: the new record takes the old one's place in the same frame.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
