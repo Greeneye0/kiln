@@ -206,8 +206,8 @@ enum {
                                                    sequence and graph sites (combat.action_speed), kiln.world's wraps, the
                                                    ActionSequence fields, kiln.creatures' arsenals and kiln.world's
                                                    lifetime ledger are there */
-    KILN_CREATURE_SPEED_PRESENTATION = 1u << 1, /* a game client: its client world plays the authority's scaled instances
-                                                   (the presentation sites, combat.action_speed.client) */
+    KILN_CREATURE_SPEED_PRESENTATION = 1u << 1, /* local presentation sites (combat.action_speed.client). Playback also
+                                                   requires hosted authority and a live server ledger. */
     KILN_CREATURE_SPEED_LEDGER = 1u << 2,       /* the lifetime ledger covers the server world now (a running world) */
 };
 
@@ -315,7 +315,8 @@ typedef struct KilnActionSpeedApi {
      * dropped; rates are saturated to [RATE_FLOOR, RATE_CEIL]. Each row's attacks are read from kiln.creatures now (a
      * creature whose arsenal is not known yet has a row and no attack until a later Pre reads it). The first row installs
      * the links, as set_rates. KILN_ERR_UNAVAILABLE for nonempty rates without KILN_CREATURE_SPEED_AUTHORITY.
-     * A failed required wrap retires that direction's table. Server tick outside game programs (KILN_ERR_WRONG_THREAD). */
+     * A failed server wrap retires the table. A failed client wrap disables host playback.
+     * Server tick outside game programs (KILN_ERR_WRONG_THREAD). */
     KilnResult(KILN_CALL* set_creature_rates)(const KilnCreatureRate* rows, uint32_t count);
     /* The body `entity` is now, by kiln.world's lifetime ledger: KILN_OK with *incarnation != 0; KILN_ERR_NOT_FOUND (no
      * entity, or born before the ledger covered it); KILN_ECS_ERR_BUSY (no answer now, ask again); KILN_ERR_UNAVAILABLE (no

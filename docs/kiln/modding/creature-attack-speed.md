@@ -35,7 +35,7 @@ public sealed class ChillMod : Mod
 ```
 
 - `Set` and `Clear` run on the server or the host, on the tick thread (event handlers and `Context.Tick` are). On a
-  joined client `Set` throws and `Clear` does nothing.
+  joined client `Set` throws and `Clear` does nothing. Cleanup after server stop is also safe.
 - Ask `Capabilities.Is("combat.creature_speed")` before `Set` (the analyzers' KILN121 asks for it): it is off until a
   server world runs, on a joined client, and on a game build Kiln cannot read; `CreatureAttackSpeed.Reason` says why.
 - A wrong value throws (`0`, a negative, `NaN`, infinity) and a player is refused: players' attacks are
@@ -53,8 +53,8 @@ the world after death, so call `Clear` if the effect should expire at a specific
 
 - `CreatureAttackSpeed.Available` is false until a server world runs, and on a joined client. `CreatureAttackSpeed.Reason`
   says why; `kiln.log` has a `creature attack speed:` line at start.
-- A joined client needs local presentation support (`CreatureAttackSpeed.PresentationAvailable`) and a matching
-  replica and swing. Otherwise it keeps the game's timing. The host or server decides hits in both cases.
+- A host can present a matching live attack when `CreatureAttackSpeed.PresentationAvailable` is true.
+  Joined clients keep game timing. Their visible swing can differ from when the server decides the hit.
 - Attack timing can affect motion blended into the swing. Kiln's extra contact sampling covers players only,
   so very fast creature swings can miss contact between samples.
 - In unit tests, `KilnHarness.CreatureAttackSpeed` places creature bodies Kiln can follow and reads back the rate Kiln
