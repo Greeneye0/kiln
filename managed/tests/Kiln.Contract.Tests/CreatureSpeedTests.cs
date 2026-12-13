@@ -321,6 +321,22 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_full_table_refuses_an_addition_without_displacing_an_existing_owner()
+    {
+        for (uint i = 0; i < CreatureSpeedNative.MaxRows; ++i)
+        {
+            var id = 10000 + i;
+            CreatureSpeedFake.Bodies[id] = i + 1;
+            CreatureAttackSpeed.Set(C(id), 2);
+        }
+        As(_other);
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 3));
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+        Assert.Equal(10000u, CreatureSpeedFake.Last[0].Entity);
+        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(10000)));
+    }
+
+    [Fact]
     public void Two_mods_values_multiply_and_each_replaces_only_its_own()
     {
         Assert.True(CreatureAttackSpeed.Available);

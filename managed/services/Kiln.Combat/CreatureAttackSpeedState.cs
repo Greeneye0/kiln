@@ -132,12 +132,22 @@ internal static unsafe class CreatureAttackSpeedState
             }
             NewSessionLocked();
             var key = (object?)mod ?? NoMod;
+            // Reserve room for each affected body even when two owners currently cancel. Removing one
+            // owner must never need to evict a different creature to make room for the remaining multiplier.
+            if (multiplier != 1 && !ByMod.Values.Any(v => v.ContainsKey(e)) &&
+                ByMod.Values.Sum(v => v.Count) >= CreatureSpeedNative.MaxRows)
+            {
+                ComputeLocked();  // discard gone bodies before refusing a new one
+                if (ByMod.Values.SelectMany(v => v.Keys).Distinct().Count() >= CreatureSpeedNative.MaxRows)
+                    throw CreatureSpeedCaps.Off(Capability, $"CreatureAttackSpeed.Set: the native table already holds {CreatureSpeedNative.MaxRows} creatures");
+            }
             if (!ByMod.TryGetValue(key, out var values)) ByMod[key] = values = new Dictionary<uint, Value>();
             var replace = values.TryGetValue(e, out var previous) && previous.Incarnation == incarnation;
-            values[e] = new Value(incarnation, serial, multiplier);
+            if (multiplier == 1) values.Remove(e);
+            else values[e] = new Value(incarnation, serial, multiplier);
             if (!ApplyLocked())
             {
-                if (replace) values[e] = previous;
+                if (replace) (ByMod[key] = values)[e] = previous;
                 else values.Remove(e);
                 if (values.Count == 0) ByMod.Remove(key);
                 throw CreatureSpeedCaps.Off(Capability, "CreatureAttackSpeed.Set: the native service refused the rate table");
@@ -280,13 +290,11 @@ internal static unsafe class CreatureAttackSpeedState
     {
         var m = CreatureSpeedNative.M;
         if (m == null || m->SetCreatureRates == null) return rows.Count == 0;
-        var list = rows.OrderBy(kv => kv.Key).Take(CreatureSpeedNative.MaxRows)
+        var list = rows.OrderBy(kv => kv.Key)
             .Select(kv => new CreatureSpeedNative.Rate { Entity = kv.Key, Incarnation = kv.Value.Incarnation, Value = (float)kv.Value.Rate })
             .ToArray();
         int rc;
         fixed (CreatureSpeedNative.Rate* p = list) rc = m->SetCreatureRates(p, (uint)list.Length);
-        if (rows.Count > CreatureSpeedNative.MaxRows)
-            SpeedLog.Warn($"creature attack speed: {rows.Count} creatures have a rate; the first {CreatureSpeedNative.MaxRows} by id are applied");
         if (rc == CreatureSpeedNative.Ok)
         {
             _warnedNative = false;
