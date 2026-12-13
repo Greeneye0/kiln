@@ -22,6 +22,7 @@
     <ProjectReference Include="../../Kiln.Sdk/Kiln.Sdk.csproj" />
     <!-- AffixTests: affixes are item data, so they run on Kiln.Saves' real instance store over its tests' fake game. -->
     <Compile Include="../Kiln.Saves.Tests/InstanceHarness.cs" Link="Saves/InstanceHarness.cs" />
+    <Compile Include="../Kiln.Saves.Tests/FakeSavesTable.cs" Link="Saves/FakeSavesTable.cs" />
     <Compile Include="../Kiln.Saves.Tests/FakeInstanceWorld.cs" Link="Saves/FakeInstanceWorld.cs" />
     <!-- LootChestPersistenceTests: loot chests' records on Kiln.Saves' real entity table over its tests' stand-in for kiln.spawn -->
     <Compile Include="../Kiln.Saves.Tests/TestWorld.cs" Link="Saves/TestWorld.cs" />
