@@ -269,7 +269,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 {
                     var sha = WorldStore.BlobHash(scope, entry);
                     var path = WorldStore.BlobPath(job.Root, sha);
-                    WorldStore.ReadBlob(sha, disk.ReadAll(path));
+                    WorldStore.ReadBlob(scope, entry, disk.ReadAll(path));
                 }
             }
             if (unix == 0 && job.OwnedRecords != null)
@@ -420,11 +420,12 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         return current ? PruneResult.Done : PruneResult.Unverified;
     }
 
-    private string[] ReadReferences(WorldStore.ManifestName file, (long Size, DateTime Written) stamp, string? world, ref DiskTime disk)
+    private string[] ReadReferences(WorldStore.ManifestName file, (long Size, DateTime Written) stamp, string? world, ref DiskTime disk, out JsonObject bundles)
     {
         _blobLists.Remove(file.Path);
         var man = WorldStore.ReadManifest(disk.ReadAll(file.Path), file, world);
-        var names = man["bundles"]!.AsObject().Select(kv => WorldStore.BlobHash(kv.Key, kv.Value)).ToArray();
+        bundles = man["bundles"]!.AsObject();
+        var names = bundles.Select(kv => WorldStore.BlobHash(kv.Key, kv.Value)).ToArray();
         _blobLists[file.Path] = (stamp.Size, stamp.Written, names);
         return names;
     }
@@ -480,7 +481,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             }
             if (!stamps.ContainsKey(WorldStore.CommittedPath(root, job.Rev, unix))) return PruneResult.Unverified;
             var referenced = new HashSet<string>(StringComparer.Ordinal);
-            var verified = new HashSet<string>(StringComparer.Ordinal);
+            var verified = new HashSet<(string Scope, string Sha, int? Size)>();
             var cached = new List<WorldStore.ManifestName>();
             foreach (var m in all.Where(m => keep.Contains(m.Path)))
             {
@@ -493,15 +494,16 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                     cached.Add(m);
                     continue;
                 }
-                var names = ReadReferences(m, stamp, job.WorldId, ref disk);
+                var names = ReadReferences(m, stamp, job.WorldId, ref disk, out var bundles);
                 referenced.UnionWith(names);
                 if (!check.Contains(p)) continue;
-                foreach (var sha in names)
+                foreach (var (scope, entry) in bundles)
                 {
                     if (stagingWaiting()) return PruneResult.Staging;
-                    if (!verified.Add(sha)) continue;
+                    var sha = WorldStore.BlobHash(scope, entry);
+                    if (!verified.Add((scope, sha, entry!["size"]?.GetValue<int>()))) continue;
                     var path = WorldStore.BlobPath(root, sha);
-                    WorldStore.ReadBlob(sha, disk.ReadAll(path));
+                    WorldStore.ReadBlob(scope, entry, disk.ReadAll(path));
                 }
             }
             var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
@@ -515,7 +517,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 foreach (var m in cached)
                 {
                     if (stagingWaiting()) return PruneResult.Staging;
-                    referenced.UnionWith(ReadReferences(m, stamps[m.Path], job.WorldId, ref disk));
+                    referenced.UnionWith(ReadReferences(m, stamps[m.Path], job.WorldId, ref disk, out _));
                 }
             }
             int dropped = 0, blobsDropped = 0;

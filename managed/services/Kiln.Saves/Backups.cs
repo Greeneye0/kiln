@@ -176,7 +176,7 @@ internal static class SavesBackups
         foreach (var (scope, entry) in bundles)
         {
             var sha = WorldStore.BlobHash(scope, entry);
-            WorldStore.ReadBlob(sha, File.ReadAllBytes(WorldStore.BlobPath(side, sha)));
+            WorldStore.ReadBlob(scope, entry, File.ReadAllBytes(WorldStore.BlobPath(side, sha)));
         }
     }
 

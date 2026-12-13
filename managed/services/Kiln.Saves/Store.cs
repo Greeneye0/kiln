@@ -389,6 +389,8 @@ internal sealed unsafe class WorldStore
         var sha = entry?["sha256"]?.GetValue<string>();
         if (sha is not { Length: 64 } || !sha.All(char.IsAsciiHexDigitLower))
             throw new InvalidDataException($"{scope}: invalid sha256");
+        if (entry!.AsObject().TryGetPropertyValue("size", out var size) && size?.GetValue<int>() is not > 0)
+            throw new InvalidDataException($"{scope}: invalid bundle size");
         return sha;
     }
 
@@ -408,11 +410,23 @@ internal sealed unsafe class WorldStore
         return man;
     }
 
-    internal static JsonObject ReadBlob(string sha, byte[] bytes)
+    internal static JsonObject ReadBlob(string scope, JsonNode? entry, byte[] bytes)
     {
+        var sha = BlobHash(scope, entry);
+        if (entry!.AsObject().TryGetPropertyValue("size", out var size) && size?.GetValue<int>() != bytes.Length)
+            throw new InvalidDataException($"{scope}: incorrect bundle size");
         var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
         if (actual != sha) throw new InvalidDataException($"blob {sha[..12]} has sha256 {actual[..12]}");
-        return JsonNode.Parse(bytes)?.AsObject() ?? throw new InvalidDataException("empty blob");
+        var doc = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?.AsObject()
+                  ?? throw new InvalidDataException("empty blob");
+        if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal)) return doc; // opaque core document
+        if (doc.TryGetPropertyValue("scope", out var declared) && declared?.GetValue<string>() != scope)
+            throw new InvalidDataException($"{scope}: bundle belongs to another scope");
+        var valid = scope.StartsWith("entity/", StringComparison.Ordinal) ? doc["entities"] is JsonArray :
+            scope.StartsWith(InstanceStore.WorldPrefix, StringComparison.Ordinal) ||
+            scope.StartsWith(InstanceStore.CharacterPrefix, StringComparison.Ordinal) ? doc["holders"] is JsonArray :
+            doc["keys"] is JsonObject;
+        return valid ? doc : throw new InvalidDataException($"{scope}: missing bundle contents");
     }
 
     internal static bool Unreadable(Exception e) =>
@@ -431,7 +445,7 @@ internal sealed unsafe class WorldStore
                 var sha = BlobHash(scope, entry);
                 Io("read");
                 var path = BlobPath(sha);
-                bundles.Add((scope, ReadBlob(sha, File.ReadAllBytes(path))));
+                bundles.Add((scope, ReadBlob(scope, entry, File.ReadAllBytes(path))));
             }
             return true;
         }

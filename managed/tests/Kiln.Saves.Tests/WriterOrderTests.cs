@@ -608,6 +608,43 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(1, Value(Store, 0));
     }
 
+    [Theory]
+    [InlineData("size")]
+    [InlineData("scope")]
+    [InlineData("duplicate key")]
+    [InlineData("missing keys")]
+    public void AValidHashCannotHideAnIncompleteOrSwappedBundle(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 2, 1002);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        var path = Confirmed(2, 1002);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        var list = manifest["bundles"]!;
+        var entry = list["world/mod-0"]!;
+        if (damage == "size") entry["size"] = 0;
+        else if (damage == "scope") list["world/mod-0"] = list["world/mod-1"]!.DeepClone();
+        else
+        {
+            var data = System.Text.Encoding.UTF8.GetBytes(damage == "duplicate key"
+                ? """{"scope":"world/mod-0","keys":{"state":{},"state":{}}}"""
+                : """{"scope":"world/mod-0","format":1}""");
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+            entry["sha256"] = hash;
+            entry["size"] = data.Length;
+            Directory.CreateDirectory(Path.GetDirectoryName(Store.BlobPath(hash))!);
+            File.WriteAllBytes(Store.BlobPath(hash), data);
+        }
+        File.WriteAllText(path, manifest.ToJsonString());
+        Assert.Throws<InvalidOperationException>(() => SavesBackups.Create("damaged", 2, 1002, SaveReason.Backup));
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
     [Fact]
     public void ACompletedBackupNamedPartialCanBeListedAndRestored()
     {
