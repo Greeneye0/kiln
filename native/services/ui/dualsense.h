@@ -398,6 +398,7 @@ public:
         std::vector<int> changed;
         {
             std::lock_guard lk(mu_);
+            if (stopped_) return;  // enumeration can outlive the scan thread's exit wait
             std::vector<Present> present;
             for (const Device& d : devs) {
                 const Kind k = classify(d);
@@ -445,6 +446,7 @@ public:
             uint32_t err = 0;
             std::shared_ptr<Port> p = t_->open(d, token, &err);
             std::lock_guard lk(mu_);
+            if (stopped_) return;  // an open in flight must not start a reader after shutdown
             if (p) {
                 const int c = slots_.slot_of(d.path);
                 ports_.push_back({d.path, token, p, false, false, c});
@@ -569,6 +571,7 @@ public:
         std::vector<std::shared_ptr<Port>> close;
         {
             std::lock_guard lk(mu_);
+            stopped_ = true;
             for (auto& p : ports_) {
                 if (!p.failed) zero_.push_back(p.port);
                 close.push_back(p.port);
@@ -629,6 +632,7 @@ private:
     std::vector<PortRec> ports_;
     std::vector<std::shared_ptr<Port>> zero_;  // ports whose motors go to 0 before they close (flush_zero)
     uint64_t token_ = 0;
+    bool stopped_ = false;  // final, including an in-flight scan
     bool quiet_ = false;  // the game window is not in front: no touch samples
     uint64_t reports_[kSlots] = {};
     uint32_t last_error_ = 0;

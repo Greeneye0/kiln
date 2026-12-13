@@ -149,7 +149,7 @@ private:
     }
     void read_loop() {
         uint8_t buf[ds::kUsbInputLen + 16];
-        for (;;) {
+        while (WaitForSingleObject(stop_, 0) == WAIT_TIMEOUT) {
             OVERLAPPED ov{};
             ov.hEvent = rev_;
             ResetEvent(rev_);
@@ -161,9 +161,10 @@ private:
                     return;
                 }
             }
-            HANDLE wait[2] = {rev_, stop_};
+            // Stop wins even when the HID queue always has another completed read.
+            HANDLE wait[2] = {stop_, rev_};
             const DWORD w = WaitForMultipleObjects(2, wait, FALSE, INFINITE);
-            if (w != WAIT_OBJECT_0) {  // stop (or a failed wait): cancel the read and wait for it before the buffer goes
+            if (w != WAIT_OBJECT_0 + 1) {  // stop (or a failed wait): cancel the read and wait for it before the buffer goes
                 CancelIoEx(h_, &ov);
                 GetOverlappedResult(h_, &ov, &n, TRUE);
                 return;
@@ -290,7 +291,6 @@ HANDLE g_wake = nullptr, g_thread = nullptr;
 std::atomic<int> g_state{0};  // 0 not started, 1 running, 2 failed to start, 3 exited
 std::string g_why;            // why it did not start (g_state 2)
 std::atomic<bool> g_exit{false};
-const KilnCapsApi* g_caps = nullptr;
 std::atomic<uint32_t> g_caps_said{0xFFFFFFFFu};
 
 uint32_t world_generation() {
@@ -310,10 +310,10 @@ uint32_t world_generation() {
 }
 
 void report_row(const char* name, uint32_t state, uint32_t reason, const std::string& text) {
-    if (!g_caps && g_api)
-        g_caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
-    if (!g_caps || g_caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !g_caps->report) return;
-    g_caps->report(g_owner, KilnStr{name, std::strlen(name)}, state, reason, KilnStr{text.data(), text.size()});
+    if (!g_api || !g_api->service) return;
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
+    caps->report(g_owner, KilnStr{name, std::strlen(name)}, state, reason, KilnStr{text.data(), text.size()});
 }
 
 // ui.pad_rumble.usb and ui.pad_touch from what the slots hold (said when that changes)
@@ -357,6 +357,7 @@ DWORD WINAPI scan_thread(void*) {
     uint32_t gen = world_generation();
     while (!g_exit.load(std::memory_order_acquire)) {
         g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64());
+        if (g_exit.load(std::memory_order_acquire)) break;
         report_rows();
         const uint32_t now_gen = world_generation();
         if (now_gen != gen) {
@@ -371,6 +372,7 @@ DWORD WINAPI scan_thread(void*) {
 }  // namespace
 
 void dualsense_attached() {
+    std::lock_guard lk(g_start_mu);
     if (g_state.load(std::memory_order_acquire) != 0) return;
     report_row("ui.pad_rumble.usb", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
     report_row("ui.pad_touch", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
@@ -402,10 +404,14 @@ bool dualsense_start() {
     };
     g_mgr->on_moved = [](int c) { input_pad_moved(static_cast<uint32_t>(c)); };
     g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    g_thread = CreateThread(nullptr, 128 * 1024, &scan_thread, nullptr, 0, nullptr);
-    if (!g_wake || !g_thread) {
-        g_why = "no thread for the DualSense scan";
+    if (g_wake) g_thread = CreateThread(nullptr, 128 * 1024, &scan_thread, nullptr, 0, nullptr);
+    if (!g_thread) {
+        if (g_wake) CloseHandle(g_wake);
+        g_wake = nullptr;
+        g_why = "cannot start DualSense discovery";
         g_state.store(2, std::memory_order_release);
+        report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
+        report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
         return false;
     }
     g_state.store(1, std::memory_order_release);
@@ -449,8 +455,11 @@ void dualsense_crash_zero() {
 }
 
 void dualsense_exit() {
-    if (g_state.exchange(3) != 1) return;
-    g_exit.store(true, std::memory_order_release);
+    {
+        std::lock_guard lk(g_start_mu);
+        if (g_state.exchange(3) != 1) return;
+        g_exit.store(true, std::memory_order_release);
+    }
     if (g_wake) SetEvent(g_wake);
     if (g_thread) WaitForSingleObject(g_thread, kExitWaitMs);  // not closed: the process is ending
     g_mgr->shutdown();  // every open DualSense's motors to 0, then its reads cancelled

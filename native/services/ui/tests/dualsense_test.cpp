@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <map>
 #include <set>
+#include <latch>
+#include <thread>
 
 #include "../dualsense.h"
 #include "services/kiln_ui_input.h"
@@ -111,10 +113,12 @@ struct FakeTransport final : Transport {
     std::vector<std::string> opened;              // every open, in order
     std::map<std::string, std::shared_ptr<FakePort>> ports;  // the last port of each path
     std::map<std::string, uint64_t> tokens;
+    std::function<void()> before_open;
     bool fail_start = false;
     std::set<std::string> refuse;                 // open fails (error 5)
     std::vector<Device> enumerate() override { return devices; }
     std::shared_ptr<Port> open(const Device& d, uint64_t token, uint32_t* err) override {
+        if (before_open) before_open();
         opened.push_back(d.path);
         if (refuse.count(d.path)) {
             *err = 5;
@@ -337,6 +341,22 @@ int main() {
         h.report(3, k, 3, false);
         n = h.read(0, out, 300);
         CHECK(n == 3 && out[0].active && (out[1].flags & kTouchReset) && !out[1].active && out[2].active);
+    }
+
+    // A slow device open can return after the scan thread exit wait.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("slow")};
+        std::latch opening(1), resume(1);
+        t.before_open = [&] { opening.count_down(); resume.wait(); };
+        std::thread scan([&] { m.rescan(0, false, 1); });
+        opening.wait();
+        m.shutdown();
+        resume.count_down();
+        scan.join();
+        m.rescan(0, false, 2);
+        CHECK(m.open_ports() == 0 && t.opened.size() == 1 && m.status(0) != Slot::Ready);
     }
 
     // ---- the manager over a fake transport ----
