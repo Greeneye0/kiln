@@ -87,7 +87,7 @@ internal static unsafe class CreatureAttackSpeedState
             foreach (var values in ByMod.Values)
                 if (values.TryGetValue(e, out var v) && v.Incarnation == now)
                 {
-                    if (creature.HasSerial && v.Serial != 0 && v.Serial != creature.Serial) return 1.0;
+                    if (creature.HasSerial && v.Serial != creature.Serial) return 1.0;
                     p.Multiply(v.Multiplier);
                 }
             return p.Rate;

@@ -270,6 +270,22 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_stamped_read_requires_a_matching_stamp_even_when_the_source_was_absent()
+    {
+        var previous = IdentitySources.Entities;
+        try
+        {
+            IdentitySources.Entities = null;
+            CreatureAttackSpeed.Set(C(Wolf), 2);
+            var unverified = new EntityRef(new EntityId(Wolf), 21);
+            Assert.Equal(1.0, CreatureAttackSpeed.Get(unverified));
+            CreatureAttackSpeed.Clear(unverified);
+            Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));
+        }
+        finally { IdentitySources.Entities = previous; }
+    }
+
+    [Fact]
     public void The_menu_and_the_client_world_cannot_publish_authority()
     {
         CreatureSpeedFake.Parts = CreatureSpeedNative.Authority;
