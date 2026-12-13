@@ -216,6 +216,17 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void InvalidClipsAreRejectedEvenWithoutANativeBackend()
+    {
+        MapRuntime.IsClientOverride = () => false;
+        var v = new MapCanvasView(Around, new UiRect(0, 0, 1_000_001, 200), "Huge");
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(v));
+        var tiny = new MapWorldBounds(0, 0, double.Epsilon, double.Epsilon);
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(v with { World = tiny, Clip = Corner }));
+        Assert.Equal(0, (v with { Clip = new UiRect(float.NaN, 0, 100, 100) }).UnitsPerMetre);
+    }
+
+    [Fact]
     public void TheMirrorsMatchKilnMapV5()
     {
         Assert.Equal(216, sizeof(MapNative.Table));

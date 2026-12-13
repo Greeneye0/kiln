@@ -180,10 +180,8 @@ internal static unsafe class MapCanvasRuntime
         if (view.DisplayName.Contains('\0')) throw new ArgumentException("a map canvas's display name has a NUL character", param);
         if (!MapCanvasNative.BoundsOk(view.World))
             throw new ArgumentException("the canvas's world bounds are empty, not finite or beyond 10 000 km", param);
-        var c = view.Clip;
-        if (!(float.IsFinite(c.X) && float.IsFinite(c.Y) && float.IsFinite(c.Width) && float.IsFinite(c.Height) && c.Width > 0 &&
-              c.Height > 0))
-            throw new ArgumentException("the canvas's rectangle is not finite, or not wider and higher than 0", param);
+        if (view.UnitsPerMetre == 0)
+            throw new ArgumentException("the canvas needs a positive finite scale and size, with rectangle components within ±1,000,000", param);
         return view;
     }
 

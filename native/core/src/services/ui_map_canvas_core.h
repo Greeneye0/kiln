@@ -55,7 +55,10 @@ inline bool desc_ok(const KilnMapCanvasDesc* d, std::string* name) {
     const float c[4] = {d->clip_x, d->clip_y, d->clip_width, d->clip_height};
     for (float v : c)
         if (!std::isfinite(v) || std::fabs(v) > 1e6f) return false;
-    return d->clip_width > 0 && d->clip_height > 0;
+    if (!(d->clip_width > 0 && d->clip_height > 0)) return false;
+    const float scale = static_cast<float>(std::fmin(d->clip_width / (d->world.max_x - d->world.min_x),
+                                                     d->clip_height / (d->world.max_z - d->world.min_z)));
+    return scale > 0 && std::isfinite(scale);
 }
 
 // Where the game's map goes so that `world` shows whole and centred in `clip` (UI units, top-left x, y, width, height)

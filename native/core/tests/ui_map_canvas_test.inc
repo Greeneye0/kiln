@@ -296,6 +296,9 @@ void arithmetic() {
     std::string name;
     KilnMapCanvasDesc d = desc("Minimap", {0, 0, 100, 100}, 10, 10, 200, 200);
     CHECK(mapcanvas::desc_ok(&d, &name) && name == "Minimap", "a good description");
+    auto tiny = d;
+    tiny.world = {0, 0, 1e-100, 1e-100};
+    CHECK(!mapcanvas::desc_ok(&tiny, &name), "a scale which cannot fit the canvas view is refused");
     d.flags = 4;
     CHECK(!mapcanvas::desc_ok(&d, &name), "unknown flags are refused");
     d = desc("", {0, 0, 100, 100}, 10, 10, 200, 200);

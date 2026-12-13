@@ -596,8 +596,8 @@ typedef struct KilnMapApi {
      * A server: UNAVAILABLE (not canvas_info / pan_info, which report it, and not the destroys). */
     /* A canvas owned by `owner` (desc above; the name is copied): drawn from the next UI frame of the play HUD on. It
      * exists while no world is loaded or the feature waits for kiln.map's install. OK: *out. INVALID_ARGUMENT: owner 0,
-     * desc or out NULL, desc->size below 80, an empty name, unknown flags, nonzero reserved words, invalid bounds, a rectangle not
-     * finite or not > 0 wide and high. UNAVAILABLE: a server, or map.canvas is off for the process (canvas_info(0)
+     * desc or out NULL, desc->size below 80, an empty name, unknown flags, nonzero reserved words, invalid bounds, a nonpositive or
+     * nonfinite float scale or size, or a rectangle component outside +/-1e6. UNAVAILABLE: a server, or map.canvas is off for the process (canvas_info(0)
      * says why). REVOKED: the owner is retiring. Any thread. */
     KilnResult(KILN_CALL* canvas_create)(KilnOwner owner, const KilnMapCanvasDesc* desc, KilnHandle* out);
     /* Everything in desc, from the next UI frame on. NOT_FOUND: unknown or destroyed; else as canvas_create. Any thread. */

@@ -30,7 +30,7 @@ public static partial class Map
     /// <param name="view">The world to show, the rectangle and the canvas's name.</param>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
     /// <exception cref="ArgumentException">An empty display name (or one with a NUL character), world bounds that are empty,
-    /// not finite or beyond 10 000 km, or a rectangle that is not finite or not wider and higher than 0.</exception>
+    /// not finite or beyond 10 000 km, or an invalid rectangle or scale.</exception>
     [AnyThread]
     public static MapCanvas DrawCanvas(MapCanvasView view) => MapCanvasRuntime.Draw(view);
 }
@@ -41,7 +41,7 @@ public static partial class Map
 /// <param name="World">The world to show, metres (x east, z north; finite, with an area).</param>
 /// <param name="Clip">Where on the HUD: top-left corner and size in the game's UI units (the space the game lays its HUD
 /// out in: 1920 x 1080 on a 16:9 window, wider or taller on other shapes, <see cref="MapCanvas.UiCanvasSize"/>). Finite,
-/// wider and higher than 0. The map is cut at its edges.</param>
+/// wider and higher than 0, with each component within ±1,000,000. The map is cut at its edges.</param>
 /// <param name="DisplayName">The canvas's name for players and logs, e.g. "Minimap". Never null or empty.</param>
 public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string DisplayName)
 {
@@ -64,8 +64,16 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
 
     /// <summary>UI units per world metre the canvas draws at: the smaller of the rectangle's width over the world's width
     /// and its height over the world's depth (0 for a view that is not valid).</summary>
-    public double UnitsPerMetre =>
-        World.IsValid && Clip.Width > 0 && Clip.Height > 0 ? Math.Min(Clip.Width / World.Width, Clip.Height / World.Depth) : 0;
+    public double UnitsPerMetre
+    {
+        get
+        {
+            if (!MapCanvasNative.BoundsOk(World) || !(Math.Abs(Clip.X) <= 1e6f && Math.Abs(Clip.Y) <= 1e6f &&
+                Clip.Width is > 0 and <= 1e6f && Clip.Height is > 0 and <= 1e6f)) return 0;
+            var scale = Math.Min(Clip.Width / World.Width, Clip.Height / World.Depth);
+            return (float)scale > 0 && float.IsFinite((float)scale) ? scale : 0;
+        }
+    }
 
     /// <summary>The world the rectangle shows: <see cref="World"/>, widened about its centre on the axis where the
     /// rectangle is the longer one for it.</summary>

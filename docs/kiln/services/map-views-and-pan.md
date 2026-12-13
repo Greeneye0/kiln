@@ -33,7 +33,7 @@ A caller checks `header.size >= KILN_MAP_V5_SIZE` before it reads a v5 slot (an 
 | `flags` | `KILN_MAP_CANVAS_HIDDEN` (kept, not drawn); `KILN_MAP_CANVAS_ALL_SCREENS` (also while a game screen is open over the HUD: inventory, map, menus; default: the plain in-game HUD only) |
 | `display_name` | UTF-8, not empty, no NUL; up to 127 bytes kept (cut on a character boundary) |
 | `world` | the world to show, metres (x east, z north): finite, max > min, no edge beyond 10 000 km |
-| `clip_x`, `clip_y`, `clip_width`, `clip_height` | where on the HUD: the game's UI units (the units of `KilnMapView`'s `clip_*`), top-left corner and size; finite, > 0 |
+| `clip_x`, `clip_y`, `clip_width`, `clip_height` | where on the HUD: the game's UI units (the units of `KilnMapView`'s `clip_*`), top-left corner and size. Each component must be within ±1,000,000, with positive width, height and finite positive float scale |
 | `reserved` | 0 |
 
 The world is drawn whole and centred at one scale: `units_per_metre = min(clip_width / world width, clip_height / world
