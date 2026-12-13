@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Taming (since 0.2.0-dev.32)
 
+Use [creature visuals](creature-attachments.md) to put a rigid model on a tamed animal or a wild one.
+
 Kiln provides the framework for taming mods (players see nothing new until they run a mod that uses it). It makes taming possible: attempts, steps with exact costs and receipts, replay-safe requests, timeouts, events, and a
 pet record when the tame commits. **What taming is in your mod is your choice**:
 - which creatures;

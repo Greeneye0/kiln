@@ -111,6 +111,7 @@ class Dependents(unittest.TestCase):
         "kiln.internal.world.lifetime": "native/services/world/lifetime.cpp t_ready",
         "attachments.root": "native/services/world/attachments.cpp attachments_ready (lifetime_refusal)",
         "attachments.slot": "native/services/world/attachments.cpp attachments_ready (lifetime_refusal)",
+        "attachments.visuals": "native/services/world/attachments.cpp attachments_ready (lifetime_refusal)",
         "creature_control.ground": "native/services/creature_control/control.cpp on_ready (g_lifetime)",
         "creature_control.ground.jump": "native/services/creature_control/control.cpp on_ready (g_lifetime)",
         "creature_control.flight": "native/services/creature_control/control.cpp on_ready (kFlightUnderLedger)",
