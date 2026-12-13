@@ -9,12 +9,9 @@
 namespace fixture {
 std::map<uint32_t,std::map<uint32_t,uint32_t>> inventory;
 bool server_storage = true, fail_take = false;
-// GitHub #148: the blueprint program's transaction has no Fuel accessor (its setup leaves +0x70 zero, InventoryTxInit
-// copies that to tx+0x38). Up to 32.38 kiln.items' access_from_tx needed every accessor, Fuel among them, so it failed
-// there and only access_from_tx_reads (InventorySetup and Inventory) accepted it. Since KR-3B7E access_from_tx accepts a
-// transaction without Fuel too (engine.h tx_accessor_optional); this stub still refuses one, so the cases below prove which
-// of the two a payment path calls (a placement, a respec: the reads)
-bool tx_fuel = true;
+// Both stubs leave Fuel absent. Vary a required non-Fuel accessor to distinguish the craft check
+// from a placement's narrower InventorySetup / Inventory check (GitHub #148, KR-3B7E).
+bool owner_matches = true;
 uint8_t stock_error = 0x1f;
 std::vector<uint32_t> paid;
 void* bases=nullptr;
@@ -56,7 +53,7 @@ void items_log(int,const char* fmt,...) {
 uint64_t current_step() { return 1; }
 const KilnApi* items_api() { return g_api; }
 KilnOwner items_owner() { return 10; }
-bool access_from_tx(void*,Access* out) { *out = {}; return fixture::server_storage && fixture::tx_fuel; }
+bool access_from_tx(void*,Access* out) { *out = {}; return fixture::server_storage && fixture::owner_matches; }
 bool access_from_tx_reads(void*,Access* out) { *out = {}; return fixture::server_storage; }
 bool setup_flags(const Access&,KilnEntity e,uint8_t* flags) { *flags = e <= 1023 ? 1 : 0; return fixture::inventory.count(e) != 0; }
 bool read_pages(const Access&,KilnEntity e,PageSet* out,bool* initialized) {
@@ -221,7 +218,7 @@ int main() {
     {
         auto said=[&](const char* s) { for (const auto& l : logs) if (l.find(s) != std::string::npos) return true; return false; };
         g_build.paid=0x5678;reset();logs.clear();
-        fixture::tx_fuel=false;  // #148: the blueprint program's own transaction, as the game builds it (no Fuel accessor)
+        fixture::owner_matches=false;  // a placement only needs the two inventory reads
         t_build_pay=true;  // only the crafting link (container 2000) exists: a placement never takes from it
         CHECK(craft_pay_impl(tx,&costs,1,1,nullptr,0x5678,&code)==0 && fixture::paid.empty());
         uint64_t bl=0;KilnCraftSourceRequest b{sizeof b,1,2000,0,0,0,nullptr,KILN_CRAFT_SOURCE_BUILDING,0};
@@ -240,9 +237,12 @@ int main() {
         reset();infos[0x9d]=0;  // no CanAccessInventories: the link is not a source
         CHECK(craft_pay_impl(tx,&costs,1,1,nullptr,0x5678,&code)==0 && fixture::paid.empty());
         infos[0x9d]=2;
-        // #148: a craft's transaction still needs every accessor (its payment may read Fuel): without one it is the game's
+        // A craft rejects the mismatched OwnerRelationship. Once it matches, the same payment needs no Fuel.
         reset();CHECK(craft_pay_impl(tx,&costs,1,1,nullptr,0x1234,&code)==0 && fixture::paid.empty());
         CHECK(said("the server world's craft transaction did not check out (its accessors)"));
+        reset();fixture::owner_matches=true;
+        CHECK(craft_pay_impl(tx,&costs,1,1,nullptr,0x1234,&code)==1 && code==0 &&
+              fixture::paid==std::vector<uint32_t>({1,2000}) && !fixture::wrong_tx);
         // #148: a placement whose transaction is not the server world's says so as a placement
         reset();logs.clear();fixture::server_storage=false;
         CHECK(craft_pay_impl(tx,&costs,1,1,nullptr,0x5678,&code)==0 && fixture::paid.empty());
@@ -266,7 +266,6 @@ int main() {
             long_costs.n=0;reset();logs.clear();
             CHECK(craft_pay_impl(tx,&long_costs,1,1,nullptr,0x5678,&code)==0 && said("the cost lines could not be read"));
         }
-        fixture::tx_fuel=true;
         reset();CHECK(craft_pay_impl(tx,&costs,1,1,nullptr,0x1234,&code)==1 && code==0);  // a craft still uses it (every link crafts)
         t_build_pay=false;g_build.paid=0;reset();
         CHECK(craft_pay_impl(tx,&costs,1,1,nullptr,0x5678,&code)==0 && fixture::paid.empty());  // no building symbols: never

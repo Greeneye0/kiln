@@ -114,7 +114,7 @@ def main():
         # GitHub #148: the blueprint program's transaction has no Fuel accessor. Its setup (rbp+0x290, passed to
         # items/InventoryTxInit right before the payment) has +0x60..+0xbf stored from zeroed xmm0/xmm1 (+0x70, the Fuel
         # accessor, by movdqa [rbp+0x300],xmm1), and InventoryTxInit copies setup+0x70 to tx+0x38, the word kiln.items'
-        # access_from_tx reads as Fuel (w[7]); so only access_from_tx_reads (InventorySetup and Inventory) accepts it
+        # access_from_tx reads as Fuel (w[7]). Placements use only InventorySetup and Inventory (access_from_tx_reads).
         tx_init = found['items/InventoryTxInit']['rva']
         init_call = bp_ret - 0x61
         check(raw[init_call] == 0xE8 and rel(init_call) == tx_init, side + ' the blueprint program opens its transaction with InventoryTxInit')

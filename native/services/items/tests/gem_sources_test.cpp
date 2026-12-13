@@ -73,7 +73,7 @@ void items_log(int, const char* fmt, ...) {
 uint64_t current_step() { return 1; }
 const KilnApi* items_api() { return g_api; }
 KilnOwner items_owner() { return 10; }
-// GemAction leaves setup+0x70 (Fuel) zero: only access_from_tx_reads succeeds (just like respec & building)
+// Fail the full check here to prove GemAction takes the two inventory reads, like respec and building.
 bool access_from_tx(void*, Access* out) { *out = {}; return false; }
 bool access_from_tx_reads(void*, Access* out) { *out = {}; return fixture::server_storage; }
 bool setup_flags(const Access&, KilnEntity e, uint8_t* flags) { *flags = e <= 1023 ? 1 : 0; return fixture::inventory.count(e) != 0; }
