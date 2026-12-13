@@ -801,11 +801,11 @@
       "writes": [
         {
           "what": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)",
-          "at": "native/core/abi/services/kiln_ui_input.h:87"
+          "at": "native/core/abi/services/kiln_ui_input.h:86"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_input.h:87"
+        "native/core/abi/services/kiln_ui_input.h:86"
       ],
       "confidence": "guess",
       "note": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)"
@@ -2763,8 +2763,8 @@
         "kiln.ui.input rumble_state"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:73-79",
-        "native/services/ui/dualsense.h:91-99",
+        "native/services/ui/dualsense.h:74-80",
+        "native/services/ui/dualsense.h:92-100",
         "native/services/ui/dualsense.cpp:247-260",
         "native/services/ui/dualsense.cpp:268-284",
         "native/services/ui/rumble.cpp:181-183",
@@ -2793,15 +2793,15 @@
         "kiln.ui.input touch_read"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:118-132",
-        "native/services/ui/dualsense.h:253-294",
-        "native/services/ui/dualsense.h:297-330",
-        "native/services/ui/dualsense.cpp:506-521",
-        "native/services/ui/dualsense.cpp:522-558",
-        "managed/services/Kiln.Ui/PadTouch.cs:347-383"
+        "native/services/ui/dualsense.h:119-133",
+        "native/services/ui/dualsense.h:254-295",
+        "native/services/ui/dualsense.h:298-331",
+        "native/services/ui/dualsense.cpp:511-526",
+        "native/services/ui/dualsense.cpp:527-565",
+        "managed/services/Kiln.Ui/PadTouch.cs:351-389"
       ],
       "confidence": "checked",
-      "note": "Touches no game memory and changes nothing the game reads: the input reports Kiln already reads from a wired DualSense it serves (ui.pad_rumble.usb) give the touchpad click (byte 10 bit 1) and the first contact (byte 33: active-low flag and id; bytes 34-35: X, 0..1919). Y and a second contact are not confirmed, so samples carry no Y and one contact (never a made-up value). One sample per change; nothing while the game window is not in front; a RESET release at a focus loss, a world change (kiln.client's generation), an unplug or a failed read. Kiln.Ui reads them on the game's UI tick for PadInput.OnTouchpad. The row describes device readiness. OnTouchpad also requires an accepted UI tick subscription. Still unobserved on hardware."
+      "note": "Touches no game memory and changes nothing the game reads: the input reports Kiln already reads from a wired DualSense it serves (ui.pad_rumble.usb) give the touchpad click (byte 10 bit 1) and the first contact (byte 33: active-low flag and id; bytes 34-35: X, 0..1919). Y and a second contact are not confirmed, so samples carry no Y and one contact (never a made-up value). One sample per change; nothing while the game window is not in front; a RESET release at a focus loss, a world change (kiln.client's generation), an unplug or a failed read. Kiln.Ui reads them on the game's UI tick for PadInput.OnTouchpad. The row describes device readiness. OnTouchpad requires an accepted UI tick subscription and a successful initial history read. Still unobserved on hardware."
     },
     "ui.focus_full_cue": {
       "kind": "sigdb-feature",
