@@ -145,11 +145,14 @@ the authority asks its own subscribers.
 targeting, possibly on several at once and nested: it must only read its candidate (no world reads, no waiting) and
 return quickly. Kiln sets the subscriber's mod as the current mod around the call and restores the caller's after it.
 
-**Errors.** `Subscribe` throws `ArgumentNullException` for a null `decide`; `ArgumentException` for an `id` that is not
-1 to 64 letters, digits, `.`, `_` or `-`, a `revision` that is not 1 to 64 printable ASCII characters without spaces,
-unknown `requires` bits, or an `id` the mod already subscribed; `KilnUnavailableException` (naming
-`gameplay.grapple_eligibility`) when the link is unavailable or refused here; `InvalidOperationException` while the
-calling mod unloads. A subscriber’s exception cancels every override for this candidate, including earlier answers. Kiln logs the first exception per subscription.
+**Registration.** Use a nonempty `id` made of ASCII letters, digits, `.`, `_` or `-` and a nonempty `revision` in
+printable ASCII without spaces. A prefixed configuration digest works. Keep the combined declaration within the
+channel's message size limit so it can reach peers.
+
+**Errors.** `Subscribe` throws `ArgumentNullException` for a null `decide` and `ArgumentException` for invalid text,
+unknown `requires` bits or a duplicate id in the same mod. An unavailable or refused link throws `KilnUnavailableException`
+naming `gameplay.grapple_eligibility`. A mod unloading gets `InvalidOperationException`. A subscriber’s exception
+cancels every override for this candidate, including earlier answers. Kiln tries to log the first exception per subscription.
 
 **Lifetime.** Dispose the result to stop (twice is harmless). A mod's subscriptions end when it unloads: new calls stop
 at the unload's start, the unload waits briefly for calls inside its callbacks, then the subscriptions go. Disposing from

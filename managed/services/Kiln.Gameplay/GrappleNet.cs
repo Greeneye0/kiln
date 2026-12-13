@@ -189,7 +189,7 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
         if (hello is not { Format: Format, Session: > 0, Seq: >= 0, Regs: { } regs }) return false;
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in regs)
-            if (r is not { Key.Length: > 0, Revision.Length: > 0 and <= 64 } || !keys.Add(r.Key)
+            if (r is not { Key.Length: > 0 } || !GrappleTargets.ValidText(r.Revision, allowPunctuation: true) || !keys.Add(r.Key)
                 || ((r.Requires | r.Supplied) & ~(int)GrappleTargets.AllFacts) != 0)
                 return false;
         return true;

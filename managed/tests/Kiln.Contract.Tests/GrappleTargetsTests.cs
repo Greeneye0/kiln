@@ -633,7 +633,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.False(hs.FromClient(peer, new GrappleHello(2, 1, 1, [])));  // another format
         Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, null!)));
         Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [new GrappleReg("", "1", 0, 0)])));
-        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [new GrappleReg("a/x", new string('r', 65), 0, 0)])));
+        Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [new GrappleReg("a/x", "bad revision", 0, 0)])));
         Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, Enumerable.Repeat(Reg("a/x"), 257).ToArray())));
         Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [null!])));
         Assert.Empty(hs.Snapshot([peer]).ByPlayer);
@@ -716,8 +716,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         var link = Peer(NetNative.PeerServer);
         var server = new GrappleHandshake();
         var client = new GrappleHandshake();
-        var request = new GrappleHello(1, 8, 3, [Reg("a/x"), Reg("b/y")]);
-        var declaration = new GrappleHello(1, 7, 5, [Reg("b/y"), Reg("a/x")]);
+        var rule = Reg("a/x", "sha256:" + new string('c', 64));
+        var request = new GrappleHello(1, 8, 3, [rule, Reg("b/y")]);
+        var declaration = new GrappleHello(1, 7, 5, [Reg("b/y"), rule]);
         client.Request(link, request);
         Assert.True(server.FromClient(peer, Send(request)));
         Assert.True(client.FromServer(link, Send(server.Reply(peer, declaration)!)));
@@ -958,13 +959,25 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     // ---- arguments, capability rows ----
 
     [Fact]
+    public void ALongRegistrationWithAConfigurationDigestCanMatch()
+    {
+        var id = "targeting." + new string('a', 64);
+        var revision = "sha256:" + new string('c', 64);
+        var mod = Mod("a", 321);
+        using var rule = Sub(mod, id, _ => GrappleDecision.Accept, revision: revision);
+        _world.Peers = Clients((P1, [Reg("a/" + id, revision)]));
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+    }
+
+    [Fact]
     public void SubscribeChecksItsArguments()
     {
         var a = Mod("a", 81);
         Assert.Throws<ArgumentNullException>(() => Sub(a, "x", null!));
         Assert.Throws<ArgumentException>(() => Sub(a, "", _ => GrappleDecision.Accept));
         Assert.Throws<ArgumentException>(() => Sub(a, "a b", _ => GrappleDecision.Accept));
-        Assert.Throws<ArgumentException>(() => Sub(a, new string('x', 65), _ => GrappleDecision.Accept));
+        Assert.Throws<ArgumentException>(() => Sub(a, "x/y", _ => GrappleDecision.Accept));
+        Assert.Throws<ArgumentException>(() => Sub(a, "x", _ => GrappleDecision.Accept, revision: "bad revision"));
         Assert.Throws<ArgumentException>(() => Sub(a, "x", _ => GrappleDecision.Accept, revision: ""));
         Assert.Throws<ArgumentException>(() => Sub(a, "x", _ => GrappleDecision.Accept, (GrappleFacts)8));
         using var x = Sub(a, "x", _ => GrappleDecision.Accept, revision: "v1.2+cfg=3");

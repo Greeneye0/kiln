@@ -55,9 +55,9 @@ public static unsafe class GrappleTargets
     /// or <see cref="GrappleDecision.Reject"/> wins, <see cref="GrappleDecision.Original"/> keeps the answer before it.
     /// Dispose the result to stop; the subscription also ends when the mod unloads. Any thread.
     /// </summary>
-    /// <param name="id">The registration's id within the mod (1 to 64 characters: letters, digits, '.', '_', '-').
+    /// <param name="id">A nonempty id within the mod, using ASCII letters, digits, '.', '_' and '-'.
     /// The handshake pairs it with the mod's id: both sides must run the same mod.</param>
-    /// <param name="revision">The mod's own revision of its criteria and configuration (1 to 64 characters). Change it
+    /// <param name="revision">A nonempty criteria revision in printable ASCII without spaces. Change it
     /// whenever the answer for the same candidate could change: a peer with another revision keeps the game's answer.</param>
     /// <param name="requires">The facts <paramref name="decide"/> reads. A candidate lacking one is not asked about.</param>
     /// <param name="decide">The answer for one candidate. Runs on the game's worker thread; must not read the world.</param>
@@ -71,8 +71,10 @@ public static unsafe class GrappleTargets
     public static IDisposable Subscribe(string id, string revision, GrappleFacts requires, Func<GrappleCandidate, GrappleDecision> decide)
     {
         ArgumentNullException.ThrowIfNull(decide);
-        CheckText(id, nameof(id), allowPunctuation: false);
-        CheckText(revision, nameof(revision), allowPunctuation: true);
+        if (!ValidText(id, allowPunctuation: false))
+            throw new ArgumentException("GrappleTargets.Subscribe: use a nonempty id with ASCII letters, digits, '.', '_' or '-'", nameof(id));
+        if (!ValidText(revision, allowPunctuation: true))
+            throw new ArgumentException("GrappleTargets.Subscribe: use a nonempty revision in printable ASCII without spaces", nameof(revision));
         if ((requires & ~AllFacts) != 0) throw new ArgumentException($"GrappleTargets.Subscribe: unknown facts 0x{(int)requires:x}", nameof(requires));
         var world = World;
         if (!Usable(world, out var why)) throw ServiceCaps.Unavailable(EligibilityCapability, why);
@@ -197,15 +199,13 @@ public static unsafe class GrappleTargets
         return usable;
     }
 
-    private static void CheckText(string? value, string name, bool allowPunctuation)
+    // Kiln.Network bounds the encoded declaration. Criteria may include a full, prefixed digest.
+    internal static bool ValidText(string? value, bool allowPunctuation)
     {
-        if (string.IsNullOrEmpty(value) || value.Length > 64)
-            throw new ArgumentException($"GrappleTargets.Subscribe: {name} is 1 to 64 characters", name);
+        if (string.IsNullOrEmpty(value)) return false;
         foreach (var ch in value)
-            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-' || (allowPunctuation && ch is > ' ' and < (char)127)))
-                throw new ArgumentException(allowPunctuation
-                    ? $"GrappleTargets.Subscribe: {name} has a space or a character outside printable ASCII"
-                    : $"GrappleTargets.Subscribe: {name} has a character other than letters, digits, '.', '_' or '-'", name);
+            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-' || (allowPunctuation && ch is > ' ' and < (char)127))) return false;
+        return true;
     }
 
     private static void Remove(Subscription sub)
