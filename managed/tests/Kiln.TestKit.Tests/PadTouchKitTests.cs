@@ -86,6 +86,30 @@ public sealed class PadTouchKitTests
     }
 
     [Fact]
+    public unsafe void TheFakeRumbleWriterPreservesTheCallersSizeAndPartialTail()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var table = (byte*)KitBackend.Instance.Service("kiln.ui.input", 1);
+        Assert.True(table != null && *(uint*)table >= 96);
+        // KilnServiceHeader followed by five input and three effect functions, then rumble_state.
+        var state = *(delegate* unmanaged[Cdecl]<uint, uint*, int>*)(table + 8 + 8 * sizeof(nint));
+        uint* record = stackalloc uint[12];
+        for (uint size = 32; size <= 48; ++size)
+        {
+            new Span<uint>(record, 12).Fill(0xFEEDBEEFu);
+            record[0] = size;
+            Assert.Equal(FakeTables.Unavailable, state(2, record));
+            Assert.Equal(size, record[0]);
+            Assert.Equal(2u, record[1]);
+            Assert.Equal(uint.MaxValue, record[5]);
+            Assert.Equal(size < 40 ? 0xFEEDBEEFu : 0u, record[8]);
+            Assert.Equal(record[8], record[9]);
+            Assert.Equal(0xFEEDBEEFu, record[10]);
+        }
+    }
+
+    [Fact]
     public void WithTheTouchRowOffNothingComes()
     {
         using var kiln = new KilnHarness();

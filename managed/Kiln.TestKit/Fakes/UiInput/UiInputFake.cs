@@ -393,8 +393,10 @@ internal sealed unsafe class UiInputFake : IKitFake
     private static int RumbleStateOf(uint controller, UiNative.RumbleState* out_)
     {
         if (out_ == null || out_->Size < UiNative.RumbleStateV1Size || controller > 3) return FakeTables.InvalidArgument;
-        var size = Math.Min(out_->Size, (uint)sizeof(UiNative.RumbleState));
-        new Span<byte>(out_, (int)size).Clear();
+        var size = out_->Size;
+        var written = size >= (uint)sizeof(UiNative.RumbleState)
+            ? (uint)sizeof(UiNative.RumbleState) : UiNative.RumbleStateV1Size;
+        new Span<byte>(out_, (int)written).Clear();
         out_->Size = size;
         out_->Controller = controller;
         out_->LastResult = uint.MaxValue;
