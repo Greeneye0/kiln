@@ -343,22 +343,24 @@ void on_canvas_close_impl() {
         std::lock_guard lk(canvas_mu());
         CanvasState& s = canvases();
         s.drawn_session = 0;
+        // Both lists stay in creation order. Merge once, skipping handles destroyed during this frame.
+        auto next = s.list.begin();
         for (const CanvasDraw& d : items) {
-            for (MapCanvas& c : s.list) {
-                if (c.handle != d.handle) continue;  // destroyed meanwhile: its result goes with it
-                if (d.why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS && t_hud_drew &&
-                    c.state == KILN_MAP_CANVAS_DRAWN && c.session == f.session) {
-                    s.drawn_session = f.session;
-                    break;
-                }
-                c.state = d.state, c.why = d.why;
-                if (d.state == KILN_MAP_CANVAS_DRAWN) {
-                    s.drawn_session = f.session;
-                    c.canvas_w = f.canvas_w, c.canvas_h = f.canvas_h;
-                    c.frame = frame, c.session = f.session, ++c.draws, ++s.draws;
-                    c.visible = d.p.visible, c.upm = d.p.units_per_metre, c.world_w = f.world_w, c.world_d = f.world_d;
-                }
-                break;
+            while (next != s.list.end() && next->handle < d.handle) ++next;
+            if (next == s.list.end()) break;
+            if (next->handle != d.handle) continue;
+            MapCanvas& c = *next++;
+            if (d.why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS && t_hud_drew &&
+                c.state == KILN_MAP_CANVAS_DRAWN && c.session == f.session) {
+                s.drawn_session = f.session;
+                continue;
+            }
+            c.state = d.state, c.why = d.why;
+            if (d.state == KILN_MAP_CANVAS_DRAWN) {
+                s.drawn_session = f.session;
+                c.canvas_w = f.canvas_w, c.canvas_h = f.canvas_h;
+                c.frame = frame, c.session = f.session, ++c.draws, ++s.draws;
+                c.visible = d.p.visible, c.upm = d.p.units_per_metre, c.world_w = f.world_w, c.world_d = f.world_d;
             }
         }
     }
