@@ -134,6 +134,31 @@ Existing pet records stay with
 [Pets](pets.md) and use its independent lifecycle. The record API stores desired presence for non-pet entities.
 It accepts no live body, entity ID, ride state or lease.
 
+### Restoring the body
+
+Register your mod's definition with `OwnedEntityRecords.DefineBody`. Supply the current spawn template, its compatible
+payload version and the upright bounds it occupies at yaw zero, measured from the spawn position at its feet.
+The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
+joins and the placement site is loaded. The call returns the existing live generation if that record already has one.
+Otherwise it requires placement clearance plus transient spawning and entity lifetime checks qualified on the
+current dedicated build. Placement accepts full clearance. Where the build's collider registration is unqualified
+(`ColliderRegistrationUnverified`), it also accepts *registered-collider clearance*: the voxel samples, the whole voxel
+volume and the entity-origin check passed, and the engine's overlap found no registered collider in the body's box
+while the touched cells stayed loaded. That is less than full clearance: a shape from a neighbouring scene part that is
+not loaded, or one the engine has not registered yet in this step, can be missed
+([why](../../re/collider-registration.md)). Any collider contact, an unloaded cell, an exhausted budget or an
+unverified lifetime still declines the site. The server log lists each record and site admitted this way. This
+applies only to owned body restore, never to rider placement or recovery.
+On builds where `world.entity_incarnation` is unqualified, `Restore` reports `OwnedLifetimeUnverified` before it creates a body. The saved record
+remains available for restoration on a qualified build.
+When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
+available for another location.
+
+A bound body is retired when the character leaves, the definition unloads, or the record is dismissed, changed or
+deleted. If Kiln cannot establish what happened to a spawned body, it holds the claim until that generation is gone or
+the world ends. Successful restoration returns a live entity generation. The record's save receipt separately confirms
+the durable record revision. Adoption and the restoration of existing pet records remain under Pets.
+
 ## When the mod list moves a skill node
 Native nodes live in the character's save, shadow nodes in `Carried`. A mod list that moves a node across keeps its unlock and level both ways: [skills.md](skills.md) "When the mod list moves a node". What the join check moved out of the save stays through a client's older carried copy coming in.
 
@@ -311,28 +336,3 @@ With `mods/samples` native quest data on both sides: start a native quest on wor
 
 ### Afterwards (game closed)
 `tools/lab/lab.sh stop character-data`; `tools/client/client.sh undeploy --real`, or redeploy your usual set. The test's sidecars are in the client's `kiln/data/characters/`; delete them to start over.
-
-### Restoring the body
-
-Register your mod's definition with `OwnedEntityRecords.DefineBody`. Supply the current spawn template, its compatible
-payload version and the upright bounds it occupies at yaw zero, measured from the spawn position at its feet.
-The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
-joins and the placement site is loaded. The call returns the existing live generation if that record already has one.
-Otherwise it requires placement clearance plus transient spawning and entity lifetime checks qualified on the
-current dedicated build. Placement accepts full clearance. Where the build's collider registration is unqualified
-(`ColliderRegistrationUnverified`), it also accepts *registered-collider clearance*: the voxel samples, the whole voxel
-volume and the entity-origin check passed, and the engine's overlap found no registered collider in the body's box
-while the touched cells stayed loaded. That is less than full clearance: a shape from a neighbouring scene part that is
-not loaded, or one the engine has not registered yet in this step, can be missed
-([why](../../re/collider-registration.md)). Any collider contact, an unloaded cell, an exhausted budget or an
-unverified lifetime still declines the site. The server log lists each record and site admitted this way. This
-applies only to owned body restore, never to rider placement or recovery.
-On builds where `world.entity_incarnation` is unqualified, `Restore` reports `OwnedLifetimeUnverified` before it creates a body. The saved record
-remains available for restoration on a qualified build.
-When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
-available for another location.
-
-A bound body is retired when the character leaves, the definition unloads, or the record is dismissed, changed or
-deleted. If Kiln cannot establish what happened to a spawned body, it holds the claim until that generation is gone or
-the world ends. Successful restoration returns a live entity generation. The record's save receipt separately confirms
-the durable record revision. Adoption and the restoration of existing pet records remain under Pets.
