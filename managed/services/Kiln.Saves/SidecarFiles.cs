@@ -29,7 +29,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     /// <summary>What a pruning read, per version of the file (its size and last write time): the world files' and backups'
     /// headers, the kept manifests' blob names. The next pruning reads only files that changed (inbox 50, a hard disk:
     /// "165 read in 18392.0 ms" at the first pruning, 13324.9 ms again at the 11th, the save folder on the game's disk).
-    /// Within one world session. A folder restore between sessions can preserve size and write time.</summary>
+    /// Within one world session. Refresh before retiring manifests even if a backup rotated with the same stamps.</summary>
     private readonly Dictionary<string, (long Size, DateTime Written, WorldStore.Header Header)> _headers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Size, DateTime Written, string[] Blobs)> _blobLists = new(StringComparer.Ordinal);
 
@@ -187,7 +187,11 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         // staging with a change force their write as before.
         same = !unchanged && !job.Snapshot && !job.Late && fresh == 0 && _confirmed is { } c && c.Revision == job.Gen - 1 &&
                c.Bundles == job.Key && disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
-        if (!unchanged) WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
+        if (!unchanged)
+        {
+            _blobLists.Remove(pending);
+            WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
+        }
         job.Written = true;
         return (fresh, bytes);
     }
@@ -265,7 +269,9 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                    disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
             // Written through, not explicitly flushed (saves-io): its data AND final name (MOVEFILE_WRITE_THROUGH on
             // Windows) precede the pending manifest's delete. The pending manifest's flush is not a volume-wide barrier.
-            WorldStore.WriteAtomic(WorldStore.CommittedPath(job.Root, job.Rev, unix), text, ref disk,
+            var committed = WorldStore.CommittedPath(job.Root, job.Rev, unix);
+            _blobLists.Remove(committed);
+            WorldStore.WriteAtomic(committed, text, ref disk,
                                    same ? WorldStore.Durability.Lazy : WorldStore.Durability.Through);
             if (exactOwnedStage) job.OwnedWorldUnix = unix;
             disk.Delete(pending);
@@ -398,10 +404,6 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         var root = job.Root;
         try
         {
-            var wanted = new HashSet<(uint Revision, uint Unix)>();
-            var inventory = Inventory(job, unix, wanted, ref disk);
-            if (inventory != PruneResult.Done) return inventory;
-            if (_blobLists.Count > 4096) _blobLists.Clear();
             var dir = Path.Combine(root, "manifests");
             var files = disk.List(() => WorldStore.ListManifestFiles(dir));
             var all = files.Select(m => m.Name).ToList();
@@ -411,6 +413,14 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             foreach (var m in confirmed.Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
             // After rollback, higher revisions on a previous branch must not crowd the active window out.
             foreach (var m in confirmed.Where(m => m.Revision <= job.Rev).Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
+            // Reusing an unchanged header is fine until a manifest could actually be deleted.
+            // A backup slot can rotate in place, including on a coarse or reset clock.
+            var retiring = all.Any(m => !keep.Contains(m.Path) && (!m.Pending || m.Revision <= job.Rev));
+            if (retiring) _headers.Clear();
+            var wanted = new HashSet<(uint Revision, uint Unix)>();
+            var inventory = Inventory(job, unix, wanted, ref disk);
+            if (inventory != PruneResult.Done) return inventory;
+            if (_blobLists.Count > 4096) _blobLists.Clear();
             if (_forced is { } fb) keep.Add(WorldStore.CommittedPath(root, fb.Revision, fb.Unix));  // what the unforced generations after it fall back to
             // An unresolved folder can also leave a confirmation with no file time, or only a pending manifest.
             // Once the path returns, keep those candidates for revisions still in the backup rotation.

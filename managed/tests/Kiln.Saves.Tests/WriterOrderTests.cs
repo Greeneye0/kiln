@@ -552,6 +552,31 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void PruningRechecksARotatedBackupBeforeReclaimingASave()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        var backup = Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-3");
+        FakeSavesTable.WriteWorldHeader(backup, world, 1, 1001);
+        var stamp = File.GetLastWriteTimeUtc(backup);
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 41; gen++)
+        {
+            if (gen == 32)
+            {
+                FakeSavesTable.WriteWorldHeader(backup, world, 2, 1002);
+                File.SetLastWriteTimeUtc(backup, stamp);
+            }
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+    }
+
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();
