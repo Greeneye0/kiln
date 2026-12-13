@@ -17,7 +17,7 @@ import sys
 s=Path(sys.argv[1]).read_text()
 a=s.index("kc::inlinehit::Callbacks g_inline_callbacks;")
 b=s.index("thread_local void* t_conclusion_sys",a)
-Path(sys.argv[2]).write_text(s[a:b])
+Path(sys.argv[2]).write_text(s[a:b].replace("void inline_caps();\n", ""))
 a=s.index("uint8_t inline_class(")
 b=s.index("struct ApplyHitFrame {",a)
 c=s.index("KilnResult KILN_CALL t_hit_subscribe(")
