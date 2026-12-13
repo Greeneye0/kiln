@@ -44,5 +44,8 @@
     <InternalsVisibleTo Include="Kiln.Queries.Tests" />
     <!-- dev.29 07 S7: the component watches' native mirrors and consumer, tested with the decisions -->
     <InternalsVisibleTo Include="Kiln.Decisions.Tests" />
+    <!-- since 0.2.0-dev.33 (api-geometry): CreatureAttachment.Hide leases write a creature attachment's Hide with a tracked
+         write under kiln.visuals' own declared name (WorldWrites.Submit's who) and read it in place (TryReadAt) -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
   </ItemGroup>
 </Project>

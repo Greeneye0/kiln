@@ -22,6 +22,7 @@
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
 
+#include "attachment_visibility.h"
 #include "model_ref.h"
 #include "seh.h"
 #include "services/kiln_model_ref.h"
@@ -784,6 +785,8 @@ const KilnVisualsApi kVisualsTable = {
     &api_set_ex,
     &api_set_batch_ex,
     &api_get_effective_ex,
+    &kav::creature_attachments,  // 33.x (api-geometry): attachment_visibility.cpp
+    &kav::attachment_check,
 };
 
 void KILN_CALL on_unload(void*) {
@@ -802,12 +805,14 @@ void KILN_CALL on_unload(void*) {
     g_prog_slots = ProgSlots{};
     g_entity_tracker.reset();
     kmr::model_ref_unload();
+    kav::attachments_unload();
     kiln::retire::shut_down();
 }
 
 void KILN_CALL on_ready(void*) {
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     kmr::model_ref_report(g_caps);
+    kav::attachments_ready(g_caps);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
 
@@ -1090,6 +1095,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     g_api = api;
     g_owner = owner;
+    kav::attachments_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");

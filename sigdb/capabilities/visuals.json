@@ -23,13 +23,13 @@
             "visuals/ResolveEquipmentVisuals",
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals.cpp:654"
+          "at": "native/services/visuals/visuals.cpp:657"
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1101",
-        "native/core/abi/services/kiln_visuals.h:27",
-        "native/services/visuals/visuals.cpp:1083",
+        "native/services/visuals/visuals.cpp:1111",
+        "native/core/abi/services/kiln_visuals.h:29",
+        "native/services/visuals/visuals.cpp:1092",
         "managed/services/Kiln.Visuals/VisualsNative.cs:10"
       ],
       "confidence": "checked",
@@ -52,7 +52,7 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:654"
+          "at": "native/services/visuals/visuals.cpp:657"
         }
       ],
       "writes": [
@@ -90,9 +90,9 @@
         "Visuals.ClearAllLocalPreview"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:593",
+        "native/services/visuals/visuals.cpp:596",
         "native/services/visuals/visuals_core.cpp:777",
-        "native/services/visuals/visuals.cpp:498",
+        "native/services/visuals/visuals.cpp:501",
         "native/services/visuals/visuals_core.cpp:777",
         "native/services/visuals/visuals_core.cpp:964",
         "managed/services/Kiln.Visuals/Visuals.cs:38"
@@ -117,7 +117,7 @@
         {
           "symbol": "visuals/ResolveSpawnEntityMid",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:681"
+          "at": "native/services/visuals/visuals.cpp:684"
         }
       ],
       "writes": [
@@ -134,7 +134,7 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:618",
+        "native/services/visuals/visuals.cpp:621",
         "native/services/visuals/visuals_core.cpp:838",
         "native/services/visuals/visuals_core.cpp:838",
         "managed/services/Kiln.Visuals/Visuals.cs:41"
@@ -169,7 +169,7 @@
         "Visuals.ClearAll"
       ],
       "evidence": [
-        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:11",
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:13",
         "managed/services/Kiln.Visuals/VisualsWire.cs:23",
         "managed/services/Kiln.Visuals/VisualsRuntime.cs:361"
       ],
@@ -193,7 +193,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:642"
+          "at": "native/services/visuals/visuals.cpp:645"
         }
       ],
       "writes": [
@@ -229,8 +229,8 @@
         "Visuals.SetItemColors"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:211",
-        "native/services/visuals/visuals.cpp:605",
+        "native/services/visuals/visuals.cpp:214",
+        "native/services/visuals/visuals.cpp:608",
         "native/services/visuals/visuals_core.cpp:150",
         "native/services/visuals/visuals_core.cpp:792"
       ],
@@ -258,7 +258,7 @@
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:44",
         "native/services/visuals/model_ref.cpp:332",
-        "native/services/visuals/visuals.cpp:1109"
+        "native/services/visuals/visuals.cpp:1115"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -300,10 +300,85 @@
         "native/services/visuals/model_ref.cpp:180",
         "native/services/visuals/model_ref.cpp:205",
         "native/services/visuals/model_ref.cpp:344",
-        "native/services/visuals/visuals.cpp:810"
+        "native/services/visuals/visuals.cpp:814"
       ],
       "confidence": "checked",
       "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
+    },
+    "visuals.creature_attachments": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.spawn",
+          "kiln.world",
+          "kiln.types",
+          "visuals.model_ref",
+          "world.entity_incarnation"
+        ],
+        "layouts": [
+          "keen::ecs::SlotAttachmentBase.attachmentSlot",
+          "keen::AttachmentSlot@size",
+          "keen::ecs::Hide.isHidden"
+        ]
+      },
+      "api": [
+        "CreatureAttachments.List",
+        "CreatureAttachments.TryList",
+        "CreatureAttachment",
+        "KilnVisualsApi.creature_attachments",
+        "KilnVisualsApi.attachment_check"
+      ],
+      "evidence": [
+        "native/services/visuals/attachment_visibility.cpp:231",
+        "native/services/visuals/attachment_visibility.cpp:278",
+        "native/services/visuals/attachment_visibility.cpp:281",
+        "native/services/visuals/attachment_visibility.cpp:113",
+        "native/services/visuals/attachment_visibility.cpp:338",
+        "native/services/visuals/attachment_visibility.cpp:408",
+        "native/services/visuals/attachment_visibility_core.h:47",
+        "native/services/visuals/visuals.cpp:788",
+        "docs/re/models.md:226",
+        "docs/re/npc-internals.md:111"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x (api-geometry). The server world's direct children of a creature or NPC (engine record parent via kiln.spawn) with ServerSlotAttachment or SlotAttachment, no CombatFlags/DamageSusceptibility, and a template ModelResource naming a RenderModel without a skeleton (kiln.internal.model_ref TEMPLATE; on a dedicated server the skeleton is not read: RIGID_UNKNOWN). Slot named through kiln.types keen::AttachmentSlot; child and creature incarnations from kiln.internal.world.lifetime. Read only; one full entity scan per call. A joined client has no server world (reason no-world)"
+    },
+    "visuals.attachment_visibility": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "visuals.creature_attachments",
+          "world.tracked_writes"
+        ],
+        "layouts": [
+          "keen::ecs::Hide.isHidden"
+        ]
+      },
+      "api": [
+        "CreatureAttachment.Hide"
+      ],
+      "evidence": [
+        "native/services/visuals/attachment_visibility.cpp:378",
+        "native/services/visuals/attachment_visibility.cpp:423",
+        "managed/services/Kiln.Visuals/CreatureAttachments.cs:261",
+        "managed/services/Kiln.Visuals/CreatureAttachments.cs:361",
+        "managed/services/Kiln.Visuals/CreatureAttachments.cs:480",
+        "docs/re/player-state.md:368"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x (api-geometry). Hide.isHidden of one listed child by kiln.world tracked writes under kiln.visuals' declared name (write_declare Hide), owner-composed leases restoring the visibility in effect without them; leases end without writing when the child or creature incarnation, the slot or the session changes. Hide carries the replication bit (static); a remote client's presentation of the change and a late joiner's view are not observed live yet. The child is never despawned or changed otherwise"
     }
   }
 }

@@ -24,6 +24,11 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
     -I"$abi" -I"$here/.." "$here/model_ref_test.cpp" -o "$out/model-ref-asan"
 "$out/model-ref-asan"
 
+# Creature attachments (attachment_visibility_core.h): fixtures, the typed slot catalog and the component hashes
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/attachment_visibility_test.cpp" -o "$out/attachment-visibility-asan"
+"$out/attachment-visibility-asan"
+
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-asan"
 "$out/visuals-core-asan"
@@ -32,4 +37,4 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-tsan"
 "$out/visuals-core-tsan" --threads-only
 
-echo "visuals-tests: PASS (C11 ABI + model refs + ASan/UBSan + TSan)"
+echo "visuals-tests: PASS (C11 ABI + model refs + attachments + ASan/UBSan + TSan)"
