@@ -4,8 +4,8 @@
 // transport under dualsense.h's Manager (what is opened, written and read, and why, is there).
 //
 // One thread ("the scan", started by the first rumble or touch call on a game client with its window) looks at the HID
-// devices once a second and when Windows says devices changed (input.cpp WM_DEVICECHANGE): only paths that name Sony's
-// vendor id are opened, first with no access to read their attributes and report lengths, and a qualified wired
+// devices every second and on WM_DEVICECHANGE. Only a matching USB parent permits a zero-access query.
+// The controller's attributes, gamepad usage and report sizes must also agree on the actual handle. A qualified wired
 // DualSense then for reading and writing, sharing both (the game's DirectInput keeps reading it). Each open DualSense has
 // a reader thread with one overlapped read pending; stopping it cancels that read (CancelIoEx) and waits for the thread.
 // Writes (rumble.cpp's pass, on its thread-pool thread) are overlapped too and give up after kWriteWaitMs. hid.dll and
@@ -60,23 +60,27 @@ struct Hid {
     BOOL(WINAPI* GetDeviceInterfaceDetailW)(HDEVINFO, PSP_DEVICE_INTERFACE_DATA, PSP_DEVICE_INTERFACE_DETAIL_DATA_W, DWORD,
                                             PDWORD, PSP_DEVINFO_DATA) = nullptr;
     BOOL(WINAPI* DestroyDeviceInfoList)(HDEVINFO) = nullptr;
+    DWORD(WINAPI* GetParent)(DWORD*, DWORD, DWORD) = nullptr;
+    DWORD(WINAPI* GetDeviceId)(DWORD, PWSTR, DWORD, DWORD) = nullptr;
     GUID guid{};
 
     bool load(std::string* why) {
         HMODULE hid = LoadLibraryW(L"hid.dll");
         HMODULE setup = LoadLibraryW(L"setupapi.dll");
-        if (!hid || !setup) return *why = "hid.dll or setupapi.dll did not load", false;
+        HMODULE cfg = LoadLibraryW(L"cfgmgr32.dll");
+        if (!hid || !setup || !cfg) return *why = "the HID or device discovery library did not load", false;
         const auto get = [](HMODULE m, const char* n, auto* f) {
             *f = reinterpret_cast<std::remove_pointer_t<decltype(f)>>(reinterpret_cast<void*>(GetProcAddress(m, n)));
             return *f != nullptr;
         };
-        if (!get(hid, "HidD_GetHidGuid", &GetHidGuid) || !get(hid, "HidD_GetAttributes", &GetAttributes) ||
+        if (!get(cfg, "CM_Get_Parent", &GetParent) || !get(cfg, "CM_Get_Device_IDW", &GetDeviceId) ||
+            !get(hid, "HidD_GetHidGuid", &GetHidGuid) || !get(hid, "HidD_GetAttributes", &GetAttributes) ||
             !get(hid, "HidD_GetPreparsedData", &GetPreparsedData) || !get(hid, "HidD_FreePreparsedData", &FreePreparsedData) ||
             !get(hid, "HidP_GetCaps", &GetCaps) || !get(setup, "SetupDiGetClassDevsW", &GetClassDevsW) ||
             !get(setup, "SetupDiEnumDeviceInterfaces", &EnumDeviceInterfaces) ||
             !get(setup, "SetupDiGetDeviceInterfaceDetailW", &GetDeviceInterfaceDetailW) ||
             !get(setup, "SetupDiDestroyDeviceInfoList", &DestroyDeviceInfoList))
-            return *why = "hid.dll or setupapi.dll lacks a function", false;
+            return *why = "the HID or device discovery library lacks a function", false;
         GetHidGuid(&guid);
         return true;
     }
@@ -196,24 +200,58 @@ public:
             buf.assign(need + sizeof(wchar_t), 0);
             auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buf.data());
             detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-            if (!hid_.GetDeviceInterfaceDetailW(set, &ifd, detail, need, nullptr, nullptr)) continue;
+            SP_DEVINFO_DATA info{};
+            info.cbSize = sizeof info;
+            if (!hid_.GetDeviceInterfaceDetailW(set, &ifd, detail, need, nullptr, &info)) continue;
             const std::string path = narrow_lower(detail->DevicePath);
-            // Sony's vendor id in the path (USB "vid_054c", Bluetooth "..._vid&0002054c"): nothing else is opened
-            if (path.find("054c") == std::string::npos) continue;
+            if (path.find("054c") == std::string::npos || path.find('?', 4) != std::string::npos) continue;
             ds::Device d;
             d.path = path;
-            d.bluetooth = path.find("{00001124-0000-1000-8000-00805f9b34fb}") != std::string::npos;
-            if (query(detail->DevicePath, &d)) out.push_back(std::move(d));
+            d.vid = ds::kSony;
+            d.page = ds::kPageDesktop;
+            d.usage = ds::kUsageGamepad;
+            // Bluetooth and other Sony pads are diagnostics only. No handle, even for a query.
+            if (path.find("{00001124-0000-1000-8000-00805f9b34fb}") != std::string::npos &&
+                path.find("_vid&0002054c_pid&") != std::string::npos) {
+                if (path.find("_pid&0ce6") != std::string::npos) d.pid = ds::kDualSense;
+                else if (path.find("_pid&0df2") != std::string::npos) d.pid = ds::kDualSenseEdge;
+                else continue;
+                d.bluetooth = true;
+            } else {
+                DWORD parent = 0;
+                wchar_t id[256]{};
+                if (hid_.GetParent(&parent, info.DevInst, 0) || hid_.GetDeviceId(parent, id, 256, 0)) continue;
+                d.pid = ds::usb_product(narrow_lower(id));
+                if (!d.pid) {
+                    if (!path.starts_with("\\\\?\\hid#vid_054c&pid_09cc") && !path.starts_with("\\\\?\\hid#vid_054c&pid_05c4")) continue;
+                } else {
+                    d.usb_parent = true;
+                    const auto pid = d.pid;
+                    HANDLE h = CreateFileW(detail->DevicePath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+                    if (h == INVALID_HANDLE_VALUE) continue;
+                    const bool ok = query(h, &d);
+                    CloseHandle(h);
+                    if (!ok || d.pid != pid) continue;
+                }
+            }
+            out.push_back(std::move(d));
         }
         hid_.DestroyDeviceInfoList(set);
         return out;
     }
 
     std::shared_ptr<ds::Port> open(const ds::Device& d, uint64_t token, uint32_t* err) override {
+        if (ds::classify(d) != ds::Kind::Usb) return *err = ERROR_NOT_SUPPORTED, nullptr;
         HANDLE h = CreateFileW(widen(d.path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
         if (h == INVALID_HANDLE_VALUE) {
             *err = GetLastError();
+            return nullptr;
+        }
+        ds::Device actual = d;
+        if (!query(h, &actual) || actual.pid != d.pid || ds::classify(actual) != ds::Kind::Usb) {
+            CloseHandle(h);
+            *err = ERROR_NOT_SUPPORTED;
             return nullptr;
         }
         auto p = std::make_shared<WinPort>(h, token);
@@ -225,10 +263,7 @@ public:
     }
 
 private:
-    // Attributes and report lengths with no access asked (nothing is read from or written to the device).
-    bool query(const wchar_t* path, ds::Device* d) {
-        HANDLE h = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return false;
+    bool query(HANDLE h, ds::Device* d) {
         HiddAttributes a{};
         a.Size = sizeof a;
         bool ok = hid_.GetAttributes(h, &a) != 0;
@@ -240,7 +275,6 @@ private:
         } else {
             ok = false;
         }
-        CloseHandle(h);
         if (!ok) return false;
         d->vid = a.VendorID;
         d->pid = a.ProductID;

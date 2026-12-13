@@ -93,7 +93,8 @@ correct with and without served blobs. Proton cannot show this.
 - **Client only.** It needs a game client with its window: never a dedicated server, and Kiln never reads controllers
   there. A hosted world is a client, so its host's DualSense works.
 - **One USB controller type.** Kiln serves a DualSense (054C:0CE6) or DualSense Edge (054C:0DF2) on USB with 64-byte
-  input and 48-byte output reports. It opens the controller without exclusivity, so it stays the game's DirectInput
+  input and 48-byte output reports. A matching USB parent is required before a descriptor query. Kiln checks
+  the gamepad usage, IDs and both lengths again on the shared handle. It opens the controller without exclusivity, so it stays the game's DirectInput
   controller.
 - **What Kiln writes.** Only the rumble output report 0x02: flags 0x03 and 0x04, the two motor bytes, every other byte
   zero.

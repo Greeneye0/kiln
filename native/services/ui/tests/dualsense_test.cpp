@@ -51,6 +51,7 @@ static int g_fails = 0, g_checks = 0;
 static Device usb(const std::string& path, uint16_t pid = kDualSense) {
     Device d;
     d.path = path;
+    d.usb_parent = true;
     d.vid = kSony;
     d.pid = pid;
     d.page = kPageDesktop;
@@ -132,6 +133,13 @@ static bool is_zero_report(const std::vector<uint8_t>& w) {
 int main() {
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
+        CHECK(usb_product("usb\\vid_054c&pid_0ce6&mi_03\\id") == kDualSense);
+        CHECK(usb_product("usb\\vid_054c&pid_0df2\\id") == kDualSenseEdge);
+        CHECK(!usb_product("bthenum\\vid_054c&pid_0ce6\\id") && !usb_product("usb\\vid_054c&pid_0ce60\\id"));
+        CHECK(!usb_product("usb\\vid_054c&pid_09cc\\id") && !usb_product("usb\\vid_045e&pid_0ce6\\id"));
+        auto unknown = usb("unknown");
+        unknown.usb_parent = false;
+        CHECK(classify(unknown) == Kind::Unsupported);
         CHECK(classify(usb("a")) == Kind::Usb);
         CHECK(classify(usb("a", kDualSenseEdge)) == Kind::Usb);
         CHECK(classify(bluetooth("a")) == Kind::Bluetooth);
@@ -182,6 +190,7 @@ int main() {
         CHECK(in.click && in.active && in.id == 5 && in.x == 0x37F && in.moved);  // a press: the controller is in use
         r = touch(false, false, 1919);
         CHECK(parse_usb(r.data(), r.size(), &in) && !in.click && !in.active && in.x == 1919);
+        CHECK(!parse_usb(r.data(), 78, &in));  // never consume a Bluetooth length
         CHECK(!parse_usb(r.data(), 63, &in));      // short
         r[0] = 0x31;                               // a Bluetooth report id
         CHECK(!parse_usb(r.data(), r.size(), &in));

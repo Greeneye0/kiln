@@ -8,8 +8,8 @@
 //    (page 1, usage 5) whose HID reports are the USB ones (input 64 bytes, output 48, report IDs included) is opened, and
 //    only nonexclusively (it stays the game's DirectInput controller). A DualSense over Bluetooth (input 78, or a path on
 //    the Bluetooth HID service) is never opened: writing its report 0x31 switches the controller to its extended mode and
-//    DirectInput loses it. Any other device is never opened at all (dualsense.cpp skips paths without "054c" before any
-//    open), so nothing is written to an unknown device.
+//    DirectInput loses it. The device's USB parent is checked before a descriptor query, then the gamepad
+//    usage, identity and report sizes are verified on the actual read/write handle before I/O.
 //  - Output (rumble): report 0x02, 48 bytes, all zero but valid_flag0 = 0x03 (byte 1), the high-frequency (right) motor at
 //    byte 3, the low-frequency (left) motor at byte 4 and valid_flag2 bit 0x04 (byte 39: the controller's second
 //    compatible-vibration mode). That is the layout the issue (kiln#271) and Linux's hid-playstation driver use.
@@ -36,6 +36,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -60,6 +61,7 @@ struct Device {
     uint16_t vid = 0, pid = 0;   // HidD_GetAttributes
     uint16_t page = 0, usage = 0;          // HidP_GetCaps: the top-level collection
     uint16_t in_len = 0, out_len = 0;      // HidP_GetCaps: report byte lengths, report ID included
+    bool usb_parent = false;  // a matching USB parent device instance, not inferred from report sizes
     bool bluetooth = false;      // the path is on the Bluetooth HID service ({00001124-0000-1000-8000-00805f9b34fb})
 };
 
@@ -72,8 +74,17 @@ inline Kind classify(const Device& d) {
     if (d.vid != kSony || d.page != kPageDesktop || d.usage != kUsageGamepad) return Kind::Ignore;
     if (d.pid != kDualSense && d.pid != kDualSenseEdge) return Kind::Unsupported;
     if (d.bluetooth || d.in_len == kBtInputLen) return Kind::Bluetooth;
-    if (d.in_len == kUsbInputLen && d.out_len == kUsbOutputLen) return Kind::Usb;
+    if (d.usb_parent && d.in_len == kUsbInputLen && d.out_len == kUsbOutputLen) return Kind::Usb;
     return Kind::Unsupported;
+}
+
+// SetupAPI supplies lower-case instance IDs here. A HID interface alone does not prove its bus.
+// Only a matching USB parent permits even the zero-access descriptor query.
+inline uint16_t usb_product(std::string_view parent) {
+    if (!parent.starts_with("usb\\vid_054c&pid_")) return 0;
+    parent.remove_prefix(sizeof("usb\\vid_054c&pid_") - 1);
+    if (parent.size() < 5 || (parent[4] != '&' && parent[4] != '\\')) return 0;
+    return parent.starts_with("0ce6") ? kDualSense : parent.starts_with("0df2") ? kDualSenseEdge : 0;
 }
 
 // The rumble output report (report 0x02, 48 bytes): every other byte zero.
@@ -105,7 +116,7 @@ struct Input {
 };
 
 inline bool parse_usb(const uint8_t* r, size_t n, Input* out) {
-    if (!r || n < kUsbInputLen || r[0] != kUsbInputId) return false;
+    if (!r || n != kUsbInputLen || r[0] != kUsbInputId) return false;
     Input in;
     in.click = (r[10] & 0x02) != 0;
     in.active = (r[33] & 0x80) == 0;
