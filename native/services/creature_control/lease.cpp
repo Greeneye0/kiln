@@ -327,7 +327,7 @@ void Broker::enter(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>
                 body.phase = Phase::Idle;
                 body.target = kNone;
                 terminate(want, KILN_CONTROL_FAILED, KILN_CONTROL_RESULT_TIMED_OUT, why);
-            } else if (ours) {
+            } else if (ours || body.mover_owner) {
                 ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
             }
             return;
@@ -499,15 +499,15 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
     Body& body = bodies_[b];
     if (!body.used || body.gone) return;
     if (const uint32_t cause = bodies_pub_[b].latch.load(std::memory_order_acquire)) {
-        quarantined_step(b, cause);
+        quarantined_step(b, cause, ops);
         return;
     }
-    if (body.mover_owner && body.leases.empty()) {
+    const auto reject_mover = [&] {
         body.fatal = true;
         latch(b, KILN_CONTROL_CAUSE_CONTROL_FAILURE);
-        quarantined_step(b, KILN_CONTROL_CAUSE_CONTROL_FAILURE);
-        return;
-    }
+        quarantined_step(b, KILN_CONTROL_CAUSE_CONTROL_FAILURE, ops);
+    };
+    if (body.mover_owner && body.leases.empty()) return reject_mover();
     if (body.leases.empty() && body.phase == Phase::Idle && !body.have_base && !body.ai_layer) {
         maybe_free_body(b);
         return;
@@ -524,6 +524,13 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
         lose_body(b, KILN_CONTROL_RESULT_BODY_GONE,
                   r.exists ? "BodyGone: the id names another entity now (a new incarnation)" : "BodyGone: the body no longer exists");
         return;
+    }
+    // Removal is asynchronous. A successful removal alone cannot grant a dead or
+    // incompatible cart, and a live Vehicle must never share control with returning AI.
+    if (body.mover_owner && (r.dead || r.player || !r.readable || !game_->mover_compatible(body.key.entity) ||
+        (body.winner != kNone && (r.steering || r.enemy_ai)) ||
+        (body.phase == Phase::Removing && !r.ready))) {
+        return reject_mover();
     }
     // Commands settle between Pres, including when their Pending lease was canceled or preempted meanwhile.
     // Once Vehicle removed the behavior, restoring SteeringAgent cannot give this body back its AI.
@@ -582,6 +589,7 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
         else enter(b, r, want, ops);
     }
     if (body.used && !body.gone) {
+        if (body.mover_owner && body.leases.empty()) return reject_mover();
         settle_releasing(b);
         maybe_free_body(b);
     }

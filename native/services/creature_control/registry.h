@@ -288,7 +288,7 @@ private:
     Back ai_back(uint32_t b);
     void ai_on(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>* ops);
     void restore_failed(uint32_t b, const char* why);
-    void quarantined_step(uint32_t b, uint32_t latch);
+    void quarantined_step(uint32_t b, uint32_t latch, std::vector<Op>* ops = nullptr);
     void retire_body(uint32_t b, const std::string& why);
     void latch(uint32_t b, uint32_t cause);
     void latch_locked(uint32_t b, uint32_t cause);

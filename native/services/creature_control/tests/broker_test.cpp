@@ -1535,6 +1535,51 @@ void test_owned_mover_under_lifetime_and_exclusivity() {
     g_lifetime_game = nullptr;
 }
 
+void test_mover_rechecks_and_retirement_retry() {
+    for (int lost = 0; lost < 5; ++lost) {
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        w.game.counter = 2200;
+        w.game.next_mover_incarnation = 12;
+        KilnMoverSpawnCommand command{};
+        command.size = sizeof command;
+        command.template_id[0] = 2;
+        KilnControlState state{};
+        state.size = sizeof state;
+        CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK && state.lease);
+        const auto id = state.body.entity;
+        w.step(lost == 0 ? 1 : 2);
+        auto& body = w.game.bodies.at(id);
+        switch (lost) {
+            case 0: body.dead = true; break; // between removal and grant
+            case 1: body.enemy_ai = true; break;
+            case 2: body.input = false; break;
+            case 3: w.game.next_mover_compatible = false; break;
+            case 4: {
+                const auto a = w.query(state.lease);
+                CHECK(w.broker.with_ground_authority(kOwner, a.lease, a.body, a.transition_sequence,
+                    [](void*) { return true; }));
+                const int before = body.zeroed;
+                CHECK(w.broker.retire_mover(kOwner, a.body) == KILN_OK);
+                CHECK(w.broker.retire_mover(kOwner, a.body) == KILN_OK);
+                w.game.refuse_destroy = true;
+                w.step();
+                CHECK(body.zeroed > before && w.game.destroyed == 1);
+                CHECK(!w.broker.with_ground_authority(kOwner, a.lease, a.body, a.transition_sequence));
+                w.game.refuse_destroy = false;
+                break;
+            }
+        }
+        w.step();
+        CHECK(w.query(state.lease).lease_state != KILN_CONTROL_ACTIVE);
+        w.step();
+        CHECK(!w.game.bodies.contains(id) && w.broker.bodies() == 0);
+        CHECK(w.broker.retire_mover(kOwner, state.body) == KILN_ERR_NOT_FOUND);
+    }
+    g_lifetime_game = nullptr;
+}
+
 void test_snapshot_helpers() {
     uint8_t input[456];
     std::memset(input, 0x7F, sizeof input);
@@ -1579,6 +1624,7 @@ int main() {
     test_lifetime_busy_decides_nothing();
     test_owned_mover();
     test_owned_mover_under_lifetime_and_exclusivity();
+    test_mover_rechecks_and_retirement_retry();
     test_ridden_preempts_and_resumes();
     test_last_release_only_own_layer();
     test_vehicle();

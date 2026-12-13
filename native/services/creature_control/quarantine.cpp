@@ -126,7 +126,7 @@ KilnResult Broker::body_retired(KilnOwner owner, const KilnControlBodyKey& key) 
     return KILN_OK;
 }
 
-void Broker::quarantined_step(uint32_t b, uint32_t cause) {
+void Broker::quarantined_step(uint32_t b, uint32_t cause, std::vector<Op>* ops) {
     Body& body = bodies_[b];
     const KilnEntity e = body.key.entity;
     if (!body.quarantined) {
@@ -154,8 +154,18 @@ void Broker::quarantined_step(uint32_t b, uint32_t cause) {
     if (body.fatal && !identity_fault_ && (!body.mover_owner || check_counter())) {
         // the broker's own irrecoverable failure, under the binder's retire_on_fatal consent: retired now, at this safe Pre
         // An epoch identity fault is different: this id may now name someone else's body; retain quarantine until teardown.
-        if (game_->destroy(e) && !game_->read(e).exists) retire_body(b, "Retired: the broker could not restore the body");
-        else log(KILN_LOG_ERROR, "body %u: retiring it through kiln.spawn failed; retried at the next Pre", e);
+        if (!still(e, body.incarnation)) return;
+        if (game_->destroy(e) && !game_->read(e).exists) {
+            retire_body(b, body.mover_owner ? "Retired: the owned mover was destroyed" :
+                                             "Retired: the broker could not restore the body");
+            return;
+        }
+        log(KILN_LOG_ERROR, "body %u: retiring it through kiln.spawn failed; retried at the next Pre", e);
+    }
+    // The driver cannot submit a stop after revocation. Park the exact mover
+    // while destruction is pending, including a transient counter read failure.
+    if (body.mover_owner && ops && !identity_fault_ && r.input && still(e, body.incarnation)) {
+        ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
     }
 }
 
