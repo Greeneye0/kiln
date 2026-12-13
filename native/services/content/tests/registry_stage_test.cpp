@@ -444,8 +444,10 @@ std::vector<boothook::OldDoc> old_patch() {
 }
 
 void stock_text_stage(const std::string& dir) {
-    auto run = [&](Files& files, const std::string& side, const std::string& name, const std::string& local = "", bool verified = true) {
+    auto run = [&](Files& files, const std::string& side, const std::string& name, const std::string& local = "", bool verified = true,
+                   bool missing_id = false) {
         TreeView view = world();
+        if (missing_id) view.values[g(2)]["itemId"] = 0;
         auto e = env_of(&view, &files, dir, nullptr);
         e.side = side;
         e.exe_sha256 = side == "client" ? kClientExe : kExe;
@@ -477,9 +479,11 @@ void stock_text_stage(const std::string& dir) {
         runner.run({});
         runner.finish({});
         json report = json::parse(files.report);
-        if (!verified) {
+        const bool accepted = verified && !missing_id;
+        if (!accepted) {
+            check(!report.at("bootSync").at("fields").contains("items.game_texts"), "a refused stock edit is absent from the join digest");
             check(!report.contains("gameTexts") && report["counts"]["refused"] == 1 &&
-                  live.result && live.result->game_texts.empty(), "an unverified build hands no item tag to the writer");
+                  live.result && live.result->game_texts.empty(), "unproven builds and items hand no tag to the writer");
         } else {
             check(report.contains("gameTexts") && report["gameTexts"].size() == 1 && report["counts"]["refused"] == 0,
                   "a stock text plan reaches the live handoff: " + report["refused"].dump());
@@ -488,10 +492,10 @@ void stock_text_stage(const std::string& dir) {
             Result sparse = *live.result;
             sparse.game_texts.clear();
             sparse.refused.clear();
-            if (!verified) sparse.game_texts[{"items", "game:plank"}].texts["name"]["de"] = name;
+            if (!accepted) sparse.game_texts[{"items", "game:plank"}].texts["name"]["de"] = name;
             live.report(std::move(sparse), true);
             const auto again = json::parse(files.report);
-            check(verified ? again.contains("gameTexts") && again.at("gameTexts") == report["gameTexts"]
+            check(accepted ? again.contains("gameTexts") && again.at("gameTexts") == report["gameTexts"]
                            : !again.contains("gameTexts") && again.at("counts").at("refused") == 1,
                   "world reports retain exactly the GameStart decisions on texts");
         }
@@ -499,8 +503,9 @@ void stock_text_stage(const std::string& dir) {
     };
     Files unsupported;
     run(unsupported, "client", "Brett", "", false);
-    Files unproven_server, server, client, changed, personal;
+    Files unproven_server, no_number, server, client, changed, personal;
     run(unproven_server, "server", "Brett", "", false);
+    run(no_number, "client", "Brett", "", true, true);
     const auto a = run(server, "server", "Brett"), b = run(client, "client", "Brett");
     check(a == b && a.at("fields").contains("items.game_texts"), "joining peers compare the same versioned game texts");
     check(run(client, "client", "Brett") == b, "a cached plan has the same game text digest");

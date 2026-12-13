@@ -2965,8 +2965,20 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                 }
         if (reason == KILN_CAP_REASON_NONE ||
             (reason == KILN_CAP_REASON_WRONG_SIDE && d.env.side == "server" && ref.registry == "items")) {
-            ++it;
-            continue;
+            // The boot digest is computed before the live handoff. Never compare an edit the
+            // writer would have to discard for lacking either part of its resolved identity.
+            const auto key = ref.registry + "|" + ref.id;
+            const auto num = d.nums.find(key);
+            const auto guid = d.ids.find(key);
+            uint8_t bytes[16]{};
+            if (num == d.nums.end() || !num->second) why = "no stable numeric identity on this build";
+            else if (guid == d.ids.end() || !guid_parse(guid->second, bytes) ||
+                     std::all_of(std::begin(bytes), std::end(bytes), [](uint8_t b) { return !b; }))
+                why = "no stable object identity on this build";
+            else {
+                ++it;
+                continue;
+            }
         }
         for (const auto& mod : it->second.mods) {
             Refusal failure;
