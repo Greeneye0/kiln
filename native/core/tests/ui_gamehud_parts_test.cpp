@@ -1044,6 +1044,44 @@ static void engine_tests() {
     }
 }
 
+// ---- found in the review of kiln#278 ----
+
+static void review_tests() {
+    {  // a part whose close the taps never saw is dropped when the game's UI frame ends: it is not an outer part of the next
+       // frame's parts (its move would be taken out of their rectangles for the rest of the session)
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, 0, 300, 200);  // vitals moved
+        Node vitals, chat;
+        vitals.set_pos(20, 20);
+        vitals.set_rect(20, 20, 341, 188);
+        open(vitals, "playerStatusParent", &s);
+        close(vitals, &s);  // vitals' move is written: 300, 200
+        open(vitals, "playerStatusParent", &s);  // and in this frame its close is never seen
+        eng.frame_end();
+        CHECK(pt::Engine::tracker().depth() == 0);
+        chat.set_rect(10, 900, 400, 100);
+        open(chat, "chatParent", &s);
+        close(chat, &s);
+        CHECK(near(eng.live(10).rect[0], 10) && near(eng.live(10).rect[1], 900));  // not -290, 700
+        CHECK(eng.on() && !eng.scale_turned_off());
+    }
+    {  // a scaled part still open when the frame ends: its push can no longer be matched, so scale turns off; nothing popped
+        Layer f;
+        Node n;
+        f.attach(n);
+        n.set_rect(20, 20, 341.5f, 187.8f);
+        engine_start(true, &f);
+        pt::EditSnapshot s = active();
+        set_edit(s, 0, 0, 0, 1.5f);
+        open(n, "playerStatusParent", &s);
+        CHECK(f.pushes == 1);
+        eng.frame_end();
+        CHECK(pt::Engine::tracker().depth() == 0 && eng.scale_turned_off() && f.pops == 0 && eng.on());
+        CHECK(eng.take_notice() == 2);
+    }
+}
+
 int main() {
     parts_tests();
     edit_tests();
@@ -1055,6 +1093,7 @@ int main() {
     layer_tests();
     scale_tests();
     engine_tests();
+    review_tests();
     if (g_failed) {
         std::fprintf(stderr, "ui_gamehud_parts_test: %d failed\n", g_failed);
         return 1;

@@ -507,8 +507,20 @@ public:
     bool space_measured() const { return space_.load(std::memory_order_relaxed) != 0; }
     uint64_t frames() const { return frames_.load(std::memory_order_relaxed); }
 
-    // A game UI frame is over (the service calls it from the frame's end).
-    void frame_end() { frames_.fetch_add(1, std::memory_order_relaxed); }
+    // A game UI frame is over (the service calls it from the frame's end, on the UI thread). Every scope the game opened in
+    // the frame has closed by then, so a part still in this thread's tracker was opened while its close went unseen (the taps
+    // came in between, or the game ended the scope another way). It is dropped: otherwise it would stay at the bottom of the
+    // tracker for the session, an outer part of every part after it (its move taken out of their rectangles) and looked for
+    // at every close. A transform pushed for it can no longer be matched: scale turns off.
+    void frame_end() {
+        ScopeTracker& tr = tracker();
+        for (int i = 0; i < tr.depth(); ++i) scale_lost(tr.at(i).push);
+        tr.clear();
+        PendingPops& pp = pending();
+        for (int i = 0; i < pp.n; ++i) scale_lost(pp.at[i].push);
+        pp.n = 0;
+        frames_.fetch_add(1, std::memory_order_relaxed);
+    }
 
     // ---- the detours' bodies ----
 
