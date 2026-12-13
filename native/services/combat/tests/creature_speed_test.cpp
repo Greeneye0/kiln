@@ -526,14 +526,15 @@ static void presentation() {
     CHECK(late.elapsed == 33'333'333);
     SeqFrame reaction(5000, seq_of(1), 81, kHitReaction);
     seq_clock_all(reaction.r, h.L, h.env(kAuthority, kProgSim, 202), h.counters, hc, h.cc);
-    CHECK(cs::viewer_rate(hc, 5000, seq_of(1), 81) == 1.0f);
+    cs::Instance observed;
+    CHECK(!cs::live_attack(hc, 5000, seq_of(1), 81, &observed));
     ledger_set(5000, 8);
     h.rows({row(5000, 8, 2.0f, {1})});
     SeqFrame replacement(5000, seq_of(1), 82);
     seq_clock_all(replacement.r, h.L, h.env(kAuthority, kProgSim, 202), h.counters, hc, h.cc);
-    CHECK(cs::viewer_rate(hc, 5000, seq_of(1), 80) == 1.0f);
+    CHECK(!cs::live_attack(hc, 5000, seq_of(1), 80, &observed));
     h.rows({});
-    CHECK(cs::viewer_rate(hc, 5000, seq_of(1), 80) == 1.0f);
+    CHECK(!cs::live_attack(hc, 5000, seq_of(1), 80, &observed));
 }
 
 // ---- graphs: bound at the creature's record; instance pointers reused across creatures and players ----
@@ -581,6 +582,11 @@ static void graphs() {
     bind(kAuthority, 3, inst, 50, 1007);
     w.rows({row(5000, 7, 2.0f, {1})});
     CHECK(eval(inst, 0.02f, 1008) == 0.02f);
+    // Republishing identical values cannot breathe life back into a retired record.
+    bind(kAuthority, 5000, inst, 50, 1010);
+    CHECK(eval(inst, 0.02f, 1011) == 0.02f);
+    SeqFrame again(5000, seq_of(1), 10);
+    seq_clock_all(again.r, w.L, w.env(kAuthority, kProgSim, 50), w.counters, w.cenv(), w.cc);
     // the previous step's record still counts, an older one not
     bind(kAuthority, 5000, inst, 51, 1030);
     CHECK(eval(inst, 0.02f, 1031) == 0.04f);
@@ -646,6 +652,17 @@ static void graphs() {
     CHECK(eval(player, 0.02f, 6103) == 0.02f * 2.5f);
     for (uintptr_t p = 1; p < Bindings::kSlots - 1; ++p)
         CHECK(w.bindings.put(0x400000 + (p << 8), 2.5f, 6103));
+    // A replacement body starts the identical attack before its first client clock.
+    // A *new* bind must not approve the previous body's presentation record.
+    SeqFrame shown(5000, seq_of(1), 32);
+    seq_clock_all(shown.r, w.L, w.env(kPresentation, kProgSim, 92), w.counters, w.cenv(), w.cc);
+    CHECK(shown.elapsed == 66'666'666);
+    ledger_set(5000, 8);
+    w.rows({row(5000, 8, 2.0f, {1})});
+    SeqFrame replacement(5000, seq_of(1), 32);
+    seq_clock_all(replacement.r, w.L, w.env(kAuthority, kProgSim, 93), w.counters, w.cenv(), w.cc);
+    bind(kPresentation, 5000, inst, 92, 6104);
+    CHECK(eval(inst, 0.02f, 6105) == 0.02f);
     // every creature row cleared and no player rate: graph_bind_all / graph_eval_all are the players' bodies again
     w.rows({});
     const float ones[3] = {1, 1, 1};

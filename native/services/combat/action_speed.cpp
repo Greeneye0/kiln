@@ -943,16 +943,6 @@ void creatures_refresh_locked(bool force) {
     if (!force && same_inputs(next, g_cinputs)) return;
     if (next.empty() && g_ctable.any()) g_crec_auth.clear();
     g_ctable.replace(next.data(), static_cast<uint32_t>(next.size()));
-    // A clear and re-add between two Pres must not resurrect an old instance.
-    if (!next.empty()) {
-        for (const auto& old : g_cinputs) {
-            cs::Instance in;
-            cs::Hit hit;
-            if (g_crec_auth.instance(old.entity, &in) &&
-                (!g_ctable.find(old.entity, in.sequence, &hit) || !hit.attack || hit.incarnation != in.incarnation || hit.rate != in.rate))
-                g_crec_auth.put(old.entity, {}, 0);
-        }
-    }
     g_cinputs = std::move(next);
     g_cdetail = why;
 }

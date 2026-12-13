@@ -327,7 +327,8 @@ struct Instance {
     uint32_t entity = 0, sequence = 0;
     int64_t trigger = 0;
     float rate = 1.0f;
-    uint32_t incarnation = 0;  // authority only, never serialized
+    uint32_t incarnation = 0;  // authority body, including in a host's presentation record
+    uint32_t generation = 0;   // authority table that qualified this record
     uint32_t version = 0;      // slot publication observed by the graph binder
 };
 
@@ -497,6 +498,7 @@ private:
             in.version = v1;
             in.entity = s->key.load(std::memory_order_acquire);
             in.incarnation = s->incarnation.load(std::memory_order_acquire);
+            in.generation = s->generation.load(std::memory_order_acquire);
             in.sequence = s->sequence.load(std::memory_order_acquire);
             in.trigger = s->trigger.load(std::memory_order_acquire);
             in.rate = from_bits(s->rate.load(std::memory_order_acquire));
@@ -686,13 +688,12 @@ inline float authority_clock(uint32_t entity, const uint8_t* seq, int64_t* elaps
 inline bool current(const CEnv& env, const Instance& in) {
     Hit hit;
     return env.table && env.table->find(in.entity, in.sequence, &hit) && hit.attack && hit.incarnation == in.incarnation &&
-           hit.rate == in.rate && env.alive && env.alive(in.entity, in.incarnation) == 1;
+           hit.generation == in.generation && hit.rate == in.rate && env.alive && env.alive(in.entity, in.incarnation) == 1;
 }
 
-inline float viewer_rate(const CEnv& env, uint32_t entity, uint32_t sequence, int64_t trigger) {
-    Instance in;
-    return env.authority && env.authority->instance(entity, &in) && in.sequence == sequence && in.trigger == trigger &&
-           current(env, in) ? in.rate : 1.0f;
+inline bool live_attack(const CEnv& env, uint32_t entity, uint32_t sequence, int64_t trigger, Instance* out) {
+    return env.authority && env.authority->instance(entity, out) && out->sequence == sequence && out->trigger == trigger &&
+           current(env, *out);
 }
 
 // The host uses its authority record directly. Neither a packet nor an ended swing is a source of rates.
@@ -703,9 +704,11 @@ inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* el
     int64_t trigger = 0;
     std::memcpy(&sequence, seq + env.L.seq_id, 4);
     std::memcpy(&trigger, seq + env.L.trigger_time, 8);
-    const float rate = sequence && !env.L.excluded(seq) ? viewer_rate(env, entity, sequence, trigger) : 1.0f;
+    Instance live;
     Records::Cache rec;
-    rec.valid = true, rec.sequence = sequence, rec.trigger = trigger, rec.rate = rate;
+    if (sequence && !env.L.excluded(seq) && live_attack(env, entity, sequence, trigger, &live))
+        rec = Records::Cache{sequence, live.incarnation, live.generation, trigger, live.rate, true};
+    const float rate = rec.rate;
     if (!env.presentation->put(entity, rec, step)) {
         c.full.fetch_add(1, std::memory_order_relaxed);
         return 1.0f;
@@ -724,8 +727,10 @@ inline float graph_rate(uint8_t scope, uint32_t actor, uint32_t step, const CEnv
     if (scope == kAuthority && env.authority && env.authority->instance(actor, &in, &step) &&
         (!version || in.version == *version) && current(env, in))
         return in.rate;
+    Instance live;
     if (scope == kPresentation && env.presentation_on && env.presentation && env.presentation->instance(actor, &in, &step) &&
-        (!version || in.version == *version) && viewer_rate(env, actor, in.sequence, in.trigger) == in.rate)
+        (!version || in.version == *version) && live_attack(env, actor, in.sequence, in.trigger, &live) &&
+        live.incarnation == in.incarnation && live.generation == in.generation && live.rate == in.rate)
         return in.rate;
     return 1.0f;
 }
