@@ -417,8 +417,8 @@ void incarnation_writes() {
     job = job_of(7, plain.hash, 0, {8});
     job.incarnation = 41;
     check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_NO_COMPONENT &&
-              store.blocks[{7, plain.hash}][0] == 9,
-          "incarnation: none now refuses");
+              store.blocks[{7, plain.hash}][0] == 9 && job.reason.find("given to") == std::string::npos,
+          "incarnation: forgetting the record refuses without claiming ID reuse");
     job = job_of(7, plain.hash, 0, {8});  // a request without one (no ledger, or an entity from before coverage): as before
     check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_DONE && store.blocks[{7, plain.hash}][0] == 8,
           "incarnation: a request without one is checked by its SpawnTime only, as before");
@@ -451,7 +451,8 @@ void incarnation_busy_writes() {
     auto job = job_of(7, plain.hash, 0, {9});
     job.incarnation = 41;
     check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_FAULTED &&
-              job.reason == write_unanswered(7) && store.blocks[{7, plain.hash}][0] == 1 && !job.read,
+              job.reason == write_unanswered(7) && job.reason.find("given to") == std::string::npos &&
+              store.blocks[{7, plain.hash}][0] == 1 && !job.read,
           "incarnation busy: no answer fails as a fault, nothing read or written, never another entity");
     store.busy.clear();
     job = job_of(7, plain.hash, 0, {9});

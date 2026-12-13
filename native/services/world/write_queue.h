@@ -389,13 +389,12 @@ inline std::string write_replaced(uint32_t entity) {
 }
 
 inline std::string write_reborn(uint32_t entity) {
-    return write_text("entity %u is not the entity the write was asked for: its incarnation changed (the id was given to a new "
-                      "entity while the write waited): nothing was written", entity);
+    return write_text("Kiln could no longer verify the original incarnation of entity %u. Nothing was written.", entity);
 }
 
 inline std::string write_unanswered(uint32_t entity) {
-    return write_text("kiln.world's lifetime ledger had no answer for entity %u (busy on another thread): nothing was written, and "
-                      "the id was not given to another entity: submit the write again", entity);
+    return write_text("The lifetime ledger was busy while checking entity %u. Nothing was written. "
+                      "Verify the entity before submitting the write again.", entity);
 }
 
 inline std::string write_no_generation(uint32_t entity) {
