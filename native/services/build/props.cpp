@@ -16,6 +16,7 @@
 #include "game_functions/spawn.g.h"
 #include "game_functions/world.g.h"
 #endif
+#include "../visuals/model_ref_core.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include "internal.h"
 #include "prop_bounds.h"
@@ -576,7 +577,7 @@ void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::
         part->model_reason = rc == KILN_ERR_NOT_FOUND ? KILN_BUILD_GEO_REASON_MODEL_MISSING : KILN_BUILD_GEO_REASON_NOT_READY;
         return;
     }
-    if (d.reason != KILN_MODEL_REASON_NONE) {
+    if (!kmr::template_evidence(d, snap.template_guid.b)) {
         part->model_reason = geo_reason(d.reason);
         return;
     }
@@ -584,16 +585,10 @@ void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::
         part->model = kpb::PartModel::None;
         return;
     }
-    constexpr uint32_t required = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_TEMPLATE;
-    if ((d.flags & required) != required || !(d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY))) {
-        part->model = kpb::PartModel::Unknown;
-        part->model_reason = geo_reason(d.reason);
-        return;
-    }
     part->model = kpb::PartModel::Bounds;
     std::memcpy(part->lmin, d.local_min, sizeof part->lmin);
     std::memcpy(part->lmax, d.local_max, sizeof part->lmax);
-    part->geometry_known = (d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY)) != 0;
+    part->geometry_known = true;
     part->geometry = (d.flags & KILN_MODEL_HAS_GEOMETRY) != 0;
 }
 

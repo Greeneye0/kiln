@@ -15,6 +15,9 @@ uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
 uintptr_t storage_world = 100;
 bool entities = true;
+enum class ModelCase { Shared, Missing, Contradictory, WrongTemplate, Truncated, Empty, BadBounds };
+ModelCase second = ModelCase::Shared;
+bool child = false, missing_pose = false;
 uint32_t template_flags = 0, transforms = 0;
 uint32_t walks = 0, item_reads = 0;
 bool helper = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
@@ -54,6 +57,15 @@ int main() {
     world.entity_count = [] { return count; };
     world.transform = [](KilnEntity e, KilnTransform* t) -> KilnResult {
         ++transforms;
+        if (e == 5001 && missing_pose) return KILN_ERR_NOT_FOUND;
+        if (e == 5001 && child) {
+            t->position = {25, 12, 30};
+            t->rotation[1] = t->rotation[3] = 1;
+            t->scale[0] = -2;
+            t->scale[1] = 3;
+            t->scale[2] = 0.5f;
+            return KILN_OK;
+        }
         t->position = {e == 5000 ? 500.0 : 1000.0, 5, 5};
         t->rotation[3] = t->scale[0] = t->scale[1] = t->scale[2] = 1;
         return KILN_OK;
@@ -85,7 +97,8 @@ int main() {
         if (e == 5001 && helper) return KILN_ERR_NOT_FOUND;
         if (e == 5001 && faulty) return KILN_ERR_UNAVAILABLE;
         if (cycle) s->parent = e;
-        s->template_guid.b[0] = 2;
+        if (child && e == 5001) s->parent = 5000;
+        s->template_guid.b[0] = e == 5001 && (second != ModelCase::Shared || child) ? 3 : 2;
         s->has_template = 1;
         return KILN_OK;
     };
@@ -99,9 +112,35 @@ int main() {
     };
     model.header = {sizeof model, KILN_MODEL_REF_VERSION};
     model.status = [](KilnModelRefStatus* s) -> KilnResult { s->layout_ok = qualified; return KILN_OK; };
-    model.resolve = [](const KilnModelRef*, KilnModelDescriptor* d) -> KilnResult {
+    model.resolve = [](const KilnModelRef* ref, KilnModelDescriptor* d) -> KilnResult {
         ++resolves;
         d->flags = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_HAS_TEMPLATE;
+        std::memcpy(d->template_guid, ref->template_guid, sizeof d->template_guid);
+        d->model_guid[0] = 7;
+        d->generation = 1;
+        d->source = KILN_MODEL_SOURCE_RESOURCE;
+        d->lod_count = d->mesh_count = d->material_count = 1;
+        if (ref->template_guid[0] == 3) {
+            switch (second) {
+            case ModelCase::Shared: break;
+            case ModelCase::Missing: return KILN_ERR_NOT_FOUND;
+            case ModelCase::Contradictory: d->flags |= KILN_MODEL_NO_RESOURCE; break;
+            case ModelCase::WrongTemplate: ++d->template_guid[0]; break;
+            case ModelCase::Truncated: d->size = 8; break;
+            case ModelCase::Empty:
+                d->flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_NO_RESOURCE;
+                d->model_guid[0] = 0;
+                d->source = KILN_MODEL_SOURCE_NONE;
+                d->lod_count = d->mesh_count = d->material_count = 0;
+                break;
+            case ModelCase::BadBounds: d->local_min[1] = NAN; break;
+            }
+            d->local_min[0] = -3;
+            d->local_max[0] = 4;
+            d->local_max[1] = 5;
+            d->local_max[2] = 6;
+            return KILN_OK;
+        }
         d->local_min[0] = -499;
         d->local_max[0] = 499;
         return KILN_OK;
@@ -119,6 +158,32 @@ int main() {
     assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 2 && hit.prop.entity == 5000);
     assert(reads == 2 && resolves == 1);
     assert(transforms == 2 && item_reads == 2);
+    assert(hit.prop.position.x == 500 && hit.model_min[0] == 1 && hit.model_max[0] == 999);
+    // A separate unknown root cannot erase a giant hit or turn a partial answer into a complete one.
+    for (auto mode : {ModelCase::Missing, ModelCase::BadBounds, ModelCase::Contradictory,
+                      ModelCase::WrongTemplate, ModelCase::Truncated}) {
+        second = mode;
+        assert(query() == KILN_OK && !r.complete && r.scanned == 2 && r.undecided == 1 &&
+               (r.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN) && r.count == 1 && hit.prop.entity == 5000);
+        assert(kb::prop_geometry(5001, &hit) == KILN_OK && hit.model_reason && !hit.flags);
+    }
+    second = ModelCase::Empty;
+    assert(query() == KILN_OK && r.complete && r.count == 1 && !r.undecided);
+    assert(kb::prop_geometry(5001, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL_NONE));
+    child = true;
+    second = ModelCase::Missing;
+    assert(query() == KILN_OK && !r.complete && r.undecided == 1 && !r.count);
+    second = ModelCase::Shared;
+    missing_pose = true;
+    assert(query() == KILN_OK && !r.complete && r.undecided == 1 && !r.count);
+    missing_pose = false;
+    assert(kb::prop_geometry(5000, &hit) == KILN_OK && hit.parts == 2 && hit.model_max[1] == 27 &&
+           hit.model_max[2] == 38 && hit.model_min[2] == 5);
+    q.min = q.max = {28, 27, 38};
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.prop.entity == 5000);
+    q.min = {};
+    q.max = {10, 10, 10};
+    child = false;
     q.filter = KILN_BUILD_PROPS_SAVED;
     // An absent FLAG_KNOWN means save status is unverified, not that the template is unsaved.
     assert(query() == KILN_OK && !r.complete && !r.count && (r.incomplete & KILN_BUILD_OVERLAP_FILTER));

@@ -20,6 +20,7 @@
 #include "creature_attachments_core.h"
 #include "kiln_api.h"
 #include "kiln_game_enum.hpp"
+#include "model_ref_core.h"
 #include "seh.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_model_ref.h"
@@ -307,7 +308,7 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
             ref.kind = KILN_MODEL_REF_TEMPLATE;
             std::memcpy(ref.template_guid, snap.template_guid.b, 16);
             const KilnResult rc = mr->resolve(&ref, &d);
-            f.resolved = rc == KILN_OK;
+            f.resolved = rc == KILN_OK && kmr::template_evidence(d, snap.template_guid.b);
             f.model_flags = d.flags;
             f.model_reason = d.reason;
         }

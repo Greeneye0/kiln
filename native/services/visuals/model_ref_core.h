@@ -125,6 +125,27 @@ inline bool guid_zero(const uint8_t* g) {
     return true;
 }
 
+// Consumers of a TEMPLATE reference need a coherent reply for that exact template.
+// A missing, truncated or contradictory descriptor proves neither absence nor rigidity.
+inline bool template_evidence(const KilnModelDescriptor& d, const uint8_t guid[16]) {
+    if (d.size < sizeof d || d.reason || !d.generation || guid_zero(guid) ||
+        std::memcmp(guid, d.template_guid, sizeof d.template_guid) || !(d.flags & KILN_MODEL_HAS_TEMPLATE)) return false;
+    const auto absent = d.flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE);
+    if (absent)
+        return (absent == KILN_MODEL_NO_MODEL || absent == KILN_MODEL_NO_RESOURCE) &&
+               d.flags == (KILN_MODEL_HAS_TEMPLATE | absent) && d.source == KILN_MODEL_SOURCE_NONE &&
+               guid_zero(d.model_guid) && !d.mesh_count && !d.lod_count && !d.material_count;
+    constexpr uint32_t required = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS;
+    const auto geometry = d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY);
+    if ((d.flags & required) != required || d.source != KILN_MODEL_SOURCE_RESOURCE || guid_zero(d.model_guid) ||
+        !d.lod_count || !(geometry == KILN_MODEL_EMPTY || (geometry == KILN_MODEL_HAS_GEOMETRY && d.mesh_count)))
+        return false;
+    for (int i = 0; i < 3; ++i)
+        if (!std::isfinite(d.local_min[i]) || !std::isfinite(d.local_max[i]) || d.local_min[i] > d.local_max[i])
+            return false;
+    return true;
+}
+
 // The game's id of a GUID-keyed entry (kiln.gamedata's template ids, ItemId): FNV-1a-32 of the 16 bytes.
 inline uint32_t fnv_guid(const uint8_t* g) {
     uint32_t h = 0x811c9dc5u;

@@ -19,6 +19,7 @@ uint32_t spawn_state = KILN_SPAWN_WORLD_RUNNING;
 bool layout_ok = true, replace_child = false, replace_parent = false, parent_unreadable = false, missing_type = false;
 uint32_t child_epoch = 0, parent_epoch = 0;
 uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
+bool conflicting_model = false, wrong_template = false;
 bool midstep = false, child = true, unreadable = false, truncated = false, fail_model = false;
 struct Slot { uint32_t target; uint8_t point; } slot{5000, 1};
 
@@ -68,9 +69,16 @@ int main() {
         return inc == serial + (id == 6000 ? child_epoch : parent_epoch);
     };
     model.header = {sizeof model, KILN_MODEL_REF_VERSION};
-    model.resolve = [](const KilnModelRef*, KilnModelDescriptor* d) -> KilnResult {
+    model.resolve = [](const KilnModelRef* ref, KilnModelDescriptor* d) -> KilnResult {
         if (replace_child) ++child_epoch;
         d->flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY;
+        std::memcpy(d->template_guid, ref->template_guid, sizeof d->template_guid);
+        d->model_guid[0] = 7;
+        d->generation = 1;
+        d->source = KILN_MODEL_SOURCE_RESOURCE;
+        d->lod_count = d->mesh_count = d->material_count = 1;
+        if (conflicting_model) d->flags |= KILN_MODEL_EMPTY;
+        if (wrong_template) ++d->template_guid[0];
         return fail_model ? KILN_ERR_NOT_FOUND : KILN_OK;
     };
     spawn.header = {sizeof spawn, KILN_SPAWN_VERSION};
@@ -114,7 +122,7 @@ int main() {
     slot.target = 8000;
     assert(list() == KILN_OK && result.ok && !result.total);
     slot.target = 0;
-    for (auto* fault : {&truncated, &unreadable, &fail_model}) {
+    for (auto* fault : {&truncated, &unreadable, &fail_model, &conflicting_model, &wrong_template}) {
         *fault = true;
         assert(list() == KILN_OK && !result.ok && result.reason);
         *fault = false;
