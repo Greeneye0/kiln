@@ -6,7 +6,7 @@ namespace CurrentBuildRidingTest;
 
 public sealed partial class CurrentBuildRidingTestMod
 {
-    private async Task<string> CarriedFall(EntityId player, WorldPosition floor)
+    private async Task<string> CarriedFall(EntityRef player, WorldPosition floor)
     {
         Require(_mount.IsAlive && CreatureControl.CanDriveNow(_lease), "stock parent is unavailable");
         Require(Capabilities.Is("combat.falls"), Capabilities.Why("combat.falls"));
@@ -14,14 +14,13 @@ public sealed partial class CurrentBuildRidingTestMod
         var ready = 1UL << Enum("keen::actor::StateFlag", "IsReadyForGameplay");
         var sitting = 1UL << Enum("keen::actor::StateFlag", "Sitting");
         await Until(() => (Read<ulong>(player, "Actor", actorState) & ready) != 0, 1500, "bot actor did not finish its gameplay intro");
-        var originallySitting = (Read<ulong>(player, "Actor", actorState) & sitting) != 0;
         const string fall = "DynamicFallDamage";
         var falling = Field<byte>(fall, "wasFalling");
         var apex = Field<byte>(fall, "resetFallAltitudeOnApex");
         var altitude = Field<float>(fall, "fallStartAltitude");
         var distance = Field<float>(fall, "detectedFallDistance");
         var velocity = Field<Vector3>("Velocity", "velocity");
-        var initial = Combat.GetHealth(player) ?? throw new InvalidOperationException("mortal sample has no HP");
+        var initial = Combat.GetHealth(Live(player)) ?? throw new InvalidOperationException("mortal sample has no HP");
         var data = new byte[Type(Root).Size];
         Set(data, Root, "attachedToEntityId", Live(_mount).Value);
         Set(data, Root, "offset.localOffset", new Vector3(0, 1.6f, 0));
@@ -33,14 +32,14 @@ public sealed partial class CurrentBuildRidingTestMod
         using var protection = Events.On<EntityFallEvent>(e =>
         {
             if (e.Entity == _mount.Id && CreatureControl.CanDriveNow(_lease)) { e.Cancel(); return; } // Keep the disposable stock parent alive in the drop fixture.
-            if (e.Entity != player) return;
+            if (e.Entity != player.Id || !player.IsAlive) return;
             e.Cancel();
             canceled++;
             Log.Info($"{Test}: rider fall backstop: {e.Distance:F2} m, before {e.HealthBefore} HP");
         });
         using var damage = Events.On<EntityDamagedEvent>(e =>
         {
-            if (e.Target != player) return;
+            if (e.Target != player.Id || !player.IsAlive) return;
             var lost = Math.Max(0, e.HealthBefore - e.HealthAfter);
             hitLoss += lost;
             Log.Info($"{Test}: rider incoming hit: source {e.Source} attacker {e.Attacker}, {lost} HP");
@@ -48,17 +47,23 @@ public sealed partial class CurrentBuildRidingTestMod
         double peak = double.NegativeInfinity, minimum = double.PositiveInfinity;
         var maxVelocity = 0f;
         Task<TeleportResult>? descent = null;
+        var parentField = Field<uint>(Root, "attachedToEntityId");
+        var queued = false;
+        bool OnMount() => Volatile.Read(ref queued) && World.Has(Live(player), Root) &&
+            Read<uint>(player, Root, parentField) == Live(_mount).Value;
+        Require(!World.Has(Live(player), Root), "rider already has a root attachment");
+        var originallySitting = (Read<ulong>(player, "Actor", actorState) & sitting) != 0;
         try
         {
             Write(player, "Actor", actorState, Read<ulong>(player, "Actor", actorState) | sitting);
             _ = Live(_mount);
-            _pending.Enqueue(ctx => ctx.QueueAdd(player, Root, data));
-            await Until(() => World.Has(player, Root), 30, "mortal root relation did not materialize");
+            _pending.Enqueue(ctx => Volatile.Write(ref queued, ctx.QueueAdd(player, Root, data)));
+            await Until(OnMount, 30, "mortal root relation did not materialize on the fixture mount");
             Log.Info($"{Test}: ready sitting bot component materialized at Y {Transform(player).Position.Y:F3}, parent {Transform(_mount).Position.Y:F3}");
             for (var i = 0; i < 100; ++i)
             {
                 Require(CreatureControl.CanDriveNow(_lease) && LabBots.Info(_driver) is { InGame: true } bot &&
-                    bot.Entity == player && World.Has(player, Root), "mortal rider, relation or parent authority changed");
+                    bot.Entity == player.Id && OnMount(), "mortal rider, relation or parent authority changed");
                 var y = Transform(player).Position.Y;
                 if (i is 35 or 75) Log.Info($"{Test}: carried step {i}, rider Y {y:F3}, parent Y {Transform(_mount).Position.Y:F3}, state 0x{Read<ulong>(player, "Actor", actorState):x}");
                 if (y > peak) { peak = y; minimum = y; }
@@ -69,7 +74,7 @@ public sealed partial class CurrentBuildRidingTestMod
                 Write(player, fall, altitude, (float)y);
                 Write(player, fall, distance, 0f);
                 Write(player, "Velocity", velocity, Vector3.Zero);
-                var hp = Combat.GetHealth(player) ?? throw new InvalidOperationException("rider has no health");
+                var hp = Combat.GetHealth(Live(player)) ?? throw new InvalidOperationException("rider has no health");
                 Require(hp is { Dead: false, Invulnerable: false, Current: > 0 }, "rider stopped being a live mortal bot");
                 Require(hp.Current + hitLoss >= initial.Current,
                     $"unexplained rider HP loss {initial.Current} -> {hp.Current}, ordinary hits {hitLoss}, drop {peak - minimum:F2} m, backstop events {canceled}");
@@ -87,18 +92,27 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            _pending.Enqueue(ctx => ctx.QueueRemove(player, Root));
-            try { await Until(() => !World.Has(player, Root), 30, "mortal root relation did not detach"); }
+            _pending.Clear();
+            try
+            {
+                if (World.Has(Live(player), Root))
+                {
+                    Require(OnMount(), "rider acquired a different root attachment");
+                    _pending.Enqueue(ctx => ctx.QueueRemove(player, Root));
+                    await Until(() => !World.Has(Live(player), Root), 30, "mortal root relation did not detach");
+                }
+            }
             finally
             {
-                if (!originallySitting && World.Exists(player))
+                _pending.Clear();
+                if (!originallySitting && player.IsAlive)
                     Write(player, "Actor", actorState, Read<ulong>(player, "Actor", actorState) & ~sitting);
             }
-            var moved = await Teleport.To(player, floor, new TeleportOptions { FindGround = true });
+            var moved = await Teleport.To(Live(player), floor, new TeleportOptions { FindGround = true });
             Require(moved.Ok, $"fixture teardown could not return rider to floor: {moved.Reason}");
             Write(player, "Velocity", velocity, Vector3.Zero);
         }
-        return $"carried from Y {peak:F3} to {minimum:F3} ({peak - minimum:F2} m), HP {initial.Current} -> {Combat.GetHealth(player)?.Current}, ordinary hits {hitLoss} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
+        return $"carried from Y {peak:F3} to {minimum:F3} ({peak - minimum:F2} m), HP {initial.Current} -> {Combat.GetHealth(Live(player))?.Current}, ordinary hits {hitLoss} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
     }
 
     private sealed record FlightOverride(uint Entity, ControlLeaseId Lease, Vector3 Velocity);
@@ -189,8 +203,7 @@ public sealed partial class CurrentBuildRidingTestMod
         {
             _pending.Clear();
             Volatile.Write(ref _flightOverride, null);
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
 }

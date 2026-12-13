@@ -27,20 +27,31 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
     private void Cleanup()
     {
         _pending.Clear();
-        if (_lease != default) { _ = CreatureControl.Release(_lease); _lease = default; }
-        if (_child.HasSerial) { _ = Spawn.DestroyIfAlive(_child); _child = default; }
-        if (_mount.HasSerial) { _ = Spawn.DestroyIfAlive(_mount); _mount = default; }
-        Leave(ref _driver);
-        Leave(ref _control);
-        _program?.Dispose();
-        _program = null;
+        Attempt(() => { if (_lease != default) _ = CreatureControl.Release(_lease); _lease = default; });
+        Attempt(() => { if (_child.HasSerial) _ = Spawn.DestroyIfAlive(_child); _child = default; });
+        Attempt(() => { if (_mount.HasSerial) _ = Spawn.DestroyIfAlive(_mount); _mount = default; });
+        Attempt(() => Leave(ref _driver));
+        Attempt(() => Leave(ref _control));
+        Attempt(() => { _program?.Dispose(); _program = null; });
+
+        void Attempt(Action release)
+        {
+            try { release(); }
+            catch (Exception e) { _failed++; Log.Error($"{Test}: cleanup failed: {e}"); }
+        }
+    }
+
+    private static void Retire(ControlLeaseId lease, EntityRef body)
+    {
+        try { if (lease != default) _ = CreatureControl.Release(lease); }
+        finally { _ = Spawn.DestroyIfAlive(body); }
     }
 
     private static void Leave(ref int bot)
     {
         var id = bot;
-        bot = 0;
         if (id != 0 && LabBots.Info(id) is { Ended: false }) LabBots.Leave(id);
+        bot = 0;
     }
 
     private async Task Run()
@@ -106,10 +117,12 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
                     await Check("production dragon takeoff", () => ProductionDragonTakeoff(floor));
                 return;
             }
+            EntityRef sample = default;
             await Check("synthetic input", async () =>
             {
                 _control = LabBots.Join("Qualification Control", LabBotGroup.Least);
-                return await Input(player, await Ready(_control));
+                sample = await Ready(_control);
+                return await Input(player, sample);
             });
             var start = await Ground(player);
             await Check("broker control and stock movement", () => GroundMotion(start));
@@ -119,7 +132,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
             await Check("stock flying active and neutral stores", () => Flight(start));
             await Check("mortal fall event", async () =>
             {
-                var sample = LabBots.Info(_control)?.Entity ?? throw new InvalidOperationException("no independent fall sample bot");
+                Require(sample.HasSerial && sample.IsAlive, "no independent fall sample bot");
                 await Ground(sample);
                 return await FallEvent(sample);
             });
@@ -127,8 +140,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         catch (Exception e) { _failed++; Log.Error($"{Test}: setup failed: {e}"); }
         finally
         {
-            try { Cleanup(); }
-            catch (Exception e) { _failed++; Log.Error($"{Test}: cleanup failed: {e}"); }
+            Cleanup();
             Log.Info($"{Test} done: {_failed} FAIL");
         }
     }
@@ -139,7 +151,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         catch (Exception e) { _failed++; Log.Error($"{Test}: FAIL {operation}: {e}"); }
     }
 
-    private async Task<EntityId> Ready(int bot)
+    private async Task<EntityRef> Ready(int bot)
     {
         EntityId ReadyEntity()
         {
@@ -152,10 +164,13 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         LabBots.SetReady(bot);
         await Until(() => Players.All.Any(p => p.Entity == entity && p.InGame) && Combat.GetHealth(entity) is { HasActor: true, Dead: false, Invulnerable: false, Current: > 0 }, 1000,
             "bot has no mortal player body");
-        return entity;
+        Require(ReadyEntity() == entity, "bot left while its body was becoming ready");
+        var session = EntityRef.Of(entity);
+        Require(session.HasSerial, "bot has no session stamp");
+        return session;
     }
 
-    private async Task<string> Input(EntityId player, EntityId control)
+    private async Task<string> Input(EntityRef player, EntityRef control)
     {
         const string playerInput = "PlayerInput", actorInput = "ActorInput";
         var stick = Field<Vector2>(playerInput, "fromClient.movementStick");
@@ -190,7 +205,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         return $"active {active} then zero in ActorInput; camera and held bits read back, bits 0x{buttons:x}; injected directly";
     }
 
-    private async Task<WorldPosition> Ground(EntityId bot)
+    private async Task<WorldPosition> Ground(EntityRef bot)
     {
         var center = new WorldPosition(3845.25, 835, 1480.25);
         await Build.Load(Build.BoxAround(center, 20, 60, 20));
@@ -202,7 +217,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         Require(i >= 0, "fixture floor unavailable");
         var y = Build.CornerOf(new CellPos(box.X, box.Y + i / layer, box.Z)).Y + grid.CellSize;
         var start = center with { Y = y + 1 };
-        var moved = await Teleport.To(bot, start, new TeleportOptions { FindGround = true });
+        var moved = await Teleport.To(Live(bot), start, new TeleportOptions { FindGround = true });
         Require(moved.Ok, $"cannot stage bot: {moved.Reason}");
         return moved.Position;
     }
@@ -319,33 +334,33 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         double Meters(int offset) => MemoryMarshal.Read<long>(raw.AsSpan(offset)) / 4294967296.0;
     }
 
-    private async Task<string> FallEvent(EntityId player)
+    private async Task<string> FallEvent(EntityRef player)
     {
         Require(Capabilities.Is("combat.falls"), Capabilities.Why("combat.falls"));
-        var initial = Combat.GetHealth(player) ?? throw new InvalidOperationException("mortal sample has no HP");
+        var initial = Combat.GetHealth(Live(player)) ?? throw new InvalidOperationException("mortal sample has no HP");
         var floor = Transform(player).Position;
         EntityFallEvent? observed = null;
         var cancel = true;
         using var sub = Events.On<EntityFallEvent>(e =>
         {
-            if (e.Entity != player) return;
+            if (e.Entity != player.Id || !player.IsAlive) return;
             observed = e;
             if (cancel) e.Cancel();
         });
         async Task Drop()
         {
-            var moved = await Teleport.To(player, floor with { Y = floor.Y + 25.5 }, new TeleportOptions { FindGround = false });
+            var moved = await Teleport.To(Live(player), floor with { Y = floor.Y + 25.5 }, new TeleportOptions { FindGround = false });
             Require(moved.Ok, $"25.5 m fall setup refused: {moved.Reason}");
             await Until(() => observed is not null, 240, "fall damage event did not arrive");
             await Context.Scheduler.NextTick();
         }
         await Drop();
         var guarded = observed!;
-        Require(guarded.Distance > 20 && Combat.GetHealth(player)?.Current == initial.Current, "guarded fall did not preserve HP");
+        Require(guarded.Distance > 20 && Combat.GetHealth(Live(player))?.Current == initial.Current, "guarded fall did not preserve HP");
         cancel = false;
         observed = null;
         await Drop();
-        var after = Combat.GetHealth(player);
+        var after = Combat.GetHealth(Live(player));
         Require(after is { } hp && hp.Current < initial.Current, "ordinary fall after release did not hurt");
         return $"{guarded.Distance:F2} m canceled ({initial.Current} HP), {observed!.Distance:F2} m after release ({after?.Current} HP)";
     }

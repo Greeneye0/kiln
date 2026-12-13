@@ -42,6 +42,24 @@ class FlightRoles(unittest.TestCase):
         with self.assertRaisesRegex(B.BlocksError, r"flightRoles\.touchdown.*required"):
             B.plan(self.root)
 
+    def test_flight_speed_must_be_positive_in_the_cooked_graph(self):
+        for value in (0, 1e-46, 1e39, 10**350, True, "fast"):
+            self.animation["idle"] = {"clip": "Idle", "speed": value}
+            self.save()
+            with self.subTest(value=value), self.assertRaisesRegex(B.BlocksError, "grounded.*speed"):
+                B.plan(self.root)
+
+    def test_manual_flight_roles_reject_speed_overflow_before_graph_compilation(self):
+        roles = self.animation["flightRoles"]
+        states = {name: {"clip": clip} for name, clip in
+                  zip(roles.values(), ("idle", "lift", "hover", "glide", "land"))}
+        states["Idle"]["engine"] = "Idle"
+        states["Hover"]["speed"] = 10**350
+        path = self._manual_recipe({"op": "graph", "name": "bird", "skeleton": "flier",
+                                    "states": states, "flightRoles": roles})
+        with self.assertRaisesRegex(recipe.RecipeError, "hover.*speed"):
+            recipe.Run(path, TYPES).run()
+
     def test_wrong_case_state_and_wrong_loop_mode_report_the_role(self):
         self.animation["flightRoles"]["hover"] = "hover"
         self.save()

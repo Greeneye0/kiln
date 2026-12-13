@@ -113,15 +113,13 @@ public sealed partial class CurrentBuildRidingTestMod
             }
             finally
             {
-                if (groundLease != default) _ = CreatureControl.Release(groundLease);
-                _ = Spawn.DestroyIfAlive(ground);
+                Retire(groundLease, ground);
             }
             return $"stock vulture {flyer}, initial {start.Phase}, rose {above.Y - initial.Y:F2} m, capped at {capped.ClearanceMetres:F2} m, moved {moving.X - above.X:F2} m, braked over {brakingDistance:F2} m, neutral hover and lease refusals";
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
     private async Task<string> ProductionProfiles(WorldPosition floor, double expected, FlightMomentum? momentum = null)
@@ -202,8 +200,7 @@ public sealed partial class CurrentBuildRidingTestMod
             }
             finally
             {
-                if (lease != default) _ = CreatureControl.Release(lease);
-                _ = Spawn.DestroyIfAlive(flyer);
+                Retire(lease, flyer);
             }
         }
 
@@ -291,8 +288,7 @@ public sealed partial class CurrentBuildRidingTestMod
             }
             finally
             {
-                if (lease != default) _ = CreatureControl.Release(lease);
-                _ = Spawn.DestroyIfAlive(flyer);
+                Retire(lease, flyer);
             }
         }
 
@@ -385,8 +381,9 @@ public sealed partial class CurrentBuildRidingTestMod
                 }
                 if (state is { Phase: FlightPhase.Airborne, Result: FlightResult.Accepted }) break;
                 Require(state.Phase is FlightPhase.TakingOff or FlightPhase.Airborne, $"native takeoff ended as {state}");
-                _ = CreatureControl.DriveFlight(grant, Vector3.UnitZ, Vector3.UnitZ);
-                Require(Read<Vector3>(dragon, "ActorInput", moveField).Length() < 0.01f, "takeoff accepted steering input");
+                Require(CreatureControl.DriveFlight(grant, Vector3.UnitZ, Vector3.UnitZ) == FlightResult.NotReady,
+                    $"steering was not gated during {state.Phase}");
+                Require(Read<Vector3>(dragon, "ActorInput", moveField).Length() < 0.01f, "takeoff wrote steering input");
                 if (state.Phase == FlightPhase.TakingOff) takeoffSteps++;
                 await Context.Scheduler.NextTick();
             }
@@ -405,8 +402,7 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(dragon);
+            Retire(lease, dragon);
         }
     }
 

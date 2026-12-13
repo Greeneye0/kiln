@@ -48,7 +48,11 @@ public sealed class AttachmentLifecycleTestMod : Mod
         }
         finally
         {
-            foreach (var entity in _bodies) _ = Spawn.DestroyIfAlive(entity);
+            foreach (var entity in _bodies)
+            {
+                try { _ = Spawn.DestroyIfAlive(entity); }
+                catch (Exception e) { failed++; Log.Error($"{Test}: cleanup failed for {entity}: {e}"); }
+            }
             Log.Info($"{Test} done: {failed} FAIL");
         }
 
@@ -129,14 +133,17 @@ public sealed class AttachmentLifecycleTestMod : Mod
         Require(Error(Transform(parent), Transform(child), offset) < 0.001,
             "changing scale altered the distinct root offset in metres");
 
-        _veto = AttachmentPhase.BeforeAttach;
         var proposed = Relation(other, child, offset);
-        Require(Attachments.Attach(proposed).Snapshot.Reason == AttachmentReason.Vetoed, "replacement did not honor veto");
-        Require(handle.Current.Status == AttachmentStatus.Active, "rejected replacement dropped the original");
+        try
+        {
+            _veto = AttachmentPhase.BeforeAttach;
+            Require(Attachments.Attach(proposed).Snapshot.Reason == AttachmentReason.Vetoed, "replacement did not honor veto");
+            Require(handle.Current.Status == AttachmentStatus.Active, "rejected replacement dropped the original");
 
-        _veto = AttachmentPhase.BeforeEnd;
-        Require(handle.End().Reason == AttachmentReason.Vetoed, "end did not honor veto");
-        _veto = default;
+            _veto = AttachmentPhase.BeforeEnd;
+            Require(handle.End().Reason == AttachmentReason.Vetoed, "end did not honor veto");
+        }
+        finally { _veto = default; }
         var replacement = await Attach(proposed);
         Require(handle.End().Reason == AttachmentReason.Stale && replacement.Current.Status == AttachmentStatus.Active,
             "old handle modified its replacement");

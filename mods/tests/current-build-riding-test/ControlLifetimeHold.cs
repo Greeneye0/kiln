@@ -51,8 +51,7 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(body);
+            Retire(lease, body);
         }
     }
 }

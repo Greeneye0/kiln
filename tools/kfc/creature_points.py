@@ -90,9 +90,9 @@ def generate(client, server):
            "| Point | " + " | ".join(SAMPLE.values()) + " |", "|---|" + "---:|" * len(SAMPLE)]
     rows = [shared[samples[name]][2] for name in SAMPLE]
     for i, name in enumerate(names):
-        if i and not any(r[i] for r in rows):
+        if name != "Root" and not any(r[i] for r in rows):
             continue
-        doc.append(f"| `{name}` | " + " | ".join(str(r[i]) if not i or r[i] else "—" for r in rows) + " |")
+        doc.append(f"| `{name}` | " + " | ".join(str(r[i]) if name == "Root" or r[i] else "—" for r in rows) + " |")
     doc.extend(["", "| Creature | Template | Joints |", "|---|---|---:|"])
     for name, label in SAMPLE.items():
         doc.append(f"| {label} | `{name}` | {shared[samples[name]][1]} |")

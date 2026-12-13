@@ -34,19 +34,18 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
 
-    private async Task<string> RiddenFlightSession(EntityId observer)
+    private async Task<string> RiddenFlightSession(EntityRef observer)
     {
         const string capability = "creature_control.flight";
         await Until(() => Capabilities.Is(capability), 60, Capabilities.Why(capability));
         // The research location is a candidate. Only current full coverage permits touchdown.
         var site = new WorldPosition(3021.6499, 903.008, 1536.25);
         await Build.Load(Build.BoxAround(site, 18, 12, 18));
-        var observed = await Teleport.To(observer, site with { X = site.X + 4, Y = site.Y + 1 },
+        var observed = await Teleport.To(Live(observer), site with { X = site.X + 4, Y = site.Y + 1 },
             new TeleportOptions { FindGround = true });
         Require(observed.Ok, $"observer could not stage near ridden landing site: {observed.Reason}");
         var profile = new FlightProfile(6, 4, 20, 24);
@@ -134,8 +133,7 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
 }

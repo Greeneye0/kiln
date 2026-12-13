@@ -105,6 +105,11 @@ public sealed partial class CreatureControlTestMod : Mod
 
     private static WorldPosition Pos(EntityId e) => World.Position(e) ?? new WorldPosition(double.NaN, double.NaN, double.NaN);
 
+    private static EntityId Live(EntityRef body) => body.HasSerial && body.IsAlive
+        ? body.Id : throw new InvalidOperationException($"lost control body {body}");
+    private static WorldPosition Pos(EntityRef body) => Pos(Live(body));
+    private static bool Has(EntityRef body, int flag) => Has(Live(body), flag);
+
     private static double Flat(WorldPosition a, WorldPosition b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
 
     private static ulong StateWord(EntityId e) => World.ReadBytes(e, "Actor") is { Length: > Actor_State + 8 } a ? BitConverter.ToUInt64(a, Actor_State) : 0;
@@ -177,11 +182,11 @@ public sealed partial class CreatureControlTestMod : Mod
         return default;
     }
 
-    private ControlRequestResult Acquire(EntityId body, ControlRole role)
+    private ControlRequestResult Acquire(EntityId body, ControlRole role) => Acquire(LiveFixture(body), role);
+
+    private ControlRequestResult Acquire(EntityRef spawn, ControlRole role)
     {
-        // The authored ground target is supplied by another mod and must stay out of our cleanup.
-        var spawn = _spawned.ContainsKey(body) ? LiveFixture(body) : EntityRef.Of(body);
-        if (!spawn.HasSerial) throw new InvalidOperationException($"cannot identify control target {body}");
+        _ = Live(spawn);
         var r = CreatureControl.Acquire(spawn, role, CreatureControl.NewRequestId());
         if (r.Ok) _leases.Add(r.Lease);
         return r;
@@ -245,8 +250,10 @@ public sealed partial class CreatureControlTestMod : Mod
     private async Task GroundDriveLife(WorldPosition at, EntityId existing = default)
     {
         if (!Check(Capabilities.Is("creature_control.ground"), $"ground row: {Capabilities.Why("creature_control.ground")}")) return;
-        var body = existing.IsNone ? await Creature(Ground, at) : existing;
-        if (!Check(!body.IsNone && World.Exists(body), "ground: fixture spawned")) return;
+        var id = existing.IsNone ? await Creature(Ground, at) : existing;
+        if (!Check(!id.IsNone && World.Exists(id), "ground: fixture spawned")) return;
+        // Keep the external target's stamp for observations without adding it to our cleanup.
+        var body = existing.IsNone ? LiveFixture(id) : EntityRef.Of(id);
         var follow = Acquire(body, ControlRole.PetFollow);
         if (!Check(follow.Ok && (await CreatureControl.WaitActive(follow.Lease, 5)).Ok, "ground: acquired script lease")) return;
         var original = CreatureControl.Inspect(follow.Lease)!;
@@ -273,7 +280,7 @@ public sealed partial class CreatureControlTestMod : Mod
         if (!existing.IsNone)
         {
             var restored = await CreatureControl.Release(follow.Lease);
-            Check(restored.Ok && World.Exists(body), "ground: authored fixture lease released, body still present");
+            Check(restored.Ok && body.IsAlive, "ground: authored fixture lease released, body still present");
             return;
         }
         if (testJump)
@@ -312,7 +319,7 @@ public sealed partial class CreatureControlTestMod : Mod
               CreatureControl.DriveGround(resumed, forward) == GroundDriveResult.Queued,
             $"ground: script resumed through fresh sequence {original.TransitionSequence} to {resumed.TransitionSequence}");
         var released = await CreatureControl.Release(follow.Lease);
-        Check(released.Ok && AiOn(body) && World.Has(body, "SteeringAgent"), "ground: release restored creature AI and steering");
+        Check(released.Ok && body.IsAlive && AiOn(body) && World.Has(body, "SteeringAgent"), "ground: release restored creature AI and steering");
         var prop = await Spawn.Entity("Prop_NPC_Water_Well_a", at with { Z = at.Z + 4 }, 0,
             new SpawnOptions { Flags = SpawnFlags.Transient });
         if (Check(!prop.IsNone, "ground: static prop spawned"))
@@ -322,7 +329,7 @@ public sealed partial class CreatureControlTestMod : Mod
         }
     }
 
-    private async Task GroundJumpLife(EntityId body, ControlLeaseSnapshot authority)
+    private async Task GroundJumpLife(EntityRef body, ControlLeaseSnapshot authority)
     {
         var start = Pos(body);
         var queued = CreatureControl.DriveGround(authority, new GroundDriveCommand(default, default, GroundGait.Walk, true));
@@ -354,16 +361,16 @@ public sealed partial class CreatureControlTestMod : Mod
             await Steps(1);
             if (!Check(admitted.HasSerial && admitted.IsAlive, "mover: original body still present")) return;
             Creatures.Of(e).ForceReady();
-            for (var i = 0; i < 150 && !Has(e, Flag_Grounded); i++) await Steps(1);
-            if (!Check(Has(e, Flag_Grounded), "mover: spawns on the loaded test surface")) return;
+            for (var i = 0; i < 150 && !Has(admitted, Flag_Grounded); i++) await Steps(1);
+            if (!Check(Has(admitted, Flag_Grounded), "mover: spawns on the loaded test surface")) return;
             var active = await CreatureControl.WaitActive(mover.Lease, 5);
-            if (!Check(active.Ok && !World.Has(e, "SteeringAgent") && !World.Has(e, "DynamicEnemy01BehaviorState"),
+            if (!Check(active.Ok && admitted.IsAlive && !World.Has(e, "SteeringAgent") && !World.Has(e, "DynamicEnemy01BehaviorState"),
                 $"mover: AI and steering removed ({active.Reason ?? "ok"})")) return;
             var lease = active.State!;
-            var parked = Pos(e);
+            var parked = Pos(admitted);
             await Steps(20);
-            Check(Flat(parked, Pos(e)) < 0.15, "mover: parked before the first driver input");
-            var begin = Pos(e);
+            Check(Flat(parked, Pos(admitted)) < 0.15, "mover: parked before the first driver input");
+            var begin = Pos(admitted);
             var drive = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
             var accepted = 0;
             const int driveSteps = 70;
@@ -372,12 +379,12 @@ public sealed partial class CreatureControlTestMod : Mod
                 if (CreatureControl.DriveGround(lease, drive) == GroundDriveResult.Queued) accepted++;
                 await Steps(1);
             }
-            Check(accepted == driveSteps && Pos(e).X - begin.X >= 0.5,
-                $"mover: traveled {Pos(e).X - begin.X:0.00} m in {driveSteps} steps; {accepted} commands");
+            Check(accepted == driveSteps && Pos(admitted).X - begin.X >= 0.5,
+                $"mover: traveled {Pos(admitted).X - begin.X:0.00} m in {driveSteps} steps; {accepted} commands");
             await Steps(15);
-            var stopped = Pos(e);
+            var stopped = Pos(admitted);
             await Steps(15);
-            Check(Flat(stopped, Pos(e)) < 0.2, $"mover: traveled {Flat(stopped, Pos(e)):0.00} m without driver input");
+            Check(Flat(stopped, Pos(admitted)) < 0.2, $"mover: traveled {Flat(stopped, Pos(admitted)):0.00} m without driver input");
             Check(mover.Retire() && CreatureControl.DriveGround(lease, drive) == GroundDriveResult.NoAuthority,
                 "mover: retirement revoked the lease immediately");
             await Steps(3);

@@ -387,6 +387,8 @@ class Bot:
     def drive(self, x=0, y=0, *, jump=False, sprint=False, sneak=False, glider=False):
         """Replace synthetic local movement (x right, y forward) and held actions; drive() releases all."""
         _check_axes(x, y)
+        if not all(isinstance(flag, bool) for flag in (jump, sprint, sneak, glider)):
+            raise ValueError("drive actions must be booleans")
         return self.lab.call("drive", id=self.id, x=x, y=y, jump=jump, sprint=sprint, sneak=sneak, glider=glider)
 
     def motion(self):
@@ -395,6 +397,7 @@ class Bot:
 
     def accept(self, target, *, offer=None):
         """Queue the game's interaction request using its current offer ID (or an explicit ID for testing)."""
+        _check_accept(target.entity if isinstance(target, Fixture) else target, offer)
         args = {"offer": offer} if offer is not None else {}
         return self.lab.call("accept", id=self.id, target=target, **args)
 
@@ -451,8 +454,14 @@ class Bot:
 
 
 def _check_axes(x, y):
-    if not (-1 <= x <= 1 and -1 <= y <= 1):
+    if not all(type(axis) in (int, float) and -1 <= axis <= 1 for axis in (x, y)):
         raise ValueError("drive axes must be finite numbers from -1 to 1")
+
+
+def _check_accept(target, offer):
+    if (type(target) is not int or not 0 < target <= 0xffffffff or
+            offer is not None and (type(offer) is not int or not 0 <= offer <= 0xffffffff)):
+        raise ValueError("accept requires a nonzero uint32 target and an optional uint32 offer")
 
 
 def _ride_arguments(op, args):
@@ -469,8 +478,7 @@ def _ride_arguments(op, args):
             raise ValueError("accept takes ID TARGET [OFFER]")
         target = int(args[1])
         offer = int(args[2], 0) if len(args) == 3 else None
-        if not 0 < target <= 0xffffffff or (offer is not None and not 0 <= offer <= 0xffffffff):
-            raise ValueError("accept requires a nonzero uint32 target and an optional uint32 offer")
+        _check_accept(target, offer)
         return dict(target=target, offer=offer)
     if len(args) != 1:
         raise ValueError("motion takes ID")

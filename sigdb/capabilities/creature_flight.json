@@ -103,7 +103,7 @@
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "The build must qualify collider registration as well as overlap and residency. Each site also needs full voxel and collider coverage with the leased body excluded. The registration proof is absent on 27235125, so landing stays unavailable. Flight remains limited to a marked lab with entity lifetime tracking."
+      "note": "The build must qualify collider registration as well as overlap and residency. Each site also needs full voxel and collider coverage with the leased body excluded. No build has qualified collider registration yet, so controlled landing is unavailable everywhere, including hosted build 27234833 and dedicated server build 27235125. Flight remains limited to a marked lab with entity lifetime tracking."
     },
     "creature_control.flight.profiles": {
       "kind": "service-row",

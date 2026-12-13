@@ -416,6 +416,11 @@ class Run:
             masks = []
         else:
             comp = G.Compiler(self.mod, name, st, sk, {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"})
+            if st.get("flightRoles") is not None:
+                try:
+                    B.check_flight_roles(st["flightRoles"], st["states"], comp.clips, f"graph {name}")
+                except B.BlocksError as e:
+                    raise RecipeError(str(e)) from e
             value, info = comp.compile()
             G.check_fields(self.t, value)
             masks = comp.masks
@@ -432,10 +437,6 @@ class Run:
     def flight_roles(self, graph, states, clips):
         name, mapping = graph["name"], graph["flightRoles"]
         where = f"graph {name}"
-        try:
-            B.check_flight_roles(mapping, graph["states"], clips, where)
-        except B.BlocksError as e:
-            raise RecipeError(str(e)) from e
         roles, pending = {}, []
         event_type = "keen::actor::SetAnimationEvent"
         for role, loop in B.FLIGHT_ROLES.items():
@@ -447,7 +448,7 @@ class Run:
             if role != "grounded":
                 pose = graph["states"][state]
                 clip = clips[pose["clip"]]
-                speed = float(pose.get("speed", 1))
+                speed = B.f32(pose.get("speed", 1))  # match the graph node's stored multiplier
                 if not 0 < speed < float("inf") or clip["duration"] <= 0:
                     raise RecipeError(f"{where}, flightRoles.{role}: requires a positive clip duration and speed")
                 seq = G.derive(self.mod, "flight-sequence", f"{name}.{role}")

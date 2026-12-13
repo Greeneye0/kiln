@@ -9,6 +9,12 @@ from anicook import blocks as B
 
 
 class SpeedGaits(unittest.TestCase):
+    def test_gait_cannot_name_a_blank_state_even_when_the_graph_declares_it(self):
+        for name in ("", "   "):
+            gait = {"state": name, "enterAt": 1, "leaveBelow": .5}
+            with self.subTest(name=name), self.assertRaisesRegex(B.BlocksError, "state"):
+                B._speed_gaits([gait], {name}, "run")
+
     def test_thresholds_must_remain_finite_and_ordered_as_runtime_doubles(self):
         walk = {"state": "Walk", "enterAt": 2**53, "leaveBelow": 1}
         trot = {"state": "Trot", "enterAt": 2**53 + 1, "leaveBelow": 2}

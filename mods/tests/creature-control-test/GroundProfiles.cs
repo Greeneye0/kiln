@@ -202,7 +202,8 @@ public sealed partial class CreatureControlTestMod
 
         async Task Retire(EntityId body, ControlLeaseSnapshot lease)
         {
-            _ = await CreatureControl.Release(lease.Lease);
+            var result = await CreatureControl.Release(lease.Lease);
+            if (!result.Ok) throw new InvalidOperationException($"profile lease release failed: {result.Reason}");
             if (!Spawn.DestroyIfAlive(_spawned[body])) throw new InvalidOperationException("profile body retirement was refused");
             _leases.Remove(lease.Lease);
             _spawned.Remove(body);

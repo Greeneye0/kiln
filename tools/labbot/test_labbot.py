@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unittest
+import zlib
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -421,6 +422,17 @@ class LabBotTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
             connect.assert_not_called()
 
+    def test_bot_rejects_invalid_riding_json_before_sending(self):
+        lab = mock.Mock()
+        bot = labbot.Bot(lab, 1, "driver")
+        for kwargs in ({"x": True}, {"y": "0"}, {"x": None}, {"sprint": 1}, {"glider": "false"}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                bot.drive(**kwargs)
+        for target, offer in ((0, None), (True, 1), (2**32, None), (1, -1), (1, False), (1, 2**32)):
+            with self.subTest(target=target, offer=offer), self.assertRaises(ValueError):
+                bot.accept(target, offer=offer)
+        lab.call.assert_not_called()
+
     def test_riding_setup_releases_bots_on_partial_join(self):
         import verify_ride_inputs as ride
         for failure in ("first ready", "second join", "second wait", "second ready"):
@@ -518,6 +530,30 @@ class LabBotTests(unittest.TestCase):
         for texts in ([dict(id=4, text="A"), dict(id=3, text="B")], join["texts"] * 2):
             with self.assertRaises(AssertionError):
                 check_definitions(dict(join, texts=texts), live)
+
+    def test_join_offer_text_requires_a_document_the_client_can_receive(self):
+        from verify_offer_text import definitions
+        snap = dict(epoch=1, revision=2, texts=[dict(id=1454514655, text="A")])
+        raw = json.dumps({"@definitions": [{"offerTexts": snap}]}).encode()
+        state = 2166136261
+        for b in raw:
+            state = ((state ^ b) * 16777619) & 0xffffffff
+        compressor = zlib.compressobj(wbits=-15)
+        packed = compressor.compress(raw) + compressor.flush()
+
+        def frame(part, data, *, key=state, size=len(raw), count=2):
+            return nt.W().u16(1).u32(key).u64(3).u32(size).u32(0).u16(part).u16(count).u8(1).blob(data).b
+
+        link = mock.Mock()
+        first = frame(0, packed[:8])
+        link.take.side_effect = [first, first, frame(1, packed[8:])]
+        self.assertEqual(definitions(link, ["A"]), snap)
+        for bad in (frame(0, packed, count=1, key=state ^ 1), frame(0, packed, count=1, size=len(raw) - 1),
+                    frame(0, packed, count=1, size=len(raw) + 1), frame(1, packed, count=1),
+                    frame(0, packed[:8], count=1), first[:-1]):
+            with self.subTest(frame=bad), self.assertRaises(AssertionError):
+                link.take.side_effect = [bad]
+                definitions(link, ["A"])
 
     def test_fixture_serial_follows_the_spawn_across_peers_and_cleanup(self):
         f = self.fake()
