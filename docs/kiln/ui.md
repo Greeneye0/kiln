@@ -1628,7 +1628,10 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
 - The player's choice is kept in `kiln/config/keybinds.json` (`{"bindings": {"mymod.toggle": "F9"}, "controller":
   {"mymod.toggle": "Pad:LB+A"}}`): `bindings` holds the keyboard key (the controller button when there is none, as an
   older Kiln reads it), `controller` the controller button (`None` for none). An entry without `controller` (a file from
-  before 0.2.0-dev.33.1) loads as it was: its one key on its device, nothing on the other. The Kiln menu's
+  before 0.2.0-dev.33.1) loads as it was: its one key on its device, nothing on the other. An older Kiln reads the new
+  file unharmed (its one key is the `bindings` entry), but when it saves keybinds.json (a rebind or Reset on its Keys
+  page) it writes `bindings` alone: back on 0.2.0-dev.33.1 or later, an action that had both keeps its keyboard key and
+  needs its controller button set again. The Kiln menu's
   **Keys** tab remaps keys by press: click the key, press the new one (a key, the middle or a side mouse button, or a
   notch of the wheel, with the modifiers held); a second click cancels. Left and right click keep working the page.
   Escape cancels too and closes the menu (kiln.ui closes it before Kiln.Ui sees the key). A pending "press a key" ends
