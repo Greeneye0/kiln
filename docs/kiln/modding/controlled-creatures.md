@@ -29,7 +29,7 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 
 ## Fly an authored creature
 
-**Build availability.** Scripted flight requires a marked flight lab, even without a rider. Server build 27235125 cannot verify that all collider shapes have registered. On that build `creature_control.flight.landing` is unavailable, and Paperwing refuses the command before spawning. The same requirement applies to [flying seats](../services/ride-seats.md). Check [controlled landing](../services/creature-control.md#controlled-landing) before choosing a flight route.
+**Build availability.** Scripted flight requires a marked flight lab, even without a rider. No current build can verify that all collider shapes have registered ([why](../../re/collider-registration.md)). So `creature_control.flight.landing` is unavailable on hosted build 27234833 and dedicated builds 27054986 and 27235125, and Paperwing refuses the command before spawning. The same requirement applies to [flying seats](../services/ride-seats.md). Check [controlled landing](../services/creature-control.md#controlled-landing) before choosing a flight route.
 
 [Paperwing](../../../mods/samples/Paperwing/PaperwingMod.cs) uses a six-joint rig made by [a Python script](../../../mods/samples/Paperwing/make-paperwing.py). Its [block definition](../../../mods/samples/Paperwing/blocks/paperwing.json) connects five animation roles to the native flying controller. The wings have independent joints, and the takeoff clip supplies root motion.
 

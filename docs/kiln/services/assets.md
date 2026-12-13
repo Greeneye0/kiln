@@ -128,7 +128,7 @@ public override void OnLoad()
     var item = Assets.Reflect(new AssetKey(guid, AssetKey.ItemInfoType));  // the same resource as a reflected struct: item["maxStackSize"]
     IReadOnlyList<BlobEntry> mine = Assets.ListBlobs();       // the blobs this mod added or overrode (ListAllBlobs: every mod's)
     string report = Assets.LoadManifest(Context.Directory);   // register this folder's assets/assets.json
-    string dumpPath = Assets.Dump($"{guid}:keen::RenderModel");
+    string dumpReport = Assets.Dump($"{guid}:keen::RenderModel");  // plain-text summary or error; files go to kiln/data/assets/dump/
 }
 ```
 - If Kiln cannot read the game's list for a type, `Assets.ListResources` throws `KilnUnavailableException`

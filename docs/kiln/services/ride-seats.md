@@ -39,7 +39,7 @@ receive `RideReason.ProtectionUnavailable` before reserving the seat or acquirin
 seat requires a matching synthetic lab session pinned to its exact bot identity (connection, peer, slot, bot ID, and
 join/in-game steps) and player session stamp, qualified rider protection and recovery, `creature_control`,
 `creature_control.flight`, `creature_control.flight.landing` (see [controlled landing](creature-control.md#controlled-landing);
-builds without verified collider registration, including server build `27235125`, keep this unavailable),
+no current build has verified collider registration, so this stays unavailable),
 `creature_control.flight.profiles` for declared defaults, `attachments.slot` for an animated point frame, the native
 disposable ridden-flight lab switch, and supported `Move`, `Jump` and `Sneak` input fields. A controller refusal at
 start (such as a closed native ridden-flight gate or a non-flying body) unwinds the lease, attachment and action hold

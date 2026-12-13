@@ -64,6 +64,9 @@ await Teleport.ToSpawnPoint(player, flameAltar);    // a landing pad of a Player
 - Refused (Failed): no such entity, no `CurrentTransform`/`LastTransform`/`TeleportCount` (props, chests, altars), dead
   (`Actor` Dead flag), a teleport already in flight for that entity, a target outside x/z -1000..12000 or y -1000..5000,
   NaN. After 10 s without a move kiln.world removes the stuck `Teleport` component and fails with `TimedOut`.
+- Since dev.33, where `world.entity_incarnation` covers the server world, a teleport is bound to the entity (and the
+  spawn point of `ToSpawnPoint`) it was submitted for. If another body takes over that ID before the move or the
+  watchdog removal, it fails with "entity or spawn point identity unavailable or changed" and the new body is untouched.
 - When the mod unloads, its pending teleports are cancelled (the move may still happen; the task is cancelled).
 - FindGround corrects only about ±10 m vertically; otherwise the entity lands on the raw target (`RawTarget`). Enemies
   moved far from every player are despawned by the game within a second (EMF); villagers are fine.
@@ -981,6 +984,13 @@ Tick thread (Pre/Post) or inside your program: `component(e, hash, &size)`, `exi
 `find(hash, buf, cap, &count)` (KILN_ERR_BUFFER_TOO_SMALL with the full count when `cap` is short),
 `entity_count`. `teleport(owner, &req, &id)` from any thread; the callback runs once, on the tick thread in Pre.
 `teleport_cancel(id)` drops the callback. `status(&s)` tells what works.
+
+Since dev.33, a `kiln.world` table whose `header.size` covers `KilnWorldBoundedFindApi` (680 bytes) adds
+`find_bounded(hash, out, capacity, max_slots, &count)` at byte offset 672. Call it on the tick thread between world
+steps, never inside a program. It reads every occupied entity-map entry and returns all entities with the component,
+or it gives no answer: `INVALID_ARGUMENT` for a zero `capacity` or `max_slots`, `BUFFER_TOO_SMALL` (count 0) when the
+map has more hash slots than `max_slots` or more entries than `capacity`, and `NOT_FOUND` when an entry or lookup
+cannot be read. A partial list is never returned. `kiln.queries` uses it for body placement origin scans.
 
 ### Foreign views: another service's code inside a game program (since 0.2.0-dev.29)
 For native code that runs inside one of the game's programs and holds its iterator (kiln.abilities' natives get

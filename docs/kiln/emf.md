@@ -453,7 +453,7 @@ they run from two places:
   - **Older core:** without `kiln.chat.commands`, or for a command the service refused, kiln-emf claims the chat line itself
     as before: the line is consumed so nobody else sees it, replies come back as `[EMF] ...` lines only that player sees
     (at most 10), a non-admin may send at most 5 commands in 10 s, and `[chat] admins` and `everyone=1` decide who is an
-    admin as they did.
+    admin as they did. A chat command still queued when the server world closes is dropped with that world.
 - **The console file:** `<game>/emf/commands.txt`, one command per line. It runs as the server owner, and replies go
   to `kiln.log` as `[cmd] ...`. This works unchanged.
 

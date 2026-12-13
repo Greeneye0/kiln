@@ -494,6 +494,10 @@ Two owners may declare the same name; the registry keeps both and Kiln.Chat refu
 every command name follows. Owner retirement removes all of an owner's declarations. There is no count cap and no game
 memory is read; the `kiln.chat.commands` capability row says whether the table is there.
 
+**Callback lifetime.** Replacing or removing a declaration, and owner retirement, do not wait for a dispatch already in
+progress. Keep the old function and its `user` data alive until that dispatch returns. For example, call `remove` on
+the server tick thread outside any dispatch before freeing the data.
+
 **Answers are not synchronous.** The owner's `KilnChatCommandFn(request, reply, reply_user, user)` answers through
 `reply(&{size, kind, text}, reply_user)`: any number of `KILN_CHAT_COMMAND_REPLY_LINE` lines, then one final
 `DONE`, `REFUSED` or `FAILED` (the last two with a reason the sender is told). It may do so before it returns or in a later
