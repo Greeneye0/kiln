@@ -331,6 +331,8 @@ public sealed class RespawnChoiceTests
         Assert.Contains("BaseIdComponent.baseId", why);
         Assert.Null(Players.ResolveRespawnChoiceLayout((t, f) => Field(t, f, (0, 8), (0, 1)), out why));
         Assert.Contains("16-byte", why);
+        Assert.Null(Players.ResolveRespawnChoiceLayout((t, f) => Field(t, f, (-1, 16), (0, 1)), out _));
+        Assert.Null(Players.ResolveRespawnChoiceLayout((t, f) => Field(t, f, (int.MaxValue, 16), (0, 1)), out _));
         Assert.Null(Players.ResolveRespawnChoiceLayout((t, f) => Field(t, f, (0, 16), null), out why));
         Assert.Contains("PlayerSpawnPoint.target", why);
         Assert.Null(Players.ResolveRespawnChoiceLayout((t, f) => Field(t, f, (0, 16), (0, 4)), out _));

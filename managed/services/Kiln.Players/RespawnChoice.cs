@@ -301,7 +301,7 @@ public static partial class Players
     /// <summary>The layout from a field lookup (type, field) → (offset, size). Pure.</summary>
     internal static RespawnChoiceLayout? ResolveRespawnChoiceLayout(Func<string, string, (int Offset, int Size)?> field, out string why)
     {
-        if (field("keen::ecs::BaseIdComponent", "baseId") is not { Size: 16 } id)
+        if (field("keen::ecs::BaseIdComponent", "baseId") is not { Offset: >= 0 and <= int.MaxValue - 16, Size: 16 } id)
         {
             why = "the game's reflection has no 16-byte keen::ecs::BaseIdComponent.baseId on this build";
             return null;
@@ -376,6 +376,9 @@ public static partial class Players
         {
             if (!GameTypes.Available)
             {
+                ServiceCaps.LowerOff(PreferredAltarCapability, CapabilityReason.ServiceMissing,
+                    "waits for the reflected altar and spawn point layouts");
+                _respawnChoiceLowered = true;
                 ServiceCaps.Session(RespawnChoiceCapability, false, "waits for kiln.types (the game's reflection)", "kiln.world",
                     PreferredAltarCapability);
                 return;
