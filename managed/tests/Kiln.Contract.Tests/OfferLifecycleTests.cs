@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MIT
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+public sealed class OfferLifecycleTests : ContractTest
+{
+    private static readonly EntityId Target = new(2048);
+    private readonly ServerPhase _previous = Lifecycle.Phase;
+    private readonly OfferWorld _world = new();
+
+    public OfferLifecycleTests()
+    {
+        Lifecycle.Phase = ServerPhase.Running;
+        Offers.Reset();
+        Offers.World = _world;
+    }
+
+    public override void Dispose()
+    {
+        Offers.Reset();
+        Lifecycle.Phase = _previous;
+        base.Dispose();
+    }
+
+    private sealed class OfferWorld : IOfferWorld
+    {
+        private readonly List<(uint Hash, byte[]? Data)> _changes = [];
+        internal readonly Dictionary<uint, byte[]> Components = [];
+
+        public bool Available => true;
+        public bool Exists(uint entity) => entity == Target.Value;
+        public bool Has(uint entity, uint hash) => Exists(entity) && Components.ContainsKey(hash);
+        public bool IsPlayer(uint entity) => false;
+        public WorldPosition? Position(uint entity) => default(WorldPosition);
+        public EntityRef Reference(uint entity) => new(new EntityId(entity), 0);
+        public (uint Sequence, uint Verb)? ReadRuntime(uint entity) =>
+            Components.TryGetValue(Offers.InteractionOfferRuntime, out var bytes)
+                ? (BitConverter.ToUInt32(bytes, 8), BitConverter.ToUInt32(bytes, 16)) : null;
+
+        public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)
+        {
+            _changes.Add((hash, data));
+            return 0;
+        }
+
+        internal void Apply()
+        {
+            foreach (var (hash, data) in _changes)
+                if (data is null) Components.Remove(hash);
+                else Components.Add(hash, data);
+            _changes.Clear();
+        }
+    }
+
+    private void Advance()
+    {
+        _world.Apply();
+        Step();
+    }
+
+    [Fact]
+    public void Returning_to_the_menu_forgets_unstamped_offers_before_the_next_server_boot()
+    {
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        Advance();
+        Assert.Equal(OfferStatus.Active, Offers.Status(Target));
+
+        // Hosting stopped. The mod is still loaded and ServerSession advances only at the next boot.
+        Lifecycle.Phase = ServerPhase.Idle;
+        Backend.ServerWorldThread = false;
+        _world.Components.Clear();
+        Step();
+        Assert.Equal(OfferStatus.None, Offers.Status(Target));
+        Assert.Empty(Offers.List());
+        Assert.False(Offers.Wanted);
+        Assert.False(Offers.Available);
+        Assert.False(Offers.TryAdd(Target, "Inspect", 0, _ => { }, out _));
+    }
+}

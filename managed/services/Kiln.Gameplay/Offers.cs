@@ -126,7 +126,7 @@ public static class Offers
         get
         {
             Gameplay.Used();
-            return World.Available;
+            return Lifecycle.Phase != ServerPhase.Idle && World.Available;
         }
     }
 
@@ -249,7 +249,9 @@ public static class Offers
     private static void SyncWorld()
     {
         var session = Lifecycle.ServerSession;
-        if (_worldSession == session) return;
+        // A host keeps client and both-side mods loaded in the menu. The session counter
+        // advances only on the next boot, so drop the previous server's handlers in Idle.
+        if (_worldSession == session && Lifecycle.Phase != ServerPhase.Idle) return;
         _worldSession = session;
         if (Entries.Count == 0) return;
         var hadCustom = Entries.Values.Any(static e => e.Spec.Text != null);
@@ -271,6 +273,7 @@ public static class Offers
     private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
     {
         SyncWorld();
+        if (Lifecycle.Phase == ServerPhase.Idle) return "no server world is running";
         if (owner is { Alive: false }) return "the mod is unloading";
         var w = World;
         if (!w.Available) return "offers need gameplay component changes, interaction events, and world positions";
