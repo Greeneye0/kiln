@@ -532,7 +532,12 @@ internal sealed class VillagerWalks
         w.LastAtMs = now;
         if (Arrived(w, at))
             return new(VillagerWalkState.Arrived, null, at.DistanceTo(w.Target) > Villagers.HoldRadius);
-        if (now < w.NextMs) return null;
+        if (now < w.NextMs)
+        {
+            // A covering layer can disappear with its owner between progress samples.
+            if (!w.Fighter && !Reach(w, at)) return new(VillagerWalkState.Unavailable, "his walking range could not be held", true);
+            return null;
+        }
         w.NextMs = now + PumpMs;
         if (w.State == VillagerWalkState.PathPending)
         {

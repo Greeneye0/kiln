@@ -1571,4 +1571,17 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Gone, walk.State);
         Assert.Null(kiln.Run(() => VillagerCombat.Get(v)));
     }
+
+    [Fact]
+    public void Removing_a_covering_range_between_samples_cannot_expose_a_sent_walk()
+    {
+        var s = new Script { Leash = 170 };
+        using var walk = s.W.Start(Ann, Far, 1);
+        s.Answer(QueryPathStatus.Found, true);
+        s.Step();
+        Assert.Empty(s.Widens);
+        s.Leash = 51;
+        s.Step(1);
+        Assert.Single(s.Widens);
+    }
 }
