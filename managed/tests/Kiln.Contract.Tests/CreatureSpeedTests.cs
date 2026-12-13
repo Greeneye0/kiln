@@ -684,6 +684,18 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void A_transient_native_refusal_retries_the_latest_view()
+    {
+        _joined = true;
+        CreatureSpeedFake.Parts &= ~CreatureSpeedNative.Presentation;
+        CreatureAttackSpeedRelay.Receive(Msg(51, 1, true, R(Wolf, Seq1, 2000, 3)));
+        Assert.Empty(LastRemote);
+        CreatureSpeedFake.Parts |= CreatureSpeedNative.Presentation;
+        CreatureAttackSpeedRelay.Tick(2);
+        Assert.Equal([(Wolf, Seq1, 2000L, 3f)], LastRemote);
+    }
+
+    [Fact]
     public void The_message_round_trips_and_bad_input_is_refused()
     {
         var m = Msg(0xA1B2C3D4, 42, false, R(Wolf, Seq1, 123456789012, 0.5f), R(Bat, Seq2, -5, 1.0f));

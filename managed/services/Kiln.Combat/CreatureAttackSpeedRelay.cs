@@ -335,7 +335,10 @@ internal static unsafe class CreatureAttackSpeedRelay
         }
         var m = CreatureSpeedNative.M;
         if (m == null || m->SetRemoteCreatureInstances == null) return;
-        fixed (CreatureSpeedNative.Instance* p = list) m->SetRemoteCreatureInstances(p, (uint)list.Length);
+        int rc;
+        fixed (CreatureSpeedNative.Instance* p = list) rc = m->SetRemoteCreatureInstances(p, (uint)list.Length);
+        if (rc != CreatureSpeedNative.Ok)
+            lock (Lock) _dirty = true;  // retry the latest view, including an empty one, on the next service tick
     }
 
     /// <summary>A client left its server (or a host's world stopped): everything kept goes.</summary>
