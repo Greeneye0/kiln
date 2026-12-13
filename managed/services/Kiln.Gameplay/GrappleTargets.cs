@@ -127,7 +127,7 @@ public static unsafe class GrappleTargets
     {
         var mod = ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(System.Reflection.Assembly.GetCallingAssembly());
         var key = KeyOf(mod, id ?? "");
-        var sub = Volatile.Read(ref _subs).FirstOrDefault(s => s.Key == key);
+        var sub = Volatile.Read(ref _subs).FirstOrDefault(s => s.Key == key && ReferenceEquals(s.Mod, mod));
         var world = World;
         return ReadinessOf(sub, world, world.Peers, $"Grapple readiness of {(string.IsNullOrEmpty(id) ? "(no id)" : id)}");
     }

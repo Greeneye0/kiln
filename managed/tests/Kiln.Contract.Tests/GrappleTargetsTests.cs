@@ -144,6 +144,18 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         return hs.Snapshot([]);
     }
 
+    [Fact]
+    public void RetiredModCannotReadTheReplacementsReadiness()
+    {
+        var old = Mod("a", 501);
+        using var first = Sub(old, "x", _ => GrappleDecision.Reject);
+        old.Retire();
+        var next = Mod("a", 502);
+        using var current = Sub(next, "x", _ => GrappleDecision.Accept);
+        Assert.True(Readiness(next, "x").Ready);
+        Assert.False(Readiness(old, "x").Ready);
+    }
+
     // ---- decisions ----
 
     [Fact]
