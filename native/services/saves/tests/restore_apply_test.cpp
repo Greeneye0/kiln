@@ -258,6 +258,31 @@ int main() {
         index_backup();
     });
     reject("truncated rolling copy", [] { write(source / side / addition, "{}\n"); index_backup(); });
+    // An older server may have left an unpinned request. These files still
+    // have a valid upload checksum but cannot be decoded by the joining player.
+    auto legacy = [&](json patch) {
+        auto bytes = upload();
+        const auto split = bytes.find('\n');
+        auto doc = json::parse(bytes.substr(0, split));
+        doc.update(patch);
+        write(source / side / character, doc.dump() + bytes.substr(split));
+        index_backup();
+        write(request, json{{"backup", name}, {"worldId", world}, {"revision", 2}}.dump());
+    };
+    reject("character date", [&] { legacy({{"created", "2026-02-30T00:00:00Z"}}); });
+    reject("character play time", [&] { legacy({{"playSeconds", -1}}); });
+    reject("character profile", [&] { legacy({{"profile", " "}}); });
+    reject("character pending change", [&] { legacy({{"pending", {{"profile", "fresh"}, {"parts", {1, 1}}}}}); });
+    reject("character origins", [&] { legacy({{"origins", {{"inventory", "broken"}}}}); });
+    fixture();
+    auto server = item_bundle();
+    server["inventory"] = server["equipment"] = world;
+    server["holders"][0]["holder"] = {{"kind", "character"}, {"character", "0000000000000001.00000001000000000000000000000000"}};
+    replace_bundle("character-instances/server/0000000000000001.account/test", server.dump());
+    legacy({{"created", "2024-02-29T23:59:59.1234567-04:00"}, {"origins", {{"inventory", world}, {"equipment", world}}},
+            {"pending", {{"profile", "fresh"}, {"parts", {1, 9}}, {"recreate", false}}}});
+    apply_staged_restore();
+    assert(read(cur) == header(2) && read(live / character) == read(source / side / character));
     reject("different request", [] { auto r = json::parse(read(request)); r["revision"] = 4; write(request, r.dump()); });
     fixture();
     apply_staged_restore();

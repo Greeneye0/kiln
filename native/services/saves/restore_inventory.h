@@ -3,6 +3,7 @@
 #include "restore_policy.h"
 #include "nlohmann/json.hpp"
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -88,6 +89,80 @@ inline std::string compact_guid(std::string value) {
     return value;
 }
 
+// DateTimeOffset as written by System.Text.Json, including fractional seconds
+// and non-UTC offsets. Invalid dates would strand the character at next join.
+inline void character_time(std::string_view s) {
+    auto digits = [&](size_t at, size_t length) {
+        unsigned n = 0;
+        require(at + length <= s.size(), "truncated character date");
+        const auto end = s.data() + at + length;
+        const auto r = std::from_chars(s.data() + at, end, n);
+        require(r.ec == std::errc{} && r.ptr == end, "invalid character date");
+        return n;
+    };
+    require(s.size() >= 20 && s[4] == '-' && s[7] == '-' && s[10] == 'T' && s[13] == ':' && s[16] == ':',
+            "invalid character timestamp");
+    using namespace std::chrono;
+    const auto y = digits(0, 4);
+    const auto date = year(static_cast<int>(y)) / month(digits(5, 2)) / day(digits(8, 2));
+    const auto h = digits(11, 2), m = digits(14, 2), sec = digits(17, 2);
+    require(y && date.ok() && h < 24 && m < 60 && sec < 60, "invalid character date or time");
+    s.remove_prefix(19);
+    bool fraction = false;
+    if (s.starts_with('.')) {
+        const auto end = s.find_first_not_of("0123456789", 1);
+        require(end >= 2 && end <= 8, "invalid character timestamp fraction");
+        fraction = digits(1, end - 1) != 0;
+        s.remove_prefix(end);
+    }
+    int offset = 0;
+    if (s != "Z") {
+        require(s.size() == 6 && (s[0] == '+' || s[0] == '-') && s[3] == ':', "invalid character offset");
+        const auto mins = digits(4, 2);
+        offset = static_cast<int>(digits(1, 2) * 60 + mins);
+        require(mins < 60 && offset <= 14 * 60, "invalid character offset");
+        if (s[0] == '-') offset = -offset;
+    }
+    const auto utc = sys_days(date) + hours(h) + minutes(m) + seconds(sec) - minutes(offset);
+    const auto start = sys_days(year(1) / 1 / 1);
+    require((utc > start || (utc == start && fraction)) && utc < sys_days(year(10000) / 1 / 1), "invalid character date range");
+}
+
+inline void signed_field(const Json& v);
+inline void character_metadata(const Json& h) {
+    auto profile = [](const Json& node) {
+        require(node.at("profile").get<std::string>().find_first_not_of(" \t\r\n\f\v") != std::string::npos,
+                "missing character profile");
+    };
+    auto guid = [](const Json& node) {
+        const auto value = node.get<std::string>();
+        require(value.size() == 36, "invalid character header GUID");
+        compact_guid(value);
+    };
+    profile(h);
+    character_time(h.at("created").get<std::string>());
+    character_time(h.at("lastSaved").get<std::string>());
+    if (h.contains("playSeconds")) number(h.at("playSeconds"), INT64_MAX);
+    if (h.contains("level") && !h.at("level").is_null()) signed_field(h.at("level"));
+    if (h.contains("definition") && !h.at("definition").is_null()) require(h.at("definition").is_string(), "bad character definition");
+    if (h.contains("respawnScene") && !h.at("respawnScene").is_null()) number(h.at("respawnScene"));
+    if (h.contains("origins")) {
+        const auto& origins = h.at("origins");
+        require(origins.is_object(), "invalid item origins");
+        for (auto key : {"inventory", "equipment"}) if (origins.contains(key)) guid(origins.at(key));
+    }
+    if (h.contains("pending") && !h.at("pending").is_null()) {
+        const auto& change = h.at("pending");
+        profile(change);
+        if (change.contains("recreate")) require(change.at("recreate").is_boolean(), "invalid recreate flag");
+        const auto& parts = change.at("parts");
+        require(parts.is_array() && !parts.empty(), "missing character parts");
+        std::set<uint64_t> seen;
+        // CharacterPart.Quests through CharacterPart.ModData.
+        for (const auto& part : parts) require(seen.insert(number(part, 9)).second, "duplicate character part");
+    }
+}
+
 // ServerCharacterStore writes a one-line header followed by the binary upload.
 // Older requests have no pin, so also check the upload's own identity and digest.
 inline void character_copy(const fs::path& file, std::string_view name) {
@@ -102,8 +177,8 @@ inline void character_copy(const fs::path& file, std::string_view name) {
     auto parsed = std::from_chars(account.data(), account.data() + account.size(), key);
     require(parsed.ec == std::errc{} && parsed.ptr == account.data() + account.size() && key &&
             id != std::string(32, '0') && number(h.at("format")) == 1 && number(h.at("revision"), INT32_MAX) &&
-            h.at("name").is_string() && !h.at("profile").get<std::string>().empty() &&
-            h.at("created").is_string() && h.at("lastSaved").is_string(), "invalid character header");
+            h.at("name").is_string() && h.at("characterId").get<std::string>().size() == 36, "invalid character header");
+    character_metadata(h);
     if (name.starts_with("account-")) {
         uint64_t disk = 0;
         const auto digits = name.substr(8, 16);
