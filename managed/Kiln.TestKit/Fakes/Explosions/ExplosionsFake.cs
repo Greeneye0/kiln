@@ -36,7 +36,7 @@ internal sealed class ExplosionsFake : IKitFake
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Explosions", CoverageKind.RecordingFake, ["kiln.abilities"],
+        rows.Add(new CoverageRow("Explosions", CoverageKind.RecordingFake, [Explosions.GuardExactCapability, Explosions.GuardCarrierCapability],
             "Explosions.Explode's own code on a recording world (KilnHarness.Explosions): the path, carrier and configs, the per-mod budget, " +
             "ExplosionSpec.Blockable (written only when set, refused before any effect where a path's guard input is switched off), each blast " +
             "recorded once. Not modelled: hits, damage, guarding, the look, zones and the ground (a crater always digs; nothing loads)."));
