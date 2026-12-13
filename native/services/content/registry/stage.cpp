@@ -45,7 +45,9 @@ const char* applies_word(Applies a) { return a == Applies::Now ? "now" : a == Ap
 static_assert(std::size(gen::kRegistries) + std::size(gen::kFields) < KILN_CAP_OWNER_MAX);
 
 // In increasing order of registry coverage. A registry is available if any of its fields is verified here.
-enum class CapCoverage { WrongSide, Unmapped, Unverified, Verified };
+// NotRead (0.2.0-dev.33 J1): an unproven field the running exe provably never reads (regmap/notread.json); it stands
+// outside the order: a registry rolls up to it only when every field on this side is one.
+enum class CapCoverage { WrongSide, Unmapped, Unverified, Verified, NotRead };
 
 const char* only_side(gen::Side side) {
     if (side == gen::Side::Client) return "client";
@@ -1436,6 +1438,10 @@ struct Runner::Impl {
                     status = "mapped and verified";
                     reason = KILN_CAP_REASON_NONE;
                     break;
+                case CapCoverage::NotRead:
+                    status = "no game code reads it on this game build (an edit would change nothing; edits stay refused)";
+                    reason = KILN_CAP_REASON_NOT_APPLICABLE;
+                    break;
             }
             const uint32_t state = reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE;
             const KilnResult rc = env.report_cap(name, state, reason, std::string(status) + "; " + detail);
@@ -1444,7 +1450,7 @@ struct Runner::Impl {
         for (const auto& reg : gen::kRegistries) {
             const std::string prefix = std::string("registry.") + reg.name;
             CapCoverage best = CapCoverage::WrongSide;
-            size_t verified_fields = 0;
+            size_t verified_fields = 0, here_fields = 0, not_read_fields = 0;
             for (size_t i = reg.first; i < reg.first + reg.count; ++i) {
                 const auto& f = gen::kFields[i];
                 std::string detail = std::string("applies: ") + applies_word(schema_detail::applies_of(f.applies));
@@ -1459,12 +1465,23 @@ struct Runner::Impl {
                     const auto mapping = rm.mapping(reg.name, f.path, &edit_reason);
                     coverage = mapping == map::Mapping::Mapped ? CapCoverage::Verified :
                                mapping == map::Mapping::Unproven ? CapCoverage::Unverified : CapCoverage::Unmapped;
+                    std::string evidence;
+                    // J1: only Kiln's structured per-build evidence makes an unproven row not-applicable, never its text
+                    if (mapping == map::Mapping::Unproven && rm.not_read_here(reg.name, f.path, &evidence)) {
+                        coverage = CapCoverage::NotRead;
+                        detail += "; no reader: " + evidence;
+                    }
+                    ++here_fields;
                 }
                 if (coverage == CapCoverage::Verified) ++verified_fields;
-                best = std::max(best, coverage);
+                if (coverage == CapCoverage::NotRead) ++not_read_fields;
+                else best = std::max(best, coverage);
                 publish(field_cap_name(prefix, f.path), coverage, detail);
             }
-            publish(prefix, best, std::to_string(verified_fields) + " of " + std::to_string(reg.count) + " fields verified on this side");
+            // a mixed registry keeps its other fields' reason: not-applicable only when no field here could be read at all
+            if (verified_fields == 0 && not_read_fields > 0 && not_read_fields == here_fields) best = CapCoverage::NotRead;
+            publish(prefix, best, std::to_string(verified_fields) + " of " + std::to_string(reg.count) + " fields verified on this side" +
+                                      (not_read_fields ? "; " + std::to_string(not_read_fields) + " never read on this build" : std::string()));
         }
         if (env.entry_support) for (const auto& [name, spec] : schema.registries) {
             if (declared::is_declared_name(name)) continue;  // G13: a declared registry's entries are Kiln-held (no game entry backend)

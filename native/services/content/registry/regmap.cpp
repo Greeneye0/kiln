@@ -496,6 +496,21 @@ bool load_dir(const std::string& dir, const std::string& side, const std::string
         if (p.stem().string() != m.registry) errs->push_back(p.filename().string() + ": the file of registry \"" + m.registry + "\" is " + m.registry + ".json");
         out->registries[m.registry] = std::move(m);
     }
+    // J1: Kiln's no-reader list (outside common/, so not in its digest); a bad file explains nothing and names why
+    if (const fs::path nr = root / "notread.json"; fs::exists(nr, ec)) {
+        json doc;
+        if (read_json(nr, &doc, errs)) load_not_read(doc, &out->not_read, errs);
+        for (auto it = out->not_read.begin(); it != out->not_read.end();) {
+            const auto dot = it->first.find('.');
+            const auto reg = out->registries.find(it->first.substr(0, dot));
+            if (reg == out->registries.end() || !reg->second.rows.count(it->first.substr(dot + 1))) {
+                errs->push_back("notread.json: " + it->first + " is not a row of regmap/common");
+                it = out->not_read.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     const fs::path rec = root / side / (exe_sha256 + ".json");
     if (fs::exists(rec, ec)) {
         json doc;
@@ -507,6 +522,57 @@ bool load_dir(const std::string& dir, const std::string& side, const std::string
             }
         }
     }
+    return true;
+}
+
+bool load_not_read(const json& doc, std::map<std::string, NotRead>* out, std::vector<std::string>* errs) {
+    out->clear();
+    if (!doc.is_object() || doc.value("notRead", 0) != 1 || !doc.contains("rows") || !doc["rows"].is_object())
+        return errs->push_back("notread.json: a no-reader list has \"notRead\": 1 and \"rows\": {...}"), false;
+    auto hex64 = [](const std::string& s) {
+        return s.size() == 64 && std::all_of(s.begin(), s.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+    };
+    for (const auto& [q, row] : doc["rows"].items()) {
+        const std::string where = "notread.json: " + q;
+        const auto dot = q.find('.');
+        // exact rows only: a pattern would classify a family whose members differ (perks.damage.*)
+        if (dot == std::string::npos || dot == 0 || dot + 1 >= q.size() || q.find_first_of("*?") != std::string::npos) {
+            errs->push_back(where + ": a row is one exact \"<registry>.<field>\", never a pattern");
+            continue;
+        }
+        if (!row.is_object() || !row.contains("exes") || !row["exes"].is_array() || row["exes"].empty() ||
+            !row.contains("evidence") || !row["evidence"].is_string() || row["evidence"].get<std::string>().empty()) {
+            errs->push_back(where + ": a row has \"exes\": [<exe sha256>, ...] and a nonempty \"evidence\"");
+            continue;
+        }
+        NotRead nr;
+        nr.evidence = row["evidence"].get<std::string>();
+        bool ok = true;
+        for (const json& e : row["exes"]) {
+            if (!e.is_string() || !hex64(e.get<std::string>())) ok = false;
+            else nr.exes.push_back(e.get<std::string>());
+        }
+        if (!ok) {
+            errs->push_back(where + ": every exe is a SHA-256 in 64 lower-case hex digits");
+            continue;
+        }
+        (*out)[q] = std::move(nr);
+    }
+    return true;
+}
+
+bool RegMap::not_read_here(const std::string& registry, const std::string& field, std::string* evidence) const {
+    const std::string q = registry + "." + field;
+    const auto nr = not_read.find(q);
+    if (nr == not_read.end() || std::find(nr->second.exes.begin(), nr->second.exes.end(), exe_sha256) == nr->second.exes.end()) return false;
+    if (!verified() || build.exe_sha256 != exe_sha256) return false;
+    const auto reg = registries.find(registry);
+    if (reg == registries.end()) return false;
+    const auto row = reg->second.rows.find(field);
+    if (row == reg->second.rows.end() || row->second.state != RowState::Unproven) return false;
+    const auto b = build.rows.find(q);
+    if (b == build.rows.end() || b->second != BuildRow::Unproven) return false;
+    if (evidence) *evidence = nr->second.evidence;
     return true;
 }
 

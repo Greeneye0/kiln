@@ -153,6 +153,41 @@ int main(int argc, char** argv) {
         // fuel.burnTime's worldLoad; items.comfort applies now since its reader was traced, 31.x)
         CHECK(map::check_routing(m).empty());
     }
+    // ---- 0.2.0-dev.33 J1: regmap/notread.json, exact rows of exes with evidence, never a pattern
+    {
+        const std::string exe(64, 'a');
+        std::vector<std::string> errs;
+        std::map<std::string, map::NotRead> nr;
+        map::json doc = map::json::parse(R"({"notRead": 1, "rows": {
+            "items.fuel.burnTime": {"exes": [")" + exe + R"("], "evidence": "docs/re/content.md section 11"},
+            "perks.damage.*": {"exes": [")" + exe + R"("], "evidence": "a family"},
+            "items.comfort": {"exes": ["ABC"], "evidence": "x"},
+            "items.block": {"exes": [")" + exe + R"("]},
+            "nodot": {"exes": [")" + exe + R"("], "evidence": "x"}}})");
+        CHECK(map::load_not_read(doc, &nr, &errs));
+        CHECK(nr.size() == 1 && nr.at("items.fuel.burnTime").exes == std::vector<std::string>({exe}) &&
+              nr.at("items.fuel.burnTime").evidence == "docs/re/content.md section 11");
+        CHECK(has(errs, "perks.damage.*: a row is one exact") && has(errs, "items.comfort: every exe") && has(errs, "items.block: a row has") &&
+              has(errs, "nodot: a row is one exact"));
+        std::vector<std::string> bad;
+        CHECK(!map::load_not_read(map::json{{"notRead", 2}, {"rows", map::json::object()}}, &nr, &bad) && nr.empty() && has(bad, "\"notRead\": 1"));
+        // the committed list reads, names only rows of regmap/common and exact names
+        map::RegMap rm;
+        std::vector<std::string> derrs;
+        CHECK(map::load_dir(argv[1], "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", &rm, &derrs));
+        for (const std::string& e : derrs) CHECK(e.rfind("notread.json", 0) != 0);
+        CHECK(rm.not_read.count("items.fuel.burnTime") && rm.not_read.count("movement.slide.maxUphillSpeed"));
+        for (const auto& [q, row] : rm.not_read) CHECK(q.find('*') == std::string::npos && q.rfind("perks.damage", 0) != 0 && !row.evidence.empty());
+        // the committed records keep both rows unproven, so the list applies on the server it names (its record is
+        // verified on this common) and not on a server it does not name
+        std::string ev;
+        if (rm.verified()) CHECK(rm.not_read_here("items", "fuel.burnTime", &ev) && ev.find("content.md") != std::string::npos);
+        CHECK(!rm.not_read_here("items", "maxStack", &ev));
+        map::RegMap other;
+        derrs.clear();
+        CHECK(map::load_dir(argv[1], "server", "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", &other, &derrs));
+        CHECK(!other.not_read_here("items", "fuel.burnTime", &ev));
+    }
     // ---- source availability is explicit, defaults to both, and rejects unknown sides
     {
         std::vector<std::string> errs;

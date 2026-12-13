@@ -61,6 +61,17 @@ const char* kBalance = "82706b40-61b1-4b8f-8b23-dcec6971bda1";
 const std::string kExe = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";
 const std::string kClientExe = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
 
+// J1: whether the committed regmap/notread.json (copied into the fixture) names this exe for a row.
+bool rm_has_not_read(const std::string& dir, const std::string& side, const std::string& exe, const std::string& q) {
+    map::RegMap rm;
+    std::vector<std::string> errs;
+    map::load_dir(dir, side, exe, &rm, &errs);
+    for (const std::string& e : errs)
+        if (e.rfind("notread.json", 0) == 0) return false;  // a committed list that does not read is a failure too
+    const auto it = rm.not_read.find(q);
+    return it != rm.not_read.end() && std::find(it->second.exes.begin(), it->second.exes.end(), exe) != it->second.exes.end();
+}
+
 void registry_caps(const std::string& dir) {
     struct Row {
         uint32_t state, reason;
@@ -164,6 +175,70 @@ void registry_caps(const std::string& dir) {
     expect(incomplete, "registry.items", KILN_CAP_REASON_NONE, "verified");
     expect(incomplete, "registry.balance", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
     expect(incomplete, "registry.balance.levelCap", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
+
+    // 0.2.0-dev.33 J1: regmap/notread.json's structured per-build evidence makes an unproven field not-applicable; nothing
+    // else does. The committed list names this fixture's server exe for items.fuel.burnTime and movement.slide.*.
+    check(rm_has_not_read(dir, "server", kExe, "items.fuel.burnTime") && rm_has_not_read(dir, "client", kClientExe, "movement.slide.lateralAcceleration") &&
+              !rm_has_not_read(dir, "server", kExe, "perks.damage.healing"),
+          "the committed notread.json lists exact rows of this fixture's exes, never a perks.damage family");
+    auto unproven_on_build = [](std::initializer_list<const char*> rows) {
+        return [rows](map::RegMap& rm) {
+            for (const char* q : rows) rm.build.rows[q] = map::BuildRow::Unproven;
+        };
+    };
+    const auto unread = run("server", kExe, unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"}));
+    expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no reader: docs/re/content.md");
+    expect(unread, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
+    // the verified used control and the mixed rollups: items and movement keep their verified fields' answer
+    expect(unread, "registry.items.power", KILN_CAP_REASON_NONE, "applies: now");
+    expect(unread, "registry.items", KILN_CAP_REASON_NONE, "never read on this build");
+    expect(unread, "registry.movement", KILN_CAP_REASON_NONE, "verified");
+    // a row the record does not hold as unproven (the fixture's ok) keeps the common row's reason: no evidence, no new code
+    expect(unread, "registry.movement.slide.lateralAcceleration", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    // evidence for another exe, an unverified record and a record of another regmap/common keep their own reason
+    const auto other_exe = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        for (auto& [q, nr] : rm.not_read) nr.exes = {std::string(64, 'c')};
+    });
+    expect(other_exe, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    const auto unread_unverified = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        rm.build.verified = false;
+    });
+    expect(unread_unverified, "registry.items.fuel.burnTime", KILN_CAP_REASON_POLICY, "unverified");
+    const auto unread_other_common = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        rm.build.regmap_digest = std::string(64, 'b');
+    });
+    expect(unread_other_common, "registry.items.fuel.burnTime", KILN_CAP_REASON_POLICY, "unverified regmap record");
+    // a mapped row is never not-applicable, even when a list names it (a later build's reader wins)
+    const auto mapped_listed = run("server", kExe, [&](map::RegMap& rm) {
+        rm.not_read["items.power"] = map::NotRead{{kExe}, "a wrong list"};
+        rm.build.rows["items.power"] = map::BuildRow::Unproven;
+    });
+    expect(mapped_listed, "registry.items.power", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    // a client-only field on a server stays the wrong side whatever a list says
+    const auto wrong_side = run("server", kExe, [&](map::RegMap& rm) {
+        rm.not_read["difficultyUi.enemyDamage"] = map::NotRead{{kExe}, "x"};
+        rm.build.rows["difficultyUi.enemyDamage"] = map::BuildRow::Unproven;
+    });
+    expect(wrong_side, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_WRONG_SIDE, "client only");
+    // a registry rolls up to not-applicable only when every field it has here is one; one other field keeps its reason
+    auto all_movement = [&](bool all) {
+        return [&, all](map::RegMap& rm) {
+            auto& rows = rm.registries.at("movement").rows;
+            bool first = true;
+            for (auto& [field, row] : rows) {
+                row.state = map::RowState::Unproven;
+                rm.build.rows["movement." + field] = map::BuildRow::Unproven;
+                if (all || !first) rm.not_read["movement." + field] = map::NotRead{{kExe}, "test evidence"};
+                else rm.not_read.erase("movement." + field);
+                first = false;
+            }
+        };
+    };
+    expect(run("server", kExe, all_movement(true)), "registry.movement", KILN_CAP_REASON_NOT_APPLICABLE, "never read on this build");
+    expect(run("server", kExe, all_movement(false)), "registry.movement", KILN_CAP_REASON_SYMBOL_MISSING, "never read on this build");
 }
 
 struct TreeView final : kiln::boot_view::BaseView {
