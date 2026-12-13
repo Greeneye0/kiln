@@ -184,6 +184,7 @@ public sealed record AttachmentStart(AttachmentHandle? Handle, AttachmentSnapsho
 }
 
 /// <summary>A mod's authority over one relation. Reparenting issues a new handle.</summary>
+[ServerOnly]
 public sealed class AttachmentHandle
 {
     internal AttachmentHandle(ulong owner, ulong id) => (Owner, Id) = (owner, id);
@@ -208,6 +209,7 @@ public sealed class AttachmentHandle
 }
 
 /// <summary>Server-world attachments with generation checks and mod ownership.</summary>
+[ServerOnly]
 public static unsafe class Attachments
 {
     /// <summary>Whether the root attachment program is available in the current world.</summary>
@@ -215,6 +217,7 @@ public static unsafe class Attachments
     public static bool RootAvailable => Capabilities.Is("attachments.root");
 
     /// <summary>Captures this entity's world and generation. Returns null when the entity cannot be captured.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static AttachmentEntity? Capture(EntityRef entity)
     {
@@ -227,6 +230,7 @@ public static unsafe class Attachments
 
     /// <summary>Proposes a relation or replaces this mod's current relation for the child. Root requires explicit
     /// acceptance of scale inheritance. A player child also requires Kiln's rider safety and recovery.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static AttachmentStart Attach(AttachmentRelation relation)
     {
@@ -243,6 +247,7 @@ public static unsafe class Attachments
 
     /// <summary>Watches attachment changes until disposed or this mod unloads. Return false to veto BeforeEnd or
     /// BeforeAttach. Later notices report completed changes and ignore the callback's return value.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static IDisposable Watch(Func<AttachmentNotice, bool> callback)
     {
