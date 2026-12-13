@@ -1005,6 +1005,7 @@ size_t op_resource_new_count(uint32_t type) {
 }
 
 KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t* out_count) {
+    if (out_count) *out_count = 0;
     const uintptr_t S = g_S.load();
     if (type == kVfxType) {
         std::vector<Key> original, extra, merged;
@@ -1033,24 +1034,25 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
     uint64_t gc = 0;
     // An unreadable game list is not an empty one: callers that look for a free id (playeranim's sequence ids) must not
     // take the new keys alone for every key of the type.
-    if (!game_type_list(S, type, &keys, &gc)) {
-        if (out_count) *out_count = 0;
+    if (!game_type_list(S, type, &keys, &gc) || (gc && !keys) || gc > SIZE_MAX / 32)
         return KILN_ERR_UNAVAILABLE;
-    }
     std::vector<Key> extra;
     {
         ReadGuard g;
         if (const ResView* v = g_res.load(std::memory_order_acquire)) v->new_keys(type, &extra);
     }
     const size_t total = static_cast<size_t>(gc) + extra.size();
-    if (out_count) *out_count = total;
-    if (cap < total) return KILN_ERR_BUFFER_TOO_SMALL;
-    if (!out && total) return KILN_ERR_INVALID_ARGUMENT;
-    for (uint64_t i = 0; i < gc; ++i) {
-        std::memcpy(out[i].guid, keys + i * 32, 16);
-        std::memcpy(&out[i].type, keys + i * 32 + 16, 4);
-        std::memcpy(&out[i].part, keys + i * 32 + 20, 4);
+    if (cap < total) {
+        if (out_count) *out_count = total;
+        return KILN_ERR_BUFFER_TOO_SMALL;
     }
+    if (!out && total) return KILN_ERR_INVALID_ARGUMENT;
+    static_assert(sizeof(KilnAssetKey) == sizeof(Key));
+    for (uint64_t i = 0; i < gc; ++i) {
+        if (!game_copy(&out[i], keys + i * 32, sizeof(KilnAssetKey)) || out[i].type != type)
+            return KILN_ERR_UNAVAILABLE;
+    }
+    if (out_count) *out_count = total;
     for (size_t i = 0; i < extra.size(); ++i) {
         std::memcpy(out[gc + i].guid, extra[i].g, 16);
         out[gc + i].type = extra[i].type;

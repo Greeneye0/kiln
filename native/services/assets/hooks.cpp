@@ -864,8 +864,8 @@ bool game_type_list(uintptr_t S, uint32_t type, const uint8_t** keys, uint64_t* 
     BoolGuard bypass(tl_bypass_by_type);
     if (!gf::assets::resourcesByType::call_downstream(g_self, 0, &r, reinterpret_cast<void*>(S), type, nullptr).ok()) return false;
     *keys = r.keys;
-    *count = r.keys ? r.count : 0;
-    return r.error == 0;
+    *count = r.count;
+    return r.error == 0 && (r.keys || !r.count);
 }
 
 bool game_vfx_keys(uintptr_t S, std::vector<Key>* out) {
