@@ -45,9 +45,9 @@ public sealed class ChillMod : Mod
 
 ## When the value ends
 
-You do not need to track creatures for cleanup: a value ends when the creature dies or despawns (its id may come back
-for another creature, which starts at 1.0), when your mod unloads, and when the world stops or another world starts.
-To end it sooner (a timed effect), `Clear` it yourself.
+Kiln drops the value when the body leaves the lifetime ledger, your mod unloads or the server world changes.
+A new body reusing the ID starts at 1.0. Death animations always run at game timing. A corpse may remain in
+the world after death, so call `Clear` if the effect should expire at a specific event.
 
 ## Checking it
 
