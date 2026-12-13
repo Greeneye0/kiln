@@ -295,28 +295,33 @@ public sealed unsafe class WindowRetitleTests : IDisposable
     {
         var w = Window();
         var id = IdOf(w.Key);
-        using var stop = new CancellationTokenSource();
-        var bad = 0;
-        var reader = Task.Run(() =>
+        // Start a real fake-table frame alongside both writers in every round. A queued reader that
+        // never got scheduled before cancellation used to pass this test with zero observations.
+        using var start = new Barrier(3);
+        const int rounds = 100, perRound = 200;
+        void Sync()
         {
-            while (!stop.IsCancellationRequested)
+            if (!start.SignalAndWait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+        }
+        Task Writer(Action<int> change) => Task.Factory.StartNew(() =>
+        {
+            for (var round = 0; round < rounds; ++round)
             {
-                var s = w.Titles;  // what a frame reads once
-                var shown = s.Note is null ? s.Title : UiWindowChrome.Caption(s.Title) + " · " + s.Note;
-                if (s.Key != shown + id || (s.Note is not null && s.Caption != shown)) Interlocked.Increment(ref bad);
+                Sync();
+                for (var i = 0; i < perRound; ++i) change(round * perRound + i);
             }
-        });
-        var titles = Task.Run(() =>
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var titles = Writer(i => w.Retitle("Title " + i));
+        var notes = Writer(i => w.TitleNote = "Note " + i);
+        var bad = 0;
+        for (var round = 0; round < rounds; ++round)
         {
-            for (var i = 0; i < 20000; i++) w.Retitle("Title " + i);
-        });
-        var notes = Task.Run(() =>
-        {
-            for (var i = 0; i < 20000; i++) w.TitleNote = "Note " + i;
-        });
+            Sync();
+            var s = w.Titles;
+            var shown = s.Note is null ? s.Title : s.Title + " · " + s.Note;
+            if (s.Key != shown + id || s.Caption != shown || IdOf(Frame(w)) != id) ++bad;
+        }
         Task.WaitAll(titles, notes);
-        stop.Cancel();
-        reader.Wait();
         Assert.Equal(0, bad);
         Assert.Equal("Title 19999", w.Title);  // neither thread's last change was lost to the other's
         Assert.Equal("Note 19999", w.TitleNote);
