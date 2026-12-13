@@ -1066,6 +1066,9 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(20, sizeof(GrappleNative.Candidate));
         Assert.Equal(304, sizeof(GrappleNative.Status));
         Assert.Equal(32, sizeof(GrappleNative.Table));
+        Assert.Equal(8, (int)Marshal.OffsetOf<GrappleNative.Table>(nameof(GrappleNative.Table.SetDecider)));
+        Assert.Equal(16, (int)Marshal.OffsetOf<GrappleNative.Table>(nameof(GrappleNative.Table.Clear)));
+        Assert.Equal(24, (int)Marshal.OffsetOf<GrappleNative.Table>(nameof(GrappleNative.Table.GetStatus)));
         Assert.Equal(4, (int)Marshal.OffsetOf<GrappleNative.Candidate>(nameof(GrappleNative.Candidate.Player)));
         Assert.Equal(16, (int)Marshal.OffsetOf<GrappleNative.Candidate>(nameof(GrappleNative.Candidate.Original)));
         Assert.Equal(17, (int)Marshal.OffsetOf<GrappleNative.Candidate>(nameof(GrappleNative.Candidate.FlyingEnemy)));
@@ -1101,9 +1104,21 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         c.Anchor = 0x9000;
         c.Player = 0;
         Assert.Equal(GrappleNative.Original, fn(&c, null));
-        c.Size = 8;  // short: refused
+        c.Player = P1.Value;
+        c.FlyingEnemy = 2;
+        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        c.FlyingEnemy = 1;
+        c.Original = 2;
+        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        c.Original = 1;
+        c.Size = 8;  // short, with every other field valid
         Assert.Equal(GrappleNative.Original, fn(&c, null));
         Assert.Equal(GrappleNative.Original, fn(null, null));
+        c.Size = 20;
+        Assert.Equal(GrappleNative.Accept, fn(&c, null));
+        _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
+        using var y = Sub(Mod("b", 92), "y", _ => throw new InvalidOperationException("bad answer"));
+        Assert.Equal(GrappleNative.Abort, fn(&c, null));
 
         native.ClearDecider();
         native.ClearDecider();
