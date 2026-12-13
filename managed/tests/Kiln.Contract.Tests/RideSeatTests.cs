@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Numerics;
+using Kiln.Contract.Tests;
 using Xunit;
 
 namespace Kiln.ContractTests;
@@ -1118,5 +1119,22 @@ public sealed class RideSeatTests
 
         Assert.Equal(GroundGait.Run, cmd.Gait);
         Assert.False(cmd.Jump);
+    }
+}
+
+public sealed class RideSeatUnloadTests : FakeTableTest
+{
+    [Fact]
+    public void An_unloading_mod_can_still_read_and_end_its_sessions_but_cannot_board()
+    {
+        var id = new RideSessionId(9, new EntityId(4096), 7, 1UL << 40);
+        var seat = new RideSeat(default, new AttachmentOffset(Vector3.Zero, Quaternion.Identity), 3, InheritScale: true);
+        Mod.BeginUnload();  // OnUnload runs after this: Kiln closed the mod's rides (EndOwner) when the unload began
+
+        var inspected = RideSeats.Inspect(id);
+        Assert.Equal((RideStatus.Refused, RideReason.Stale), (inspected.Status, inspected.Reason));
+        var ended = RideSeats.End(id);
+        Assert.Equal((RideStatus.Refused, RideReason.Stale), (ended.Status, ended.Reason));
+        Assert.Throws<InvalidOperationException>(() => RideSeats.Board(seat, new EntityId(1)));
     }
 }

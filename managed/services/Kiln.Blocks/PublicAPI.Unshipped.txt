@@ -90,6 +90,7 @@ Kiln.BodySeatBlock.Radius.init -> void
 Kiln.CreatureHandle.AttachmentPoints.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>!
 Kiln.NpcHandle
 Kiln.NpcHandle.AttachmentPoints.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>!
+Kiln.NpcHandle.DisplayName.get -> string!
 override Kiln.BodyPointBlock.Equals(object? obj) -> bool
 override Kiln.BodyPointBlock.GetHashCode() -> int
 override Kiln.BodyPointBlock.ToString() -> string!

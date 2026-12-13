@@ -50,11 +50,13 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>Supplies the actor's declared idle and moving states. Null leaves that field to the game.
     /// Higher priority wins. Equal priority keeps the first live request. Applies on the next server step.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0)
         => OverrideLocomotionCore(actor, HashStates(idle, moving), priority);
 
     /// <summary>Supplies idle and moving state IDs from a body's animation registry.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) =>
         OverrideLocomotionCore(actor, new(idle, moving), priority);
@@ -79,11 +81,13 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>Updates an owned locomotion request in place. Null gives a field back to the game.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static bool SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving)
         => SetLocomotionCore(lease, HashStates(idle, moving));
 
     /// <summary>Updates an owned locomotion request using state IDs from a body's animation registry.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static bool SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) =>
         SetLocomotionCore(lease, new(idle, moving));
@@ -95,11 +99,20 @@ public static unsafe partial class ActorAnimations
         return true;
     }
 
-    /// <summary>Releases an owned request. Cleanup runs before the next server simulation step.</summary>
+    /// <summary>Releases an owned request. Cleanup runs before the next server simulation step. Safe to call from the
+    /// mod's <see cref="Mod.OnUnload"/> or after the server world ended: Kiln has already released those requests, so
+    /// this returns false.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static bool Release(AnimationLease lease)
     {
-        if (!TryOwn(lease, out var request)) return false;
+        ArgumentNullException.ThrowIfNull(lease);
+        Game.AssertTickThread();
+        // Release is cleanup, so it does not require a live server world or a mod that is still loading. An unloading
+        // mod's requests ended when its unload began, and Step ended a gone world's requests, so the lookup misses.
+        if (ModContext.CurrentMod is not { } owner)
+            throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
+        if (!Requests.TryGetValue(lease, out var request) || request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
         return true;
     }

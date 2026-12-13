@@ -168,11 +168,13 @@ public static class RideSeats
         return Math.Abs(norm - 1.0) <= 0.001;
     }
 
-    /// <summary>Reads a seat session owned by the calling mod.</summary>
-    public static RideSnapshot Inspect(RideSessionId id) => Seats.Inspect(id, Caller().Owner);
+    /// <summary>Reads a seat session owned by the calling mod. Usable from the mod's <see cref="Mod.OnUnload"/>, after Kiln
+    /// ended the mod's rides when its unload began.</summary>
+    public static RideSnapshot Inspect(RideSessionId id) => Seats.Inspect(id, Caller(cleanup: true).Owner);
 
-    /// <summary>Requests a voluntary exit. If protection cannot prepare a destination, the rider may stay attached.</summary>
-    public static RideSnapshot End(RideSessionId id) => Seats.End(id, Caller().Owner);
+    /// <summary>Requests a voluntary exit. If protection cannot prepare a destination, the rider may stay attached.
+    /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started.</summary>
+    public static RideSnapshot End(RideSessionId id) => Seats.End(id, Caller(cleanup: true).Owner);
 
     // The Blocks gait driver can follow the seat's own authority, without granting the lease to mod code.
     internal static (ControlLeaseId Lease, Func<bool> IsActive) GaitSource(RideSessionId id)
@@ -184,10 +186,12 @@ public static class RideSeats
             Seats.ActiveGaitLease(id, owner.Owner, TaskBackend.Current?.ServerSession ?? 0) == lease);
     }
 
-    private static ModContext Caller()
+    // Boarding needs a mod that is not unloading. Reading or ending a session is cleanup: an unloading mod may still do
+    // it, since its unload already closed every ride it owned (EndOwner on UnloadStarting, before OnUnload).
+    private static ModContext Caller(bool cleanup = false)
     {
         Services.RequireTickThread("RideSeats");
-        return ModContext.CurrentMod is { Alive: true, Unloading: false, Owner: not 0 } owner
+        return ModContext.CurrentMod is { Alive: true, Owner: not 0 } owner && (cleanup || !owner.Unloading)
             ? owner : throw new InvalidOperationException("Seat sessions require a live Kiln mod.");
     }
 

@@ -28,9 +28,13 @@ public static unsafe partial class CreatureControl
         /// <summary>The broker can take new leases (reported by kiln.creature_control: the layout guard matched, its world
         /// program and the AI switch are there).</summary>
         public const string Operational = "creature_control";
+        /// <summary>Ground steering works: <see cref="DriveGround"/> and <see cref="SpawnGroundMover"/>.</summary>
         public const string Ground = "creature_control.ground";
+        /// <summary>Scripted flight works: takeoff, hover and momentum steering, inspection and release.</summary>
         public const string Flight = "creature_control.flight";
+        /// <summary>Controlled landing on a chosen surface works (<see cref="LandFlight"/>).</summary>
         public const string Landing = "creature_control.flight.landing";
+        /// <summary>Flight can start without an explicit profile, from the body's spawned speed and declared limits.</summary>
         public const string FlightProfiles = "creature_control.flight.profiles";
 
         internal static readonly ServiceCapRows Rows = new(Service, Report);

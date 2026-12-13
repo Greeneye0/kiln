@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <algorithm>
+#include <mutex>
 #include "attachment_core.h"
 #include "../visuals/seh.h"
 
@@ -8,8 +9,8 @@ namespace kw::attachments {
 
 using VisualGuid = std::array<uint8_t, 16>;
 
-// Private v1 table shared with Kiln.Blocks. Only the server tick may request transitions.
-// The program consumes them after the tick and before the next one (tick.wait_jobs).
+// Private v1 table shared with Kiln.Blocks. Only the server's tick thread, outside a Kiln
+// program, may request transitions. The attachment program applies them when it next runs.
 struct VisualRig {
     Key key;
     VisualGuid graph;
@@ -53,6 +54,8 @@ uint32_t create_visual(Key parent, const VisualGuid& visual, uint32_t link_hash,
 
 // The child is a visual, not a simulated body. Its template carries the whole
 // SlotAttachment recipe. The engine creates it in the parent's replication tree.
+// The program steps the table on a job worker. Tick-thread code can request in the
+// middle of the step (a wrap stage or a system hook callback), so one lock guards it.
 class CreatureVisuals {
     struct Child {
         Key key{};
@@ -65,6 +68,7 @@ class CreatureVisuals {
         Child live{}, pending{};
         bool ending = false;
     };
+    mutable std::mutex mutex_;
     std::map<KilnHandle, Row> rows_;
     KilnHandle next_ = 1;
 
@@ -113,6 +117,7 @@ public:
     KilnHandle set(Host& host, KilnOwner owner, const VisualRig& rig, VisualGuid model, uint32_t slot, KilnHandle replace) {
         if (!owner || !rig.key.entity || !rig.key.generation || !rig.key.world || rig.key.player_session ||
             model == VisualGuid{} || slot >= kSlotCount || !host.allowed(owner, rig, slot)) return 0;
+        std::lock_guard lock(mutex_);
         if (replace) {
             auto it = rows_.find(replace);
             if (it == rows_.end()) return 0;
@@ -129,6 +134,7 @@ public:
     }
 
     uint32_t status(KilnOwner owner, KilnHandle handle) const {
+        std::lock_guard lock(mutex_);
         auto it = rows_.find(handle);
         if (it == rows_.end() || it->second.owner != owner) return KILN_ATTACH_ENDED;
         if (it->second.ending) return KILN_ATTACH_ENDING;
@@ -136,6 +142,7 @@ public:
     }
 
     bool remove(KilnOwner owner, KilnHandle handle) {
+        std::lock_guard lock(mutex_);
         auto it = rows_.find(handle);
         if (it == rows_.end() || it->second.owner != owner || it->second.ending) return false;
         it->second.ending = true;
@@ -144,12 +151,16 @@ public:
 
     template<class Host>
     void step(Host& host) {
+        std::lock_guard lock(mutex_);
         for (auto it = rows_.begin(); it != rows_.end();)
             if (advance(host, it->second)) ++it;
             else it = rows_.erase(it);
     }
 
-    void world_stopping() { rows_.clear(); }
+    void world_stopping() {
+        std::lock_guard lock(mutex_);
+        rows_.clear();
+    }
 };
 
 } // namespace kw::attachments

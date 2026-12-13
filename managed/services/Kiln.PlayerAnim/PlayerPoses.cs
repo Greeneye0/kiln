@@ -35,6 +35,7 @@ public static unsafe partial class PlayerAnimStates
 
     /// <summary>Requests a pose from this mod's live player graph. Higher priority wins, with the first request winning
     /// ties. While still requested, the pose can resume when a native action ends. Release the returned lease on exit.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest RequestPose(EntityId player, string name, int priority = 0) =>
         ActorAnimations.RequestPose(player, name, priority);

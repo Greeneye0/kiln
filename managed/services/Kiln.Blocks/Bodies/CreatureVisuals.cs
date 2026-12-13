@@ -10,7 +10,8 @@ public sealed record CreatureVisualBlock : IBlock
 {
     /// <summary>A model step name in your cook, or <c>item:Material_T1_Twigs</c> for a game's item model.</summary>
     public required string Model { get; init; }
-    /// <summary>Exact stock slot name such as <c>Chest</c>, or a name in <see cref="BodyPoints"/>.</summary>
+    /// <summary>Exact stock slot name such as <c>Chest</c>, or a name in <see cref="BodyPoints"/>. When
+    /// <see cref="BodyPoints"/> is set, only its names are accepted.</summary>
     public required string Point { get; init; }
     /// <summary>For a cooked body, pass its <see cref="CreatureHandle.AttachmentPoints"/>. Only its graph can use this look.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint>? BodyPoints { get; init; }

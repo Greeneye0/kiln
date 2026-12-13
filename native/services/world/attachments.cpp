@@ -209,6 +209,10 @@ LiveGame game;
 Lifecycle lifecycle(game);
 
 namespace gf = kiln::gate::functions;
+constexpr const char* kVisualLayoutMissing =
+    "the visual create and destroy commands, graph template read or DespawnLink layouts did not verify on this build";
+constexpr const char* kVisualSlotsMissing =
+    "requires the verified server animated slot programs and layouts (attachments.slot)";
 CreatureVisuals visuals;
 bool visual_layout_ready = false;
 bool visual_ready = false;
@@ -415,10 +419,12 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
                world ? "the verified animated slot programs or layouts are unavailable" : "waiting for the server world");
         point_contract_present = point_contract_present && cap_ready("attachments.slot");
         const bool enabled = visual_layout_ready && point_contract_present;
+        const bool slots_missing = visual_layout_ready || point_slot < 0;
         report("attachments.visuals", enabled ? KILN_CAP_AVAILABLE : world ? KILN_CAP_UNAVAILABLE : KILN_CAP_PENDING,
-               enabled ? KILN_CAP_REASON_NONE : world ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SESSION,
+               enabled ? KILN_CAP_REASON_NONE : !world ? KILN_CAP_REASON_SESSION :
+               slots_missing ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING,
                enabled ? "parented creature visual commands and animation slots are available" :
-               "requires the server attachment program, graph, visual command and lifetime layouts");
+               !world ? "waiting for the server world" : slots_missing ? kVisualSlotsMissing : kVisualLayoutMissing);
     }
     visual_ready = visual_layout_ready && point_contract_present && cap_ready("attachments.slot") &&
         cap_ready("attachments.visuals");
@@ -708,6 +714,7 @@ void attachments_ready() {
     if (const char* reason = ::kw::lifetime_refusal()) {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
         report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
+        report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
         return;
     }
     lifetime_qualified = true;
@@ -716,6 +723,8 @@ void attachments_ready() {
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                "root attachment requires verified types, world commands, generations, and drained world lifecycle");
+        report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+               "creature visuals require root attachment's verified types, world commands and lifecycle");
         return;
     }
     root_hash = component_hash(kRoot);
@@ -744,8 +753,15 @@ void attachments_ready() {
             g_api->register_service(g_owner, ks("kiln.internal.creature_visuals"), &visual_api) == KILN_OK;
         if (can_point) point_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, write_names[1]);
         report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server attachment program");
+        if (visual_layout_ready)
+            report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
+        else if (can_point)
+            report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, kVisualLayoutMissing);
+        else
+            report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, kVisualSlotsMissing);
     } else {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "could not register the attachment program");
+        report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "could not register the attachment program");
     }
 }
 

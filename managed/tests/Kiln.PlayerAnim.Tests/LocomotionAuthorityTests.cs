@@ -102,6 +102,68 @@ public sealed unsafe class LocomotionAuthorityTests
         }
     }
 
+    [Fact]
+    public void Release_in_OnUnload_is_harmless_and_the_game_values_come_back()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ReleaseOnUnloadMod>(new ModManifest("gait-unload"));
+        kiln.Boot();
+        Native.Table table = default;
+        var tables = InstallNativeTable(kiln, &table);
+        try
+        {
+            _layout = _generation = 1;
+            (_idle, _move) = (1, 2);
+            ReleaseOnUnloadMod.Reset();
+            var gait = kiln.As(mod, () => ActorAnimations.OverrideLocomotionStates(new EntityId(2048), 10, 11));
+            Assert.True(gait.Ok, gait.Reason);
+            AppDomain.CurrentDomain.SetData(ReleaseOnUnloadMod.LeaseKey, gait.Lease);
+            kiln.Step();
+            Assert.Equal((10u, 11u), (_idle, _move));
+
+            kiln.Unload(mod);
+            Assert.Null(AppDomain.CurrentDomain.GetData(ReleaseOnUnloadMod.ErrorKey));
+            // OnUnload ran and Release answered false: Kiln released the request when the unload began
+            Assert.False(Assert.IsType<bool>(AppDomain.CurrentDomain.GetData(ReleaseOnUnloadMod.ReleasedKey)));
+            Assert.Equal(AnimationPlaybackStatus.Released, gait.Lease!.Status);
+            kiln.Step();
+            Assert.Equal((1u, 2u), (_idle, _move));
+        }
+        finally
+        {
+            ReleaseOnUnloadMod.Reset();
+            tables.Remove(Native.Service);
+        }
+    }
+
+    // The harness loads a copy of this assembly for the mod, so the test and the mod share only process-wide data.
+    public sealed class ReleaseOnUnloadMod : Mod
+    {
+        internal const string LeaseKey = "kiln.tests.unload-release.lease";
+        internal const string ReleasedKey = "kiln.tests.unload-release.released";
+        internal const string ErrorKey = "kiln.tests.unload-release.error";
+
+        internal static void Reset()
+        {
+            foreach (var key in new[] { LeaseKey, ReleasedKey, ErrorKey }) AppDomain.CurrentDomain.SetData(key, null);
+        }
+
+        public override void OnLoad() { }
+
+        public override void OnUnload()
+        {
+            try
+            {
+                var lease = (AnimationLease)AppDomain.CurrentDomain.GetData(LeaseKey)!;
+                AppDomain.CurrentDomain.SetData(ReleasedKey, ActorAnimations.Release(lease));
+            }
+            catch (Exception e)
+            {
+                AppDomain.CurrentDomain.SetData(ErrorKey, $"{e.GetType().Name}: {e.Message}");
+            }
+        }
+    }
+
     private static Dictionary<string, nint> InstallNativeTable(KilnHarness kiln, Native.Table* table)
     {
         var pool = typeof(KilnHarness).GetProperty("TaskPool", BindingFlags.Instance | BindingFlags.NonPublic)!

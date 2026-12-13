@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:310",
+          "at": "native/services/world/attachments.cpp:314",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,9 +70,9 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:367-373",
-        "native/services/world/attachments.cpp:569-575",
-        "native/services/world/attachments.cpp:708-713"
+        "native/services/world/attachments.cpp:371-377",
+        "native/services/world/attachments.cpp:575-581",
+        "native/services/world/attachments.cpp:714-719"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite. dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -95,7 +95,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:537-558",
+        "native/services/world/attachments.cpp:543-564",
         "native/services/world/attachment_lab_rider.h:21-45"
       ],
       "confidence": "checked",
@@ -112,7 +112,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:308"
+          "at": "native/services/world/attachments.cpp:312"
         }
       ]
     },
@@ -185,13 +185,13 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:255"
+          "at": "native/services/world/attachments.cpp:259"
         }
       ],
       "evidence": [
-        "native/services/world/attachments.cpp:222-248",
-        "native/services/world/attachments.cpp:673-686",
-        "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:42-95"
+        "native/services/world/attachments.cpp:226-252",
+        "native/services/world/attachments.cpp:679-692",
+        "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
       "note": "Requires qualified server incarnations, a live rig and an initialized slot. The client renders the synced template with its own slot program. Host creation remains subject to world.entity_incarnation. Rendering is unobserved."
@@ -211,7 +211,7 @@
       },
       "api": [],
       "evidence": [
-        "native/services/world/creature_visual.h:19-26",
+        "native/services/world/creature_visual.h:20-27",
         "native/core/src/api.cpp:392-399"
       ],
       "confidence": "checked",
@@ -236,7 +236,7 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:255"
+          "at": "native/services/world/attachments.cpp:259"
         }
       ]
     }
