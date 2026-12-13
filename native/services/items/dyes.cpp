@@ -125,8 +125,8 @@ bool wire_valid(){
  return f&&load(reinterpret_cast<void*>(f),8,&kind)&&kind==4&&load(reinterpret_cast<void*>(f),16,&repeat)&&repeat==1&&
   load(reinterpret_cast<void*>(f),24,&off)&&off==4&&load(reinterpret_cast<void*>(f),40,&n)&&n==1&&load(reinterpret_cast<void*>(f),48,&bits)&&bits==0;
 }
-// Tint's access set is intentionally sparse: Fuel is not present. Validate every accessor we use, on every request;
-// do not use access_from_tx's full-set cache or a world/singleton lookup on a game worker thread.
+// Tint has no Fuel accessor. Validate its six accessors on every request against the job's registry.
+// Avoid a world/singleton lookup on a game worker thread.
 bool validate_access(Access* a){
  __try {
   if(!a->ctx)return false;

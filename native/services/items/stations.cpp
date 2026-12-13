@@ -1462,6 +1462,8 @@ int craft_pay_impl(void* tx, void* costs, uint32_t owner, uint32_t multiplier, v
     // placement's payment reads only InventorySetup and Inventory (count_pages, setup_flags) and takes through the game's
     // PayMaterial: it is checked by those two, as a lock's payment is.
     // GitHub #150: the respec payer's transaction is set up the same way (no Fuel accessor either, S 0xb9230)
+    // KR-3B7E: ordinary crafts check six accessors and Fuel when present. Counting stock and taking materials
+    // through PayMaterial do not use Fuel.
     const bool accessors = same_bases && (linked_only ? access_from_tx_reads(tx, &a) : access_from_tx(tx, &a));
     if (respec && !same_bases) {
         // GitHub #150: a hosting client's prediction world runs the same payer on its own transaction; only the server

@@ -58,7 +58,9 @@ void items_log(int,const char* fmt,...) {
 uint64_t current_step() { return 1; }
 const KilnApi* items_api() { return g_api; }
 KilnOwner items_owner() { return 10; }
-// the respec payer's transaction has no Fuel accessor (S 0xb9230 leaves setup +0x70 zero): only the reads check out
+// the respec payer's transaction has no Fuel accessor (S 0xb9230 leaves setup +0x70 zero) and its payment reads it with
+// access_from_tx_reads; this stub refuses the full read (which accepts a transaction without Fuel since KR-3B7E), so the
+// cases prove the respec path takes the reads
 bool access_from_tx(void*,Access* out) { *out = {}; return false; }
 bool access_from_tx_reads(void*,Access* out) { *out = {}; return fixture::server_storage; }
 bool setup_flags(const Access&,KilnEntity e,uint8_t* flags) { *flags = e <= 1023 ? 1 : 0; return fixture::inventory.count(e) != 0; }
@@ -307,8 +309,7 @@ int main() {
     // (h) the server world's transaction whose reads do not check out
     fixture::server_storage=false;CHECK(respec(10,2,3,20,&rc)==0 && logged("respec: the server world's skill respec transaction did not check out"));
     fixture::server_storage=true;
-    // (i) another payer's call is never the respec branch: a craft's (RecipePaid) needs every accessor of its transaction
-    // (this fixture's have no Fuel: a craft line, not a respec one), any other return address is the game's
+    // (i) RecipePaid takes the craft check, which this fixture deliberately fails. Other callers stay with the game.
     CHECK(respec(10,2,3,20,&rc,0x1234)==0 && fixture::calls.empty() && logged("stations: the server world's craft transaction did not check out"));
     CHECK(respec(10,2,3,20,&rc,0x9999)==0 && fixture::calls.empty() && !logged("respec:"));
     // (j) the respec link removed: the game's again, no line about links

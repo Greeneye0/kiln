@@ -152,6 +152,11 @@ enum Acc : int { A_FUEL, A_INVENTORY, A_EMPTY, A_SETUP, A_ITEMSTATE, A_OWNER, A_
 extern const char* const kAccNames[A_COUNT];
 extern const uint32_t kAccHashes[A_COUNT];
 
+// Only Fuel is optional in access_from_tx. The Quick Stack Station and the player's quick stack and move all leave
+// setup +0x70 zero. InventoryTxInit copies that zero to tx[7] (docs/re/items.md section 13). Neither the transfer
+// hooks nor craft payments read Fuel. Check acc[A_FUEL] before using it elsewhere.
+constexpr bool tx_accessor_optional(int i) { return i == A_FUEL; }
+
 // What one program update hands the transaction code.
 struct Access {
     void* ctx = nullptr;      // ProgramContext*
@@ -332,9 +337,8 @@ uint32_t move_stack_in(const Access& a, void* tx, KilnEntity from, uint64_t slot
 // The slots of an entity's inventories as KilnItemsSlot rows (what a transfer handler's `read` returns).
 uint32_t read_slots(const Access& a, KilnEntity e, KilnItemsSlot* out, uint32_t capacity);
 
-// Builds the program-style Access from a transaction the game built (the quick-stack / move-all hooks run inside the
-// game's own): the accessors are words of the transaction (docs/re/items.md section 3). Checks them once against the
-// world's component map; false when they do not hold (the hooks then do nothing but pass through).
+// Build Access from the transaction words (docs/re/items.md section 3). Check their types against the world's
+// component map on each call. A missing Fuel stays zero. A wrong type, including Fuel, fails the check.
 bool access_from_tx(void* tx, Access* a);
 // The same with why it did not hold (xfer_logic.h TxCheck): another world's transaction (a hosting client's prediction
 // or client world runs the player's transfer too) is no broken layout (EMBER #1).

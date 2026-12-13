@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""EMBER #1: qualify items.transfer.sort (sigdb server.d/items.json) on static copies of the pinned client (26430625,
-5d9ef2f1) and dedicated server (26430253, f0d824be): the files are read, never run.
+"""EMBER #1: qualify items.transfer.sort on static copies of the client and dedicated server, never run.
+Check the deployed definitions against the build records. The retired client 26430625 lost SortTxReady in the
+12-01 client overlay. Also check its original layout against the shared pattern, including all three negative cases.
 
-What it pins, on both exes (the sort handler gameplay/InventorySort is the same function on both, only displacements
-differ): items/SortTxReady is right after the sort's own InventoryTxInit with the transaction at rbp + items/sort.tx and r14
+On each build, items/SortTxReady is right after the sort's own InventoryTxInit with the transaction at rbp + items/sort.tx and r14
 the program context (PlayerInput at [r14 + items/sort.input], the target at + gameplay/pi.sort.target); items/SortTake takes
 slot dil of page ebx (slot id = ebx | dil << 32) on that transaction, and items/SortTakeNext is the branch a failed take
 takes: the next slot (inc dil; cmp dil, 8; jb SortTake); items/SortPut is right after the put's slot id is made from r15
@@ -14,6 +14,7 @@ feature off."""
 import argparse
 import copy
 import hashlib
+import json
 from pathlib import Path
 import struct
 import sys
@@ -58,24 +59,28 @@ def rel(raw, at):
 
 def main():
     args = argparse.ArgumentParser(description=__doc__)
-    args.add_argument('--client', required=True)
-    args.add_argument('--server', required=True)
+    args.add_argument('--client', action='append', required=True, type=Path)
+    args.add_argument('--server', action='append', required=True, type=Path)
     args = args.parse_args()
-    client, server = Path(args.client), Path(args.server)
-    check(hashlib.sha256(client.read_bytes()).hexdigest() == CLIENT, 'qualified client identity (26430625)')
-    check(hashlib.sha256(server.read_bytes()).hexdigest() == SERVER, 'qualified dedicated identity (26430253)')
-    expect = {
-        'server': (Image(server), {'gameplay/InventorySort': 0x19f360, 'items/SortTxReady': 0x19f632, 'items/SortTake': 0x19f760,
-                                   'items/SortTakeNext': 0x19f88a, 'items/SortPut': 0x19fb11, 'items/InventoryTxInit': 0x1b9300},
-                   {'slot_id': 0x926ad0, 'take': 0x1b9620, 'put': 0x1b79f0}),
-        'client': (Image(client), {'gameplay/InventorySort': 0x3fe080, 'items/SortTxReady': 0x3fe352, 'items/SortTake': 0x3fe480,
-                                   'items/SortTakeNext': 0x3fe5aa, 'items/SortPut': 0x3fe831, 'items/InventoryTxInit': 0x419140},
-                   None),
-    }
-    for side, (image, rvas, calls) in expect.items():
+    names = ('gameplay/InventorySort', 'items/SortTxReady', 'items/SortTake', 'items/SortTakeNext', 'items/SortPut',
+             'items/InventoryTxInit')
+    for side, path in [('server', p) for p in args.server] + [('client', p) for p in args.client]:
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        record = json.loads((ROOT / 'sigdb/builds' / side / f'{sha}.json').read_text())
+        check(record['verified'] and record['sha256'] == sha and record['side'] == side,
+              f"{side}: verified build {record['steam_build']}")
+        image = Image(path)
         doc = doc_for(side)
         found, consts, features = Resolver(image, doc).run()
+        check(features['sort'] == record['features']['items.transfer.sort'], f'{side}: deployed sort matches build record')
+        if sha == CLIENT and not features['sort']:
+            check(not found['items/SortTxReady']['ok'],
+                  'retired client 26430625: the deployed overlay no longer matches SortTxReady')
+            doc['symbols']['items/SortTxReady'] = doc_for('server')['symbols']['items/SortTxReady']
+            found, consts, features = Resolver(image, doc).run()
+            side = 'client 26430625 (historical shared pattern)'
         check(features['sort'], f'{side}: items.transfer.sort resolves')
+        rvas = {n: 0x3fe352 if sha == CLIENT and n == 'items/SortTxReady' else int(record['symbols'][n], 16) for n in names}
         for name, rva in rvas.items():
             check(found[name]['ok'] and found[name]['rva'] == rva, f'{side}: {name} = {rva:#x}')
         check((consts['items/sort.tx']['value'], consts['items/sort.pages']['value'], consts['items/sort.input']['value'],
@@ -92,12 +97,14 @@ def main():
         check(raw[ready - 5] == 0xE8 and rel(raw, ready - 5) == rvas['items/InventoryTxInit'],
               f'{side}: SortTxReady follows the call of InventoryTxInit')
         lea_tx = bytes.fromhex('488D8DB00E0000')
-        check(raw[ready - 0xd4:ready - 0xcd] == lea_tx, f'{side}: InventoryTxInit initializes rbp+0xeb0 (lea rcx,[rbp+0xeb0])')
+        lea = ready - (0xd4 if sha in (SERVER, CLIENT) else 0xd3)
+        check(raw[lea:lea + len(lea_tx)] == lea_tx, f'{side}: InventoryTxInit initializes rbp+0xeb0 (lea rcx,[rbp+0xeb0])')
         # SortTake: movzx edx,dil; mov ecx,ebx; call slot id; ...; lea rdx,[rbp+0xeb0]; call takeFromSlot; a failed
         # or empty take jumps to SortTakeNext
         check(raw[take:take + 6] == bytes.fromhex('400FB6D78BCB') and raw[take + 0x16:take + 0x1d] == bytes.fromhex('488D95B00E0000'),
               f'{side}: SortTake: slot dil of page ebx, taken on the transaction at rbp+0xeb0')
         check(raw[take + 0x27:take + 0x2c] == bytes.fromhex('807C243000') and raw[take + 0x2c:take + 0x2e] == bytes.fromhex('0F85') and
+              take + 0x32 + struct.unpack_from('<i', raw, take + 0x2e)[0] == nxt and
               raw[take + 0x32:take + 0x37] == bytes.fromhex('837C244000') and raw[take + 0x37:take + 0x39] == bytes.fromhex('0F84') and
               take + 0x3d + struct.unpack_from('<i', raw, take + 0x39)[0] == nxt,
               f'{side}: a failed take and an empty one both branch to SortTakeNext')
@@ -112,7 +119,8 @@ def main():
               f'{side}: after SortPut rax is the put\'s slot (r8) and the tracked slot (rsi)')
         tail = raw[put:put + 0xe0]
         check(bytes.fromhex('49FFC74983C5184D3BFE') in tail, f'{side}: the put loop: inc r15; add r13,0x18; cmp r15,r14')
-        if calls:
+        if sha == SERVER:
+            calls = {'slot_id': 0x926ad0, 'take': 0x1b9620, 'put': 0x1b79f0}
             check(rel(raw, take + 6) == calls['slot_id'] and rel(raw, put - 5) == calls['slot_id'] and
                   rel(raw, take + 0x22) == calls['take'] and rel(raw, put + 0x21) == calls['put'],
                   f'{side}: the slot id builder 0x926ad0, takeFromSlot 0x1b9620 and the put 0x1b79f0')

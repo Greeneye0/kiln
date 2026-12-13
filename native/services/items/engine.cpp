@@ -127,6 +127,7 @@ void walk(const uint8_t* setup, SetupOf get, const void* ctx, Tree* t, int depth
 
 // ---- inside the program: other-entity accessors ----
 void* other(const Access& a, Acc which, KilnEntity e) {
+    if (!a.acc[which]) return nullptr;  // an accessor the transaction lacks (a game transfer's Fuel): never passed to the game
     PtrSize ps{};
     if (!gf_ok(gf::world::readOther::call(items_owner(), &ps, a.storage, a.acc[which], e))) return nullptr;
     return ps.ptr;
@@ -1063,6 +1064,7 @@ int32_t fuel_target(const KilnItemsFuelRequest& r, int32_t cur, int32_t max) {
 // One container. Returns true when it holds water (matched).
 bool fuel_one(const Access& a, const KilnItemsFuelRequest& r, KilnEntity e, KilnItemId item, uint64_t slot,
               KilnItemsFuelResult* res) {
+    if (!a.acc[A_FUEL]) return false;  // the program's Access always has one (verify_access); never read through a null one
     PtrSize ps{};
     if (!gf_ok(gf::world::readOther::call(items_owner(), &ps, a.storage, a.acc[A_FUEL], e))) return false;
     auto* comp = static_cast<uint8_t*>(ps.ptr);
@@ -1099,6 +1101,7 @@ bool fuel_one(const Access& a, const KilnItemsFuelRequest& r, KilnEntity e, Kiln
 }
 
 void run_fuel_impl(const Access& a, const KilnItemsFuelRequest& r, KilnItemsFuelResult* res) {
+    if (!a.acc[A_FUEL]) return fail_fuel(res, KILN_ITEMS_UNAVAILABLE, "no Fuel accessor to read water through");
     if (!(r.flags & KILN_ITEMS_FUEL_INVENTORIES)) {
         if (!fuel_one(a, r, r.entity, 0, 0, res))
             return fail_fuel(res, KILN_ITEMS_SLOT_CHANGED, "entity %u holds no water (no Fuel)", r.entity);
@@ -1129,6 +1132,7 @@ void run_fuel_impl(const Access& a, const KilnItemsFuelRequest& r, KilnItemsFuel
 
 // ---- moves (v3): docs/re/items.md section 13 ----
 const void* other_sized(const Access& a, Acc which, KilnEntity e, uint64_t min_size) {
+    if (!a.acc[which]) return nullptr;  // as other()
     PtrSize ps{};
     if (!gf_ok(gf::world::readOther::call(items_owner(), &ps, a.storage, a.acc[which], e))) return nullptr;
     return ps.ptr && ps.size >= min_size ? ps.ptr : nullptr;
@@ -1532,8 +1536,7 @@ void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMo
 }
 
 // ---- the game's own transaction, seen from the quick-stack / move-all hooks ----
-std::atomic<void*> g_tx_registry{nullptr};  // the ECS registry whose component map the tx words were checked against
-
+// Check each transaction. Two transactions in the same registry can carry different accessors (KR-3B7E).
 bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
     auto no = [why](TxCheck c, int accessor = -1) {
         why->check = c;
@@ -1566,9 +1569,11 @@ bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
     if (!a->items) return no(TxCheck::NoItems);
     void* registry = *static_cast<void**>(a->storage);
     if (!registry) return no(TxCheck::NoRegistry);
-    if (g_tx_registry.load(std::memory_order_acquire) == registry) return true;
     for (int i = 0; i < A_COUNT; ++i) {
-        if (!a->acc[i]) return no(TxCheck::NullAccessor, i);
+        if (!a->acc[i]) {
+            if (tx_accessor_optional(i)) continue;  // Fuel: the game's own transfers set none (engine.h)
+            return no(TxCheck::NullAccessor, i);
+        }
         const uint32_t h = kAccHashes[i];
         const auto mr = gf::items::componentMapFind::call(items_owner(), static_cast<uint8_t*>(registry) + E.registry_components, &h);
         if (mr.status == KILN_GF_ERR_FAULTED) return no(TxCheck::Fault);
@@ -1576,7 +1581,6 @@ bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
         const auto* p = static_cast<const uint16_t*>(mr.value);
         if (!p || *reinterpret_cast<const uint16_t*>(a->acc[i]) != *p) return no(TxCheck::Accessor, i);
     }
-    g_tx_registry.store(registry, std::memory_order_release);
     why->check = TxCheck::Ok;
     return true;
 }

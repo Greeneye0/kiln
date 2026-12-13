@@ -17,7 +17,7 @@ unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 fail=0
-for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-gem-sources-test.exe" "items-altar-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe checked-take" "items-move-test.exe take-unchanged" "items-move-test.exe give-equip" "items-move-test.exe received"; do
+for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-gem-sources-test.exe" "items-altar-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe checked-take" "items-move-test.exe take-unchanged" "items-move-test.exe give-equip" "items-move-test.exe received" "items-move-test.exe station-fuel"; do
   echo "== $run"
   # shellcheck disable=SC2086
   wine "$bin/"$run || fail=1
@@ -172,7 +172,8 @@ else
 fi
 echo "== sort_keep_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
-  python3 -I "$here/sort_keep_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+  python3 -I "$here/sort_keep_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" \
+    ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} ${KILN_SERVER_NEW_EXE:+--server "$KILN_SERVER_NEW_EXE"} || fail=1
 else
   echo "SKIP sort keep signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
@@ -198,6 +199,14 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/give_equip_instance_ammo_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
 else
   echo "SKIP GiveEquip instance-backed ammo signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+# KR-3B7E: the game's own quick stack and move all transactions (a player's, a Quick Stack Station's deposit) carry no Fuel
+# accessor; every pinned copy given is checked (the transfer hooks' side: items-move-test.exe station-fuel)
+echo "== transfer_fuel_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_CLIENT_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then
+  python3 -I "$here/transfer_fuel_sigdb_test.py" || fail=1
+else
+  echo "SKIP transfer Fuel signatures: supply KILN_SERVER_EXE / KILN_CLIENT_EXE (or the _NEW_ ones) static copies"
 fi
 echo "== gem_sources_sigdb_test.py"
 if [[ -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then

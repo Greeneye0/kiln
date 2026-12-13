@@ -7,7 +7,7 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/server.d/items.json` (features `items.transaction`, `items.program`, `items.read`, `items.catalog`, `items.scan`, `items.recipe`, `items.fuel`, `items.pide_options`, `items.move`, `items.transfer`, `items.transfer.sort`, `items.names`, `items.rename`, `items.instances`, `items.equip`, `items.equip_sets`, `items.gear`, `items.gear.rolls`; `sigdb/symbols/client.d/items.json` extends it unchanged) |
+| Symbols | `sigdb/symbols/server.d/items.json` (features `items.transaction`, `items.program`, `items.read`, `items.catalog`, `items.scan`, `items.recipe`, `items.fuel`, `items.pide_options`, `items.move`, `items.transfer`, `items.transfer.sort`, `items.names`, `items.rename`, `items.instances`, `items.equip`, `items.equip_sets`, `items.gear`, `items.gear.rolls`). `sigdb/symbols/client.d/items.json` overrides `items/InventoryTxCtor` and `items/SortTxReady`. |
 | C table | `native/core/abi/services/kiln_items.h` (`kiln.items` v6: v1 + water + moves, container names, transfer rules and events + item instances + equip and unequip + equipment sets); `kiln_items_received.h` (`kiln.items.received` v1, items received, since 0.2.0-dev.32.11) |
 | Native | `native/services/items/` → `kiln/services/kiln-items.dll` |
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
@@ -433,6 +433,20 @@ transaction, in the step it runs, so nothing changes between the check and the m
 - Tests: `native/services/items/tests/move_test.cpp` (`checked_move_test`), `managed/tests/Kiln.Items.Tests/CheckedMoveTests.cs`;
   the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
   exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
+
+**Transfers without a Fuel accessor** (after 0.2.0-dev.32.38, KR-3B7E). A Quick Stack Station, the R key and Move All
+leave the setup's Fuel word at `+0x70` zero. `InventoryTxInit` copies that zero to `tx[7]`. Neither the transfer hooks
+nor craft payments need Fuel. A handler's `move` uses the game's own slot transfer on that same transaction.
+
+`access_from_tx` checks six required accessors against the world's component map on every call. These are InventorySetup,
+Inventory, InventoryEmptyState, ItemState, OwnerRelationship and SlotSelection. A missing Fuel accessor stays zero.
+A present Fuel accessor must match too. The game worker does six or seven lookups per active server transfer, once per
+chest for a station. Idle hooks, silent moves and prediction copies skip these lookups.
+
+Older versions required all seven and then skipped the accessor checks for that registry. A game transfer could turn
+the hooks off until restart. A non-silent kiln.items quick stack or move all with active hooks, or a craft payment
+checked by kiln.items, could hide the bug by passing first. See `docs/re/items.md` section 13,
+`native/services/items/tests/transfer_fuel_sigdb_test.py` and the `station-fuel` cases in `move_test.cpp`.
 
 **Transfer rules in a world a player hosts, and in the game's sort** (0.2.0-dev.32.1, EMBER #1, thanks JaceTheGrayOne).
 - A hosting client runs a player's quick stack and move all twice in one process: in its server world, the real one, and as

@@ -68,7 +68,8 @@ transfer rules/events. `Items.ContainerName(chest)` reads a player's name; check
 first require `e.Name == "inventoryTransferAction"` and `e.CanCancel` on `PlayerClientActionEvent`; then parse `e.Payload`
 with `Items.Transfers.ParseAction` and cancel the held action. The parser does not identify an action from its bytes.
 Joined-client events cannot cancel the server's action, and a Quick Stack Station has no such request. Rules and
-subscriptions end with the original mod lifetime.
+subscriptions end with the original mod lifetime. Rules apply to Quick Stack Stations, the R key and Move All from the
+first transfer. Through 0.2.0-dev.32.38, any of these could turn rules off until restart ("its Fuel accessor word is null").
 dev.21+: a native `transfer_listen` handler (kiln.items) also runs on a dry-run move (not a `Silent` one) with
 `KILN_TRANSFER_DRY_RUN` in `ev->flags`. Keep and cancel as usual; count, log and change nothing outside the transfer.
 Wiki: [inventory](https://frostdev.io/kiln/wiki/inventory).
