@@ -18,6 +18,7 @@
 #include "game_functions/combat.g.h"
 #include "game_functions/content.g.h"
 #include "game_functions/core.g.h"
+#include "game_functions/creatureFlight.g.h"
 #include "game_functions/creatures.g.h"
 #include "game_functions/decisions.g.h"
 #include "game_functions/dyes.g.h"
