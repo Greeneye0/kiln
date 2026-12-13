@@ -223,12 +223,22 @@ internal static class NpcCompiler
 
     private static void CheckAi(BlockContext ctx, AIBlock a, string path)
     {
+        if (a.Tune != null)
+        {
+            foreach (var (key, value) in a.Tune)
+            {
+                if (string.IsNullOrWhiteSpace(key)) throw new BlockError(ctx.Block, Join(path, "tune"), "a field path is required");
+                if (value == null || (double.TryParse(value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var d) && !double.IsFinite(d)))
+                    throw new BlockError(ctx.Block, Join(path, $"tune[{key}]"), "a string, boolean or finite number is required");
+            }
+        }
         foreach (var (field, v) in new[] { ("sight", a.Sight), ("aggro", a.Aggro), ("leash", a.Leash) })
-            if (v is < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, field), $"{v} is outside 0..1000 metres");
+            if (v is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, field), $"{v} is outside 0..1000 metres");
         // 0.2.0-dev.30.6 took 0 to 1000 and used it as written (0: a decision at every AI update), and so does this release
-        if (a.PickEvery is < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds");
+        if (a.PickEvery is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds");
         if (a.PickEvery is 0 or > 60) ctx.Tolerate(Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds; it is used as written{(a.PickEvery == 0 ? ": a decision at every AI update" : "")}");
-        if (a.SightAngle is < 0 or > 180) throw new BlockError(ctx.Block, Join(path, "sightAngle"), $"{a.SightAngle} is outside 0..180 degrees");
+        if (a.SightAngle is double.NaN or < 0 or > 180) throw new BlockError(ctx.Block, Join(path, "sightAngle"), $"{a.SightAngle} is outside 0..180 degrees");
         if (a.PickTargetName is { } n && NpcRuntime.Lookup(NpcRuntime.Targets, n) == null)
             throw new BlockError(ctx.Block, Join(path, "pickTarget"), $"no target picker \"{n}\": register it with Blocks.Target(\"{n}\", npc => ...) in OnLoad");
         if (a.Template != null && Creatures.Available && Creatures.Template(a.Template) is null)

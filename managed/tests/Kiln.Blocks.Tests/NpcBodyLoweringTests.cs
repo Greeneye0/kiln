@@ -168,6 +168,38 @@ public sealed class NpcBodyLoweringTests
         Assert.Equal(field, error.Field);
     }
 
+    [Theory]
+    [InlineData("sight")]
+    [InlineData("sightAngle")]
+    [InlineData("pickEvery")]
+    public void Authored_creature_rejects_nonfinite_ai_fields(string field)
+    {
+        using var fixture = new CookedBody();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var ai = AIs.Vukah with { Moves = false };
+        ai = field switch
+        {
+            "sight" => ai with { Sight = double.NaN },
+            "sightAngle" => ai with { SightAngle = double.NaN },
+            _ => ai with { PickEvery = double.NaN },
+        };
+        Assert.Equal($"ai.{field}", Assert.Throws<BlockError>(() => fixture.LowerCreature(body, ai)).Field);
+    }
+
+    [Theory]
+    [InlineData("", "2", "ai.tune")]
+    [InlineData("value", null, "ai.tune[value]")]
+    [InlineData("value", "NaN", "ai.tune[value]")]
+    [InlineData("value", "1e999", "ai.tune[value]")]
+    public void Authored_creature_rejects_invalid_tuning_before_emitting_json(string key, string? value, string field)
+    {
+        using var fixture = new CookedBody();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var ai = AIs.Vukah with { Moves = false, Tune = new Dictionary<string, string> { [key] = value! } };
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, ai));
+        Assert.Equal(field, error.Field);
+    }
+
     [Fact]
     public void Authored_creature_template_lowers_capsule_bottom_offset_and_exact_integer_ai_values()
     {
