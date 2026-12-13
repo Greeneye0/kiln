@@ -1359,8 +1359,19 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
     g.ents[10].state() = kStateIdle;
     pre();
     CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    // The walker may still be active from his last civilian walk even when enabling the brain fails.
+    g.ents[10].walking() = 1;
+    g.ents[10].set_other_request();
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    kcr::fail_write_at = &g.ents[10].enabled();
+    pre();
+    CHECK(g.ents[10].enabled() == 0 && g.ents[10].state() == kStateIdle && !g_returns.empty());
+    CHECK(!g.ents[10].target_zero() && g.ents[10].max_iterations() == 2000);
+    kcr::fail_write_at = nullptr;
     pre();
     CHECK(g.ents[10].enabled() == 1);
+    CHECK(g.ents[10].state() == kStateReturnHome && g_returns.empty());
+    g.ents[10].state() = kStateIdle;
     g.ents[10].set_other_request();
     g.ents[10].walker_state() = 8;  // TargetReached, left by that request
     CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);

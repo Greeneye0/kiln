@@ -316,8 +316,13 @@ bool apply_return_pre(KilnEntity e, const float post[3]) {
     if (!d || !dn || !fits(g_off_state, 1, dn) || !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) ||
         !fits(g_off_move_target, 12, dn) || !fits(g_off_return_start, 8, dn))
         return false;
-    uint8_t st = 0;
-    if (!seh_read(d + g_off_state, &st, 1)) return false;
+    // The switch write can fail while the civilian's walker is still active. A request waits
+    // for the actual enemy brain, even if its owner already wants it on.
+    const int64_t off = rules_ai_switch_offset();
+    uint8_t enabled = 0, st = 0;
+    if (!fits(off, 1, dn) || !seh_read(d + off, &enabled, 1) || enabled != 1 ||
+        !seh_read(d + g_off_state, &st, 1))
+        return false;
     if (st == kStateCombat) return true;
     if (st == kStateReturnHome) {
         uint8_t valid = 0;
