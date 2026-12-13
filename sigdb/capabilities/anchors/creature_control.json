@@ -9,7 +9,7 @@
     "native/core/abi/services/kiln_pets.h:32": "#define KILN_PETS_SERVICE",
     "native/services/creature_control/control.cpp:316-346": {"text": "return g_broker->body_retired", "offset": 1},
     "native/services/creature_control/control.cpp:321": "TICK_ONLY();\nreturn g_broker->next_request(owner, out);",
-    "native/services/creature_control/control.cpp:446-474": "char why[192] = \"\";",
+    "native/services/creature_control/control.cpp:444-472": "char why[192] = \"\";",
     "native/services/creature_control/ground.cpp:72-90": "const auto* actor = world->read_other",
     "native/services/creature_control/ground.cpp:118-187": "if (world->register_program",
     "native/services/creature_control/ground_jump.cpp:46-89": "incompatible_slice.compare_exchange_strong",
@@ -19,6 +19,6 @@
     "native/services/creature_control/registry.cpp:498": "if (!still(key.entity",
     "native/services/creature_control/tests/ground_test.cpp:12-37": "KilnControlBodyKey body",
     "native/services/creature_control/tests/ground_test.cpp:40-49": "assert(next.empty() && desired_x == 0",
-    "native/services/creature_control/types_guard.h:35-65": "// guard-table-begin"
+    "native/services/creature_control/types_guard.h:37-67": "// guard-table-begin"
   }
 }

@@ -34,7 +34,7 @@
         }
       ],
       "evidence": [
-        "native/services/creature_control/types_guard.h:35-65"
+        "native/services/creature_control/types_guard.h:37-67"
       ],
       "confidence": "guess",
       "note": "the skeleton found no code line naming this row; it may be a stale alias of kiln.creature_control"
@@ -84,7 +84,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_creature_control.h:1-12",
-        "native/services/creature_control/types_guard.h:35-65",
+        "native/services/creature_control/types_guard.h:37-67",
         "native/services/creature_control/control.cpp:316-346"
       ],
       "confidence": "checked",
@@ -388,7 +388,7 @@
       "evidence": [
         "native/services/creature_control/ground.cpp:118-187",
         "native/services/creature_control/tests/ground_test.cpp:12-37",
-        "native/services/creature_control/control.cpp:446-474",
+        "native/services/creature_control/control.cpp:444-472",
         "native/services/creature_control/registry.cpp:479",
         "native/services/creature_control/registry.cpp:498"
       ],
@@ -429,7 +429,7 @@
       "evidence": [
         "native/services/creature_control/ground_jump.cpp:132-195",
         "native/services/creature_control/tests/ground_test.cpp:40-49",
-        "native/services/creature_control/control.cpp:446-474",
+        "native/services/creature_control/control.cpp:444-472",
         "native/services/creature_control/registry.cpp:479",
         "native/services/creature_control/registry.cpp:498"
       ],

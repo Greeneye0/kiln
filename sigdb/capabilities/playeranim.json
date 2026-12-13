@@ -18,7 +18,7 @@
       },
       "evidence": [
         "native/services/playeranim/playback.cpp:55-85",
-        "native/services/playeranim/playback.cpp:409-425"
+        "native/services/playeranim/playback.cpp:420-436"
       ],
       "confidence": "checked",
       "note": "Nonplayer animation capture and recapture run only while kiln.internal.world.lifetime covers the server world (world.entity_incarnation): a capture without an incarnation refuses, and every write recaptures and compares it."
@@ -34,12 +34,12 @@
       "writes": [
         {
           "what": "a player's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:406"
+          "at": "native/services/playeranim/playeranim.cpp:411"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:363",
-        "native/services/playeranim/playeranim.cpp:406"
+        "native/services/playeranim/playeranim.cpp:365",
+        "native/services/playeranim/playeranim.cpp:411"
       ],
       "confidence": "guess",
       "note": "players' animation states played by Kiln"
@@ -79,7 +79,7 @@
       "writes": [
         {
           "what": "see anim.player_states",
-          "at": "native/services/playeranim/playeranim.cpp:406"
+          "at": "native/services/playeranim/playeranim.cpp:411"
         }
       ],
       "evidence": [
