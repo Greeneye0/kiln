@@ -26,6 +26,7 @@ public sealed class PlayerGearVisibilityTests : IDisposable
     {
         public readonly Dictionary<(string Service, ulong Account, Guid Id), string> Data = new();
         public int Writes { get; private set; }
+        public bool Ready { get; set; } = true;
 
         public string? Get(string service, ulong account, Guid characterId) =>
             Data.TryGetValue((service, account, characterId), out var v) ? v : null;
@@ -50,7 +51,9 @@ public sealed class PlayerGearVisibilityTests : IDisposable
 
         // Full 32-bit raw PlayerState.playerStateMask per entity (bits 20..24 are Hide*; 0..19 and 25..31 unrelated).
         public readonly Dictionary<uint, uint> RawMasks = new();
+        public PlayerGearVisibilityRuntime.IBackend? ForwardTo { get; set; }
         public bool DeferDelivery { get; set; }
+        public bool DeferResult { get; set; }
         public bool? NextKept { get; set; } = true;
         public bool? NextSaveTracked { get; set; } = false;
         public bool? NextReplicationTracked { get; set; } = true;
@@ -70,22 +73,28 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         }
 
         public int Submit(ulong owner, EntityId entity, PlayerGearSlots slots, PlayerGearSlots hidden,
-            Action<PlayerGearVisibilityRuntime.RawWriteOutcome> onDone)
+            long id)
         {
             SubmitCalls++;
+            if (ForwardTo is not null) return ForwardTo.Submit(owner, entity, slots, hidden, id);
             if (SubmitReturnCode != PlayerStates.Native.Ok) return SubmitReturnCode;
+            void Finish(PlayerGearVisibilityRuntime.RawWriteOutcome result)
+            {
+                if (DeferResult) Deferred.Add(() => PlayerGearVisibilityRuntime.CompletePending(id, result));
+                else PlayerGearVisibilityRuntime.CompletePending(id, result);
+            }
             void Deliver()
             {
                 if (ForceStatus is { } forced)
                 {
-                    onDone(new PlayerGearVisibilityRuntime.RawWriteOutcome(
+                    Finish(new PlayerGearVisibilityRuntime.RawWriteOutcome(
                         entity, slots, hidden & slots, null, null, forced, ForceReason ?? "forced failure",
                         null, NextSaveTracked, NextReplicationTracked));
                     return;
                 }
                 if (!RawMasks.TryGetValue(entity.Value, out var beforeRaw))
                 {
-                    onDone(new PlayerGearVisibilityRuntime.RawWriteOutcome(
+                    Finish(new PlayerGearVisibilityRuntime.RawWriteOutcome(
                         entity, slots, hidden & slots, null, null, PlayerGearVisibilityStatus.NoComponent,
                         "entity has no PlayerState", null, NextSaveTracked, NextReplicationTracked));
                     return;
@@ -97,13 +106,13 @@ public sealed class PlayerGearVisibilityTests : IDisposable
                 var afterHidden = RawToHideMask(afterRaw);
                 if (afterRaw == beforeRaw)
                 {
-                    onDone(new PlayerGearVisibilityRuntime.RawWriteOutcome(
+                    Finish(new PlayerGearVisibilityRuntime.RawWriteOutcome(
                         entity, slots, hidden & slots, beforeHidden, afterHidden, PlayerGearVisibilityStatus.Unchanged,
-                        null, null, NextSaveTracked, NextReplicationTracked));
+                        null, NextKept, NextSaveTracked, NextReplicationTracked));
                     return;
                 }
                 RawMasks[entity.Value] = afterRaw;
-                onDone(new PlayerGearVisibilityRuntime.RawWriteOutcome(
+                Finish(new PlayerGearVisibilityRuntime.RawWriteOutcome(
                     entity, slots, hidden & slots, beforeHidden, afterHidden, PlayerGearVisibilityStatus.Written,
                     null, NextKept, NextSaveTracked, NextReplicationTracked));
             }
@@ -384,7 +393,7 @@ public sealed class PlayerGearVisibilityTests : IDisposable
 
         // While a write is in-flight, staging must NOT overwrite persisted state with the pre-write live bits.
         _gear.DeferDelivery = true;
-        var pending = p.HideGear(PlayerGearSlots.Feet);
+        var pending = p.HideGear(PlayerGearSlots.Feet | PlayerGearSlots.Gloves);
         _gear.RawMasks[2] = 0u;  // pre-write state
         PlayerGearVisibilityRuntime.OnStaging();
         var duringFlight = PlayerGearVisibilityRuntime.Parse(_store.Get(PlayerGearVisibilityRuntime.PersistService, 0x555, charId));
@@ -403,7 +412,9 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         var p1 = AddPlayer(1, 0x701, charId, handle: 0x40, joinedStep: 10, rawMask: 0u);
         _gear.NextKept = false;
         var overwritten = await p1.HideGear(PlayerGearSlots.Helmet);
-        Assert.True(overwritten.Ok);
+        Assert.False(overwritten.Ok);
+        Assert.True(overwritten.Changed);
+        Assert.False(string.IsNullOrEmpty(overwritten.Reason));
         Assert.Equal(false, overwritten.Kept);
         Assert.Equal(false, overwritten.Persisted);
         Assert.Null(_store.Get(PlayerGearVisibilityRuntime.PersistService, 0x701, charId));
@@ -425,6 +436,246 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         Assert.Equal("reading PlayerState faulted", faulted.Reason);
         Assert.Null(faulted.Persisted);
         Assert.Contains("Faulted", faulted.DisplayName);
+    }
+
+    private static readonly PlayerGearSlots Head = PlayerGearSlots.Helmet;
+    private static readonly PlayerGearSlots Boots = PlayerGearSlots.Feet;
+    private const string Service = PlayerGearVisibilityRuntime.PersistService;
+
+    private void Seed(Player p, PlayerGearSlots slots) =>
+        _store.Set(Service, p.AccountId, _roster.CharacterOf(p),
+            PlayerGearVisibilityRuntime.Serialize(new(1, (uint)slots, (uint)slots)));
+
+    private PlayerGearVisibilityRuntime.PersistedRecord? Saved(Player p) =>
+        PlayerGearVisibilityRuntime.Parse(_store.Get(Service, p.AccountId, _roster.CharacterOf(p)));
+
+    [Fact]
+    public async Task A_join_edit_only_claims_its_slots_and_staging_cannot_erase_unreplayed_slots()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        Seed(p, Head);
+        Assert.True((await p.HideGear(Boots)).Persisted);
+        PlayerGearVisibilityRuntime.OnStaging();
+        Assert.Equal((uint)(Head | Boots), Saved(p)!.Hidden);
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(Head | Boots, p.GearVisibility!.Value.Hidden);
+    }
+
+    [Fact]
+    public async Task Replay_does_not_run_over_an_earlier_inflight_join_edit()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        Seed(p, Head | Boots);
+        _gear.DeferDelivery = true;
+        var edit = p.ShowGear(Head);
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        _gear.Flush();
+        Assert.True((await edit).Ok);
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        _gear.Flush();
+        Assert.Equal(Boots, p.GearVisibility!.Value.Hidden);
+        Assert.Equal((uint)Boots, Saved(p)!.Hidden);
+    }
+
+    [Fact]
+    public async Task Same_generation_and_join_step_do_not_mix_different_slots()
+    {
+        var a = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        var b = AddPlayer(2, 2, Guid.NewGuid(), 65, 1);
+        Assert.Equal(PlayerIdentity.StampOf(a), PlayerIdentity.StampOf(b));
+        Seed(b, Boots);
+        await a.HideGear(Head);
+        PlayerGearVisibilityRuntime.OnStaging();
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(Boots, b.GearVisibility!.Value.Hidden);
+        Assert.Equal((uint)Boots, Saved(b)!.Hidden);
+    }
+
+    [Fact]
+    public async Task A_late_result_cannot_enter_a_replacement_world_or_block_its_replay()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        _gear.DeferResult = true;
+        var edit = p.HideGear(Head);
+        PlayerGearVisibilityRuntime.OnWorldChanged();
+        Assert.True(edit.IsCompleted);
+        Assert.False((await edit).Ok);
+        _store.Data.Clear();
+        _gear.RawMasks[1] = 0;
+        Seed(p, Boots);
+        _gear.Flush();
+        Assert.Equal((uint)Boots, Saved(p)!.Hidden);
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        _gear.Flush();
+        Assert.Equal(Boots, p.GearVisibility!.Value.Hidden);
+    }
+
+    [Fact]
+    public async Task Superseded_batch_only_saves_the_slots_still_owned_when_callbacks_arrive_in_reverse()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        _gear.DeferResult = true;
+        var first = p.HideGear(Head | Boots);
+        var second = p.ShowGear(Head);
+        _gear.Deferred.Reverse();
+        _gear.Flush();
+        Assert.True((await second).Persisted);
+        Assert.False((await first).Persisted);
+        Assert.Equal((uint)(Head | Boots), Saved(p)!.Specified);
+        Assert.Equal((uint)Boots, Saved(p)!.Hidden);
+    }
+
+    [Fact]
+    public async Task Unknown_schema_and_incomplete_records_are_never_replaced_by_an_older_writer()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        const string future = """{"v":2,"specified":32,"hidden":32,"other":"keep"}""";
+        _store.Set(Service, 1, _roster.CharacterOf(p), future);
+        Assert.False((await p.HideGear(Head)).Persisted);
+        Assert.Equal(future, _store.Get(Service, 1, _roster.CharacterOf(p)));
+        Assert.Null(PlayerGearVisibilityRuntime.Parse("""{"v":1,"specified":1}"""));
+    }
+
+    [Fact]
+    public void Transient_failure_retries_without_a_tight_loop_or_a_permanent_replay_latch()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        Seed(p, Boots);
+        _gear.SubmitReturnCode = PlayerStates.Native.BufferTooSmall;
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(1, _gear.SubmitCalls);
+        _gear.SubmitReturnCode = PlayerStates.Native.Ok;
+        _gear.ForceStatus = PlayerGearVisibilityStatus.NoComponent;
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        _gear.ForceStatus = null;
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(Boots, p.GearVisibility!.Value.Hidden);
+    }
+
+    [Fact]
+    public async Task A_known_character_ref_cannot_fall_back_to_an_account_while_the_character_is_unknown()
+    {
+        var p = AddPlayer(1, 1, Guid.Empty, 64, 1);
+        var person = new PlayerRef(p.SteamId, Guid.NewGuid(), EntityRef.None);
+        Assert.False((await PlayerStates.SetGearVisibility(person, Head, true)).Ok);
+        Assert.False((await PlayerStates.SetGearVisibility(person with { Entity = PlayerIdentity.EntityOf(p) }, Head, true)).Ok);
+        Assert.Equal(0, _gear.SubmitCalls);
+    }
+
+    [Fact]
+    public async Task A_late_unchecked_write_and_a_replaced_connection_do_not_become_persistent()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        _gear.NextKept = null;
+        Assert.False((await p.HideGear(Head)).Persisted);
+        _gear.NextKept = true;
+        _gear.DeferResult = true;
+        var edit = p.HideGear(Boots);
+        AddPlayer(1, 1, _roster.CharacterOf(p), 128, 20);
+        _gear.Flush();
+        Assert.False((await edit).Ok);
+        Assert.Equal(0, _store.Writes);
+    }
+
+    [Fact]
+    public void Replay_waits_for_data_and_gameplay_then_retries_a_settings_overwrite_only_once()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        Seed(p, Head);
+        _store.Ready = false;
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        _store.Ready = true;
+        _roster.ByEntity[1] = p with { IsInGameplayKnown = true, IsInGameplay = false };
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(0, _gear.SubmitCalls);
+        _roster.ByEntity[1] = p with { IsInGameplayKnown = true, IsInGameplay = true };
+        _gear.NextKept = false;
+        for (var i = 0; i < 5; ++i)
+        {
+            PlayerGearVisibilityRuntime.ReplayPendingJoins();
+            _gear.RawMasks[1] = 0;
+            PlayerGearVisibilityRuntime.OnStaging();
+        }
+        Assert.Equal(2, _gear.SubmitCalls);
+        Assert.Equal((uint)Head, Saved(p)!.Hidden);
+        _gear.NextKept = true;
+        var rejoined = AddPlayer(1, 1, _roster.CharacterOf(p), 128, 30);
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(Head, rejoined.GearVisibility!.Value.Hidden);
+    }
+
+    [Fact]
+    public void A_permanent_replay_refusal_cannot_resubmit_forever()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        Seed(p, Head);
+        _gear.ForceStatus = PlayerGearVisibilityStatus.OutOfRange;
+        for (var i = 0; i < 4; ++i) PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(1, _gear.SubmitCalls);
+        Assert.Equal((uint)Head, Saved(p)!.Hidden);
+    }
+
+    [Fact]
+    public async Task Retirement_cancels_a_pending_call_and_late_delivery_cannot_change_the_sidecar()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        _gear.DeferResult = true;
+        var mod = HostAccess.CreateContext(new ModInfo("gear", "Gear", "1", Path.GetTempPath()), 77, Path.GetTempPath());
+        var outer = ModContext.CurrentMod;
+        Task<PlayerGearVisibilityResult> task;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            task = p.HideGear(Head);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            mod.Retire();
+        }
+        Assert.True(task.IsCanceled);
+        _gear.Flush();
+        Assert.Null(Saved(p));
+        _gear.DeferResult = false;
+        Assert.True((await p.HideGear(Boots)).Persisted);
+        Assert.Equal((uint)Boots, Saved(p)!.Hidden);
+    }
+
+    [Fact]
+    public async Task An_unrelated_live_slot_can_be_captured_while_an_edit_is_pending()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        await p.HideGear(Head | Boots);
+        _gear.DeferDelivery = true;
+        var edit = p.ShowGear(Head);
+        _gear.RawMasks[1] = 0;
+        PlayerGearVisibilityRuntime.OnStaging();
+        Assert.Equal((uint)Head, Saved(p)!.Hidden);
+        _gear.Flush();
+        Assert.True((await edit).Persisted);
+        Assert.Equal(0u, Saved(p)!.Hidden);
+    }
+
+    [Fact]
+    public async Task An_unavailable_world_or_missing_account_cannot_accept_a_persistence_claim()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        _store.Ready = false;
+        Assert.False((await p.HideGear(Head)).Persisted);
+        _store.Ready = true;
+        var q = AddPlayer(2, 0, Guid.NewGuid(), 65, 1);
+        Assert.False((await q.HideGear(Head)).Persisted);
+        Assert.Empty(_store.Data);
+    }
+
+    [Fact]
+    public async Task A_stale_player_snapshot_cannot_read_or_write_a_different_account_with_reused_numbers()
+    {
+        var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+        AddPlayer(1, 2, Guid.NewGuid(), 64, 1);
+        Assert.Null(p.GearVisibility);
+        Assert.False((await p.HideGear(Head)).Ok);
+        Assert.Equal(0, _gear.SubmitCalls);
     }
 
     [Fact]
@@ -517,6 +768,7 @@ public sealed class PlayerGearVisibilityTests : IDisposable
             PlayerGearVisibilityRuntime.ResetForTests();
 
             Assert.Null(PlayerStates.GearVisibilityOf(new EntityId(1)));
+            Assert.True(Services.Get<PlayerStates.Native.Table>("kiln.playerstate", 1) == oldTable);
             var ex = Assert.Throws<KilnUnavailableException>(() => { _ = PlayerStates.SetGearVisibility(new EntityId(1), PlayerGearSlots.Helmet, true); });
             Assert.Equal(PlayerStates.GearVisibilityCapability, ex.Capability);
         }
@@ -540,6 +792,7 @@ public sealed class PlayerGearVisibilityTests : IDisposable
             s_nativeWriteCalls = 0;
             PlayerGearVisibilityRuntime.ResetForTests();
 
+            Assert.True(Services.Get<PlayerStates.Native.Table>("kiln.playerstate", 1) == &table->Base);
             var vis = PlayerStates.GearVisibilityOf(new EntityId(1));
             Assert.NotNull(vis);
             Assert.Equal(PlayerGearSlots.All, vis.Value.Known);
@@ -547,20 +800,31 @@ public sealed class PlayerGearVisibilityTests : IDisposable
             Assert.Equal(PlayerStateOrigin.Server, vis.Value.Source);
             Assert.Null(PlayerStates.GearVisibilityOf(new EntityId(9)));
 
-            PlayerGearVisibilityRuntime.RawWriteOutcome? captured = null;
-            var rc = PlayerGearVisibilityRuntime.CurrentBackend.Submit(
-                77, new EntityId(1), PlayerGearSlots.Helmet | PlayerGearSlots.Gloves,
-                PlayerGearSlots.Helmet | PlayerGearSlots.Gloves, r => captured = r);
-            Assert.Equal(PlayerStates.Native.Ok, rc);
+            _gear.ForwardTo = PlayerGearVisibilityRuntime.CurrentBackend;
+            PlayerGearVisibilityRuntime.CurrentBackend = _gear;
+            var p = AddPlayer(1, 1, Guid.NewGuid(), 64, 1);
+            var mod = HostAccess.CreateContext(new ModInfo("gear", "Gear", "1", Path.GetTempPath()), 77, Path.GetTempPath());
+            var outer = ModContext.CurrentMod;
+            Task<PlayerGearVisibilityResult> task;
+            try
+            {
+                ModContext.CurrentMod = mod;
+                task = p.HideGear(PlayerGearSlots.Helmet | PlayerGearSlots.Gloves);
+            }
+            finally
+            {
+                ModContext.CurrentMod = outer;
+                mod.Retire();
+            }
+            Assert.True(task.IsCompletedSuccessfully);
+            var captured = task.GetAwaiter().GetResult();
             Assert.Equal(1, s_nativeWriteCalls);
             Assert.Equal(77UL, s_lastOwner);
-            Assert.NotNull(captured);
-            Assert.Equal(PlayerGearVisibilityStatus.Written, captured.Value.Status);
-            Assert.Equal(PlayerGearSlots.None, captured.Value.BeforeHidden);
-            Assert.Equal(PlayerGearSlots.Helmet | PlayerGearSlots.Gloves, captured.Value.AfterHidden);
-            Assert.Equal(true, captured.Value.Kept);
-            Assert.Equal(true, captured.Value.ReplicationTracked);
-            Assert.Equal(false, captured.Value.SaveTracked);
+            Assert.Equal(PlayerGearVisibilityStatus.Written, captured.Status);
+            Assert.Equal(PlayerGearSlots.Helmet | PlayerGearSlots.Gloves, captured.AfterHidden);
+            Assert.True(captured.Kept);
+            Assert.True(captured.ReplicationTracked);
+            Assert.False(captured.SaveTracked);
             // Unrelated bits 0..19 and 25..31 preserved intact.
             Assert.Equal(0xFE0FFFFFu, s_nativeRawMask & ~(0x1Fu << 20));
         }

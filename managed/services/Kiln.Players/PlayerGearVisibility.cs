@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Per-slot gear visibility (Helmet, UpperBody, LowerBody, Feet, Gloves): reads and tracked-writes the five Hide* bits
-// of keen::ecs::PlayerState.playerStateMask through kiln.playerstate / kiln.world so engine replication marks
-// PlayerState, unrelated gameplay flags are preserved inside the step, and per-character state persists across
-// disconnects and server restarts in kiln.saves' ServiceCharacters store (service/kiln.players/character/<key>).
+// Gear flags are read and written through PlayerState. Only verified slots enter the world's character sidecar.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -45,13 +42,13 @@ public enum PlayerGearVisibilityStatus : uint
     /// <summary>Every requested slot already held the requested visibility state; nothing was written or marked.</summary>
     Unchanged = 1,
 
-    /// <summary>The player left, the entity slot changed hands, or the server world changed before the write ran.</summary>
+    /// <summary>The player left, the slot changed hands, or the server world changed before confirmation.</summary>
     StaleSession = 2,
 
     /// <summary>The entity does not exist or lacks <c>PlayerState</c>.</summary>
     NoComponent = 3,
 
-    /// <summary>The live <c>PlayerState</c> component is smaller than the reflected <c>playerStateMask</c> field.</summary>
+    /// <summary>The live <c>PlayerState</c> component does not match the reflected layout.</summary>
     OutOfRange = 4,
 
     /// <summary>Refused before writing by a guarded layout/session check or by the tracked-write program.</summary>
@@ -120,14 +117,13 @@ public readonly record struct PlayerGearVisibility(PlayerGearSlots Known, Player
 /// <param name="AfterHidden">The hidden slots right after the write; null when nothing was read.</param>
 /// <param name="Status">What became of the write.</param>
 /// <param name="Reason">Why it did not happen; null when <see cref="Ok"/>.</param>
-/// <param name="Kept">Per-bit readback one server step later: true when the game's programs kept all requested hide bits,
-/// false when a game program overwrote one or more of them on the next step, null when unchecked (unchanged, superseded,
-/// session ended, or world closed).</param>
+/// <param name="Kept">Whether all requested flags still matched at server readback after another game update.
+/// Null if a check was unavailable. This does not establish what a client rendered.</param>
 /// <param name="SaveTracked">Whether the engine's write-tracking bit marks <c>PlayerState</c> for saves on this build; null when unknown.</param>
 /// <param name="ReplicationTracked">Whether the engine's write-tracking bit marks <c>PlayerState</c> for replication on this build; null when unknown.</param>
-/// <param name="Persisted">Whether Kiln recorded this character's gear visibility in the world's character sidecar for
-/// replay on rejoin and restart: true when saved, false when session-only (no character id, <c>kiln.saves</c> off, or
-/// <paramref name="Kept"/> is false), null when nothing was written (<see cref="Ok"/> false).</param>
+/// <param name="Persisted">True when all requested slots were recorded in the current world's in-memory
+/// character data for the next save. This is not a disk commit receipt. False for an unconfirmed, superseded
+/// or session-only change. Null when the request did not reach the component.</param>
 [ServerOnly]
 public sealed record PlayerGearVisibilityResult(
     EntityId Entity,
@@ -142,10 +138,11 @@ public sealed record PlayerGearVisibilityResult(
     bool? ReplicationTracked,
     bool? Persisted) : IKilnResult
 {
-    /// <summary>True when the player's gear visibility holds the requested state now (written or already unchanged).</summary>
-    public bool Ok => Status is PlayerGearVisibilityStatus.Written or PlayerGearVisibilityStatus.Unchanged;
+    /// <summary>True when all requested slots were confirmed in the same session at readback.</summary>
+    public bool Ok => (Status is PlayerGearVisibilityStatus.Written or PlayerGearVisibilityStatus.Unchanged)
+        && Kept == true && Reason is null;
 
-    /// <summary>True when at least one requested slot changed state.</summary>
+    /// <summary>True when the write changed a slot, even if a later update overwrote it.</summary>
     public bool Changed => Status == PlayerGearVisibilityStatus.Written
         && BeforeHidden is { } before && AfterHidden is { } after
         && (before & Slots) != (after & Slots);
@@ -172,10 +169,8 @@ public static unsafe partial class PlayerStates
     public static PlayerGearVisibility? GearVisibilityOf(EntityId player) =>
         PlayerGearVisibilityRuntime.Read(player);
 
-    /// <summary>Hides or shows all gear slots in <paramref name="slots"/> for an in-game player on the server world,
-    /// preserving untouched slots and all unrelated <c>PlayerState.playerStateMask</c> flags. Writes through
-    /// <c>kiln.world</c>'s tracked-write path for replication and persists per character across disconnects and server
-    /// restarts when a stable <see cref="Player.CharacterId"/> and <c>kiln.saves</c> are available.</summary>
+    /// <summary>Requests a tracked server write for the selected slots. Check the result for server readback and
+    /// whether the character record was updated for the next world save.</summary>
     /// <param name="player">An in-game player entity (1 to 1023) on the server world.</param>
     /// <param name="slots">One or more gear slots to update.</param>
     /// <param name="hidden">True to hide every slot in <paramref name="slots"/>; false to show them.</param>
@@ -277,7 +272,7 @@ public sealed partial record Player
     /// <summary>Current per-slot gear visibility read from <c>PlayerState.playerStateMask</c>; null when unreadable.
     /// World's thread.</summary>
     [TickThreadOnly]
-    public PlayerGearVisibility? GearVisibility => PlayerStates.GearVisibilityOf(Entity);
+    public PlayerGearVisibility? GearVisibility => PlayerGearVisibilityRuntime.Read(this);
 
     /// <summary>Hides or shows the specified gear slots for this live player session (see
     /// <see cref="PlayerStates.SetGearVisibility(Player, PlayerGearSlots, bool)"/>).</summary>
@@ -374,22 +369,37 @@ internal static unsafe class PlayerGearVisibilityRuntime
         bool ServerWorldLive { get; }
         string? UnavailableReason { get; }
         PlayerGearVisibility? Read(EntityId entity);
-        int Submit(ulong owner, EntityId entity, PlayerGearSlots slots, PlayerGearSlots hidden, Action<RawWriteOutcome> onDone);
+        int Submit(ulong owner, EntityId entity, PlayerGearSlots slots, PlayerGearSlots hidden, long id);
     }
 
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     internal sealed record PersistedRecord(
-        [property: JsonPropertyName("v")] int Version,
-        [property: JsonPropertyName("specified")] uint Specified,
-        [property: JsonPropertyName("hidden")] uint Hidden);
+        [property: JsonRequired, JsonPropertyName("v")] int Version,
+        [property: JsonRequired, JsonPropertyName("specified")] uint Specified,
+        [property: JsonRequired, JsonPropertyName("hidden")] uint Hidden);
+
+    // The entity stamp alone omits the slot. Two players joining together can have identical stamps.
+    private readonly record struct SessionKey(long World, EntityId Entity, uint Handle, ulong JoinedStep,
+        ulong Account, Guid Character)
+    {
+        public bool Stable => Account != 0 && Character != Guid.Empty;
+    }
+
+    private sealed class SessionState(SessionKey key)
+    {
+        public readonly SessionKey Key = key;
+        public PlayerGearSlots Handled; // slots resolved for this join, including explicit edits
+        public PlayerGearSlots Applied; // verified, saved slots eligible for live capture
+        public PlayerGearSlots Retried; // at most one retry after a settings overwrite
+        public readonly Dictionary<long, PendingWrite> Pending = [];
+    }
 
     private sealed class PendingWrite
     {
         public required TaskCompletionSource<PlayerGearVisibilityResult> Source;
         public required ModContext? Mod;
-        public required ulong SessionStamp;
-        public required EntityId Entity;
-        public required ulong AccountId;
-        public required Guid CharacterId;
+        public required SessionState Session;
+        public required PlayerGearSlots Remaining;
         public required PlayerGearSlots Slots;
         public required PlayerGearSlots Requested;
         public required bool IsReplay;
@@ -400,9 +410,6 @@ internal static unsafe class PlayerGearVisibilityRuntime
         public static readonly NativeBackend Instance = new();
         private static NativeGearTable* _table;
         private static bool _looked;
-        private static readonly object CallbackGate = new();
-        private static readonly Dictionary<long, Action<RawWriteOutcome>> Callbacks = new();
-        private static long _nextCookie;
 
         internal static NativeGearTable* Table
         {
@@ -422,7 +429,6 @@ internal static unsafe class PlayerGearVisibilityRuntime
         {
             _table = null;
             _looked = false;
-            lock (CallbackGate) Callbacks.Clear();
         }
 
         public bool TablePresent => Table != null;
@@ -449,19 +455,13 @@ internal static unsafe class PlayerGearVisibilityRuntime
                 (PlayerStateOrigin)raw.World);
         }
 
-        public int Submit(ulong owner, EntityId entity, PlayerGearSlots slots, PlayerGearSlots hidden, Action<RawWriteOutcome> onDone)
+        public int Submit(ulong owner, EntityId entity, PlayerGearSlots slots, PlayerGearSlots hidden, long id)
         {
             var t = Table;
             if (t == null) return PlayerStates.Native.Unavailable;
-            var cookie = Interlocked.Increment(ref _nextCookie);
-            lock (CallbackGate) Callbacks[cookie] = onDone;
+            // The native service captures the live record at submission. Do not depend on the optional input hook.
             ulong ticket = 0;
-            var rc = t->SetGearVisibility(owner, entity.Value, null, (uint)slots, (uint)hidden, &OnNativeResult, (void*)cookie, &ticket);
-            if (rc != PlayerStates.Native.Ok)
-            {
-                lock (CallbackGate) Callbacks.Remove(cookie);
-            }
-            return rc;
+            return t->SetGearVisibility(owner, entity.Value, null, (uint)slots, (uint)hidden, &OnNativeResult, (void*)id, &ticket);
         }
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -469,12 +469,11 @@ internal static unsafe class PlayerGearVisibilityRuntime
         {
             try
             {
-                Action<RawWriteOutcome>? cb;
-                lock (CallbackGate)
+                if (r == null || r->Size < sizeof(NativeWriteResult))
                 {
-                    if (!Callbacks.Remove((long)user, out cb)) return;
+                    FailPending((long)user, "invalid native gear visibility result");
+                    return;
                 }
-                if (r == null) return;
                 var status = r->Status <= (uint)PlayerGearVisibilityStatus.Dropped
                     ? (PlayerGearVisibilityStatus)r->Status
                     : PlayerGearVisibilityStatus.Faulted;
@@ -484,7 +483,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
                 var checked_ = (r->Flags & FlagChecked) != 0;
                 var rawReason = r->Reason.ToString();
                 var reason = ok ? null : rawReason.Length > 0 ? rawReason : $"gear visibility write did not apply ({status})";
-                cb(new RawWriteOutcome(
+                CompletePending((long)user, new RawWriteOutcome(
                     new EntityId(r->Entity),
                     (PlayerGearSlots)(r->Mask & (uint)PlayerGearSlots.All),
                     (PlayerGearSlots)(r->Requested & (uint)PlayerGearSlots.All),
@@ -498,6 +497,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
             }
             catch (Exception e)
             {
+                FailPending((long)user, "gear visibility result delivery failed");
                 Backend.Current.Log(0, LogLevel.Error, $"Kiln.Players: gear visibility result delivery failed: {e}");
             }
         }
@@ -508,10 +508,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
     private static readonly object Gate = new();
     private static readonly Dictionary<long, PendingWrite> PendingById = new();
     private static readonly Dictionary<ModContext, HashSet<long>> PendingByMod = new(ReferenceEqualityComparer.Instance);
-    private static readonly Dictionary<ulong, int> InFlightBySession = new();
-    private static readonly HashSet<ulong> HandledSessions = new();
-    private static readonly HashSet<ulong> ReplayingSessions = new();
-    private static readonly HashSet<ulong> AppliedSessions = new();
+    private static readonly Dictionary<EntityId, SessionState> Sessions = [];
     private static long _nextPendingId;
     private static bool _started;
 
@@ -523,6 +520,10 @@ internal static unsafe class PlayerGearVisibilityRuntime
         _started = true;
         ServiceCharacterData.Staging += OnStaging;
         ServiceCharacterData.WorldChanged += OnWorldChanged;
+        Events.On<ServerStoppingEvent>(static e =>
+        {
+            if (e.Reason == "world-stopping") OnWorldChanged();
+        });
         ServiceTick.Add("kiln.players gear visibility keeper", static (in TickInfo t) =>
         {
             if (t.Step == 1 || t.Step % ReplayCheckEverySteps == 0) ReplayPendingJoins();
@@ -588,6 +589,14 @@ internal static unsafe class PlayerGearVisibilityRuntime
         }
     }
 
+    internal static PlayerGearVisibility? Read(Player player)
+    {
+        Services.RequireTickThread("Player.GearVisibility");
+        if (Backend.Current.OnServerWorldThread &&
+            (FindLivePlayer(player.Entity) is not { } live || !SamePlayerSession(live, player))) return null;
+        return CurrentBackend.Read(player.Entity);
+    }
+
     internal static PlayerGearVisibility? Read(EntityId player)
     {
         Services.RequireTickThread("PlayerStates.GearVisibilityOf");
@@ -640,8 +649,8 @@ internal static unsafe class PlayerGearVisibilityRuntime
             var atChar = at is not null ? PlayerIdentity.Roster.CharacterOf(at) : Guid.Empty;
             if (at is not null
                 && PlayerIdentity.StampOf(at) == player.Entity.Serial
-                && (player.SteamId == 0 || at.SteamId == 0 || at.SteamId == player.SteamId)
-                && (!player.HasCharacter || atChar == Guid.Empty || atChar == player.CharacterId))
+                && (player.SteamId == 0 || at.SteamId == player.SteamId)
+                && (!player.HasCharacter || atChar == player.CharacterId))
                 live = at;
             else
                 return Task.FromResult(StaleResult(player.Entity.Id, slots, requested, "that player session is no longer online"));
@@ -655,7 +664,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
                 {
                     if (!p.InGame) continue;
                     var liveChar = roster.CharacterOf(p);
-                    if (player.HasCharacter && liveChar != Guid.Empty && liveChar != player.CharacterId) continue;
+                    if (player.HasCharacter && liveChar != player.CharacterId) continue;
                     var person = new PlayerRef(p.SteamId, liveChar, EntityRef.None);
                     if (person.IsSamePerson(player))
                     {
@@ -676,7 +685,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
         var b = CurrentBackend;
         if (!b.TablePresent || !b.CapabilityAvailable)
             throw PlayersCaps.Off(PlayerStates.GearVisibilityCapability, $"{api}: {b.UnavailableReason ?? "unavailable"}");
-        if (!b.ServerWorldLive)
+        if (!Backend.Current.OnServerWorldThread || !b.ServerWorldLive)
             throw new InvalidOperationException($"{api}: no server world runs here (writes require server authority)");
     }
 
@@ -693,36 +702,43 @@ internal static unsafe class PlayerGearVisibilityRuntime
         live.Entity == snapshot.Entity &&
         live.Handle == snapshot.Handle &&
         live.JoinedStep == snapshot.JoinedStep &&
-        PlayerIdentity.StampOf(live) == PlayerIdentity.StampOf(snapshot);
+        (snapshot.AccountId == 0 || live.AccountId == snapshot.AccountId) &&
+        (snapshot.SteamId == 0 || live.SteamId == snapshot.SteamId);
 
     private static PlayerGearVisibilityResult StaleResult(EntityId entity, PlayerGearSlots slots, PlayerGearSlots requested, string reason) =>
         new(entity, slots, requested, null, null, PlayerGearVisibilityStatus.StaleSession, reason, null, null, null, null);
+
+    private static SessionKey KeyOf(Player p) => new(Lifecycle.ServerSession, p.Entity, p.Handle, p.JoinedStep,
+        PlayerCharacters.AccountOf(p), PlayerIdentity.Roster.CharacterOf(p));
+
+    private static SessionState SessionOf(SessionKey key)
+    {
+        lock (Gate)
+        {
+            if (!Sessions.TryGetValue(key.Entity, out var state) || state.Key != key)
+                Sessions[key.Entity] = state = new SessionState(key);
+            return state;
+        }
+    }
 
     private static Task<PlayerGearVisibilityResult> SubmitForLive(Player live, PlayerGearSlots slots, PlayerGearSlots requested, bool isReplay)
     {
         var mod = isReplay ? null : ModContext.CurrentMod;
         var owner = isReplay ? 0UL : Services.CallerOwner;
-        var stamp = PlayerIdentity.StampOf(live);
-        var account = live.AccountId != 0 ? live.AccountId : PlayerCharacters.AccountOf(live);
-        var charId = PlayerIdentity.Roster.CharacterOf(live);
+        var key = KeyOf(live);
+        // Opening a store can itself announce a load. Do it before registering the first request in that world.
+        if (key.Stable) _ = ReadyStore();
+        var state = SessionOf(key);
         var id = Interlocked.Increment(ref _nextPendingId);
         var pending = new PendingWrite
         {
             Source = new TaskCompletionSource<PlayerGearVisibilityResult>(TaskCreationOptions.RunContinuationsAsynchronously),
-            Mod = mod,
-            SessionStamp = stamp,
-            Entity = live.Entity,
-            AccountId = account,
-            CharacterId = charId,
-            Slots = slots,
-            Requested = requested,
-            IsReplay = isReplay,
+            Mod = mod, Session = state, Slots = slots, Remaining = slots, Requested = requested, IsReplay = isReplay,
         };
-
         lock (Gate)
         {
-            PendingById[id] = pending;
-            InFlightBySession[stamp] = InFlightBySession.GetValueOrDefault(stamp) + 1;
+            PendingById.Add(id, pending);
+            state.Pending.Add(id, pending);
             if (mod is not null)
             {
                 if (!PendingByMod.TryGetValue(mod, out var set))
@@ -734,10 +750,17 @@ internal static unsafe class PlayerGearVisibilityRuntime
             }
         }
 
-        var rc = CurrentBackend.Submit(owner, live.Entity, slots, requested, outcome => CompletePending(id, outcome));
+        int rc;
+        try { rc = CurrentBackend.Submit(owner, live.Entity, slots, requested, id); }
+        catch
+        {
+            ForgetPending(id);
+            throw;
+        }
         if (rc == PlayerStates.Native.Ok) return pending.Source.Task;
-
         ForgetPending(id);
+        if (isReplay && rc is not (PlayerStates.Native.NotFound or PlayerStates.Native.BufferTooSmall or PlayerStates.Native.Unavailable))
+            state.Handled |= slots;
         return rc switch
         {
             PlayerStates.Native.NotFound => Task.FromResult(StaleResult(live.Entity, slots, requested, "that player session has ended or is no longer in game")),
@@ -745,7 +768,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
             PlayerStates.Native.Unavailable => throw PlayersCaps.Off(PlayerStates.GearVisibilityCapability, CurrentBackend.UnavailableReason ?? "unavailable"),
             PlayerStates.Native.BufferTooSmall => Task.FromResult(new PlayerGearVisibilityResult(
                 live.Entity, slots, requested, null, null, PlayerGearVisibilityStatus.Dropped,
-                "tracked-write queue is full; try again on the next step", null, null, null, null)),
+                "tracked-write queue is full, try again on the next step", null, null, null, null)),
             _ => Task.FromResult(new PlayerGearVisibilityResult(
                 live.Entity, slots, requested, null, null, PlayerGearVisibilityStatus.Refused,
                 $"kiln.playerstate refused the gear visibility write ({rc})", null, null, null, null)),
@@ -757,11 +780,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
         lock (Gate)
         {
             if (!PendingById.Remove(id, out var p)) return null;
-            if (InFlightBySession.TryGetValue(p.SessionStamp, out var n))
-            {
-                if (n <= 1) InFlightBySession.Remove(p.SessionStamp);
-                else InFlightBySession[p.SessionStamp] = n - 1;
-            }
+            p.Session.Pending.Remove(id);
             if (p.Mod is not null && PendingByMod.TryGetValue(p.Mod, out var set)) set.Remove(id);
             return p;
         }
@@ -769,163 +788,170 @@ internal static unsafe class PlayerGearVisibilityRuntime
 
     private static void RetireMod(ModContext mod)
     {
-        List<PendingWrite> retired = [];
         lock (Gate)
         {
             if (!PendingByMod.Remove(mod, out var set)) return;
-            foreach (var id in set)
-            {
-                if (!PendingById.Remove(id, out var p)) continue;
-                if (InFlightBySession.TryGetValue(p.SessionStamp, out var n))
-                {
-                    if (n <= 1) InFlightBySession.Remove(p.SessionStamp);
-                    else InFlightBySession[p.SessionStamp] = n - 1;
-                }
-                retired.Add(p);
-            }
+            foreach (var id in set) ForgetPending(id)?.Source.TrySetCanceled();
         }
-        foreach (var p in retired) p.Source.TrySetCanceled();
     }
 
-    private static void CompletePending(long id, RawWriteOutcome outcome)
+    private static void FailPending(long id, string reason)
     {
         if (ForgetPending(id) is not { } p) return;
-        bool? persisted = null;
-        var ok = outcome.Status is PlayerGearVisibilityStatus.Written or PlayerGearVisibilityStatus.Unchanged;
-        if (ok)
-        {
-            if (outcome.Kept == false)
-            {
-                persisted = false;
-            }
-            else if (p.IsReplay)
-            {
-                persisted = p.CharacterId != Guid.Empty && ServiceCharacterData.Store is not null;
-                lock (Gate)
-                {
-                    ReplayingSessions.Remove(p.SessionStamp);
-                    if (persisted == true) AppliedSessions.Add(p.SessionStamp);
-                }
-            }
-            else
-            {
-                persisted = RecordPersisted(p);
-                if (persisted == true)
-                {
-                    lock (Gate)
-                    {
-                        HandledSessions.Add(p.SessionStamp);
-                        AppliedSessions.Add(p.SessionStamp);
-                    }
-                }
-            }
-        }
-        else if (p.IsReplay)
-        {
-            lock (Gate) ReplayingSessions.Remove(p.SessionStamp);
-        }
-
-        var result = new PlayerGearVisibilityResult(
-            outcome.Entity,
-            p.Slots,
-            p.Requested,
-            outcome.BeforeHidden,
-            outcome.AfterHidden,
-            outcome.Status,
-            ok ? null : outcome.Reason,
-            outcome.Kept,
-            outcome.SaveTracked,
-            outcome.ReplicationTracked,
-            persisted);
-        p.Source.TrySetResult(result);
+        p.Source.TrySetResult(new(p.Session.Key.Entity, p.Slots, p.Requested, null, null,
+            PlayerGearVisibilityStatus.Faulted, reason, null, null, null, null));
     }
 
-    private static bool RecordPersisted(PendingWrite p)
+    private static ServiceCharacterData.IStore? ReadyStore()
     {
-        if (p.CharacterId == Guid.Empty) return false;
-        // Verify this player's session was not replaced by another connection while the write settled.
-        var live = FindLivePlayer(p.Entity);
-        if (live is not null && PlayerIdentity.StampOf(live) != p.SessionStamp)
+        try { return ServiceCharacterData.Ensure() is { Ready: true } store ? store : null; }
+        catch (Exception e)
         {
-            // Only guard against slot handoff; if the original player disconnected right after the write applied on
-            // their entity, their character record may still record the change that landed on them.
-            if (PlayerIdentity.Roster.CharacterOf(live) != p.CharacterId) return false;
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Players: gear data unavailable: {e.Message}");
+            return null;
         }
-        var store = ServiceCharacterData.Ensure();
-        if (store is null) return false;
-        var prev = Parse(store.Get(PersistService, p.AccountId, p.CharacterId));
-        var specified = (prev?.Specified ?? 0u) | (uint)p.Slots;
-        var hidden = ((prev?.Hidden ?? 0u) & ~(uint)p.Slots) | (uint)(p.Requested & p.Slots);
-        return store.Set(PersistService, p.AccountId, p.CharacterId, Serialize(new PersistedRecord(1, specified, hidden)));
+    }
+
+    internal static void CompletePending(long id, RawWriteOutcome outcome)
+    {
+        if (ForgetPending(id) is not { } p) return; // retired, detached or already delivered
+        var state = p.Session;
+        var key = state.Key;
+        try
+        {
+            if (outcome.Entity != key.Entity || outcome.Slots != p.Slots || outcome.RequestedHidden != p.Requested)
+                throw new InvalidOperationException("gear result did not match the request");
+            bool? persisted = null;
+            var reason = outcome.Reason;
+            if (outcome.Status is PlayerGearVisibilityStatus.Written or PlayerGearVisibilityStatus.Unchanged)
+            {
+                if (FindLivePlayer(key.Entity) is not { } live || KeyOf(live) != key ||
+                    Sessions.GetValueOrDefault(key.Entity) != state)
+                {
+                    p.Source.TrySetResult(StaleResult(key.Entity, p.Slots, p.Requested, "the player session changed before gear readback"));
+                    return;
+                }
+
+                // A newer completed request supersedes only its own slots. The older callback can arrive last.
+                var remaining = p.Remaining;
+                foreach (var (otherId, other) in state.Pending)
+                {
+                    if (otherId < id) other.Remaining &= ~p.Slots;
+                    else if (outcome.Kept != true) remaining &= ~other.Slots;
+                }
+                var confirmed = outcome.Kept == true ? remaining : PlayerGearSlots.None;
+                if (outcome.Kept == false && remaining != p.Slots && remaining != 0 &&
+                    CurrentBackend.Read(key.Entity) is { Source: PlayerStateOrigin.Server } snapshot)
+                    confirmed = remaining & snapshot.Known & ~(snapshot.Hidden ^ p.Requested);
+
+                state.Applied &= ~remaining;
+                if (p.IsReplay)
+                {
+                    // One fresh replay opportunity after an overwrite. Do not fight a persistent settings producer.
+                    var missed = remaining & ~confirmed;
+                    state.Handled |= confirmed | (missed & state.Retried);
+                    state.Retried |= missed;
+                    state.Applied |= confirmed;
+                    persisted = confirmed == p.Slots;
+                }
+                else
+                {
+                    // An explicit edit always takes precedence over join replay for those slots.
+                    state.Handled |= remaining;
+                    var recorded = confirmed != 0 && RecordPersisted(state, confirmed, p.Requested);
+                    if (recorded) state.Applied |= confirmed;
+                    persisted = recorded && confirmed == p.Slots;
+                }
+                reason = remaining != p.Slots ? "a newer gear request superseded one or more slots"
+                    : outcome.Kept switch
+                    {
+                        false => "the requested gear flags no longer matched at server readback",
+                        null => "the requested gear flags could not be confirmed",
+                        true => null,
+                    };
+            }
+            else if (p.IsReplay && outcome.Status is PlayerGearVisibilityStatus.Refused or
+                     PlayerGearVisibilityStatus.OutOfRange or PlayerGearVisibilityStatus.Faulted)
+            {
+                // A failed layout or guarded write is terminal for this join. Keep the saved value intact.
+                state.Handled |= p.Remaining;
+            }
+            p.Source.TrySetResult(new(key.Entity, p.Slots, p.Requested, outcome.BeforeHidden, outcome.AfterHidden,
+                outcome.Status, reason, outcome.Kept, outcome.SaveTracked, outcome.ReplicationTracked, persisted));
+        }
+        catch (Exception e)
+        {
+            p.Source.TrySetResult(new(key.Entity, p.Slots, p.Requested, null, null,
+                PlayerGearVisibilityStatus.Faulted, e.Message, null, null, null, null));
+        }
+    }
+
+    private static bool RecordPersisted(SessionState state, PlayerGearSlots slots, PlayerGearSlots requested)
+    {
+        var key = state.Key;
+        if (!key.Stable || ReadyStore() is not { } store || Sessions.GetValueOrDefault(key.Entity) != state) return false;
+        try
+        {
+            var json = store.Get(PersistService, key.Account, key.Character);
+            var prev = Parse(json);
+            if (json is not null && prev is null) return false; // preserve unknown versions and malformed data
+            var specified = (prev?.Specified ?? 0u) | (uint)slots;
+            var hidden = ((prev?.Hidden ?? 0u) & ~(uint)slots) | (uint)(requested & slots);
+            return store.Set(PersistService, key.Account, key.Character, Serialize(new PersistedRecord(1, specified, hidden)));
+        }
+        catch (Exception e)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Players: gear data was not recorded: {e.Message}");
+            return false;
+        }
     }
 
     internal static void ReplayPendingJoins()
     {
         var b = CurrentBackend;
-        if (!b.TablePresent || !b.CapabilityAvailable || !b.ServerWorldLive) return;
         var roster = PlayerIdentity.Roster;
-        if (!roster.Available) return;
-        var store = ServiceCharacterData.Ensure();
-        if (store is null) return;
+        if (!Backend.Current.OnServerWorldThread || !b.TablePresent || !b.CapabilityAvailable || !b.ServerWorldLive ||
+            !roster.Available || ReadyStore() is not { } store) return;
 
         foreach (var player in roster.InGame)
         {
-            if (!player.InGame || !player.Entity.IsPlayer) continue;
-            var stamp = PlayerIdentity.StampOf(player);
-            lock (Gate)
-            {
-                if (HandledSessions.Contains(stamp) || ReplayingSessions.Contains(stamp)) continue;
-            }
-            var charId = roster.CharacterOf(player);
-            if (charId == Guid.Empty) continue;
-            var account = player.AccountId != 0 ? player.AccountId : PlayerCharacters.AccountOf(player);
-            var rec = Parse(store.Get(PersistService, account, charId));
-            if (rec is null || rec.Specified == 0)
-            {
-                lock (Gate) HandledSessions.Add(stamp);
-                continue;
-            }
-            // Wait until PlayerState is present on the spawned player entity.
-            if (b.Read(player.Entity) is null) continue;
-            lock (Gate)
-            {
-                if (!HandledSessions.Add(stamp)) continue;
-                ReplayingSessions.Add(stamp);
-            }
-            _ = SubmitForLive(player, (PlayerGearSlots)rec.Specified, (PlayerGearSlots)(rec.Hidden & rec.Specified), isReplay: true);
+            if (!player.InGame || !player.Entity.IsPlayer || (player.IsInGameplayKnown && !player.IsInGameplay)) continue;
+            var key = KeyOf(player);
+            if (!key.Stable) continue;
+            var state = SessionOf(key);
+            if (state.Handled == PlayerGearSlots.All || state.Pending.Count != 0) continue;
+            var rec = Parse(store.Get(PersistService, key.Account, key.Character));
+            var slots = (PlayerGearSlots)(rec?.Specified ?? 0);
+            state.Handled |= PlayerGearSlots.All & ~slots;
+            slots &= ~state.Handled;
+            if (rec is null || slots == 0 || b.Read(player.Entity) is not { Source: PlayerStateOrigin.Server } snapshot ||
+                (snapshot.Known & slots) != slots) continue;
+            try { _ = SubmitForLive(player, slots, (PlayerGearSlots)rec.Hidden & slots, isReplay: true); }
+            catch (KilnUnavailableException) { return; } // capability changed while this tick was being dispatched
         }
     }
 
-    // Right before Kiln.Saves writes the world save: if an online character with an applied persisted record toggled
-    // a tracked gear slot externally (e.g. via the stock UI), update the persisted record so their choice survives reload.
+    // Capture only slots verified for this character. Never replace a pending or unreplayed slot with spawn defaults.
     internal static void OnStaging()
     {
         var b = CurrentBackend;
-        if (!b.TablePresent || !b.ServerWorldLive) return;
-        var store = ServiceCharacterData.Store;
         var roster = PlayerIdentity.Roster;
-        if (store is null || !roster.Available) return;
-
+        if (!Backend.Current.OnServerWorldThread || !b.TablePresent || !b.ServerWorldLive ||
+            !roster.Available || ServiceCharacterData.Store is not { Ready: true } store) return;
         foreach (var player in roster.InGame)
         {
-            if (!player.InGame || !player.Entity.IsPlayer) continue;
-            var stamp = PlayerIdentity.StampOf(player);
-            lock (Gate)
-            {
-                if (!AppliedSessions.Contains(stamp) || ReplayingSessions.Contains(stamp) || InFlightBySession.GetValueOrDefault(stamp) > 0)
-                    continue;
-            }
-            var charId = roster.CharacterOf(player);
-            if (charId == Guid.Empty) continue;
-            var account = player.AccountId != 0 ? player.AccountId : PlayerCharacters.AccountOf(player);
-            var rec = Parse(store.Get(PersistService, account, charId));
-            if (rec is null || rec.Specified == 0) continue;
-            if (b.Read(player.Entity) is not { } live) continue;
-            var tracked = rec.Specified & (uint)live.Known;
-            if (tracked == 0) continue;
+            if (!player.InGame || !Sessions.TryGetValue(player.Entity, out var state) || state.Applied == 0 ||
+                state.Key != KeyOf(player)) continue;
+            var key = state.Key;
+            var eligible = state.Applied;
+            foreach (var pending in state.Pending.Values) eligible &= ~pending.Slots;
+            if (eligible == 0 || b.Read(player.Entity) is not { Source: PlayerStateOrigin.Server } live) continue;
+            var rec = Parse(store.Get(PersistService, key.Account, key.Character));
+            if (rec is null) continue;
+            var tracked = rec.Specified & (uint)(live.Known & eligible);
             var updatedHidden = (rec.Hidden & ~tracked) | ((uint)live.Hidden & tracked);
             if (updatedHidden != rec.Hidden)
-                store.Set(PersistService, account, charId, Serialize(new PersistedRecord(1, rec.Specified, updatedHidden)));
+                store.Set(PersistService, key.Account, key.Character, Serialize(new PersistedRecord(1, rec.Specified, updatedHidden)));
         }
     }
 
@@ -933,25 +959,19 @@ internal static unsafe class PlayerGearVisibilityRuntime
     {
         lock (Gate)
         {
-            HandledSessions.Clear();
-            ReplayingSessions.Clear();
-            AppliedSessions.Clear();
-            InFlightBySession.Clear();
+            foreach (var p in PendingById.Values)
+                p.Source.TrySetResult(StaleResult(p.Session.Key.Entity, p.Slots, p.Requested, "the world closed or reloaded before gear readback"));
+            PendingById.Clear();
+            foreach (var set in PendingByMod.Values) set.Clear();
+            Sessions.Clear();
         }
     }
 
     internal static void ResetForTests()
     {
+        OnWorldChanged();
+        lock (Gate) PendingByMod.Clear();
         CurrentBackend = NativeBackend.Instance;
         NativeBackend.ResetCache();
-        lock (Gate)
-        {
-            PendingById.Clear();
-            PendingByMod.Clear();
-            InFlightBySession.Clear();
-            HandledSessions.Clear();
-            ReplayingSessions.Clear();
-            AppliedSessions.Clear();
-        }
     }
 }

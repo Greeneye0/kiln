@@ -365,51 +365,58 @@ immediately without emitting a release. A key press and release between observed
 
 ## Per-slot gear visibility
 
-Server mods can hide or show a player's five wearable armour slots (`PlayerGearSlots.Helmet`, `UpperBody`, `LowerBody`,
-`Feet`, `Gloves`) through the game's `PlayerState.playerStateMask` hide flags (`PlayerStateId.HideHelmet` .. `HideGloves`).
-Read current visibility on the world's thread with `player.GearVisibility` or `PlayerStates.GearVisibilityOf(entity)`.
-Write on the server world's tick thread (dedicated server or host; capability `players.gear_visibility`) with
-`player.HideGear(slots)`, `player.ShowGear(slots)`, `player.SetGearVisibility(slots, hidden)`, or
-`PlayerStates.SetGearVisibility(...)` (with `Player`, `PlayerRef`, or `EntityId` overloads):
+Read the current hide flags with `player.GearVisibility` or `PlayerStates.GearVisibilityOf(entity)` on the
+world's thread. A missing snapshot means the state could not be read. Check `Source` to distinguish a
+server read from client prediction or a replicated copy. A flag describes a requested appearance. It
+doesn't tell you whether an item is equipped or a model is visible.
+
+Server mods can request changes to `Helmet`, `UpperBody`, `LowerBody`, `Feet` and `Gloves`. Call
+`HideGear`, `ShowGear` or `SetGearVisibility` on the server tick thread. A mixed request selects the
+slots to change in the first mask and the ones to hide in the second. This example hides the helmet
+and shows the gloves in one tracked update.
 
 ```csharp
 if (Capabilities.Is(PlayerStates.GearVisibilityCapability))
 {
-    // Hide helmet and upper body armour atomically in one tracked write.
-    var r = await player.HideGear(PlayerGearSlots.Helmet | PlayerGearSlots.UpperBody);
-    // Show them again later, or set mixed hide/show states in one write:
-    await player.SetGearVisibility(
-        PlayerGearSlots.Helmet | PlayerGearSlots.UpperBody | PlayerGearSlots.Gloves,
-        PlayerGearSlots.Gloves);
+    var result = await player.SetGearVisibility(
+        PlayerGearSlots.Helmet | PlayerGearSlots.Gloves, PlayerGearSlots.Helmet);
+    if (!result.Ok) return; // result.Reason explains why the flags were not confirmed
 }
 ```
 
-- **Tracked write, not local `Equipment.visualMask`.** `kiln.players` declares `PlayerState` with `kiln.world`'s tracked-write
-  program at boot. Writes execute inside `kiln_world_writes` as an atomic read-modify-write after game programs, marking
-  `PlayerState` for replication through the engine's `WriteOther` path so `render_equipment_models_ag2`,
-  `local_player_ui_render_setup`, and `equipment_visuals` all observe the updated hide flags.
-- **Unrelated bits preserved.** Only the reflected `Hide*` bits selected in `slots` change; gameplay flags in
-  `PlayerState.playerStateMask` (`IsSprinting`, `CanTriggerGlider`, etc.), untouched gear slots, and any future bits stay
-  untouched. Field offset and enum bit positions come from `kiln.types` by name and fail closed if missing or mismatched.
-- **Session identity and authority.** Writes require the server tick thread and a live server world (joined clients are
-  rejected). `Player` and `PlayerRef` overloads pin the exact live connection session and return
-  `PlayerGearVisibilityStatus.StaleSession` without touching the slot if the player left or another player took that
-  entity ID. Native `set_gear_visibility` checks the live server connection both at submit and at apply inside the step.
-- **Per-bit verification and persistence.** One step after a write lands, Kiln re-reads only the requested hide bits on
-  that same session and reports `PlayerGearVisibilityResult.Kept` (`true` if game programs kept them, `false` if a game
-  program overwrote them). Because the game's `player_character` save record (revisions 5 and 6) does not store gear
-  visibility bits, Kiln persists per-character gear visibility in the world's character sidecar
-  (`service/kiln.players/character/<key>`, keyed by account and `Player.CharacterId`) when `Ok` and `Kept != false`,
-  re-applying it when that character rejoins (even in another entity slot or after a server restart) and syncing
-  external in-game toggles at save staging. Without a stable `CharacterId` or `kiln.saves`, the write stays session-only
-  (`Persisted == false`). It does not carry across separate servers unless the game itself persists `PlayerState` in
-  `character<N>.ksd`.
-- **Unverified in a live game client.** Offline game-record checks confirm `PlayerState.playerStateMask` layout,
-  `PlayerFlags.Hide*`, replication usage (`0x10 | 0x1`), and `ResolveEquipmentVisuals` consumers across all pinned builds,
-  and unit/host tests verify bit preservation, session guards, and persistence replay. Whether `player_control` overwrites
-  `PlayerState.playerStateMask` bits 20..24 from `PlayerInput.fromClientSettings.flags` every step in a live client session,
-  and whether a joined client's own prediction/equipment screen reflects server-written hide flags without local settings
-  drift, remain to be observed in a real client session.
+`PlayerStates.SetGearVisibility` accepts a `Player`, `PlayerRef` or `EntityId`. A bare ID selects the
+current occupant. A player snapshot or session reference must match the live connection. If a reference
+names a character, that character must be known and match. Kiln compares the connection captured at
+submission with its latest server tick snapshot before changing any flags and checks the live session
+again at readback. The native write preserves other slots and unrelated flags.
+
+### Reading the result
+
+- `Status`, `Changed`, `BeforeHidden` and `AfterHidden` describe application. A write can change the flags
+  and still fail confirmation. Even an `Unchanged` request waits for another game update.
+- `Ok` requires confirmation of every requested slot in the same session. `Kept` is false for a mismatch
+  at readback and null when unchecked. A later edit can supersede part of a batch. Inspect `Reason`
+  on failure. `ReplicationTracked` and `SaveTracked` describe the engine's component tracking.
+- `Persisted == true` means Kiln recorded all requested slots in memory for the next world save. A
+  completed save containing those changes is required for recovery after a restart. A false value means
+  the full request wasn't recorded. A null value means there was no applicable result.
+
+### Save scope and replay
+
+The stock character records examined at revisions 5 and 6 have no dedicated gear visibility fields.
+Kiln uses this world's character sidecar, keyed by game account and character ID. Without both IDs and
+an available world store, a confirmed change is session-only. It does not travel to other worlds.
+
+On join, Kiln waits for the character, world data and readable server state. New edits take precedence
+for their selected slots. A replay that loses its flags on the next update gets one more attempt.
+Kiln does not continually enforce appearance or rewrite client settings. Save staging captures later
+server flag changes only for confirmed slots without pending edits. Spawn defaults and failed replay
+attempts cannot replace the stored choices for untouched slots.
+
+The pinned game records show matching hide flags in client settings and player state. They list
+`player_control` as reading player input and writing player state. They do not establish how often
+the game copies these settings. The server check cannot confirm later stability, network delivery,
+prediction, stock UI behavior or what any player sees. Those effects remain unverified in a live client.
 
 ## What has been run
 With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`): every read; the state table against the running game; every event; `Cancel` on an emote, on eating, on a glide from input and on an equip action, also one written right after the game's own input copy, where a joined client's arrives (the ring stays, the same equip not canceled goes through); 5 mushrooms to 4 through the game's own consume code with a real used item, and drink and potion likewise; a glide, a jump and a dodge from input bits through the game's own control programs; fail-safe with the signatures broken on purpose. Item use from a key press, and everything on a real client, is a manual test: nothing here has seen a real player yet.

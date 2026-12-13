@@ -276,7 +276,7 @@ internal sealed unsafe class WorldStore
         OwnedRecords.Clear();
         GateRecords.Clear();
         ServiceEntityData.RaiseWorldChanged();  // services drop what they keep per entity id (Kiln.World's waiting scales)
-        ServiceCharacterData.RaiseWorldChanged();  // services drop per-world character session state (Kiln.Players' gear visibility)
+        if (ReferenceEquals(this, SavesRuntime.Store)) ServiceCharacterData.RaiseWorldChanged();
         if (ReferenceEquals(this, SavesRuntime.Store)) PaidChanges.Detached();  // the world's receipts and paid changes (kiln#248)
     }
 
@@ -606,7 +606,7 @@ internal sealed unsafe class WorldStore
         if (ReferenceEquals(this, SavesRuntime.Store)) PaidChanges.Stage(this, settled: !late && (snapshot || reason == SaveReason.Shutdown));
         Storage.Stage(gen);
         // Kiln's services write their per-character records now (19d §4.7: the final snapshot staging re-reads live state first)
-        ServiceCharacterData.RaiseStaging();
+        if (ReferenceEquals(this, SavesRuntime.Store)) ServiceCharacterData.RaiseStaging();
         ServiceCharacters.RaiseStaging(gen, snapshot, late, _epoch);
         var bundles = new List<(string Scope, byte[] Data)>();
         foreach (var b in _bundles.Values)

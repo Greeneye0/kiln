@@ -13,6 +13,9 @@ internal static class ServiceCharacterData
     /// world's save generations.</summary>
     internal interface IStore
     {
+        /// <summary>The active world has loaded its character bundles. A false result is not an empty record.</summary>
+        bool Ready { get; }
+
         /// <summary>The service's JSON document for this character in the open world, or null when absent or unavailable.</summary>
         string? Get(string service, ulong account, Guid characterId);
 

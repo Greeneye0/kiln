@@ -39,6 +39,77 @@ public sealed class ServiceCharactersTests : IDisposable
     }
 
     [Fact]
+    public void Gear_bridge_stages_only_for_the_open_world_and_restores_the_matching_generation()
+    {
+        var bridge = new ServiceCharacterBridge();
+        const string service = "kiln.players";
+        const string helmet = """{"v":1,"specified":1,"hidden":1}""";
+        const string boots = """{"v":1,"specified":8,"hidden":8}""";
+        Assert.True(bridge.Set(service, Hero.Account, Hero.Id, helmet));
+        _h.StageOnly(1);
+        Assert.True(bridge.Set(service, Hero.Account, Hero.Id, boots));
+        InstanceHarness.Store.Commit(1, 1001, SaveReason.Request);
+        InstanceHarness.Written();
+        _h.Save(2);
+        _h.Restart(1, new FakeInstanceWorld());
+        Assert.Equal(helmet, bridge.Get(service, Hero.Account, Hero.Id));
+        _h.Restart(2, new FakeInstanceWorld());
+        Assert.Equal(boots, bridge.Get(service, Hero.Account, Hero.Id));
+        InstanceHarness.Store.CloseWorld();
+        Assert.False(bridge.Set(service, Hero.Account, Hero.Id, helmet));
+        Assert.Null(bridge.Get(service, Hero.Account, Hero.Id));
+    }
+
+    [Fact]
+    public void Gear_is_world_specific_even_for_the_same_character_and_revision()
+    {
+        var bridge = new ServiceCharacterBridge();
+        var other = Path.Combine(_h.Root, "second");
+        Directory.CreateDirectory(Path.Combine(other, "manifests"));
+        Directory.CreateDirectory(Path.Combine(other, "blobs"));
+        const string service = "kiln.players";
+        const string a = """{"v":1,"specified":1,"hidden":1}""";
+        const string b = """{"v":1,"specified":1,"hidden":0}""";
+        Assert.True(bridge.Set(service, Hero.Account, Hero.Id, a));
+        _h.Save(1);
+        void Switch(string path, string id)
+        {
+            InstanceHarness.Store.CloseWorld();
+            InstanceHarness.Store.Reopenable();
+            InstanceHarness.OpenFolder(path, id);
+            _h.Restart(1, new FakeInstanceWorld());
+        }
+        Switch(other, "second");
+        Assert.Null(bridge.Get(service, Hero.Account, Hero.Id));
+        Assert.True(bridge.Set(service, Hero.Account, Hero.Id, b));
+        _h.Save(1);
+        Switch(_h.Root, "instances-unit");
+        Assert.Equal(a, bridge.Get(service, Hero.Account, Hero.Id));
+        Switch(other, "second");
+        Assert.Equal(b, bridge.Get(service, Hero.Account, Hero.Id));
+    }
+
+    [Fact]
+    public void A_world_without_save_tracking_or_a_host_without_load_events_cannot_persist_gear()
+    {
+        Assert.False(ServiceCharacterBridge.CanPersist(SavesNative.CanLoad));
+        Assert.False(ServiceCharacterBridge.CanPersist(SavesNative.ClientHosted | SavesNative.CanWrite));
+        Assert.True(ServiceCharacterBridge.CanPersist(SavesNative.ClientHosted | SavesNative.CanWrite | SavesNative.CanLoad));
+        Assert.True(ServiceCharacterBridge.CanPersist(SavesNative.CanWrite));
+    }
+
+    [Fact]
+    public void Closing_an_unrelated_store_cannot_invalidate_live_gear()
+    {
+        var changed = 0;
+        void Changed() => ++changed;
+        ServiceCharacterData.WorldChanged += Changed;
+        try { new WorldStore().CloseWorld(); }
+        finally { ServiceCharacterData.WorldChanged -= Changed; }
+        Assert.Equal(0, changed);
+    }
+
+    [Fact]
     public void A_service_record_is_staged_and_committed_with_the_worlds_data()
     {
         _h.Save(1);

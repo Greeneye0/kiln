@@ -68,9 +68,9 @@ How it works and what was checked: `docs/re/player-state.md` "Invisible players"
 
 ## Per-slot gear visibility
 
-Per-slot hide/show for helmet, upper/lower armour, feet and gloves (`player.HideGear`, `player.ShowGear`,
-`player.SetGearVisibility`, `PlayerStates.SetGearVisibility`, `player.GearVisibility`; capability
-`players.gear_visibility`) lives in [player-state.md](player-state.md#per-slot-gear-visibility).
+Read `player.GearVisibility` on the world's thread. With `players.gear_visibility`, server mods can request
+`player.HideGear`, `player.ShowGear` and mixed slot changes. Check the [result and save scope](player-state.md#per-slot-gear-visibility)
+before relying on a change. Server readback cannot confirm client rendering.
 
 ## What you get
 
