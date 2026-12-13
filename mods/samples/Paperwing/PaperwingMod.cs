@@ -16,9 +16,12 @@ public sealed class PaperwingMod : Mod
         if (mode is not ("hover" or "momentum")) throw new CommandException("Choose hover or momentum.");
         if (c.Source.Player.IsNone || World.Position(c.Source.Player) is not { } at)
             throw new CommandException("Stand beside a clear stretch of level ground.");
-        foreach (var row in new[] { "kiln.creature_control", "creature_control", "creature_control.flight",
-            "creature_control.flight.landing", "identity.entities", "spawn.world", "spawn.destroy", "queries.voxel_ray" })
-            if (!Capabilities.Is(row)) throw new CommandException(Capabilities.Why(row) ?? $"{row} is unavailable.");
+        if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control"))
+            throw new CommandException("Control leases are unavailable.");
+        if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing"))
+            throw new CommandException("The sample requires both flight and controlled landing.");
+        if (!Capabilities.Is("identity.entities") || !Capabilities.Is("spawn.world") || !Capabilities.Is("spawn.destroy"))
+            throw new CommandException("The sample needs spawning, entity identity and destruction.");
         if (Blocks.Find("paperwing", Context.Info.Id) is not CreatureHandle { FlightStates: not null } creature)
             throw new CommandException("Cook the Paperwing body and its flight graph before running the sample.");
 
@@ -65,6 +68,8 @@ public sealed class PaperwingMod : Mod
             var end = Position();
             if (turn.X - begin.X < 0.5 || end.Z - turn.Z < 0.5)
                 throw new CommandException("The body did not follow both legs of the route.");
+            if (!Capabilities.Is("creature_control.flight.landing"))
+                throw new CommandException("Controlled landing is no longer available.");
             var landing = CreatureControl.LandFlight(grant, Floor(end));
             if (landing is not { Phase: FlightPhase.Landing, Result: FlightResult.Accepted })
                 throw new CommandException($"Landing refused ({landing.Result}).");
@@ -88,14 +93,19 @@ public sealed class PaperwingMod : Mod
     private WorldPosition Position() =>
         _body.IsAlive && World.Position(_body) is { } at ? at : throw new CommandException("The Paperwing has left the world.");
 
-    private static WorldPosition Floor(WorldPosition start) =>
-        Queries.RaycastVoxels(start, start with { Y = start.Y - 30 }) is { Ok: true, Hit: { } hit }
+    private static WorldPosition Floor(WorldPosition start)
+    {
+        if (!Capabilities.Is("queries.voxel_ray"))
+            throw new CommandException("Surface queries are unavailable.");
+        return Queries.RaycastVoxels(start, start with { Y = start.Y - 30 }) is { Ok: true, Hit: { } hit }
             ? hit.Position : throw new CommandException("No landing surface was found below the route.");
+    }
 
     private async Task WaitFor(ControlLeaseSnapshot grant, FlightPhase target, int ticks)
     {
         for (int step = 0; step < ticks; ++step)
         {
+            if (!Capabilities.Is("creature_control.flight")) throw new CommandException("Flight is no longer available.");
             var state = CreatureControl.InspectFlight(grant);
             if (state.Result == FlightResult.Accepted && state.Phase == target &&
                 (target == FlightPhase.Grounded || state.ClearanceMetres != null)) return;
@@ -111,6 +121,7 @@ public sealed class PaperwingMod : Mod
     {
         for (int step = 0; step < ticks; ++step)
         {
+            if (!Capabilities.Is("creature_control.flight")) throw new CommandException("Flight is no longer available.");
             var look = move == Vector3.UnitY ? Vector3.UnitX : move;
             var result = CreatureControl.DriveFlight(grant, move, look);
             if (result != FlightResult.Accepted) throw new CommandException($"Flight input refused ({result}).");
