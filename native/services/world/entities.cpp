@@ -219,8 +219,11 @@ KilnResult position(KilnEntity entity, KilnVec3* out) {
     if (!may_touch_world()) return KILN_ERR_WRONG_THREAD;  // the same order as transform()
     if (!g_world.load()) return KILN_ERR_UNAVAILABLE;
     uint32_t size = 0;
-    const auto* p = static_cast<const uint8_t*>(component(entity, kCurrentTransform, &size));
-    return transform_position(p, size, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    const auto* p = component(entity, kCurrentTransform, &size);
+    uint8_t bytes[kTransformMinSize];
+    const auto length = std::min(size, kTransformMinSize);
+    if (!p || !g_transform_source.positions(length) || !seh_copy(bytes, p, length)) return KILN_ERR_NOT_FOUND;
+    return transform_position(bytes, length, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
 KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out_count, uint32_t max_slots) {

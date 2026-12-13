@@ -1157,6 +1157,15 @@ int main(int argc, char** argv) {
 
     }
 
+    // A host can stop one side while the other side still has running programs.
+    g_world = 0x20000;
+    g_world_live = true;
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_PREDICTION, 0x30000);
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 0x10000);
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 0x40000);
+    check(g_world == 0x20000 && g_world_live, "another world's stop cannot clear the live server");
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 0x20000);
+    check(!g_world && !g_world_live, "the host drops its stopped server pointer before returning to the menu");
     reset_programs();
     std::printf("client world programs: %s %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;

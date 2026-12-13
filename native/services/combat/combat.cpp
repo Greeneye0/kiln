@@ -3398,14 +3398,17 @@ void sync_mid_hooks(bool force_disarm, bool fast_path) {
 
     // Fall taps: subscribe fallStore before fallCheck, unsubscribe fallCheck before fallStore, and keep fallStore
     // armed while any tl_fall_restore is still pending.
+    // The Gate can disable a faulting tap while its handle is still held. Revoke the
+    // rider capability immediately, without taking the subscription lock on a worker.
+    const auto lost_fall_tap = [](KilnHandle) { g_falls_ok.store(false, std::memory_order_release); };
     if (want_fall_store && g_falls_ok.load(std::memory_order_relaxed) && !g_tap_subs.fall_store) {
         g_tap_subs.fall_store =
-            gf::combat::fallDamageInfliction::tap_fallStore::modify<&hk_fall_store>(g_owner, 0, 0, "combat/FallStore");
+            gf::combat::fallDamageInfliction::tap_fallStore::modify<&hk_fall_store>(g_owner, 0, 0, "combat/FallStore", lost_fall_tap);
         if (!log_mid(g_tap_subs.fall_store, "fall store")) g_falls_ok.store(false, std::memory_order_relaxed);
     }
     if (want_fall_check && g_falls_ok.load(std::memory_order_relaxed) && g_tap_subs.fall_store && !g_tap_subs.fall_check) {
         g_tap_subs.fall_check =
-            gf::combat::fallDamageInfliction::tap_fallCheck::observe<&hk_fall_check>(g_owner, 0, 0, "combat/FallCheck");
+            gf::combat::fallDamageInfliction::tap_fallCheck::observe<&hk_fall_check>(g_owner, 0, 0, "combat/FallCheck", lost_fall_tap);
         if (!log_mid(g_tap_subs.fall_check, "fall check")) {
             if (fall_restore_count() == 0) g_tap_subs.fall_store.reset();
             g_falls_ok.store(false, std::memory_order_relaxed);
@@ -3655,7 +3658,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                        !g_tap_subs.unloading.load(std::memory_order_acquire);
             },
             []() -> bool {
-                sync_mid_hooks(false, true);
+                // A listener removal can be between dropping the taps and publishing its flags.
+                // Serialize admission with that decision before promising protection to a rider.
+                sync_mid_hooks(false, false);
                 return table.ready() && g_tap_subs.fall_armed.load(std::memory_order_acquire) &&
                        g_tap_subs.fall_store_armed.load(std::memory_order_acquire);
             }};

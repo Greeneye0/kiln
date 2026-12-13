@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <latch>
 #include <map>
 #include <string>
 #include <thread>
@@ -14,6 +15,14 @@
 
 using kw::lifetime::Ledger;
 using Answer = kw::lifetime::Ledger::Answer;
+
+#ifdef KILN_TEST_CALLOC
+static bool fail_allocation = false;
+extern "C" void* __real_calloc(size_t, size_t);
+extern "C" void* __wrap_calloc(size_t count, size_t size) {
+    return fail_allocation ? nullptr : __real_calloc(count, size);
+}
+#endif
 
 namespace {
 int checks = 0, failures = 0;
@@ -128,6 +137,23 @@ void storages() {
           "one storage more than tracked: everything forgotten, the new storage's birth recorded");
 }
 
+#ifdef KILN_TEST_CALLOC
+void allocation_failure() {
+    Ledger l;
+    l.start();
+    birth(l, 1, 0x500);
+    const auto first = now(l, 1);
+    const auto epoch = l.epoch();
+    fail_allocation = true;
+    birth(l, 2, 0x600, kOther);
+    fail_allocation = false;
+    check(first && now(l, 1) == first && l.epoch() == epoch, "allocation failure preserves unrelated incarnations");
+    check(!now(l, 2, 0, kOther) && l.stats().unrecorded == 1, "the failed birth is counted and stays unenrolled");
+    birth(l, 2, 0x600, kOther);
+    check(now(l, 2, 0, kOther) > first, "a later birth can allocate and record again");
+}
+#endif
+
 // Many ids, colliding homes, deletions in every order: the table answers exactly what was born and not retired.
 void table() {
     Ledger l;
@@ -168,6 +194,7 @@ void race() {
     std::atomic<bool> stop{false};
     std::atomic<uint64_t> enrolled{0}, wrong{0}, backwards{0};
     std::atomic<uint32_t> next{1};
+    std::latch first_birth{1}, initial_reads{2};
     auto writer = [&] {
         for (uint32_t r = 0; r < kRounds; ++r) {
             const uint32_t id = 1000 + (r * 7919u) % kIds;
@@ -183,11 +210,19 @@ void race() {
             if (r % 9973 == 0) {
                 l.invalidate("race: lost");
             }
+            // Round zero invalidates the table. Let both readers see the next birth
+            // before racing, even when the writer gets the entire first time slice.
+            if (r == 1) {
+                first_birth.count_down();
+                initial_reads.wait();
+            }
         }
         stop.store(true);
     };
     auto reader = [&] {
         std::vector<uint32_t> last(kIds, 0);
+        bool first = true;
+        first_birth.wait();
         while (!stop.load()) {
             for (uint32_t i = 0; i < kIds; ++i) {
                 uint32_t s = 0;
@@ -200,6 +235,10 @@ void race() {
                 uint32_t s2 = 0;
                 const uint64_t r = s < rec_of.size() ? rec_of[s].load() : 0;
                 if (l.lookup(kStorage, 1000 + i, r ^ 1, &s2) == Answer::Enrolled) wrong.fetch_add(1);
+            }
+            if (first) {
+                initial_reads.count_down();
+                first = false;
             }
         }
     };
@@ -218,6 +257,9 @@ int main() {
     basics();
     serial_end();
     storages();
+#ifdef KILN_TEST_CALLOC
+    allocation_failure();
+#endif
     table();
     race();
     std::printf("lifetime: %d checks, %d failures\n", checks, failures);

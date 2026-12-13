@@ -41,7 +41,7 @@ constexpr double kBusyMs = 2000.0;      // the entity already has a Teleport (th
 constexpr double kStagedMs = 3000.0;    // our program did not push
 constexpr uint32_t kServer = KILN_WORLD_SERVER;
 
-enum State { QUEUED, STAGED, PUSHED, REMOVING, DONE };
+enum State { QUEUED, STAGED, PUSHED, REMOVING, WORLD_STOPPED, DONE };
 
 struct Request {
     uint64_t id = 0;
@@ -217,6 +217,7 @@ double dist(const KilnVec3& a, const KilnVec3& b) {
 }
 
 void finish(Request& q, uint32_t status, uint32_t flags, const std::string& reason, std::vector<Result>& out) {
+    const bool stopped = q.state == WORLD_STOPPED;
     q.state = DONE;
     Result res{q.cb, q.user, {}, reason, q.id};
     KilnTeleportResult& r = res.r;
@@ -227,7 +228,7 @@ void finish(Request& q, uint32_t status, uint32_t flags, const std::string& reas
     r.flags = flags;
     r.target = q.target;
     KilnObjectRef ref{};
-    if (!q.guarded || open_rider(q.guarded->rider, &ref)) pos_of(q.entity, &r.position);
+    if (!stopped && (!q.guarded || open_rider(q.guarded->rider, &ref))) pos_of(q.entity, &r.position);
     r.distance = (status == KILN_TELEPORT_MOVED) ? dist(r.position, q.target) : 0;
     r.steps = static_cast<uint32_t>(g_step >= q.step0 ? g_step - q.step0 : 0);
     if (status == KILN_TELEPORT_MOVED) {
@@ -433,6 +434,13 @@ void rider_teleport_stop() {
     auto guarded = [](const auto& pending) { return pending->guarded != nullptr; };
     std::erase_if(g_incoming, guarded);
     std::erase_if(g_active, guarded);
+    // Public callbacks belong on the tick thread in Pre and can still be cancelled.
+    // Keep only a failure to deliver. No queued move or watchdog removal may run
+    // against a reused entity ID when a host opens the next server world.
+    for (auto& q : g_incoming) q->state = WORLD_STOPPED;
+    for (auto& q : g_active) q->state = WORLD_STOPPED;
+    g_work.store(false, std::memory_order_release);
+    g_any.store(!g_incoming.empty() || !g_active.empty(), std::memory_order_release);
     g_guard_frame.request = {};
     g_guard_frame.rider = {};
 }
@@ -480,7 +488,9 @@ KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* o
     if (!req || req->size < sizeof(KilnTeleportRequest) || !req->entity) return KILN_ERR_INVALID_ARGUMENT;
     if (req->flags & ~(KILN_TELEPORT_FIND_GROUND | KILN_TELEPORT_FACE_YAW | KILN_TELEPORT_CHECKPOINT))
         return KILN_ERR_INVALID_ARGUMENT;
-    if (!teleport_init() || g_broken.load() || !g_world.load()) return KILN_ERR_UNAVAILABLE;
+    const auto session = game_world_session(kServer);
+    const auto world = g_world.load();
+    if (!teleport_init() || g_broken.load() || !world) return KILN_ERR_UNAVAILABLE;
     if (!req->spawn_point) {
         const KilnVec3& t = req->target;
         if (!std::isfinite(t.x) || !std::isfinite(t.y) || !std::isfinite(t.z) || t.x < -1000 || t.x > 12000 ||
@@ -502,6 +512,7 @@ KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* o
     const uint64_t id = q->id;
     {
         std::lock_guard lock(g_mutex);
+        if (g_world.load() != world || game_world_session(kServer) != session) return KILN_ERR_UNAVAILABLE;
         if (g_incoming.size() + g_active.size() >= kMaxPending) {
             KW_W("teleport refused: %zu requests pending", kMaxPending);
             return KILN_ERR_UNAVAILABLE;
@@ -622,6 +633,9 @@ void teleport_pre(const KilnTickInfo* tick) {
                     }
                     break;
                 }
+                case WORLD_STOPPED:
+                    finish(q, KILN_TELEPORT_FAILED, 0, "the server world stopped", results);
+                    break;
                 case DONE: break;
             }
         }

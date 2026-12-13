@@ -56,13 +56,13 @@ bool server_live(uint64_t world, uint64_t step) {
 bool KILN_CALL resolve(const KilnAttachmentKey* rider, uint32_t* realm) {
     if (!enabled || !rider || !realm || !book.player(*rider) || !g_api->on_tick_thread() ||
         t_in_program || game_in_slice()) return false;
+    // A failed refresh, including a clock failure, withdraws the earlier proof for this rider.
+    book.invalidate(rider->entity);
     KilnWindowStateV1 window{};
     if (window_clock->get(&window) != KILN_OK || window.phase != KILN_WINDOW_PRE ||
-        (!book.frame(rider->world, window.step) && !server_live(rider->world, window.step)))
+        !server_live(rider->world, window.step))
         return false;
 
-    // A failed refresh must also withdraw a proof issued earlier in this Pre.
-    book.invalidate(rider->entity);
     const auto* attachments = static_cast<const KilnAttachmentsApi*>(
         g_api->service(kstr(KILN_ATTACHMENTS_SERVICE), KILN_ATTACHMENTS_VERSION));
     KilnAttachmentKey observed{};

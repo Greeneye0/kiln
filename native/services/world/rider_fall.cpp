@@ -10,6 +10,7 @@
 #include "wraps.h"
 
 namespace kw::rider_fall {
+static bool same_lab_rider(Key key, rider_identity::LabRider bot);
 namespace {
 constexpr std::string_view row = "world.rider_fall";
 constexpr std::string_view fall_type = "keen::ecs::DynamicFallDamage";
@@ -183,7 +184,7 @@ bool KILN_CALL valid(KilnHandle handle) {
     const auto& hold = book.at(static_cast<uint32_t>(handle & MaxPlayer));
     return hold.handle == handle && hold.fall_record && hold.step == step && world_ptr &&
            world_ptr == armed_world.load(std::memory_order_acquire) && blocked().empty() &&
-           identity(hold.key) == Identity::same;
+           identity(hold.key) == Identity::same && (!hold.bot.id || same_lab_rider(hold.key, hold.bot));
 }
 
 KilnResult KILN_CALL release(KilnHandle handle) {

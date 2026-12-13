@@ -195,6 +195,33 @@ void graph_and_changes() {
     check(f.service.query(12, replacement.handle).state == KILN_ATTACH_ACTIVE, "replacement remains active");
 }
 
+void cancel_replacement() {
+    Fixture f;
+    Watch w(f);
+    const auto original = f.attach(f.a, f.b);
+    auto next = f.service.attach(12, root(f.c, f.b)).handle;
+    const auto work = f.step();
+    check(work.size() == 1 && work.front().handle == next, "staged replacement has its own work");
+    check(f.service.force_end(20, next).reason == KILN_ATTACH_NOT_OWNER, "only the owner can cancel replacement");
+    check(f.service.end(12, next).reason == KILN_ATTACH_BUSY, "voluntary end waits for the proposed write");
+    check(f.service.force_end(12, next).state == KILN_ATTACH_ENDING, "force cancels a staged replacement");
+    check(!f.service.can_execute(work.front()) && f.step().empty(), "cancelled replacement cannot write");
+    check(f.service.query(12, next).reason == KILN_ATTACH_FORCED &&
+          f.service.query(12, original).state == KILN_ATTACH_ACTIVE, "cancelling an unwritten proposal preserves the old link");
+
+    next = f.service.attach(12, root(f.c, f.b)).handle;
+    f.apply(f.step());
+    check(f.service.force_end(12, next).state == KILN_ATTACH_ENDING, "force after write before confirmation");
+    f.apply(f.step());
+    f.step();
+    check(f.service.query(12, next).state == KILN_ATTACH_ENDED &&
+          f.service.query(12, next).reason == KILN_ATTACH_FORCED &&
+          f.service.query(12, original).reason == KILN_ATTACH_REPLACED, "the written replacement is removed");
+    check(f.game.entities[f.b.entity].second.root == Component::Absent, "cancelled bytes cannot linger");
+    for (const auto& [phase, handle] : w.notices)
+        check(phase != KILN_ATTACH_ATTACHED || handle != next, "cancelled replacement never emits Attached");
+}
+
 void validation_and_retirement() {
     Fixture f;
     Watch w(f);
@@ -312,6 +339,16 @@ void guarded_losses() {
     f.game.guard_valid = true;
     target.dead = false;
     f.step();
+
+    handle = f.attach(f.a, rider);
+    f.service.end(12, handle);
+    f.game.owner = false;
+    f.game.guard_valid = false;
+    f.apply(f.step());
+    check(f.game.final_reason == KILN_ATTACH_OWNER_UNLOADED, "retiring the owner upgrades voluntary recovery");
+    f.step();
+    check(f.service.query(12, handle).reason == KILN_ATTACH_OWNER_UNLOADED, "the terminal receipt records unload");
+    f.game.guard_valid = f.game.owner = true;
 
     handle = f.attach(f.a, rider);
     f.service.end(12, handle);
@@ -793,6 +830,7 @@ int main() {
     point_lifecycle();
     graph_and_changes();
     validation_and_retirement();
+    cancel_replacement();
     stale_work_and_unknown_bytes();
     guarded_child();
     guarded_losses();

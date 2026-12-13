@@ -74,6 +74,8 @@ public:
     void inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fresh);
     // The lower retirement routine is about to tear down `record` (its id read from it): the incarnation ends.
     void retiring(uintptr_t storage, uint32_t id, uintptr_t record);
+    // A world has stopped. Other storages can still be live in a hosting client.
+    void storage_stopped(uintptr_t storage);
     // Something the ledger cannot account for happened (`why`: a static string): forget every incarnation, epoch + 1.
     void invalidate(const char* why);
     // Stop answering for good (`why`: a static string): lookup() says Inactive from now on.
@@ -102,6 +104,7 @@ public:
     struct Array {
         uint64_t cap = 0;  // a power of two
         Slot* slots = nullptr;
+        Array* previous = nullptr;  // writer-owned list, reclaimed only at destruction
     };
     struct Table {
         std::atomic<uintptr_t> storage{0};  // 0: unused
@@ -109,7 +112,7 @@ public:
         uint64_t used = 0;  // writers only
     };
     static constexpr uint64_t kInitialCap = uint64_t{1} << 14;
-    static constexpr uint64_t kMaxCap = uint64_t{1} << 22;  // twice the engine profile's bound (1048576 entities)
+    static constexpr uint64_t kMaxCap = uint64_t{1} << 22;  // at half load, twice the profile's 1048576 entities
     static uint64_t home(uint32_t id, uint64_t cap) noexcept {
         uint64_t h = id;
         h ^= h >> 16;
@@ -129,6 +132,7 @@ private:
     bool erase(Table& t, uint32_t id, uintptr_t* record);  // writers, inside write_begin/end
     bool put(Table& t, uint32_t id, uint32_t serial, uintptr_t record);
     bool grow(Table& t);
+    void forget(Table& t);
     void forget_all();
 
     std::atomic_flag lock_ = ATOMIC_FLAG_INIT;
@@ -139,7 +143,7 @@ private:
     Table tables_[kStorages];
     uint32_t next_serial_ = 1;  // writers only
     Stats stats_{};              // writers only (stats() copies it under the lock)
-    void* arrays_ = nullptr;     // every array ever published (freed with the ledger: a reader may hold an old one)
+    Array* arrays_ = nullptr;    // every array ever published (a reader may hold an old one)
 };
 
 // A spin-wait hint for the reader's retries (x86 PAUSE): bounded, never a lock or a sleep (hold-safe).
@@ -166,7 +170,7 @@ inline Ledger::Answer Ledger::lookup(uintptr_t storage, uint32_t id, uintptr_t r
         uint32_t found = kNone;
         uint64_t at = 0;
         for (const Table& t : tables_) {
-            if (t.storage.load(std::memory_order_relaxed) != storage) continue;
+            if (t.storage.load(std::memory_order_acquire) != storage) continue;
             const Array* a = t.array.load(std::memory_order_acquire);  // published whole (its cap and slots first)
             if (!a || !a->cap) break;
             const uint64_t mask = a->cap - 1;

@@ -12,9 +12,11 @@ python3 -I "$here/lint_hold.py"
 engine="$here/../../engine"
 for kind in asan tsan; do
   if [[ $kind == asan ]]; then san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined); else san=(-fsanitize=thread); fi
-  g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -I"$here/.." "$here/lifetime_test.cpp" "$here/../lifetime_ledger.cpp" \
+  g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -DKILN_TEST_CALLOC -Wl,--wrap=calloc \
+      -I"$here/.." "$here/lifetime_test.cpp" "$here/../lifetime_ledger.cpp" \
       -o "$out/lifetime_test_$kind"
   TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/lifetime_test_$kind"
+  if [[ ${1:-} == --ledger-only ]]; then continue; fi
   g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -I"$engine" -I"$engine/../../third_party" -I"$engine/include" -I"$engine/tests" \
       -I"$here/../../../core/abi" "$here/ecs_engine_test.cpp" "$here/../ecs_engine.cpp" "$here/../ecs_lookup.cpp" "$here/../ecs_reads.cpp" \
       "$here/../lifetime_ledger.cpp" "$engine/engine.cpp" "$engine/profiles.cpp" "$engine/profile_image.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" \
