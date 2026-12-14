@@ -43,7 +43,7 @@ serde_json = "1"
 embed-resource = "3"
 
 [dependencies]
-kiln-manage = { path = "../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links"] }
+kiln-manage = { path = "../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client"] }
 # tray-icon: the tray icon and "Keep running in the tray when closed" (src/tray.rs; Linux loads libayatana-appindicator3
 # at run time, the AppImage and the deb bring it, src/tray.rs checks it loads before making the icon)
 tauri = { version = "2.12", features = ["tray-icon"] }
