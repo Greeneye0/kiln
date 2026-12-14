@@ -71,7 +71,8 @@ and `libraryWebgl` show the fire on (their style numbers are the real signal; th
   header band (`stageCanvas`, `STAGE_BAND`: 100 px, the header and the sheet's lit edge, the same pixels the whole canvas
   has there), so a frame of the fire repaints that strip and not the page under the sheet; the flicker is written on
   the frames the fire draws. `tests/sheet-perf.spec.ts` counts the writes, the torch's listener and the frames asked
-  for. Over Thanksgiving weekend (`shell/thanksgiving.ts`, 0.2.0-dev.31.19) the fire's shader is `FRAG_TURKEY` (about
+  for. A lost WebGL context (a driver reset, a GPU switch) shows the CSS mouth until the driver gives the context
+  back; then the fire is built again (0.2.0-dev.33.4; before, it stayed off until the launcher restarted). Over Thanksgiving weekend (`shell/thanksgiving.ts`, 0.2.0-dev.31.19) the fire's shader is `FRAG_TURKEY` (about
   twice every day's Play frame on a GPU; `tests/thanksgiving.spec.ts` measures both) and the flicker also goes onto the
   greeting over the mouth (`.k-thanks`, a leaf); a driver that cannot build that shader gets every day's `FRAG`, without
   the greeting (`.k-app[data-turkey]`). From the Monday after that weekend to 7 January (`shell/season.ts`,

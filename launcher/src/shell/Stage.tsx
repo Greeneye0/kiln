@@ -10,7 +10,7 @@
 // composites nothing each frame repainted the whole window and the page with it, inbox 94); nothing while the window is
 // hidden, and a still frame while the game runs (the GPU is the game's then; the loop then looks four times a second instead of every frame). With reduced motion a still
 // frame, drawn again only when what it shows changes (wakeStage), and no flicker.
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 export type Heat = "unlit" | "idle" | "flare" | "embers" | "low";
 
@@ -282,6 +282,9 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
   // the latest callback, without restarting the fire when the parent renders a new one
   const litCb = useRef(onLit);
   litCb.current = onLit;
+  // counts the contexts the driver gave back: the effect builds the shader again for each (0.2.0-dev.33.4; before, a lost
+  // context left the CSS mouth until the launcher restarted)
+  const [epoch, setEpoch] = useState(0);
   useEffect(() => {
     const app = root.current, canvas = ref.current;
     if (!app || !canvas) return;
@@ -350,8 +353,12 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
     for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
     const uV = roast ? gl.getUniformLocation(prog, "uV") : null;
     const mantel = festive && !turkey;
+    // a lost context (a driver reset, a GPU switch) takes the shader with it: the CSS mouth stands in until the driver
+    // gives the context back (preventDefault asks for that), then the effect builds it again
     const lost = (e: Event) => { e.preventDefault(); off("context lost"); };
+    const restored = () => setEpoch((n) => n + 1);
     canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
     app.dataset.gl = "1";
     if (roast) app.dataset.turkey = "1";
     litCb.current?.(true);
@@ -470,6 +477,7 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       clearTimeout(nap);
       raf = nap = 0;
       canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
       motion?.removeEventListener?.("change", onMotion);
       window.removeEventListener("resize", resume);
       if (wakeFire === resume) wakeFire = null;
@@ -479,6 +487,6 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       unflicker();
       litCb.current?.(false);
     };
-  }, [root, enabled, turkey, festive]);
+  }, [root, enabled, turkey, festive, epoch]);
   return <canvas ref={ref} className="k-stage-gl" aria-hidden />;
 }
