@@ -1,8 +1,9 @@
-//! A rented server's password (or key passphrase) in the system keyring: Linux's Secret Service through `secret-tool`
-//! (attributes `application=kiln-launcher service=kiln-rented server=<id>`, the secret on its standard input, never in
-//! its arguments), Windows' Credential Manager (`Kiln Launcher/rented/<id>`). Never in a file: without a keyring (or
-//! when the player does not want it kept) the secret stays in this launcher's memory until it closes, and the launcher
-//! asks again next time. `KILN_NO_KEYRING=1` uses memory only.
+//! A rented server's password (or key passphrase), or a control-port login's password, in the system keyring: Linux's
+//! Secret Service through `secret-tool` (attributes `application=kiln-launcher service=kiln-<kind> server=<id>`, the
+//! secret on its standard input, never in its arguments), Windows' Credential Manager (`Kiln Launcher/<kind>/<id>`).
+//! The kind is `rented` ([`store`]) or `control` ([`control_store`]): the same server id in both never shares a slot.
+//! Never in a file: without a keyring (or when the player does not want it kept) the secret stays in this launcher's
+//! memory until it closes, and the launcher asks again next time. `KILN_NO_KEYRING=1` uses memory only.
 
 use super::Secret;
 use crate::{Error, ErrorCode, Result};
@@ -48,6 +49,14 @@ impl Secrets {
         self.ring.as_ref().and_then(|r| r.get(id).ok().flatten())
     }
 
+    /// Where the secret for `id` is kept now (None: nowhere).
+    pub fn place(&self, id: &str) -> Option<Place> {
+        if self.memory.lock().unwrap().contains_key(id) {
+            return Some(Place::Memory);
+        }
+        self.ring.as_ref().and_then(|r| r.get(id).ok().flatten()).map(|_| Place::Keyring)
+    }
+
     /// Keeps the secret: in the keyring when `remember` and there is one (checked by reading it back), else in memory.
     pub fn set(&self, id: &str, secret: &Secret, remember: bool) -> Result<Place> {
         if secret.is_empty() {
@@ -84,30 +93,40 @@ impl Secrets {
     }
 }
 
-/// The launcher's store.
+/// The launcher's store for rented servers (service `kiln-rented`).
 pub fn store() -> &'static Secrets {
-    static S: LazyLock<Secrets> = LazyLock::new(|| {
-        let off = std::env::var("KILN_NO_KEYRING").is_ok_and(|v| !v.is_empty() && v != "0");
-        Secrets::with(if off { None } else { platform() })
-    });
+    static S: LazyLock<Secrets> = LazyLock::new(|| Secrets::with(ring_for("rented")));
     &S
 }
 
+/// The launcher's store for control-port logins (service `kiln-control`, control-port.md section 4).
+pub fn control_store() -> &'static Secrets {
+    static S: LazyLock<Secrets> = LazyLock::new(|| Secrets::with(ring_for("control")));
+    &S
+}
+
+fn ring_for(kind: &'static str) -> Option<Box<dyn Keyring>> {
+    let off = std::env::var("KILN_NO_KEYRING").is_ok_and(|v| !v.is_empty() && v != "0");
+    if off { None } else { platform(kind) }
+}
+
 #[cfg(not(any(target_os = "linux", windows)))]
-fn platform() -> Option<Box<dyn Keyring>> {
+fn platform(_kind: &'static str) -> Option<Box<dyn Keyring>> {
     None
 }
 
 // ---------------------------------------------------------------- Linux: secret-tool
 
 #[cfg(target_os = "linux")]
-fn platform() -> Option<Box<dyn Keyring>> {
-    crate::util::which("secret-tool").map(|exe| Box::new(SecretTool { exe }) as Box<dyn Keyring>)
+fn platform(kind: &'static str) -> Option<Box<dyn Keyring>> {
+    crate::util::which("secret-tool").map(|exe| Box::new(SecretTool { exe, kind }) as Box<dyn Keyring>)
 }
 
 #[cfg(target_os = "linux")]
 pub struct SecretTool {
     pub exe: std::path::PathBuf,
+    /// `rented` or `control`: the service is `kiln-<kind>`.
+    pub kind: &'static str,
 }
 
 #[cfg(target_os = "linux")]
@@ -119,7 +138,7 @@ impl SecretTool {
         crate::server::instance::validate_name(id)?;
         let mut child = crate::hostenv::command(&self.exe)
             .args(args)
-            .args(["application", "kiln-launcher", "service", "kiln-rented", "server", id])
+            .args(["application", "kiln-launcher", "service", &format!("kiln-{}", self.kind), "server", id])
             .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -157,7 +176,7 @@ impl Keyring for SecretTool {
         Ok(ok.then(|| Secret::new(out)).filter(|s| !s.is_empty()))
     }
     fn set(&self, id: &str, secret: &Secret) -> Result<()> {
-        let label = format!("--label=Kiln Launcher: rented server {id}");
+        let label = format!("--label=Kiln Launcher: {} server {id}", self.kind);
         let (ok, _) = self.run(&["store", &label], id, Some(secret.expose()))?;
         if ok { Ok(()) } else { Err(Error::new(ErrorCode::Unsupported, "the keyring refused the password")) }
     }
@@ -170,12 +189,15 @@ impl Keyring for SecretTool {
 // ---------------------------------------------------------------- Windows: Credential Manager
 
 #[cfg(windows)]
-fn platform() -> Option<Box<dyn Keyring>> {
-    Some(Box::new(WinCred))
+fn platform(kind: &'static str) -> Option<Box<dyn Keyring>> {
+    Some(Box::new(WinCred { kind }))
 }
 
 #[cfg(windows)]
-struct WinCred;
+struct WinCred {
+    /// `rented` or `control`: the target is `Kiln Launcher/<kind>/<id>`.
+    kind: &'static str,
+}
 
 #[cfg(windows)]
 fn wide(s: &str) -> Vec<u16> {
@@ -183,16 +205,16 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
-fn target(id: &str) -> Result<Vec<u16>> {
+fn target(kind: &str, id: &str) -> Result<Vec<u16>> {
     crate::server::instance::validate_name(id)?;
-    Ok(wide(&format!("Kiln Launcher/rented/{id}")))
+    Ok(wide(&format!("Kiln Launcher/{kind}/{id}")))
 }
 
 #[cfg(windows)]
 impl Keyring for WinCred {
     fn get(&self, id: &str) -> Result<Option<Secret>> {
         use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW};
-        let target = target(id)?;
+        let target = target(self.kind, id)?;
         let mut p: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: target is NUL-terminated; on success p points to a CREDENTIALW the API allocated, freed below.
         unsafe {
@@ -212,7 +234,7 @@ impl Keyring for WinCred {
     }
     fn set(&self, id: &str, secret: &Secret) -> Result<()> {
         use windows_sys::Win32::Security::Credentials::{CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredWriteW};
-        let target = target(id)?;
+        let target = target(self.kind, id)?;
         let user = wide("kiln");
         let mut blob = secret.expose().as_bytes().to_vec();
         // SAFETY: every pointer in the struct outlives the call; CredWriteW copies what it keeps.
@@ -231,7 +253,7 @@ impl Keyring for WinCred {
     }
     fn clear(&self, id: &str) -> Result<()> {
         use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredDeleteW};
-        let target = target(id)?;
+        let target = target(self.kind, id)?;
         // SAFETY: NUL-terminated target.
         let ok = unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
         if ok != 0 || unsafe { windows_sys::Win32::Foundation::GetLastError() } == windows_sys::Win32::Foundation::ERROR_NOT_FOUND {
@@ -270,9 +292,11 @@ mod tests {
         let s = Secrets::with(Some(Box::new(Ring::default())));
         assert_eq!(s.set("gtx", &Secret::new("hunter2"), true).unwrap(), Place::Keyring);
         assert_eq!(s.get("gtx").unwrap().expose(), "hunter2");
+        assert_eq!(s.place("gtx"), Some(Place::Keyring));
         // not kept: memory only, and the keyring forgets it
         assert_eq!(s.set("gtx", &Secret::new("other"), false).unwrap(), Place::Memory);
         assert_eq!(s.get("gtx").unwrap().expose(), "other");
+        assert_eq!(s.place("gtx"), Some(Place::Memory));
         s.clear("gtx").unwrap();
         assert!(s.get("gtx").is_none());
         // an empty secret (a key without a passphrase) is kept nowhere and asks for nothing
@@ -303,7 +327,7 @@ mod tests {
              f=\"$d/slot$key\"\ncase \"$op\" in\n  lookup) [ -f \"$f\" ] && cat \"$f\" || exit 1;;\n  store) cat > \"$f\";;\n  clear) rm -f \"$f\";;\nesac\n",
             d.display())).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let ring = SecretTool { exe: script };
+        let ring = SecretTool { exe: script.clone(), kind: "rented" };
         ring.set("ember-isles", &Secret::new("pa ss'word")).unwrap();
         assert_eq!(ring.get("ember-isles").unwrap().unwrap().expose(), "pa ss'word");
         assert!(ring.get("other").unwrap().is_none());
@@ -313,5 +337,14 @@ mod tests {
         ring.clear("ember-isles").unwrap();
         assert!(ring.get("ember-isles").unwrap().is_none());
         assert!(ring.get("../x").is_err(), "an id that is not a server id is refused");
+        // a control login with the same server id has its own slot (service kiln-control)
+        let control = SecretTool { exe: script, kind: "control" };
+        ring.set("ember-isles", &Secret::new("rented-pass")).unwrap();
+        control.set("ember-isles", &Secret::new("control-pass")).unwrap();
+        assert_eq!(ring.get("ember-isles").unwrap().unwrap().expose(), "rented-pass");
+        assert_eq!(control.get("ember-isles").unwrap().unwrap().expose(), "control-pass");
+        let args = std::fs::read_to_string(d.join("args")).unwrap();
+        assert!(args.contains("service kiln-control server ember-isles"), "{args}");
+        assert!(args.contains("--label=Kiln Launcher: control server ember-isles"), "{args}");
     }
 }
