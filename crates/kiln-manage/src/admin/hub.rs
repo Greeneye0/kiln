@@ -209,7 +209,8 @@ fn pump(s: &Session, sink: &Sink, backoff: (Duration, Duration)) {
 }
 
 /// Retries until connected (true) or the session stops (false). An auth failure ends the session: the token was
-/// rotated or the server was replaced; the user reconnects on purpose.
+/// rotated or the server was replaced; the user reconnects on purpose. So does a key that changed (a remote Kiln
+/// server's control port, `consent_required`): only the player's yes on its page signs in to it again.
 fn reconnect(s: &Session, sink: &Sink, backoff: (Duration, Duration)) -> bool {
     let mut delay = backoff.0;
     loop {
@@ -232,7 +233,7 @@ fn reconnect(s: &Session, sink: &Sink, backoff: (Duration, Duration)) -> bool {
                 s.emit(sink, AdminEvent::Ready { transport: info.transport, ops: info.ops, topics: info.topics });
                 return true;
             }
-            Err(e) if e.code == ErrorCode::AuthFailed => {
+            Err(e) if matches!(e.code, ErrorCode::AuthFailed | ErrorCode::ConsentRequired) => {
                 s.emit(sink, AdminEvent::Closed { reason: e.message, retry: false });
                 s.stop.store(true, Ordering::SeqCst);
                 return false;

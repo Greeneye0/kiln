@@ -387,7 +387,14 @@ struct WsLink {
     shared: Arc<Shared>,
     next_id: AtomicU64,
     io: Mutex<Option<JoinHandle<()>>>,
+    /// The TCP socket under the TLS stream the I/O thread owns: a shutdown that waited long enough for the polite close
+    /// (the peer gone, a write stuck) cuts it, so closing never waits on the write timeout.
+    sock: Option<std::net::TcpStream>,
 }
+
+/// How long a shutdown waits for the I/O thread's polite close (`bye`, the WebSocket close) before it cuts the socket.
+#[cfg(feature = "control-client")]
+const WS_CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 #[cfg(feature = "control-client")]
 enum WsOut {
@@ -404,6 +411,7 @@ impl WsLink {
     fn start(sock: crate::control::client::KapSocket, server_id: &str, events: Sender<AdminEvent>) -> Result<(WsLink, AdminSession)> {
         let crate::control::client::KapSocket { ws, hello, ready } = sock;
         ws.get_ref().sock.set_read_timeout(Some(WS_POLL))?;
+        let cut = ws.get_ref().sock.try_clone().ok();
         let shared = Arc::new(Shared { waiters: Mutex::new(HashMap::new()), events: Mutex::new(Some(events)), closed: AtomicBool::new(false) });
         let (tx, rx) = mpsc::channel();
         let timing = KeepaliveTiming::from_limits(&ready.limits);
@@ -412,7 +420,7 @@ impl WsLink {
             .name(format!("kap-ws {server_id}"))
             .spawn(move || ws_io_loop(ws, rx, &sh, timing))
             .map_err(|e| Error::new(ErrorCode::Internal, format!("spawning the KAP WebSocket thread: {e}")))?;
-        let link = WsLink { out: Mutex::new(Some(tx)), shared, next_id: AtomicU64::new(1), io: Mutex::new(Some(io)) };
+        let link = WsLink { out: Mutex::new(Some(tx)), shared, next_id: AtomicU64::new(1), io: Mutex::new(Some(io)), sock: cut };
         let session = AdminSession {
             session: ready.session,
             server_id: server_id.into(),
@@ -460,6 +468,15 @@ impl WsLink {
             let _ = tx.send(WsOut::Bye);
         }
         if let Some(h) = self.io.lock().unwrap().take() {
+            let until = Instant::now() + WS_CLOSE_WAIT;
+            while !h.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if !h.is_finished()
+                && let Some(s) = &self.sock
+            {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
             let _ = h.join();
         }
         self.shared.closed.store(true, Ordering::SeqCst);
@@ -537,6 +554,8 @@ fn ws_io_loop(mut ws: crate::control::client::KapWs, rx: Receiver<WsOut>, sh: &S
                 }
             }
             Ok(Message::Close(f)) => {
+                // tungstenite queued the close reply: send it, so the server sees a clean end
+                let _ = ws.flush();
                 break match f {
                     Some(f) if u16::from(f.code) == crate::control::proto::CLOSE_NOT_SIGNED_IN => "signed out (the session ended)".to_string(),
                     Some(f) if u16::from(f.code) == crate::control::proto::CLOSE_NOT_ALLOWED => "not allowed".to_string(),
