@@ -146,6 +146,21 @@ fn free_bytes(_dir: &std::fs::File) -> std::io::Result<u64> {
     Ok(u64::MAX)
 }
 
+/// Opens a folder as a handle (for the disk guard's `statvfs`, and the jail). Windows needs
+/// `FILE_FLAG_BACKUP_SEMANTICS` to open a folder at all.
+pub fn open_dir_handle(path: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(path)
+    }
+}
+
 /// The size of a folder's files, without following links (the save folder for the guard's reserve).
 pub fn folder_bytes(root: &Path) -> u64 {
     let mut total = 0u64;
@@ -431,7 +446,7 @@ fn open_root(root: &Path) -> std::io::Result<std::fs::File> {
     if !root.is_dir() {
         return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "not a folder"));
     }
-    std::fs::File::open(root)
+    open_dir_handle(root)
 }
 
 #[cfg(not(unix))]
@@ -455,14 +470,14 @@ impl Jail {
         if kind == Open::Dir && !p.is_dir() {
             return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "not a folder"));
         }
-        std::fs::File::open(p)
+        if p.is_dir() { open_dir_handle(&p) } else { std::fs::File::open(p) }
     }
 
     fn make_dirs(&self, parts: &[&str]) -> std::io::Result<std::fs::File> {
         let p = self.walk(parts)?;
         std::fs::create_dir_all(&p)?;
         self.walk(parts)?;
-        std::fs::File::open(p)
+        open_dir_handle(&p)
     }
 }
 

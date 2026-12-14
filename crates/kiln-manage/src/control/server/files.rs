@@ -127,7 +127,7 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
     };
     let dir = core.uploads.dir().to_path_buf();
     {
-        let d = std::fs::File::open(&dir).map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {e}")))?;
+        let d = crate::control::jail::open_dir_handle(&dir).map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {e}")))?;
         core.disk_guard().check(&d, len).map_err(|e| HttpError::from(OpError::from(e)))?;
     }
     let id = format!("up_{}", proto::hex(&crate::control::scram::random::<16>().map_err(|e| HttpError::new(code::INTERNAL, e.message))?));

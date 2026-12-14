@@ -767,6 +767,8 @@ async fn tokens_password_changes_and_logins_admin() {
 // ---------------------------------------------------------------------------------------------------------------
 // Files
 
+// Unix only: the jail's writes (an upload handed to `host.mods_add`) are Unix-only in 0.2.0-dev.33.2.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn uploads_downloads_and_the_disk_guard() {
     let free = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
