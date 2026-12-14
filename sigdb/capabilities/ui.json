@@ -2786,13 +2786,19 @@
           "ui.player_bars",
           "ui.focus_full_cue",
           "ui.shield_bars",
-          "ui.shield_overhead"
+          "ui.shield_overhead",
+          "ui.player_bar_edits",
+          "ui.player_bar_panel"
         ]
       },
       "writes": [
         {
           "what": "per-bar tick spacing written into the game's bar while the game draws it (put back right after), and the HUD's focus-full event posted on request",
-          "at": "native/core/abi/services/kiln_ui_playerbars.h:103"
+          "at": "native/core/abi/services/kiln_ui_playerbars.h:165"
+        },
+        {
+          "what": "the bar edits' effects through set_bar_edits (see ui.player_bar_edits and ui.player_bar_panel): a translation around the player's bars' draws, a tinted panel, a moved status list",
+          "at": "native/core/abi/services/kiln_ui_playerbars.h:196"
         }
       ],
       "api": [
@@ -2808,14 +2814,15 @@
         "KilnUiPlayerBarsApi.set_tick_spacing",
         "KilnUiPlayerBarsApi.clear_tick_spacing",
         "KilnUiPlayerBarsApi.get_tick_spacing",
-        "KilnUiPlayerBarsApi.focus_full_cue"
+        "KilnUiPlayerBarsApi.focus_full_cue",
+        "KilnUiPlayerBarsApi.set_bar_edits"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_playerbars.h:45",
+        "native/core/abi/services/kiln_ui_playerbars.h:60",
         "native/core/src/services/ui_values_service.cpp:1115"
       ],
       "confidence": "checked",
-      "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars."
+      "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars. set_bar_edits (since 0.2.0-dev.33.5, provisional) installs the scope taps at its first call that sets anything."
     },
     "ui.player_bars": {
       "kind": "sigdb-feature",
@@ -2842,12 +2849,12 @@
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:512"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:579"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:528"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:595"
         }
       ],
       "writes": [
@@ -2856,7 +2863,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:338"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:399"
         }
       ],
       "api": [
@@ -2870,10 +2877,134 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-player-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:134"
+        "native/core/src/services/ui_native_playerbars.cpp:181"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients (native/services/ui/tests/ui_playerbars_sigdb_test.py); not yet seen in a running game."
+    },
+    "ui.player_bar_edits": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.playerbars",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.player_bars",
+          "ui.game_hud_scale"
+        ],
+        "constants": [
+          "ui/pb.style_health",
+          "ui/pb.style_mana",
+          "ui/pb.style_stamina",
+          "ui/pb.bundle"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/UiScopeOpen",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:789"
+        },
+        {
+          "symbol": "ui/UiScopeClose",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:770"
+        },
+        {
+          "symbol": "ui/ResourceBar",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:368"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a translation pushed on the HUD's drawing layer around each draw of the player's health, mana and stamina bars (the game's UiPushTransform) and popped right after it (UiPopTransform), only when the stack stands exactly one above the push; the same offset added to the rectangle the bar widget returns through its out pointer; the status list's translation pushed after its scope opens and popped after it closes; the draw list's transform index and flag byte put back to 0 after a pop that empties the stack",
+          "via": [
+            "ui/ResourceBar",
+            "ui/UiPushTransform",
+            "ui/UiPopTransform",
+            "ui/UiScopeOpen",
+            "ui/UiScopeClose"
+          ],
+          "constants": [
+            "ui/node.owner",
+            "ui/owner.ctx",
+            "ui/ctx.kind",
+            "ui/ctx.kind_draw",
+            "ui/ctx.draw_list",
+            "ui/ctx.xforms",
+            "ui/ctx.xform_index",
+            "ui/ctx.xform_count",
+            "ui/xform.entry_size",
+            "ui/dl.xform_index",
+            "ui/dl.xform_flag",
+            "ui/node.rect"
+          ],
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:725"
+        }
+      ],
+      "api": [
+        "KilnUiPlayerBarsApi.set_bar_edits"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
+        "native/core/src/services/ui_native_playerbars.cpp:368",
+        "native/core/src/services/ui_playerbar_edits_core.h:436",
+        "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
+      ],
+      "confidence": "guess",
+      "note": "After EMF's HUD editor (MIT; its bars and status list measured on EMF's builds 1287369 and 1317040, seen in a game there). Static analysis only for Kiln's definition on client 27234833: not seen in a running game. The colour edits write nothing in the game (a private copy of the colour block is the style the bar widget is given). The older client builds have no record of these names yet."
+    },
+    "ui.player_bar_panel": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.playerbars",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.player_bars",
+          "ui.game_hud_parts"
+        ],
+        "constants": [
+          "ui/pb.style_health",
+          "ui/pb.bundle",
+          "ui/scope.node"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/VitalPanelCall",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:775"
+        },
+        {
+          "symbol": "ui/UiScopeClose",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_playerbars.cpp:770"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the 8-byte tint argument (r9) of the game's call that opens the panel behind the player's bars, replaced by the player's panel colour when it is exactly health's frame colour read in this frame and the call's other arguments are the panel's; no game memory is written",
+          "via": [
+            "ui/VitalPanelCall"
+          ],
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:507"
+        }
+      ],
+      "api": [
+        "KilnUiPlayerBarsApi.set_bar_edits (the layout's panel colour)"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
+        "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
+      ],
+      "confidence": "guess",
+      "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json. Static analysis only on client 27234833: not seen in a running game."
     },
     "ui.pad_rumble.usb": {
       "kind": "service-row",
@@ -2959,7 +3090,7 @@
           "via": [
             "ui/HudEventPost"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:248"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:296"
         }
       ],
       "api": [
@@ -2995,7 +3126,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:296"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:345"
         }
       ],
       "api": [
@@ -3006,7 +3137,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:186"
+        "native/core/src/services/ui_native_playerbars.cpp:233"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."
@@ -3029,12 +3160,12 @@
         {
           "symbol": "ui/DrawCachedHealthWidget",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:465"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:532"
         },
         {
           "symbol": "ui/OverheadBarFill",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:471"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:538"
         }
       ],
       "writes": [
@@ -3043,7 +3174,7 @@
           "via": [
             "ui/OverheadBarFill"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:454"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:521"
         }
       ],
       "api": [
@@ -3053,7 +3184,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:195"
+        "native/core/src/services/ui_native_playerbars.cpp:242"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."

@@ -5,20 +5,24 @@ player's own bars (health, mana, stamina and the focus bar) in the latest UI fra
 and HUD layout, whether it drew it at all, and the bar's value and max. It also sets the game's own tick marks per bar,
 and plays the HUD's own focus-full cue. Since 0.2.0-dev.32.37 (GitHub #259). `Ui.ShieldBars` draws shields (absorbs) on
 health bars: the player's own and the over-head bars of other players and creatures ([below](#shields-on-health-bars-uishieldbars)).
+Since 0.2.0-dev.33.5 the C table can also move, reorder, hide and recolour the health, mana and stamina bars, tint the panel
+behind them and make the status list grow upward ([below](#moving-reordering-hiding-and-recolouring-the-bars-set_bar_edits)); that
+part is provisional (proposed upstream, the shape may change) and has no managed side yet.
 
 | Layer | Where |
 |---|---|
 | C table | `native/core/abi/services/kiln_ui_playerbars.h` (`kiln.ui.playerbars` v1) |
-| Core service | `native/core/src/services/ui_native_playerbars.cpp`, `ui_playerbars_core.h` |
+| Core service | `native/core/src/services/ui_native_playerbars.cpp`, `ui_playerbars_core.h`; the bar edits' rules in `ui_playerbar_edits_core.h` |
 | Managed | `managed/services/Kiln.Ui/PlayerBars.cs` (`Ui.PlayerBars`, `PlayerBar`, `PlayerBarAnchor`); `ShieldBars.cs` (`Ui.ShieldBars`, the Kiln channel `kiln:shields`) |
 | TestKit | `managed/Kiln.TestKit/Fakes/UiPlayerBars/UiPlayerBarsFake.cs` (`KilnHarness.UiPlayerBars`) |
-| Sigdb | `sigdb/symbols/client.d/ui-player-bars.json` (features `ui.player_bars`, `ui.focus_full_cue`); `ui-shield-bars.json` (`ui.shield_bars`, `ui.shield_overhead`) |
-| gameFunctions | `ui.resourceBar` (before/after), `ui.hudEventPost` (call), both internal |
-| Tests | `native/core/tests/test-ui-playerbars.sh`; `native/core/tests/test-ui-values.sh` (`ui_native_playerbars_test.inc`); `native/services/ui/tests/game_functions_pilot_test.cpp` (`test_playerbars_gf`); `native/services/ui/tests/ui_playerbars_sigdb_test.py`; `managed/tests/Kiln.Ui.Tests/PlayerBarsTests.cs`; `managed/tests/Kiln.TestKit.Tests/UiPlayerBarsFakeTests.cs` |
+| Sigdb | `sigdb/symbols/client.d/ui-player-bars.json` (features `ui.player_bars`, `ui.focus_full_cue`); `ui-shield-bars.json` (`ui.shield_bars`, `ui.shield_overhead`); `ui-player-bar-edits.json` (`ui.player_bar_edits`, `ui.player_bar_panel`) |
+| gameFunctions | `ui.resourceBar` (before/after), `ui.hudEventPost` (call), `ui.hudStatus` (the panel's tap), all internal; the bar edits also use `ui.uiScopeOpen` (after), `ui.uiScopeClose` (before, after) and `ui.uiPushTransform` / `ui.uiPopTransform` ([game-hud.md](game-hud.md)) |
+| Tests | `native/core/tests/test-ui-playerbars.sh` (with `ui_playerbar_edits_test.cpp`); `native/core/tests/test-ui-values.sh` (`ui_native_playerbars_test.inc`); `native/services/ui/tests/game_functions_pilot_test.cpp` (`test_playerbars_gf`, `test_playerbars_edits_gf`); `native/services/ui/tests/ui_playerbars_sigdb_test.py`; `native/core/tests/ui_player_bar_edits_sigdb_test.py`; `native/spikes/devbridge/tests/bars_test.cpp`; `managed/tests/Kiln.Ui.Tests/PlayerBarsTests.cs`; `managed/tests/Kiln.TestKit.Tests/UiPlayerBarsFakeTests.cs` |
 
 Capability rows: `ui.player_bars` (`Ui.PlayerBars.Available`, reason in `Ui.PlayerBars.UnavailableReason`),
 `ui.focus_full_cue` (`Ui.PlayerBars.PlayFocusFullCue`), and the shields' `ui.shield_bars` (`Ui.ShieldBars.Available`,
-reason in `Ui.ShieldBars.UnavailableReason`) and `ui.shield_overhead` (`Ui.ShieldBars.OverheadAvailable`): sigdb features
+reason in `Ui.ShieldBars.UnavailableReason`) and `ui.shield_overhead` (`Ui.ShieldBars.OverheadAvailable`), and, since 0.2.0-dev.33.5,
+`ui.player_bar_edits` and `ui.player_bar_panel` (`set_bar_edits`): sigdb features
 the core reports on a game client (unavailable: `symbol-missing` naming the symbol), so `Capabilities.Is` answers them
 and KILN121 takes each `Available` as the guard of its row. Measured on clients 26430625, 27054636, 27063612, 27093864
 and 27234833 by static analysis; not yet seen in a running game.
@@ -168,11 +172,100 @@ It restores the bar after each draw, even on failure. Normal trails return when 
 says why in `UnavailableReason`. `PlayerBarAnchor.Shield` reports the shield drawn on the health bar in that frame.
 At most 512 entities draw a shield at once; a server sends and a client keeps at most `Ui.ShieldBars.MaxEntities`.
 
+## Moving, reordering, hiding and recolouring the bars (`set_bar_edits`)
+
+Since 0.2.0-dev.33.5. **Provisional**: proposed upstream, the shape may change, and only the C table has it (no `Ui.PlayerBars`
+member yet; the debug bridge's `bars_state` and `bars_edit` drive it, [devbridge.md](../devbridge.md)). The table grew by one
+function, `set_bar_edits(edits, count, layout)` (88 bytes, was 80; callers check `header.size`):
+
+- **`KilnUiPlayerBarEdit`**, one per bar (health, mana or stamina; the focus bar cannot be edited): `bar`, `flags`, `dx`, `dy` (UI
+  units added to the bar's position, right and down, at most 4000 either way), and five colours `fill`, `empty`, `fill_end`,
+  `damage`, `heal` as `0xRRGGBBAA`, each used only when its flag (`FILL_SET` ... `HEAL_SET`) is set. `HIDDEN` hides the bar.
+- **`KilnUiPlayerBarsLayout`**, optional: `order` (a permutation of 0, 1, 2: the bars from the top down), `flags`
+  (`PANEL_COLOR_SET`, `STATUS_UP`) and `panel` (`0xRRGGBBAA`).
+- `count` 0 with a NULL layout clears every edit. The call replaces the whole set; send every edit you want kept. A count above
+  3, a bar that is not health, mana or stamina or is named twice, an unknown flag, a move that is not finite or is beyond the
+  limit and an order that is not a permutation are refused whole (`INVALID_ARGUMENT`) and change nothing. `UNAVAILABLE` means
+  nothing could be installed on this build (not a client, or neither sigdb feature resolved); `OK` can mean only one of the two
+  kinds works: `prepare` reports in `status->edits` which (`KILN_UI_PLAYERBARS_EDITS_BARS`, `_PANEL`; 0 until the first call that
+  sets anything installed them). The hooks go in at that first call, on the calling thread (the first hook briefly stops the
+  game's other threads, as for the HUD parts: call it from the tick or UI thread).
+
+The method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CREDITS.md)). The HUD's status pass opens the
+scope `vitalBars` and calls the one resource bar function for each bar inside it; Kiln acts only inside that scope and only on
+the three bars.
+
+- **Move.** Before the game draws a bar, Kiln pushes a translation by (dx, dy) on the transform stack of the layer the HUD draws
+  into (the game's own `UiPushTransform`), and pops it right after the draw. The bar, its fill and its end mark move together.
+  Kiln adds the same offset to the rectangle the game returns for the bar: the dark panel behind the bars is laid out from those
+  rectangles, so the bar's piece of the panel follows it while it stays inside the panel's area (a bar moved far away is drawn
+  without its piece). `copy` reports the moved rectangle, where the bar is drawn. The offset is in the layer's units: under a
+  transform the game itself pushed (a HUD part's scale) it goes through that scale.
+- **Hide.** The same translation, 20000 units up and left (as the HUD parts do). A hidden bar is not reported as visible by
+  `copy`. A hidden bar leaves no hole: the bars that stay close up (see order).
+- **Order.** The bars are stacked in `order` from the top of the topmost bar the game drew, each next one below the last with
+  the game's own gap (measured between the first two bars drawn, 6 units when fewer are). The stacking uses the game's
+  rectangles of the frame before (the bar function lays itself out at the call), so the first frame after a change, and the
+  frame a bar the game leaves out while full (stamina) comes back in, show the bar where the game has it. An order of 0, 1, 2
+  with no hidden bar changes nothing.
+- **Colours.** The game's colours of a bar are one block of six (frame, empty, fill, end of the fill, damage, heal), each a
+  `0xAABBGGRR` value and an intensity. Kiln gives the game's bar function a private copy with the colours set; the intensity is
+  always the game's and the alpha is the game's unless the colour has one (**an alpha of 0 keeps the game's alpha**: the game
+  blinks and fades a bar through alpha and intensity, so a colour with `ff` fixes it). With `fill` set and `fill_end` not, the
+  end is the fill lightened 40 percent toward white. The frame colour is not edited (it is the panel's tint, below). The game's
+  own block, in the UI bundle, is never written. **Shields**: the health bar's shield (`set_own_shield`) is drawn in the style's
+  last colour (heal) of the same private copy, so a shield and a colour edit work together; while a shield is drawn, the heal
+  colour of that bar is the shield's.
+- **Panel.** The dark panel is tinted by health's frame colour, passed by value to the game's call that opens the panel's layer.
+  Kiln arms a swap when `vitalBars` closes (health's bar ran in the frame and `PANEL_COLOR_SET`) and replaces that one argument
+  at the call (a mid-function tap on the call, `ui/VitalPanelCall`), only when it is exactly health's frame colour read in this
+  frame and the other arguments are the panel's (the unused argument 0, the enable byte 1, no rectangle). Anything else counts a
+  miss and leaves the call as it is. Nothing in the game's memory is written.
+- **Status list.** With `STATUS_UP`, the status effects list (`buffDebuffParent`) grows upward from the bottom of the food icons
+  (`foodIconParent`): Kiln pushes a translation of (food column height - list height) when the list's scope opens and pops it
+  after its scope closes, from last frame's layout, held so that the list stays on the screen (its top first). A list that is
+  not on the screen at all as the game has it (the HUD part `BUFFS` hidden) is left alone: EMF's clamp would bring it back. The
+  tracking lives with the bar edits, not with the HUD parts: those are the 13 outermost scopes of the HUD, and these two scopes
+  are inner ones of `buffRow` (EMF's notes; not read from the game's code here), so adding them to the part table would add two
+  parts nobody can edit; and the two features install and fail separately. With the HUD part `BUFFS` edited at the same time
+  the two do not fight: the part moves or scales `buffRow` (a layout number and a transform), the list's translation is pushed
+  inside it and goes through its scale, and the list's rectangle of the frame before already holds the part's move.
+- **Fail safe.** The hooks read one immutable copy of the edits (no lock, no allocation, no log line while the game draws). A
+  translation is popped right after the bar's call or the list's close whatever happens, and only when the stack stands exactly
+  one above where it was at the push; a scope whose close was never seen, and a bar whose after-call never ran, are dropped at
+  the end of the UI frame. A stack that does not match turns moving, hiding, ordering and the status list off for the session
+  (colours and the panel go on); a failed read or write of the game's memory turns everything off. A read that fails never
+  leaves a push behind. Each is logged once in kiln.log (the row `ui.player_bar_edits` then reports off).
+- **sigdb.** `ui-player-bar-edits.json`: the call site `ui/VitalPanelCall` (in the HUD status pass, `ui/HudStatus`), with its
+  site contract, and `ui/UiLayerOpen` captured from its call; everything else is the player bars' and the HUD parts' constants.
+  `ui.player_bar_edits` needs the HUD parts' scope and transform constants and functions; `ui.player_bar_panel` needs the call
+  site and works without the transform functions. Each feature can be off with the other on. Only client 27234833 has them
+  (the older builds' records are made separately). Both HUD parts rows (`ui.game_hud_parts`, `ui.game_hud_scale`) must be on too:
+  the gate functions the taps use (`ui.uiScopeClose`, `ui.uiPushTransform`) are held by those rows.
+
+```c
+/* the C table, as a native mod or the debug bridge uses it (the managed side does not have it yet) */
+KilnUiPlayerBarEdit health = { .bar = KILN_UI_PLAYERBAR_HEALTH, .flags = KILN_UI_PLAYERBAR_EDIT_FILL_SET, .dx = 0, .dy = 40, .fill = 0x2040a000 };
+KilnUiPlayerBarsLayout layout = { .order = {1, 0, 2}, .flags = KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET, .panel = 0x20406080 };
+api->set_bar_edits(&health, 1, &layout);
+```
+
 ## Only a client can prove
 
 Static analysis and host tests prove the sites, the bar each style is, the tick fraction and the HUD event type on
 every measured build, and the logic around them. Shields: only a running client shows the segment's look on the HUD and
-over-head bars. Only a running game client shows that the rectangles match the bars
+over-head bars.
+
+**The bar edits have not been seen in a running game.** Everything above for them is read from EMF's findings (its HUD editor
+ran on EMF's builds 1287369 and 1317040, not on Kiln), from the game's code on client 27234833 by static analysis, and from host
+tests with a fake game (the rules, and the whole path through the Gate's function table: `ui_playerbar_edits_test.cpp`,
+`test_playerbars_edits_gf`). Not known until someone runs it: that the translation moves the bar, its fill and its end mark and
+leaves nothing behind; that the panel's piece follows a bar that moved; that the hidden bar leaves nothing visible; that the
+panel's call is the one tapped in every HUD state (a hidden mana bar, a full stamina bar); that the tint argument is exactly
+health's frame colour in the frames the game blinks or fades the bar; that the status list's nesting inside `buffRow`, and the
+food column being drawn before the list, are as EMF's notes say; that the shield's rising colour and a colour edit look right
+together; that a HUD part (vitals scaled or moved) and the bars' edits compose as described; and the older client builds
+(not resolved there: no records yet). The call site's contract holds on the exe by `sigdb_check.py --fptool`. Only a running game client shows that the rectangles match the bars
 on screen at every resolution, UI scale and HUD layout, that the ticks look right on the focus bar, and that the cue
 plays the sound.
 
