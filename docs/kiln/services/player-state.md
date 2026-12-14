@@ -433,24 +433,43 @@ an available world store, a confirmed change is session-only. It does not travel
 
 On join, Kiln waits for the character, world data and readable server state. New edits take precedence
 for their selected slots. A replay that loses its flags on the next update gets one more attempt.
-Kiln does not continually enforce appearance or rewrite client settings. Save staging captures later
-server flag changes only for confirmed slots without pending edits. Spawn defaults and failed replay
-attempts cannot replace the stored choices for untouched slots.
+Save staging captures later server flag changes only for confirmed slots without pending edits. Spawn
+defaults and failed replay attempts cannot replace the stored choices for untouched slots.
 
-The pinned game records show matching hide flags in client settings and player state. They list
-`player_control` as reading player input and writing player state.
+### A player with a game client (since 0.2.0-dev.33.4)
 
-**A player with a game client overwrites these writes.** The game copies the client's own hide settings
-(its Hide Helmet menu and the matching flags) back into player state. On a hosted world in 0.2.0-dev.33.1,
-the first write was undone after 1.6 seconds and every later one before Kiln's readback, so `Kept` came
-back false. Until Kiln can write the client's own settings, `HideGear`, `ShowGear` and `SetGearVisibility`
-only stick on characters without a client, such as spawned test players. To hide armour on real players,
-use a [visual override](visuals.md) (`Visuals.Set(entity, VisualOverride.Hide(VisualSlot.Head))`). It draws
-over the game's flags on every Kiln client and lasts until the mod clears it or the player leaves. Players
-without Kiln still see the armour.
+A player's game client sends its own Hide settings (the Hide Helmet menu and its four siblings) with every
+input, and every step the game copies them into the flags above (`player_control_not_predicted`; the
+[engine notes](../../re/player-state.md) have the addresses). Before 0.2.0-dev.33.4 a write reached only the
+flags, so on a hosted world the game put it back at once and `Kept` came back false (V-Astra, 33.1). Now Kiln
+also holds the slots you wrote in the server's copy of the player's settings, right after the game's input
+copy and before any program. The game's own copy then keeps your request, and the flags the server
+replicates to other players are the held ones. This is read from the game's code and tested with fakes. It has
+not been seen on a real player's client yet.
+
+- **The player's own menu loses for those slots.** While a slot is held, the player's Hide menu for it
+  changes nothing on the server. The hold lasts until the player leaves or the world stops, and Kiln sets it
+  again on the next join from the saved choice (`Persisted`). A later `HideGear` or `ShowGear` for a slot
+  replaces its earlier request. A hold does not end when the mod that asked unloads, as the saved choice
+  does not. There is no call yet that hands a slot back to the player; write the state you want instead.
+- **A vanilla client is treated the same.** The hold is only in the server, so no client mod is needed
+  and the game does not tell one client from the other here.
+- **Slots you did not write are the player's own.** Kiln changes only the five Hide bits of the settings and
+  only the slots held.
+- **`Kept` is the check, and it is honest.** It is true when the flags still matched after another game
+  update. If it is false and the build cannot hold the slots (the point after the game's input copy did not
+  resolve; the same one `players.client_action_hold` needs), `Reason` says that the player's own Hide settings
+  put it back. A spawned test character has no client, so its flags stay as written either way.
+- **What no server check can show.** Whether a player's own screen draws the held state. The server
+  readback and the replicated flags are the held ones; whether the owner's client renders the replicated
+  flags or its own prediction of them is not established here. If a player's own armour does not follow
+  while others see it, use a [visual override](visuals.md)
+  (`Visuals.Set(entity, VisualOverride.Hide(VisualSlot.Head))`), which draws over the game's flags on every
+  Kiln client and lasts until the mod clears it or the player leaves. Players without Kiln see only what the
+  flags say.
 
 ## What has been run
-With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`): every read; the state table against the running game; every event; `Cancel` on an emote, on eating, on a glide from input and on an equip action, also one written right after the game's own input copy, where a joined client's arrives (the ring stays, the same equip not canceled goes through); 5 mushrooms to 4 through the game's own consume code with a real used item, and drink and potion likewise; a glide, a jump and a dodge from input bits through the game's own control programs; fail-safe with the signatures broken on purpose. Item use from a key press, and everything on a real client, is a manual test: nothing here has seen a real player yet.
+With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`): every read; the state table against the running game; every event; `Cancel` on an emote, on eating, on a glide from input and on an equip action, also one written right after the game's own input copy, where a joined client's arrives (the ring stays, the same equip not canceled goes through); 5 mushrooms to 4 through the game's own consume code with a real used item, and drink and potion likewise; a glide, a jump and a dodge from input bits through the game's own control programs; fail-safe with the signatures broken on purpose. Item use from a key press, and everything on a real client, is a manual test: nothing here has seen a real player yet. The hold on a player's Hide settings (above) has run only against fakes: the copy it works against was read from the decompiled server and client builds 27235125 / 27234833, and a joined or hosted client has not seen it.
 
 ## Sides
 | Where | `Is`, `Snapshot` | Events | Players |
