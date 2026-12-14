@@ -830,9 +830,10 @@ resource, the save or the join check. The node's class still decides the rules.
       { "name": "hexer", "text": "Hexer", "direction": 300, "distance": 1800, "color": "#b04cff", "intensity": 1 } ] } }
 ```
 ```csharp
-// read them: what the page draws now (the game's, changed ones and mods' own)
-foreach (var l in SkillTreeCanvas.Labels)
-    Log.Info($"{l.DisplayName} at {l.Position} ({l.Direction} deg, {l.Distance}) {l.Source} {l.Mod}");
+// read them: what the page draws now (the game's, changed ones and mods' own); off on a server and unqualified builds
+if (Capabilities.Is(SkillTreeCanvas.LabelsCapability))
+    foreach (var l in SkillTreeCanvas.Labels)
+        Log.Info($"{l.DisplayName} at {l.Position} ({l.Direction} deg, {l.Distance}) {l.Source} {l.Mod}");
 // from code: labels replace this mod's earlier code labels ([] takes them back); never baked
 GameTree.DefineJson("""{"labels": [{"name": "spellblade", "text": "Spellblade", "position": [7000, 4000], "class": "Mage"}]}""");
 GameTree.Define(new GameNodeDefinition { Guid = new Guid("0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01"), Name = "sb_start", Entry = true, Position = (7000, 4300), Color = new Color(0xb0, 0x4c, 0xff) });
