@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.22",
+      "version": "0.1.23",
       "since": "0.1.0",
       "history": [
         {
@@ -8930,6 +8930,9 @@
         },
         {
           "version": "0.1.22"
+        },
+        {
+          "version": "0.1.23"
         }
       ],
       "fields": {
@@ -24891,6 +24894,68 @@
               ]
             }
           ]
+        },
+        "ui.uiScopeClose": {
+          "id": 596,
+          "since": "0.1.23",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UiScopeClose",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "scope:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.uiPushTransform": {
+          "id": 597,
+          "since": "0.1.23",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UiPushTransform",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "layer:opaquePtr@rcx",
+            "xform:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.uiPopTransform": {
+          "id": 598,
+          "since": "0.1.23",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UiPopTransform",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "layer:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

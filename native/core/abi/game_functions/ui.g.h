@@ -8004,7 +8004,7 @@ inline CallResult<void> invoke_for_test(void* scope, void* name, uintptr_t kiln_
 namespace ui::uiScopeClose {
 
 inline constexpr const char* kId = "ui.uiScopeClose";
-inline constexpr uint32_t kStableId = 0x00360250u;
+inline constexpr uint32_t kStableId = 0x00360254u;
 inline constexpr const char* kSymbol = "ui/UiScopeClose";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -8113,7 +8113,7 @@ inline CallResult<void> invoke_for_test(void* scope, uintptr_t kiln_caller_ = 0)
 namespace ui::uiPushTransform {
 
 inline constexpr const char* kId = "ui.uiPushTransform";
-inline constexpr uint32_t kStableId = 0x00360251u;
+inline constexpr uint32_t kStableId = 0x00360255u;
 inline constexpr const char* kSymbol = "ui/UiPushTransform";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -8180,7 +8180,7 @@ inline CallResult<void> invoke_for_test(void* layer, const void* xform, uintptr_
 namespace ui::uiPopTransform {
 
 inline constexpr const char* kId = "ui.uiPopTransform";
-inline constexpr uint32_t kStableId = 0x00360252u;
+inline constexpr uint32_t kStableId = 0x00360256u;
 inline constexpr const char* kSymbol = "ui/UiPopTransform";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;

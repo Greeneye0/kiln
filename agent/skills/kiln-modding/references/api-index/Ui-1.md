@@ -263,7 +263,7 @@ enum: Star, Diamond, Dot
 
 ## GameHint `0.2.41` — One entry of a mod in the game's key-hint bar (`GameHints`): a key cap or controller glyph and a label, drawn by the game like its own entries.
 - `GameHint(UiText label)` — An entry with this label.
-- `Binding { get; init; } -> KeyBinding?` — A key binding whose key the entry shows, followed as the player rebinds it: its key goes to the keyboard half, or to...
+- `Binding { get; init; } -> KeyBinding?` — A key binding whose key the entry shows, followed as the player rebinds it: its keyboard key goes to the keyboard...
 - `DisplayName { get; } -> string` — The label in the game's language now; never null.
 - `Key { get; init; } -> KeyChord` — The keyboard key or mouse button the game draws while the player uses the keyboard and mouse: a key with Ctrl, Shift...
 - `Label { get; } -> UiText` — The text beside the glyph: literal (not a localization key), one per game language if you like (`UiText.Of`).
@@ -520,3 +520,9 @@ enum: Right, Left, Below
 - `InventoryScreenChangedEvent(InventoryScreen? previous, InventoryScreen? current)`
 - `Current { get; } -> InventoryScreen?` — The screen after the change; null when none is open.
 - `Previous { get; } -> InventoryScreen?` — The screen before the change; null when none was open.
+
+## InventoryScreenKind `0.2.12` — Which of the game's inventory screens is open.
+enum: Backpack, Chest
+
+## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
+enum: Backpack, Chest, All

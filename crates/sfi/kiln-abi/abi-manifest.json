@@ -13235,7 +13235,7 @@
           "size": 40
         }
       },
-      "sha256": "d98b21a982da3b286afe6ecbd72564047add4ef08a86355f8f270f9d3933bc24"
+      "sha256": "3e306dd43cf2103fa8ca3d7ba8359fe0d5e38fd9286777a94e0688beb5b25d28"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
@@ -15754,7 +15754,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "b031ccf7b8667d0a72b424d1f8c22e464014385996ddbdb3a251c07616c11b8b",
+    "src/layout.rs": "8c19cb05b4e8ac04bb0ee02d6a6efe915d2d85cb72458fee880323ab609e15f6",
     "src/services/kiln_abilities.rs": "9e878cf91fa289ccdb410f7656e22bc5ed392c1013b07fe20d58e15aff5c3f0a",
     "src/services/kiln_action_speed.rs": "763c6710b9833cf5263cce42a2850af11b73d46c27cd10ecd7f819218a4d45ce",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",

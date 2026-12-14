@@ -5483,7 +5483,7 @@ Opens a named UI scope in place (scope: the record the game fills; name: the sco
 
 Ends a UI scope the game opened with ui.uiScopeOpen. kiln.ui.gamehud adds a HUD part's offset to the position of its layout node in a BEFORE tap (the game takes the position at the close) and pops the transform it pushed in an AFTER tap.
 
-- Stable id: `0x00360250`
+- Stable id: `0x00360254`
 - Symbol: `ui/UiScopeClose` (client, clientMain, win64)
 - Stability: internal; capability: `ui.game_hud_parts`
 - Parameters: scope: opaquePtr (rcx)
@@ -5493,7 +5493,7 @@ Ends a UI scope the game opened with ui.uiScopeOpen. kiln.ui.gamehud adds a HUD 
 
 Pushes a transform (three floats: scale, translation x, translation y) on a drawing UI layer's transform stack; what the layer draws from then on is scaled and moved by it. kiln.ui.gamehud scales a HUD part with it (ui.game_hud_scale).
 
-- Stable id: `0x00360251`
+- Stable id: `0x00360255`
 - Symbol: `ui/UiPushTransform` (client, clientMain, win64)
 - Stability: internal; capability: `ui.game_hud_scale`
 - Parameters: layer: opaquePtr (rcx), xform: constOpaquePtr (rdx)
@@ -5503,7 +5503,7 @@ Pushes a transform (three floats: scale, translation x, translation y) on a draw
 
 Pops the top transform off a drawing UI layer's transform stack. kiln.ui.gamehud pops the transform it pushed for a HUD part (ui.game_hud_scale).
 
-- Stable id: `0x00360252`
+- Stable id: `0x00360256`
 - Symbol: `ui/UiPopTransform` (client, clientMain, win64)
 - Stability: internal; capability: `ui.game_hud_scale`
 - Parameters: layer: opaquePtr (rcx)
