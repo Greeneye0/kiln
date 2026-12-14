@@ -430,7 +430,8 @@ hints of the device you use at the foot. It lays itself out in the room it has (
 any Kiln size and text size; lists and the inspector scroll on their own. On a controller LB / RB change the page, LT / RT
 the category, the d-pad reaches everything and the inspector follows the focus.
 - **Items**: the server's item catalogue (every item of the world, mods' items included, without the game's debug, test
-  and retired entries) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
+  and retired entries, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
+  [below](#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
   **Previous** / **Next**. A search, **Found only** (journey, below) and the categories as chips: **All**, **Without
   equipment** (weapons, armour, rings and gems left out), each category, and **Character looks** last. Character looks
   (hair, beards, body parts: the game's customization items) are never in All: a character wears them through the barber
@@ -669,34 +670,30 @@ upgrade (Creative Mode runs), character flight (Creative Mode runs)`.
 What was reported (0.2.0-dev.32.29, a self-hosted solo world): an admin took *Fake Stair Passage* (`Base_Stairs_Secret_Fake`,
 item `1305097602`, template `51d3cb9d-091d-40fd-9901-1196d5da7fb2`) from the Creative menu, placed it with the construction
 hammer, and a large red X stayed where it went. The game's hammer could not target or undo it. A tool that lists placed props
-showed the entity as a placed, saved prop (`PropFlags.Placed | Saved`). This is the only report; no other piece has been
-named. What is **not** known: why the game draws the X (a missing model, a missing partner object, or a placement the game's own
-cursor would have refused), and whether the same happens with the game's own hammer and no Creative mode. The report has no
-log, and nothing in this source tree shows it; it needs a game client (the manual test below).
+showed the entity as a placed, saved prop (`PropFlags.Placed | Saved`).
 
-What Creative changes at that moment, so the next report can say which one matters: it takes the item through the game's own
-inventory (`Items.Give`; **Place...** only picks a backpack slot), and the placement then runs through the game's own hammer
-with these cursor refusals waived: outside a base, no-build zones, enemies near, the Shroud, missing materials (`BuildCost` 0),
-and its placement hooks (`PlaceProp`) are installed. Everything else the game checks (occupied, surface angle, terrain material,
-reach, permission, the altar and budget limits) is in force. The same family has 30 items in the shipped catalogue, every
-`Base_*` item: 18 *Secret* pieces and their 12 *Fake* twins (doors, floor passages, bookshelf doors, the stair passage).
+**Why: the piece is unfinished in the game itself** (read from the game's data, docs/re/build.md "Placeholder pieces"). The
+object it places has the game's placeholder model, a red X, and a collider with no shape, so the hammer has nothing to hit.
+Of all the game's items it is the only one that places such an object, and no recipe in the game makes it; the other
+*Secret* and *Fake* pieces (doors, floor passages, bookshelf doors) are finished. Creative's waivers play no part: the X is
+the model, wherever it goes and with Creative on or off. The Creative catalogue listed it because its name does not say it is
+unfinished; **since 0.2.0-dev.33.4 the Items page leaves it out** (`CreativeCatalog.Unfinished`), and taking it by id is
+refused like the game's debug items. One already in a backpack still places the X.
 
 **Taking such an object away today**
 1. Copy the current save first (the launcher's Saves page, or the world folder with the game closed).
-2. The game's own hammer: remove or undo it as usual. This is the only route that needs nothing from Kiln. A red X the hammer
-   cannot target is the case this section is about.
-3. Kiln has no command and no menu entry that removes a placed object. A mod can: `Build.Props(min, max, PropFilter.All)`
-   lists what stands in a box (entity, template, item, position), and `Build.TryRemoveProp(entity, options)` removes one
-   (`BuildOptions.KeepFilledContainers` keeps a prop that holds items, `Journal` makes it undoable; see
-   [Keeping items](build.md#keeping-items-since-020-dev3218)). The reporter's own mod (RedXRemover 1.0.0) does exactly that
-   for this one template: scan within 10 m, pick the entity, confirm. It cannot tell a red X from an intact piece, so
-   whoever removes by template must check the entity and its position first. A prop placed this tick may not be listed until
-   the world is reloaded.
+2. The game's own hammer removes or undoes a normal piece. It cannot hit this one (no collider), and Kiln has no command and
+   no menu entry that removes a placed object.
+3. A mod can: `Build.Props(min, max, PropFilter.All)` lists what stands in a box (entity, template, item, position), and
+   `Build.TryRemoveProp(entity, options)` removes one (`BuildOptions.KeepFilledContainers` keeps a prop that holds items,
+   `Journal` makes it undoable; see [Keeping items](build.md#keeping-items-since-020-dev3218)). The reporter's own mod
+   (RedXRemover 1.0.0) does exactly that for this one template: scan within 10 m, pick the entity, confirm. Every placed
+   *Fake Stair Passage* is such an X, so removing by this template takes nothing else away; for any other template, check the
+   entity and its position first. A prop placed this tick may not be listed until the world is reloaded.
 4. If neither works: the backup from step 1, or the last autosave.
 
-**If it happens again, please report** the item and template, whether Creative was on, whether the spot was inside a base,
-the first `kiln.log` lines after the placement, and whether the same piece placed with Creative **off** (crafted the normal
-way) shows the X. That one comparison separates a Kiln waiver from a game problem.
+**If another piece does this**, please report the item and template, whether Creative was on, and the first `kiln.log` lines
+after the placement. `tools/kfc` reads the placed template's model and collider from the game's data (docs/re/build.md).
 
 ## Server and client
 | Part | Where it runs |
@@ -1491,11 +1488,6 @@ the same works for an admin who joins with Kiln.
     <them>` is refused.
 11. With creative on, outside every base, take the construction hammer: no "Needs a Flame Altar nearby"; the build menu
     works and blocks place. kiln.log: `kiln-rules.dll] hooks: … building zone on`.
-12. The red X ([above](#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)): take *Fake
-    Stair Passage* (Items > Building) and *Secret Stair Passage* and place each with the hammer (a) inside your own base, on a
-    stair, (b) outside every base, (c) with `/creative off`, with the pieces crafted the normal way. Look for a red X or an
-    object the hammer cannot target; copy the save first. A red X in (b) only points at the outside-base waiver; in (a) and (b)
-    but not (c) at Creative itself; in all three at the game.
 12. Shroud: with creative on, walk into the Shroud and stay 2 minutes: the timer on the HUD does not move (note any
     flicker). `/creative off` there: it counts down again from the same number. Back on before it runs out.
 13. Gliding (glider steering, `GlideSteer`; a hosted world first, then a dedicated server): with creative on, jump off
