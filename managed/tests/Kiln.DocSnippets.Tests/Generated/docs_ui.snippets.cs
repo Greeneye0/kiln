@@ -30,7 +30,7 @@ namespace DocSnippets.docs_ui_28
     {
         public async Task Run()
         {
-#line 1780 "docs/kiln/ui.md"
+#line 1798 "docs/kiln/ui.md"
 // a short thump on the controller the player is using, fading out
 PadRumble.Play(PadRumble.ActiveController, low: 0.8f, high: 0.3f, TimeSpan.FromMilliseconds(250), fade: true);
 
@@ -59,7 +59,7 @@ namespace DocSnippets.docs_ui_29
     {
         public async Task Run()
         {
-#line 1832 "docs/kiln/ui.md"
+#line 1850 "docs/kiln/ui.md"
 if (!ToolInput.Available) return;
 var session = ToolInput.Begin(new ToolInputOptions
 {
@@ -92,7 +92,7 @@ namespace DocSnippets.docs_ui_33
     {
         public async Task Run()
         {
-#line 2811 "docs/kiln/ui.md"
+#line 2829 "docs/kiln/ui.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {
@@ -124,7 +124,7 @@ namespace DocSnippets.docs_ui_34
     {
         public async Task Run()
         {
-#line 2884 "docs/kiln/ui.md"
+#line 2902 "docs/kiln/ui.md"
 try
 {
     var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
@@ -153,7 +153,7 @@ namespace DocSnippets.docs_ui_35
     {
         public async Task Run()
         {
-#line 3120 "docs/kiln/ui.md"
+#line 3138 "docs/kiln/ui.md"
 // One entry per survivor; picking one shows that survivor's crafting screen, in the same session.
 EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 10
 var entries = survivors.Select(s => new EntityScreenNavEntry(SurvivorName(s))).ToArray();  // a string or a UiText.Of(...)
@@ -194,7 +194,7 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
 namespace DocSnippets.docs_ui_36
 {
     using Kiln;
-#line 3225 "docs/kiln/ui.md"
+#line 3243 "docs/kiln/ui.md"
 
 
 public sealed class FrameRateHud : Mod
@@ -235,7 +235,7 @@ public sealed class FrameRateHud : Mod
 namespace DocSnippets.docs_ui_37
 {
     using Kiln;
-#line 3315 "docs/kiln/ui.md"
+#line 3333 "docs/kiln/ui.md"
 
 
 public sealed class PanelAdjuster : Mod
@@ -283,7 +283,7 @@ namespace DocSnippets.docs_ui_38
 {
     public sealed partial class Snippet : Mod
     {
-#line 3439 "docs/kiln/ui.md"
+#line 3457 "docs/kiln/ui.md"
 void PlaceBesideHotbar()
 {
     if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
@@ -300,7 +300,7 @@ namespace DocSnippets.docs_ui_39
 {
     public sealed partial class Snippet : Mod
     {
-#line 3456 "docs/kiln/ui.md"
+#line 3474 "docs/kiln/ui.md"
 private IDisposable? _compassHidden;
 
 public override void OnLoad()
