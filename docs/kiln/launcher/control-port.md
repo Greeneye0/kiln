@@ -1179,7 +1179,7 @@ Test vector: `schema/fixtures/control/scram.json`, made by an independent implem
 | `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dest`; the modpack sync records its `units` |
 | `config_sync.py` | `config_owner`, `settings_locks` |
 | `healthcheck.py` | Held is healthy; with the port on, the daemon must answer |
-| `updater.py` | Stages for `manager-state.json`: `check`, `stop`, `backup`, `steamcmd`, `kiln`, `packs`, `start` |
+| `updater.py` | Stages for `manager-state.json`: `check`, `stop`, `backup`, `steamcmd`, `kiln`, `packs`, `start`. An update that fails after it stopped a running server starts it again (stage `start`) on what it had, and still fails with its error (found end to end, lane E) |
 | `common.py` | The log file (0600, 10 MB × 3) and `console_only` |
 
 **Starting the daemon (for lane B)**
@@ -1222,7 +1222,7 @@ daemon, `kiln-cmd`, and the game: the account is the boundary, section 8) and ro
 | `start {by}` | Clears a hold and starts: `{ok, message, state}` |
 | `stop {by, hold}` | `hold` is true unless `false` is sent (anything but a boolean is refused). The hold is written before the stop: `{ok, held, message, state}` |
 | `restart {by}` | Clears a hold, stops if running, starts |
-| `update {dryRun, by}`, `backup {reason, by}` | As before |
+| `update {dryRun, by}`, `backup {reason, by}` | As before. Any request that fails answers `{ok: false, error}` and `manager.log` gets the error too: an update that restarts the daemon leaves no one to read the answer (lane E) |
 | `restore {name, by}` | `name`: an archive in `/data/backups` with the image's backup name. A safety backup (`pre-restore`; pruning waits until after), stop, restore, start unless held: `{ok, restored, safety, started, error?}` |
 | `mods_owner {dest}` | `{ok, dest, origin, src, srcRel, writable, why, exists, disabled}`. `dest` is relative to the server folder. `src` is absolute in the container and `srcRel` relative to `/data/mods` (`folder` units only). A `folder` unit switched off (no copy in the server, its source in `.kiln-disabled`) answers `disabled: true`, and its `srcRel` is relative to `.kiln-disabled` (what `enable` takes). The wire's `changeable` is `writable` |
 | `mods_change {action, src?, dest?, upload?, name?, by}` | `{ok, action, changed, synced, why, ...}` (below) |
