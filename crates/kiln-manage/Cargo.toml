@@ -29,6 +29,9 @@ control = ["dep:argon2", "dep:hmac", "dep:getrandom", "dep:base64"]
 # control-server: the daemon's TLS 1.3 port (`kilnctl control serve`): hyper HTTP/1.1, WebSocket, rcgen certificate
 control-server = ["control", "dep:tokio", "tokio/rt-multi-thread", "tokio/macros", "tokio/fs", "dep:rustls", "dep:tokio-rustls",
     "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:http-body", "dep:tokio-tungstenite", "dep:futures-util", "dep:rcgen"]
+# control-client: the launcher's client of a control port (TLS 1.3 with the key pin, the login, uploads, downloads, the
+# KAP WebSocket on sync tungstenite for the admin hub)
+control-client = ["control", "admin", "dep:rustls", "dep:tungstenite"]
 full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart", "cooktools"]
 # sfi_scan: the pre-select inventory of ShroudForge packages for Kiln's interpreter. Kept
 # out of `full`: sfi-package turns on serde_json's preserve_order for the whole graph.
@@ -50,6 +53,8 @@ rustls = { version = "0.23", optional = true, default-features = false, features
 # crucible: Ed25519 verification of signed pack indexes (the ring rustls already builds for ureq) and their base64
 ring = { version = "0.17", optional = true }
 base64 = { version = "0.23", optional = true }
+# control-client: the KAP WebSocket (sync; the same tungstenite tokio-tungstenite wraps for control-server)
+tungstenite = { version = "0.30", optional = true, default-features = false, features = ["handshake"] }
 hmac = { version = "0.13", optional = true }
 getrandom = { version = "0.4", optional = true }
 jsonc-parser = { version = "0.34", optional = true, features = ["cst", "serde"] }

@@ -7,8 +7,9 @@
 //!
 //! The control port (docs/kiln/launcher/control-port.md, 0.2.0-dev.33.2) lives in the submodules: [`proto`] (the
 //! client-facing wire types, op and role tables), [`scram`] (the SCRAM-Argon2id login, both sides), [`auth_store`]
-//! (`auth.json`), [`jail`] (file areas) behind the feature `control`, and [`server`] (the daemon's TLS port) behind
-//! `control-server`.
+//! (`auth.json`), [`jail`] (file areas) behind the feature `control`, [`server`] (the daemon's TLS port) behind
+//! `control-server`, and [`client`] (the launcher's client: the pin, the login, ops, files, the KAP WebSocket) behind
+//! `control-client`.
 
 use crate::{Error, ErrorCode, Result};
 use std::path::{Path, PathBuf};
@@ -16,6 +17,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "control")]
 pub mod auth_store;
+#[cfg(feature = "control-client")]
+pub mod client;
 #[cfg(feature = "control")]
 pub mod jail;
 #[cfg(feature = "control")]

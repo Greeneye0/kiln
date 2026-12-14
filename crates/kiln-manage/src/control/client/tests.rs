@@ -1,0 +1,422 @@
+//! The launcher's client against the daemon (lane A's server, a stub host and a stub Kiln.Admin relay) over real
+//! loopback TLS: the probe and the pin, the login, ops, a changed key refused in the handshake, the client's KDF floor
+//! (against a fake port), KAP over the WebSocket with a reconnect on `bye{game_up}`, an upload's progress and a
+//! download resumed with `Range`.
+
+use super::*;
+use crate::admin::client::{AdminClient, AdminEvent, Transport};
+use crate::admin::protocol::ServerIdent;
+use crate::control::server::stub::StubHost;
+use crate::control::server::{BoxFut, Caller, Config, OpError, OpResult, Relay, Server, ServerHandle, Subscription, Upstream, init_state};
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+
+/// A pin of the right shape that no test server has.
+const OTHER_PIN: &str = "sha256//q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=";
+
+/// Kiln.Admin for these tests: a settable upstream; ops answer who called them; a topic pushes once.
+struct TestRelay {
+    up: tokio::sync::watch::Sender<Option<Arc<Upstream>>>,
+}
+
+impl TestRelay {
+    fn new() -> Arc<TestRelay> {
+        Arc::new(TestRelay { up: tokio::sync::watch::channel(None).0 })
+    }
+
+    fn set_up(&self, epoch: Option<u64>) {
+        self.up.send_replace(epoch.map(|e| {
+            Arc::new(Upstream {
+                epoch: e,
+                kiln: Some("0.2.0-dev.33.2".into()),
+                admin: Some("1".into()),
+                server: ServerIdent { id: Some("srv-1".into()), name: Some("Test Isle".into()) },
+                ops: ["ping", "players", "command"].iter().map(|s| s.to_string()).collect(),
+                topics: ["state", "chat"].iter().map(|s| s.to_string()).collect(),
+                restart: None,
+            })
+        }));
+    }
+}
+
+impl Relay for TestRelay {
+    fn upstream(&self) -> tokio::sync::watch::Receiver<Option<Arc<Upstream>>> {
+        self.up.subscribe()
+    }
+
+    fn call(&self, caller: Caller, op: String, _args: Map<String, Value>) -> BoxFut<'_, OpResult> {
+        Box::pin(async move { Ok(json!({"relayed": op, "user": caller.user})) })
+    }
+
+    fn subscribe(&self, _caller: Caller, topic: String, _every: Option<u64>) -> BoxFut<'_, std::result::Result<Subscription, OpError>> {
+        Box::pin(async move {
+            let (tx, rx) = tokio::sync::mpsc::channel(4);
+            let _ = tx.try_send(json!({"from": topic}));
+            Ok(Subscription { rx, guard: Some(Box::new(tx)) })
+        })
+    }
+}
+
+/// The daemon on a runtime of its own; the client under test is sync and runs on the test's thread.
+struct Fx {
+    srv: Option<ServerHandle>,
+    /// The free space the disk guard sees.
+    free: Arc<std::sync::atomic::AtomicU64>,
+    host: Arc<StubHost>,
+    relay: Arc<TestRelay>,
+    owner_pw: String,
+    dir: PathBuf,
+    _rt: tokio::runtime::Runtime,
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        drop(self.srv.take());
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn temp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("km-ctl-client-{tag}-{}-{}", std::process::id(), proto::hex(&crate::control::scram::random::<4>().unwrap())));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn fixture(tag: &str) -> Fx {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let dir = temp(tag);
+    let mut cfg = Config::new(&dir.join("state"), "127.0.0.1:0".parse().unwrap());
+    cfg.password_file = Some(dir.join("control-password.txt"));
+    // the disk guard sees what the test says (plenty by default: the runner's temp folder may be small)
+    let free = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+    let free2 = free.clone();
+    cfg.stat = Some(Arc::new(move |_: &std::fs::File| Ok(free2.load(std::sync::atomic::Ordering::SeqCst))));
+    let init = init_state(&cfg, None).unwrap();
+    let owner_pw = init.generated_password.expect("a generated password at first start");
+    let host = StubHost::new();
+    let relay = TestRelay::new();
+    let (h, r) = (host.clone(), relay.clone());
+    let srv = rt.block_on(async move {
+        let h: Arc<dyn crate::control::server::HostOps> = h;
+        let r: Arc<dyn Relay> = r;
+        Server::bind(cfg, h, Some(r)).await.unwrap().spawn()
+    });
+    assert_eq!(srv.pin, init.pin);
+    Fx { srv: Some(srv), free, host, relay, owner_pw, dir, _rt: rt }
+}
+
+impl Fx {
+    fn srv(&self) -> &ServerHandle {
+        self.srv.as_ref().unwrap()
+    }
+
+    fn target(&self) -> Target {
+        Target { host: "127.0.0.1".into(), port: self.srv().addr.port() }
+    }
+
+    fn pin(&self) -> String {
+        self.srv().pin.clone()
+    }
+
+    fn owner(&self) -> Client {
+        let c = Client::new(self.target(), &self.pin());
+        c.login("owner", &self.owner_pw).unwrap();
+        c
+    }
+
+    /// `audit.jsonl` (empty before the first entry).
+    fn audit(&self) -> String {
+        std::fs::read_to_string(self.dir.join("state").join(crate::control::server::AUDIT_FILE)).unwrap_or_default()
+    }
+}
+
+fn port_code(e: &Error) -> Option<String> {
+    e.detail.as_ref().and_then(|d| d.get("portCode")).and_then(Value::as_str).map(String::from)
+}
+
+#[test]
+fn the_probe_the_pin_and_the_login() {
+    let f = fixture("login");
+    let t = f.target();
+
+    // first contact: any key; the pin and the state, nothing else
+    let p = probe(&t, None).unwrap();
+    assert_eq!((p.pin.as_str(), p.changed.as_deref(), p.address.as_str()), (f.pin().as_str(), None, t.authority().as_str()));
+    assert_eq!(probe(&t, Some(OTHER_PIN)).unwrap().changed.as_deref(), Some(OTHER_PIN), "the probe says the kept pin differs");
+    assert_eq!(probe(&t, Some(&f.pin())).unwrap().changed, None);
+
+    // a changed key stops in the handshake: the error names both pins and no login message reached the server
+    let c = Client::new(t.clone(), OTHER_PIN);
+    let e = c.login("owner", &f.owner_pw).unwrap_err();
+    assert_eq!(e.code, ErrorCode::ConsentRequired, "{e:?}");
+    let d = e.detail.clone().unwrap();
+    assert_eq!((d["portCode"].as_str(), d["pin"].as_str(), d["was"].as_str()), (Some("pin_changed"), Some(f.pin().as_str()), Some(OTHER_PIN)));
+    assert!(c.signed_in().is_none());
+    assert!(!f.audit().contains("\"login\""), "no login was audited: {}", f.audit());
+    assert!(f.host.ops_called().is_empty());
+
+    // a wrong password: auth_failed, no session (and the server audits it, so the check above means something)
+    let c = Client::new(t.clone(), &f.pin());
+    let e = c.login("owner", "not the password at all").unwrap_err();
+    assert_eq!(e.code, ErrorCode::AuthFailed, "{e:?}");
+    assert!(c.signed_in().is_none());
+    assert_eq!(c.op("host.status", json!({})).unwrap_err().code, ErrorCode::AuthFailed, "no session: nothing sent");
+    assert!(f.audit().contains("\"login\""));
+
+    // the owner
+    let l = c.login("owner", &f.owner_pw).unwrap();
+    assert_eq!((l.user.as_str(), l.role, l.pin.as_str()), ("owner", Role::Owner, f.pin().as_str()));
+    assert_eq!(l.kdf, Kdf::default());
+    assert_eq!(proto::unhex(&l.salt).map(|s| s.len()), Some(16));
+    assert_eq!(c.signed_in(), Some(l));
+    assert!(!format!("{c:?}").contains("kcs_"), "Debug never shows the session");
+
+    // ops on the kept connection (several, so it is reused), refusals mapped
+    assert_eq!(c.op("host.status", Value::Null).unwrap()["kind"], "stub");
+    assert_eq!(c.op("host.logs", json!({"file": "game"})).unwrap()["lines"], json!(["one", "two"]));
+    assert_eq!(c.op("host.start", json!({})).unwrap()["task"], "stub-start");
+    let e = c.op("host.nope", json!({})).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::NotFound, Some("unknown_op")), "{e:?}");
+    assert_eq!(c.op("players", json!({})).unwrap_err().code, ErrorCode::AdminUnavailable, "a Kiln.Admin op while the game is down");
+    assert_eq!(c.op("a/b", json!({})).unwrap_err().code, ErrorCode::InvalidArgument);
+    assert_eq!(f.host.ops_called().iter().filter(|o| *o == "host.start").count(), 1);
+
+    // logout ends the session on the server: the old bearer is refused there
+    let old = c.session.lock().unwrap().clone().unwrap();
+    c.logout();
+    assert!(c.signed_in().is_none());
+    *c.session.lock().unwrap() = Some(old);
+    let e = c.op("host.status", json!({})).unwrap_err();
+    assert!(session_gone(&e), "{e:?}");
+}
+
+/// A TLS port that answers every request with `answer` and records the paths it was sent: `per_conn[i]` requests on
+/// its i-th connection, which it then drops (no close_notify, as a server that lets an idle connection go; `say_close`:
+/// the last answer on each says `Connection: close` first).
+fn fake_port(tag: &str, answer: Value, per_conn: Vec<usize>, say_close: bool) -> (Target, String, std::thread::JoinHandle<Vec<String>>, PathBuf) {
+    let dir = temp(tag);
+    let id = crate::control::server::tls::load_or_create(&dir, None).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let cfg = id.config.clone();
+    let seen = std::thread::spawn(move || {
+        let mut paths = Vec::new();
+        for max in per_conn {
+            let (tcp, _) = listener.accept().unwrap();
+            tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut r = BufReader::new(rustls::StreamOwned::new(rustls::ServerConnection::new(cfg.clone()).unwrap(), tcp));
+            for n in 0..max {
+                let mut line = String::new();
+                if !matches!(r.read_line(&mut line), Ok(n) if n > 0) {
+                    break;
+                }
+                let mut len = 0usize;
+                loop {
+                    let mut h = String::new();
+                    if !matches!(r.read_line(&mut h), Ok(n) if n > 0) || h == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0u8; len];
+                if r.read_exact(&mut body).is_err() {
+                    break;
+                }
+                paths.push(line.split(' ').nth(1).unwrap_or_default().to_string());
+                let b = serde_json::to_vec(&answer).unwrap();
+                let w = r.get_mut();
+                let close = if say_close && n + 1 == max { "Connection: close\r\n" } else { "" };
+                let _ = write!(w, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{close}Content-Length: {}\r\n\r\n", b.len());
+                let _ = w.write_all(&b);
+                let _ = w.flush();
+            }
+        }
+        paths
+    });
+    (Target { host: "127.0.0.1".into(), port }, id.pin, seen, dir)
+}
+
+#[test]
+fn the_client_refuses_a_weak_kdf_or_no_channel_binding_before_any_argon2id() {
+    let base = json!({"sid": "s1", "snonce": "ab".repeat(32), "salt": "11".repeat(16), "kdf": Kdf::default(), "cbind": proto::CBIND});
+    let mut weak = base.clone();
+    weak["kdf"] = json!({"alg": "argon2id", "m": 1024, "t": 1, "p": 1});
+    let mut short_salt = base.clone();
+    short_salt["salt"] = json!("11".repeat(8));
+    let mut unbound = base.clone();
+    unbound["cbind"] = Value::Null;
+    for (tag, ch, why) in [("weak", weak, "kdf_floor"), ("salt", short_salt, "kdf_floor"), ("unbound", unbound, "no_channel_binding")] {
+        let (t, pin, seen, dir) = fake_port(tag, ch, vec![usize::MAX], false);
+        let c = Client::new(t, &pin);
+        let e = c.login("owner", "a long enough password").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Refused, "{tag}: {e:?}");
+        assert_eq!(e.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str), Some(why), "{tag}");
+        drop(c);
+        // login/start only: no proof (no login/finish) went to a server below the floor
+        assert_eq!(seen.join().unwrap(), vec![proto::path::LOGIN_START.to_string()], "{tag}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn a_kept_connection_the_server_let_go_is_opened_again_once() {
+    // the port drops the first connection after one answer, silently or after `Connection: close`: the second op
+    // finds it gone before any answer (or never uses it) and goes out once, on a new connection
+    for say_close in [false, true] {
+        let (t, pin, seen, dir) = fake_port("keepalive", json!({"ok": true, "op": "x", "ms": 0, "data": 7}), vec![1, 1], say_close);
+        let c = Client::new(t, &pin);
+        *c.session.lock().unwrap() = Some("kcs_test".into());
+        assert_eq!(c.op("host.one", json!({})).unwrap(), json!(7));
+        assert_eq!(c.op("host.two", json!({})).unwrap(), json!(7), "say_close {say_close}");
+        drop(c);
+        assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.one".to_string(), "/v1/op/host.two".to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+fn wait_event(a: &AdminClient, what: &str, mut pick: impl FnMut(&AdminEvent) -> bool) -> AdminEvent {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        if let Some(ev) = a.next_event(Duration::from_millis(200)).unwrap()
+            && pick(&ev)
+        {
+            return ev;
+        }
+    }
+    panic!("no {what} within 20 s");
+}
+
+#[test]
+fn kap_over_the_websocket_and_a_reconnect_when_the_game_comes_up() {
+    let f = fixture("kap");
+    let c = f.owner();
+
+    // the game is down: the host's ops only
+    let a = AdminClient::connect_control(&c, "remote-1").unwrap();
+    let s = a.session();
+    assert_eq!((s.transport, s.server_id.as_str()), (Transport::Ws, "remote-1"));
+    assert!(s.ops.iter().any(|o| o == "host.status") && !s.ops.iter().any(|o| o == "players"), "{:?}", s.ops);
+    assert_eq!(a.call("host.status", Map::new()).unwrap()["kind"], "stub");
+    assert!(a.call("players", Map::new()).is_err(), "game_down");
+    assert!(a.is_open());
+
+    // the game comes up: bye{game_up} closes the socket with retry (the hub reconnects)
+    f.relay.set_up(Some(1));
+    match wait_event(&a, "a close", |e| matches!(e, AdminEvent::Closed { .. })) {
+        AdminEvent::Closed { reason, retry } => {
+            assert!(retry);
+            assert!(reason.contains("game_up"), "{reason}");
+        }
+        _ => unreachable!(),
+    }
+    assert!(!a.is_open());
+    assert_eq!(a.call("host.status", Map::new()).unwrap_err().code, ErrorCode::AdminUnavailable);
+    a.shutdown();
+
+    // the reconnect: Kiln.Admin's ops and its server name; a relayed op and a push
+    let a = AdminClient::connect_control(&c, "remote-1").unwrap();
+    assert_eq!(a.session().server.name.as_deref(), Some("Test Isle"));
+    assert_eq!(a.session().kiln.as_deref(), Some("0.2.0-dev.33.2"));
+    assert!(a.session().ops.iter().any(|o| o == "players"));
+    assert_eq!(a.call("players", Map::new()).unwrap(), json!({"relayed": "players", "user": "owner"}));
+    a.subscribe("chat").unwrap();
+    match wait_event(&a, "a push", |e| matches!(e, AdminEvent::Push { .. })) {
+        AdminEvent::Push { topic, data, .. } => assert_eq!((topic.as_str(), data), ("chat", json!({"from": "chat"}))),
+        _ => unreachable!(),
+    }
+
+    // the session ends (logout): the socket's next frame finds it gone and the server closes with 4401
+    c.logout();
+    assert!(a.call("host.status", Map::new()).is_err());
+    match wait_event(&a, "a close", |e| matches!(e, AdminEvent::Closed { .. })) {
+        AdminEvent::Closed { reason, .. } => assert!(reason.contains("signed out"), "{reason}"),
+        _ => unreachable!(),
+    }
+    a.shutdown();
+    // and a new socket needs a new sign-in
+    let e = AdminClient::connect_control(&c, "remote-1").err().unwrap();
+    assert!(session_gone(&e), "{e:?}");
+}
+
+#[test]
+fn an_upload_shows_its_progress_and_an_op_takes_it() {
+    let f = fixture("upload");
+    let mods = f.dir.join("area-mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    f.host.set_area(proto::Area::Mods, None, mods.clone());
+    let c = f.owner();
+
+    // an upload in chunks: progress from 0 to the size, never backwards; then the op that takes it
+    let data: Vec<u8> = (0..UPLOAD_CHUNK * 3 + 1234).map(|i| (i % 251) as u8).collect();
+    let total = data.len() as u64;
+    let src = f.dir.join("big.kiln");
+    std::fs::write(&src, &data).unwrap();
+
+    // no room: the refusal comes before the file (Expect: 100-continue), with what it needs
+    f.free.store(crate::control::jail::RESERVE_BYTES + 5, std::sync::atomic::Ordering::SeqCst);
+    let mut seen = Vec::new();
+    let e = c.upload(&src, &mut |d, t| seen.push((d, t))).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Refused, Some("disk_full")), "{e:?}");
+    assert_eq!(e.detail.as_ref().unwrap()["need"], json!(crate::control::jail::RESERVE_BYTES + total));
+    assert_eq!(seen, vec![(0, total)], "not a byte of the file went out");
+    f.free.store(u64::MAX, std::sync::atomic::Ordering::SeqCst);
+
+    let mut seen = Vec::new();
+    let up = c.upload(&src, &mut |d, t| seen.push((d, t))).unwrap();
+    assert_eq!(up.bytes, total);
+    assert_eq!(up.sha256, crate::hash::sha256_hex(&data));
+    assert_eq!((seen.first(), seen.last()), (Some(&(0, total)), Some(&(total, total))));
+    assert!(seen.len() >= 5 && seen.windows(2).all(|w| w[0].0 <= w[1].0 && w[1].1 == total), "{seen:?}");
+    // the jail writes on Unix only (the daemon is Linux-only; lane A's tests do the same)
+    #[cfg(unix)]
+    {
+        let r = c.op("host.mods_add", json!({"upload": up.upload, "name": "big.kiln"})).unwrap();
+        assert_eq!(r["bytes"], json!(total));
+        assert_eq!(std::fs::read(mods.join("big.kiln")).unwrap(), data);
+    }
+    // a viewer may not upload: refused before the file too
+    let v = crate::control::scram::new_verifier("viewer password 1").unwrap();
+    c.op("host.user_add", json!({"name": "watcher", "role": "viewer", "verifier": v})).unwrap();
+    let w = Client::new(f.target(), &f.pin());
+    w.login("watcher", "viewer password 1").unwrap();
+    let mut seen = Vec::new();
+    assert_eq!(w.upload(&src, &mut |d, t| seen.push((d, t))).unwrap_err().code, ErrorCode::Permission);
+    assert_eq!(seen, vec![(0, total)]);
+}
+
+#[test]
+fn a_download_resumes_with_range() {
+    let f = fixture("download");
+    let backups = f.dir.join("area-backups");
+    std::fs::create_dir_all(&backups).unwrap();
+    f.host.set_area(proto::Area::Backups, None, backups.clone());
+    let c = f.owner();
+
+    // a download resumed from its .part with Range
+    let world: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(7) % 256) as u8).collect();
+    std::fs::write(backups.join("world 1.zip"), &world).unwrap();
+    let dest = f.dir.join("got").join("world 1.zip");
+    let part = crate::util::with_suffix(&dest, ".part");
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    std::fs::write(&part, &world[..100_000]).unwrap();
+    let mut seen = Vec::new();
+    assert_eq!(c.download(proto::Area::Backups, "world 1.zip", &dest, &mut |d, t| seen.push((d, t))).unwrap(), 300_000);
+    assert_eq!(seen.first(), Some(&(100_000, 300_000)), "resumed at the part's end");
+    assert_eq!(seen.last(), Some(&(300_000, 300_000)));
+    assert_eq!(std::fs::read(&dest).unwrap(), world);
+    assert!(!part.exists());
+
+    // a part the server can't continue (longer than the file): 416, started over
+    std::fs::remove_file(&dest).unwrap();
+    std::fs::write(&part, vec![0u8; 400_000]).unwrap();
+    assert_eq!(c.download(proto::Area::Backups, "world 1.zip", &dest, &mut |_, _| {}).unwrap(), 300_000);
+    assert_eq!(std::fs::read(&dest).unwrap(), world);
+
+    // a fresh download, a missing file, a path outside the area
+    std::fs::remove_file(&dest).unwrap();
+    assert_eq!(c.download(proto::Area::Backups, "world 1.zip", &dest, &mut |_, _| {}).unwrap(), 300_000);
+    assert_eq!(c.download(proto::Area::Backups, "nope.zip", &f.dir.join("nope.zip"), &mut |_, _| {}).unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(c.download(proto::Area::Backups, "../state/auth.json", &f.dir.join("x"), &mut |_, _| {}).unwrap_err().code, ErrorCode::InvalidArgument);
+}

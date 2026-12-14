@@ -1,0 +1,869 @@
+//! The launcher's client of a control port (docs/kiln/launcher/control-port.md sections 2 to 4 and 10): TLS 1.3 with
+//! the key pin, the SCRAM-Argon2id login bound to the connection, `host.*` and relayed ops over HTTP/1.1, uploads
+//! streamed from disk with progress, downloads resumed with `Range`, and the KAP WebSocket (sync `tungstenite`; the
+//! admin hub's link is in `admin::client`).
+//!
+//! **The pin.** Every connection does a full handshake (no resumption) and checks the server key's pin before a byte
+//! of HTTP goes out: a different key stops the connection in the handshake, and the error (`consent_required`) carries
+//! `{pin, was}` for the launcher to ask the user. [`probe`] alone accepts any key, to show its pin at first contact.
+//!
+//! **No secret leaves memory.** The password is used for one Argon2id and dropped by the caller; the session
+//! (`kcs_...`) lives in this client and is never written or logged; `Debug` shows neither.
+
+use super::proto::{self, ErrorBody, Health, Kdf, LoginChallenge, LoginOk, Role, UploadOk, WsHello, WsReady, path};
+use super::scram::ClientLogin;
+use crate::{Error, ErrorCode, Result};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// A TLS connection to the port.
+pub type Tls = rustls::StreamOwned<rustls::ClientConnection, TcpStream>;
+/// The KAP WebSocket.
+pub type KapWs = tungstenite::WebSocket<Tls>;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
+/// An op's answer may be large (a log tail of 5000 lines, an audit page): at most this much.
+const MAX_ANSWER: u64 = 64 * 1024 * 1024;
+/// A KAP frame the daemon relays: Kiln.Admin's own cap (admin-protocol.md section 5) plus room.
+const MAX_WS_MESSAGE: usize = 16 * 1024 * 1024;
+const UPLOAD_CHUNK: usize = 256 * 1024;
+/// How long an upload waits for `100 Continue` before it sends the file anyway (RFC 9110 section 10.1.1).
+const CONTINUE_WAIT: Duration = Duration::from_secs(3);
+
+// ------------------------------------------------------------------------------------------------- the pin
+
+/// Accepts the server's certificate only by its key: the pin (`sha256//<base64 SPKI>`), when one is expected, must
+/// match; the handshake's signature is still checked against that key, so a peer without the private key fails.
+#[derive(Debug)]
+struct PinVerifier {
+    want: Option<String>,
+    /// The pin the last handshake saw (for the error that names it).
+    seen: Arc<Mutex<Option<String>>>,
+    algs: rustls::crypto::WebPkiSupportedAlgorithms,
+}
+
+impl ServerCertVerifier for PinVerifier {
+    fn verify_server_cert(&self, end_entity: &CertificateDer<'_>, _intermediates: &[CertificateDer<'_>], _name: &ServerName<'_>,
+                          _ocsp: &[u8], _now: UnixTime) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        let pin = proto::pin_of_cert(end_entity).ok_or(rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding))?;
+        *self.seen.lock().unwrap() = Some(pin.clone());
+        match &self.want {
+            Some(want) if want != &pin => Err(rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure)),
+            _ => Ok(ServerCertVerified::assertion()),
+        }
+    }
+
+    fn verify_tls12_signature(&self, _message: &[u8], _cert: &CertificateDer<'_>, _dss: &DigitallySignedStruct)
+        -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        // the config offers TLS 1.3 only
+        Err(rustls::Error::General("the control port speaks TLS 1.3 only".into()))
+    }
+
+    fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct)
+        -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.algs)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algs.supported_schemes()
+    }
+}
+
+fn tls_config(want: Option<String>, seen: Arc<Mutex<Option<String>>>) -> Result<Arc<rustls::ClientConfig>> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let algs = provider.signature_verification_algorithms;
+    let mut cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("TLS: {e}")))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { want, seen, algs }))
+        .with_no_client_auth();
+    // every connection shows its certificate: a resumed session would skip the pin check
+    cfg.resumption = rustls::client::Resumption::disabled();
+    Ok(Arc::new(cfg))
+}
+
+/// Where a port is: host (name or address) and port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Target {
+    /// `host:port` as the `Host` header and URLs write it (`[v6]:port`).
+    pub fn authority(&self) -> String {
+        if self.host.contains(':') { format!("[{}]:{}", self.host, self.port) } else { format!("{}:{}", self.host, self.port) }
+    }
+
+    fn resolve(&self) -> Result<SocketAddr> {
+        (self.host.as_str(), self.port)
+            .to_socket_addrs()
+            .map_err(|e| Error::new(ErrorCode::Network, format!("{}: {e}", self.authority())))?
+            .next()
+            .ok_or_else(|| Error::new(ErrorCode::Network, format!("{}: no address", self.authority())))
+    }
+}
+
+/// One TLS 1.3 connection whose key matched (or was only seen, for a probe).
+struct Conn {
+    io: BufReader<Tls>,
+    pin: String,
+    /// The connection was used before (a keep-alive connection the server may have closed meanwhile).
+    used: bool,
+    /// The last answer said `Connection: close`: the connection is not kept for another request.
+    closing: bool,
+}
+
+/// Connects, does the handshake, checks the pin (`want`), and refuses anything but TLS 1.3.
+fn connect(t: &Target, want: Option<&str>) -> Result<Conn> {
+    let addr = t.resolve()?;
+    let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+        .map_err(|e| Error::new(ErrorCode::Network, format!("{}: {e}", t.authority())).with_detail(serde_json::json!({"portCode": "network"})))?;
+    let _ = tcp.set_nodelay(true);
+    tcp.set_read_timeout(Some(IO_TIMEOUT))?;
+    tcp.set_write_timeout(Some(IO_TIMEOUT))?;
+    let seen = Arc::new(Mutex::new(None));
+    let cfg = tls_config(want.map(String::from), seen.clone())?;
+    let name = match t.host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ServerName::IpAddress(ip.into()),
+        Err(_) => ServerName::try_from(t.host.clone()).map_err(|_| Error::invalid(format!("{:?} is not a host name", t.host)))?,
+    };
+    let conn = rustls::ClientConnection::new(cfg, name).map_err(|e| Error::new(ErrorCode::Internal, format!("TLS: {e}")))?;
+    let mut tls = rustls::StreamOwned::new(conn, tcp);
+    while tls.conn.is_handshaking() {
+        if let Err(e) = tls.conn.complete_io(&mut tls.sock) {
+            let saw = seen.lock().unwrap().clone();
+            return Err(match (want, saw) {
+                (Some(was), Some(now)) if was != now => pin_changed(t, &now, was),
+                _ => Error::new(ErrorCode::Network, format!("{}: the TLS handshake failed ({e}); is this a Kiln control port?", t.authority()))
+                    .with_detail(serde_json::json!({"portCode": "tls"})),
+            });
+        }
+    }
+    if tls.conn.protocol_version() != Some(rustls::ProtocolVersion::TLSv1_3) {
+        return Err(Error::new(ErrorCode::Refused, "the server did not use TLS 1.3"));
+    }
+    let pin = seen.lock().unwrap().clone().ok_or_else(|| Error::new(ErrorCode::Internal, "TLS: no certificate seen"))?;
+    Ok(Conn { io: BufReader::new(tls), pin, used: false, closing: false })
+}
+
+/// The server's key is not the pinned one: stop before any login message and ask the user (section 4).
+fn pin_changed(t: &Target, now: &str, was: &str) -> Error {
+    Error::new(ErrorCode::ConsentRequired, format!(
+        "The key of {} changed (was {was}, now {now}). Check with whoever runs the server before you trust it.", t.authority()))
+    .with_detail(serde_json::json!({"pin": now, "was": was, "portCode": "pin_changed"}))
+}
+
+impl Conn {
+    fn tls(&mut self) -> &mut Tls {
+        self.io.get_mut()
+    }
+
+    /// `TLS-Exporter("EXPORTER-Channel-Binding", "", 32)` of this connection (RFC 9266).
+    fn exporter(&mut self) -> Result<[u8; proto::CB_LEN]> {
+        self.tls()
+            .conn
+            .export_keying_material([0u8; proto::CB_LEN], proto::EXPORTER_LABEL, Some(&[]))
+            .map_err(|e| Error::new(ErrorCode::Refused, format!("no TLS channel binding on this connection: {e}")))
+    }
+
+    /// One request and its answer's head. `body`: the bytes after the head (written by `send_body`).
+    fn exchange(&mut self, head: &str, send_body: &mut dyn FnMut(&mut Tls) -> Result<()>) -> Result<Head> {
+        let reused = self.used;
+        self.used = true;
+        let w = self.tls();
+        let closed = |e: std::io::Error| {
+            Error::new(ErrorCode::Network, format!("sending to the server: {e}"))
+                .with_detail(serde_json::json!({"portCode": if reused { "closed" } else { "network" }}))
+        };
+        let sent = w.write_all(head.as_bytes()).map_err(closed).and_then(|()| send_body(w)).and_then(|()| w.flush().map_err(closed));
+        match sent {
+            Ok(()) => read_head(&mut self.io),
+            // the server may have answered (a refusal: too large, no room, not allowed) and closed before the body was
+            // all sent: its answer says why better than the broken pipe does
+            Err(e) if e.code == ErrorCode::Network => read_head(&mut self.io).map_err(|_| e),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// A response's status line and headers.
+#[derive(Debug)]
+struct Head {
+    status: u16,
+    headers: Vec<(String, String)>,
+}
+
+impl Head {
+    fn get(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+    fn length(&self) -> Option<u64> {
+        self.get("content-length").and_then(|v| v.trim().parse().ok())
+    }
+    fn chunked(&self) -> bool {
+        self.get("transfer-encoding").is_some_and(|v| v.to_ascii_lowercase().contains("chunked"))
+    }
+    fn closes(&self) -> bool {
+        self.get("connection").is_some_and(|v| v.eq_ignore_ascii_case("close"))
+    }
+}
+
+/// One header line. A connection that ends before its first byte is `closed` (a kept-alive connection the server let go
+/// shows as a clean end, a reset or an end without TLS close_notify); a read that times out is `timeout`.
+fn read_line(r: &mut impl BufRead, budget: &mut usize) -> Result<String> {
+    use std::io::ErrorKind as K;
+    let mut line = Vec::new();
+    let n = match r.by_ref().take(*budget as u64 + 1).read_until(b'\n', &mut line) {
+        Ok(n) => n,
+        Err(e) if line.is_empty() && matches!(e.kind(), K::UnexpectedEof | K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe) => 0,
+        Err(e) if matches!(e.kind(), K::WouldBlock | K::TimedOut) => {
+            return Err(Error::new(ErrorCode::Timeout, format!("the server did not answer within {} s", IO_TIMEOUT.as_secs())));
+        }
+        Err(e) => {
+            return Err(Error::new(ErrorCode::Network, format!("reading the server's answer: {e}")).with_detail(serde_json::json!({"portCode": "network"})));
+        }
+    };
+    if n == 0 {
+        return Err(Error::new(ErrorCode::Network, "the server closed the connection").with_detail(serde_json::json!({"portCode": "closed"})));
+    }
+    if n > *budget || !line.ends_with(b"\n") {
+        return Err(Error::new(ErrorCode::Parse, "the server's answer has an over-long header line"));
+    }
+    *budget -= n;
+    while line.last().is_some_and(|c| *c == b'\n' || *c == b'\r') {
+        line.pop();
+    }
+    String::from_utf8(line).map_err(|_| Error::new(ErrorCode::Parse, "the server's answer header is not UTF-8"))
+}
+
+fn read_head(r: &mut impl BufRead) -> Result<Head> {
+    let mut budget = proto::MAX_HEADER_BYTES;
+    let status_line = read_line(r, &mut budget)?;
+    let mut parts = status_line.splitn(3, ' ');
+    let (v, code) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    if !v.starts_with("HTTP/1.") {
+        return Err(Error::new(ErrorCode::Parse, "the server did not answer HTTP/1.1 (is this a Kiln control port?)"));
+    }
+    let status = code.parse().map_err(|_| Error::new(ErrorCode::Parse, "the server's status line has no status"))?;
+    let mut headers = Vec::new();
+    loop {
+        // after the status line an end is an answer that broke off, never a connection to try again
+        let l = read_line(r, &mut budget).map_err(|e| {
+            if stale(&e) { Error::new(ErrorCode::Network, "the server's answer broke off").with_detail(serde_json::json!({"portCode": "network"})) } else { e }
+        })?;
+        if l.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = l.split_once(':') {
+            headers.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    Ok(Head { status, headers })
+}
+
+/// The final answer's head: a late `100 Continue` (it has no body) is passed over.
+fn read_final_head(r: &mut impl BufRead) -> Result<Head> {
+    loop {
+        let h = read_head(r)?;
+        if h.status != 100 {
+            return Ok(h);
+        }
+    }
+}
+
+/// Reads a whole body (at most `max` bytes) by its length, its chunks, or to the end when the server closes.
+fn read_body(r: &mut impl BufRead, head: &Head, max: u64) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    stream_body(r, head, max, &mut |b| {
+        out.extend_from_slice(b);
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Copies exactly `left` bytes from `r` to `sink`.
+fn copy_exact(r: &mut impl Read, mut left: u64, buf: &mut [u8], sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<u64> {
+    let mut done = 0;
+    while left > 0 {
+        let want = left.min(buf.len() as u64) as usize;
+        let n = r.read(&mut buf[..want])?;
+        if n == 0 {
+            return Err(Error::new(ErrorCode::Network, "the server closed the connection in the middle of an answer"));
+        }
+        sink(&buf[..n])?;
+        left -= n as u64;
+        done += n as u64;
+    }
+    Ok(done)
+}
+
+/// The same, handing the bytes on as they come.
+fn stream_body(r: &mut impl BufRead, head: &Head, max: u64, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<u64> {
+    let too_big = || Error::new(ErrorCode::Refused, format!("the server's answer is over {} MiB", max / (1024 * 1024)));
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    if head.chunked() {
+        let mut budget = proto::MAX_HEADER_BYTES * 64;
+        loop {
+            let line = read_line(r, &mut budget)?;
+            let size = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
+                .map_err(|_| Error::new(ErrorCode::Parse, "a chunk of the server's answer has no size"))?;
+            if size == 0 {
+                // trailers, then the empty line
+                while !read_line(r, &mut budget)?.is_empty() {}
+                return Ok(total);
+            }
+            if total.saturating_add(size) > max {
+                return Err(too_big());
+            }
+            total += copy_exact(r, size, &mut buf, sink)?;
+            read_line(r, &mut budget)?;
+        }
+    }
+    match head.length() {
+        Some(n) if n > max => Err(too_big()),
+        Some(n) => copy_exact(r, n, &mut buf, sink),
+        None if head.status == 204 || head.status == 304 || head.status == 101 => Ok(0),
+        None => {
+            // read to the end: the server closes after the answer
+            let mut limited = r.take(max.saturating_add(1));
+            loop {
+                let n = limited.read(&mut buf)?;
+                if n == 0 {
+                    return Ok(total);
+                }
+                total += n as u64;
+                if total > max {
+                    return Err(too_big());
+                }
+                sink(&buf[..n])?;
+            }
+        }
+    }
+}
+
+/// The port's refusal as an [`Error`]: the port's own code in `detail.portCode` (and `retryAfter` for 429).
+fn port_error(status: u16, retry_after: Option<u64>, body: &[u8]) -> Error {
+    let parsed: Option<ErrorBody> = serde_json::from_slice(body).ok();
+    let (code, message, detail) = match parsed {
+        Some(b) => (b.code, b.error, b.detail),
+        None => (String::new(), format!("the server answered HTTP {status}"), None),
+    };
+    let ec = match code.as_str() {
+        proto::code::AUTH_REQUIRED | proto::code::AUTH_FAILED => ErrorCode::AuthFailed,
+        proto::code::FORBIDDEN => ErrorCode::Permission,
+        proto::code::NOT_FOUND | proto::code::UNKNOWN_OP => ErrorCode::NotFound,
+        proto::code::CONFLICT => ErrorCode::Conflict,
+        proto::code::REFUSED | proto::code::DISK_FULL => ErrorCode::Refused,
+        proto::code::OP_FAILED => ErrorCode::OpFailed,
+        proto::code::BAD_REQUEST | proto::code::INVALID_ARGUMENT | proto::code::LENGTH_REQUIRED | proto::code::TOO_LARGE | proto::code::RANGE => {
+            ErrorCode::InvalidArgument
+        }
+        proto::code::HASH_MISMATCH => ErrorCode::HashMismatch,
+        proto::code::RATE_LIMITED | proto::code::BUSY => ErrorCode::Busy,
+        proto::code::GAME_DOWN | proto::code::SHUTTING_DOWN => ErrorCode::AdminUnavailable,
+        proto::code::TIMEOUT => ErrorCode::Timeout,
+        proto::code::METHOD => ErrorCode::Unsupported,
+        _ => match status {
+            401 => ErrorCode::AuthFailed,
+            403 => ErrorCode::Permission,
+            404 => ErrorCode::NotFound,
+            409 => ErrorCode::Conflict,
+            429 => ErrorCode::Busy,
+            503 => ErrorCode::AdminUnavailable,
+            507 => ErrorCode::Refused,
+            _ => ErrorCode::Internal,
+        },
+    };
+    let mut d = match detail {
+        Some(serde_json::Value::Object(m)) => m,
+        Some(other) => serde_json::Map::from_iter([("detail".to_string(), other)]),
+        None => serde_json::Map::new(),
+    };
+    d.insert("portCode".into(), serde_json::Value::String(if code.is_empty() { format!("http_{status}") } else { code }));
+    d.insert("status".into(), status.into());
+    if let Some(s) = retry_after {
+        d.entry("retryAfter").or_insert(s.into());
+    }
+    Error::new(ec, message).with_detail(serde_json::Value::Object(d))
+}
+
+/// Was this the session ending (idle, its age, a daemon restart): sign in again and retry.
+pub fn session_gone(e: &Error) -> bool {
+    e.code == ErrorCode::AuthFailed && e.detail.as_ref().and_then(|d| d.get("portCode")).and_then(|c| c.as_str()) == Some(proto::code::AUTH_REQUIRED)
+}
+
+/// A path part for a URL: unreserved characters stay, the rest is %XX.
+fn pct(segment: &str) -> String {
+    let mut s = String::with_capacity(segment.len());
+    for b in segment.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            s.push(b as char);
+        } else {
+            s.push_str(&format!("%{b:02X}"));
+        }
+    }
+    s
+}
+
+// ------------------------------------------------------------------------------------------------- probe
+
+/// What the first contact shows the user: the key's pin and the port's state (`/v1/health`: nothing else is public).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Probe {
+    pub address: String,
+    pub pin: String,
+    pub state: proto::HostState,
+    /// The pin given as `known` (the record's), when the server's differs from it: its key changed.
+    pub changed: Option<String>,
+}
+
+/// Connects without a pin (any key), reads `/v1/health`, and says the pin. `known`: the pin kept for this server, to
+/// say whether it changed. Sends nothing secret.
+pub fn probe(t: &Target, known: Option<&str>) -> Result<Probe> {
+    let mut c = connect(t, None)?;
+    let head = format!("GET {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n", path::HEALTH, t.authority());
+    let h = c.exchange(&head, &mut |_| Ok(()))?;
+    let body = read_body(&mut c.io, &h, 64 * 1024)?;
+    if h.status != 200 {
+        return Err(port_error(h.status, None, &body));
+    }
+    let health: Health = serde_json::from_slice(&body)
+        .map_err(|_| Error::new(ErrorCode::Unsupported, format!("{} answered, but not as a Kiln control port", t.authority()))
+            .with_detail(serde_json::json!({"portCode": "unsupported"})))?;
+    if health.proto != proto::PROTO {
+        return Err(Error::new(ErrorCode::Unsupported, format!("the server speaks {}, this launcher {}", health.proto, proto::PROTO))
+            .with_detail(serde_json::json!({"portCode": "unsupported"})));
+    }
+    Ok(Probe { address: t.authority(), changed: known.filter(|k| *k != c.pin).map(String::from), pin: c.pin, state: health.state })
+}
+
+// ------------------------------------------------------------------------------------------------- the client
+
+/// A good sign-in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Login {
+    pub pin: String,
+    pub user: String,
+    pub role: Role,
+    /// The salt and KDF the server used (kept in the record).
+    pub salt: String,
+    pub kdf: Kdf,
+    pub expires_at: String,
+}
+
+/// Progress of a transfer: bytes done, bytes in all.
+pub type OnProgress<'a> = &'a mut dyn FnMut(u64, u64);
+
+/// A signed-in client of one control port. Methods take `&self`; one keep-alive connection is reused for ops (a
+/// call waits for another's), uploads, downloads and the WebSocket get their own.
+pub struct Client {
+    target: Target,
+    pin: String,
+    session: Mutex<Option<String>>,
+    login: Mutex<Option<Login>>,
+    conn: Mutex<Option<Conn>>,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client").field("target", &self.target).field("pin", &self.pin).finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    /// A client for the server whose key has `pin` (the record's, or the one the user saw at first contact).
+    pub fn new(target: Target, pin: &str) -> Client {
+        Client { target, pin: pin.to_string(), session: Mutex::new(None), login: Mutex::new(None), conn: Mutex::new(None) }
+    }
+
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
+    pub fn pin(&self) -> &str {
+        &self.pin
+    }
+
+    /// The last good sign-in (None before one).
+    pub fn signed_in(&self) -> Option<Login> {
+        self.login.lock().unwrap().clone()
+    }
+
+    fn open(&self) -> Result<Conn> {
+        connect(&self.target, Some(&self.pin))
+    }
+
+    /// Signs in (section 3) on a fresh connection: the pin first (a changed key stops here, before any login
+    /// message), then start; the client's floor (channel binding, KDF, salt) before any Argon2id; the proof bound
+    /// to this connection; the server's signature checked before the session is used.
+    pub fn login(&self, user: &str, password: &str) -> Result<Login> {
+        let mut c = self.open()?;
+        let cb = c.exporter()?;
+        let (cl, start) = ClientLogin::new(user, password)?;
+        let ch: LoginChallenge = self.post_on(&mut c, path::LOGIN_START, &start, None)?;
+        let (finish, proof) = cl.finish(&ch, &cb)?;
+        let ok: LoginOk = self.post_on(&mut c, path::LOGIN_FINISH, &finish, None)?;
+        proof.verify(&ok)?;
+        if ok.user != user || !ok.session.starts_with(proto::SESSION_PREFIX) {
+            return Err(Error::new(ErrorCode::AuthFailed, "the server's sign-in answer is not for this login"));
+        }
+        let login = Login { pin: c.pin.clone(), user: ok.user, role: ok.role, salt: proof.salt.clone(), kdf: proof.kdf.clone(), expires_at: ok.expires_at };
+        *self.session.lock().unwrap() = Some(ok.session);
+        *self.login.lock().unwrap() = Some(login.clone());
+        *self.conn.lock().unwrap() = (!c.closing).then_some(c);
+        Ok(login)
+    }
+
+    /// Ends the session on the server (best effort) and forgets it here.
+    pub fn logout(&self) {
+        if self.session.lock().unwrap().is_some() {
+            let _ = self.post::<serde_json::Value>(path::LOGOUT, &serde_json::json!({}));
+        }
+        *self.session.lock().unwrap() = None;
+        *self.login.lock().unwrap() = None;
+        *self.conn.lock().unwrap() = None;
+    }
+
+    fn bearer(&self) -> Result<String> {
+        self.session
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| Error::new(ErrorCode::AuthFailed, "not signed in").with_detail(serde_json::json!({"portCode": proto::code::AUTH_REQUIRED})))
+    }
+
+    /// POST a JSON body on `c` and read a JSON answer (`bearer`: the session, or none for the login).
+    fn post_on<B: Serialize, T: DeserializeOwned>(&self, c: &mut Conn, p: &str, body: &B, bearer: Option<&str>) -> Result<T> {
+        let json = serde_json::to_vec(body)?;
+        let auth = bearer.map(|b| format!("Authorization: Bearer {b}\r\n")).unwrap_or_default();
+        let head = format!(
+            "POST {p} HTTP/1.1\r\nHost: {}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            self.target.authority(),
+            json.len()
+        );
+        let h = c.exchange(&head, &mut |w| Ok(w.write_all(&json)?))?;
+        let answer = read_body(&mut c.io, &h, MAX_ANSWER)?;
+        if h.closes() {
+            c.closing = true;
+        }
+        if !(200..300).contains(&h.status) {
+            let retry = h.get("retry-after").and_then(|v| v.trim().parse().ok());
+            return Err(port_error(h.status, retry, &answer));
+        }
+        serde_json::from_slice(&answer).map_err(|e| Error::new(ErrorCode::Parse, format!("the server's answer to {p}: {e}")))
+    }
+
+    /// POST on the kept connection, opening a new one when there is none or the kept one was closed by the server
+    /// while idle (only then, and only before any answer came: a request is never sent twice after an answer began).
+    fn post<T: DeserializeOwned>(&self, p: &str, body: &serde_json::Value) -> Result<T> {
+        let bearer = self.bearer()?;
+        // the kept connection is busy with another call: this one gets its own
+        let Ok(mut slot) = self.conn.try_lock() else {
+            let mut c = self.open()?;
+            return self.post_on(&mut c, p, body, Some(&bearer));
+        };
+        for attempt in 0..2 {
+            let mut c = match slot.take() {
+                Some(c) => c,
+                None => self.open()?,
+            };
+            let reused = c.used;
+            match self.post_on(&mut c, p, body, Some(&bearer)) {
+                Ok(v) => {
+                    if !c.closing {
+                        *slot = Some(c);
+                    }
+                    return Ok(v);
+                }
+                Err(e) if attempt == 0 && reused && stale(&e) => continue,
+                Err(e) => {
+                    // a refusal (its answer read whole) keeps the connection, unless the server closes it; a broken
+                    // one is dropped
+                    if !c.closing && e.detail.as_ref().is_some_and(|d| d.get("status").is_some()) {
+                        *slot = Some(c);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        unreachable!("the second attempt returns")
+    }
+
+    /// An op (`host.*` or a relayed Kiln.Admin op): its `data`.
+    pub fn op(&self, name: &str, args: serde_json::Value) -> Result<serde_json::Value> {
+        if name.is_empty() || name.contains('/') || name.len() > 128 {
+            return Err(Error::invalid(format!("{name:?} is not an op name")));
+        }
+        let args = if args.is_null() { serde_json::json!({}) } else { args };
+        let answer: serde_json::Value = self.post(&format!("{}{}", path::OP_PREFIX, pct(name)), &args)?;
+        Ok(answer.get("data").cloned().unwrap_or(serde_json::Value::Null))
+    }
+
+    /// `PUT /v1/upload` of a file, streamed from disk with its SHA-256 (read once first): the upload's id for an op.
+    /// It asks `Expect: 100-continue`, so a refusal (no room, too large, not allowed, signed out) comes before any byte
+    /// of the file goes out; a server that says nothing within a moment gets the file anyway.
+    pub fn upload(&self, file: &Path, progress: OnProgress<'_>) -> Result<UploadOk> {
+        let bearer = self.bearer()?;
+        let total = std::fs::metadata(file).map_err(crate::util::io_at(file, "reading"))?.len();
+        let (sha, _) = crate::hash::sha256_file(file)?;
+        let mut f = std::fs::File::open(file).map_err(crate::util::io_at(file, "reading"))?;
+        let mut c = self.open()?;
+        let head = format!(
+            "PUT {} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/octet-stream\r\nContent-Length: {total}\r\n{}: {sha}\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+            path::UPLOAD,
+            self.target.authority(),
+            proto::SHA256_HEADER
+        );
+        progress(0, total);
+        let net = |e: std::io::Error| Error::new(ErrorCode::Network, format!("sending {}: {e}", file.display())).with_detail(serde_json::json!({"portCode": "network"}));
+        c.used = true;
+        c.tls().write_all(head.as_bytes()).and_then(|()| c.tls().flush()).map_err(net)?;
+        // the go-ahead (100), or the answer instead of it
+        c.tls().sock.set_read_timeout(Some(CONTINUE_WAIT))?;
+        let first = read_head(&mut c.io);
+        c.tls().sock.set_read_timeout(Some(IO_TIMEOUT))?;
+        let h = match first {
+            Ok(h) if h.status != 100 => h,
+            Ok(_) | Err(Error { code: ErrorCode::Timeout, .. }) => {
+                let mut buf = vec![0u8; UPLOAD_CHUNK];
+                let mut sent = 0u64;
+                let mut body = || -> Result<()> {
+                    while sent < total {
+                        let n = f.read(&mut buf)?;
+                        if n == 0 {
+                            return Err(Error::new(ErrorCode::Io, format!("{} got shorter while it was sent", file.display())));
+                        }
+                        c.tls().write_all(&buf[..n]).map_err(net)?;
+                        sent += n as u64;
+                        progress(sent.min(total), total);
+                    }
+                    c.tls().flush().map_err(net)
+                };
+                match body() {
+                    // the server may have answered (a refusal) and closed before the file was all sent
+                    Err(e) if e.code == ErrorCode::Network => read_final_head(&mut c.io).map_err(|_| e)?,
+                    Err(e) => return Err(e),
+                    Ok(()) => read_final_head(&mut c.io)?,
+                }
+            }
+            Err(e) => return Err(e),
+        };
+        let answer = read_body(&mut c.io, &h, MAX_ANSWER)?;
+        if !(200..300).contains(&h.status) {
+            return Err(port_error(h.status, h.get("retry-after").and_then(|v| v.trim().parse().ok()), &answer));
+        }
+        let ok: UploadOk = serde_json::from_slice(&answer).map_err(|e| Error::new(ErrorCode::Parse, format!("the upload's answer: {e}")))?;
+        if !ok.sha256.eq_ignore_ascii_case(&sha) || ok.bytes != total {
+            return Err(Error::new(ErrorCode::HashMismatch, "the server kept other bytes than were sent"));
+        }
+        Ok(ok)
+    }
+
+    /// `GET /v1/download/<area>/<path>` into `dest`: written to `<dest>.part` first and resumed from it with `Range`
+    /// (a `.part` the server can't continue starts over), renamed when complete. The bytes written.
+    pub fn download(&self, area: proto::Area, rel: &str, dest: &Path, progress: OnProgress<'_>) -> Result<u64> {
+        let bearer = self.bearer()?;
+        if rel.is_empty() || rel.split('/').any(|s| s.is_empty() || s == "." || s == "..") || rel.contains('\\') {
+            return Err(Error::invalid(format!("{rel:?} is not a file in the {} area", area.as_str())));
+        }
+        let url = format!("{}{}/{}", path::DOWNLOAD_PREFIX, area.as_str(), rel.split('/').map(pct).collect::<Vec<_>>().join("/"));
+        let part = crate::util::with_suffix(dest, ".part");
+        if let Some(d) = dest.parent() {
+            std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
+        }
+        for _ in 0..2 {
+            let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            let mut c = self.open()?;
+            let range = if have > 0 { format!("Range: bytes={have}-\r\n") } else { String::new() };
+            let head = format!("GET {url} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {bearer}\r\n{range}Connection: close\r\n\r\n", self.target.authority());
+            let h = c.exchange(&head, &mut |_| Ok(()))?;
+            if h.status == 416 && have > 0 {
+                // the file changed (or the part is complete but was never renamed): start over
+                let _ = read_body(&mut c.io, &h, 64 * 1024);
+                std::fs::remove_file(&part).map_err(crate::util::io_at(&part, "deleting"))?;
+                continue;
+            }
+            if h.status != 200 && h.status != 206 {
+                let body = read_body(&mut c.io, &h, 1024 * 1024)?;
+                return Err(port_error(h.status, h.get("retry-after").and_then(|v| v.trim().parse().ok()), &body));
+            }
+            let (start, total) = if h.status == 206 {
+                let (start, total) = content_range(h.get("content-range"))?;
+                if start != have {
+                    return Err(Error::new(ErrorCode::Parse, "the server resumed the download at another byte"));
+                }
+                (start, total)
+            } else {
+                (0, h.length().unwrap_or(0))
+            };
+            let mut out = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .append(start > 0)
+                .truncate(start == 0)
+                .open(&part)
+                .map_err(crate::util::io_at(&part, "writing"))?;
+            let mut done = start;
+            progress(done, total);
+            let got = stream_body(&mut c.io, &h, u64::MAX, &mut |b| {
+                out.write_all(b).map_err(crate::util::io_at(&part, "writing"))?;
+                done += b.len() as u64;
+                progress(done, total.max(done));
+                Ok(())
+            })?;
+            out.sync_all().map_err(crate::util::io_at(&part, "writing"))?;
+            drop(out);
+            let size = start + got;
+            if total > 0 && size != total {
+                return Err(Error::new(ErrorCode::Network, format!("the download stopped at {size} of {total} bytes: try again to resume it")));
+            }
+            std::fs::rename(&part, dest).map_err(crate::util::io_at(dest, "writing"))?;
+            return Ok(size);
+        }
+        Err(Error::new(ErrorCode::Network, "the server would not resume the download"))
+    }
+
+    /// Opens the KAP WebSocket (section 2.3) on its own connection and reads `hello` and `ready`.
+    pub fn open_kap(&self) -> Result<KapSocket> {
+        use tungstenite::client::IntoClientRequest;
+        let bearer = self.bearer()?;
+        let c = self.open()?;
+        let tls = c.io.into_inner();
+        let mut req = format!("wss://{}{}", self.target.authority(), path::KAP)
+            .into_client_request()
+            .map_err(|e| Error::new(ErrorCode::Internal, format!("WebSocket request: {e}")))?;
+        req.headers_mut().insert(
+            "authorization",
+            format!("Bearer {bearer}").parse().map_err(|_| Error::new(ErrorCode::Internal, "the session is not a header value"))?,
+        );
+        let cfg = tungstenite::protocol::WebSocketConfig::default().max_message_size(Some(MAX_WS_MESSAGE)).max_frame_size(Some(MAX_WS_MESSAGE));
+        let deadline = Instant::now() + IO_TIMEOUT;
+        let mut attempt = tungstenite::client::client_with_config(req, tls, Some(cfg));
+        let mut ws = loop {
+            match attempt {
+                Ok((ws, _)) => break ws,
+                Err(tungstenite::HandshakeError::Interrupted(mid)) if Instant::now() < deadline => attempt = mid.handshake(),
+                Err(tungstenite::HandshakeError::Interrupted(_)) => return Err(Error::new(ErrorCode::Timeout, "the WebSocket did not open")),
+                Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resp))) => {
+                    let retry = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
+                    return Err(port_error(resp.status().as_u16(), retry, resp.body().as_deref().unwrap_or(&[])));
+                }
+                Err(tungstenite::HandshakeError::Failure(e)) => return Err(Error::new(ErrorCode::Network, format!("WebSocket: {e}"))),
+            }
+        };
+        let hello: WsHello = read_json_message(&mut ws, "hello")?;
+        if hello.proto != proto::KAP_PROTO {
+            return Err(Error::new(ErrorCode::Unsupported, format!("the server speaks {}, this launcher {}", hello.proto, proto::KAP_PROTO)));
+        }
+        let ready: WsReady = read_json_message(&mut ws, "ready")?;
+        Ok(KapSocket { ws, hello, ready })
+    }
+}
+
+/// A connection error that means a kept-alive connection was closed by the server while idle (before any answer).
+fn stale(e: &Error) -> bool {
+    e.code == ErrorCode::Network && e.detail.as_ref().and_then(|d| d.get("portCode")).and_then(|c| c.as_str()) == Some("closed")
+}
+
+/// `bytes <start>-<end>/<total>`.
+fn content_range(v: Option<&str>) -> Result<(u64, u64)> {
+    let bad = || Error::new(ErrorCode::Parse, "the server's Content-Range is not bytes start-end/total");
+    let v = v.ok_or_else(bad)?.trim();
+    let rest = v.strip_prefix("bytes ").ok_or_else(bad)?;
+    let (range, total) = rest.split_once('/').ok_or_else(bad)?;
+    let (start, _) = range.split_once('-').ok_or_else(bad)?;
+    Ok((start.trim().parse().map_err(|_| bad())?, total.trim().parse().map_err(|_| bad())?))
+}
+
+fn read_json_message<T: DeserializeOwned>(ws: &mut KapWs, what: &str) -> Result<T> {
+    loop {
+        match ws.read() {
+            Ok(tungstenite::Message::Text(t)) => {
+                // a refusal instead of the frame: `error{code, message}`
+                let v: serde_json::Value = serde_json::from_str(t.as_str()).map_err(|e| Error::new(ErrorCode::Parse, format!("KAP {what}: {e}")))?;
+                if v.get("t").and_then(|t| t.as_str()) == Some("error") {
+                    let msg = v.get("message").and_then(|m| m.as_str()).unwrap_or("refused").to_string();
+                    return Err(Error::new(ErrorCode::Refused, format!("KAP: {msg}")).with_detail(serde_json::json!({"kapCode": v.get("code")})));
+                }
+                return serde_json::from_value(v).map_err(|e| Error::new(ErrorCode::Parse, format!("KAP: expected {what}: {e}")));
+            }
+            Ok(tungstenite::Message::Close(f)) => {
+                let why = f.map(|f| format!("{} {}", u16::from(f.code), f.reason.as_str())).unwrap_or_default();
+                return Err(Error::new(ErrorCode::AdminUnavailable, format!("the server closed the WebSocket before {what} ({why})")));
+            }
+            Ok(_) => continue,
+            Err(e) => return Err(Error::new(ErrorCode::Network, format!("KAP {what}: {e}"))),
+        }
+    }
+}
+
+/// An open KAP WebSocket after its opening frames.
+pub struct KapSocket {
+    pub ws: KapWs,
+    pub hello: WsHello,
+    pub ready: WsReady,
+}
+
+impl KapSocket {
+    /// The TCP socket under it (read timeouts for the I/O thread).
+    pub fn tcp(&self) -> &TcpStream {
+        &self.ws.get_ref().sock
+    }
+}
+
+/// The file `host.mods_add` takes for a Library entry: a plugin's DLL, a packaged mod's `.kiln`, else the entry's
+/// folder zipped into `tmp` with the mod id as its one top folder (links are not followed).
+#[cfg(feature = "zip")]
+pub fn library_upload(dirs: &crate::paths::DataDirs, r: &crate::library::LibraryRef, tmp: &Path) -> Result<std::path::PathBuf> {
+    let path = crate::library::path_of(dirs, r)?;
+    if r.kind == crate::manifest::ModKind::Plugin {
+        return Ok(path);
+    }
+    let rec = crate::library::record(dirs, r)?;
+    if let Some(name) = crate::mod_package::payload(&rec) {
+        return Ok(path.join(name));
+    }
+    crate::server::instance::validate_name(&r.id).map_err(|_| Error::invalid(format!("{:?} is not a mod id a server folder can take", r.id)))?;
+    let out = tmp.join(format!("{}.zip", r.id));
+    let zerr = |e: zip::result::ZipError| Error::new(ErrorCode::Io, format!("packing {}: {e}", r.id));
+    let f = std::fs::File::create(&out).map_err(crate::util::io_at(&out, "writing"))?;
+    let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+    let mut stack = vec![(path.clone(), r.id.clone())];
+    while let Some((dir, prefix)) = stack.pop() {
+        let mut items: Vec<_> = std::fs::read_dir(&dir).map_err(crate::util::io_at(&dir, "reading"))?.collect::<std::io::Result<_>>()?;
+        items.sort_by_key(|e| e.file_name());
+        for e in items {
+            let ty = e.file_type()?;
+            let name = e.file_name().to_string_lossy().into_owned();
+            let zname = format!("{prefix}/{name}");
+            if ty.is_dir() {
+                w.add_directory(zname.as_str(), opts).map_err(zerr)?;
+                stack.push((e.path(), zname));
+            } else if ty.is_file() {
+                w.start_file(zname.as_str(), opts).map_err(zerr)?;
+                let mut src = std::fs::File::open(e.path()).map_err(crate::util::io_at(&e.path(), "reading"))?;
+                std::io::copy(&mut src, &mut w)?;
+            }
+        }
+    }
+    w.finish().map_err(zerr)?.flush()?;
+    Ok(out)
+}
+
+#[cfg(all(test, feature = "control-server"))]
+mod tests;

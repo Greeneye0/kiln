@@ -2709,6 +2709,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "toml 1.2.0+spec-1.1.0",
+ "tungstenite",
  "unicode-normalization",
  "ureq",
  "webpki-roots",
