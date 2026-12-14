@@ -1,7 +1,8 @@
 # The Kiln control port
 
-Status: **design** for 0.2.0-dev.33.2 (branch `dev33/control-port`). Nothing here is built yet. The lanes are in
-`/mnt/Dongus/kiln-wave/dev33/out/control-port/PLAN.md`.
+Status: **design** for 0.2.0-dev.33.2 (branch `dev33/control-port`). The lanes are in
+`/mnt/Dongus/kiln-wave/dev33/out/control-port/PLAN.md`. Built so far: lane A (`dev33/cp-core`): login, TLS, sessions,
+roles, limits, audit, file areas, the WebSocket's opening, in `crates/kiln-manage/src/control/` (section 15).
 
 A server host asked for this (Nexus, Kiln 301). They run several Enshrouded servers for other people on Kiln's Docker
 image, and they would not give anyone SSH plus Docker access to manage them. That access is close to root on a shared
@@ -154,9 +155,24 @@ The two share one login and one op dispatcher.
 | `PUT /v1/upload` | session or token | Body = the bytes; `Content-Length` required, `Kiln-Sha256` optional (checked when sent). Answers `{upload, bytes, sha256}`. An upload is kept 1 hour or until an op uses it. |
 | `GET /v1/download/<area>/<path>` | session or token | A file from a readable area (section 6); `Range` works, for resumes |
 
-- Errors are `{ok: false, code, error}` with HTTP 400, 401, 403, 404, 409, 429 (with `Retry-After`), 503 or 507.
-- A session is `Authorization: Bearer kcs_<43 base64url chars>`; a token is `Bearer kct_<id>_<secret>`.
+- Errors are `{ok: false, code, error}` (plus `detail` where it helps: `disk_full` has `{need, free}`,
+  `rate_limited` `{retryAfter}`) with HTTP 400, 401, 403, 404, 409, 429 (with `Retry-After`), 503 or 507; also 405
+  (method), 411 (no `Content-Length` on an upload), 413 (a JSON body over 1 MiB), 416 (range), 426 (`/v1/kap` without
+  an upgrade), 431 (headers over 16 KiB) and 500. The code to status table is `control::proto::http_status`.
+- `POST /v1/op/<name>` answers `{ok: true, op, ms, data}`, or `{ok: false, op, ms, code, error}` with the code's status
+  (`forbidden` 403, `unknown_op` 404, `refused`/`op_failed`/`conflict` 409, `game_down`/`busy`/`shutting_down` 503,
+  `disk_full` 507).
+- A session is `Authorization: Bearer kcs_<43 base64url chars>`; a token is `Bearer kct_<16 hex id>_<43 base64url
+  chars>`. A token's caller is named `token:<name>` (audit, attribution).
 - Request headers are capped at 16 KiB and JSON bodies at 1 MiB. An upload has no limit except the disk guard.
+- An upload is operator and owner only, and only the login that sent it can hand it to an op.
+- Connections are kept alive. A JSON request's body (at most 1 MiB) is read before any refusal, so a 401, 403 or
+  429 keeps the connection (a login's `start` and `finish` must share it). A refused upload's body is not read: the
+  answer says `Connection: close`, and the client opens a new connection. Clients may send
+  `Expect: 100-continue` on uploads so a refusal comes before the body.
+- Downloads from `logs` name the log folder first: `/v1/download/logs/<game|kiln|manager|run>/<file>`.
+- `/v1/kap` without a good session or token answers HTTP 401 before the upgrade (its clients are the launcher and
+  scripts, not browsers); a socket whose session ends later is closed with 4401.
 
 ### 2.2 Ops
 
@@ -266,11 +282,18 @@ from.
 **Exchange**
 ```
 start   client -> {user, cnonce (32 bytes hex), cbind: "tls-exporter"}
-        server -> {sid, snonce (32 bytes hex), salt, kdf}           (unknown user: a salt derived from a server secret,
+        server -> {sid, snonce (32 bytes hex), salt, kdf, cbind: "tls-exporter"}
+                                                                    (unknown user: a salt derived from a server secret,
                                                                      so it looks the same; it fails at finish)
 finish  client -> {sid, proof}
         server -> {session, serverSignature, role, user, expiresAt}
 ```
+- The server echoes `cbind`; a client refuses an answer without it ("a server that does not do the channel binding").
+- `finish` goes over the TLS connection whose exporter the proof used (normally the same keep-alive connection as
+  `start`). A `sid` is used once and lives 30 s.
+- The unknown user's salt is `HMAC-SHA256(secret, "salt\n" + user)`, first 16 bytes, with the secret kept in
+  `auth.json`: stable across restarts, like a real one. Its keys are random, so `finish` runs the same check and fails.
+- `expiresAt` is RFC 3339 UTC (the 12-hour end).
 
 **The proof**
 1. `cb = TLS-Exporter("EXPORTER-Channel-Binding", "", 32)`. Each side computes it on its own connection.
@@ -296,13 +319,24 @@ verifier.
 - `kdf` below `m` 64 MiB, `t` 3 or a salt shorter than 16 bytes;
 - a server that does not do the channel binding.
 
+There is a ceiling too, so a hostile server cannot make a client allocate without bound: `m` at most 2 GiB, `t` 64,
+`p` 16, a salt at most 64 bytes. The server refuses a verifier outside the same range (`host.user_add`,
+`host.user_set_verifier`). `control::proto::Kdf::check` is the one rule for both.
+
 A server in the middle could otherwise send cheap parameters and guess the password offline from one proof.
 
 **Passwords**
-- **Generated:** 24 characters from an alphabet without look-alikes, in groups of 4.
+- **Generated:** 24 characters from an alphabet without look-alikes (`23456789abcdefghjkmnpqrstuvwxyz`, about 119
+  bits), in groups of 4 joined by `-` (`abcd-efgh-...`). The dashes are part of the password.
 - **Set by the host:** at least 12 characters (the floor; section 14 lists it as a default the owner may change).
 - **`KILN_CONTROL_PASSWORD`** (or `KILN_CONTROL_PASSWORD_FILE` for Docker secrets) sets the `owner` login's verifier at
-  every start. The environment wins, as `KILNWARDEN_*` does. The value is never written or logged.
+  every start. The environment wins, as `KILNWARDEN_*` does. The value is never written or logged. An unchanged
+  password keeps its verifier and salt (the daemon checks it against the stored one), so the launcher's stored salt
+  stays right.
+- **Login names:** 1 to 64 of `A-Z a-z 0-9 . _ -`, not starting with `.` or `-`. The last owner login cannot be
+  removed.
+- **A password change** (`host.user_set_verifier`) ends that login's other sessions; the caller's own stays. A removed
+  login's sessions end at once. The owner's first change deletes `control-password.txt`.
 
 **Sessions**
 - 32 random bytes, in memory only. A daemon restart signs everyone out; the launcher signs in again from its kept
@@ -311,7 +345,7 @@ A server in the middle could otherwise send cheap parameters and guess the passw
 - A user has at most 32; the oldest goes first.
 
 **Tokens** (for scripts and panels)
-- `kct_<id>_<secret>` with 32 random bytes; only its SHA-256 is kept.
+- `kct_<id>_<secret>` with 32 random bytes; only the SHA-256 of the whole string is kept, compared in constant time.
 - The owner makes them, with a role no higher than owner, and sees each one once.
 - They can be listed (with the last use) and removed.
 - They are bearers: use them only with the pin (`curl --pinnedpubkey sha256//...`).
@@ -319,8 +353,12 @@ A server in the middle could otherwise send cheap parameters and guess the passw
 **Limits**
 - **Failed logins, per IP address:** from the 4th, the address waits 2, 4, 8 ... s, at most 15 minutes. It gets 429
   with `Retry-After`. A success clears it. A wrong user and a wrong password look the same and take the same time.
+  IPv6 addresses count per /64 (one host usually has a whole /64), IPv4-mapped ones as IPv4. The failing answer that
+  starts a wait carries `Retry-After` already.
 - **Across all addresses:** 20 login starts a second, 200 pending, each pending for 30 s at most.
-- **Connections:** 64 in all, 8 per address before signing in. TLS and the first request must arrive within 10 s.
+- **Connections:** 64 in all, 8 per address before signing in. The TLS handshake must finish within 10 s, and each
+  request's headers within 10 s of the server waiting for them, so a connection idle that long between requests is
+  closed too (clients open a new one; sessions are not tied to a connection).
 
 There are no limits on ops beyond KAP's 64 in flight.
 
@@ -328,7 +366,10 @@ There are no limits on ops beyond KAP's 64 in flight.
 - `audit.jsonl` holds every login (ok or failed, with the address) and every op that changes something:
   `{at, user, role, ip, op, args, ok, code, ms}`.
 - Args are kept without secrets or file contents (names and sizes stay).
-- It rotates at 10 MB and keeps 5 files. `host.audit` reads it.
+- It rotates at 10 MB and keeps 5 files (`audit.jsonl`, then `audit.1.jsonl` ... `audit.4.jsonl`). `host.audit`
+  reads it (`since`: RFC 3339; `limit`: 200, at most 5000; oldest first).
+- Relayed Kiln.Admin ops are audited unless they are on the viewer's read-only allowlist (section 5); refused calls
+  are audited too.
 
 ## 4. TLS and the pin
 
@@ -370,7 +411,10 @@ There are no limits on ops beyond KAP's 64 in flight.
 A Kiln.Admin op the daemon does not know (a newer Kiln) is allowed for operator and owner, and not for viewer. An
 operator is the server's admin in the game anyway.
 
-`ready.ops` lists only what the role may call.
+`ready.ops` lists only what the role may call (`host.user_set_verifier` is listed for everyone: their own login's).
+A `host.*` name the table does not know answers `unknown_op`. The tables are `control::proto::{HOST_OPS, HOST_TOPICS,
+VIEWER_ADMIN_OPS, VIEWER_ADMIN_TOPICS, OPERATOR_DENIED_ADMIN_OPS}`; the checks `may_call_with`, `may_subscribe`,
+`may_read`.
 
 ## 6. Files and the jail
 
@@ -386,15 +430,19 @@ Clients name an **area** and a relative path, never a host path.
 
 **Path rules** (`control::jail`, one function for every area):
 - relative, `/`-separated;
-- no `..`, no empty part, no absolute path, no `\`, NUL or `:`;
+- no `..` or `.`, no empty part, no absolute path, no `\`, NUL or `:`, nor the other characters Windows refuses
+  (`< > " | ? *`, control characters), no part ending in a dot or a space;
 - no Windows device names (`CON`, `NUL`, `COM1` ...) and no 8.3 short names (`MODS~1`), because the game reads these
   folders under Wine;
 - opened one component at a time without following links (`openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`, else
-  `O_NOFOLLOW` per component), so a link swapped in between a check and the open is refused too.
+  `O_NOFOLLOW` per component), so a link swapped in between a check and the open is refused too. The walk is used
+  when `openat2` answers `ENOSYS` or `EPERM` (old kernels, older container seccomp profiles). No link is followed at
+  all, also one that points inside the area.
 
 **Writes**
-- Each write goes to a temporary file in the target folder, is flushed, then renamed. Files belong to the server's
-  account, because the daemon runs as it.
+- Each write goes to a temporary file in the target folder (`.kiln-tmp-<hex>`: a dot name, which the image's syncs
+  skip), created exclusively and never through a link, is flushed, then renamed. A link at the target is replaced, its
+  target untouched. Files belong to the server's account, because the daemon runs as it.
 - **The disk guard.** A write that would leave less than 2 GiB plus the world's save folder free on that volume is
   refused (507 `disk_full`, with what is needed and what is free). This is the rule of `update_stage`.
 - There are no other size limits (owner: no Kiln-side limits).
@@ -661,3 +709,19 @@ These are defaults the owner may change in one line, and need no decision:
 - an operator may update Kiln and the game (under the image's hold rule);
 - a host-chosen password needs at least 12 characters;
 - a customer's Stop survives a container restart.
+
+## 15. Code (lane A)
+
+`crates/kiln-manage/src/control/`. The module already held the `kiln/control` folder client; that code stays in
+`mod.rs`, and the port's parts are submodules:
+
+| Feature | Module | What |
+|---|---|---|
+| `control` | `proto` | The wire contract both sides use: paths, `LoginStart`/`LoginChallenge`/`LoginFinish`/`LoginOk`, `Kdf` (floor and ceiling), `Verifier`, `ErrorBody` and codes, `Health`, `HostState`, `Role`, the op, topic and area tables with their checks, `WsHello`/`WsReady`, the pin (`pin_of_cert`, `pin_of_spki`) |
+| `control` | `scram` | SCRAM-Argon2id: `ClientLogin` (the client's half, with the floor and the channel binding checks), `server_check`, `server_signature`, `make_verifier`/`new_verifier` |
+| `control` | `auth_store` | `auth.json` (schema/control-auth.schema.json): logins, tokens, the secret; `apply_env_password`, `ensure_owner`, `generate_password`, `write_private` |
+| `control` | `jail` | `check_rel`, `Jail` (open, write), `DiskGuard` |
+| `control-server` | `server` | `Config`, `init_state`, `Server::bind`/`serve`/`spawn`; the traits `HostOps` and `Relay` for lane B; `tls`, `http`, `session`, `limits`, `audit`, `files`, `ws`; `stub::StubHost` for tests |
+
+Test vector: `schema/fixtures/control/scram.json`, made by an independent implementation (Python `cryptography`).
+

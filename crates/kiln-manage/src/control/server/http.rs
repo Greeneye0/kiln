@@ -1,0 +1,358 @@
+//! HTTP/1.1 inside TLS 1.3 (control-port.md section 2.1). One connection: the connection limits, the TLS handshake and
+//! the first request within 10 s (hyper's header timeout also closes a connection idle that long between requests),
+//! the channel binding (`tls-exporter`, computed once per connection), then the routes. Errors are
+//! `{ok: false, code, error}` with the code's HTTP status; 429 carries `Retry-After`.
+
+use super::limits::ConnGuard;
+use super::session::Pending;
+use super::{Caller, Core, Cred, OpError, files, ws};
+use crate::control::auth_store;
+use crate::control::proto::{self, ErrorBody, Health, Kdf, LoginChallenge, LoginFinish, LoginOk, LoginStart, code, path};
+use crate::control::scram;
+use hyper::body::Bytes;
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::body::Incoming;
+use hyper::header::{HeaderMap, HeaderValue};
+use hyper::{Method, Request, Response, StatusCode};
+use serde_json::{Map, Value, json};
+use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
+
+/// One TLS connection's facts.
+pub struct ConnInfo {
+    pub peer: SocketAddr,
+    /// `TLS-Exporter("EXPORTER-Channel-Binding", "", 32)` of this connection.
+    pub cb: [u8; 32],
+    pub guard: ConnGuard,
+}
+
+/// A refusal over HTTP.
+#[derive(Debug)]
+pub struct HttpError {
+    pub status: u16,
+    pub body: ErrorBody,
+    pub retry_after: Option<u64>,
+    /// The request's body was not read (an upload refused early): `Connection: close`, so the client does not send its
+    /// next request on a connection the server is about to close.
+    pub close: bool,
+}
+
+impl HttpError {
+    pub fn new(code: &str, message: impl Into<String>) -> HttpError {
+        HttpError { status: proto::http_status(code), body: ErrorBody { ok: false, code: code.into(), error: message.into(), detail: None }, retry_after: None, close: false }
+    }
+
+    pub fn status(mut self, status: u16) -> HttpError {
+        self.status = status;
+        self
+    }
+
+    pub fn closing(mut self) -> HttpError {
+        self.close = true;
+        self
+    }
+
+    pub fn retry_after(mut self, wait: Duration) -> HttpError {
+        let s = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        let s = s.max(1);
+        self.retry_after = Some(s);
+        self.body.detail = Some(json!({"retryAfter": s}));
+        self
+    }
+
+    pub fn into_response(self) -> Response<Body> {
+        let mut r = json_response(self.status, &serde_json::to_value(&self.body).unwrap_or_default());
+        if let Some(s) = self.retry_after {
+            r.headers_mut().insert(hyper::header::RETRY_AFTER, HeaderValue::from(s));
+        }
+        if self.close {
+            r.headers_mut().insert(hyper::header::CONNECTION, HeaderValue::from_static("close"));
+        }
+        r
+    }
+}
+
+impl From<OpError> for HttpError {
+    fn from(e: OpError) -> HttpError {
+        let mut h = HttpError::new(&e.code, e.message);
+        h.body.detail = e.detail;
+        h
+    }
+}
+
+pub fn full(bytes: impl Into<Bytes>) -> Body {
+    Full::new(bytes.into()).map_err(|never| match never {}).boxed()
+}
+
+pub fn json_response(status: u16, v: &Value) -> Response<Body> {
+    let mut r = Response::new(full(serde_json::to_vec(v).unwrap_or_default()));
+    *r.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let h = r.headers_mut();
+    h.insert(hyper::header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    h.insert(hyper::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// Accepts one TCP connection: limits, TLS, the exporter, then HTTP/1.1 with upgrades (the WebSocket).
+pub(crate) async fn serve_conn(core: Arc<Core>, tcp: tokio::net::TcpStream, peer: SocketAddr) {
+    let Some(guard) = core.conns.admit(peer.ip()) else { return };
+    let acceptor = tokio_rustls::TlsAcceptor::from(core.tls.config.clone());
+    let first = core.cfg.limits.first_request;
+    let tls = match tokio::time::timeout(first, acceptor.accept(tcp)).await {
+        Ok(Ok(s)) => s,
+        _ => return,
+    };
+    let mut cb = [0u8; 32];
+    if tls.get_ref().1.export_keying_material(&mut cb, proto::EXPORTER_LABEL, Some(&[])).is_err() {
+        return;
+    }
+    let conn = Arc::new(ConnInfo { peer, cb, guard });
+    let svc = hyper::service::service_fn(move |req| {
+        let core = core.clone();
+        let conn = conn.clone();
+        async move { Ok::<_, Infallible>(handle(core, conn, req).await) }
+    });
+    let mut b = hyper::server::conn::http1::Builder::new();
+    b.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(first).max_buf_size(64 * 1024).keep_alive(true);
+    let _ = b.serve_connection(hyper_util::rt::TokioIo::new(tls), svc).with_upgrades().await;
+}
+
+async fn handle(core: Arc<Core>, conn: Arc<ConnInfo>, req: Request<Incoming>) -> Response<Body> {
+    match route(&core, &conn, req).await {
+        Ok(r) => r,
+        Err(e) => e.into_response(),
+    }
+}
+
+fn header_bytes(h: &HeaderMap) -> usize {
+    h.iter().map(|(k, v)| k.as_str().len() + v.len() + 4).sum()
+}
+
+async fn route(core: &Arc<Core>, conn: &Arc<ConnInfo>, req: Request<Incoming>) -> Result<Response<Body>, HttpError> {
+    if header_bytes(req.headers()) > proto::MAX_HEADER_BYTES {
+        return Err(HttpError::new(code::TOO_LARGE, "request headers over 16 KiB").status(431).closing());
+    }
+    // The JSON routes read their body (at most 1 MiB) before any check: hyper closes a keep-alive connection whose
+    // request body was left unread, and a login's start and finish must share the connection.
+    let p = req.uri().path().to_string();
+    let m = req.method().clone();
+    match (m, p.as_str()) {
+        (Method::GET, path::HEALTH) => Ok(health(core)),
+        (Method::POST, path::LOGIN_START) => {
+            let body = read_json(req).await?;
+            login_start(core, conn, body)
+        }
+        (Method::POST, path::LOGIN_FINISH) => {
+            let body = read_json(req).await?;
+            login_finish(core, conn, body)
+        }
+        (Method::POST, path::LOGOUT) => {
+            let (parts, body) = req.into_parts();
+            read_json_body(body).await?;
+            let caller = authenticate(core, conn, &parts.headers)?;
+            if let Cred::Session(k) = caller.cred {
+                core.sessions.remove(&k);
+            }
+            Ok(json_response(200, &json!({"ok": true})))
+        }
+        (Method::GET, path::KAP) => {
+            let caller = authenticate(core, conn, req.headers())?;
+            ws::upgrade(core.clone(), conn.clone(), caller, req)
+        }
+        (Method::POST, p) if p.starts_with(path::OP_PREFIX) => {
+            let (parts, body) = req.into_parts();
+            let args = read_json_body(body).await?;
+            let caller = authenticate(core, conn, &parts.headers)?;
+            let op = p[path::OP_PREFIX.len()..].to_string();
+            if op.is_empty() || op.contains('/') {
+                return Err(HttpError::new(code::UNKNOWN_OP, "no op named"));
+            }
+            let args = match args {
+                Value::Object(m) => m,
+                Value::Null => Map::new(),
+                _ => return Err(HttpError::new(code::BAD_REQUEST, "the body is a JSON object of the op's args")),
+            };
+            let started = Instant::now();
+            let r = super::dispatch(core, &caller, &op, args).await;
+            let ms = started.elapsed().as_millis() as u64;
+            Ok(match r {
+                Ok(data) => json_response(200, &json!({"ok": true, "op": op, "ms": ms, "data": data})),
+                Err(e) => {
+                    let mut body = json!({"ok": false, "op": op, "ms": ms, "code": e.code, "error": e.message});
+                    if let Some(d) = e.detail {
+                        body["detail"] = d;
+                    }
+                    json_response(proto::http_status(&e.code), &body)
+                }
+            })
+        }
+        (Method::PUT, path::UPLOAD) => {
+            // a refused upload's body is not read (it may be gigabytes): the connection closes
+            let caller = authenticate(core, conn, req.headers()).map_err(HttpError::closing)?;
+            files::upload(core, &caller, req).await.map_err(HttpError::closing)
+        }
+        (Method::GET, p) if p.starts_with(path::DOWNLOAD_PREFIX) => {
+            let caller = authenticate(core, conn, req.headers())?;
+            let rest = p[path::DOWNLOAD_PREFIX.len()..].to_string();
+            files::download(core, &caller, &rest, req.headers()).await
+        }
+        (_, path::HEALTH | path::LOGIN_START | path::LOGIN_FINISH | path::LOGOUT | path::KAP | path::UPLOAD) => {
+            Err(HttpError::new(code::METHOD, "method not allowed"))
+        }
+        _ => Err(HttpError::new(code::NOT_FOUND, "no such path")),
+    }
+}
+
+/// `GET /v1/health`: `{ok, proto, state}`, nothing else.
+fn health(core: &Core) -> Response<Body> {
+    let state = core.host.state().borrow().state;
+    let h = Health { ok: true, proto: proto::PROTO.into(), state };
+    json_response(200, &serde_json::to_value(h).unwrap_or_default())
+}
+
+/// A JSON body of at most 1 MiB (empty: `null`).
+pub(crate) async fn read_json(req: Request<Incoming>) -> Result<Value, HttpError> {
+    read_json_body(req.into_body()).await
+}
+
+pub(crate) async fn read_json_body(body: Incoming) -> Result<Value, HttpError> {
+    let body = Limited::new(body, proto::MAX_JSON_BODY)
+        .collect()
+        .await
+        .map_err(|_| HttpError::new(code::TOO_LARGE, "a JSON body has at most 1 MiB").closing())?
+        .to_bytes();
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&body).map_err(|e| HttpError::new(code::BAD_REQUEST, format!("the body is not JSON: {e}")))
+}
+
+/// The caller from `Authorization: Bearer kcs_...` (a session) or `kct_...` (a token). Signs the connection in.
+pub(crate) fn authenticate(core: &Core, conn: &ConnInfo, headers: &HeaderMap) -> Result<Caller, HttpError> {
+    let bearer = headers
+        .get(hyper::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .map(str::trim)
+        .ok_or_else(|| HttpError::new(code::AUTH_REQUIRED, "sign in first (Authorization: Bearer)"))?;
+    let ip = conn.peer.ip();
+    let caller = if bearer.starts_with(proto::SESSION_PREFIX) {
+        let (key, s) = core.sessions.check(bearer, Instant::now()).ok_or_else(|| HttpError::new(code::AUTH_REQUIRED, "the session ended; sign in again"))?;
+        Caller { user: s.user, role: s.role, ip, cred: Cred::Session(key) }
+    } else if bearer.starts_with(proto::TOKEN_PREFIX) {
+        let mut store = core.auth.lock().unwrap();
+        let (id, name, role) = match store.check_token(bearer) {
+            Some(t) => (t.id.clone(), t.name.clone(), t.role),
+            None => return Err(HttpError::new(code::AUTH_REQUIRED, "unknown token")),
+        };
+        if store.touch_token(&id) {
+            let _ = store.save();
+        }
+        Caller { user: format!("token:{name}"), role, ip, cred: Cred::Token(id) }
+    } else {
+        return Err(HttpError::new(code::AUTH_REQUIRED, "sign in first (Authorization: Bearer)"));
+    };
+    conn.guard.signed_in();
+    Ok(caller)
+}
+
+/// The login's refusals: the address's wait first, then the global start rate.
+fn login_gate(core: &Core, conn: &ConnInfo, now: Instant) -> Result<(), HttpError> {
+    if let Err(wait) = core.backoff.check(conn.peer.ip(), now) {
+        return Err(HttpError::new(code::RATE_LIMITED, "too many failed logins from this address; wait").retry_after(wait));
+    }
+    Ok(())
+}
+
+fn login_start(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) -> Result<Response<Body>, HttpError> {
+    let now = Instant::now();
+    login_gate(core, conn, now)?;
+    if !core.starts.take(now) {
+        return Err(HttpError::new(code::RATE_LIMITED, "too many logins right now; try again").retry_after(Duration::from_secs(1)));
+    }
+    let start: LoginStart = serde_json::from_value(body).map_err(|e| HttpError::new(code::BAD_REQUEST, format!("login start: {e}")))?;
+    if start.cbind != proto::CBIND {
+        return Err(HttpError::new(code::BAD_REQUEST, "this server binds logins to the TLS connection: cbind is tls-exporter"));
+    }
+    if start.cnonce.len() != 64 || proto::unhex(&start.cnonce).is_none() {
+        return Err(HttpError::new(code::BAD_REQUEST, "cnonce is 32 bytes of hex"));
+    }
+    if start.user.is_empty() || start.user.len() > 256 {
+        return Err(HttpError::new(code::BAD_REQUEST, "user is 1 to 256 bytes"));
+    }
+    // a known user's verifier; an unknown one gets a salt from the server secret and random keys: same shape, same work
+    let known = core.auth.lock().unwrap().user(&start.user).cloned();
+    let (salt, kdf, stored_key, server_key, role, is_known) = match known.as_ref().and_then(|u| {
+        Some((proto::unhex(&u.verifier.salt)?, u.verifier.kdf.clone(), scram::key_from_hex(&u.verifier.stored_key)?, scram::key_from_hex(&u.verifier.server_key)?, u.role))
+    }) {
+        Some((salt, kdf, sk, svk, role)) => (salt, kdf, sk, svk, role, true),
+        None => (
+            auth_store::fake_salt(&core.secret, &start.user).to_vec(),
+            Kdf::default(),
+            scram::random::<32>().map_err(|e| HttpError::new(code::INTERNAL, e.message))?,
+            scram::random::<32>().map_err(|e| HttpError::new(code::INTERNAL, e.message))?,
+            proto::Role::Viewer,
+            false,
+        ),
+    };
+    let snonce = proto::hex(&scram::random::<32>().map_err(|e| HttpError::new(code::INTERNAL, e.message))?);
+    let pending = Pending {
+        user: start.user,
+        cnonce: start.cnonce,
+        snonce: snonce.clone(),
+        salt: salt.clone(),
+        kdf: kdf.clone(),
+        stored_key,
+        server_key,
+        role,
+        known: is_known,
+        ip: conn.peer.ip(),
+        created: now,
+    };
+    let sid = core
+        .pending
+        .insert(pending, now)
+        .map_err(|e| HttpError::new(code::INTERNAL, e.message))?
+        .ok_or_else(|| HttpError::new(code::RATE_LIMITED, "too many logins waiting; try again").retry_after(Duration::from_secs(1)))?;
+    let ch = LoginChallenge { sid, snonce, salt: proto::hex(&salt), kdf, cbind: Some(proto::CBIND.into()) };
+    Ok(json_response(200, &serde_json::to_value(ch).unwrap_or_default()))
+}
+
+fn login_finish(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) -> Result<Response<Body>, HttpError> {
+    let now = Instant::now();
+    login_gate(core, conn, now)?;
+    let fin: LoginFinish = serde_json::from_value(body).map_err(|e| HttpError::new(code::BAD_REQUEST, format!("login finish: {e}")))?;
+    let ip = conn.peer.ip();
+    let fail = |user: &str| {
+        let wait = core.backoff.fail(ip, now);
+        core.audit.login(ip, user, None, false, Some(code::AUTH_FAILED));
+        let e = HttpError::new(code::AUTH_FAILED, "wrong login name or password");
+        if wait > Duration::ZERO { e.retry_after(wait) } else { e }
+    };
+    let Some(p) = core.pending.take(&fin.sid, now) else {
+        return Err(fail(""));
+    };
+    let proof = proto::unhex(&fin.proof).unwrap_or_default();
+    // the proof over this connection's channel binding: a relay that terminated TLS has another cb, and fails here
+    let am = scram::auth_message(&p.user, &p.cnonce, &p.snonce, &p.salt, &p.kdf, &conn.cb);
+    let good = scram::server_check(&p.stored_key, &proof, &am);
+    if !(good & p.known) {
+        return Err(fail(&p.user));
+    }
+    // the login may have been removed or changed since `start`
+    let role = match core.auth.lock().unwrap().user(&p.user) {
+        Some(u) if scram::key_from_hex(&u.verifier.stored_key) == Some(p.stored_key) => u.role,
+        _ => return Err(fail(&p.user)),
+    };
+    core.backoff.success(ip);
+    let (bearer, _, s) = core.sessions.create(&p.user, role, now).map_err(|e| HttpError::new(code::INTERNAL, e.message))?;
+    conn.guard.signed_in();
+    core.audit.login(ip, &p.user, Some(role), true, None);
+    let sig = scram::server_signature(&p.server_key, &am);
+    let ok = LoginOk { session: bearer, server_signature: proto::hex(&sig), role, user: p.user, expires_at: crate::util::rfc3339(s.expires_unix) };
+    Ok(json_response(200, &serde_json::to_value(ok).unwrap_or_default()))
+}

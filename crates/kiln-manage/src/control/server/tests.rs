@@ -1,0 +1,894 @@
+//! The daemon over real loopback TLS: logins (and a TLS-terminating relay that must fail), limits, roles over the
+//! WebSocket and REST, tokens, files and the jail, health. Clients here are minimal (HTTP/1.1 by hand, rustls that
+//! records the certificate); lane D's `control::client` is the real one.
+
+use super::stub::StubHost;
+use super::*;
+use crate::control::proto::{LoginChallenge, LoginOk};
+use crate::control::scram::ClientLogin;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
+use std::sync::Mutex;
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio_rustls::client::TlsStream;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Test clients
+
+/// Accepts any certificate (the launcher's first link) and records it; the handshake's signature is still checked.
+#[derive(Debug)]
+struct AnyCert {
+    seen: Arc<Mutex<Option<Vec<u8>>>>,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+}
+
+impl ServerCertVerifier for AnyCert {
+    fn verify_server_cert(&self, end: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        *self.seen.lock().unwrap() = Some(end.as_ref().to_vec());
+        Ok(ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    }
+    fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+fn client_config(seen: Arc<Mutex<Option<Vec<u8>>>>, tls12_too: bool) -> Arc<rustls::ClientConfig> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let versions: &[&rustls::SupportedProtocolVersion] = if tls12_too { &[&rustls::version::TLS13, &rustls::version::TLS12] } else { &[&rustls::version::TLS13] };
+    Arc::new(
+        rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_protocol_versions(versions)
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AnyCert { seen, provider }))
+            .with_no_client_auth(),
+    )
+}
+
+struct Client {
+    tls: TlsStream<TcpStream>,
+    seen: Arc<Mutex<Option<Vec<u8>>>>,
+}
+
+async fn connect(addr: SocketAddr) -> std::io::Result<Client> {
+    let seen = Arc::new(Mutex::new(None));
+    let tcp = TcpStream::connect(addr).await?;
+    let tls = tokio_rustls::TlsConnector::from(client_config(seen.clone(), false)).connect(ServerName::try_from("localhost").unwrap(), tcp).await?;
+    Ok(Client { tls, seen })
+}
+
+impl Client {
+    fn cb(&self) -> [u8; 32] {
+        let mut cb = [0u8; 32];
+        self.tls.get_ref().1.export_keying_material(&mut cb, proto::EXPORTER_LABEL, Some(&[])).unwrap();
+        cb
+    }
+
+    fn pin(&self) -> String {
+        proto::pin_of_cert(self.seen.lock().unwrap().as_ref().unwrap()).unwrap()
+    }
+
+    async fn send(&mut self, method: &str, path: &str, headers: &[(&str, String)], body: &[u8]) -> Resp {
+        http(&mut self.tls, method, path, headers, body).await
+    }
+
+    async fn json(&mut self, method: &str, path: &str, bearer: Option<&str>, body: &Value) -> Resp {
+        let mut h = vec![("Content-Type", "application/json".to_string())];
+        if let Some(b) = bearer {
+            h.push(("Authorization", format!("Bearer {b}")));
+        }
+        let body = if body.is_null() { Vec::new() } else { serde_json::to_vec(body).unwrap() };
+        self.send(method, path, &h, &body).await
+    }
+
+    async fn op(&mut self, bearer: &str, op: &str, args: Value) -> Resp {
+        self.json("POST", &format!("/v1/op/{op}"), Some(bearer), &args).await
+    }
+}
+
+#[derive(Debug)]
+struct Resp {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Resp {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+}
+
+/// One HTTP/1.1 exchange by hand (Content-Length bodies only, as the daemon sends).
+async fn http<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, method: &str, path: &str, headers: &[(&str, String)], body: &[u8]) -> Resp {
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n", body.len());
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    s.write_all(req.as_bytes()).await.unwrap();
+    s.write_all(body).await.unwrap();
+    s.flush().await.unwrap();
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 8192];
+    let head_end = loop {
+        if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break p;
+        }
+        let n = s.read(&mut tmp).await.unwrap();
+        assert!(n > 0, "connection closed before a response");
+        buf.extend_from_slice(&tmp[..n]);
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+    let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect();
+    let len: usize = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.parse().unwrap()).unwrap_or(0);
+    let mut body = buf[head_end + 4..].to_vec();
+    while body.len() < len {
+        let n = s.read(&mut tmp).await.unwrap();
+        assert!(n > 0, "connection closed inside a body");
+        body.extend_from_slice(&tmp[..n]);
+    }
+    body.truncate(len);
+    Resp { status, headers, body }
+}
+
+/// A full login on one connection; `Err` with the refusal.
+async fn login_on(c: &mut Client, user: &str, password: &str) -> std::result::Result<LoginOk, Resp> {
+    let (login, start) = ClientLogin::new(user, password).unwrap();
+    let r = c.json("POST", proto::path::LOGIN_START, None, &serde_json::to_value(&start).unwrap()).await;
+    if r.status != 200 {
+        return Err(r);
+    }
+    let ch: LoginChallenge = serde_json::from_slice(&r.body).unwrap();
+    let cb = c.cb();
+    let (fin, proof) = tokio::task::block_in_place(|| login.finish(&ch, &cb)).unwrap();
+    let r = c.json("POST", proto::path::LOGIN_FINISH, None, &serde_json::to_value(&fin).unwrap()).await;
+    if r.status != 200 {
+        return Err(r);
+    }
+    let ok: LoginOk = serde_json::from_slice(&r.body).unwrap();
+    proof.verify(&ok).expect("the server knows the verifier");
+    Ok(ok)
+}
+
+async fn login(addr: SocketAddr, user: &str, password: &str) -> std::result::Result<LoginOk, Resp> {
+    login_on(&mut connect(addr).await.unwrap(), user, password).await
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fixture
+
+struct Fixture {
+    dir: PathBuf,
+    host: Arc<StubHost>,
+    srv: ServerHandle,
+    owner_pw: String,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn temp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("km-ctl-srv-{tag}-{}-{}", std::process::id(), proto::hex(&crate::control::scram::random::<4>().unwrap())));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+async fn fixture_with(tag: &str, relay: Option<Arc<dyn Relay>>, tweak: impl FnOnce(&mut Config)) -> Fixture {
+    let dir = temp(tag);
+    let mut cfg = Config::new(&dir.join("state"), "127.0.0.1:0".parse().unwrap());
+    cfg.password_file = Some(dir.join("control-password.txt"));
+    tweak(&mut cfg);
+    let init = init_state(&cfg, None).unwrap();
+    let owner_pw = init.generated_password.expect("a generated password at first start");
+    let host = StubHost::new();
+    let srv = Server::bind(cfg, host.clone(), relay).await.unwrap().spawn();
+    assert_eq!(srv.pin, init.pin);
+    Fixture { dir, host, srv, owner_pw }
+}
+
+async fn fixture(tag: &str) -> Fixture {
+    fixture_with(tag, None, |_| {}).await
+}
+
+/// Adds a login through the owner's session; the verifier is made on the "client".
+async fn add_login(f: &Fixture, owner: &str, name: &str, role: &str, pw: &str) {
+    let v = crate::control::scram::new_verifier(pw).unwrap();
+    let r = connect(f.srv.addr).await.unwrap().op(owner, "host.user_add", json!({"name": name, "role": role, "verifier": v})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// TLS and the channel binding
+
+fn pump(c: &mut rustls::ClientConnection, s: &mut rustls::ServerConnection) {
+    for _ in 0..20 {
+        let mut buf = Vec::new();
+        while c.wants_write() {
+            c.write_tls(&mut buf).unwrap();
+        }
+        let mut rd = &buf[..];
+        while !rd.is_empty() {
+            s.read_tls(&mut rd).unwrap();
+            s.process_new_packets().unwrap();
+        }
+        let mut buf = Vec::new();
+        while s.wants_write() {
+            s.write_tls(&mut buf).unwrap();
+        }
+        let mut rd = &buf[..];
+        while !rd.is_empty() {
+            c.read_tls(&mut rd).unwrap();
+            c.process_new_packets().unwrap();
+        }
+        if !c.is_handshaking() && !s.is_handshaking() && !c.wants_write() && !s.wants_write() {
+            return;
+        }
+    }
+    panic!("the handshake did not finish");
+}
+
+macro_rules! exporter_of {
+    ($c:expr) => {{
+        let mut cb = [0u8; 32];
+        $c.export_keying_material(&mut cb, proto::EXPORTER_LABEL, Some(&[])).unwrap();
+        cb
+    }};
+}
+
+/// The spike the plan left to this lane: rustls' exporter is the same on both ends of one connection, and differs
+/// across a relay that terminates TLS (two connections).
+#[test]
+fn exporter_matches_and_a_relay_differs() {
+    let d = temp("exporter");
+    let server_id = tls::load_or_create(&d.join("srv"), None).unwrap();
+    let relay_id = tls::load_or_create(&d.join("relay"), None).unwrap();
+    let name = ServerName::try_from("localhost").unwrap();
+    let seen = Arc::new(Mutex::new(None));
+    // direct
+    let mut c = rustls::ClientConnection::new(client_config(seen.clone(), false), name.clone()).unwrap();
+    let mut s = rustls::ServerConnection::new(server_id.config.clone()).unwrap();
+    pump(&mut c, &mut s);
+    assert_eq!(c.protocol_version(), Some(rustls::ProtocolVersion::TLSv1_3));
+    let (cc, sc) = (exporter_of!(c), exporter_of!(s));
+    assert_eq!(cc, sc, "both ends agree");
+    assert_eq!(proto::pin_of_cert(seen.lock().unwrap().as_ref().unwrap()).unwrap(), server_id.pin);
+    // through a relay: client <-> relay, relay <-> server
+    let mut c1 = rustls::ClientConnection::new(client_config(seen.clone(), false), name.clone()).unwrap();
+    let mut r1 = rustls::ServerConnection::new(relay_id.config.clone()).unwrap();
+    pump(&mut c1, &mut r1);
+    let mut r2 = rustls::ClientConnection::new(client_config(seen.clone(), false), name.clone()).unwrap();
+    let mut s2 = rustls::ServerConnection::new(server_id.config.clone()).unwrap();
+    pump(&mut r2, &mut s2);
+    assert_ne!(exporter_of!(c1), exporter_of!(s2), "the client's cb is not the server's");
+    assert_ne!(exporter_of!(c1), cc, "every connection has its own");
+    // the server refuses TLS 1.2
+    let mut c12 = rustls::ClientConnection::new(
+        Arc::new(
+            rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_protocol_versions(&[&rustls::version::TLS12])
+                .unwrap()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(AnyCert { seen: seen.clone(), provider: Arc::new(rustls::crypto::ring::default_provider()) }))
+                .with_no_client_auth(),
+        ),
+        name,
+    )
+    .unwrap();
+    let mut s12 = rustls::ServerConnection::new(server_id.config.clone()).unwrap();
+    let mut buf = Vec::new();
+    while c12.wants_write() {
+        c12.write_tls(&mut buf).unwrap();
+    }
+    let mut rd = &buf[..];
+    s12.read_tls(&mut rd).unwrap();
+    assert!(s12.process_new_packets().is_err(), "TLS 1.2 is refused");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Login
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_login_over_loopback_tls() {
+    let f = fixture("login").await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    assert_eq!(c.pin(), f.srv.pin, "the pin is the certificate's key");
+    let ok = login_on(&mut c, "owner", &f.owner_pw).await.unwrap();
+    assert_eq!(ok.role, Role::Owner);
+    assert_eq!(ok.user, "owner");
+    assert!(ok.session.starts_with("kcs_") && ok.session.len() == 47);
+    assert!(crate::util::parse_rfc3339(&ok.expires_at).unwrap() > crate::util::now_unix() + 11 * 3600);
+    // the session works on another connection too
+    let mut c2 = connect(f.srv.addr).await.unwrap();
+    let r = c2.op(&ok.session, "host.status", json!({})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    let v = r.json();
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["data"]["kind"], "stub");
+    assert_eq!(v["data"]["control"]["user"], "owner");
+    assert_eq!(v["data"]["control"]["role"], "owner");
+    // the generated password was written once, 0600
+    let file = std::fs::read_to_string(f.dir.join("control-password.txt")).unwrap();
+    assert_eq!(file.trim(), f.owner_pw);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(f.dir.join("control-password.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(f.dir.join("state/auth.json")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    // logout ends it
+    let r = c2.json("POST", proto::path::LOGOUT, Some(&ok.session), &Value::Null).await;
+    assert_eq!(r.status, 200);
+    let r = c2.op(&ok.session, "host.status", json!({})).await;
+    assert_eq!(r.status, 401);
+    assert_eq!(r.json()["code"], "auth_required");
+    // no bearer, a junk bearer: refused, and the connection stays open (the body was read first)
+    let r = c2.json("POST", "/v1/op/host.status", None, &json!({"a": "b".repeat(4000)})).await;
+    assert_eq!(r.status, 401);
+    assert!(r.header("connection").is_none());
+    let r = c2.op("kcs_AAAA", "host.status", json!({})).await;
+    assert_eq!(r.status, 401);
+    assert_eq!(c2.json("GET", proto::path::HEALTH, None, &Value::Null).await.status, 200);
+    // the audit log has both logins' outcome and never a secret
+    let audit = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
+    assert!(audit.contains("\"op\":\"login\""));
+    assert!(!audit.contains(&f.owner_pw) && !audit.contains(&ok.session));
+}
+
+/// A TLS-terminating proxy in the middle (its own certificate, its own connection to the server): the login fails
+/// with `auth_failed`, though everything else passes through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_in_the_middle_is_refused() {
+    let f = fixture("relay").await;
+    let relay_dir = f.dir.join("relay");
+    let relay_id = tls::load_or_create(&relay_dir, None).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay_addr = listener.local_addr().unwrap();
+    let upstream = f.srv.addr;
+    let acceptor = tokio_rustls::TlsAcceptor::from(relay_id.config.clone());
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else { return };
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let Ok(mut down) = acceptor.accept(tcp).await else { return };
+                let Ok(mut up) = connect(upstream).await else { return };
+                let _ = tokio::io::copy_bidirectional(&mut down, &mut up.tls).await;
+            });
+        }
+    });
+    let mut c = connect(relay_addr).await.unwrap();
+    assert_ne!(c.pin(), f.srv.pin, "the client sees the relay's key (a pinned launcher would stop here)");
+    let r = c.json("GET", proto::path::HEALTH, None, &Value::Null).await;
+    assert_eq!(r.status, 200, "the relay passes plain requests");
+    let e = login_on(&mut c, "owner", &f.owner_pw).await.unwrap_err();
+    assert_eq!(e.status, 401);
+    assert_eq!(e.json()["code"], "auth_failed");
+    // the same password works directly
+    login(f.srv.addr, "owner", &f.owner_pw).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unknown_user_looks_like_a_wrong_password() {
+    let f = fixture("unknown").await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let start = |user: &str| json!({"user": user, "cnonce": "ab".repeat(32), "cbind": "tls-exporter"});
+    let a1 = c.json("POST", proto::path::LOGIN_START, None, &start("nobody")).await.json();
+    let a2 = c.json("POST", proto::path::LOGIN_START, None, &start("nobody")).await.json();
+    let k = c.json("POST", proto::path::LOGIN_START, None, &start("owner")).await.json();
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&a1), keys(&k), "the same fields");
+    assert_eq!(a1["salt"].as_str().unwrap().len(), k["salt"].as_str().unwrap().len());
+    assert_eq!(a1["kdf"], k["kdf"]);
+    assert_eq!(a1["salt"], a2["salt"], "an unknown user's salt is stable");
+    assert_ne!(a1["sid"], a2["sid"]);
+    assert_ne!(a1["snonce"], a2["snonce"]);
+    let unknown = login_on(&mut c, "nobody", "whatever password").await.unwrap_err();
+    let wrong = login_on(&mut c, "owner", "not the password!").await.unwrap_err();
+    assert_eq!((unknown.status, unknown.json()), (wrong.status, wrong.json()), "the same refusal");
+    assert_eq!(wrong.json()["code"], "auth_failed");
+    // a finish without a start, or used twice, is the same refusal
+    let r = c.json("POST", proto::path::LOGIN_FINISH, None, &json!({"sid": "00", "proof": "00"})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (401, json!("auth_failed")));
+    // a start that does not bind the channel is refused at once
+    let r = c.json("POST", proto::path::LOGIN_START, None, &json!({"user": "owner", "cnonce": "ab".repeat(32), "cbind": "none"})).await;
+    assert_eq!(r.status, 400);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn backoff_429_with_retry_after_and_a_success_clears_it() {
+    let f = fixture_with("backoff", None, |c| c.limits.backoff_first = Duration::from_millis(300)).await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    for i in 1..=3 {
+        let e = login_on(&mut c, "owner", "wrong password!").await.unwrap_err();
+        assert_eq!(e.status, 401, "failure {i}");
+        assert!(e.header("retry-after").is_none(), "failure {i} is free");
+    }
+    let e = login_on(&mut c, "owner", "wrong password!").await.unwrap_err();
+    assert_eq!(e.status, 401);
+    assert_eq!(e.header("retry-after"), Some("1"), "the 4th starts the wait");
+    let r = c.json("POST", proto::path::LOGIN_START, None, &json!({"user": "owner", "cnonce": "ab".repeat(32), "cbind": "tls-exporter"})).await;
+    assert_eq!(r.status, 429);
+    assert_eq!(r.header("retry-after"), Some("1"));
+    assert_eq!(r.json()["code"], "rate_limited");
+    // even the right password waits
+    assert_eq!(login_on(&mut c, "owner", &f.owner_pw).await.unwrap_err().status, 429);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    login_on(&mut c, "owner", &f.owner_pw).await.expect("after the wait");
+    let e = login_on(&mut c, "owner", "wrong password!").await.unwrap_err();
+    assert!(e.header("retry-after").is_none(), "a success cleared the count");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn global_login_start_rate() {
+    let f = fixture_with("rate", None, |c| c.limits.login_starts_per_s = 3).await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let start = json!({"user": "owner", "cnonce": "ab".repeat(32), "cbind": "tls-exporter"});
+    let codes: Vec<u16> = {
+        let mut v = Vec::new();
+        for _ in 0..5 {
+            v.push(c.json("POST", proto::path::LOGIN_START, None, &start).await.status);
+        }
+        v
+    };
+    assert_eq!(&codes[..3], &[200, 200, 200]);
+    assert!(codes[3..].contains(&429), "{codes:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connection_limits_and_the_first_request_deadline() {
+    let f = fixture_with("conns", None, |c| {
+        c.limits.connections_per_ip_unauthed = 2;
+        c.limits.first_request = Duration::from_millis(400);
+    })
+    .await;
+    let a = connect(f.srv.addr).await.unwrap();
+    let b = connect(f.srv.addr).await.unwrap();
+    assert!(connect(f.srv.addr).await.is_err(), "the 3rd unsigned connection from one address is dropped");
+    drop((a, b));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut c = connect(f.srv.addr).await.expect("places came back");
+    // silent past the deadline: closed
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let mut buf = [0u8; 16];
+    let n = tokio::time::timeout(Duration::from_secs(2), c.tls.read(&mut buf)).await.unwrap().unwrap_or(0);
+    assert_eq!(n, 0, "the server closed an idle connection");
+    // a raw TCP connection that never starts TLS is closed too
+    let mut raw = TcpStream::connect(f.srv.addr).await.unwrap();
+    let n = tokio::time::timeout(Duration::from_secs(2), raw.read(&mut buf)).await.unwrap().unwrap_or(0);
+    assert_eq!(n, 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Roles, tokens, the WebSocket
+
+/// Kiln.Admin for tests: a settable upstream, records calls.
+struct StubRelay {
+    up: tokio::sync::watch::Sender<Option<Arc<Upstream>>>,
+    calls: Mutex<Vec<(String, String, Map<String, Value>)>>,
+}
+
+impl StubRelay {
+    fn new() -> Arc<StubRelay> {
+        Arc::new(StubRelay { up: tokio::sync::watch::channel(None).0, calls: Mutex::new(Vec::new()) })
+    }
+    fn set_up(&self, epoch: Option<u64>) {
+        self.up.send_replace(epoch.map(|e| {
+            Arc::new(Upstream {
+                epoch: e,
+                kiln: Some("0.2.0-dev.33.2".into()),
+                admin: Some("1".into()),
+                server: ServerIdent { id: Some("srv-1".into()), name: Some("Test Isle".into()) },
+                ops: ["ping", "players", "server_restart", "admin_token_rotate", "command"].iter().map(|s| s.to_string()).collect(),
+                topics: ["state", "chat"].iter().map(|s| s.to_string()).collect(),
+                restart: Some(json!({"supported": "supported", "via": "kilnctl", "code": 75})),
+            })
+        }));
+    }
+}
+
+impl Relay for StubRelay {
+    fn upstream(&self) -> tokio::sync::watch::Receiver<Option<Arc<Upstream>>> {
+        self.up.subscribe()
+    }
+    fn call(&self, caller: Caller, op: String, args: Map<String, Value>) -> BoxFut<'_, OpResult> {
+        Box::pin(async move {
+            self.calls.lock().unwrap().push((caller.user.clone(), op.clone(), args));
+            Ok(json!({"relayed": op, "by": caller.by()}))
+        })
+    }
+    fn subscribe(&self, _caller: Caller, topic: String, _every: Option<u64>) -> BoxFut<'_, std::result::Result<Subscription, OpError>> {
+        Box::pin(async move {
+            let (tx, rx) = mpsc::channel(4);
+            let _ = tx.try_send(json!({"from": topic}));
+            Ok(Subscription { rx, guard: Some(Box::new(tx)) })
+        })
+    }
+}
+
+type Ws = tokio_tungstenite::WebSocketStream<TlsStream<TcpStream>>;
+
+async fn ws_open(addr: SocketAddr, bearer: &str) -> std::result::Result<Ws, tokio_tungstenite::tungstenite::Error> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let c = connect(addr).await.unwrap();
+    let mut req = "wss://localhost/v1/kap".into_client_request().unwrap();
+    req.headers_mut().insert("authorization", format!("Bearer {bearer}").parse().unwrap());
+    tokio_tungstenite::client_async(req, c.tls).await.map(|(ws, _)| ws)
+}
+
+async fn ws_next(ws: &mut Ws) -> Option<Value> {
+    use futures_util::StreamExt;
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("a frame within 5 s") {
+            Some(Ok(tokio_tungstenite::tungstenite::Message::Text(t))) => {
+                let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                if v["t"] == "ping" {
+                    continue;
+                }
+                return Some(v);
+            }
+            Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_))) | None | Some(Err(_)) => return None,
+            Some(Ok(_)) => continue,
+        }
+    }
+}
+
+async fn ws_send(ws: &mut Ws, v: Value) {
+    use futures_util::SinkExt;
+    ws.send(tokio_tungstenite::tungstenite::Message::text(v.to_string())).await.unwrap();
+}
+
+/// The opening frames.
+async fn ws_ready(ws: &mut Ws) -> (Value, Value) {
+    let hello = ws_next(ws).await.unwrap();
+    assert_eq!(hello["t"], "hello");
+    assert_eq!(hello["proto"], "kap/1");
+    assert!(hello.get("nonce").is_none() && hello.get("auth").is_none());
+    let ready = ws_next(ws).await.unwrap();
+    assert_eq!(ready["t"], "ready");
+    assert!(ready.get("mac").is_none());
+    (hello, ready)
+}
+
+fn names(v: &Value) -> Vec<String> {
+    v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn roles_filter_ready_and_refuse_calls() {
+    let relay = StubRelay::new();
+    let f = fixture_with("roles", Some(relay.clone() as Arc<dyn Relay>), |_| {}).await;
+    let owner = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap().session;
+    add_login(&f, &owner, "watcher", "viewer", "viewer password 1").await;
+    add_login(&f, &owner, "customer", "operator", "operator password 1").await;
+    let viewer = login(f.srv.addr, "watcher", "viewer password 1").await.unwrap();
+    assert_eq!(viewer.role, Role::Viewer);
+    let operator = login(f.srv.addr, "customer", "operator password 1").await.unwrap().session;
+
+    // game down: host ops only
+    let mut ws = ws_open(f.srv.addr, &viewer.session).await.unwrap();
+    let (hello, ready) = ws_ready(&mut ws).await;
+    assert_eq!(hello["host"], json!({"kind": "stub", "game": "down"}));
+    assert_eq!(ready["role"], "viewer");
+    assert_eq!(ready["user"], "watcher");
+    let ops = names(&ready["ops"]);
+    assert!(ops.contains(&"host.status".into()) && ops.contains(&"host.logs".into()));
+    assert!(!ops.contains(&"host.stop".into()) && !ops.contains(&"host.users".into()) && !ops.contains(&"players".into()));
+    assert!(!names(&ready["topics"]).contains(&"host.log.manager".into()));
+    // a viewer is refused a write, over the socket and over REST, and the host never sees it
+    ws_send(&mut ws, json!({"t": "req", "id": 1, "op": "host.stop", "args": {}})).await;
+    let r = ws_next(&mut ws).await.unwrap();
+    assert_eq!((r["t"].clone(), r["id"].clone(), r["ok"].clone(), r["code"].clone()), (json!("res"), json!(1), json!(false), json!("forbidden")));
+    ws_send(&mut ws, json!({"t": "req", "id": 2, "op": "host.logs", "args": {"file": "manager"}})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap()["code"], "forbidden");
+    ws_send(&mut ws, json!({"t": "req", "id": 3, "op": "host.status"})).await;
+    let r = ws_next(&mut ws).await.unwrap();
+    assert_eq!(r["ok"], true);
+    assert_eq!(r["data"]["control"]["role"], "viewer");
+    ws_send(&mut ws, json!({"t": "req", "id": 4, "op": "players"})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap()["code"], "game_down");
+    ws_send(&mut ws, json!({"t": "req", "id": 5, "op": "host.nope"})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap()["code"], "unknown_op");
+    ws_send(&mut ws, json!({"t": "ping", "id": 9, "ts": 1})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap(), json!({"t": "pong", "id": 9, "ts": 1}));
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let r = c.op(&viewer.session, "host.stop", json!({})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (403, json!("forbidden")));
+    let r = c.op(&viewer.session, "host.mods_add", json!({"upload": "x"})).await;
+    assert_eq!(r.status, 403);
+    // an operator: writes yes, the owner's ops no
+    let r = c.op(&operator, "host.stop", json!({})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    let r = c.op(&operator, "host.users", json!({})).await;
+    assert_eq!(r.status, 403);
+    assert!(!f.host.ops_called().iter().any(|o| o == "host.users"));
+    assert_eq!(f.host.ops_called().iter().filter(|o| *o == "host.stop").count(), 1, "only the operator's stop reached the host");
+
+    // the game comes up: the open socket gets bye{game_up} and closes
+    relay.set_up(Some(1));
+    let bye = ws_next(&mut ws).await.unwrap();
+    assert_eq!(bye, json!({"t": "bye", "reason": "game_up"}));
+    assert!(ws_next(&mut ws).await.is_none(), "closed after bye");
+    // reconnect: Kiln.Admin's ops, filtered by role
+    let mut ws = ws_open(f.srv.addr, &viewer.session).await.unwrap();
+    let (hello, ready) = ws_ready(&mut ws).await;
+    assert_eq!(hello["host"]["game"], "up");
+    assert_eq!(hello["kiln"], "0.2.0-dev.33.2");
+    assert_eq!(hello["server"]["name"], "Test Isle");
+    let ops = names(&ready["ops"]);
+    assert!(ops.contains(&"players".into()) && ops.contains(&"ping".into()));
+    assert!(!ops.contains(&"server_restart".into()) && !ops.contains(&"admin_token_rotate".into()));
+    assert_eq!(names(&ready["topics"]).iter().filter(|t| !t.starts_with("host.")).cloned().collect::<Vec<_>>(), vec!["state".to_string()]);
+    assert_eq!(ready["restart"]["code"], 75);
+    ws_send(&mut ws, json!({"t": "req", "id": 1, "op": "server_restart"})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap()["code"], "forbidden");
+    ws_send(&mut ws, json!({"t": "req", "id": 2, "op": "players"})).await;
+    let r = ws_next(&mut ws).await.unwrap();
+    assert_eq!(r["data"], json!({"relayed": "players", "by": "watcher (control port)"}));
+    ws_send(&mut ws, json!({"t": "sub", "id": 3, "topic": "chat"})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap()["code"], "forbidden");
+    ws_send(&mut ws, json!({"t": "sub", "id": 4, "topic": "state"})).await;
+    let mut got = vec![ws_next(&mut ws).await.unwrap(), ws_next(&mut ws).await.unwrap()];
+    got.sort_by_key(|v| v["t"].as_str().unwrap().to_string());
+    assert_eq!(got[0]["t"], "push");
+    assert_eq!(got[0]["topic"], "state");
+    assert_eq!(got[1]["t"], "res");
+    let mut wo = ws_open(f.srv.addr, &operator).await.unwrap();
+    let (_, ready) = ws_ready(&mut wo).await;
+    let ops = names(&ready["ops"]);
+    assert!(ops.contains(&"server_restart".into()) && ops.contains(&"host.stop".into()));
+    assert!(!ops.contains(&"admin_token_rotate".into()) && !ops.contains(&"command".into()) && !ops.contains(&"host.users".into()));
+    ws_send(&mut wo, json!({"t": "req", "id": 1, "op": "admin_token_rotate"})).await;
+    assert_eq!(ws_next(&mut wo).await.unwrap()["code"], "forbidden");
+    let mut ww = ws_open(f.srv.addr, &owner).await.unwrap();
+    let (_, ready) = ws_ready(&mut ww).await;
+    assert!(names(&ready["ops"]).contains(&"admin_token_rotate".into()));
+    assert_eq!(relay.calls.lock().unwrap().len(), 1, "refused calls never reached Kiln.Admin");
+    // the game goes down: every socket gets bye{game_down}
+    relay.set_up(None);
+    for s in [&mut ws, &mut wo, &mut ww] {
+        let mut last = None;
+        while let Some(v) = ws_next(s).await {
+            last = Some(v);
+        }
+        assert_eq!(last, Some(json!({"t": "bye", "reason": "game_down"})));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ws_without_a_session_and_closed_when_it_ends() {
+    let f = fixture("wsauth").await;
+    assert!(ws_open(f.srv.addr, "kcs_nothing").await.is_err(), "401 before the upgrade");
+    let owner = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap().session;
+    let mut ws = ws_open(f.srv.addr, &owner).await.unwrap();
+    ws_ready(&mut ws).await;
+    // host.state pushes now and on change
+    ws_send(&mut ws, json!({"t": "sub", "id": 1, "topic": "host.state"})).await;
+    let mut first = vec![ws_next(&mut ws).await.unwrap(), ws_next(&mut ws).await.unwrap()];
+    first.sort_by_key(|v| v["t"].as_str().unwrap().to_string());
+    assert_eq!(first[0]["data"]["state"], "stopped");
+    f.host.set_state(HostState::Running);
+    assert_eq!(ws_next(&mut ws).await.unwrap()["data"]["state"], "running");
+    ws_send(&mut ws, json!({"t": "sub", "id": 2, "topic": "host.tasks"})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap()["id"], 2);
+    f.host.push_task(json!({"id": "t1", "state": "running"}));
+    let p = ws_next(&mut ws).await.unwrap();
+    assert_eq!((p["topic"].clone(), p["data"]["id"].clone(), p["seq"].clone()), (json!("host.tasks"), json!("t1"), json!(1)));
+    // logout elsewhere ends the socket with 4401 at the next frame
+    let mut c = connect(f.srv.addr).await.unwrap();
+    c.json("POST", proto::path::LOGOUT, Some(&owner), &Value::Null).await;
+    ws_send(&mut ws, json!({"t": "req", "id": 3, "op": "host.status"})).await;
+    use futures_util::StreamExt;
+    let mut closed = None;
+    while let Ok(Some(m)) = tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
+        if let Ok(tokio_tungstenite::tungstenite::Message::Close(Some(cf))) = m {
+            closed = Some(u16::from(cf.code));
+            break;
+        }
+    }
+    assert_eq!(closed, Some(proto::CLOSE_NOT_SIGNED_IN));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tokens_password_changes_and_logins_admin() {
+    let f = fixture("tokens").await;
+    let ok = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap();
+    let other = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap();
+    let mut c = connect(f.srv.addr).await.unwrap();
+    // a token for a script, scoped to operator
+    let r = c.op(&ok.session, "host.token_add", json!({"name": "nightly backup", "role": "operator"})).await;
+    assert_eq!(r.status, 200);
+    let tok = r.json()["data"]["token"].as_str().unwrap().to_string();
+    let id = r.json()["data"]["id"].as_str().unwrap().to_string();
+    assert!(tok.starts_with("kct_"));
+    let r = c.op(&tok, "host.status", json!({})).await;
+    assert_eq!(r.json()["data"]["control"]["user"], "token:nightly backup");
+    assert_eq!(c.op(&tok, "host.stop", json!({})).await.status, 200);
+    assert_eq!(c.op(&tok, "host.users", json!({})).await.status, 403);
+    let listed = c.op(&ok.session, "host.tokens", json!({})).await.json();
+    assert_eq!(listed["data"]["tokens"][0]["name"], "nightly backup");
+    assert!(listed["data"]["tokens"][0]["lastUsed"].is_string());
+    assert!(!listed.to_string().contains(&tok) && !listed.to_string().contains("sha256"));
+    assert_eq!(c.op(&ok.session, "host.token_remove", json!({"id": id})).await.status, 200);
+    assert_eq!(c.op(&tok, "host.status", json!({})).await.status, 401);
+    // weak verifiers are refused
+    let mut weak = crate::control::scram::new_verifier("some password 1").unwrap();
+    weak.kdf.m = 1024;
+    let r = c.op(&ok.session, "host.user_add", json!({"name": "w", "role": "viewer", "verifier": weak})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (400, json!("invalid_argument")));
+    // the owner changes their password: the generated password's file goes, other sessions end, this one stays
+    let v = crate::control::scram::new_verifier("the owner's own password").unwrap();
+    let r = c.op(&ok.session, "host.user_set_verifier", json!({"name": "owner", "verifier": v})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    assert!(!f.dir.join("control-password.txt").exists());
+    assert_eq!(c.op(&other.session, "host.status", json!({})).await.status, 401);
+    assert_eq!(c.op(&ok.session, "host.status", json!({})).await.status, 200);
+    assert_eq!(login(f.srv.addr, "owner", &f.owner_pw).await.unwrap_err().status, 401);
+    login(f.srv.addr, "owner", "the owner's own password").await.unwrap();
+    // a viewer may change their own password, not another's; the last owner stays
+    add_login(&f, &ok.session, "watcher", "viewer", "viewer password 1").await;
+    let viewer = login(f.srv.addr, "watcher", "viewer password 1").await.unwrap().session;
+    let v2 = crate::control::scram::new_verifier("viewer password 2").unwrap();
+    assert_eq!(c.op(&viewer, "host.user_set_verifier", json!({"name": "owner", "verifier": v2})).await.status, 403);
+    assert_eq!(c.op(&viewer, "host.user_set_verifier", json!({"name": "watcher", "verifier": v2})).await.status, 200);
+    login(f.srv.addr, "watcher", "viewer password 2").await.unwrap();
+    let r = c.op(&ok.session, "host.user_remove", json!({"name": "owner"})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (409, json!("refused")));
+    assert_eq!(c.op(&ok.session, "host.user_remove", json!({"name": "watcher"})).await.status, 200);
+    assert_eq!(c.op(&viewer, "host.status", json!({})).await.status, 401, "a removed login's sessions end");
+    // the audit log names who did what, never a verifier or token
+    let r = c.op(&ok.session, "host.audit", json!({"limit": 100})).await.json();
+    let entries = r["data"]["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|e| e["op"] == "host.token_add" && e["user"] == "owner"));
+    assert!(entries.iter().any(|e| e["op"] == "host.stop" && e["user"] == "token:nightly backup"));
+    assert!(entries.iter().any(|e| e["op"] == "host.user_set_verifier" && e["args"]["verifier"] == "<secret>"));
+    let raw = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
+    assert!(!raw.contains(&tok) && !raw.contains(&v.stored_key) && !raw.contains(&v.server_key));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Files
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn uploads_downloads_and_the_disk_guard() {
+    let free = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+    let free2 = free.clone();
+    let f = fixture_with("files", None, move |c| {
+        c.stat = Some(Arc::new(move |_: &std::fs::File| Ok(free2.load(std::sync::atomic::Ordering::SeqCst))));
+    })
+    .await;
+    let mods = f.dir.join("mods");
+    let logs_game = f.dir.join("logs-game");
+    let logs_mgr = f.dir.join("logs-manager");
+    let backups = f.dir.join("backups");
+    for d in [&mods, &logs_game, &logs_mgr, &backups] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    f.host.set_area(Area::Mods, None, mods.clone());
+    f.host.set_area(Area::Logs, Some("game"), logs_game.clone());
+    f.host.set_area(Area::Logs, Some("manager"), logs_mgr.clone());
+    f.host.set_area(Area::Backups, None, backups.clone());
+    std::fs::write(logs_game.join("enshrouded_server.log"), b"0123456789").unwrap();
+    std::fs::write(logs_mgr.join("manager.log"), b"mgr").unwrap();
+    std::fs::write(backups.join("b1.zip"), b"zip").unwrap();
+    std::fs::write(f.dir.join("secret.txt"), b"outside").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(f.dir.join("secret.txt"), logs_game.join("link.log")).unwrap();
+
+    let owner = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap().session;
+    add_login(&f, &owner, "watcher", "viewer", "viewer password 1").await;
+    add_login(&f, &owner, "customer", "operator", "operator password 1").await;
+    let viewer = login(f.srv.addr, "watcher", "viewer password 1").await.unwrap().session;
+    let operator = login(f.srv.addr, "customer", "operator password 1").await.unwrap().session;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let auth = |b: &str| ("Authorization", format!("Bearer {b}"));
+    let data = b"a mod's bytes".to_vec();
+    let sha = crate::hash::sha256_hex(&data);
+
+    // uploads: viewer refused; the hash checked; disk guard. A refused upload's body may be left unread, so the answer
+    // says `Connection: close` and the client opens a new connection.
+    let refused_upload = async |headers: &[(&str, String)]| {
+        let mut c1 = connect(f.srv.addr).await.unwrap();
+        let r = c1.send("PUT", proto::path::UPLOAD, headers, &data).await;
+        assert_eq!(r.header("connection"), Some("close"), "{:?}", r.json());
+        r
+    };
+    let r = refused_upload(&[auth(&viewer)]).await;
+    assert_eq!(r.status, 403);
+    let r = refused_upload(&[auth(&operator), ("Kiln-Sha256", "00".repeat(32))]).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (400, json!("hash_mismatch")));
+    free.store(jail::RESERVE_BYTES + 5, std::sync::atomic::Ordering::SeqCst);
+    let r = refused_upload(&[auth(&operator)]).await;
+    assert_eq!(r.status, 507);
+    assert_eq!(r.json()["code"], "disk_full");
+    assert_eq!(r.json()["detail"]["need"], json!(jail::RESERVE_BYTES + data.len() as u64));
+    free.store(u64::MAX, std::sync::atomic::Ordering::SeqCst);
+    let r = c.send("PUT", proto::path::UPLOAD, &[auth(&operator), ("Kiln-Sha256", sha.clone())], &data).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    let up = r.json();
+    assert_eq!(up["bytes"], data.len());
+    assert_eq!(up["sha256"], sha);
+    let id = up["upload"].as_str().unwrap().to_string();
+    // another login cannot take it; the uploader's op can, once
+    let r = c.op(&owner, "host.mods_add", json!({"upload": id, "name": "cool.kiln"})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (404, json!("not_found")));
+    let r = c.op(&operator, "host.mods_add", json!({"upload": id, "name": "cool.kiln"})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    assert_eq!(std::fs::read(mods.join("cool.kiln")).unwrap(), data);
+    assert_eq!(c.op(&operator, "host.mods_add", json!({"upload": id})).await.status, 404);
+    assert!(std::fs::read_dir(f.dir.join("state/uploads")).unwrap().next().is_none(), "the upload's file is gone");
+
+    // downloads: role per area; Range; the jail
+    let r = c.send("GET", "/v1/download/logs/game/enshrouded_server.log", &[auth(&viewer)], b"").await;
+    assert_eq!((r.status, r.body.as_slice()), (200, &b"0123456789"[..]));
+    assert_eq!(r.header("accept-ranges"), Some("bytes"));
+    let r = c.send("GET", "/v1/download/logs/game/enshrouded_server.log", &[auth(&viewer), ("Range", "bytes=4-".into())], b"").await;
+    assert_eq!((r.status, r.body.as_slice()), (206, &b"456789"[..]));
+    assert_eq!(r.header("content-range"), Some("bytes 4-9/10"));
+    let r = c.send("GET", "/v1/download/logs/game/enshrouded_server.log", &[auth(&viewer), ("Range", "bytes=20-".into())], b"").await;
+    assert_eq!(r.status, 416);
+    assert_eq!(r.header("content-range"), Some("bytes */10"));
+    assert_eq!(c.send("GET", "/v1/download/logs/manager/manager.log", &[auth(&viewer)], b"").await.status, 403);
+    assert_eq!(c.send("GET", "/v1/download/logs/manager/manager.log", &[auth(&operator)], b"").await.status, 403);
+    assert_eq!(c.send("GET", "/v1/download/logs/manager/manager.log", &[auth(&owner)], b"").await.status, 200);
+    assert_eq!(c.send("GET", "/v1/download/backups/b1.zip", &[auth(&viewer)], b"").await.status, 403);
+    assert_eq!(c.send("GET", "/v1/download/backups/b1.zip", &[auth(&operator)], b"").await.status, 200);
+    assert_eq!(c.send("GET", "/v1/download/mods/cool.kiln", &[auth(&operator)], b"").await.status, 403);
+    assert_eq!(c.send("GET", "/v1/download/mods/cool.kiln", &[auth(&owner)], b"").await.body, data);
+    for bad in ["/v1/download/backups/%2e%2e/secret.txt", "/v1/download/backups/..%2Fsecret.txt", "/v1/download/backups/a%5Cb",
+                "/v1/download/backups/NUL.txt", "/v1/download/backups/BACKUP~1", "/v1/download/backups/%00x"] {
+        let r = c.send("GET", bad, &[auth(&owner)], b"").await;
+        assert_eq!(r.status, 400, "{bad}: {:?}", r.json());
+    }
+    #[cfg(unix)]
+    {
+        let r = c.send("GET", "/v1/download/logs/game/link.log", &[auth(&owner)], b"").await;
+        assert_eq!(r.status, 403, "a link is not followed");
+        assert_ne!(r.body, b"outside");
+    }
+    assert_eq!(c.send("GET", "/v1/download/saves/x", &[auth(&owner)], b"").await.status, 404, "no saves area on this host");
+    assert_eq!(c.send("GET", "/v1/download/nowhere/x", &[auth(&owner)], b"").await.status, 404);
+    assert_eq!(c.send("GET", "/v1/download/logs/game/none.log", &[auth(&viewer)], b"").await.status, 404);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Health
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn health_says_nothing_else() {
+    let f = fixture("health").await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let r = c.json("GET", proto::path::HEALTH, None, &Value::Null).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json(), json!({"ok": true, "proto": "kiln-control/1", "state": "stopped"}));
+    let h: proto::Health = serde_json::from_slice(&r.body).expect("exactly the three keys");
+    assert_eq!(h.state, HostState::Stopped);
+    assert!(r.header("server").is_none(), "no server header");
+    f.host.set_state(HostState::Held);
+    assert_eq!(c.json("GET", proto::path::HEALTH, None, &Value::Null).await.json()["state"], "held");
+    // other paths and methods
+    assert_eq!(c.json("POST", proto::path::HEALTH, None, &Value::Null).await.status, 405);
+    assert_eq!(c.json("GET", "/v2/anything", None, &Value::Null).await.status, 404);
+    // headers past 16 KiB are refused
+    let big = "x".repeat(17 * 1024);
+    let r = c.send("GET", proto::path::HEALTH, &[("X-Big", big)], b"").await;
+    assert_eq!(r.status, 431);
+}

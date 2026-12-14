@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "control-auth.schema.json",
+  "title": "Control port logins (<state>/control/auth.json), format 1",
+  "description": "The control port's logins, script tokens and the secret behind unknown users' salts. Mode 0600, written whole through a temporary file and a rename by kilnctl control. A login keeps a verifier, never a password; a token keeps the SHA-256 of its bearer string, never the bearer. Design: docs/kiln/launcher/control-port.md sections 3 and 8; code: crates/kiln-manage/src/control/auth_store.rs.",
+  "type": "object",
+  "required": ["format", "secret"],
+  "properties": {
+    "format": { "const": 1 },
+    "secret": { "$ref": "#/$defs/hex32", "description": "Unknown users' salts are HMAC-SHA256(secret, \"salt\\n\" + user), first 16 bytes: stable across restarts and shaped like real ones." },
+    "users": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "role", "verifier", "created", "changed"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$" },
+          "role": { "$ref": "#/$defs/role" },
+          "verifier": { "$ref": "#/$defs/verifier" },
+          "origin": { "enum": ["env", "generated", "set"], "default": "set", "description": "env: KILN_CONTROL_PASSWORD(_FILE), set again at every start; generated: made by the daemon and shown once; set: from a client's verifier." },
+          "created": { "$ref": "common.schema.json#/$defs/time" },
+          "changed": { "$ref": "common.schema.json#/$defs/time" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "tokens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "role", "sha256", "created"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{16}$", "description": "The bearer is kct_<id>_<43 base64url chars>." },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "role": { "$ref": "#/$defs/role" },
+          "sha256": { "$ref": "#/$defs/hex32", "description": "SHA-256 of the whole bearer string (UTF-8)." },
+          "created": { "$ref": "common.schema.json#/$defs/time" },
+          "lastUsed": { "anyOf": [{ "$ref": "common.schema.json#/$defs/time" }, { "type": "null" }], "description": "Kept to the minute." }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "hex32": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "role": { "enum": ["viewer", "operator", "owner"] },
+    "kdf": {
+      "type": "object",
+      "required": ["alg", "m", "t", "p"],
+      "properties": {
+        "alg": { "const": "argon2id" },
+        "m": { "type": "integer", "minimum": 65536, "maximum": 2097152, "description": "Memory in KiB (at least 64 MiB)." },
+        "t": { "type": "integer", "minimum": 3, "maximum": 64, "description": "Passes." },
+        "p": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Lanes." }
+      },
+      "additionalProperties": false
+    },
+    "verifier": {
+      "type": "object",
+      "description": "SaltedPassword = Argon2id(password NFC, salt, kdf); storedKey = SHA-256(HMAC(SaltedPassword, \"Client Key\")); serverKey = HMAC(SaltedPassword, \"Server Key\"). Neither can be used to log in.",
+      "required": ["salt", "kdf", "storedKey", "serverKey"],
+      "properties": {
+        "salt": { "type": "string", "pattern": "^([0-9a-f]{2}){16,64}$" },
+        "kdf": { "$ref": "#/$defs/kdf" },
+        "storedKey": { "$ref": "#/$defs/hex32" },
+        "serverKey": { "$ref": "#/$defs/hex32" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
