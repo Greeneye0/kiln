@@ -238,10 +238,14 @@ impl Tasks {
         }
     }
 
-    /// The `host.tasks` topic: every change of every task.
+    /// The `host.tasks` topic: every change of every task. Subscribers that went away are dropped here too, not only
+    /// at the next change: a client that subscribes and unsubscribes over and over while no task runs would otherwise
+    /// grow the list without end.
     pub fn subscribe(&self) -> Subscription {
         let (tx, rx) = mpsc::channel(256);
-        self.lock().subs.push(tx);
+        let mut st = self.lock();
+        st.subs.retain(|tx| !tx.is_closed());
+        st.subs.push(tx);
         Subscription { rx, guard: None }
     }
 }
@@ -301,6 +305,19 @@ mod tests {
         let t = tasks.wait(&id, Duration::from_secs(5)).await.unwrap();
         assert_eq!(t["state"], "failed");
         assert!(tasks.start("host.start", "a", true, |_| async { TaskEnd::Done(Value::Null) }).is_ok());
+    }
+
+    #[tokio::test]
+    async fn subscribers_that_went_away_do_not_pile_up() {
+        let tasks = Tasks::new();
+        let kept = tasks.subscribe();
+        for _ in 0..1000 {
+            drop(tasks.subscribe());
+        }
+        assert_eq!(tasks.lock().subs.len(), 2, "the one kept and the last one");
+        drop(kept);
+        let _ = tasks.subscribe();
+        assert_eq!(tasks.lock().subs.len(), 1);
     }
 
     #[tokio::test]

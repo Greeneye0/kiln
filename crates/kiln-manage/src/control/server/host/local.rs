@@ -167,21 +167,32 @@ pub fn sweep_named(uploads: &std::path::Path) {
     }
 }
 
+/// An upload moved under the name its owner gave, in a private folder of its own: the folder (and the upload in it) is
+/// deleted when this is dropped, on every way out of the add, a panic in it too.
+#[derive(Debug)]
+pub struct NamedUpload {
+    dir: std::path::PathBuf,
+    pub path: std::path::PathBuf,
+}
+
+impl Drop for NamedUpload {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 /// A private folder next to an upload (the same volume: the rename is free), and the upload moved into it under the
-/// name its owner gave (blocking). The folder is the caller's to delete.
-pub fn named_upload(upload: &super::super::files::UploadFile, name: &str) -> std::result::Result<(std::path::PathBuf, std::path::PathBuf), OpError> {
+/// name its owner gave (blocking).
+pub fn named_upload(upload: &super::super::files::UploadFile, name: &str) -> std::result::Result<NamedUpload, OpError> {
     super::check_name(name)?;
     let parent = upload.path.parent().ok_or_else(|| OpError::new(code::INTERNAL, "the upload has no folder"))?;
     let mut rnd = [0u8; 8];
     getrandom::fill(&mut rnd).map_err(|_| OpError::new(code::INTERNAL, "no randomness"))?;
     let dir = parent.join(format!(".add-{}", crate::hash::hex(&rnd)));
     std::fs::create_dir(&dir).map_err(|e| OpError::new(code::OP_FAILED, format!("preparing the add: {e}")))?;
-    let named = dir.join(name);
-    if let Err(e) = std::fs::rename(&upload.path, &named) {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err(OpError::new(code::OP_FAILED, format!("the upload cannot be moved: {e}")));
-    }
-    Ok((dir, named))
+    let named = NamedUpload { path: dir.join(name), dir };
+    std::fs::rename(&upload.path, &named.path).map_err(|e| OpError::new(code::OP_FAILED, format!("the upload cannot be moved: {e}")))?;
+    Ok(named)
 }
 
 #[cfg(test)]
@@ -216,15 +227,29 @@ mod tests {
             assert!(super::super::check_name(bad).is_err(), "{bad:?}");
         }
         assert!(path.exists(), "a refused name leaves the upload where it was");
-        let (folder, named) = named_upload(&up, "Some Mod.pak").unwrap();
-        assert_eq!(std::fs::read(&named).unwrap(), b"mod bytes");
+        let named = named_upload(&up, "Some Mod.pak").unwrap();
+        assert_eq!(std::fs::read(&named.path).unwrap(), b"mod bytes");
         assert!(!path.exists());
+        let folder = named.path.parent().unwrap().to_path_buf();
         // a run that stopped mid-add leaves the folder; the next start removes it and nothing else
         std::fs::write(dir.join("keep.txt"), b"x").unwrap();
         std::fs::create_dir(dir.join("not-ours")).unwrap();
+        std::mem::forget(named);
         sweep_named(&dir);
         assert!(!folder.exists());
         assert!(dir.join("keep.txt").exists() && dir.join("not-ours").exists());
+        // an add that panics still deletes its folder and the upload in it
+        std::fs::write(&path, b"mod bytes").unwrap();
+        let folder = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let named = named_upload(&up, "x.pak").unwrap();
+            let f = named.path.parent().unwrap().to_path_buf();
+            assert!(f.is_dir());
+            std::panic::panic_any(f);
+        }))
+        .unwrap_err()
+        .downcast::<std::path::PathBuf>()
+        .unwrap();
+        assert!(!folder.exists(), "the add's folder went with the panic");
         drop(up);
         let _ = std::fs::remove_dir_all(&dir);
     }

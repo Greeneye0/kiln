@@ -409,10 +409,8 @@ impl Backend for Kilnctl {
         Box::pin(async move {
             blocking(move || {
                 let dirs = crate::paths::DataDirs::locate().map_err(OpError::from)?;
-                let (dir, named) = local::named_upload(&upload, &name)?;
-                let r = local::add_path(&dirs, &si, &named, consent);
-                let _ = std::fs::remove_dir_all(&dir);
-                r
+                let named = local::named_upload(&upload, &name)?;
+                local::add_path(&dirs, &si, &named.path, consent)
             })
             .await?
         })

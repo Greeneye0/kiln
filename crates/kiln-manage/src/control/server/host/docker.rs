@@ -666,10 +666,8 @@ impl Backend for Docker {
                     let dirs = self.data_dirs();
                     let si = self.instance.clone();
                     blocking(move || {
-                        let (dir, named) = local::named_upload(&upload, &name)?;
-                        let r = local::add_path(&dirs, &si, &named, consent);
-                        let _ = std::fs::remove_dir_all(&dir);
-                        r
+                        let named = local::named_upload(&upload, &name)?;
+                        local::add_path(&dirs, &si, &named.path, consent)
                     })
                     .await?
                 }
