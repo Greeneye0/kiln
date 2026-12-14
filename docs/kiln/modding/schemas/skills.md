@@ -107,7 +107,7 @@ A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of
 | `cost` | integer |  | Skill points (per level for nodes with levels). min 0 max 1000 |
 | `description` | string |  |  |
 | `displayName` | string |  |  |
-| `entry` | boolean |  | A mod section's start. Give it a "position". It needs no learned neighbour. Kiln links the nearest game root to the entry unless "from" already includes a root. The entry and nodes that hang only on it use shadow storage. |
+| `entry` | boolean |  | A mod section's start. Give it a "position". It needs no learned neighbour. Kiln links the nearest game root to the entry unless "from" already includes a root. The whole section uses shadow storage: the entry and every Kiln node linked to it through Kiln nodes, links to game nodes or not. |
 | `from` | [nodeRefs](#noderefs) |  |  |
 | `guid` |  | yes |  |
 | `icon` | [guid](#guid) |  | A UiTexture GUID ("iconFile" takes a PNG). Names a **resources** entry (checked against the catalog). |

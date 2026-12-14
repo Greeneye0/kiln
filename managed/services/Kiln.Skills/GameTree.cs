@@ -186,7 +186,8 @@ internal static unsafe class SkillsNative
 /// <param name="Refunded">Node ids the login guard has removed at joins since the game started (see
 /// <see cref="GameNodesRefundedEvent"/>).</param>
 /// <param name="Reason">Why something is off; empty when everything works.</param>
-/// <param name="ShadowNodes">Nodes using Kiln's shadow storage, including section entries even when native slots are free.</param>
+/// <param name="ShadowNodes">Nodes using Kiln's shadow storage, including every node of a mod section even when native slots
+/// are free.</param>
 /// <param name="ShadowLevel">0 = the shadow hooks are off, 1 = on (server side), 2 = on, with the client's skill-tree
 /// screen hook as well. Same as <see cref="GameTree.ShadowLevel"/>.</param>
 public sealed record GameTreeStatus(bool TreeExpansion, bool LoginGuard, bool GameFunctions, bool NodeTexts, int GameNodes,
@@ -263,8 +264,9 @@ public sealed class GameNodeDefinition
     public double? Amount { get; init; }
     /// <summary>A mod section's start (kiln#236): it needs no link, and a player can take it as one next to a root of the game's
     /// tree. Give it a <see cref="Position"/> of its own. Kiln links the closest game root to it unless it already
-    /// has an incoming root link. The entry and nodes that hang only on it need the shadow table
-    /// (<see cref="GameTree.ShadowLevel"/>). They use the game's skill points and reset at the Flame Altar.</summary>
+    /// has an incoming root link. The whole section (the entry and every Kiln node linked to it through Kiln nodes, links to
+    /// game nodes or not) needs the shadow table (<see cref="GameTree.ShadowLevel"/>). It uses the game's skill points and
+    /// resets at the Flame Altar.</summary>
     public bool Entry { get; init; }
     /// <summary>The node's colour on the SKILLS page (kiln#283, row <see cref="SkillTreeCanvas.NodeColorsCapability"/>): its glow,
     /// idle and lit, and its hover card, where the game uses its class's. An <see cref="Entry"/> node's colour is its section's: the

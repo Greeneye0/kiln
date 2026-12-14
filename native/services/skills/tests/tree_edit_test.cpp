@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -141,6 +142,43 @@ Def node(const std::string& json_text, const std::string& mod) {
     if (!parse_node(json::parse(json_text), &d.node, &why)) std::printf("  (parse: %s)\n", why.c_str());
     d.owner_id = mod;
     return d;
+}
+// kiln#286: a game tree of `base` nodes without links: id 1 a root, ids 2..base passive nodes
+std::vector<uint8_t> bare_game(uint32_t base) {
+    std::vector<uint8_t> game(16 + base * kNode);
+    blob(game, 0, 16, base);
+    blob(game, 8, game.size(), 0);
+    for (uint32_t i = 0; i < base; ++i) {
+        const size_t at = 16 + i * kNode;
+        w32(game, at, i + 1);
+        game[at + F::type] = i == 0 ? kRoot : kPassive;
+    }
+    return game;
+}
+// kiln#286: `n` nodes of one mod section: the first an entry, each the next one's "from", and each index in `bridges` also linked
+// from that game node (a "bridge" from a neighbouring spec). Fixed size: Def addresses are kept.
+std::vector<Def> section_of(size_t n, const std::map<size_t, uint32_t>& bridges, const std::string& mod) {
+    std::vector<Def> s(n);
+    for (size_t i = 0; i < n; ++i) {
+        Def& d = s[i];
+        d.owner_id = mod;
+        d.node.guid[0] = static_cast<uint8_t>(i + 1);
+        d.node.guid[1] = static_cast<uint8_t>(mod.size());
+        d.node.guid[2] = static_cast<uint8_t>((i + 1) >> 8);  // 0 below 255 nodes: the ids of small sections stay as they were
+        d.node.id = fnv1a(d.node.guid, 16);
+        d.node.name = mod + "_" + std::to_string(i);
+        d.node.entry = i == 0;
+        d.node.has_pos = true;
+        d.node.y = 200;
+        d.node.x = 100.0f * static_cast<float>(i);
+        if (i) d.node.from.push_back(s[i - 1].node.name);
+        if (auto b = bridges.find(i); b != bridges.end()) {
+            char ref[16];
+            std::snprintf(ref, sizeof ref, "0x%08x", b->second);
+            d.node.from.push_back(ref);
+        }
+    }
+    return s;
 }
 }  // namespace
 
@@ -358,6 +396,140 @@ int main() {
         (void)off;
     }
 
+    std::puts("== kiln#286: a native node never hangs on a shadow node of a section (bridges to game nodes)");
+    {
+        // cykel-far's repro: entry E (shadow), S from E, N from S, and N linked from a game node (a bridge) so it could get a native slot.
+        // The game's Reachable and join check follow native lists only, so a native N next to the learned shadow S is never learnable
+        // (and a character that learned it would lose it at the next join). A section is entirely shadow, bridges or not.
+        Def se = node(R"({"guid": "5a1c0e11-6b2d-4c3e-8f40-0a1b2c3d4e51", "name": "cf_start", "entry": true, "position": [9000, 4000], "cost": 1})", "cykel");
+        Def ss = node(R"({"guid": "5a1c0e11-6b2d-4c3e-8f40-0a1b2c3d4e52", "name": "cf_mid", "from": ["cf_start"], "cost": 1})", "cykel");
+        Def sn = node(R"({"guid": "5a1c0e11-6b2d-4c3e-8f40-0a1b2c3d4e53", "name": "cf_far", "from": ["cf_mid", "0x40"], "cost": 1})", "cykel");
+        std::vector<Def*> defs = {&se, &ss, &sn};
+        const Built b = build(v.data(), v.size(), defs, false, true, true);
+        check(se.shadow && ss.shadow && sn.shadow && b.shadow_nodes == 3,
+              "entry, the node after it and the node bridged to a game node are all shadow nodes");
+        check(sn.state == kInTree && sn.index >= 7, "the bridged node is in the tree, past the game's nodes (shadow, no mask bit)");
+        const ShadowNode* nfar = nullptr;
+        for (const ShadowNode& x : b.shadow)
+            if (x.id == sn.node.id) nfar = &x;
+        check(nfar && std::any_of(nfar->from.begin(), nfar->from.end(), [&](const auto& e) { return e.first == C && !e.second; }) &&
+                  std::any_of(nfar->from.begin(), nfar->from.end(), [&](const auto& e) { return e.first == ss.node.id; }),
+              "the bridge is a link of the shadow node: learning C (through its mask) opens it, as learning cf_mid does");
+        check(list_of(b.bytes, C, F::out) == list_of(v, C, F::out) && list_of(b.bytes, C, F::in) == list_of(v, C, F::in),
+              "the game's native walkers still never see the section through C");
+        check(b.graph.size() == 7 && b.free_native_slots() == 256 - 7, "no native slot is used: the join check's graph is the game's tree");
+        std::reverse(defs.begin(), defs.end());
+        check(build(v.data(), v.size(), defs, false, true, true).bytes == b.bytes, "load order does not change the built resource");
+        const json vr = verify(v.data(), v.size(), b.bytes.data(), b.bytes.size(), &b.edited);
+        check(vr["ok"].get<bool>(), "verify: " + vr.dump());
+
+        // the shadow table is off: nothing can be a shadow node, the entry is refused and what hangs on a game node stays native as before
+        std::reverse(defs.begin(), defs.end());
+        const Built off = build(v.data(), v.size(), defs, false, true, false);
+        (void)off;
+        check(se.state == kError && ss.state == kInTree && !ss.shadow && sn.state == kInTree && !sn.shadow,
+              "without the shadow table the bridged part stays native as before and only the entry is refused: " + se.error);
+
+        // a mod without an entry: the same chain and bridge keeps the native slots (an unchanged tree)
+        Def pa = node(R"({"guid": "6b2d1f22-7c3e-4d4f-9a51-1b2c3d4e5f61", "name": "pl_a", "from": ["0x40"], "cost": 1})", "plain");
+        Def pb = node(R"({"guid": "6b2d1f22-7c3e-4d4f-9a51-1b2c3d4e5f62", "name": "pl_b", "from": ["pl_a"], "cost": 1})", "plain");
+        std::vector<Def*> plain = {&pa, &pb};
+        const Built p = build(v.data(), v.size(), plain, false, true, true);
+        check(!pa.shadow && !pb.shadow && pa.index == 7 && pb.index == 8 && p.shadow_nodes == 0 && p.graph.size() == 9,
+              "a chain with no entry node keeps its native slots (trees without a section are unchanged)");
+
+        // and next to the section (both in one world) the plain mod still has them: the section takes none
+        Def pc = node(R"({"guid": "6b2d1f22-7c3e-4d4f-9a51-1b2c3d4e5f63", "name": "pl_c", "from": ["0x30"], "cost": 1})", "plain");
+        std::vector<Def*> both = {&se, &ss, &sn, &pa, &pb, &pc};
+        const Built mix = build(v.data(), v.size(), both, false, true, true);
+        check(se.shadow && ss.shadow && sn.shadow && !pa.shadow && !pb.shadow && !pc.shadow && mix.shadow_nodes == 3 && mix.graph.size() == 10,
+              "a section and a plain mod in one world: the section is shadow, the plain mod native");
+    }
+
+    std::puts("== kiln#286: a character from an older build (section nodes learned in native slots)");
+    {
+        // Before 0.2.0-dev.33.4 a section node linked to a game node took a native slot: here ol_mid (from the entry and A) and ol_far
+        // (from ol_mid and C), laid out as a build without the shadow table still lays them out. A character took A, ol_mid, ol_far
+        // and then C through ol_far (the game's Reachable follows a native node's links both ways), never B.
+        Def oe = node(R"({"guid": "8d4f3b44-9e5a-4f6b-9c73-3d4e5f6a7b81", "name": "ol_start", "entry": true, "position": [9000, 4000], "cost": 1})", "older");
+        Def om = node(R"({"guid": "8d4f3b44-9e5a-4f6b-9c73-3d4e5f6a7b82", "name": "ol_mid", "from": ["ol_start", "0x20"], "cost": 1})", "older");
+        Def of = node(R"({"guid": "8d4f3b44-9e5a-4f6b-9c73-3d4e5f6a7b83", "name": "ol_far", "from": ["ol_mid", "0x40"], "cost": 1})", "older");
+        std::vector<Def*> defs = {&oe, &om, &of};
+        const Built old = build(v.data(), v.size(), defs, false, true, false);
+        check(!om.shadow && !of.shadow && om.state == kInTree && of.state == kInTree && old.graph.size() == 9,
+              "the older layout: both bridged nodes in native slots");
+        uint32_t ids[5] = {A, om.node.id, of.node.id, C, 0};
+        uint8_t lv[5] = {1 << 5, 1 << 5, 1 << 5, 1 << 5, 0};
+        check(repair::plan(repair::make_graph(old.graph), ids, lv, 5).empty(), "the character's tree passed the join check there");
+        // this build: the login guard moves every id that is a shadow node of the tree into the table (level kept; shadow::migrate)...
+        const Built now = build(v.data(), v.size(), defs, false, true, true);
+        std::set<uint32_t> table;
+        for (const ShadowNode& x : now.shadow) table.insert(x.id);
+        check(table.count(oe.node.id) && table.count(om.node.id) && table.count(of.node.id) && now.graph.size() == 7,
+              "now the whole section is shadow nodes: ol_mid and ol_far move from the save into the table at the join");
+        // ...and the login repair judges what is left before the game's check: C was reached only through ol_far, so it is taken out
+        // (its point is free again) and A stays. The game's check passes: no reset of the whole tree.
+        uint32_t rest[5] = {A, 0, 0, C, 0};
+        const repair::Plan p = repair::plan(repair::make_graph(now.graph), rest, lv, 5);
+        check(p.strip.size() == 1 && p.strip[0] == 3 && p.levels.empty(),
+              "a game node learned only through a section node is taken out at the join (points back); the rest stays");
+        uint32_t with_b[5] = {A, 0, 0, C, B};
+        uint8_t lv_b[5] = {1 << 5, 0, 0, 1 << 5, 1 << 5};
+        check(repair::plan(repair::make_graph(now.graph), with_b, lv_b, 5).empty(), "with B learned, C keeps its own path: nothing goes");
+    }
+
+    std::puts("== kiln#286: a full shadow table refuses with its own reason");
+    {
+        const std::vector<uint8_t> game = bare_game(243);
+        std::vector<Def> huge = section_of(kMaxNodes - 243 + 2, {}, "huge");
+        std::vector<Def*> defs;
+        for (Def& d : huge) defs.push_back(&d);
+        const Built b = build(game.data(), game.size(), defs, false, true, true);
+        size_t refused = 0;
+        bool reason = true;
+        for (const Def& d : huge)
+            if (d.state == kError) ++refused, reason &= d.error.find("4096 nodes in all") != std::string::npos && d.error.find("is off") == std::string::npos;
+        check(b.nodes == kMaxNodes && b.shadow_nodes == kMaxNodes - 243 && refused == 2,
+              "243 game nodes + 3855 section nodes: 3853 shadow nodes fill the 4096, 2 are refused");
+        check(reason, "the refusal says the tree is full, not that the shadow table is off");
+    }
+
+    std::puts("== kiln#286: cykel-far's tree (243 game nodes + a 22-node section with 3 bridges)");
+    {
+        const std::vector<uint8_t> game = bare_game(243);
+        std::vector<Def> section = section_of(22, {{3, 0x00000002}, {9, 0x00000003}, {15, 0x00000004}}, "cykelfar");
+        std::vector<Def*> defs;
+        for (Def& d : section) defs.push_back(&d);
+        const Built b = build(game.data(), game.size(), defs, false, true, true);
+        const bool all_shadow = std::all_of(section.begin(), section.end(), [](const Def& d) { return d.shadow && d.state == kInTree; });
+        check(b.nodes == 265 && b.shadow_nodes == 22 && all_shadow,
+              "265 nodes (243 + 22), every node of the section a shadow node (it was 9 of them, 13 native next to the bridges)");
+        check(b.free_native_slots() == 13 && b.graph.size() == 243, "the 13 native slots stay free for other mods; the join check's graph is the game's 243");
+        size_t bridges = 0;
+        for (const ShadowNode& x : b.shadow)
+            for (const auto& [src, root] : x.from) bridges += src >= 2 && src <= 4 && !root;
+        check(bridges == 3, "the 3 bridges are links of their shadow nodes, one from each game node");
+        // the bridged section works from the game side too: nothing of the game's native lists changed
+        check(list_of(b.bytes, 2, F::out).empty() && list_of(b.bytes, 3, F::out).empty() && list_of(b.bytes, 4, F::out).empty(),
+              "the bridge game nodes' own link lists stay the game's (no index past 255 can reach the game's walkers)");
+        // other mods get the native slots the section no longer takes
+        Def other = node(R"({"guid": "7c3e2a33-8d4f-4e5a-8b62-2c3d4e5f6a71", "name": "o_1", "from": ["0x00000005"], "cost": 1})", "other");
+        defs.push_back(&other);
+        const Built mix = build(game.data(), game.size(), defs, false, true, true);
+        check(!other.shadow && other.state == kInTree && other.index == 243 && mix.shadow_nodes == 22 && mix.free_native_slots() == 12,
+              "another mod's node takes a native slot next to the section");
+        std::reverse(defs.begin(), defs.end());
+        check(build(game.data(), game.size(), defs, false, true, true).bytes == mix.bytes, "load order does not change the built resource");
+        // the same 22 nodes with no entry: the chain keeps 13 native slots and the rest are shadow nodes (unchanged)
+        std::vector<Def> chain = section_of(22, {{0, 0x00000002}, {9, 0x00000003}, {15, 0x00000004}}, "chain");
+        chain[0].node.entry = false;
+        std::vector<Def*> cdefs;
+        for (Def& d : chain) cdefs.push_back(&d);
+        const Built c = build(game.data(), game.size(), cdefs, false, true, true);
+        check(c.nodes == 265 && c.shadow_nodes == 9 && c.free_native_slots() == 0 && c.graph.size() == 256,
+              "the same chain with no entry node: 13 native slots, 9 shadow nodes (unchanged)");
+    }
+
     std::puts("== kiln#274: all 243 game nodes moved, with and without a link to an ordinary game node");
     {
         constexpr uint32_t base = 243;
@@ -395,12 +567,13 @@ int main() {
             defs.push_back(&d);
         }
         const Built full = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
-        check(full.nodes == 264 && full.edited_nodes == base && full.shadow_nodes == 8, "the world keeps all 264 nodes, 8 shadow");
-        check(full.free_native_slots() == 0 && canvas::page_warning({}, full.nodes).find("At least 8 ") != std::string::npos,
-              "264 nodes and no native slots free: warn about eight missing page entries when page_overflow is off");
+        check(full.nodes == 264 && full.edited_nodes == base && full.shadow_nodes == 21,
+              "the world keeps all 264 nodes; the section, linked to a game node (kiln#286), is 21 shadow nodes");
+        check(full.free_native_slots() == 13 && canvas::page_warning({}, full.nodes).find("At least 8 ") != std::string::npos,
+              "264 nodes: warn about eight missing page entries when page_overflow is off");
         check(canvas::page_warning({}, full.nodes, canvas::PageReach::Expanded).empty(),
               "264 nodes fit without warning when skills.page_overflow is on");
-        check(full.graph.size() == 256 && section.front().shadow && list_of(full.bytes, 1, F::out).empty(),
+        check(full.graph.size() == base && section.front().shadow && list_of(full.bytes, 1, F::out).empty(),
               "a real root link leaves native allocation and the native root walk alone");
         check(list_of(full.bytes, section.front().node.id, F::in).size() == 1, "the entry has an incoming link on the page");
         std::reverse(defs.begin(), defs.end());
@@ -409,8 +582,8 @@ int main() {
         std::reverse(defs.begin(), defs.end());
         defs.resize(13);
         const Built fits = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
-        check(fits.nodes == 256 && fits.edited_nodes == base && fits.shadow_nodes == 1 && fits.free_native_slots() == 1,
-              "13 extra nodes fit, including a shadow entry");
+        check(fits.nodes == 256 && fits.edited_nodes == base && fits.shadow_nodes == 13 && fits.free_native_slots() == 13,
+              "13 extra nodes fit on the page, all shadow nodes (the bridge to a game node keeps none native)");
         // The follow-up's smaller tree used no native slots. Keep only the links within the section.
         section[1].node.from.pop_back();
         const Built detached = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);

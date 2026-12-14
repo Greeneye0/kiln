@@ -232,7 +232,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Refunded { get; init; } -> ulong` — Node ids the login guard has removed at joins since the game started (see `GameNodesRefundedEvent`).
 - `Refused { get; init; } -> int` — Definitions that are not in the tree: errors, and nodes over the game's caps while the shadow table is off.
 - `ShadowLevel { get; init; } -> int` — 0 = the shadow hooks are off, 1 = on (server side), 2 = on, with the client's skill-tree screen hook as well.
-- `ShadowNodes { get; init; } -> int` — Nodes using Kiln's shadow storage, including section entries even when native slots are free.
+- `ShadowNodes { get; init; } -> int` — Nodes using Kiln's shadow storage, including every node of a mod section even when native slots are free.
 - `TreeExpansion { get; init; } -> bool` — The tree-loading hook is on, so nodes Kiln defines can enter the game's tree (sigdb feature `skills.tree_load` and...
 - `WorldsServed { get; init; } -> int` — Tree loads Kiln has served.
 
