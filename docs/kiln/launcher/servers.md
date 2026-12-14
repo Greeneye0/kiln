@@ -450,8 +450,8 @@ list's right-click menu have Open folder for a server on this PC.
       version the Library has keeps its notice (the Library has the number, not the new bytes), as on the main list.
     A `.kiln` that a folder of the same id beats has no mark (it doesn't load; the folder's row has it).
     One change at a time per server (`serverModsModel.ts` `useModsActing`/`oneAtATime`): while an Update, Add,
-    removal, switch or match is under way on a server (its check, its asks, the copy or the stop, change and start
-    flow, a rented server's plan), that server's marks and buttons wait, and a second one meanwhile says "Wait for the
+    removal, switch, match or a dropped file's Install is under way on a server (its check, its asks, the copy or the
+    stop, change and start flow, a rented server's plan), that server's marks and buttons wait, and a second one meanwhile says "Wait for the
     server's current action to finish." The lock is kept outside the page, so it holds when the page is built again
     (the server starts or stops on the way, the player opens another server and comes back), and it never holds up
     another server. It goes on every way out: done, failed or cancelled. A rented server's page is built per server,
@@ -467,7 +467,10 @@ list's right-click menu have Open folder for a server on this PC.
     Update to..., Add another version, a drag, a dropped file (the plan's row says it; a rented server asks before the
     plan) and Match a profile, where such an update starts unticked with the copy's words, as an add of such a mod
     does. It reads the server's mods as they are when the update is checked (Match a profile: when the dialog opened,
-    and the button waits for the first read), never only the page's last list. A change that needs the server stopped
+    and the button waits for the first read), never only the page's last list. The backend does the same from the
+    server's files whoever asks (`add::with_replaced`, 0.2.0-dev.33.2: the check, the add, a drop's plan, Match a
+    profile's plan and `manage::exact`, so a Crucible pack put on a server and the launcher's MCP tools
+    `server_mods_add` / `server_mods_sync` ask too), so a copy that changed since a list was read still asks. A change that needs the server stopped
     while another of its flows runs (a start, a stop, a restart, an update, from any page) says "Wait for the server's
     current action to finish." instead of doing nothing. Per server kind: a server on this PC, or its folder on another PC
     through a shared path, updates through `server_mods_add`; a rented server's Update is one plan (`rented_plan`,
