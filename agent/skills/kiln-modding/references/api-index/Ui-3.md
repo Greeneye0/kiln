@@ -93,7 +93,7 @@
 - `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
 - `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
 
-## Ui.GameHud `upcoming` — The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide one while your mod needs the space.
+## Ui.GameHud `0.2.59` — The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide one while your mod needs the space.
 - `const Capability = "ui.game_hud_parts" -> string` — The capability row for moving, hiding and reading the parts: `ui.game_hud_parts`.
 - `static Hide(GameHudPart part) -> IDisposable` — Hides the game's `part` for your mod until you dispose the handle or your mod unloads.
 - `static Parts { get; } -> IReadOnlyList<GameHudPartInfo>` — A copy of every part, in `GameHudPart` order: where the game laid it out and where it is drawn now.

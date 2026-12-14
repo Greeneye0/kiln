@@ -10,11 +10,11 @@
 - `Id { get; } -> string` — The id the binding was registered under ("mymod.toggle").
 - `IsDown { get; } -> bool` — Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
 - `Key { get; } -> KeyChord` — The key in use (the player's choice from keybinds.json, else `KeyBinding.Default`): its keyboard key or mouse input...
-- `KeyboardKey { get; } -> KeyChord` `upcoming` — The keyboard key or mouse input in use (the Keys page's Keyboard column), never a controller button; None when there...
+- `KeyboardKey { get; } -> KeyChord` `0.2.59` — The keyboard key or mouse input in use (the Keys page's Keyboard column), never a controller button; None when there...
 - `OnGameScreens { get; set; } -> bool` — A key that types something (a letter, digit, punctuation or Space, without Ctrl or Alt) fires only during play or...
 - `OnPress { get; set; } -> Action?` — Runs on key press (the game's main thread).
 - `OnRelease { get; set; } -> Action?` — Runs on key release.
-- `PadKey { get; } -> KeyChord` `upcoming` — The controller button in use (a "Pad:" chord: the Keys page's Controller column); None when there is none.
+- `PadKey { get; } -> KeyChord` `0.2.59` — The controller button in use (a "Pad:" chord: the Keys page's Controller column); None when there is none.
 - `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
 - `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
 

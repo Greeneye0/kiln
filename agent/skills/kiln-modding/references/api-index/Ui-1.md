@@ -272,10 +272,10 @@ enum: Star, Diamond, Dot
 - `Screens { get; init; } -> IReadOnlyList<HudScreen>?` — The game's screens the entry shows on (`GameScreen.Hud`); null or empty: every screen with a hint bar.
 - `When { get; init; } -> Func<GameScreen, bool>?` — Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the screen...
 
-## GameHudPart `upcoming` — The pieces of the game's own HUD that Kiln can move, hide and scale (`GameHud`).
+## GameHudPart `0.2.59` — The pieces of the game's own HUD that Kiln can move, hide and scale (`GameHud`).
 enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool
 
-## GameHudPartInfo `upcoming` — One of the game's own HUD parts as `GameHud.Parts` reports it.
+## GameHudPartInfo `0.2.59` — One of the game's own HUD parts as `GameHud.Parts` reports it.
 - `DisplayName { get; } -> string` — The part's name for players, in Kiln's language: "Hotbar", "Quest tracker".
 - `Drawn { get; } -> bool` — The part was drawn in the latest completed UI frame.
 - `GameRect { get; } -> UiRect` — The rectangle the game laid the part out at, in UI units (the game's 1080-high canvas: one unit is a pixel of a...
@@ -469,7 +469,7 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 
 ## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
 - `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
-- `GamePart { get; } -> GameHudPart?` `upcoming` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
+- `GamePart { get; } -> GameHudPart?` `0.2.59` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
 - `HasPreview { get; } -> bool` — Whether a preview callback is available to Kiln.
 - `Id { get; } -> string` — Stable local id.
 - `IsPreview { get; } -> bool` — Whether Kiln selected a preview instead of ordinary drawing this frame.
