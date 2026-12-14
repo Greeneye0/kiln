@@ -394,7 +394,7 @@ const KilnRenderApi kTable = {
     &kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status,
 };
 static_assert(sizeof(kTable) == 352 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312,
-              "kiln.render v9 with scene surfaces (0.2.0-dev.33): 352 bytes");
+              "kiln.render v9 with scene surfaces (0.2.0-dev.33.3): 352 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }

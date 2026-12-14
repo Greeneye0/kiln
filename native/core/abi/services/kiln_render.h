@@ -518,7 +518,7 @@ typedef struct KilnRenderGpuFrames {
     char detail[128];          /* why, in words, NUL-terminated; "" when available */
 } KilnRenderGpuFrames;         /* 168 bytes */
 
-/* ---- scene surfaces (0.2.0-dev.33; render.surface_pass, render.surface_depth) ----
+/* ---- scene surfaces (0.2.0-dev.33.3; render.surface_pass, render.surface_depth) ----
  * A render texture's picture on a flat four-cornered surface in the world, drawn by Kiln's overlay under its other drawing
  * and, by depth_mode, tested against the scene depth world faces read (ui.world_faces.depth): a part behind terrain, a
  * wall or a character is not drawn. The surface is center +/- right * width/2 +/- up * height/2; the texture's top left
@@ -724,7 +724,7 @@ typedef struct KilnRenderApi {
      * gpu_frames: the GPU frame clock (KilnRenderGpuFrames above). KILN_OK with available 1 or 0 (detail says why);
      *   KILN_ERR_INVALID_ARGUMENT: out NULL or out->size short. Any thread. */
     KilnResult(KILN_CALL* gpu_frames)(KilnRenderGpuFrames* out);
-    /* ---- scene surfaces (0.2.0-dev.33, appended without a version bump: check header.size >= offsetof(KilnRenderApi,
+    /* ---- scene surfaces (0.2.0-dev.33.3, appended without a version bump: check header.size >= offsetof(KilnRenderApi,
      * surface_status) + sizeof(void*) and the members non-NULL) ----
      * surface_create: a surface (KilnRenderSurface above). KILN_OK with a handle also where there are no surfaces here:
      *   surface_info says UNAVAILABLE and why (owner 0: Kiln's own). With `replaces`, that surface ends (REPLACED) in the
@@ -760,7 +760,7 @@ static_assert(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRende
               "kiln.render v7 world faces are appended at 248 (v7 ends at 304 bytes)");
 static_assert(offsetof(KilnRenderApi, gpu_frames) == 304, "kiln.render v8's GPU frame clock is appended at 304 (312 bytes)");
 static_assert(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344 &&
-              sizeof(KilnRenderApi) == 352, "scene surfaces (0.2.0-dev.33) are appended at 312 (352 bytes)");
+              sizeof(KilnRenderApi) == 352, "scene surfaces (0.2.0-dev.33.3) are appended at 312 (352 bytes)");
 static_assert(offsetof(KilnRenderSurface, center) == 8 && offsetof(KilnRenderSurface, texture) == 64 &&
               offsetof(KilnRenderSurface, depth_mode) == 104 && offsetof(KilnRenderSurface, replaces) == 120 &&
               sizeof(KilnRenderSurface) == 128, "KilnRenderSurface is 128 bytes");

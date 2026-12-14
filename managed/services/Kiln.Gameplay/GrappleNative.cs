@@ -158,7 +158,7 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
         get
         {
             if (GrappleNative.Read() is not { } s)
-                return "kiln.gameplay.grapple is not loaded (kiln-gameplay is missing, or older than 0.2.0-dev.33)";
+                return "kiln.gameplay.grapple is not loaded (kiln-gameplay is missing, or older than 0.2.0-dev.33.3)";
             var text = GrappleNative.ReasonOf(s);
             if (text.Length > 0) return text;
             return s.State switch

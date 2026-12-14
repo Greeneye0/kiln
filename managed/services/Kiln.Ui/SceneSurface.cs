@@ -185,7 +185,7 @@ public readonly record struct SceneSurfaceStats(bool Available, int Live, int Dr
     public string DisplayName => "Scene surfaces";
 }
 
-/// <summary>A <see cref="SceneSurface"/> drawn with a <see cref="SurfacePass"/> for a mod (since 0.2.0-dev.33), by Kiln's
+/// <summary>A <see cref="SceneSurface"/> drawn with a <see cref="SurfacePass"/> for a mod (since 0.2.0-dev.33.3), by Kiln's
 /// overlay at every frame while it lives: under world faces, Kiln's windows and <see cref="RenderDraw"/>'s drawings, and
 /// tested against the game's scene depth as the pass says. It belongs to the calling mod: its unload disposes it, and it
 /// also ends when the client world it was made in stops or another starts. A surface's placement and pass are fixed per
@@ -603,7 +603,7 @@ public static partial class Render
         ObjectDisposedException.ThrowIf(surface.Texture.Disposed, surface.Texture);
     }
 
-    /// <summary>Draws <paramref name="surface"/> with <paramref name="pass"/> for the calling mod (since 0.2.0-dev.33), at
+    /// <summary>Draws <paramref name="surface"/> with <paramref name="pass"/> for the calling mod (since 0.2.0-dev.33.3), at
     /// every frame until the result is disposed. Never null: where scene surfaces do not work it is Unavailable and
     /// <see cref="SurfaceDraw.Detail"/> says why. Overrides (<see cref="OverrideSurface"/>) edit the pass first. Any thread.</summary>
     /// <param name="surface">Where the picture shows.</param>
@@ -622,14 +622,14 @@ public static partial class Render
         UiCaps.Rows.Ensure();
         var table = UiNative.Available ? RenderNative.TS : null;
         var detail = !UiNative.Available ? "Kiln's overlay (kiln.ui) is not here"
-            : RenderNative.Available ? "kiln.render has no scene surfaces (older than 0.2.0-dev.33)" : "kiln.render is not here";
+            : RenderNative.Available ? "kiln.render has no scene surfaces (older than 0.2.0-dev.33.3)" : "kiln.render is not here";
         var draw = new SurfaceDraw(table, surface, pass, owner, detail);
         SceneSurfaces.Track(draw);
         draw.Submit(SceneSurfaces.Snapshot(out var generation), generation, force: true);
         return draw;
     }
 
-    /// <summary>Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33):
+    /// <summary>Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3):
     /// <paramref name="edit"/> gets the surface and the pass so far and returns the pass to use. Overrides apply in the order
     /// they were registered; registering or disposing one re-submits every live surface. The edit runs on the thread that
     /// draws, updates or (un)registers, never in the overlay's frame; it must not draw, update or override surfaces itself.

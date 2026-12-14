@@ -77,7 +77,7 @@ public static class PadBackends
 /// The game controllers' rumble motors: a mod plays effects (both motors at a strength, for a time, optionally fading
 /// out). Enshrouded on PC never rumbles a controller itself; Kiln sets the motors through XInput, so an Xbox controller,
 /// or any controller Steam Input presents to the game as one (a DualSense with Steam Input on), rumbles. Since
-/// 0.2.0-dev.33 a DualSense or DualSense Edge plugged in by USB (which the game reads through DirectInput) rumbles too: Kiln
+/// 0.2.0-dev.33.3 a DualSense or DualSense Edge plugged in by USB (which the game reads through DirectInput) rumbles too: Kiln
 /// gives it a free controller slot (one no XInput controller has) and sets its motors itself. A DualSense over Bluetooth
 /// and other PlayStation controllers without Steam Input have no motors Kiln reaches (<see cref="PadRumbleState.Reason"/>
 /// says so).
@@ -118,7 +118,7 @@ public static unsafe class PadRumble
     public const int ActiveController = -1;
 
     /// <summary>True where effects reach the motors: a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37)
-    /// and an XInput library is loaded, or (0.2.0-dev.33) a wired DualSense is open. Check State for a specific slot. Any thread.</summary>
+    /// and an XInput library is loaded, or (0.2.0-dev.33.3) a wired DualSense is open. Check State for a specific slot. Any thread.</summary>
     public static bool Available
     {
         get

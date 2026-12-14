@@ -613,7 +613,7 @@ public static unsafe partial class Abilities
     /// (<see cref="SequenceOptions.HoldInputs"/>). False when the entity has no ActorInput or the GUID is not an
     /// ActorSequenceResource the game has, and, with an error in the log, when the sequence has an event that consumes the used item
     /// (every potion and food): there is no used item here, and the game would read one that is not there and take the server down. A copy
-    /// of the sequence with <c>consume</c> off plays, or (since 0.2.0-dev.33) the sequence with the actor's own item
+    /// of the sequence with <c>consume</c> off plays, or (since 0.2.0-dev.33.3) the sequence with the actor's own item
     /// (<see cref="SequenceOptions.UsedItem"/>, <see cref="SequenceOptions.Ammunition"/>: a villager's bow shot). Tick thread.</summary>
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Service)]

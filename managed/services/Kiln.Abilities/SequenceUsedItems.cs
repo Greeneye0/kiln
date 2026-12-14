@@ -156,7 +156,7 @@ public static unsafe partial class Abilities
             throw new InvalidOperationException("Abilities.TryPlaySequence with a used item cannot run in a native handler or attachment (it runs inside the world's step); use Scheduler.Post.");
         var tu = SequenceUseNative.TableOf(t);
         if (tu == null)
-            throw new KilnUnavailableException(AbilitiesCaps.Sequences, "PlaySequence with a used item needs kiln.abilities 0.2.0-dev.33 or newer");
+            throw new KilnUnavailableException(AbilitiesCaps.Sequences, "PlaySequence with a used item needs kiln.abilities 0.2.0-dev.33.3 or newer");
         return PlayUsed(tu, actor, sequence, options);
     }
 
@@ -299,7 +299,7 @@ internal sealed unsafe class NativeSequences : ISequenceStarter
         Abilities.StartNative(actor, sequence, options);
 }
 
-/// <summary>kiln.abilities' sequence_play_used (since 0.2.0-dev.33, appended after impact_self).</summary>
+/// <summary>kiln.abilities' sequence_play_used (since 0.2.0-dev.33.3, appended after impact_self).</summary>
 internal static unsafe class SequenceUseNative
 {
     /// <summary>The table up to sequence_play_used (read only when <see cref="TableOf"/> says the native table reaches it).</summary>

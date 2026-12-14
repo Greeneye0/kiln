@@ -70,7 +70,7 @@ public enum CapabilityReason
     /// known, the module. Check availability before using the feature.</summary>
     Conflict = 11,
 
-    /// <summary><c>not-applicable</c> (since 0.2.0-dev.33) means Kiln has explicit evidence that this game build never
+    /// <summary><c>not-applicable</c> (since 0.2.0-dev.33.3) means Kiln has explicit evidence that this game build never
     /// reads what the row names, for example a registry field no game code reads, so a value set there would change
     /// nothing. The row stays <see cref="CapabilityState.Unavailable"/> and an edit of it is still refused. Only a
     /// per-build record of the absent reader gives this reason. Unproven rows without that evidence keep

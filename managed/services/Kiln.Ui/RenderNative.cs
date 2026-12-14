@@ -322,7 +322,7 @@ internal static unsafe class RenderNative
         public fixed byte Detail[128];
     }
 
-    /// <summary>0.2.0-dev.33: the scene-surface functions appended at offset 312, after v8's GPU frame clock (still
+    /// <summary>0.2.0-dev.33.3: the scene-surface functions appended at offset 312, after v8's GPU frame clock (still
     /// version 9: probed by size and non-null members).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct TableSurfaces
@@ -426,7 +426,7 @@ internal static unsafe class RenderNative
     /// <summary>kiln.render has the v8 tail: the GPU frame clock (since 0.2.0-dev.32.17).</summary>
     public static bool HasGpuFrames => T8 != null;
 
-    /// <summary>The scene-surface table (0.2.0-dev.33), or null without its complete, non-null tail. Probed apart from
+    /// <summary>The scene-surface table (0.2.0-dev.33.3), or null without its complete, non-null tail. Probed apart from
     /// <see cref="T8"/>: each tail degrades on its own.</summary>
     public static TableSurfaces* TS
     {
@@ -440,7 +440,7 @@ internal static unsafe class RenderNative
         }
     }
 
-    /// <summary>kiln.render has the scene-surface tail (since 0.2.0-dev.33).</summary>
+    /// <summary>kiln.render has the scene-surface tail (since 0.2.0-dev.33.3).</summary>
     public static bool HasSurfaces => TS != null;
 
     /// <summary>surface_status, or null without the scene-surface table or when it fails.</summary>

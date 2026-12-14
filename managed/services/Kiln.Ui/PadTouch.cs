@@ -224,7 +224,7 @@ public static unsafe partial class PadInput
 internal static unsafe class PadTouchPump
 {
     internal const string NoTouchTable =
-        "this Kiln has no controller touchpad (0.2.0-dev.33 and later read a wired DualSense's)";
+        "this Kiln has no controller touchpad (0.2.0-dev.33.3 and later read a wired DualSense's)";
     internal const string NoBackend =
         "no wired DualSense backend here: a game client with its window and Windows' HID library reads one";
 

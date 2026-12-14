@@ -115,7 +115,7 @@ enum {
                                               module" when the change names none). The launcher's Conflicts page lists these rows
                                               with the module, so a player knows which mod to switch off. A reader that does not
                                               know 11 treats it as "unavailable for another reason" and shows the text. */
-    KILN_CAP_REASON_NOT_APPLICABLE = 12,   /* "not-applicable" (since 0.2.0-dev.33): the game build has, by Kiln's explicit
+    KILN_CAP_REASON_NOT_APPLICABLE = 12,   /* "not-applicable" (since 0.2.0-dev.33.3): the game build has, by Kiln's explicit
                                               per-build evidence, no reader of what the row names (a registry field no game code
                                               reads on this exe), so a value set there would change nothing. Only a structured
                                               no-reader record of the running exe gives it (regmap/notread.json). Without that

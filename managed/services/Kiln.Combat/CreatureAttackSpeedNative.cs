@@ -71,7 +71,7 @@ internal static unsafe class CreatureSpeedNative
 
     private static uint Through(int members) => (uint)(sizeof(ServiceHeader) + members * sizeof(nint));
 
-    /// <summary>The creature members of kiln.combat.speed, or null for a kiln-combat.dll older than 0.2.0-dev.33 (its table
+    /// <summary>The creature members of kiln.combat.speed, or null for a kiln-combat.dll older than 0.2.0-dev.33.3 (its table
     /// ends at registry_item_rates) or none.</summary>
     public static Members* M
     {

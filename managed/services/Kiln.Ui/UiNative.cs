@@ -225,7 +225,7 @@ internal static unsafe class UiNative
     /// <summary>kiln.ui.input with the rumble slots (0.2.0-dev.32.37, through game_rumble).</summary>
     internal const uint InputRumbleSize = 96;
 
-    /// <summary>kiln.ui.input with the touchpad slots (0.2.0-dev.33, through touch_read).</summary>
+    /// <summary>kiln.ui.input with the touchpad slots (0.2.0-dev.33.3, through touch_read).</summary>
     internal const uint InputTouchSize = 112;
 
     /// <summary>The lookup's view of kiln.ui.input: its v1 slots only, so an older Kiln's smaller table is still taken
@@ -246,7 +246,7 @@ internal static unsafe class UiNative
         public uint DurationMs, Flags;
     }
 
-    /// <summary>KilnUiRumbleState (kiln_ui_input.h, 0.2.0-dev.32.37; Backend and Slot appended in 0.2.0-dev.33: a Kiln
+    /// <summary>KilnUiRumbleState (kiln_ui_input.h, 0.2.0-dev.32.37; Backend and Slot appended in 0.2.0-dev.33.3: a Kiln
     /// before that fills the first <see cref="RumbleStateV1Size"/> bytes and leaves them 0).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct RumbleState
@@ -258,10 +258,10 @@ internal static unsafe class UiNative
         public uint Backend, Slot;
     }
 
-    /// <summary>KilnUiRumbleState's size before 0.2.0-dev.33 (KILN_UI_RUMBLE_STATE_V1_SIZE).</summary>
+    /// <summary>KilnUiRumbleState's size before 0.2.0-dev.33.3 (KILN_UI_RUMBLE_STATE_V1_SIZE).</summary>
     internal const uint RumbleStateV1Size = 32;
 
-    /// <summary>KilnUiTouchStatus (kiln_ui_input.h, 0.2.0-dev.33).</summary>
+    /// <summary>KilnUiTouchStatus (kiln_ui_input.h, 0.2.0-dev.33.3).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct TouchStatus
     {
@@ -269,7 +269,7 @@ internal static unsafe class UiNative
         public ulong Samples;
     }
 
-    /// <summary>KilnUiTouchContact (kiln_ui_input.h, 0.2.0-dev.33).</summary>
+    /// <summary>KilnUiTouchContact (kiln_ui_input.h, 0.2.0-dev.33.3).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct TouchContact
     {
@@ -278,7 +278,7 @@ internal static unsafe class UiNative
         public uint Reserved2;
     }
 
-    /// <summary>KilnUiTouchSample (kiln_ui_input.h, 0.2.0-dev.33).</summary>
+    /// <summary>KilnUiTouchSample (kiln_ui_input.h, 0.2.0-dev.33.3).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct TouchSample
     {
@@ -298,7 +298,7 @@ internal static unsafe class UiNative
         PadSlotDisconnected = 5;
     public const uint TouchReset = 1, TouchGap = 2;
 
-    /// <summary>This kiln.ui.input has the touchpad slots (0.2.0-dev.33).</summary>
+    /// <summary>This kiln.ui.input has the touchpad slots (0.2.0-dev.33.3).</summary>
     internal static bool InputHasTouch
     {
         get

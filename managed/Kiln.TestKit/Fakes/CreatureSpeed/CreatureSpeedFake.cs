@@ -29,7 +29,7 @@ internal sealed class CreatureSpeedFake : IKitFake
 
     public void End(KilnHarness harness) { }
 
-    public void AddCoverage(List<CoverageRow> rows) => rows.Add(new("Creature attack speed (since 0.2.0-dev.33)", CoverageKind.RecordingFake,
+    public void AddCoverage(List<CoverageRow> rows) => rows.Add(new("Creature attack speed (since 0.2.0-dev.33.3)", CoverageKind.RecordingFake,
         [Service, CreatureSpeedAbi.Capability, CreatureSpeedAbi.ClientCapability],
         "Kiln.CreatureAttackSpeed's own code (each mod's value, their product, a body's lifetime, unload, worlds and " +
         "bodies) on the kit's kiln.combat.speed: the bodies are the ones the test places (KilnHarness.CreatureAttackSpeed.Place, " +

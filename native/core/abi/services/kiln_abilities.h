@@ -357,13 +357,13 @@ enum {
     KILN_ITEM_USE_NOT_READY = 6,    /* not StateFlag.IsReadyForGameplay (joining, loading, respawning) */
     KILN_ITEM_USE_BUSY = 7,         /* a sequence plays (an attack, another use, an emote), a trigger already waits for this
                                        step (another item_use or sequence_play), or a state no use starts from */
-    /* since 0.2.0-dev.33 (sequence_play_used only): the same checks on KilnSequenceUse's ammunition slot */
+    /* since 0.2.0-dev.33.3 (sequence_play_used only): the same checks on KilnSequenceUse's ammunition slot */
     KILN_ITEM_USE_AMMO_NOT_OWN_SLOT = 8,
     KILN_ITEM_USE_AMMO_EMPTY_SLOT = 9,
     KILN_ITEM_USE_AMMO_OTHER_ITEM = 10,
 };
 
-/* sequence_play_used() (since 0.2.0-dev.33, ask S): a sequence played with a real used item, and optionally its ammunition,
+/* sequence_play_used() (since 0.2.0-dev.33.3, ask S): a sequence played with a real used item, and optionally its ammunition,
  * from the actor's own inventory, as the game's own hand use of a ranged weapon writes them (usedItem = the weapon,
  * usedAmmunition = the arrows): for any actor with an Actor, an ActorInput and an inventory (a villager, a player). */
 typedef struct KilnSequenceUse {
@@ -748,7 +748,7 @@ typedef struct KilnAbilitiesApi {
      * before those). */
     KilnResult(KILN_CALL* impact_self)(uint32_t impact_id, KilnEntity* self);
 
-    /* Appended since 0.2.0-dev.33 (ask S; old tables end at 392): sequence_play with a real used item (and ammunition)
+    /* Appended since 0.2.0-dev.33.3 (ask S; old tables end at 392): sequence_play with a real used item (and ammunition)
      * from the actor's own inventory, for sequences whose events consume one (a bow shot's SpawnEntityEvent: its
      * consume path looks the trigger context's ammunition, else its used item, up in the item registry and reads the
      * result without a check, so a consuming sequence with no item takes the server down; docs/re/villager-ranged.md).

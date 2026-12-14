@@ -31,7 +31,7 @@
  * original impact before damage (docs/kiln/services/combat.md, "Melee contact sampling"). kiln/config/combat.json
  * {"meleeSampling": false} switches it off.
  * Capabilities (Kiln.Combat): combat.action_speed (SEQUENCE and GRAPH), combat.bow_timing (BOW),
- * combat.melee_sampling (SAMPLING), combat.action_speed.prediction (PREDICTION); since 0.2.0-dev.33
+ * combat.melee_sampling (SAMPLING), combat.action_speed.prediction (PREDICTION); since 0.2.0-dev.33.3
  * combat.creature_speed (KILN_CREATURE_SPEED_AUTHORITY) and combat.creature_speed.client (KILN_CREATURE_SPEED_PRESENTATION).
  *
  * Weapon classes (since 0.2.0-dev.32.9, kiln#172; members after set_item_kinds, version stays 1: check header.size):
@@ -176,7 +176,7 @@ typedef struct KilnActionSpeedStatus {
 /* KilnActionSpeedStatus up to detail: the size status() accepted before 0.2.0-dev.32.37. */
 #define KILN_ACTION_SPEED_STATUS_V1_SIZE 328u
 
-/* ---- creature attack speed (since 0.2.0-dev.33; members appended to the table below, version stays 1) ----
+/* ---- creature attack speed (since 0.2.0-dev.33.3; members appended to the table below, version stays 1) ----
  * A creature's attacks (any entity outside the players' 1..1023) at a rate of their own, apart from its locomotion and
  * every other action it plays. Managed face: Kiln.CreatureAttackSpeed (Kiln.Combat); docs/kiln/services/
  * creature-attack-speed.md. The authority (the server world of a dedicated server or a host) scales the sequence clock
@@ -308,7 +308,7 @@ typedef struct KilnActionSpeedApi {
      * up to `capacity` copied, in item order; *generation (optional) changes with every change. Any thread. */
     KilnResult(KILN_CALL* registry_item_rates)(KilnActionItemRate* out, uint32_t capacity, uint32_t* count, uint32_t* generation);
 
-    /* ---- creature attack speed: appended since 0.2.0-dev.33 (version stays 1). Check header.size ---- */
+    /* ---- creature attack speed: appended since 0.2.0-dev.33.3 (version stays 1). Check header.size ---- */
 
     /* Replaces the authority's creature table: `count` rows (count <= KILN_CREATURE_SPEED_ROWS_MAX; entity not 0, not a
      * player and not twice; incarnation != 0; rate finite and > 0, else KILN_ERR_INVALID_ARGUMENT). A row at 1 is

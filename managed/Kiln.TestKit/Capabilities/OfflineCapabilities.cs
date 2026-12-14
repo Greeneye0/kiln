@@ -32,7 +32,7 @@ internal enum CapReason
     Unknown = 10,
     /// <summary>Another module hooked or patched code the ability needs (since 0.2.0-dev.32.38).</summary>
     Conflict = 11,
-    /// <summary>The game build provably never reads what the row names (since 0.2.0-dev.33).</summary>
+    /// <summary>The game build provably never reads what the row names (since 0.2.0-dev.33.3).</summary>
     NotApplicable = 12,
 }
 

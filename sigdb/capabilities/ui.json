@@ -3157,7 +3157,7 @@
         "native/services/ui/tests/scene_test.sh:24"
       ],
       "confidence": "checked",
-      "note": "scene surfaces (0.2.0-dev.33): a render texture's picture on a flat four-cornered surface in the world, drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook), under world faces and Kiln's windows; nothing of the game's memory, functions or hooks. Tested against the scene depth only through render.surface_depth. A surface's placement and pass never change: re-register with replaces. Unavailable on a server or with the overlay off"
+      "note": "scene surfaces (0.2.0-dev.33.3): a render texture's picture on a flat four-cornered surface in the world, drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook), under world faces and Kiln's windows; nothing of the game's memory, functions or hooks. Tested against the scene depth only through render.surface_depth. A surface's placement and pass never change: re-register with replaces. Unavailable on a server or with the overlay off"
     },
     "render.surface_depth": {
       "kind": "service-row",

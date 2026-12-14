@@ -2150,7 +2150,7 @@
         "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs:17-51"
       ],
       "confidence": "guess",
-      "note": "since 0.2.0-dev.33: reuses action speed's three sites (no detour of its own); the attack set is kiln.creatures' arsenal attacks matched by the FNV-1a sequence id of their resource GUID (docs/re/gamedata.md), the body is kiln.world's lifetime ledger's incarnation; pending (session) until a server world runs. Evidence so far: the host replay fixtures (creature_speed_test: one-step oracle, rebind, ids above 1023, interrupted attacks, players byte-identical); a real game run has not exercised it, so the sequence id match and hit timing on a live creature are open."
+      "note": "since 0.2.0-dev.33.3: reuses action speed's three sites (no detour of its own); the attack set is kiln.creatures' arsenal attacks matched by the FNV-1a sequence id of their resource GUID (docs/re/gamedata.md), the body is kiln.world's lifetime ledger's incarnation; pending (session) until a server world runs. Evidence so far: the host replay fixtures (creature_speed_test: one-step oracle, rebind, ids above 1023, interrupted attacks, players byte-identical); a real game run has not exercised it, so the sequence id match and hit timing on a live creature are open."
     },
     "combat.creature_speed.client": {
       "kind": "managed-row",
