@@ -3,6 +3,10 @@
 // frame ai.target binder (kiln.internal.world.aitarget): the API, timer and expiry stay kiln.creatures'; every byte is the
 // binder's, under the stored calling owner; every way a preference ends releases its claim and never asks for "target
 // none"; a new server world ends them without a call. No game, no Wine.
+// Since 0.2.0-dev.33.2 also target_forget (CreatureRef.ForgetTarget, VillagerCombat.ClearTarget): one binder forget per call
+// with one claim under the calling mod; the claim stays until the binder reported the forget and then goes back with the
+// next Pre; the owner's removal and a new world end the ones still waiting.
+#include <algorithm>
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
@@ -29,7 +33,27 @@ struct Call {
     std::string source;
 };
 std::vector<Call> calls;
-KilnResult ready_rc = KILN_OK, prefer_rc = KILN_OK;
+KilnResult ready_rc = KILN_OK, prefer_rc = KILN_OK, forget_rc = KILN_OK;
+bool tick_ok = true, binder_here = true;
+// what reached the binder's forget (target_forget) and forget_release
+struct Forget {
+    KilnOwner service;
+    KilnEntity creature;
+    uint32_t count;           // entities named
+    KilnEntity entity;        // the first
+    uint32_t claim_count;     // its claims
+    uint64_t hold;            // the first claim
+    KilnOwner claim_owner;
+    std::string source;
+    KilnAiTargetForgetFn done;
+    void* user;
+};
+struct Released {
+    KilnOwner service;
+    std::vector<uint64_t> holds;
+};
+std::vector<Forget> forgets;
+std::vector<Released> released;
 KilnWorldAiTargetInternalApi target_table{};
 std::unique_ptr<kiln::gate::GameFunctionsCore> g_gf;
 KilnWorldEventFn world_event = nullptr;
@@ -52,7 +76,7 @@ void logf(int, const char* fmt, ...) {
     va_end(args);
     logs.emplace_back(text);
 }
-bool on_tick() { return true; }
+bool on_tick() { return tick_ok; }
 uintptr_t world() { return the_world; }
 bool entity_exists(KilnEntity e) { return e < 8 && exists[e]; }
 uint8_t component_bytes[64];
@@ -77,9 +101,18 @@ size_t count(char op) {
 }
 void reset() {
     g_prefer.clear();
+    g_forgets.clear();
+    g_forgets_ran.clear();
+    g_forget_world = 0;
     calls.clear();
+    forgets.clear();
+    released.clear();
     raw_writes = 0;
-    ready_rc = prefer_rc = KILN_OK;
+    ready_rc = prefer_rc = forget_rc = KILN_OK;
+    tick_ok = true;
+    binder_here = true;
+    g_target_api = nullptr;  // asked for again (a test may have taken the binder away)
+    the_world = 0x1000;
     g_test_tick_ms = 1000;
 }
 
@@ -218,6 +251,151 @@ void test_prefer_world_change() {
     check(g_prefer.empty() && calls.empty(), "test_prefer_world_change: so do they when the world pointer changes");
     the_world = 0x1000;
 }
+
+// ---- target_forget ----
+
+// the binder reports the forget of `f` the way it does in a Pre: once, with the result
+void binder_ran(const Forget& f) {
+    KilnAiTargetForgetResult r{};
+    r.size = sizeof r;
+    r.status = 0;  // KILN_WORLD_WRITE_DONE
+    r.creature = f.creature;
+    f.done(&r, f.user);
+}
+
+void test_forget_reaches_the_binder() {
+    reset();
+    check(target_forget_api(501, 2, 3) == KILN_OK && forgets.size() == 1, "test_forget_reaches_the_binder: the call reaches forget");
+    const Forget f = forgets.empty() ? Forget{} : forgets[0];
+    check(f.service == g_owner && f.creature == 2 && f.count == 1 && f.entity == 3 && f.claim_count == 1 && f.claim_owner == 501 &&
+              f.hold != 0 && f.source == "CreatureRef.ForgetTarget" && f.done != nullptr,
+          "test_forget_reaches_the_binder: the right creature and entity, one claim under the calling mod, kiln.creatures' namespace");
+    check(released.empty() && g_forgets.size() == 1 && g_forgets.at(f.hold) == 501,
+          "test_forget_reaches_the_binder: the claim is kept until the forget ran, under its owner");
+    check(calls.empty() && raw_writes == 0, "test_forget_reaches_the_binder: no preference touched, no byte written here");
+    // a second call is a second forget with a claim of its own (two mods, or one mod twice)
+    check(target_forget_api(502, 2, 3) == KILN_OK && forgets.size() == 2 && forgets[1].hold != f.hold && forgets[1].claim_owner == 502,
+          "test_forget_reaches_the_binder: every call is a forget with its own claim");
+    // a target that is gone is forgotten the same: its slots may outlive it
+    exists[6] = false;
+    check(target_forget_api(501, 2, 6) == KILN_OK && forgets.size() == 3 && forgets[2].entity == 6,
+          "test_forget_reaches_the_binder: a gone target's slots are cleared all the same");
+    exists[6] = true;
+    // the entity may be the creature's own hold: a preference is the binder's to keep (its timer), not asked here
+    check(target_prefer_api(501, 2, 3, 5.f) == KILN_OK && target_forget_api(501, 2, 3) == KILN_OK && count('p') == 1,
+          "test_forget_reaches_the_binder: a held preference is the binder's to keep, kiln.creatures asks nothing more");
+}
+
+void test_forget_refusals() {
+    reset();
+    check(target_forget_api(0, 2, 3) == KILN_ERR_INVALID_ARGUMENT && target_forget_api(501, 0, 3) == KILN_ERR_INVALID_ARGUMENT &&
+              target_forget_api(501, 2, 0) == KILN_ERR_INVALID_ARGUMENT && forgets.empty(),
+          "test_forget_refusals: no owner, creature or target is an invalid argument");
+    tick_ok = false;
+    check(target_forget_api(501, 2, 3) == KILN_ERR_WRONG_THREAD && forgets.empty(), "test_forget_refusals: only on the tick thread");
+    tick_ok = true;
+    kiln::retire::mark(590);
+    check(target_forget_api(590, 2, 3) == KILN_ERR_REVOKED && forgets.empty() && g_forgets.empty(),
+          "test_forget_refusals: a retired owner is revoked, nothing queued");
+    exists[6] = false;
+    check(target_forget_api(501, 6, 3) == KILN_ERR_NOT_FOUND && forgets.empty(), "test_forget_refusals: no such creature");
+    exists[6] = true;
+    logs.clear();
+    ready_rc = KILN_ERR_UNAVAILABLE;
+    check(target_forget_api(501, 2, 3) == KILN_ERR_UNAVAILABLE && forgets.empty() && g_forgets.empty(),
+          "test_forget_refusals: without the binder it is unavailable, no raw fallback");
+    check(!logs.empty() && logs.back().find("ForgetTarget unavailable") != std::string::npos &&
+              logs.back().find("test: both target components must be READY") != std::string::npos,
+          "test_forget_refusals: it names the call and the binder's reason in kiln.log");
+    ready_rc = KILN_OK;
+    // the binder's own refusals: nothing of ours stays behind, and its claim is released (it may have installed it)
+    for (const KilnResult rc : {KILN_ERR_NOT_FOUND, KILN_ERR_BUFFER_TOO_SMALL, KILN_ERR_UNAVAILABLE}) {
+        forgets.clear();
+        released.clear();
+        forget_rc = rc;
+        check(target_forget_api(501, 2, 3) == rc && forgets.size() == 1 && g_forgets.empty() && released.size() == 1 &&
+                  released[0].service == g_owner && released[0].holds == std::vector<uint64_t>{forgets[0].hold},
+              "test_forget_refusals: a forget the binder refuses is not kept, and its claim goes back");
+    }
+}
+
+void test_forget_claim_goes_back_after_it_ran() {
+    reset();
+    target_forget_api(501, 2, 3);
+    target_forget_api(502, 4, 5);
+    rules_pre_work();
+    check(released.empty() && g_forgets.size() == 2,
+          "test_forget_claim_goes_back_after_it_ran: a Pre before the binder ran it keeps the claim (a released claim forgets nothing)");
+    binder_ran(forgets[0]);
+    check(released.empty() && g_forgets.size() == 2,
+          "test_forget_claim_goes_back_after_it_ran: the report only notes it (the release is not made inside the binder's step)");
+    rules_pre_work();
+    check(released.size() == 1 && released[0].service == g_owner && released[0].holds == std::vector<uint64_t>{forgets[0].hold} &&
+              g_forgets.size() == 1 && g_forgets.count(forgets[1].hold) == 1,
+          "test_forget_claim_goes_back_after_it_ran: the next Pre releases that claim only");
+    rules_pre_work();
+    check(released.size() == 1, "test_forget_claim_goes_back_after_it_ran: and nothing again");
+    // a forget the binder reports as not done (refused write) still ends its claim
+    KilnAiTargetForgetResult r{};
+    r.size = sizeof r;
+    r.status = 5;  // KILN_WORLD_WRITE_REFUSED
+    forgets[1].done(&r, forgets[1].user);
+    rules_pre_work();
+    check(released.size() == 2 && g_forgets.empty(), "test_forget_claim_goes_back_after_it_ran: a report of a refused write ends it too");
+}
+
+void test_forget_owner_release() {
+    reset();
+    target_forget_api(501, 2, 3);
+    target_forget_api(502, 4, 5);
+    target_forget_api(501, 6, 7);
+    check(forgets.size() == 3, "test_forget_owner_release: three forgets waiting");
+    rules_release_owner(501);
+    check(released.size() == 1 && released[0].service == g_owner && released[0].holds.size() == 2 &&
+              std::count(released[0].holds.begin(), released[0].holds.end(), forgets[0].hold) == 1 &&
+              std::count(released[0].holds.begin(), released[0].holds.end(), forgets[2].hold) == 1 && g_forgets.size() == 1 &&
+              g_forgets.count(forgets[1].hold) == 1,
+          "test_forget_owner_release: the owner's removal releases its waiting claims, another owner's stay");
+    // one of them was reported before the removal and not handed back yet: not released twice
+    reset();
+    target_forget_api(501, 2, 3);
+    binder_ran(forgets[0]);
+    rules_release_owner(501);
+    check(released.size() == 1 && g_forgets.empty(), "test_forget_owner_release: a forget that ran is released by the removal");
+    rules_pre_work();
+    check(released.size() == 1, "test_forget_owner_release: its report then hands nothing back again");
+    // no binder any more: nothing to call, nothing kept
+    reset();
+    target_forget_api(501, 2, 3);
+    g_target_api = nullptr;
+    binder_here = false;
+    rules_release_owner(501);
+    check(g_forgets.empty() && released.empty(), "test_forget_owner_release: with the binder gone the claims are dropped, no call");
+    binder_here = true;
+}
+
+void test_forget_world_change() {
+    reset();
+    target_forget_api(501, 2, 3);
+    binder_ran(forgets[0]);
+    target_forget_api(502, 4, 5);
+    KilnWorldEvent stopping{};
+    stopping.kind = KILN_WORLD_SERVER;
+    stopping.event = KILN_WORLD_STOPPING;
+    if (world_event) world_event(&stopping, nullptr);
+    rules_pre_work();
+    check(g_forgets.empty() && g_forgets_ran.empty() && released.empty(),
+          "test_forget_world_change: a stopped world's claims end without a call into the next");
+    target_forget_api(501, 2, 3);
+    the_world = 0x2000;  // a new server world without the lifecycle event
+    rules_pre_work();
+    check(g_forgets.empty() && released.empty(), "test_forget_world_change: so do they when the world pointer changes");
+    // a forget of the new world is kept as before
+    target_forget_api(501, 2, 3);
+    rules_pre_work();
+    check(g_forgets.size() == 1 && released.empty(), "test_forget_world_change: and a forget made in the new world waits for its report");
+    the_world = 0x1000;
+}
 }  // namespace
 
 int main() {
@@ -250,9 +428,24 @@ int main() {
         calls.push_back({'r', o, e, 0, std::string(s.ptr, s.len)});
         return KILN_OK;
     };
+    target_table.forget = [](KilnOwner service, KilnEntity creature, const KilnAiTargetSheltered* entities, uint32_t count,
+                             KilnStr source, KilnAiTargetForgetFn done, void* user) -> KilnResult {
+        Forget f{service, creature, count, 0, 0, 0, 0, std::string(source.ptr, source.len), done, user};
+        if (count && entities) {
+            f.entity = entities[0].entity;
+            f.claim_count = entities[0].claim_count;
+            if (f.claim_count && entities[0].claims) f.hold = entities[0].claims[0].hold, f.claim_owner = entities[0].claims[0].owner;
+        }
+        forgets.push_back(std::move(f));
+        return forget_rc;
+    };
+    target_table.forget_release = [](KilnOwner service, const uint64_t* holds, uint32_t count) -> KilnResult {
+        released.push_back({service, std::vector<uint64_t>(holds, holds + count)});
+        return KILN_OK;
+    };
     api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string n(name.ptr, name.len);
-        if (n == KILN_WORLD_AITARGET_INTERNAL_SERVICE) return &target_table;
+        if (n == KILN_WORLD_AITARGET_INTERNAL_SERVICE) return binder_here ? &target_table : nullptr;
         if (n == KILN_GATE_FUNCTIONS_SERVICE && g_gf) return g_gf->table();
         return nullptr;
     };
@@ -269,6 +462,11 @@ int main() {
     test_prefer_explicit_release();
     test_prefer_owner_release();
     test_prefer_world_change();
+    test_forget_reaches_the_binder();
+    test_forget_refusals();
+    test_forget_claim_goes_back_after_it_ran();
+    test_forget_owner_release();
+    test_forget_world_change();
     kcr::rules_lifetime_unload(nullptr);
     kiln::gate::functions::bind(nullptr);
     g_gf.reset();

@@ -429,9 +429,9 @@ uint32_t KILN_CALL t_release_owner(KilnOwner owner) {
 // bugs-1206 (services/owner_retire.h, owner-retire-p2): the core revoked `owner` (a mod unloading, a plugin whose start
 // failed, a stopped Greeneye generation). Admission closes here, on the revoking thread, never waiting: its rule job
 // handlers start no more and their ids are free for its next generation (rules_close_owner), and its later set, ai_set,
-// set_ready, arsenal_define, rules_job_handler, attack_override, attack_pick_arsenal, ai_switch (off), target_prefer and
-// villager_brain (on) answer KILN_ERR_REVOKED. The rest is release_owner's own path (layers, private copies, overrides,
-// picks, claims, switches, brains, arsenals): tick-thread state whose revert writes game memory, so never in the observer,
+// set_ready, arsenal_define, rules_job_handler, attack_override, attack_pick_arsenal, ai_switch (off), target_prefer,
+// target_forget and villager_brain (on) answer KILN_ERR_REVOKED. The rest is release_owner's own path (layers, private
+// copies, overrides, picks, claims, switches, brains, arsenals): tick-thread state whose revert writes game memory, so never in the observer,
 // even on the tick thread: a task posted there runs it before the next Pre (no task could be posted: the next Pre's own
 // queue, request_release). Nothing is left to drain: job threads only run inside the sim step, so a handler call that
 // started before the close is over by then.
@@ -478,7 +478,7 @@ const KilnCreaturesApi kTable = {
     &t_gate_set, &t_gate_below,
     &npc_motion_api, &npc_go_to_api, &npc_go_to_drop_api, &calm_api, &calm_ready_api,
     &anim_state_set_api, &anim_state_get_api, &anim_state_status_api,
-    &villager_return_to_post_api,
+    &villager_return_to_post_api, &target_forget_api,
 };
 
 }  // namespace

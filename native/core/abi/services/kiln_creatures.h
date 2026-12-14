@@ -447,8 +447,8 @@ typedef struct KilnCreaturesApi {
      * a mod unloading, a plugin whose start failed, a stopped Greeneye generation; kiln.hooks' owner cleanup): on the
      * revoking thread, without waiting, the owner's rule job handlers go and their ids are free for another owner; the
      * rest follows on the tick thread before the next Pre. From then on the owner's set, ai_set, set_ready (force),
-     * arsenal_define, rules_job_handler, attack_override, attack_pick_arsenal, ai_switch (off), target_prefer and
-     * villager_brain (on) answer KILN_ERR_REVOKED. Calling release_owner as well (before or after) is safe. */
+     * arsenal_define, rules_job_handler, attack_override, attack_pick_arsenal, ai_switch (off), target_prefer,
+     * target_forget (since 0.2.0-dev.33.2) and villager_brain (on) answer KILN_ERR_REVOKED. Calling release_owner as well (before or after) is safe. */
     uint32_t(KILN_CALL* release_owner)(KilnOwner owner);
 
     /* ---- behaviour ---- */
@@ -608,6 +608,22 @@ typedef struct KilnCreaturesApi {
      * - Pending requests go with `owner`, his brain's last owner turning it off, despawn and world stop.
      * Check header.size first. */
     KilnResult(KILN_CALL* villager_return_to_post)(KilnOwner owner, KilnEntity entity, const KilnVec3* post);
+
+    /* Tick thread (since 0.2.0-dev.33.2; CreatureRef.ForgetTarget, VillagerCombat.ClearTarget). `entity` forgets `target`: the
+     * game's own reset of what it holds against it, done through kiln.world's frame ai.target binder
+     * (kiln.internal.world.aitarget forget) in the coming step: every DynamicAggro slot (threat memory) that names `target` is
+     * reset, and a selection that names it is dropped, unless a mod's PreferTarget holds that selection (its switch timer
+     * says "never": the hold wins, the slots still go). It does NOT keep the creature from choosing `target` again when it
+     * senses it: that is the faction pair's job (kiln.npcai pair_set, Factions.Relate with Relation.Neutral).
+     * - `owner` is the calling mod: the binder records the forget under it, and the claim it holds until the forget ran is
+     *   released with the owner (release_owner, a revoked owner) and with a world change. One call is one forget; `target` need
+     *   not exist (a gone entity's slots are cleared the same).
+     * - KILN_OK = queued (nothing is changed yet; read the creature next step); KILN_ERR_WRONG_THREAD;
+     *   KILN_ERR_INVALID_ARGUMENT (owner, entity or target 0); KILN_ERR_REVOKED (a retired owner); KILN_ERR_NOT_FOUND (no such
+     *   creature); KILN_ERR_UNAVAILABLE (the binder is missing or not ready: no server world, no ai.target layout on this
+     *   build; the reason is in kiln.log once per change); KILN_ERR_BUFFER_TOO_SMALL (the binder's queue is full).
+     * Check header.size first. */
+    KilnResult(KILN_CALL* target_forget)(KilnOwner owner, KilnEntity entity, KilnEntity target);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -615,6 +631,7 @@ static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus
 static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Status)");
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerTargetForgetNative.Table)");
 #endif
 
 #ifdef __cplusplus
