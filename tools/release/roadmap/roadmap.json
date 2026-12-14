@@ -8,6 +8,11 @@
       "patch": true,
       "features": [
         {
+          "title": "Run your Kiln server from another PC: the control port",
+          "text": "Turn it on, and the Kiln Launcher on any PC can start, stop, restart and update a linked Kiln server, read its logs and change its mods, settings and backups, with a password and roles instead of SSH or Docker access. Off until you set it up; see the Docker server wiki page.",
+          "area": "servers"
+        },
+        {
           "title": "Walking and ranged villagers",
           "text": "A mod can walk a fighting villager to a point and keep his order, give him the game's own archer or caster behaviour and the distance he keeps, pick each of his attacks, and let him shoot with his own bow and arrows, paying costs from a source it chooses. Requested by Gaby.",
           "area": "api",
