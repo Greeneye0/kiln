@@ -2,6 +2,10 @@
 //! changes something, one JSON object a line: `{at, user, role, ip, op, args, ok, code, ms}`. Args are kept without
 //! secrets or file contents (names and sizes stay). It rotates at 10 MB and keeps 5 files (`audit.jsonl`,
 //! `audit.1.jsonl` ... `audit.4.jsonl`). `host.audit` reads it, newest last.
+//!
+//! Failed logins are written at most one a second (bursts of 60); the next login line written carries
+//! `suppressed: n` for those left out. A flood of failures from many addresses cannot rotate the owner's history out
+//! of the 50 MB (about four days of failures at that rate); ops and successful logins are always written.
 
 use super::limits::lock;
 use super::{Caller, OpError};
@@ -14,6 +18,9 @@ use std::time::Duration;
 
 pub const MAX_BYTES: u64 = 10 * 1024 * 1024;
 pub const KEEP_FILES: usize = 5;
+/// Failed-login lines a second, and in a burst.
+pub const FAILED_LOGINS_PER_S: f64 = 1.0;
+pub const FAILED_LOGINS_BURST: f64 = 60.0;
 
 /// Argument names whose values never go into the log.
 const SECRET_KEYS: &[&str] = &["verifier", "password", "token", "secret", "proof", "storedKey", "serverKey", "session", "adminToken"];
@@ -26,16 +33,17 @@ pub struct Audit {
     path: PathBuf,
     max_bytes: u64,
     lock: Mutex<()>,
+    /// Failed-login lines: (tokens, last refill, left out since the last login line).
+    failed: Mutex<(f64, Option<std::time::Instant>, u64)>,
 }
 
 impl Audit {
     pub fn new(path: &Path) -> Audit {
-        Audit { path: path.to_path_buf(), max_bytes: MAX_BYTES, lock: Mutex::new(()) }
+        Audit::with_max(path, MAX_BYTES)
     }
 
-    #[cfg(test)]
     pub(crate) fn with_max(path: &Path, max_bytes: u64) -> Audit {
-        Audit { path: path.to_path_buf(), max_bytes, lock: Mutex::new(()) }
+        Audit { path: path.to_path_buf(), max_bytes, lock: Mutex::new(()), failed: Mutex::new((FAILED_LOGINS_BURST, None, 0)) }
     }
 
     fn rotated(&self, n: usize) -> PathBuf {
@@ -69,9 +77,30 @@ impl Audit {
     }
 
     /// A login, ok or failed. The name is cut to 64 characters (a password typed into the name field stays short).
+    /// Failed ones past their rate are counted, not written; the next login line says how many.
     pub fn login(&self, ip: IpAddr, user: &str, role: Option<super::Role>, ok: bool, code: Option<&str>) {
+        let suppressed = {
+            let mut f = lock(&self.failed);
+            let now = std::time::Instant::now();
+            if let Some(last) = f.1 {
+                f.0 = (f.0 + now.saturating_duration_since(last).as_secs_f64() * FAILED_LOGINS_PER_S).min(FAILED_LOGINS_BURST);
+            }
+            f.1 = Some(now);
+            if !ok {
+                if f.0 < 1.0 {
+                    f.2 += 1;
+                    return;
+                }
+                f.0 -= 1.0;
+            }
+            std::mem::take(&mut f.2)
+        };
         let user: String = user.chars().take(64).collect();
-        self.write(json!({"at": crate::util::now_rfc3339(), "user": user, "role": role, "ip": ip.to_string(), "op": "login", "args": {}, "ok": ok, "code": code, "ms": 0}));
+        let mut e = json!({"at": crate::util::now_rfc3339(), "user": user, "role": role, "ip": ip.to_string(), "op": "login", "args": {}, "ok": ok, "code": code, "ms": 0});
+        if suppressed > 0 {
+            e["suppressed"] = json!(suppressed);
+        }
+        self.write(e);
     }
 
     /// An op that changes something (or was refused).
@@ -194,6 +223,32 @@ mod tests {
         assert!(a.read(None, 0).is_empty());
         let all = a.read(None, 5000);
         assert_eq!(all.last().unwrap()["op"], "login", "oldest first, the newest last");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Security review round 2: a flood of failed logins is written at its rate; the rest is counted on the next
+    /// login line, and ops are never left out.
+    #[test]
+    fn failed_logins_are_written_at_a_rate() {
+        let d = std::env::temp_dir().join(format!("km-ctl-audit-rate-{}-{}", std::process::id(), crate::control::proto::hex(&crate::control::scram::random::<4>().unwrap())));
+        std::fs::create_dir_all(&d).unwrap();
+        let a = Audit::new(&d.join("audit.jsonl"));
+        let ip: IpAddr = "203.0.113.9".parse().unwrap();
+        for _ in 0..1000 {
+            a.login(ip, "(unknown)", None, false, Some("auth_failed"));
+        }
+        let caller = Caller { user: "owner".into(), role: Role::Owner, ip, cred: super::super::Cred::Token("x".into()) };
+        a.op(&caller, "host.stop", &Map::new(), Ok(()), Duration::from_millis(1));
+        a.login(ip, "owner", Some(Role::Owner), true, None);
+        let all = a.read(None, 5000);
+        assert!(all.len() < 100, "{} lines", all.len());
+        assert_eq!(all.iter().filter(|e| e["op"] == "host.stop").count(), 1);
+        let last = all.last().unwrap();
+        assert_eq!(last["ok"], true);
+        assert!(last["suppressed"].as_u64().unwrap() > 0, "the success says how many were left out");
+        let written_failures = all.iter().filter(|e| e["ok"] == false).count() as u64;
+        let counted: u64 = all.iter().filter_map(|e| e["suppressed"].as_u64()).sum();
+        assert_eq!(counted + written_failures, 1000, "every failure is written or counted");
         let _ = std::fs::remove_dir_all(&d);
     }
 }
