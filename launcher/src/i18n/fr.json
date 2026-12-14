@@ -3596,6 +3596,7 @@
     "title": "Paramètres",
     "sub": "Les profils, la bibliothèque, le lanceur, les jeux qu'il connaît et les paramètres propres à Kiln pour ce jeu.",
     "launcher": {
+      "backUpSaves": "Faire une copie de secours des sauvegardes avant de jouer quand les mods changent",
       "title": "Lanceur",
       "unavailable": "Paramètres indisponibles",
       "defaultGame": "Jeu par défaut",
@@ -3909,6 +3910,8 @@
     "typeToConfirm": "Taper le nom d'un mod pour le retirer",
     "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation.",
     "rows": {
+      "backUpSaves": "Désactivé : Jouer ne fait aucune copie de vos sauvegardes.",
+      "backUpSavesMore": "Kiln copie vos sauvegardes en jouant quand les mods ont changé, ou quand le jeu démarre sans ses mods. Désactivé, faites votre propre copie de secours. Les copies que vous faites dans la page Sauvegardes et leur restauration fonctionnent comme avant. Un monde enregistré sans ses mods peut perdre ce qu'ils ont ajouté.",
       "removeReplaced": "Quand une mise à jour remplace un mod, retirer l'ancienne version de la Bibliothèque.",
       "removeReplacedMore": "Seulement si aucun profil n'utilise cette version et si elle n'est pas gardée pour revenir en arrière. Cette mise à jour retire aussi les anciennes copies qu'elle fait dépasser le nombre à garder. Désactivé : les anciennes versions restent jusqu'au nettoyage.",
       "steamcmd": "Installe et met à jour tes serveurs dédiés.",

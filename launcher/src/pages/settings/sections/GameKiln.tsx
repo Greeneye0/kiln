@@ -8,7 +8,7 @@ import { qk, useGame, useGameStatus, useSettings } from "../../../api/hooks";
 import { BuildPackNote, StartModal, UnknownBuild, useStartWord } from "../../../components/GameStart";
 import { ShroudForgeCard } from "../../../components/ShroudForgeSettings";
 import { useT } from "../../../i18n";
-import { Badge, Button, ConfirmDanger, EmptyState, IconButton, NumberInput, PathPicker, SchemaForm, Select, Skeleton, TextInput, errorText, pickPaths, toast } from "../../../ui";
+import { Badge, Button, ConfirmDanger, EmptyState, IconButton, NumberInput, PathPicker, SchemaForm, Select, Skeleton, TextInput, Toggle, errorText, pickPaths, toast } from "../../../ui";
 import { useKilnJson } from "../kilnJson";
 import { CardGroup, Group, KilnNotInstalled, SettingRow, useSettingsView, useShown } from "../parts";
 import { kilnGroupOf, kilnLabels, kilnSchema } from "../searchIndex";
@@ -49,7 +49,7 @@ function GamesGroup() {
   }, onError: (e) => toast.error(e) });
   const v = s.data;
   return (
-    <Group id="games" items={["games.list", "games.add", "defaultGame", "savesKeep", "steamcmd"]} hint={t("settings.rows.games")}
+    <Group id="games" items={["games.list", "games.add", "defaultGame", "backUpSaves", "savesKeep", "steamcmd"]} hint={t("settings.rows.games")}
       actions={<Button size="s" icon={<RefreshCw />} loading={detect.isPending} onClick={() => detect.mutate()}>{t("settings.games.detect")}</Button>}>
       {showList && (games.length === 0 ? <span className="k-hint k-st-note">{t("settings.games.none")}</span> : (
         <div className="k-list k-st-items" data-setting="games.list">
@@ -67,6 +67,10 @@ function GamesGroup() {
         <SettingRow id="defaultGame" htmlFor="st-game"
           control={<Select id="st-game" value={v.defaultGameId ?? ""} onChange={(id) => set({ defaultGameId: id || null })} style={{ width: 230 }}
             options={[{ value: "", label: t("settings.launcher.firstFound") }, ...games.filter((g) => g.kind === "client").map((g) => ({ value: g.id, label: g.path.split(/[\\/]/).pop() ?? g.id }))]} />} />
+      )}
+      {v && (
+        <SettingRow id="backUpSaves" htmlFor="st-back-up-saves" testId="back-up-saves-row"
+          control={<Toggle id="st-back-up-saves" checked={v.backUpSaves !== false} onChange={(on) => set({ backUpSaves: on })} />} />
       )}
       {v && (
         <SettingRow id="savesKeep" htmlFor="st-keep"

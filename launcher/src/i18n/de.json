@@ -3596,6 +3596,7 @@
     "title": "Einstellungen",
     "sub": "Profile, die Bibliothek, der Launcher, die Spiele, die er kennt, und Kilns eigene Einstellungen für dieses Spiel.",
     "launcher": {
+      "backUpSaves": "Spielstände vor dem Spielen sichern, wenn sich Mods ändern",
       "title": "Launcher",
       "unavailable": "Einstellungen nicht verfügbar",
       "defaultGame": "Standardspiel",
@@ -3909,6 +3910,8 @@
     "typeToConfirm": "Zum Entfernen den Namen einer Mod eintippen",
     "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
     "rows": {
+      "backUpSaves": "Aus: Spielen legt keine Kopie deiner Spielstände an.",
+      "backUpSavesMore": "Kiln kopiert deine Spielstände beim Spielen, wenn sich die Mods geändert haben oder das Spiel ohne seine Mods startet. Ist das aus, leg selbst eine Sicherung an. Sicherungen, die du auf der Seite Spielstände machst, und das Wiederherstellen funktionieren wie bisher. Eine Welt, die ohne ihre Mods gespeichert wird, kann verlieren, was die Mods hinzugefügt haben.",
       "removeReplaced": "Wenn ein Update eine Mod ersetzt, die alte Version aus der Bibliothek entfernen.",
       "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für Zurückrollen behalten wird. Dieses Update entfernt auch ältere Rückrollkopien, die es über die gewählte Anzahl hinaus verdrängt. Aus: Alte Versionen bleiben bis zum Aufräumen.",
       "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",

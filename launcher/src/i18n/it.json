@@ -4564,6 +4564,7 @@
     "title": "Impostazioni",
     "sub": "Profili, la libreria, il launcher, i giochi che conosce e le impostazioni di Kiln per questo gioco.",
     "launcher": {
+      "backUpSaves": "Fai il backup dei salvataggi prima di giocare quando cambiano le mod",
       "title": "Launcher",
       "unavailable": "Impostazioni non disponibili",
       "defaultGame": "Gioco predefinito",
@@ -4972,6 +4973,8 @@
       "tabs": "Schede"
     },
     "rows": {
+      "backUpSaves": "Spento: Gioca non copia i tuoi salvataggi.",
+      "backUpSavesMore": "Kiln copia i tuoi salvataggi quando giochi, se le mod sono cambiate o se il gioco parte senza le sue mod. Se è spento, fai un backup per conto tuo. I backup che fai nella pagina Salvataggi e il loro ripristino funzionano come prima. Un mondo salvato senza le sue mod può perdere ciò che le mod avevano aggiunto.",
       "removeReplaced": "Quando un aggiornamento sostituisce una mod, rimuovi la versione vecchia dalla Libreria.",
       "removeReplacedMore": "Solo se nessun profilo usa quella versione e non è conservata per il ripristino. Questo aggiornamento rimuove anche le copie precedenti che porta oltre il numero da conservare. Disattivato: le vecchie versioni restano fino a Pulisci.",
       "languageLauncher": "I testi del launcher. Vale subito.",
