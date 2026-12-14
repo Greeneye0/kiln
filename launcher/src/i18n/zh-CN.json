@@ -2406,7 +2406,8 @@
       "steam": "Steam",
       "windows": "Windows",
       "remote": "远程（SSH）",
-      "rented": "租用（文件访问）"
+      "rented": "租用（文件访问）",
+      "control": "控制端口"
     },
     "overview": {
       "fileBridge": "文件桥接",
@@ -2690,7 +2691,9 @@
         "failed": "{name} 的 Kiln 更新失败。{reason}"
       },
       "rented": "租用：服务商面板",
-      "rentedState": "在服务商面板中启动"
+      "rentedState": "在服务商面板中启动",
+      "control": "控制端口",
+      "controlState": "打开查看"
     },
     "modpackOffer": {
       "thisServer": "此服务器",
@@ -3408,6 +3411,323 @@
       "noClipboard": "此处没有剪贴板。",
       "copyFailed": "无法复制",
       "openFailed": "无法打开文件夹"
+    },
+    "control": {
+      "copyAddress": "复制地址",
+      "state": {
+        "running": "运行中",
+        "stopped": "已停止",
+        "held": "已停止并保持",
+        "starting": "正在启动",
+        "stopping": "正在停止",
+        "updating": "正在更新",
+        "unknown": "未知"
+      },
+      "role": {
+        "viewer": "查看者",
+        "operator": "操作员",
+        "owner": "所有者"
+      },
+      "link": {
+        "open": "关联远程 Kiln 服务器",
+        "title": "关联远程 Kiln 服务器",
+        "editTitle": "{name} 的连接",
+        "edit": "连接",
+        "intro": "一台由主机商开启了控制端口的 Kiln 服务器。输入地址并连接：启动器会先显示服务器的密钥，然后用你的登录名登录。不需要 SSH 或 Docker 访问权限。",
+        "host": "地址",
+        "hostHint": "主机商提供的服务器名称或 IP 地址。也可以写 host:port。",
+        "user": "登录名",
+        "userHint": "owner，除非所有者为你创建了登录名。",
+        "passwordHint": "主机商开启端口时，服务器日志会显示一次所有者的密码。",
+        "nameHint": "留空：使用服务器自己的名称。",
+        "namePlaceholder": "服务器自己的名称",
+        "connect": "连接",
+        "connectAgain": "重新连接",
+        "signInLink": "登录并关联",
+        "signInSave": "登录并保存",
+        "answered": "{address} 已响应：{state}。",
+        "failed": "无法关联服务器",
+        "linked": "已关联 {name}",
+        "saved": "已保存 {name} 的连接"
+      },
+      "pin": {
+        "title": "服务器的密钥",
+        "text": "登录前请将它与服务器日志中的 pin 对比。启动器在首次登录后会记住它，之后拒绝任何其他密钥。",
+        "where": "主机商可在 docker logs 中密码旁边看到，或使用 kilnctl control status 查看。",
+        "changedTitle": "服务器的证书已更改",
+        "changedText": "这不是启动器之前登录过的密钥。没有向它发送任何内容。信任之前，请先询问主机商是否更改过它。",
+        "was": "之前保存的：",
+        "trust": "信任此密钥",
+        "trustSignIn": "信任并登录",
+        "trusted": "已用新密钥登录",
+        "trustFailed": "无法用新密钥登录"
+      },
+      "secret": {
+        "title": "登录服务器",
+        "text": "启动器没有在这台电脑上保存此登录名的密码。请输入密码登录。",
+        "signIn": "登录",
+        "failed": "无法登录"
+      },
+      "panel": {
+        "title": "服务器",
+        "since": "自 {when}",
+        "start": "启动",
+        "stop": "停止",
+        "restart": "重启",
+        "doing": {
+          "start": "正在启动 {name}",
+          "stop": "正在停止 {name}",
+          "restart": "正在重启 {name}"
+        },
+        "done": {
+          "start": "已启动 {name}",
+          "stop": "已停止 {name}",
+          "restart": "已重启 {name}"
+        },
+        "failed": {
+          "start": "无法启动服务器",
+          "stop": "无法停止服务器",
+          "restart": "无法重启服务器"
+        },
+        "readFailed": "无法连接服务器的控制端口",
+        "heldBy": "由 {by} 停止",
+        "heldText": "即使容器重启，它也会保持停止，直到有人启动它。",
+        "game": "游戏",
+        "gameUp": "运行中，版本 {build}，{players} 人在线",
+        "gameDown": "未运行",
+        "kiln": "Kiln",
+        "image": "镜像",
+        "host": "运行于",
+        "kind": {
+          "docker": "Kiln 的 Docker 镜像",
+          "kilnctl": "Linux 主机上的 kilnctl"
+        },
+        "signedIn": "已登录",
+        "signedInAs": "{user}（{role}）",
+        "lastExit": "上次退出",
+        "viewerNote": "此登录名是查看者：可以查看状态、日志和玩家。所有者可以将其改为操作员。"
+      },
+      "countdown": {
+        "stopTitle": "停止 {name}",
+        "restartTitle": "重启 {name}",
+        "stopText": "先保存世界，然后服务器停止。它会保持停止，直到有人启动它。",
+        "restartText": "先保存世界，然后服务器重新启动。你更改的模组会在此时加载。",
+        "when": "时间",
+        "now": "立即",
+        "seconds": "{s} 秒",
+        "minutes": "{m} 分钟",
+        "players": {
+          "one": "{count} 名玩家在线：执行前他们会收到通知。",
+          "other": "{count} 名玩家在线：执行前他们会收到通知。"
+        },
+        "message": "给玩家的通知",
+        "messageHint": "可选。Kiln 会加上剩余时间。"
+      },
+      "admin": {
+        "title": "管理页面",
+        "ready": "通过控制端口",
+        "down": "游戏未运行",
+        "how": "启动服务器：游戏运行后，其管理页面会在这里打开。",
+        "back": "返回服务器"
+      },
+      "update": {
+        "title": "更新",
+        "docker": "Kiln 和游戏，按镜像的方式",
+        "kilnctl": "Kiln 和游戏，通过 kilnctl",
+        "how": "服务器会先备份，更新游戏和 Kiln，检查游戏版本，然后重新启动。未验证的游戏版本会被保持，服务器继续运行。",
+        "check": "检查",
+        "run": "更新 Kiln 和游戏",
+        "checking": "正在检查 {name} 的更新",
+        "updating": "正在更新 {name}",
+        "checked": "已检查更新",
+        "done": "已更新 {name}",
+        "failed": "无法更新服务器",
+        "result": {
+          "done": "完成",
+          "held": "已保持",
+          "failed": "失败",
+          "running": "进行中"
+        }
+      },
+      "logs": {
+        "title": "日志",
+        "which": "哪个日志",
+        "lines": "行数",
+        "lastN": "最后 {n} 行",
+        "read": "读取",
+        "hint": "选择一个日志并读取最后几行。",
+        "empty": "日志为空。",
+        "failed": "无法读取日志",
+        "file": {
+          "game": "游戏",
+          "kiln": "Kiln",
+          "manager": "管理器",
+          "run": "kilnctl"
+        }
+      },
+      "mods": {
+        "title": "模组",
+        "sub": {
+          "one": "{count} 个模组",
+          "other": "{count} 个模组"
+        },
+        "fromLibrary": "从库中添加",
+        "addFile": "添加文件",
+        "putBack": {
+          "one": "放回（{count}）",
+          "other": "放回（{count}）"
+        },
+        "putBackTitle": "放回已移除的模组",
+        "putBackOne": "放回",
+        "putBackDone": "已放回 {name}",
+        "removedAt": "移除于 {when}",
+        "none": "此服务器上还没有模组。",
+        "readFailed": "无法读取服务器的模组",
+        "failed": "无法更改服务器的模组",
+        "on": "开",
+        "off": "关",
+        "origin": {
+          "folder": "主机商的模组文件夹",
+          "server": "在服务器上",
+          "modpack": "模组包",
+          "kilnwarden": "Kilnwarden",
+          "kiln": "Kiln"
+        },
+        "originHint": {
+          "folder": "来自主机商的模组文件夹（/data/mods）。更改会写到那里，因此重启后仍会保留。",
+          "server": "手动放入服务器文件夹的。",
+          "modpack": "主机商模组包的一部分。",
+          "kilnwarden": "Kilnwarden 自己的文件。",
+          "kiln": "Kiln 的一部分。"
+        },
+        "why": {
+          "readOnly": "主机商将模组文件夹设为只读，所以模组列表由他们决定。",
+          "modpack": "主机商模组包的一部分：请改为修改模组包。",
+          "kilnwarden": "Kilnwarden 自己的文件：它们随 Kilnwarden 一起变化。",
+          "kiln": "Kiln 的一部分：它随 Kiln 的更新而变化。"
+        },
+        "nextStart": "模组会在下次启动时加载。",
+        "switchedOn": "已开启 {name}",
+        "switchedOff": "已关闭 {name}",
+        "removed": "已移除 {name}",
+        "removeTitle": "要从 {server} 移除 {name} 吗？",
+        "removeText": "模组会在服务器上被移到一旁，之后可以放回。",
+        "added": "已添加 {name}",
+        "addedMany": {
+          "one": "已添加 {count} 个模组",
+          "other": "已添加 {count} 个模组"
+        },
+        "sending": "正在发送 {file}",
+        "libraryTitle": "从库中添加模组",
+        "libraryEmpty": "库中还没有适用于服务器的模组。",
+        "addPicked": {
+          "one": "添加 {count} 个模组",
+          "other": "添加 {count} 个模组"
+        },
+        "replaces": "替换服务器上的那个",
+        "kind": "{kind} 模组",
+        "dockerNote": "镜像每次启动时都会把它的模组文件夹复制到服务器。启动器修改的是那个文件夹，所以更改会保留。",
+        "kilnctlNote": "更改会写入其主机上的服务器文件夹。"
+      },
+      "backups": {
+        "title": "备份",
+        "sub": {
+          "one": "{count} 个备份",
+          "other": "{count} 个备份"
+        },
+        "none": "还没有备份。",
+        "create": "立即备份",
+        "creating": "正在备份 {name}",
+        "created": "已备份",
+        "import": "导入",
+        "importing": "正在发送备份",
+        "imported": "已导入备份",
+        "restore": "恢复",
+        "restoreTitle": "要恢复 {name} 的世界吗？",
+        "restoreText": "服务器的世界将回到 {when} 的备份。服务器会先备份当前的世界。",
+        "restoreTextUp": "服务器的世界将回到 {when} 的备份。玩家会收到通知，服务器先备份当前的世界，然后停止、恢复并重新启动。",
+        "restoring": "正在恢复 {name}",
+        "restored": "已恢复备份",
+        "download": "下载",
+        "downloaded": "已下载 {name}",
+        "deleteTitle": "要删除此备份吗？",
+        "more": "{name} 的更多操作",
+        "failed": "备份未完成"
+      },
+      "settings": {
+        "title": "设置",
+        "mode": "配置模式：{mode}",
+        "locked": "由主机商设置：每次启动时优先生效",
+        "voice": "语音聊天",
+        "text": "文字聊天",
+        "hint": "设置在下次启动时生效。",
+        "saved": "已保存设置",
+        "nextStart": "它们在下次启动时生效。",
+        "failed": "无法保存设置",
+        "preset": {
+          "Default": "默认",
+          "Relaxed": "休闲",
+          "Hard": "困难",
+          "Survival": "生存",
+          "Custom": "自定义"
+        }
+      },
+      "access": {
+        "title": "访问",
+        "sub": "谁可以使用控制端口",
+        "users": "登录名",
+        "tokens": "脚本令牌",
+        "addUser": "添加登录名",
+        "addToken": "添加令牌",
+        "you": "（你）",
+        "lastLogin": "{when} 登录",
+        "lastUsed": "{when} 使用",
+        "neverUsed": "尚未使用",
+        "noTokens": "没有令牌。",
+        "tokensHint": "令牌无需登录即可使用，适用于脚本和面板。请只与服务器的 pin 一起使用。",
+        "setPassword": "新密码",
+        "myPassword": "更改我的密码",
+        "passwordFor": "{user} 的新密码",
+        "password": "密码",
+        "passwordHint": "至少 {min} 个字符，或自动生成一个。",
+        "passwordShort": "至少 {min} 个字符。",
+        "passwordNever": "密码保留在这台电脑上：启动器只向服务器发送一个校验值，服务器用它来验证登录。",
+        "passwordSet": "已为 {user} 设置新密码",
+        "generate": "生成",
+        "copy": "复制",
+        "copied": "已复制",
+        "name": "名称",
+        "nameHint": "小写字母、数字、点、连字符或下划线。",
+        "nameBad": "1 到 32 个 a-z、0-9、点、连字符或下划线，以字母或数字开头。",
+        "role": "角色",
+        "roleWhat": {
+          "viewer": "查看状态、日志和玩家。不更改任何内容。",
+          "operator": "启动、停止和更新服务器，并更改其模组、设置和备份。所有管理页面。",
+          "owner": "全部，包括登录名、令牌和审计日志。"
+        },
+        "userAdded": "已添加登录名 {name}",
+        "tokenOnce": "立即复制令牌",
+        "tokenOnceText": "服务器只显示一次。它只保存令牌的哈希。",
+        "tokenCurl": "例如，使用 curl：",
+        "removeUser": "要移除登录名 {name} 吗？",
+        "removeUserText": "它会被注销，且无法再次登录。",
+        "removeToken": "要移除令牌 {name} 吗？",
+        "removeTokenText": "使用它的脚本将停止工作。",
+        "auditShow": "显示最近的更改",
+        "auditHide": "隐藏最近的更改",
+        "failed": "服务器拒绝了更改"
+      },
+      "connection": {
+        "title": "连接",
+        "address": "地址",
+        "login": "登录名",
+        "pin": "密钥 pin",
+        "password": "密码",
+        "kept": "保存在这台电脑上",
+        "notKept": "需要时询问",
+        "port": "控制端口",
+        "refused": "Kiln 本身由服务器的镜像更新，而不是由此启动器更新。服务器的文件绝不会从这里删除。"
+      }
     }
   },
   "play": {

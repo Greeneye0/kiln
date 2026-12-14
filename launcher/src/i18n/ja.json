@@ -2405,7 +2405,8 @@
       "steam": "Steam",
       "windows": "Windows",
       "remote": "リモート (SSH)",
-      "rented": "レンタル（ファイルアクセス）"
+      "rented": "レンタル（ファイルアクセス）",
+      "control": "コントロールポート"
     },
     "overview": {
       "fileBridge": "ファイルブリッジ",
@@ -2530,7 +2531,9 @@
       "noServersHint": "SteamCMD でインストールするか、フォルダーをインポートしてください。",
       "namePlaceholder": "エンバー諸島",
       "rented": "レンタル: ホストのパネル",
-      "rentedState": "ホストのパネルから起動"
+      "rentedState": "ホストのパネルから起動",
+      "control": "コントロールポート",
+      "controlState": "開いて確認"
     },
     "modpackOffer": {
       "thisServer": "このサーバー",
@@ -3105,6 +3108,323 @@
       "noClipboard": "ここではクリップボードを使えません。",
       "copyFailed": "コピーできませんでした",
       "openFailed": "フォルダーを開けませんでした"
+    },
+    "control": {
+      "copyAddress": "アドレスをコピー",
+      "state": {
+        "running": "稼働中",
+        "stopped": "停止",
+        "held": "停止（保留中）",
+        "starting": "起動中",
+        "stopping": "停止中",
+        "updating": "更新中",
+        "unknown": "不明"
+      },
+      "role": {
+        "viewer": "閲覧者",
+        "operator": "オペレーター",
+        "owner": "オーナー"
+      },
+      "link": {
+        "open": "リモートの Kiln サーバーを接続",
+        "title": "リモートの Kiln サーバーを接続",
+        "editTitle": "{name} の接続",
+        "edit": "接続",
+        "intro": "ホストがコントロールポートを有効にした Kiln サーバーです。アドレスを入力して接続すると、ランチャーはまずサーバーの鍵を表示し、そのあとあなたのログインでサインインします。SSH や Docker へのアクセスは不要です。",
+        "host": "アドレス",
+        "hostHint": "ホストから伝えられたサーバー名または IP アドレス。host:port でも構いません。",
+        "user": "ログイン",
+        "userHint": "オーナーがあなた用のログインを作っていなければ owner です。",
+        "passwordHint": "ホストがポートを有効にしたとき、サーバーのログにオーナーのパスワードが一度だけ表示されます。",
+        "nameHint": "空欄: サーバー自身の名前。",
+        "namePlaceholder": "サーバー自身の名前",
+        "connect": "接続",
+        "connectAgain": "再接続",
+        "signInLink": "サインインして接続",
+        "signInSave": "サインインして保存",
+        "answered": "{address} が応答しました: {state}。",
+        "failed": "サーバーを接続できませんでした",
+        "linked": "{name} を接続しました",
+        "saved": "{name} の接続を保存しました"
+      },
+      "pin": {
+        "title": "サーバーの鍵",
+        "text": "サインインする前に、サーバーのログにあるピンと照らし合わせてください。ランチャーは最初のサインイン後にこれを記憶し、以後ほかの鍵は拒否します。",
+        "where": "ホストは docker logs のパスワードの横、または kilnctl control status で確認できます。",
+        "changedTitle": "サーバーの証明書が変わりました",
+        "changedText": "これはランチャーが以前サインインした鍵ではありません。何も送信していません。信頼する前に、ホストが変更したかどうか確認してください。",
+        "was": "以前の鍵:",
+        "trust": "この鍵を信頼",
+        "trustSignIn": "信頼してサインイン",
+        "trusted": "新しい鍵でサインインしました",
+        "trustFailed": "新しい鍵でサインインできませんでした"
+      },
+      "secret": {
+        "title": "サーバーにサインイン",
+        "text": "ランチャーはこのログインのパスワードをこの PC に保存していません。入力してサインインしてください。",
+        "signIn": "サインイン",
+        "failed": "サインインできませんでした"
+      },
+      "panel": {
+        "title": "サーバー",
+        "since": "{when} から",
+        "start": "起動",
+        "stop": "停止",
+        "restart": "再起動",
+        "doing": {
+          "start": "{name} を起動中",
+          "stop": "{name} を停止中",
+          "restart": "{name} を再起動中"
+        },
+        "done": {
+          "start": "{name} を起動しました",
+          "stop": "{name} を停止しました",
+          "restart": "{name} を再起動しました"
+        },
+        "failed": {
+          "start": "サーバーを起動できませんでした",
+          "stop": "サーバーを停止できませんでした",
+          "restart": "サーバーを再起動できませんでした"
+        },
+        "readFailed": "サーバーのコントロールポートに接続できませんでした",
+        "heldBy": "{by} が停止",
+        "heldText": "コンテナが再起動しても、誰かが起動するまで停止したままです。",
+        "game": "ゲーム",
+        "gameUp": "稼働中、ビルド {build}、{players} 人がオンライン",
+        "gameDown": "停止中",
+        "kiln": "Kiln",
+        "image": "イメージ",
+        "host": "実行環境",
+        "kind": {
+          "docker": "Kiln の Docker イメージ",
+          "kilnctl": "Linux ホスト上の kilnctl"
+        },
+        "signedIn": "サインイン中",
+        "signedInAs": "{user}（{role}）",
+        "lastExit": "最後の終了",
+        "viewerNote": "このログインは閲覧者です。状態・ログ・プレイヤーを見られます。オーナーはオペレーターに変更できます。"
+      },
+      "countdown": {
+        "stopTitle": "{name} を停止",
+        "restartTitle": "{name} を再起動",
+        "stopText": "ワールドを保存してからサーバーが停止します。誰かが起動するまで停止したままです。",
+        "restartText": "ワールドを保存してからサーバーが再び起動します。変更した Mod はこのとき読み込まれます。",
+        "when": "タイミング",
+        "now": "今すぐ",
+        "seconds": "{s} 秒",
+        "minutes": "{m} 分",
+        "players": {
+          "one": "{count} 人がオンラインです。実行前に通知が届きます。",
+          "other": "{count} 人がオンラインです。実行前に通知が届きます。"
+        },
+        "message": "プレイヤーへの通知",
+        "messageHint": "任意。Kiln が残り時間を付け加えます。"
+      },
+      "admin": {
+        "title": "管理ページ",
+        "ready": "コントロールポート経由",
+        "down": "ゲームが動いていません",
+        "how": "サーバーを起動してください。ゲームが動き始めると、ここで管理ページが開きます。",
+        "back": "サーバーに戻る"
+      },
+      "update": {
+        "title": "アップデート",
+        "docker": "Kiln とゲーム（イメージの方式で）",
+        "kilnctl": "Kiln とゲーム（kilnctl 経由）",
+        "how": "サーバーはまずバックアップを取り、ゲームと Kiln を更新し、ゲームのビルドを確認してから再起動します。未確認のビルドは保留され、サーバーは動き続けます。",
+        "check": "確認",
+        "run": "Kiln とゲームを更新",
+        "checking": "{name} のアップデートを確認中",
+        "updating": "{name} を更新中",
+        "checked": "アップデートを確認しました",
+        "done": "{name} を更新しました",
+        "failed": "サーバーを更新できませんでした",
+        "result": {
+          "done": "完了",
+          "held": "保留",
+          "failed": "失敗",
+          "running": "実行中"
+        }
+      },
+      "logs": {
+        "title": "ログ",
+        "which": "ログの種類",
+        "lines": "行数",
+        "lastN": "最新 {n} 行",
+        "read": "読む",
+        "hint": "ログを選んで最新の行を読みます。",
+        "empty": "ログは空です。",
+        "failed": "ログを読めませんでした",
+        "file": {
+          "game": "ゲーム",
+          "kiln": "Kiln",
+          "manager": "マネージャー",
+          "run": "kilnctl"
+        }
+      },
+      "mods": {
+        "title": "Mod",
+        "sub": {
+          "one": "{count} 個の Mod",
+          "other": "{count} 個の Mod"
+        },
+        "fromLibrary": "ライブラリから追加",
+        "addFile": "ファイルを追加",
+        "putBack": {
+          "one": "元に戻す（{count}）",
+          "other": "元に戻す（{count}）"
+        },
+        "putBackTitle": "削除した Mod を元に戻す",
+        "putBackOne": "元に戻す",
+        "putBackDone": "{name} を元に戻しました",
+        "removedAt": "{when} に削除",
+        "none": "このサーバーにはまだ Mod がありません。",
+        "readFailed": "サーバーの Mod を読めませんでした",
+        "failed": "サーバーの Mod を変更できませんでした",
+        "on": "オン",
+        "off": "オフ",
+        "origin": {
+          "folder": "ホストの Mod フォルダー",
+          "server": "サーバー上",
+          "modpack": "Modpack",
+          "kilnwarden": "Kilnwarden",
+          "kiln": "Kiln"
+        },
+        "originHint": {
+          "folder": "ホストの Mod フォルダー（/data/mods）から。変更はそこに書かれるので、再起動後も残ります。",
+          "server": "サーバーのフォルダーに手で置かれたもの。",
+          "modpack": "ホストの Modpack の一部。",
+          "kilnwarden": "Kilnwarden 自身のファイル。",
+          "kiln": "Kiln の一部。"
+        },
+        "why": {
+          "readOnly": "ホストが Mod フォルダーを読み取り専用にしているため、Mod の一覧はホストのものです。",
+          "modpack": "ホストの Modpack の一部です。代わりに Modpack を変更してください。",
+          "kilnwarden": "Kilnwarden 自身のファイルです。Kilnwarden と一緒に変わります。",
+          "kiln": "Kiln の一部です。Kiln のアップデートで変わります。"
+        },
+        "nextStart": "Mod は次の起動時に読み込まれます。",
+        "switchedOn": "{name} をオンにしました",
+        "switchedOff": "{name} をオフにしました",
+        "removed": "{name} を削除しました",
+        "removeTitle": "{server} から {name} を削除しますか？",
+        "removeText": "Mod はサーバー上で脇に移されるので、あとで元に戻せます。",
+        "added": "{name} を追加しました",
+        "addedMany": {
+          "one": "{count} 個の Mod を追加しました",
+          "other": "{count} 個の Mod を追加しました"
+        },
+        "sending": "{file} を送信中",
+        "libraryTitle": "ライブラリから Mod を追加",
+        "libraryEmpty": "ライブラリにはまだサーバー用の Mod がありません。",
+        "addPicked": {
+          "one": "{count} 個の Mod を追加",
+          "other": "{count} 個の Mod を追加"
+        },
+        "replaces": "サーバー上のものを置き換えます",
+        "kind": "{kind} Mod",
+        "dockerNote": "イメージは起動のたびに Mod フォルダーをサーバーにコピーします。ランチャーはそのフォルダーを変更するので、変更は残ります。",
+        "kilnctlNote": "変更はホスト上のサーバーフォルダーに書き込まれます。"
+      },
+      "backups": {
+        "title": "バックアップ",
+        "sub": {
+          "one": "{count} 件のバックアップ",
+          "other": "{count} 件のバックアップ"
+        },
+        "none": "まだバックアップはありません。",
+        "create": "今すぐバックアップ",
+        "creating": "{name} をバックアップ中",
+        "created": "バックアップしました",
+        "import": "インポート",
+        "importing": "バックアップを送信中",
+        "imported": "バックアップをインポートしました",
+        "restore": "復元",
+        "restoreTitle": "{name} のワールドを復元しますか？",
+        "restoreText": "サーバーのワールドを {when} のバックアップに戻します。サーバーは先に現在のワールドをバックアップします。",
+        "restoreTextUp": "サーバーのワールドを {when} のバックアップに戻します。プレイヤーに通知し、現在のワールドをバックアップしてから、停止・復元・再起動します。",
+        "restoring": "{name} を復元中",
+        "restored": "バックアップを復元しました",
+        "download": "ダウンロード",
+        "downloaded": "{name} をダウンロードしました",
+        "deleteTitle": "このバックアップを削除しますか？",
+        "more": "{name} のその他の操作",
+        "failed": "バックアップが完了しませんでした"
+      },
+      "settings": {
+        "title": "設定",
+        "mode": "設定モード: {mode}",
+        "locked": "ホストが設定: 起動のたびに優先されます",
+        "voice": "ボイスチャット",
+        "text": "テキストチャット",
+        "hint": "設定は次の起動時に反映されます。",
+        "saved": "設定を保存しました",
+        "nextStart": "次の起動時に反映されます。",
+        "failed": "設定を保存できませんでした",
+        "preset": {
+          "Default": "デフォルト",
+          "Relaxed": "リラックス",
+          "Hard": "ハード",
+          "Survival": "サバイバル",
+          "Custom": "カスタム"
+        }
+      },
+      "access": {
+        "title": "アクセス",
+        "sub": "コントロールポートを使える人",
+        "users": "ログイン",
+        "tokens": "スクリプト用トークン",
+        "addUser": "ログインを追加",
+        "addToken": "トークンを追加",
+        "you": "（あなた）",
+        "lastLogin": "{when} にサインイン",
+        "lastUsed": "{when} に使用",
+        "neverUsed": "未使用",
+        "noTokens": "トークンはありません。",
+        "tokensHint": "トークンはサインインなしで使え、スクリプトやパネル向けです。必ずサーバーのピンと一緒に使ってください。",
+        "setPassword": "新しいパスワード",
+        "myPassword": "自分のパスワードを変更",
+        "passwordFor": "{user} の新しいパスワード",
+        "password": "パスワード",
+        "passwordHint": "{min} 文字以上、または自動作成。",
+        "passwordShort": "{min} 文字以上。",
+        "passwordNever": "パスワードはこの PC に残ります。ランチャーがサーバーに送るのは、サインインを検証するための確認値だけです。",
+        "passwordSet": "{user} の新しいパスワードを設定しました",
+        "generate": "作成",
+        "copy": "コピー",
+        "copied": "コピーしました",
+        "name": "名前",
+        "nameHint": "小文字、数字、ドット、ハイフン、アンダースコア。",
+        "nameBad": "a-z、0-9、ドット、ハイフン、アンダースコアで 1〜32 文字。先頭は英字か数字。",
+        "role": "役割",
+        "roleWhat": {
+          "viewer": "状態・ログ・プレイヤーを見られます。何も変更しません。",
+          "operator": "サーバーの起動・停止・更新、Mod・設定・バックアップの変更ができます。すべての管理ページ。",
+          "owner": "すべて。ログイン、トークン、監査ログも含みます。"
+        },
+        "userAdded": "ログイン {name} を追加しました",
+        "tokenOnce": "今すぐトークンをコピーしてください",
+        "tokenOnceText": "サーバーが表示するのは一度だけです。保存されるのはハッシュだけです。",
+        "tokenCurl": "例（curl）:",
+        "removeUser": "ログイン {name} を削除しますか？",
+        "removeUserText": "サインアウトされ、再びサインインできなくなります。",
+        "removeToken": "トークン {name} を削除しますか？",
+        "removeTokenText": "これを使うスクリプトは動かなくなります。",
+        "auditShow": "最近の変更を表示",
+        "auditHide": "最近の変更を隠す",
+        "failed": "サーバーが変更を拒否しました"
+      },
+      "connection": {
+        "title": "接続",
+        "address": "アドレス",
+        "login": "ログイン",
+        "pin": "鍵のピン",
+        "password": "パスワード",
+        "kept": "この PC に保存",
+        "notKept": "必要なときに入力",
+        "port": "コントロールポート",
+        "refused": "Kiln 本体はサーバーのイメージで更新され、このランチャーからは更新しません。サーバーのファイルがここから削除されることはありません。"
+      }
     }
   },
   "play": {

@@ -2450,7 +2450,8 @@
       "steam": "Steam",
       "windows": "Windows",
       "remote": "Distant (SSH)",
-      "rented": "Loué (accès aux fichiers)"
+      "rented": "Loué (accès aux fichiers)",
+      "control": "Port de contrôle"
     },
     "overview": {
       "fileBridge": "Pont de fichiers",
@@ -2577,7 +2578,9 @@
       "noServersHint": "Installez-en un avec SteamCMD, ou importez un dossier.",
       "namePlaceholder": "Îles de braise",
       "rented": "Loué : panneau de l'hébergeur",
-      "rentedState": "Démarré depuis le panneau de l'hébergeur"
+      "rentedState": "Démarré depuis le panneau de l'hébergeur",
+      "control": "Port de contrôle",
+      "controlState": "Ouvrez-le pour voir"
     },
     "modpackOffer": {
       "thisServer": "ce serveur",
@@ -3154,6 +3157,323 @@
       "noClipboard": "Aucun presse-papiers ici.",
       "copyFailed": "Copie impossible",
       "openFailed": "Impossible d'ouvrir le dossier"
+    },
+    "control": {
+      "copyAddress": "Copier l'adresse",
+      "state": {
+        "running": "En marche",
+        "stopped": "Arrêté",
+        "held": "Arrêté et bloqué",
+        "starting": "Démarrage",
+        "stopping": "Arrêt en cours",
+        "updating": "Mise à jour",
+        "unknown": "Inconnu"
+      },
+      "role": {
+        "viewer": "Lecteur",
+        "operator": "Opérateur",
+        "owner": "Propriétaire"
+      },
+      "link": {
+        "open": "Lier un serveur Kiln distant",
+        "title": "Lier un serveur Kiln distant",
+        "editTitle": "Connexion de {name}",
+        "edit": "Connexion",
+        "intro": "Un serveur Kiln dont l'hébergeur a activé le port de contrôle. Saisissez son adresse et connectez-vous : le launcher affiche d'abord la clé du serveur, puis se connecte avec votre identifiant. Aucun accès SSH ou Docker n'est nécessaire.",
+        "host": "Adresse",
+        "hostHint": "Le nom ou l'adresse IP du serveur, comme l'hébergeur l'a donné. hôte:port fonctionne aussi.",
+        "user": "Identifiant",
+        "userHint": "owner, sauf si le propriétaire vous a créé un identifiant.",
+        "passwordHint": "Le journal du serveur affiche le mot de passe du propriétaire une fois, quand l'hébergeur active le port.",
+        "nameHint": "Vide : le nom du serveur lui-même.",
+        "namePlaceholder": "Le nom du serveur lui-même",
+        "connect": "Se connecter",
+        "connectAgain": "Se reconnecter",
+        "signInLink": "Se connecter et lier",
+        "signInSave": "Se connecter et enregistrer",
+        "answered": "{address} a répondu : {state}.",
+        "failed": "Impossible de lier le serveur",
+        "linked": "{name} lié",
+        "saved": "Connexion de {name} enregistrée"
+      },
+      "pin": {
+        "title": "La clé du serveur",
+        "text": "Comparez-la avec l'empreinte dans le journal du serveur avant de vous connecter. Le launcher la retient après la première connexion et refuse ensuite toute autre clé.",
+        "where": "L'hébergeur la voit avec docker logs, à côté du mot de passe, ou avec kilnctl control status.",
+        "changedTitle": "Le certificat du serveur a changé",
+        "changedText": "Ce n'est pas la clé à laquelle le launcher s'est connecté auparavant. Rien ne lui a été envoyé. Demandez à l'hébergeur s'il l'a changée avant de lui faire confiance.",
+        "was": "Gardée avant :",
+        "trust": "Faire confiance à cette clé",
+        "trustSignIn": "Faire confiance et se connecter",
+        "trusted": "Connecté à la nouvelle clé",
+        "trustFailed": "Impossible de se connecter à la nouvelle clé"
+      },
+      "secret": {
+        "title": "Se connecter au serveur",
+        "text": "Le launcher ne garde pas le mot de passe de cet identifiant sur ce PC. Saisissez-le pour vous connecter.",
+        "signIn": "Se connecter",
+        "failed": "Connexion impossible"
+      },
+      "panel": {
+        "title": "Serveur",
+        "since": "depuis {when}",
+        "start": "Démarrer",
+        "stop": "Arrêter",
+        "restart": "Redémarrer",
+        "doing": {
+          "start": "Démarrage de {name}",
+          "stop": "Arrêt de {name}",
+          "restart": "Redémarrage de {name}"
+        },
+        "done": {
+          "start": "{name} démarré",
+          "stop": "{name} arrêté",
+          "restart": "{name} redémarré"
+        },
+        "failed": {
+          "start": "Impossible de démarrer le serveur",
+          "stop": "Impossible d'arrêter le serveur",
+          "restart": "Impossible de redémarrer le serveur"
+        },
+        "readFailed": "Impossible de joindre le port de contrôle du serveur",
+        "heldBy": "Arrêté par {by}",
+        "heldText": "Il reste arrêté, même si son conteneur redémarre, jusqu'à ce que quelqu'un le démarre.",
+        "game": "Jeu",
+        "gameUp": "En marche, build {build}, {players} en ligne",
+        "gameDown": "Pas en marche",
+        "kiln": "Kiln",
+        "image": "Image",
+        "host": "Tourne dans",
+        "kind": {
+          "docker": "L'image Docker de Kiln",
+          "kilnctl": "kilnctl sur un hôte Linux"
+        },
+        "signedIn": "Connecté",
+        "signedInAs": "{user} ({role})",
+        "lastExit": "Dernier arrêt",
+        "viewerNote": "Cet identifiant est lecteur : il voit l'état, les journaux et les joueurs. Le propriétaire peut le passer opérateur."
+      },
+      "countdown": {
+        "stopTitle": "Arrêter {name}",
+        "restartTitle": "Redémarrer {name}",
+        "stopText": "Le monde est sauvegardé, puis le serveur s'arrête. Il reste arrêté jusqu'à ce que quelqu'un le démarre.",
+        "restartText": "Le monde est sauvegardé, puis le serveur redémarre. Les mods modifiés se chargent maintenant.",
+        "when": "Quand",
+        "now": "Maintenant",
+        "seconds": "{s} s",
+        "minutes": "{m} min",
+        "players": {
+          "one": "{count} joueur est en ligne : il reçoit un avis avant.",
+          "other": "{count} joueurs sont en ligne : ils reçoivent un avis avant."
+        },
+        "message": "Avis aux joueurs",
+        "messageHint": "Facultatif. Kiln ajoute le temps restant."
+      },
+      "admin": {
+        "title": "Pages d'administration",
+        "ready": "Par le port de contrôle",
+        "down": "Le jeu ne tourne pas",
+        "how": "Démarrez le serveur : ses pages d'administration s'ouvrent ici dès que le jeu tourne.",
+        "back": "Retour au serveur"
+      },
+      "update": {
+        "title": "Mises à jour",
+        "docker": "Kiln et le jeu, à la manière de l'image",
+        "kilnctl": "Kiln et le jeu, par kilnctl",
+        "how": "Le serveur fait d'abord une sauvegarde, met à jour le jeu et Kiln, vérifie le build du jeu, puis redémarre. Un build non vérifié est bloqué, et le serveur continue de tourner.",
+        "check": "Vérifier",
+        "run": "Mettre à jour Kiln et le jeu",
+        "checking": "Recherche de mises à jour pour {name}",
+        "updating": "Mise à jour de {name}",
+        "checked": "Mises à jour vérifiées",
+        "done": "{name} mis à jour",
+        "failed": "Impossible de mettre à jour le serveur",
+        "result": {
+          "done": "Terminé",
+          "held": "Bloqué",
+          "failed": "Échec",
+          "running": "En cours"
+        }
+      },
+      "logs": {
+        "title": "Journaux",
+        "which": "Quel journal",
+        "lines": "Combien de lignes",
+        "lastN": "{n} dernières",
+        "read": "Lire",
+        "hint": "Choisissez un journal et lisez ses dernières lignes.",
+        "empty": "Le journal est vide.",
+        "failed": "Impossible de lire le journal",
+        "file": {
+          "game": "Jeu",
+          "kiln": "Kiln",
+          "manager": "Gestionnaire",
+          "run": "kilnctl"
+        }
+      },
+      "mods": {
+        "title": "Mods",
+        "sub": {
+          "one": "{count} mod",
+          "other": "{count} mods"
+        },
+        "fromLibrary": "Ajouter depuis la bibliothèque",
+        "addFile": "Ajouter un fichier",
+        "putBack": {
+          "one": "Remettre ({count})",
+          "other": "Remettre ({count})"
+        },
+        "putBackTitle": "Remettre un mod retiré",
+        "putBackOne": "Remettre",
+        "putBackDone": "{name} remis",
+        "removedAt": "retiré {when}",
+        "none": "Aucun mod sur ce serveur pour l'instant.",
+        "readFailed": "Impossible de lire les mods du serveur",
+        "failed": "Impossible de modifier les mods du serveur",
+        "on": "Activé",
+        "off": "Désactivé",
+        "origin": {
+          "folder": "Dossier de mods de l'hébergeur",
+          "server": "Sur le serveur",
+          "modpack": "Modpack",
+          "kilnwarden": "Kilnwarden",
+          "kiln": "Kiln"
+        },
+        "originHint": {
+          "folder": "Depuis le dossier de mods de l'hébergeur (/data/mods). Un changement y est écrit et reste après un redémarrage.",
+          "server": "Placé à la main dans le dossier du serveur.",
+          "modpack": "Fait partie du modpack de l'hébergeur.",
+          "kilnwarden": "Les fichiers propres de Kilnwarden.",
+          "kiln": "Fait partie de Kiln."
+        },
+        "why": {
+          "readOnly": "L'hébergeur garde le dossier de mods en lecture seule : la liste des mods est la sienne.",
+          "modpack": "Fait partie du modpack de l'hébergeur : modifiez plutôt le modpack.",
+          "kilnwarden": "Les fichiers propres de Kilnwarden : ils changent avec Kilnwarden.",
+          "kiln": "Fait partie de Kiln : il change avec les mises à jour de Kiln."
+        },
+        "nextStart": "Les mods se chargent au prochain démarrage.",
+        "switchedOn": "{name} activé",
+        "switchedOff": "{name} désactivé",
+        "removed": "{name} retiré",
+        "removeTitle": "Retirer {name} de {server} ?",
+        "removeText": "Le mod est mis de côté sur le serveur, il peut donc être remis plus tard.",
+        "added": "{name} ajouté",
+        "addedMany": {
+          "one": "{count} mod ajouté",
+          "other": "{count} mods ajoutés"
+        },
+        "sending": "Envoi de {file}",
+        "libraryTitle": "Ajouter des mods depuis la bibliothèque",
+        "libraryEmpty": "La bibliothèque n'a encore aucun mod pour serveurs.",
+        "addPicked": {
+          "one": "Ajouter {count} mod",
+          "other": "Ajouter {count} mods"
+        },
+        "replaces": "Remplace celui du serveur",
+        "kind": "Mod {kind}",
+        "dockerNote": "L'image copie son dossier de mods dans le serveur à chaque démarrage. Le launcher modifie ce dossier, donc un changement reste.",
+        "kilnctlNote": "Les changements vont dans le dossier du serveur sur son hôte."
+      },
+      "backups": {
+        "title": "Sauvegardes",
+        "sub": {
+          "one": "{count} sauvegarde",
+          "other": "{count} sauvegardes"
+        },
+        "none": "Aucune sauvegarde pour l'instant.",
+        "create": "Sauvegarder maintenant",
+        "creating": "Sauvegarde de {name}",
+        "created": "Sauvegardé",
+        "import": "Importer",
+        "importing": "Envoi de la sauvegarde",
+        "imported": "Sauvegarde importée",
+        "restore": "Restaurer",
+        "restoreTitle": "Restaurer le monde de {name} ?",
+        "restoreText": "Le monde du serveur revient à la sauvegarde du {when}. Le serveur sauvegarde d'abord le monde tel qu'il est.",
+        "restoreTextUp": "Le monde du serveur revient à la sauvegarde du {when}. Les joueurs reçoivent un avis, le serveur sauvegarde le monde tel qu'il est, s'arrête, restaure et redémarre.",
+        "restoring": "Restauration de {name}",
+        "restored": "Sauvegarde restaurée",
+        "download": "Télécharger",
+        "downloaded": "{name} téléchargé",
+        "deleteTitle": "Supprimer cette sauvegarde ?",
+        "more": "Plus pour {name}",
+        "failed": "La sauvegarde n'a pas abouti"
+      },
+      "settings": {
+        "title": "Réglages",
+        "mode": "Mode de configuration : {mode}",
+        "locked": "Fixé par l'hébergeur : il s'applique à chaque démarrage",
+        "voice": "Chat vocal",
+        "text": "Chat écrit",
+        "hint": "Les réglages s'appliquent au prochain démarrage.",
+        "saved": "Réglages enregistrés",
+        "nextStart": "Ils s'appliquent au prochain démarrage.",
+        "failed": "Impossible d'enregistrer les réglages",
+        "preset": {
+          "Default": "Par défaut",
+          "Relaxed": "Détendu",
+          "Hard": "Difficile",
+          "Survival": "Survie",
+          "Custom": "Personnalisé"
+        }
+      },
+      "access": {
+        "title": "Accès",
+        "sub": "Qui peut utiliser le port de contrôle",
+        "users": "Identifiants",
+        "tokens": "Jetons pour scripts",
+        "addUser": "Ajouter un identifiant",
+        "addToken": "Ajouter un jeton",
+        "you": "(vous)",
+        "lastLogin": "connecté {when}",
+        "lastUsed": "utilisé {when}",
+        "neverUsed": "pas encore utilisé",
+        "noTokens": "Aucun jeton.",
+        "tokensHint": "Un jeton fonctionne sans connexion, pour les scripts et les panneaux. Utilisez-le seulement avec l'empreinte du serveur.",
+        "setPassword": "Nouveau mot de passe",
+        "myPassword": "Changer mon mot de passe",
+        "passwordFor": "Nouveau mot de passe pour {user}",
+        "password": "Mot de passe",
+        "passwordHint": "Au moins {min} caractères, ou faites-en créer un.",
+        "passwordShort": "Au moins {min} caractères.",
+        "passwordNever": "Le mot de passe reste sur ce PC : le launcher n'envoie au serveur qu'une valeur de contrôle qui lui permet de vérifier une connexion.",
+        "passwordSet": "Nouveau mot de passe défini pour {user}",
+        "generate": "En créer un",
+        "copy": "Copier",
+        "copied": "Copié",
+        "name": "Nom",
+        "nameHint": "Minuscules, chiffres, point, tiret ou tiret bas.",
+        "nameBad": "1 à 32 caractères parmi a-z, 0-9, point, tiret ou tiret bas, commençant par une lettre ou un chiffre.",
+        "role": "Rôle",
+        "roleWhat": {
+          "viewer": "Voit l'état, les journaux et les joueurs. Ne change rien.",
+          "operator": "Démarre, arrête et met à jour le serveur, et modifie ses mods, réglages et sauvegardes. Toutes les pages d'administration.",
+          "owner": "Tout, y compris les identifiants, les jetons et le journal d'audit."
+        },
+        "userAdded": "Identifiant {name} ajouté",
+        "tokenOnce": "Copiez le jeton maintenant",
+        "tokenOnceText": "Le serveur ne l'affiche qu'une fois. Il n'en garde qu'un hachage.",
+        "tokenCurl": "Par exemple, avec curl :",
+        "removeUser": "Retirer l'identifiant {name} ?",
+        "removeUserText": "Il est déconnecté et ne peut plus se connecter.",
+        "removeToken": "Retirer le jeton {name} ?",
+        "removeTokenText": "Les scripts qui l'utilisent cessent de fonctionner.",
+        "auditShow": "Afficher les changements récents",
+        "auditHide": "Masquer les changements récents",
+        "failed": "Le serveur a refusé le changement"
+      },
+      "connection": {
+        "title": "Connexion",
+        "address": "Adresse",
+        "login": "Identifiant",
+        "pin": "Empreinte de la clé",
+        "password": "Mot de passe",
+        "kept": "Gardé sur ce PC",
+        "notKept": "Demandé quand il le faut",
+        "port": "Port de contrôle",
+        "refused": "Kiln lui-même est mis à jour par l'image du serveur, pas depuis ce launcher. Les fichiers du serveur ne sont jamais supprimés d'ici."
+      }
     }
   },
   "play": {
