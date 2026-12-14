@@ -326,17 +326,23 @@ fn docker_end_to_end() {
             }
             clients.push(cl);
         }
+        // each alias: its login's kept connection (signed in by the login) and 7 sockets. A request on each kept
+        // connection now, so the port's 10 s idle close does not free one while the third tries.
+        for cl in &clients {
+            cl.op("host.status", json!({})).expect("the kept connection");
+        }
         let third = Client::new(l.target(&aliases[2]), &l.pin);
+        // a login at the cap still gets its session; the connection stays unsigned and its next request is the 17th
+        third.login("owner", &l.password).expect("a login at the connection cap gets its session");
         let t = Instant::now();
-        let e = third.login("owner", &l.password).expect_err("a 17th connection of one login signs in");
+        let e = third.op("host.status", json!({})).expect_err("a 17th connection of one login signed in");
         let took = t.elapsed();
         assert_eq!(port_code(&e).as_deref(), Some("full"), "{e:?}");
         assert!(took >= Duration::from_millis(3500), "full was said after {took:?}, before its retries");
         held.pop();
         std::thread::sleep(Duration::from_millis(300));
-        third.login("owner", &l.password).expect("a place came free");
-        third.op("host.status", json!({})).expect("op after the place came free");
-        format!("16 held, the 17th said full after {:.1} s of retries; through once one closed", took.as_secs_f64())
+        third.op("host.status", json!({})).expect("an op once a place came free");
+        format!("16 held; the 17th's login got its session, its op said full after {:.1} s of retries; through once one closed", took.as_secs_f64())
     });
 
     cases.case("busy-retried-then-said", || {
