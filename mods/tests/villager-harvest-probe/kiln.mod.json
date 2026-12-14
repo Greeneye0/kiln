@@ -1,0 +1,11 @@
+{
+  "id": "villager-harvest-probe",
+  "name": "villager harvest swing lab probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "VillagerHarvestProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "boot": true,
+  "description": "INFO lines: Abilities.HarvestSequenceOf for T1/T7 axes and pickaxes, PlaySequence of each on a combat villager, and his ServerAnimationGraphInput (state id, WantsToMove bool) sampled every tick while it plays. Server only, no player."
+}
