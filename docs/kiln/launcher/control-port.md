@@ -842,8 +842,8 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
 - The launcher keeps at most 8 connections to one server open at once (the kept one, calls that overlap it, uploads,
   downloads, the WebSocket, the list's health look, first contact), shared by every client of that server (a sign-in
   again makes a new client while the old one's WebSocket may still run). The port allows a login 16 and refuses the
-  17th with 503 `busy`; 8 leaves room for the same login on another PC. A call past the 8 waits for a place (at most
-  30 s, then `busy`).
+  17th with 503 `full`; 8 leaves room for the same login on another PC. A call past the 8 waits for a place (at most
+  30 s, then `busy`, with no `status`: this launcher's own limit, not the port's).
 - Of those, at most 4 are not signed in yet at once: from the TCP connect to the first answer that signed the
   connection in (a request with the session that is not 401, a login's `finish`, a download's 200 or 206, the
   WebSocket's 101; the health look and first contact never sign in). The port takes 16 unsigned connections from one
@@ -851,10 +851,24 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
   at 4 between them, so a reload while the last load is still going, or two or three launchers behind one NAT, still
   fit; a client test (`a_page_load_and_the_lists_look_stay_well_under_the_ports_unsigned_connections`) checks it
   against the port's own count.
-- 503 `busy` with `Connection: close` is the port having no place to sign the connection in (non-owners hold their 48
-  places, or this login holds its 16 from elsewhere). The request did nothing, so the client tries it again after 1 s
-  and 3 s (ops, downloads, an upload before any byte of its file, the WebSocket), then marks the error
-  `detail.full = true`. A host op's own `busy` (it keeps the connection) is not tried again.
+- 503 `full` is the port having no place to sign the connection in (non-owners hold their 48 places, or this login
+  holds its 16 from elsewhere; it closes the connection). The request did nothing, so the client tries it again on a
+  new connection after 1 s and 3 s (ops, downloads, an upload before any byte of its file, the WebSocket), then the
+  error stands (`detail.portCode = "full"`). Only the code says it: a `busy` that closes (an upload's 64 waiting) is
+  not `full`. No released port ever answered "full" as `busy` with `Connection: close` (the port first ships with
+  `full`), so the launcher keeps no path for that.
+- The page's reads (the status and the cards) keep asking a full server after 2, 5, 10, 20 s and then every 30 s
+  while the page is open, and show "The server is full right now ... Trying again" (a warning, not an error; the last
+  status stays). A click that ends in `full` after the client's own tries says it in plain words.
+- 503 `busy` that keeps the connection (this login's 64 ops in flight, the 192 of the logins that are not owners, a
+  host's task under way) did nothing: the op goes again on the same connection after 0.5 s and 1.5 s, then the error
+  stands. The hub's ops over the WebSocket do the same on their socket for `res{code: "busy"}` (also the socket's
+  64). An upload's `busy` (64 uploads waiting for an op) is not tried again: only an op or their expiry ends it.
+- `host.logs` always sends `file` (the page's pick, the game's log first); the port answers 400 `invalid_argument`
+  without one.
+- A connection whose login, token or session ended (section 3) gets 401 `auth_required` (with "signed out" and
+  `Connection: close` when its address has no unsigned place left): the launcher signs in again once from the kept
+  password; a removed login's sign-in is refused, and the page asks for the password.
 - A connection the server closed before it answered is tried again after 0.5 s, then 1.5 s (under load the port lets
   connections go that have not signed in yet: section 3). That covers the login (it starts over with `login/start`),
   the probe, the list's health look, ops, downloads, and an upload before any byte of its file went out. A login with
@@ -869,9 +883,10 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
   can be matched by a made-up key).
 - A keyring that refuses keeps the password in memory for this run (said as such wherever a password is kept: link,
   edit, password prompt, trusting a changed key with a typed password, one's own new password), not a failed link.
-- The pages say these in plain words: no answer, too slow, not a control port, 429 (the `Retry-After` wait; the page
-  does not retry by itself), a server with no place left (`detail.full`: the launcher already waited and tried again),
-  503 `busy`, 409 `conflict` (a token name in use is said as such), 409 `refused` from `host.user_add` and
+- The pages say these in plain words: no answer, too slow, not a control port, 429 (the `Retry-After` wait, in
+  minutes from 2 minutes on: "too many logins from this network" can ask for longer than a failed login's wait; the
+  page does not retry by itself), a server with no place left (`full`: the launcher already waited and tried again),
+  503 `busy` (after the launcher tried again), 409 `conflict` (a token name in use is said as such), 409 `refused` from `host.user_add` and
   `host.token_add` (256 logins or 256 tokens), a 400 while an upload's file was going out (under 16 KiB a minute, or
   broken off, or the connection broke with no answer: the client marks it `detail.upload = "broke"`), a 401 "signed
   out" while it was going out (its login removed, its password changed, its session ended: `detail.upload =

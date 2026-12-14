@@ -813,9 +813,14 @@ only its own client. The launcher keeps at most 8 connections to one server open
 that server and the list's look (the port allows a login 16); a call past that waits for a place, at most 30 s. At most
 4 of them are not signed in yet (connecting, or waiting for their first answer; the port takes 16 such from one address,
 so a page load, the list's look and the hub stay well under it, and so do two or three launchers behind one NAT). A
-request the port refused with 503 `busy` and `Connection: close` (no place to sign it in: the server is full for logins
-that are not owners, or this login holds its 16 elsewhere) did nothing and is tried again after 1 s and 3 s, then the
-page says the server is full. Every connection does a full
+request the port refused with 503 `full` (it closes the connection; no place to sign it in: the server is full for
+logins that are not owners, or this login holds its 16 elsewhere) did nothing and is tried again on a new connection
+after 1 s and 3 s; then a click says the server is full, and the page's reads (the status, the cards) keep asking
+after 2, 5, 10, 20 s and then every 30 s, showing "The server is full right now ... Trying again" instead of an error.
+An op the port answered 503 `busy` (ops in flight: 64 per login, 192 for the logins that are not owners; a host's task
+under way) keeps its connection and did nothing: it goes again on that connection after 0.5 s and 1.5 s, and the
+hub's ops over the WebSocket the same way on their socket. An upload's `busy` (64 uploads waiting for an op) is not
+tried again. Every connection does a full
 TLS 1.3 handshake (no session resumption) whose certificate must have the record's pin, and the handshake's signature
 is checked against that key; each address the name resolves to is tried in turn. The login is the SCRAM-Argon2id of control-port.md section 3 on one connection: start, the
 client's floor (channel binding, KDF at least m 64 MiB, t 3, a salt of at least 16 bytes) before any Argon2id, the
@@ -835,9 +840,9 @@ went out. Errors the page reads:
   `{ok: false}` with a 200 is a refusal too.
 
 The page says these in plain words, with the backend's sentence under them (`controlProblem`): no answer, too slow,
-not a control port, the port's wait (429 with `Retry-After`: failed sign-ins, too many under way or started from one
-address or network; the page does not retry by itself), the server full (after the launcher waited and tried again),
-busy (503), a clash with the server's state (409), the 256 logins or tokens a server keeps (409 `refused`), an upload
+not a control port, the port's wait (429 with `Retry-After`, in seconds, or in minutes from 2 minutes on: failed
+sign-ins, too many under way or started from one address or network; the page does not retry by itself), the server
+full (after the launcher waited and tried again), busy (503, after the launcher tried again), a clash with the server's state (409), the 256 logins or tokens a server keeps (409 `refused`), an upload
 the port stopped while it went out (under 16 KiB a minute, or broken off), an upload whose login was signed out on the
 way (its login removed, its password changed, its session ended: the server kept nothing and the launcher does not
 send it again by itself), a download cut on the way (the part file stays; trying again resumes it) and signed out
