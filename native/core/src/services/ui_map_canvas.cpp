@@ -425,9 +425,13 @@ struct CanvasBindings {
                game_read(ctx + g_cs.layer_depth, n);
     }
 
+    // MapCanvasDraw pushes one sub-layer above the caller's at a time and pops it before the next (its first call, then
+    // the terrain's and the fog's): the game's 16-bit append to {entries, depth, capacity, change function}, whose
+    // full slice without a change function is the same fatal error (map_canvas_pan_sigdb_test.py).
     bool save() {
         uint16_t layer = 0;
         return active(&depth) && depth < (1 << 20) &&
+               slice_appendable(ctx + g_cs.layer_depth - sizeof(uintptr_t), sizeof layer, depth, 1) &&
                game_read(list + g_cs.active_command, &saved) &&
                game_read(ctx + g_cs.layer, &layer) && layer == saved.layer;
     }

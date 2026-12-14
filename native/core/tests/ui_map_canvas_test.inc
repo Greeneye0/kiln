@@ -47,7 +47,8 @@ struct UiCtx {
     uint64_t list[14] = {};
     uintptr_t global = 0, owner[4] = {};
     uint16_t current[16] = {};
-    uint16_t layers[2] = {};
+    uint16_t layers[4] = {};  // the sub-layer slice {layers, depth, capacity, change function} at ctx + 0x18
+    uint16_t grown_layers[8] = {};
     bool leave_layer = false;
     uint32_t grid[2] = {10, 10};
     bool grid_released = false;
@@ -90,6 +91,8 @@ struct UiCtx {
         current[14] = 25;
         FakeGame::put(ctx.data(), 0x18, reinterpret_cast<uintptr_t>(layers));
         FakeGame::put(ctx.data(), 0x20, uint64_t{0});
+        FakeGame::put(ctx.data(), 0x28, uint64_t{4});
+        FakeGame::put(ctx.data(), 0x30, uintptr_t{0});
         FakeGame::put(ctx.data(), 0x6ce8, current[0]);
         list[0] = reinterpret_cast<uintptr_t>(root);
         list[1] = reinterpret_cast<uintptr_t>(root);
@@ -152,6 +155,23 @@ struct UiCtx {
         }
         return true;
     }
+    // The game's sub-layer push (0x11f3750 -> 0x9405a0): the active layer onto the slice, then the new one on top.
+    // SubLayerPop takes the previous layer back.
+    bool push_layer(uint16_t layer) {
+        if (append(layers_header(), sizeof current[0], &current[0], grown_layers, 8, false) == Append::fatal)
+            return false;
+        current[0] = layer;
+        FakeGame::put(ctx.data(), 0x6ce8, current[0]);
+        return true;
+    }
+    void pop_layer() {
+        struct Slice { uintptr_t data; uint64_t count; } sl{};
+        std::memcpy(&sl, reinterpret_cast<const void*>(layers_header()), sizeof sl);
+        current[0] = reinterpret_cast<const uint16_t*>(sl.data)[sl.count - 1];
+        FakeGame::put(ctx.data(), 0x6ce8, current[0]);
+        FakeGame::put(ctx.data(), 0x20, sl.count - 1);
+    }
+    uintptr_t layers_header() { return reinterpret_cast<uintptr_t>(ctx.data()) + 0x18; }
     uintptr_t clips_header() { return reinterpret_cast<uintptr_t>(ctx.data()) + kDepth - 8; }
     uintptr_t indices_header() { return reinterpret_cast<uintptr_t>(&list[10]); }
     uintptr_t rects_header() { return reinterpret_cast<uintptr_t>(&rect_data); }
@@ -253,7 +273,11 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         drawn.push_back(d);
         // the game's MapCanvasDraw is kiln.map's raw link: it must pass Kiln's own call straight through
         if (DrawHook h = draw_hook()) h(reinterpret_cast<void*>(a), reinterpret_cast<const void*>(b));
-        if (!g_ui.draw_parts()) return false;  // the game never returns from its fatal error
+        // its first call's sub-layer around the parts, then the terrain's (0x80) and the fog's (0x82), one at a time;
+        // the game never returns from its fatal error
+        if (!g_ui.push_layer(0x81) || !g_ui.draw_parts()) return false;
+        g_ui.pop_layer();
+        if (!g_ui.push_layer(0x80)) return false;
         // The game's existing resource-missing branch bypasses both tile arrays and still
         // releases a non-null resource. Preserve that pointer and every flag except ZF.
         KilnRegisters grid{};
@@ -274,27 +298,19 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
             r.rbx = reinterpret_cast<uintptr_t>(g_ui.list);
             if (auto mid = ctl::mid_at(kSubmitted)) mid(&r, nullptr);
         }
+        g_ui.pop_layer();
+        if (!g_ui.push_layer(0x82)) return false;
+        g_ui.pop_layer();
         // The game selects a texture, resets its shader to the default and drops the binding.
         ++g_ui.current[1];  // draw ordering advances even when the surrounding state is restored
         g_ui.current[4] = 1;
         g_ui.current[10] = 2;
         g_ui.current[13] = 0;
         g_ui.current[14] = 0;
-        if (g_ui.leave_layer) {
-            uint64_t n = 0;
-            std::memcpy(&n, g_ui.ctx.data() + 0x20, sizeof n);
-            g_ui.layers[n] = g_ui.current[0];
-            g_ui.current[0] = 0x180;
-            FakeGame::put(g_ui.ctx.data(), 0x6ce8, g_ui.current[0]);
-            FakeGame::put(g_ui.ctx.data(), 0x20, n + 1);
-        }
+        if (g_ui.leave_layer && !g_ui.push_layer(0x180)) return false;  // a sub-layer the draw never popped
         calls.push_back("draw " + open_node);
     } else if (fn == 0xb700) {
-        uint64_t n = 0;
-        std::memcpy(&n, g_ui.ctx.data() + 0x20, sizeof n);
-        g_ui.current[0] = g_ui.layers[n - 1];
-        FakeGame::put(g_ui.ctx.data(), 0x6ce8, g_ui.current[0]);
-        FakeGame::put(g_ui.ctx.data(), 0x20, n - 1);
+        g_ui.pop_layer();
         calls.emplace_back("layer pop");
     } else if (fn == kEnd) {
         calls.emplace_back("close");
@@ -1591,6 +1607,42 @@ void append_storage() {
     }
 }
 
+// MapCanvasDraw pushes one sub-layer at a time onto the context's 16-bit layer slice (0x11f3750 -> 0x9405a0): a full
+// slice without a change function is the same fatal error, and the store has no test (round 5). Draw only when the
+// next entry has storage or the slice can grow; ClipPush and ClipPop stay balanced.
+void sub_layer_storage() {
+    const char* what[] = {"a full layer slice without growth", "an unmapped layer slot", "no layer storage"};
+    for (int mode = 0; mode < 4; ++mode) {
+        reset();
+        FakeGame g;
+        KilnHandle h = 0;
+        auto d = desc("Layers", {0, 0, 100, 100}, 20, 20, 50, 50);
+        map_table()->canvas_create(9, &d, &h);
+        fake::tick();
+        uint8_t* ctx = g_ui.ctx.data();
+        FakeGame::put(ctx, 0x20, uint64_t{1});
+        g_ui.layers[0] = 0x41;
+        if (mode == 0) FakeGame::put(ctx, 0x28, uint64_t{1});
+        if (mode == 1) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.layers[1])};
+        if (mode == 2) FakeGame::put(ctx, 0x18, uintptr_t{0});
+        if (mode == 3) FakeGame::put(ctx, 0x28, uint64_t{1}), FakeGame::put(ctx, 0x30, kChange);
+        frame(g);
+        fake::unreadable.clear();
+        if (mode < 3) {
+            CHECK(g_ui.fatal.empty() && count("push") == 1 && count("pop") == 1 && drawn.empty() &&
+                      info(h).state == KILN_MAP_CANVAS_WAITING && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY &&
+                      g_ui.depth() == 1 && g_ui.current[0] == 0x42,
+                  "no MapCanvasDraw onto %s (%s)", what[mode], g_ui.fatal.c_str());
+        } else {
+            uint64_t n = 0;
+            std::memcpy(&n, ctx + 0x20, sizeof n);
+            CHECK(g_ui.fatal.empty() && drawn.size() == 1 && info(h).state == KILN_MAP_CANVAS_DRAWN && n == 1 &&
+                      g_ui.current[0] == 0x42,
+                  "a full layer slice with a change function still grows and draws (%s)", g_ui.fatal.c_str());
+        }
+    }
+}
+
 // After ClipPop the game's common update reads the clip now on top from the clip slice's current storage (0x12085c5).
 void prior_clip_storage() {
     reset();
@@ -1734,6 +1786,7 @@ void run() {
     clip_failures();
     retired_scissor_storage();
     append_storage();
+    sub_layer_storage();
     prior_clip_storage();
     address_wrap();
     mid_frame_switch();

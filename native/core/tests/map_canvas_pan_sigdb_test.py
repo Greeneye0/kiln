@@ -318,6 +318,31 @@ def run(exe, h):
           f'{build}: MapCanvasDraw first calls {first or 0:#x} on every path, whose four parts each push a clip '
           '(intersect) and pop it before returning, on the UI context: kiln.map needs room for two clip and index '
           'appends and five rectangles')
+    # r5: MapCanvasDraw pushes one sub-layer above the caller's at a time (its first call's, then the terrain's and
+    # the fog's), through a wrapper on the context [ui/UiGlobal] + ui/owner.ctx: the active layer (+ map/canvas.layer)
+    # appended to the 16-bit slice at map/canvas.layer_depth - 8, whose full slice without a change function is the
+    # game's fatal error (ui_map_canvas.cpp CanvasBindings::save).
+    layer_wrap = call_target(img, draw + 0xb47)
+    layer_push = call_target(img, layer_wrap + 0x3d) if layer_wrap else None
+    u16 = call_target(img, layer_push + 0x2b) if layer_push else None
+    ld, ly, layer_pop = val['map/canvas.layer_depth'], val['map/canvas.layer'], rva['ui/SubLayerPop']
+    check(layer_wrap is not None and
+          [call_target(img, at) for at in (draw + 0x1294, first + 0xd5)] == [layer_wrap] * 2 and
+          [call_target(img, at) for at in (draw + 0x126e, draw + 0x1500, first + 0x931)] == [layer_pop] * 3 and
+          paired(draw, 0xb47, 0x126e) and paired(draw, 0x1294, 0x1500) and paired(first, 0xd5, 0x931) and
+          img[layer_wrap + 0xf:layer_wrap + 0x12] == bytes.fromhex('48 8b 1d') and
+          layer_wrap + 0x16 + struct.unpack_from('<i', img, layer_wrap + 0x12)[0] == rva['ui/UiGlobal'] and
+          img[layer_wrap + 0x32:layer_wrap + 0x36] == bytes([0x48, 0x8b, 0x4b, val['ui/owner.ctx']]) and
+          layer_push is not None and img[layer_push + 0xf:layer_push + 0x12] == bytes.fromhex('48 8b f1') and
+          img[layer_push + 0x19:layer_push + 0x1d] == bytes([0x48, 0x83, 0xc1, ld - 8]) and
+          img[layer_push + 0x24:layer_push + 0x2b] == b'\x48\x8d\x96' + struct.pack('<I', ly) and
+          u16 is not None and img[u16 + 0xd:u16 + 0x15] == bytes.fromhex('4c 8d 41 10 48 8b 51 08') and
+          img[u16 + 0x20:u16 + 0x25] == bytes.fromhex('49 3b 10 76 22') and
+          img[u16 + 0x25:u16 + 0x2d] == bytes.fromhex('48 8b 41 18 48 85 c0 74') and
+          img[u16 + 0x47:u16 + 0x59] == bytes.fromhex('48 8b 53 08 48 8b 0b 0f b7 07 66 89 04 51 48 ff 43 08') and
+          fatal_never_returns(u16 + 0x2e + img[u16 + 0x2d]),
+          f'{build}: MapCanvasDraw pushes one sub-layer at a time on the UI context: the active layer appended to the '
+          f'16-bit slice at +{ld - 8:#x} within capacity, else grown; without a change function the fatal error')
     gate = rva['ui/MapCanvasGridGate']
     cleanup = draw + 0x152b
     check(gate == draw + 0x56e and img[gate - 3:gate + 2] == bytes.fromhex('4d 85 e4 0f 84') and
