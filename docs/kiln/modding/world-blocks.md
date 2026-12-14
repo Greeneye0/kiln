@@ -612,7 +612,7 @@ A `MaterialTweakBlock` changes only the server's dig, or only pictures: `clients
 ### Mistakes
 ```
 worldtables: wt: blocks/walls.json: block materialTweak vault, strength.hardness: "steely" is not a hardness; there are soft, slightlyHard, moderatelyHard, hard, veryHard, unbreakable
-worldtables: block materialTweak typo (mod wt), material: the game has no material "StoneRuogh"
+worldtables: block materialTweak typo (mod wt), material: this game build's data has no material named "StoneRuogh" (game build 26430625; a newer or older game build may have it)
 worldtables: block buildingMaterial m49 (mod wt): refused: the game has room for 49 new building materials across all mods
 worldtables: block buildingMaterial w03 (mod wt): refused: the game's build menu lists at most 64 wall materials and has 61 of its own: 3 new ones fit across all mods
 worldtables: block terrainMaterial bad-like (mod wt), like: "WoodRough" is a building material: it takes a terrain material, a GameMaterials Terrain name or Cell<1..127>

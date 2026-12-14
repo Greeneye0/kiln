@@ -563,6 +563,29 @@ void missing_names() {
     kc::g_api = &unknown;
     refused(encode_icon("Perk_Resistance_Poison_T2", out), perk("an unverified game build", tail),
             "no record of the running exe: an unverified game build");
+    // b-332 review: a record counts as the core reads one (config.cpp build_verified): its sha256 names this exe, its side (if
+    // given) is this side, and comments are allowed. The build name is read once per core table, so each case gets its own.
+    const auto file = bf::empty_dir / "sigdb" / "builds" / "client" / (std::string(bf::kSha) + ".json");
+    std::filesystem::create_directories(file.parent_path());
+    static KilnApi tables[4]{};  // one per case, each at its own address (the cache is keyed by the table)
+    size_t used = 0;
+    const auto with_record = [&](const std::string& text, const char* build, const std::string& what) {
+        std::ofstream(file, std::ios::trunc) << text;
+        KilnApi& fresh = tables[used++];
+        fresh.build_info = &bf::build_info, fresh.path = &bf::unknown_path;
+        kc::g_api = &fresh;
+        refused(encode_icon("Perk_Resistance_Poison_T2", out), perk(build, tail), what);
+        kc::g_api = nullptr;
+    };
+    const std::string other(64, 'b');
+    with_record("{\"sha256\": \"" + other + "\", \"side\": \"client\", \"steam_build\": 26430625}", "an unverified game build",
+                "a record of another exe is no record of this one");
+    with_record("{\"sha256\": \"" + std::string(bf::kSha) + "\", \"side\": \"server\", \"steam_build\": 26430625}", "an unverified game build",
+                "...nor is a record of the other side");
+    with_record("// kept by hand\n{\"sha256\": \"" + std::string(bf::kSha) + "\", /* side */ \"side\": \"client\", \"steam_build\": 26430625}",
+                "game build 26430625", "a record with comments reads, as the core reads it");
+    with_record("{\"sha256\": \"" + std::string(bf::kSha) + "\", \"svn\": 1287369}", "game exe 5d9ef2f140b8",
+                "a record with no Steam build id names the exe");
     kc::g_api = nullptr;
     std::filesystem::remove_all(root);
 }
