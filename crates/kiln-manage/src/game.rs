@@ -98,14 +98,24 @@ pub enum LastStart {
     /// The proxy loaded: `kiln/logs/proxy.log` (which it writes anew on every start it loads in) or
     /// `kiln/state/boot.json` was written at or after that start.
     Loaded,
-    /// Kiln's `dinput8.dll` was in the game folder at that start, and neither file was written since.
+    /// Kiln's `dinput8.dll` was in the game folder at that start, neither file was written since, and the start is
+    /// [`PROTON_START_PENDING`] or more ago.
     NotLoaded,
 }
+
+/// How long a start under Proton with no current `proxy.log` or `boot.json` yet counts as pending
+/// ([`last_proton_start`]), from the prefix's `version` write: the runner decides routine advice meanwhile (#280).
+/// Proton writes `version` while it sets up the prefix, before Wine starts: Wine's start, and its prefix update after a
+/// Proton switch, come after it. The proxy wrote its log 2.49 s later on the reported start, longer on a slow disk.
+/// The Play page's own grace (KILN_LOAD_GRACE_MS, 30 s) counts from the game process's start, and it waits 120 s after
+/// Play before it calls a start stuck (launcher/src/shell/play.ts): the same 120 s here, so no routine advice shows
+/// before then.
+pub const PROTON_START_PENDING: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The game's last start under Proton, from the files' times: Proton's script rewrites the prefix's `version`
 /// (`<compatdata>/version`) on every start, before the game runs; Kiln's proxy then writes `kiln/logs/proxy.log` (and
 /// the core `kiln/state/boot.json`). The second value is the start's time. None as the first value: no start since
-/// Kiln's `dinput8.dll` was put there (an install or an update), or the times are unreadable.
+/// Kiln's `dinput8.dll` was put there, the proxy still has time to load, or the times are unreadable.
 pub fn last_proton_start(install: &GameInstall) -> (Option<LastStart>, Option<std::time::SystemTime>) {
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let Some(start) = install.prefix.as_deref().and_then(Path::parent).and_then(|c| mtime(&c.join("version"))) else { return (None, None) };
@@ -116,6 +126,13 @@ pub fn last_proton_start(install: &GameInstall) -> (Option<LastStart>, Option<st
         .any(|w| w + slack >= start);
     if loaded {
         return (Some(LastStart::Loaded), Some(start));
+    }
+    // Proton updates version before the game can load dinput8 (#280). Accept a current log
+    // immediately, but allow PROTON_START_PENDING before treating missing logs as a failure.
+    // Until then the selected runner decides routine advice. A version time in the future (a clock set back, or
+    // another machine's clock on a shared disk) counts by its distance, so it does not stay pending until then.
+    if start.elapsed().unwrap_or_else(|e| e.duration()) < PROTON_START_PENDING {
+        return (None, Some(start));
     }
     let proxy = file_named(&install.path, "dinput8.dll").and_then(|f| mtime(&install.path.join(f)));
     (proxy.is_some_and(|p| p <= start).then_some(LastStart::NotLoaded), Some(start))
