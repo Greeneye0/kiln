@@ -175,15 +175,18 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
         }
         let d = dirs()?;
         // runtime_list returns this same list, newest first (semver, build date, then creation time).
+        // (0.2.0-dev.33.1) `detail.page` "runtime": the Runtime tab may be hidden, so the page that shows the error
+        // offers a way there (ServerActivity, the new-server wizard)
+        let runtime = || serde_json::json!({ "page": "runtime" });
         let mut bundles = kiln_manage::bundle::list(&d)?.into_iter()
             .filter(|b| b.sides.contains(&kiln_manage::manifest::RunSide::Server));
         let bundle = match version {
             Some(version) => bundles
                 .find(|b| b.version == version)
-                .ok_or_else(|| Error::not_found(format!("No runtime bundle {version} with a server side. Import one on the Runtime page.")))?,
+                .ok_or_else(|| Error::not_found(format!("No runtime bundle {version} with a server side. Import one on the Runtime page.")).with_detail(runtime()))?,
             None => bundles
                 .next()
-                .ok_or_else(|| Error::not_found("No runtime bundle with a server side. Import one on the Runtime page."))?,
+                .ok_or_else(|| Error::not_found("No runtime bundle with a server side. Import one on the Runtime page.").with_detail(runtime()))?,
         };
         let game = kiln_manage::game::inspect(inst.local_dir()?)?;
         // The recorded server folder may now hold only a client. A dual-side bundle could install there.

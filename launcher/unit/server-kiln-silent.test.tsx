@@ -49,6 +49,14 @@ test("Repair waits while an action of the server runs, and without a runtime for
   expect(text(none)).toContain(en.servers.silent.noBundle);
 });
 
+test("(0.2.0-dev.33.1) without a runtime for servers: the way to the Runtime page (its tab may be hidden)", () => {
+  const none = renderToStaticMarkup(<KilnSilentView silent={silent()} version={null} busy={false} onRepair={() => {}} onRuntime={() => {}} />);
+  expect(text(none)).toContain(en.servers.goRuntime);
+  expect(text(view(silent(), null))).not.toContain(en.servers.goRuntime);
+  const some = renderToStaticMarkup(<KilnSilentView silent={silent()} version="0.2.0-dev.32.16" busy={false} onRepair={() => {}} onRuntime={() => {}} />);
+  expect(text(some)).not.toContain(en.servers.goRuntime);
+});
+
 test("Repair installs the installed Kiln's own bundle when the launcher has it, else the newest for servers", () => {
   const list = [bundle("0.2.0-dev.32.17"), bundle("0.2.0-dev.32.16+20261204.1b89acb"), bundle("0.2.0-dev.32.18", ["client"])];
   expect(repairVersion("0.2.0-dev.32.16+20261204.1b89acb", list)).toBe("0.2.0-dev.32.16+20261204.1b89acb");

@@ -2304,6 +2304,7 @@
     }
   },
   "servers": {
+    "goRuntime": "Abrir la página Runtime",
     "crucibleCode": {
       "button": "Usar un código de Crucible",
       "title": "Un pack de Crucible en {server}",

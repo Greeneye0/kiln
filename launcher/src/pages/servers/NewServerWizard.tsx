@@ -15,7 +15,7 @@ import type { RuntimeBundle } from "../../api/commands";
 import { Badge, Button, Field, Modal, NumberInput, PathPicker, Select, StepPip, TextInput, Toggle, toast } from "../../ui";
 import { useT } from "../../i18n";
 import type { ServerInstanceX, ServerSpecX } from "./serverApi";
-import { cancelStep, elapsed, markShown, retryFlow, runFlow, useServerFlows, type Flow, type FlowStep } from "./serverActions";
+import { cancelStep, elapsed, markShown, retryFlow, runFlow, useServerFlows, wantsRuntime, type Flow, type FlowStep } from "./serverActions";
 import { createFlow } from "./serverFlows";
 import { newestServerBundle } from "./kilnUpdate";
 
@@ -181,7 +181,7 @@ export function NewServerWizard({ open, onClose, servers, bundles }: { open: boo
   return (
     <Modal open={open} onClose={close} title={showing ? showing.title : t("servers.wizard.title")} width={660} footer={footer}>
       <Stepper flow={showing} plan={{ kiln: showing ? showing.steps.some((s) => s.key === "deploy") : !!kilnV, start: showing ? showing.steps.some((s) => s.key === "start") : f.start }} />
-      {showing ? <Progress flow={showing} halfMade={servers.some((s) => s.id === showing.serverId)} /> : (
+      {showing ? <Progress flow={showing} halfMade={servers.some((s) => s.id === showing.serverId)} onRuntime={() => { onClose(); nav("/runtime"); }} /> : (
         <div className="k-wiz-form">
           <Field label={t("servers.list.name")} hint={nameLong ? undefined : t("servers.list.nameHint")} error={nameLong ? t("servers.wizard.nameLongBytes") : undefined} htmlFor="wiz-name">
             <TextInput id="wiz-name" data-autofocus value={spec.name} placeholder={t("servers.list.namePlaceholder")} invalid={nameLong}
@@ -226,6 +226,8 @@ export function NewServerWizard({ open, onClose, servers, bundles }: { open: boo
             <Toggle checked={!!newest && f.kiln} disabled={!newest} onChange={(kiln) => set({ kiln })}
               label={newest ? t("servers.wizard.kilnToggle", { version: newest.version }) : t("servers.wizard.kilnNone")}
               hint={newest ? t("servers.wizard.kilnHint") : t("servers.wizard.kilnNoneHint")} />
+            {/* (0.2.0-dev.33.1) the Runtime page's tab may be hidden: the way there */}
+            {!newest && <div><Button size="s" variant="ghost" onClick={() => { onClose(); nav("/runtime"); }} data-testid="wizard-runtime">{t("servers.goRuntime")}</Button></div>}
             <Toggle checked={f.start} onChange={(start) => set({ start })} label={t("servers.wizard.startToggle")} />
           </div>
           <ol className="k-sact-plan full" aria-label={t("servers.activity.planLabel")}>
@@ -271,7 +273,7 @@ function stepSub(s: FlowStep, t: ReturnType<typeof useT>): string {
 }
 
 /** The install's steps with their marks, lines and times; the clock; the result or why it failed. */
-function Progress({ flow, halfMade }: { flow: Flow; halfMade: boolean }) {
+function Progress({ flow, halfMade, onRuntime }: { flow: Flow; halfMade: boolean; onRuntime: () => void }) {
   const t = useT();
   const running = flow.state === "running";
   const now = useNow(running);
@@ -321,6 +323,7 @@ function Progress({ flow, halfMade }: { flow: Flow; halfMade: boolean }) {
           <p className="k-wiz-error-at">{t("servers.wizard.failedAt", { step: failedAt?.label ?? "" })}</p>
           <p>{flow.error?.message ?? t("servers.activity.noReason")}</p>
           {failedAt?.key === "create" && halfMade && <p className="k-muted">{t("servers.wizard.halfMadeRetry", { id: flow.serverId })}</p>}
+          {wantsRuntime(flow.error) && <div><Button size="s" onClick={onRuntime} data-testid="wizard-failed-runtime">{t("servers.goRuntime")}</Button></div>}
         </div>
       )}
       {flow.state === "canceled" && <p className="k-wiz-result k-muted">{t("servers.activity.srCanceled", { title: flow.title })}</p>}

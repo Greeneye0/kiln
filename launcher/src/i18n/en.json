@@ -2980,6 +2980,7 @@
     }
   },
   "servers": {
+    "goRuntime": "Open the Runtime page",
     "characters": {
       "intro": "Progress stays on this server. Kiln returns the character the game uploaded. Back up older saves first. The game can upgrade them before upload.",
       "enabled": "Use server characters",

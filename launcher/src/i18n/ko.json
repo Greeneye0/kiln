@@ -2262,6 +2262,7 @@
     }
   },
   "servers": {
+    "goRuntime": "Runtime 페이지 열기",
     "crucibleCode": {
       "button": "Crucible 코드 사용",
       "title": "{server}에 Crucible 팩 적용",

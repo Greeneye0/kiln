@@ -2962,7 +2962,7 @@ const handlers: Record<string, Handler> = {
   server_deploy: (a) => {
     const rec = srvOf(a);
     const version = S(a.version);
-    const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No runtime bundle ${version}.`);
+    const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No runtime bundle ${version} with a server side. Import one on the Runtime page.`, { page: "runtime" });
     if (rec.inst.kind === "remote") reject("unsupported", "A remote server has no folder on this PC.");
     if (rec.status.pid) reject("conflict", "Stop the server before installing Kiln.");
     return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, ["Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {

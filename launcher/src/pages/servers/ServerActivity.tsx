@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, IconButton, Spinner, StepTrack, toast } from "../../ui";
 import { useT } from "../../i18n";
-import { cancelStep, elapsed, flowStepAt, markShown, retryFlow, useServerFlow, useServerFlows, type Flow, type FlowKind, type FlowStep } from "./serverActions";
+import { cancelStep, elapsed, flowStepAt, markShown, retryFlow, useServerFlow, useServerFlows, wantsRuntime, type Flow, type FlowKind, type FlowStep } from "./serverActions";
 
 const CLOSE_AFTER_MS = 15_000;
 
@@ -123,6 +123,7 @@ export function ServerActivity({ id, hideKinds }: { id: string; /** running flow
           <div className="k-sact-actions">
             <Button size="s" variant="primary" onClick={() => void retryFlow(qc, id)}>{t("servers.activity.tryAgain")}</Button>
             <Button size="s" onClick={() => nav(`/servers/${encodeURIComponent(id)}/console`)}>{t("servers.activity.console")}</Button>
+            {wantsRuntime(flow.error) && <Button size="s" onClick={() => nav("/runtime")} data-testid="activity-runtime">{t("servers.goRuntime")}</Button>}
           </div>
         </div>
       )}

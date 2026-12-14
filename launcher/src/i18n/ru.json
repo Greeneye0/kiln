@@ -2388,6 +2388,7 @@
     }
   },
   "servers": {
+    "goRuntime": "Открыть страницу Runtime",
     "crucibleCode": {
       "button": "Использовать код Crucible",
       "title": "Сборка Crucible на {server}",

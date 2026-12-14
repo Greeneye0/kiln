@@ -4,6 +4,7 @@
 // install reads every file back), start again. On Windows the start goes from the desktop when the launcher has the
 // "prefer system images" rule (run::spawn_windowless): a possible cause, named only when Windows reports the rule.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { KilnSilent, RuntimeBundle } from "../../api/commands";
 import { qk } from "../../api/hooks";
@@ -34,10 +35,12 @@ export interface KilnSilentViewProps {
   /** an action of this server runs */
   busy: boolean;
   onRepair: () => void;
+  /** (0.2.0-dev.33.1) Opens the Runtime page (its tab may be hidden): shown when there is no runtime for servers */
+  onRuntime?: () => void;
 }
 
 /** The warning itself (no data of its own: unit/server-kiln-silent.test.tsx). */
-export function KilnSilentView({ silent, version, busy, onRepair }: KilnSilentViewProps) {
+export function KilnSilentView({ silent, version, busy, onRepair, onRuntime }: KilnSilentViewProps) {
   const t = useT();
   const why = kilnSilentWhyKey(silent);
   return (
@@ -46,6 +49,7 @@ export function KilnSilentView({ silent, version, busy, onRepair }: KilnSilentVi
       <span data-kiln-silent={silent.pid}>{t("servers.silent.body", { version: shortKiln(silent.installed) ?? silent.installed })}</span>
       {why && <>{" "}<span data-kiln-silent-why>{t(why)}</span></>}{" "}
       <span className="k-muted">{version ? t("servers.silent.repairHint", { version: shortKiln(version) ?? version }) : t("servers.silent.noBundle")}</span>
+      {!version && onRuntime && <>{" "}<Button size="s" variant="ghost" onClick={onRuntime} data-testid="silent-runtime">{t("servers.goRuntime")}</Button></>}
     </Banner>
   );
 }
@@ -53,6 +57,7 @@ export function KilnSilentView({ silent, version, busy, onRepair }: KilnSilentVi
 /** The warning for server `id`, while its status says its run never loaded the Kiln in its folder. */
 export function KilnSilentNotice({ id }: { id: string }) {
   const qc = useQueryClient();
+  const nav = useNavigate();
   const st = useServerStatus(id);
   const srv = useServer(id);
   const flow = useServerFlow(id);
@@ -65,5 +70,5 @@ export function KilnSilentNotice({ id }: { id: string }) {
     if (!version) return;
     void runFlow<api.InstallResult>(qc, id, kilnFlow({ id, name, version, running: !!st.data?.pid, startAfter: true, from: silent.installed }));
   };
-  return <KilnSilentView silent={silent} version={version} busy={flow?.state === "running"} onRepair={repair} />;
+  return <KilnSilentView silent={silent} version={version} busy={flow?.state === "running"} onRepair={repair} onRuntime={() => nav("/runtime")} />;
 }

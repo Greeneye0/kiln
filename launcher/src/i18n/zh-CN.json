@@ -2263,6 +2263,7 @@
     }
   },
   "servers": {
+    "goRuntime": "打开 Runtime 页面",
     "crucibleCode": {
       "button": "使用 Crucible 代码",
       "title": "在 {server} 上使用 Crucible 整合包",

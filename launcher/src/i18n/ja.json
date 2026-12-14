@@ -2262,6 +2262,7 @@
     }
   },
   "servers": {
+    "goRuntime": "Runtime ページを開く",
     "crucibleCode": {
       "button": "Crucible コードを使う",
       "title": "{server} に Crucible パックを入れる",
