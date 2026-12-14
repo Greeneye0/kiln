@@ -336,7 +336,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_tints.h `KilnUiTintsApi.unsubscribe` @16 `0.2.17`
 
 ## services/kiln_ui_values.h — service `kiln.ui.values`
-### KilnUiValuesApi — 176 bytes
+### KilnUiValuesApi — 192 bytes
 - kiln_ui_values.h `KilnUiValuesApi.subscribe` @8 `0.2.3` — A value provider of 'kind' (KilnUiValueKind) for one item id or 0.
 - kiln_ui_values.h `KilnUiValuesApi.tooltip_lines` @16 `0.2.3` — A tooltip-lines provider (Kiln's details window).
 - kiln_ui_values.h `KilnUiValuesApi.unsubscribe` @24 `0.2.3` — Removes any registration of this service (KILN_ERR_NOT_FOUND when unknown or already gone).
@@ -358,6 +358,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_values.h `KilnUiValuesApi.gemforge_linked_stock` @152 `0.2.51` — Extra counts of items held in the player's Gems-opted linked sources (excluding bag and base Magic chests...
 - kiln_ui_values.h `KilnUiValuesApi.tooltip_values_flags` @160 `0.2.54` — tooltip_values_flags: tooltip_values with flags (KilnUiNativeValuesFlags).
 - kiln_ui_values.h `KilnUiValuesApi.subscribe_flags` @168 `0.2.54` — subscribe_flags: subscribe with flags (KilnUiNativeBarFlags; check header.size).
+- kiln_ui_values.h `KilnUiValuesApi.tooltip_perks` @176 `upcoming` — appended in 0.2.0-dev.33.3: Kiln-internal, not a mod API (Kiln.Blocks' Items.SetPerk).
+- kiln_ui_values.h `KilnUiValuesApi.tooltip_perks_shown` @184 `upcoming`
 
 ## services/kiln_ui_widgets.h — service `kiln.ui.widgets`
 ### KilnUiWidgetsApi — 256 bytes
