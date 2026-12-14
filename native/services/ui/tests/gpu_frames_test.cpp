@@ -83,7 +83,9 @@ KilnRenderGpuFrames record() {
 
 void abi() {
     CHECK(KILN_RENDER_VERSION >= 8u);  // v9 (0.2.0-dev.32.28) adds an outline flag, no member
-    CHECK(offsetof(KilnRenderApi, gpu_frames) == 304 && sizeof(KilnRenderApi) == 312);
+    CHECK(offsetof(KilnRenderApi, gpu_frames) == 304);
+    // 0.2.0-dev.33.3 appended the five scene-surface calls after gpu_frames, with no version bump: the struct is 312 + 40 bytes
+    CHECK(offsetof(KilnRenderApi, surface_create) == 312 && sizeof(KilnRenderApi) == 352);
     CHECK(sizeof(KilnRenderGpuFrames) == 168 && offsetof(KilnRenderGpuFrames, completed) == 24 &&
           offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 && offsetof(KilnRenderGpuFrames, detail) == 40);
 }
