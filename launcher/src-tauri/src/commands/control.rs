@@ -27,7 +27,7 @@ use kiln_manage::{Error, ErrorCode};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
@@ -98,8 +98,13 @@ struct Gate {
 
 static SIGNING: LazyLock<Mutex<HashMap<String, Arc<Mutex<Gate>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// A lock that outlives a panic in another call: these maps and gates stay usable for the rest of the run.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn gate(id: &str) -> Arc<Mutex<Gate>> {
-    SIGNING.lock().unwrap().entry(id.to_string()).or_default().clone()
+    lock(&SIGNING).entry(id.to_string()).or_default().clone()
 }
 
 /// `sign` under `gate`, unless, once this call has the gate, `ready` has what a sign-in makes (another call signed in
@@ -107,7 +112,7 @@ fn gate(id: &str) -> Arc<Mutex<Gate>> {
 /// sign-in that panicked leaves the gate usable (the next call tries again).
 fn single_flight<T>(gate: &Mutex<Gate>, ready: impl Fn() -> Option<T>, sign: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
     let asked = Instant::now();
-    let mut g = gate.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = lock(gate);
     if let Some(c) = ready() {
         return Ok(c);
     }
@@ -126,7 +131,7 @@ fn single_flight<T>(gate: &Mutex<Gate>, ready: impl Fn() -> Option<T>, sign: imp
 /// and its own failure (a typo) is not theirs.
 fn as_asked<T>(id: &str, f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
     let gate = gate(id);
-    let mut g = gate.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = lock(&gate);
     let r = f();
     if r.is_ok() {
         g.failed = None;
@@ -135,18 +140,19 @@ fn as_asked<T>(id: &str, f: impl FnOnce() -> Result<T, Error>) -> Result<T, Erro
 }
 
 fn cached(id: &str) -> Option<Arc<Client>> {
-    CLIENTS.lock().unwrap().get(id).filter(|c| c.signed_in().is_some()).cloned()
+    let c = lock(&CLIENTS).get(id).cloned()?;
+    c.signed_in().is_some().then_some(c)
 }
 
 fn forget_client(id: &str) {
-    if let Some(c) = CLIENTS.lock().unwrap().remove(id) {
+    if let Some(c) = lock(&CLIENTS).remove(id) {
         std::thread::spawn(move || c.logout());
     }
 }
 
 /// Drops `c` as the server's client, unless another call has already put a newer one there.
 fn drop_client(id: &str, c: &Arc<Client>) {
-    let mut all = CLIENTS.lock().unwrap();
+    let mut all = lock(&CLIENTS);
     if all.get(id).is_some_and(|x| Arc::ptr_eq(x, c)) {
         all.remove(id);
     }
@@ -158,7 +164,7 @@ fn sign_in(id: &str, spec: &ControlSpec, pin: &str, password: &str, kept: bool) 
     let c = Arc::new(Client::new(target(spec), pin));
     let login = if kept { c.login_kept(&spec.user, password) } else { c.login(&spec.user, password) }.map_err(asks_again)?;
     record::remember_login(id, &login.pin, &login.salt, kdf_of(&login.kdf), None)?;
-    CLIENTS.lock().unwrap().insert(id.to_string(), c.clone());
+    lock(&CLIENTS).insert(id.to_string(), c.clone());
     Ok((c, login))
 }
 
@@ -193,7 +199,7 @@ fn with_client<T>(id: &str, mut f: impl FnMut(&Client) -> Result<T, Error>) -> R
 pub fn forget(server_id: &str) {
     forget_client(server_id);
     forget_health(server_id);
-    SIGNING.lock().unwrap().remove(server_id);
+    lock(&SIGNING).remove(server_id);
     let _ = store().clear(server_id);
 }
 
@@ -203,7 +209,7 @@ pub fn forget(server_id: &str) {
 static HEALTH: LazyLock<Mutex<HashMap<String, (Instant, Option<proto::HostState>)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn forget_health(id: &str) {
-    HEALTH.lock().unwrap().remove(id);
+    lock(&HEALTH).remove(id);
 }
 
 /// The servers list's state of a remote Kiln server (`server_status`): its port's `/v1/health`, with no sign-in and to
@@ -211,12 +217,12 @@ fn forget_health(id: &str) {
 /// 20 s, so the list's polling neither opens a connection each second nor waits on a server that is off. A hold is
 /// Stopped; an update is Unknown (its page shows it).
 pub fn list_status(id: &str, mut st: ServerStatus) -> ServerStatus {
-    let kept = HEALTH.lock().unwrap().get(id).copied();
+    let kept = lock(&HEALTH).get(id).copied();
     let state = match kept {
         Some((at, s)) if at.elapsed() < if s.is_some() { Duration::from_secs(4) } else { Duration::from_secs(20) } => s,
         _ => {
             let s = record::load(id).ok().and_then(|spec| port::health(&target(&spec), spec.pin.as_deref()?).ok());
-            HEALTH.lock().unwrap().insert(id.to_string(), (Instant::now(), s));
+            lock(&HEALTH).insert(id.to_string(), (Instant::now(), s));
             s
         }
     };
@@ -289,7 +295,7 @@ pub async fn control_add(name: Option<String>, spec: ControlSpec, secret: String
         let kept = ControlSpec { pin: Some(login.pin.clone()), salt: Some(login.salt.clone()), kdf: Some(kdf_of(&login.kdf)), name: own, ..spec };
         let server = record::add(&name, &kept)?;
         let place = keep(&server.id, &Secret::new(secret), remember);
-        CLIENTS.lock().unwrap().insert(server.id.clone(), Arc::new(c));
+        lock(&CLIENTS).insert(server.id.clone(), Arc::new(c));
         Ok(ControlLinked { server, secret: place, status })
     })
     .await
@@ -319,7 +325,7 @@ pub async fn control_update(server_id: String, name: Option<String>, spec: Contr
             let place = keep(&server_id, &password, remember);
             forget_client(&server_id);
             forget_health(&server_id);
-            CLIENTS.lock().unwrap().insert(server_id.clone(), Arc::new(c));
+            lock(&CLIENTS).insert(server_id.clone(), Arc::new(c));
             Ok(ControlLinked { server, secret: place, status })
         })
     })
@@ -655,6 +661,6 @@ mod tests {
         as_asked(&id, || { ran.fetch_add(1, Ordering::SeqCst); Ok(()) }).unwrap();
         assert_eq!(ran.load(Ordering::SeqCst), 2);
         assert!(g.lock().unwrap().failed.is_none());
-        SIGNING.lock().unwrap().remove(&id);
+        lock(&SIGNING).remove(&id);
     }
 }
