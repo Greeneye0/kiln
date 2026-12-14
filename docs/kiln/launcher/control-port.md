@@ -231,7 +231,7 @@ The same op answers the same over the WebSocket and over `POST /v1/op`.
 | `host.mods_removed` | either | operator+ | Lists what can be put back: `[{name, at, mods, from}]` |
 | `host.mods_put_back` | either | operator+ | `name` (from `host.mods_removed`) |
 | `host.settings_get` | either | viewer+ | `enshrouded_server.json` with `locked: [paths]`: keys the host's environment sets, which win at every start |
-| `host.settings_set` | down (Docker `file` mode: either) | operator+ | `values` (an object of top-level keys) or `path` (`key` or `key.sub`) and `value`; refused on a locked path |
+| `host.settings_set` | down (Docker `merge` and `file` mode: either) | operator+ (`queryPort`: owner) | `values` (an object of top-level keys) or `path` (`key` or `key.sub`) and `value`; refused on a locked path, and in Docker `env` mode |
 | `host.config_files` | either | operator+ | `kiln/config` files, each with `origin` and `changeable` |
 | `host.config_get` | either | operator+ | `file` |
 | `host.config_put` | either | operator+ | `file`, `text` \| `upload` |
@@ -267,14 +267,31 @@ The same op answers the same over the WebSocket and over `POST /v1/op`.
   bytes outside the changed keys, and accepts the keys the launcher's settings page edits: `name`, `slotCount`,
   `queryPort`, `enableVoiceChat`, `enableTextChat`, `voiceChatMode`, `gameSettingsPreset`, `gameSettings`,
   `userGroups`, `bannedAccounts`. `saveDirectory`, `logDirectory` and `ip` are not editable from the port.
-- While the server runs, `host.settings_set` is refused (the game writes the file on exit), except in the image's
-  `file` mode, where the write goes to `/data/config` and applies at the next start.
-- A lock on `userGroups.N.<key>` refuses any edit of `userGroups`. The validator takes the whole list, so a partial
-  write could not keep the locked value.
+- The game reads the file at its start and rewrites it then in its own format; it does not write it while it runs in
+  anything traced (docs/re/settings.md section 5; an in-game ban may, not traced). Per host:
+  - kilnctl: refused while the server runs, as the launcher's own settings page refuses it for a local server.
+  - Docker `env` mode: always refused (409 `refused`, `detail.mode`); the environment writes the whole file at every
+    start, so change the settings there.
+  - Docker `merge` mode: written to the server's file, also while it runs (the answer's `nextStart: true` says it
+    applies at the next start); refused only on the paths `settings_locks` lists.
+  - Docker `file` mode: written to `/data/config/enshrouded_server.json` (which wins at every start) and, while the
+    server is stopped, to the server's copy too.
+- Locks and owner keys are checked against what the edit really changes (the document diffed down to single keys
+  and list entries), so a client may send back the whole document it read. The answer lists the changed paths.
+- A lock on one `userGroups` entry (`userGroups.N.password`, as the image's `settings_locks` gives it) covers that
+  entry only: its group cannot be changed, renamed, moved or removed, and edits of the other groups go through. A
+  refusal names the entry and its group (`detail.locked`, `detail.entry`, `detail.path`).
+- `queryPort` is an owner's change only (403 `forbidden` for an operator): the control port listens on it unless the
+  host names another port. On a kilnctl host it is locked: the instance file owns it (`kilnctl` checks that the two
+  agree before a start).
 - `host.settings_get` shows a viewer `"<secret>"` in place of each group's password.
 - `host.backup_import` (Docker) takes `.tar.gz` and `.tar.zst` (by their magic bytes). The listing must hold only
-  plain files and folders with relative paths and no `..`. kilnctl hosts take `.tar.gz`. A bad archive answers
-  400 `invalid_argument`.
+  plain files and folders with relative paths and no `..`. kilnctl hosts take `.tar.gz`. The layout must be a
+  backup's: only the savegame folder (`<save folder>/...`, the server's own name for it, `savegame` by default) and
+  `kiln/data/...`. A server file, a DLL, `kiln/mods` or `kiln/config` in it would be written into the server folder
+  by a restore, so they are refused. A bad archive answers 400 `invalid_argument`.
+- `host.backup_restore` on a kilnctl host makes its safety backup first; when that fails, nothing is restored (and a
+  server it stopped is started again).
 - `host.backup_delete` on a kilnctl host deletes only the savegame tars of `kilnctl backup`; Kiln's own backups
   (before mods are turned off, and the like) answer `refused`, as Kiln keeps and rotates them.
 - The game log (`host.logs file: game`) is the server's `logDirectory` only when it lies inside the server folder,
@@ -302,8 +319,8 @@ allows 4, and the launcher's local hub or Kilnwarden may hold others).
   (`admin::datadir`, the same root for status and KAP; trap 5 of the SSH lane).
 - Its client name is `kiln-control/<version>`.
 - It remaps request ids and keeps 64 in flight upstream, queueing up to 256 more, then answers `busy`. The queue is
-  never smaller than lane A's op slots (`ops_others` + `ops_per_login`), so a request the daemon admitted is not
-  refused again upstream.
+  never smaller than 256 nor than lane A's op slots (`ops_others` + `ops_per_login`), so a request the daemon admitted
+  is not refused again upstream. A queued request whose client goes away (a REST call cut off) gives its place back.
 - It reference-counts subscriptions per topic and fans pushes out. A slow client loses pushes past 4 MiB queued, as in
   KAP. A new subscriber gets the last push again for `state` and `metrics` only; the other topics are events.
 - `everyMs` of a client's `sub` is not passed upstream: one upstream subscription serves every client.
@@ -314,7 +331,7 @@ allows 4, and the launcher's local hub or Kilnwarden may hold others).
 
 **Attribution.** The daemon fills in who asked, whatever the client sent:
 - `by` = `<user> (control port)` on the ops that take it (`server_restart`, `server_restart_cancel`,
-  `supervisor_set`, the update ops);
+  `supervisor_set`, the update ops, `backup_delete`, `combat_tally`) and on any op the client sends a `by` with;
 - `source` = `control:<user>` on `command_run`, `command_complete` and `commands_describe`, with `level` capped by role
   (owner `console`, operator `admin`, viewer `everyone`). A level above the cap is lowered to it; a level Kiln.Admin
   does not know answers `invalid_argument`.
@@ -592,7 +609,8 @@ The host's firewall or provider does that part:
 - `supervisor_set`;
 - `command`: they use `command_run`, whose level the daemon caps at `admin`;
 - `update_stage`, `update_remove`, `update_rollback` and `update_cancel`: Kiln and mod files belong to the host layer
-  here (`host.mods_*`, `host.update`).
+  here (`host.mods_*`, `host.update`);
+- `backup_delete`: deleting a backup is the owner's, as `host.backup_delete` is.
 
 A Kiln.Admin op the daemon does not know (a newer Kiln) is allowed for operator and owner, and not for viewer. An
 operator is the server's admin in the game anyway.
@@ -712,11 +730,11 @@ A host who sets `KILN_CONTROL_PORT` to something else edits that line as well. T
 | Variable | Default | Meaning |
 |---|---|---|
 | `KILN_CONTROL` | `off` | `on` starts the daemon |
-| `KILN_CONTROL_PORT` | the query port | TCP port inside the container |
+| `KILN_CONTROL_PORT` | the query port | TCP port inside the container (the query port: `QUERY_PORT`, as compose publishes it, else the server file's `queryPort`, else 15637) |
 | `KILN_CONTROL_BIND` | `0.0.0.0` | |
 | `KILN_CONTROL_PASSWORD` / `_FILE` | none | The owner login's password, else generated once |
 | `KILN_CONTROL_TLS_CERT` / `_KEY` | none | The host's own certificate |
-| `KILN_CONTROL_PROXY_FROM` | none | The addresses of TCP proxies in front of the port (comma-separated; no hostnames; never a network's range or gateway); they must send the PROXY protocol (section 7) |
+| `KILN_CONTROL_PROXY_FROM` | none | The addresses of TCP proxies in front of the port (comma-separated; no hostnames; never a network's range or gateway); they must send the PROXY protocol (section 7). A range (`172.18.0.0/16`, anything but a `/32` or `/128`) stops the daemon at its start, with an error naming the variable |
 | `KILN_CONTROL_PUBLISH` | `127.0.0.1` | Compose only: where the port is published on the host |
 
 **State.** It lives in `/data/state/control/`, outside the server folder, so the image's backups and support reports do
@@ -816,8 +834,9 @@ The rules behind the table:
 - If `/data/config` is read-only, those files are `changeable: false`.
 
 **`enshrouded_server.json`**
-- In `merge` and `env` mode, the keys the environment sets are `locked` (`settings_locks`); the rest is written to the
-  server's file, which `merge` keeps.
+- In `env` mode the environment writes the whole file at every start: `host.settings_set` is refused.
+- In `merge` mode, the keys the environment sets are `locked` (`settings_locks`); the rest is written to the server's
+  file, which `merge` keeps, also while the server runs (it applies at the next start).
 - In `file` mode, the write goes to `/data/config/enshrouded_server.json` (if writable), which is authoritative there.
 
 **A pre-existing issue, not this design's.** Kiln.Admin's in-game `config_set` writes the server's copy, which the next
@@ -896,7 +915,7 @@ relayed) when the panel has a public address. Section 12.
 | TLS-terminating proxy | The login fails; use TCP passthrough (section 7) |
 | TCP proxy without the PROXY protocol | Every client counts as the proxy's address: one client's failed logins make everyone wait. Turn on the PROXY protocol and set `KILN_CONTROL_PROXY_FROM` (section 7) |
 | A named proxy sends no PROXY header | Its connections are dropped before TLS |
-| `KILN_CONTROL_PROXY_FROM` names a network's range or its gateway | Clients Docker forwards from the gateway could claim any address (skip the limits, make the owner's address wait); name the proxy's one address (section 7) |
+| `KILN_CONTROL_PROXY_FROM` names a network's range or its gateway | Clients Docker forwards from the gateway could claim any address (skip the limits, make the owner's address wait); name the proxy's one address (section 7). A range is refused at the start; a gateway's single address cannot be told apart and stays the host's care |
 | All 64 connections taken | A newcomer takes the place of the oldest unsigned connection of the busiest address in the busiest site, or is dropped when nobody holds more than it; signed-in connections are never taken |
 | A login has 16 connections open | Its 17th gets 503 `full`; the others keep working |
 | Logins that are not owners hold 48 connections | The next non-owner sign-in gets 503 `full` "the server is full; try again"; owners still sign in |

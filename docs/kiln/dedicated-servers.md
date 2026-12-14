@@ -138,6 +138,10 @@ loginctl enable-linger "$USER"                             # run without anyone 
 journalctl --user -u kiln@myserver -f                      # the server's output
 ```
 
+The release also ships `kiln-control@.service`, the control port's unit for the launcher's remote server pages:
+`kilnctl control enable myserver` installs it, starts it and prints the owner password and the certificate pin once
+([kilnctl.md](kilnctl.md), "Control port").
+
 More: [kilnctl.md](kilnctl.md) (every command and check), [linux-server.md](linux-server.md) (the Wine setup).
 
 Running the server under Wine yourself, without kilnctl? Unzip the server pack the same way and start Wine with

@@ -241,8 +241,12 @@ Files in `runner/systemd/`:
   restarts the server after 15 s anyway. These restarts still count toward the 5 starts in 10 minutes.
 - `kiln-backup@.service` + `kiln-backup@.timer`: `kilnctl backup %i` daily (randomised by 30 min, `Persistent=true`).
 
-A release ships the three units next to kilnctl (`runtime/`; on GitHub as `kiln-systemd-units-<version>.tar.gz`):
+- `kiln-control@.service`: `kilnctl control serve %i`, the control port (below); `kilnctl control enable` writes and
+  starts it.
+
+A release ships the four units next to kilnctl (`runtime/`; on GitHub as `kiln-systemd-units-<version>.tar.gz`):
 install those with `install -Dm644 -t ~/.config/systemd/user kiln@.service kiln-backup@.service kiln-backup@.timer`
+(and `kiln-control@.service`, or let `kilnctl control enable` write it)
 and kilnctl with `install -Dm755 kilnctl ~/.local/bin/kilnctl`; [dedicated-servers.md](dedicated-servers.md) walks server
 owners through it. From a checkout (nothing of this is done for you):
 ```sh
@@ -288,10 +292,10 @@ The other subcommands:
 |---|---|
 | `kilnctl control serve <name>` | The daemon in the foreground (what the unit runs); `--host docker [--state DIR]` is the Docker image's (`/data`, its manager socket) |
 | `kilnctl control disable <name>` | Stops and disables the unit and removes `control_port`; the logins and the TLS key stay |
-| `kilnctl control password <name>` | A new owner password, printed once. It stops the unit, writes, and starts it again; every owner session ends |
+| `kilnctl control password <name>` | A new owner password, printed once. It stops the unit (when it is active, starting, reloading or waiting to restart), writes, and starts it again; every owner session ends |
 | `kilnctl control users [<name>] [--state DIR]` | The logins: name, role, last change |
 | `kilnctl control tokens [<name>] [--state DIR]` | The script tokens: id, name, role, last use (never the token) |
-| `kilnctl control status <name>` | The port and bind, the unit's state, the number of logins and tokens; exit 3 when the unit is not active |
+| `kilnctl control status <name>` | The port and bind, the unit's state, the certificate pin (of the certificate Kiln made; a host's own `KILN_CONTROL_TLS_CERT` has its own), the number of logins and tokens; exit 3 when the unit is not active |
 
 The unit `kiln-control@.service`:
 - `ExecStart=%h/.local/bin/kilnctl control serve %i`. `enable` writes the path of the kilnctl that ran it instead; a
