@@ -9,6 +9,10 @@
 //  - A submit seals each Secret field's UTF-8 to the server's key (ServerUiWire.Seal) right away and clears the plaintext;
 //    ids go out strictly increasing per nonce.
 //  - Off (for every server or this one): no HelloAck is sent at all, or HelloAck {off: true} when it is turned off later.
+//  - The HelloAck says v 2 (0.2.0-dev.33.4): a List with a seq is confirmed with a ListAck, also when the same list comes
+//    again (our confirmation was lost); an older list arriving after a newer one is dropped (kiln#284).
+//  - What is recorded before a send is undone when the send fails: a HelloAck that did not go out is said again at the next
+//    pump, a window whose Open did not go out closes with a notice, a submit that did not go out is no longer waited for.
 // Messages arrive on the client's main thread; the renderer (ServerUiView, render thread) reads snapshots under the lock.
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -31,6 +35,8 @@ internal sealed class ServerUiClient
     /// <summary>Whether the player allows server windows for this server now.</summary>
     internal Func<bool> Allowed = static () => true;
     internal Action<string> Toast = static _ => { };
+    /// <summary>kiln.log (the channel sets it): a send that failed, once per connection.</summary>
+    internal Action<string> Log = static _ => { };
 
     internal sealed record WindowEntry(string Key, string Id, string Mod, string Title);
 
@@ -57,8 +63,10 @@ internal sealed class ServerUiClient
     private readonly object _gate = new();
     private string? _nonceHex;
     private byte[]? _nonce, _serverKey, _keyId, _clientPrivate, _clientPublic, _clientKeyId;
-    private bool _acked, _sentOff, _answerAgain;
+    private bool _acked, _sentOff, _answerAgain, _failNoted;
     private ulong _nextId = 1;
+    /// <summary>The seq of the list held now (0: none, or one from a server before 0.2.0-dev.33.4, which sends none).</summary>
+    private ulong _listSeq;
     private WindowEntry[] _windows = [];
     private readonly Dictionary<string, Shown> _open = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, string> _pending = new();  // submit id → window key
@@ -127,6 +135,13 @@ internal sealed class ServerUiClient
         lock (_gate)
         {
             if (m.Nonce != _nonceHex || !_acked || _sentOff) return;
+            if (ServerUiWire.TryParseId(m.Seq, out var seq))
+            {
+                if (seq < _listSeq) return;  // an older list that came after a newer one: the newer one stays
+                _outbox.Enqueue(new ServerUiWire.ListAck(_nonceHex, m.Seq));  // confirmed: until then the server says it again
+                if (seq == _listSeq) return;  // the same list again (our confirmation was lost): taken once
+                _listSeq = seq;
+            }
             var list = new List<WindowEntry>();
             foreach (var w in m.Windows ?? [])
             {
@@ -308,32 +323,86 @@ internal sealed class ServerUiClient
     public void Pump()
     {
         object? ack = null;
+        string? nonce;
         lock (_gate)
         {
+            nonce = _nonceHex;
             if (_nonceHex is not null)
             {
                 var allowed = Allowed();
                 if (allowed && (!_acked || _sentOff))
                 {
-                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), false);
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), false, ServerUiWire.Revision);
                     _acked = true;
                     _sentOff = false;
                 }
                 else if (!allowed && _acked && !_sentOff)
                 {
-                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), true);
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), true, ServerUiWire.Revision);
                     _sentOff = true;
                     foreach (var k in _open.Keys.ToList()) CloseLocked(k, null);
                     _windows = [];
+                    _listSeq = 0;
                     _listVersion++;
                 }
                 else if (_answerAgain && _acked)
-                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), _sentOff);  // the same answer
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), _sentOff, ServerUiWire.Revision);  // the same answer
                 _answerAgain = false;
             }
         }
-        if (ack is not null) Send(ack);
-        while (_outbox.TryDequeue(out var m)) Send(m);
+        // an answer that did not go out is said again at the next pump (the state it set stays: it is what we answer)
+        if (ack is not null && !Send(ack)) NotSent(nonce, ack);
+        List<object>? again = null;
+        while (_outbox.TryDequeue(out var m))
+        {
+            if (m is ServerUiWire.Close c && IsOpen(c.Window)) continue;  // opened here again since: the open goes, not the close
+            if (!Send(m) && NotSent(nonce, m)) (again ??= []).Add(m);
+        }
+        if (again is not null)
+            lock (_gate)
+                if (nonce == _nonceHex) foreach (var m in again) _outbox.Enqueue(m);
+    }
+
+    private bool IsOpen(string? key)
+    {
+        lock (_gate) return key is not null && _open.ContainsKey(key);
+    }
+
+    // A message the link did not take: whatever was recorded for it is undone, so nothing waits for an answer that cannot
+    // come. True: send it again at the next pump (a Close: the server would keep the window open, and count it).
+    private bool NotSent(string? nonce, object message)
+    {
+        lock (_gate)
+        {
+            if (nonce is null || nonce != _nonceHex) return false;  // another hello (or none) since: all of it is forgotten anyway
+            if (!_failNoted)
+            {
+                _failNoted = true;
+                Log($"server-ui: a {message.GetType().Name} to the server could not be sent: undone, or said again (said once per connection)");
+            }
+            switch (message)
+            {
+                case ServerUiWire.HelloAck:
+                    _answerAgain = true;
+                    return false;
+                case ServerUiWire.Open o when o.Window is { } key && _open.TryGetValue(key, out var shown) && shown.Revision == 0 && shown.Closed is null:
+                    CloseLocked(key, "The server could not be reached: open the window again.");
+                    return false;
+                case ServerUiWire.Submit sub when ServerUiWire.TryParseId(sub.Id, out var id) && _pending.Remove(id, out var key):
+                    if (_open.TryGetValue(key, out var w))
+                    {
+                        w.Waiting = _pending.ContainsValue(key);
+                        w.LastOk = false;
+                        w.LastReply = "Not sent: the server could not be reached. Try again.";
+                        w.Version++;
+                    }
+                    return false;
+                case ServerUiWire.Close c:
+                    return c.Window is not null && !_open.ContainsKey(c.Window);
+                default:
+                    return false;  // a ListAck: the server says the list again until one arrives
+            }
+        }
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------------
@@ -372,7 +441,8 @@ internal sealed class ServerUiClient
         while (_outbox.TryDequeue(out _)) { }
         if (_clientPrivate is not null) CryptographicOperations.ZeroMemory(_clientPrivate);
         _clientPrivate = _clientPublic = _clientKeyId = _serverKey = _keyId = _nonce = null;
-        _acked = _sentOff = _answerAgain = false;
+        _acked = _sentOff = _answerAgain = _failNoted = false;
+        _listSeq = 0;
     }
 
     /// <summary>Tests: what this client would bind into a secret's seal (nonce bytes, key id).</summary>

@@ -137,8 +137,11 @@ internal static class ServerUiChannel
             Register<ServerUiWire.Submit>(ServerUiWire.SubmitId, static (m, ctx) => Host?.OnSubmit(ctx.Sender, m), NetDirection.ToServer);
             Register<ServerUiWire.Reply>(ServerUiWire.ReplyId, static (m, _) => ServerUiClient.Shared.OnReply(m), NetDirection.ToClient);
             Register<ServerUiWire.Hint>(ServerUiWire.HintId, static (m, _) => ServerUiClient.Shared.OnHint(m), NetDirection.ToClient);
+            // since 0.2.0-dev.33.4 (kiln#284): an older server has no type under this id, and kiln.net drops it there unread
+            Register<ServerUiWire.ListAck>(ServerUiWire.ListAckId, static (m, ctx) => Host?.OnListAck(ctx.Sender, m), NetDirection.ToServer);
             NetEngine.AfterServerDispatch += OnServerDispatched;
             c.Send = static msg => _channel is { } ch && ch.SendToServer(msg);
+            c.Log = static text => BlocksBridge.Log(LogLevel.Info, text);
             if (client)
             {
                 c.OwnSteamId = static () =>
