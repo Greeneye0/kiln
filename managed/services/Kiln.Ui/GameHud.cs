@@ -37,8 +37,9 @@ public sealed class GameHint
     /// three held buttons). <see cref="KeyChord.None"/>: nothing on a controller (the entry is left out there).</summary>
     public KeyChord Pad { get; init; }
 
-    /// <summary>A key binding whose key the entry shows, followed as the player rebinds it: its key goes to the keyboard
-    /// half, or to the controller half for a "Pad:" key. <see cref="Key"/> and <see cref="Pad"/> win where they are set.</summary>
+    /// <summary>A key binding whose key the entry shows, followed as the player rebinds it: its keyboard key goes to the
+    /// keyboard half and its controller button to the controller half (<see cref="KeyBinding.KeyboardKey"/>,
+    /// <see cref="KeyBinding.PadKey"/>). <see cref="Key"/> and <see cref="Pad"/> win where they are set.</summary>
     public KeyBinding? Binding { get; init; }
 
     /// <summary>The game's screens the entry shows on (<see cref="GameScreen.Hud"/>); null or empty: every screen with a
@@ -380,8 +381,9 @@ internal static unsafe class GameHintsRuntime
         var pad = h.Pad;
         if (h.Binding is { Disposed: false } b)
         {
-            if (b.Key.IsPad) { if (pad == KeyChord.None) pad = b.Key; }
-            else if (key == KeyChord.None) key = b.Key;
+            var keys = b.Keys;  // its keyboard key and its controller button (0.2.0-dev.33.1: one of each)
+            if (pad == KeyChord.None) pad = keys.Pad;
+            if (key == KeyChord.None) key = keys.Keyboard;
         }
         if (key != KeyChord.None && MouseKeys.IsWheel(key.VirtualKey)) key = KeyChord.None;  // no key cap for a wheel notch
         return (key, pad);

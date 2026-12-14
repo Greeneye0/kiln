@@ -1611,9 +1611,27 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
   - The Kiln menu's own key is never a pad button (it is opened from the keyboard or a mouse button).
   - On the Keys page: click the key, then press a pad button, or hold LB, RB, LT or RT and press another for a
     combination; let go of LB, RB, LT or RT alone to bind that button.
+  - A combination is "hold, then press": `Pad:RT+RB` fires when RB is pressed with RT held (or both go down in the same
+    poll), not when RT is pressed with RB held (that is `Pad:RB+RT`). The Keys page's side panel says which to hold.
   - A Kiln older than 0.2.0-dev.30.5 does not know these names (`KeyChord.TryParse` says false; `Register` throws). Next to
     an older kiln-ui.dll (a hand-mixed install) pad bindings register but never fire.
-- The player's choice is kept in `kiln/config/keybinds.json` (`{"bindings": {"mymod.toggle": "F9"}}`). The Kiln menu's
+- **A key on each device** (0.2.0-dev.33.1; before, setting one erased the other): a binding keeps a keyboard key (or
+  mouse input) and a controller button side by side, and either fires it. It is registered with one key (its default, on
+  that key's device; the other device has none until the player gives it one). `KeyBinding.KeyboardKey` and
+  `KeyBinding.PadKey` are the two; `KeyBinding.Key` stays the one key a label shows (the keyboard's, else the
+  controller's). `KeyBindings.Rebind(id, "Pad:…")` sets the controller button and keeps the keyboard key, any other key
+  the keyboard key and keeps the button; `"None"` unbinds both, and `Reset` puts the default back with nothing on the
+  other device. The Keys page unbinds one column at a time. The chat log's key (`kiln.chat.log`) stays one key for both
+  devices (kiln.ui's chat router takes one): a key there replaces the other device's, and the Keys page says so first.
+  Each device's press has its own release: held on the keyboard and pressed on the controller as well, the binding gets
+  two `OnPress` and two `OnRelease`, and `IsDown` stays true until both are let go.
+- The player's choice is kept in `kiln/config/keybinds.json` (`{"bindings": {"mymod.toggle": "F9"}, "controller":
+  {"mymod.toggle": "Pad:LB+A"}}`): `bindings` holds the keyboard key (the controller button when there is none, as an
+  older Kiln reads it), `controller` the controller button (`None` for none). An entry without `controller` (a file from
+  before 0.2.0-dev.33.1) loads as it was: its one key on its device, nothing on the other. An older Kiln reads the new
+  file unharmed (its one key is the `bindings` entry), but when it saves keybinds.json (a rebind or Reset on its Keys
+  page) it writes `bindings` alone: back on 0.2.0-dev.33.1 or later, an action that had both keeps its keyboard key and
+  needs its controller button set again. The Kiln menu's
   **Keys** tab remaps keys by press: click the key, press the new one (a key, the middle or a side mouse button, or a
   notch of the wheel, with the modifiers held); a second click cancels. Left and right click keep working the page.
   Escape cancels too and closes the menu (kiln.ui closes it before Kiln.Ui sees the key). A pending "press a key" ends

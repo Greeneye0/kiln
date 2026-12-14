@@ -575,6 +575,7 @@ public sealed class ChatLogKeyRegistrationTests : IDisposable
     private readonly string? _config = (string?)typeof(KilnPaths).GetField("_config", Static)!.GetValue(null);
     private readonly string _temporary = Path.Combine(Path.GetTempPath(), "kiln-chat-log-key-" + Guid.NewGuid().ToString("N"));
     private readonly object? _saved = typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null);
+    private readonly object? _savedPadKeys = typeof(KeyBindings).GetField("_savedPad", Static)!.GetValue(null);
     private readonly object? _loaded = typeof(KeyBindings).GetField("_loaded", Static)!.GetValue(null);
     private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", Static)?.GetValue(null);
     private readonly KeyBinding? _existing = KeyBindings.Find(ChatLogKey.Id);
@@ -597,6 +598,7 @@ public sealed class ChatLogKeyRegistrationTests : IDisposable
         KeyBindings.Find(ChatLogKey.Id)?.Dispose();
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, _loaded);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, _saved);
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, _savedPadKeys);
         typeof(KeyBindings).GetField("_loadedPath", Static)?.SetValue(null, _loadedPath);
         KilnPaths.Root = _root;
         KilnPaths.Config = _config!;

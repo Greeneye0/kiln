@@ -41,7 +41,8 @@ public static partial class KeyBindings
             throw new ArgumentException("A window shortcut uses a keyboard key, not a mouse or controller input.", nameof(defaultKey));
         var b = Register(id, defaultKey, null, description, category);
         b.WindowOnly = true;
-        if (!WindowKeySupports(b.Key)) b.Key = b.Default;  // an older saved mouse/pad binding could never fire
+        // an older saved mouse/pad binding could never fire: a window key is one keyboard key
+        if (!b.PadKey.IsNone || !WindowKeySupports(b.KeyboardKey)) b.Keys = KeySlots.Of(b.Default);
         return b;
     }
 

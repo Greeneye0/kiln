@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.KeyBinding.KeyboardKey.get -> Kiln.KeyChord
+Kiln.KeyBinding.PadKey.get -> Kiln.KeyChord

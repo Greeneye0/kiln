@@ -30,6 +30,11 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static float _scale = 1f, _textScale = 1f, _canvasW = 1920f, _canvasH = 1080f;
     private static float _bodyX = 356f, _bodyY = 154f, _bodyW = 921f, _bodyH = 804f;
     private static string? _focusSelectableId, _hoverSelectableId;
+    // the controller's route to the side panel: what was asked for in order ("focus", "cell <id>", "button <id>"), the
+    // button that has the focus (part of its id), the last widget a button
+    private static readonly List<string> Calls = [];
+    private static bool _recording;
+    private static string? _focusButton, _lastButton;
     private static bool _lastSelectableFocused, _lastSelectableHovered;
 
     private static readonly Color Ember = UiGameLook.Tokens[UiToken.Ember];
@@ -39,9 +44,10 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private readonly string _previousRoot = KilnPaths.Root;
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "kiln-keys-clash-" + Guid.NewGuid().ToString("N"));
     private readonly object? _savedBindings = typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null);
+    private readonly object? _savedPadKeys = typeof(KeyBindings).GetField("_savedPad", Static)!.GetValue(null);
     private readonly object? _loadedBindings = typeof(KeyBindings).GetField("_loaded", Static)!.GetValue(null);
     private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", Static)?.GetValue(null);
-    private readonly Dictionary<KeyBinding, KeyChord> _existingKeys = KeyBindings.All.ToDictionary(b => b, b => b.Key);
+    private readonly Dictionary<KeyBinding, KeySlots> _existingKeys = KeyBindings.All.ToDictionary(b => b, b => b.Keys);
     private readonly List<KeyBinding> _bindings = [];
 
     private readonly ThemeNative.Table* _themeTable;
@@ -60,6 +66,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         FakeUiTable.Table->Base.SelectableEx = &SelectableEx;
         FakeUiTable.Table->Base.GetItem = &GetItem;
         FakeUiTable.Table->Base.Base.Base.IsItemHovered = &IsItemHovered;
+        FakeUiTable.Table->Base.SetKeyboardFocusHere = &FocusHere;
 
         _themeTable = (ThemeNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ThemeNative.Table));
         _themeTable->Header = new ServiceHeader { Size = (uint)sizeof(ThemeNative.Table), Version = 1 };
@@ -140,7 +147,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     public void Dispose()
     {
         foreach (var b in _bindings) b.Dispose();
-        foreach (var (b, key) in _existingKeys) b.Key = key;
+        foreach (var (b, keys) in _existingKeys) b.Keys = keys;
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
         {
             k.SearchForTests("");
@@ -167,6 +174,10 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _hoverSelectableId = null;
         _lastSelectableFocused = false;
         _lastSelectableHovered = false;
+        Calls.Clear();
+        _recording = false;
+        _focusButton = null;
+        _lastButton = null;
         try { Directory.Delete(_tempRoot, true); }
         catch (IOException) { }
     }
@@ -175,6 +186,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, _loadedBindings);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, _savedBindings);
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, _savedPadKeys);
         typeof(KeyBindings).GetField("_loadedPath", Static)?.SetValue(null, _loadedPath);
     }
 
@@ -182,6 +194,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, false);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
     }
 
     private KeyBinding Register(string id, string key, string description, string category)
@@ -212,6 +225,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
     {
         var id = Str(label);
+        if (_recording) Calls.Add("cell " + id);
         _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId && (flags & (uint)UiSelectableFlags.Disabled) == 0;
         _lastSelectableHovered = _hoverSelectableId is not null && id == _hoverSelectableId;
         return 0;
@@ -346,13 +360,20 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void WidgetPlace(float x0, float y0, float x1, float y1) { }
+    private static void WidgetPlace(float x0, float y0, float x1, float y1) => _lastButton = null;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GetWidgetState(WidgetsNative.State* s)
     {
-        *s = new WidgetsNative.State { Size = s->Size };
+        var focused = _focusButton is not null && _lastButton is not null && _lastButton.Contains(_focusButton, StringComparison.Ordinal);
+        *s = new WidgetsNative.State { Size = s->Size, Result = focused ? WidgetsNative.Focused : 0 };
         return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FocusHere(int offset)
+    {
+        if (_recording) Calls.Add("focus");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -366,7 +387,12 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static int SetGlyphs(uint family) => 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint WidgetButton(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr error) => 0;
+    private static uint WidgetButton(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr error)
+    {
+        _lastButton = Str(id);
+        if (_recording) Calls.Add("button " + _lastButton);
+        return 0;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetToggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
@@ -384,7 +410,11 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static uint WidgetTextField(NativeStr id, NativeStr label, byte* buf, nuint cap, NativeStr ph, uint flags, NativeStr error) => 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint WidgetSearch(NativeStr id, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) => 0;
+    private static uint WidgetSearch(NativeStr id, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error)
+    {
+        _lastButton = null;
+        return 0;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetTabs(NativeStr id, NativeStr* labels, uint count, int* sel, uint flags, NativeStr error) => 0;
@@ -441,7 +471,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         DrawPageAt(page, 1920, 1080, 1f, 1f, nowMs, reducedMotion, navVisible: false);
 
     private static (List<DrawnRect> Rects, List<DrawnText> Texts) DrawPageAt(PageKeys page, float width, float height,
-        float scale, float textScale, double nowMs, bool reducedMotion = false, bool navVisible = false)
+        float scale, float textScale, double nowMs, bool reducedMotion = false, bool navVisible = false,
+        ShellDevice device = ShellDevice.Keyboard)
     {
         _reducedMotion = reducedMotion;
         _textScale = textScale;
@@ -471,10 +502,206 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             Scale = layout.Scale,
             NavVisible = navVisible,
             NowMs = nowMs,
+            Device = device,
         };
         ctx.BeginFrame(nav.TakeEntry());
         page.Draw(ui, ctx);
         return ([.. Rects], [.. Texts]);
+    }
+
+    // Steam Deck report (0.2.0-dev.32.38): the side panel's Reset to default, Unbind and Reset keys could not be reached with
+    // a controller (ImGui's navigation moves right only to an item level with the cell; the buttons sit at the panel's foot)
+    [Fact]
+    public void A_controllers_Right_on_a_rows_last_cell_reaches_the_side_panels_buttons_and_Left_goes_back()
+    {
+        var b = Register("route.a." + Guid.NewGuid().ToString("N"), "F9", "Route test", "Route Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:A"));  // changed: Reset to default, Unbind and the owner's reset show
+        var page = new PageKeys();
+        var keyboardCell = "##kiln.keys." + b.Id + ".k";
+        var padCell = "##kiln.keys." + b.Id + ".c";
+        try
+        {
+            page.SearchForTests("Route Mod");
+            _recording = true;
+            List<string> Frame(UiKey? pressed = null)
+            {
+                Calls.Clear();
+                FakeUiTable.Pressed.Clear();
+                if (pressed is { } k) FakeUiTable.Pressed.Add(k);
+                DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+                FakeUiTable.Pressed.Clear();
+                return [.. Calls];
+            }
+            static string Before(List<string> calls, Func<string, bool> what)
+            {
+                var i = calls.FindIndex(c => what(c));
+                Assert.True(i >= 0, "not drawn");
+                return i > 0 ? calls[i - 1] : "";
+            }
+            static bool FirstButton(string c) => c.StartsWith("button ", StringComparison.Ordinal);
+
+            // the Controller cell has the focus; the side panel shows its action's buttons, the first is Reset to default
+            _focusSelectableId = padCell;
+            var calls = Frame();
+            Assert.Contains("kiln.keys.reset", calls.First(FirstButton));
+            Assert.NotEqual("focus", Before(calls, FirstButton));
+            Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.ResetOwner, KeysButton.Raw],
+                KeysModel.InfoButtons(page.Action(b.Id), KeyDevice.Controller, null, false, true));
+            // Right there: the first button takes the focus
+            calls = Frame(UiKey.GamepadDpadRight);
+            Assert.Equal("focus", Before(calls, FirstButton));
+            Assert.Contains("kiln.keys.reset", calls.First(FirstButton));
+            calls = Frame();  // once
+            Assert.NotEqual("focus", Before(calls, FirstButton));
+            // Right on the Keyboard cell is ImGui's own (on to the Controller cell)
+            _focusSelectableId = keyboardCell;
+            calls = Frame(UiKey.GamepadDpadRight);
+            Assert.NotEqual("focus", Before(calls, FirstButton));
+
+            // on a button (the Controller column's Unbind), Left goes back to the Controller cell on the next frame
+            _focusSelectableId = padCell;
+            Frame();
+            _focusSelectableId = null;
+            _focusButton = "kiln.keys.unbind";
+            calls = Frame();
+            Assert.Contains(calls, c => c.Contains("kiln.keys.unbind", StringComparison.Ordinal));
+            Assert.NotEqual("focus", Before(calls, c => c == "cell " + padCell));
+            Frame(UiKey.GamepadDpadLeft);
+            _focusButton = null;
+            calls = Frame();
+            Assert.Equal("focus", Before(calls, c => c == "cell " + padCell));
+            calls = Frame();  // once
+            Assert.NotEqual("focus", Before(calls, c => c == "cell " + padCell));
+        }
+        finally
+        {
+            _recording = false;
+            _focusSelectableId = null;
+            _focusButton = null;
+            FakeUiTable.Pressed.Clear();
+        }
+    }
+
+    // The left stick moves the focus like the D-pad (ImGui's navigation reads both): tilted right on a row's last cell it
+    // reaches the side panel's buttons too, and tilted left on a button it goes back to the cell. Once per tilt.
+    private static float _stickX;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StickState(uint controller, UiNative.PadState* out_)
+    {
+        if (out_->Size < (uint)sizeof(UiNative.PadState)) return 2;
+        *out_ = default;
+        out_->Size = (uint)sizeof(UiNative.PadState);
+        out_->Controller = controller;
+        if (controller == 0)
+        {
+            out_->Connected = 1;
+            out_->LeftX = _stickX;
+        }
+        return 0;
+    }
+
+    [Fact]
+    public void A_controllers_left_stick_reaches_the_side_panels_buttons_and_goes_back()
+    {
+        var b = Register("route.s." + Guid.NewGuid().ToString("N"), "F9", "Stick test", "Stick Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:A"));
+        var page = new PageKeys();
+        var padCell = "##kiln.keys." + b.Id + ".c";
+        var input = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));
+        input->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
+        input->PadStateFn = &StickState;
+        UiNative.SetInputForTests(input);
+        try
+        {
+            page.SearchForTests("Stick Mod");
+            _recording = true;
+            List<string> Frame(float stick, ShellDevice device = ShellDevice.Gamepad)
+            {
+                _stickX = stick;
+                Calls.Clear();
+                DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: device);
+                return [.. Calls];
+            }
+            static string Before(List<string> calls, Func<string, bool> what)
+            {
+                var i = calls.FindIndex(c => what(c));
+                Assert.True(i >= 0, "not drawn");
+                return i > 0 ? calls[i - 1] : "";
+            }
+            static bool FirstButton(string c) => c.StartsWith("button ", StringComparison.Ordinal);
+
+            _focusSelectableId = padCell;
+            Frame(0);
+            Assert.Equal("focus", Before(Frame(1f), FirstButton));     // tilted right: the first button
+            Assert.NotEqual("focus", Before(Frame(1f), FirstButton));  // still tilted: once
+            Frame(0);
+            Assert.NotEqual("focus", Before(Frame(0.3f), FirstButton));  // a nudge is no tilt
+
+            // on a button, tilted left: back to the cell on the next frame
+            _focusSelectableId = null;
+            _focusButton = "kiln.keys.unbind";
+            Frame(0);
+            Frame(-1f);
+            _focusButton = null;
+            Assert.Equal("focus", Before(Frame(-1f), c => c == "cell " + padCell));
+
+            // the keyboard and the mouse never read the stick
+            _focusSelectableId = padCell;
+            Frame(0, ShellDevice.Keyboard);
+            Assert.NotEqual("focus", Before(Frame(1f, ShellDevice.Keyboard), FirstButton));
+        }
+        finally
+        {
+            UiNative.SetInputForTests(null);
+            NativeMemory.Free(input);
+            _stickX = 0;
+            _recording = false;
+            _focusSelectableId = null;
+            _focusButton = null;
+        }
+    }
+
+    // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): Pad:RT+RB fires when RB is
+    // pressed with RT held, not the other way round, so the side panel says which one to hold.
+    [Fact]
+    public void The_side_panel_says_which_button_of_a_combination_to_hold()
+    {
+        var b = Register("order." + Guid.NewGuid().ToString("N"), "F9", "Order test", "Order Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:RT+RB"));
+        var plain = Register("order.plain." + Guid.NewGuid().ToString("N"), "F8", "Plain test", "Order Mod");
+        Assert.True(KeyBindings.Rebind(plain.Id, "Pad:A"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Order Mod");
+            string Panel(string cell)
+            {
+                _focusSelectableId = cell;
+                DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+                var (_, texts) = DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+                return string.Join(" ", texts.Where(t => t.X >= 1280).Select(t => t.Text));
+            }
+            Assert.Contains("hold RT, then press RB", Panel("##kiln.keys." + b.Id + ".c"));
+            Assert.DoesNotContain("then press", Panel("##kiln.keys." + plain.Id + ".c"));  // one button: nothing to hold
+        }
+        finally
+        {
+            _focusSelectableId = null;
+        }
+    }
+
+    [Fact]
+    public void Without_a_controller_button_the_keyboard_cell_is_the_rows_last()
+    {
+        // the menu's key, a window key and an EMF mod's key have no controller button to set: Right from their keyboard cell
+        var g = KeysModel.Build([("x.y", "X", "M", KeyChord.Parse("F9"), KeyChord.Parse("F9"), true)], KeyChord.Parse("Insert"), "Kiln", "Menu");
+        var menu = g[0].Actions[0];
+        var action = g.Single(x => x.Name == "M").Actions[0];
+        Assert.True(KeysModel.RightGoesToPanel(menu, KeyDevice.Keyboard));
+        Assert.False(KeysModel.RightGoesToPanel(action, KeyDevice.Keyboard));
+        Assert.True(KeysModel.RightGoesToPanel(action, KeyDevice.Controller));
+        Assert.True(KeysModel.RightGoesToPanel(action with { Window = "Some mod" }, KeyDevice.Keyboard));
     }
 
     [Fact]

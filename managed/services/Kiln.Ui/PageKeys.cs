@@ -47,9 +47,16 @@ internal sealed class PageKeys : IKilnPage
     private bool _searchTyping, _toTop;           // the search box has the keyboard; the list starts at its top (a new search)
     private IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> _clashes = new Dictionary<KeyChord, IReadOnlyList<KeyAction>>();
     private string? _selected;         // the action the inspector shows (follows the focus, or a click)
+    private KeyDevice _column;         // the column of its cell that had the focus or the click last (the inspector's Unbind)
     private string? _confirmGroup;     // "reset this owner's keys?" is asked
     private bool _raw;                 // the raw-ID view
     private bool _focusConfirm, _restoreCell;
+    // A controller's way to the side panel's buttons (Steam Deck report, 0.2.0-dev.32.38: ImGui's navigation moves right only
+    // to an item level with the cell, and the buttons sit at the panel's foot, so no row reached them): Right on a row's
+    // rightmost cell focuses the first button (KeysModel.RightGoesToPanel), Left on a button goes back to the cell.
+    private bool _toButtons;           // Right on a rightmost cell this frame: the first button takes the focus
+    private bool _onButtons;           // a side-panel button has the focus (the hint bar's Confirm says Choose there)
+    private int _stick, _stickWas;     // the left stick's new tilt this frame (1 right, -1 left: KeysModel.StickTilt), and last frame's
     private string? _captureCell;      // the cell that started the capture (focus goes back to it)
     private int _builtCount = -1;
     private long _builtStamp;
@@ -76,16 +83,37 @@ internal sealed class PageKeys : IKilnPage
         return new Color(L(a.R, b.R), L(a.G, b.G), L(a.B, b.B), L(a.A, b.A));
     }
 
-    private sealed class RowText(KeyAction a, IReadOnlyList<KeyAction> shared)
+    private sealed class RowText
     {
-        public readonly string HitK = "##kiln.keys." + a.Id + ".k", HitC = "##kiln.keys." + a.Id + ".c";
-        public readonly string CellK = CellKey(a.Id, KeyDevice.Keyboard), CellC = CellKey(a.Id, KeyDevice.Controller);
-        public readonly string Face = a.Emf?.Face ?? (a.Key.IsNone ? "" : a.Key.IsPad ? KeysModel.PadWords(a.Key) : KeyLayout.Show(a.Key));
-        public readonly IReadOnlyList<KeyAction> Shared = shared;
-        public readonly string SharedLine = KeysModel.SharedLine(shared);
+        public RowText(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes)
+        {
+            HitK = "##kiln.keys." + a.Id + ".k";
+            HitC = "##kiln.keys." + a.Id + ".c";
+            CellK = CellKey(a.Id, KeyDevice.Keyboard);
+            CellC = CellKey(a.Id, KeyDevice.Controller);
+            FaceK = a.Emf?.Face ?? FaceOf(a.Key);
+            FaceC = FaceOf(a.Pad);
+            SharedK = KeysModel.SharedOn(a, KeyDevice.Keyboard, clashes);
+            SharedC = KeysModel.SharedOn(a, KeyDevice.Controller, clashes);
+            Shared = SharedC.Count == 0 ? SharedK : SharedK.Count == 0 ? SharedC : SharedK.Concat(SharedC).Distinct().ToArray();
+            SharedLine = KeysModel.SharedLine(Shared);
+        }
+
+        public readonly string HitK, HitC, CellK, CellC;
+        public readonly string FaceK, FaceC;                      // each column's key in words
+        public readonly IReadOnlyList<KeyAction> SharedK, SharedC;  // the actions on each column's key
+        public readonly IReadOnlyList<KeyAction> Shared;          // on either
+        public readonly string SharedLine;
+
+        public string Face(KeyDevice d) => d == KeyDevice.Keyboard ? FaceK : FaceC;
+
+        public IReadOnlyList<KeyAction> SharedOn(KeyDevice d) => d == KeyDevice.Keyboard ? SharedK : SharedC;
+
+        private static string FaceOf(KeyChord k) => k.IsNone ? "" : k.IsPad ? KeysModel.PadWords(k) : KeyLayout.Show(k);
     }
 
-    private static readonly RowText NoText = new(new KeyAction("", "", "", KeyChord.None, KeyChord.None, false, false), []);
+    private static readonly RowText NoText = new(new KeyAction("", "", "", KeyChord.None, KeyChord.None, false, false),
+        new Dictionary<KeyChord, IReadOnlyList<KeyAction>>());
 
     private RowText TextOf(KeyAction a) => _text.TryGetValue(a.Id, out var t) ? t : NoText;
 
@@ -143,7 +171,7 @@ internal sealed class PageKeys : IKilnPage
         {
             var b = all[i];
             stamp = stamp * 31 + b.Id.GetHashCode();
-            stamp = stamp * 31 + b.Key.GetHashCode();
+            stamp = stamp * 31 + b.Keys.GetHashCode();
             stamp = stamp * 31 + (b.Enabled ? 1 : 0);
             stamp = stamp * 31 + (b.WindowOnly ? 1 : 0);
             stamp = stamp * 31 + (b.Description?.GetHashCode() ?? 0);
@@ -167,7 +195,7 @@ internal sealed class PageKeys : IKilnPage
         var text = new Dictionary<string, RowText>(StringComparer.Ordinal);
         foreach (var g in _groups)
             foreach (var a in g.Actions)
-                text.TryAdd(a.Id, new RowText(a, KeysModel.SharedWith(a, _clashes)));
+                text.TryAdd(a.Id, new RowText(a, _clashes));
         _text = text;
     }
 
@@ -231,8 +259,10 @@ internal sealed class PageKeys : IKilnPage
         Refresh();
         Tick(ctx);
         var split = SystemSplit.Of(ctx.Content, d.S);
+        _stick = StickPush(ctx.Device == ShellDevice.Gamepad);
         DrawBook(d, split.Book);
         DrawInfo(d, split.Info);
+        _toButtons = false;  // a Right the panel did not take (no buttons drawn) is not kept for a later frame
         if (_searchTyping) ctx.HoldKeys();  // the search has the keyboard (its Esc and B are its own): the shell's keys wait
     }
 
@@ -269,7 +299,7 @@ internal sealed class PageKeys : IKilnPage
         }
         hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
         hints.Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll"));
-        hints.Add(ShellHintAction.Confirm, KilnText.T("keyspage.hint.rebind"));
+        hints.Add(ShellHintAction.Confirm, KilnText.T(_onButtons ? "shell.hints.choose" : "keyspage.hint.rebind"));
     }
 
     public bool Open(string target, ShellPageContext ctx)
@@ -286,6 +316,7 @@ internal sealed class PageKeys : IKilnPage
             _shown = _groups;
         }
         _selected = id;
+        _column = KeyDevice.Keyboard;
         _pendingFocus = CellKey(id, KeyDevice.Keyboard);
         return true;
     }
@@ -420,19 +451,35 @@ internal sealed class PageKeys : IKilnPage
         ctx.HoldKeys();
     }
 
-    // The controller buttons held now (kiln.ui's input snapshot, else the game's poll).
-    private static PadButtons PadHeld()
+    // The controller buttons held now: kiln.ui's input snapshot and the game's poll of every controller. The snapshot alone
+    // is not enough: it hides a press a subscriber kept (input.cpp: `fed`), and the capture box keeps the LB, RB, LT or RT
+    // it holds for a combination, so a held RT never showed there and the capture bound it alone after UnseenReleaseMs
+    // (Steam Deck report, 0.2.0-dev.32.38: RT + RB took only RT). The poll (PadInput) has every button as the pad reads it.
+    internal static PadButtons PadHeld()
     {
         var input = UiWidgets.Input;
-        if (input.Live) return input.PadHeld;
-        var held = PadButtons.None;
+        var held = input.Live ? input.PadHeld : PadButtons.None;
         if (!PadInput.Available) return held;
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < PadInput.Controllers; i++)
         {
             var st = PadInput.Read(i);
             if (st.Connected) held |= st.Buttons;
         }
         return held;
+    }
+
+    // The left stick tilted this frame (1 right, -1 left: KeysModel.StickTilt), once per tilt; 0 while it stays tilted, and
+    // without a controller in use (the keyboard and the mouse never read it). ImGui's navigation moves with the stick as with
+    // the D-pad, so a controller reaches the side panel's buttons, and leaves them, either way.
+    private int StickPush(bool gamepad)
+    {
+        var now = 0;
+        if (gamepad)
+            for (var i = 0; i < PadInput.Controllers && now == 0; i++)
+                if (PadInput.Read(i) is { Connected: true } st) now = KeysModel.StickTilt(st.LeftStick);
+        var push = now != _stickWas ? now : 0;
+        _stickWas = now;
+        return push;
     }
 
     private static string CellKey(string id, KeyDevice device) => "keys:" + id + (device == KeyDevice.Keyboard ? ":k" : ":c");
@@ -563,10 +610,10 @@ internal sealed class PageKeys : IKilnPage
             foreach (var g in _groups)
                 foreach (var a in g.Actions)
                 {
-                    if (a.Key.IsNone) continue;
-                    var face = TextOf(a).Face;
-                    if (!a.Key.IsPad) widestKey = Math.Max(widestKey, d.Measure(face, GameTextStyle.UiKeycap).W / d.S + 12);
-                    else if (KeysModel.Glyph(a.Key) is null) widestPad = Math.Max(widestPad, d.Measure(face, GameTextStyle.UiControl, 19).W / d.S);
+                    var text = TextOf(a);
+                    if (!a.Key.IsNone) widestKey = Math.Max(widestKey, d.Measure(text.FaceK, GameTextStyle.UiKeycap).W / d.S + 12);
+                    if (!a.Pad.IsNone && KeysModel.Glyph(a.Pad) is null)
+                        widestPad = Math.Max(widestPad, d.Measure(text.FaceC, GameTextStyle.UiControl, 19).W / d.S);
                 }
             _columns = (widestKey, widestPad);
         }
@@ -654,6 +701,7 @@ internal sealed class PageKeys : IKilnPage
         if (item.Focused || (clicked && selectable && !d.Ctx.ModalUp))
         {
             d.Ctx.Focused(key);
+            _column = device;  // the side panel's Unbind is this column's
             if (_selected != a.Id)
             {
                 _selected = a.Id;
@@ -661,6 +709,12 @@ internal sealed class PageKeys : IKilnPage
                 UiGameLook.PlaySound(UiSound.Focus);
             }
         }
+        // a controller's Right (the D-pad, or the left stick) on the row's rightmost cell goes to the side panel's buttons; the
+        // D-pad's is claimed every frame the cell has the focus, so ImGui's navigation never moves on it (a press while listening
+        // is the capture's: kept from ImGui); the stick cannot be claimed, but ImGui finds nothing level to move to there
+        if (item.Focused && !Capture.Armed && KeysModel.RightGoesToPanel(a, device) &&
+            (d.Ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | _stick > 0))
+            _toButtons = true;
         var listening = Capture.Armed && Capture.Id == a.Id && Capture.Device == device;
         // a refused Enter, Space or A reaches ImGui's navigation too, which activates the listening cell: not the player's
         // click that stops listening (the capture keeps waiting for the other device's press, as the inspector says)
@@ -673,7 +727,7 @@ internal sealed class PageKeys : IKilnPage
         if (!visible) return item.Focused;
         var hovered = item.Hovered && selectable;
         var k = a.On(device);
-        var clashingCell = clashing && selectable && !k.IsNone && !listening;
+        var clashingCell = clashing && selectable && !k.IsNone && !listening && text.SharedOn(device).Count > 0;
         d.Rect(x0, y0, x1, y1, d.C(hovered ? UiToken.HoverControl : UiToken.Field));
         if (clashingCell) d.Rect(x0, y0, x1, y1, d.C(UiToken.Ember, (hovered ? 0.22f : 0.14f) + 0.18f * pulse));
         if (listening) DashedBox(d, x0, y0, x1, y1, d.C(UiToken.Gold));
@@ -698,8 +752,8 @@ internal sealed class PageKeys : IKilnPage
             return item.Focused;
         }
         // a text kiln-emf does not read as a key shows as it is
-        if (a.Emf is not null && a.Key.IsNone && text.Face.Length > 0 && keyboard) Keycap(d, text.Face, cx, cy, x1 - x0 - d.U(12));
-        else KeyFace(d, k, k.IsNone ? "" : text.Face, cx, cy, x1 - x0 - d.U(12), clashingCell, pulse);
+        if (a.Emf is not null && a.Key.IsNone && text.FaceK.Length > 0 && keyboard) Keycap(d, text.FaceK, cx, cy, x1 - x0 - d.U(12));
+        else KeyFace(d, k, k.IsNone ? "" : text.Face(device), cx, cy, x1 - x0 - d.U(12), clashingCell, pulse);
         return item.Focused;
     }
 
@@ -796,6 +850,7 @@ internal sealed class PageKeys : IKilnPage
     private void DrawInfo(SystemDraw d, PageRect r)
     {
         var ui = d.Ui;
+        _onButtons = false;
         ui.PlaceNextWidget(r.X, r.Y, r.Right, r.Bottom);
         if (!ui.BeginGamePanel("##kiln.keys.info", UiPanelStyle.Framed)) return;
         try
@@ -835,16 +890,24 @@ internal sealed class PageKeys : IKilnPage
         // what the inspector says stays over its foot's buttons (a large Kiln size or text scale, a long translation): each
         // paragraph takes the lines that fit above them (cut with "…") and the room the raw ID's line needs when it is asked
         // for, the clashes only the room left
-        var bottomRoom = d.FootBottom(r) - Buttons(a, listening is not null) * d.U(49 + 15);
+        var buttons = InfoButtons(a, listening);
+        var bottomRoom = d.FootBottom(r) - buttons.Count * d.U(49 + 15);
         var rawId = _raw ? (listening ?? a)?.Id : null;
         var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
         int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
         y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
             lineGap: 1.36f) + d.U(12);
-        // a binding has one key (keybinds.json): the other device's key it has now goes when this one is bound
-        if (listening is not null && !listening.Key.IsNone && listening.Key.IsPad != (Capture.Device == KeyDevice.Controller))
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("keyspage.info.replaces", ("key", TextOf(listening).Face)), GameTextStyle.UiSecondary, 19,
+        // a controller combination is "hold the first, press the last" (Pad:RT+RB fires on RB with RT held, not on RT with RB
+        // held: Steam Deck report, 0.2.0-dev.32.38): said for the action shown
+        if (listening is null && a is { Emf: null } && KeysModel.PadHowTo(a.Pad) is { } how)
+            y += d.Paragraph(x0, y, x1 - x0, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) +
+                 d.U(8);
+        // each column keeps its own key, but a one-key action (the chat log's: kiln.ui's chat router takes one key) gives up
+        // the other column's when this one is bound: said before it happens
+        var other = Capture.Device == KeyDevice.Keyboard ? KeyDevice.Controller : KeyDevice.Keyboard;
+        if (listening is { OneKey: true } && !listening.On(other).IsNone)
+            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("keyspage.info.one_key", ("key", TextOf(listening).Face(other))), GameTextStyle.UiSecondary, 19,
                 UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         if (listening is not null && Capture.Refusal is { } why)
         {
@@ -864,46 +927,60 @@ internal sealed class PageKeys : IKilnPage
         // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
         if (y + d.U(16 + 10 + 42) + d.Line(GameTextStyle.UiCaption, 16) > bottomRoom)
         {
-            DrawButtons(d, r, x0, a, listening);
+            DrawButtons(d, r, x0, a, listening, buttons);
             return;
         }
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
-        // the clash of the action shown, else every clash (both affected actions of each)
-        var rows = (listening ?? a) is { } one && TextOf(one).Shared is { Count: > 0 } s
-            ? (IReadOnlyList<KeyAction>)[one, .. s]
-            : _clashes.Values.SelectMany(l => l).ToArray();
+        // the clashes of the action shown (each of its columns' keys with the actions on it), else every clash (both affected
+        // actions of each), each action with its key on that column
+        var rows = new List<(KeyAction Action, KeyChord Key)>();
+        if ((listening ?? a) is { } one && TextOf(one).Shared.Count > 0)
+        {
+            foreach (var column in (ReadOnlySpan<KeyDevice>)[KeyDevice.Keyboard, KeyDevice.Controller])
+            {
+                if (TextOf(one).SharedOn(column) is not { Count: > 0 } s) continue;
+                var k = one.On(column);
+                rows.Add((one, k));
+                foreach (var x in s) rows.Add((x, KeysModel.KeyOf(x, k)));
+            }
+        }
+        else
+            foreach (var (k, list) in _clashes)
+                foreach (var x in list)
+                    rows.Add((x, KeysModel.KeyOf(x, k)));
         if (rows.Count == 0)
         {
             var none = KilnText.T("keyspage.no_clash");
             d.Badge(x0 + d.BadgeWidth(none), y + d.U(22), none, UiTone.Ok);
         }
-        foreach (var x in rows)
+        foreach (var (x, k) in rows)
         {
             if (y + d.U(42) > bottomRoom) break;
-            y = ClashLine(d, x0, x1, y, x);
+            y = ClashLine(d, x0, x1, y, x, k);
         }
-        DrawButtons(d, r, x0, a, listening);
+        DrawButtons(d, r, x0, a, listening, buttons);
     }
 
-    private float ClashLine(SystemDraw d, float x0, float x1, float y, KeyAction a)
+    // One action of a clash, with its key on the clashing column (key).
+    private float ClashLine(SystemDraw d, float x0, float x1, float y, KeyAction a, KeyChord key)
     {
         var h = d.U(42);
         var cy = y + h / 2;
         var right = x1;
-        if (a.Key.IsPad)
+        if (key.IsPad)
         {
-            if (KeysModel.Glyph(a.Key) is { } g && PadGlyph(d, g, right - d.U(30), cy - d.U(15), d.U(30))) right -= d.U(34);
+            if (KeysModel.Glyph(key) is { } g && PadGlyph(d, g, right - d.U(30), cy - d.U(15), d.U(30))) right -= d.U(34);
             else
             {
-                var w = KeysModel.PadWords(a.Key);
+                var w = KeysModel.PadWords(key);
                 var (ww, wh) = d.Measure(w, GameTextStyle.UiControl, 19);
                 d.Text(right, cy - wh / 2, w, GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Right);
                 right -= ww + d.U(8);
             }
         }
-        else if (!a.Key.IsNone)
+        else if (!key.IsNone)
         {
-            var cap = TextOf(a).Face;
+            var cap = TextOf(a).FaceK;  // a keyboard key here is the action's Keyboard column key
             var fit = d.Fit(cap, GameTextStyle.UiKeycap, 0, Math.Max(d.U(20), d.U(140) - d.U(12)));
             var (tw, _) = d.Measure(fit, GameTextStyle.UiKeycap);
             var cw = Math.Max(d.U(27), tw + d.U(12));
@@ -919,54 +996,92 @@ internal sealed class PageKeys : IKilnPage
         return y + h;
     }
 
-    // How many buttons the inspector's foot shows (for the room the list above them has).
-    private int Buttons(KeyAction? a, bool listening)
-    {
-        if (listening) return Capture.Id is { } id && Find(id) is { Menu: false, Emf: null } ? 2 : 1;
-        if (_confirmGroup is not null) return 2;
-        if (a is null) return 0;
-        var n = 1;  // the raw-ID view
-        if (a.Changed && a.Emf?.Locked is null) n++;
-        if (!a.Menu && !a.Key.IsNone && a.Emf is null) n++;  // a mod's key is never "no key"
-        if (GroupOf(a.Id) is { CanReset: true }) n++;
-        return n;
-    }
+    // The side panel's buttons for the action shown (top to bottom; KeysModel.InfoButtons).
+    private IReadOnlyList<KeysButton> InfoButtons(KeyAction? a, KeyAction? listening) =>
+        KeysModel.InfoButtons(a, _column, listening, _confirmGroup is not null, a is not null && GroupOf(a.Id) is { CanReset: true });
 
-    private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening)
+    private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, IReadOnlyList<KeysButton> buttons)
     {
         var ui = d.Ui;
         var step = d.U(49 + 15);
-        var list = new List<(string Label, UiButtonKind Kind, Action Do, bool Focus)>();
-        if (listening is not null)
-        {
-            list.Add((KilnText.T("keyspage.cancel") + "##kiln.keys.cancel", UiButtonKind.Secondary, () =>
-            {
-                StopCapture();
-                UiGameLook.PlaySound(UiSound.Cancel);
-            }, false));
-            if (!listening.Menu && listening.Emf is null)
-                list.Add((KilnText.T("keyspage.unbind") + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(listening), false));
-        }
-        else if (_confirmGroup is { } group)
+        var focusKeep = false;
+        if (listening is null && _confirmGroup is { } asked)
         {
             var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
-            var ask = KilnText.T("keyspage.reset_group_ask", ("owner", group));
+            var ask = KilnText.T("keyspage.reset_group_ask", ("owner", asked));
             var lines = d.Wrap(ask, GameTextStyle.UiBody, 22, r.Right - d.U(35) - x0);
             var ty = d.FootBottom(r) - 2 * step - lines.Length * th * 1.3f;
             d.Paragraph(x0, ty, r.Right - d.U(35) - x0, ask, GameTextStyle.UiBody, 22, UiToken.Ink);
-            var focus = _focusConfirm;
+            focusKeep = _focusConfirm;
             _focusConfirm = false;
-            list.Add((KilnText.T("keyspage.keep") + "##kiln.keys.keep", UiButtonKind.Secondary, () =>
-            {
-                _confirmGroup = null;
-                _restoreCell = true;
-            }, focus));
-            list.Add((KilnText.T("keyspage.reset_group") + "##kiln.keys.resetgroup", UiButtonKind.Destructive, () => ResetGroup(group), false));
         }
-        else if (a is not null)
+        var y = d.FootBottom(r) - buttons.Count * step + d.U(15);
+        var toButtons = _toButtons;
+        _toButtons = false;
+        foreach (var b in buttons)
         {
-            if (a.Changed && a.Emf?.Locked is null)
-                list.Add((KilnText.T("keyspage.reset") + "##kiln.keys.reset", UiButtonKind.Secondary, () =>
+            if (Button(b, a, listening, focusKeep) is not { } button) continue;
+            var (label, kind, act, focus) = button;
+            d.At(x0, y);
+            // the next control: the safe answer, or the first button when a controller's Right came from a row
+            if (focus || toButtons) ui.FocusKeyboardHere();
+            toButtons = false;
+            var pressed = ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus });
+            _onButtons |= ui.LastWidget.Focused;
+            y += step;
+            if (!pressed) continue;
+            act();
+            // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
+            // focus on nothing: it goes back to the cell
+            if (d.Ctx.Device == ShellDevice.Gamepad && listening is null && a is not null &&
+                b is KeysButton.Reset or KeysButton.Unbind or KeysButton.Keep or KeysButton.ResetGroup)
+                BackToCell(a);
+        }
+        // a controller's Left (the D-pad: claimed while a button has the focus; or the left stick) on a button goes back to the
+        // row's cell
+        if (_onButtons && listening is null && a is not null && (ui.KeyPressed(UiKey.GamepadDpadLeft, claim: true) | _stick < 0)) BackToCell(a);
+    }
+
+    // The focus back on the side panel's action's cell: the one it was chosen with (_column, the column its Unbind is for).
+    private void BackToCell(KeyAction a)
+    {
+        _pendingFocus = CellKey(a.Id, _column);
+        _restoreCell = false;
+    }
+
+    // One side-panel button: its label (with its ImGui id), look, deed and whether it takes the focus.
+    private (string Label, UiButtonKind Kind, Action Do, bool Focus)? Button(KeysButton b, KeyAction? a, KeyAction? listening, bool focusKeep)
+    {
+        switch (b)
+        {
+            case KeysButton.Cancel:
+                return (KilnText.T("keyspage.cancel") + "##kiln.keys.cancel", UiButtonKind.Secondary, () =>
+                {
+                    StopCapture();
+                    UiGameLook.PlaySound(UiSound.Cancel);
+                }, false);
+            case KeysButton.Unbind when (listening ?? a) is { } one:
+            {
+                // the listening column's key, else the selected cell's; a one-key action has one key, on either column
+                KeyDevice? column = one.OneKey ? null : listening is not null ? Capture.Device : _column;
+                var label = column switch
+                {
+                    KeyDevice.Keyboard => KilnText.T("keyspage.unbind_keyboard"),
+                    KeyDevice.Controller => KilnText.T("keyspage.unbind_controller"),
+                    _ => KilnText.T("keyspage.unbind"),
+                };
+                return (label + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(one, column), false);
+            }
+            case KeysButton.Keep:
+                return (KilnText.T("keyspage.keep") + "##kiln.keys.keep", UiButtonKind.Secondary, () =>
+                {
+                    _confirmGroup = null;
+                    _restoreCell = true;
+                }, focusKeep);
+            case KeysButton.ResetGroup when _confirmGroup is { } group:
+                return (KilnText.T("keyspage.reset_group") + "##kiln.keys.resetgroup", UiButtonKind.Destructive, () => ResetGroup(group), false);
+            case KeysButton.Reset when a is not null:
+                return (KilnText.T("keyspage.reset") + "##kiln.keys.reset", UiButtonKind.Secondary, () =>
                 {
                     if (a.Emf is { } row)
                     {
@@ -974,33 +1089,27 @@ internal sealed class PageKeys : IKilnPage
                     }
                     else KeyBindings.ResetSoon(a.Id);
                     UiGameLook.PlaySound(UiSound.Confirm);
-                }, false));
-            if (!a.Menu && !a.Key.IsNone && a.Emf is null)
-                list.Add((KilnText.T("keyspage.unbind") + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(a), false));
-            if (GroupOf(a.Id) is { CanReset: true } g)
-                list.Add((TextFit.NoId(KilnText.T("keyspage.reset_owner", ("owner", g.Name))) + "##kiln.keys.resetowner", UiButtonKind.Secondary, () =>
+                }, false);
+            case KeysButton.ResetOwner when a is not null && GroupOf(a.Id) is { CanReset: true } g:
+                return (TextFit.NoId(KilnText.T("keyspage.reset_owner", ("owner", g.Name))) + "##kiln.keys.resetowner", UiButtonKind.Secondary, () =>
                 {
                     _confirmGroup = g.Name;
                     _focusConfirm = true;
-                }, false));
-            list.Add(((_raw ? KilnText.T("keyspage.hide_raw") : KilnText.T("keyspage.show_raw")) + "##kiln.keys.raw", UiButtonKind.Secondary,
-                () => _raw = !_raw, false));
-        }
-        var y = d.FootBottom(r) - list.Count * step + d.U(15);
-        foreach (var (label, kind, act, focus) in list)
-        {
-            d.At(x0, y);
-            if (focus) ui.FocusKeyboardHere();  // the next control: the safe answer
-            if (ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus })) act();
-            y += step;
+                }, false);
+            case KeysButton.Raw:
+                return ((_raw ? KilnText.T("keyspage.hide_raw") : KilnText.T("keyspage.show_raw")) + "##kiln.keys.raw", UiButtonKind.Secondary,
+                    () => _raw = !_raw, false);
+            default:
+                return null;
         }
     }
 
-    private void Unbind(KeyAction a)
+    // Unbinds one column's key of the action (column), or both (null: a one-key action).
+    private void Unbind(KeyAction a, KeyDevice? column)
     {
         if (a.Menu || a.Emf is not null) return;
         if (Capture.Armed) StopCapture();
-        KeyBindings.RebindSoon(a.Id, KeyChord.None);
+        KeyBindings.RebindSoon(a.Id, KeyChord.None, column is null ? null : column == KeyDevice.Controller);
         UiGameLook.PlaySound(UiSound.Confirm);
     }
 

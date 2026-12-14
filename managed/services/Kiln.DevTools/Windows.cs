@@ -134,7 +134,7 @@ public static partial class KilnDevTools
             ui.NextRow();
             ui.Text(r.Category);
             ui.NextColumn();
-            if (ui.Selectable(r.Id, r.Id == _bindSelected)) { _bindSelected = r.Id; _bindEdit = r.Key; }
+            if (ui.Selectable(r.Id, r.Id == _bindSelected)) { _bindSelected = r.Id; _bindEdit = r.Edit; }
             ui.NextColumn();
             ui.Text(r.Conflict != null ? Color.Red : r.Changed ? Color.Cyan : Color.White, r.Key);
             if (r.Conflict != null && ui.ItemHovered) ui.Tooltip(KilnText.T("dev.bindings.also_bound", ("bindings", r.Conflict)));

@@ -196,6 +196,83 @@ public sealed class KeysModelTests
         Assert.Empty(KeysModel.SharedWith(g[1].Actions[1], clashes));
     }
 
+    // Steam Deck report (0.2.0-dev.32.38): a key set in one column erased the other column's. Each column keeps its own.
+    private static IReadOnlyList<KeyGroup> TwoColumns() => KeysModel.Build(
+    [
+        ("m.jump", "Jump", "M", new KeySlots(F6, PadX), F6, true),
+        ("m.dash", "Dash", "M", new KeySlots(G, PadX), G, true),
+        ("m.look", "Look", "M", new KeySlots(F6, KeyChord.None), G, true),
+        (ChatLogKey.Id, "Chat log", "Kiln", new KeySlots(KeyChord.None, PadX), KeyChord.Parse("PageUp"), true),
+    ], KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu");
+
+    [Fact]
+    public void EachColumnShowsItsOwnKeyAndClashesOnItsOwn()
+    {
+        var g = TwoColumns();
+        var m = g.Single(x => x.Name == "M").Actions;
+        var (jump, dash, look) = (m[0], m[1], m[2]);
+        Assert.Equal(F6, jump.On(KeyDevice.Keyboard));
+        Assert.Equal(PadX, jump.On(KeyDevice.Controller));
+        Assert.True(jump.Changed);       // a button beside the default key differs from the default (no button)
+        Assert.True(look.Changed);       // F6 is not its default G
+        var clashes = KeysModel.Clashes(g);
+        // F6: jump and look on the keyboard; X: jump, dash and the chat log on the controller
+        Assert.Equal(["m.jump", "m.look"], clashes[F6].Select(a => a.Id));
+        Assert.Equal(["kiln.chat.log", "m.jump", "m.dash"], clashes[PadX].Select(a => a.Id));
+        Assert.Equal(["m.look"], KeysModel.SharedOn(jump, KeyDevice.Keyboard, clashes).Select(a => a.Id));
+        Assert.Equal(["kiln.chat.log", "m.dash"], KeysModel.SharedOn(jump, KeyDevice.Controller, clashes).Select(a => a.Id));
+        Assert.Empty(KeysModel.SharedOn(dash, KeyDevice.Keyboard, clashes));    // G is dash's alone
+        Assert.Equal(["m.look", "kiln.chat.log", "m.dash"], KeysModel.SharedWith(jump, clashes).Select(a => a.Id));
+        Assert.Equal(PadX, KeysModel.KeyOf(dash, PadX));
+        Assert.Equal(G, KeysModel.KeyOf(dash, F6));   // its own keyboard key
+    }
+
+    // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): the side panel says which
+    [Fact]
+    public void A_pad_combination_says_which_buttons_to_hold()
+    {
+        Assert.Equal("On a controller, hold RT, then press RB.", KeysModel.PadHowTo(KeyChord.Parse("Pad:RT+RB")));
+        Assert.Equal("On a controller, hold RB, then press RT.", KeysModel.PadHowTo(KeyChord.Parse("Pad:RB+RT")));
+        Assert.Equal("On a controller, hold LB + LT, then press D-pad up.", KeysModel.PadHowTo(KeyChord.Parse("Pad:LT+LB+Up")));
+        Assert.Null(KeysModel.PadHowTo(KeyChord.Parse("Pad:A")));   // one button: nothing to hold
+        Assert.Null(KeysModel.PadHowTo(KeyChord.Parse("Ctrl+K")));  // a key
+        Assert.Null(KeysModel.PadHowTo(KeyChord.None));
+    }
+
+    [Theory]
+    [InlineData(1f, 0f, 1)]
+    [InlineData(-0.8f, 0.2f, -1)]
+    [InlineData(0.49f, 0f, 0)]      // under half a tilt
+    [InlineData(0.7f, 0.9f, 0)]     // nearer up
+    [InlineData(0f, -1f, 0)]
+    public void The_left_stick_tilts_left_or_right(float x, float y, int tilt) =>
+        Assert.Equal(tilt, KeysModel.StickTilt(new System.Numerics.Vector2(x, y)));
+
+    [Fact]
+    public void TheSidePanelsButtonsUnbindTheSelectedColumn()
+    {
+        var g = TwoColumns();
+        var m = g.Single(x => x.Name == "M").Actions;
+        var (jump, look) = (m[0], m[2]);
+        var chat = g[0].Actions.Single(a => a.Id == ChatLogKey.Id);
+        var menu = g[0].Actions[0];
+        // top to bottom, the order a controller's focus goes down them
+        Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.ResetOwner, KeysButton.Raw],
+            KeysModel.InfoButtons(jump, KeyDevice.Controller, null, false, true));
+        Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.Raw], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, false));
+        // look has no button: nothing to unbind in its Controller column
+        Assert.Equal([KeysButton.Reset, KeysButton.Raw], KeysModel.InfoButtons(look, KeyDevice.Controller, null, false, false));
+        // the chat log has one key: Unbind whichever column was picked
+        Assert.True(chat.OneKey);
+        Assert.False(jump.OneKey);
+        Assert.Contains(KeysButton.Unbind, KeysModel.InfoButtons(chat, KeyDevice.Keyboard, null, false, false));
+        Assert.Equal([KeysButton.Raw], KeysModel.InfoButtons(menu, KeyDevice.Keyboard, null, false, false));
+        Assert.Equal([KeysButton.Cancel, KeysButton.Unbind], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, false));
+        Assert.Equal([KeysButton.Cancel], KeysModel.InfoButtons(menu, KeyDevice.Keyboard, menu, false, false));
+        Assert.Equal([KeysButton.Keep, KeysButton.ResetGroup], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, true, true));
+        Assert.Empty(KeysModel.InfoButtons(null, KeyDevice.Keyboard, null, false, false));
+    }
+
     [Fact]
     public void ASwitchedOffBindingAndNoKeyNeverClash()
     {
@@ -375,6 +452,36 @@ public sealed class KeyCaptureTests
         now += KeyCapture.UnseenReleaseMs;
         Assert.True(c.Released(PadButtons.None, out chord));
         Assert.Equal("Pad:RB", chord.ToString());
+    }
+
+    [Fact]
+    public void RtHeldThenRbLetGoTogetherBindsRtPlusRb()
+    {
+        // Steam Deck report (0.2.0-dev.32.38): RT + RB took only the first button. Hold RT, press RB (kiln.ui sends RB with RT's
+        // modifier), let both go in the same poll: the combination, not the newest button alone
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.RT, 0, KeyMods.None, out _));
+        Assert.False(c.Released(PadButtons.RT, out _));
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.RB, 0, KeyMods.PadRT, out _));
+        Assert.Equal((uint)PadKeys.RB, c.Held);
+        Assert.False(c.Released(PadButtons.RT | PadButtons.RB, out _));
+        Assert.True(c.Released(PadButtons.None, out var chord));
+        Assert.Equal("Pad:RT+RB", chord.ToString());
+        Assert.Equal(KeyChord.Parse("Pad:RT+RB"), chord);
+        // RT let go first, RB a moment later: still what was pressed
+        c.Arm("x", KeyDevice.Controller);
+        c.Take(PadKeys.RT, 0, KeyMods.None, out _);
+        c.Take(PadKeys.RB, 0, KeyMods.PadRT, out _);
+        Assert.False(c.Released(PadButtons.RB, out _));
+        Assert.True(c.Released(PadButtons.None, out chord));
+        Assert.Equal("Pad:RT+RB", chord.ToString());
+        // RT alone, let go: RT
+        c.Arm("x", KeyDevice.Controller);
+        c.Take(PadKeys.RT, 0, KeyMods.None, out _);
+        Assert.False(c.Released(PadButtons.RT, out _));
+        Assert.True(c.Released(PadButtons.None, out chord));
+        Assert.Equal("Pad:RT", chord.ToString());
     }
 
     [Fact]

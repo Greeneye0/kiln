@@ -53,6 +53,29 @@ public sealed class DevViewsTests
         Assert.Contains("CONFLICT", BindingsView.Describe(rows, "b.two"));
     }
 
+    // A binding has a keyboard key and a controller button since 0.2.0-dev.33.1: the view shows both, and a clash on either
+    [Fact]
+    public void BindingsShowBothKeysAndClashOnEither()
+    {
+        var f8 = KeyChord.Parse("F8");
+        var padA = KeyChord.Parse("Pad:A");
+        var rows = BindingsView.Build(new[]
+        {
+            ("A", "a.both", f8, padA, f8, "both", true),
+            ("A", "a.pad", KeyChord.None, padA, padA, "pad", true),
+            ("A", "a.f9", KeyChord.Parse("F9"), KeyChord.None, KeyChord.Parse("F9"), "f9", true),
+        });
+        Assert.Equal(["a.both", "a.f9", "a.pad"], rows.Select(r => r.Id));
+        Assert.Equal("F8 / Pad:A", rows[0].Key);
+        Assert.Equal("F8", rows[0].Edit);        // the rebind box starts from one key
+        Assert.True(rows[0].Changed);            // a button beside its default key
+        Assert.Equal("a.pad", rows[0].Conflict); // on the controller button
+        Assert.Equal("a.both", rows[2].Conflict);
+        Assert.Equal("Pad:A", rows[2].Key);
+        Assert.False(rows[2].Changed);
+        Assert.Null(rows[1].Conflict);
+    }
+
     [Fact]
     public void HookRatesComeFromDeltas()
     {

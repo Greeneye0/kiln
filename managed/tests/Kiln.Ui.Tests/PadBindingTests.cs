@@ -56,6 +56,7 @@ public sealed unsafe class PadBindingTests : IDisposable
     {
         typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, false);
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
+        typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
     }
 
     private KeyBinding Register(string id, string key, Action? onPress = null)
@@ -182,24 +183,194 @@ public sealed unsafe class PadBindingTests : IDisposable
             Assert.True(Send(LB));                     // held: a combination may follow
             Assert.Equal("F9", b.Key.ToString());
             Assert.True(Send(A, KeyMods.PadLB));
-            Assert.Equal("Pad:LB+A", b.Key.ToString());
+            Assert.Equal("Pad:LB+A", b.PadKey.ToString());
+            Assert.Equal("F9", b.KeyboardKey.ToString());   // the keyboard key stays beside the button
             Assert.Null(Remapping.GetValue(null));
             Assert.False(Send(LB, down: false));      // its release after the combination binds nothing
 
             Remapping.SetValue(null, "t.x");
             Assert.True(Send(LT));
             Assert.True(Send(LT, down: false));       // let go alone: LT itself
-            Assert.Equal("Pad:LT", b.Key.ToString());
+            Assert.Equal("Pad:LT", b.PadKey.ToString());
 
             Remapping.SetValue(null, "t.x");
             Assert.True(Send(B));                     // B is a button like any other here (a kept B is not Escape)
-            Assert.Equal("Pad:B", b.Key.ToString());
-            Assert.Contains("\"t.x\": \"Pad:B\"", File.ReadAllText(Path.Combine(_root, "config", "keybinds.json")));
+            Assert.Equal("Pad:B", b.PadKey.ToString());
+            Assert.Equal("F9", b.Key.ToString());
+            var saved = File.ReadAllText(Path.Combine(_root, "config", "keybinds.json"));
+            Assert.Contains("\"t.x\": \"Pad:B\"", saved);
+            Assert.Contains("\"t.x\": \"F9\"", saved);
         }
         finally
         {
             FakeUiTable.MenuOpen = false;
         }
+    }
+
+    // Steam Deck report (0.2.0-dev.32.38): setting a key in one column of the Keys page erased the other column's, both ways.
+    // A binding keeps a keyboard key and a controller button side by side since 0.2.0-dev.33.1.
+    [Fact]
+    public void A_binding_keeps_its_keyboard_key_and_its_controller_button_apart()
+    {
+        var presses = 0;
+        var b = Register("t.two", "F9", () => presses++);
+        Assert.True(KeyBindings.Rebind("t.two", "Pad:A"));       // the Controller column: the keyboard key stays
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        Assert.Equal("Pad:A", b.PadKey.ToString());
+        Assert.True(KeyBindings.Rebind("t.two", "F10"));         // the Keyboard column: the controller button stays
+        Assert.Equal("F10", b.KeyboardKey.ToString());
+        Assert.Equal("Pad:A", b.PadKey.ToString());
+        Assert.Equal("F10", b.Key.ToString());                   // the one key a label shows: the keyboard's
+
+        // both fire the binding; the old keyboard key does not
+        Send(0x79);
+        Send(0x79, down: false);
+        Assert.Equal(1, presses);
+        Assert.True(Send(A));
+        Send(A, down: false);
+        Assert.Equal(2, presses);
+        Send(0x78);
+        Send(0x78, down: false);
+        Assert.Equal(2, presses);
+
+        // the Keys page's Unbind takes one column's key
+        Assert.True(KeyBindings.Set("t.two", KeyChord.None, pad: true, saveNow: true));
+        Assert.Equal("F10", b.KeyboardKey.ToString());
+        Assert.True(b.PadKey.IsNone);
+        Assert.True(KeyBindings.Rebind("t.two", "Pad:LB+B"));
+        Assert.True(KeyBindings.Set("t.two", KeyChord.None, pad: false, saveNow: true));
+        Assert.True(b.KeyboardKey.IsNone);
+        Assert.Equal("Pad:LB+B", b.PadKey.ToString());
+        Assert.Equal("Pad:LB+B", b.Key.ToString());               // no keyboard key: the label shows the button
+
+        Assert.True(KeyBindings.Rebind("t.two", "F10"));
+        Assert.True(KeyBindings.Rebind("t.two", "None"));        // the public None unbinds both
+        Assert.True(b.KeyboardKey.IsNone && b.PadKey.IsNone);
+        Assert.True(KeyBindings.Rebind("t.two", "Pad:Y"));
+        KeyBindings.Reset("t.two");                              // the default back, and no button beside it
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        Assert.True(b.PadKey.IsNone);
+    }
+
+    [Fact]
+    public void Both_keys_are_saved_and_load_again()
+    {
+        var b = Register("t.both", "F9");
+        Assert.True(KeyBindings.Rebind("t.both", "Pad:RT+RB"));
+        var path = Path.Combine(_root, "config", "keybinds.json");
+        var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.Equal("F9", (string?)root["bindings"]!["t.both"]);          // the one key an older Kiln reads
+        Assert.Equal("Pad:RT+RB", (string?)root["controller"]!["t.both"]);  // hold RT, press RB
+        b.Dispose();
+        _bindings.Remove(b);
+        ForgetSaved();
+        var again = Register("t.both", "F9");
+        Assert.Equal("F9", again.KeyboardKey.ToString());
+        Assert.Equal(new KeyChord(RB, KeyMods.PadRT), again.PadKey);
+        Assert.Equal(KeyChord.Parse("Pad:RT+RB"), again.PadKey);
+
+        // the keyboard key unbound: "bindings" keeps the button (what an older Kiln had), "controller" says it too
+        Assert.True(KeyBindings.Set("t.both", KeyChord.None, pad: false, saveNow: true));
+        root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.Equal("Pad:RT+RB", (string?)root["bindings"]!["t.both"]);
+        again.Dispose();
+        _bindings.Remove(again);
+        ForgetSaved();
+        var third = Register("t.both", "F9");
+        Assert.True(third.KeyboardKey.IsNone);
+        Assert.Equal(KeyChord.Parse("Pad:RT+RB"), third.PadKey);
+    }
+
+    [Fact]
+    public void A_keybinds_file_from_before_two_keys_loads_as_it_was()
+    {
+        // an older Kiln kept one key: a button that replaced the keyboard default stays alone (the default is not brought
+        // back beside it, where it could clash with a key the player has given it since)
+        File.WriteAllText(Path.Combine(_root, "config", "keybinds.json"), """{"bindings": {"t.old": "Pad:LB+A", "t.kb": "F11"}}""");
+        ForgetSaved();
+        var old = Register("t.old", "F9");
+        Assert.True(old.KeyboardKey.IsNone);
+        Assert.Equal("Pad:LB+A", old.PadKey.ToString());
+        var kb = Register("t.kb", "Pad:X");
+        Assert.Equal("F11", kb.KeyboardKey.ToString());
+        Assert.True(kb.PadKey.IsNone);
+        Assert.True(KeyBindings.Rebind("t.old", "F9"));          // from now on both
+        Assert.Equal("F9", old.KeyboardKey.ToString());
+        Assert.Equal("Pad:LB+A", old.PadKey.ToString());
+    }
+
+    // A key on each device (0.2.0-dev.33.1): the keyboard's presses come on the window thread, the controller's on the game's
+    // pad poll. Each device's press has its own release: held on the keyboard and pressed on the controller too, the binding
+    // gets two presses and two releases (a mod counting its holds never stays held), and it is down while either is.
+    [Fact]
+    public void Held_on_both_devices_each_press_gets_its_release()
+    {
+        int presses = 0, releases = 0;
+        var b = Register("t.hold2", "F9", () => presses++);
+        b.OnRelease = () => releases++;
+        Assert.True(KeyBindings.Rebind("t.hold2", "Pad:A"));
+        Assert.True(Send(0x78));                  // F9 down
+        Assert.True(b.IsDown);
+        Assert.True(Send(A));                     // A down while F9 is held
+        Assert.Equal(2, presses);
+        Send(A, down: false);                     // A up: F9 still holds it
+        Assert.Equal(1, releases);
+        Assert.True(b.IsDown);
+        Send(0x78, down: false);                  // F9 up
+        Assert.Equal(2, releases);
+        Assert.False(b.IsDown);
+        Send(0x78, down: false);                  // a second release of F9 releases nothing
+        Assert.Equal(2, releases);
+
+        // a device's press that never went down here (its release alone) releases nothing either
+        Assert.True(Send(0x78));
+        Send(A, down: false);
+        Assert.True(b.IsDown);
+        Assert.Equal(2, releases);
+        Send(0x78, down: false);
+        Assert.Equal(3, releases);
+    }
+
+    // A binding nobody registered yet keeps both of its saved keys: a rebind of one device (the Dev tools' "saved for when it
+    // registers", a press for a binding whose mod unloaded) leaves the other device's.
+    [Fact]
+    public void A_rebind_before_the_binding_registers_keeps_the_other_devices_saved_key()
+    {
+        File.WriteAllText(Path.Combine(_root, "config", "keybinds.json"),
+            """{"bindings": {"t.late": "F10", "t.late2": "F10"}, "controller": {"t.late": "Pad:A", "t.late2": "Pad:A"}}""");
+        ForgetSaved();
+        Assert.False(KeyBindings.Rebind("t.late", "F5"));      // not registered: saved for when it registers
+        Assert.False(KeyBindings.Rebind("t.late2", "Pad:B"));
+        var late = Register("t.late", "F9");
+        Assert.Equal("F5", late.KeyboardKey.ToString());
+        Assert.Equal("Pad:A", late.PadKey.ToString());
+        var late2 = Register("t.late2", "F9");
+        Assert.Equal("F10", late2.KeyboardKey.ToString());
+        Assert.Equal("Pad:B", late2.PadKey.ToString());
+        // "None" still unbinds both
+        late.Dispose();
+        _bindings.Remove(late);
+        Assert.False(KeyBindings.Rebind("t.late", "None"));
+        late = Register("t.late", "F9");
+        Assert.True(late.KeyboardKey.IsNone && late.PadKey.IsNone);
+    }
+
+    [Theory]
+    [InlineData("F9", null, null, "F9", "None")]               // nothing saved: the default
+    [InlineData("F9", "Pad:A", null, "None", "Pad:A")]          // an older Kiln's one key, on its device
+    [InlineData("Pad:A", "F10", null, "F10", "None")]
+    [InlineData("F9", "F10", "Pad:B", "F10", "Pad:B")]          // both
+    [InlineData("F9", "Pad:B", "Pad:B", "None", "Pad:B")]       // no keyboard key: "bindings" holds the button
+    [InlineData("F9", "F10", "None", "F10", "None")]
+    [InlineData("Pad:A", "F10", "Q", "F10", "Pad:A")]           // not a button: the default button
+    [InlineData("F9", "nonsense", "Pad:B", "F9", "Pad:B")]      // not a key: the default key
+    public void Saved_keys_resolve_per_device(string def, string? saved, string? savedPad, string keyboard, string pad)
+    {
+        var keys = KeyBindings.Resolve(KeyChord.Parse(def), saved, savedPad);
+        Assert.Equal(keyboard, keys.Keyboard.ToString());
+        Assert.Equal(pad, keys.Pad.ToString());
+        Assert.False(keys.Keyboard.IsPad);
+        Assert.True(keys.Pad.IsNone || keys.Pad.IsPad);
     }
 
     [Fact]

@@ -85,27 +85,44 @@ internal static class PanelScheduler
 }
 
 // ---------------------------------------------------------------------------------------------------- Bindings ----
+/// <summary>One binding: <c>Key</c> its keys as text (the keyboard's and the controller's, "F8 / Pad:A" when it has both),
+/// <c>Edit</c> the one key a rebind box starts from (the keyboard's, else the controller's).</summary>
 internal sealed record BindingRow(string Category, string Id, string Key, string Default, string Description, bool Enabled,
-    bool Changed, string? Conflict);
+    bool Changed, string? Conflict)
+{
+    public string Edit { get; init; } = Key;
+}
 
 internal sealed class BindingsView : DevView
 {
     public volatile IReadOnlyList<BindingRow> Rows = [];
     public override void Refresh() =>
-        Rows = Build(KeyBindings.All.Select(b => (b.Category, b.Id, b.Key, b.Default, b.Description, b.Enabled)));
+        Rows = Build(KeyBindings.All.Select(b => (b.Category, b.Id, b.KeyboardKey, b.PadKey, b.Default, b.Description, b.Enabled)));
 
-    /// <summary>Rows sorted by category then id; <c>Conflict</c> names the other bindings on the same key.</summary>
-    public static IReadOnlyList<BindingRow> Build(IEnumerable<(string Category, string Id, KeyChord Key, KeyChord Default, string Description, bool Enabled)> all)
+    /// <summary><see cref="Build(IEnumerable{ValueTuple{string, string, KeyChord, KeyChord, KeyChord, string, bool}})"/> for
+    /// bindings with one key each (on its device).</summary>
+    public static IReadOnlyList<BindingRow> Build(IEnumerable<(string Category, string Id, KeyChord Key, KeyChord Default, string Description, bool Enabled)> all) =>
+        Build(all.Select(b => (b.Category, b.Id, b.Key.IsPad ? KeyChord.None : b.Key, b.Key.IsPad ? b.Key : KeyChord.None, b.Default, b.Description, b.Enabled)));
+
+    /// <summary>Rows sorted by category then id; <c>Conflict</c> names the other bindings on one of the same keys (a binding
+    /// has a keyboard key and a controller button since 0.2.0-dev.33.1).</summary>
+    public static IReadOnlyList<BindingRow> Build(
+        IEnumerable<(string Category, string Id, KeyChord Keyboard, KeyChord Pad, KeyChord Default, string Description, bool Enabled)> all)
     {
         var list = all.ToList();
-        var byKey = list.Where(b => !b.Key.IsNone).GroupBy(b => b.Key).ToDictionary(g => g.Key, g => g.Select(b => b.Id).ToList());
+        static IEnumerable<KeyChord> KeysOf(KeyChord keyboard, KeyChord pad) => new[] { keyboard, pad }.Where(c => !c.IsNone);
+        var byKey = list.SelectMany(b => KeysOf(b.Keyboard, b.Pad).Select(k => (Key: k, b.Id))).GroupBy(x => x.Key)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Id).ToList());
         return list.OrderBy(b => b.Category, StringComparer.OrdinalIgnoreCase).ThenBy(b => b.Id, StringComparer.Ordinal)
             .Select(b =>
             {
-                string? conflict = null;
-                if (!b.Key.IsNone && byKey[b.Key].Count > 1) conflict = string.Join(", ", byKey[b.Key].Where(i => i != b.Id));
-                return new BindingRow(b.Category, b.Id, b.Key.ToString(), b.Default.ToString(), b.Description, b.Enabled,
-                    b.Key != b.Default, conflict);
+                var others = KeysOf(b.Keyboard, b.Pad).SelectMany(k => byKey[k]).Where(i => i != b.Id).Distinct().ToList();
+                var one = b.Keyboard.IsNone ? b.Pad : b.Keyboard;  // KeyBinding.Key
+                var shown = b.Keyboard.IsNone || b.Pad.IsNone ? one.ToString() : $"{b.Keyboard} / {b.Pad}";
+                // its default sits on the default's device, the other device has none
+                var changed = b.Default.IsPad ? b.Pad != b.Default || !b.Keyboard.IsNone : b.Keyboard != b.Default || !b.Pad.IsNone;
+                return new BindingRow(b.Category, b.Id, shown, b.Default.ToString(), b.Description, b.Enabled, changed,
+                    others.Count > 0 ? string.Join(", ", others) : null) { Edit = one.ToString() };
             }).ToList();
     }
 
