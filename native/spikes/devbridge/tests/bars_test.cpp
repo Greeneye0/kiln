@@ -3,6 +3,7 @@
 // core's table, and the commands through the service.
 #include <doctest.h>
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -24,12 +25,14 @@ struct Fake {
     bool kept_layout = false;
     KilnUiPlayerBarsLayout layout{};
     int edit_calls = 0;
+    KilnOwner owner = 99;
 };
 Fake g;
 
 KilnResult KILN_CALL f_prepare(KilnUiPlayerBarsStatus* st) {
     st->ready = g.ready;
-    st->edits = g.edits_bits;
+    st->edits = g.edits_bits | (3u << KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT);
+    std::snprintf(st->reason, sizeof st->reason, "ready");
     return g.prepare_result;
 }
 KilnResult KILN_CALL f_copy(KilnUiPlayerBarSnapshot* out, uint32_t cap, uint32_t* count, uint64_t* frame) {
@@ -45,13 +48,15 @@ KilnResult KILN_CALL f_copy(KilnUiPlayerBarSnapshot* out, uint32_t cap, uint32_t
         out[i].canvas_w = 320;
         out[i].canvas_h = 18;
         out[i].frame = 7;
+        if (i == 2) out[i].flags |= KILN_UI_PLAYERBAR_SNAP_EDITED;
     }
     *count = cap < KILN_UI_PLAYERBAR_COUNT ? cap : KILN_UI_PLAYERBAR_COUNT;
     if (frame) *frame = 7;
     return KILN_OK;
 }
-KilnResult KILN_CALL f_edit(const KilnUiPlayerBarEdit* e, uint32_t n, const KilnUiPlayerBarsLayout* l) {
+KilnResult KILN_CALL f_edit(KilnOwner owner, const KilnUiPlayerBarEdit* e, uint32_t n, const KilnUiPlayerBarsLayout* l) {
     ++g.edit_calls;
+    g.owner = owner;
     if (g.edit_result == KILN_OK) {
         g.kept.assign(e, e + n);
         g.kept_layout = l != nullptr;
@@ -108,10 +113,10 @@ TEST_CASE("bars: a request's reading, defaults for what is missing") {
     CHECK(r.edits[0].bar == 0);
     CHECK(r.edits[0].dx == 12.0f);
     CHECK(r.edits[0].dy == -3.5f);
-    CHECK(r.edits[0].flags == KILN_UI_PLAYERBAR_EDIT_FILL_SET);
+    CHECK(r.edits[0].flags == (KILN_UI_PLAYERBAR_EDIT_FILL_SET | KILN_UI_PLAYERBAR_EDIT_PLACE_SET));
     CHECK(r.edits[0].fill == 0x2040a000u);
     CHECK(r.edits[1].bar == 1);
-    CHECK(r.edits[1].flags == KILN_UI_PLAYERBAR_EDIT_HIDDEN);
+    CHECK(r.edits[1].flags == (KILN_UI_PLAYERBAR_EDIT_HIDDEN | KILN_UI_PLAYERBAR_EDIT_PLACE_SET));
     CHECK(r.edits[2].flags == (KILN_UI_PLAYERBAR_EDIT_EMPTY_SET | KILN_UI_PLAYERBAR_EDIT_DAMAGE_SET | KILN_UI_PLAYERBAR_EDIT_HEAL_SET |
                                KILN_UI_PLAYERBAR_EDIT_FILL_END_SET));
     CHECK(r.edits[2].empty == 0x000000c0u);
@@ -120,7 +125,9 @@ TEST_CASE("bars: a request's reading, defaults for what is missing") {
     CHECK(r.edits[2].fill_end == 0xffffff00u);
     CHECK(r.has_layout);
     CHECK((r.layout.order[0] == 2 && r.layout.order[1] == 1 && r.layout.order[2] == 0));
-    CHECK(r.layout.flags == (KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP));
+    CHECK(r.layout.flags == (KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET | KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET |
+                             KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP));
+    CHECK_FALSE(r.owner_plugin);
     CHECK(r.layout.panel == 0x336699ffu);
     // bars alone: no layout; an empty list clears; status_up false names the layout (the order stays the game's)
     REQUIRE(parse_bars_request(parse(R"({"bars":[]})"), &r, &err));
@@ -128,7 +135,15 @@ TEST_CASE("bars: a request's reading, defaults for what is missing") {
     CHECK_FALSE(r.has_layout);
     REQUIRE(parse_bars_request(parse(R"({"bars":[],"status_up":false})"), &r, &err));
     CHECK(r.has_layout);
-    CHECK((r.layout.order[0] == 0 && r.layout.order[1] == 1 && r.layout.order[2] == 2 && r.layout.flags == 0));
+    CHECK((r.layout.order[0] == 0 && r.layout.order[1] == 0 && r.layout.order[2] == 0 &&
+           r.layout.flags == KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET));  // status said off; no order
+    REQUIRE(parse_bars_request(parse(R"({"owner":"plugin","bars":[]})"), &r, &err));
+    CHECK(r.owner_plugin);
+    REQUIRE(parse_bars_request(parse(R"({"owner":0,"bars":[]})"), &r, &err));
+    CHECK_FALSE(r.owner_plugin);
+    // a bar named with colours only is not placed
+    REQUIRE(parse_bars_request(parse(R"({"bars":[{"bar":"mana","heal":"#00ff00"}]})"), &r, &err));
+    CHECK(r.edits[0].flags == KILN_UI_PLAYERBAR_EDIT_HEAL_SET);
 }
 
 TEST_CASE("bars: a bad request says where") {
@@ -154,6 +169,9 @@ TEST_CASE("bars: a bad request says where") {
     CHECK_FALSE(parse_bars_request(parse(R"({"bars":[],"order":["health","mana","focus"]})"), &r, &err));
     CHECK_FALSE(parse_bars_request(parse(R"({"bars":[],"panel":"nope"})"), &r, &err));
     CHECK(err.find("panel") != std::string::npos);
+    CHECK_FALSE(parse_bars_request(parse(R"({"bars":[],"owner":5})"), &r, &err));
+    CHECK(err.find("owner") != std::string::npos);
+    CHECK_FALSE(parse_bars_request(parse(R"({"bars":[],"owner":"kiln"})"), &r, &err));
     CHECK_FALSE(parse_bars_request(parse(R"({"bars":[],"status_up":1})"), &r, &err));
     CHECK(err.find("status_up") != std::string::npos);
 }
@@ -167,6 +185,7 @@ TEST_CASE("bars_state: prepare, then the four bars and what the edits can do") {
     CHECK(v.get("frame")->n == 7);
     CHECK(v.get("edits")->get("table")->b);
     CHECK(v.get("edits")->get("bits")->n == 3);
+    CHECK(v.get("edits")->get("owners")->n == 3);
     CHECK(v.get("edits")->get("bars")->b);
     CHECK(v.get("edits")->get("panel")->b);
     const json::Value* bars = v.get("bars");
@@ -174,6 +193,8 @@ TEST_CASE("bars_state: prepare, then the four bars and what the edits can do") {
     CHECK(bars->arr[0].get("name")->s == "health");
     CHECK(bars->arr[0].get("visible")->b);
     CHECK_FALSE(bars->arr[1].get("visible")->b);
+    CHECK(bars->arr[2].get("edited")->b);
+    CHECK_FALSE(bars->arr[0].get("edited")->b);
     CHECK(bars->arr[0].get("x")->n == 54.5);
     CHECK(bars->arr[0].get("max")->n == 100);
     CHECK(bars->arr[3].get("name")->s == "focus");
@@ -209,9 +230,15 @@ TEST_CASE("bars_edit: sets exactly the request, nothing clears, a refusal is nam
     BarsRequest r;
     std::string err;
     REQUIRE(parse_bars_request(parse(R"({"bars":[{"bar":"mana","dx":4}],"panel":"#112233"})"), &r, &err));
-    HudAnswer a = bars_edit_answer(&t, r);
+    HudAnswer a = bars_edit_answer(&t, 0, r);
     REQUIRE(a.ok);
+    CHECK(g.owner == 0);
     CHECK(g.kept.size() == 1);
+    a = bars_edit_answer(&t, 42, r);
+    REQUIRE(a.ok);
+    CHECK(g.owner == 42);
+    CHECK(reply_of("{" + a.members + "}").get("owners")->n == 3);
+    a = bars_edit_answer(&t, 0, r);
     CHECK(g.kept[0].bar == 1);
     CHECK(g.kept_layout);
     CHECK(g.layout.panel == 0x11223300u);
@@ -222,29 +249,29 @@ TEST_CASE("bars_edit: sets exactly the request, nothing clears, a refusal is nam
     CHECK(v.get("bars")->b);
     CHECK(v.get("panel")->b);
     REQUIRE(parse_bars_request(parse(R"({"bars":[]})"), &r, &err));
-    a = bars_edit_answer(&t, r);
+    a = bars_edit_answer(&t, 0, r);
     REQUIRE(a.ok);
     CHECK(g.kept.empty());
     CHECK_FALSE(g.kept_layout);
     g.edit_result = KILN_ERR_INVALID_ARGUMENT;
-    a = bars_edit_answer(&t, r);
+    a = bars_edit_answer(&t, 0, r);
     CHECK_FALSE(a.ok);
     CHECK(a.code == "bad_request");
     CHECK(a.error.find("INVALID_ARGUMENT") != std::string::npos);
     g.edit_result = KILN_ERR_UNAVAILABLE;
-    a = bars_edit_answer(&t, r);
+    a = bars_edit_answer(&t, 0, r);
     CHECK(a.code == "unavailable");
     CHECK(a.error.find("UNAVAILABLE") != std::string::npos);
 }
 
 TEST_CASE("bars_edit: no table, or an older core's table, answers a clear error and calls nothing") {
-    HudAnswer a = bars_edit_answer(nullptr, BarsRequest{});
+    HudAnswer a = bars_edit_answer(nullptr, 0, BarsRequest{});
     CHECK_FALSE(a.ok);
     CHECK(a.code == "unavailable");
     KilnUiPlayerBarsApi t = table();
     t.header.size = offsetof(KilnUiPlayerBarsApi, set_bar_edits);  // the table before the bar edits
     t.set_bar_edits = reinterpret_cast<decltype(t.set_bar_edits)>(0x1);
-    a = bars_edit_answer(&t, BarsRequest{});
+    a = bars_edit_answer(&t, 0, BarsRequest{});
     CHECK_FALSE(a.ok);
     CHECK(a.error.find("older") != std::string::npos);
     CHECK(g.edit_calls == 0);
@@ -269,7 +296,7 @@ TEST_CASE("service: bars_state and bars_edit are listed only with sources, and a
     Sources s;
     s.now_ms = [] { return uint64_t{1}; };
     s.bars_state = [&] { return bars_state_answer(&t); };
-    s.bars_edit = [&](const BarsRequest& r) { return bars_edit_answer(&t, r); };
+    s.bars_edit = [&](const BarsRequest& r) { return bars_edit_answer(&t, r.owner_plugin ? KilnOwner{7} : KilnOwner{0}, r); };
     Service svc(std::move(s), o);
     svc.on_connect(1);
     CHECK(command_names(false, false, false, true) ==
@@ -286,6 +313,10 @@ TEST_CASE("service: bars_state and bars_edit are listed only with sources, and a
     CHECK(g.kept[0].bar == 2);
     CHECK(g.kept[0].dy == -20.0f);
     CHECK(g.kept[0].fill == 0xff880000u);
+    CHECK(g.owner == 0);
+    svc.on_line(1, R"({"id":31,"cmd":"bars_edit","owner":"plugin","bars":[{"bar":"mana","dx":3}]})");
+    CHECK(reply_of(out.back()).get("ok")->b);
+    CHECK(g.owner == 7);
     CHECK(g.layout.order[0] == 2);
     svc.on_line(1, R"({"id":4,"cmd":"bars_edit","bars":[]})");
     CHECK(reply_of(out.back()).get("ok")->b);

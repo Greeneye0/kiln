@@ -193,12 +193,11 @@ static pe::Snapshot snapshot(bool reorder = false) {
 }
 static void set_bar(pe::Snapshot& s, uint32_t bar, float dx, float dy, bool hidden = false) {
     pe::BarEdit& e = s.bar[bar];
-    e.set = true, e.dx = dx, e.dy = dy, e.hidden = hidden;
+    e.place_set = true, e.dx = dx, e.dy = dy, e.hidden = hidden;
     s.any_hidden = s.any_hidden || hidden;
 }
 static void set_colour(pe::Snapshot& s, uint32_t bar, uint32_t flag, uint32_t rgba) {
     pe::BarEdit& e = s.bar[bar];
-    e.set = true;
     for (size_t i = 0; i < pe::kPartCount; ++i)
         if (pe::kPartFlags[i] == flag) e.colours.flags |= flag, e.colours.rgba[i] = rgba;
 }
@@ -237,37 +236,48 @@ static const Rect kHealth{{24.4f, 33.4f, 320.f, 18.f}}, kMana{{24.4f, 57.4f, 260
 static KilnUiPlayerBarEdit edit(uint32_t bar, float dx = 0, float dy = 0, uint32_t flags = 0) {
     KilnUiPlayerBarEdit e{};
     e.bar = bar, e.flags = flags, e.dx = dx, e.dy = dy;
+    if (dx != 0 || dy != 0 || (flags & KILN_UI_PLAYERBAR_EDIT_HIDDEN)) e.flags |= KILN_UI_PLAYERBAR_EDIT_PLACE_SET;
     return e;
+}
+
+// One call's set, merged alone (what the detours would read were it the only owner's).
+static KilnResult check_validate(const KilnUiPlayerBarEdit* e, uint32_t n, const KilnUiPlayerBarsLayout* l, pe::Snapshot* out) {
+    pe::OwnerSet o;
+    if (!out) return pe::validate(e, n, l, nullptr);
+    const KilnResult r = pe::validate(e, n, l, &o);
+    if (r == KILN_OK) *out = pe::merge({o});
+    return r;
 }
 
 static void validation_tests() {
     CHECK(sizeof(KilnUiPlayerBarEdit) == 36 && sizeof(KilnUiPlayerBarsLayout) == 8);
     pe::Snapshot s;
     // clearing
-    CHECK(pe::validate(nullptr, 0, nullptr, &s) == KILN_OK && !s.active && !s.stacks());
+    CHECK(check_validate(nullptr, 0, nullptr, &s) == KILN_OK && !s.active && !s.stacks());
     // one edit
     KilnUiPlayerBarEdit e[3] = {edit(KILN_UI_PLAYERBAR_HEALTH, 10, -20), edit(KILN_UI_PLAYERBAR_MANA, 0, 0, KILN_UI_PLAYERBAR_EDIT_HIDDEN),
                                 edit(KILN_UI_PLAYERBAR_STAMINA, -4000, 4000)};
-    CHECK(pe::validate(e, 3, nullptr, &s) == KILN_OK && s.active);
-    CHECK(s.bar[0].set && s.bar[0].dx == 10 && s.bar[0].dy == -20 && !s.bar[0].hidden);
-    CHECK(s.bar[1].set && s.bar[1].hidden && s.any_hidden && s.stacks());
+    CHECK(check_validate(e, 3, nullptr, &s) == KILN_OK && s.active);
+    CHECK(s.bar[0].place_set && s.bar[0].dx == 10 && s.bar[0].dy == -20 && !s.bar[0].hidden);
+    CHECK(s.bar[1].place_set && s.bar[1].hidden && s.any_hidden && s.stacks());
     CHECK(s.bar[2].dx == -4000 && s.bar[2].dy == 4000);
     CHECK(!s.reorder && s.order[0] == 0 && s.order[1] == 1 && s.order[2] == 2 && !s.panel_set && !s.status_up);
     // a layout alone
-    KilnUiPlayerBarsLayout lay{{2, 0, 1}, KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP, 0x11223344u};
-    CHECK(pe::validate(nullptr, 0, &lay, &s) == KILN_OK && s.active && s.reorder && s.order[0] == 2 && s.panel_set &&
+    KilnUiPlayerBarsLayout lay{{2, 0, 1}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET | KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET |
+                                 KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP, 0x11223344u};
+    CHECK(check_validate(nullptr, 0, &lay, &s) == KILN_OK && s.active && s.reorder && s.order[0] == 2 && s.panel_set &&
           s.panel == 0x11223344u && s.status_up && s.stacks());
     // the identity order alone changes no position
-    KilnUiPlayerBarsLayout id{{0, 1, 2}, 0, 0};
-    CHECK(pe::validate(nullptr, 0, &id, &s) == KILN_OK && s.active && !s.reorder && !s.stacks());
+    KilnUiPlayerBarsLayout id{{0, 1, 2}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET, 0};
+    CHECK(check_validate(nullptr, 0, &id, &s) == KILN_OK && s.active && !s.reorder && !s.stacks());
     // a panel colour that is not flagged is not read
-    KilnUiPlayerBarsLayout junk{{0, 1, 2}, 0, 0xdeadbeefu};
-    CHECK(pe::validate(nullptr, 0, &junk, &s) == KILN_OK && !s.panel_set && s.panel == 0);
+    KilnUiPlayerBarsLayout junk{{0, 0, 0}, 0, 0xdeadbeefu};
+    CHECK(check_validate(nullptr, 0, &junk, &s) == KILN_OK && !s.panel_set && s.panel == 0);
     // colours are read only where flagged
     KilnUiPlayerBarEdit c = edit(0);
     c.flags = KILN_UI_PLAYERBAR_EDIT_FILL_SET | KILN_UI_PLAYERBAR_EDIT_HEAL_SET;
     c.fill = 0x11223344u, c.empty = 0xaaaaaaaau, c.heal = 0x55667788u;
-    CHECK(pe::validate(&c, 1, nullptr, &s) == KILN_OK);
+    CHECK(check_validate(&c, 1, nullptr, &s) == KILN_OK);
     CHECK(s.bar[0].colours.flags == c.flags && s.bar[0].colours.rgba[0] == 0x11223344u && s.bar[0].colours.rgba[1] == 0 &&
           s.bar[0].colours.rgba[4] == 0x55667788u);
 
@@ -275,7 +285,7 @@ static void validation_tests() {
     s = pe::Snapshot{};
     s.serial = 77;
     auto refused = [&](const KilnUiPlayerBarEdit* ed, uint32_t n, const KilnUiPlayerBarsLayout* l) {
-        return pe::validate(ed, n, l, &s) == KILN_ERR_INVALID_ARGUMENT && s.serial == 77 && !s.active;
+        return check_validate(ed, n, l, &s) == KILN_ERR_INVALID_ARGUMENT && s.serial == 77 && !s.active;
     };
     CHECK(refused(nullptr, 1, nullptr));
     CHECK(refused(e, 4, nullptr));
@@ -285,7 +295,7 @@ static void validation_tests() {
     CHECK(refused(&bad_bar, 1, nullptr));
     KilnUiPlayerBarEdit twice[2] = {edit(1), edit(1)};
     CHECK(refused(twice, 2, nullptr));
-    KilnUiPlayerBarEdit flag = edit(0, 0, 0, 0x40u);
+    KilnUiPlayerBarEdit flag = edit(0, 0, 0, 0x80u);
     CHECK(refused(&flag, 1, nullptr));
     KilnUiPlayerBarEdit flag2 = edit(0, 0, 0, 0x80000000u);
     CHECK(refused(&flag2, 1, nullptr));
@@ -294,17 +304,38 @@ static void validation_tests() {
         CHECK(refused(&x, 1, nullptr));
         CHECK(refused(&y, 1, nullptr));
     }
-    KilnUiPlayerBarsLayout bad_flags{{0, 1, 2}, 0x4, 0};
+    KilnUiPlayerBarsLayout bad_flags{{0, 0, 0}, 0x10, 0};
     CHECK(refused(nullptr, 0, &bad_flags));
     for (auto o : {std::array<uint8_t, 3>{0, 0, 1}, {0, 1, 3}, {3, 1, 2}, {1, 1, 1}, {255, 0, 1}, {0, 1, 1}}) {
-        KilnUiPlayerBarsLayout l{{o[0], o[1], o[2]}, 0, 0};
+        KilnUiPlayerBarsLayout l{{o[0], o[1], o[2]}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET, 0};
         CHECK(refused(nullptr, 0, &l));
     }
     CHECK(refused(e, 3, &bad_flags));  // a bad layout refuses the whole call: the edits are not kept either
-    CHECK(pe::validate(e, 1, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(check_validate(e, 1, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    // what is said must be flagged: a move or hide without PLACE_SET, an order without ORDER_SET, STATUS_UP without STATUS_SET
+    KilnUiPlayerBarEdit unflagged = edit(0);
+    unflagged.dx = 5;
+    CHECK(refused(&unflagged, 1, nullptr));
+    unflagged = edit(0);
+    unflagged.flags = KILN_UI_PLAYERBAR_EDIT_HIDDEN;
+    CHECK(refused(&unflagged, 1, nullptr));
+    unflagged = edit(0);
+    unflagged.dx = NAN;
+    CHECK(refused(&unflagged, 1, nullptr));
+    KilnUiPlayerBarsLayout loose_order{{0, 1, 2}, 0, 0};
+    CHECK(refused(nullptr, 0, &loose_order));
+    KilnUiPlayerBarsLayout loose_up{{0, 0, 0}, KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP, 0};
+    CHECK(refused(nullptr, 0, &loose_up));
+    // PLACE_SET with nothing else is a bar placed at the game's place (a word that wins over a mod's)
+    KilnUiPlayerBarEdit home = edit(1);
+    home.flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET;
+    CHECK(check_validate(&home, 1, nullptr, &s) == KILN_OK && s.active && s.bar[1].place_set && !s.bar[1].hidden && s.bar[1].dx == 0);
+    // a status list said to be off
+    KilnUiPlayerBarsLayout down{{0, 0, 0}, KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET, 0};
+    CHECK(check_validate(nullptr, 0, &down, &s) == KILN_OK && s.active && !s.status_up);
     for (auto o : {std::array<uint8_t, 3>{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}) {
-        KilnUiPlayerBarsLayout l{{o[0], o[1], o[2]}, 0, 0};
-        CHECK(pe::validate(nullptr, 0, &l, &s) == KILN_OK);
+        KilnUiPlayerBarsLayout l{{o[0], o[1], o[2]}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET, 0};
+        CHECK(check_validate(nullptr, 0, &l, &s) == KILN_OK);
     }
 }
 
@@ -1197,6 +1228,121 @@ static void tracker_tests() {
     }
 }
 
+// ---- the owners and the merge ----
+
+static bool g_dead[64];
+static bool alive_of(KilnOwner o) { return o >= 64 || !g_dead[o]; }
+
+static KilnUiPlayerBarEdit placed(uint32_t bar, float dx, float dy, uint32_t more = 0) {
+    KilnUiPlayerBarEdit e{};
+    e.bar = bar, e.dx = dx, e.dy = dy, e.flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | more;
+    return e;
+}
+static KilnUiPlayerBarEdit coloured(uint32_t bar, uint32_t flag, uint32_t rgba) {
+    KilnUiPlayerBarEdit e{};
+    e.bar = bar, e.flags = flag;
+    if (flag == KILN_UI_PLAYERBAR_EDIT_FILL_SET) e.fill = rgba;
+    if (flag == KILN_UI_PLAYERBAR_EDIT_HEAL_SET) e.heal = rgba;
+    if (flag == KILN_UI_PLAYERBAR_EDIT_EMPTY_SET) e.empty = rgba;
+    return e;
+}
+
+static KilnResult give(pe::OwnerSets& sets, KilnOwner owner, const KilnUiPlayerBarEdit* e, uint32_t n, const KilnUiPlayerBarsLayout* l = nullptr) {
+    pe::OwnerSet set;
+    const KilnResult r = pe::validate(e, n, l, &set);
+    return r != KILN_OK ? r : sets.apply(owner, set, &alive_of);
+}
+
+static void merge_tests() {
+    std::memset(g_dead, 0, sizeof g_dead);
+    pe::OwnerSets sets;
+    CHECK(!sets.merged().active);
+    // two mods: the later wins, per field
+    KilnUiPlayerBarEdit a[2] = {placed(0, 10, 0), coloured(1, KILN_UI_PLAYERBAR_EDIT_FILL_SET, 0x11111100u)};
+    KilnUiPlayerBarEdit b[2] = {placed(0, 20, 0), coloured(2, KILN_UI_PLAYERBAR_EDIT_HEAL_SET, 0x22222200u)};
+    CHECK(give(sets, 5, a, 2) == KILN_OK && give(sets, 6, b, 2) == KILN_OK && sets.count() == 2);
+    pe::Snapshot m = sets.merged();
+    CHECK(m.active && m.bar[0].dx == 20);                                    // mod 6 is later
+    CHECK((m.bar[1].colours.flags & KILN_UI_PLAYERBAR_EDIT_FILL_SET) && m.bar[1].colours.rgba[0] == 0x11111100u);  // only mod 5 said it
+    CHECK((m.bar[2].colours.flags & KILN_UI_PLAYERBAR_EDIT_HEAL_SET) && m.bar[2].colours.rgba[4] == 0x22222200u);
+    CHECK(!m.bar[1].place_set && !m.bar[2].place_set);  // fields nobody said stay the game's
+    // a call replaces that owner's set and makes it the most recent
+    KilnUiPlayerBarEdit a2 = placed(0, 11, 0);
+    CHECK(give(sets, 5, &a2, 1) == KILN_OK && sets.count() == 2);
+    m = sets.merged();
+    CHECK(m.bar[0].dx == 11 && !(m.bar[1].colours.flags & KILN_UI_PLAYERBAR_EDIT_FILL_SET) && (m.bar[2].colours.flags & KILN_UI_PLAYERBAR_EDIT_HEAL_SET));
+    // owner 0 beats a later mod, on the fields it has; the others fall through to the mods
+    KilnUiPlayerBarEdit k = placed(0, 99, 0);
+    CHECK(give(sets, 0, &k, 1) == KILN_OK);
+    KilnUiPlayerBarEdit later = placed(0, 30, 0);
+    CHECK(give(sets, 7, &later, 1) == KILN_OK);
+    m = sets.merged();
+    CHECK(m.bar[0].dx == 99);
+    CHECK(m.bar[2].colours.rgba[4] == 0x22222200u);  // owner 0 said nothing of stamina: mod 6's colour stands
+    // clearing Kiln's own set brings back the latest mod's, and a mod's call after it does not matter to owner 0 either way
+    CHECK(give(sets, 0, nullptr, 0) == KILN_OK && sets.merged().bar[0].dx == 30);
+    // retire and clear restore the next
+    CHECK(sets.drop(7) && sets.merged().bar[0].dx == 11);
+    CHECK(!sets.drop(7));
+    CHECK(give(sets, 5, nullptr, 0) == KILN_OK && sets.merged().bar[0].dx == 20 && sets.count() == 1);  // mod 6's set is what is left
+    // per-field: order, panel and status are separate fields; a set with only a panel does not touch the order
+    KilnUiPlayerBarsLayout ord{{2, 1, 0}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET, 0};
+    KilnUiPlayerBarsLayout pan{{0, 0, 0}, KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET, 0x33333300u};
+    KilnUiPlayerBarsLayout up{{0, 0, 0}, KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP, 0};
+    KilnUiPlayerBarsLayout off{{0, 0, 0}, KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET, 0};
+    CHECK(give(sets, 8, nullptr, 0, &ord) == KILN_OK && give(sets, 9, nullptr, 0, &pan) == KILN_OK && give(sets, 10, nullptr, 0, &up) == KILN_OK);
+    m = sets.merged();
+    CHECK(m.reorder && m.order[0] == 2 && m.panel_set && m.panel == 0x33333300u && m.status_up);
+    CHECK(give(sets, 0, nullptr, 0, &off) == KILN_OK);  // Kiln says "off" for the status list: owner 0 wins with an off
+    m = sets.merged();
+    CHECK(!m.status_up && m.reorder && m.panel_set);
+    CHECK(give(sets, 0, nullptr, 0) == KILN_OK && sets.merged().status_up);
+    // a hide is a placement: it is the winner's word, a mod's move does not undo owner 0's hide
+    KilnUiPlayerBarEdit hide = placed(1, 0, 0, KILN_UI_PLAYERBAR_EDIT_HIDDEN);
+    KilnUiPlayerBarEdit move = placed(1, 5, 5);
+    CHECK(give(sets, 0, &hide, 1) == KILN_OK && give(sets, 11, &move, 1) == KILN_OK);
+    m = sets.merged();
+    CHECK(m.bar[1].hidden && m.bar[1].dx == 0 && m.any_hidden && m.stacks());
+    CHECK(give(sets, 0, nullptr, 0) == KILN_OK && !sets.merged().bar[1].hidden && sets.merged().bar[1].dx == 5);
+    // a refusal keeps the owner's previous set
+    KilnUiPlayerBarEdit before = placed(2, 3, 3);
+    CHECK(give(sets, 12, &before, 1) == KILN_OK);
+    KilnUiPlayerBarEdit bad = placed(2, 99999, 0);
+    CHECK(give(sets, 12, &bad, 1) == KILN_ERR_INVALID_ARGUMENT && sets.merged().bar[2].dx == 3);
+    // a dead owner is refused and changes nothing; its set is dropped with retire
+    g_dead[13] = true;
+    CHECK(give(sets, 13, &before, 1) == KILN_ERR_REVOKED && sets.merged().bar[2].dx == 3);
+    // a set with nothing in it is a clear
+    KilnUiPlayerBarsLayout nothing{{0, 0, 0}, 0, 0};
+    CHECK(give(sets, 12, nullptr, 0, &nothing) == KILN_OK && !sets.merged().bar[2].place_set);
+    // the owner cap
+    sets.clear();
+    std::memset(g_dead, 0, sizeof g_dead);
+    for (KilnOwner o = 1; o <= pe::OwnerSets::kMaxOwners; ++o) CHECK(give(sets, o, &before, 1) == KILN_OK);
+    CHECK(sets.count() == 32 && KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS == 32);
+    CHECK(give(sets, 33, &before, 1) == KILN_ERR_BUFFER_TOO_SMALL && sets.count() == 32);
+    CHECK(give(sets, 1, &a2, 1) == KILN_OK && sets.count() == 32);  // an owner that has a set may replace it at the cap
+    CHECK(give(sets, 2, nullptr, 0) == KILN_OK && give(sets, 33, &before, 1) == KILN_OK && sets.count() == 32);
+
+    // through the engine: the snapshot the detours read, and the owners' count
+    engine_start(nullptr);
+    std::memset(g_dead, 0, sizeof g_dead);
+    KilnUiPlayerBarEdit p0 = placed(0, 7, 0), p1 = placed(0, 8, 0);
+    CHECK(eng.set_edits(3, &p0, 1, nullptr, &alive_of, 1000) == KILN_OK && eng.snapshot()->bar[0].dx == 7 && eng.owner_sets() == 1);
+    CHECK(eng.set_edits(0, &p1, 1, nullptr, &alive_of, 1001) == KILN_OK && eng.snapshot()->bar[0].dx == 8 && eng.owner_sets() == 2);
+    CHECK(eng.set_edits(3, &p0, 1, nullptr, &alive_of, 1002) == KILN_OK && eng.snapshot()->bar[0].dx == 8);  // owner 0 still wins
+    eng.retire_owner(0, 1003);
+    CHECK(eng.snapshot()->bar[0].dx == 7 && eng.owner_sets() == 1);
+    eng.retire_owner(3, 1004);
+    CHECK(!eng.snapshot()->active && eng.owner_sets() == 0);
+    g_dead[4] = true;
+    CHECK(eng.set_edits(4, &p0, 1, nullptr, &alive_of, 1005) == KILN_ERR_REVOKED && !eng.snapshot()->active);
+    eng.retire_owner(9, 1006);  // an owner with no set: nothing
+    CHECK(eng.set_edits(3, &p0, 1, nullptr, &alive_of, 1007) == KILN_OK);
+    eng.clear_all(1008);
+    CHECK(!eng.snapshot()->active && eng.owner_sets() == 0);
+}
+
 // ---- other threads ----
 
 static void thread_tests() {
@@ -1210,10 +1356,10 @@ static void thread_tests() {
         float v = 0;
         while (!stop.load()) {
             KilnUiPlayerBarEdit e = edit(0, v, -v);
-            e.flags = KILN_UI_PLAYERBAR_EDIT_FILL_SET;
+            e.flags |= KILN_UI_PLAYERBAR_EDIT_FILL_SET;
             e.fill = 0x11223344u;
-            KilnUiPlayerBarsLayout l{{2, 1, 0}, KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET, 0x01020304u};
-            if (eng.set_edits(&e, 1, &l, 1000) != KILN_OK) std::abort();
+            KilnUiPlayerBarsLayout l{{2, 1, 0}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET | KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET, 0x01020304u};
+            if (eng.set_edits(7, &e, 1, &l, nullptr, 1000) != KILN_OK) std::abort();
             v = v >= 100 ? 0 : v + 1;
         }
     });
@@ -1231,10 +1377,10 @@ static void thread_tests() {
     // the retired snapshots are freed only after a grace period
     const pe::Snapshot* now = eng.snapshot();
     CHECK(now != nullptr && now->active);
-    CHECK(eng.set_edits(nullptr, 0, nullptr, 5000) == KILN_OK && !eng.snapshot()->active);
+    CHECK(eng.set_edits(7, nullptr, 0, nullptr, nullptr, 5000) == KILN_OK && !eng.snapshot()->active);
     // a refused edit set leaves the last one
     KilnUiPlayerBarEdit bad = edit(7);
-    CHECK(eng.set_edits(&bad, 1, nullptr, 6000) == KILN_ERR_INVALID_ARGUMENT && !eng.snapshot()->active);
+    CHECK(eng.set_edits(7, &bad, 1, nullptr, nullptr, 6000) == KILN_ERR_INVALID_ARGUMENT && !eng.snapshot()->active);
 }
 
 static void configure_tests() {
@@ -1277,6 +1423,7 @@ int main() {
     panel_tests();
     status_tests();
     tracker_tests();
+    merge_tests();
     thread_tests();
     if (g_failed) {
         std::fprintf(stderr, "ui_playerbar_edits_test: %d check(s) failed\n", g_failed);

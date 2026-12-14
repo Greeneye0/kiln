@@ -86,6 +86,15 @@ std::optional<uint32_t> parse_bar_colour(const json::Value& v) {
 
 bool parse_bars_request(const json::Value& body, BarsRequest* out, std::string* err) {
     *out = BarsRequest{};
+    if (const json::Value* owner = body.get("owner")) {
+        const bool zero = owner->is(json::Value::Type::Number) && owner->n == 0;
+        const bool self = owner->is(json::Value::Type::String) && (owner->s == "plugin" || owner->s == "self");
+        if (!zero && !self) {
+            *err = "\"owner\" must be 0 (Kiln's own set, the default) or \"plugin\" (this plugin's own owner)";
+            return false;
+        }
+        out->owner_plugin = self;
+    }
     const json::Value* list = body.get("bars");
     if (!list || !list->is(json::Value::Type::Array)) {
         *err = "\"bars\" must be an array (an empty one, with no order, panel or status_up, clears every edit)";
@@ -113,6 +122,7 @@ bool parse_bars_request(const json::Value& body, BarsRequest* out, std::string* 
             *err = at + why;
             return false;
         }
+        if (e.get("dx") || e.get("dy") || e.get("hidden")) d.flags |= KILN_UI_PLAYERBAR_EDIT_PLACE_SET;
         if (hidden) d.flags |= KILN_UI_PLAYERBAR_EDIT_HIDDEN;
         struct Colour {
             const char* key;
@@ -150,6 +160,7 @@ bool parse_bars_request(const json::Value& body, BarsRequest* out, std::string* 
             }
             out->layout.order[i] = static_cast<uint8_t>(*id);
         }
+        out->layout.flags |= KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET;
         out->has_layout = true;
     }
     if (panel) {
@@ -169,7 +180,7 @@ bool parse_bars_request(const json::Value& body, BarsRequest* out, std::string* 
             *err = why;
             return false;
         }
-        if (v) out->layout.flags |= KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP;
+        out->layout.flags |= KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET | (v ? KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP : 0u);
         out->has_layout = true;
     }
     return true;
@@ -193,7 +204,8 @@ HudAnswer bars_state_answer(const KilnUiPlayerBarsApi* api) {
         const KilnUiPlayerBarSnapshot& b = rows[i];
         JsonObj o;
         o.num("id", b.bar).str("name", bar_name(b.bar));
-        o.boolean("visible", (b.flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE) != 0).boolean("seen", (b.flags & KILN_UI_PLAYERBAR_SNAP_SEEN) != 0);
+        o.boolean("visible", (b.flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE) != 0).boolean("seen", (b.flags & KILN_UI_PLAYERBAR_SNAP_SEEN) != 0)
+            .boolean("edited", (b.flags & KILN_UI_PLAYERBAR_SNAP_EDITED) != 0);
         o.num("value", b.value).num("max", b.max);
         o.num("x", b.canvas_x).num("y", b.canvas_y).num("w", b.canvas_w).num("h", b.canvas_h);
         o.num("frame", static_cast<double>(b.frame));
@@ -201,7 +213,8 @@ HudAnswer bars_state_answer(const KilnUiPlayerBarsApi* api) {
     }
     const bool has = has_edits(api);
     JsonObj edits;
-    edits.boolean("table", has).num("bits", has ? st.edits : 0).boolean("bars", has && (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) != 0)
+    const uint32_t owners = has ? (st.edits >> KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK : 0u;
+    edits.boolean("table", has).num("bits", has ? st.edits & 0xffu : 0).num("owners", owners).boolean("bars", has && (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) != 0)
         .boolean("panel", has && (st.edits & KILN_UI_PLAYERBARS_EDITS_PANEL) != 0);
     JsonObj o;
     o.boolean("ready", st.ready != 0).num("frame", static_cast<double>(frame)).raw("edits", edits.text()).raw("bars", json_list(items));
@@ -211,23 +224,25 @@ HudAnswer bars_state_answer(const KilnUiPlayerBarsApi* api) {
     return a;
 }
 
-HudAnswer bars_edit_answer(const KilnUiPlayerBarsApi* api, const BarsRequest& request) {
+HudAnswer bars_edit_answer(const KilnUiPlayerBarsApi* api, KilnOwner owner, const BarsRequest& request) {
     if (!api) return fail("unavailable", "kiln.ui.playerbars is not there (a server, or a core without it)");
     if (!has_edits(api))
         return fail("unavailable", "this Kiln core is older than the bar edits: kiln.ui.playerbars' table has no set_bar_edits (header.size " +
                                        std::to_string(api->header.size) + ", needs " + std::to_string(sizeof(KilnUiPlayerBarsApi)) + ")");
-    const KilnResult r = api->set_bar_edits(request.edits.empty() ? nullptr : request.edits.data(), static_cast<uint32_t>(request.edits.size()),
+    const KilnResult r = api->set_bar_edits(owner, request.edits.empty() ? nullptr : request.edits.data(), static_cast<uint32_t>(request.edits.size()),
                                             request.has_layout ? &request.layout : nullptr);
     if (r == KILN_ERR_INVALID_ARGUMENT)
         return fail("bad_request", "set_bar_edits answered INVALID_ARGUMENT: nothing was kept (a move is at most 4000 units, a bar once, not the focus bar, "
                                    "the order a permutation of the three)");
-    if (r != KILN_OK) return fail("unavailable", "set_bar_edits answered " + hud_result_name(r) + " (see kiln.log for ui.player_bar_edits)");
+    if (r == KILN_ERR_BUFFER_TOO_SMALL) return fail("refused", "set_bar_edits answered BUFFER_TOO_SMALL: 32 owners have a set already");
+    if (r != KILN_OK) return fail("unavailable", "set_bar_edits answered " + hud_result_name(r) + " (see kiln.log for ui.player_bar_edits; prepare's reason says which kind is off)");
     KilnUiPlayerBarsStatus st{};
     st.size = sizeof st;
     if (api->prepare) (void)api->prepare(&st);
     JsonObj o;
     o.str("result", hud_result_name(r)).num("count", static_cast<double>(request.edits.size())).boolean("layout", request.has_layout);
-    o.num("edits", st.edits).boolean("bars", (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) != 0).boolean("panel", (st.edits & KILN_UI_PLAYERBARS_EDITS_PANEL) != 0);
+    o.num("edits", st.edits & 0xffu).num("owners", (st.edits >> KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK)
+        .str("reason", st.reason).boolean("bars", (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) != 0).boolean("panel", (st.edits & KILN_UI_PLAYERBARS_EDITS_PANEL) != 0);
     HudAnswer a;
     a.ok = true;
     a.members = o.members();

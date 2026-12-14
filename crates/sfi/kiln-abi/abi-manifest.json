@@ -14083,7 +14083,7 @@
           "size": 192
         }
       },
-      "sha256": "2076ff98f5c078b548632ed1a67746a7db9a31db625e296aba7135ebabdac8eb"
+      "sha256": "e6f525e5d9237448ec09ecc43aba1ed12156044fc7e1730b0261192d049ab31e"
     },
     "native/core/abi/services/kiln_ui_screenrows.h": {
       "function_macros": [],
@@ -16375,7 +16375,7 @@
     "src/services/kiln_ui_input.rs": "df89d8f3729d95746d9c239dbd7d808be736465c57681e98672cb81cd76e1dbb",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
-    "src/services/kiln_ui_playerbars.rs": "dfffbbb91ba5613e1b90cc5c673b5b7648e7a32322a68b96dd839ac28a775a6c",
+    "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
     "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
     "src/services/kiln_ui_slots.rs": "eadd1321046b93dc37ec1bcfbba00f94020ace6083d1f0ec3b0620bda021997b",
     "src/services/kiln_ui_snapshot.rs": "789a0d13f6a7a770b42537e758f3e4f10dd6e05480c445848930fb54bfd6de4e",

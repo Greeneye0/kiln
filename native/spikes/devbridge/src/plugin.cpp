@@ -1059,7 +1059,7 @@ void start_bridge() {
         src.hud_edit = [](const std::vector<KilnUiGameHudPartEdit>& edits) { return hud_edit_answer(hud_table(), edits); };
         // bars_state and bars_edit the same way: the first bars_edit installs the bar edits' taps (one briefly stopping the other threads)
         src.bars_state = [] { return bars_state_answer(bars_table()); };
-        src.bars_edit = [](const BarsRequest& request) { return bars_edit_answer(bars_table(), request); };
+        src.bars_edit = [](const BarsRequest& request) { return bars_edit_answer(bars_table(), request.owner_plugin ? g_owner : KilnOwner{0}, request); };
     }
     src.load_world = g_game_menu.load_world;
     src.shot_unavailable = shot_unavailable_reason();

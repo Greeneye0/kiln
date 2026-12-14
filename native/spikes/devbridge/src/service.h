@@ -124,7 +124,7 @@ struct Sources {
     // "unavailable" and hello does not list them.
     std::function<HudAnswer()> hud_parts;
     std::function<HudAnswer(const std::vector<KilnUiGameHudPartEdit>&)> hud_edit;
-    // bars_state and bars_edit (docs/kiln/devbridge.md): kiln.ui.playerbars' bars and bar edits (provisional), answered at once. Not
+    // bars_state and bars_edit (docs/kiln/devbridge.md): kiln.ui.playerbars' bars and bar edits, answered at once. Not
     // set: the commands answer "unavailable" and hello does not list them.
     std::function<HudAnswer()> bars_state;
     std::function<HudAnswer(const BarsRequest&)> bars_edit;

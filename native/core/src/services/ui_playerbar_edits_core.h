@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 #include "ui_gamehud_parts_core.h"
 #include "ui_playerbars_core.h"
@@ -53,6 +54,7 @@ struct UiColour {
     uint32_t abgr;
     float intensity;
 };
+// kiln-game-value: kept: keen::UiColor is a u32 and a float (the shields' ShieldColour has the same shape)
 static_assert(sizeof(UiColour) == 8);
 using StyleBlock = std::array<UiColour, 6>;
 // kiln-game-value: kept: the size of keen::FbUiAnimatedHealthBarColors (six UiColor), the block the shields' private style copies
@@ -115,12 +117,29 @@ inline StyleBlock recoloured(const StyleBlock& game, const BarColours& c) {
 // ---- the edits ----
 
 struct BarEdit {
-    float dx = 0, dy = 0;  // UI units
+    bool place_set = false;  // dx, dy and hidden are this set's word for the bar
+    float dx = 0, dy = 0;    // UI units
     bool hidden = false;
-    bool set = false;  // the edit list names this bar
     BarColours colours;
+    bool set() const { return place_set || colours.any(); }
 };
 
+// What one owner said (a validated set_bar_edits call). Only what its flags set is in it.
+struct OwnerSet {
+    KilnOwner owner = 0;
+    uint64_t seq = 0;  // the order the sets were made in: the most recent wins among mods
+    std::array<BarEdit, kBars> bar{};
+    bool order_set = false;
+    std::array<uint8_t, kBars> order{0, 1, 2};
+    bool panel_set = false;
+    uint32_t panel = 0;  // 0xRRGGBBAA
+    bool status_set = false, status_up = false;
+    bool empty() const {
+        return !order_set && !panel_set && !status_set && !bar[0].set() && !bar[1].set() && !bar[2].set();
+    }
+};
+
+// What the detours read: the owners' sets merged per field (merge below).
 struct Snapshot {
     bool active = false;  // false: the hooks change nothing
     std::array<BarEdit, kBars> bar{};
@@ -144,48 +163,145 @@ inline bool valid_order(const std::array<uint8_t, kBars>& order) {
     return true;
 }
 
-// The edit list as the detours' snapshot, or why not: INVALID_ARGUMENT for a NULL list with a count, a count above 3, a bar that
-// is not health, mana or stamina or is named twice, an unknown flag, a move that is not finite or is beyond +-
-// KILN_UI_PLAYERBAR_EDIT_MOVE_MAX units, a layout flag that is unknown, an order that is not a permutation of 0, 1, 2. Nothing is
-// kept on a refusal. A colour whose flag is not set is not read.
-inline KilnResult validate(const KilnUiPlayerBarEdit* edits, uint32_t count, const KilnUiPlayerBarsLayout* layout, Snapshot* out) {
+// One call as an owner's set, or why not: INVALID_ARGUMENT for a NULL list with a count, a count above 3, a bar that is not health,
+// mana or stamina or is named twice, an unknown flag, a move or hide without PLACE_SET, a move that is not finite or is beyond +-
+// KILN_UI_PLAYERBAR_EDIT_MOVE_MAX units, an unknown layout flag, an order that is not a permutation of 0, 1, 2 (with ORDER_SET) or
+// is not 0, 0, 0 (without it), STATUS_UP without STATUS_SET. Nothing is kept on a refusal. A colour or the panel's colour whose
+// flag is not set is not read. owner and seq are the caller's.
+inline KilnResult validate(const KilnUiPlayerBarEdit* edits, uint32_t count, const KilnUiPlayerBarsLayout* layout, OwnerSet* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     if (count && !edits) return KILN_ERR_INVALID_ARGUMENT;
     if (count > kBars) return KILN_ERR_INVALID_ARGUMENT;
-    Snapshot s;
+    OwnerSet s;
+    bool named[kBars] = {};
     for (uint32_t i = 0; i < count; ++i) {
         const KilnUiPlayerBarEdit& e = edits[i];
-        if (e.bar >= kBars || s.bar[e.bar].set) return KILN_ERR_INVALID_ARGUMENT;
+        if (e.bar >= kBars || named[e.bar]) return KILN_ERR_INVALID_ARGUMENT;
         if (e.flags & ~KILN_UI_PLAYERBAR_EDIT_FLAGS_ALL) return KILN_ERR_INVALID_ARGUMENT;
-        if (!std::isfinite(e.dx) || !std::isfinite(e.dy) || std::fabs(e.dx) > kMoveMax || std::fabs(e.dy) > kMoveMax)
-            return KILN_ERR_INVALID_ARGUMENT;
+        named[e.bar] = true;
         BarEdit& d = s.bar[e.bar];
-        d.set = true;
-        d.dx = e.dx;
-        d.dy = e.dy;
-        d.hidden = (e.flags & KILN_UI_PLAYERBAR_EDIT_HIDDEN) != 0;
+        if (e.flags & KILN_UI_PLAYERBAR_EDIT_PLACE_SET) {
+            if (!std::isfinite(e.dx) || !std::isfinite(e.dy) || std::fabs(e.dx) > kMoveMax || std::fabs(e.dy) > kMoveMax)
+                return KILN_ERR_INVALID_ARGUMENT;
+            d.place_set = true;
+            d.dx = e.dx;
+            d.dy = e.dy;
+            d.hidden = (e.flags & KILN_UI_PLAYERBAR_EDIT_HIDDEN) != 0;
+        } else if (e.dx != 0 || e.dy != 0 || (e.flags & KILN_UI_PLAYERBAR_EDIT_HIDDEN)) {  // NaN is not 0 either
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
         const uint32_t given[kPartCount] = {e.fill, e.empty, e.fill_end, e.damage, e.heal};
         for (size_t p = 0; p < kPartCount; ++p) {
             if (!(e.flags & kPartFlags[p])) continue;
             d.colours.flags |= kPartFlags[p];
             d.colours.rgba[p] = given[p];
         }
-        s.any_hidden = s.any_hidden || d.hidden;
     }
     if (layout) {
         if (layout->flags & ~KILN_UI_PLAYERBARS_LAYOUT_FLAGS_ALL) return KILN_ERR_INVALID_ARGUMENT;
-        std::array<uint8_t, kBars> order{layout->order[0], layout->order[1], layout->order[2]};
-        if (!valid_order(order)) return KILN_ERR_INVALID_ARGUMENT;
-        s.order = order;
-        s.reorder = order != std::array<uint8_t, kBars>{0, 1, 2};
+        const std::array<uint8_t, kBars> order{layout->order[0], layout->order[1], layout->order[2]};
+        if (layout->flags & KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET) {
+            if (!valid_order(order)) return KILN_ERR_INVALID_ARGUMENT;
+            s.order_set = true;
+            s.order = order;
+        } else if (order != std::array<uint8_t, kBars>{0, 0, 0}) {
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
         s.panel_set = (layout->flags & KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET) != 0;
         s.panel = s.panel_set ? layout->panel : 0;
+        if ((layout->flags & KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP) && !(layout->flags & KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET))
+            return KILN_ERR_INVALID_ARGUMENT;
+        s.status_set = (layout->flags & KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET) != 0;
         s.status_up = (layout->flags & KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP) != 0;
     }
-    s.active = count != 0 || layout != nullptr;
     *out = s;
     return KILN_OK;
 }
+
+// The merge, per field (each bar's placement, each bar's five colours, the order, the panel's colour, the status list's direction):
+// owner 0 (Kiln itself: the player's saved layout, the HUD editor holding the arrangement lease) wins where it has the field set;
+// else the most recently set mod owner that has it set; else the game's own (the field stays unset).
+inline Snapshot merge(const std::vector<OwnerSet>& sets) {
+    Snapshot out;
+    auto pick = [&](auto has) -> const OwnerSet* {
+        const OwnerSet* best = nullptr;
+        for (const OwnerSet& c : sets) {
+            if (!has(c)) continue;
+            if (!best || (best->owner != 0 && (c.owner == 0 || c.seq > best->seq))) best = &c;
+        }
+        return best;
+    };
+    for (size_t b = 0; b < kBars; ++b) {
+        if (const OwnerSet* w = pick([b](const OwnerSet& c) { return c.bar[b].place_set; })) {
+            out.bar[b].place_set = true;
+            out.bar[b].dx = w->bar[b].dx;
+            out.bar[b].dy = w->bar[b].dy;
+            out.bar[b].hidden = w->bar[b].hidden;
+            out.any_hidden = out.any_hidden || w->bar[b].hidden;
+        }
+        for (size_t p = 0; p < kPartCount; ++p) {
+            if (const OwnerSet* w = pick([b, p](const OwnerSet& c) { return (c.bar[b].colours.flags & kPartFlags[p]) != 0; })) {
+                out.bar[b].colours.flags |= kPartFlags[p];
+                out.bar[b].colours.rgba[p] = w->bar[b].colours.rgba[p];
+            }
+        }
+    }
+    if (const OwnerSet* w = pick([](const OwnerSet& c) { return c.order_set; })) {
+        out.order = w->order;
+        out.reorder = w->order != std::array<uint8_t, kBars>{0, 1, 2};
+    }
+    if (const OwnerSet* w = pick([](const OwnerSet& c) { return c.panel_set; })) {
+        out.panel_set = true;
+        out.panel = w->panel;
+    }
+    if (const OwnerSet* w = pick([](const OwnerSet& c) { return c.status_set; })) out.status_up = w->status_up;
+    for (const OwnerSet& c : sets) out.active = out.active || !c.empty();
+    return out;
+}
+
+// The owners' sets (the caller serialises). At most kMaxOwners owners have one; a call replaces its owner's set.
+class OwnerSets {
+public:
+    static constexpr size_t kMaxOwners = 32;
+    // An empty set (a clear, or nothing set in it) drops the owner's. REVOKED: the owner is not alive; BUFFER_TOO_SMALL: kMaxOwners
+    // other owners have a set. Nothing changes on a refusal.
+    KilnResult apply(KilnOwner owner, OwnerSet set, bool (*alive)(KilnOwner)) {
+        if (alive && !alive(owner)) return KILN_ERR_REVOKED;
+        auto it = find(owner);
+        if (set.empty()) {
+            if (it != sets_.end()) sets_.erase(it);
+            return KILN_OK;
+        }
+        set.owner = owner;
+        set.seq = ++seq_;
+        if (it != sets_.end()) {
+            *it = set;
+        } else {
+            if (sets_.size() >= kMaxOwners) return KILN_ERR_BUFFER_TOO_SMALL;
+            sets_.push_back(set);
+        }
+        return KILN_OK;
+    }
+    bool drop(KilnOwner owner) {
+        auto it = find(owner);
+        if (it == sets_.end()) return false;
+        sets_.erase(it);
+        return true;
+    }
+    void clear() { sets_.clear(); }
+    size_t count() const { return sets_.size(); }
+    const std::vector<OwnerSet>& sets() const { return sets_; }
+    Snapshot merged() const { return merge(sets_); }
+
+private:
+    std::vector<OwnerSet>::iterator find(KilnOwner owner) {
+        for (auto it = sets_.begin(); it != sets_.end(); ++it)
+            if (it->owner == owner) return it;
+        return sets_.end();
+    }
+    std::vector<OwnerSet> sets_;
+    uint64_t seq_ = 0;
+};
 
 // ---- where the bars go ----
 
@@ -260,6 +376,8 @@ struct BarCall {
     float dx = 0, dy = 0;  // the offset applied (layer units): only when the translation was pushed
     parts::ScalePush push;
     alignas(16) StyleBlock style{};  // the game's bar function reads this by value through a pointer
+    // a move, a hide or a colour edit was applied to this draw
+    bool edited() const { return recolour || push.pushed; }
 };
 
 // ---- the engine ----
@@ -305,16 +423,32 @@ public:
     bool push_on() const { return bars_on() && !push_off_.load(std::memory_order_relaxed); }
     bool panel_on() const { return on() && panel_; }
 
-    // The edits (any thread, serialised here).
-    KilnResult set_edits(const KilnUiPlayerBarEdit* edits, uint32_t count, const KilnUiPlayerBarsLayout* layout, uint64_t now_ms) {
-        Snapshot snap;
-        const KilnResult r = validate(edits, count, layout, &snap);
+    // One owner's edits (any thread, serialised here): the call replaces that owner's set (count 0 with no layout drops it); the
+    // owners' sets are merged into the one snapshot the detours read. INVALID_ARGUMENT, REVOKED (a dead owner) and BUFFER_TOO_SMALL
+    // (the owner cap) leave everything as it was.
+    KilnResult set_edits(KilnOwner owner, const KilnUiPlayerBarEdit* edits, uint32_t count, const KilnUiPlayerBarsLayout* layout,
+                         bool (*alive)(KilnOwner), uint64_t now_ms) {
+        OwnerSet set;
+        const KilnResult r = validate(edits, count, layout, &set);
         if (r != KILN_OK) return r;
         std::lock_guard lk(set_mu_);
-        snap.serial = ++serial_;
-        box_.publish(snap, now_ms);
+        const KilnResult a = sets_.apply(owner, set, alive);
+        if (a != KILN_OK) return a;
+        publish_locked(now_ms);
         return KILN_OK;
     }
+    // The owner went away (or the service is reset: owner_retired).
+    void retire_owner(KilnOwner owner, uint64_t now_ms) {
+        std::lock_guard lk(set_mu_);
+        if (sets_.drop(owner)) publish_locked(now_ms);
+    }
+    void clear_all(uint64_t now_ms) {
+        std::lock_guard lk(set_mu_);
+        sets_.clear();
+        publish_locked(now_ms);
+    }
+    // Owners that have a set now.
+    uint32_t owner_sets() const { return owners_.load(std::memory_order_relaxed); }
     const Snapshot* snapshot() const { return box_.current(); }
 
     // The UI space's height (UI units): 1080 until the game's play-HUD scope was measured.
@@ -788,6 +922,14 @@ private:
     std::atomic<uint64_t> space_{0};  // w, h as a float pair; 0 = not measured
     std::mutex set_mu_;
     uint64_t serial_ = 0;
+    void publish_locked(uint64_t now_ms) {
+        Snapshot snap = sets_.merged();
+        snap.serial = ++serial_;
+        owners_.store(static_cast<uint32_t>(sets_.count()), std::memory_order_relaxed);
+        box_.publish(snap, now_ms);
+    }
+    OwnerSets sets_;  // set_mu_
+    std::atomic<uint32_t> owners_{0};
     parts::SnapshotBox<Snapshot> box_;
 };
 

@@ -2794,11 +2794,11 @@
       "writes": [
         {
           "what": "per-bar tick spacing written into the game's bar while the game draws it (put back right after), and the HUD's focus-full event posted on request",
-          "at": "native/core/abi/services/kiln_ui_playerbars.h:165"
+          "at": "native/core/abi/services/kiln_ui_playerbars.h:186"
         },
         {
           "what": "the bar edits' effects through set_bar_edits (see ui.player_bar_edits and ui.player_bar_panel): a translation around the player's bars' draws, a tinted panel, a moved status list",
-          "at": "native/core/abi/services/kiln_ui_playerbars.h:196"
+          "at": "native/core/abi/services/kiln_ui_playerbars.h:220"
         }
       ],
       "api": [
@@ -2818,11 +2818,11 @@
         "KilnUiPlayerBarsApi.set_bar_edits"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_playerbars.h:60",
+        "native/core/abi/services/kiln_ui_playerbars.h:70",
         "native/core/src/services/ui_values_service.cpp:1115"
       ],
       "confidence": "checked",
-      "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars. set_bar_edits (since 0.2.0-dev.33.5, provisional) installs the scope taps at its first call that sets anything."
+      "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars. set_bar_edits (since 0.2.0-dev.33.5; per owner, merged per field with owner 0 first) installs the scope taps at its first call that sets anything."
     },
     "ui.player_bars": {
       "kind": "sigdb-feature",
@@ -2849,12 +2849,12 @@
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:579"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:580"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:595"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:596"
         }
       ],
       "writes": [
@@ -2905,12 +2905,12 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:789"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:800"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:770"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:781"
         },
         {
           "symbol": "ui/ResourceBar",
@@ -2942,7 +2942,7 @@
             "ui/dl.xform_flag",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:725"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:859"
         }
       ],
       "api": [
@@ -2951,7 +2951,7 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
         "native/core/src/services/ui_native_playerbars.cpp:368",
-        "native/core/src/services/ui_playerbar_edits_core.h:436",
+        "native/core/src/services/ui_playerbar_edits_core.h:570",
         "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
       ],
       "confidence": "guess",
@@ -2979,12 +2979,12 @@
         {
           "symbol": "ui/VitalPanelCall",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:775"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:786"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:770"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:781"
         }
       ],
       "writes": [
@@ -2993,7 +2993,7 @@
           "via": [
             "ui/VitalPanelCall"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:507"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h:641"
         }
       ],
       "api": [
@@ -3160,12 +3160,12 @@
         {
           "symbol": "ui/DrawCachedHealthWidget",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:532"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:533"
         },
         {
           "symbol": "ui/OverheadBarFill",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:538"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:539"
         }
       ],
       "writes": [
@@ -3174,7 +3174,7 @@
           "via": [
             "ui/OverheadBarFill"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:521"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:522"
         }
       ],
       "api": [

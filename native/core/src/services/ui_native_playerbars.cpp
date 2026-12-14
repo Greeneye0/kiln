@@ -449,6 +449,7 @@ void bar_after(bool unwinding = false) {
         row.flags |= KILN_UI_PLAYERBAR_SNAP_SHIELD;
         row.shield = shield_drawn;
     }
+    if (p.edit.edited()) row.flags |= KILN_UI_PLAYERBAR_SNAP_EDITED;
     t_staged.put(row);
     p.bar = -1;
 }
@@ -668,7 +669,12 @@ bool load_edit_layout(bool bars, pparts::Layout* out, std::string* why) {
     return true;
 }
 
+// Why each kind is off (g_edits_mu): what prepare puts in status->reason beside "ready".
+std::string g_edits_why[2];
+
 void edits_refuse(uint32_t bits, const char* why) {
+    if (bits & KILN_UI_PLAYERBARS_EDITS_BARS) g_edits_why[0] = std::string(kEditsRow) + " is off: " + why;
+    if (bits & KILN_UI_PLAYERBARS_EDITS_PANEL) g_edits_why[1] = std::string(kPanelRow) + " is off: " + why;
     if (bits & KILN_UI_PLAYERBARS_EDITS_BARS) {
         logf(KILN_LOG_WARN, "ui.player_bar_edits: not available: %s. The player's bars are not moved, ordered, hidden or recoloured, "
                             "and the status list is not moved", why);
@@ -723,7 +729,7 @@ uint32_t edits_state() {
     uint32_t bits = g_edits_ready.load(std::memory_order_acquire);
     if ((bits & KILN_UI_PLAYERBARS_EDITS_BARS) && !g_edits.bars_on()) bits &= ~KILN_UI_PLAYERBARS_EDITS_BARS;
     if ((bits & KILN_UI_PLAYERBARS_EDITS_PANEL) && !g_edits.panel_on()) bits &= ~KILN_UI_PLAYERBARS_EDITS_PANEL;
-    return bits;
+    return bits | (g_edits.owner_sets() & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK) << KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT;
 }
 
 void edits_panel(gf::ui::hudStatus::tap_panelTint::ModifyEvent& ev) {
@@ -750,8 +756,13 @@ uint32_t install_edits() {
     if (!bars) edits_refuse(KILN_UI_PLAYERBARS_EDITS_BARS, kNoFeature);
     else if (!load_edit_layout(true, &layout, &why)) edits_refuse(KILN_UI_PLAYERBARS_EDITS_BARS, why.c_str()), bars = false;
     bool panel = env().feature_open && env().feature_open(kPanelRow);
+    uintptr_t panel_site = 0;
     if (!panel) {
-        edits_refuse(KILN_UI_PLAYERBARS_EDITS_PANEL, kNoFeature);
+        edits_refuse(KILN_UI_PLAYERBARS_EDITS_PANEL, "its sigdb feature did not resolve on this game build (the panel's call ui/VitalPanelCall "
+                                                     "is not found there), or the client gate holds it");
+    } else if (!sig_symbol("ui/VitalPanelCall", &panel_site)) {
+        edits_refuse(KILN_UI_PLAYERBARS_EDITS_PANEL, "the panel's call (sigdb symbol ui/VitalPanelCall) did not resolve on this game build");
+        panel = false;
     } else if (!bars && !load_edit_layout(false, &layout, &why)) {
         edits_refuse(KILN_UI_PLAYERBARS_EDITS_PANEL, why.c_str());
         panel = false;
@@ -829,19 +840,21 @@ uint32_t ensure_edits() {
     return g_edits_ready.load(std::memory_order_acquire);
 }
 
-KilnResult KILN_CALL api_set_bar_edits(const KilnUiPlayerBarEdit* edits, uint32_t count, const KilnUiPlayerBarsLayout* layout) {
-    pbe::Snapshot check;
+KilnResult KILN_CALL api_set_bar_edits(KilnOwner owner, const KilnUiPlayerBarEdit* edits, uint32_t count,
+                                       const KilnUiPlayerBarsLayout* layout) {
+    pbe::OwnerSet check;
     const KilnResult valid = pbe::validate(edits, count, layout, &check);
     if (valid != KILN_OK) return valid;
+    if (!owner_ok(owner)) return KILN_ERR_REVOKED;
     if (env().client_side && !env().client_side()) return KILN_ERR_UNAVAILABLE;
     const uint64_t now = env().tick_ms ? env().tick_ms() : 0;
-    if (!check.active) {  // clearing: nothing to install for it
-        const KilnResult r = g_edits.set_edits(nullptr, 0, nullptr, now);
+    if (check.empty()) {  // clearing: nothing to install for it
+        const KilnResult r = g_edits.set_edits(owner, nullptr, 0, nullptr, &owner_ok, now);
         edits_notices();
         return r;
     }
     if (!ensure_edits()) return KILN_ERR_UNAVAILABLE;
-    const KilnResult r = g_edits.set_edits(edits, count, layout, now);
+    const KilnResult r = g_edits.set_edits(owner, edits, count, layout, &owner_ok, now);
     edits_notices();
     return r;
 }
@@ -854,9 +867,16 @@ KilnResult KILN_CALL api_prepare(KilnUiPlayerBarsStatus* status) {
     status->overrides = g_ticks.count();
     status->cue_ready = ok && g_cue_ready.load(std::memory_order_acquire) ? 1u : 0u;
     status->frame = g_live.frame();
-    write_reason(status->reason, KILN_UI_PLAYERBARS_REASON_MAX, why);
     edits_notices();
     status->edits = ok ? edits_state() : 0u;
+    if (ok) {  // a kind of the bar edits that was asked for and is off says why beside "ready"
+        std::lock_guard lk(g_edits_mu);
+        if (g_edits_tried) {
+            for (int i = 0; i < 2; ++i)
+                if (!(status->edits & (1u << i)) && !g_edits_why[i].empty()) why += "; " + g_edits_why[i];
+        }
+    }
+    write_reason(status->reason, KILN_UI_PLAYERBARS_REASON_MAX, why);
     status->shields = 0;
     if (ok && g_shield_own_ready.load(std::memory_order_acquire)) status->shields |= KILN_UI_PLAYERBARS_SHIELD_OWN;
     if (ok && g_shield_overhead_ready.load(std::memory_order_acquire)) status->shields |= KILN_UI_PLAYERBARS_SHIELD_OVERHEAD;
@@ -934,7 +954,10 @@ const KilnUiPlayerBarsApi kTable = {
 
 const KilnUiPlayerBarsApi* playerbars_table() { return &pb_impl::kTable; }
 
-void playerbars_owner_retired(KilnOwner owner) { pb_impl::g_ticks.retire_owner(owner); }
+void playerbars_owner_retired(KilnOwner owner) {
+    pb_impl::g_ticks.retire_owner(owner);
+    pb_impl::g_edits.retire_owner(owner, env().tick_ms ? env().tick_ms() : 0);
+}
 
 void KILN_CALL playerbars_world_event(const KilnWorldEvent* event, void*) {
     if (!event) return;
@@ -975,7 +998,9 @@ void playerbars_reset_for_tests() {
     pb_impl::g_edit_subs->reset();
     pb_impl::g_edits.off();
     pb_impl::g_edits.reset_for_tests();
-    pb_impl::g_edits.set_edits(nullptr, 0, nullptr, 0);
+    pb_impl::g_edits.clear_all(0);
+    pb_impl::g_edits_why[0].clear();
+    pb_impl::g_edits_why[1].clear();
     pb_impl::g_edits_ready.store(0, std::memory_order_release);
     pb_impl::g_edits_tried = false;
 }

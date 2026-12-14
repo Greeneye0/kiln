@@ -7,7 +7,7 @@ and plays the HUD's own focus-full cue. Since 0.2.0-dev.32.37 (GitHub #259). `Ui
 health bars: the player's own and the over-head bars of other players and creatures ([below](#shields-on-health-bars-uishieldbars)).
 Since 0.2.0-dev.33.5 the C table can also move, reorder, hide and recolour the health, mana and stamina bars, tint the panel
 behind them and make the status list grow upward ([below](#moving-reordering-hiding-and-recolouring-the-bars-set_bar_edits)); that
-part is provisional (proposed upstream, the shape may change) and has no managed side yet.
+part has no managed side yet.
 
 | Layer | Where |
 |---|---|
@@ -174,21 +174,32 @@ At most 512 entities draw a shield at once; a server sends and a client keeps at
 
 ## Moving, reordering, hiding and recolouring the bars (`set_bar_edits`)
 
-Since 0.2.0-dev.33.5. **Provisional**: proposed upstream, the shape may change, and only the C table has it (no `Ui.PlayerBars`
-member yet; the debug bridge's `bars_state` and `bars_edit` drive it, [devbridge.md](../devbridge.md)). The table grew by one
-function, `set_bar_edits(edits, count, layout)` (88 bytes, was 80; callers check `header.size`):
+Since 0.2.0-dev.33.5. Only the C table has it (no managed `Ui.PlayerBars` member yet; the debug bridge's `bars_state` and
+`bars_edit` drive it, [devbridge.md](../devbridge.md)). The table grew by one function, `set_bar_edits(owner, edits, count,
+layout)` (88 bytes, was 80; callers check `header.size`):
 
-- **`KilnUiPlayerBarEdit`**, one per bar (health, mana or stamina; the focus bar cannot be edited): `bar`, `flags`, `dx`, `dy` (UI
-  units added to the bar's position, right and down, at most 4000 either way), and five colours `fill`, `empty`, `fill_end`,
-  `damage`, `heal` as `0xRRGGBBAA`, each used only when its flag (`FILL_SET` ... `HEAL_SET`) is set. `HIDDEN` hides the bar.
-- **`KilnUiPlayerBarsLayout`**, optional: `order` (a permutation of 0, 1, 2: the bars from the top down), `flags`
-  (`PANEL_COLOR_SET`, `STATUS_UP`) and `panel` (`0xRRGGBBAA`).
-- `count` 0 with a NULL layout clears every edit. The call replaces the whole set; send every edit you want kept. A count above
-  3, a bar that is not health, mana or stamina or is named twice, an unknown flag, a move that is not finite or is beyond the
-  limit and an order that is not a permutation are refused whole (`INVALID_ARGUMENT`) and change nothing. `UNAVAILABLE` means
-  nothing could be installed on this build (not a client, or neither sigdb feature resolved); `OK` can mean only one of the two
-  kinds works: `prepare` reports in `status->edits` which (`KILN_UI_PLAYERBARS_EDITS_BARS`, `_PANEL`; 0 until the first call that
-  sets anything installed them). The hooks go in at that first call, on the calling thread (the first hook briefly stops the
+- **`KilnUiPlayerBarEdit`**, one per bar (health, mana or stamina; the focus bar cannot be edited): `bar`, `flags`, `dx`, `dy` and
+  five colours `fill`, `empty`, `fill_end`, `damage`, `heal` as `0xRRGGBBAA`. What the edit says is what its flags set:
+  `PLACE_SET` makes `dx`, `dy` (UI units added to the bar's position, right and down, at most 4000 either way) and `HIDDEN` the
+  owner's word for the bar's place (without it they must be 0 and clear, else `INVALID_ARGUMENT`); a colour is used only when
+  its flag (`FILL_SET` ... `HEAL_SET`) is set.
+- **`KilnUiPlayerBarsLayout`**, optional: `order` (a permutation of 0, 1, 2, the bars from the top down, used with
+  `ORDER_SET`; without it it must be 0, 0, 0), `flags` (`ORDER_SET`, `PANEL_COLOR_SET`, `STATUS_SET`, `STATUS_UP`) and `panel`
+  (`0xRRGGBBAA`, read only with `PANEL_COLOR_SET`). `STATUS_SET` says the status list's direction is this owner's word:
+  with `STATUS_UP` it grows upward, without it it stays the game's (`STATUS_UP` alone is `INVALID_ARGUMENT`).
+- **Owners.** Every owner has its own set: a call replaces that owner's set, `count` 0 with a NULL layout (or a set that says
+  nothing) drops it, and it goes when the owner unloads (as for `set_tick_spacing`). A dead owner gets `REVOKED`; at most 32
+  owners have a set (`MAX_EDIT_OWNERS`), then `BUFFER_TOO_SMALL`. A refused call leaves the owner's earlier set as it was.
+- **The merge**, per field (each bar's placement, each bar's five colours, the order, the panel's colour, the status list's
+  direction): owner 0 (Kiln itself) wins where it has the field set, else the most recently set mod owner that has it, else the
+  game's own. Owner 0 is the player's saved layout and the HUD editor while it holds the arrangement lease (the lease lives in
+  Kiln.Ui, which writes as owner 0): a mod's call never moves a bar the player has placed, and the mod's set takes over again
+  when Kiln clears its own. A bar placed by owner 0 and recoloured by a mod gets both. The detours read the one merged snapshot.
+- `UNAVAILABLE` means nothing could be installed on this build (not a client, or neither sigdb feature resolved); `OK` can mean
+  only one of the two kinds works: `prepare` reports in `status->edits` which (`KILN_UI_PLAYERBARS_EDITS_BARS`, `_PANEL`; 0 until
+  the first call that sets anything installed them; bits 8..15 are the number of owners with a set) and `status->reason` says
+  which kind is off and why (for example `ready; ui.player_bar_panel is off: ...` when the panel's call site does not resolve on
+  the build; the same line is in kiln.log, once). Clearing needs no install. The hooks go in at that first call, on the calling thread (the first hook briefly stops the
   game's other threads, as for the HUD parts: call it from the tick or UI thread).
 
 The method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CREDITS.md)). The HUD's status pass opens the
@@ -199,10 +210,12 @@ the three bars.
   into (the game's own `UiPushTransform`), and pops it right after the draw. The bar, its fill and its end mark move together.
   Kiln adds the same offset to the rectangle the game returns for the bar: the dark panel behind the bars is laid out from those
   rectangles, so the bar's piece of the panel follows it while it stays inside the panel's area (a bar moved far away is drawn
-  without its piece). `copy` reports the moved rectangle, where the bar is drawn. The offset is in the layer's units: under a
+  without its piece). `copy` reports the moved rectangle, where the bar is drawn, and `KILN_UI_PLAYERBAR_SNAP_EDITED` when a
+  move or colour edit was applied to the bar in the frame the rectangle is from. The offset is in the layer's units: under a
   transform the game itself pushed (a HUD part's scale) it goes through that scale.
 - **Hide.** The same translation, 20000 units up and left (as the HUD parts do). A hidden bar is not reported as visible by
-  `copy`. A hidden bar leaves no hole: the bars that stay close up (see order).
+  `copy`: its row keeps the rectangle and the flags (`EDITED` as they were) of the last frame it was drawn in view, and the
+  hidden draws are not published. A hidden bar leaves no hole: the bars that stay close up (see order).
 - **Order.** The bars are stacked in `order` from the top of the topmost bar the game drew, each next one below the last with
   the game's own gap (measured between the first two bars drawn, 6 units when fewer are). The stacking uses the game's
   rectangles of the frame before (the bar function lays itself out at the call), so the first frame after a change, and the

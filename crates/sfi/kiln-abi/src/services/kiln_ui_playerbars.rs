@@ -4,10 +4,15 @@
 use crate::*;
 pub const KILN_UI_PLAYERBARS_CUE_FRAMES: u32 = 120;
 pub const KILN_UI_PLAYERBARS_EDITS_BARS: u32 = 1;
+pub const KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK: u32 = 255;
+pub const KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT: u32 = 8;
 pub const KILN_UI_PLAYERBARS_EDITS_PANEL: u32 = 2;
-pub const KILN_UI_PLAYERBARS_LAYOUT_FLAGS_ALL: u32 = 3;
+pub const KILN_UI_PLAYERBARS_LAYOUT_FLAGS_ALL: u32 = 15;
+pub const KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET: u32 = 4;
 pub const KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET: u32 = 1;
+pub const KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET: u32 = 8;
 pub const KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP: u32 = 2;
+pub const KILN_UI_PLAYERBARS_MAX_EDIT_OWNERS: u32 = 32;
 pub const KILN_UI_PLAYERBARS_MAX_SHIELDS: u32 = 512;
 pub const KILN_UI_PLAYERBARS_MAX_TICKS: u32 = 512;
 pub const KILN_UI_PLAYERBARS_REASON_MAX: i32 = 160;
@@ -21,13 +26,15 @@ pub const KILN_UI_PLAYERBAR_EDIT_DAMAGE_SET: u32 = 16;
 pub const KILN_UI_PLAYERBAR_EDIT_EMPTY_SET: u32 = 4;
 pub const KILN_UI_PLAYERBAR_EDIT_FILL_END_SET: u32 = 8;
 pub const KILN_UI_PLAYERBAR_EDIT_FILL_SET: u32 = 2;
-pub const KILN_UI_PLAYERBAR_EDIT_FLAGS_ALL: u32 = 63;
+pub const KILN_UI_PLAYERBAR_EDIT_FLAGS_ALL: u32 = 127;
 pub const KILN_UI_PLAYERBAR_EDIT_HEAL_SET: u32 = 32;
 pub const KILN_UI_PLAYERBAR_EDIT_HIDDEN: u32 = 1;
 pub const KILN_UI_PLAYERBAR_EDIT_MOVE_MAX: u32 = 4000;
+pub const KILN_UI_PLAYERBAR_EDIT_PLACE_SET: u32 = 64;
 pub const KILN_UI_PLAYERBAR_FOCUS: u32 = 3;
 pub const KILN_UI_PLAYERBAR_HEALTH: u32 = 0;
 pub const KILN_UI_PLAYERBAR_MANA: u32 = 1;
+pub const KILN_UI_PLAYERBAR_SNAP_EDITED: u32 = 32;
 pub const KILN_UI_PLAYERBAR_SNAP_SCREEN: u32 = 4;
 pub const KILN_UI_PLAYERBAR_SNAP_SEEN: u32 = 2;
 pub const KILN_UI_PLAYERBAR_SNAP_SHIELD: u32 = 16;
@@ -107,5 +114,5 @@ pub struct KilnUiPlayerBarsApi {
     pub set_own_shield: Option<unsafe extern "C" fn(i32, u32) -> KilnResult>,
     pub set_shield: Option<unsafe extern "C" fn(u32, i32, u32) -> KilnResult>,
     pub clear_shields: Option<unsafe extern "C" fn() -> KilnResult>,
-    pub set_bar_edits: Option<unsafe extern "C" fn(*const KilnUiPlayerBarEdit, u32, *const KilnUiPlayerBarsLayout) -> KilnResult>,
+    pub set_bar_edits: Option<unsafe extern "C" fn(KilnOwner, *const KilnUiPlayerBarEdit, u32, *const KilnUiPlayerBarsLayout) -> KilnResult>,
 }

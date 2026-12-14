@@ -2765,7 +2765,7 @@ FLayer g_layer;
 Seen g_seen[4];
 int g_op = 0;  // what the fake game's original does: 0 the HUD, 1 a resource bar, 2 nothing
 int g_style_writes = 0;
-bool g_mana_drawn = true, g_list_closes = true;
+bool g_mana_drawn = true, g_list_closes = true, g_panel_feature = true;
 uint64_t g_panel_in = 0, g_panel_out = 0;
 uint8_t g_stack[0x60];
 kiln::uivalues::gamehud::TextView g_name;
@@ -2904,6 +2904,7 @@ void test_playerbars_edits_gf() {
     g_style_writes = 0;
     g_mana_drawn = true;
     g_list_closes = true;
+    g_panel_feature = true;
 
     HookInstallLog log;
     log.symbols = s_syms;
@@ -2928,9 +2929,9 @@ void test_playerbars_edits_gf() {
     kiln::uivalues::env() = kiln::uivalues::Env{};
     kiln::uivalues::env().client_side = [] { return true; };
     kiln::uivalues::env().layout_supported = [] { return true; };
-    kiln::uivalues::env().owner_alive = [](KilnOwner) { return true; };
+    kiln::uivalues::env().owner_alive = [](KilnOwner o) { return o != 9; };  // owner 9 is gone
     kiln::uivalues::env().feature_open = [](const char* n) {
-        return n && (std::strcmp(n, "ui.player_bars") == 0 || std::strcmp(n, "ui.player_bar_edits") == 0 ||
+        return n && (g_panel_feature || std::strcmp(n, "ui.player_bar_panel") != 0) && (std::strcmp(n, "ui.player_bars") == 0 || std::strcmp(n, "ui.player_bar_edits") == 0 ||
                      std::strcmp(n, "ui.player_bar_panel") == 0 || std::strcmp(n, "ui.shield_bars") == 0);
     };
     kiln::uivalues::env().symbol = [](const char* n, uintptr_t* out) {
@@ -2974,21 +2975,22 @@ void test_playerbars_edits_gf() {
     // a bad edit set is refused whatever the state; clearing before the install installs nothing
     KilnUiPlayerBarEdit bad{};
     bad.bar = KILN_UI_PLAYERBAR_FOCUS;
-    CHECK(T->set_bar_edits(&bad, 1, nullptr) == KILN_ERR_INVALID_ARGUMENT, "playerbars edits: the focus bar cannot be edited");
-    CHECK(T->set_bar_edits(nullptr, 0, nullptr) == KILN_OK && log.entry_for(kOpen) == nullptr, "playerbars edits: clearing installs nothing");
+    CHECK(T->set_bar_edits(0, &bad, 1, nullptr) == KILN_ERR_INVALID_ARGUMENT, "playerbars edits: the focus bar cannot be edited");
+    CHECK(T->set_bar_edits(0, nullptr, 0, nullptr) == KILN_OK && log.entry_for(kOpen) == nullptr, "playerbars edits: clearing installs nothing");
 
     // health moved and recoloured, mana hidden, the panel tinted, the status list grown upward
     KilnUiPlayerBarEdit e[2]{};
     e[0].bar = KILN_UI_PLAYERBAR_HEALTH;
     e[0].dx = 30.0f;
     e[0].dy = 10.0f;
-    e[0].flags = KILN_UI_PLAYERBAR_EDIT_FILL_SET;
+    e[0].flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | KILN_UI_PLAYERBAR_EDIT_FILL_SET;
     e[0].fill = 0x2040a000u;
     e[1].bar = KILN_UI_PLAYERBAR_MANA;
-    e[1].flags = KILN_UI_PLAYERBAR_EDIT_HIDDEN;
-    const KilnUiPlayerBarsLayout lay{{0, 1, 2}, KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP, 0x336699ffu};
-    CHECK(T->set_bar_edits(e, 2, &lay) == KILN_OK, "playerbars edits: set_bar_edits installs on its first call");
-    CHECK(T->prepare(&st) == KILN_OK && st.edits == (KILN_UI_PLAYERBARS_EDITS_BARS | KILN_UI_PLAYERBARS_EDITS_PANEL),
+    e[1].flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | KILN_UI_PLAYERBAR_EDIT_HIDDEN;
+    const KilnUiPlayerBarsLayout lay{{0, 1, 2}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET | KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET |
+                                       KILN_UI_PLAYERBARS_LAYOUT_STATUS_SET | KILN_UI_PLAYERBARS_LAYOUT_STATUS_UP, 0x336699ffu};
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: set_bar_edits installs on its first call");
+    CHECK(T->prepare(&st) == KILN_OK && (st.edits & 0xffu) == (KILN_UI_PLAYERBARS_EDITS_BARS | KILN_UI_PLAYERBARS_EDITS_PANEL),
           "playerbars edits: prepare reports both kinds (edits %u, why %s)", st.edits, st.reason);
     g_open = log.entry_for(kOpen);
     g_close = log.entry_for(kClose);
@@ -3003,7 +3005,7 @@ void test_playerbars_edits_gf() {
         return;
     }
     const size_t installs = log.entry_installs.size() + log.tap_installs.size();
-    CHECK(T->set_bar_edits(e, 2, &lay) == KILN_OK && log.entry_installs.size() + log.tap_installs.size() == installs,
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK && log.entry_installs.size() + log.tap_installs.size() == installs,
           "playerbars edits: a second call installs nothing more");
 
     auto run_frame = [&]() {
@@ -3061,14 +3063,43 @@ void test_playerbars_edits_gf() {
     CHECK(!(rows[KILN_UI_PLAYERBAR_MANA].flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE), "playerbars edits: a hidden bar is not reported as visible");
     CHECK(near(rows[KILN_UI_PLAYERBAR_STAMINA].canvas_y, 57.4f), "playerbars edits: stamina is reported in its new place (%g)", rows[2].canvas_y);
 
+    // a second owner: Kiln's own word (owner 0) wins where it has the field, the mod's stands where Kiln said nothing
+    KilnUiPlayerBarEdit mod[1]{};
+    mod[0].bar = KILN_UI_PLAYERBAR_HEALTH;
+    mod[0].dx = 200.0f;
+    mod[0].flags = KILN_UI_PLAYERBAR_EDIT_PLACE_SET | KILN_UI_PLAYERBAR_EDIT_HEAL_SET;
+    mod[0].heal = 0x00ff0000u;
+    CHECK(T->set_bar_edits(9, mod, 1, nullptr) == KILN_ERR_REVOKED, "playerbars edits: a dead owner is refused");
+    CHECK(T->set_bar_edits(5, mod, 1, nullptr) == KILN_OK, "playerbars edits: a mod's set is accepted");
+    CHECK(T->prepare(&st) == KILN_OK && ((st.edits >> KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK) == 2,
+          "playerbars edits: status reports two owners with a set (edits %x)", st.edits);
+    run_frame();
+    uint32_t heal;
+    std::memcpy(&heal, g_seen[0].style + 40, 4);
+    CHECK(near(g_seen[0].top[1], 30) && heal == 0xff00ff00u, "playerbars edits: owner 0's placement wins, the mod's heal colour stands (x %g, heal %08x)", g_seen[0].top[1], heal);
+    T->copy(rows, 4, &n, &fr);
+    CHECK((rows[KILN_UI_PLAYERBAR_HEALTH].flags & KILN_UI_PLAYERBAR_SNAP_EDITED) && (rows[KILN_UI_PLAYERBAR_STAMINA].flags & KILN_UI_PLAYERBAR_SNAP_EDITED),
+          "playerbars edits: the moved and recoloured bars are EDITED");
+    playerbars_owner_retired(5);
+    run_frame();
+    std::memcpy(&heal, g_seen[0].style + 40, 4);
+    CHECK(near(g_seen[0].top[1], 30) && heal == 0xff00c000u, "playerbars edits: when the owner unloads its colour is gone");
+    CHECK(T->prepare(&st) == KILN_OK && ((st.edits >> KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) & KILN_UI_PLAYERBARS_EDITS_OWNERS_MASK) == 1, "playerbars edits: one owner left");
+    CHECK(T->set_bar_edits(5, mod, 1, nullptr) == KILN_OK && T->set_bar_edits(0, nullptr, 0, nullptr) == KILN_OK, "playerbars edits: Kiln drops its own set");
+    run_frame();
+    CHECK(near(g_seen[0].top[1], 200), "playerbars edits: the mod's placement takes over when Kiln clears its own (x %g)", g_seen[0].top[1]);
+    T->copy(rows, 4, &n, &fr);
+    CHECK(!(rows[KILN_UI_PLAYERBAR_MANA].flags & KILN_UI_PLAYERBAR_SNAP_EDITED), "playerbars edits: a bar nobody edited is not EDITED");
+    playerbars_owner_retired(5);
+
     // clearing: the next frame is the game's own
-    CHECK(T->set_bar_edits(nullptr, 0, nullptr) == KILN_OK, "playerbars edits: edits cleared");
+    CHECK(T->set_bar_edits(0, nullptr, 0, nullptr) == KILN_OK, "playerbars edits: edits cleared");
     run_frame();
     CHECK(g_layer.pushed.empty() && !g_seen[0].private_style && g_panel_out == g_panel_in && g_seen[0].depth == 0,
           "playerbars edits: with no edits the frame is the game's own");
 
     // a shield on the health bar and a colour edit: one private copy of the style carries both (the shield's colour in the heal slot)
-    CHECK(T->set_bar_edits(e, 2, &lay) == KILN_OK, "playerbars edits: edits set for the shield");
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: edits set for the shield");
     const float whole = 1.0f, half = 0.5f;
     std::memcpy(g_bars[0] + 4, &whole, 4);   // the bar's full width, in fill units
     std::memcpy(g_bars[0] + 0x34, &half, 4);  // half full
@@ -3085,7 +3116,7 @@ void test_playerbars_edits_gf() {
     T->set_own_shield(0, 0);
 
     // the status list's close never comes: dropped at the frame's end, moving turns off, colours and the panel go on
-    CHECK(T->set_bar_edits(e, 2, &lay) == KILN_OK, "playerbars edits: edits set again");
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: edits set again");
     g_list_closes = false;
     run_frame();
     CHECK(g_layer.pushed.size() >= 1 && g_layer.count() != 0, "playerbars edits: the unclosed status list's translation is left on the stack, not popped by guesswork");
@@ -3098,6 +3129,15 @@ void test_playerbars_edits_gf() {
     CHECK(T->prepare(&st) == KILN_OK && (st.edits & KILN_UI_PLAYERBARS_EDITS_BARS) && (st.edits & KILN_UI_PLAYERBARS_EDITS_PANEL),
           "playerbars edits: both kinds still reported");
     CHECK(g_style_writes == 0, "playerbars edits: the UI bundle was never written");
+
+    // the panel's call does not resolve on this build (its feature is off): the bars still work, and status.reason says why
+    playerbars_reset_for_tests();
+    g_panel_feature = false;
+    log.features.erase("ui.player_bar_panel");
+    CHECK(T->set_bar_edits(0, e, 2, &lay) == KILN_OK, "playerbars edits: set_bar_edits works with the panel's feature off");
+    CHECK(T->prepare(&st) == KILN_OK && st.edits == ((1u << KILN_UI_PLAYERBARS_EDITS_OWNERS_SHIFT) | KILN_UI_PLAYERBARS_EDITS_BARS) &&
+              std::string(st.reason).find("ui.player_bar_panel is off") != std::string::npos,
+          "playerbars edits: only the bars are on, and status.reason names the panel (edits %x, reason '%s')", st.edits, st.reason);
 
     playerbars_reset_for_tests();
     (void)push_fake;
