@@ -116,7 +116,9 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         Assert.Throws<ArgumentException>(() => VillagerAttackChoice.Sequence(Guid.Empty));
         Assert.Throws<ArgumentException>(() => VillagerAttackChoice.Ability(" "));
         Assert.Throws<ArgumentOutOfRangeException>(() => VillagerAttackChoice.Handled(TimeSpan.FromSeconds(-1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => VillagerAttackChoice.Handled(VillagerAttackChoice.MaxHold + TimeSpan.FromSeconds(1)));
+        // a Handled hold is the mod's own length (a long channel): no Kiln-side limit
+        Assert.Equal(TimeSpan.FromMinutes(5), VillagerAttackChoice.Handled(TimeSpan.FromMinutes(5)).Hold);
+        Assert.Equal(TimeSpan.MaxValue, VillagerAttackChoice.Handled(TimeSpan.MaxValue).Hold);
         Assert.Throws<ArgumentNullException>(() => VillagerAttacks.Choose(null!));
     }
 
@@ -262,6 +264,32 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         Assert.Single(_fake.Calls);
         Tick(1);
         Assert.Equal("clear 200", _fake.Calls[^1]);
+    }
+
+    [Fact]
+    public void ALongHandledHoldLastsUntilItsChooserGoes()
+    {
+        Fighting(Archer, Sword);
+        var mod = Mod("alicerce", 41);
+        var channel = Choose(_ => VillagerAttackChoice.Handled(TimeSpan.FromMinutes(5)), mod);
+        using var keep = Choose(_ => null);  // another mod's chooser stays: the fight is still asked about
+        Tick(1000);
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Assert.Equal("allow 200 none", _fake.Calls[^1]);
+        Tick(60_000);
+        Assert.Equal("allow 200 none", _fake.Calls[^1]);  // a minute in: still the mod's hold
+        Assert.True(VillagerAttackChoices.Busy);
+        mod.Retire();  // its mod unloads (Dispose does the same): no hold of a chooser that is gone stays
+        Tick(VillagerAttackChoices.SyncMs);
+        Assert.Equal("clear 200", _fake.Calls[^1]);
+        Assert.False(VillagerAttackChoices.Busy);
+        Assert.True(((VillagerAttackChoices.Reg)channel).Gone);
+        // the hold of a Handled answer far longer than a long's milliseconds does not wrap around
+        using var forever = Choose(_ => VillagerAttackChoice.Handled(TimeSpan.MaxValue));
+        Tick(1000);
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Tick(1000);
+        Assert.True(VillagerAttackChoices.Busy);
     }
 
     [Fact]

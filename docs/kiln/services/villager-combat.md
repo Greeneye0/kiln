@@ -170,7 +170,7 @@ brain wants to start an attack; it answers with a `VillagerAttackChoice`:
 | `Default` (or null) | the brain's own attack, one of his style's moves |
 | `Sequence(guid)` | a game sequence, started as `Abilities.TryPlaySequence(villager, guid, SequenceOptions.Default)`: the sequence guard, and a `SequenceCostEvent` first ([abilities.md](abilities.md#costs-for-villagers-and-creatures-since-020-dev33)), where a mod gives him the bow and arrows a shot needs or pays its cost |
 | `Ability(id)` | a registered ability, cast as `Abilities.Cast(villager, id)` (its checks and `AbilityCastEvent`) |
-| `Handled(hold)` | the chooser started the attack itself (`Abilities.TryPlaySequence` with his own items, its own damage) or none; the brain starts none for `hold` (0 to 10 s) |
+| `Handled(hold)` | the chooser started the attack itself (`Abilities.TryPlaySequence` with his own items, its own damage) or none; the brain starts none for `hold` (any length: the mod's own; it ends early when his fight ends or the chooser is disposed or its mod unloads) |
 
 ```csharp
 var bowShot = new Guid("ca6fdde3-8890-42d5-bf3f-1e216a87ceec");

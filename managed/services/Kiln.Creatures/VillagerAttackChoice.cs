@@ -27,8 +27,8 @@ public enum VillagerAttackChoiceKind
 /// 0.2.0-dev.33.</summary>
 public sealed record VillagerAttackChoice
 {
-    /// <summary>The longest <see cref="Handled"/> hold, and the longest a chosen sequence or ability holds the brain's own
-    /// attacks.</summary>
+    /// <summary>The longest a chosen sequence or ability holds the brain's own attacks: Kiln's watchdog for one whose end it
+    /// cannot see. A <see cref="Handled"/> hold is the mod's own length and has no such limit.</summary>
     public static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(10);
 
     private VillagerAttackChoice(VillagerAttackChoiceKind kind, Guid sequence, string? ability, TimeSpan hold)
@@ -83,11 +83,12 @@ public sealed record VillagerAttackChoice
             : new(VillagerAttackChoiceKind.Ability, Guid.Empty, id, TimeSpan.Zero);
 
     /// <summary>The chooser started the attack itself (<c>Abilities.TryPlaySequence</c> with his bow and arrows, its own
-    /// damage) or chose none: the brain starts no attack of its own for <paramref name="hold"/>, then asks again.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A hold below zero or above <see cref="MaxHold"/>.</exception>
+    /// damage, a long channel) or chose none: the brain starts no attack of its own for <paramref name="hold"/> (any length),
+    /// then asks again. The hold ends early when his fight ends, or when this chooser is disposed or its mod unloads.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A hold below zero.</exception>
     public static VillagerAttackChoice Handled(TimeSpan hold) =>
-        hold < TimeSpan.Zero || hold > MaxHold
-            ? throw new ArgumentOutOfRangeException(nameof(hold), hold, $"0 to {MaxHold.TotalSeconds} s")
+        hold < TimeSpan.Zero
+            ? throw new ArgumentOutOfRangeException(nameof(hold), hold, "a hold of zero or more")
             : new(VillagerAttackChoiceKind.Handled, Guid.Empty, null, hold);
 }
 

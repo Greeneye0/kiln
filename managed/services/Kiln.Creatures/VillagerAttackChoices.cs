@@ -45,6 +45,7 @@ internal static class VillagerAttackChoices
         public required VillagerAttackChooser Fn;
         public ModContext? Mod;
         public bool Warned;
+        public volatile bool Gone;  // disposed, or its mod unloaded: its Handled holds end (any thread sets it)
         public void Dispose() => Remove(this);
     }
 
@@ -53,6 +54,7 @@ internal static class VillagerAttackChoices
         public long Since, Until;
         public bool Watch;
         public (uint, long)? Before;
+        public Reg? By;  // a Handled hold's chooser: the hold ends when it goes
     }
 
     private static readonly object Gate = new();
@@ -82,6 +84,7 @@ internal static class VillagerAttackChoices
 
     internal static void Remove(Reg r)
     {
+        r.Gone = true;
         lock (Gate) _regs = _regs.Where(x => x != r).ToArray();
     }
 
@@ -89,6 +92,9 @@ internal static class VillagerAttackChoices
     {
         lock (Gate)
         {
+            foreach (var r in _regs)
+                if (r.Mod == mod)
+                    r.Gone = true;
             _regs = _regs.Where(x => x.Mod != mod).ToArray();
             Watched.Remove(mod);
         }
@@ -182,7 +188,7 @@ internal static class VillagerAttackChoices
                 return;
             case VillagerAttackChoiceKind.Handled:
                 Game.Allow(e, false);
-                Hold(e, now, (long)c.Hold.TotalMilliseconds, false, null);
+                Hold(e, now, (long)Math.Min(c.Hold.TotalMilliseconds, long.MaxValue / 2), false, null, by);
                 return;
         }
         var before = Game.Running(e);
@@ -205,8 +211,8 @@ internal static class VillagerAttackChoices
         else Hold(e, now, SkipMs, false, null);
     }
 
-    private static void Hold(EntityId e, long now, long ms, bool watch, (uint, long)? before) =>
-        Holds[e.Value] = new Held { Since = now, Until = now + ms, Watch = watch, Before = before };
+    private static void Hold(EntityId e, long now, long ms, bool watch, (uint, long)? before, Reg? by = null) =>
+        Holds[e.Value] = new Held { Since = now, Until = now + ms, Watch = watch, Before = before, By = by };
 
     private static void Warn(Reg r, string text)
     {
@@ -271,7 +277,7 @@ internal static class VillagerAttackChoices
         List<uint>? done = null;
         foreach (var (e, h) in Holds)
         {
-            var over = now >= h.Until;
+            var over = now >= h.Until || h.By is { Gone: true };
             if (!over && h.Watch && now - h.Since >= MinHoldMs)
                 over = Game.Running(new EntityId(e)) is not { Sequence: not 0 } r || r == h.Before;
             if (over) (done ??= []).Add(e);
