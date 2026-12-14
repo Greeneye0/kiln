@@ -43,6 +43,14 @@ const CONTINUE_WAIT: Duration = Duration::from_secs(3);
 const KEEP_IDLE: Duration = Duration::from_secs(8);
 /// The servers list's look at a port (`/v1/health`): a short wait, so a server that is off does not hold the list.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(4);
+/// The connections one client has open at once (the kept one, calls that overlap it, uploads, downloads, the
+/// WebSocket). The port lets one login hold 16 and refuses the 17th (503 `busy`, control-port.md section 3); half of
+/// that leaves room for the same login on another PC and for the port's lag in counting a closed one. A call past it
+/// waits for a place, at most [`IO_TIMEOUT`].
+const MAX_CONNS: usize = 8;
+/// A connection the server closed before it answered (under load it lets connections go that have not signed in yet,
+/// control-port.md section 3) is tried again on a new one after each of these waits.
+const DROP_RETRY: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1500)];
 
 // ------------------------------------------------------------------------------------------------- the pin
 
@@ -137,9 +145,68 @@ fn tcp_connect(t: &Target, timeout: Duration) -> Result<TcpStream> {
     Err(Error::new(ErrorCode::Network, format!("{}: {e}", t.authority())).with_detail(serde_json::json!({"portCode": "network"})))
 }
 
+/// A client's connection places ([`MAX_CONNS`]).
+#[derive(Debug, Default)]
+struct Places {
+    open: Mutex<usize>,
+    freed: std::sync::Condvar,
+}
+
+impl Places {
+    /// A place for one more connection, waiting up to `wait` for one to free up.
+    fn take(self: &Arc<Self>, max: usize, wait: Duration) -> Result<ConnPlace> {
+        let deadline = Instant::now() + wait;
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        while *open >= max {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Error::new(ErrorCode::Busy, format!("{max} calls to this server are under way already; try again when one ends"))
+                    .with_detail(serde_json::json!({"portCode": "busy"})));
+            }
+            open = self.freed.wait_timeout(open, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        *open += 1;
+        Ok(ConnPlace(self.clone()))
+    }
+
+    fn open(&self) -> usize {
+        *self.open.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// One open connection's place among its client's [`MAX_CONNS`]; given back when the connection (or the WebSocket that
+/// took it over) ends.
+#[derive(Debug)]
+pub struct ConnPlace(Arc<Places>);
+
+impl Drop for ConnPlace {
+    fn drop(&mut self) {
+        let mut open = self.0.open.lock().unwrap_or_else(|e| e.into_inner());
+        *open = open.saturating_sub(1);
+        self.0.freed.notify_one();
+    }
+}
+
+/// `f` again, on a new connection, when the server closed the last one before it answered ([`stale`]); after each of
+/// [`DROP_RETRY`]'s waits, then the error stands.
+fn again_if_dropped<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut waits = DROP_RETRY.iter();
+    loop {
+        match f() {
+            Err(e) if stale(&e) => match waits.next() {
+                Some(w) => std::thread::sleep(*w),
+                None => return Err(e),
+            },
+            r => return r,
+        }
+    }
+}
+
 /// One TLS 1.3 connection whose key matched (or was only seen, for a probe).
 struct Conn {
     io: BufReader<Tls>,
+    /// Its place among the client's connections (a probe's has none).
+    place: Option<ConnPlace>,
     pin: String,
     /// The connection was used before (a keep-alive connection the server may have closed meanwhile).
     used: bool,
@@ -169,9 +236,15 @@ fn connect_within(t: &Target, want: Option<&str>, connect_timeout: Duration, io_
     let mut tls = rustls::StreamOwned::new(conn, tcp);
     while tls.conn.is_handshaking() {
         if let Err(e) = tls.conn.complete_io(&mut tls.sock) {
+            use std::io::ErrorKind as K;
             let saw = seen.lock().unwrap().clone();
             return Err(match (want, saw) {
                 (Some(was), Some(now)) if was != now => pin_changed(t, &now, was),
+                // the port closed it during the handshake (under load it lets unsigned connections go): tried again
+                _ if matches!(e.kind(), K::UnexpectedEof | K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe) => {
+                    Error::new(ErrorCode::Network, format!("{}: the server closed the connection during the TLS handshake", t.authority()))
+                        .with_detail(serde_json::json!({"portCode": "closed"}))
+                }
                 _ => Error::new(ErrorCode::Network, format!("{}: the TLS handshake failed ({e}); is this a Kiln control port?", t.authority()))
                     .with_detail(serde_json::json!({"portCode": "tls"})),
             });
@@ -181,7 +254,7 @@ fn connect_within(t: &Target, want: Option<&str>, connect_timeout: Duration, io_
         return Err(Error::new(ErrorCode::Refused, "the server did not use TLS 1.3"));
     }
     let pin = seen.lock().unwrap().clone().ok_or_else(|| Error::new(ErrorCode::Internal, "TLS: no certificate seen"))?;
-    Ok(Conn { io: BufReader::new(tls), pin, used: false, closing: false, last: Instant::now() })
+    Ok(Conn { io: BufReader::new(tls), place: None, pin, used: false, closing: false, last: Instant::now() })
 }
 
 /// The server's key is not the pinned one: stop before any login message and ask the user (section 4).
@@ -206,12 +279,12 @@ impl Conn {
 
     /// One request and its answer's head. `body`: the bytes after the head (written by `send_body`).
     fn exchange(&mut self, head: &str, send_body: &mut dyn FnMut(&mut Tls) -> Result<()>) -> Result<Head> {
-        let reused = self.used;
         self.used = true;
         let w = self.tls();
+        // the server let the connection go before it read this (a kept one idle, or a new one not signed in yet under
+        // load): it did nothing, so the request may go again on another
         let closed = |e: std::io::Error| {
-            Error::new(ErrorCode::Network, format!("sending to the server: {e}"))
-                .with_detail(serde_json::json!({"portCode": if reused { "closed" } else { "network" }}))
+            Error::new(ErrorCode::Network, format!("sending to the server: {e}")).with_detail(serde_json::json!({"portCode": "closed"}))
         };
         let sent = w.write_all(head.as_bytes()).map_err(closed).and_then(|()| send_body(w)).and_then(|()| w.flush().map_err(closed));
         self.last = Instant::now();
@@ -461,17 +534,21 @@ pub struct Probe {
 /// Connects without a pin (any key), reads `/v1/health`, and says the pin. `known`: the pin kept for this server, to
 /// say whether it changed. Sends nothing secret.
 pub fn probe(t: &Target, known: Option<&str>) -> Result<Probe> {
-    let mut c = connect(t, None)?;
-    let health = read_health(t, &mut c)?;
-    Ok(Probe { address: t.authority(), changed: known.filter(|k| *k != c.pin).map(String::from), pin: c.pin, state: health.state })
+    again_if_dropped(|| {
+        let mut c = connect(t, None)?;
+        let health = read_health(t, &mut c)?;
+        Ok(Probe { address: t.authority(), changed: known.filter(|k| *k != c.pin).map(String::from), pin: c.pin, state: health.state })
+    })
 }
 
 /// The port's state for the servers list, without signing in: `/v1/health` over a connection to the pinned key only
 /// (a changed key fails in the handshake with `consent_required`, as a sign-in would), with short timeouts. Sends
 /// nothing secret.
 pub fn health(t: &Target, pin: &str) -> Result<proto::HostState> {
-    let mut c = connect_within(t, Some(pin), HEALTH_TIMEOUT, HEALTH_TIMEOUT)?;
-    Ok(read_health(t, &mut c)?.state)
+    again_if_dropped(|| {
+        let mut c = connect_within(t, Some(pin), HEALTH_TIMEOUT, HEALTH_TIMEOUT)?;
+        Ok(read_health(t, &mut c)?.state)
+    })
 }
 
 fn read_health(t: &Target, c: &mut Conn) -> Result<Health> {
@@ -509,14 +586,16 @@ pub struct Login {
 /// Progress of a transfer: bytes done, bytes in all.
 pub type OnProgress<'a> = &'a mut dyn FnMut(u64, u64);
 
-/// A signed-in client of one control port. Methods take `&self`; one keep-alive connection is reused for ops (a
-/// call waits for another's), uploads, downloads and the WebSocket get their own.
+/// A signed-in client of one control port. Methods take `&self`; one keep-alive connection is reused for ops (a call
+/// that finds it busy opens its own), uploads, downloads and the WebSocket get their own; at most [`MAX_CONNS`] are
+/// open at once.
 pub struct Client {
     target: Target,
     pin: String,
     session: Mutex<Option<String>>,
     login: Mutex<Option<Login>>,
     conn: Mutex<Option<Conn>>,
+    places: Arc<Places>,
 }
 
 impl std::fmt::Debug for Client {
@@ -528,7 +607,7 @@ impl std::fmt::Debug for Client {
 impl Client {
     /// A client for the server whose key has `pin` (the record's, or the one the user saw at first contact).
     pub fn new(target: Target, pin: &str) -> Client {
-        Client { target, pin: pin.to_string(), session: Mutex::new(None), login: Mutex::new(None), conn: Mutex::new(None) }
+        Client { target, pin: pin.to_string(), session: Mutex::new(None), login: Mutex::new(None), conn: Mutex::new(None), places: Arc::default() }
     }
 
     pub fn target(&self) -> &Target {
@@ -544,18 +623,44 @@ impl Client {
         self.login.lock().unwrap().clone()
     }
 
+    /// The connections open now (tests).
+    #[cfg(test)]
+    fn open_conns(&self) -> usize {
+        self.places.open()
+    }
+
+    /// A new connection to the pinned key, in one of the client's [`MAX_CONNS`] places (waiting for one).
     fn open(&self) -> Result<Conn> {
-        connect(&self.target, Some(&self.pin))
+        let place = self.places.take(MAX_CONNS, IO_TIMEOUT)?;
+        let mut c = connect(&self.target, Some(&self.pin))?;
+        c.place = Some(place);
+        Ok(c)
     }
 
     /// Signs in (section 3) on a fresh connection: the pin first (a changed key stops here, before any login
     /// message), then start; the client's floor (channel binding, KDF, salt) before any Argon2id; the proof bound
-    /// to this connection; the server's signature checked before the session is used.
+    /// to this connection; the server's signature checked before the session is used. A connection the server closed
+    /// before it answered (under load it lets ones go that have not signed in) starts the login over on a new one.
     pub fn login(&self, user: &str, password: &str) -> Result<Login> {
         // the port answers 400 to a name no login can have: say it here, before a connection
         if !proto::valid_user_name(user) {
             return Err(Error::invalid(format!("{user:?} is not a login name (1 to 64 of A-Z, a-z, 0-9, '.', '_' and '-', not starting with '.' or '-')")));
         }
+        again_if_dropped(|| self.login_once(user, password))
+    }
+
+    /// [`Client::login`] with a kept password, one that worked before: a refusal is tried once more before it counts as
+    /// a wrong password, since a port under load drops its oldest waiting login and answers that one's finish
+    /// `auth_failed`, as it does a wrong password (control-port.md section 3). A password just typed is not tried twice
+    /// (a typo would count two failures toward the port's wait), nor is a refusal that already says to wait.
+    pub fn login_kept(&self, user: &str, password: &str) -> Result<Login> {
+        match self.login(user, password) {
+            Err(e) if e.code == ErrorCode::AuthFailed && !e.detail.as_ref().is_some_and(|d| d.get("retryAfter").is_some()) => self.login(user, password),
+            r => r,
+        }
+    }
+
+    fn login_once(&self, user: &str, password: &str) -> Result<Login> {
         let mut c = self.open()?;
         let cb = c.exporter()?;
         let (cl, start) = ClientLogin::new(user, password)?;
@@ -600,7 +705,10 @@ impl Client {
             self.target.authority(),
             json.len()
         );
-        let h = c.exchange(&head, &mut |w| Ok(w.write_all(&json)?))?;
+        let h = c.exchange(&head, &mut |w| {
+            w.write_all(&json)
+                .map_err(|e| Error::new(ErrorCode::Network, format!("sending to the server: {e}")).with_detail(serde_json::json!({"portCode": "closed"})))
+        })?;
         let answer = read_body(&mut c.io, &h, MAX_ANSWER)?;
         c.last = Instant::now();
         if h.closes() {
@@ -615,12 +723,18 @@ impl Client {
 
     /// POST on the kept connection, opening a new one when there is none or the kept one was closed by the server
     /// while idle (only then, and only before any answer came: a request is never sent twice after an answer began).
+    /// A new connection the server closed before it answered (under load it lets ones go that have not signed in yet)
+    /// is tried again after a short wait ([`DROP_RETRY`]).
     fn post<T: DeserializeOwned>(&self, p: &str, body: &serde_json::Value) -> Result<T> {
         let bearer = self.bearer()?;
+        again_if_dropped(|| self.post_once(p, body, &bearer))
+    }
+
+    fn post_once<T: DeserializeOwned>(&self, p: &str, body: &serde_json::Value, bearer: &str) -> Result<T> {
         // the kept connection is busy with another call: this one gets its own
         let Ok(mut slot) = self.conn.try_lock() else {
             let mut c = self.open()?;
-            return self.post_on(&mut c, p, body, Some(&bearer));
+            return self.post_on(&mut c, p, body, Some(bearer));
         };
         for attempt in 0..2 {
             // one idle past the daemon's own wait is about to be closed by it: a fresh one instead
@@ -629,7 +743,7 @@ impl Client {
                 None => self.open()?,
             };
             let reused = c.used;
-            match self.post_on(&mut c, p, body, Some(&bearer)) {
+            match self.post_on(&mut c, p, body, Some(bearer)) {
                 Ok(v) => {
                     if !c.closing {
                         *slot = Some(c);
@@ -672,7 +786,6 @@ impl Client {
         let total = std::fs::metadata(file).map_err(crate::util::io_at(file, "reading"))?.len();
         let (sha, _) = crate::hash::sha256_file(file)?;
         let mut f = std::fs::File::open(file).map_err(crate::util::io_at(file, "reading"))?;
-        let mut c = self.open()?;
         let head = format!(
             "PUT {} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/octet-stream\r\nContent-Length: {total}\r\n{}: {sha}\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
             path::UPLOAD,
@@ -681,15 +794,27 @@ impl Client {
         );
         progress(0, total);
         let net = |e: std::io::Error| Error::new(ErrorCode::Network, format!("sending {}: {e}", file.display())).with_detail(serde_json::json!({"portCode": "network"}));
-        c.used = true;
-        c.tls().write_all(head.as_bytes()).and_then(|()| c.tls().flush()).map_err(net)?;
-        // the go-ahead (100), or the answer instead of it
-        c.tls().sock.set_read_timeout(Some(CONTINUE_WAIT))?;
-        let first = read_head(&mut c.io);
-        c.tls().sock.set_read_timeout(Some(IO_TIMEOUT))?;
+        // the head, then the go-ahead (100) or the answer instead of it; a connection the server let go before that
+        // (under load, one not signed in yet) is opened again
+        let (mut c, first) = again_if_dropped(|| {
+            let mut c = self.open()?;
+            c.used = true;
+            c.tls().write_all(head.as_bytes()).and_then(|()| c.tls().flush()).map_err(|e| {
+                Error::new(ErrorCode::Network, format!("sending {}: {e}", file.display())).with_detail(serde_json::json!({"portCode": "closed"}))
+            })?;
+            c.tls().sock.set_read_timeout(Some(CONTINUE_WAIT))?;
+            let first = read_head(&mut c.io);
+            c.tls().sock.set_read_timeout(Some(IO_TIMEOUT))?;
+            match first {
+                Err(e) if stale(&e) => Err(e),
+                first => Ok((c, first)),
+            }
+        })?;
+        let mut began = false;
         let h = match first {
             Ok(h) if h.status != 100 => h,
             Ok(_) | Err(Error { code: ErrorCode::Timeout, .. }) => {
+                began = true;
                 let mut buf = vec![0u8; UPLOAD_CHUNK];
                 let mut sent = 0u64;
                 let mut body = || -> Result<()> {
@@ -715,7 +840,10 @@ impl Client {
         };
         let answer = read_body(&mut c.io, &h, MAX_ANSWER)?;
         if !(200..300).contains(&h.status) {
-            return Err(port_error(h.status, h.get("retry-after").and_then(|v| v.trim().parse().ok()), &answer));
+            let e = port_error(h.status, h.get("retry-after").and_then(|v| v.trim().parse().ok()), &answer);
+            // refused while the file was going out: too slow (under 16 KiB a minute) or broken off; `upload: broke`
+            // lets the page say so in plain words
+            return Err(if began && h.status == 400 { detail_with(e, "upload", "broke") } else { e });
         }
         let ok: UploadOk = serde_json::from_slice(&answer).map_err(|e| Error::new(ErrorCode::Parse, format!("the upload's answer: {e}")))?;
         if !ok.sha256.eq_ignore_ascii_case(&sha) || ok.bytes != total {
@@ -738,10 +866,14 @@ impl Client {
         }
         for _ in 0..2 {
             let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-            let mut c = self.open()?;
             let range = if have > 0 { format!("Range: bytes={have}-\r\n") } else { String::new() };
             let head = format!("GET {url} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {bearer}\r\n{range}Connection: close\r\n\r\n", self.target.authority());
-            let h = c.exchange(&head, &mut |_| Ok(()))?;
+            // a connection the server let go before it answered (under load) is opened again
+            let (mut c, h) = again_if_dropped(|| {
+                let mut c = self.open()?;
+                let h = c.exchange(&head, &mut |_| Ok(()))?;
+                Ok((c, h))
+            })?;
             if h.status == 416 && have > 0 {
                 // the file changed (or the part is complete but was never renamed): start over
                 let _ = read_body(&mut c.io, &h, 64 * 1024);
@@ -795,6 +927,7 @@ impl Client {
         use tungstenite::client::IntoClientRequest;
         let bearer = self.bearer()?;
         let c = self.open()?;
+        let place = c.place;
         let tls = c.io.into_inner();
         let mut req = format!("wss://{}{}", self.target.authority(), path::KAP)
             .into_client_request()
@@ -823,11 +956,24 @@ impl Client {
             return Err(Error::new(ErrorCode::Unsupported, format!("the server speaks {}, this launcher {}", hello.proto, proto::KAP_PROTO)));
         }
         let ready: WsReady = read_json_message(&mut ws, "ready")?;
-        Ok(KapSocket { ws, hello, ready })
+        Ok(KapSocket { ws, hello, ready, place })
     }
 }
 
-/// A connection error that means a kept-alive connection was closed by the server while idle (before any answer).
+/// `e` with one more field in its detail.
+fn detail_with(mut e: Error, key: &str, value: &str) -> Error {
+    let mut d = match e.detail.take() {
+        Some(serde_json::Value::Object(m)) => m,
+        Some(other) => serde_json::Map::from_iter([("detail".to_string(), other)]),
+        None => serde_json::Map::new(),
+    };
+    d.insert(key.into(), value.into());
+    e.detail = Some(serde_json::Value::Object(d));
+    e
+}
+
+/// A connection the server closed before any answer: a kept-alive one it let go while idle, or a new one it let go
+/// before it signed in (under load, control-port.md section 3). It did nothing with the request.
 fn stale(e: &Error) -> bool {
     e.code == ErrorCode::Network && e.detail.as_ref().and_then(|d| d.get("portCode")).and_then(|c| c.as_str()) == Some("closed")
 }
@@ -869,6 +1015,8 @@ pub struct KapSocket {
     pub ws: KapWs,
     pub hello: WsHello,
     pub ready: WsReady,
+    /// The socket's place among its client's connections: whoever owns the socket keeps it until the socket ends.
+    pub place: Option<ConnPlace>,
 }
 
 impl KapSocket {

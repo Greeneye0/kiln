@@ -409,7 +409,7 @@ const WS_POLL: Duration = Duration::from_millis(20);
 #[cfg(feature = "control-client")]
 impl WsLink {
     fn start(sock: crate::control::client::KapSocket, server_id: &str, events: Sender<AdminEvent>) -> Result<(WsLink, AdminSession)> {
-        let crate::control::client::KapSocket { ws, hello, ready } = sock;
+        let crate::control::client::KapSocket { ws, hello, ready, place } = sock;
         ws.get_ref().sock.set_read_timeout(Some(WS_POLL))?;
         let cut = ws.get_ref().sock.try_clone().ok();
         let shared = Arc::new(Shared { waiters: Mutex::new(HashMap::new()), events: Mutex::new(Some(events)), closed: AtomicBool::new(false) });
@@ -418,7 +418,11 @@ impl WsLink {
         let sh = shared.clone();
         let io = std::thread::Builder::new()
             .name(format!("kap-ws {server_id}"))
-            .spawn(move || ws_io_loop(ws, rx, &sh, timing))
+            .spawn(move || {
+                // the connection's place among the client's goes back when the socket ends
+                let _place = place;
+                ws_io_loop(ws, rx, &sh, timing)
+            })
             .map_err(|e| Error::new(ErrorCode::Internal, format!("spawning the KAP WebSocket thread: {e}")))?;
         let link = WsLink { out: Mutex::new(Some(tx)), shared, next_id: AtomicU64::new(1), io: Mutex::new(Some(io)), sock: cut };
         let session = AdminSession {

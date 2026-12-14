@@ -83,9 +83,15 @@ fn temp(tag: &str) -> PathBuf {
 }
 
 fn fixture(tag: &str) -> Fx {
+    fixture_with(tag, |_| {})
+}
+
+/// [`fixture`] with the daemon's config changed first (its limits).
+fn fixture_with(tag: &str, change: impl FnOnce(&mut Config)) -> Fx {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let dir = temp(tag);
     let mut cfg = Config::new(&dir.join("state"), "127.0.0.1:0".parse().unwrap());
+    change(&mut cfg);
     cfg.password_file = Some(dir.join("control-password.txt"));
     // the disk guard sees what the test says (plenty by default: the runner's temp folder may be small)
     let free = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
@@ -208,6 +214,13 @@ fn the_probe_the_pin_and_the_login() {
 /// its i-th connection, which it then drops (no close_notify, as a server that lets an idle connection go; `say_close`:
 /// the last answer on each says `Connection: close` first).
 fn fake_port(tag: &str, answer: Value, per_conn: Vec<usize>, say_close: bool) -> (Target, String, std::thread::JoinHandle<Vec<String>>, PathBuf) {
+    fake_port_answering(tag, 200, answer, per_conn, say_close)
+}
+
+/// [`fake_port`] answering with `status` (a request body is read whole first, by its length). A `per_conn` of 0 drops
+/// that connection as soon as it is accepted (before TLS), as a busy port lets an unsigned one go.
+fn fake_port_answering(tag: &str, status: u16, answer: Value, per_conn: Vec<usize>, say_close: bool)
+    -> (Target, String, std::thread::JoinHandle<Vec<String>>, PathBuf) {
     let dir = temp(tag);
     let id = crate::control::server::tls::load_or_create(&dir, None).unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -242,7 +255,8 @@ fn fake_port(tag: &str, answer: Value, per_conn: Vec<usize>, say_close: bool) ->
                 let b = serde_json::to_vec(&answer).unwrap();
                 let w = r.get_mut();
                 let close = if say_close && n + 1 == max { "Connection: close\r\n" } else { "" };
-                let _ = write!(w, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{close}Content-Length: {}\r\n\r\n", b.len());
+                let _ = write!(w, "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\n{close}Content-Length: {}\r\n\r\n",
+                    if status == 200 { "OK" } else { "Refused" }, b.len());
                 let _ = w.write_all(&b);
                 let _ = w.flush();
             }
@@ -461,4 +475,139 @@ fn a_download_resumes_with_range() {
     assert_eq!(c.download(proto::Area::Backups, "world 1.zip", &dest, &mut |_, _| {}).unwrap(), 300_000);
     assert_eq!(c.download(proto::Area::Backups, "nope.zip", &f.dir.join("nope.zip"), &mut |_, _| {}).unwrap_err().code, ErrorCode::NotFound);
     assert_eq!(c.download(proto::Area::Backups, "../state/auth.json", &f.dir.join("x"), &mut |_, _| {}).unwrap_err().code, ErrorCode::InvalidArgument);
+}
+
+/// A TCP stand-in in front of `to` that drops the first `drops` connections as soon as they come (as a busy port lets
+/// unsigned ones go) and passes the rest through.
+fn dropping_proxy(to: &Target, drops: usize) -> Target {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let up = format!("{}:{}", to.host, to.port);
+    std::thread::spawn(move || {
+        for (i, tcp) in listener.incoming().enumerate() {
+            let Ok(tcp) = tcp else { return };
+            if i < drops {
+                drop(tcp);
+                continue;
+            }
+            let Ok(server) = std::net::TcpStream::connect(&up) else { return };
+            for (mut from, mut to) in [(tcp.try_clone().unwrap(), server.try_clone().unwrap()), (server, tcp)] {
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(std::net::Shutdown::Write);
+                });
+            }
+        }
+    });
+    Target { host: "127.0.0.1".into(), port }
+}
+
+#[test]
+fn a_connection_dropped_before_any_answer_is_tried_again_with_a_wait() {
+    // the login: two connections dropped before TLS, the third signs in (the login starts over each time)
+    let f = fixture("dropped");
+    let t = dropping_proxy(&f.target(), 2);
+    let c = Client::new(t.clone(), &f.pin());
+    let started = Instant::now();
+    c.login("owner", &f.owner_pw).unwrap();
+    assert!(started.elapsed() >= DROP_RETRY[0] + DROP_RETRY[1], "it waited between tries: {:?}", started.elapsed());
+    assert_eq!(c.op("host.status", json!({})).unwrap()["kind"], "stub");
+    // the probe and the list's look too
+    let t = dropping_proxy(&f.target(), 1);
+    assert_eq!(probe(&t, None).unwrap().pin, f.pin());
+    let t = dropping_proxy(&f.target(), 1);
+    assert!(health(&t, &f.pin()).is_ok());
+    // three drops in a row: the error stands (no answer: unreachable in the page's words)
+    let t = dropping_proxy(&f.target(), 3);
+    let e = Client::new(t, &f.pin()).login("owner", &f.owner_pw).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Network, Some("closed")), "{e:?}");
+
+    // an op on a new connection the port dropped is sent again once it answers (and only once)
+    let (t, pin, seen, dir) = fake_port("dropped-op", json!({"ok": true, "op": "x", "ms": 0, "data": 5}), vec![0, 1], false);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    assert_eq!(c.op("host.one", json!({})).unwrap(), json!(5));
+    drop(c);
+    assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.one".to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_kept_password_is_tried_once_more_a_typed_one_is_not() {
+    // a busy port drops a waiting login and answers its finish auth_failed, as it does a wrong password: the launcher's
+    // kept password (it worked before) gets a second try; a typed one does not (a typo would count twice)
+    let f = fixture("kept");
+    let failed = |f: &Fx| f.audit().lines().filter(|l| l.contains("\"login\"") && l.contains("auth_failed")).count();
+    let c = Client::new(f.target(), &f.pin());
+    // a good one signs in at once (first: three failures make the port's next start wait)
+    c.login_kept("owner", &f.owner_pw).unwrap();
+    assert_eq!(c.login("owner", "not the password at all").unwrap_err().code, ErrorCode::AuthFailed);
+    assert_eq!(failed(&f), 1);
+    let e = c.login_kept("owner", "not the password either").unwrap_err();
+    assert_eq!(e.code, ErrorCode::AuthFailed, "{e:?}");
+    assert_eq!(failed(&f), 3, "the kept password was tried twice");
+}
+
+#[test]
+fn one_client_never_holds_more_connections_than_its_places() {
+    // 24 calls at once through one signed-in client: at most MAX_CONNS connections (the port allows a login 16 and
+    // refuses the 17th with 503 busy), every call answered
+    let f = fixture("places");
+    let c = f.owner();
+    let most = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..24 {
+            s.spawn(|| {
+                for _ in 0..6 {
+                    c.op("host.status", json!({})).unwrap_or_else(|e| panic!("{e:?}"));
+                    most.fetch_max(c.open_conns(), std::sync::atomic::Ordering::SeqCst);
+                }
+            });
+        }
+    });
+    assert!(most.load(std::sync::atomic::Ordering::SeqCst) <= MAX_CONNS, "{most:?}");
+    assert!(c.open_conns() <= 1, "only the kept connection stays open");
+    // the WebSocket holds a place while it is open and gives it back when it ends
+    let before = c.open_conns();
+    let a = AdminClient::connect_control(&c, "remote-1").unwrap();
+    assert_eq!(c.open_conns(), before + 1);
+    a.shutdown();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while c.open_conns() > before && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(c.open_conns(), before);
+}
+
+#[test]
+fn a_call_past_the_places_waits_for_one_then_says_busy() {
+    let places = Arc::new(Places::default());
+    let held: Vec<_> = (0..3).map(|_| places.take(3, Duration::ZERO).unwrap()).collect();
+    let e = places.take(3, Duration::from_millis(50)).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("busy")), "{e:?}");
+    // one freed while a call waits: it gets that place
+    let p2 = places.clone();
+    let waiting = std::thread::spawn(move || p2.take(3, Duration::from_secs(5)).map(|_| ()));
+    std::thread::sleep(Duration::from_millis(50));
+    drop(held);
+    waiting.join().unwrap().unwrap();
+    assert_eq!(places.open(), 0);
+}
+
+#[test]
+fn an_upload_refused_while_it_was_going_out_says_so() {
+    // the port's 400 after the file began (too slow: under 16 KiB a minute, or broken off): `upload: broke` for the
+    // page's plain words; a 400 before the file is not that
+    let (t, pin, seen, dir) = fake_port_answering("upload-slow", 400,
+        json!({"ok": false, "code": "bad_request", "error": "the upload is too slow (under 16 KiB a minute)"}), vec![1], true);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let src = dir.join("mod.kiln");
+    std::fs::write(&src, vec![3u8; 70_000]).unwrap();
+    let e = c.upload(&src, &mut |_, _| {}).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::InvalidArgument, Some("bad_request")), "{e:?}");
+    assert_eq!(e.detail.as_ref().and_then(|d| d.get("upload")).and_then(Value::as_str), Some("broke"), "{e:?}");
+    drop(c);
+    assert_eq!(seen.join().unwrap(), vec![proto::path::UPLOAD.to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
 }
