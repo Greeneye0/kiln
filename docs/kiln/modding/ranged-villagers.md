@@ -1,6 +1,6 @@
 # Ranged and caster villagers: distance, attack choice, items and costs
 
-Since 0.2.0-dev.33. Four building blocks let a mod make a villager who fights from range; what he shoots, when he
+Since 0.2.0-dev.33.3. Four building blocks let a mod make a villager who fights from range; what he shoots, when he
 casts and where his arrows come from stay the mod's. Everything here runs on the server, or on the host of a hosted
 world; joined players (vanilla or Kiln) see the game's own replication.
 
@@ -8,8 +8,8 @@ world; joined players (vanilla or Kiln) see the game's own replication.
 |---|---|
 | `VillagerFightOptions.Range`: the game's Ranger or Mage behaviour and the distance he keeps | [villager-combat.md](../services/villager-combat.md#ranged-and-caster-villagers) |
 | `VillagerAttacks.Choose`: what he does for each attack (a game sequence, a registered ability, his own move) | [villager-combat.md](../services/villager-combat.md#choosing-each-attack) |
-| `SequenceOptions.UsedItem` / `Ammunition`: a bow shot with his own bow and arrows | [abilities.md](../services/abilities.md#sequences-with-a-used-item-since-020-dev33) |
-| `SequenceCostEvent`: pay a sequence's cost from a source you choose, or refuse it | [abilities.md](../services/abilities.md#costs-for-villagers-and-creatures-since-020-dev33) |
+| `SequenceOptions.UsedItem` / `Ammunition`: a bow shot with his own bow and arrows | [abilities.md](../services/abilities.md#sequences-with-a-used-item-since-020-dev333) |
+| `SequenceCostEvent`: pay a sequence's cost from a source you choose, or refuse it | [abilities.md](../services/abilities.md#costs-for-villagers-and-creatures-since-020-dev333) |
 
 ## An archer
 

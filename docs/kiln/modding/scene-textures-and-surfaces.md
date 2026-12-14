@@ -1,4 +1,4 @@
-# Scene textures and surfaces (since 0.2.0-dev.33)
+# Scene textures and surfaces (since 0.2.0-dev.33.3)
 
 Show a live picture of the world on a rectangle *in* the world, hidden by whatever stands in front of it: a billboard, a
 screen on a wall, a window. Client only; the contract is in

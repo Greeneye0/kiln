@@ -1,6 +1,6 @@
 # Wired DualSense rumble and touchpad; mod content on Windows 11
 
-Since Kiln 0.2.0-dev.33 a **DualSense or DualSense Edge plugged in by USB** rumbles with `PadRumble` and its touchpad
+Since Kiln 0.2.0-dev.33.3 a **DualSense or DualSense Edge plugged in by USB** rumbles with `PadRumble` and its touchpad
 reaches client mods. Before, only XInput controllers rumbled: an Xbox controller, or a DualSense with Steam Input on.
 Kiln drives the wired DualSense itself and never touches one on Bluetooth. Reference and rules:
 [../services/windows-content-and-controller.md](../services/windows-content-and-controller.md).

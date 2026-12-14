@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.internal.model_ref v1 (since 33.x, api-geometry): the shared, typed reference to a game model and its private
+ * kiln.internal.model_ref v1 (since 0.2.0-dev.33.3, api-geometry): the shared, typed reference to a game model and its private
  * resolver (a Kiln-internal table: published and resolved only through the KilnApi of kiln/services DLLs of the same build).
  * Registered by the kiln.visuals plugin (native/services/visuals/model_ref.cpp). An internal service: Kiln's own services
  * (kiln.build's prop extents, kiln.visuals' creature attachments, kiln.vfx's model particles, kiln.ui's previews and

@@ -1,4 +1,4 @@
-# Villager walk and travel (dev.33)
+# Villager walk and travel (since 0.2.0-dev.33.3)
 
 The server can walk a villager to a point or change the world's preferred Flame Altar. Both APIs work on the
 server step of a hosted world. The game's own player teleport cast remains held. See the

@@ -422,7 +422,7 @@ typedef struct KilnBuildBlockResult {
     double milliseconds;     /* time inside the engine's writer */
 } KilnBuildBlockResult;
 
-/* ---- Prop extents (since 33.x, api-geometry; capabilities build.prop_model_bounds,
+/* ---- Prop extents (since 0.2.0-dev.33.3, api-geometry; capabilities build.prop_model_bounds,
  * build.props_overlap). A prop is a top-level entity with all loaded entities whose parent chain reaches it (its parts).
  * Its model extent is the closed world box (metres, +Y up) enclosing every part's model box: the eight corners of
  * keen::RenderModel.boundingBox (kiln.internal.model_ref) moved by that part's own CurrentTransform (scale per axis, then

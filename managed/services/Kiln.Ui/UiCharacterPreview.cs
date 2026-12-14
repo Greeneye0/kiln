@@ -63,7 +63,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
         }
     }
     /// <summary>A readable name, never null or empty: "Local character preview" (it shows the local player's own character).
-    /// Since 33.x.</summary>
+    /// Since 0.2.0-dev.33.3.</summary>
     public string DisplayName => "Local character preview";
     /// <summary>The current state, also after disposal. Since 0.2.0-dev.32.2.</summary>
     public UiCharacterPreviewState State => (UiCharacterPreviewState)Read().State;

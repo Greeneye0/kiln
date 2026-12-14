@@ -61,7 +61,7 @@ public readonly record struct UiPlacement
 }
 
 /// <summary>
-/// What Kiln keeps for a window that remembers its placement (<see cref="UiWindow.RememberedPlacement"/>, since 33.x): the
+/// What Kiln keeps for a window that remembers its placement (<see cref="UiWindow.RememberedPlacement"/>, since 0.2.0-dev.33.3): the
 /// window's point (<see cref="PivotX"/>, <see cref="PivotY"/>) at (<see cref="X"/>, <see cref="Y"/>). Positions are fractions of
 /// the viewport (0 = the left or top edge, 1 = the right or bottom edge), the pivot fractions of the window (0.5, 0.5 = its
 /// centre, as every placement an older Kiln remembered; 0, 0 = its top left corner, <see cref="UiWindowOptions.RememberPivot"/>),
@@ -76,7 +76,7 @@ public readonly record struct UiPlacement
 /// given it back: it follows its contents).</param>
 /// <param name="Height">The height it had, in pixels at UI scale 1.</param>
 /// <remarks>Hand it to <see cref="UiWindow.MoveTo"/> (<c>MoveTo(p.X, p.Y, p.PivotX, p.PivotY)</c>) to put another window
-/// there. Since 33.x.</remarks>
+/// there. Since 0.2.0-dev.33.3.</remarks>
 public sealed record SavedWindowPlacement(float X, float Y, float PivotX, float PivotY, float Width, float Height)
 {
     /// <summary>A short description for logs and tooltips, never null or empty ("Saved placement: centre at 50%, 40%, 640 x 480").</summary>
@@ -148,7 +148,7 @@ internal sealed class UiPlacer
     public string? Id { get; }
     public bool IsWindow { get; }
     /// <summary>The window's point that is remembered and restored (<see cref="UiWindowOptions.RememberPivot"/>); null: the
-    /// centre, as before 33.x.</summary>
+    /// centre, as before 0.2.0-dev.33.3.</summary>
     public (float X, float Y)? RememberPivot { get; }
 
     private UiPlacer(string mod, string? id, bool window, (float X, float Y)? pivot)
@@ -371,7 +371,7 @@ internal sealed class UiPlacer
         return MathF.Abs(pixel - nearest) <= extent * 0.000001f ? nearest : pixel;
     }
 
-    /// <summary>Where to put a remembered window: the point <paramref name="pivot"/> of it (null: the centre, as before 33.x) at
+    /// <summary>Where to put a remembered window: the point <paramref name="pivot"/> of it (null: the centre, as before 0.2.0-dev.33.3) at
     /// a fraction of the viewport. An entry kept for another point (the centre an older Kiln wrote, or another pivot) is
     /// converted through its size at UI scale 1 on a valid viewport; without one, the centre.</summary>
     internal static (float X, float Y, float Px, float Py) AnchorOf(UiPlacements.Entry r, (float X, float Y)? pivot, in UiViewport vp)
@@ -482,7 +482,7 @@ internal static class UiPlacements
     internal const int FormatVersion = 1;
 
     /// <summary>One remembered placement: the centre as fractions of the viewport, the size in pixels at UI scale 1, and
-    /// (since 33.x, <see cref="UiWindowOptions.RememberPivot"/>) the remembered point of the window: its pivot (fractions of
+    /// (since 0.2.0-dev.33.3, <see cref="UiWindowOptions.RememberPivot"/>) the remembered point of the window: its pivot (fractions of
     /// the window) at a position (fractions of the viewport). The centre is always written too, so a Kiln that does not know
     /// the anchor still reads the same place.</summary>
     internal readonly record struct Entry(float X, float Y, float Width, float Height)

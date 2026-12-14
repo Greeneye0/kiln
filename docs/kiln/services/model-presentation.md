@@ -1,11 +1,11 @@
-# Model presentation (33.x)
+# Model presentation (since 0.2.0-dev.33.3)
 
 Model particles (kiln.vfx) put game models on screen as VFX particles. Two related asks of the same plan, a character preview
 of another entity and a local silhouette, are not built: this page records what each needs. How to use model particles:
 [modding/model-presentation.md](../modding/model-presentation.md).
 The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-attachments.md](prop-geometry-and-attachments.md)).
 
-| Row | Producer | State in 33.x |
+| Row | Producer | State in 0.2.0-dev.33.3 |
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
@@ -116,7 +116,7 @@ client-world incarnation ledger and a per-recipient binding at play time; the AP
 
 ## Character preview of an entity (not built)
 
-`UiCharacterPreview.DisplayName` (since 33.x) is "Local character preview", never null or empty: the preview shows the local
+`UiCharacterPreview.DisplayName` (since 0.2.0-dev.33.3) is "Local character preview", never null or empty: the preview shows the local
 player's own character, with all of kiln.preview's rules (session and incarnation binding, `BINDING_CHANGED`, retirement).
 `Ui.CreateCharacterPreview(width, height)` is unchanged.
 

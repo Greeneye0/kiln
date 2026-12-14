@@ -13,11 +13,11 @@ public static partial class Map
 {
     /// <summary>Map canvases draw on this client and game version (capability <c>map.canvas</c>). False on a dedicated
     /// server, with a kiln-core without kiln.map v5, and where this game build's HUD and map are not measured.
-    /// <see cref="CanvasesUnavailableReason"/> says why. Since 33.x.</summary>
+    /// <see cref="CanvasesUnavailableReason"/> says why. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static bool CanvasesAvailable => MapCanvasRuntime.Available(out _);
 
-    /// <summary>Why <see cref="CanvasesAvailable"/> is false, in plain words; "" when it is true. Since 33.x.</summary>
+    /// <summary>Why <see cref="CanvasesAvailable"/> is false, in plain words; "" when it is true. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static string CanvasesUnavailableReason => MapCanvasRuntime.Available(out var why) ? "" : why;
 
@@ -28,7 +28,7 @@ public static partial class Map
     /// exists while no world is loaded and while a game screen covers the HUD; it draws again on its own. Where canvases
     /// can never draw here (a dedicated server, an older kiln-core, a game build that is not measured) it is still made and
     /// never draws (<see cref="MapCanvas.Reason"/>). Removed when the mod unloads or with
-    /// <see cref="MapCanvas.Dispose"/>. Since 33.x.</summary>
+    /// <see cref="MapCanvas.Dispose"/>. Since 0.2.0-dev.33.3.</summary>
     /// <param name="view">The world to show, the rectangle and the canvas's name.</param>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
     /// <exception cref="ArgumentException">An empty display name (or one with a NUL character), world bounds that are empty,
@@ -41,7 +41,7 @@ public static partial class Map
 
 /// <summary>What a map canvas shows and where (<see cref="Map.DrawCanvas"/>, <see cref="MapCanvas.Update"/>). The world
 /// is drawn whole and centred at one scale, north up: the rectangle's shorter side (for the world's shape) fits it, the
-/// other side shows more world. Since 33.x.</summary>
+/// other side shows more world. Since 0.2.0-dev.33.3.</summary>
 /// <param name="World">The world to show, metres (x east, z north; finite, with an area).</param>
 /// <param name="Clip">Where on the HUD: top-left corner and size in the game's UI units (the space the game lays its HUD
 /// out in: 1920 x 1080 on a 16:9 window, wider or taller on other shapes, <see cref="MapCanvas.UiCanvasSize"/>). Finite,
@@ -111,7 +111,7 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
 }
 
 /// <summary>A mod's map canvas (<see cref="Map.DrawCanvas"/>): the game's world map drawn into a rectangle of the HUD.
-/// Every member works on any thread. Since 33.x.</summary>
+/// Every member works on any thread. Since 0.2.0-dev.33.3.</summary>
 public sealed class MapCanvas : IDisposable
 {
     internal readonly object Gate = new();

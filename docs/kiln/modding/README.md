@@ -35,7 +35,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [offers.md](offers.md) | Interaction offers from C#: the "E" prompt on any entity at run time, with a handler when a player accepts it (`Kiln.Offers`) |
 | [npc-blocks.md](npc-blocks.md) | Creature bodies, animation, AI, behaviour, drops, friendly NPCs and vendors |
 | [npc-ai.md](npc-ai.md) | Creature AI and behaviour: who a creature fights, how it notices, chases, wanders and runs, and the rules on top of the game's combat |
-| [ranged-villagers.md](ranged-villagers.md) | Ranged and caster villagers (since 0.2.0-dev.33): the distance they keep, what each attack is, a bow shot with their own bow and arrows, who pays |
+| [ranged-villagers.md](ranged-villagers.md) | Ranged and caster villagers (since 0.2.0-dev.33.3): the distance they keep, what each attack is, a bow shot with their own bow and arrows, who pays |
 | [creature-attachments.md](creature-attachments.md) | Attach, change and remove rigid models on creatures and pets. See the [stock point table](creature-points.md). |
 | [controlled-creatures.md](controlled-creatures.md) | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats |
 | [ui-blocks.md](ui-blocks.md) | Windows, HUD lines and key bindings as blocks, in C# or JSON: rows on your config and a few game values, buttons that run a command, set a value, cast an ability or open a window; server validation and the client checklist; `mods/samples/UiBlocks` |

@@ -5,7 +5,7 @@ public sealed partial class KilnHarness
 {
     private HarnessExplosions? _explosions;
 
-    /// <summary>The recording world behind <c>Explosions.Explode</c> in this harness (since 33.x in the kit): the blasts
+    /// <summary>The recording world behind <c>Explosions.Explode</c> in this harness (since 0.2.0-dev.33.3 in the kit): the blasts
     /// started and whether each path's guard input is there.</summary>
     public HarnessExplosions Explosions => _explosions ??= new HarnessExplosions(this);
 }

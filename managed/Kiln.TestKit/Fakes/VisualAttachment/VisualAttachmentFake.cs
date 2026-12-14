@@ -4,7 +4,7 @@ namespace Kiln.TestKit;
 public sealed partial class KilnHarness
 {
     /// <summary>Replaces one creature's independent rigid attachments. Pass no children to script a verified empty list.
-    /// Children need nonzero incarnation stamps. A changed session discards all earlier lists. Since 33.x.</summary>
+    /// Children need nonzero incarnation stamps. A changed session discards all earlier lists. Since 0.2.0-dev.33.3.</summary>
     public void SetCreatureAttachments(EntityRef creature, ulong session,
         params (EntityRef Child, string Point, string TemplateName)[] attachments)
     {

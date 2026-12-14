@@ -1,6 +1,6 @@
 # Windows content and controllers: the disk container and the wired DualSense
 
-Two Windows client features from 0.2.0-dev.33 that add no new I/O call for mods:
+Two Windows client features from 0.2.0-dev.33.3 that add no new I/O call for mods:
 
 - **`assets.disk_container`**: kiln.assets can serve mod blobs from a real file the game's Windows 11 I/O ring reads
   itself, so the game keeps its native I/O ring while mods add content. Opt-in for now.
@@ -42,7 +42,7 @@ A hosted world is a game client: it gets the disk container like any other clien
 | Value | The game's I/O ring | Mod blobs |
 |---|---|---|
 | `"auto"` (default) | kept unless Kiln serves files this start | from memory (the ring is hidden while Kiln serves files) |
-| `"disk"` (since 0.2.0-dev.33) | kept | from Kiln's file, which the ring reads |
+| `"disk"` (since 0.2.0-dev.33.3) | kept | from Kiln's file, which the ring reads |
 | `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from memory |
 | `"on"`, `"1"`, `"true"` | never hidden | files Kiln serves for mods may not load |
 

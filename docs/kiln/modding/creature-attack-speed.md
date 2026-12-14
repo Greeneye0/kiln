@@ -1,6 +1,6 @@
 # Creature attack speed in a mod
 
-Since Kiln 0.2.0-dev.33, use `CreatureAttackSpeed.Set(creature, multiplier)` to adjust a creature's arsenal attacks.
+Since Kiln 0.2.0-dev.33.3, use `CreatureAttackSpeed.Set(creature, multiplier)` to adjust a creature's arsenal attacks.
 A multiplier of 2.0 means twice as fast, 0.5 half as fast and 1.0 the game's timing. See the
 [service contract](../services/creature-attack-speed.md) for availability and refusal conditions.
 

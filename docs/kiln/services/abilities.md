@@ -918,7 +918,7 @@ Unverified in game for 0.2.0-dev.32.17: no lab run of Kiln's own program (the sa
 proven in game, and Archer's Aloe test with it); `DynamicUpgrade.entityId` is read from the game's reflection, not
 observed live.
 
-## Sequences with a used item (since 0.2.0-dev.33)
+## Sequences with a used item (since 0.2.0-dev.33.3)
 
 A sequence whose events consume an item (a bow shot's `SpawnEntityEvent` takes one of the arrows, a potion's takes the
 potion) reads the trigger context's used item without a check; `PlaySequence` has no item, so it refuses such a sequence
@@ -944,7 +944,7 @@ SequencePlayResult r = Abilities.TryPlaySequence(villager, bowShot, SequenceOpti
 - **`TryPlaySequence`** says what happened (`SequencePlayResult`): `Started`; `Refused` (the log says why);
   `NotOwnSlot`, `EmptySlot`, `OtherItem` and the same three for the ammunition; `Dead`; `Busy` (a trigger already waits this
   step); `NotPlayed` (no Actor/ActorInput, unknown sequence); `ServerOnly` (a joined client); `CostRefused`
-  ([below](#costs-for-villagers-and-creatures-since-020-dev33)). `PlaySequence(actor, guid, options)` is true for
+  ([below](#costs-for-villagers-and-creatures-since-020-dev333)). `PlaySequence(actor, guid, options)` is true for
   `Started` only.
 - **What the game does then:** the shot spawns the arrow's own projectile and takes one arrow from that slot; an arrow
   taken out since the call is the game's own clean failure (no spawn). Server (the host of a hosted world), tick thread,
@@ -955,7 +955,7 @@ SequencePlayResult r = Abilities.TryPlaySequence(villager, bowShot, SequenceOpti
 - No "animation only" option: a sequence cannot lose its spawn events safely (docs/re/villager-ranged.md §5).
 - C: `sequence_play_used(KilnSequenceUse*)` (kiln_abilities.h, after `impact_self`).
 
-## Costs for villagers and creatures (since 0.2.0-dev.33)
+## Costs for villagers and creatures (since 0.2.0-dev.33.3)
 
 A player's own use pays from his items and attributes the game's way. For an actor that is not a player:
 

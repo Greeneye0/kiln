@@ -37,7 +37,7 @@ public static class GameModelRefKinds
 }
 
 /// <summary>
-/// A typed reference to a game model (since 33.x). A <em>portable</em> reference (<see cref="Item(ItemId)"/>,
+/// A typed reference to a game model (since 0.2.0-dev.33.3). A <em>portable</em> reference (<see cref="Item(ItemId)"/>,
 /// <see cref="Prop(string)"/>) names a model by a stable Kiln key, never by memory: store it, put it in a definition or
 /// send it to another player, and each game resolves it against its own copy of the same build. A
 /// <see cref="GameModelRefKind.LiveVisual"/> reference is borrowed from one live visual entity (Kiln's services hand them

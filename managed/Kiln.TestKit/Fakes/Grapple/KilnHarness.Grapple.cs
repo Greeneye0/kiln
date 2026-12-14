@@ -5,7 +5,7 @@ public sealed partial class KilnHarness
 {
     private HarnessGrapple? _grapple;
 
-    /// <summary>The scripted world behind <c>GrappleTargets</c> in this harness (since 33.x in the kit): whether the
+    /// <summary>The scripted world behind <c>GrappleTargets</c> in this harness (since 0.2.0-dev.33.3 in the kit): whether the
     /// game's pull-target check is linked, what runs (a host by default), the connected peers, and
     /// <see cref="HarnessGrapple.Offer"/> to ask about a candidate as the game would.</summary>
     public HarnessGrapple Grapple => _grapple ??= new HarnessGrapple(this);

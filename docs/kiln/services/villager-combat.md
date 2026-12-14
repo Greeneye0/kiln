@@ -106,7 +106,7 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
 | `DamageFactor` | 1 | 0 to 10, on the damage he deals |
 | `Targetable` | true | enemies may hit him while he fights; false: no hit lands on him and no enemy targets him |
 | `Downed` | `VillagerDownedPolicy.Default` | what a lethal hit does ([villager-bodies.md](villager-bodies.md#downed)): down 20 s at 1 health, then up at a quarter of his health, a civilian walking home |
-| `Range` | null | since 0.2.0-dev.33: the game's Ranger or Mage behaviour and the distance he keeps ([Ranged and caster villagers](#ranged-and-caster-villagers)); null: his brain's own (melee) |
+| `Range` | null | since 0.2.0-dev.33.3: the game's Ranger or Mage behaviour and the distance he keeps ([Ranged and caster villagers](#ranged-and-caster-villagers)); null: his brain's own (melee) |
 
 A bad distance, radius, factor, level, style or policy throws (`ArgumentOutOfRangeException`, `ArgumentException`); a
 refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
@@ -137,7 +137,7 @@ Held visual entities replicate to both vanilla and Kiln clients and follow the v
 
 ### Ranged and caster villagers
 
-Since 0.2.0-dev.33 (ask S). The game's archers and casters run the same enemy brain as its melee enemies; what makes them
+Since 0.2.0-dev.33.3 (ask S). The game's archers and casters run the same enemy brain as its melee enemies; what makes them
 keep their distance is data: the brain's class (Melee, Ranger, Mage) and a preferred-distance band (docs/re/villager-ranged.md).
 `VillagerFightOptions.Range` sets both on his private brain copy, so he moves like the game's rangers and casters: he
 keeps the band, and with no attack ready he does not close in.
@@ -171,13 +171,13 @@ pose of its own in this build (docs/re/villager-ranged.md §4).
 
 ### Choosing each attack
 
-Since 0.2.0-dev.33 (ask S). `VillagerAttacks.Choose(chooser)` adds a callback Kiln asks each time a fighting villager's
+Since 0.2.0-dev.33.3 (ask S). `VillagerAttacks.Choose(chooser)` adds a callback Kiln asks each time a fighting villager's
 brain wants to start an attack; it answers with a `VillagerAttackChoice`:
 
 | Choice | What happens |
 |---|---|
 | `Default` (or null) | the brain's own attack, one of his style's moves |
-| `Sequence(guid)` | a game sequence, started as `Abilities.TryPlaySequence(villager, guid, SequenceOptions.Default)`: the sequence guard, and a `SequenceCostEvent` first ([abilities.md](abilities.md#costs-for-villagers-and-creatures-since-020-dev33)), where a mod gives him the bow and arrows a shot needs or pays its cost |
+| `Sequence(guid)` | a game sequence, started as `Abilities.TryPlaySequence(villager, guid, SequenceOptions.Default)`: the sequence guard, and a `SequenceCostEvent` first ([abilities.md](abilities.md#costs-for-villagers-and-creatures-since-020-dev333)), where a mod gives him the bow and arrows a shot needs or pays its cost |
 | `Ability(id)` | a registered ability, cast as `Abilities.Cast(villager, id)` (its checks and `AbilityCastEvent`) |
 | `Handled(hold)` | the chooser started the attack itself (`Abilities.TryPlaySequence` with his own items, its own damage) or none; the brain starts none for `hold` (any length: the mod's own; it ends early when his fight ends or the chooser is disposed or its mod unloads) |
 

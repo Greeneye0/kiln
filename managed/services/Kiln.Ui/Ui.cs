@@ -686,7 +686,7 @@ public sealed record UiWindowOptions
     /// <see cref="Position"/> with this pivot, then ImGui's default.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown by <see cref="Ui.Window"/> for a pivot outside 0..1 (or not a
     /// number).</exception>
-    /// <remarks>Since 33.x. Client only.</remarks>
+    /// <remarks>Since 0.2.0-dev.33.3. Client only.</remarks>
     public (float X, float Y)? FirstUsePivot { get; init; }
 
     /// <summary>The point of the window that Kiln remembers and puts back (with <see cref="RememberPlacement"/>), as fractions
@@ -698,7 +698,7 @@ public sealed record UiWindowOptions
     /// <see cref="RememberPlacement"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown by <see cref="Ui.Window"/> for a pivot outside 0..1 (or not a
     /// number).</exception>
-    /// <remarks>Since 33.x. Client only.</remarks>
+    /// <remarks>Since 0.2.0-dev.33.3. Client only.</remarks>
     public (float X, float Y)? RememberPivot { get; init; }
 
     /// <summary>Other windows, also other mods' ones, may dock to this one (<see cref="UiWindow.DockTo"/>): only a window

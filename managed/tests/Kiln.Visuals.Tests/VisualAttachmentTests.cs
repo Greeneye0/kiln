@@ -221,7 +221,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         var off = Assert.Throws<KilnUnavailableException>(() => CreatureAttachments.List(Wolf));
         Assert.Equal(CreatureAttachments.ListCapability, off.Capability);
         Assert.Contains("older", off.Message);
-        Assert.Contains("33.x", off.Message);  // the patch that adds the member, not the dev.33 release a player may run
+        Assert.Contains("0.2.0-dev.33.3", off.Message);  // the patch that adds the member, not the dev.33 release a player may run
         Assert.DoesNotContain("dev.33", off.Message);
         Assert.Equal(0u, _calls);
     }

@@ -79,7 +79,7 @@ public static partial class Build
         }
         if (PropGeometryNative.Of(T) == null)  // 33.x: kiln.build reports these rows itself; an older table cannot
             foreach (var name in GeometryCaps.All)
-                ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than prop extents (33.x)");
+                ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than prop extents (0.2.0-dev.33.3)");
         else
             foreach (var name in GeometryCaps.All) ServiceCaps.TakeBackOff(name);
         if (T->Header.Size < 184)

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.gameplay.grapple v1 (33.x; registered by kiln-gameplay): a say in the Grounding Hook's pull-target eligibility.
+ * kiln.gameplay.grapple v1 (0.2.0-dev.33.3; registered by kiln-gameplay): a say in the Grounding Hook's pull-target eligibility.
  * docs/kiln/services/blast-and-grapple.md ("Grapple eligibility"; the game side: "Grapple selector evidence").
  *
  * The game picks the hook target of each player once per step in its program player_update_hookshot_targeting: on the

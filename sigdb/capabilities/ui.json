@@ -3130,7 +3130,7 @@
         "native/services/ui/tests/scene_capture_sigdb_test.py:104"
       ],
       "confidence": "checked",
-      "note": "world captures (0.2.0-dev.33.x): the picture of the world before the game draws its HUD, copied from the colour input of the game's upscaler pass (FSR 3, DLSS/DLAA or the game's third kind) by the world-faces depth tap; no pass (anti-aliasing that does not upscale), a colour format the copy does not read, or no pass for 2 seconds refuses the capture with NoWorldSource, never a fallback to the presented picture. The links go in only when a world capture or a depth batch asks; the service lowers the row when the colour's layout check, a link or the tap fails. Measured statically on 5 clients; not yet seen in a running game"
+      "note": "world captures (0.2.0-dev.33.3): the picture of the world before the game draws its HUD, copied from the colour input of the game's upscaler pass (FSR 3, DLSS/DLAA or the game's third kind) by the world-faces depth tap; no pass (anti-aliasing that does not upscale), a colour format the copy does not read, or no pass for 2 seconds refuses the capture with NoWorldSource, never a fallback to the presented picture. The links go in only when a world capture or a depth batch asks; the service lowers the row when the colour's layout check, a link or the tap fails. Measured statically on 5 clients; not yet seen in a running game"
     },
     "render.surface_pass": {
       "kind": "service-row",

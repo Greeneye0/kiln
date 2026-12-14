@@ -3,7 +3,7 @@
  * registry and hooks for armor/shield/mainhand transmog, mask recomputation, and glider spawn template substitution.
  * v2 (since 0.2.0-dev.32.35): custom tint colours (KilnVisualColors, set_ex / set_batch_ex / get_effective_ex at the
  * table's tail), KILN_VISUAL_KEEP (keep the worn item, change only its dye or colours) and KILN_VISUAL_FLAG_BASE_LAYER.
- * Since 33.x (version still 2; check header.size): creature_attachments lists a creature's rigid
+ * Since 0.2.0-dev.33.3 (version still 2; check header.size): creature_attachments lists a creature's rigid
  * attachment children (weapons, lanterns) for Kiln.Visuals' CreatureAttachments.
  *
  * Results:
@@ -97,7 +97,7 @@ typedef struct KilnVisualsStatus {
     char     detail[128];
 } KilnVisualsStatus;
 
-/* ---- since 33.x (api-geometry): creature attachments ---- */
+/* ---- since 0.2.0-dev.33.3 (api-geometry): creature attachments ---- */
 /* KilnVisualsAttachment.flags */
 enum KilnVisualsAttachmentFlags {
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
@@ -168,7 +168,7 @@ typedef struct KilnVisualsApi {
     KilnResult (KILN_CALL* get_effective_ex)(uint32_t entity_id, uint32_t slot, KilnVisualOverride* out,
                                              KilnVisualColors* out_colors);
 
-    /* ---- since 33.x (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +
+    /* ---- since 0.2.0-dev.33.3 (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +
      * sizeof(void*)): a creature's rigid attachment children, see KilnVisualsAttachment ----
      * creature_attachments: the server world's direct children of `creature` that are rigid visual attachments, ascending
      *   child id. Tick thread (KILN_ERR_WRONG_THREAD otherwise). KILN_ERR_INVALID_ARGUMENT: a bad size, result NULL, or
@@ -184,7 +184,7 @@ static_assert(sizeof(KilnVisualsStatus) == 148, "KilnVisualsStatus ABI v1 size m
 static_assert(sizeof(KilnVisualColors) == 16, "KilnVisualColors ABI v2 size mismatch");
 static_assert(offsetof(KilnVisualsApi, status) == 56, "KilnVisualsApi v1 tail (status) moved");
 static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "KilnVisualsApi v2 set_ex after the v1 table");
-static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 33.x tail after the v2 table");
+static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 0.2.0-dev.33.3 tail after the v2 table");
 static_assert(sizeof(KilnVisualsApi) == 96, "KilnVisualsApi size mismatch");
 static_assert(sizeof(KilnVisualsAttachment) == 232 && offsetof(KilnVisualsAttachment, session) == 32 &&
                   offsetof(KilnVisualsAttachment, point) == 72 && offsetof(KilnVisualsAttachment, template_name) == 104,

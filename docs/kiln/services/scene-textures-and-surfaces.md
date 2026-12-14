@@ -1,4 +1,4 @@
-# Scene textures and surfaces: world captures and depth-tested surfaces (since 0.2.0-dev.33)
+# Scene textures and surfaces: world captures and depth-tested surfaces (since 0.2.0-dev.33.3)
 
 Client only. Two additions to [render textures](render-textures.md):
 

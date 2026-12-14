@@ -4,7 +4,7 @@ namespace Kiln.TestKit;
 public sealed partial class KilnHarness
 {
     /// <summary>Replaces the loaded top-level prop snapshots for this harness. An empty list scripts a known empty region.
-    /// Set <paramref name="resident"/> to false to keep known matches but withhold completeness. Since 33.x.</summary>
+    /// Set <paramref name="resident"/> to false to keep known matches but withhold completeness. Since 0.2.0-dev.33.3.</summary>
     public void SetPropBounds(IReadOnlyList<PropGeometry> props, bool resident = true)
     {
         ArgumentNullException.ThrowIfNull(props);

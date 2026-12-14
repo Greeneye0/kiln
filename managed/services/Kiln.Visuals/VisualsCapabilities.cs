@@ -48,7 +48,7 @@ internal static unsafe class VisualsCaps
         }
         if (here && VisualsNative.TAttach == null && CreatureAttachments.OfflineList == null)
         {
-            const string older = "kiln.visuals is older than creature attachments (33.x)";
+            const string older = "kiln.visuals is older than creature attachments (0.2.0-dev.33.3)";
             ServiceCaps.LowerOff(CreatureAttachments.ListCapability, CapabilityReason.ServiceOlder, older);
         }
         else if (here) ServiceCaps.TakeBackOff(CreatureAttachments.ListCapability);

@@ -147,7 +147,7 @@ internal static unsafe class VisualsNative
         public uint Reserved;
     }
 
-    /// <summary>The table with its 33.x tail (the header's version stays 2; read through <see cref="TAttach"/>, which checks
+    /// <summary>The table with its 0.2.0-dev.33.3 tail (the header's version stays 2; read through <see cref="TAttach"/>, which checks
     /// the header's size).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct TableAttach
@@ -156,7 +156,7 @@ internal static unsafe class VisualsNative
         public delegate* unmanaged[Cdecl]<uint, AttachmentData*, uint, AttachmentList*, int> CreatureAttachments;
     }
 
-    /// <summary>The table with creature attachments, or null when kiln.visuals is missing or older (before 33.x).</summary>
+    /// <summary>The table with creature attachments, or null when kiln.visuals is missing or older (before 0.2.0-dev.33.3).</summary>
     public static TableAttach* TAttach
     {
         get

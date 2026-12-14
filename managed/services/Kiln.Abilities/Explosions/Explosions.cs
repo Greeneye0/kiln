@@ -41,13 +41,13 @@ public static class Explosions
     public const int QueueLimit = 256;
 
     /// <summary>The capability row of <see cref="ExplosionSpec.Blockable"/> on the <see cref="ExplosionPath.Exact"/> path
-    /// (since 33.x): <c>abilities.explosion_guard.exact</c>. Available on a server world where Kiln's explosion program can
+    /// (since 0.2.0-dev.33.3): <c>abilities.explosion_guard.exact</c>. Available on a server world where Kiln's explosion program can
     /// pass the choice to the game's guard input; pending until a server world is up; unavailable on a joined client. An
     /// unset <see cref="ExplosionSpec.Blockable"/> never needs it.</summary>
     public const string GuardExactCapability = "abilities.explosion_guard.exact";
 
     /// <summary>The capability row of <see cref="ExplosionSpec.Blockable"/> on the <see cref="ExplosionPath.Carrier"/> path
-    /// (since 33.x): <c>abilities.explosion_guard.carrier</c>. Available on a server world whose game explosion program
+    /// (since 0.2.0-dev.33.3): <c>abilities.explosion_guard.carrier</c>. Available on a server world whose game explosion program
     /// takes a per-blast <c>CanBeBlocked</c> value; decided apart from <see cref="GuardExactCapability"/>.</summary>
     public const string GuardCarrierCapability = "abilities.explosion_guard.carrier";
 

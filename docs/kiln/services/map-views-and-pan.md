@@ -1,6 +1,6 @@
 # kiln.map v5 / Kiln.Map: map canvases and pan limits
 
-Since 33.x (dev.33 lane atlas; [#142](https://github.com/frostdev-ops/kiln/issues/142),
+Since 0.2.0-dev.33.3 (dev.33 lane atlas; [#142](https://github.com/frostdev-ops/kiln/issues/142),
 [#215](https://github.com/frostdev-ops/kiln/issues/215)). Two building blocks on the game's world map, on a game client
 (hosted or joined world alike):
 

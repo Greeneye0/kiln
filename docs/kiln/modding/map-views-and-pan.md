@@ -1,7 +1,7 @@
 # Map views and pan limits
 
 Show the game's own map in a box on the HUD (a minimap), and keep the world map from scrolling past an area. Both work
-on a game client, in a hosted or a joined world. Since 33.x. The contract (ABI, threads, evidence) is
+on a game client, in a hosted or a joined world. Since 0.2.0-dev.33.3. The contract (ABI, threads, evidence) is
 [services/map-views-and-pan.md](../services/map-views-and-pan.md).
 
 ## Keep a minimap on the HUD

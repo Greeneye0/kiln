@@ -104,7 +104,7 @@ internal static unsafe class MapCanvasNative
         if (T5 != null) return "";
         return MapNative.T == null && TableOverride == null
             ? "kiln.map is not here (no kiln-core)"
-            : $"this kiln-core's kiln.map has no {what} (they need Kiln 33.x or later)";
+            : $"this kiln-core's kiln.map has no {what} (they need Kiln 0.2.0-dev.33.3 or later)";
     }
 
     public static bool IsClient() => MapRuntime.IsClientOverride?.Invoke() ?? (Client.Available && Client.IsClient);

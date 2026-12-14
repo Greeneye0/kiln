@@ -271,7 +271,7 @@ typedef struct KilnRenderShapeStatus {
  * 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms. What does not fit waits, in the
  * order asked (no younger capture takes the second's room an older one waits for).
  * Threads: every texture function on any thread.
- * World captures (KILN_RENDER_CAPTURE_WORLD, since 0.2.0-dev.33.x; no new table member, the row render.capture_world says
+ * World captures (KILN_RENDER_CAPTURE_WORLD, since 0.2.0-dev.33.3; no new table member, the row render.capture_world says
  * whether they work; an older kiln.render refuses the flag with KILN_ERR_INVALID_ARGUMENT): the picture comes from the
  * game's lit scene colour as the game hands it to its upscaler pass, before that pass, the game's post-processing and its
  * HUD (and never Kiln's overlay). Read at render size where the game's upscaler pass reads it (FSR 3, DLSS/DLAA or the
@@ -311,7 +311,7 @@ enum {
     KILN_RENDER_TEXTURE_IMAGE_LIMIT = 14,    /* FAILED: kiln.ui's 960 overlay images exist */
     KILN_RENDER_TEXTURE_NO_WORLD_SOURCE = 15,/* refusal (WORLD): no picture of the world before the HUD here: the sigdb feature
                                                 render.capture_world is off, the tap is off, or the game's anti-aliasing has no
-                                                upscaler pass (detail says which). Since 0.2.0-dev.33.x */
+                                                upscaler pass (detail says which). Since 0.2.0-dev.33.3 */
 };
 /* KilnRenderCapture.flags */
 enum {
@@ -319,7 +319,7 @@ enum {
     KILN_RENDER_CAPTURE_READBACK = 2u, /* also copy the pixels back for texture_read (8-bit sRGB RGBA) */
     KILN_RENDER_CAPTURE_STOP = 4u,     /* cancel the waiting or repeating capture (nothing else in the request is read) */
     KILN_RENDER_CAPTURE_WORLD = 8u,    /* the world before the HUD instead of the presented picture (see "World captures";
-                                          x0..y1 are then in 0..1 of the game's render size). Since 0.2.0-dev.33.x */
+                                          x0..y1 are then in 0..1 of the game's render size). Since 0.2.0-dev.33.3 */
 };
 /* KilnRenderTextureInfo.flags */
 enum {
@@ -329,7 +329,7 @@ enum {
     KILN_RENDER_TEXTURE_PIXELS = 8u,    /* read-back pixels of the last capture are ready (texture_read) */
     KILN_RENDER_TEXTURE_WORLD_CAPTURE = 16u, /* the picture the texture holds comes from a world capture (WORLD): no HUD or
                                            overlay in it. A waiting capture changes it only when it completes (an earlier
-                                           presented picture still held keeps it off). Since 0.2.0-dev.33.x */
+                                           presented picture still held keeps it off). Since 0.2.0-dev.33.3 */
 };
 
 typedef struct KilnRenderCapture {

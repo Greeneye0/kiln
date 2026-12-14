@@ -105,14 +105,14 @@ public enum TerrainRefusal
     /// <summary>The game did not run it (an error, or the world went away). <see cref="TerrainDamageResult.Reason"/>
     /// says what happened.</summary>
     Failed,
-    /// <summary>An explicit choice this game cannot honour on the blast's path (since 33.x): <see cref="ExplosionSpec.Blockable"/>
+    /// <summary>An explicit choice this game cannot honour on the blast's path (since 0.2.0-dev.33.3): <see cref="ExplosionSpec.Blockable"/>
     /// set where the path's guard input is not verified (capability rows <see cref="Explosions.GuardExactCapability"/> and
     /// <see cref="Explosions.GuardCarrierCapability"/>). Nothing ran: no hit, no look, no crater.
     /// <see cref="ExplosionResult.Reason"/> says why. Leave the choice unset to get the path's own behaviour.</summary>
     Unsupported,
 }
 
-/// <summary>Names of <see cref="TerrainRefusal"/> for players (since 33.x).</summary>
+/// <summary>Names of <see cref="TerrainRefusal"/> for players (since 0.2.0-dev.33.3).</summary>
 public static class TerrainRefusals
 {
     /// <summary>The refusal's name for players, in English, never null or empty ("Kiln zone", "Not supported").</summary>
@@ -334,7 +334,7 @@ public sealed record ExplosionSpec
     /// <summary>Lets <see cref="Radius"/> (and the crater's) go up to <see cref="Explosions.LargeRadiusLimit"/>.</summary>
     public bool AllowLargeRadius { get; init; }
 
-    /// <summary>Whether a guarding target can block the hits (since 33.x). <c>null</c>, the default, keeps each path as
+    /// <summary>Whether a guarding target can block the hits (since 0.2.0-dev.33.3). <c>null</c>, the default, keeps each path as
     /// it was: an <see cref="ExplosionPath.Exact"/> blast can be blocked (a guarding target loses stamina, not health),
     /// a <see cref="ExplosionPath.Carrier"/> blast cannot (as the game's own bombs and spells). <c>false</c>: a guarding
     /// target takes the hit like anyone else. <c>true</c>: a guarding target may block it, also on the carrier path.

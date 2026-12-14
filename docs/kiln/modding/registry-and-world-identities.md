@@ -1,6 +1,6 @@
 # Localized item texts and unread registry fields
 
-Since 0.2.0-dev.33 you can give one game item its own name and description and identify fields that a particular
+Since 0.2.0-dev.33.3 you can give one game item its own name and description and identify fields that a particular
 game build ignores. See the [service design and evidence](../services/registry-and-world-identities.md).
 
 ## One game entry's own name and description
@@ -61,5 +61,5 @@ is the reason: `SymbolMissing` or `Policy` means "Kiln cannot reach it here"; `N
 here". Kiln gives it only from a structured record of the exact game executable (`regmap/notread.json`), never from a guess.
 A registry is `NotApplicable` only when every field of it on that side is.
 
-`reason.DisplayName()` gives a player-facing name of any reason ("Not applicable"). Readers built before dev.33 show code 12 as
+`reason.DisplayName()` gives a player-facing name of any reason ("Not applicable"). Readers built before 0.2.0-dev.33.3 show code 12 as
 "unavailable for another reason" with the row's text.

@@ -13,16 +13,16 @@ public static partial class Map
 {
     /// <summary>Pan limits act on this client and game version (capability <c>map.pan_bounds</c>). False on a dedicated
     /// server, with a kiln-core without kiln.map v5, and where this game build's map is not measured.
-    /// <see cref="PanLimitsUnavailableReason"/> says why. Since 33.x.</summary>
+    /// <see cref="PanLimitsUnavailableReason"/> says why. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static bool PanLimitsAvailable => MapPanRuntime.Available(out _, out _);
 
-    /// <summary>Why <see cref="PanLimitsAvailable"/> is false, in plain words; "" when it is true. Since 33.x.</summary>
+    /// <summary>Why <see cref="PanLimitsAvailable"/> is false, in plain words; "" when it is true. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static string PanLimitsUnavailableReason => MapPanRuntime.Available(out var why, out _) ? "" : why;
 
     /// <summary>The bounds the world map keeps to now: the intersection of every live limit (every mod's), or null with
-    /// none (or where pan limits do not act). Since 33.x.</summary>
+    /// none (or where pan limits do not act). Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static MapWorldBounds? PanBounds => MapPanRuntime.Available(out _, out var b) ? b : null;
 
@@ -33,7 +33,7 @@ public static partial class Map
     /// loaded: for the next world entered); it ends with <see cref="IDisposable.Dispose"/>, when its mod unloads, or when
     /// the player is in another world. Where pan limits do not act (a dedicated server, an older kiln-core, a game build
     /// that is not measured: <see cref="PanLimitsAvailable"/>) the limit is still returned and does nothing.
-    /// Kiln logs the reason when the limit cannot take effect. Since 33.x.</summary>
+    /// Kiln logs the reason when the limit cannot take effect. Since 0.2.0-dev.33.3.</summary>
     /// <param name="bounds">The world the map may show, metres (x east, z north; finite, with an area, no edge further
     /// than 10 000 km).</param>
     /// <returns>The limit: dispose it to let the map move freely again (calling Dispose again does nothing).</returns>

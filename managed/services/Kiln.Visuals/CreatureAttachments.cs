@@ -5,7 +5,7 @@ namespace Kiln;
 
 /// <summary>A read-only snapshot of a rigid child on a creature's rig, such as a lantern. Combat helpers, links
 /// without their own model and skinned meshes are excluded. The live model reference expires when this child is
-/// despawned or replaced. Since 33.x.</summary>
+/// despawned or replaced. Since 0.2.0-dev.33.3.</summary>
 public sealed class CreatureAttachment
 {
     internal CreatureAttachment(EntityRef parent, in VisualsNative.AttachmentData row, string point, string templateName)
@@ -36,7 +36,7 @@ public sealed class CreatureAttachment
     public override string ToString() => DisplayName;
 }
 
-/// <summary>Lists a creature's existing rigid visual attachments (since 33.x). See
+/// <summary>Lists a creature's existing rigid visual attachments (since 0.2.0-dev.33.3). See
 /// docs/kiln/modding/prop-geometry-and-attachments.md.</summary>
 public static class CreatureAttachments
 {
@@ -107,7 +107,7 @@ public static class CreatureAttachments
         if (t == null || t->CreatureAttachments == null)
             return new(null, VisualsCaps.Off(ListCapability, VisualsNative.T == null
                 ? "kiln.visuals is not loaded"
-                : "kiln.visuals is older than creature attachments (33.x)"));
+                : "kiln.visuals is older than creature attachments (0.2.0-dev.33.3)"));
         var capacity = 16u;
         for (var attempt = 0; attempt < 3; attempt++)
         {

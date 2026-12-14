@@ -658,7 +658,7 @@
         "managed/services/Kiln.Gameplay/GrappleNative.cs:118-137"
       ],
       "confidence": "checked",
-      "note": "since 33.x: reported by Kiln.Gameplay (available: kiln.client present and kiln.gameplay.grapple ready or linked; unavailable: symbol-missing, faulted when the link could not go in, service-older without the table). A subscriber is asked only where the peer matches its registration (channel kiln:grapple v1): the authority verifies each remote connection against the live kiln.players slot before acknowledging the declaration and checks the session each step. The host acknowledges its own player locally. A joined client waits for a matching reply"
+      "note": "since 0.2.0-dev.33.3: reported by Kiln.Gameplay (available: kiln.client present and kiln.gameplay.grapple ready or linked; unavailable: symbol-missing, faulted when the link could not go in, service-older without the table). A subscriber is asked only where the peer matches its registration (channel kiln:grapple v1): the authority verifies each remote connection against the live kiln.players slot before acknowledging the declaration and checks the session each step. The host acknowledges its own player locally. A joined client waits for a matching reply"
     },
     "gameplay.grapple_flying_enemy": {
       "kind": "managed-row",
@@ -722,7 +722,7 @@
         "native/services/gameplay/grapple.cpp:82-107"
       ],
       "confidence": "checked",
-      "note": "since 33.x. The selector of player_update_hookshot_targeting (server 0xb07d0 / client 0x2c68d0 on 27235125 / 27234833, the same bytes: server.d is shared); grapple_sigdb_test.py checks the sites, that nothing writes edi, r13 or rbp between the ids and the site, the context slot, and the predicate's answers for every type and fact on both exes"
+      "note": "since 0.2.0-dev.33.3. The selector of player_update_hookshot_targeting (server 0xb07d0 / client 0x2c68d0 on 27235125 / 27234833, the same bytes: server.d is shared); grapple_sigdb_test.py checks the sites, that nothing writes edi, r13 or rbp between the ids and the site, the context slot, and the predicate's answers for every type and fact on both exes"
     },
     "gameplay.hammer_material": {
       "kind": "service-row",
@@ -1614,7 +1614,7 @@
         "native/core/abi/services/kiln_grapple.h:80-91"
       ],
       "confidence": "checked",
-      "note": "since 33.x; three members (set_decider, clear, status); the first decider installs the link (kiln.hooks checked mid). The registry holds an ordered list and removes a faulting native decider"
+      "note": "since 0.2.0-dev.33.3; three members (set_decider, clear, status); the first decider installs the link (kiln.hooks checked mid). The registry holds an ordered list and removes a faulting native decider"
     },
     "kiln.gameplay.hammer": {
       "kind": "service",

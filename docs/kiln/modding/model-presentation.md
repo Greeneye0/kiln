@@ -1,12 +1,12 @@
 # Model presentation: model particles
 
-Since 33.x, a VFX particle can be a real game model instead of a flat quad: a sword or a lantern can spin, drift and
+Since 0.2.0-dev.33.3, a VFX particle can be a real game model instead of a flat quad: a sword or a lantern can spin, drift and
 circle like any other particle. The end of this page lists what is not in this release yet. For the contract, capability
 rows and edge cases, see [services/model-presentation.md](../services/model-presentation.md).
 
 List `Blocks` and `Vfx` in your mod's `KilnServices`.
 
-**What works in 33.x**
+**What works in 0.2.0-dev.33.3**
 
 | What | Capability | State |
 |---|---|---|

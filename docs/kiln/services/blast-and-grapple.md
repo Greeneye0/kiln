@@ -1,4 +1,4 @@
-# Blast and grapple decisions (33.x)
+# Blast and grapple decisions (since 0.2.0-dev.33.3)
 
 Two small decisions a mod can hand to the game's own code: whether a guarding target can block an explosion
 (`ExplosionSpec.Blockable`, Kiln.Abilities), and which actors the Grounding Hook may pull (`GrappleTargets`,
@@ -94,7 +94,7 @@ unchanged client presentation.
 ## Grapple eligibility: `GrappleTargets`
 
 ```csharp
-public static class GrappleTargets                      // Kiln.Gameplay, since 33.x
+public static class GrappleTargets                      // Kiln.Gameplay, since 0.2.0-dev.33.3
 {
     const string EligibilityCapability   = "gameplay.grapple_eligibility";
     const string FlyingEnemyCapability      = "gameplay.grapple_flying_enemy";

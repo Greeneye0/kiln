@@ -1,7 +1,7 @@
 # Creature attack speed
 
 `Kiln.CreatureAttackSpeed` in Kiln.Combat lets a mod set an attack multiplier for one creature. It is available
-since Kiln 0.2.0-dev.33. The [mod example](../modding/creature-attack-speed.md) shows how to apply and clear it.
+since Kiln 0.2.0-dev.33.3. The [mod example](../modding/creature-attack-speed.md) shows how to apply and clear it.
 Use [ActionSpeed](combat.md#action-speed) for players.
 
 ## Contract

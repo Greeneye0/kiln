@@ -1,4 +1,4 @@
-# Registry entry texts and no-reader evidence (dev.33 F, J1)
+# Registry entry texts and no-reader evidence (since 0.2.0-dev.33.3)
 
 See the [mod-author guide](../modding/registry-and-world-identities.md).
 

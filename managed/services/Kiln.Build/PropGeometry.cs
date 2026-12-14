@@ -6,14 +6,14 @@ using System.Text;
 
 namespace Kiln;
 
-/// <summary>Which extent of a prop a query compares. Since 33.x.</summary>
+/// <summary>Which extent of a prop a query compares. Since 0.2.0-dev.33.3.</summary>
 public enum PropExtent
 {
     /// <summary>The prop's model: the box enclosing every part's drawn model.</summary>
     Model = 1,
 }
 
-/// <summary>Names for <see cref="PropExtent"/>. Since 33.x.</summary>
+/// <summary>Names for <see cref="PropExtent"/>. Since 0.2.0-dev.33.3.</summary>
 public static class PropExtents
 {
     /// <summary>What players call <paramref name="extent"/>; never null or empty.</summary>
@@ -25,7 +25,7 @@ public static class PropExtents
     };
 }
 
-/// <summary>A closed axis-aligned box in world metres (+Y up). Touching faces, edges and corners overlap. Since 33.x.</summary>
+/// <summary>A closed axis-aligned box in world metres (+Y up). Touching faces, edges and corners overlap. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Min">The low corner.</param>
 /// <param name="Max">The high corner (not below <paramref name="Min"/> on any axis).</param>
 public sealed record WorldAabb(WorldPosition Min, WorldPosition Max)
@@ -56,7 +56,7 @@ public sealed record WorldAabb(WorldPosition Min, WorldPosition Max)
 }
 
 /// <summary>A prop's extents. Unknown is never empty: a null <see cref="Model"/> with <see cref="ModelKnown"/> false is
-/// unknown (see <see cref="Reason"/>), with <see cref="ModelKnown"/> true the prop is known to draw no model. Since 33.x.</summary>
+/// unknown (see <see cref="Reason"/>), with <see cref="ModelKnown"/> true the prop is known to draw no model. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Prop">The prop (its template, transform and item).</param>
 /// <param name="Model">The world box enclosing every part's model box (each part's eight corners moved by its own
 /// transform); null when unknown or when the prop has no model.</param>
@@ -79,7 +79,7 @@ public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVi
     public string DisplayName => Prop?.DisplayName ?? "Prop";
 }
 
-/// <summary>The props whose extent meets a box (<see cref="Build.PropsOverlapping"/>). Since 33.x.</summary>
+/// <summary>The props whose extent meets a box (<see cref="Build.PropsOverlapping"/>). Since 0.2.0-dev.33.3.</summary>
 /// <param name="Matches">Every prop known to match, ascending entity id. Known matches are listed even when the answer is
 /// incomplete.</param>
 /// <param name="Complete">True when every loaded candidate was decided and the query cells were resident. An unloaded
@@ -116,7 +116,7 @@ public static partial class Build
     /// <summary>A prop's model extent and whether it draws anything, read on the server world's step (a host's
     /// too). Null when no such entity exists, or it is a player, creature or NPC. Each measurement scans the loaded entities, so
     /// for many props use <see cref="PropsOverlapping"/>. On a dedicated server the model extent is unknown (its game data
-    /// has no models; <c>build.prop_model_bounds</c>). Since 33.x.</summary>
+    /// has no models; <c>build.prop_model_bounds</c>). Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
     /// <exception cref="BuildException">No server world runs in this process (a joined client or the menu).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -148,7 +148,7 @@ public static partial class Build
     /// <paramref name="min"/> and <paramref name="max"/> (corners in any order), read on the server world's step (a host's
     /// too). Every loaded prop is compared by its extent, never by its origin: a large prop whose origin is outside the box
     /// still matches. Known matches are listed even when another prop's extent is unknown; <see cref="PropOverlap.Complete"/>
-    /// says whether the list is all of them. Since 33.x.</summary>
+    /// says whether the list is all of them. Since 0.2.0-dev.33.3.</summary>
     /// <remarks>Scans the loaded entities even for a small box. A full result buffer can require another scan.</remarks>
     /// <exception cref="ArgumentException">A coordinate is NaN or infinite.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="extent"/> is not a <see cref="PropExtent"/> or the filter has unknown bits.</exception>
@@ -214,11 +214,11 @@ public static partial class Build
     private static KilnUnavailableException GeometryOlder(string capability)
     {
         Rows.Ensure();
-        return ServiceCaps.Unavailable(capability, "kiln.build is older than prop extents (33.x)");
+        return ServiceCaps.Unavailable(capability, "kiln.build is older than prop extents (0.2.0-dev.33.3)");
     }
 }
 
-/// <summary>kiln.build's prop extent records and members (kiln_build.h, since 33.x at offset 240), and their conversion.</summary>
+/// <summary>kiln.build's prop extent records and members (kiln_build.h, since 0.2.0-dev.33.3 at offset 240), and their conversion.</summary>
 internal static unsafe class PropGeometryNative
 {
     public const int InvalidArgument = 1;
