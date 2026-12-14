@@ -133,8 +133,18 @@ export function preflightOf(e: unknown): Preflight | null {
 /** A preflight of another game than the one asked for: refused, nothing confirmed. */
 const otherGame = (): KilnError => ({ code: "refused", message: t("sfBackend.startWarning.otherGame") });
 
+/** (0.2.0-dev.33.2) "Back up saves before Play when mods change" (Settings > Game & Kiln > Games, `backUpSaves`) as a
+ *  start's request: with the switch off the start asks for no copy of the saves (`skipBackup`, launch step 3 of
+ *  docs/kiln/launcher/contracts.md), whatever mode it is. On: the request as the caller made it (a caller's own
+ *  `skipBackup` stays). A copy: the caller's request is not changed. */
+export function withSaveBackup(req: LaunchRequest, backUpSaves: boolean): LaunchRequest {
+  return backUpSaves || req.skipBackup ? req : { ...req, skipBackup: true };
+}
+
 /** The commands the check before Play uses (tests give their own). */
 export interface StartIo {
+  /** The player's "Back up saves before Play" switch (none: on). A read that fails counts as on: a copy is the safe side. */
+  backUpSaves?: () => Promise<boolean>;
   gameBuild?: (gameId: GameId) => Promise<BuildCheck | null>;
   /** Kiln Doctor's quick check (none: not asked). */
   doctorQuick?: (gameId: GameId) => Promise<DoctorQuick | null>;
@@ -143,6 +153,7 @@ export interface StartIo {
   cancel: (gameId: GameId, token: string) => Promise<boolean>;
 }
 const apiIo: StartIo = {
+  backUpSaves: async () => (await api.appSettingsGet()).backUpSaves !== false,
   gameBuild: async (gameId) => (await api.gameStatus(gameId)).build ?? null,
   doctorQuick: api.doctorQuick,
   play: api.launchPlay,
@@ -159,6 +170,8 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
   // A retry/preflight may carry an earlier answer. Only this invocation's actual Continue can acknowledge this start.
   req = { ...req };
   delete req.unverifiedBuild;
+  // the player's switch for Play's own copy of the saves: the prepare and its confirm carry the same request
+  req = withSaveBackup(req, io.backUpSaves ? await io.backUpSaves().catch(() => true) : true);
   if (req.mode === "profile" || req.mode === "once") {
     const build = await io.gameBuild?.(gameId).catch(() => null);
     if (build && !build.known && (build.policy ?? "ask") === "ask") {

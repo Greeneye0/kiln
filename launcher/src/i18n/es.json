@@ -3596,6 +3596,7 @@
     "title": "Configuración",
     "sub": "Perfiles, la biblioteca, el launcher, los juegos que conoce y la configuración propia de Kiln para este juego.",
     "launcher": {
+      "backUpSaves": "Copiar las partidas antes de jugar cuando cambian los mods",
       "title": "Launcher",
       "unavailable": "Configuración no disponible",
       "defaultGame": "Juego predeterminado",
@@ -3909,6 +3910,8 @@
     "typeToConfirm": "Escribir el nombre de un mod para quitarlo",
     "typeToConfirmHint": "Desactivado: quitar un mod es un clic en Quitar. Desinstalar, perfiles, servidores y copias de seguridad siempre preguntan.",
     "rows": {
+      "backUpSaves": "Desactivado: Jugar no copia tus partidas.",
+      "backUpSavesMore": "Kiln copia tus partidas al jugar cuando los mods cambiaron o cuando el juego arranca sin sus mods. Si lo desactivas, haz tu propia copia de seguridad. Las copias que haces en la página Partidas y su restauración funcionan como antes. Un mundo guardado sin sus mods puede perder lo que estos añadieron.",
       "removeReplaced": "Cuando una actualización reemplaza un mod, quitar la versión antigua de la Biblioteca.",
       "removeReplacedMore": "Solo si ningún perfil usa esa versión y no se conserva para volver atrás. Esta actualización también elimina las copias anteriores que deja fuera del número elegido. Desactivado: las versiones antiguas permanecen hasta Limpiar.",
       "steamcmd": "Instala y actualiza tus servidores dedicados.",

@@ -1343,7 +1343,7 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    Continue on the launcher's unverified-build question): write `kiln/unverified-start.json`, so the game does not ask
    again; every other start removes it, and a start that fails after this step takes it back with the play-once flag.
    An `unverifiedBuild` that is no sha256 refuses the start (`invalid_argument`) before anything is written.
-3. Save backup when the kms1 of what will load differs from the game's last launched kms1 (unless `skipBackup`);
+3. Save backup when the kms1 of what will load differs from the game's last launched kms1 (unless `skipBackup`; the launcher sets it on every start when the player turned off "Back up saves before Play when mods change", `LauncherSettings.backUpSaves`, 0.2.0-dev.33.2);
    vanilla and no-mods count as the empty set. (0.2.0-dev.32.8, idle-dataloss) Also before every start where Kiln's mods
    are or may be off, whatever the last start was (`kiln_manage::launch::without_mods`): `vanilla`, `no-mods`, and a
    `profile`/`once` start on a game build the installed Kiln has no verified record for when the client side's policy is
@@ -1753,7 +1753,10 @@ used)}` (`src-tauri/src/sandbox.rs`);
 (`src-tauri/src/distribution.rs`; absent from an older backend: direct); `preview` (dev.29): the previews on for this
 start, from settings.json `preview` and `KILN_LAUNCHER_PREVIEW` (names separated by commas or spaces), left out when
 none is on (`src-tauri/src/commands/vendor.rs`; no feature is behind one in 0.2.0-dev.29.18: `"upscalers"` ended with phase B)), `LauncherSettings {steamRoots: string[], defaultGameId: string|null,
-allowHttpModpacks: boolean, savesKeep: number, updateCheck: boolean (default true), updateChannel?: "stable"|"dev"
+allowHttpModpacks: boolean, savesKeep: number, backUpSaves?: boolean (0.2.0-dev.33.2, default true: "Back up saves before
+Play when mods change", Settings > Game & Kiln > Games; off: every start of the launcher passes `skipBackup` in its
+`LaunchRequest`, so launch step 3 copies nothing; manual backups, restores and a modpack install's own copy are not
+affected; a launcher before 0.2.0-dev.33.2 drops the field when it saves its settings, which turns it on), updateCheck: boolean (default true), updateChannel?: "stable"|"dev"
 (absent: the running build's channel), animatedFire: boolean (default true), addToActiveProfile: boolean (default true;
 a dropped mod goes through `library_add`; off: `library_import` only), uiMode?: "auto"|"deck"|"desktop" (the UI to start
 in; absent or auto: the Deck UI when `AppInfo.deck.detected`; [deck.md](deck.md)), modFolderNotes: boolean (dev.26,

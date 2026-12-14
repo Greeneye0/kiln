@@ -4732,6 +4732,7 @@
     "title": "Ustawienia",
     "sub": "Profile, biblioteka, launcher, znane mu gry i własne ustawienia Kiln dla tej gry.",
     "launcher": {
+      "backUpSaves": "Kopia zapisów przed grą, gdy zmieniły się mody",
       "title": "Launcher",
       "unavailable": "Ustawienia niedostępne",
       "defaultGame": "Domyślna gra",
@@ -5122,6 +5123,8 @@
       "advanced": "Rysowanie, piaskownica, kiln.json"
     },
     "rows": {
+      "backUpSaves": "Wyłączone: Graj nie kopiuje twoich zapisów.",
+      "backUpSavesMore": "Kiln kopiuje twoje zapisy przy graniu, gdy mody się zmieniły albo gra startuje bez swoich modów. Gdy to wyłączysz, rób własną kopię zapasową. Kopie, które robisz na stronie Zapisy, i ich przywracanie działają jak dotąd. Świat zapisany bez modów może stracić to, co dodały.",
       "removeReplaced": "Gdy aktualizacja zastępuje moda, usuń starą wersję z Biblioteki.",
       "removeReplacedMore": "Tylko gdy żaden profil nie używa tej wersji i nie jest ona zachowana do przywrócenia. Ta aktualizacja usuwa też starsze kopie, które wypchnie poza wybraną liczbę. Wyłączone: stare wersje zostają do użycia Wyczyść.",
       "languageLauncher": "Własne teksty launchera. Działa od razu.",

@@ -189,6 +189,10 @@ export interface LauncherSettings {
   defaultGameId: GameId | null;
   allowHttpModpacks: boolean;
   savesKeep: number;
+  /** (0.2.0-dev.33.2) "Back up saves before Play when mods change" (Settings > Game & Kiln > Games; default on, absent
+   *  from an older backend: on). Off: every start of this launcher (launchWithPreflight) passes `skipBackup`, so Play
+   *  copies no saves. Manual backups, restores and a modpack's own copy are not affected. */
+  backUpSaves?: boolean;
   /** Check for launcher updates at the start and every 6 hours (default on). */
   updateCheck: boolean;
   /** Absent or null: the channel of the running build (a dev build follows dev, a test build beta). */

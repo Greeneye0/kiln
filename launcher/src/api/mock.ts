@@ -1563,7 +1563,7 @@ const runtimeInstalls: string[] = [];
 // `?tabs=all`: every header tab shown by the player (Settings > General > Tabs, shell/navTabs.ts); absent: no choice yet,
 // the defaults (Catalog, Runtime, Conflicts and Community hidden)
 const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("tabs") : null;
-let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, updateCheck: true, animatedFire: true,
+let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true,
   addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, removeReplacedVersions: false, trayOnClose: false, desktopNotifications: true,
   mcpEnabled: false,
   ...(TABS_Q === "all" ? { navTabs: Object.fromEntries(["catalog", "runtime", "logs", "doctor", "conflicts", "saves", "editor", "studio", "servers", "community"].map((id) => [id, true])) } : {}) };

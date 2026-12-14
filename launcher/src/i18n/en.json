@@ -4740,6 +4740,7 @@
     "title": "Settings",
     "sub": "Profiles, the library, the launcher, the games it knows, and Kiln's own settings for this game.",
     "launcher": {
+      "backUpSaves": "Back up saves before Play when mods change",
       "title": "Launcher",
       "unavailable": "Settings unavailable",
       "defaultGame": "Default game",
@@ -5151,6 +5152,8 @@
       "developer": "Developer"
     },
     "rows": {
+      "backUpSaves": "Off: Play makes no copy of your saves.",
+      "backUpSavesMore": "Kiln copies your saves at Play when the mods changed, or when the game starts without its mods. With this off, keep a backup of your own. Backups you make on the Saves page, and restoring them, work as before. A world saved without its mods can lose what they added.",
       "tabs": "Pick which pages have a tab. A hidden page still opens from its links.",
       "tabsMore": "Catalog, Runtime, Conflicts and Community start hidden. A hidden page's tab shows while that page is open, and Community's comes back while Kiln support has a new reply for you. Launcher updates keep the tabs you chose.",
       "removeReplaced": "When an update replaces a mod, remove the old version from the Library.",

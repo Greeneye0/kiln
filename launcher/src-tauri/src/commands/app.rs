@@ -71,6 +71,13 @@ pub struct LauncherSettings {
     pub allow_http_modpacks: bool,
     #[serde(default = "ten")]
     pub saves_keep: u32,
+    /// (0.2.0-dev.33.2) "Back up saves before Play when mods change" (Settings > Game & Kiln > Games): the copy of the
+    /// saves a start of this launcher makes first when the mod set changed, or when the game starts without Kiln's mods
+    /// (docs/kiln/launcher/contracts.md, launch step 3). On by default; off: every start of the launcher's Play asks for
+    /// no copy (`skipBackup`, set by the page: shell/sfiWarnings.ts). Manual backups, restores and a modpack's own copy
+    /// stay as they are.
+    #[serde(default = "yes")]
+    pub back_up_saves: bool,
     /// Check for launcher updates at the start and every 6 hours (Settings, Updates). Replaces the unused
     /// `checkUpdates`, which old files may still carry (ignored).
     #[serde(default = "yes")]
@@ -170,6 +177,7 @@ impl Default for LauncherSettings {
             default_game_id: None,
             allow_http_modpacks: false,
             saves_keep: 10,
+            back_up_saves: true,
             update_check: true,
             update_channel: None,
             animated_fire: true,
@@ -1493,6 +1501,22 @@ mod locale_tests {
         assert!(s.tray_on_close && !s.desktop_notifications);
         let back = serde_json::to_value(&s).unwrap();
         assert_eq!((back["trayOnClose"].as_bool(), back["desktopNotifications"].as_bool()), (Some(true), Some(false)));
+    }
+
+    /// (0.2.0-dev.33.2) "Back up saves before Play when mods change": on in a file from before it and by default (the
+    /// copies Play has always made); a save writes the player's choice under `backUpSaves` and the next read keeps it.
+    #[test]
+    fn the_play_backup_is_on_unless_the_player_turns_it_off() {
+        let s: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 3}"#).unwrap();
+        assert!(s.back_up_saves && LauncherSettings::default().back_up_saves);
+        let off: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 3, "backUpSaves": false}"#).unwrap();
+        assert!(!off.back_up_saves);
+        let back = serde_json::to_value(&off).unwrap();
+        assert_eq!(back["backUpSaves"].as_bool(), Some(false));
+        let again: LauncherSettings = serde_json::from_value(back).unwrap();
+        assert!(!again.back_up_saves);
+        // the number of copies kept is its own setting
+        assert_eq!(again.saves_keep, 3);
     }
 
     /// (0.2.0-dev.32.17) "Remove replaced versions": off in a file from before it and by default; a save writes it under
