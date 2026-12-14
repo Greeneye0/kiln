@@ -233,16 +233,33 @@ public sealed unsafe class PadRumbleTests : IDisposable
     {
         _state = new UiNative.RumbleState { Low = 0.75f, High = 0.25f, Effects = 2, LastResult = 1167, Sets = 40 };
         var got = PadRumble.State(1);
-        Assert.Equal(new PadRumbleState(1, 0.75f, 0.25f, 2, 1167, 40), got with { Backend = PadBackend.None, Reason = "" });
+        Assert.Equal(new PadRumbleState(1, 0.75f, 0.25f, 2, 1167, 40), got);  // as in 0.2.0-dev.32.37: the motors only
         Assert.Equal(PadBackend.XInput, got.Backend);  // this fake has no touch slots: a Kiln before the DualSense backend
         Assert.Contains("XInput", got.Reason);
         _stateResult = 3;  // UNAVAILABLE: no XInput library, the record still filled
         _state = new UiNative.RumbleState { LastResult = uint.MaxValue };
         got = PadRumble.State(0);
-        Assert.Equal(new PadRumbleState(0, 0, 0, 0, uint.MaxValue, 0), got with { Reason = "" });
+        Assert.Equal(new PadRumbleState(0, 0, 0, 0, uint.MaxValue, 0), got);
         Assert.Equal(PadBackend.None, got.Backend);
         Assert.NotEmpty(got.Reason);
         Assert.False(PadRumble.Available);
+    }
+
+    [Fact]
+    public void A_state_equals_another_by_its_six_motor_values_as_shipped()
+    {
+        // PadRumbleState shipped in 0.2.0-dev.32.37 with record equality over its six positional values; Backend and
+        // Reason (0.2.0-dev.33.3) are read beside them and never change ==, Equals or GetHashCode.
+        var shipped = new PadRumbleState(1, 0.5f, 0.25f, 2, 0, 7);
+        var wired = shipped with { Backend = PadBackend.DualSenseUsb, Reason = "wired DualSense on USB" };
+        Assert.True(shipped == wired);
+        Assert.False(shipped != wired);
+        Assert.True(shipped.Equals((object)wired));
+        Assert.Equal(shipped.GetHashCode(), wired.GetHashCode());
+        Assert.Equal(PadBackend.DualSenseUsb, wired.Backend);
+        Assert.NotEqual(shipped, shipped with { Sets = 8 });
+        Assert.NotEqual(shipped, shipped with { Low = 0.75f });
+        Assert.Equal(new PadRumbleState(0, float.NaN, 0, 0, 0, 0), new PadRumbleState(0, float.NaN, 0, 0, 0, 0));
     }
 
     [Fact]
@@ -256,7 +273,7 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.Equal(default, PadRumble.Play(0, 1, 1, TimeSpan.FromSeconds(1)));
         Assert.False(PadRumble.Stop(new RumbleHandle(901)));
         Assert.Equal(0, PadRumble.StopAll());
-        Assert.Equal(new PadRumbleState(2, 0, 0, 0, uint.MaxValue, 0), PadRumble.State(2) with { Reason = "" });
+        Assert.Equal(new PadRumbleState(2, 0, 0, 0, uint.MaxValue, 0), PadRumble.State(2));
         Assert.Equal(PadBackend.None, PadRumble.State(2).Backend);
         Assert.Empty(Got());
         // the lookup takes a v1-sized table (Services.Get would refuse it with the whole table's type)

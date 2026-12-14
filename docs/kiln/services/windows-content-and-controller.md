@@ -140,7 +140,7 @@ Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
   Steam can present the pad at another slot before any poll reports it. While the overlay is loaded and a wired route
   is open, rumble starting at a slot no scan has placed waits for the scan that silences USB output; stops never wait.
 - **What `PadRumble.State(c)` says.** `Backend` is `DualSenseUsb`, `XInput` or `None`, and `Reason` says why in a
-  sentence.
+  sentence. Equality (`==`, `Equals`, `GetHashCode`) still compares the six motor values only, as since 0.2.0-dev.32.37.
 
 ### The active slot
 

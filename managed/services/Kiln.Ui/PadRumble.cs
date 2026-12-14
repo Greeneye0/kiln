@@ -47,6 +47,15 @@ public readonly record struct PadRumbleState(int Controller, float Low, float Hi
         get => _reason ?? "";
         init => _reason = string.IsNullOrEmpty(value) ? null : value;  // "" and none are the same state
     }
+
+    /// <summary>Equal when the six motor values are (<see cref="Controller"/> through <see cref="Sets"/>), as since
+    /// 0.2.0-dev.32.37: <see cref="Backend"/> and <see cref="Reason"/> are not compared (compare them yourself).</summary>
+    public bool Equals(PadRumbleState other) =>
+        Controller == other.Controller && Low.Equals(other.Low) && High.Equals(other.High) && Effects == other.Effects &&
+        LastResult == other.LastResult && Sets == other.Sets;
+
+    /// <summary>The hash of the six motor values (<see cref="Equals(PadRumbleState)"/>).</summary>
+    public override int GetHashCode() => HashCode.Combine(Controller, Low, High, Effects, LastResult, Sets);
 }
 
 /// <summary>Where a controller's rumble (and touchpad) goes (<see cref="PadRumbleState.Backend"/>). Since 0.2.0-dev.33.3.</summary>
