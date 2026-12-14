@@ -170,9 +170,9 @@ public sealed class BuildKeepFilledTests
     public async Task A_paste_that_clears_props_leaves_the_filled_containers_and_counts_them()
     {
         using var kiln = Start(out var items, out var template);
-        var corner = Build.CellOf(At);
+        var corner = kiln.Run(() => Build.CellOf(At));  // tick-thread API: never from the test's thread (it passed only after another test cached the grid)
         var box = new CellBox(corner.X, corner.Y, corner.Z, 4, 4, 4);
-        var lo = Build.CornerOf(corner);
+        var lo = kiln.Run(() => Build.CornerOf(corner));
         WorldPosition In(double d) => new(lo.X + d, lo.Y + d, lo.Z + d);
         // building props (an item gives them back), all inside the paste's box
         var full = Chest(kiln, items, template, In(0.3), 0x7001);
@@ -198,8 +198,8 @@ public sealed class BuildKeepFilledTests
     public async Task A_paste_that_clears_props_without_the_switch_removes_a_filled_container_as_before()
     {
         using var kiln = Start(out var items, out var template);
-        var corner = Build.CellOf(At);
-        var lo = Build.CornerOf(corner);
+        var corner = kiln.Run(() => Build.CellOf(At));
+        var lo = kiln.Run(() => Build.CornerOf(corner));
         var full = Chest(kiln, items, template, new WorldPosition(lo.X + 0.3, lo.Y + 0.3, lo.Z + 0.3), 0x7001);
         items.Put(full, 0, Wood, 5);
         var schematic = new Schematic(4, 4, 4, Enumerable.Repeat(Voxel.Of(155), 64).ToArray());
