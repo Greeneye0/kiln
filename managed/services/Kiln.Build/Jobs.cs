@@ -477,6 +477,10 @@ public static partial class Build
             if (at < _jobCursor) _jobCursor--;  // the shared jobs' turn stays with the same job
         }
     }
+    // Test hook (Kiln.TestKit's harness, for each new harness): the shared budget goes back to the default a fresh server
+    // has. It is process-wide and ConfigureJobs outlives the harness that made the call, so a test that ended with a small
+    // budget would otherwise slow every undo, redo and job of the tests that run after it (an undo of 2048 cells at 2 a tick).
+    internal static void ResetJobSettingsForTests() => _jobSettings = new();
 }
 
 // Walks a box in slices of whole engine blocks (since 0.2.0-dev.32.18). The native writer reads, compares, commits and
