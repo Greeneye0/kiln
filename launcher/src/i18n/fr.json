@@ -3899,11 +3899,14 @@
       "mcp": "Un assistant IA sur cet ordinateur, comme Claude Code ou Claude Desktop, peut utiliser les outils de Kiln tant que le launcher est ouvert.",
       "mcpMore": "Désactivé par défaut. Seuls les programmes de cet ordinateur qui ont le jeton d'accès peuvent se connecter ; les sites web, non. Il voit ce que le launcher vous montre, tel quel : les journaux, les dossiers, votre nom d'utilisateur et vos identifiants Steam ne lui sont pas masqués (les rapports d'assistance que vous enregistrez ou envoyez les masquent toujours). Tout ce qui supprime quelque chose, ainsi que les mods ou packs qui n'ont pas été créés sur ce PC, vous le demandent ici d'abord. Il n'obtient jamais votre compte Nexus Mods, les mots de passe de serveur ni les accès admin, et ne lance jamais le jeu.",
       "mcpToken": "Gardé dans un fichier que vous seul pouvez lire. Renouveler : l'ancien jeton cesse de fonctionner aussitôt.",
-      "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert."
+      "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert.",
+      "tabs": "Choisissez les pages qui ont un onglet. Une page masquée s'ouvre toujours depuis ses liens.",
+      "tabsMore": "Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis."
     },
     "groups": {
       "tray": "Zone de notification et notifications",
-      "assistants": "Assistants IA"
+      "assistants": "Assistants IA",
+      "tabs": "Onglets"
     },
     "tray": {
       "keep": "Rester dans la zone de notification à la fermeture",
@@ -3931,6 +3934,16 @@
       "copiedCode": "Commande copiée. Exécutez-la dans un terminal.",
       "copiedDesktop": "Configuration copiée. Ajoutez-la à claude_desktop_config.json de Claude Desktop, puis redémarrez Claude Desktop.",
       "notListening": "N'écoute pas : {error}"
+    },
+    "tabs": {
+      "label": "Onglets en haut",
+      "showAll": "Tout afficher",
+      "reset": "Rétablir par défaut",
+      "fixed": "Jouer, Paramètres et À propos restent toujours : Jouer est la page d'accueil, et les onglets masqués reviennent ici.",
+      "fixedTitle": "{tab} : toujours affiché",
+      "shownTitle": "{tab} : affiché. Cliquez pour le masquer.",
+      "hiddenTitle": "{tab} : masqué. Cliquez pour l'afficher.",
+      "openHidden": "Ouvrir une page masquée :"
     }
   },
   "configEditor": {

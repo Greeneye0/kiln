@@ -3899,11 +3899,14 @@
       "mcp": "Un asistente de IA en este equipo, como Claude Code o Claude Desktop, puede usar las herramientas de Kiln mientras el launcher está abierto.",
       "mcpMore": "Desactivado por defecto. Solo los programas de este equipo que tienen el token de acceso pueden conectarse; las webs no. Ve lo que el launcher te muestra, tal cual: los registros, las carpetas, tu nombre de usuario y tus ID de Steam no se le ocultan (los informes de soporte que guardas o envías siguen ocultándolos). Todo lo que quite algo, y los mods o packs que no se crearon en este PC, te preguntan aquí antes. Nunca obtiene tu cuenta de Nexus Mods, contraseñas de servidor ni accesos de administrador, y nunca inicia el juego.",
       "mcpToken": "Guardado en un archivo que solo tú puedes leer. Renovar: el token anterior deja de funcionar al instante.",
-      "mcpConnect": "Copia la configuración para pegarla. El asistente inicia Kiln Launcher con --mcp, que llega a este launcher abierto."
+      "mcpConnect": "Copia la configuración para pegarla. El asistente inicia Kiln Launcher con --mcp, que llega a este launcher abierto.",
+      "tabs": "Elige qué páginas tienen pestaña. Una página oculta se sigue abriendo desde sus enlaces.",
+      "tabsMore": "Catálogo, Runtime, Conflictos y Comunidad empiezan ocultas. La pestaña de una página oculta aparece mientras esa página está abierta, y la de Comunidad vuelve mientras el soporte de Kiln tenga una respuesta nueva para ti. Las actualizaciones del launcher mantienen las pestañas que elegiste."
     },
     "groups": {
       "tray": "Bandeja y notificaciones",
-      "assistants": "Asistentes de IA"
+      "assistants": "Asistentes de IA",
+      "tabs": "Pestañas"
     },
     "tray": {
       "keep": "Seguir en la bandeja al cerrar",
@@ -3931,6 +3934,16 @@
       "copiedCode": "Comando copiado. Ejecútalo en una terminal.",
       "copiedDesktop": "Configuración copiada. Añádela a claude_desktop_config.json de Claude Desktop y reinicia Claude Desktop.",
       "notListening": "No está escuchando: {error}"
+    },
+    "tabs": {
+      "label": "Pestañas de arriba",
+      "showAll": "Mostrar todas",
+      "reset": "Restablecer",
+      "fixed": "Jugar, Configuración y Acerca de siempre se muestran: Jugar es la página de inicio y aquí vuelven las pestañas ocultas.",
+      "fixedTitle": "{tab}: siempre visible",
+      "shownTitle": "{tab}: visible. Haz clic para ocultarla.",
+      "hiddenTitle": "{tab}: oculta. Haz clic para mostrarla.",
+      "openHidden": "Abrir una página oculta:"
     }
   },
   "configEditor": {

@@ -5135,7 +5135,9 @@
       "mcp": "Asystent AI na tym komputerze, np. Claude Code lub Claude Desktop, może używać narzędzi Kiln, gdy launcher jest otwarty.",
       "mcpMore": "Domyślnie wyłączone. Połączyć mogą się tylko programy na tym komputerze, które mają token dostępu; strony internetowe nie. Widzi to, co pokazuje ci launcher, bez zmian: logi, foldery, twoja nazwa użytkownika i identyfikatory Steam nie są przed nim ukrywane (raporty pomocy, które zapisujesz lub wysyłasz, nadal je ukrywają). Wszystko, co coś usuwa, oraz mody i paczki, które nie powstały na tym PC, najpierw pytają cię tutaj. Nigdy nie dostaje twojego konta Nexus Mods, haseł serwerów ani loginów admina i nigdy nie uruchamia gry.",
       "mcpToken": "Trzymany w pliku, który tylko ty możesz czytać. Odnów: stary token od razu przestaje działać.",
-      "mcpConnect": "Kopiuje konfigurację do wklejenia. Asystent uruchamia Kiln Launcher z --mcp, który łączy się z tym otwartym launcherem."
+      "mcpConnect": "Kopiuje konfigurację do wklejenia. Asystent uruchamia Kiln Launcher z --mcp, który łączy się z tym otwartym launcherem.",
+      "tabs": "Wybierz, które strony mają kartę. Ukryta strona nadal otwiera się z linków.",
+      "tabsMore": "Katalog, Środowisko, Konflikty i Społeczność są na początku ukryte. Karta ukrytej strony pokazuje się, gdy ta strona jest otwarta, a karta Społeczności wraca, gdy wsparcie Kiln ma dla Ciebie nową odpowiedź. Aktualizacje launchera zachowują wybrane karty."
     },
     "tag": {
       "nextStart": "następny start",
@@ -5237,7 +5239,8 @@
       "steam": "Foldery Steam",
       "kilnjson": "Plik Kiln",
       "developer": "Deweloper",
-      "assistants": "Asystenci AI"
+      "assistants": "Asystenci AI",
+      "tabs": "Karty"
     },
     "tray": {
       "keep": "Działaj w zasobniku po zamknięciu",
@@ -5265,6 +5268,16 @@
       "copiedCode": "Skopiowano polecenie. Uruchom je w terminalu.",
       "copiedDesktop": "Skopiowano konfigurację. Dodaj ją do claude_desktop_config.json w Claude Desktop, potem uruchom ponownie Claude Desktop.",
       "notListening": "Nie nasłuchuje: {error}"
+    },
+    "tabs": {
+      "label": "Karty na górze",
+      "showAll": "Pokaż wszystkie",
+      "reset": "Przywróć domyślne",
+      "fixed": "Graj, Ustawienia i O programie są zawsze widoczne: Graj to strona główna, a ukryte karty przywracasz tutaj.",
+      "fixedTitle": "{tab}: zawsze widoczna",
+      "shownTitle": "{tab}: widoczna. Kliknij, aby ukryć.",
+      "hiddenTitle": "{tab}: ukryta. Kliknij, aby pokazać.",
+      "openHidden": "Otwórz ukrytą stronę:"
     }
   },
   "configEditor": {

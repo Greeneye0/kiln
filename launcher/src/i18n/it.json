@@ -4951,7 +4951,8 @@
       "steam": "Cartelle di Steam",
       "kilnjson": "Il file di Kiln",
       "developer": "Sviluppatore",
-      "assistants": "Assistenti IA"
+      "assistants": "Assistenti IA",
+      "tabs": "Schede"
     },
     "rows": {
       "removeReplaced": "Quando un aggiornamento sostituisce una mod, rimuovi la versione vecchia dalla Libreria.",
@@ -4990,7 +4991,9 @@
       "mcp": "Un assistente IA su questo computer, come Claude Code o Claude Desktop, può usare gli strumenti di Kiln mentre il launcher è aperto.",
       "mcpMore": "Disattivato per impostazione predefinita. Solo i programmi di questo computer che hanno il token di accesso possono connettersi; i siti web no. Vede ciò che il launcher ti mostra, così com'è: log, cartelle, il tuo nome utente e i tuoi ID Steam non gli vengono nascosti (i report di supporto che salvi o invii continuano a nasconderli). Tutto ciò che rimuove qualcosa, e le mod o i pack non creati su questo PC, te lo chiedono prima qui. Non ottiene mai il tuo account Nexus Mods, le password dei server o gli accessi admin, e non avvia mai il gioco.",
       "mcpToken": "Tenuto in un file che solo tu puoi leggere. Rinnova: il vecchio token smette subito di funzionare.",
-      "mcpConnect": "Copia la configurazione da incollare. L'assistente avvia Kiln Launcher con --mcp, che raggiunge questo launcher aperto."
+      "mcpConnect": "Copia la configurazione da incollare. L'assistente avvia Kiln Launcher con --mcp, che raggiunge questo launcher aperto.",
+      "tabs": "Scegli quali pagine hanno una scheda. Una pagina nascosta si apre ancora dai suoi link.",
+      "tabsMore": "Catalogo, Runtime, Conflitti e Community all'inizio sono nascoste. La scheda di una pagina nascosta compare finché quella pagina è aperta, e quella di Community torna finché il supporto Kiln ha una nuova risposta per te. Gli aggiornamenti del launcher mantengono le schede scelte."
     },
     "tag": {
       "nextStart": "prossimo avvio",
@@ -5093,6 +5096,16 @@
       "copiedCode": "Comando copiato. Eseguilo in un terminale.",
       "copiedDesktop": "Configurazione copiata. Aggiungila a claude_desktop_config.json di Claude Desktop, poi riavvia Claude Desktop.",
       "notListening": "Non in ascolto: {error}"
+    },
+    "tabs": {
+      "label": "Schede in alto",
+      "showAll": "Mostra tutte",
+      "reset": "Ripristina predefinite",
+      "fixed": "Gioca, Impostazioni e Info restano sempre: Gioca è la pagina iniziale, e le schede nascoste tornano da qui.",
+      "fixedTitle": "{tab}: sempre visibile",
+      "shownTitle": "{tab}: visibile. Fai clic per nasconderla.",
+      "hiddenTitle": "{tab}: nascosta. Fai clic per mostrarla.",
+      "openHidden": "Apri una pagina nascosta:"
     }
   },
   "configEditor": {
