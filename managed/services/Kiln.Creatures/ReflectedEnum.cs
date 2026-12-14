@@ -11,12 +11,26 @@ internal sealed class ReflectedEnum<T>(string typeName, int nativeSize, Func<T, 
         internal readonly Dictionary<T, uint> To = [];
         internal readonly Dictionary<uint, T> From = [];
         internal string Why = "";
+        internal bool Retry;  // loaded before kiln.types had a type table: not this build's answer, ask again
     }
 
     private readonly ConditionalWeakTable<IKilnBackend, Lazy<Map>> _maps = new();
     // Kept: a lambda over Load captures this, so writing it inline would allocate a delegate at every lookup.
     private ConditionalWeakTable<IKilnBackend, Lazy<Map>>.CreateValueCallback? _create;
-    private Map Current => _maps.GetValue(Backend.Current, _create ??= _ => new Lazy<Map>(Load)).Value;
+
+    // Since 0.2.0-dev.33.2: a lookup made before kiln.types is up (a mod reading a Faction early) is not kept, so it no
+    // longer refuses every later lookup until a restart. A table without the type, or with a different one, stays the
+    // build's answer for the backend.
+    private Map Current
+    {
+        get
+        {
+            var backend = Backend.Current;
+            var map = _maps.GetValue(backend, _create ??= _ => new Lazy<Map>(Load)).Value;
+            if (map.Retry) _maps.Remove(backend);
+            return map;
+        }
+    }
 
     private Map Load()
     {
@@ -25,6 +39,7 @@ internal sealed class ReflectedEnum<T>(string typeName, int nativeSize, Func<T, 
         if (type is null || type.Kind != GameTypeKind.Enum || type.Size != nativeSize || type.EnumValues.Count != type.FieldCount)
         {
             map.Why = $"kiln.types has no complete {typeName} enum of {nativeSize} bytes on this build";
+            map.Retry = type is null && !GameTypes.Available;
             return map;
         }
         var byName = type.EnumValues.GroupBy(v => v.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);

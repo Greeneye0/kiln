@@ -74,6 +74,9 @@ internal interface IVillagerCombatGame
     /// <summary>Starts his enemy brain's walk home (ReturnHome) to <paramref name="post"/> from Idle on its next update
     /// (kiln.creatures' villager_return_to_post); never in a fight, and a walk under way to the same post is left as it is.</summary>
     void ReturnToPost(EntityId villager, WorldPosition post);
+    /// <summary>His path walker's word on its last walk, for kiln.log: its state and last path result by the game's names
+    /// ("path walker TargetNotReachable, last path result NoPathFound"); null when this build's layout does not name them.</summary>
+    string? Walker(EntityId villager);
     void Attack(EntityId villager, EntityId target);
     /// <summary>The order's parts on his enemy brain go (the guard order, the home zone and its walk there, the held target).</summary>
     void StopOrders(EntityId villager);
@@ -89,6 +92,8 @@ internal interface IVillagerCombatGame
     void WhenRetired(ModContext mod, Action retired);
     void Post(KilnEvent e);
     void Warn(string text);
+    /// <summary>An Info line in kiln.log.</summary>
+    void Note(string text);
 }
 
 /// <summary>The fights of the running world, one per villager (tick thread).</summary>
@@ -103,6 +108,8 @@ internal sealed class VillagerFights
     internal const long PostReturnRetryMs = 3000, PostReturnMaxRetryMs = 24000;
     // kiln-game-value: not a game value: Kiln chooses these position and progress tolerances to avoid repeated post orders.
     internal const double PostReturnDistance = 2.0, PostReturnHeight = 3.0, PostReturnProgress = 1.0;
+    // kiln-game-value: not a game value: Kiln's floor between two runs of "a walk got him nowhere" lines for one villager.
+    internal const long StallNoteGapMs = 60000;
     // Die_FullBody is 150 frames @ 60 fps (2.50 s) and Die_Idle_Fullbody blends in over 0.30 s; switching at 2.40 s
     // blends seamlessly into looping Death_Loop so late-streaming clients see him lying down instead of collapsing late.
     internal const long DownedIdleAfterMs = 2400;
@@ -121,6 +128,9 @@ internal sealed class VillagerFights
         public long NextMs, NextWatchMs, NextAttackMs, CalmSinceMs = -1;
         public long NextReturnMs, ReturnWaitMs;  // the walk to his post: next look, and the wait after the last start
         public double ReturnAway = -1;           // metres from the post when Kiln last started it (-1: not since)
+        public int ReturnStalls;                 // walks to this post in a row that brought him less than 1 m nearer
+        public bool StallRunLogged;              // this run of such walks is in kiln.log (its 1st line was written)
+        public long StallQuietUntilMs;           // no new run in kiln.log before this (kept across orders: see NoteStall)
         public bool Releasing;    // VillagerCombat ended the driver's downing: its Ended is ours
         public VillagerDownedOutcome? OwnThen;  // the downing event changed the outcome: Kiln's own timer
         public long DownSinceMs;
@@ -724,12 +734,38 @@ internal sealed class VillagerFights
         }
         if (now < f.NextReturnMs) return;
         var away = at.DistanceTo(post);
-        f.ReturnWaitMs = f.ReturnAway >= 0 && f.ReturnAway - away < PostReturnProgress
+        var stalled = f.ReturnAway >= 0 && f.ReturnAway - away < PostReturnProgress;
+        var lastWaitMs = f.ReturnWaitMs;
+        f.ReturnWaitMs = stalled
             ? Math.Min(Math.Max(f.ReturnWaitMs, PostReturnRetryMs) * 2, PostReturnMaxRetryMs)
             : PostReturnRetryMs;
+        f.ReturnStalls = stalled ? f.ReturnStalls + 1 : 0;
+        if (stalled) NoteStall(f, post, away, f.ReturnAway - away, lastWaitMs, now);
         f.ReturnAway = away;
         _game.ReturnToPost(e, post);
         f.NextReturnMs = now + f.ReturnWaitMs;
+    }
+
+    // Since 0.2.0-dev.33.2 (a Hold whose villager stood still 16-20 m from his post): kiln.log says when a walk to the post
+    // got him nowhere, with his path walker's word on it (TargetNotReachable or Stuck, and the grid's last path result), so a
+    // report shows why. The 1st, 2nd, 4th, 8th... such walk of one order in a row: a post he never reaches costs a few lines.
+    // A run starts again when an order is sent again or a target comes and goes, so a new run's lines wait StallNoteGapMs
+    // after his last run's first line: a mod that sends its Hold every few seconds costs a line a minute, not one per send.
+    private void NoteStall(Entry f, WorldPosition post, double away, double gain, long waitedMs, long now)
+    {
+        var n = f.ReturnStalls;
+        if ((n & (n - 1)) != 0) return;
+        if (n == 1)
+        {
+            f.StallRunLogged = now >= f.StallQuietUntilMs;
+            if (f.StallRunLogged) f.StallQuietUntilMs = now + StallNoteGapMs;
+        }
+        if (!f.StallRunLogged) return;
+        var walker = _game.Walker(f.V.Entity) ?? "his path walker's state is not readable on this build";
+        var moved = gain >= 0 ? FormattableString.Invariant($"got him {gain:0.0} m nearer") : FormattableString.Invariant($"left him {-gain:0.0} m farther");
+        var row = n > 1 ? FormattableString.Invariant($" ({n} such walks in a row)") : "";
+        _game.Note(FormattableString.Invariant(
+            $"villagers.combat: villager {f.V.Entity}: the walk to his post {post} {moved} in {waitedMs / 1000.0:0.#} s, {away:0.0} m from it ({walker}); next walk in {f.ReturnWaitMs / 1000.0:0.#} s{row}"));
     }
 
     private static void ForgetReturn(Entry f)
@@ -737,6 +773,8 @@ internal sealed class VillagerFights
         f.NextReturnMs = 0;
         f.ReturnWaitMs = 0;
         f.ReturnAway = -1;
+        f.ReturnStalls = 0;
+        f.StallRunLogged = false;
     }
 
     internal static bool AtPost(WorldPosition at, WorldPosition post)

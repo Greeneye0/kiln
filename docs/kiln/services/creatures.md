@@ -85,6 +85,11 @@ CreatureAdminCommands.Register();
   Private copies are freed 250 steps (~10 s) after their slot stopped pointing at them.
 - Setting a value on a gone creature throws `KeyNotFoundException`; a creature without the component (a villager has
   no `DynamicEnemy01BehaviorState`) throws `NotSupportedException`.
+- Reading a value the entity does not have throws `NotSupportedException` naming the value and what the entity is
+  (since 0.2.0-dev.33.2): `entity 2026 (Prop_X, a part of 2025): read Faction: unavailable (...)`. Before, it said
+  only `entity 2026: read: unavailable`. Every creature, NPC and animal has a `Faction`. The lab on 12-14 checked
+  spawned Fae Deer and Hophare, and a villager's own target id for each, and all read `Wildlife`. So a Faction read that
+  fails names an entity that is no creature: a part, a prop, or an id from another world (a client's).
 
 ## Values (per entity)
 

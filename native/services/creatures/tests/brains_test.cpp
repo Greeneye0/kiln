@@ -414,6 +414,16 @@ KilnResult KILN_CALL a_subscribe_world(KilnOwner, KilnWorldEventFn f, void*, Kil
 }
 uint32_t g_side = KILN_SIDE_SERVER;
 uint32_t KILN_CALL a_side() { return g_side; }
+// The core's tick clock (KilnTickInfo): the world's ECS time is clock period x clock (docs/re/time.md)
+constexpr int64_t kClockPeriod = 16666667;
+uint32_t g_clock = 600;  // 10 s into the world
+int64_t now_ns() { return kClockPeriod * static_cast<int64_t>(g_clock); }
+KilnResult KILN_CALL a_tick_info(KilnTickInfo* out) {
+    out->world_kind = 0;
+    out->clock = g_clock;
+    out->clock_period = kClockPeriod;
+    return KILN_OK;
+}
 KilnApi g_core{};
 
 void boot() {
@@ -435,6 +445,7 @@ void boot() {
     g_core.service = &a_service;
     g_core.subscribe_world = &a_subscribe_world;
     g_core.side = &a_side;
+    g_core.tick_info = &a_tick_info;
     g_api = &g_core;
     brains_init(&g_core);
 }
@@ -477,6 +488,9 @@ void fresh(Fake f = Fake{}) {
     kcr::g_off_move_target = -1;
     kcr::g_off_return_start = -1;
     g_side = KILN_SIDE_SERVER;
+    g_clock = 600;
+    g_core.tick_info = &a_tick_info;
+    kcr::g_now_ns.store(0);
     for (auto* c : {&kcr::s_slices, &kcr::s_villager_slices, &kcr::s_unknown, &kcr::s_stage_writes, &kcr::s_pre_writes, &kcr::s_slot_misses})
         c->store(0);
     kcr::publish();
@@ -1077,7 +1091,7 @@ void test_return_to_post_drives_return_home_from_idle_and_waits_for_start() {
     CHECK(g.ents[10].home_is(125.5f, 42.0f, -310.25f));
     CHECK(g.ents[10].move_target_is(125.5f, 42.0f, -310.25f));
     CHECK(g.ents[10].target_valid() == 1);
-    CHECK(g.ents[10].return_start() == 0);
+    CHECK(g.ents[10].return_start() == now_ns());  // since 0.2.0-dev.33.2: the game's 0.5 s give-up counts from now
     CHECK(g.ents[10].walker_state() == kWalkerStateUnknown);
     CHECK(g.marks.size() == 1 && g.marks[0] == 10);
     CHECK(g.walker_marks.size() == 1 && g.walker_marks[0] == 10);
@@ -1101,6 +1115,47 @@ void test_return_to_post_drives_return_home_from_idle_and_waits_for_start() {
     slice({10}, kVillagerArchetype);
     CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].move_target_is(200.0f, 50.0f, 100.0f) &&
           g.ents[10].walker_state() == kWalkerStateUnknown);
+    stop_world();
+}
+
+// Since 0.2.0-dev.33.2 (a Hold 16-20 m away: his brain went Idle -> ReturnHome -> Idle a few times and he never moved):
+// ReturnHome's update gives the path walker 0.5 s from returnHomeStartTime before a Stuck or TargetNotReachable answer
+// ends the walk in Idle (server 41bef0566 0x13b94b-0x13b970), and the enter the walk skips sets it to now plus a start
+// delay (0x13bb3e-0x13bb94). A 0 there made the give-up's clock the world's whole age: the walker's first such answer
+// ended the walk at once. The start time is the world's ECS time at the step's Pre (the stage runs later in the step).
+void test_return_starts_the_walks_give_up_clock_now() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1 && g.ents[10].state() == kStateIdle);
+
+    const KilnVec3 post{30.0, 5.0, 40.0};
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    g_clock = 900;  // 15 s
+    pre();
+    const int64_t at_pre = now_ns();
+    g_clock = 902;  // the clock moves on before enemy01's update: the start stays the Pre's (never in the future)
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].move_target_is(30.0f, 5.0f, 40.0f));
+    CHECK(at_pre == 15000000300LL && g.ents[10].return_start() == at_pre);
+
+    // A core without tick_info (or a world before its first step): 0, the walk as before
+    g_core.tick_info = nullptr;
+    g.ents[10].state() = kStateIdle;
+    const KilnVec3 post2{31.0, 5.0, 40.0};
+    CHECK(villager_return_to_post_api(42, 10, &post2) == KILN_OK);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].move_target_is(31.0f, 5.0f, 40.0f));
+    CHECK(g.ents[10].return_start() == 0);
+    g_core.tick_info = &a_tick_info;
     stop_world();
 }
 
@@ -1153,7 +1208,7 @@ void test_return_to_post_never_interrupts_combat_and_updates_post() {
     slice({10}, kVillagerArchetype);
     CHECK(g.ents[10].state() == kStateReturnHome);
     CHECK(g.ents[10].home_is(80.0f, 20.0f, 90.0f) && g.ents[10].move_target_is(80.0f, 20.0f, 90.0f));
-    CHECK(g.ents[10].target_valid() == 1 && g.ents[10].return_start() == 0);
+    CHECK(g.ents[10].target_valid() == 1 && g.ents[10].return_start() == now_ns());
     CHECK(g.ents[10].walker_state() == kWalkerStateUnknown);
     CHECK(g.marks.size() == 1 && g.walker_marks.size() == 1);
     stop_world();
@@ -1402,7 +1457,7 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
     CHECK(!kcr::g_returns.empty() && !g.ents[10].move_target_is(42, 10, 15));
     kcr::fail_write_at = nullptr;
     pre();
-    CHECK(kcr::g_returns.empty() && g.ents[10].move_target_is(42, 10, 15) && g.ents[10].return_start() == 0);
+    CHECK(kcr::g_returns.empty() && g.ents[10].move_target_is(42, 10, 15) && g.ents[10].return_start() == now_ns());
     stop_world();
 }
 
@@ -1457,6 +1512,7 @@ int main() {
     test_brain_off_stops_active_path_walker();
     test_escort_downed_recover_and_stand_fight_keep_walker_active();
     test_return_to_post_drives_return_home_from_idle_and_waits_for_start();
+    test_return_starts_the_walks_give_up_clock_now();
     test_return_to_post_never_interrupts_combat_and_updates_post();
     test_return_to_post_validation_cleanup_and_pre_fallback();
     test_return_after_stage_loss();

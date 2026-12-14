@@ -181,6 +181,8 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
 
     public void ReturnToPost(EntityId v, WorldPosition post) => VillagerPostNative.ReturnToPost(Owner.Native, v, post);
 
+    public string? Walker(EntityId v) => WalkerWord.Of(v);
+
     public void Attack(EntityId v, EntityId target) => Ref(v).PreferTarget(target, 6, 5000);
 
     public void StopOrders(EntityId v)
@@ -239,6 +241,8 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
     }
 
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: villager combat: " + text);
+
+    public void Note(string text) => Backend.Current.Log(0, LogLevel.Info, "Kiln.Creatures: " + text);
 }
 
 /// <summary>kiln.creatures' villager brain members (kiln_creatures.h, since 0.2.0-dev.31.33).</summary>
@@ -392,6 +396,45 @@ internal static unsafe class VillagerAnimStateNative
     {
         var t = T;
         return t != null && t->AnimStateSet(owner, entity.Value, 0u, 0u) == CreaturesNative.Ok;
+    }
+}
+
+/// <summary>A villager's path walker's word on its last walk, for kiln.log (since 0.2.0-dev.33.2): DynamicPathWalker's
+/// <c>state</c> and <c>lastPathfindingResult</c>, read at the offsets and named with the values of the running build's own
+/// reflection (kiln.types), never a number of Kiln's. Null when kiln.types or a field is missing.</summary>
+internal static class WalkerWord
+{
+    private static bool _tried;
+    private static int _state = -1, _result = -1;
+    private static GameType? _stateType, _resultType;
+
+    internal static string? Of(EntityId v)
+    {
+        if (!_tried && GameTypes.Available)  // kiln.types loads after some services: ask again until it is here
+        {
+            _tried = true;
+            try
+            {
+                if (GameTypes.Find("keen::ecs::DynamicPathWalker") is { } w)
+                {
+                    if (w.Resolved.Field("state") is { } s && s.Type.Resolved.Size == 1) (_state, _stateType) = (s.Offset, s.Type.Resolved);
+                    if (w.Resolved.Field("lastPathfindingResult") is { } r && r.Type.Resolved.Size == 1) (_result, _resultType) = (r.Offset, r.Type.Resolved);
+                }
+            }
+            catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { }
+        }
+        if (_state < 0) return null;
+        Span<byte> b = stackalloc byte[1];
+        if (!World.TryReadAt(v, "DynamicPathWalker", _state, b)) return null;
+        var text = "path walker " + Name(_stateType, b[0]);
+        if (_result >= 0 && World.TryReadAt(v, "DynamicPathWalker", _result, b)) text += ", last path result " + Name(_resultType, b[0]);
+        return text;
+    }
+
+    private static string Name(GameType? e, byte value)
+    {
+        foreach (var (name, v) in e?.EnumValues ?? []) if (v == value) return name;
+        return value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 

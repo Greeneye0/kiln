@@ -132,6 +132,12 @@ int64_t g_off_home = -1;                        // DynamicEnemy01BehaviorState.h
 int64_t g_off_target_valid = -1;                // DynamicEnemy01BehaviorState.movementTargetIsValid (1 byte)
 int64_t g_off_move_target = -1;                 // DynamicEnemy01BehaviorState.movementTarget (float3, 12 bytes)
 int64_t g_off_return_start = -1;                // DynamicEnemy01BehaviorState.returnHomeStartTime (keen::Time, 8 bytes)
+// The world's ECS time at this step's Pre (the core's tick_info: clock period x clock, docs/re/time.md), what enemy01's
+// states read as "now" (server 41bef0566 0x6649b0: the same period and clock). A walk to a post starts with
+// returnHomeStartTime = this (since 0.2.0-dev.33.2): ReturnHome's update gives the path walker 0.5 s from that time before
+// a Stuck or TargetNotReachable answer ends the walk (0x13b96a); a 0 there ended it at the walker's first such answer.
+// Written by brains_pre (tick), read by the stage (the slice's thread).
+std::atomic<int64_t> g_now_ns{0};
 std::string g_detail = "no villager combat bodies in this start";
 std::mutex g_detail_mu;  // status() reads the detail on any thread
 
@@ -176,6 +182,16 @@ void set_state(uint32_t st, std::string text) {
 }
 
 bool has(const std::vector<KilnEntity>& v, KilnEntity e) { return std::binary_search(v.begin(), v.end(), e); }
+
+// The world's ECS time now (tick): clock period x clock, as kiln.time's ecs_now; 0 without the core's tick_info or
+// before the world's first step (then a walk starts as before 0.2.0-dev.33.2, with no grace).
+int64_t ecs_now() {
+    if (!g_api || g_api->size < offsetof(KilnApi, tick_info) + sizeof(g_api->tick_info) || !g_api->tick_info) return 0;
+    KilnTickInfo t{};
+    t.size = sizeof t;
+    if (g_api->tick_info(&t) != KILN_OK || t.clock == 0) return 0;
+    return t.clock_period * static_cast<int64_t>(t.clock);
+}
 
 // He has a combat body: a villager (DynamicActiveNpcState) with the enemy brain's per-entity state.
 bool is_body(KilnEntity e) { return h_npc && component(e, h_npc) && component(e, H::Dyn); }
@@ -343,10 +359,10 @@ bool apply_return_pre(KilnEntity e, const float post[3]) {
         !walker_as_state_change(pw, /*seh=*/true))
         return false;
     const uint8_t ret = kStateReturnHome, one = 1;
-    const uint64_t zero_time = 0;
+    const int64_t start = ecs_now();  // no start delay, and the walk's 0.5 s give-up counts from now (g_now_ns)
     // A retarget is already in ReturnHome. Publish the new destination only after the start time has
     // landed, or a retry can mistake a partial update for a walk already under way.
-    if (!seh_write(d + g_off_return_start, &zero_time, 8) || !seh_write(d + g_off_home, post, 12) ||
+    if (!seh_write(d + g_off_return_start, &start, 8) || !seh_write(d + g_off_home, post, 12) ||
         !seh_write(d + g_off_move_target, post, 12) || !seh_write(d + g_off_target_valid, &one, 1) ||
         !seh_write(d + g_off_state, &ret, 1))
         return false;
@@ -575,7 +591,8 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
                 std::memcpy(d + c.off_home, post, 12);
                 std::memcpy(d + c.off_move_target, post, 12);
                 d[c.off_target_valid] = 1;
-                std::memset(d + c.off_return_start, 0, 8);
+                const int64_t start = g_now_ns.load(std::memory_order_relaxed);  // this step's Pre: see g_now_ns
+                std::memcpy(d + c.off_return_start, &start, 8);
                 d[c.off_state] = kStateReturnHome;
             }
             if (consumed) c.list->return_done[ridx].store(1, std::memory_order_release);
@@ -768,6 +785,7 @@ void brains_init(const KilnApi* api) {
 
 void brains_pre() {
     if (!world()) return;
+    g_now_ns.store(ecs_now(), std::memory_order_relaxed);
     if (g_armed < 0) {
         const std::string no_bodies = no_bodies_why();
         g_armed = no_bodies.empty() ? 1 : 0;
