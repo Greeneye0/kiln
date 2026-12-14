@@ -14,6 +14,7 @@ pub mod audit;
 pub mod files;
 pub mod http;
 pub mod limits;
+pub mod proxy;
 pub mod session;
 #[doc(hidden)]
 pub mod stub;
@@ -253,6 +254,10 @@ pub struct Config {
     pub bind: SocketAddr,
     /// `KILN_CONTROL_TLS_CERT` and `_KEY` (PEM): the host's own certificate instead of the one made at first start.
     pub tls_files: Option<(PathBuf, PathBuf)>,
+    /// `KILN_CONTROL_PROXY_FROM` ([`proxy::parse_list`]): TCP proxies in front of the port. A connection from one of
+    /// them must start with a PROXY protocol header (v1 or v2), and its client's address counts for the limits and the
+    /// audit log. Empty: no proxy (a header is never read).
+    pub proxy_from: Vec<proxy::Cidr>,
     /// Where a generated password is shown (`/data/state/control-password.txt`); deleted when the owner changes it.
     pub password_file: Option<PathBuf>,
     /// The daemon's version, for `host.status.control`.
@@ -268,6 +273,7 @@ impl Config {
             state_dir: state_dir.to_path_buf(),
             bind,
             tls_files: None,
+            proxy_from: Vec::new(),
             password_file: None,
             version: env!("CARGO_PKG_VERSION").into(),
             limits: limits::LimitsConfig::default(),
@@ -347,6 +353,7 @@ pub struct Core {
     pub(crate) pending: session::PendingLogins,
     pub(crate) backoff: limits::Backoff,
     pub(crate) starts: limits::Rate,
+    pub(crate) site_starts: limits::SiteRate,
     pub(crate) conns: Arc<limits::Conns>,
     pub(crate) audit: audit::Audit,
     pub(crate) uploads: files::Uploads,
@@ -419,6 +426,7 @@ impl Server {
             pending: session::PendingLogins::new(cfg.limits.clone()),
             backoff: limits::Backoff::new(cfg.limits.clone()),
             starts: limits::Rate::new(cfg.limits.login_starts_per_s),
+            site_starts: limits::SiteRate::new(cfg.limits.site_starts_per_s, cfg.limits.site_starts_burst),
             conns: limits::Conns::new(cfg.limits.clone()),
             audit: audit::Audit::new(&cfg.state_dir.join(AUDIT_FILE)),
             auth: std::sync::Mutex::new(store),
@@ -454,6 +462,7 @@ impl Server {
                     core.sessions.sweep(now);
                     core.pending.sweep(now);
                     core.backoff.sweep(now);
+                    core.site_starts.sweep(now);
                     core.uploads.sweep();
                 }
             }

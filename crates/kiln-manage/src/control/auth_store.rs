@@ -15,6 +15,10 @@ pub const OWNER: &str = "owner";
 /// A generated password: 24 characters in groups of 4 (`abcd-efgh-...`; the dashes are part of it), from an alphabet
 /// without look-alikes (no 0/o, 1/l/i): about 119 bits.
 pub const GENERATED_CHARS: usize = 24;
+/// The most logins, and the most tokens, a server keeps: `auth.json`, the session table (32 a login) and each token
+/// check stay bounded whatever an owner's script does.
+pub const MAX_USERS: usize = 256;
+pub const MAX_TOKENS: usize = 256;
 const ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
 
 /// How a login's password was set.
@@ -163,6 +167,9 @@ impl AuthStore {
         if self.user(name).is_some() {
             return Err(Error::new(ErrorCode::AlreadyExists, format!("the login {name:?} exists")));
         }
+        if self.data.users.len() >= MAX_USERS {
+            return Err(Error::new(ErrorCode::Refused, format!("a server has at most {MAX_USERS} logins; remove one first")));
+        }
         let now = crate::util::now_rfc3339();
         self.data.users.push(UserRecord { name: name.into(), role, verifier, origin: Origin::Set, created: now.clone(), changed: now });
         Ok(())
@@ -201,6 +208,9 @@ impl AuthStore {
         }
         if self.data.tokens.iter().any(|t| t.name == name) {
             return Err(Error::new(ErrorCode::AlreadyExists, format!("a token named {name:?} exists (remove it first)")));
+        }
+        if self.data.tokens.len() >= MAX_TOKENS {
+            return Err(Error::new(ErrorCode::Refused, format!("a server has at most {MAX_TOKENS} tokens; remove one first")));
         }
         let id = loop {
             let id = hex(&scram::random::<8>()?);
@@ -394,6 +404,15 @@ mod tests {
         assert!(s2.check_token(&bearer).is_none());
         assert_eq!(s2.remove_user(OWNER).unwrap_err().code, ErrorCode::Refused, "the last owner stays");
         s2.remove_user("watcher").unwrap();
+        // bounded: 256 logins and 256 tokens at most
+        for i in s2.data.tokens.len()..MAX_TOKENS {
+            s2.add_token(&format!("t{i}"), Role::Viewer).unwrap();
+        }
+        assert_eq!(s2.add_token("one more", Role::Viewer).unwrap_err().code, ErrorCode::Refused);
+        for i in s2.data.users.len()..MAX_USERS {
+            s2.data.users.push(UserRecord { name: format!("u{i}"), ..s.user("watcher").unwrap().clone() });
+        }
+        assert_eq!(s2.add_user("one-more", Role::Viewer, v.clone()).unwrap_err().code, ErrorCode::Refused);
         let _ = std::fs::remove_dir_all(&d);
     }
 

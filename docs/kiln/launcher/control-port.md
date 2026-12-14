@@ -52,6 +52,9 @@ updates. Kiln inside the game never listens on the network itself.
   The owner makes operator and viewer logins from the launcher.
 - **Wrong passwords slow down per address**: the wait doubles, up to 15 minutes. There is no account lockout, so a
   stranger cannot lock the host out. Every change goes into an audit log.
+- **One process cannot stop a botnet.** A stranger with a few addresses cannot keep the owner out, but dozens of
+  addresses at once can slow logins while they keep at it. Section 3, "What the port cannot do alone", says which
+  firewall rule helps; the best is to open the port only to the addresses (or the VPN) that use it.
 - **Files only in named areas** (mods, configs, saves, backups, logs), never a path outside them. A write that would
   fill the disk is refused. There are no other size limits.
 
@@ -59,9 +62,10 @@ updates. Kiln inside the game never listens on the network itself.
 1. In `.env`, set `KILN_CONTROL=on` and `KILN_CONTROL_PUBLISH=0.0.0.0`.
 2. Run `docker compose up -d`.
 3. Read the password and pin with `docker logs`.
-4. Open TCP 15637 in the firewall.
+4. Open TCP 15637 in the firewall, ideally only to the addresses that use it.
 
-Nothing needs the Docker socket. Podman and Kubernetes work the same, because this is just a port of the container.
+Nothing needs the Docker socket. Podman and Kubernetes work the same, because this is just a port of the container,
+as long as the server sees each client's own address (section 3, "What the port cannot do alone").
 
 **What the player does.** Launcher → Servers → "Link a remote Kiln server": address and password, then compare the
 pin if they want. The server then has the same overview, logs, mods and admin pages as a local one.
@@ -167,7 +171,13 @@ The two share one login and one op dispatcher.
 - Request headers are capped at 16 KiB and JSON bodies at 1 MiB; a JSON body must arrive within 60 s (else 400 and
   `Connection: close`). An upload has no limit except the disk guard. Op names over 128 bytes are `unknown_op`.
 - An upload is operator and owner only, and only the login (or the token, by its id) that sent it can hand it to an
-  op. One uploader has at most 64 uploads waiting (503 `busy`). Uploads still arriving count for the disk guard.
+  op. One uploader has at most 64 uploads waiting (503 `busy`). Uploads still arriving count for the disk guard. An
+  upload must bring at least 16 KiB a minute, else 400 and the connection closes.
+- One login (or one token) holds at most 16 signed-in connections. A request that would sign in a 17th gets 503
+  `busy` with `Connection: close`; its other connections keep working.
+- When all 64 connection places are taken, a new connection may take the place of the oldest connection that has
+  not signed in yet, from the address holding the most. That connection just closes; a client that sees its
+  connection close before signing in opens a new one.
 - Connections are kept alive. A JSON request's body (at most 1 MiB) is read before any refusal, so a 401, 403 or
   429 keeps the connection (a login's `start` and `finish` must share it). A refused upload's body is not read: the
   answer says `Connection: close`, and the client opens a new connection. Clients may send
@@ -360,21 +370,31 @@ A server in the middle could otherwise send cheap parameters and guess the passw
 - They are bearers: use them only with the pin (`curl --pinnedpubkey sha256//...`).
 
 **Limits**
-- **Failed logins, per IP address:** from the 4th, the address waits 2, 4, 8 ... s, at most 15 minutes. It gets 429
-  with `Retry-After`. A success clears that login name's failures from the address (not the others': a login of
-  one's own does not reset the wait for guessing someone else's password). A wrong user and a wrong password look
-  the same and take the same time. IPv6 addresses count per /64 (one host usually has a whole /64), IPv4-mapped ones
-  as IPv4. The failing answer that starts a wait carries `Retry-After` already. The table keeps at most 100,000
-  addresses (the oldest go first).
-- **Across all addresses:** 20 login starts a second, 200 pending, each pending for 30 s at most.
-- **Per address:** 8 logins pending. A 9th `start` gets 429 with `Retry-After` (until its oldest expires) and spends
-  none of the 20 a second, so one address that starts logins and never finishes them cannot lock everyone out.
-- **Connections:** 64 in all, 8 per address before signing in. The TLS handshake must finish within 10 s, and each
-  request's headers within 10 s of the server waiting for them, so a connection idle that long between requests is
-  closed too (clients open a new one; sessions are not tied to a connection). A connection that has not signed in
-  within 60 s is closed, however busy (health probes and logins take seconds).
-- Many addresses together (a botnet) can still slow logins while they keep at it; nothing locks a login out for
-  good, and the waits end when they stop.
+- **Addresses and sites.** An "address" is an IPv4 address or an IPv6 /64 (one host usually has a whole /64);
+  IPv4-mapped IPv6 counts as IPv4. A "site" is an IPv4 address or an IPv6 /48: one home line or one tunnel gets a /56
+  or a /48, so a client rotating through its /64s is held to its site's limits too.
+- **Failed logins, per address:** from the 4th, the address waits 2, 4, 8 ... s, at most 15 minutes. It gets 429
+  with `Retry-After`. An IPv6 site waits the same way from its 13th failure, whichever of its /64s they came from. A
+  success clears that login name's failures from the address and its site (not the others': a login of one's own
+  does not reset the wait for guessing someone else's password). A wrong user and a wrong password look the same and
+  take the same time. The failing answer that starts a wait carries `Retry-After` already. The table keeps at most
+  100,000 addresses and sites (the oldest go first).
+- **Across all addresses:** 20 login starts a second, 200 pending, each pending for 30 s at most. When 200 are
+  pending, a new `start` takes the place of the oldest pending login of the site holding the most (if that is more
+  than its own site holds), so a few addresses cannot fill them.
+- **Per address and site:** 8 logins pending per address, 16 per IPv6 site; 2 starts a second per site, in bursts of
+  8. A refused `start` gets 429 with `Retry-After` and spends none of the 20 a second, so neither a client that
+  starts logins and never finishes them nor one that signs itself in a loop can take them from everyone else.
+- **Connections:** 64 in all; 8 per address before signing in; 16 per login or token after. The TLS handshake must
+  finish within 10 s, and each request's headers within 10 s of the server waiting for them, so a connection idle
+  that long between requests is closed too (clients open a new one; sessions are not tied to a connection). A
+  connection that has not signed in within 60 s is closed, however busy (health probes and logins take seconds).
+  When all 64 are taken, a newcomer takes the place of the oldest connection that has not signed in yet, from the
+  site holding the most such connections (if that is more than the newcomer's own site holds). So addresses that
+  keep reconnecting cannot keep the owner out unless they are more sites than there are places.
+- **Logins and tokens:** at most 256 of each (409 `refused` past that).
+- Many sites together (a botnet: dozens of addresses in different networks) can still slow logins while they keep
+  at it; nothing locks a login out for good, and the waits end when they stop. See "What the port cannot do alone".
 
 There are no limits on ops beyond KAP's 64 in flight.
 
@@ -385,8 +405,44 @@ There are no limits on ops beyond KAP's 64 in flight.
 - Args are kept without secrets or file contents (names and sizes stay), in nested objects and arrays too.
 - It rotates at 10 MB and keeps 5 files (`audit.jsonl`, then `audit.1.jsonl` ... `audit.4.jsonl`). `host.audit`
   reads it (`since`: RFC 3339; `limit`: 200, at most 5000; oldest first).
+- Failed logins are written at most one a second (bursts of 60). The next login line written carries
+  `"suppressed": n`, the failed logins left out before it. So a flood of failures cannot push the owner's history
+  out of the 50 MB (that rate takes about four days to fill it); ops and successful logins are always written.
 - Relayed Kiln.Admin ops are audited unless they are on the viewer's read-only allowlist (section 5); refused calls
   are audited too.
+
+**What the port cannot do alone.** One process can tell clients apart only by their address, and it cannot drop
+traffic before it arrives. What it does: a few addresses, or one IPv6 line rotating its /64s, cannot keep the owner
+out. What it cannot: thousands of connections a second, or dozens of addresses in different networks taking turns.
+The host's firewall or provider does that part:
+1. **Open the port only to who uses it.** The firewall rule for TCP 15637 lists the owner's and the operators'
+   addresses, or the port is published on a VPN (WireGuard, Tailscale) only. This is the strongest protection, and it
+   keeps the port's existence private too.
+2. **Otherwise, limit new connections per source** in the firewall. For a Docker-published port, the rule goes in
+   the `DOCKER-USER` chain (Docker's own rules skip `INPUT`):
+   ```sh
+   iptables  -I DOCKER-USER -p tcp -m conntrack --ctstate NEW --ctorigdstport 15637 \
+     -m hashlimit --hashlimit-name kiln-ctl --hashlimit-mode srcip --hashlimit-above 20/minute --hashlimit-burst 20 -j DROP
+   ip6tables -I DOCKER-USER -p tcp -m conntrack --ctstate NEW --ctorigdstport 15637 \
+     -m hashlimit --hashlimit-name kiln-ctl6 --hashlimit-mode srcip --hashlimit-srcmask 64 --hashlimit-above 20/minute --hashlimit-burst 20 -j DROP
+   ```
+   Without Docker, the same match goes in `INPUT` with `--dport 15637`. The launcher opens a few connections a
+   minute; 20 a minute per source leaves it room.
+3. **Floods of traffic** (SYN floods, bandwidth) are the provider's: most hosts have DDoS filtering in front of their
+   network. No program on the server can help with those.
+4. **The server must see each client's own address.** After a login, `host.audit` (or `audit.jsonl`) shows the
+   address. If every entry shows the same private address (`172.17.0.1`, `10.0.2.2`, a proxy's), the server cannot
+   tell clients apart: the per-address limits become one limit for everybody, and one stranger's failed logins make
+   everyone wait. That happens with:
+   - a TCP proxy in front without the PROXY protocol: turn it on (section 7);
+   - rootless Docker's default port forwarding, or rootless Podman with slirp4netns: use rootful Docker, Podman with
+     `pasta` (the default since Podman 5), or host networking;
+   - a Kubernetes Service with `externalTrafficPolicy: Cluster`: use `Local`;
+   - Docker forwarding IPv6 clients to an IPv4-only container (`docker-proxy`): publish on IPv4 only, or give the
+     container IPv6.
+5. **People behind one NAT share an address** (a mobile carrier's, a dorm's). A stranger on the same NAT who fails
+   logins makes them wait as well, for as long as the stranger keeps at it. The allowlist or a VPN (rule 1) avoids
+   it; so does signing in from another network.
 
 ## 4. TLS and the pin
 
@@ -501,6 +557,14 @@ A host who sets `KILN_CONTROL_PORT` to something else edits that line as well. T
 
 **Reverse proxies**
 - **A TLS-terminating proxy breaks the login.** By design, the channel binding fails. Use TCP passthrough.
+- **A TCP proxy hides the clients' addresses** unless it sends the PROXY protocol (HAProxy's, v1 or v2). Turn it on
+  in the proxy and name the proxy in `KILN_CONTROL_PROXY_FROM` (addresses or ranges, split by commas:
+  `KILN_CONTROL_PROXY_FROM=172.18.0.0/16`). A connection from a named address must then start with a PROXY header,
+  and the client's address in it is the one the limits and the audit log use. Nobody else can send one: from any
+  other address the header is not read, and TLS fails. Name only the proxy, never a range clients connect from: a
+  named address can claim to be any client, and so skip the per-address limits. Without it, every client is the proxy's address, and one
+  stranger's failed logins make everyone wait (section 3).
+  - HAProxy: `server srv1 kiln:15637 send-proxy-v2`. nginx `stream`: `proxy_protocol on;`.
 - **Traefik.** A TCP router with `HostSNI` and `tls.passthrough` lets many servers share one 443, by name:
   ```yaml
       labels:
@@ -508,8 +572,10 @@ A host who sets `KILN_CONTROL_PORT` to something else edits that line as well. T
         - "traefik.tcp.routers.kiln-srv1.entrypoints=websecure"
         - "traefik.tcp.routers.kiln-srv1.tls.passthrough=true"
         - "traefik.tcp.services.kiln-srv1.loadbalancer.server.port=15637"
+        - "traefik.tcp.services.kiln-srv1.loadbalancer.proxyprotocol.version=2"
   ```
-  The launcher then links `srv1.example.com:443`.
+  with `KILN_CONTROL_PROXY_FROM` set to Traefik's address (or its Docker network's range). The launcher then links
+  `srv1.example.com:443`.
 - **Kilnwarden's own HTTP port** (8080) and its proxy rules are unchanged; the two do not interact.
 
 ## 8. The Docker image
@@ -523,6 +589,7 @@ A host who sets `KILN_CONTROL_PORT` to something else edits that line as well. T
 | `KILN_CONTROL_BIND` | `0.0.0.0` | |
 | `KILN_CONTROL_PASSWORD` / `_FILE` | none | The owner login's password, else generated once |
 | `KILN_CONTROL_TLS_CERT` / `_KEY` | none | The host's own certificate |
+| `KILN_CONTROL_PROXY_FROM` | none | TCP proxies in front of the port (addresses or ranges, comma-separated); they must send the PROXY protocol (section 7) |
 | `KILN_CONTROL_PUBLISH` | `127.0.0.1` | Compose only: where the port is published on the host |
 
 **State.** It lives in `/data/state/control/`, outside the server folder, so the image's backups and support reports do
@@ -744,6 +811,11 @@ relayed) when the panel has a public address. Section 12.
 | Changed certificate | The launcher stops before signing in and asks the user (section 4) |
 | A man in the middle at first contact | The login fails (channel binding). The client's KDF floor plus generated passwords keep an offline guess from one proof impractical. |
 | TLS-terminating proxy | The login fails; use TCP passthrough (section 7) |
+| TCP proxy without the PROXY protocol | Every client counts as the proxy's address: one client's failed logins make everyone wait. Turn on the PROXY protocol and set `KILN_CONTROL_PROXY_FROM` (section 7) |
+| A named proxy sends no PROXY header | Its connections are dropped before TLS |
+| All 64 connections taken | A newcomer takes the place of the oldest unsigned connection of the busiest site, or is dropped when no site holds more than its own |
+| A login has 16 connections open | Its 17th gets 503 `busy`; the others keep working |
+| Many networks at once (a botnet) | Logins slow down while it lasts; the firewall's job (section 3, "What the port cannot do alone") |
 | Game down | Kiln.Admin's ops are not in `ready.ops`; a relayed op answers `game_down` |
 | Game stops during a request | Relayed requests in flight answer `shutting_down`; clients get `bye{game_down}` and reconnect |
 | Daemon crashes | The manager starts it again; the game keeps running; the launcher signs in again (kept password, else it asks) |
@@ -812,7 +884,7 @@ These are defaults the owner may change in one line, and need no decision:
 | `control` | `scram` | SCRAM-Argon2id: `ClientLogin` (the client's half, with the floor and the channel binding checks), `server_check`, `server_signature`, `make_verifier`/`new_verifier` |
 | `control` | `auth_store` | `auth.json` (schema/control-auth.schema.json): logins, tokens, the secret; `apply_env_password`, `ensure_owner`, `generate_password`, `write_private` |
 | `control` | `jail` | `check_rel`, `Jail` (open, write), `DiskGuard` |
-| `control-server` | `server` | `Config`, `init_state`, `Server::bind`/`serve`/`spawn`; the traits `HostOps` and `Relay` for lane B; `tls`, `http`, `session`, `limits`, `audit`, `files`, `ws`; `stub::StubHost` for tests |
+| `control-server` | `server` | `Config`, `init_state`, `Server::bind`/`serve`/`spawn`; the traits `HostOps` and `Relay` for lane B; `tls`, `http`, `session`, `limits`, `proxy` (the PROXY protocol; `proxy::parse_list` reads `KILN_CONTROL_PROXY_FROM` into `Config::proxy_from`), `audit`, `files`, `ws`; `stub::StubHost` for tests |
 
 Test vector: `schema/fixtures/control/scram.json`, made by an independent implementation (Python `cryptography`).
 
