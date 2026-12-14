@@ -1491,21 +1491,29 @@ void ioring_decide() {
         std::lock_guard lock(g_ioring_mu);
         g_ioring.store(2);
     }
+    char err[200] = {};  // no allocation here: nothing may escape
     try {
         ioring_decide_now();
         return;
     } catch (const std::exception& e) {
-        LOGW("assets: the I/O ring decision failed (%s): Kiln's container joins the game's queue, as before", e.what());
+        std::snprintf(err, sizeof err, " (%s)", e.what());
     } catch (...) {
-        LOGW("assets: the I/O ring decision failed: Kiln's container joins the game's queue, as before");
     }
-    std::lock_guard lock(g_ioring_mu);
-    // A later exception (for example while tracking the mod list) cannot unwind a generation
-    // that the store already accepted. Its offsets and all later registrations belong to that file.
-    const bool disk_committed = disk::active().load(std::memory_order_acquire) != nullptr;
-    g_ioring_disk.store(disk_committed);
-    g_ioring.store(disk_committed ? 0 : 1);
-    g_ioring_racing.clear();
+    bool disk_committed = false;
+    {
+        std::lock_guard lock(g_ioring_mu);
+        // A later exception (for example while tracking the mod list) cannot unwind a generation
+        // that the store already accepted. Its offsets and all later registrations belong to that file.
+        disk_committed = disk::active().load(std::memory_order_acquire) != nullptr;
+        g_ioring_disk.store(disk_committed);
+        g_ioring.store(disk_committed ? 0 : 1);
+        g_ioring_racing.clear();
+    }
+    // the decision's own line (KA_IORING_DECISION), saying what this start does after the failure
+    LOGW(KA_IORING_DECISION "failed%s: %s", err,
+         disk_committed ? "Kiln's content file was already in use, so the game keeps its Windows 11 I/O ring and reads Kiln's "
+                          "container from that file"
+                        : "Kiln's container joins the game's queue, as before 0.2.0-dev.32.37");
 }
 }  // namespace
 

@@ -54,6 +54,11 @@ bare=$(grep -E '^[[:space:]]*LOG[IW]\(' <<<"$decide_body" | grep -vF 'LOGW(KA_IO
 [ -z "$bare" ] || { echo "FAIL ioring.decision-line: a decision log line does not start with KA_IORING_DECISION: $bare"; exit 1; }
 [ "$(grep -cF 'KA_IORING_DECISION' <<<"$decide_body")" -ge 10 ] ||
   { echo "FAIL ioring.decision-line: ioring_decide_now's switch lost log lines"; exit 1; }
+# the failure line (ioring_decide) is the decision's line too, and says what the start does (the disk file may be in use)
+fail_body=$(sed -n '/^void ioring_decide() {/,/^}/p' "$here/../assets.cpp")
+[ -n "$fail_body" ] && ! grep -E '^[[:space:]]*LOG[IW]\(' <<<"$fail_body" | grep -vqF 'LOGW(KA_IORING_DECISION "failed' &&
+  grep -qF 'disk_committed ?' <<<"$(sed -n '/LOGW(KA_IORING_DECISION "failed/,/;$/p' <<<"$fail_body")" ||
+  { echo "FAIL ioring.decision-line: ioring_decide's failure line does not start with KA_IORING_DECISION or ignores the disk file"; exit 1; }
 echo "PASS ioring.decision-line: every I/O ring decision line starts with KA_IORING_DECISION"
 kmain=$(sed -n '/^extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(/,/^}/p' "$here/../assets.cpp")
 grep -qF 'ioring_gate_install_line(ioring_gate_on())' <<<"$kmain" && ! grep -qF 'kept off' <<<"$kmain" ||
