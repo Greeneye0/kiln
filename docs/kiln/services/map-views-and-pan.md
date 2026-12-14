@@ -200,9 +200,10 @@ goes off, kiln.log says why).
 | `Map.PanBounds` | any | the intersection in force, or null |
 | `Map.PanLimitsAvailable`, `PanLimitsUnavailableReason` | any | `map.pan_bounds` and kiln.map v5 here |
 
-A mod's unload disposes its canvases and limits. On a worker thread the calling assembly's mod load context
-identifies the owner. Without an identifiable mod, a canvas explains that it has no owner and an available pan
-service refuses registration. The native table copies the request on the calling thread. Only the game's UI thread
+A mod's unload disposes its canvases and limits. On a worker thread the owner is found as every any-thread API finds
+its calling mod ([which mod a call belongs to](../modding/tasks.md#which-mod-an-any-thread-call-belongs-to): the mod whose entry
+started the thread, a task or a timer, then the calling code's mod load context). Without an identifiable mod, Kiln logs
+the call once, a canvas explains that it has no owner and an available pan service refuses registration. The native table copies the request on the calling thread. Only the game's UI thread
 opens a HUD scope or changes the map centre.
 
 ## Capabilities

@@ -1910,7 +1910,7 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
 - **Mixing.** Effects on one controller mix: each motor runs at the strongest effect's value at that moment. When the last
   effect on a controller ends, its motors stop. `State(controller)` reads the result (`Low`, `High`, `Effects`), the answer
   of XInput's last `XInputSetState` (`LastResult`: 0 OK, 1167 no controller there, `uint.MaxValue` never set) and `Sets`.
-- **Ownership.** Effects belong to the mod that played them: `StopAll()` ends the calling mod's, and they all end when the
+- **Ownership.** Effects belong to the mod that played them (off the tick, found as in [Which mod an any-thread call belongs to](modding/tasks.md#which-mod-an-any-thread-call-belongs-to)): `StopAll()` ends the calling mod's, and they all end when the
   mod unloads. One mod's `StopAll` never touches another mod's effects.
 - **When the motors stop by themselves.** While the game window is not the foreground application (alt-tab: the motors
   stop, the effects' time keeps running, and the motors follow them again when the game is back in front); when the game
