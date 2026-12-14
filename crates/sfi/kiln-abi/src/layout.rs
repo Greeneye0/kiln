@@ -2484,7 +2484,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnAnimStateStatus, writes) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnAnimStateStatus, retriggers) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnAnimStateStatus, detail) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 424);
+    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 432);
     assert!(core::mem::align_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, status) == 8);
@@ -2539,6 +2539,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, anim_state_get) == 400);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, anim_state_status) == 408);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, villager_return_to_post) == 416);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, target_forget) == 424);
     assert!(core::mem::size_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnEventEntityKey, entity) == 0);

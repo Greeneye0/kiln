@@ -418,4 +418,5 @@ pub struct KilnCreaturesApi {
     pub anim_state_get: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
     pub anim_state_status: Option<unsafe extern "C" fn(*mut KilnAnimStateStatus) -> KilnResult>,
     pub villager_return_to_post: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnVec3) -> KilnResult>,
+    pub target_forget: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity) -> KilnResult>,
 }
