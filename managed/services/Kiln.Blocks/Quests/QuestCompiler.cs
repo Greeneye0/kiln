@@ -494,7 +494,7 @@ internal static class QuestCompiler
                 QuestActions.Note($"{who}: status {label}: skipped (no player)");
                 return;
             }
-            var buff = known ?? ResolveGame(game!) ?? throw new InvalidOperationException($"the game has no status \"{game}\"");
+            var buff = known ?? ResolveGame(game!) ?? throw new InvalidOperationException(RunningGame.NoNamed("status", game!));
             foreach (var e in to)
             {
                 await Abilities.ApplyBuff(e, buff, seconds is { } sec ? TimeSpan.FromSeconds(sec) : null, e).OnTick();

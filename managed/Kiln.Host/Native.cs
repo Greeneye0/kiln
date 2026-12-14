@@ -83,6 +83,7 @@ internal static class KilnAbi
     public const int TickPost = 1;
     public const int PathGame = 0, PathKiln = 1, PathMods = 2, PathLogs = 3, PathData = 4, PathControl = 5;
     public const int PathConfig = 6, PathState = 7;  // an older core answers KILN_ERR_INVALID_ARGUMENT
+    public const int PathPack = 8;  // the active build pack; KILN_ERR_NOT_FOUND when none is (since 0.2.0-dev.32.15)
     public const uint SideServer = 0, SideClient = 1;                       // KILN_SIDE_*
     public const uint WorldServer = 0, WorldPrediction = 1, WorldClient = 2; // KILN_WORLD_*
 

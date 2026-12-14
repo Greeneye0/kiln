@@ -732,7 +732,7 @@ internal static partial class Compiler
                 var game = d.Game;
                 d.Low.AfterCommit(() => BlockRuntime.AddReady(mod, problem =>
                 {
-                    if (Content.ItemData.Get(target) is not { } item) problem($"block {block}, tool.breaksInto: the game has no item \"{target}\"");
+                    if (Content.ItemData.Get(target) is not { } item) problem($"block {block}, tool.breaksInto: {RunningGame.NoNamed("item", target)}");
                     else BlockRuntime.AddRules(mod, "itemdata", game, new JsonObject { ["exchangeOnBroken"] = item.Guid.ToString() });
                 }));
             }

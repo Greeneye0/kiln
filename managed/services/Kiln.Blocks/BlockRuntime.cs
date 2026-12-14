@@ -186,7 +186,7 @@ internal static class BlockRuntime
             if (blob == null)
             {
                 lock (Gate) mod.LateFailed.Add(guid);
-                problem($"block {failed!.Block}, {failed.Path}: the game has no {failed.Kind} \"{failed.Value}\"");
+                problem($"block {failed!.Block}, {failed.Path}: {RunningGame.NoNamed(failed.Noun, failed.Value)}");  // b-332: names the build
                 continue;
             }
             if (mod.Programs.TryGetValue(guid, out var had)) mod.Programs[guid] = (had.Key, blob, had.Listing);
@@ -212,7 +212,7 @@ internal static class BlockRuntime
                 try { late.Fill(resolved); }
                 catch (ArgumentException e) { problem($"block {v.Owner}, {v.Path}.parameters: {e.Message}"); }
             }
-            else problem($"block {v.Owner}, {v.Path}: the game has no VFX \"{v.GameName}\": a template that carries one, a sequence that plays one, or a GUID");
+            else problem($"block {v.Owner}, {v.Path}: {RunningGame.NoNamed("VFX", v.GameName!)}; a VFX is named by a template that carries one, a sequence that plays one, or a GUID");
         }
         if (mod.VfxPreloaded || !BlocksBridge.HasService("kiln.vfx", 1)) return;
         mod.VfxPreloaded = true;
@@ -278,7 +278,7 @@ internal static class BlockRuntime
         {
             if (registry.Get(source)?.GetJson("icon")?["value"] is not { } icon)
             {
-                var text = $"block {block}, icon: the game has no {(section == "buffs" ? "status" : "perk")} \"{source}\"";
+                var text = $"block {block}, icon: {RunningGame.NoNamed(section == "buffs" ? "status" : "perk", source)}";  // b-332
                 bool known;
                 lock (mod.Errors) known = mod.Errors.Contains(text);
                 if (!known) Problem(text);

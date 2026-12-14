@@ -250,7 +250,7 @@ internal static class PetCompiler
     {
         if (FindItem(itemName) is not { } found)
         {
-            problem($"block {block}, revive.cost.item: the game has no item \"{written}\" (its revives are refused as CostUnavailable)");
+            problem($"block {block}, revive.cost.item: {RunningGame.NoNamed("item", written)}; its revives are refused as CostUnavailable");
             return;
         }
         if (found.Gear)

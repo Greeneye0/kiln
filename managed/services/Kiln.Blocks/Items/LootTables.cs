@@ -223,7 +223,7 @@ internal static partial class Compiler
         {
             for (var i = 0; i < plan.Entries.Count; i++)
                 if (LootRuntime.IdOf(plan.Entries[i].Item) == null)
-                    problem($"block {block}, {path}entries[{i}].item: the game has no item \"{plan.Entries[i].Item}\"");
+                    problem($"block {block}, {path}entries[{i}].item: {RunningGame.NoNamed("item", plan.Entries[i].Item)}");
         }));
     }
 

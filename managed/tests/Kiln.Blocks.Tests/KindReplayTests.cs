@@ -113,7 +113,7 @@ public sealed class KindReplayTests
         KindApply.PumpAll();
         Assert.Equal(BlockApplyState.Refused, app.State);
         Assert.StartsWith("ContentReadyFailed: block ", app.Result.Reason);
-        Assert.Contains($"the game has no status \"{Missing}\"", app.Result.Reason);
+        Assert.Contains($"this game build's data has no status named \"{Missing}\"", app.Result.Reason);  // b-332
         Assert.Equal([owner], w.Revoked);
         Assert.False(target.Handles.ContainsKey("potion"));
         Assert.Empty(target.Programs);

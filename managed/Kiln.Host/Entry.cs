@@ -333,7 +333,9 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         string? exeSha;
         fixed (byte* p = host._build.ExeSha256) exeSha = Marshal.PtrToStringAnsi((nint)p);
         GameTypes.Configure(KilnAbi.SideName(api), exeSha, host.Log);
-        RunningGame.Configure(exeSha);  // data shipped for one game data build checks it (Kiln.Vfx's VFX parameter catalog)
+        // Data shipped for one game data build checks it (Kiln.Vfx's VFX parameter catalog), and messages about a name the
+        // game's data lacks name the build (b-332); the build pack's record of the exe stands in, as the core reads it.
+        RunningGame.Configure(exeSha, NativeCalls.TryPath(api, KilnAbi.PathPack));
         Instance = host;
         Backend.Current = host;
         ModsBackend.Current = host._mods;

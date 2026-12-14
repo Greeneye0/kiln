@@ -375,7 +375,7 @@ internal static class TamingCompiler
         {
             if (PetCompiler.FindItem(itemName) is not { } found)
             {
-                problem($"block {block}, {path}: the game has no item \"{written}\" (the taming {def.Id} is not defined)");
+                problem($"block {block}, {path}: {RunningGame.NoNamed("item", written)}; the taming {def.Id} is not defined");
                 return;
             }
             if (found.Gear != gear)
