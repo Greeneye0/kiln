@@ -407,6 +407,7 @@ public static class Events
         var decision = ev as IResultEvent;
         var outer = ModContext.CurrentMod;
         var outerSync = SynchronizationContext.Current;
+        var outerFlow = ModAttribution.Outer;  // a post inside a mod's entry: each handler's workers descend from its own mod
         try
         {
             foreach (var sub in handlers)
@@ -419,6 +420,7 @@ public static class Events
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
                 ModContext.CurrentMod = mod;
+                ModAttribution.Within(outerFlow, mod);
                 SynchronizationContext.SetSynchronizationContext(mod?.Scheduler.SynchronizationContext ?? outerSync);
                 var start = Stopwatch.GetTimestamp();
                 try
@@ -447,6 +449,7 @@ public static class Events
         {
             _depth--;
             ModContext.CurrentMod = outer;
+            if (outerFlow is not null) ModAttribution.Restore(outerFlow);
             SynchronizationContext.SetSynchronizationContext(outerSync);
         }
         return ev;

@@ -25,10 +25,12 @@ namespace Kiln;
 /// <c>OnLoad</c>, <c>OnUnload</c>, tick <c>Pre</c> and <c>Post</c>, scheduled work; a Kiln task's segments; a command or
 /// config handler; <c>OnBoot</c>), so a <c>Task.Run</c>, a thread or a timer the mod started there carries it with the
 /// <see cref="ExecutionContext"/>, whatever the JIT did to the mod's frames. It is weak: a long-lived thread of Kiln's own that
-/// was started under a mod never keeps that mod's load context alive. Event handlers do not write it (their dispatch is the
-/// hottest path in Kiln): a worker started there falls back to the stack. A Kiln handler of its own that runs inside a mod's
-/// entry and calls one of these APIs (the game's vibration sounds as rumble) enters <c>null</c> first, or its call would be
-/// the mod's.</para>
+/// was started under a mod never keeps that mod's load context alive. Event and game-hook handlers do not start a flow of their
+/// own (their dispatch is the hottest path in Kiln): a worker started in a handler that runs outside any entry falls back to
+/// the stack. Inside another mod's entry (an event posted or a hook fired during its tick) the dispatch moves the flow to the
+/// handler's mod (<see cref="Within"/>), so that worker never names the mod whose tick it ran in. A Kiln handler of its own that
+/// runs inside a mod's entry and calls one of these APIs (the game's vibration sounds as rumble) enters <c>null</c> first, or
+/// its call would be the mod's.</para>
 /// <para>A call that cannot be tied to a mod stays unattributed, as before, and is logged once per API.</para>
 /// </remarks>
 internal static class ModAttribution
@@ -56,6 +58,22 @@ internal static class ModAttribution
 
     /// <summary>Puts back what <see cref="Enter"/> returned.</summary>
     internal static void Restore(FlowToken? previous) => Flowed.Value = previous;
+
+    /// <summary>The entry this logical thread runs in, as <see cref="Enter"/> wrote it (null: none). A dispatcher reads it once
+    /// before its handlers and passes it to <see cref="Within"/>, then to <see cref="Restore"/> when it is not null.</summary>
+    internal static FlowToken? Outer => Flowed.Value;
+
+    /// <summary>A dispatcher (an event, a game hook) runs <paramref name="mod"/>'s handler (null: Kiln's own) while
+    /// <paramref name="outer"/> is the entry the thread runs in: an event posted or a hook fired inside another mod's tick. The
+    /// flow follows the handler, so a worker it starts never names the mod whose tick it happened to run in (that mod's unload
+    /// would retire the worker's registrations, and its <c>PadRumble.StopAll</c> would stop the other's rumble). Writes nothing
+    /// when <paramref name="outer"/> is null (no entry: the usual dispatch, the hottest path; a worker started there falls
+    /// back to the stack) or already names <paramref name="mod"/>.</summary>
+    internal static void Within(FlowToken? outer, ModContext? mod)
+    {
+        if (outer is null) return;
+        Flowed.Value = mod is null ? null : Tokens.GetValue(mod, static m => new FlowToken(m));  // the same token: no write
+    }
 
     /// <summary>The mod this logical thread descends from, or null (none, or its context is gone). It may be unloading or
     /// unloaded: the API then refuses as it does for any call of an unloading mod.</summary>
