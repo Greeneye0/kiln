@@ -1149,7 +1149,8 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                $"phase {Lifecycle.Phase}, managed heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB\n";
     }
 
-    private static string WineVersion()
+    /// <summary>Wine's version when the game runs under Wine (Proton, a server on Linux), else "".</summary>
+    internal static string WineVersion()
     {
         try
         {

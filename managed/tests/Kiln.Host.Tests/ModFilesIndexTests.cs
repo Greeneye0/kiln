@@ -113,6 +113,24 @@ public sealed class ModFilesIndexTests : ModsFixture
     }
 
     [Fact]
+    public void Under_wine_a_file_whose_writer_is_not_seen_running_goes_only_once_it_is_a_day_old()
+    {
+        // Each Wine prefix has its own wineserver and pids: a game started from another prefix on this folder is invisible here.
+        // Its index, rewritten at each publish, stays through a session; a day-old file of an unseen writer goes.
+        var fresh = Index(2000, DateTime.UtcNow.AddHours(-23));
+        var old = Index(2001, DateTime.UtcNow.AddHours(-25));
+        var runningOld = Index(3000, DateTime.UtcNow.AddHours(-48));
+        var asked = new List<int>();
+        var removed = ModFilesIndex.Prune(State, 1, (pid, _) => { asked.Add(pid); return pid == 3000; }, ModFilesIndex.UnseenMinAge);
+        Assert.Equal(1, removed);
+        Assert.True(File.Exists(fresh), "an unseen writer's fresh file stays");
+        Assert.False(File.Exists(old));
+        Assert.True(File.Exists(runningOld), "a writer seen running keeps its file at any age");
+        Assert.Equal(new[] { 2001, 3000 }, asked.Order().ToArray());  // a file too young to go is not looked up at all
+        Assert.Equal(TimeSpan.FromHours(24), ModFilesIndex.UnseenMinAge);
+    }
+
+    [Fact]
     public void Prune_with_no_state_folder_does_nothing()
     {
         Assert.False(Directory.Exists(State));
