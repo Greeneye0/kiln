@@ -146,7 +146,7 @@
     "native/services/content/store.cpp:1433-1448": "bool level_guard_set",
     "native/services/content/store.cpp:1440": "const bool ok = on ? patch_code_byte(E.level_clamp",
     "native/services/players/playerstate.cpp:1049-1055": {"text": "const uint8_t* guarded_buff", "offset": 1},
-    "native/services/players/playerstate.cpp:1515": "F.buff_find = gf::gamedata",
+    "native/services/players/playerstate.cpp:1516": "F.buff_find = gf::gamedata",
     "native/services/quests/native_pack.cpp:1361-1374": "if (!gf::assets::resourceInit",
     "native/services/quests/native_pack.cpp:1373": "auto sub = gf::assets",
     "regmap/common/abilities.json:1-445": {"text": "\"regmap\": 1,", "offset": 1},
