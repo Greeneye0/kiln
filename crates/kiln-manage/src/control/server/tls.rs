@@ -38,6 +38,12 @@ pub fn load_or_create(state_dir: &Path, own: Option<&(PathBuf, PathBuf)>) -> Res
     Ok(Identity { config: server_config(chain, key)?, pin, generated })
 }
 
+/// The pin of a PEM certificate file (its first certificate): what `kilnctl control status` shows.
+pub fn pin_of_file(path: &Path) -> Result<String> {
+    let chain = read_chain(path)?;
+    proto::pin_of_cert(chain[0].as_ref()).ok_or_else(|| Error::invalid(format!("{}: not an X.509 certificate", path.display())))
+}
+
 /// TLS 1.3 only, no client certificates, and no 0-RTT: early data can be replayed, and a login or an op must never
 /// be (rustls' default, set here so a change of default cannot turn it on).
 pub fn server_config(chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>) -> Result<Arc<rustls::ServerConfig>> {

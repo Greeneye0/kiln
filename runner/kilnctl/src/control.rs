@@ -82,6 +82,12 @@ fn systemctl(args: &[&str]) -> Result<bool> {
     Ok(st.success())
 }
 
+/// Is a unit in this `is-active` state running a daemon, or about to? Only "inactive" and "failed" are sure no
+/// (and nothing, when systemctl is not there).
+fn unit_may_run(state: &str) -> bool {
+    !matches!(state, "inactive" | "failed" | "")
+}
+
 fn systemctl_out(args: &[&str]) -> String {
     std::process::Command::new("systemctl").arg("--user").args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
@@ -193,9 +199,10 @@ pub fn run(cmd: ControlCmd) -> Result<i32> {
             crate::config::validate_name(&name)?;
             let state = daemon::kilnctl_state(&name);
             // the daemon writes auth.json from memory (a token's use, an owner's change): stopped first, it cannot
-            // put the old password back between this write and its restart
+            // put the old password back between this write and its restart. Not only "active": a unit that is
+            // starting, reloading or waiting to restart (Restart=always) runs a daemon too, or soon will.
             let unit = format!("kiln-control@{name}");
-            let was_active = systemctl_out(&["is-active", &unit]) == "active";
+            let was_active = unit_may_run(&systemctl_out(&["is-active", &unit]));
             if was_active && !systemctl(&["stop", &unit])? {
                 bail!("systemctl --user stop {unit} failed; the password is unchanged");
             }
@@ -234,6 +241,14 @@ pub fn run(cmd: ControlCmd) -> Result<i32> {
                 None => println!("control port: off (kilnctl control enable {name})"),
             }
             println!("unit {unit}: {}", if active.is_empty() { "unknown" } else { &active });
+            // the pin of the certificate Kiln made (a host's own, KILN_CONTROL_TLS_CERT in the unit, has its own)
+            let cert = state.join(kiln_manage::control::server::TLS_CERT_FILE);
+            if cert.is_file() {
+                match kiln_manage::control::server::tls::pin_of_file(&cert) {
+                    Ok(pin) => println!("certificate pin: {pin}"),
+                    Err(e) => println!("certificate pin: unreadable ({e})"),
+                }
+            }
             if state.join(auth_store::AUTH_FILE).is_file() {
                 let store = AuthStore::open(&state.join(auth_store::AUTH_FILE)).km()?;
                 println!("logins: {}, tokens: {}", store.users().len(), store.tokens().len());
@@ -255,5 +270,15 @@ mod tests {
         assert!(t.contains("ExecStart=/opt/kiln/kilnctl control serve %i"));
         assert!(unit_text(Path::new("/opt/my kiln/kilnctl"), home).is_err());
         assert!(UNIT.contains("Restart=always"));
+    }
+
+    #[test]
+    fn a_password_change_stops_every_unit_that_may_run() {
+        for st in ["active", "activating", "reloading", "deactivating", "refreshing"] {
+            assert!(unit_may_run(st), "{st}");
+        }
+        for st in ["inactive", "failed", ""] {
+            assert!(!unit_may_run(st), "{st:?}");
+        }
     }
 }
