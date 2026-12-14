@@ -406,6 +406,24 @@ KilnResult KILN_CALL t_release(const int32_t o[3], const uint32_t d[3], uint64_t
     });
 }
 
+// since 0.2.0-dev.33.2: the chunks Kiln keeps in its save regions, as a copy (regions_kept_chunks); nothing is kept or released
+KilnResult KILN_CALL t_kept_chunks(KilnBuildKeptChunk* out, size_t capacity, size_t* count) {
+    return guarded("kept_chunks", [&]() -> KilnResult {
+        if (!count || (!out && capacity)) return KILN_ERR_INVALID_ARGUMENT;
+        *count = 0;
+        if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+        if (!F.persist || !regions_lifecycle_safe() || !world_running()) return KILN_ERR_UNAVAILABLE;
+        const std::vector<KeptChunk> kept = regions_kept_chunks();
+        *count = kept.size();
+        for (size_t i = 0; i < kept.size() && i < capacity; ++i) {
+            for (int a = 0; a < 3; ++a) out[i].chunk[a] = kept[i].chunk[a];
+            out[i].flags = (kept[i].base_known ? KILN_BUILD_KEPT_BASE_KNOWN : 0u) |
+                           (kept[i].base_known && kept[i].in_base ? KILN_BUILD_KEPT_IN_BASE : 0u);
+        }
+        return out && capacity < kept.size() ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+    });
+}
+
 // ---- voxels from task threads (voxel_tasks.h) ----
 std::atomic<bool> g_tasks_on{false};
 
@@ -542,6 +560,7 @@ const KilnBuildApi kTable = {
     &t_break_box_by,
     &t_zone_query,
     &t_write_blocks,
+    &t_kept_chunks,
 };
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {

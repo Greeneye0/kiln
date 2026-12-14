@@ -336,9 +336,38 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
 | `Keep(box)`, `Release(box)` | Kiln's save regions |
+| `KeptChunks()` | since 0.2.0-dev.33.2: a read-only snapshot of the 16 m chunks Kiln keeps in its save regions (`KeptChunk`: `X`, `Y`, `Z`, `Bounds`, `SavedByBase`), tick thread ([below](#the-kept-chunks-since-020-dev332)) |
 | `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)` | the session journal |
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
 | `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
+
+### The kept chunks (since 0.2.0-dev.33.2)
+`Build.Status.KeptChunks` says how many 16 m chunks are in Kiln's save regions; `Build.KeptChunks()` says which. It is a
+read-only copy of Kiln's own store (the one `Keep`, `Release` and Kiln's own edits write, `kiln/data/kiln.build/regions/<world
+GUID>.json`), in ascending `(X, Y, Z)` order. Nothing is kept or released by asking, and changing the copy (it is read-only) or
+the store afterwards changes the other not at all.
+
+```csharp
+// tick thread, server side: where do my kept edits sit, and how many of them does a base save already?
+IReadOnlyList<KeptChunk> kept = Build.KeptChunks();
+int extra = kept.Count(c => c.SavedByBase == false);          // chunks only one of Kiln's boxes saves: they add Flame Altars
+foreach (KeptChunk c in kept.Where(c => c.SavedByBase != true))
+    Log.Info($"chunk {c.X},{c.Y},{c.Z}: cells {c.Bounds}");   // Bounds is a CellBox: 32 cells a side from 32 * the coordinates
+```
+
+- **Per chunk:** its coordinates (`X`, `Y`, `Z`; a chunk's cells are `32 * coordinate` to `32 * coordinate + 31`, 16 m at the 0.5 m
+  cell size), `Bounds` as a `CellBox`, and `SavedByBase`: `true` when the game's own region list saves the chunk whole (a
+  base's zone covers it, so Kiln adds no box and no Flame Altar for it), `false` when only one of Kiln's boxes saves it, `null`
+  when no world save has read that list since the world loaded. The base facts are those of the last save, the same test that
+  plans Kiln's boxes; a base that moved, shrank or went changes them at the next save. The count of boxes is not the count of
+  chunks: neighbouring chunks share a box (see "Kiln's boxes" above).
+- **What Kiln does not store:** an owner (which mod or player edited a chunk) and a "temporary" mark. A `Transient` edit keeps no
+  chunk at all, so every chunk in the list is a kept one. A mod that needs the editor per chunk keeps its own record.
+- **Errors:** `InvalidOperationException` off the tick thread; `BuildException` (code 3) when Kiln's save regions are not
+  hooked on this build or no server world runs (`Build.Status.Persist`); `KilnUnavailableException` naming `kiln.build` when the
+  build is older than 0.2.0-dev.33.2. A world's first call after a start reads the world's file; another world has its own list.
+- Native: `KilnBuildApi.kept_chunks` (appended at offset 240; check `header.size`), `KilnBuildKeptChunk`, `KILN_BUILD_KEPT_*`. Host
+  tests: `native/services/build/tests/regions_test.cpp` (the store's list), `managed/tests/Kiln.Terrain.Tests/BuildKeptChunksTests.cs`.
 
 `BuildOptions`: `Flags` (`RespectZones`, `InBases`, `AllowAltars`, `Unloaded`, `DryRun`, `Transient`, `GameSave`), `Actor`,
 `Journal` (default true), `LoadTimeout`, `Label`, `Transaction` (since 0.2.0-dev.32.16), `Scale` (props only, null by default: the template's own

@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "kept_chunks.h"
 #include "kiln_api.h"
 #include "services/kiln_build.h"
 #include "services/kiln_gameplay.h"
@@ -152,6 +153,7 @@ void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uin
 size_t regions_release(const int32_t origin[3], const uint32_t dims[3]);  // chunks inside the box, forgotten
 void regions_flush();    // Pre: write regions.json when it changed
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes);
+std::vector<KeptChunk> regions_kept_chunks();  // since 0.2.0-dev.33.2: a copy of the kept chunks, ascending (x, y, z)
 std::string regions_world();        // the running world's GUID text from kiln.saves ("" while unknown); any thread
 bool regions_saves_written(uint64_t* written);  // kiln.saves' count of world files written this session
 

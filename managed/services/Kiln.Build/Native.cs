@@ -234,6 +234,17 @@ internal static unsafe class BuildNative
         return t != null && owner != 0 && t->Header.Size >= (uint)sizeof(TableBy) ? (TableBy*)t : null;
     }
 
+    /// <summary>kept_chunks' answers (since 0.2.0-dev.33.2): Ok, or the exception for the code.</summary>
+    public static void CheckKept(int rc)
+    {
+        switch (rc)
+        {
+            case Ok: return;
+            case Unavailable: throw new BuildException("kiln.build kept_chunks: unavailable (Kiln's save regions are not hooked on this build, or no server world runs)", rc);
+            default: Build.Check(rc, "kept_chunks"); return;
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Prefix
     {

@@ -28,7 +28,7 @@ internal static unsafe class FakeBuildTable
         public delegate* unmanaged[Cdecl]<WriteArgs*, ResultArgs*, int> WriteCells;
         // shape_box, shape, prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
         // release: never reached by these tests
-        public fixed ulong Rest[24]; // allocate the optional rows through write_blocks (240 bytes), normally advertise the original 136-byte prefix
+        public fixed ulong Rest[25]; // allocate the optional rows through kept_chunks (248 bytes), normally advertise the original 136-byte prefix
     }
 
     // KilnBuildWrite (72 bytes)
@@ -154,6 +154,47 @@ internal static unsafe class FakeBuildTable
         *((nint*)((byte*)_table + 232)) = (nint)(delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int>)&WriteBlocksFn;
     }
     public static void ClearPatchSlot() => *((nint*)((byte*)_table + 232)) = 0;
+
+    /// <summary>Advertises the table through kept_chunks (since 0.2.0-dev.33.2, 248 bytes; the patch rows with it) or back the
+    /// original prefix. The fake's store of kept chunks is emptied and its knobs go back to their defaults.</summary>
+    public static void KeptRows(bool enabled)
+    {
+        PatchRows(enabled);
+        lock (Lock)
+        {
+            KeptStore.Clear(); KeptCode = Ok; KeptCalls = 0; KeptOnCall = null;
+        }
+        _table->Size = enabled ? 248u : 136u;
+        *((nint*)((byte*)_table + 240)) = enabled ? (nint)(delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int>)&KeptChunksFn : 0;
+    }
+    /// <summary>The fake's kept-chunk store: each chunk's coordinates and KILN_BUILD_KEPT_* flags, in the order the fake lists them.</summary>
+    public static readonly List<(int X, int Y, int Z, uint Flags)> KeptStore = [];
+    /// <summary>kept_chunks answers this code instead of the list (0 ok), and counts its calls; <see cref="KeptOnCall"/> runs
+    /// under the fake's lock at the start of a call (its number from 1), so a test can change the store between two of them.</summary>
+    public static int KeptCode, KeptCalls;
+    public static Action<int>? KeptOnCall;
+
+    // kept_chunks (kiln_build.h): *count = how many; up to capacity written; BUFFER_TOO_SMALL when `out` could not hold them
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int KeptChunksFn(byte* output, nuint capacity, nuint* count)
+    {
+        const int InvalidArgument = 1, BufferTooSmall = 5;
+        lock (Lock)
+        {
+            KeptCalls++;
+            KeptOnCall?.Invoke(KeptCalls);
+            if (count == null || (output == null && capacity != 0)) return InvalidArgument;
+            if (KeptCode != Ok) { *count = 0; return KeptCode; }
+            *count = (nuint)KeptStore.Count;
+            for (var i = 0; i < KeptStore.Count && (nuint)i < capacity && output != null; i++)
+            {
+                var (x, y, z, flags) = KeptStore[i];
+                *(int*)(output + i * 16) = x; *(int*)(output + i * 16 + 4) = y; *(int*)(output + i * 16 + 8) = z;
+                *(uint*)(output + i * 16 + 12) = flags;
+            }
+            return output != null && capacity < (nuint)KeptStore.Count ? BufferTooSmall : Ok;
+        }
+    }
 
     /// <summary>write_blocks: the block (index in the call) whose tiles are not loaded, -1 none (also not loaded while
     /// <see cref="Loaded"/> is false).</summary>
