@@ -59,6 +59,7 @@ LOG_FILE = Path("logs") / "manager.log"
 # answered on the socket's own thread from files and the held state, so they never wait behind an update
 FAST_COMMANDS = frozenset({"state", "mods_owner", "config_owner", "settings_locks"})
 MAX_SOCKET_CLIENTS = 32
+MAX_REQUEST_BYTES = 64 * 1024
 SOCKET_WAIT_S = 6 * 3600.0
 MAX_BY_CHARS = 128
 GE_COMPAT_ROOTS = (
@@ -275,7 +276,12 @@ class _ControlSocketServer(threading.Thread):
         self.sock_path.parent.mkdir(parents=True, exist_ok=True)
         self.sock_path.unlink(missing_ok=True)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(str(self.sock_path))
+        # made 0600 from the start: no moment where another account in the container could connect
+        old_umask = os.umask(0o177)
+        try:
+            srv.bind(str(self.sock_path))
+        finally:
+            os.umask(old_umask)
         os.chmod(self.sock_path, 0o600)
         srv.listen(8)
         srv.settimeout(0.5)
@@ -306,7 +312,7 @@ class _ControlSocketServer(threading.Thread):
             # one thread per connection: a long command (an update) never holds up `state` or another caller
             if not self._slots.acquire(blocking=False):
                 try:
-                    conn.sendall((json.dumps({"ok": False, "error": "busy: too many manager socket clients"}) + "\n").encode("utf-8"))
+                    conn.sendall((json.dumps({"ok": False, "why": "busy", "error": "busy: too many manager socket clients"}) + "\n").encode("utf-8"))
                 except OSError:
                     pass
                 conn.close()
@@ -317,16 +323,26 @@ class _ControlSocketServer(threading.Thread):
         try:
             conn.settimeout(600.0)
             raw = b""
-            while b"\n" not in raw and len(raw) < 65536:
+            while b"\n" not in raw and len(raw) <= MAX_REQUEST_BYTES:
                 chunk = conn.recv(4096)
                 if not chunk:
                     break
                 raw += chunk
-            req = json.loads(raw.decode("utf-8").strip() or "{}")
-            if not isinstance(req, dict):
-                resp = {"ok": False, "error": "request must be a JSON object"}
+            line, nl, _rest = raw.partition(b"\n")
+            resp: dict[str, Any]
+            if not nl and len(raw) > MAX_REQUEST_BYTES:
+                resp = {"ok": False, "why": "invalid", "error": f"request longer than {MAX_REQUEST_BYTES} bytes"}
             else:
-                resp = self.dispatch_cb(req)
+                try:
+                    req = json.loads(line.decode("utf-8").strip() or "{}")
+                except (UnicodeDecodeError, ValueError):
+                    req = None
+                    resp = {"ok": False, "why": "invalid", "error": "request is not one line of JSON"}
+                else:
+                    if not isinstance(req, dict):
+                        resp = {"ok": False, "why": "invalid", "error": "request must be a JSON object"}
+                    else:
+                        resp = self.dispatch_cb(req)
             conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
         except Exception as exc:
             try:
@@ -360,6 +376,9 @@ class ServerManager:
         restore_fn: Callable[..., Any] | None = None,
     ):
         self.environ = dict(os.environ if environ is None else environ)
+        # the control port's password stays out of every child but its daemon (kilnctl, steamcmd, wine, the game):
+        # `_control_sync` reads it from here, and the daemon gets it from ControlSettings
+        self._control_secrets = {k: self.environ.pop(k) for k in control.SECRET_VARS if k in self.environ}
         self.dirs = data_dirs(self.environ)
         self.instance = get_instance_name(self.environ)
         self.popen_fn = subprocess.Popen if popen_fn is None else popen_fn
@@ -528,7 +547,7 @@ class ServerManager:
         settings: control.ControlSettings | None = None
         try:
             if control.control_enabled(self.environ):
-                settings = control.resolve_settings(self.environ, self._query_port, self.dirs["state"])
+                settings = control.resolve_settings({**self.environ, **self._control_secrets}, self._query_port, self.dirs["state"])
             error = None
         except ValueError as exc:
             error = str(exc)
@@ -701,10 +720,10 @@ class ServerManager:
     def restore(self, name: str, by: str) -> dict[str, Any]:
         """`restore {name, by}`: a safety backup, stop, restore, start (unless the server is held)."""
         if not isinstance(name, str) or "/" in name or not BACKUP_NAME_RE.fullmatch(name):
-            return {"ok": False, "error": f"not one of the image's backups: {name!r}"}
+            return {"ok": False, "why": "invalid", "error": f"not one of the image's backups: {name!r}"}
         archive = self.dirs["backups"] / name
         if not archive.is_file() or archive.is_symlink():
-            return {"ok": False, "error": f"backups/{name}: not found"}
+            return {"ok": False, "why": "not-found", "error": f"backups/{name}: not found"}
         log_info(f"Restore of {name} asked by {by}")
         keep = env_int("BACKUP_KEEP", env_int("BACKUP_MAX_COUNT", 20, self.environ), self.environ, minimum=0)
         comp = env_str("BACKUP_COMPRESSION", "zstd", self.environ)
@@ -770,8 +789,8 @@ class ServerManager:
         if cmd in FAST_COMMANDS:
             try:
                 return self._handle_fast_request(cmd, req)
-            except ValueError as exc:
-                return {"ok": False, "error": str(exc)}
+            except ValueError as exc:  # a path the jail rules refuse (`..`, absolute, ...)
+                return {"ok": False, "why": "invalid", "error": str(exc)}
         return self._enqueue_socket_request(req)
 
     def _handle_fast_request(self, cmd: str, req: dict[str, Any]) -> dict[str, Any]:
@@ -791,7 +810,7 @@ class ServerManager:
         with self._wake_cond:
             self._wake_cond.notify_all()
         if not done.wait(timeout=SOCKET_WAIT_S):
-            return {"ok": False, "error": "timed out waiting for manager"}
+            return {"ok": False, "why": "busy", "error": "timed out waiting for manager"}
         return box
 
     @staticmethod
@@ -862,7 +881,7 @@ class ServerManager:
         if cmd == "stop":
             hold = req.get("hold", True)
             if not isinstance(hold, bool):
-                return {"ok": False, "error": "hold must be true or false"}
+                return {"ok": False, "why": "invalid", "error": "hold must be true or false"}
             self._restart_at = None
             if hold:
                 # written before the stop: a manager that dies half way still comes back held
@@ -876,7 +895,8 @@ class ServerManager:
             return self.restore(str(req.get("name") or ""), by)
         if cmd == "mods_change":
             return self.mods_change(req, by)
-        return {"ok": False, "error": f"unknown command {cmd!r}"}
+        # the daemon reads "unknown command" as an image older than its commands: keep the words
+        return {"ok": False, "why": "invalid", "error": f"unknown command {cmd!r}"}
 
     def _drain_commands(self) -> None:
         while True:
@@ -987,6 +1007,8 @@ class ServerManager:
             # the daemon first: it answers (state, logs, updating) while the initial update runs
             self._control_sync(self._bootstrap_config(), wait=True)
             self._bootstrap_update()
+            # commands that came in during the initial update first: a Stop holds before the game starts
+            self._drain_commands()
             self._start_unless_held()
 
             while not self._stop_event.is_set():
@@ -1009,7 +1031,7 @@ class ServerManager:
                         if rc == RESTART_EXIT_CODE:
                             log_info("Server exited with restart request (75); syncing and starting cleanly")
                             self._crashes = 0
-                            self.start_server()
+                            self._start_unless_held()
                             continue
                         if rc in REFUSAL_EXIT_CODES:
                             log_error(
@@ -1021,7 +1043,7 @@ class ServerManager:
                             if restart_on_zero:
                                 log_info("Server exited 0 cleanly; restarting because RESTART_ON_EXIT=true")
                                 self._crashes = 0
-                                self.start_server()
+                                self._start_unless_held()
                                 continue
                             log_info("Server exited 0; shutting down cleanly")
                             exit_code = 0
@@ -1212,7 +1234,7 @@ def cli_main(argv: list[str] | None = None) -> int:
         inst = get_instance_name(env)
         kilnctl = resolve_kilnctl_bin(dirs["state"])
         if args.action in ("status", "preflight"):
-            res = subprocess.run([kilnctl, args.action, inst], env=env, check=False)
+            res = subprocess.run([kilnctl, args.action, inst], env=control.without_secrets(env), check=False)
             return res.returncode
         if args.action == "stop":
             # through the manager, which keeps it stopped (held) until `kiln-cmd start`; a bare `kilnctl stop` would be
@@ -1220,7 +1242,7 @@ def cli_main(argv: list[str] | None = None) -> int:
             resp = send_socket_command({"cmd": "stop", "by": "kiln-cmd", "hold": True})
             if resp is None:
                 log_warn("Manager socket unavailable; stopping with kilnctl directly")
-                res = subprocess.run([kilnctl, "stop", inst], env=env, check=False)
+                res = subprocess.run([kilnctl, "stop", inst], env=control.without_secrets(env), check=False)
                 return res.returncode
             print(json.dumps(resp, indent=2))
             return 0 if resp.get("ok") else 1

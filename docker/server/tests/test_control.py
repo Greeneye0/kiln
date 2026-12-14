@@ -145,8 +145,9 @@ class EnvironmentTests(unittest.TestCase):
                 control.resolve_settings({"KILN_CONTROL_PASSWORD": THROWAWAY_PW, "KILN_CONTROL_PASSWORD_FILE": str(secret)}, 15637, state)
             with self.assertRaises(ValueError) as short:
                 control.resolve_settings({"KILN_CONTROL_PASSWORD": "short-pw"}, 15637, state)
-            self.assertIn("8 characters", str(short.exception))
+            self.assertIn("too short", str(short.exception))
             self.assertNotIn("short-pw", str(short.exception))
+            self.assertNotIn("8", str(short.exception))  # not even its length (the healthcheck shows this message)
             with self.assertRaises(ValueError):
                 control.resolve_settings({"KILN_CONTROL_PASSWORD_FILE": str(state / "missing")}, 15637, state)
 
@@ -318,6 +319,28 @@ class DaemonTests(unittest.TestCase):
                 # the same settings and kilnctl while a backoff runs: ensure leaves it to poll
                 d.ensure(s, str(kilnctl), {})
                 self.assertEqual(len(launches), 9)
+
+    def test_a_death_ensure_sees_first_waits_its_backoff_too(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            kilnctl = Path(td) / "kilnctl"
+            kilnctl.write_text("#!/bin/sh\n")
+            s = control.resolve_settings({}, 15637, Path(td))
+            d, launches, procs, now = self._daemon()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                d.ensure(s, str(kilnctl), {})
+                procs[-1].rc = 1
+                d.ensure(s, str(kilnctl), {})  # a game start, before poll() saw the exit
+                self.assertEqual(len(launches), 1)
+                self.assertEqual((d.last_exit, d.restart_at - now[0]), (1, 1))
+                now[0] = d.restart_at
+                d.poll()
+                self.assertEqual(len(launches), 2)
+                # a new kilnctl does not wait for the backoff
+                procs[-1].rc = 1
+                kilnctl.write_text("#!/bin/sh\n# a newer kilnctl\n")
+                d.ensure(s, str(kilnctl), {})
+                self.assertEqual(len(launches), 3)
+                self.assertIsNone(d.restart_at)
 
     def test_restarted_when_kilnctl_or_settings_change_and_stopped_when_off(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import socket
 import stat
 import subprocess
 import tempfile
@@ -85,6 +86,7 @@ class _Harness:
         self.kilnctl.chmod(0o755)
 
         self.events: list[str] = []
+        self.runs: list[tuple[list[str], dict[str, str]]] = []
         self.games: list[tuple[list[str], dict[str, str], _Proc]] = []
         self.daemons: list[tuple[list[str], dict[str, str], _Proc]] = []
         self.update_hook: Callable[..., Any] | None = None
@@ -108,7 +110,8 @@ class _Harness:
             self.daemons.append((cmd, dict(env or {}), p))
             return p
 
-        def run(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        def run(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+            self.runs.append((list(cmd), dict(kw.get("env") or {})))
             if cmd[1:4] == ["control", "serve", "--help"]:
                 return subprocess.CompletedProcess(cmd, 0, "usage", "")
             if len(cmd) > 1 and cmd[1] == "stop":
@@ -195,6 +198,12 @@ class DaemonChildTests(unittest.TestCase):
 
             h.stop()
             self.assertLess(h.events.index("game-stop"), h.events.index("daemon-terminate"))
+            # the password reaches the daemon only: not kilnctl (stop, the --help probe), nor the manager's own copy
+            self.assertTrue(any(c[1] == "stop" for c, _ in h.runs))
+            for c, e in h.runs:
+                self.assertNotIn("KILN_CONTROL_PASSWORD", e, c)
+            assert h.mgr is not None
+            self.assertNotIn("KILN_CONTROL_PASSWORD", h.mgr.environ)
 
     def test_off_starts_no_daemon_and_the_game_gets_no_control_port(self) -> None:
         with tempfile.TemporaryDirectory() as td, quiet():
@@ -330,6 +339,103 @@ class HoldTests(unittest.TestCase):
                 self.assertEqual(manager.cli_main(["cmd", "stop"]), 0)
                 self.assertEqual(manager.cli_main(["cmd", "start"]), 1)
             self.assertEqual([c[1:] for c in runs], [["stop", "enshrouded"]])
+
+
+    def test_a_hold_also_stops_the_restart_after_exit_75(self) -> None:
+        with tempfile.TemporaryDirectory() as td, quiet():
+            root = Path(td)
+            h = _Harness(root)
+            h.start()
+            self.assertTrue(wait_for(lambda: len(h.games) == 1))
+            (root / "state" / "held.json").write_text(json.dumps({"by": "test", "at": "now"}))
+            h.games[0][2].rc = manager.RESTART_EXIT_CODE
+            self.assertTrue(wait_for(lambda: h.send({"cmd": "state"})["state"] == "held"))
+            time.sleep(0.3)
+            self.assertEqual(len(h.games), 1)
+            h.stop()
+
+    def test_a_stop_sent_during_the_initial_update_holds_before_the_game_starts(self) -> None:
+        with tempfile.TemporaryDirectory() as td, quiet():
+            h = _Harness(Path(td), UPDATE_ON_START="true")
+            gate = threading.Event()
+            entered = threading.Event()
+
+            def slow_update(**_kw: Any) -> None:
+                entered.set()
+                gate.wait(10)
+
+            h.update_hook = slow_update
+            mgr = h.new_manager()
+            h.thread = threading.Thread(target=lambda: h.rc.append(mgr.run_forever()), daemon=True)
+            h.thread.start()
+            box: list[dict[str, Any]] = []
+            try:
+                self.assertTrue(entered.wait(5))
+                t = threading.Thread(target=lambda: box.append(h.send({"cmd": "stop", "by": "test"}, timeout=20)), daemon=True)
+                t.start()
+                time.sleep(0.2)
+            finally:
+                gate.set()
+            t.join(10)
+            self.assertTrue(box and box[0]["ok"] and box[0]["held"], box)
+            self.assertTrue(wait_for(lambda: h.send({"cmd": "state"})["state"] == "held"))
+            self.assertEqual(h.games, [])
+            h.stop()
+
+
+def _raw_request(sock: Path, data: bytes) -> dict[str, Any]:
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.settimeout(10)
+    try:
+        c.connect(str(sock))
+        c.sendall(data)
+        buf = b""
+        while b"\n" not in buf:
+            chunk = c.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+    finally:
+        c.close()
+    return json.loads(buf.decode("utf-8"))
+
+
+class SocketInputTests(unittest.TestCase):
+    def test_bad_input_is_refused_with_why_and_the_manager_keeps_answering(self) -> None:
+        with tempfile.TemporaryDirectory() as td, quiet():
+            root = Path(td)
+            h = _Harness(root)
+            h.start()
+            sock = root / "state" / "manager.sock"
+            self.assertEqual(stat.S_IMODE(sock.stat().st_mode), 0o600)
+            for data in (b"not json\n", b"[1, 2]\n", b"\xff\xfe\n", b"x" * 70000):
+                resp = _raw_request(sock, data)
+                self.assertEqual((resp["ok"], resp["why"]), (False, "invalid"), data[:16])
+            self.assertIn("longer than", _raw_request(sock, b"{" * 70000)["error"])
+            unknown = h.send({"cmd": "explode"})
+            self.assertEqual(unknown["why"], "invalid")
+            self.assertTrue(unknown["error"].startswith("unknown command"))  # how the daemon tells an older image
+            uploads = root / "state" / "control" / "uploads"
+            uploads.mkdir(parents=True)
+            for req in (
+                {"cmd": "mods_owner", "dest": "../etc/passwd"},
+                {"cmd": "mods_owner", "dest": "/etc/passwd"},
+                {"cmd": "mods_owner", "dest": "kiln/mods/a\\b.kiln"},
+                {"cmd": "config_owner", "file": "kiln/../../x"},
+                {"cmd": "mods_change", "action": "remove", "src": "../x.kiln"},
+                {"cmd": "mods_change", "action": "put", "name": "x.kiln", "upload": "/etc/passwd"},
+                {"cmd": "mods_change", "action": "put", "name": "x.kiln", "upload": str(uploads / ".." / ".." / "held.json")},
+                {"cmd": "mods_change", "action": "put_back", "name": "../outside/x.kiln"},
+                {"cmd": "mods_change", "action": "enable", "src": ".kiln-removed/x.kiln"},
+                {"cmd": "stop", "hold": "yes"},
+                {"cmd": "restore", "name": "../../etc/passwd"},
+            ):
+                resp = h.send(req)
+                self.assertEqual((resp["ok"], resp["why"]), (False, "invalid"), req)
+            self.assertEqual(h.send({"cmd": "restore", "name": "enshrouded-kiln-20261201T010203Z-gone.tar.zst"})["why"], "not-found")
+            self.assertEqual(h.send({"cmd": "state"})["state"], "running")
+            self.assertEqual(len(h.games), 1)
+            h.stop()
 
 
 class StateAndCommandTests(unittest.TestCase):

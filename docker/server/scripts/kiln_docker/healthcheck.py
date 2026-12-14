@@ -161,7 +161,7 @@ def check_health(
     try:
         res = run_fn(
             [kilnctl, "status", instance],
-            env=env,
+            env=control.without_secrets(dict(env)),
             capture_output=True,
             text=True,
             timeout=5,

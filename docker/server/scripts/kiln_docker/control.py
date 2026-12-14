@@ -56,6 +56,11 @@ PROBE_MAX_BODY = 64 * 1024
 # Environment
 
 
+def without_secrets(environ: dict[str, str]) -> dict[str, str]:
+    """An environment for a child that is not the daemon (kilnctl, steamcmd, wine, the game): no control password."""
+    return {k: v for k, v in environ.items() if k not in SECRET_VARS}
+
+
 def control_enabled(environ: dict[str, str] | None = None) -> bool:
     """`KILN_CONTROL`: `on` starts the daemon; unset, empty or `off` leaves the port closed (the default)."""
     raw = env_str("KILN_CONTROL", "off", environ).strip().lower()
@@ -153,10 +158,9 @@ def resolve_settings(environ: dict[str, str], query_port: int, state_root: Path)
         password, source = pw_env, "KILN_CONTROL_PASSWORD"
     elif pw_file:
         password, source = _read_password_file(pw_file), "KILN_CONTROL_PASSWORD_FILE"
-    if password is not None:
-        n = len(password)
-        if n < PASSWORD_MIN_CHARS:
-            raise ValueError(f"{source}: the password has {n} characters; it needs at least {PASSWORD_MIN_CHARS}")
+    if password is not None and len(password) < PASSWORD_MIN_CHARS:
+        # nothing about the password itself, not even its length (this also reaches the healthcheck's output)
+        raise ValueError(f"{source}: the password is too short; it needs at least {PASSWORD_MIN_CHARS} characters")
 
     cert = env_str("KILN_CONTROL_TLS_CERT", "", environ).strip() or None
     key = env_str("KILN_CONTROL_TLS_KEY", "", environ).strip() or None
@@ -214,9 +218,7 @@ def daemon_env(base: dict[str, str], settings: ControlSettings) -> dict[str, str
 def game_env(launch_env: dict[str, str], settings: ControlSettings | None) -> dict[str, str]:
     """The game's environment: no control-port secret, and `KILN_CONTROL_PORT` only while the port is on (Kiln.Admin's
     KAP/1 port 0 then skips that number; admin-protocol.md section 1)."""
-    env = dict(launch_env)
-    for k in SECRET_VARS:
-        env.pop(k, None)
+    env = without_secrets(launch_env)
     env.pop("KILN_CONTROL_PORT", None)
     if settings is not None:
         env["KILN_CONTROL_PORT"] = str(settings.port)
@@ -433,7 +435,8 @@ class ControlDaemon:
             log_info(f"Control port: restarting its daemon ({why})")
             self.stop()
         elif self.proc is not None:
-            self._collect_exit()
+            # it died and poll() has not seen it yet: the same backoff as there, unless something changed
+            self._schedule_restart(self._collect_exit())
         changed = settings != self.settings or ident != self._kilnctl_ident
         self.settings, self.kilnctl, self._kilnctl_ident = settings, kilnctl, ident
         if self.restart_at is not None and not changed:
