@@ -247,6 +247,7 @@ void reset() {
     g_perk_rooms.clear();
     g_perk_grow = -1;
     g_perk_grow_off.clear();
+    g_perk_grow_detail.clear();
     g_perkreg_map = 0;
     g_creates = 0;
     g_create_allocator = 0;
@@ -438,9 +439,9 @@ void test_cannot_grow() {
         const char* why;
     };
     const Case cases[] = {
-        {"the feature is off", false, true, 0x50, "(gamedata.perk_map_layout is not verified)"},
-        {"the create is not resolved", true, false, 0x50, "(gamedata.perk_map_layout is not verified)"},
-        {"the limit is not where Kiln reads it", true, true, 0x4c, "(the game's map is laid out differently)"},
+        {"the feature is off", false, true, 0x50, "yet (Kiln has not checked how this build keeps it)"},
+        {"the create is not resolved", true, false, 0x50, "yet (Kiln has not checked how this build keeps it)"},
+        {"the limit is not where Kiln reads it", true, true, 0x4c, "(the game keeps it differently from what Kiln knows)"},
     };
     for (const Case& c : cases) {
         reset();
@@ -460,8 +461,12 @@ void test_cannot_grow() {
         check(after.cap == before.cap && after.keys == before.keys && after.count == 512 && g_creates == 0, std::string(c.what) + ": the map is untouched");
         check(logged("gamedata: perk " + g_defs.back().name + " in the server world: the game's perk list is full"), std::string(c.what) + ": a warning is logged");
         const gjson st = clones_status()["perkRoom"];
-        check(st["canGrow"] == false && st.value("why", "").find("Kiln cannot make the game's perk list bigger") == 0,
-              std::string(c.what) + ": the status says it cannot grow and why");
+        check(st["canGrow"] == false && st.value("why", "").find("Kiln cannot make the game's perk list bigger") == 0 &&
+                  st.value("detail", "").find(c.limit_at == 0x50 ? "gamedata.perk_map_layout" : "gamedata/perkmap.*") != std::string::npos,
+              std::string(c.what) + ": the status says it cannot grow, why in plain words and which sigdb names: " + st.dump());
+        const std::string refusal = g_defs.back().problem;
+        check(refusal.find("gamedata.") == std::string::npos && refusal.find("sigdb") == std::string::npos,
+              std::string(c.what) + ": a player's refusal names no sigdb feature or constant: " + refusal);
     }
 }
 

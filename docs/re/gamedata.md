@@ -286,7 +286,8 @@ past the cap and the client's join was refused ("perks.add level-scaler-debug.he
   KB each growth: 1,024 slots = 12,416 bytes). Elsewhere than at that Pre the perk waits ("waiting", "… it grows at the
   world's next step") and registers at the next one. On a build where the layout does not verify the perk is refused:
   "the game's perk list is full (512 of 512: 372 of the game's own, the rest added by mods and kept for mods that are
-  gone); Kiln cannot make the game's perk list bigger on this game build (…)". The ceiling is map_view's 2^24 slots.
+  gone); Kiln cannot make the game's perk list bigger on this game build …" (plain words: it is a join refusal's text;
+  the boot line and the status's `detail` name the sigdb parts). The ceiling is map_view's 2^24 slots.
 - **[host]** `native/services/content/tests/perkroom_test.cpp` (the real gamedata_clones.cpp over made-up maps with an
   emulation of this create and of PerkRegistryFind): 600 clones past the cap of 512 in one growth (1,024 → 2,048
   slots), 5,000 one at a time (1,024 → 16,384 in four), every game entry found after each growth, the load factor after

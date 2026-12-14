@@ -324,8 +324,10 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   once per world ("the server world now holds more perks than the game's own room (512) …"). On a game build whose list Kiln cannot verify (capability row `gamedata.perk_room`
   unavailable) a perk past the game's room is refused, state `error`: "the game's perk list is full (512 of 512: 372 of
   the game's own, the rest added by mods and kept for mods that are gone); Kiln cannot make the game's perk list bigger
-  on this game build (…)". The status (`clones.perkRoom`: per world its slots, room, used, the game's own slots and
-  how often it grew) shows the room; there is no budget call for perks (the list grows; `Content.Buffs.GetBudget()` is
+  on this game build …" (in plain words, as a joining player reads it; kiln.log's boot line, the status's `detail` and
+  the capability row name the sigdb parts that did not check out). The status (`clones.perkRoom`: `canGrow`, `why`,
+  `detail`, and per world its slots, room, used, the game's own slots, how often it grew and the bytes of the old tables
+  it keeps) shows the room; there is no budget call for perks (the list grows; `Content.Buffs.GetBudget()` is
   for Kiln's fixed buff room).
 - **A refused perk, from a mod**: `Content.Perks.Define(...)` throws `ArgumentException` with the reason when the
   definition is refused at once (a world runs); a definition made before the world (`OnLoad`, a block, a data pack)

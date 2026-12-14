@@ -1533,7 +1533,8 @@ struct PerkRoom {
 };
 std::vector<PerkRoom> g_perk_rooms;
 int g_perk_grow = -1;           // -1 not checked yet, 0 off (g_perk_grow_off says why), 1 on
-std::string g_perk_grow_off;
+std::string g_perk_grow_off;    // why not, in plain words: a player reads it in a join refusal (no sigdb or row names)
+std::string g_perk_grow_detail; // why not, for kiln.log: the sigdb names that did not check out
 int64_t g_perkreg_map = 0;      // gamedata/perkreg.map: the id map's offset in the PerkRegistry
 constexpr uint64_t kPerkMapMaxSlots = 1ull << 24;  // map_view's own bound on a map's capacity
 
@@ -1553,12 +1554,15 @@ bool perk_grow_ready() {
     int64_t bits = -1, keys = -1, values = -1, limit = -1;
     if (!g_api || !g_api->feature || !g_api->constant || !g_api->feature(KilnStr{"gamedata.perk_map_layout", 24}) || !gf::gamedata::perkMapCreate::is_resolved() ||
         !cst("gamedata/perkreg.map", &g_perkreg_map) || !cst("gamedata/perkmap.bits", &bits) || !cst("gamedata/perkmap.keys", &keys) ||
-        !cst("gamedata/perkmap.values", &values) || !cst("gamedata/perkmap.limit", &limit))
-        g_perk_grow_off = "Kiln cannot make the game's perk list bigger on this game build (gamedata.perk_map_layout is not verified)";
-    else if (bits != E.hm_bits || keys != E.hm_keys || values != E.hm_values || limit + 4 != E.hm_count || limit % 8 != 0 ||
-             E.hm_cap < 0 || E.hm_cap % 8 != 0 || E.hm_cap + 8 > limit || g_perkreg_map <= 0 ||
-             map_header_extent() != static_cast<uintptr_t>(E.hm_count + 4))
-        g_perk_grow_off = "Kiln cannot make the game's perk list bigger on this game build (the game's map is laid out differently)";
+        !cst("gamedata/perkmap.values", &values) || !cst("gamedata/perkmap.limit", &limit)) {
+        g_perk_grow_off = "Kiln cannot make the game's perk list bigger on this game build yet (Kiln has not checked how this build keeps it)";
+        g_perk_grow_detail = "sigdb feature gamedata.perk_map_layout, gate function gamedata.perkMapCreate or a gamedata/perk* constant not resolved";
+    } else if (bits != E.hm_bits || keys != E.hm_keys || values != E.hm_values || limit + 4 != E.hm_count || limit % 8 != 0 ||
+               E.hm_cap < 0 || E.hm_cap % 8 != 0 || E.hm_cap + 8 > limit || g_perkreg_map <= 0 ||
+               map_header_extent() != static_cast<uintptr_t>(E.hm_count + 4)) {
+        g_perk_grow_off = "Kiln cannot make the game's perk list bigger on this game build (the game keeps it differently from what Kiln knows)";
+        g_perk_grow_detail = "gamedata/perkmap.* and content/hmap.* disagree on the map's header";
+    }
     g_perk_grow = g_perk_grow_off.empty() ? 1 : 0;
     // the capability row gamedata.perk_room: on when the list can grow; off says why (a layout sigdb did not verify)
     if (const auto* caps = g_api && g_api->service ? static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1))
@@ -1567,7 +1571,7 @@ bool perk_grow_ready() {
         static constexpr char kRow[] = "gamedata.perk_room";
         const std::string text = g_perk_grow == 1 ? "the game's perk list grows when mods need more room (up to " +
                                                         std::to_string(kPerkMapMaxSlots / 2) + " perks in a world)"
-                                                  : g_perk_grow_off;
+                                                  : g_perk_grow_off + " [" + g_perk_grow_detail + "]";
         caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, g_perk_grow == 1 ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
                      g_perk_grow == 1 ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
     }
@@ -2774,7 +2778,7 @@ void clones_boot() {
     pending_replay();  // freeze prior-process requests now; admit once the host supplies loaded mods
     LOGI("gamedata: template clones %s; sequence, perk and buff clones on (the game's buff lookup %s); the perk list %s",
          g_templates ? "on" : "OFF (gamedata.template_clones not resolved)", g_can_get_buff ? "resolved for the self-check" : "not resolved",
-         g_perk_grow == 1 ? "grows when mods need more room" : g_perk_grow_off.c_str());
+         g_perk_grow == 1 ? "grows when mods need more room" : (g_perk_grow_off + " [" + g_perk_grow_detail + "]").c_str());
 }
 
 // Every definition, in turns of about 10 ms of the store lock: a game thread that needs it (a drop table the game loads) waits one turn
@@ -3633,7 +3637,7 @@ gjson clones_status() {
                                {"gameSlots", game_slots}, {"grows", grows}, {"keptBytes", kept}});
     }
     gjson perk_room = {{"canGrow", perk_grow_ready()}, {"worlds", perk_worlds}};
-    if (!g_perk_grow_off.empty()) perk_room["why"] = g_perk_grow_off;
+    if (!g_perk_grow_off.empty()) perk_room["why"] = g_perk_grow_off, perk_room["detail"] = g_perk_grow_detail;
     return gjson{{"buffCopy", b}, {"buffLookups", lookups}, {"perkMaps", g_perk_maps.size()}, {"perkRoom", perk_room}, {"texts", !g_texts_absent.load()},
                  {"gameBuffLookup", g_can_get_buff}};
 }
