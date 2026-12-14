@@ -665,6 +665,9 @@ Kiln's use: kiln.map v2 (`native/core/src/services/ui_map.cpp`, `sigdb/symbols/c
   window `movzx, cmp, ja rel32, lea rip` (19 bytes).
 - **Open**: `toggleHudScreen(*UiApp, Map | InGameMenu)` from GameUiFrame's insertion point (ui.confirm's mid site, UiApp
   published), only from the InGame HUD; HudScreenType values by name from kiln.types.
+- **The M map or the map tab** (0.2.0-dev.33.3): the menu reads its tab on both (the M map is HUD Map with the menu on
+  tab 1), so Kiln tells them apart by the HUD screen this frame draws, Map or another, read live through kiln.ui's HUD
+  chain from the frame's UI system (map layers' `screen`, the trace's windows).
 
 ### Centre and zoom (map-178-center) **[dis] [decomp]**
 Ghidra 12 headless decompiles (no auto-analysis) and Capstone of copies of the three exes; nothing was run. Proofs:

@@ -524,8 +524,10 @@ struct Control {
     std::string why_close, why_tabs, why_open, why_center, why_zoom, why_hover;  // why_mu
     uintptr_t focus = 0;     // ui/MapViewFocus
     int64_t focus_time = 0;  // map/view.focus_time: the UI time the focus stamps (the zoom's animation starts there)
-    // The same current-HUD pointer chain kiln.ui reads after a frame, but read inside this frame before CENTER acts.
+    // The same current-HUD pointer chain kiln.ui reads after a frame, but read inside this frame (live_hud): before CENTER
+    // acts, and for the map screen a draw is on (layer_screen). live: its offsets resolved.
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0;
+    bool live = false;
     ZoomLayout zl;
     uintptr_t ui_app = 0, toggle = 0;
     int64_t tab_of[KILN_MAP_TAB_OTHER + 1] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};  // the game's tab number per Kiln tab
@@ -594,11 +596,30 @@ bool huds_known() {
     return g_ctl.hud_ingame.load() >= 0 && g_ctl.hud_map.load() >= 0 && g_ctl.hud_menu.load() >= 0;
 }
 
-// v4: the map screen a drawing call of this frame is on: the menu's tab when the tabbed menu drew (its tab read ran),
-// else the map key's map when the HUD screen (kiln.ui's last completed one) is Map or not known, else the menu's tab.
-// The menu's tab read ran in this frame, or the last completed frame's HUD screen was the in-game menu: the menu tab;
-// else the M map (the HUD screen is the last frame's: on the M map's first frame it still says InGame).
+// The HUD screen this frame draws, read now through kiln.ui's own pointer chain from the frame's UI system (kiln.ui's
+// published screen is the last completed frame's): -1 when the chain is not known here, a read faults or no world's HUD
+// runs (the UI state is not play).
+int64_t live_hud(uintptr_t sys10) {
+    if (!g_ctl.live || !sys10) return -1;
+    uintptr_t data = 0, state = 0, play = 0;
+    uint8_t ui = 0, hud = 0;
+    if (!game_read(sys10 + static_cast<uintptr_t>(g_ctl.sys_data), &data) || !data || !game_read(data, &state) ||
+        !state || !game_read(state + static_cast<uintptr_t>(g_ctl.state_ui), &ui) || ui != KILN_UI_STATE_PLAY ||
+        !game_read(state + static_cast<uintptr_t>(g_ctl.state_play), &play) || !play ||
+        !game_read(play + static_cast<uintptr_t>(g_ctl.play_hud), &hud))
+        return -1;
+    return hud;
+}
+
+// v4: the map screen a drawing call of this frame is on. The HUD menu draws both (the M map is HUD Map with the menu on
+// its map tab, so its tab read runs there too): the HUD screen this frame draws decides, read live: Map is the map key's
+// map, another (the in-game menu, a tabbed screen on its map tab) the menu tab. Where the live HUD cannot be read: the
+// menu's tab when its tab read ran or the last completed frame's HUD screen was the in-game menu, else the M map (that
+// HUD screen is the last frame's: on the M map's first frame it still says InGame).
 uint32_t layer_screen(const MapCollect& c, uint32_t hud) {
+    if (huds_known())
+        if (const int64_t now = live_hud(c.sys10); now >= 0)
+            return now == g_ctl.hud_map.load() ? KILN_MAP_SCREEN_STANDALONE : KILN_MAP_SCREEN_MENU_TAB;
     if (c.menu || (huds_known() && static_cast<int64_t>(hud) == g_ctl.hud_menu.load())) return KILN_MAP_SCREEN_MENU_TAB;
     return KILN_MAP_SCREEN_STANDALONE;
 }
@@ -807,12 +828,8 @@ void map_draw_after(uintptr_t view, MapCollect& c) {
     if (stale_session_locked(*q, session)) return;
     // kiln.ui's published screen still describes the previous frame here. Read its existing sigdb pointer chain
     // from this frame's system instead, so a HUD replacement cannot use the old handle before publication catches up.
-    uintptr_t data = 0, state = 0, play = 0;
-    uint8_t ui = 0, hud = 0;
-    if (!game_read(c.sys10 + static_cast<uintptr_t>(g_ctl.sys_data), &data) || !data || !game_read(data, &state) ||
-        !state || !game_read(state + static_cast<uintptr_t>(g_ctl.state_ui), &ui) || ui != KILN_UI_STATE_PLAY ||
-        !game_read(state + static_cast<uintptr_t>(g_ctl.state_play), &play) || !play ||
-        !game_read(play + static_cast<uintptr_t>(g_ctl.play_hud), &hud)) {
+    const int64_t hud = live_hud(c.sys10);
+    if (hud < 0) {
         end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "the current map's HUD could not be read: not centred");
         return;
     }
@@ -1194,16 +1211,18 @@ void plan_control() {
         else
             ops |= 1u << KILN_MAP_OP_OPEN;
     }
+    // kiln.ui's current-HUD pointer chain (live_hud): CENTER needs it; map layers' screen reads it
+    struct NeedHud { const char* name; int64_t* out; };
+    const NeedHud hud[] = {{"ui/sys.data", &g_ctl.sys_data}, {"ui/state.ui_state", &g_ctl.state_ui},
+                           {"ui/state.play", &g_ctl.state_play}, {"ui/play.hud_screen", &g_ctl.play_hud}};
+    bool have_hud = true;
+    for (const NeedHud& n : hud)
+        have_hud = have_hud && env().constant(n.name, n.out) && *n.out >= 0 && *n.out <= 0x100000;
+    g_ctl.live = have_hud;
     // map.center: the map's own focus (no hook of its own: kiln.map's MapCanvasDraw link calls it)
     std::string why_center, why_zoom;
     if (feature(kCenterRow, &why_center)) {
         int64_t ft = -1;
-        struct NeedHud { const char* name; int64_t* out; };
-        const NeedHud hud[] = {{"ui/sys.data", &g_ctl.sys_data}, {"ui/state.ui_state", &g_ctl.state_ui},
-                               {"ui/state.play", &g_ctl.state_play}, {"ui/play.hud_screen", &g_ctl.play_hud}};
-        bool have_hud = true;
-        for (const NeedHud& n : hud)
-            have_hud = have_hud && env().constant(n.name, n.out) && *n.out >= 0 && *n.out <= 0x100000;
         if (!have_hud)
             why_center = "map.center: the current HUD's layout did not resolve or looks wrong";
         else if (!env().symbol("ui/MapViewFocus", &g_ctl.focus) || !g_ctl.focus ||
@@ -1909,6 +1928,7 @@ void map_reset_for_tests() {
     g_generations = 0;
     g_ctl.ops = 0;
     g_ctl.zoom = false;
+    g_ctl.live = false;
     {
         std::lock_guard wl(why_mu());
         g_ctl.why_close.clear();

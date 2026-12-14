@@ -151,6 +151,22 @@ KilnMidFn mid_at(uintptr_t target) {
     return nullptr;
 }
 
+// The HUD menu reads its tab (the mid at ui/HudMenuTabRead, rcx = the tab's u64): the game does it before the map menu
+// draws the map, for the M map and the menu's map tab alike (docs/re/map.md section 9).
+void tab_read(uint64_t* tab) {
+    if (KilnMidFn m = mid_at(0x5000)) {
+        KilnRegisters r{};
+        r.rcx = reinterpret_cast<uintptr_t>(tab);
+        m(&r, nullptr);
+    }
+}
+// For the other suites' fakes of the M map: the menu reads the map's tab, then they draw the map.
+uint64_t g_map_tab_slot = kTabMap;
+void read_map_tab() {
+    g_map_tab_slot = kTabMap;
+    tab_read(&g_map_tab_slot);
+}
+
 // The game's UI in one frame. hud: the HUD screen byte (kiln.ui's screen of this frame); menu: the tabbed menu draws
 // (tab is its tab: the map draws when it is the map's); bl: the menu's own close decision; insertion: GameUiFrame's
 // insertion point runs (UiApp published).
@@ -169,11 +185,7 @@ uint64_t g_frame = 100;
 void inner(void*, void*) {
     ++fake::frame_calls;
     if (g_ui.menu) {
-        if (KilnMidFn m = mid_at(0x5000)) {
-            KilnRegisters r{};
-            r.rcx = reinterpret_cast<uintptr_t>(&g_ui.tab);
-            m(&r, nullptr);
-        }
+        tab_read(&g_ui.tab);
         if (g_ui.tab == kTabMap) {
             if (KilnMidFn m = clip_mid()) {
                 KilnRegisters r{};
@@ -205,8 +217,12 @@ void frame(FakeGame& g) {
     g_game = &g;
     fake::screen.frame = ++g_frame;
     fake::screen.ui_thread = ui_thread;
-    alignas(8) uint8_t state[16] = {}, play[8] = {};
-    const uintptr_t data = reinterpret_cast<uintptr_t>(state);
+    // static: the chain stays valid after the frame (another suite's frame on the same FakeGame may read it)
+    alignas(8) static uint8_t state[16], play[8];
+    static uintptr_t data;
+    std::memset(state, 0, sizeof state);
+    std::memset(play, 0, sizeof play);
+    data = reinterpret_cast<uintptr_t>(state);
     FakeGame::put(g.sys, 0x80, reinterpret_cast<uintptr_t>(&data));  // sys10 + ui/sys.data
     state[0] = static_cast<uint8_t>(fake::screen.ui_state);
     FakeGame::put(state, 8, reinterpret_cast<uintptr_t>(play));

@@ -142,6 +142,7 @@ bool g_map = true, g_clip_now = true;
 void inner(void*, void*) {
     ++fake::frame_calls;
     if (!g_map) return;
+    ctl::read_map_tab();  // the HUD menu on the map's tab, then the map menu
     if (g_clip_now)
         if (KilnMidFn m = clip_mid()) {
             KilnRegisters r{};
@@ -155,9 +156,26 @@ void inner(void*, void*) {
     fake::screen.hud_screen = ctl::kMap;
 }
 uint64_t g_frame = 500;
+// kiln.ui's current-HUD chain for the frame (ctl::measured's offsets: sys10 + 0x70 -> data -> state: the UI state at 0,
+// play at 8 -> play: the HUD screen at 0), the HUD this frame draws: static storage, so a frame leaves no pointer into a
+// finished stack frame behind. live false: the chain cannot be read (its first pointer null).
+uint8_t g_hud_now = ctl::kMap;
+bool g_live = true;
+alignas(8) uint8_t g_state[16], g_play[8];
+uintptr_t g_data = 0;
+void live_chain(FakeGame& g) {
+    std::memset(g_state, 0, sizeof g_state);
+    std::memset(g_play, 0, sizeof g_play);
+    g_data = reinterpret_cast<uintptr_t>(g_state);
+    g_state[0] = static_cast<uint8_t>(fake::screen.ui_state);
+    FakeGame::put(g_state, 8, reinterpret_cast<uintptr_t>(g_play));
+    g_play[0] = g_hud_now;
+    FakeGame::put(g.sys, 0x80, g_live ? reinterpret_cast<uintptr_t>(&g_data) : uintptr_t{0});
+}
 void frame(FakeGame& g) {
     g_game = &g;
     fake::screen.frame = ++g_frame;
+    live_chain(g);
     for (auto& r : fake::raws)
         if (r.target == 0x1000) *r.original = reinterpret_cast<void*>(&inner);
     frame_hook()(g.sys10(), nullptr);
@@ -350,15 +368,24 @@ void draws() {
     CHECK(s.frames.size() == n + 1 && s.frames.back().screen == KILN_MAP_SCREEN_MENU_TAB,
           "the in-game menu's map tab: screen MENU_TAB");
     ctl::g_ui = ctl::Ui{};
-    // the last frame's HUD screen is the in-game menu (its tab read not seen yet): the menu tab too
-    fake::screen.hud_screen = ctl::kMenu;
+    // the HUD this frame draws decides, read live (the menu reads its tab on the M map too)
+    g_hud_now = ctl::kMenu;
     frame(g);
     CHECK(s.frames.size() == n + 2 && s.frames.back().screen == KILN_MAP_SCREEN_MENU_TAB,
-          "the HUD screen was the in-game menu: screen MENU_TAB");
-    fake::screen.hud_screen = ctl::kInGame;  // the M map's first frame: the HUD still says InGame
+          "the HUD this frame draws is the in-game menu: screen MENU_TAB");
+    g_hud_now = ctl::kMap;
+    fake::screen.hud_screen = ctl::kInGame;  // the M map's first frame: the published HUD still says InGame
     frame(g);
     CHECK(s.frames.size() == n + 3 && s.frames.back().screen == KILN_MAP_SCREEN_STANDALONE,
-          "the M map's first frame (the HUD screen still InGame): screen STANDALONE");
+          "the M map (its first frame, the published HUD still InGame; the menu read its map tab): screen STANDALONE");
+    // the live HUD not readable: the last frame's HUD screen and the tab read, as before
+    g_live = false;
+    fake::screen.hud_screen = ctl::kMenu;
+    frame(g);
+    g_live = true;
+    CHECK(s.frames.size() == n + 4 && s.frames.back().screen == KILN_MAP_SCREEN_MENU_TAB,
+          "no live HUD: the menu's tab read ran: screen MENU_TAB");
+    g_hud_now = ctl::kMap;
 }
 
 void threads_sessions_owners() {
