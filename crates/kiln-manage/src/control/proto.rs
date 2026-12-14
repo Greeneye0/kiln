@@ -208,8 +208,8 @@ pub struct LoginFinish {
     pub proof: String,
 }
 
-/// Its answer. The client checks `server_signature` before it uses `session`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Its answer. The client checks `server_signature` before it uses `session`. `Debug` never prints the session.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginOk {
     /// `kcs_...`
@@ -219,6 +219,18 @@ pub struct LoginOk {
     pub user: String,
     /// When the session ends at the latest (its maximum age), RFC 3339 UTC. Idle sessions end sooner.
     pub expires_at: String,
+}
+
+impl std::fmt::Debug for LoginOk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginOk")
+            .field("session", &"<secret>")
+            .field("server_signature", &self.server_signature)
+            .field("role", &self.role)
+            .field("user", &self.user)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 /// A login name: 1 to 64 of `A-Z a-z 0-9 . _ -`, not starting with `.` or `-`.
@@ -462,11 +474,16 @@ pub fn may_call(role: Role, op: &str) -> bool {
     }
 }
 
-/// [`may_call`] with the rules that look at the arguments: `host.logs` of the manager's log is the owner's, and any
+/// [`may_call`] with the rules that look at the arguments: `host.logs` follows the `logs` area's rule ([`may_read`]:
+/// game and kiln for everyone, run for operators, the manager's for the owner; any other `file` is nobody's), and any
 /// role may set its own login's verifier.
 pub fn may_call_with(role: Role, user: &str, op: &str, args: &serde_json::Map<String, serde_json::Value>) -> bool {
     match op {
-        "host.logs" if args.get("file").and_then(|v| v.as_str()) == Some("manager") => role == Role::Owner,
+        "host.logs" => match args.get("file") {
+            None => may_call(role, op),
+            Some(serde_json::Value::String(f)) if LOG_FOLDERS.contains(&f.as_str()) => may_call(role, op) && may_read(role, Area::Logs, Some(f)),
+            Some(_) => false,
+        },
         "host.user_set_verifier" if args.get("name").and_then(|v| v.as_str()) == Some(user) => true,
         _ => may_call(role, op),
     }
@@ -711,6 +728,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn kdf_canonical_and_floor() {
@@ -756,6 +774,16 @@ mod tests {
         assert!(may_call_with(Role::Owner, "boss", "host.logs", &args));
         args.insert("file".into(), "game".into());
         assert!(may_call_with(Role::Viewer, "v", "host.logs", &args));
+        // the run log as the `logs` area has it: operators; another spelling is nobody's
+        args.insert("file".into(), "run".into());
+        assert!(!may_call_with(Role::Viewer, "v", "host.logs", &args));
+        assert!(may_call_with(Role::Operator, "o", "host.logs", &args));
+        for odd in [json!("Manager"), json!(" manager"), json!("../manager"), json!(["manager"]), json!(1)] {
+            args.insert("file".into(), odd.clone());
+            assert!(!may_call_with(Role::Viewer, "v", "host.logs", &args), "{odd}");
+            assert!(!may_call_with(Role::Owner, "o", "host.logs", &args), "{odd}");
+        }
+        assert!(may_call_with(Role::Viewer, "v", "host.logs", &serde_json::Map::new()), "no file: the game's");
         let mut me = serde_json::Map::new();
         me.insert("name".into(), "v".into());
         assert!(may_call_with(Role::Viewer, "v", "host.user_set_verifier", &me));

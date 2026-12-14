@@ -56,7 +56,7 @@ pub struct TokenRecord {
     pub last_used: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthFile {
     pub format: u32,
     /// 32 bytes, hex: unknown users' salts are `HMAC(secret, "salt\n" + user)`, so they look like real ones and stay
@@ -66,6 +66,13 @@ pub struct AuthFile {
     pub users: Vec<UserRecord>,
     #[serde(default)]
     pub tokens: Vec<TokenRecord>,
+}
+
+/// Never prints the secret (a `{:?}` in a log line must not leak it).
+impl std::fmt::Debug for AuthFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthFile").field("format", &self.format).field("secret", &"<secret>").field("users", &self.users).field("tokens", &self.tokens).finish()
+    }
 }
 
 /// The public view of a login (`host.users`): no verifier.
@@ -186,10 +193,14 @@ impl AuthStore {
         self.data.tokens.iter().map(|t| TokenInfo { id: t.id.clone(), name: t.name.clone(), role: t.role, created: t.created.clone(), last_used: t.last_used.clone() }).collect()
     }
 
-    /// Makes a token; answers its record and the bearer string, which is never stored and shown once.
+    /// Makes a token; answers its record and the bearer string, which is never stored and shown once. Names are
+    /// unique: the audit log and `host.status` name a token's caller `token:<name>`.
     pub fn add_token(&mut self, name: &str, role: Role) -> Result<(TokenInfo, String)> {
         if name.trim().is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
             return Err(Error::invalid("a token's name is 1 to 64 characters"));
+        }
+        if self.data.tokens.iter().any(|t| t.name == name) {
+            return Err(Error::new(ErrorCode::AlreadyExists, format!("a token named {name:?} exists (remove it first)")));
         }
         let id = loop {
             let id = hex(&scram::random::<8>()?);
@@ -226,8 +237,10 @@ impl AuthStore {
     /// whether anything changed.
     pub fn touch_token(&mut self, id: &str) -> bool {
         let now = crate::util::now_rfc3339();
+        // `YYYY-MM-DDTHH:MM`: by `get`, so a hand-edited value that is not ASCII cannot panic here
+        let minute = |s: &str| s.get(..16).map(str::to_string).unwrap_or_else(|| s.to_string());
         match self.data.tokens.iter_mut().find(|t| t.id == id) {
-            Some(t) if t.last_used.as_deref().map(|l| &l[..l.len().min(16)]) != Some(&now[..now.len().min(16)]) => {
+            Some(t) if t.last_used.as_deref().map(minute) != Some(minute(&now)) => {
                 t.last_used = Some(now);
                 true
             }
@@ -352,6 +365,8 @@ mod tests {
         assert_eq!(s.add_user("weak", Role::Viewer, weak).unwrap_err().code, ErrorCode::InvalidArgument);
         let (info, bearer) = s.add_token("backup script", Role::Operator).unwrap();
         assert!(bearer.starts_with("kct_") && bearer.contains(&info.id));
+        assert_eq!(s.add_token("backup script", Role::Viewer).unwrap_err().code, ErrorCode::AlreadyExists, "names are unique");
+        assert!(!format!("{:?}", s.file()).contains(&s.file().secret), "Debug never prints the secret");
         assert_eq!(s.check_token(&bearer).unwrap().id, info.id);
         let mut wrong = bearer.clone();
         wrong.pop();
@@ -360,6 +375,8 @@ mod tests {
         assert!(s.check_token("kct_nope_nope").is_none());
         assert!(s.touch_token(&info.id));
         assert!(!s.touch_token(&info.id), "kept to the minute");
+        s.data.tokens[0].last_used = Some("é".repeat(20));
+        assert!(s.touch_token(&info.id), "a hand-edited value is replaced, not a panic");
         s.save().unwrap();
         #[cfg(unix)]
         {
