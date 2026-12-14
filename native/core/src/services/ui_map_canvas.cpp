@@ -302,13 +302,14 @@ uintptr_t slice_element(uintptr_t header, size_t size, uint64_t index) {
     return slice_at(header, size, &s) && index < s.count ? s.data + index * size : 0;
 }
 
-// The next append (count elements now) stores into readable storage, or the slice can grow.
-bool slice_appendable(uintptr_t header, size_t size, uint64_t count) {
+// The next `appends` appends (count elements now) store into readable storage, or the slice can grow once it is full.
+bool slice_appendable(uintptr_t header, size_t size, uint64_t count, uint64_t appends) {
     GameSlice s;
-    uint8_t slot[16];
-    if (size > sizeof slot || !slice_at(header, size, &s) || s.count != count) return false;
-    if (s.count == s.capacity) return s.change != 0;  // the change function moves it first
-    return env().read(slot, s.data + s.count * size, size);
+    uint8_t slots[96];
+    if (!appends || size > sizeof slots / appends || !slice_at(header, size, &s) || s.count != count) return false;
+    const uint64_t fit = std::min(appends, s.capacity - s.count);
+    if (fit < appends && !s.change) return false;  // the change function moves it first
+    return !fit || env().read(slots, s.data + s.count * size, static_cast<size_t>(fit * size));
 }
 
 // ClipPush(intersect) reads the previous rectangle and appends to the context's clips and, in a draw pass, the draw
@@ -316,6 +317,10 @@ bool slice_appendable(uintptr_t header, size_t size, uint64_t count) {
 // update then reads the clip on top. All from the slices' current storage without a test. Never pop an outer clip
 // after a partial push or a change of draw list.
 struct CanvasClip {
+    // Every append between Kiln's ClipPush and its ClipPop. MapCanvasDraw's first call (0xd20ab0) draws up to four
+    // parts through 0xd21440, each ClipPush(intersect) ... ClipPop on this context: one clip and one index above
+    // Kiln's at a time, and a scissor rectangle each, which ClipPop leaves (map_canvas_pan_sigdb_test.py).
+    static constexpr uint64_t kClipAppends = 2, kRectAppends = 5;
     uintptr_t ctx, list;
     uint64_t clips = 0, scissors = 0, rectangles = 0;
     uint16_t parent_index = 0;
@@ -377,9 +382,9 @@ struct CanvasClip {
                std::isfinite(parent[0]) && std::isfinite(parent[1]) &&
                std::isfinite(parent[2]) && parent[2] > 0 && std::isfinite(parent[3]) && parent[3] > 0 &&
                read_parent(&parent_index) && parent_index < rectangles && transform_ready() &&
-               slice_appendable(clips_slice(), sizeof parent, clips) &&
-               slice_appendable(rects_slice(), sizeof parent, rectangles) &&
-               slice_appendable(indices_slice(), sizeof parent_index, scissors);
+               slice_appendable(clips_slice(), sizeof parent, clips, kClipAppends) &&
+               slice_appendable(rects_slice(), sizeof parent, rectangles, kRectAppends) &&
+               slice_appendable(indices_slice(), sizeof parent_index, scissors, kClipAppends);
     }
 
     // The game can push a fallback index when allocating the scissor rectangle failed. Check

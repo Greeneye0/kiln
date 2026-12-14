@@ -57,8 +57,9 @@ struct UiCtx {
     uint8_t root[0x200] = {};
     float parent[4] = {0, 0, 1920, 1080};
     float child[4] = {};
+    float nested[4] = {};  // MapCanvasDraw's own parts push one more clip above Kiln's (0xd21440)
     float grown_clips[8][4] = {};
-    uint16_t indices[2] = {};
+    uint16_t indices[3] = {};
     uint16_t grown_indices[8] = {};
     uintptr_t rect_data = 0;  // the scissor rectangles' slice: {rect_data, rectangles, rect_capacity, rect_change}
     uint64_t rectangles = 1;
@@ -68,6 +69,7 @@ struct UiCtx {
     std::vector<std::array<float, 4>> grown_rects = std::vector<std::array<float, 4>>(8192);
     bool no_rect = false, wrong_index = false, clipped_out = false;
     bool partial = false;
+    int parts = 4;  // the parts MapCanvasDraw's 0xd20ab0 draws, each between its own ClipPush and ClipPop
     std::string fatal;  // what the game itself would have done wrong: a store into missing storage, a fatal error
     void initialize() {
         windows[0] = reinterpret_cast<uintptr_t>(window);
@@ -77,7 +79,7 @@ struct UiCtx {
         FakeGame::put(ctx.data(), 0x4698, uint64_t{1});
         FakeGame::put(ctx.data(), kDepth - 8, reinterpret_cast<uintptr_t>(parent));
         FakeGame::put(ctx.data(), kDepth, int64_t{1});
-        FakeGame::put(ctx.data(), kDepth + 8, uint64_t{2});  // parent and child: room for one push
+        FakeGame::put(ctx.data(), kDepth + 8, uint64_t{3});  // parent, Kiln's clip and the map draw's own
         FakeGame::put(ctx.data(), kDepth + 16, uintptr_t{0});  // a fixed slice (no change function)
         global = reinterpret_cast<uintptr_t>(owner);
         owner[3] = reinterpret_cast<uintptr_t>(ctx.data());
@@ -94,7 +96,7 @@ struct UiCtx {
         list[3] = reinterpret_cast<uintptr_t>(commands);
         list[10] = reinterpret_cast<uintptr_t>(indices);
         list[11] = 1;
-        list[12] = 2;  // the indices' capacity: room for one push
+        list[12] = 3;  // the indices' capacity: Kiln's and the map draw's own
         list[13] = 0;
         rect_data = reinterpret_cast<uintptr_t>(rect_store.data());
     }
@@ -129,6 +131,26 @@ struct UiCtx {
         ++sl.count;
         std::memcpy(reinterpret_cast<void*>(header), &sl, sizeof sl);
         return Append::stored;
+    }
+    // MapCanvasDraw's own clipped parts (0xd20ab0, its first call): each ClipPush(intersect) with its scissor
+    // rectangle and index (0xd21440), then ClipPop, which leaves the rectangle. A part on the default scissor would
+    // draw outside the canvas: the fake reports it with the game's own errors.
+    bool draw_parts() {
+        for (int part = 0; part < parts; ++part) {
+            const float r[4] = {0, 0, 1, 1};
+            if (append(clips_header(), sizeof r, r, grown_clips, 8, false) == Append::fatal) return false;
+            const auto rect = append(rects_header(), sizeof r, r, grown_rects.data(), grown_rects.size(), true);
+            if (rect == Append::fatal) return false;
+            if (rect == Append::fallback) {
+                fatal = "a part of the map drawn on the default scissor (outside the canvas)";
+                return false;
+            }
+            const auto index = static_cast<uint16_t>(rectangles - 1);
+            if (append(indices_header(), sizeof index, &index, grown_indices, 8, false) == Append::fatal) return false;
+            FakeGame::put(ctx.data(), kDepth, depth() - 1);
+            --list[11];
+        }
+        return true;
     }
     uintptr_t clips_header() { return reinterpret_cast<uintptr_t>(ctx.data()) + kDepth - 8; }
     uintptr_t indices_header() { return reinterpret_cast<uintptr_t>(&list[10]); }
@@ -231,6 +253,7 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         drawn.push_back(d);
         // the game's MapCanvasDraw is kiln.map's raw link: it must pass Kiln's own call straight through
         if (DrawHook h = draw_hook()) h(reinterpret_cast<void*>(a), reinterpret_cast<const void*>(b));
+        if (!g_ui.draw_parts()) return false;  // the game never returns from its fatal error
         // The game's existing resource-missing branch bypasses both tile arrays and still
         // releases a non-null resource. Preserve that pointer and every flag except ZF.
         KilnRegisters grid{};
@@ -1504,12 +1527,18 @@ void retired_scissor_storage() {
 
 // ClipPush stores into three game slices without testing their storage (clips 0x11f2ad7, scissor rectangles
 // 0x11f35de, scissor indices 0x11f3643), and a full clip or index slice without a change function is the game's fatal
-// error, whose 0x8a75f0 never returns (r4-append-sites.log). Push only when every append has storage or can grow.
+// error, whose 0x8a75f0 never returns (r4-append-sites.log). Push only when every append has storage or can grow,
+// including MapCanvasDraw's own parts above Kiln's clip (0xd20ab0 -> 0xd21440, round 5): one more clip and index at a
+// time and four more rectangles.
 void append_storage() {
     const char* what[] = {"full clips without growth", "full indices without growth", "rectangles without storage",
                           "clips above capacity", "an unmapped clip slot", "an unmapped index slot",
-                          "rectangles above capacity", "an unmapped rectangle slot"};
-    for (int mode = 0; mode < 8; ++mode) {
+                          "rectangles above capacity", "an unmapped rectangle slot",
+                          "clips with room for Kiln's push only", "indices with room for Kiln's push only",
+                          "an unmapped clip slot for the map draw's part", "an unmapped index slot for its part",
+                          "rectangles one short of the map draw's parts",
+                          "an unmapped rectangle slot for its last part"};
+    for (int mode = 0; mode < 14; ++mode) {
         reset();
         FakeGame g;
         KilnHandle h = 0;
@@ -1525,6 +1554,12 @@ void append_storage() {
         if (mode == 5) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.indices[1])};
         if (mode == 6) g_ui.rect_capacity = 0, g_ui.rect_change = kChange;
         if (mode == 7) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.rect_store[1]) + 8};
+        if (mode == 8) FakeGame::put(ctx, kDepth + 8, uint64_t{2});
+        if (mode == 9) g_ui.list[12] = 2;
+        if (mode == 10) fake::unreadable = {reinterpret_cast<uintptr_t>(g_ui.nested) + 4};
+        if (mode == 11) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.indices[2])};
+        if (mode == 12) g_ui.rect_capacity = g_ui.rectangles + 4;
+        if (mode == 13) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.rect_store[5]) + 8};
         frame(g);
         fake::unreadable.clear();
         CHECK(g_ui.fatal.empty() && !count("push") && drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING &&
@@ -1532,7 +1567,8 @@ void append_storage() {
               "no ClipPush into %s (%s)", what[mode], g_ui.fatal.c_str());
     }
     // A full slice with a change function grows, and the canvas draws (the rectangles' fallback is has_area's case).
-    for (int which = 0; which < 3; ++which) {
+    // So does a fixed slice with room for exactly Kiln's and the map draw's own appends.
+    for (int which = 0; which < 5; ++which) {
         reset();
         FakeGame g;
         KilnHandle h = 0;
@@ -1542,6 +1578,12 @@ void append_storage() {
         if (which == 0) FakeGame::put(g_ui.ctx.data(), kDepth + 8, uint64_t{1}), FakeGame::put(g_ui.ctx.data(), kDepth + 16, kChange);
         if (which == 1) g_ui.list[12] = 1, g_ui.list[13] = kChange;
         if (which == 2) g_ui.rect_capacity = 1, g_ui.rect_change = kChange;
+        if (which == 3) g_ui.rect_capacity = g_ui.rectangles + 5;
+        if (which == 4) {
+            FakeGame::put(g_ui.ctx.data(), kDepth + 8, uint64_t{2});
+            FakeGame::put(g_ui.ctx.data(), kDepth + 16, kChange);
+            g_ui.list[12] = 2, g_ui.list[13] = kChange;
+        }
         frame(g);
         CHECK(g_ui.fatal.empty() && drawn.size() == 1 && info(h).state == KILN_MAP_CANVAS_DRAWN && count("pop") == 1 &&
                   g_ui.depth() == 1 && g_ui.list[11] == 1,

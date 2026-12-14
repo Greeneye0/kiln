@@ -274,6 +274,50 @@ def run(exe, h):
     pushes, pops = h['calls_to'](image, push), h['calls_to'](image, pop)
     check(pushes and pops, f'{build}: the game calls ClipPush ({len(pushes)} sites) and ClipPop ({len(pops)}) itself')
     draw = rva['ui/MapCanvasDraw']
+    # r5: MapCanvasDraw's own appends above Kiln's clip (ui_map_canvas.cpp CanvasClip::kClipAppends, kRectAppends).
+    # Its first call draws up to four parts, each through a routine that starts with ClipPush(intersect) on the UI
+    # context [ui/UiGlobal] + ui/owner.ctx and ends with ClipPop: one more clip and index at a time, a rectangle each.
+    def jump_target(at):
+        return at + 5 + struct.unpack_from('<i', img, at + 1)[0] if img[at] in (0xE8, 0xE9) else None
+
+    def loads_ctx(at):  # mov rcx, [rip + ui/UiGlobal]; mov rcx, [rcx + ui/owner.ctx]
+        return (img[at:at + 3] == bytes.fromhex('48 8b 0d') and
+                at + 7 + struct.unpack_from('<i', img, at + 3)[0] == rva['ui/UiGlobal'] and
+                img[at + 7:at + 11] == bytes([0x48, 0x8b, 0x49, val['ui/owner.ctx']]))
+
+    def jumps(lo, hi):
+        return {int(i.op_str, 16) for i in md.disasm(bytes(img[lo:hi]), lo)
+                if i.mnemonic.startswith('j') and i.op_str.startswith('0x')}
+
+    def straight(lo, hi):  # every jump in [lo, hi) lands in [lo, hi]; nothing in it returns or jumps indirectly
+        for ins in md.disasm(bytes(img[lo:hi]), lo):
+            if ins.mnemonic == 'ret' or (ins.mnemonic.startswith('j') and not (
+                    ins.op_str.startswith('0x') and lo <= int(ins.op_str, 16) <= hi)):
+                return False
+        return True
+
+    def body_end(fn):  # a function's chained unwind chunks are contiguous here
+        return max(f[1] for f in h['chunks'](funcs, img, fn))
+
+    def paired(fn, push_at, pop_at):
+        # straight from the call at fn + push_at to the call at fn + pop_at, and no other jump in the function lands
+        # in between
+        lo, hi = fn + push_at + 5, fn + pop_at
+        return straight(lo, hi) and not any(lo <= t <= hi
+                                            for t in jumps(fn, fn + push_at) | jumps(hi + 5, body_end(fn)))
+    first = call_target(img, draw + 0xa1)
+    part = call_target(img, first + 0x69f) if first else None
+    part_push = call_target(img, part + 0x23) if part else None
+    part_pop = call_target(img, part + 0x174) if part else None
+    check(first is not None and part is not None and
+          [call_target(img, first + o) for o in (0x69f, 0x76f, 0x843, 0x925)] == [part] * 4 and
+          straight(draw, draw + 0xa1) and img[part + 0x18:part + 0x1b] == bytes.fromhex('41 b0 01') and
+          part_push is not None and loads_ctx(part_push + 9) and jump_target(part_push + 0x14) == push and
+          part_pop is not None and loads_ctx(part_pop) and img[part_pop + 0xb] == 0xE9 and
+          jump_target(part_pop + 0xb) == pop and paired(part, 0x23, 0x174),
+          f'{build}: MapCanvasDraw first calls {first or 0:#x} on every path, whose four parts each push a clip '
+          '(intersect) and pop it before returning, on the UI context: kiln.map needs room for two clip and index '
+          'appends and five rectangles')
     gate = rva['ui/MapCanvasGridGate']
     cleanup = draw + 0x152b
     check(gate == draw + 0x56e and img[gate - 3:gate + 2] == bytes.fromhex('4d 85 e4 0f 84') and
