@@ -670,20 +670,21 @@ fn lab_end_to_end() {
     cases.case("server-restart-through-the-port", || {
         let owner = l.owner();
         let adm = kiln_manage::admin::discover::live_admin_dir_in(&dir, Some(&prefix));
-        let pid0 = kiln_manage::admin::discover::endpoint_at(&adm).ok().flatten().map(|e| e.pid);
+        // the endpoint's start time, not its pid: a Windows pid under Wine is small and comes back the same
+        let started0 = kiln_manage::admin::discover::endpoint_at(&adm).ok().flatten().map(|e| e.started);
         let mut k = owner.open_kap().expect("open_kap");
         let t = task_done(&owner, "host.restart", json!({"seconds": 10, "message": "cp-live restart"}), Duration::from_secs(600));
         // the game went down under the socket: the daemon says so and closes (the launcher reconnects)
         let bye = kap_until(&mut k, Duration::from_secs(5), |v| v["t"] == "bye").clone();
         assert_eq!(bye["reason"], "game_down", "{bye}");
         wait_state(&owner, "running", Duration::from_secs(400));
-        let pid1 = wait_for("a new endpoint", Duration::from_secs(600), || {
+        let started1 = wait_for("a new endpoint", Duration::from_secs(600), || {
             let adm = kiln_manage::admin::discover::live_admin_dir_in(&dir, Some(&prefix));
-            kiln_manage::admin::discover::endpoint_at(&adm).ok().flatten().map(|e| e.pid).filter(|p| Some(*p) != pid0)
+            kiln_manage::admin::discover::endpoint_at(&adm).ok().flatten().map(|e| e.started).filter(|s| Some(s) != started0.as_ref())
         });
         let rlog = std::fs::read_to_string(l.path("unitLog")).unwrap_or_default();
         assert!(rlog.contains("exited 75"), "kilnctl run did not exit 75: {rlog}");
-        format!("server_restart relayed, kilnctl run exited 75 and the unit started it again (endpoint pid {pid0:?} -> {pid1}); task {}", short(&t["result"]))
+        format!("server_restart relayed, kilnctl run exited 75 and the unit started it again (Kiln.Admin started {} -> {started1}); task {}", short(&t["result"]))
     });
 
     cases.case("stop-holds", || {
