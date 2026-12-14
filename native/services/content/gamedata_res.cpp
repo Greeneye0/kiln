@@ -217,7 +217,7 @@ void sequence_clone_entries(GRegistry& S, const uint8_t guid[16], const std::str
         if (S.get(id)) {
             // A later world of this process: kiln.assets still serves the clone, and build_sections listed it with the game's sequences under
             // the sub-sequence name its bytes copy from the base (the base's, so its GUID). Its own name, or a block that names it fails here
-            // ("is neither a GUID nor the name of a template, sequence or perk": a joined server after a hosted game, a second hosted world).
+            // ("this game build's data has no template, sequence or perk named ...": a joined server after a hosted game, a second hosted world).
             S.entries[S.by_id.at(id)].clone = true;
             S.rename(id, k ? name + "#" + std::to_string(k) : name);
             continue;

@@ -49,6 +49,7 @@
 #include <unordered_set>
 
 #include "../../core/src/services/animation_sequences.h"
+#include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
 #include "game_functions/gamedata.g.h"
@@ -647,7 +648,7 @@ const GEntry* sequence_of_item(const std::string& item, bool* ready, std::string
     const Entry* e = reg(KILN_CONTENT_ITEMS).lookup(item);
     const GRegistry& I = greg(KILN_GD_ITEMS);
     if (!e) {
-        *err = "unknown item " + item;
+        *err = no_named("item", item);  // b-332 (game_build.h)
         return nullptr;
     }
     *ready = true;
@@ -792,7 +793,7 @@ const GEntry* template_of_item(const std::string& item, bool* ready, std::string
     const Entry* e = I.lookup(item);
     const Field* f = I.schema.find("equipment.placedEntity");
     if (!e || !f) {
-        *err = "unknown item " + item;
+        *err = !e ? no_named("item", item) : "this game build's items have no equipment.placedEntity";  // b-332 (game_build.h)
         return nullptr;
     }
     *ready = true;
@@ -1028,9 +1029,10 @@ bool copy_components(const Def& d, const TType* type, std::vector<uint8_t>* byte
         const std::string from = it.value().get<std::string>();
         const bool by_item = from.rfind("item:", 0) == 0;
         bool item_ready = false;
-        std::string donor_err = "unknown template " + from;
+        std::string donor_err;
         const GEntry* donor = by_item ? template_of_item(from.substr(5), &item_ready, &donor_err) : T.lookup(from);
         if (!donor) {
+            if (!by_item) donor_err = no_named("template", from);  // b-332 (game_build.h)
             if (by_item && !item_ready && reg(KILN_CONTENT_ITEMS).entries.empty()) *wait = true;
             *err = "\"copyComponents\": " + brief + ": " + donor_err;
             return false;

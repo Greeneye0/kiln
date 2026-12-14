@@ -19,6 +19,7 @@
 #include <mutex>
 #include <set>
 
+#include "game_build.h"
 #include "gamedata.h"
 #include "resource_read.h"
 
@@ -1202,7 +1203,7 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
             } else {
                 const GEntry* b = B.lookup(s);
                 if (!b) {
-                    *err = "\"" + s + "\" is neither a GUID nor the name of a buff";
+                    *err = no_named("buff", s);  // b-332: this build's data lacks it; another build may have it
                     return false;
                 }
                 if (!buff_guid(b->id, g)) {
@@ -1271,7 +1272,7 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
                     if (from && from->bytes == 16) it = I.lookup(s.substr(5, dot - 5));
                 }
                 if (!it) {
-                    *err = "unknown item " + s.substr(5);
+                    *err = no_named("item", s.substr(5));
                     return false;
                 }
                 if (from) {
@@ -1286,7 +1287,9 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
                 for (uint32_t sec : {KILN_GD_TEMPLATES, KILN_GD_SEQUENCES, KILN_GD_PERKS})
                     if (!named) named = greg(sec).lookup(s);
                 if (!named) {
-                    *err = "\"" + s + "\" is neither a GUID nor the name of a template, sequence or perk";
+                    // b-332: not "is neither a GUID nor the name of ...", which a player on an older game build read as a bad
+                    // name in the mod: this build's data lacks it (game_build.h), and a newer or older build may have it
+                    *err = no_named("template, sequence or perk", s);
                     return false;
                 }
                 std::memcpy(g, named->guid, 16);

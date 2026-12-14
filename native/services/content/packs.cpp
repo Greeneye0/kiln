@@ -40,6 +40,7 @@
 
 #include "content.h"
 #include "drop_walk.h"
+#include "game_build.h"
 #include "gear.h"
 #include "nlohmann/json.hpp"
 #include "pack_lowering.h"
@@ -315,7 +316,7 @@ bool parse_stacks(const json& j, bool inputs, const std::vector<KilnContentStack
         if (x.contains("item") && x["item"].is_string()) {
             const Entry* it = items.lookup(x["item"].get<std::string>());
             if (!it) {
-                *err = "unknown item " + x["item"].get<std::string>();
+                *err = no_named("item", x["item"].get<std::string>());  // b-332 (game_build.h)
                 return false;
             }
             s.item = it->id;

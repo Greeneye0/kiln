@@ -14,6 +14,9 @@
 #include "../gamedata_walk.cpp"
 
 #include <cstdarg>
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
 #include <cstdio>
 #include <stdexcept>
 
@@ -107,6 +110,8 @@ TType skill_node, skill_obj_ref, skill_ref;
 // (LogicEntityTypeResource {typeId: LogicEntityTypeId {id: HashKey32 {value: uint32}}, ...}; client 27093864 / server 27094742).
 // keen::ObjectReference<keen::UiImage> (UiTexture.image; client 27093864): cooked as keen::UiTextureResource (0xf9e86997)
 TType ui_image, ui_image_ref;
+// keen::ObjectReference<keen::BuffType> (a BuffTypeReference): buffs are records of the one collection, named by the registry
+TType buff_type, buff_ref;
 std::vector<uint8_t> ui_texture(56, 0);
 const uint8_t icon_key[16] = {0x1c, 0x0e, 0x5a, 0x77};  // a game perk's icon (Perk_Armor_Cut's, as a UiTextureResource the client lists)
 TType logic_u32, logic_hash32, logic_type_id, logic_entry, logic_entry_list, logic_system, logic_type_def, logic_type_ref;
@@ -149,6 +154,8 @@ void types() {
     skill_ref.name = "keen::skilltree_nodes::NodeReference", skill_ref.kind = K_TYPEDEF, skill_ref.size = 16, skill_ref.inner_rec = rec(skill_obj_ref);
     ui_image.name = "keen::UiImage", ui_image.kind = K_STRUCT;
     ui_image_ref.name = "keen::ObjectReference<keen::UiImage>", ui_image_ref.kind = K_REF, ui_image_ref.size = 16, ui_image_ref.inner_rec = rec(ui_image);
+    buff_type.name = "keen::BuffType", buff_type.kind = K_STRUCT;
+    buff_ref.name = "keen::ObjectReference<keen::BuffType>", buff_ref.kind = K_REF, buff_ref.size = 16, buff_ref.inner_rec = rec(buff_type);
     logic_u32.name = "keen::uint32", logic_u32.kind = K_U32, logic_u32.size = 4;
     logic_hash32.name = "keen::HashKey32", logic_hash32.kind = K_STRUCT, logic_hash32.size = 4, logic_hash32.fields = {{"value", rec(logic_u32), 0}};
     logic_type_id.name = "keen::LogicEntityTypeId", logic_type_id.kind = K_STRUCT, logic_type_id.size = 4, logic_type_id.fields = {{"id", rec(logic_hash32), 0}};
@@ -200,7 +207,7 @@ const TType* type_hash(uint32_t h) { return h == item_registry.hash ? &item_regi
 const TType* type_named(const std::string& n) {
     for (const TType* t : {&item_registry, &tag_ref, &obj_ref, &info, &item_tag, &model, &shape_def, &terrain_def, &shape_ref, &terrain_ref, &drop_setup, &drop_obj_ref,
                           &drop_ref, &logic_u32, &logic_hash32, &logic_type_id, &logic_entry, &logic_entry_list, &logic_system, &logic_type_def, &logic_type_ref,
-                          &skill_node, &skill_obj_ref, &skill_ref, &ui_image, &ui_image_ref})
+                          &skill_node, &skill_obj_ref, &skill_ref, &ui_image, &ui_image_ref, &buff_type, &buff_ref})
         if (t->name == n) return t;
     return nullptr;
 }
@@ -474,6 +481,92 @@ void skill_nodes() {
     check(!encode_skill("036fd20e-45cf-4b3a-ac28-3345cf304229", out), "no tree in this world: refused");
 }
 
+// b-332 (a player's report, More Spells on a game build older than the 2026-12-01 update): a content pack named two perks only
+// newer builds have, and Kiln said '"<name>" is neither a GUID nor the name of a template, sequence or perk', which read as a
+// bad name in the mod. A name the game data lacks says that this build's data lacks it, which build runs (the Steam build id
+// of Kiln's record of the exe, the build pack's record when one stands in, else an unverified game build) and that another
+// build may have it, in one line. The same for an item ("item:<name>") and a buff by name.
+namespace build_fake {
+const char kSha[] = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+std::filesystem::path release_dir, pack_dir, empty_dir;
+KilnResult KILN_CALL build_info(KilnBuildInfo* out) {
+    out->side = KILN_SIDE_CLIENT;
+    std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s", kSha);
+    return KILN_OK;
+}
+KilnResult answer(const std::filesystem::path& p, char* b, size_t cap, size_t* n) {
+    const std::string v = p.string();
+    if (v.size() > cap) return KILN_ERR_INVALID_ARGUMENT;
+    std::memcpy(b, v.data(), v.size());
+    *n = v.size();
+    return KILN_OK;
+}
+KilnResult KILN_CALL release_path(int32_t kind, char* b, size_t cap, size_t* n) {
+    return kind == KILN_PATH_KILN ? answer(release_dir, b, cap, n) : KILN_ERR_NOT_FOUND;  // no build pack
+}
+KilnResult KILN_CALL pack_path(int32_t kind, char* b, size_t cap, size_t* n) {
+    return kind == KILN_PATH_KILN ? answer(release_dir, b, cap, n) : kind == KILN_PATH_PACK ? answer(pack_dir, b, cap, n) : KILN_ERR_NOT_FOUND;
+}
+KilnResult KILN_CALL unknown_path(int32_t kind, char* b, size_t cap, size_t* n) {
+    return kind == KILN_PATH_KILN ? answer(empty_dir, b, cap, n) : KILN_ERR_NOT_FOUND;  // no record of this exe
+}
+void record(const std::filesystem::path& root, long long steam_build) {
+    const auto dir = root / "sigdb" / "builds" / "client";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / (std::string(kSha) + ".json")) << "{\"sha256\": \"" << kSha << "\", \"side\": \"client\", \"record\": 2, \"steam_build\": "
+                                                       << steam_build << ", \"svn\": 1287369, \"verified\": true}";
+}
+}  // namespace build_fake
+
+bool encode_buff(const std::string& value, uint8_t out[16]) {
+    kc::Field f;
+    f.path = "buffs[0].buffType", f.type_name = buff_ref.name, f.bytes = 16, f.vt = KILN_CV_GUID, f.ref = true;
+    const uint8_t original[16] = {};
+    bool reset = false;
+    err.clear();
+    return parse_leaf(f, kc::gjson(value), original, out, &reset, &err) && !reset;
+}
+void missing_names() {
+    namespace bf = build_fake;
+    const auto root = std::filesystem::temp_directory_path() / ("kiln-itemtag-builds-" + std::to_string(::getpid()));
+    std::filesystem::remove_all(root);
+    bf::release_dir = root / "kiln", bf::pack_dir = root / "kiln" / "packs" / "p", bf::empty_dir = root / "empty";
+    bf::record(bf::release_dir, 26430625);
+    bf::record(bf::pack_dir, 27234833);
+    std::filesystem::create_directories(bf::empty_dir);
+    KilnApi release{}, pack{}, unknown{};
+    release.build_info = pack.build_info = unknown.build_info = &bf::build_info;
+    release.path = &bf::release_path, pack.path = &bf::pack_path, unknown.path = &bf::unknown_path;
+    const std::string tail = "; a newer or older game build may have it)";
+    const auto perk = [](const char* build, const std::string& tail) {
+        return "this game build's data has no template, sequence or perk named \"Perk_Resistance_Poison_T2\" (" + std::string(build) + tail;
+    };
+    uint8_t out[16];
+    // the message is made after the call (a check's arguments are evaluated in any order)
+    const auto refused = [&](bool encoded, const std::string& want, const std::string& what) {
+        check(!encoded && err == want, what + ": " + err + " (want: " + want + ")");
+    };
+    kc::g_api = nullptr;
+    refused(encode_icon("Perk_Resistance_Poison_T2", out), perk("an unverified game build", tail),
+            "a name the game data lacks, with no core to name the build");
+    kc::g_api = &release;
+    refused(encode_icon("Perk_Resistance_Poison_T2", out), perk("game build 26430625", tail),
+            "...names the running build by the Steam build id of Kiln's record of the exe");
+    check(err.find('\n') == std::string::npos && err.find("game build's data has no") != std::string::npos, "one line, grep-friendly: " + err);
+    refused(encode_icon("item:Item_Nope", out), "this game build's data has no item named \"Item_Nope\" (game build 26430625" + tail,
+            "an item by name the game data lacks says the same");
+    refused(encode_buff("Buff_Nope", out), "this game build's data has no buff named \"Buff_Nope\" (game build 26430625" + tail,
+            "and so does a buff by name");
+    kc::g_api = &pack;
+    refused(encode_icon("Perk_Resistance_Poison_T2", out), perk("game build 27234833", tail),
+            "a build pack's record stands in for the release's, as the core reads it");
+    kc::g_api = &unknown;
+    refused(encode_icon("Perk_Resistance_Poison_T2", out), perk("an unverified game build", tail),
+            "no record of the running exe: an unverified game build");
+    kc::g_api = nullptr;
+    std::filesystem::remove_all(root);
+}
+
 int main() {
     host_is_server = false;  // a game client: what a client checks (a dedicated server checks no UI image), before the first reference
     types();
@@ -484,6 +577,7 @@ int main() {
         logic_entity_types();
         skill_nodes();
         ui_images();
+        missing_names();
         std::printf("itemtag-test: %d checks passed, 0 failed\n", checks);
         return 0;
     } catch (const std::exception& e) {
