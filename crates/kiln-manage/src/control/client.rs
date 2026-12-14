@@ -43,14 +43,24 @@ const CONTINUE_WAIT: Duration = Duration::from_secs(3);
 const KEEP_IDLE: Duration = Duration::from_secs(8);
 /// The servers list's look at a port (`/v1/health`): a short wait, so a server that is off does not hold the list.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(4);
-/// The connections one client has open at once (the kept one, calls that overlap it, uploads, downloads, the
-/// WebSocket). The port lets one login hold 16 and refuses the 17th (503 `busy`, control-port.md section 3); half of
-/// that leaves room for the same login on another PC and for the port's lag in counting a closed one. A call past it
-/// waits for a place, at most [`IO_TIMEOUT`].
+/// The connections this launcher has open to one server at once (the kept one, calls that overlap it, uploads,
+/// downloads, the WebSocket, the list's look and first contact), shared by every client of that server. The port lets
+/// one login hold 16 and refuses the 17th (503 `busy`, control-port.md section 3); half of that leaves room for the
+/// same login on another PC and for the port's lag in counting a closed one. A call past it waits for a place, at most
+/// [`IO_TIMEOUT`].
 const MAX_CONNS: usize = 8;
+/// Of those, the ones not signed in yet (from the TCP connect to the first answer that signed them in; the list's look
+/// and first contact never sign in). The port takes 16 such connections from one address and drops the rest before TLS
+/// (control-port.md section 3): a page that opens 8 calls at once, the list's look and the hub's reconnect stay at 4,
+/// so two or three launchers behind one NAT still fit. A connection past it waits for one to sign in.
+const MAX_FRESH: usize = 4;
 /// A connection the server closed before it answered (under load it lets connections go that have not signed in yet,
 /// control-port.md section 3) is tried again on a new one after each of these waits.
 const DROP_RETRY: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1500)];
+/// A request the port refused because it had no place to sign the connection in (503 `busy` with `Connection: close`:
+/// the server is full, its logins that are not owners hold their 48 places, or this login holds its 16 from elsewhere)
+/// did nothing: it is tried again after each of these waits, then the error says so in plain words ([`full`]).
+const FULL_RETRY: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
 
 // ------------------------------------------------------------------------------------------------- the pin
 
@@ -145,7 +155,7 @@ fn tcp_connect(t: &Target, timeout: Duration) -> Result<TcpStream> {
     Err(Error::new(ErrorCode::Network, format!("{}: {e}", t.authority())).with_detail(serde_json::json!({"portCode": "network"})))
 }
 
-/// A client's connection places ([`MAX_CONNS`]).
+/// Connection places (up to a `max` each taker names).
 #[derive(Debug, Default)]
 struct Places {
     open: Mutex<usize>,
@@ -176,8 +186,39 @@ impl Places {
     }
 }
 
-/// One open connection's place among its client's [`MAX_CONNS`]; given back when the connection (or the WebSocket that
-/// took it over) ends.
+/// One server's places in this process ([`MAX_CONNS`] in all, [`MAX_FRESH`] of them not signed in yet), shared by every
+/// [`Client`] of it (a sign-in again makes a new client while the old one's WebSocket or download may still run) and by
+/// [`probe`] and [`health`].
+#[derive(Debug, Default)]
+struct ServerPlaces {
+    all: Arc<Places>,
+    fresh: Arc<Places>,
+}
+
+/// The places of every server this process talks to, by `host:port`.
+static SERVERS: std::sync::LazyLock<Mutex<std::collections::HashMap<String, Arc<ServerPlaces>>>> = std::sync::LazyLock::new(Mutex::default);
+
+impl ServerPlaces {
+    fn of(t: &Target) -> Arc<ServerPlaces> {
+        let mut all = SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+        // one nobody holds (no client, no connection open) goes: first contacts with mistyped addresses do not pile up
+        all.retain(|_, p| Arc::strong_count(p) > 1 || Arc::strong_count(&p.all) > 1 || Arc::strong_count(&p.fresh) > 1);
+        all.entry(format!("{}:{}", t.host.to_ascii_lowercase(), t.port)).or_default().clone()
+    }
+
+    /// A place for a new connection, and one among those not signed in yet; waiting up to `wait` in all. (The second is
+    /// taken while holding the first: those holding a fresh place hold one of the others too and wait on nothing but the
+    /// server, so they always give it back.)
+    fn take(&self, wait: Duration) -> Result<(ConnPlace, ConnPlace)> {
+        let deadline = Instant::now() + wait;
+        let all = self.all.take(MAX_CONNS, wait)?;
+        let fresh = self.fresh.take(MAX_FRESH, deadline.saturating_duration_since(Instant::now()))?;
+        Ok((all, fresh))
+    }
+}
+
+/// One open connection's place among its server's [`MAX_CONNS`] (or [`MAX_FRESH`]); given back when the connection (or
+/// the WebSocket that took it over) ends, or, for a fresh place, once the connection is signed in.
 #[derive(Debug)]
 pub struct ConnPlace(Arc<Places>);
 
@@ -189,13 +230,18 @@ impl Drop for ConnPlace {
     }
 }
 
-/// `f` again, on a new connection, when the server closed the last one before it answered ([`stale`]); after each of
-/// [`DROP_RETRY`]'s waits, then the error stands.
+/// `f` again, on a new connection, when the server closed the last one before it answered ([`stale`]: after each of
+/// [`DROP_RETRY`]'s waits) or had no place to sign it in ([`full`]: after each of [`FULL_RETRY`]'s); then the error
+/// stands. Neither did anything with the request.
 fn again_if_dropped<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
-    let mut waits = DROP_RETRY.iter();
+    let (mut drops, mut fulls) = (DROP_RETRY.iter(), FULL_RETRY.iter());
     loop {
         match f() {
-            Err(e) if stale(&e) => match waits.next() {
+            Err(e) if stale(&e) => match drops.next() {
+                Some(w) => std::thread::sleep(*w),
+                None => return Err(e),
+            },
+            Err(e) if full(&e) => match fulls.next() {
                 Some(w) => std::thread::sleep(*w),
                 None => return Err(e),
             },
@@ -207,8 +253,10 @@ fn again_if_dropped<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
 /// One TLS 1.3 connection whose key matched (or was only seen, for a probe).
 struct Conn {
     io: BufReader<Tls>,
-    /// Its place among the client's connections (a probe's has none).
+    /// Its place among the server's connections.
     place: Option<ConnPlace>,
+    /// Its place among those not signed in yet, until an answer shows the server signed it in ([`Conn::signed`]).
+    fresh: Option<ConnPlace>,
     pin: String,
     /// The connection was used before (a keep-alive connection the server may have closed meanwhile).
     used: bool,
@@ -218,12 +266,15 @@ struct Conn {
     last: Instant,
 }
 
-/// Connects, does the handshake, checks the pin (`want`), and refuses anything but TLS 1.3.
-fn connect(t: &Target, want: Option<&str>) -> Result<Conn> {
-    connect_within(t, want, CONNECT_TIMEOUT, IO_TIMEOUT)
+/// Takes one of the server's places (and a fresh one, waiting up to [`IO_TIMEOUT`]), connects, does the handshake,
+/// checks the pin (`want`), and refuses anything but TLS 1.3.
+fn connect(t: &Target, places: &ServerPlaces, want: Option<&str>) -> Result<Conn> {
+    connect_within(t, places, want, CONNECT_TIMEOUT, IO_TIMEOUT)
 }
 
-fn connect_within(t: &Target, want: Option<&str>, connect_timeout: Duration, io_timeout: Duration) -> Result<Conn> {
+/// [`connect`] with other timeouts (`io_timeout` is also the longest wait for a place).
+fn connect_within(t: &Target, places: &ServerPlaces, want: Option<&str>, connect_timeout: Duration, io_timeout: Duration) -> Result<Conn> {
+    let (place, fresh) = places.take(io_timeout)?;
     let tcp = tcp_connect(t, connect_timeout)?;
     let _ = tcp.set_nodelay(true);
     tcp.set_read_timeout(Some(io_timeout))?;
@@ -256,7 +307,7 @@ fn connect_within(t: &Target, want: Option<&str>, connect_timeout: Duration, io_
         return Err(Error::new(ErrorCode::Refused, "the server did not use TLS 1.3"));
     }
     let pin = seen.lock().unwrap().clone().ok_or_else(|| Error::new(ErrorCode::Internal, "TLS: no certificate seen"))?;
-    Ok(Conn { io: BufReader::new(tls), place: None, pin, used: false, closing: false, last: Instant::now() })
+    Ok(Conn { io: BufReader::new(tls), place: Some(place), fresh: Some(fresh), pin, used: false, closing: false, last: Instant::now() })
 }
 
 /// The server's key is not the pinned one: stop before any login message and ask the user (section 4).
@@ -269,6 +320,12 @@ fn pin_changed(t: &Target, now: &str, was: &str) -> Error {
 impl Conn {
     fn tls(&mut self) -> &mut Tls {
         self.io.get_mut()
+    }
+
+    /// The server signed this connection in (an answer to a request with the session that is not 401, a login that
+    /// finished, a download's 200, the WebSocket's 101): its fresh place is given back.
+    fn signed(&mut self) {
+        self.fresh = None;
     }
 
     /// `TLS-Exporter("EXPORTER-Channel-Binding", "", 32)` of this connection (RFC 9266).
@@ -320,6 +377,32 @@ impl Head {
     fn closes(&self) -> bool {
         self.get("connection").is_some_and(|v| v.eq_ignore_ascii_case("close"))
     }
+    fn retry_after(&self) -> Option<u64> {
+        self.get("retry-after").and_then(|v| v.trim().parse().ok())
+    }
+
+    /// This answer as the port's refusal ([`port_error`] with its `Retry-After`), [`full`] when it says so.
+    fn refusal(&self, body: &[u8]) -> Error {
+        marked_full(port_error(self.status, self.retry_after(), body), self.status, self.closes())
+    }
+}
+
+/// `e` marked `full` when it is the port's "no place to sign this connection in" (503 `busy` that closes the
+/// connection: the server is full, or the login holds its 16). A host op's own `busy` (a task under way, uploads
+/// waiting) keeps the connection and is not marked: it is not tried again on its own.
+fn marked_full(e: Error, status: u16, closes: bool) -> Error {
+    if status == 503 && closes && port_code_of(&e) == Some(proto::code::BUSY) { detail_with(e, "full", true) } else { e }
+}
+
+/// The port's own code of an error (`detail.portCode`).
+fn port_code_of(e: &Error) -> Option<&str> {
+    e.detail.as_ref().and_then(|d| d.get("portCode")).and_then(|c| c.as_str())
+}
+
+/// The port had no place to sign the connection in ([`marked_full`]): tried again after a wait ([`FULL_RETRY`]), then
+/// said in plain words.
+fn full(e: &Error) -> bool {
+    e.detail.as_ref().and_then(|d| d.get("full")).and_then(|v| v.as_bool()) == Some(true)
 }
 
 /// One header line. A connection that ends before its first byte is `closed` (a kept-alive connection the server let go
@@ -502,9 +585,13 @@ fn port_error(status: u16, retry_after: Option<u64>, body: &[u8]) -> Error {
     Error::new(ec, message).with_detail(serde_json::Value::Object(d))
 }
 
-/// Was this the session ending (idle, its age, a daemon restart): sign in again and retry.
+/// Was this the session ending (idle, its age, a daemon restart): sign in again and retry. Not a transfer the port
+/// stopped on the way because its login or session went (`detail.upload`, `detail.download`): the file is not sent
+/// again on its own, the page says what happened.
 pub fn session_gone(e: &Error) -> bool {
-    e.code == ErrorCode::AuthFailed && e.detail.as_ref().and_then(|d| d.get("portCode")).and_then(|c| c.as_str()) == Some(proto::code::AUTH_REQUIRED)
+    e.code == ErrorCode::AuthFailed
+        && port_code_of(e) == Some(proto::code::AUTH_REQUIRED)
+        && !e.detail.as_ref().is_some_and(|d| d.get("upload").is_some() || d.get("download").is_some())
 }
 
 /// A path part for a URL: unreserved characters stay, the rest is %XX.
@@ -536,8 +623,9 @@ pub struct Probe {
 /// Connects without a pin (any key), reads `/v1/health`, and says the pin. `known`: the pin kept for this server, to
 /// say whether it changed. Sends nothing secret.
 pub fn probe(t: &Target, known: Option<&str>) -> Result<Probe> {
+    let places = ServerPlaces::of(t);
     again_if_dropped(|| {
-        let mut c = connect(t, None)?;
+        let mut c = connect(t, &places, None)?;
         let health = read_health(t, &mut c)?;
         Ok(Probe { address: t.authority(), changed: known.filter(|k| *k != c.pin).map(String::from), pin: c.pin, state: health.state })
     })
@@ -547,8 +635,9 @@ pub fn probe(t: &Target, known: Option<&str>) -> Result<Probe> {
 /// (a changed key fails in the handshake with `consent_required`, as a sign-in would), with short timeouts. Sends
 /// nothing secret.
 pub fn health(t: &Target, pin: &str) -> Result<proto::HostState> {
+    let places = ServerPlaces::of(t);
     again_if_dropped(|| {
-        let mut c = connect_within(t, Some(pin), HEALTH_TIMEOUT, HEALTH_TIMEOUT)?;
+        let mut c = connect_within(t, &places, Some(pin), HEALTH_TIMEOUT, HEALTH_TIMEOUT)?;
         Ok(read_health(t, &mut c)?.state)
     })
 }
@@ -589,15 +678,15 @@ pub struct Login {
 pub type OnProgress<'a> = &'a mut dyn FnMut(u64, u64);
 
 /// A signed-in client of one control port. Methods take `&self`; one keep-alive connection is reused for ops (a call
-/// that finds it busy opens its own), uploads, downloads and the WebSocket get their own; at most [`MAX_CONNS`] are
-/// open at once.
+/// that finds it busy opens its own), uploads, downloads and the WebSocket get their own; at most [`MAX_CONNS`] to the
+/// server are open at once, and [`MAX_FRESH`] not signed in yet, with every other client of the same server.
 pub struct Client {
     target: Target,
     pin: String,
     session: Mutex<Option<String>>,
     login: Mutex<Option<Login>>,
     conn: Mutex<Option<Conn>>,
-    places: Arc<Places>,
+    places: Arc<ServerPlaces>,
 }
 
 impl std::fmt::Debug for Client {
@@ -609,7 +698,8 @@ impl std::fmt::Debug for Client {
 impl Client {
     /// A client for the server whose key has `pin` (the record's, or the one the user saw at first contact).
     pub fn new(target: Target, pin: &str) -> Client {
-        Client { target, pin: pin.to_string(), session: Mutex::new(None), login: Mutex::new(None), conn: Mutex::new(None), places: Arc::default() }
+        let places = ServerPlaces::of(&target);
+        Client { target, pin: pin.to_string(), session: Mutex::new(None), login: Mutex::new(None), conn: Mutex::new(None), places }
     }
 
     pub fn target(&self) -> &Target {
@@ -625,18 +715,20 @@ impl Client {
         self.login.lock().unwrap().clone()
     }
 
-    /// The connections open now (tests).
+    /// The connections to this server open now, all and not signed in yet (tests).
     #[cfg(test)]
     fn open_conns(&self) -> usize {
-        self.places.open()
+        self.places.all.open()
+    }
+    #[cfg(test)]
+    fn fresh_conns(&self) -> usize {
+        self.places.fresh.open()
     }
 
-    /// A new connection to the pinned key, in one of the client's [`MAX_CONNS`] places (waiting for one).
+    /// A new connection to the pinned key, in one of the server's [`MAX_CONNS`] places and [`MAX_FRESH`] fresh ones
+    /// (waiting for them).
     fn open(&self) -> Result<Conn> {
-        let place = self.places.take(MAX_CONNS, IO_TIMEOUT)?;
-        let mut c = connect(&self.target, Some(&self.pin))?;
-        c.place = Some(place);
-        Ok(c)
+        connect(&self.target, &self.places, Some(&self.pin))
     }
 
     /// Signs in (section 3) on a fresh connection: the pin first (a changed key stops here, before any login
@@ -673,6 +765,8 @@ impl Client {
         if ok.user != user || !ok.session.starts_with(proto::SESSION_PREFIX) {
             return Err(Error::new(ErrorCode::AuthFailed, "the server's sign-in answer is not for this login"));
         }
+        // the port signs in the connection a login finished on
+        c.signed();
         let login = Login { pin: c.pin.clone(), user: ok.user, role: ok.role, salt: proof.salt.clone(), kdf: proof.kdf.clone(), expires_at: ok.expires_at };
         *self.session.lock().unwrap() = Some(ok.session);
         *self.login.lock().unwrap() = Some(login.clone());
@@ -716,9 +810,13 @@ impl Client {
         if h.closes() {
             c.closing = true;
         }
+        // a request with the session that the port did not turn away (signed out, or no place for it, which closes the
+        // connection) signed the connection in; one that closes goes with its place anyway
+        if bearer.is_some() && h.status != 401 && !c.closing {
+            c.signed();
+        }
         if !(200..300).contains(&h.status) {
-            let retry = h.get("retry-after").and_then(|v| v.trim().parse().ok());
-            return Err(port_error(h.status, retry, &answer));
+            return Err(h.refusal(&answer));
         }
         serde_json::from_slice(&answer).map_err(|e| Error::new(ErrorCode::Parse, format!("the server's answer to {p}: {e}")))
     }
@@ -809,13 +907,28 @@ impl Client {
             c.tls().sock.set_read_timeout(Some(IO_TIMEOUT))?;
             match first {
                 Err(e) if stale(&e) => Err(e),
+                // no place to sign it in (or another refusal that closes): nothing of the file went out, so after a
+                // wait it may go again. Every refusal of an upload closes (the port does not read its body), so here
+                // `busy` may also be the port's 64 uploads waiting for an op (control-port.md section 2.1): not a lack
+                // of places, not tried again
+                Ok(h) if h.status == 503 && h.closes() => {
+                    let body = read_body(&mut c.io, &h, 64 * 1024)?;
+                    let e = port_error(h.status, h.retry_after(), &body);
+                    Err(if e.message.contains("uploads are waiting") { e } else { marked_full(e, h.status, true) })
+                }
                 first => Ok((c, first)),
             }
         })?;
         let mut began = false;
         let h = match first {
             Ok(h) if h.status != 100 => h,
-            Ok(_) | Err(Error { code: ErrorCode::Timeout, .. }) => {
+            Err(e) if e.code != ErrorCode::Timeout => return Err(e),
+            go => {
+                // the go-ahead comes once the port read the session: the connection is signed in (with no answer in
+                // time the file goes anyway, and the connection keeps its fresh place until the answer)
+                if go.is_ok() {
+                    c.signed();
+                }
                 began = true;
                 let mut buf = vec![0u8; UPLOAD_CHUNK];
                 let mut sent = 0u64;
@@ -832,20 +945,25 @@ impl Client {
                     c.tls().flush().map_err(net)
                 };
                 match body() {
-                    // the server may have answered (a refusal) and closed before the file was all sent
-                    Err(e) if e.code == ErrorCode::Network => read_final_head(&mut c.io).map_err(|_| e)?,
+                    // the server may have answered (a refusal) and closed before the file was all sent; with no answer
+                    // to read, the upload broke off on the way
+                    Err(e) if e.code == ErrorCode::Network => read_final_head(&mut c.io).map_err(|_| detail_with(e, "upload", "broke"))?,
                     Err(e) => return Err(e),
                     Ok(()) => read_final_head(&mut c.io)?,
                 }
             }
-            Err(e) => return Err(e),
         };
         let answer = read_body(&mut c.io, &h, MAX_ANSWER)?;
         if !(200..300).contains(&h.status) {
-            let e = port_error(h.status, h.get("retry-after").and_then(|v| v.trim().parse().ok()), &answer);
-            // refused while the file was going out: too slow (under 16 KiB a minute) or broken off; `upload: broke`
-            // lets the page say so in plain words
-            return Err(if began && h.status == 400 { detail_with(e, "upload", "broke") } else { e });
+            let e = h.refusal(&answer);
+            // refused while the file was going out, said in plain words on the page: too slow (under 16 KiB a minute) or
+            // broken off (`upload: broke`); its login or token removed, or its session ended (401 "signed out", the
+            // port kept nothing: `upload: signedOut`, not sent again on its own, [`session_gone`])
+            return Err(match (began, h.status) {
+                (true, 400) => detail_with(e, "upload", "broke"),
+                (true, 401) => detail_with(e, "upload", "signedOut"),
+                _ => e,
+            });
         }
         let ok: UploadOk = serde_json::from_slice(&answer).map_err(|e| Error::new(ErrorCode::Parse, format!("the upload's answer: {e}")))?;
         if !ok.sha256.eq_ignore_ascii_case(&sha) || ok.bytes != total {
@@ -870,10 +988,14 @@ impl Client {
             let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
             let range = if have > 0 { format!("Range: bytes={have}-\r\n") } else { String::new() };
             let head = format!("GET {url} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {bearer}\r\n{range}Connection: close\r\n\r\n", self.target.authority());
-            // a connection the server let go before it answered (under load) is opened again
+            // a connection the server let go before it answered (under load), or had no place to sign in, is opened again
             let (mut c, h) = again_if_dropped(|| {
                 let mut c = self.open()?;
                 let h = c.exchange(&head, &mut |_| Ok(()))?;
+                if h.status == 503 && h.closes() {
+                    let body = read_body(&mut c.io, &h, 64 * 1024)?;
+                    return Err(h.refusal(&body));
+                }
                 Ok((c, h))
             })?;
             if h.status == 416 && have > 0 {
@@ -884,8 +1006,9 @@ impl Client {
             }
             if h.status != 200 && h.status != 206 {
                 let body = read_body(&mut c.io, &h, 1024 * 1024)?;
-                return Err(port_error(h.status, h.get("retry-after").and_then(|v| v.trim().parse().ok()), &body));
+                return Err(h.refusal(&body));
             }
+            c.signed();
             let (start, total) = if h.status == 206 {
                 let (start, total) = content_range(h.get("content-range"))?;
                 if start != have {
@@ -906,17 +1029,29 @@ impl Client {
                 .map_err(crate::util::io_at(&part, "writing"))?;
             let mut done = start;
             progress(done, total);
+            // a write to this PC's disk that fails is said as itself; anything else that stops the body is the download
+            // cut on the way (the port cuts a download within a second of its login or token going, control-port.md
+            // section 3): what came stays in the part file, and the page says to try again to resume it
+            let mut here = None;
             let got = stream_body(&mut c.io, &h, u64::MAX, &mut |b| {
-                out.write_all(b).map_err(crate::util::io_at(&part, "writing"))?;
+                out.write_all(b).map_err(|e| {
+                    here = Some(crate::util::io_at(&part, "writing")(e));
+                    Error::new(ErrorCode::Io, "writing")
+                })?;
                 done += b.len() as u64;
                 progress(done, total.max(done));
                 Ok(())
-            })?;
+            });
+            let got = match (got, here) {
+                (_, Some(e)) => return Err(e),
+                (Err(e), None) => return Err(cut(done, total, &e.message)),
+                (Ok(n), None) => n,
+            };
             out.sync_all().map_err(crate::util::io_at(&part, "writing"))?;
             drop(out);
             let size = start + got;
             if total > 0 && size != total {
-                return Err(Error::new(ErrorCode::Network, format!("the download stopped at {size} of {total} bytes: try again to resume it")));
+                return Err(cut(size, total, "the answer ended early"));
             }
             std::fs::rename(&part, dest).map_err(crate::util::io_at(dest, "writing"))?;
             return Ok(size);
@@ -924,12 +1059,17 @@ impl Client {
         Err(Error::new(ErrorCode::Network, "the server would not resume the download"))
     }
 
-    /// Opens the KAP WebSocket (section 2.3) on its own connection and reads `hello` and `ready`.
+    /// Opens the KAP WebSocket (section 2.3) on its own connection and reads `hello` and `ready`. A connection the
+    /// server let go before it answered, or had no place to sign in, is opened again after a wait.
     pub fn open_kap(&self) -> Result<KapSocket> {
-        use tungstenite::client::IntoClientRequest;
         let bearer = self.bearer()?;
-        let c = self.open()?;
-        let place = c.place;
+        again_if_dropped(|| self.open_kap_once(&bearer))
+    }
+
+    fn open_kap_once(&self, bearer: &str) -> Result<KapSocket> {
+        use tungstenite::client::IntoClientRequest;
+        let mut c = self.open()?;
+        let (place, fresh) = (c.place.take(), c.fresh.take());
         let tls = c.io.into_inner();
         let mut req = format!("wss://{}{}", self.target.authority(), path::KAP)
             .into_client_request()
@@ -947,12 +1087,17 @@ impl Client {
                 Err(tungstenite::HandshakeError::Interrupted(mid)) if Instant::now() < deadline => attempt = mid.handshake(),
                 Err(tungstenite::HandshakeError::Interrupted(_)) => return Err(Error::new(ErrorCode::Timeout, "the WebSocket did not open")),
                 Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resp))) => {
-                    let retry = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
-                    return Err(port_error(resp.status().as_u16(), retry, resp.body().as_deref().unwrap_or(&[])));
+                    let header = |n: &str| resp.headers().get(n).and_then(|v| v.to_str().ok()).map(str::trim);
+                    let retry = header("retry-after").and_then(|v| v.parse().ok());
+                    let closes = header("connection").is_some_and(|v| v.eq_ignore_ascii_case("close"));
+                    let status = resp.status().as_u16();
+                    return Err(marked_full(port_error(status, retry, resp.body().as_deref().unwrap_or(&[])), status, closes));
                 }
                 Err(tungstenite::HandshakeError::Failure(e)) => return Err(Error::new(ErrorCode::Network, format!("WebSocket: {e}"))),
             }
         };
+        // 101: the port read the session and signed the connection in
+        drop(fresh);
         let hello: WsHello = read_json_message(&mut ws, "hello")?;
         if hello.proto != proto::KAP_PROTO {
             return Err(Error::new(ErrorCode::Unsupported, format!("the server speaks {}, this launcher {}", hello.proto, proto::KAP_PROTO)));
@@ -963,7 +1108,7 @@ impl Client {
 }
 
 /// `e` with one more field in its detail.
-fn detail_with(mut e: Error, key: &str, value: &str) -> Error {
+fn detail_with(mut e: Error, key: &str, value: impl Into<serde_json::Value>) -> Error {
     let mut d = match e.detail.take() {
         Some(serde_json::Value::Object(m)) => m,
         Some(other) => serde_json::Map::from_iter([("detail".to_string(), other)]),
@@ -972,6 +1117,14 @@ fn detail_with(mut e: Error, key: &str, value: &str) -> Error {
     d.insert(key.into(), value.into());
     e.detail = Some(serde_json::Value::Object(d));
     e
+}
+
+/// A download that stopped on the way at `at` of `total` bytes (`why`: what the connection said): `download: cut` lets
+/// the page say it in plain words. Nothing tries it again on its own; the next try resumes from the part file.
+fn cut(at: u64, total: u64, why: &str) -> Error {
+    let of = if total > 0 { format!(" of {total}") } else { String::new() };
+    Error::new(ErrorCode::Network, format!("the download stopped at {at}{of} bytes ({why}); what came is kept: try again to resume it"))
+        .with_detail(serde_json::json!({"download": "cut", "at": at, "total": total}))
 }
 
 /// A connection the server closed before any answer: a kept-alive one it let go while idle, or a new one it let go

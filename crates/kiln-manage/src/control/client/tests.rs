@@ -548,29 +548,56 @@ fn a_kept_password_is_tried_once_more_a_typed_one_is_not() {
     assert_eq!(failed(&f), 3, "the kept password was tried twice");
 }
 
+/// The most each of `count`'s values reached while `work` ran (sampled every millisecond on a thread of its own).
+fn peaks<const N: usize>(count: impl Fn() -> [usize; N] + Sync, work: impl FnOnce()) -> [usize; N] {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let sampler = s.spawn(|| {
+            let mut most = [0usize; N];
+            while !done.load(Ordering::SeqCst) {
+                for (m, v) in most.iter_mut().zip(count()) {
+                    *m = (*m).max(v);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            most
+        });
+        work();
+        done.store(true, Ordering::SeqCst);
+        sampler.join().unwrap()
+    })
+}
+
 #[test]
 fn one_client_never_holds_more_connections_than_its_places() {
-    // 24 calls at once through one signed-in client: at most MAX_CONNS connections (the port allows a login 16 and
-    // refuses the 17th with 503 busy), every call answered
+    // 24 calls at once through one signed-in client and another client of the same server: at most MAX_CONNS
+    // connections between them (the port allows a login 16 and refuses the 17th with 503 busy), MAX_FRESH of them not
+    // signed in yet; every call answered
     let f = fixture("places");
-    let c = f.owner();
-    let most = std::sync::atomic::AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for _ in 0..24 {
-            s.spawn(|| {
-                for _ in 0..6 {
-                    c.op("host.status", json!({})).unwrap_or_else(|e| panic!("{e:?}"));
-                    most.fetch_max(c.open_conns(), std::sync::atomic::Ordering::SeqCst);
-                }
-            });
-        }
+    let (c, c2) = (f.owner(), f.owner());
+    let [all, fresh] = peaks(|| [c.open_conns(), c.fresh_conns()], || {
+        std::thread::scope(|s| {
+            for i in 0..24 {
+                let c = if i % 2 == 0 { &c } else { &c2 };
+                s.spawn(move || {
+                    for _ in 0..6 {
+                        c.op("host.status", json!({})).unwrap_or_else(|e| panic!("{e:?}"));
+                    }
+                });
+            }
+        });
     });
-    assert!(most.load(std::sync::atomic::Ordering::SeqCst) <= MAX_CONNS, "{most:?}");
-    assert!(c.open_conns() <= 1, "only the kept connection stays open");
-    // the WebSocket holds a place while it is open and gives it back when it ends
+    assert!((2..=MAX_CONNS).contains(&all), "{all} open at most (the two clients share the server's places)");
+    assert!(fresh <= MAX_FRESH, "{fresh} not signed in at most");
+    assert_eq!(c.open_conns(), c2.open_conns(), "one server, one count");
+    assert!(c.open_conns() <= 2, "only the kept connections stay open");
+    assert_eq!(c.fresh_conns(), 0, "a kept connection is signed in: it holds no fresh place");
+    // the WebSocket holds a place while it is open (but no fresh one: its 101 signed it in) and gives it back when it ends
     let before = c.open_conns();
     let a = AdminClient::connect_control(&c, "remote-1").unwrap();
     assert_eq!(c.open_conns(), before + 1);
+    assert_eq!(c.fresh_conns(), 0);
     a.shutdown();
     let deadline = Instant::now() + Duration::from_secs(5);
     while c.open_conns() > before && Instant::now() < deadline {
@@ -609,5 +636,237 @@ fn an_upload_refused_while_it_was_going_out_says_so() {
     assert_eq!(e.detail.as_ref().and_then(|d| d.get("upload")).and_then(Value::as_str), Some("broke"), "{e:?}");
     drop(c);
     assert_eq!(seen.join().unwrap(), vec![proto::path::UPLOAD.to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_page_load_and_the_lists_look_stay_well_under_the_ports_unsigned_connections() {
+    // what one launcher does when a server's page opens: one sign-in (the calls wait for it), then the page's calls all
+    // at once, again and again (a reload), with the servers list looking at the port (`health`), a first contact
+    // (`probe`) and the hub's WebSocket. The port takes 16 connections not signed in yet from one address; this
+    // launcher keeps to MAX_FRESH of them, so two or three launchers behind one NAT still fit
+    let f = fixture("pageload");
+    let t = f.target();
+    let c = Client::new(t.clone(), &f.pin());
+    let conns = f.srv().core.conns.clone();
+    let [fresh, all, unsigned] = peaks(|| [c.fresh_conns(), c.open_conns(), conns.unsigned()], || {
+        c.login("owner", &f.owner_pw).unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..4 {
+                        c.op("host.status", json!({})).unwrap_or_else(|e| panic!("{e:?}"));
+                    }
+                });
+            }
+            s.spawn(|| {
+                for _ in 0..12 {
+                    health(&t, &f.pin()).unwrap();
+                }
+            });
+            s.spawn(|| {
+                for _ in 0..3 {
+                    assert_eq!(probe(&t, None).unwrap().pin, f.pin());
+                }
+            });
+            s.spawn(|| {
+                for _ in 0..3 {
+                    AdminClient::connect_control(&c, "remote-1").unwrap().shutdown();
+                }
+            });
+        });
+    });
+    assert!(fresh <= MAX_FRESH, "{fresh} fresh at most");
+    assert!(all <= MAX_CONNS, "{all} open at most");
+    // the port counts a connection it closed a moment after this launcher let go of it: room for that lag, and still
+    // half of the port's 16
+    assert!(unsigned <= 8, "the port saw {unsigned} unsigned connections from this launcher at most");
+    assert_eq!(c.fresh_conns(), 0);
+}
+
+/// A TLS port answering one request on each connection with `answers[i]` (status, body) and `Connection: close`; a
+/// request that asks `Expect: 100-continue` is answered before its body, as the port refuses an upload.
+fn fake_port_each(tag: &str, answers: Vec<(u16, Value)>) -> (Target, String, std::thread::JoinHandle<Vec<String>>, PathBuf) {
+    let dir = temp(tag);
+    let id = crate::control::server::tls::load_or_create(&dir, None).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let cfg = id.config.clone();
+    let seen = std::thread::spawn(move || {
+        let mut paths = Vec::new();
+        for (status, answer) in answers {
+            let (tcp, _) = listener.accept().unwrap();
+            tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut r = BufReader::new(rustls::StreamOwned::new(rustls::ServerConnection::new(cfg.clone()).unwrap(), tcp));
+            let mut line = String::new();
+            if !matches!(r.read_line(&mut line), Ok(n) if n > 0) {
+                continue;
+            }
+            let (mut len, mut expect) = (0usize, false);
+            loop {
+                let mut h = String::new();
+                if !matches!(r.read_line(&mut h), Ok(n) if n > 0) || h == "\r\n" {
+                    break;
+                }
+                let h = h.to_ascii_lowercase();
+                if let Some(v) = h.strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap();
+                }
+                expect |= h.starts_with("expect:") && h.contains("100-continue");
+            }
+            if !expect {
+                let mut body = vec![0u8; len];
+                let _ = r.read_exact(&mut body);
+            }
+            paths.push(line.split(' ').nth(1).unwrap_or_default().to_string());
+            let b = serde_json::to_vec(&answer).unwrap();
+            let w = r.get_mut();
+            let _ = write!(w, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", b.len());
+            let _ = w.write_all(&b);
+            let _ = w.flush();
+            w.conn.send_close_notify();
+            let _ = w.flush();
+        }
+        paths
+    });
+    (Target { host: "127.0.0.1".into(), port }, id.pin, seen, dir)
+}
+
+#[test]
+fn a_server_with_no_place_for_the_login_is_tried_again_after_a_wait_then_said() {
+    // 503 `busy` that closes the connection: the port had no place to sign it in (full, or the login's 16 held from
+    // elsewhere) and did nothing. Tried again after each of FULL_RETRY's waits; a place then: answered
+    let full = json!({"ok": false, "code": "busy", "error": "the server is full; try again"});
+    let ok = json!({"ok": true, "op": "x", "ms": 0, "data": 9});
+    let (t, pin, seen, dir) = fake_port_each("full-then-room", vec![(503, full.clone()), (200, ok)]);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let started = Instant::now();
+    assert_eq!(c.op("host.mods", json!({})).unwrap(), json!(9));
+    assert!(started.elapsed() >= FULL_RETRY[0], "it waited: {:?}", started.elapsed());
+    drop(c);
+    assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.mods".to_string(); 2]);
+    let _ = std::fs::remove_dir_all(dir);
+
+    // still full after every wait: the error says so (`full`, for the page's plain words), tried 1 + FULL_RETRY times
+    let (t, pin, seen, dir) = fake_port_each("full", vec![(503, full.clone()); 1 + FULL_RETRY.len()]);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let started = Instant::now();
+    let e = c.op("host.mods", json!({})).unwrap_err();
+    assert!(started.elapsed() >= FULL_RETRY.iter().sum::<Duration>(), "{:?}", started.elapsed());
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("busy")), "{e:?}");
+    assert!(full_of(&e), "{e:?}");
+    drop(c);
+    assert_eq!(seen.join().unwrap().len(), 1 + FULL_RETRY.len());
+    let _ = std::fs::remove_dir_all(dir);
+
+    // a host op's own busy (a task under way) keeps its connection: not "full", not tried again
+    let (t, pin, seen, dir) = fake_port_answering("op-busy", 503, json!({"ok": false, "code": "busy", "error": "a task is under way"}), vec![1], false);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let started = Instant::now();
+    let e = c.op("host.start", json!({})).unwrap_err();
+    assert!(started.elapsed() < FULL_RETRY[0], "{:?}", started.elapsed());
+    assert_eq!(port_code(&e).as_deref(), Some("busy"));
+    assert!(!full_of(&e), "{e:?}");
+    drop(c);
+    assert_eq!(seen.join().unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+
+    // a download and an upload (before any byte of the file) are tried again the same way
+    let (t, pin, seen, dir) = fake_port_each("full-transfers", vec![(503, full.clone()), (404, json!({"ok": false, "code": "not_found", "error": "no such file"})),
+        (503, full), (413, json!({"ok": false, "code": "too_large", "error": "too large"}))]);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let e = c.download(proto::Area::Backups, "b.tar.zst", &dir.join("b.tar.zst"), &mut |_, _| {}).unwrap_err();
+    assert_eq!(port_code(&e).as_deref(), Some("not_found"), "the second try's answer: {e:?}");
+    let src = dir.join("up.kiln");
+    std::fs::write(&src, vec![1u8; 1000]).unwrap();
+    let e = c.upload(&src, &mut |_, _| {}).unwrap_err();
+    assert_eq!(port_code(&e).as_deref(), Some("too_large"), "the second try's answer: {e:?}");
+    drop(c);
+    assert_eq!(seen.join().unwrap().len(), 4);
+    let _ = std::fs::remove_dir_all(dir);
+
+    // every refusal of an upload closes (its body is not read): the port's 64 uploads waiting for an op is `busy` too,
+    // but not a lack of places: not "full", not tried again
+    let (t, pin, seen, dir) = fake_port_each("uploads-waiting",
+        vec![(503, json!({"ok": false, "code": "busy", "error": "64 uploads are waiting for an op already; use or let them expire first"}))]);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let src = dir.join("up.kiln");
+    std::fs::write(&src, vec![1u8; 1000]).unwrap();
+    let e = c.upload(&src, &mut |_, _| {}).unwrap_err();
+    assert_eq!(port_code(&e).as_deref(), Some("busy"), "{e:?}");
+    assert!(!full_of(&e), "{e:?}");
+    drop(c);
+    assert_eq!(seen.join().unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn full_of(e: &Error) -> bool {
+    super::full(e)
+}
+
+#[test]
+fn an_upload_signed_out_on_the_way_says_so_and_is_not_sent_again() {
+    // the port's 401 "signed out" after the file began (its login or token removed, its session ended: control-port.md
+    // section 3): `upload: signedOut` for the page's plain words, and not a session to sign in again for on its own
+    let (t, pin, seen, dir) = fake_port_answering("upload-out", 401, json!({"ok": false, "code": "auth_required", "error": "signed out"}), vec![1], true);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let src = dir.join("mod.kiln");
+    std::fs::write(&src, vec![3u8; 70_000]).unwrap();
+    let e = c.upload(&src, &mut |_, _| {}).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::AuthFailed, Some("auth_required")), "{e:?}");
+    assert_eq!(e.detail.as_ref().and_then(|d| d.get("upload")).and_then(Value::as_str), Some("signedOut"), "{e:?}");
+    assert!(!session_gone(&e), "the file is not sent again on its own");
+    drop(c);
+    assert_eq!(seen.join().unwrap(), vec![proto::path::UPLOAD.to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
+    // a 401 before the file (a session that ended meanwhile) is the usual "sign in again and retry"
+    assert!(session_gone(&port_error(401, None, br#"{"ok": false, "code": "auth_required", "error": "the session ended; sign in again"}"#)));
+}
+
+#[test]
+fn a_download_cut_on_the_way_says_so_and_keeps_what_came() {
+    // the port cuts a download within a second of its login or token going (control-port.md section 3): the body ends
+    // early. `download: cut` for the page; what came stays in the part file for the next try to resume
+    let dir = temp("cut");
+    let id = crate::control::server::tls::load_or_create(&dir, None).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let cfg = id.config.clone();
+    let port_side = std::thread::spawn(move || {
+        let (tcp, _) = listener.accept().unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut r = BufReader::new(rustls::StreamOwned::new(rustls::ServerConnection::new(cfg).unwrap(), tcp));
+        loop {
+            let mut h = String::new();
+            if !matches!(r.read_line(&mut h), Ok(n) if n > 0) || h == "\r\n" {
+                break;
+            }
+        }
+        let w = r.get_mut();
+        let _ = write!(w, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\n");
+        let _ = w.write_all(&[7u8; 100_000]);
+        let _ = w.flush();
+        // dropped without close_notify, as a cut connection
+    });
+    let c = Client::new(Target { host: "127.0.0.1".into(), port }, &id.pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let dest = dir.join("out").join("save.tar.zst");
+    let mut last = (0, 0);
+    let e = c.download(proto::Area::Backups, "save.tar.zst", &dest, &mut |d, t| last = (d, t)).unwrap_err();
+    port_side.join().unwrap();
+    assert_eq!(e.code, ErrorCode::Network, "{e:?}");
+    let d = e.detail.clone().unwrap_or_default();
+    assert_eq!((d["download"].as_str(), d["at"].as_u64(), d["total"].as_u64()), (Some("cut"), Some(100_000), Some(1_000_000)), "{e:?}");
+    assert!(!session_gone(&e));
+    assert_eq!(last, (100_000, 1_000_000));
+    assert!(!dest.exists());
+    assert_eq!(std::fs::metadata(crate::util::with_suffix(&dest, ".part")).unwrap().len(), 100_000, "what came is kept");
+    assert_eq!(c.fresh_conns(), 0);
     let _ = std::fs::remove_dir_all(dir);
 }
