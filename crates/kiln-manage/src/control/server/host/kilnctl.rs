@@ -303,14 +303,17 @@ impl Backend for Kilnctl {
                 let restored = safety.and_then(|safety| crate::server::backup::restore(&me.si, &name, &mut NoProgress).map(|()| safety).map_err(OpError::from));
                 match restored {
                     Ok(safety) => {
-                        if was_up {
-                            me.start_now()?;
+                        // the restore is done whatever the start does: say so, and where the replaced save went
+                        if was_up && let Err(mut e) = me.start_now() {
+                            let kept = safety.as_deref().map(|s| format!(" (the save it replaced is in {s})")).unwrap_or_default();
+                            e.message = format!("{name} was restored{kept}, but the server did not start again: {}", e.message);
+                            return Err(e);
                         }
                         Ok(json!({"restored": name, "safety": safety, "started": was_up}))
                     }
-                    Err(e) => {
-                        if was_up {
-                            let _ = me.start_now();
+                    Err(mut e) => {
+                        if was_up && let Err(s) = me.start_now() {
+                            e.message = format!("{} (and the server did not start again: {})", e.message, s.message);
                         }
                         Err(e)
                     }
@@ -344,20 +347,12 @@ impl Backend for Kilnctl {
                 if existing.iter().any(|b| b["name"].as_str() == Some(name.as_str())) {
                     return Err(OpError::new(code::CONFLICT, format!("a backup {name} is there already")));
                 }
-                let listing = {
-                    let mut cmd = std::process::Command::new("tar");
-                    cmd.arg("-tzvf").arg(&upload.path).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
-                    let out = run_bounded(cmd, Duration::from_secs(600)).map_err(|e| OpError::new(code::INVALID_ARGUMENT, format!("tar cannot read it: {e}")))?;
-                    if !out.status.success() {
-                        return Err(OpError::new(code::INVALID_ARGUMENT, "tar cannot read it (not a .tar.gz archive)"));
-                    }
-                    String::from_utf8(out.stdout).map_err(|_| OpError::new(code::INVALID_ARGUMENT, "tar listed names that are not UTF-8"))?
-                };
-                let top = super::docker::check_listing(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
-                // a restore unpacks it into the save folder's parent: only the save folder and kiln/data may be in it
-                let save = super::docker::save_name(crate::server::run::save_dir(&si).ok().as_deref());
-                let paths = super::docker::listing_paths(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
-                super::docker::check_layout(&paths, &save).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
+                // a restore unpacks it into the save folder's parent: only the save folder and kiln/data may be in it,
+                // and its files must fit there
+                let save_dir = crate::server::run::save_dir(&si).ok();
+                let save = super::docker::save_name(save_dir.as_deref());
+                let unpack_to = save_dir.as_deref().and_then(Path::parent).filter(|p| p.is_dir()).map(Path::to_path_buf).or_else(|| si.dir.clone()).ok_or_else(|| OpError::new(code::NOT_FOUND, "this server has no folder"))?;
+                let top = super::docker::check_backup_upload(&ctx, &upload, "gz", &save, &unpack_to)?.top;
                 let j = ctx.jail(Area::Backups, None)?;
                 let mut f = std::fs::File::open(&upload.path).map_err(|e| OpError::new(code::OP_FAILED, format!("the upload cannot be read: {e}")))?;
                 let w = j.write(&name, &mut f, upload.bytes, &ctx.disk_guard(), true).map_err(OpError::from)?;

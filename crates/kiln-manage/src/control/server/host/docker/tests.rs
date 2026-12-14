@@ -107,26 +107,68 @@ fn backups_and_archive_checks() {
     assert_eq!(compression(&[0x1f, 0x8b, 8, 0]), Some("gz"));
     assert_eq!(compression(&[0x28, 0xb5, 0x2f, 0xfd]), Some("zst"));
     assert_eq!(compression(b"PK\x03\x04"), None);
-    let ok = "drwxr-xr-x a/a 0 2026-12-14 09:00 server/\n-rw-r--r-- a/a 12 2026-12-14 09:00 server/savegame/x\n-rw-r--r-- a/a 1 2026-12-14 09:00 ./config/my file.json\n";
-    assert_eq!(check_listing(ok).unwrap(), vec!["server".to_string(), "config".to_string()]);
-    assert!(check_listing("lrwxrwxrwx a/a 0 2026-12-14 09:00 server/l -> /etc\n").is_err());
-    assert!(check_listing("hrw-r--r-- a/a 0 2026-12-14 09:00 server/h link to x\n").is_err());
-    assert!(check_listing("-rw-r--r-- a/a 1 2026-12-14 09:00 ../evil\n").is_err());
-    assert!(check_listing("-rw-r--r-- a/a 1 2026-12-14 09:00 /etc/passwd\n").is_err());
-    assert!(check_listing("").is_err());
-    // the layout of a backup: the save folder and kiln/data, nothing else of the server's
-    let paths = |l: &str| listing_paths(l).unwrap();
-    let good = "drwxr-xr-x a/a 0 2026-12-14 09:00 savegame/\n-rw-r--r-- a/a 12 2026-12-14 09:00 savegame/x\ndrwxr-xr-x a/a 0 2026-12-14 09:00 kiln/\ndrwxr-xr-x a/a 0 2026-12-14 09:00 kiln/data/\n-rw-r--r-- a/a 1 2026-12-14 09:00 kiln/data/worlds/w.json\n";
-    assert_eq!(check_layout(&paths(good), "savegame"), Ok(()));
-    for bad in ["enshrouded_server.json", "dinput8.dll", "kiln/mods/evil.dll", "kiln/config/kiln.json", "savegame2/x", "logs/x.log"] {
-        let l = format!("-rw-r--r-- a/a 1 2026-12-14 09:00 {bad}\n");
-        assert!(check_layout(&paths(&l), "savegame").is_err(), "{bad}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A listing line of `tar -tv --numeric-owner --quoting-style=escape` (C locale).
+fn line(kind: char, size: u64, name: &str) -> String {
+    format!("{kind}rw-r--r-- 0/0 {size:>10} 2026-12-14 09:00 {name}\n")
+}
+
+fn members(l: &str) -> std::result::Result<Vec<Member>, String> {
+    listing_members(l)
+}
+
+/// The listing is read field by field: files and folders only, relative, each named once, capped.
+#[test]
+fn archive_listings_are_read_strictly() {
+    let ok = format!("{}{}{}", line('d', 0, "savegame/"), line('-', 12, "savegame/x"), line('-', 1, "savegame//./my\\040file\\303\\251.json"));
+    let m = members(&ok).unwrap();
+    assert_eq!(m.iter().map(|m| m.path.as_str()).collect::<Vec<_>>(), ["savegame", "savegame/x", "savegame/my file\u{e9}.json"]);
+    assert_eq!((m[0].kind, m[1].kind, m[1].size), ('d', '-', 12));
+    // links, devices and fifos are not taken, whatever they point at
+    assert!(members("lrwxrwxrwx 0/0 0 2026-12-14 09:00 savegame/l -> /etc\n").is_err());
+    assert!(members("hrw-r--r-- 0/0 0 2026-12-14 09:00 savegame/h link to x\n").is_err());
+    assert!(members("crw-r--r-- 0/0 1,3 2026-12-14 09:00 savegame/null\n").is_err());
+    assert!(members("prw-r--r-- 0/0 0 2026-12-14 09:00 savegame/fifo\n").is_err());
+    for bad in ["../evil", "savegame/../../evil", "/etc/passwd", "./", ".", "savegame/a\\nb", "savegame/a\\\\b", "savegame/\\001"] {
+        assert!(members(&line('-', 1, bad)).is_err(), "{bad}");
     }
-    assert!(check_layout(&paths("-rw-r--r-- a/a 1 2026-12-14 09:00 MySaves/x\n"), "MySaves").is_ok(), "the save folder by its own name");
-    assert!(check_layout(&paths("-rw-r--r-- a/a 1 2026-12-14 09:00 kiln/mods/x\n"), "kiln").is_err(), "a save folder named kiln opens nothing more");
+    assert!(members("").is_err(), "an empty archive is not a backup");
+    // each path once: tar would unpack the second over the first
+    assert!(members(&format!("{}{}", line('-', 1, "savegame/x"), line('-', 1, "./savegame/x"))).is_err());
+    // the owner field is numeric: a user name (raw in tar's output, line breaks and all) is not read past
+    assert!(members("-rw-r--r-- x/x 1 2026-12-14 09:00 savegame/q/g 1 2026-12-14 09:00 dinput8.dll\n").is_err());
+    assert!(members("-rw-r--r-- 0/0 1 2026-12-14 09:00\n").is_err(), "no name");
+    assert!(members("-rw-r--r-- 0/0 1x 2026-12-14 09:00 savegame/x\n").is_err());
+    assert!(members("-rw-r--r-- 0/0 1 1969 09:00 savegame/x\n").is_err());
+    // more entries than a backup holds
+    let many: String = std::iter::once(line('d', 0, "savegame/")).chain((0..MAX_ENTRIES).map(|i| line('-', 0, &format!("savegame/{i}")))).collect();
+    assert!(members(&many).unwrap_err().contains("more than"));
+    assert_eq!(unescape("a\\040b\\\\"), None, "a backslash in a name");
+    assert_eq!(unescape("a\\040b").as_deref(), Some("a b"));
+    assert_eq!(unescape("a\\").as_deref(), None);
+    assert_eq!(unescape("\\777").as_deref(), None);
+}
+
+/// A backup's layout: the save folder and kiln/data, each a folder, nothing else of the server's.
+#[test]
+fn backups_hold_the_save_and_kiln_data_only() {
+    let m = |l: &str| members(l).unwrap();
+    let good = [line('d', 0, "savegame/"), line('-', 12, "savegame/x"), line('d', 0, "kiln/data/"), line('-', 1, "kiln/data/worlds/w.json")].concat();
+    assert_eq!(check_layout(&m(&good), "savegame"), Ok(()));
+    for bad in ["enshrouded_server.json", "dinput8.dll", "kiln/mods/evil.dll", "kiln/config/kiln.json", "kiln/database", "savegame2/x", "logs/x.log"] {
+        assert!(check_layout(&m(&line('-', 1, bad)), "savegame").is_err(), "{bad}");
+    }
+    // the kiln folder's own entry would give the server's kiln folder its mode
+    assert!(check_layout(&m(&line('d', 0, "kiln/")), "savegame").is_err());
+    // the save folder and kiln/data are folders
+    assert!(check_layout(&m(&line('-', 1, "savegame")), "savegame").is_err());
+    assert!(check_layout(&m(&line('-', 1, "kiln/data")), "savegame").is_err());
+    assert!(check_layout(&m(&line('-', 1, "MySaves/x")), "MySaves").is_ok(), "the save folder by its own name");
+    assert!(check_layout(&m(&line('-', 1, "kiln/mods/x")), "kiln").is_err(), "a save folder named kiln opens nothing more");
     assert_eq!(save_name(Some(Path::new("/data/server/savegame"))), "savegame");
     assert_eq!(save_name(None), "savegame");
-    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// The mods folder's writability is asked of the kernel (a read-only mount has 0755 bits and still refuses).
@@ -275,4 +317,115 @@ async fn switched_off_and_removed_sources() {
     let names: Vec<&str> = r["removed"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["20261214T000000Z/kiln/old-mod", "20261214T000000Z/x.dll"]);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A tar archive built by hand, gzipped with the system's gzip: what `tar -c` would not make (a user name with a line
+/// break, an entry for `./`, a link). Each entry: name, type flag, data (a link's target), the user name its pax
+/// header sets.
+fn raw_tgz(dir: &Path, file: &str, entries: &[(&str, u8, &str, Option<&str>)]) -> PathBuf {
+    fn header(name: &str, typ: u8, size: usize, link: &str) -> [u8; 512] {
+        let mut h = [0u8; 512];
+        h[..name.len()].copy_from_slice(name.as_bytes());
+        h[100..108].copy_from_slice(if typ == b'5' { b"0000755\0" } else { b"0000644\0" });
+        h[108..116].copy_from_slice(b"0000000\0");
+        h[116..124].copy_from_slice(b"0000000\0");
+        h[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+        h[136..148].copy_from_slice(b"15000000000\0");
+        h[156] = typ;
+        h[157..157 + link.len()].copy_from_slice(link.as_bytes());
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        h[265] = b'u';
+        h[297] = b'g';
+        h[148..156].copy_from_slice(b"        ");
+        let sum: u32 = h.iter().map(|&b| u32::from(b)).sum();
+        h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        h
+    }
+    fn push(out: &mut Vec<u8>, h: [u8; 512], data: &[u8]) {
+        out.extend_from_slice(&h);
+        out.extend_from_slice(data);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+    let mut out = Vec::new();
+    for &(name, typ, data, uname) in entries {
+        if let Some(u) = uname {
+            // a pax record: "<length> uname=<value>\n", the length counting itself
+            let body = format!(" uname={u}\n");
+            let mut n = body.len() + 1;
+            while format!("{n}{body}").len() != n {
+                n = format!("{n}{body}").len();
+            }
+            let rec = format!("{n}{body}");
+            push(&mut out, header("PaxHeaders/x", b'x', rec.len(), ""), rec.as_bytes());
+        }
+        let (data, link) = if matches!(typ, b'1' | b'2') { ("", data) } else { (data, "") };
+        push(&mut out, header(name, typ, data.len(), link), data.as_bytes());
+    }
+    out.extend_from_slice(&[0u8; 1024]);
+    let tar = dir.join(format!("{file}.tar"));
+    std::fs::write(&tar, &out).unwrap();
+    assert!(std::process::Command::new("gzip").arg("-nf").arg(&tar).status().unwrap().success());
+    dir.join(format!("{file}.tar.gz"))
+}
+
+/// Real archives through the system's tar, as an import checks them.
+#[test]
+fn imported_archives_are_checked_as_tar_reads_them() {
+    let d = temp("archives");
+    let good = raw_tgz(&d, "good", &[("savegame/", b'5', "", None), ("savegame/x", b'0', "hello", None), ("kiln/data/", b'5', "", None), ("kiln/data/w.json", b'0', "{}\n", None), ("savegame/caf\u{e9} 1", b'0', "", None)]);
+    let a = check_archive(&good, "gz", "savegame").unwrap();
+    assert_eq!(a.top, ["savegame", "kiln"]);
+    assert_eq!(a.unpacked, 8);
+    // a user name with a line break: tar prints it raw, so a plain `tar -tv` shows a line of the save folder's here;
+    // the member itself is dinput8.dll, beside the server
+    let forged = raw_tgz(&d, "forged", &[("savegame/", b'5', "", None), ("dinput8.dll", b'0', "z", Some("x\n-rw-r--r-- x/x 1 2026-12-14 09:00 savegame/q"))]);
+    let e = check_archive(&forged, "gz", "savegame").unwrap_err();
+    assert!(e.contains("dinput8.dll"), "{e}");
+    // `./` would give the server folder its mode; a `kiln/` entry the kiln folder
+    let root = raw_tgz(&d, "root", &[("./", b'5', "", None), ("./savegame/", b'5', "", None), ("./savegame/x", b'0', "x", None)]);
+    assert!(check_archive(&root, "gz", "savegame").unwrap_err().contains("./"));
+    let kiln = raw_tgz(&d, "kiln", &[("savegame/", b'5', "", None), ("kiln/", b'5', "", None), ("kiln/data/", b'5', "", None)]);
+    assert!(check_archive(&kiln, "gz", "savegame").is_err());
+    for (n, typ, target) in [("hard", b'1', "savegame/x"), ("sym", b'2', "/etc/passwd")] {
+        let t = raw_tgz(&d, n, &[("savegame/", b'5', "", None), ("savegame/x", b'0', "x", None), ("savegame/l", typ, target, None)]);
+        assert!(check_archive(&t, "gz", "savegame").unwrap_err().contains("link"), "{n}");
+    }
+    let twice = raw_tgz(&d, "twice", &[("savegame/", b'5', "", None), ("savegame/x", b'0', "a", None), ("savegame/x", b'0', "b", None)]);
+    assert!(check_archive(&twice, "gz", "savegame").unwrap_err().contains("twice"));
+    let control = raw_tgz(&d, "control", &[("savegame/", b'5', "", None), ("savegame/a\nb", b'0', "", None)]);
+    assert!(check_archive(&control, "gz", "savegame").is_err());
+    std::fs::write(d.join("junk.tar.gz"), b"\x1f\x8bnot gzip").unwrap();
+    assert!(check_archive(&d.join("junk.tar.gz"), "gz", "savegame").is_err());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A program's output is read up to the cap; past it the pipe closes and the program ends on it.
+#[test]
+fn capped_output_ends_the_program() {
+    let started = std::time::Instant::now();
+    let (out, cut) = run_capped(
+        {
+            let mut c = std::process::Command::new("yes");
+            c.stdout(std::process::Stdio::piped());
+            c
+        },
+        Duration::from_secs(30),
+        Some(1000),
+    )
+    .unwrap();
+    assert!(cut);
+    assert_eq!(out.stdout.len(), 1000);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let (out, cut) = run_capped(
+        {
+            let mut c = std::process::Command::new("printf");
+            c.arg("abc").stdout(std::process::Stdio::piped());
+            c
+        },
+        Duration::from_secs(30),
+        Some(3),
+    )
+    .unwrap();
+    assert_eq!((out.stdout.as_slice(), cut, out.status.success()), (&b"abc"[..], false, true));
 }

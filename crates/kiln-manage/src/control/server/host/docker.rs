@@ -323,54 +323,141 @@ pub fn compression(head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// The paths of a tar listing (`tar -tv` lines): regular files and folders only, relative paths without `..`.
-pub fn listing_paths(listing: &str) -> std::result::Result<Vec<String>, String> {
-    let mut paths = Vec::new();
-    let mut n = 0;
-    for line in listing.lines().filter(|l| !l.trim().is_empty()) {
-        n += 1;
-        let kind = line.chars().next().unwrap_or('?');
-        if kind != '-' && kind != 'd' {
-            return Err("the archive holds a link or a special file".into());
-        }
-        // `-rw-r--r-- user/group 123 2026-12-14 12:00 path`: the path is the sixth field on
-        let path = line.split_whitespace().skip(5).collect::<Vec<_>>().join(" ");
-        let path = path.trim_start_matches("./");
-        if path.is_empty() {
-            continue;
-        }
-        if path.starts_with('/') || path.split('/').any(|p| p == "..") || path.contains('\\') {
-            return Err(format!("the archive holds a path outside its folder ({path})"));
-        }
-        paths.push(path.trim_end_matches('/').to_string());
-    }
-    if n == 0 {
-        return Err("the archive is empty".into());
-    }
-    Ok(paths)
+/// The most entries a backup may hold; an archive with more is refused at import (a compressed archive of millions
+/// of empty files is small, its listing is not).
+pub const MAX_ENTRIES: usize = 100_000;
+/// The most listing text read from `tar`; past it the listing stops and the archive is refused, so its size never
+/// reaches the daemon's memory.
+pub const MAX_LISTING: usize = 32 * 1024 * 1024;
+
+/// One member of an archive's listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    /// `-` (a file) or `d` (a folder): nothing else is taken.
+    pub kind: char,
+    /// The relative path, without `.` or empty parts (`./savegame//x/` is `savegame/x`).
+    pub path: String,
+    pub size: u64,
 }
 
-/// Checks a tar listing ([`listing_paths`]) and answers its top-level names.
-pub fn check_listing(listing: &str) -> std::result::Result<Vec<String>, String> {
-    let mut top: Vec<String> = Vec::new();
-    for p in listing_paths(listing)? {
-        let first = p.split('/').next().unwrap_or("").to_string();
-        if !first.is_empty() && !top.contains(&first) {
-            top.push(first);
+/// One line of `tar -tv --numeric-owner --quoting-style=escape`: `<mode> <uid>/<gid> <size> <date> <time> <name>`.
+/// Every field before the name has a fixed shape: with numeric owners no user or group name is printed (tar prints
+/// those raw, so a name holding a line break could forge a line of its own), and an escaped name holds no line break
+/// either. The name is what follows the time after one space, as tar printed it (see [`unescape`]).
+fn parse_line(line: &str) -> Option<(char, u64, &str)> {
+    let mut rest = line;
+    let mut f = [""; 5];
+    for slot in f.iter_mut() {
+        rest = rest.trim_start_matches(' ');
+        let end = rest.find(' ')?;
+        *slot = &rest[..end];
+        rest = &rest[end..];
+    }
+    let name = rest.strip_prefix(' ')?;
+    let [mode, owner, size, date, time] = f;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let shaped = |s: &str, sep: u8, parts: usize| s.split(sep as char).count() == parts && s.split(sep as char).all(digits);
+    let ok = mode.chars().count() == 10
+        && owner.split_once('/').is_some_and(|(u, g)| digits(u) && digits(g))
+        && digits(size)
+        && shaped(date, b'-', 3)
+        && (shaped(time, b':', 2) || shaped(time, b':', 3))
+        && !name.is_empty();
+    if !ok {
+        return None;
+    }
+    Some((mode.chars().next()?, size.parse().ok()?, name))
+}
+
+/// A name as `--quoting-style=escape` printed it, in the C locale: `\\`, C escapes and octal bytes (`\303\251`
+/// for "é"). `None` when it does not decode to UTF-8, or names a control character or a backslash (no backup holds
+/// one, and Wine reads a backslash as a folder).
+fn unescape(name: &str) -> Option<String> {
+    let b = name.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' {
+            out.push(b[i]);
+            i += 1;
+            continue;
+        }
+        let c = *b.get(i + 1)?;
+        i += 2;
+        match c {
+            b'0'..=b'7' => {
+                let mut v = u32::from(c - b'0');
+                for _ in 0..2 {
+                    match b.get(i).copied() {
+                        Some(d @ b'0'..=b'7') => {
+                            v = v * 8 + u32::from(d - b'0');
+                            i += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                out.push(u8::try_from(v).ok()?);
+            }
+            b'\\' => out.push(b'\\'),
+            b' ' | b':' | b'?' | b'"' | b'\'' => out.push(c),
+            // \n, \t, \a...: a control character
+            _ => return None,
         }
     }
-    Ok(top)
+    let s = String::from_utf8(out).ok()?;
+    (!s.chars().any(|c| c.is_control() || c == '\\')).then_some(s)
+}
+
+/// The members of a tar listing ([`tar_list`]): files and folders only, relative paths without `..`, each named once,
+/// at most [`MAX_ENTRIES`]. The folder the archive unpacks into (`./`) is not a member it may name: tar would give that
+/// folder (the server's) the entry's mode.
+pub fn listing_members(listing: &str) -> std::result::Result<Vec<Member>, String> {
+    let mut out: Vec<Member> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in listing.lines().filter(|l| !l.is_empty()) {
+        if !matches!(line.chars().next(), Some('-' | 'd')) {
+            return Err("the archive holds a link or a special file".into());
+        }
+        let (kind, size, printed) = parse_line(line).ok_or_else(|| "tar listed an entry this check cannot read".to_string())?;
+        if out.len() >= MAX_ENTRIES {
+            return Err(format!("the archive holds more than {MAX_ENTRIES} entries"));
+        }
+        let name = unescape(printed).ok_or_else(|| format!("the archive holds a name with a control character or a backslash ({printed})"))?;
+        if name.starts_with('/') {
+            return Err(format!("the archive holds a path outside its folder ({name})"));
+        }
+        let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+        if parts.contains(&"..") {
+            return Err(format!("the archive holds a path outside its folder ({name})"));
+        }
+        if parts.is_empty() {
+            return Err("the archive names the folder it unpacks into (./); a backup holds only its own folders".into());
+        }
+        let path = parts.join("/");
+        if !seen.insert(path.clone()) {
+            return Err(format!("the archive names {path} twice"));
+        }
+        out.push(Member { kind, path, size });
+    }
+    if out.is_empty() {
+        return Err("the archive is empty".into());
+    }
+    Ok(out)
 }
 
 /// A backup's layout, the image's and kilnctl's own: the save folder (by its name: `saveDirectory`'s last part) and
-/// `kiln/data`. Both restores unpack into the save folder's parent, the server folder as a rule, so anything else in an
-/// imported archive (`enshrouded_server.json`, `dinput8.dll`, `kiln/...`) would land on the server's own files.
-pub fn check_layout(paths: &[String], save: &str) -> std::result::Result<(), String> {
-    for p in paths {
-        let first = p.split('/').next().unwrap_or("");
-        let in_save = first == save && save != "kiln";
-        if !(in_save || p == "kiln" || p == "kiln/data" || p.starts_with("kiln/data/")) {
+/// `kiln/data`, each a folder. Both restores unpack into the save folder's parent, the server folder as a rule, so
+/// anything else in an imported archive (`enshrouded_server.json`, `dinput8.dll`, `kiln/...`, the `kiln` folder's own
+/// entry, whose mode tar would give the folder) would land on the server's own files.
+pub fn check_layout(members: &[Member], save: &str) -> std::result::Result<(), String> {
+    for m in members {
+        let p = m.path.as_str();
+        let in_save = p.split('/').next() == Some(save) && save != "kiln";
+        if !(in_save || p == "kiln/data" || p.starts_with("kiln/data/")) {
             return Err(format!("the archive holds {p}: a backup holds only {save}/ (the save folder) and kiln/data/"));
+        }
+        if (p == save || p == "kiln/data") && m.kind != 'd' {
+            return Err(format!("the archive holds {p} as a file; it is a folder"));
         }
     }
     Ok(())
@@ -381,20 +468,70 @@ pub fn save_name(save_dir: Option<&Path>) -> String {
     save_dir.and_then(|p| p.file_name()).and_then(|n| n.to_str()).filter(|n| !n.is_empty()).unwrap_or("savegame").to_string()
 }
 
-/// Lists a tar archive with the system's `tar` (blocking; at most 10 minutes).
+/// Lists a tar archive with the system's `tar` (blocking; at most 10 minutes and [`MAX_LISTING`] of text). Numeric
+/// owners and escaped names ([`parse_line`]), whatever `TAR_OPTIONS` says.
 fn tar_list(path: &Path, comp: &str) -> std::result::Result<String, String> {
     let mut cmd = std::process::Command::new("tar");
-    cmd.arg(if comp == "zst" { "--zstd" } else { "-z" }).arg("-tvf").arg(path);
+    cmd.arg(if comp == "zst" { "--zstd" } else { "-z" }).args(["--numeric-owner", "--quoting-style=escape", "-tvf"]).arg(path);
+    cmd.env_remove("TAR_OPTIONS").env("LC_ALL", "C");
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).stdin(std::process::Stdio::null());
-    let out = run_bounded(cmd, Duration::from_secs(600)).map_err(|e| format!("tar cannot read it: {e}"))?;
+    let (out, cut) = run_capped(cmd, Duration::from_secs(600), Some(MAX_LISTING)).map_err(|e| format!("tar cannot read it: {e}"))?;
+    if cut {
+        return Err(format!("its listing is over {} MiB: more entries than a backup holds", MAX_LISTING >> 20));
+    }
     if !out.status.success() {
-        return Err("tar cannot read it (not a .tar.gz or .tar.zst archive)".into());
+        return Err(format!("tar cannot read it (not a .tar.{comp} archive)"));
     }
     String::from_utf8(out.stdout).map_err(|_| "tar listed names that are not UTF-8".into())
 }
 
+/// What [`check_archive`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Archive {
+    /// The top-level names (the manifest's `paths`).
+    pub top: Vec<String>,
+    /// The bytes of its files: what a restore writes.
+    pub unpacked: u64,
+}
+
+/// An archive a client uploaded as a backup, checked as a restore would unpack it (blocking): a tar (`comp`: `gz` or
+/// `zst`) of files and folders only, in the save folder `save` and `kiln/data` ([`listing_members`],
+/// [`check_layout`]).
+pub fn check_archive(path: &Path, comp: &str, save: &str) -> std::result::Result<Archive, String> {
+    let members = listing_members(&tar_list(path, comp)?)?;
+    check_layout(&members, save)?;
+    let mut top: Vec<String> = Vec::new();
+    for m in &members {
+        let first = m.path.split('/').next().unwrap_or("");
+        if !top.iter().any(|t| t == first) {
+            top.push(first.to_string());
+        }
+    }
+    let unpacked = members.iter().filter(|m| m.kind == '-').fold(0u64, |n, m| n.saturating_add(m.size));
+    Ok(Archive { top, unpacked })
+}
+
+/// Checks an upload as a backup of this server ([`check_archive`]) and that its files fit where a restore writes them
+/// (`unpack_to`, the save folder's parent) under the disk guard (blocking).
+pub fn check_backup_upload(ctx: &OpCtx, upload: &UploadFile, comp: &str, save: &str, unpack_to: &Path) -> std::result::Result<Archive, OpError> {
+    let a = check_archive(&upload.path, comp, save).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
+    let dir = jail::open_dir_handle(unpack_to).map_err(|e| OpError::new(code::OP_FAILED, format!("the server folder cannot be opened: {}", e.kind())))?;
+    ctx.disk_guard().check(&dir, a.unpacked).map_err(|e| {
+        let mut oe = OpError::from(e);
+        oe.message = format!("this backup unpacks to {} bytes, more than a restore could write: {}", a.unpacked, oe.message);
+        oe
+    })?;
+    Ok(a)
+}
+
 /// Runs a program to its end, killed after `within` (blocking).
-pub fn run_bounded(mut cmd: std::process::Command, within: Duration) -> std::io::Result<std::process::Output> {
+pub fn run_bounded(cmd: std::process::Command, within: Duration) -> std::io::Result<std::process::Output> {
+    run_capped(cmd, within, None).map(|(o, _)| o)
+}
+
+/// [`run_bounded`], reading at most `max_out` bytes of what it prints: past that the pipe is closed (the program ends
+/// on it) and the answer says `true`.
+pub fn run_capped(mut cmd: std::process::Command, within: Duration, max_out: Option<usize>) -> std::io::Result<(std::process::Output, bool)> {
     // ETXTBSY: a program written a moment ago while another thread forked (it holds the write handle for an instant)
     let mut tries = 0;
     let mut child = loop {
@@ -408,12 +545,24 @@ pub fn run_bounded(mut cmd: std::process::Command, within: Duration) -> std::io:
     };
     let stdout = child.stdout.take();
     let reader = std::thread::spawn(move || {
+        use std::io::Read;
         let mut buf = Vec::new();
+        let mut cut = false;
         if let Some(mut s) = stdout {
-            use std::io::Read;
-            let _ = s.read_to_end(&mut buf);
+            match max_out {
+                Some(max) => {
+                    let _ = (&mut s).take(max as u64 + 1).read_to_end(&mut buf);
+                    if buf.len() > max {
+                        buf.truncate(max);
+                        cut = true;
+                    }
+                }
+                None => {
+                    let _ = s.read_to_end(&mut buf);
+                }
+            }
         }
-        buf
+        (buf, cut)
     });
     let end = std::time::Instant::now() + within;
     let status = loop {
@@ -427,14 +576,14 @@ pub fn run_bounded(mut cmd: std::process::Command, within: Duration) -> std::io:
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let stdout = reader.join().unwrap_or_default();
-    Ok(std::process::Output { status, stdout, stderr: Vec::new() })
+    let (stdout, cut) = reader.join().unwrap_or_default();
+    Ok((std::process::Output { status, stdout, stderr: Vec::new() }, cut))
 }
 
-/// `host.backup_import` for the image's layout: the archive is checked (gzip or zstd tar, regular files and folders,
-/// relative paths, only the save folder `save` and `kiln/data`), then written beside the others with a manifest
-/// (blocking).
-pub fn import_backup(ctx: &OpCtx, upload: &UploadFile, name: Option<&str>, existing: &[Value], save: &str) -> OpResult {
+/// `host.backup_import` for the image's layout: the archive is checked ([`check_backup_upload`]: gzip or zstd tar,
+/// regular files and folders, relative paths, only the save folder `save` and `kiln/data`, room to unpack it in
+/// `unpack_to`), then written beside the others with a manifest (blocking).
+pub fn import_backup(ctx: &OpCtx, upload: &UploadFile, name: Option<&str>, existing: &[Value], save: &str, unpack_to: &Path) -> OpResult {
     let mut head = [0u8; 4];
     {
         use std::io::Read;
@@ -445,9 +594,7 @@ pub fn import_backup(ctx: &OpCtx, upload: &UploadFile, name: Option<&str>, exist
         }
     }
     let comp = compression(&head).ok_or_else(|| OpError::new(code::INVALID_ARGUMENT, "the upload is not a .tar.gz or .tar.zst archive"))?;
-    let listing = tar_list(&upload.path, comp).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
-    let top = check_listing(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
-    check_layout(&listing_paths(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?, save).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
+    let top = check_backup_upload(ctx, upload, comp, save, unpack_to)?.top;
     let taken = |n: &str| existing.iter().any(|b| b["name"].as_str() == Some(n));
     let name = match name {
         Some(n) if is_archive_name(n) && n.ends_with(&format!(".tar.{comp}")) && !taken(n) => n.to_string(),
@@ -605,10 +752,13 @@ impl Backend for Docker {
 
     fn backup_import(&self, ctx: OpCtx, upload: UploadFile, name: Option<String>) -> BoxFut<'_, OpResult> {
         let dir = self.paths.backups.clone();
-        let save = save_name(self.area_root(Area::Saves, None).as_deref());
+        let save_dir = self.area_root(Area::Saves, None);
+        let save = save_name(save_dir.as_deref());
+        // a restore unpacks into the save folder's parent (the server folder as a rule) and the server folder
+        let unpack_to = save_dir.as_deref().and_then(Path::parent).filter(|p| p.is_dir()).map(Path::to_path_buf).unwrap_or_else(|| self.paths.server.clone());
         blocking(move || {
             let existing = list_backups(&dir);
-            import_backup(&ctx, &upload, name.as_deref(), &existing, &save)
+            import_backup(&ctx, &upload, name.as_deref(), &existing, &save, &unpack_to)
         }).map_flat()
     }
 
