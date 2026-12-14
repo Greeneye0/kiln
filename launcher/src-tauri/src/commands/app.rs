@@ -146,6 +146,21 @@ pub struct LauncherSettings {
     /// on 127.0.0.1 while the launcher runs (crate::mcp, docs/kiln/launcher/mcp.md). Off by default: the player turns it on.
     #[serde(default)]
     pub mcp_enabled: bool,
+    /// (0.2.0-dev.33.1) "Tabs" (Settings > General): the header tabs the player showed (true) or hid (false), by id
+    /// ("runtime", "community"; launcher/src/shell/navTabs.ts). Only the player's own choices are kept: a tab without
+    /// one follows the launcher's default (Catalog, Runtime, Conflicts and Community hidden), so a later release can
+    /// change a default without undoing a choice. Only the page reads it; a value that is not true or false is left out
+    /// (a hand edit never stops the file from reading). Left out while empty.
+    #[serde(default, deserialize_with = "tab_choices", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub nav_tabs: std::collections::BTreeMap<String, bool>,
+}
+
+/// `navTabs` as written by hand too: an object's true/false values; anything else reads as no choice.
+fn tab_choices<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::collections::BTreeMap<String, bool>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Object(m) => m.into_iter().filter_map(|(k, v)| v.as_bool().map(|b| (k, b))).collect(),
+        _ => Default::default(),
+    })
 }
 
 impl Default for LauncherSettings {
@@ -172,6 +187,7 @@ impl Default for LauncherSettings {
             tray_on_close: false,
             desktop_notifications: true,
             mcp_enabled: false,
+            nav_tabs: Default::default(),
         }
     }
 }
@@ -1498,5 +1514,26 @@ mod locale_tests {
         assert!(back.remove_replaced_versions && back.keep_versions == 0);
         assert_eq!(serde_json::to_value(&back).unwrap()[kiln_manage::replaced::SETTING], serde_json::json!(true));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// (0.2.0-dev.33.1) "Tabs": a file from before has no choices (the page's defaults apply), a save keeps the player's
+    /// choices as written, none leaves the key out, and a hand-edited value that is not true or false is dropped
+    /// without the rest of the file failing to read.
+    #[test]
+    fn tab_choices_are_kept_as_the_player_made_them_and_a_bad_one_never_breaks_the_file() {
+        let old: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 3}"#).unwrap();
+        assert!(old.nav_tabs.is_empty() && LauncherSettings::default().nav_tabs.is_empty());
+        assert!(serde_json::to_value(&old).unwrap().get("navTabs").is_none());
+        let s: LauncherSettings = serde_json::from_str(r#"{"navTabs": {"runtime": true, "logs": false}}"#).unwrap();
+        assert_eq!(s.nav_tabs.get("runtime"), Some(&true));
+        assert_eq!(s.nav_tabs.get("logs"), Some(&false));
+        assert_eq!(serde_json::to_value(&s).unwrap()["navTabs"], serde_json::json!({"logs": false, "runtime": true}));
+        let odd: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 4, "navTabs": {"runtime": "yes", "saves": false, "x": 1}}"#).unwrap();
+        assert_eq!(odd.saves_keep, 4);
+        assert_eq!(odd.nav_tabs.into_iter().collect::<Vec<_>>(), vec![("saves".to_string(), false)]);
+        let none: LauncherSettings = serde_json::from_str(r#"{"navTabs": ["runtime"]}"#).unwrap();
+        assert!(none.nav_tabs.is_empty());
+        let null: LauncherSettings = serde_json::from_str(r#"{"navTabs": null}"#).unwrap();
+        assert!(null.nav_tabs.is_empty());
     }
 }
