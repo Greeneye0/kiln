@@ -460,6 +460,15 @@ void test_cannot_grow() {
         const Shape after = shape(s.map);
         check(after.cap == before.cap && after.keys == before.keys && after.count == 512 && g_creates == 0, std::string(c.what) + ": the map is untouched");
         check(logged("gamedata: perk " + g_defs.back().name + " in the server world: the game's perk list is full"), std::string(c.what) + ": a warning is logged");
+        {
+            const std::string line = "gamedata: perk " + g_defs.back().name + " in the server world:";
+            auto warnings = [&] { return std::count_if(g_logs.begin(), g_logs.end(), [&](const std::string& l) { return l.find(line) != std::string::npos; }); };
+            const auto once = warnings();
+            const QuietPoint quiet(s.id);
+            ensure_perk(g_defs.back(), s.id);
+            ensure_perk(g_defs.back(), s.id);
+            check(once == 1 && warnings() == 1 && g_defs.back().state == "error", std::string(c.what) + ": tried again for the same reason, no new warning");
+        }
         const gjson st = clones_status()["perkRoom"];
         check(st["canGrow"] == false && st.value("why", "").find("Kiln cannot make the game's perk list bigger") == 0 &&
                   st.value("detail", "").find(c.limit_at == 0x50 ? "gamedata.perk_map_layout" : "gamedata/perkmap.*") != std::string::npos,

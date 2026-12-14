@@ -1746,8 +1746,11 @@ bool ensure_perk(Def& d, uintptr_t world) {
         // no room left: make room for every perk this world is still to register, then once more
         err.clear();
         if (!perk_map_room(world, map, perk_need(world), &err, &wait)) {
+            // once per reason; the hosted client world's refusals are on_client_pre's to log (it tries again every 25 steps)
+            const bool hosted_client = g_api->world(KILN_WORLD_SERVER) && world == g_api->world(KILN_WORLD_CLIENT);
+            if (!wait && !hosted_client && d.problem != err)
+                LOGW("gamedata: perk %s in the %s world: %s", d.name.c_str(), wname(world), err.c_str());
             d.state = wait ? "waiting" : "error", d.problem = err;
-            if (!wait) LOGW("gamedata: perk %s in the %s world: %s", d.name.c_str(), wname(world), err.c_str());
             return false;
         }
         map_put(map, fnv1a(d.guid, 16), d.data, "perk registry", &err);
@@ -2726,6 +2729,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         }
         if (d.state == "registered" && d.data && !d.worlds.count(cw)) {
             std::string err;
+            const std::string before = d.problem;  // tried again every 25 steps: a refusal is logged when its reason is new
             if (d.section == KILN_GD_TEMPLATES) ensure_info(d, cw, d.base);
             else if (d.section == KILN_GD_SEQUENCES) ensure_seq(d, cw);
             else if (d.section == KILN_GD_PERKS) ensure_perk(d, cw);
@@ -2734,7 +2738,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
                 else LOGD("gamedata: buff %s in the client world: %s", d.name.c_str(), err.c_str());
                 continue;
             }
-            if (d.state == "error") LOGW("gamedata: %s %s in the client world: %s", section_name(d.section), d.name.c_str(), d.problem.c_str());
+            if (d.state == "error" && d.problem != before)
+                LOGW("gamedata: %s %s in the client world: %s", section_name(d.section), d.name.c_str(), d.problem.c_str());
             d.state = "registered";
         }
     }
