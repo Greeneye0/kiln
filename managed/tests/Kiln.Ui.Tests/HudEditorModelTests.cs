@@ -83,7 +83,7 @@ public sealed class EntryTests
         Assert.Equal("Scaled x1.25", HudNames.Badge(HudBadgeKind.Scaled, e));
         Assert.Equal("Moved", HudNames.Badge(HudBadgeKind.Moved, e));
         Assert.Equal("Hidden", HudNames.Badge(HudBadgeKind.Hidden, e));
-        Assert.Equal("Health, mana and stamina", HudNames.Of(e));
+        Assert.Equal("Vitals", HudNames.Of(e));
         var line = Make.Entry("hud-lines-TopLeft", new UiRect(0, 0, 1, 1), "Kiln", HudGroupKind.Lines, line: HudAnchor.TopLeft);
         Assert.Equal("Lines, top left", HudNames.Of(line));
         Assert.Equal("Fps counter", HudNames.Of(Make.Entry("fps", new UiRect(0, 0, 1, 1)) with { Title = "Fps counter" }));

@@ -158,6 +158,28 @@ internal static unsafe class HudScenes
         r.Settle(2);
     }
 
+    // ---- Kiln's settings: the row that opens the HUD page ----
+
+    /// <summary>The shell open on Kiln's own settings, down to the HUD row; <paramref name="inWorld"/> lists the HUD section (the
+    /// button is on) or not (the button is greyed with its reason).</summary>
+    public static void Settings(PlateRun r, bool inWorld)
+    {
+        var listed = PageHud.Listed;
+        PageHud.Listed = () => inWorld;
+        r.Owned.Add(new Undo(() => PageHud.Listed = listed));
+        PlatesSettings.Scene(r, "kiln", null);
+        // the keyboard walks down the form: the view follows the focus to the last row
+        for (var i = 0; i < 45; i++)
+        {
+            Plates.Key(ImGuiKeyDown, 1);
+            r.Frame();
+            Plates.Key(ImGuiKeyDown, 0);
+            r.Frame();
+        }
+        Plates.Mouse(-1000, -1000, 0);
+        r.Settle(3);
+    }
+
     // ---- the arrange mode ----
 
     /// <summary>What the arrange scene does after it opened.</summary>

@@ -677,6 +677,7 @@ internal sealed partial class PageSettings : IKilnPage
             y = ui.Cursor.ScreenY;
         }
         if (owner.Kind == SettingsOwnerKind.Mod && owner.ModId is { } mod) y = Actions(ui, ctx, t, owner, mod, x0, x1, y);
+        else if (owner.Kind == SettingsOwnerKind.Kiln) y = HudRow(ui, ctx, t, x0, x1, y);
         if (src.Notes() is { Count: > 0 } notes)
         {
             var cy = y + 40 * s;
@@ -981,6 +982,38 @@ internal sealed partial class PageSettings : IKilnPage
             if (SettingsActions.ErrorOf(row) is { } failed)
                 y = SettingsDraw.Paragraph(ui, t, failed, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, x1 - x0, s);
         }
+        return y;
+    }
+
+    /// <summary>Kiln's own row in its settings that opens the HUD page: enabled while the HUD section is on the rail (in a world),
+    /// else disabled with the reason. The page's own pure rule (tests).</summary>
+    internal static (bool Enabled, string? Why) HudButton(bool listed) => listed ? (true, null) : (false, KilnText.T("hudpage.note.noworld"));
+
+    /// <summary>The click: the shell shows the HUD page, never an unlisted one. False when it did nothing.</summary>
+    internal static bool OpenHud(ShellPageContext ctx)
+    {
+        if (!ctx.Nav.IsListed(ShellSection.Hud)) return false;
+        ctx.Go(ShellSection.Hud);
+        return true;
+    }
+
+    // Kiln's own action row under its settings (as a mod's, plate 17): HUD, what it does, the button, the reason when it is off.
+    private float HudRow(UiDraw ui, ShellPageContext ctx, UiTokens t, float x0, float x1, float y)
+    {
+        var s = ctx.Scale;
+        using var _ = ui.Id("kiln.settings.hud");
+        var cy = y + 53 * s;
+        SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.hud.caption"), s);
+        y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.hud.about"), GameTextStyle.UiBody, UiToken.Sub, x0, cy + 21 * s, x1 - x0, s);
+        SettingsDraw.MoveTo(ui, x0, y + 24 * s);
+        var (enabled, why) = HudButton(ctx.Nav.IsListed(ShellSection.Hud));
+        if (ctx.WantsFocus("action:hud")) ui.FocusKeyboardHere();
+        if (ui.ActionButton(KilnText.T("settingspage.hud.button") + "##hud", UiButtonKind.Secondary, new UiWidgetOptions { Disabled = !enabled, Compact = true }))
+            OpenHud(ctx);
+        var st = ui.LastWidget;
+        if (st.Focused) ctx.Focused("action:hud");
+        y = st.MaxY;
+        if (why is not null) y = SettingsDraw.Paragraph(ui, t, why, GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 18 * s, x1 - x0, s);
         return y;
     }
 

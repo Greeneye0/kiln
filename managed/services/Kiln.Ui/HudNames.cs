@@ -26,23 +26,8 @@ internal static class HudNames
         _ => g.Caption,
     };
 
-    /// <summary>A game part's name.</summary>
-    public static string Part(GameHudPart p) => p switch
-    {
-        GameHudPart.Vitals => KilnText.T("hudpage.parts.vitals"),
-        GameHudPart.Buffs => KilnText.T("hudpage.parts.buffs"),
-        GameHudPart.Hotbar => KilnText.T("hudpage.parts.hotbar"),
-        GameHudPart.Compass => KilnText.T("hudpage.parts.compass"),
-        GameHudPart.Shroud => KilnText.T("hudpage.parts.shroud"),
-        GameHudPart.Quests => KilnText.T("hudpage.parts.quests"),
-        GameHudPart.Oxygen => KilnText.T("hudpage.parts.oxygen"),
-        GameHudPart.Loot => KilnText.T("hudpage.parts.loot"),
-        GameHudPart.Boss => KilnText.T("hudpage.parts.boss"),
-        GameHudPart.Chat => KilnText.T("hudpage.parts.chat"),
-        GameHudPart.Notifications => KilnText.T("hudpage.parts.notifications"),
-        GameHudPart.Multitool => KilnText.T("hudpage.parts.multitool"),
-        _ => KilnText.T("hudpage.parts.crosshair"),
-    };
+    /// <summary>A game part's name: Kiln's one set (GameHudPartsPlan.Title, "gamehud.part.*"), the same as Ui.GameHud's.</summary>
+    public static string Part(GameHudPart p) => GameHudPartsPlan.Title(p);
 
     /// <summary>The place a line box's anchor names ("top left").</summary>
     public static string Anchor(HudAnchor a) => a switch

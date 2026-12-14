@@ -117,6 +117,10 @@ Open one to change its settings:
   is typed as a key name (for example `F3`), not pressed. A value EMF would refuse is refused here first, with the reason. A setting that EMF says applies at the next start says so
   under its name.
 
+**Settings > Kiln** also ends with a **HUD** row (since 0.2.0-dev.32.40): its **Arrange the HUD** button opens the
+[HUD page](#hud-in-a-world). The page is only there in a world, so outside one the button is greyed and says "Start or join a world
+to arrange the HUD."
+
 **Settings > Kiln**:
 
 | Setting | What it does |

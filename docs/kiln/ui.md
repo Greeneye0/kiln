@@ -3333,7 +3333,8 @@ Since dev.32.40 Kiln has an editor of its own, no mod needed: the **HUD** page o
 and its arrange mode (the key binding `kiln.hud`, "Arrange the HUD", unbound by default). It arranges the game's own parts, every
 mod's panels and the shared line boxes, and holds the same exclusive lease as `Hud.BeginArrangement`: while a mod's editor holds
 it, Kiln's page and arrange mode say "Another HUD editor is open" and change nothing, and while Kiln's arrange mode is open
-`Hud.BeginArrangement()` returns null (`Hud.IsArranging` is true for both). Kiln's own lease is Kiln's, not a mod's: no mod
+`Hud.BeginArrangement()` returns null (`Hud.IsArranging` is true for both). Kiln's own settings page (Settings, Kiln) ends with a
+**Arrange the HUD** button that switches the shell to the HUD section; it is disabled outside a world, where that section is not listed. Kiln's own lease is Kiln's, not a mod's: no mod
 unload ends it, and closing its screen, `Cancel` or the game stopping drops the draft like any other. It adds no public API.
 
 Seen in a real game (client 27234833, a local world at 2560x1440, mouse and keyboard): Insert in play shows HUD after Keys with

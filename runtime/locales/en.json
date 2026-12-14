@@ -771,6 +771,11 @@
     }
   },
   "settingspage": {
+    "hud": {
+      "caption": "HUD",
+      "about": "Move, resize and hide the game's HUD and your mods' panels on the HUD page.",
+      "button": "Arrange the HUD"
+    },
     "title": "Settings",
     "title_short": "Settings",
     "search": "Search Kiln or a mod",
@@ -1241,21 +1246,6 @@
       "bottomleft": "bottom left",
       "bottomcenter": "bottom centre",
       "bottomright": "bottom right"
-    },
-    "parts": {
-      "vitals": "Health, mana and stamina",
-      "buffs": "Buffs and food",
-      "hotbar": "Hotbar",
-      "compass": "Compass",
-      "shroud": "Shroud timer",
-      "quests": "Quest tracker",
-      "oxygen": "Oxygen and glider",
-      "loot": "Loot log",
-      "boss": "Boss bar",
-      "chat": "Chat",
-      "notifications": "Notifications",
-      "multitool": "Multitool",
-      "crosshair": "Crosshair"
     },
     "badge": {
       "moved": "Moved",

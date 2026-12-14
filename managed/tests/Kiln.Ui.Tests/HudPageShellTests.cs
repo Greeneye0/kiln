@@ -84,6 +84,27 @@ public sealed class ShellPlaceTests : IDisposable
     }
 
     [Fact]
+    public void KilnsSettingsHaveAButtonThatOpensTheHudPageOnlyWhereItIsListed()
+    {
+        // outside a world: disabled with the reason, and a click navigates nowhere
+        var outside = PageSettings.HudButton(listed: false);
+        Assert.False(outside.Enabled);
+        Assert.Equal("Start or join a world to arrange the HUD.", outside.Why);
+        var ctx = new ShellPageContext(new ShellNav());
+        Assert.False(ctx.Nav.IsListed(ShellSection.Hud));
+        Assert.False(PageSettings.OpenHud(ctx));
+        Assert.Null(ctx.Requested);
+        // in a world: enabled, no reason, and the click asks the shell for the HUD section
+        var inside = PageSettings.HudButton(listed: true);
+        Assert.True(inside.Enabled);
+        Assert.Null(inside.Why);
+        ctx.Nav.SetListed(ShellSection.Hud, true);
+        Assert.True(PageSettings.OpenHud(ctx));
+        Assert.Equal(ShellSection.Hud, ctx.Requested!.Value.Section);
+        Assert.Equal("Arrange the HUD", KilnText.T("settingspage.hud.button"));
+    }
+
+    [Fact]
     public void ItsHintsOfferHideAndArrangeWithTheirLetters()
     {
         var page = new PageHud();

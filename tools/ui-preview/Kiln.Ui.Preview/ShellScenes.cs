@@ -47,6 +47,9 @@ internal static unsafe class ShellScenes
         ["hud-busy"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, EditorBusy = true })),
         ["hud-noparts"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoParts = true })),
         ["hud-noscale"] = new(1920, 1080, r => HudScenes.Page(r, new() { NoScale = true, Downs = 1 })),
+        // Kiln's own settings with the row that opens the HUD page: in a world (the button is on) and outside one (greyed, with its reason)
+        ["hud-settings"] = new(1920, 1080, r => HudScenes.Settings(r, true)),
+        ["hud-settings-outside"] = new(1920, 1080, r => HudScenes.Settings(r, false)) { UiScale = 0.75f },  // the smallest Kiln size: the whole form shows
         ["hud-arrange"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.DragHotbar)),
         ["hud-arrange-inner"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.InnerPart)),
         ["hud-arrange-discard"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.Discard)),
