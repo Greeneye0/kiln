@@ -204,6 +204,13 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Credential Manager's refusal with its Windows error code (1312, ERROR_NO_SUCH_LOGON_SESSION: a session without a
+/// signed-in user's credentials, such as an SSH key login), in the message and `detail.winError`.
+#[cfg(windows)]
+fn cred_error(kind: ErrorCode, what: &str, code: u32) -> Error {
+    Error::new(kind, format!("Credential Manager {what} (Windows error {code}).")).with_detail(serde_json::json!({ "winError": code }))
+}
+
 #[cfg(windows)]
 fn target(kind: &str, id: &str) -> Result<Vec<u16>> {
     crate::server::instance::validate_name(id)?;
@@ -220,7 +227,7 @@ impl Keyring for WinCred {
         unsafe {
             if CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) == 0 {
                 let code = windows_sys::Win32::Foundation::GetLastError();
-                return if code == windows_sys::Win32::Foundation::ERROR_NOT_FOUND { Ok(None) } else { Err(Error::new(ErrorCode::Io, "Credential Manager could not read the password.")) };
+                return if code == windows_sys::Win32::Foundation::ERROR_NOT_FOUND { Ok(None) } else { Err(cred_error(ErrorCode::Io, "could not read the password", code)) };
             }
             if p.is_null() {
                 return Ok(None);
@@ -248,25 +255,54 @@ impl Keyring for WinCred {
             c.Persist = CRED_PERSIST_LOCAL_MACHINE;
             CredWriteW(&c, 0)
         };
+        // the code before anything else can change it
+        let code = if ok != 0 { 0 } else { unsafe { windows_sys::Win32::Foundation::GetLastError() } };
         blob.fill(0);
-        if ok != 0 { Ok(()) } else { Err(Error::new(ErrorCode::Unsupported, "Credential Manager refused the password")) }
+        if ok != 0 { Ok(()) } else { Err(cred_error(ErrorCode::Unsupported, "refused the password", code)) }
     }
     fn clear(&self, id: &str) -> Result<()> {
         use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredDeleteW};
         let target = target(self.kind, id)?;
         // SAFETY: NUL-terminated target.
         let ok = unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
-        if ok != 0 || unsafe { windows_sys::Win32::Foundation::GetLastError() } == windows_sys::Win32::Foundation::ERROR_NOT_FOUND {
-            Ok(())
-        } else {
-            Err(Error::new(ErrorCode::Io, "Credential Manager could not remove the password."))
-        }
+        let code = if ok != 0 { 0 } else { unsafe { windows_sys::Win32::Foundation::GetLastError() } };
+        if ok != 0 || code == windows_sys::Win32::Foundation::ERROR_NOT_FOUND { Ok(()) } else { Err(cred_error(ErrorCode::Io, "could not remove the password", code)) }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The real Credential Manager: a control login and a rented server with the same id each have their own
+    /// `Kiln Launcher/<kind>/<id>` credential, read back and removed. A session without a user's credentials (an SSH key
+    /// login on a runner: Windows error 1312) has no Credential Manager; the test then says so and checks nothing else.
+    #[cfg(windows)]
+    #[test]
+    fn windows_credential_manager_keeps_each_kind_in_its_own_slot() {
+        let id = format!("kiln-test-{}", std::process::id());
+        let (control, rented) = (WinCred { kind: "control" }, WinCred { kind: "rented" });
+        if let Err(e) = control.set(&id, &Secret::new("control-pass")) {
+            let code = e.detail.as_ref().and_then(|d| d.get("winError")).and_then(|c| c.as_u64());
+            assert_eq!(code, Some(1312), "only a session without credentials may refuse: {e:?}");
+            eprintln!("skipped: no Credential Manager in this session ({})", e.message);
+            return;
+        }
+        rented.set(&id, &Secret::new("rented-pass")).unwrap();
+        assert_eq!(control.get(&id).unwrap().unwrap().expose(), "control-pass");
+        assert_eq!(rented.get(&id).unwrap().unwrap().expose(), "rented-pass");
+        // through the store: kept in the keyring, read back, forgotten
+        let s = Secrets::with(Some(Box::new(WinCred { kind: "control" })));
+        assert_eq!(s.set(&id, &Secret::new("pa ss'w\u{f6}rd"), true).unwrap(), Place::Keyring);
+        assert_eq!(s.place(&id), Some(Place::Keyring));
+        assert_eq!(s.get(&id).unwrap().expose(), "pa ss'w\u{f6}rd");
+        s.clear(&id).unwrap();
+        assert!(control.get(&id).unwrap().is_none());
+        assert_eq!(rented.get(&id).unwrap().unwrap().expose(), "rented-pass", "the other kind's slot stays");
+        rented.clear(&id).unwrap();
+        rented.clear(&id).unwrap(); // a second clear finds nothing and is fine
+        assert!(control.get("../x").is_err(), "an id that is not a server id is refused");
+    }
 
     #[derive(Default)]
     struct Ring(Mutex<HashMap<String, String>>, bool);
