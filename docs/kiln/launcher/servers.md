@@ -463,11 +463,16 @@ list's right-click menu have Open folder for a server on this PC.
     numbers its uploads its own way) or can't be ordered, a server copy after it or beside it gets none. Kiln.Admin
     has no mark (it comes with Kiln).
     An update that replaces a copy which changes characters when players join asks first also when the new version's
-    manifest no longer says so (`withReplaced`); in Match a profile such an update starts unticked with the copy's
-    words, as an add of such a mod does. Per server kind: a server on this PC, or its folder on another PC
+    manifest no longer says so (`withReplaced`), on every way a newer version goes on: the mark, the Library pane,
+    Update to..., Add another version, a drag, a dropped file (the plan's row says it; a rented server asks before the
+    plan) and Match a profile, where such an update starts unticked with the copy's words, as an add of such a mod
+    does. It reads the server's mods as they are when the update is checked (Match a profile: when the dialog opened,
+    and the button waits for the first read), never only the page's last list. A change that needs the server stopped
+    while another of its flows runs (a start, a stop, a restart, an update, from any page) says "Wait for the server's
+    current action to finish." instead of doing nothing. Per server kind: a server on this PC, or its folder on another PC
     through a shared path, updates through `server_mods_add`; a rented server's Update is one plan (`rented_plan`,
     written on the player's yes); a server reached over SSH shows the marks with what to do ("copy <version> into its
-    mods folder there"); a control-port server (its own page) can show the same marks.
+    mods folder there").
   - **What a change does to players' characters** (`server::effects`, work-2d 12-06: the owner's server lost
     free-airborne-architect and both players' talent trees were reset at their next join). Each server mod and each
     add's plan carries `effects`:
