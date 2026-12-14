@@ -139,6 +139,8 @@ void reset() {
 // records draws).
 std::vector<bool> g_passes = {true};
 bool g_map = true, g_clip_now = true;
+// kiln#282: after the menu's close decision, another caller of the map canvas draw (a mod's minimap) in a drawing pass
+bool g_late_draw = false;
 void inner(void*, void*) {
     ++fake::frame_calls;
     if (!g_map) return;
@@ -151,6 +153,14 @@ void inner(void*, void*) {
         }
     for (bool drawing : g_passes) {
         g_gate.wire(*g_game, drawing);
+        if (DrawHook d = draw_hook()) d(g_game->scope_scaled, g_game->view);
+    }
+    if (g_late_draw) {
+        if (KilnMidFn m = ctl::mid_at(0x4000)) {
+            KilnRegisters r{};
+            m(&r, nullptr);
+        }
+        g_gate.wire(*g_game, true);
         if (DrawHook d = draw_hook()) d(g_game->scope_scaled, g_game->view);
     }
     fake::screen.hud_screen = ctl::kMap;
@@ -335,6 +345,17 @@ void draws() {
               std::fabs(images[0].rect[0] - (-400 + 3000 * 0.25f)) < 1e-3f &&
               std::fabs(images[0].rect[1] - (-1200 + (10240 - 2856) * 0.25f)) < 1e-3f,
           "the game's draw: the mapScaled scope as the widget, the seam's id, MapView's projection");
+    // kiln#282: a draw of the map canvas after the menu's close decision (a mod's minimap) gets no layers
+    {
+        const size_t before = s.frames.size();
+        calls.clear();
+        g_passes = {true};
+        g_late_draw = true;
+        frame(g);
+        g_late_draw = false;
+        CHECK(s.frames.size() == before + 1 && calls == one,
+              "a minimap's draw after the menu's close decision: no layer callback, no draw in it (only the map's)");
+    }
     // AboveFog: the fog's sub-layer
     calls.clear();
     KilnMapLayerDesc d{};

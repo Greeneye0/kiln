@@ -26,8 +26,9 @@ not a port of Worst Map's features, and every game address and offset is a sigdb
 
 ## The view (`Map.View`)
 
-`Map.IsOpen` and `Map.View` (any thread): the M screen or the in-game menu's map tab, as the last UI frame drew it. A view
-is a value in the game window's client pixels:
+`Map.IsOpen` and `Map.View` (any thread): the M screen or the in-game menu's map tab, as the last UI frame drew it. A mod
+that draws the game's map canvas elsewhere, such as a minimap on the HUD, does not make the map open (since
+0.2.0-dev.33.3, kiln#282). A view is a value in the game window's client pixels:
 
 - `WorldRect`: the whole world on the screen (x east from its left edge, z north from its bottom edge); `Visible`: where
   the map shows (the game's `MapCenteringFrame`; `HasVisibleFrame` false where the build gave none).

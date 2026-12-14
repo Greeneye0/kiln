@@ -55,6 +55,10 @@
 // v4 (kiln#184 lane b; ui_map_layers.cpp, sigdb/symbols/client.d/map-layers.json): map layers draw from the same
 // MapCanvasDraw link, after the game drew the map, in every call whose UI context records draws; the frame link gives
 // them the UI thread and the client session.
+// Open (kiln#282): MapCanvasDraw can have other callers than the map screen (a mod's HUD minimap draws the game's map
+// canvas every HUD frame). Only the map screen's own draw (screen_draw_now: the HUD menu read the map's tab and has not
+// reached its close decision) counts as the map showing: Map.View, Map.State, OPEN's "shows already", CLOSE, CENTER, the
+// hover read and map layers. Another caller's draw only sets `drawn`.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -97,7 +101,13 @@ DrawFn g_map_draw_next = nullptr;
 
 struct MapCollect {
     uintptr_t sys10 = 0;  // this frame's UI system, for the live HUD read before CENTER acts
-    bool drawn = false, ok = false, clip = false, cursor = false;
+    // drawn: the game's map canvas drew in this frame, anywhere (also a mod's HUD minimap through the same function);
+    // shown: the map screen's own canvas drew (the M map or the menu's map tab: screen_draw_now): the numbers below are
+    // that draw's, and only it counts as the map being open (kiln#282)
+    bool drawn = false, shown = false, ok = false, clip = false, cursor = false;
+    // the map screen draws now: the HUD menu read the map's tab in this frame and its close decision has not come yet
+    // (with the tab read's mid in; screen_draw_now)
+    bool screen = false;
     float rect[4] = {}, clip_rect[4] = {};
     // map layers' clip when the game's frame has none (a zero-size anchor): the nearest ancestor with an area (kiln#184)
     bool centered = false;  // the centering mid ran in this frame
@@ -186,6 +196,7 @@ MapGfSubs& map_gf_subs() {
 struct MapDrawStack {
     static constexpr size_t kMax = 8;
     MapCollect* first[kMax]{};
+    bool screen[kMax]{};  // that call is the map screen's (map layers draw in it)
     size_t depth = 0;
     uint32_t overflow = 0;
 };
@@ -299,11 +310,14 @@ bool read_hover(uintptr_t screen, KilnMapView* v) {
     return true;
 }
 
+bool screen_draw_now(const MapCollect& c);  // the control section below: the map screen draws now (kiln#282)
+
 // The hover-card entry's rcx is the live screen, before its prologue changes registers (ui/MapHoverRead). Copy now:
 // screen/list storage can be retired or reused later in GameUiFrame, before publish_map. All reads use guard::copy.
+// Only the map screen's own MapCanvas: another caller's (a mod's minimap) is not the map's hover.
 void on_hover_read_impl(uintptr_t screen) {
     MapCollect* c = t_map;
-    if (!c || !g_ml.hover) return;
+    if (!c || !g_ml.hover || !screen_draw_now(*c)) return;
     c->hover = {};
     c->hover_session = 0;
     ClientNow now{};
@@ -318,11 +332,17 @@ void KILN_CALL on_hover_read(KilnRegisters* r, void*) {
 
 void map_draw_after(uintptr_t view, MapCollect& c);  // v2's part of the draw link (the control section below)
 
-MapCollect* map_draw_begin_impl(uintptr_t scope, uintptr_t v) {
-    MapCollect* first = nullptr;  // this frame's collector when this is its map's (first) draw
-    if (MapCollect* c = t_map; c && !c->drawn) {
+// A MapCanvasDraw call begins. *screen: it is the map screen's own (the M map or the menu's map tab), not another
+// caller's such as a mod's HUD minimap (kiln#282): only those count as the map showing, give the view its numbers and
+// get map layers. Returns this frame's collector when this is the map screen's first draw of the frame.
+MapCollect* map_draw_begin_impl(uintptr_t scope, uintptr_t v, bool* screen) {
+    MapCollect* first = nullptr;
+    MapCollect* c = t_map;
+    *screen = c && screen_draw_now(*c);
+    if (c) c->drawn = true;
+    if (c && *screen && !c->shown) {
         first = c;
-        c->drawn = true;
+        c->shown = true;
         float size[2] = {}, cursor[2] = {};
         float zoom = 0;
         c->ok = v && node_rect_of(scope, c->rect) &&
@@ -348,11 +368,14 @@ MapCollect* map_draw_begin_impl(uintptr_t scope, uintptr_t v) {
 
 void map_draw_before_gf(void* scope, const void* view) {
     if (map_in_canvas_call()) return;  // v5: Kiln's own call for a canvas is not the game's map (nothing pushed: after skips too)
-    MapCollect* first = map_draw_begin_impl(reinterpret_cast<uintptr_t>(scope), reinterpret_cast<uintptr_t>(view));
+    bool screen = false;
+    MapCollect* first =
+        map_draw_begin_impl(reinterpret_cast<uintptr_t>(scope), reinterpret_cast<uintptr_t>(view), &screen);
     if (t_map_draw_stack.depth >= MapDrawStack::kMax) {
         ++t_map_draw_stack.overflow;
         return;
     }
+    t_map_draw_stack.screen[t_map_draw_stack.depth] = screen;
     t_map_draw_stack.first[t_map_draw_stack.depth++] = first;
 }
 
@@ -363,9 +386,11 @@ void map_draw_after_gf(void* scope, const void* view) {
         return;
     }
     if (t_map_draw_stack.depth == 0) return;
-    MapCollect* first = t_map_draw_stack.first[--t_map_draw_stack.depth];
+    --t_map_draw_stack.depth;
+    MapCollect* first = t_map_draw_stack.first[t_map_draw_stack.depth];
+    const bool screen = t_map_draw_stack.screen[t_map_draw_stack.depth];
     if (first && first->ok) map_draw_after(reinterpret_cast<uintptr_t>(view), *first);
-    if (MapCollect* c = t_map) layers_after_draw(scope, *c);
+    if (MapCollect* c = t_map; c && screen) layers_after_draw(scope, *c);
 }
 
 void hk_map_draw(void* scope, const void* view) {
@@ -373,12 +398,15 @@ void hk_map_draw(void* scope, const void* view) {
         g_map_draw_next(scope, view);
         return;
     }
-    MapCollect* first = map_draw_begin_impl(reinterpret_cast<uintptr_t>(scope), reinterpret_cast<uintptr_t>(view));
+    bool screen = false;
+    MapCollect* first =
+        map_draw_begin_impl(reinterpret_cast<uintptr_t>(scope), reinterpret_cast<uintptr_t>(view), &screen);
     g_map_draw_next(scope, view);
     // v2 (map-178-center): after the game drew the map, still inside MapCanvas: the zoom step, a CENTER
     if (first && first->ok) map_draw_after(reinterpret_cast<uintptr_t>(view), *first);
-    // v4: map layers, in every call of the frame whose UI context records draws (map_layers_draw checks the gate)
-    if (MapCollect* c = t_map) layers_after_draw(scope, *c);
+    // v4: map layers, in every call of the map screen in the frame whose UI context records draws (map_layers_draw
+    // checks the gate); not in another caller's draw (a mod's minimap: kiln#282)
+    if (MapCollect* c = t_map; c && screen) layers_after_draw(scope, *c);
 }
 
 // The view a frame's collector shows (view() publishes it after the frame; map layers get it during the frame).
@@ -393,7 +421,7 @@ void view_of(const MapCollect& c, uintptr_t sys10, KilnMapView& v) {
     ClientNow now{};
     if (env().client && env().client(&now)) v.session = now.session;
     v.capture_ms = env().tick_ms ? env().tick_ms() : 0;
-    if (c.drawn && c.ok) {
+    if (c.shown && c.ok) {
         v.flags = KILN_MAP_VIEW_OPEN;
         v.map_x = c.rect[0], v.map_y = c.rect[1], v.map_width = c.rect[2], v.map_height = c.rect[3];
         v.world_width = c.width, v.world_depth = c.depth, v.zoom = c.zoom;
@@ -521,11 +549,15 @@ struct ZoomLayout {
 struct Control {
     std::atomic<uint32_t> ops{0};  // KILN_MAP_OP_* bits whose hooks are in (a fault clears one for the session)
     std::atomic<bool> zoom{false};  // map.zoom: the steps are read and CENTER takes a zoom step (a fault clears it)
+    // the menu's tab read (ui/HudMenuTabRead) is in: it says when the map screen draws (screen_draw_now). Its own flag:
+    // a faulted tab write takes SWITCH_TAB out of ops, but the mid stays in and still reads the tab.
+    std::atomic<bool> tab_read{false};
     std::string why_close, why_tabs, why_open, why_center, why_zoom, why_hover;  // why_mu
     uintptr_t focus = 0;     // ui/MapViewFocus
     int64_t focus_time = 0;  // map/view.focus_time: the UI time the focus stamps (the zoom's animation starts there)
     // The same current-HUD pointer chain kiln.ui reads after a frame, but read inside this frame (live_hud): before CENTER
-    // acts, and for the map screen a draw is on (layer_screen). live: its offsets resolved.
+    // acts, for the map screen a draw is on (layer_screen) and, without the tab read's mid, to tell the map screen's draw
+    // (screen_draw_now). live: its offsets resolved.
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0;
     bool live = false;
     ZoomLayout zl;
@@ -609,6 +641,23 @@ int64_t live_hud(uintptr_t sys10) {
         !game_read(play + static_cast<uintptr_t>(g_ctl.play_hud), &hud))
         return -1;
     return hud;
+}
+
+// Whether a MapCanvasDraw call now is the map screen's (kiln#282). The game draws the map on one path: the HUD menu reads
+// its tab, its tab 1 calls the map menu, the map menu MapCanvas, MapCanvas MapCanvasDraw (docs/re/map.md section 9), for
+// the M map (HUD Map, the menu on tab 1) and the menu's map tab alike, before the menu's close decision. Another caller
+// of the same function (a mod's HUD minimap; Kiln's own canvases are skipped before this) is not the map screen.
+// With the tab read's mid in (every measured build): the menu read the map's tab in this frame and has not reached its
+// close decision. Without it: any HUD screen but the plain game HUD (read live, else kiln.ui's last completed frame's;
+// not known: any, as before kiln#282).
+bool screen_draw_now(const MapCollect& c) {
+    if (g_ctl.tab_read.load(std::memory_order_relaxed)) return c.screen;
+    if (!huds_known()) return true;
+    int64_t hud = live_hud(c.sys10);
+    KilnUiScreen s{};
+    s.size = sizeof s;
+    if (hud < 0 && env().screen && env().screen(&s) && s.ui_state == KILN_UI_STATE_PLAY) hud = s.hud_screen;
+    return hud < 0 || hud != g_ctl.hud_ingame.load();
 }
 
 // v4: the map screen a drawing call of this frame is on. The HUD menu draws both (the M map is HUD Map with the menu on
@@ -696,16 +745,25 @@ bool stale_session_locked(Req& q, uint64_t session) {
     return true;
 }
 
-// The generation the map has in this frame (a MapCanvasDraw drew it): the last frame's when it showed then too, in the
-// same session; 0 when this is a new showing (no handle names it yet).
+// The generation the map has in this frame (the map screen's MapCanvasDraw drew it): the last frame's when it showed then
+// too, in the same session; 0 when this is a new showing (no handle names it yet).
 uint64_t map_generation(const MapCollect& c, uint64_t session) {
-    return g_tr.open && c.drawn && g_tr.session == session ? g_tr.generation : 0;
+    return g_tr.open && c.shown && g_tr.session == session ? g_tr.generation : 0;
 }
 uint64_t menu_generation(uint64_t session) { return g_tr.menu && g_tr.session == session ? g_tr.generation : 0; }
 
+void tab_read_body(MapCollect* c, uintptr_t slot);
+
+// The menu's tab read: a requested switch first, then whether the tab it draws now is the map's (screen_draw_now).
 void on_tab_read_impl(uintptr_t slot) {
     MapCollect* c = t_map;
     if (!c || !slot) return;
+    tab_read_body(c, slot);
+    const int64_t map_tab = game_tab(KILN_MAP_TAB_MAP);
+    c->screen = map_tab >= 0 && c->tab == map_tab;
+}
+
+void tab_read_body(MapCollect* c, uintptr_t slot) {
     c->menu = true;
     uint64_t tab = 0;
     if (!game_read(slot, &tab)) return;
@@ -903,15 +961,23 @@ bool mouse_held() {
     return false;
 }
 
+void close_decision(MapCollect* c, uint8_t* should_close);
+
+// The menu's close decision, at the end of its frame: after it, a canvas drawn in this frame is not the map screen's.
 void on_close_test_impl(uint8_t* should_close) {
     MapCollect* c = t_map;
     if (!c) return;
+    close_decision(c, should_close);
+    c->screen = false;
+}
+
+void close_decision(MapCollect* c, uint8_t* should_close) {
     const bool game = *should_close != 0;
     c->decided = true;
     if (game) c->game_close = true;
     std::lock_guard lk(ctl_mu());
     Req* q = first_locked(KILN_MAP_OP_CLOSE);
-    if (!q || !c->drawn) return;  // a frame without the map: ended after the frame (NOT_OPEN)
+    if (!q || !c->shown) return;  // a frame without the map screen: ended after the frame (NOT_OPEN)
     const uint64_t session = session_now();
     if (stale_session_locked(*q, session)) return;
     const uint64_t gen = map_generation(*c, session);
@@ -954,7 +1020,7 @@ void on_insertion_body() {
         end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_IN_GAME, "no world's HUD shows (the main menu, loading)");
         return;
     }
-    if (c->drawn) return done_locked(*q, "the map shows already");
+    if (c->shown) return done_locked(*q, "the map shows already");  // the map screen's own draw (kiln#282)
     if (c->menu) {
         if (!(g_ctl.ops.load() & (1u << KILN_MAP_OP_SWITCH_TAB))) {
             end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_BUSY,
@@ -1017,7 +1083,7 @@ void control_after_frame(const MapCollect& c) {
     const int64_t hud = have_screen && s.ui_state == KILN_UI_STATE_PLAY ? s.hud_screen : -1;
     Track t = g_tr;
     t.frame = have_screen ? s.frame : g_tr.frame + 1;
-    t.open = c.drawn && c.ok;
+    t.open = c.shown && c.ok;  // the map screen drew with its numbers; another caller's canvas is not open (kiln#282)
     t.menu = c.menu;
     t.tab = c.menu ? c.tab : -1;
     t.in_game = hud >= 0 && hud == g_ctl.hud_ingame.load();
@@ -1211,7 +1277,8 @@ void plan_control() {
         else
             ops |= 1u << KILN_MAP_OP_OPEN;
     }
-    // kiln.ui's current-HUD pointer chain (live_hud): CENTER needs it; map layers' screen reads it
+    // kiln.ui's current-HUD pointer chain (live_hud): CENTER needs it; map layers' screen reads it and, without the tab
+    // read's mid, it tells the map screen's draw (screen_draw_now)
     struct NeedHud { const char* name; int64_t* out; };
     const NeedHud hud[] = {{"ui/sys.data", &g_ctl.sys_data}, {"ui/state.ui_state", &g_ctl.state_ui},
                            {"ui/state.play", &g_ctl.state_play}, {"ui/play.hud_screen", &g_ctl.play_hud}};
@@ -1307,6 +1374,7 @@ void hook_control() {
             ok = env().hook_mid && env().hook_mid(g_sites.tabs, "map.tabs/HudMenuTabRead", &on_tab_read) == KILN_OK;
         }
         if (!ok) fail_op(KILN_MAP_OP_SWITCH_TAB, &g_ctl.why_tabs, "map.tabs: hooking the menu's tab read failed");
+        g_ctl.tab_read = ok;  // from the next frame on, the tab read says when the map screen draws (kiln#282)
     }
     if (ops & (1u << KILN_MAP_OP_OPEN)) {
         bool ok = false;
@@ -1333,12 +1401,12 @@ void hook_control() {
 // system's mapping says (the part of it Map.CursorWorld uses), and whether the HUD showed the M map without the link.
 void trace_frame_end(const MapCollect& c) {
     MapTraceEnd e;
-    e.drawn = c.drawn;
+    e.drawn = c.shown;  // the map screen's draw (a minimap's canvas is not a map window)
     KilnUiScreen screen{};
     const bool have = env().screen && env().screen(&screen);
     e.screen = layer_screen(c, have ? screen.hud_screen : 0);
     e.hud_map_no_link = !c.drawn && have && huds_known() && static_cast<int64_t>(screen.hud_screen) == g_ctl.hud_map.load();
-    if (c.drawn) {
+    if (c.shown) {
         KilnMapView v;
         view_of(c, c.sys10, v);
         if (window_of(v, e.window)) {
@@ -1928,6 +1996,7 @@ void map_reset_for_tests() {
     g_generations = 0;
     g_ctl.ops = 0;
     g_ctl.zoom = false;
+    g_ctl.tab_read = false;
     g_ctl.live = false;
     {
         std::lock_guard wl(why_mu());

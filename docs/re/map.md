@@ -668,6 +668,10 @@ Kiln's use: kiln.map v2 (`native/core/src/services/ui_map.cpp`, `sigdb/symbols/c
 - **The M map or the map tab** (0.2.0-dev.33.3): the menu reads its tab on both (the M map is HUD Map with the menu on
   tab 1), so Kiln tells them apart by the HUD screen this frame draws, Map or another, read live through kiln.ui's HUD
   chain from the frame's UI system (map layers' `screen`, the trace's windows).
+- **Which draw is the map screen's** (kiln#282, 0.2.0-dev.33.3): MapCanvasDraw has one caller in the game, but a native
+  mod can call it too (The Worst Map Mod's HUD minimap draws it every HUD frame). Kiln counts a call as the map showing
+  only between the menu's tab read with the map's tab and its close decision: the one path above, the same for the M map
+  and the menu's map tab. Without the tab read's mid: any HUD screen but InGame, read the same live way.
 
 ### Centre and zoom (map-178-center) **[dis] [decomp]**
 Ghidra 12 headless decompiles (no auto-analysis) and Capstone of copies of the three exes; nothing was run. Proofs:
