@@ -157,6 +157,21 @@ public sealed unsafe class IndividualPerkTests : IDisposable
     }
 
     [Fact]
+    public void ConfirmedChangeLineNamesTheCopyEachSlotAndThePerkNowHeld()
+    {
+        var item = $"item {First} by mymod";
+        var set = Apply(4, [null, null, "mod:sharpness", null, null]);
+        Assert.Equal($"kiln.items: perk change on {item}: slot 2 -> mod:sharpness", Items.PerkChangeLine(set.Before!, set.After!, "mymod"));
+        var bulk = Apply(17, ["Perk_Frost", null, null, null, "none"]);
+        Assert.Equal($"kiln.items: perk change on {item}: slot 0 -> game:frost, slot 4 -> none",
+            Items.PerkChangeLine(bulk.Before!, bulk.After!, "mymod"));
+        var restored = Apply(4, new string?[5]);
+        Assert.Equal($"kiln.items: perk change on {item}: slot 2 -> game:old (the item type's own)",
+            Items.PerkChangeLine(restored.Before!, restored.After!, "mymod"));
+        Assert.Null(Items.PerkChangeLine(restored.After!, restored.After!, "mymod"));
+    }
+
+    [Fact]
     public void AllNullLeavesPendingAssignmentsForTheKeeperToResolve()
     {
         _game.Values[First] = [null, "missing:perk", null, null, null];
@@ -253,8 +268,10 @@ public sealed unsafe class IndividualPerkTests : IDisposable
             Assert.Equal("game:old", Items.GearOf(First)!.Perks[0].PerkName);
             _probe = ItemsNative.Ok;
             Assert.Equal(GearChanges.Perks, Set().Changed);
+            Assert.Equal(1, kiln.FindLogs("kiln.items: perk change on item").Count);
             _game.Values.Clear();
             Assert.Equal(GearChanges.None, Set().Changed);
+            Assert.Equal(1, kiln.FindLogs("kiln.items: perk change on item").Count); // a repair alone writes no line
             Assert.Equal("game:frost", Items.GearOf(First)!.Perks[0].PerkName);
             _readFailure = ItemsNative.NotFound;
             Assert.Null(Items.GearOf(First));
@@ -266,6 +283,10 @@ public sealed unsafe class IndividualPerkTests : IDisposable
         }));
         kiln.Step(2);
         Assert.Equal(GearChanges.Perks, Assert.Single(changes).Changed);
+        var line = Assert.Single(kiln.FindLogs("kiln.items: perk change on item"));
+        Assert.Equal(LogLevel.Info, line.Level);
+        Assert.Contains(First.ToString(), line.Text);
+        Assert.Contains("slot 0 -> game:frost", line.Text);
     }
 
     [Fact]
