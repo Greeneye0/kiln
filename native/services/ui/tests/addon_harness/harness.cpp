@@ -482,7 +482,6 @@ kiln::foreign::WaitResult kiln_wait() {
     return {w.end, w.ms, w.line};
 }
 
-// The addon's last word about the copy at `mod` (waits up to `ms` for one).
 // G5b: every addon wait reports its loader to the Gate (kiln::gate::note_loader, recorded above), once per wait, as shroudlink's.
 bool loaders_noted(size_t before_loaders, size_t waits_added) {
     const auto& l = kiln::gate::g_loaders;
@@ -492,6 +491,7 @@ bool loaders_noted(size_t before_loaders, size_t waits_added) {
     return true;
 }
 
+// The addon's last word about the copy at `mod` (waits up to `ms` for one).
 kiln::foreign::AddonLog addon_says(HMODULE mod, uint64_t not_before, uint32_t ms) {
     kiln::foreign::AddonLog r;
     for (uint32_t t = 0; t <= ms; t += 50) {
