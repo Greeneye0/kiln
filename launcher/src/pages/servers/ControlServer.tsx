@@ -74,7 +74,11 @@ function SecretPrompt({ id, keyring, onDone, onCancel, onChanged }: {
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    try { await controlSecret(id, s, remember); onDone(); } catch (e) {
+    try {
+      // a keyring that refused keeps it in memory for this run: said, as the link dialog does
+      if ((await controlSecret(id, s, remember)) === "memory" && remember) toast.info(t("servers.control.secret.title"), t("servers.rented.link.memoryNote"));
+      onDone();
+    } catch (e) {
       const ch = pinChangeOf(e);
       if (ch) onChanged({ pin: ch.pin, was: ch.was, secret: s, remember });
       else toast.error(controlFailure(e), t("servers.control.secret.failed"));
