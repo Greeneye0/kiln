@@ -61,11 +61,35 @@ public sealed class RunningGameTests : IDisposable
             Record(kiln, "client", ", \"svn\": 1287369");      // a record without a Steam build id
             RunningGame.Configure(Sha);
             Assert.Equal("game exe 5d9ef2f140b8", RunningGame.BuildName);
+            // b-332 review: while a pack stands in, only its record counts, as in the core (which chooses a pack only with
+            // the exe's record in it): Kiln's own record is not read then.
+            File.Delete(Path.Combine(pack, "sigdb", "builds", "client", Sha + ".json"));
+            RunningGame.Configure(Sha, pack, "client");
+            Assert.Equal("an unverified game build", RunningGame.BuildName);
+            Assert.Null(RunningGame.DataBuild);
         }
         finally
         {
             KilnPaths.Root = was;
         }
+    }
+
+    [Fact]
+    public void Only_a_record_of_this_exe_on_this_side_counts_as_the_core_reads_it()
+    {
+        var builds = Path.Combine(_dir, "kiln", "sigdb", "builds");
+        Record(Path.Combine(_dir, "kiln"), "client", ", \"steam_build\": 26430625");
+        Assert.True(RunningGame.RecordOf(builds, Sha, "client").Known);
+        Assert.False(RunningGame.RecordOf(builds, Sha, "server").Known);      // the running side's folder only
+        var file = Path.Combine(builds, "client", Sha + ".json");
+        File.WriteAllText(file, $"{{\"sha256\": \"{new string('b', 64)}\", \"side\": \"client\", \"steam_build\": 26430625}}");
+        Assert.False(RunningGame.RecordOf(builds, Sha, "client").Known);      // a record of another exe
+        File.WriteAllText(file, $"{{\"sha256\": \"{Sha}\", \"side\": \"server\", \"steam_build\": 26430625}}");
+        Assert.False(RunningGame.RecordOf(builds, Sha, "client").Known);      // a record of the other side
+        File.WriteAllText(file, $"{{\"sha256\": \"{Sha}\", \"steam_build\": 26430625}}");
+        Assert.Equal(26430625L, RunningGame.RecordOf(builds, Sha, "client").SteamBuild);   // no side given: this exe's
+        File.WriteAllText(file, $"// a note\n{{\"sha256\": \"{Sha}\", /* kept */ \"side\": \"client\", \"steam_build\": 26430625}}");
+        Assert.Equal(26430625L, RunningGame.RecordOf(builds, Sha, "client").SteamBuild);   // comments, as the core allows
     }
 
     [Fact]
