@@ -12,7 +12,7 @@
 // characters going on, a copy put there by hand replaced); a removal's toast has Undo (its backup put back, a plan).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, GripVertical, MoreHorizontal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
@@ -254,16 +254,30 @@ export default function RentedServer({ id }: { id: string }) {
   const libShown = useMemo(() => (lq ? libraryRows(library, mods, lq) : libAll), [library, mods, lq, libAll]);
   const canWrite = phase === "ready" && !busy && !plan;
   // (0.2.0-dev.33.2) update marks from the shared check (read offline until "Check for updates"); Update is one plan
-  const updates = useServerUpdates(useMemo(() => checkTargets(mods, library).entries, [mods, library]));
-  const markOf = (m: ServerMod) => serverModUpdate(m, entryOf(library, m), updates.data);
+  const checked = useMemo(() => checkTargets(mods, library), [mods, library]);
+  const updates = useServerUpdates(checked.entries);
+  /** A server mod's mark and the Library entry it is the same mod as (serverModUpdates.ts libraryMatch). */
+  const markOf = (m: ServerMod) => {
+    const entry = checked.targets.find((x) => x.mod === m)?.entry ?? null;
+    const mark = entry && !isAdmin(m) ? serverModUpdate(m, entry, updates.data) : null;
+    return mark && entry ? { mark, entry } : null;
+  };
   const remotePath = (m: ServerMod) => `${(spec?.dir ?? "").replace(/\/+$/, "")}/${modPath(m)}`;
-  /** Library rows onto the server: the check (what each does), the asks, then one plan. */
+  /** Library rows onto the server: the check (what each does), the asks, then one plan. One at a time: a second Update or
+   *  Add while one is being checked or asked about is dropped (its marks and buttons are off while the check runs). */
+  const adding = useRef(false);
   const addRows = async (list: LibraryRow[]) => {
+    if (adding.current) return;
+    adding.current = true;
+    try { await addRowsNow(list); } finally { adding.current = false; }
+  };
+  const addRowsNow = async (list: LibraryRow[]) => {
     const refs = list.filter((r) => r.version && r.state !== "notNeeded").map((r) => refOf(r.entry, r.version!));
     if (!refs.length) return;
     let items: ServerAddItem[];
     // (0.2.0-dev.33.2) an update of a copy that changes characters asks as an add of such a mod does
-    try { items = withReplaced(await api.serverModsCheck(id, refs), mods); } catch (e) { toast.error(e, t("servers.rented.planFailed")); return; }
+    setBusy(true);
+    try { items = withReplaced(await api.serverModsCheck(id, refs), mods); } catch (e) { toast.error(e, t("servers.rented.planFailed")); return; } finally { setBusy(false); }
     const refused = items.filter((i) => i.action === "refused");
     let go = items.filter((i) => i.action === "new" || i.action === "update");
     if (refused.length) toast.info(t("servers.mods.cantGo", { server: name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
@@ -411,8 +425,7 @@ export default function RentedServer({ id }: { id: string }) {
                         {status.mods.map((m) => {
                           const k = modKey(m);
                           const admin = isAdmin(m);
-                          const mark = admin ? null : markOf(m);
-                          const e = mark ? entryOf(library, m) : null;
+                          const up = markOf(m);
                           return (
                             <li key={k} data-folder={m.folder} className={picked.has(k) ? "picked" : undefined} {...drag.source(() => loadOf(m), !canWrite || admin)}>
                               {!admin ? <input type="checkbox" className="k-check" checked={picked.has(k)} aria-label={t("servers.mods.pickNamed", { name: modName(m) })}
@@ -421,8 +434,8 @@ export default function RentedServer({ id }: { id: string }) {
                               <Toggle checked={m.enabled} disabled={busy || (admin && m.enabled)} aria-label={t("servers.rented.mods.switch", { name: m.id })}
                                 onChange={(on) => void switchOne(m, on)} />
                               <span><strong>{m.id}</strong> {m.version ?? ""}{" "}
-                                {mark && e && <ServerUpdateMark mark={mark} name={modName(m)} server={name} block={null} disabled={!canWrite}
-                                  onUpdate={(v) => void addRows([{ entry: e, version: v, onServer: [m], state: "newer" }])} />}{" "}
+                                {up && <ServerUpdateMark mark={up.mark} name={modName(m)} server={name} block={null} disabled={!canWrite}
+                                  onUpdate={(v) => void addRows([{ entry: up.entry, version: v, onServer: [m], state: "newer" }])} />}{" "}
                                 <span className="k-hint">{m.source ? t("servers.rented.mods.synced") : t("servers.rented.mods.byHand")}</span>{" "}
                                 <EffectBadges skillCosts={m.effects?.skillCosts} changesCharacters={m.effects?.changesCharacters} changesCharactersIn={m.effects?.changesCharactersIn} world={m.effects?.changesWorldOnly} /></span>
                               <span className="k-spacer" />

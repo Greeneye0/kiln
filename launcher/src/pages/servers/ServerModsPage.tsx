@@ -17,7 +17,7 @@
 // Update puts the Library's newer version on through the add flow above.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { create } from "zustand";
 import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp, useInAdminProvider } from "../../api/admin";
@@ -46,7 +46,7 @@ import {
 } from "./serverModsModel";
 import { useT } from "../../i18n";
 import type { ModUpdateStatus } from "../../api/updates";
-import { checkTargets, markCount, serverModUpdate, serverVersion, updateBlock, type ServerModUpdate } from "./serverModUpdates";
+import { checkTargets, markCount, serverModUpdate, serverVersion, statusFor, upToDate, updateBlock, type MatchMod, type ServerModUpdate } from "./serverModUpdates";
 
 const TICK_MS = 1000 / 24.5;
 const STATE_TONE: Record<string, Tone> = { Loaded: "ok", Failed: "err", Disabled: "warn", Unloaded: "idle", Skipped: "idle", Pending: "idle" };
@@ -64,11 +64,18 @@ interface Row {
 }
 
 /** A row as the update check reads it: the files on disk, else what the running Kiln reports (a Kiln mod). */
-const checkMod = (r: Row): Pick<ServerMod, "id" | "kind" | "version" | "source"> | null =>
+const checkMod = (r: Row): MatchMod | null =>
   r.disk ?? (r.live ? { id: r.live.id, kind: "kiln", version: r.live.version || null, source: null } : null);
 
-/** What a row's update mark and its Updates line read (0.2.0-dev.33.2). */
-interface RowUpdate { mark: ServerModUpdate | null; status: ModUpdateStatus | undefined; checked: boolean; from: string | null; entry: LibraryEntry | null }
+/** Kiln's own admin mod: it comes and goes with Kiln, so it has no update mark. */
+const isAdminRow = (r: Row) => (!!r.disk && isAdmin(r.disk)) || r.id === "kiln-admin";
+
+/** What a row's update mark and its Updates line read (0.2.0-dev.33.2). `match`: checked through its Library entry, not
+ *  in the Library, or a copy put there by hand that can't be told to be the Library's mod (serverModUpdates.ts
+ *  libraryMatch). `current`: the check's answer covers the server's copy as up to date (serverModUpdates.ts upToDate). */
+interface RowUpdate {
+  mark: ServerModUpdate | null; status: ModUpdateStatus | undefined; match: "checked" | "none" | "byHand"; current: boolean; entry: LibraryEntry | null;
+}
 
 /** What the running server's Kiln.Admin does to a mod (the row menus' Reload, Unload, Load). */
 interface LiveOps {
@@ -146,20 +153,33 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const libShown = useMemo(() => (lq ? libraryRows(library, disk.data ?? [], lq) : libAll), [library, disk.data, lq, libAll]);
   const refresh = () => { qc.invalidateQueries({ queryKey: sk.mods(id) }); void invalidateAdmin(qc, id, ["mods"]); };
   // (0.2.0-dev.33.2) update marks: the shared check's result (read offline until "Check for updates"), per row
-  const updates = useServerUpdates(useMemo(() => checkTargets(rows.map(checkMod).filter((m): m is NonNullable<typeof m> => !!m), library).entries, [rows, library]));
+  const checked = useMemo(() => {
+    const list = rows.filter((r) => !isAdminRow(r)).map((r) => ({ r, m: checkMod(r) })).filter((x): x is { r: Row; m: MatchMod } => !!x.m);
+    return { rows: list.map((x) => x.r), ...checkTargets(list.map((x) => x.m), library) };
+  }, [rows, library]);
+  const updates = useServerUpdates(checked.entries);
   const block = updateBlock(srv.data);
-  const rowUpdates = useMemo(() => new Map(rows.map((r): [string, RowUpdate] => {
-    const m = checkMod(r);
-    const entry = m ? entryOf(library, m) : null;
-    const status = entry ? updates.data?.mods.find((x) => x.libraryRef.kind === entry.kind && x.libraryRef.id === entry.id) : undefined;
-    return [r.key, { mark: m ? serverModUpdate(m, entry, updates.data) : null, status, checked: !!entry, from: m ? serverVersion(m, entry) : null, entry }];
-  })), [rows, library, updates.data]);
+  const rowUpdates = useMemo(() => new Map(checked.targets.map(({ mod: m, entry, byHand }, i): [string, RowUpdate] => {
+    const status = statusFor(updates.data, entry);
+    const from = serverVersion(m, entry);
+    return [checked.rows[i].key, {
+      mark: serverModUpdate(m, entry, updates.data), status, match: entry ? "checked" : byHand ? "byHand" : "none",
+      current: !!status && !!from && upToDate(status, m, from, entry), entry,
+    }];
+  })), [checked, updates.data]);
   const marked = markCount([...rowUpdates.values()].map((u) => u.mark));
   const conflicts = packageConflicts(disk.data ?? []);
   const canWrite = !remote && !busy;
 
   // ---------------------------------------------------------------- actions
-  const act = async (f: () => Promise<unknown>) => { setBusy(true); try { await f(); } finally { setBusy(false); } };
+  // one action at a time: a second click before the page shows the first one's busy state is dropped
+  const acting = useRef(false);
+  const act = async (f: () => Promise<unknown>) => {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(true);
+    try { await f(); } finally { acting.current = false; setBusy(false); }
+  };
   const addRows = (list: LibraryRow[]) => act(async () => {
     const refs = list.filter((r) => r.version && r.state !== "notNeeded").map((r) => refOf(r.entry, r.version!));
     if (await addToServer(ms, refs, disk.data)) setLibPicked(new Set());
@@ -368,8 +388,9 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
         m?.state === "Loaded" && [t("servers.mods.cost"), <span className="k-mono">{t("servers.mods.costValue", { ms: per.toFixed(3), peak: (m.maxMs ?? 0).toFixed(1) })}</span>],
         !!m?.faults && [t("servers.mods.faults"), <span className="k-tone-warn">{m.faults}</span>],
         !!m?.dependencies?.length && [t("servers.mods.needs"), m.dependencies.join(", ")],
-        update && !self && [t("servers.mods.updates.label"), <ServerUpdateLine mark={update.mark} status={update.status} checked={update.checked} from={update.from} name={row.name}
-          server={update.server} block={update.block} disabled={!canWrite} onUpdate={update.onUpdate} />],
+        update && !self && (update.match !== "checked" || update.mark || update.status) && [t("servers.mods.updates.label"),
+          <ServerUpdateLine mark={update.mark} status={update.status} match={update.match} current={update.current} name={row.name}
+            server={update.server} block={update.block} disabled={!canWrite} onUpdate={update.onUpdate} />],
         d && [t("servers.mods.playersNeed"), d.clients === "mod" ? t("servers.mods.theMod") : d.clients === "kiln" ? "Kiln" : t("servers.mods.nothing")],
         d && [t("servers.mods.from"), d.source ? <span className="k-mono" title={d.source.hash}>{t("servers.mods.fromLibrary", { hash: shortHash(d.source.hash) })}</span> : t("servers.mods.byHand")],
         d && [t("servers.mods.folder"), <span className="k-mono" style={{ overflowWrap: "anywhere" }}>{modPath(d)}</span>],

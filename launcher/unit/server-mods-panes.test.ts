@@ -61,6 +61,14 @@ test("each Library entry says what it is to the server: to add, there, there at 
   // the copy that loads counts: a .kiln a folder of the same id beats is not compared
   const pkg = mod("w", { folder: "w.kiln", version: "3.0.0", folderConflict: true, source: null });
   expect(P.libraryRows([entry("w", "W", [ver("2.0.0")])], [pkg, mod("w", { version: "1.0.0", source: null })])[0].state).toBe("newer");
+  // (review) versions the update check can't order, and build metadata (which it does not compare): no Update either way
+  expect(P.libraryRows([entry("o", "O", [ver("2.0 beta")])], [mod("o", { version: "10.0 beta", source: null })])[0].state).toBe("other");
+  expect(P.libraryRows([entry("o", "O", [ver("10.0 beta")])], [mod("o", { version: "2.0 beta", source: null })])[0].state).toBe("other");
+  expect(P.libraryRows([entry("o", "O", [ver("1.0.0+beef")])], [mod("o", { version: "1.0.0+abcd", source: null })])[0].state).toBe("other");
+  // (review) an engine mod put there by hand has an id made from its name: another mod of that name is not offered as its update
+  const hoard = entry("hoarders-helper", "Hoarders Helper", [ver("1.2.0")], "eml");
+  expect(P.libraryRows([hoard], [mod("hoarders-helper", { kind: "eml", version: "1.0.0", source: null })])[0].state).toBe("other");
+  expect(P.libraryRows([hoard], [mod("hoarders-helper", { kind: "eml", version: "1.0.0", source: { kind: "eml", id: "hoarders-helper", version: "1.0.0", hash: "h" } })])[0].state).toBe("newer");
 });
 
 test("an update of a server copy that changes characters when players join asks, also when the new version no longer says so", () => {

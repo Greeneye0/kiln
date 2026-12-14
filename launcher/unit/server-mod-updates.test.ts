@@ -1,7 +1,7 @@
-// Update marks on a server's Mods page (0.2.0-dev.33.2, src/pages/servers/serverModUpdates.ts): the version order the
-// update check uses, the server's mods mapped onto the check (through their Library entries, once each), what a server
-// mod's mark offers (a newer version already in the Library, or one only online), and which servers the launcher can
-// update itself.
+// Update marks on a server's Mods page (0.2.0-dev.33.2, src/pages/servers/serverModUpdates.ts): "newer" as the update
+// check decides an update, the server's mods mapped onto the check (through the Library entry each is the same mod as, by
+// id and source, once each), what a server mod's mark offers (a newer version already in the Library, or one only
+// online), the facts' "Up to date", and which servers the launcher can update itself.
 import { describe, expect, test } from "bun:test";
 import type { LibraryEntry, LibraryVersion, ServerMod } from "../src/api/commands";
 import type { CheckReport, ModUpdateStatus } from "../src/api/updates";
@@ -29,19 +29,32 @@ const status = (id: string, patch: Partial<ModUpdateStatus>, kind: LibraryEntry[
 });
 const report = (...mods: ModUpdateStatus[]): CheckReport => ({ format: 1, checkedAt: "2026-12-14T00:00:00Z", offline: true, mods });
 
-describe("version order (kiln_manage::bundle::compare_versions)", () => {
-  test("semantic versions by precedence, numbers by value", () => {
-    expect(U.versionOrder("0.2.10", "0.2.9")).toBe(1);
-    expect(U.versionOrder("1.0.0", "1.0.0-beta.2")).toBe(1);
-    expect(U.versionOrder("1.0.0-beta.10", "1.0.0-beta.2")).toBe(1);
-    expect(U.versionOrder("v1.2", "1.2.0")).toBe(0);
-    expect(U.versionOrder("1.2.0", "1.10.0")).toBe(-1);
+describe("newer, as the update check decides an update (kiln_manage::updates::github_select::compare)", () => {
+  test("semantic versions by precedence, numbers by value, a pre-release below its release", () => {
+    expect(U.isNewer("0.2.10", "0.2.9")).toBe(true);
+    expect(U.isNewer("0.2.9", "0.2.10")).toBe(false);
+    expect(U.isNewer("1.0.0", "1.0.0-beta.2")).toBe(true);
+    expect(U.isNewer("1.0.0-beta.2", "1.0.0")).toBe(false);
+    expect(U.isNewer("1.0.0-beta.10", "1.0.0-beta.2")).toBe(true);
+    expect(U.isNewer("v1.2", "1.2.0")).toBe(false);
+    expect(U.isNewer("1.10.0", "1.2.0")).toBe(true);
   });
-  test("the build's first part breaks a tie; text orders what is not a semantic version", () => {
-    expect(U.versionOrder("1.0.0+20261214.abc", "1.0.0+20261201.def")).toBe(1);
-    expect(U.versionOrder("1.0.0+20261214", "1.0.0")).toBe(1);
-    expect(U.versionOrder("1.0b", "1.0a")).toBe(1);
-    expect(U.versionOrder("2024-07", "2024-11")).toBe(-1);
+  test("build metadata does not order: the same version, never an update either way", () => {
+    expect(U.isNewer("1.0.0+20261214.abc", "1.0.0+20261201.def")).toBe(false);
+    expect(U.isNewer("1.0.0+20261201.def", "1.0.0+20261214.abc")).toBe(false);
+    expect(U.isNewer("1.0.0+beef", "1.0.0")).toBe(false);
+    expect(U.isNewer("1.0.1+a", "1.0.0+z")).toBe(true);
+  });
+  test("a version that is not a semantic version is never newer, and nothing is newer than it: no mark, never a downgrade", () => {
+    // as text "2.0 beta" sorts after "10.0 beta", and "v3 final" after "v10 final"
+    expect(U.isNewer("2.0 beta", "10.0 beta")).toBe(false);
+    expect(U.isNewer("10.0 beta", "2.0 beta")).toBe(false);
+    expect(U.isNewer("v3 final", "v10 final")).toBe(false);
+    expect(U.isNewer("1.0b", "1.0a")).toBe(false);
+    expect(U.isNewer("2.0.0", "dev")).toBe(false);
+    expect(U.isNewer("dev", "1.0.0")).toBe(false);
+    // a numeric pre-release part with a leading zero is no semantic version to kiln_manage::semver
+    expect(U.isNewer("1.0.0-beta.02", "1.0.0-beta.1")).toBe(false);
   });
   test("newer needs both versions", () => {
     expect(U.isNewer("1.1.0", "1.0.0")).toBe(true);
@@ -54,13 +67,35 @@ describe("version order (kiln_manage::bundle::compare_versions)", () => {
 describe("the server's mods mapped onto the check", () => {
   const lib = [entry("lamps", [ver("1.2.0")]), entry("lamps", [ver("3.0.0")], "native"), entry("tide", [ver("2.0.0")])];
   test("each server mod goes through its Library entry (same kind and id); one with none is not checked", () => {
-    const mods = [mod("lamps", "1.0.0"), mod("lamps", "1.0.0", { folder: "lamps.kiln", folderConflict: true }), mod("lamps", "2.0.0", { kind: "native" }),
+    const mods = [mod("lamps", "1.0.0"), mod("lamps", "1.0.0", { folder: "lamps.kiln", folderConflict: true }),
+      mod("lamps", "2.0.0", { kind: "native", source: { kind: "native", id: "lamps", version: "2.0.0", hash: "kdh1:2.0.0" } }),
       mod("tide", "2.0.0", { kind: null }), mod("by-hand", "0.1.0", { source: null })];
     const { targets, entries, unchecked } = U.checkTargets(mods, lib);
     expect(targets.map((x) => x.entry && `${x.entry.kind}/${x.entry.id}`)).toEqual(["kiln/lamps", "kiln/lamps", "native/lamps", "kiln/tide", null]);
     // a folder and a .kiln of one mod are checked once: the entries the check covers for this server, once each
     expect(entries.map((e) => `${e.kind}/${e.id}`)).toEqual(["kiln/lamps", "native/lamps", "kiln/tide"]);
     expect(unchecked.map((m) => m.id)).toEqual(["by-hand"]);
+  });
+  test("the same mod by id and source, never by name: a copy put there by hand counts only when its id is its manifest's own", () => {
+    const hoard = entry("hoarders-helper", [ver("1.2.0")], "eml");
+    const all = [...lib, hoard, entry("gone-name", [ver("1.0.0")])];
+    // a copy the launcher put there: the entry its sync receipt names, whatever id the folder reads as
+    expect(U.libraryMatch(all, mod("lamps-folder", "1.0.0", { source: { kind: "kiln", id: "lamps", version: "1.0.0", hash: "kdh1:1.0.0" } })).entry).toBe(lib[0]);
+    // a receipt of another kind matches nothing
+    expect(U.libraryMatch(all, mod("lamps", "1.0.0", { kind: "native", source: { kind: "kiln", id: "lamps", version: "1.0.0", hash: "kdh1:1.0.0" } })).entry).toBeNull();
+    // by hand, a Kiln or native mod whose manifest reads: its manifest id
+    expect(U.libraryMatch(all, mod("tide", "1.0.0", { source: null })).entry).toBe(lib[2]);
+    expect(U.libraryMatch(all, mod("lamps", "1.0.0", { kind: "native", source: null })).entry).toBe(lib[1]);
+    // by hand, an engine mod: its id is made from its folder or name, so another mod of that name could have it
+    expect(U.libraryMatch(all, mod("hoarders-helper", "1.0.0", { kind: "eml", source: null }))).toEqual({ entry: null, byHand: true });
+    // the launcher put it there: its receipt says which entry
+    expect(U.libraryMatch(all, mod("hoarders-helper", "1.0.0", { kind: "eml", source: { kind: "eml", id: "hoarders-helper", version: "1.0.0", hash: "h" } })).entry).toBe(hoard);
+    // by hand with no manifest read: named by its folder
+    expect(U.libraryMatch(all, mod("gone-name", null, { source: null }))).toEqual({ entry: null, byHand: true });
+    // nothing of that id in the Library
+    expect(U.libraryMatch(all, mod("by-hand", "0.1.0", { source: null }))).toEqual({ entry: null, byHand: false });
+    const { targets } = U.checkTargets([mod("hoarders-helper", "1.0.0", { kind: "eml", source: null })], all);
+    expect(targets[0]).toMatchObject({ entry: null, byHand: true });
   });
   test("a server copy's version: its own, else the Library version it came from", () => {
     expect(U.serverVersion(mod("lamps", "1.0.0"), lib[0])).toBe("1.0.0");
@@ -120,16 +155,65 @@ describe("a server mod's mark", () => {
     const e = entry("nx", [ver("June build")]);
     const s = status("nx", { installedVersion: "June build", candidateVersion: "July build", state: "available", source: { provider: "nexus", destination: "enshrouded/1/2", origin: "receipt", authenticated: true } });
     expect(U.serverModUpdate(mod("nx", "June build"), e, report(s))?.online).toBe(s);
-    // a copy the order puts after the Library's: no word on it
+    // any other copy can't be ordered against it: no mark, whichever way text would sort it
     expect(U.serverModUpdate(mod("nx", "Zebra build", { source: null }), e, report(s))).toBeNull();
+    expect(U.serverModUpdate(mod("nx", "April build", { source: null }), e, report(s))).toBeNull();
+    // ... unless it is the very copy the check looked at
+    const sHash = { ...s, libraryRef: { ...s.libraryRef, hash: "kdh1:June build" } };
+    expect(U.serverModUpdate(mod("nx", "Main file", { source: { kind: "kiln", id: "nx", version: "June build", hash: "kdh1:June build" } }), e, report(sHash))?.online).toBe(sHash);
+  });
+  test("an unparsable Library version is never offered over the server's, nor the server's under it", () => {
+    expect(U.serverModUpdate(mod("odd", "10.0 beta", { source: null }), entry("odd", [ver("2.0 beta")]), report())).toBeNull();
+    expect(U.serverModUpdate(mod("odd", "1.0.0", { source: null }), entry("odd", [ver("dev")]), report())).toBeNull();
+    expect(U.serverModUpdate(mod("odd", "1.0.0+20261214", { source: null }), entry("odd", [ver("1.0.0+20261201")]), report())).toBeNull();
+    expect(U.serverModUpdate(mod("odd", "1.0.0+20261201", { source: null }), entry("odd", [ver("1.0.0+20261214")]), report())).toBeNull();
+  });
+  test("Nexus Mods numbers its uploads its own way: the server copy is held against the Library copy the check looked at", () => {
+    // the receipt's version ("v2 final") is not the manifest's ("2.0.0"), as the main list's row notice reads it
+    const e = entry("nx", [ver("2.0.0")]);
+    const s = status("nx", { installedVersion: "v2 final", candidateVersion: "v3 final", state: "available",
+      libraryRef: { kind: "kiln", id: "nx", version: "2.0.0", hash: "kdh1:2.0.0" }, source: { provider: "nexus", destination: "enshrouded/1/2", origin: "receipt", authenticated: true } });
+    expect(U.serverModUpdate(mod("nx", "2.0.0"), e, report(s))?.online).toBe(s);
+    expect(U.serverModUpdate(mod("nx", "1.5.0", { source: null }), e, report(s))?.online).toBe(s);
+    // a server copy after the Library's: the check said nothing about it
+    expect(U.serverModUpdate(mod("nx", "2.1.0", { source: null }), e, report(s))).toBeNull();
+    // a candidate that is not a semantic version, with a newer version in the Library too: both
+    const m = U.serverModUpdate(mod("nx", "1.5.0", { source: null }), e, report(s));
+    expect(m?.library?.version).toBe("2.0.0");
+    expect(m?.to).toBe("v3 final");
   });
   test("no Library entry, or no version: no mark", () => {
     expect(U.serverModUpdate(mod("x", "1.0.0"), null, report())).toBeNull();
     expect(U.serverModUpdate(mod("x", null), entry("x", [ver("2.0.0")]), report())).toBeNull();
   });
-  test("the mark's Update ref is the Library version's", () => {
-    expect(U.updateRef(entry("tide", []), ver("2.1.0"))).toEqual({ kind: "kiln", id: "tide", version: "2.1.0", hash: "kdh1:2.1.0" });
+  test("the page's count", () => {
     expect(U.markCount([null, { from: "1", library: null, online: null, to: "2" }, null])).toBe(1);
+  });
+});
+
+describe("the facts' Updates line with no mark: up to date only when the check's answer covers the server's copy", () => {
+  const e = entry("tide", [ver("2.0.0")]);
+  test("the check found nothing newer than the Library's copy: a server copy at or after it is up to date", () => {
+    const s = status("tide", { installedVersion: "2.0.0", candidateVersion: "2.0.0", state: "current" });
+    expect(U.upToDate(s, mod("tide", "2.0.0"), "2.0.0", e)).toBe(true);
+    expect(U.upToDate(s, mod("tide", "2.1.0", { source: null }), "2.1.0", e)).toBe(true);
+    // stale: never up to date
+    expect(U.upToDate({ ...s, stale: true }, mod("tide", "2.0.0"), "2.0.0", e)).toBe(false);
+    // a copy that can't be ordered against it: unknown, not "up to date"
+    expect(U.upToDate(s, mod("tide", "dev", { source: null }), "dev", e)).toBe(false);
+  });
+  test("a newer version is out: up to date only when the server already has it", () => {
+    const s = status("tide", { installedVersion: "2.0.0", candidateVersion: "2.1.0", state: "available" });
+    expect(U.upToDate(s, mod("tide", "2.1.0", { source: null }), "2.1.0", e)).toBe(true);
+    expect(U.upToDate(s, mod("tide", "2.2.0", { source: null }), "2.2.0", e)).toBe(true);
+    const nx = status("tide", { installedVersion: "June build", candidateVersion: "July build", state: "available",
+      libraryRef: { kind: "kiln", id: "tide", version: "2.0.0", hash: "kdh1:2.0.0" } });
+    // the server's copy is after the Library's, the candidate free text: can't tell
+    expect(U.upToDate(nx, mod("tide", "2.1.0", { source: null }), "2.1.0", e)).toBe(false);
+  });
+  test("could not tell, or no source: never up to date", () => {
+    expect(U.upToDate(status("tide", { state: "unknown", reason: "network" }), mod("tide", "2.0.0"), "2.0.0", e)).toBe(false);
+    expect(U.upToDate(status("tide", { state: "unsupported", source: null }), mod("tide", "2.0.0"), "2.0.0", e)).toBe(false);
   });
 });
 

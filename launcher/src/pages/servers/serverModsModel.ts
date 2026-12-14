@@ -7,7 +7,7 @@ import { currentLanguage, lookupOrder, type TFunction } from "../../i18n";
 import { normalizeTag } from "../../i18n/format";
 import { folderOffer, type FolderOffer } from "../mods/openFolder";
 import { countSides, defaultVersion, presentSides, sideMatches, versionSide, type RowSide, type SideChoice } from "../../shell/mods";
-import { isNewer, serverVersion, servingCopy } from "./serverModUpdates";
+import { isNewer, libraryMatch, serverVersion, servingCopy } from "./serverModUpdates";
 
 /** Kiln's own admin mod: it comes and goes with Kiln (the backend refuses to remove or switch it off). */
 export const ADMIN_ID = "kiln-admin";
@@ -74,10 +74,11 @@ export type LibraryState =
   | "add"
   /** there at this version */
   | "same"
-  /** there at an older version than the row's: Update puts the row's on (0.2.0-dev.33.2: a real newer-than, in the order the
-   *  update check uses, serverModUpdates.ts versionOrder) */
+  /** there at an older version than the row's: Update puts the row's on (0.2.0-dev.33.2: a real newer-than, as the update
+   *  check decides an update, serverModUpdates.ts isNewer; and the copy there is this mod, serverModUpdates.ts libraryMatch) */
   | "newer"
-  /** there at another version the row's is not newer than (an older one, or one that can't be ordered) */
+  /** there at another version the row's is not newer than (a newer one, one that can't be ordered, or a copy put there by
+   *  hand that can't be told to be this mod) */
   | "other"
   /** made for the game client only (its side, or its kind) */
   | "notNeeded";
@@ -105,7 +106,7 @@ export function libraryRows(library: LibraryEntry[], server: ServerMod[], q = ""
     const clientOnly = !takes || (!!version && version.side === "client");
     const there = onServer.find((m) => m.source?.hash === version?.hash || m.version === version?.version);
     const from = servingCopy(onServer);
-    const newer = !!version && !!from && isNewer(version.version, serverVersion(from, entry));
+    const newer = !!version && !!from && libraryMatch([entry], from).entry === entry && isNewer(version.version, serverVersion(from, entry));
     const state: LibraryState = clientOnly ? "notNeeded" : !onServer.length ? "add" : there ? "same" : newer ? "newer" : "other";
     rows.push({ entry, version, onServer, state });
   }

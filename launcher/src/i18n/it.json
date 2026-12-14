@@ -3536,6 +3536,7 @@
         "inLibrary": "La tua libreria ha la {version}.",
         "getFirst": "Prima metti la {version} nella tua libreria, poi aggiorna il server da qui.",
         "notChecked": "Aggiornamenti non controllati: questo mod non è nella tua libreria.",
+        "byHand": "Aggiornamenti non controllati: questa copia è stata messa lì a mano, quindi Kiln non può sapere se è lo stesso mod della tua libreria.",
         "remote": "I file di questo server sono su un altro computer: copia la {version} nella sua cartella dei mod lì."
       },
       "add": "Aggiungi",

@@ -2741,6 +2741,7 @@
         "inLibrary": "Deine Bibliothek hat {version}.",
         "getFirst": "Hol {version} zuerst in deine Bibliothek und aktualisiere den Server dann hier.",
         "notChecked": "Nicht auf Updates geprüft: Diese Mod ist nicht in deiner Bibliothek.",
+        "byHand": "Nicht auf Updates geprüft: Diese Kopie wurde von Hand dort abgelegt, darum kann Kiln nicht erkennen, ob es dieselbe Mod wie in deiner Bibliothek ist.",
         "remote": "Die Dateien dieses Servers liegen auf einem anderen Computer: Kopiere {version} dort in seinen Mods-Ordner."
       },
       "add": "Hinzufügen",

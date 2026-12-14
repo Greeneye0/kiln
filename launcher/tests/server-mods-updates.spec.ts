@@ -26,7 +26,10 @@ const go = (page: Page, route: string) => page.evaluate((r) => { location.hash =
 
 type Ref = { kind: string; id: string; version: string; hash: string };
 type Mocks = {
-  m: { addLibraryMod: (kind: string, m: Record<string, unknown>) => Ref; serverMods: { put: (rows: Record<string, unknown>[]) => void }; rentedMod: (s: string, r: unknown) => void };
+  m: {
+    addLibraryMod: (kind: string, m: Record<string, unknown>) => Ref; serverMods: { put: (rows: Record<string, unknown>[]) => void }; rentedMod: (s: string, r: unknown) => void;
+    calls: () => string[];
+  };
   u: { source: (kind: string, id: string, repo: string, version?: string) => void; calls: () => { offline?: boolean }[] };
 };
 /** Runs `f` with the launcher mock and the update mock (a function's text: it runs in the page). */
@@ -89,6 +92,17 @@ test("a server's Mods page marks the mods with a newer version as the main list 
   await expect(libRow(page, "old-sail").getByRole("button", { name: /^(Update|Add)/ })).toHaveCount(0);
   await expect(libRow(page, "tide-clock")).toHaveAttribute("data-state", "same");
   await shot(page, "server-mods-updates");
+  // (review) the launcher's narrowest window (tauri.conf.json minWidth 1024): the header's four buttons and the marks
+  // still fit
+  await page.setViewportSize({ width: 1024, height: 860 });
+  const head = page.locator(".k-page-head").filter({ has: page.getByTestId("server-check-updates") });
+  await expect(page.getByTestId("server-check-updates")).toBeInViewport({ ratio: 1 });
+  await expect(head.locator(".k-page-actions button").last()).toBeInViewport({ ratio: 1 });
+  expect(await head.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(lamps.locator('[data-update-mark="online"]')).toBeInViewport({ ratio: 1 });
+  await expect(guard.locator('[data-update-mark="library"]')).toBeInViewport({ ratio: 1 });
+  await shot(page, "server-mods-updates-narrow");
+  await page.setViewportSize({ width: 1360, height: 860 });
 
   // the selected mod's Updates line: what the check knows, and what to do
   const pick = (id: string) => page.getByRole("table", { name: "Server mods" }).getByText(id, { exact: true }).first().click();
@@ -114,6 +128,38 @@ test("a server's Mods page marks the mods with a newer version as the main list 
   await expect.poll(async () => (await mocks(page, ({ u }) => u.calls())).some((c) => !c.offline)).toBe(true);
   await expect(lamps.locator('[data-update-mark="online"]')).toHaveText("Update 1.3.0");
   await expect(tide.locator("[data-update-mark]")).toHaveCount(0);
+
+});
+
+test("no wrong Update: a copy put there by hand whose id comes from its name, and versions the check can't order, get no mark", async ({ page }) => {
+  await open(page, "/servers");
+  await mocks(page, ({ m, u }) => {
+    // an engine mod's id is made from its name: the Library's "Hoarders Helper" may be another mod of that name
+    m.addLibraryMod("eml", { id: "hoarders-helper", name: "Hoarders Helper", version: "1.2.0", side: "server", clients: "none" });
+    // not semantic versions (as text "2.0 beta" sorts after "10.0 beta"), and build metadata, which the check does not order
+    m.addLibraryMod("kiln", { id: "drift-wood", name: "Drift Wood", version: "2.0 beta", side: "server", clients: "none" });
+    m.addLibraryMod("kiln", { id: "salt-pan", name: "Salt Pan", version: "1.0.0+20261214", side: "server", clients: "none" });
+    u.source("kiln", "drift-wood", "example-org/drift-wood", "3.0 beta");
+    const row = (id: string, name: string, version: string, kind: string, folder = id) => ({ id, name, version, folder, enabled: true, source: null, clients: "none", state: null, kind });
+    m.serverMods.put([row("hoarders-helper", "Hoarders Helper", "1.0.0", "eml", "Hoarders Helper"), row("drift-wood", "Drift Wood", "10.0 beta", "kiln"),
+      row("salt-pan", "Salt Pan", "1.0.0+20261201", "kiln")]);
+  });
+  await go(page, "/servers/lab/mods");
+  for (const id of ["hoarders-helper", "drift-wood", "salt-pan"]) {
+    await expect(serverRow(page, id)).toBeVisible();
+    await expect(serverRow(page, id).locator("[data-update-mark]")).toHaveCount(0);
+    await expect(libRow(page, id)).toHaveAttribute("data-state", "other");
+    await expect(libRow(page, id).getByRole("button", { name: /^(Update|Add)/ })).toHaveCount(0);
+  }
+  await expect(page.getByTestId("server-updates-count")).toHaveCount(0);
+  const aside = page.getByRole("complementary", { name: "Selected mod" });
+  await page.getByRole("table", { name: "Server mods" }).getByText("hoarders-helper", { exact: true }).first().click();
+  await expect(aside.locator('[data-update-line="unchecked"]')).toHaveText(
+    "Not checked for updates: this copy was put there by hand, so Kiln can't tell if it's the same mod as the one in your Library.");
+  // a version the check can't order against the server's copy: never "Up to date"
+  await page.getByRole("table", { name: "Server mods" }).getByText("drift-wood", { exact: true }).first().click();
+  await expect(aside.locator('[data-update-line="none"]')).toBeVisible();
+  await expect(aside.locator('[data-update-line="none"]')).not.toHaveText("Up to date");
 });
 
 test("an Update that replaces a copy changing characters when players join asks first, as an add of one does", async ({ page }) => {
@@ -169,6 +215,11 @@ test("a rented server's Mods card shows the same marks, and Update plans the cha
   await expect(page.locator("li[data-folder=tide-clock] [data-update-mark]")).toHaveCount(0);
   await expect(page.getByTestId("server-check-updates")).toBeVisible();
   await shot(page.getByTestId("server-pane"), "rented-mods-updates");
-  await guard.locator('[data-update-mark="library"]').click();
+  // (review) a double click is one Update: one check, one plan
+  const count = async (cmd: string) => (await mocks(page, ({ m }) => m.calls())).filter((c) => c === cmd).length;
+  const [checks, plans] = [await count("server_mods_check"), await count("rented_plan")];
+  await guard.locator('[data-update-mark="library"]').dblclick();
   await expect(page.getByTestId("rented-plan")).toContainText("isle-guard");
+  expect(await count("server_mods_check")).toBe(checks + 1);
+  expect(await count("rented_plan")).toBe(plans + 1);
 });

@@ -393,7 +393,7 @@ export interface UpdateMarkProps {
  *  (its page, or a Crucible pack's Install into the Library). In the Library: Update puts it on this server. */
 export function ServerUpdateMark({ mark, name, server, block, disabled, onUpdate }: UpdateMarkProps) {
   const t = useT();
-  if (mark.online) return <span data-update-mark="online"><UpdateBadge status={mark.online} installed={mark.from ?? undefined} /></span>;
+  if (mark.online) return <span data-update-mark="online"><UpdateBadge status={mark.online} installed={mark.from} /></span>;
   const v = mark.library!;
   const word = t("api.updates.word.updateTo", { version: v.version });
   if (block) return <span className="k-tone-warn k-mod-update" data-update-mark="library" title={t("servers.mods.updates.remote", { version: v.version })}>{word}</span>;
@@ -405,20 +405,25 @@ export function ServerUpdateMark({ mark, name, server, block, disabled, onUpdate
 }
 
 /** The selected server mod's Updates line: what the check knows of it against the server's copy, and what to do. */
-export function ServerUpdateLine({ mark, status, checked, from, name, server, block, disabled, onUpdate }: Omit<UpdateMarkProps, "mark"> & {
-  mark: ServerModUpdate | null; status: ModUpdateStatus | undefined; checked: boolean; /** the server copy's version (null: unknown) */ from: string | null;
+export function ServerUpdateLine({ mark, status, match, current, name, server, block, disabled, onUpdate }: Omit<UpdateMarkProps, "mark"> & {
+  mark: ServerModUpdate | null; status: ModUpdateStatus | undefined;
+  /** serverModUpdates.ts libraryMatch: checked through its Library entry, not in the Library, or a copy put there by hand
+   *  that can't be told to be the Library's mod */
+  match: "checked" | "none" | "byHand";
+  /** the check's answer covers the server's copy as up to date (serverModUpdates.ts upToDate) */ current: boolean;
 }) {
   const t = useT();
-  if (!checked) return <span className="k-hint" data-update-line="unchecked">{t("servers.mods.updates.notChecked")}</span>;
+  if (match !== "checked") return <span className="k-hint" data-update-line="unchecked">{t(match === "byHand" ? "servers.mods.updates.byHand" : "servers.mods.updates.notChecked")}</span>;
   if (!mark) {
     if (!status) return null;
-    if (!from) return <span className="k-tone-idle" data-update-line="none">{t("shell.modUpdates.unknown")}</span>;
-    // nothing newer than the server's copy. A newer version the check found is one the server has already: up to date
-    // as far as the check knows, unless that answer is stale. Otherwise the check's own word (never "up to date" while
-    // it could not tell, or for a mod with no source).
+    // nothing newer for the server's copy: "Up to date" only when the check's answer covers that copy (never while it
+    // could not tell, is stale, or its versions can't be ordered against the copy's); a mod with no source or with
+    // checks off says so in the check's own word; anything else is unknown
     const w = updateWords(status);
-    const has = (status.state === "available" || status.state === "new-upload" || status.state === "current") && !status.stale;
-    return <span className={`k-tone-${has ? "ok" : "idle"}`} data-update-line="none" title={w.detail}>{has ? t("api.updates.word.current") : w.word}</span>;
+    const word = current ? t("api.updates.word.current")
+      : status.state === "unsupported" || status.state === "disabled" || status.state === "unknown" ? w.word
+      : status.stale ? t("shell.modUpdates.stale") : t("shell.modUpdates.unknown");
+    return <span className={`k-tone-${current ? "ok" : "idle"}`} data-update-line="none" title={w.detail}>{word}</span>;
   }
   return (
     <span className="k-stack" style={{ gap: 6 }} data-update-line="update">

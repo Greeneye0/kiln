@@ -3664,6 +3664,7 @@
         "inLibrary": "Twoja biblioteka ma wersję {version}.",
         "getFirst": "Najpierw dodaj wersję {version} do biblioteki, a potem zaktualizuj serwer stąd.",
         "notChecked": "Aktualizacje nie są sprawdzane: tego moda nie ma w twojej bibliotece.",
+        "byHand": "Aktualizacje nie są sprawdzane: ta kopia została wstawiona ręcznie, więc Kiln nie wie, czy to ten sam mod co w twojej bibliotece.",
         "remote": "Pliki tego serwera są na innym komputerze: skopiuj tam wersję {version} do jego folderu modów."
       },
       "add": "Dodaj",
