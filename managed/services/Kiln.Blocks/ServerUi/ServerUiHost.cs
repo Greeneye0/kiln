@@ -880,12 +880,18 @@ internal sealed class ServerUiHost
     }
 
     // The Replies a game has not confirmed, again: 2 s after they went out, doubling to every 30 s. A send that did not go
-    // out waits the same way, so a full queue is not asked every tick.
+    // out waits the same way, so a full queue is not asked every tick. Runs every tick while one waits: nothing is
+    // allocated until one is due.
     private void SayRepliesAgain(Peer p, long now)
     {
-        foreach (var id in p.Replies.Keys.Order().ToList())
+        List<ulong>? due = null;
+        foreach (var (id, waiting) in p.Replies)
+            if (now >= waiting.At) (due ??= []).Add(id);
+        if (due is null) return;
+        due.Sort();  // oldest submit first
+        foreach (var id in due)
         {
-            if (p.Retired || !p.Replies.TryGetValue(id, out var r) || now < r.At) continue;
+            if (p.Retired || !p.Replies.TryGetValue(id, out var r)) continue;  // a send may have confirmed or retired it
             if (!p.ReplyAgainNoted)
             {
                 p.ReplyAgainNoted = true;
