@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A sequence played with a real used item and its ammunition (since 0.2.0-dev.33, ask S: alicerce's villager archer).
+// A sequence played with a real used item and its ammunition (since 0.2.0-dev.33.3, ask S: alicerce's villager archer).
 // The game's ranged hand use triggers the bow's shot with the bow as the used item and the arrows as usedAmmunition; the
 // shot's SpawnEntityEvents with consume look the ammunition (else the used item) up in the item registry and read the
 // result without a check, so PlaySequence, which has no item, refuses such a sequence (SequenceGuard). With

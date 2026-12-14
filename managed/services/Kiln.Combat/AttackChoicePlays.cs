@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager attack choices (since 0.2.0-dev.33, ask S2): Kiln.Creatures asks a mod what a fighting villager does for an
+// Villager attack choices (since 0.2.0-dev.33.3, ask S2): Kiln.Creatures asks a mod what a fighting villager does for an
 // attack, and a sequence or a registered ability is Kiln.Abilities' to start, which Kiln.Creatures does not reference.
 // Kiln.Abilities fills these at its start (AbilitiesStartup: VillagerAttackChoicePlays.Install), as it fills
 // Combat.OwnerPlayerResolver. Null: Kiln.Abilities is not here, and such a choice is refused (the attack is skipped).

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.CreatureAttackSpeed in the capability registry (docs/kiln/services/caps.md; since 0.2.0-dev.33): two rows of
+// Kiln.CreatureAttackSpeed in the capability registry (docs/kiln/services/caps.md; since 0.2.0-dev.33.3): two rows of
 // kiln.combat.speed's own. combat.creature_speed is the authority's part (a dedicated server, or a client while it hosts):
 // the sequence and graph sites, kiln.world's wraps, kiln.creatures' arsenals and kiln.world's lifetime ledger, with a
 // server world running; combat.creature_speed.client is a host's presentation of its own scaled attacks.

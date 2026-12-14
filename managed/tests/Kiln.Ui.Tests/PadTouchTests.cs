@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// PadInput.Touchpad / PadInput.OnTouchpad (since 0.2.0-dev.33, kiln#271): a wired DualSense's touchpad through
+// PadInput.Touchpad / PadInput.OnTouchpad (since 0.2.0-dev.33.3, kiln#271): a wired DualSense's touchpad through
 // kiln.ui.input's touch_status and touch_read. What each controller slot says (a wired DualSense, XInput, Bluetooth, Steam,
 // an unplugged one, refusals, bad values), the samples handed to subscribers in order once a frame on the UI tick (a press
 // and a release between two frames are two calls, a finger put down, moved and lifted, Kiln's reset and a gap, two pads),

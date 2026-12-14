@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The kit's wired DualSense (Fakes/UiInput/, since 0.2.0-dev.33, kiln#271): a mod's PadInput.Touchpad and
+// The kit's wired DualSense (Fakes/UiInput/, since 0.2.0-dev.33.3, kiln#271): a mod's PadInput.Touchpad and
 // PadInput.OnTouchpad through the public harness (KilnHarness.Input.PlugDualSense, Touch, UnplugDualSense, FocusLost,
 // WorldChange), as a mod author's test would use them. The samples follow native/services/ui/dualsense.h's Feed.
 using Xunit;

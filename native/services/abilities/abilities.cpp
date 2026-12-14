@@ -85,7 +85,7 @@ static_assert(offsetof(KilnAbilitiesApi, impact_pool) == 328 && offsetof(KilnAbi
               offsetof(KilnImpactInstance, template_guid) == 72 && sizeof(KilnImpactPool) == 48 && sizeof(KilnImpactTrack) == 32 &&
               offsetof(KilnImpactTrack, guid) == 8 && offsetof(KilnImpactTrack, release_after_ms) == 24 &&
               sizeof(KilnImpactNote) == 120 && offsetof(KilnImpactNote, step) == 24 && offsetof(KilnImpactNote, instance) == 32);
-// since 0.2.0-dev.33 (ask S): sequence_play_used appended after impact_self
+// since 0.2.0-dev.33.3 (ask S): sequence_play_used appended after impact_self
 static_assert(offsetof(KilnAbilitiesApi, sequence_play_used) == 392 && sizeof(KilnAbilitiesApi) == 400 &&
               sizeof(KilnSequenceUse) == 64 && offsetof(KilnSequenceUse, used_slot) == 8 &&
               offsetof(KilnSequenceUse, used_item) == 16 && offsetof(KilnSequenceUse, sequence) == 20 &&
@@ -3634,7 +3634,7 @@ KilnResult KILN_CALL t_item_use(KilnItemUse* u) {
     return KILN_OK;
 }
 
-// ---- sequence_play_used (since 0.2.0-dev.33, ask S; item_use.h, docs/re/villager-ranged.md) ----
+// ---- sequence_play_used (since 0.2.0-dev.33.3, ask S; item_use.h, docs/re/villager-ranged.md) ----
 // A sequence with a real used item (and its ammunition) from the actor's own inventory, any actor with an inventory: a
 // villager's bow shot. The slots are checked through kiln.items at the call, as item_use checks a player's; then
 // TriggerSequence, and the used item, the cost item (flag) and the ammunition into the trigger context, guarded, a fault
@@ -3919,7 +3919,7 @@ const KilnAbilitiesApi kTable = {
     &iw::t_impact_untrack,
     &iw::t_impact_notes,
     &t_impact_self,  // since 0.2.0-dev.32.37 (attr-custom), after kiln#116's impact members
-    &t_sequence_play_used,  // since 0.2.0-dev.33 (ask S)
+    &t_sequence_play_used,  // since 0.2.0-dev.33.3 (ask S)
 };
 
 // ------------------------------------------------------------------------------------------- boot --------------

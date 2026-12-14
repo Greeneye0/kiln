@@ -356,7 +356,7 @@ void rumble_window_gone();
 void rumble_pad_connected(uint32_t controller);
 // Waits for the writes already handed to the thread pool (rumble_exit; the Wine harness).
 void rumble_flush();
-// dualsense.cpp (kiln_ui_input.h touch_status, touch_read; ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33, kiln#271):
+// dualsense.cpp (kiln_ui_input.h touch_status, touch_read; ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33.3, kiln#271):
 // the wired DualSense backend (dualsense.h). Any thread.
 void dualsense_attached();         // input.cpp input_attach: the capability rows wait for the first rumble or touch call
 bool dualsense_start();            // the first rumble or touch call starts it (a client with its window): true running
@@ -374,7 +374,7 @@ void dualsense_exit();             // rumble_exit: motors to 0, reads cancelled
 const char* dualsense_slot_name(uint32_t slot);
 KilnResult dualsense_touch_status(uint32_t controller, KilnUiTouchStatus* out);
 KilnResult dualsense_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap, uint32_t* written);
-// input.cpp (since 0.2.0-dev.33): XInput's connected controllers as the game's last polls found them (bit c), and a
+// input.cpp (since 0.2.0-dev.33.3): XInput's connected controllers as the game's last polls found them (bit c), and a
 // wired DualSense at slot c in use (it becomes the active controller, KILN_UI_PAD_ACTIVE). Any thread.
 uint32_t input_probe_xinput(bool wired);  // scan thread only: new slots no poll announced (no probe unless wired)
 uint32_t input_xinput_connected_mask();

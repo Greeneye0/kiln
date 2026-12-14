@@ -18,7 +18,7 @@ public sealed unsafe class UiInputFakeTests
     {
         var t = (uint*)KitBackend.Instance.Service("kiln.ui.input", 1);  // KilnServiceHeader { size, version }, then the slots
         Assert.True(t != null);
-        Assert.Equal((112u, 1u), (t[0], t[1]));  // the whole table since 0.2.0-dev.33: v1, rumble (no motors), the touchpad
+        Assert.Equal((112u, 1u), (t[0], t[1]));  // the whole table since 0.2.0-dev.33.3: v1, rumble (no motors), the touchpad
     }
 
     [Fact]

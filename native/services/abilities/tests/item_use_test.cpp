@@ -287,7 +287,7 @@ struct Engine {
     int64_t trigger_counter = 0x178;
 };
 static Engine E;
-// sequence_play's holds, as sequence_play_used (since 0.2.0-dev.33) sets them
+// sequence_play's holds, as sequence_play_used (since 0.2.0-dev.33.3) sets them
 constexpr uint32_t kSeqFlagHold = 0x10000;
 struct HoldSeq { bool gates = false; };
 struct ActorHoldLayout { bool on = true; bool ok() const { return on; } };
@@ -616,7 +616,7 @@ static void test_service() {
     CHECK(t_item_use(nullptr) == KILN_ERR_INVALID_ARGUMENT);
 }
 
-// ---- sequence_play_used (since 0.2.0-dev.33, ask S): a villager's bow shot with his own bow and arrows ----
+// ---- sequence_play_used (since 0.2.0-dev.33.3, ask S): a villager's bow shot with his own bow and arrows ----
 constexpr uint32_t kVillager = 9, kBow = 0xb0b, kArrow = 0xa770, kShot = 0xbbb;
 constexpr uint64_t kBowSlot = KILN_SLOT_ID(200, 0), kArrowSlot = KILN_SLOT_ID(200, 1);
 

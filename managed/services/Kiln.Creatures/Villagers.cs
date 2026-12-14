@@ -295,7 +295,7 @@ public static unsafe partial class Villagers
     {
         var now = Clock.ElapsedMilliseconds;
         RangeLayers.Pump();  // an older world's SetRanges layers come off (VillagerRanges.cs)
-        Walks.Pump();        // since dev.33: WalkTo leases, before the Follow and HoldAt steering they suspend
+        Walks.Pump();        // since 0.2.0-dev.33.3: WalkTo leases, before the Follow and HoldAt steering they suspend
         Follows.Pump();
         Holds.Pump();
         if (now >= _nextPoll && Watched.Count > 0)

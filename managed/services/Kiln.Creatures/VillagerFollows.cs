@@ -388,7 +388,7 @@ internal sealed class VillagerFollows
         foreach (var f in _all.Values.ToList())
         {
             if (now < f.NextMs) continue;
-            if (Villagers.Walks.IsWalking(f.V.Entity)) continue;  // since dev.33: a WalkTo leads him; the Follow or Stay waits
+            if (Villagers.Walks.IsWalking(f.V.Entity)) continue;  // since 0.2.0-dev.33.3: a WalkTo leads him; the Follow or Stay waits
             f.NextMs = now + (f.Spot is null && f.ReAim ? FollowPumpMs : PumpMs);
             if (!_game.TryGetPosition(f.V.Entity, out var me))
             {

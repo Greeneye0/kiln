@@ -627,7 +627,7 @@ public static unsafe partial class Abilities
     [RequiresCapability(AbilitiesCaps.Service)]
     [RequiresCapability(AbilitiesCaps.Sequences)]
     public static bool PlaySequence(EntityId actor, Guid sequence, SequenceOptions options) =>
-        TryPlaySequence(actor, sequence, options) == SequencePlayResult.Started;  // since 0.2.0-dev.33: the used item's path too
+        TryPlaySequence(actor, sequence, options) == SequencePlayResult.Started;  // since 0.2.0-dev.33.3: the used item's path too
 
     /// <summary>FNV-1a of a GUID's bytes (program, sequence, skill ids).</summary>
     [AnyThread]

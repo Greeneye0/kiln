@@ -21,7 +21,7 @@
 // kiln/state/ioring-mods.json). A server, Windows 10, Wine/Proton and --disable-ioring have no ring to keep: there Kiln's
 // container always joins the game's queue, as before.
 //
-// "disk" (assets.disk_container, 0.2.0-dev.33; container_disk.h): the ring stays and Kiln's container is a real file the
+// "disk" (assets.disk_container, 0.2.0-dev.33.3; container_disk.h): the ring stays and Kiln's container is a real file the
 // game reads itself. The ring's open (client 27234833 0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ,
 // OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) through the same import, then GetFileSizeEx as a check only (the size is not
 // kept), so a file that grows after the open is read at every offset the content map lists. Kiln writes every blob, pads it
@@ -52,7 +52,7 @@ inline bool ioring_api_name(const char* name) noexcept {
 // kiln.json "assets": {"ioRing": ...}, or KILN_IORING (which wins where it is set). The value says what the game's I/O ring
 // is: "auto" (the default) on unless Kiln serves files this start; "off" always hidden (Kiln's behaviour before 0.2.0-dev.32.37);
 // "on" never hidden, so files Kiln serves for mods may not load. "0"/"1", "false"/"true" are "off"/"on".
-// "disk" (since 0.2.0-dev.33, assets.disk_container; container_disk.h): never hidden, and Kiln's container is a real file
+// "disk" (since 0.2.0-dev.33.3, assets.disk_container; container_disk.h): never hidden, and Kiln's container is a real file
 // the ring reads itself: every blob is written and read back before the game's content map lists it. Where it cannot be
 // (no ring here, the file cannot be made, a blob cannot be written) the start decides as "auto" does. Not the default
 // until the ring's reads of it are observed on Windows (kIoRingDiskByDefault).

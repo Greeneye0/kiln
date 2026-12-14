@@ -98,7 +98,7 @@ sed -n '/^struct WrapSpec {/,/^};/p; /^WrapSpec g_wraps\[\] = {/,/^};/p; /^uint3
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$out" "$here/creature_speed_install_test.cpp" -o "$out/creature-install-test"
 "$out/creature-install-test"
-# creature attack speed (since 0.2.0-dev.33, creature_speed.h): the attack index, the table, the creature clock next to the
+# creature attack speed (since 0.2.0-dev.33.3, creature_speed.h): the attack index, the table, the creature clock next to the
 # players', presentation by exact instance, graph rebinds, the event-selection replay; ASan/UBSan, then TSan (threads)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/creature_speed_test.cpp" -o "$out/creature-speed-test"

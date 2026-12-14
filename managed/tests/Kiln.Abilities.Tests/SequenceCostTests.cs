@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// SequenceCostEvent (since 0.2.0-dev.33, ask S: usage costs for actors that are not players) offline: no handler leaves the
+// SequenceCostEvent (since 0.2.0-dev.33.3, ask S: usage costs for actors that are not players) offline: no handler leaves the
 // caller's options; a handler that refuses plays nothing; a handler that pays from its own source changes the items the
 // next handler and the play see; players never get it; the event filters by actor; options a handler leaves are checked
 // as a caller's are.

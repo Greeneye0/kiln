@@ -39,7 +39,7 @@ struct Layout {
     int64_t used_item = -1;  // ActorInput.triggerContext.usedItem.itemId (4 bytes)
     int64_t cost_slot = -1;  // ActorInput.triggerContext.costItem.slotId (8 bytes); -1: not in this build's reflection, so
     int64_t cost_item = -1;  // ...costItem.itemId (4 bytes); KILN_ITEM_USE_COST_ITEM is unavailable (the rest works)
-    int64_t ammo_slot = -1;  // ActorInput.triggerContext.usedAmmunition.slotId (8 bytes; since 0.2.0-dev.33); -1: not in this
+    int64_t ammo_slot = -1;  // ActorInput.triggerContext.usedAmmunition.slotId (8 bytes; since 0.2.0-dev.33.3); -1: not in this
     int64_t ammo_item = -1;  // build's reflection, so KILN_SEQUENCE_USE_AMMUNITION is unavailable (...usedAmmunition.itemId)
     int64_t pending = -1;    // ActorInput.triggerContext.sequenceRuntimeId.sequenceId (4 bytes): a trigger waiting for the step
     int64_t context = -1;    // ActorInput.triggerContext, and its size: what actor_clear_input clears (abort())
@@ -149,7 +149,7 @@ inline bool resolve(const KilnTypesApi* t, Layout* L, char* why, size_t cap) {
     if (L->context < 0 || L->context_size == 0 || !inside(L->used_slot, 8) || !inside(L->used_item, 4) || !inside(L->pending, 4))
         return std::snprintf(why, cap, "ActorInput.triggerContext is not in this build's reflection"), false;
     if (L->cost_slot >= 0 && (!inside(L->cost_slot, 8) || !inside(L->cost_item, 4))) L->cost_slot = L->cost_item = -1;
-    // the ammunition (since 0.2.0-dev.33, sequence_play_used) is optional too
+    // the ammunition (since 0.2.0-dev.33.3, sequence_play_used) is optional too
     uint32_t as = 0, ai = 0;
     L->ammo_slot = field_path(t, "keen::ecs::ActorInput", "triggerContext.usedAmmunition.slotId", &as);
     L->ammo_item = field_path(t, "keen::ecs::ActorInput", "triggerContext.usedAmmunition.itemId", &ai);
@@ -225,7 +225,7 @@ inline void write_used(uint8_t* actor_input, const Layout& L, uint64_t slot, uin
     }
 }
 
-// ---- sequence_play_used (since 0.2.0-dev.33, ask S): a sequence with a real used item (and ammunition) from an actor's own
+// ---- sequence_play_used (since 0.2.0-dev.33.3, ask S): a sequence with a real used item (and ammunition) from an actor's own
 // inventory, any actor (a villager's bow shot). The same slot checks as item_use, no player check: the game's consume path
 // needs a real item in the context, not a player (docs/re/villager-ranged.md).
 

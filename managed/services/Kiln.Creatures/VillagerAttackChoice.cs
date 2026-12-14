@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager attack choices (since 0.2.0-dev.33, ask S2: alicerce's companions): a mod picks what a fighting villager does for
+// Villager attack choices (since 0.2.0-dev.33.3, ask S2: alicerce's companions): a mod picks what a fighting villager does for
 // each attack: the brain's own attack (his style's moves), a game sequence, a registered ability, or something the mod starts
 // itself. The game's brain still decides when (range, cooldowns, his Ranger/Mage distance, VillagerFightRange); Kiln asks
 // when the brain wants to start one, through kiln.creatures' attack pick on his arsenal (the game's selection answers "none

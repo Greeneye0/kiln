@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Kiln.Blocks.Tests;
 
-/// <summary>Ask S (api-ranged, since 0.2.0-dev.33): VillagerFightRange's names and factories, a game enemy's band read from its
+/// <summary>Ask S (api-ranged, since 0.2.0-dev.33.3): VillagerFightRange's names and factories, a game enemy's band read from its
 /// template (through VillagerRanged's seams), and the style arsenals' reach variants (through VillagerMoves' writer seam; no
 /// native table). The fight flow over the fake game is VillagerFightTests'.</summary>
 [Collection("VillagerMoves")]

@@ -374,7 +374,7 @@ internal sealed class VillagerHolds
         // teleport back landed, its pace and one in flight carry over
         var again = _held.TryGetValue(v.Entity, out var was) && was.Session == Session() && was.Spot is { } w &&
                     w.At.DistanceTo(target) < 0.5 ? w : null;
-        // a new manual command: a WalkTo (since dev.33) and a Follow end (as GoTo ends them), an older hold's spot is replaced
+        // a new manual command: a WalkTo (since 0.2.0-dev.33.3) and a Follow end (as GoTo ends them), an older hold's spot is replaced
         using var walk = Villagers.Walks.Manual(v.Entity, "HoldAt");
         Villagers.StopFollow(v.Entity);
         End(v.Entity);

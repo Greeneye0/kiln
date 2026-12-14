@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A sequence's usage cost for actors that are not players (since 0.2.0-dev.33, ask S: alicerce's companions). A player's
+// A sequence's usage cost for actors that are not players (since 0.2.0-dev.33.3, ask S: alicerce's companions). A player's
 // own use pays from his items and attributes the game's way; a villager or creature Kiln plays a sequence on has no such
 // rules: with no cost item the game's cost payer pays nothing (0x40d00), and the items a shot consumes are the ones the
 // caller gave (SequenceOptions.UsedItem/Ammunition, from the actor's own inventory). SequenceCostEvent is where a mod pays

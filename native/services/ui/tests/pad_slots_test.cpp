@@ -94,7 +94,7 @@ int main() {
         CHECK(p.seen() && p.active() == 3);
     }
     // update says when a poll moved the pad (changed to something other than idle): input.cpp's active controller for
-    // rumble, shared with a wired DualSense's moves since 0.2.0-dev.33
+    // rumble, shared with a wired DualSense's moves since 0.2.0-dev.33.3
     {
         PadSlots p;
         CHECK(!p.update(0, pad(0, 0)));            // the first poll, idle: followed, not moved

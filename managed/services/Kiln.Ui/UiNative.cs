@@ -213,7 +213,7 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<uint, RumbleState*, int> RumbleStateFn;
         public delegate* unmanaged[Cdecl]<uint, float, int> SetGameRumble;
         public delegate* unmanaged[Cdecl]<float*, uint> GameRumble;
-        // ---- appended in 0.2.0-dev.33 (kiln#271): the wired DualSense's touchpad (header.size >= InputTouchSize) ----
+        // ---- appended in 0.2.0-dev.33.3 (kiln#271): the wired DualSense's touchpad (header.size >= InputTouchSize) ----
         public delegate* unmanaged[Cdecl]<uint, TouchStatus*, int> TouchStatusFn;
         public delegate* unmanaged[Cdecl]<ulong, TouchSample*, uint, uint, uint*, int> TouchRead;
     }

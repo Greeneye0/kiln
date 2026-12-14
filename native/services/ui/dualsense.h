@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.ui.input's wired DualSense backend (ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33, kiln#271): plain logic,
+// kiln.ui.input's wired DualSense backend (ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33.3, kiln#271): plain logic,
 // no Windows. dualsense.cpp is the HID transport (SetupAPI + hid.dll, loaded at run time); tests/dualsense_test.cpp runs
 // this header on the host with a fake transport.
 //

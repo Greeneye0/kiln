@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat.speed's creature members (native/core/abi/services/kiln_action_speed.h, appended since 0.2.0-dev.33 after
+// kiln.combat.speed's creature members (native/core/abi/services/kiln_action_speed.h, appended since 0.2.0-dev.33.3 after
 // registry_item_rates; the table's version stays 1). Field order and types must match. The members sit after the
 // players' eleven (SpeedNative.Table): they are read through a pointer past those, so SpeedNative.Table keeps its shipped
 // size.

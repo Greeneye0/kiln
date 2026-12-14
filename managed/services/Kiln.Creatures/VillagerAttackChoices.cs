@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager attack choices at run time (since 0.2.0-dev.33, ask S2; public side VillagerAttackChoice.cs). While a chooser is
+// Villager attack choices at run time (since 0.2.0-dev.33.3, ask S2; public side VillagerAttackChoice.cs). While a chooser is
 // registered, kiln.creatures' attack pick is on for the villager arsenals fighting villagers use now (their style's, or its
 // reach variant: only villagers use those) under the owner kiln:villager-attacks: the game's selection answers "none yet"
 // and posts the villager once (rules.cpp on_select, W_PICK; RulePump.AddPick hands it here). The choosers answer; Kiln sets

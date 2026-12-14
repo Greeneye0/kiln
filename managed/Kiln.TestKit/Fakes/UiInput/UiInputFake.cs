@@ -8,7 +8,7 @@
 // focus loss ends every key and mouse claim (End Focus) and drops it, a controller's stay (XInput does not follow the
 // focus); a world change ends the claims of the world before (End World) and keeps them as nobody's, as unsubscribe and
 // disown do without a call. native/services/ui/tests/own_parity.json holds
-// the cases both run (Kiln.TestKit.Tests UiInputFakeTests). Since 0.2.0-dev.33 (kiln#271) it has the touch slots too: a
+// the cases both run (Kiln.TestKit.Tests UiInputFakeTests). Since 0.2.0-dev.33.3 (kiln#271) it has the touch slots too: a
 // test plugs a wired DualSense into a controller slot (PlugDualSense) and plays its touchpad (Touch), and the samples follow
 // native/services/ui/dualsense.h's Feed: one per change, edges never merged, a release flagged RESET at a focus loss, a
 // world change and an unplug, with held clicks suppressed until release on the same port. Reconnecting starts fresh.

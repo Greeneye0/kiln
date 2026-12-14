@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager attack choices (since 0.2.0-dev.33, ask S2) against a fake game: the pick is on only for villager arsenals fighting
+// Villager attack choices (since 0.2.0-dev.33.3, ask S2) against a fake game: the pick is on only for villager arsenals fighting
 // villagers use while a chooser is registered; each ask is answered once, in the documented order; the brain's own attack,
 // a chosen sequence or ability (held while it runs, at most MaxHold), a Handled hold and a choice that cannot start (skipped)
 // each end by dropping Kiln's override, which re-arms the pick for the next attack. What the game does with it is the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// assets.disk_container (since 0.2.0-dev.33): kiln.assets serves mod blobs from a real file the game's I/O ring reads
+// assets.disk_container (since 0.2.0-dev.33.3): kiln.assets serves mod blobs from a real file the game's I/O ring reads
 // (native/services/assets/container_disk.h; kiln.json "ioRing": "disk"). Nothing of it is a managed member: AddBlob and
 // OverrideBlob keep their contract (assets.content), a mod learns the path from the capability row, and a blob kiln.assets
 // could not write and read back is refused (KILN_ERR_UNAVAILABLE) before anything lists it, never reported added.

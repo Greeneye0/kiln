@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.CreatureAttackSpeed (kiln.combat.speed's creature members, since 0.2.0-dev.33) on a fake table: the mirror of the
+// Kiln.CreatureAttackSpeed (kiln.combat.speed's creature members, since 0.2.0-dev.33.3) on a fake table: the mirror of the
 // header, each mod's value and their product, bodies (the lifetime ledger's incarnation), unload, refused values, missing
 // parts, worlds, the capability rows and refusal of unverified joined playback.
 using System.Runtime.CompilerServices;

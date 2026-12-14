@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The kit's kiln.combat.speed (KilnHarness.CreatureAttackSpeed, since 0.2.0-dev.33): Kiln.CreatureAttackSpeed's own code on
+// The kit's kiln.combat.speed (KilnHarness.CreatureAttackSpeed, since 0.2.0-dev.33.3): Kiln.CreatureAttackSpeed's own code on
 // it, driven by a test mod loaded twice (TkCreatureSpeed: two owners, unload), bodies the test places, refused values, a
 // row switched off, a busy ledger, and harnesses one after another in one process (each its own server world session).
 using TkCreatureSpeed;

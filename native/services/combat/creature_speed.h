@@ -2,7 +2,7 @@
 // gate: binder creatureState (kiln.combat.speed's creature attack speed: Kiln's own per-creature rates applied inside the
 // game's sequence clock and graph code; the rates are Kiln.CreatureAttackSpeed's values, not game data a mod writes)
 // kiln.combat.speed's creature attack speed without the game (header-only: tests/creature_speed_test.cpp checks the same code on the
-// host). Since 0.2.0-dev.33 (lane api-cadence). Evidence and design: docs/kiln/services/creature-attack-speed.md.
+// host). Since 0.2.0-dev.33.3 (lane api-cadence). Evidence and design: docs/kiln/services/creature-attack-speed.md.
 //
 // What it decides, on the same three sites as the players' action speed (no new detour):
 //  - the sequence clock (speed/SeqClock): a creature's step is scaled when the creature has a rate (a row of the

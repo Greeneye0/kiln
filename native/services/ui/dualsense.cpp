@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: exempt process plumbing (HID I/O to a wired Sony DualSense through SetupAPI and hid.dll, loaded at run time: OS device calls, no game memory or game function)
-// kiln.ui.input's wired DualSense backend (ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33, kiln#271): the HID
+// kiln.ui.input's wired DualSense backend (ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33.3, kiln#271): the HID
 // transport under dualsense.h's Manager (what is opened, written and read, and why, is there).
 //
 // One thread ("the scan", started by the first rumble or touch call on a game client with its window) looks at the HID

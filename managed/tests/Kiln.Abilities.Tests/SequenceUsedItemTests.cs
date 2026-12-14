@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// PlaySequence with a used item and its ammunition (since 0.2.0-dev.33, ask S: a villager's bow shot) offline: the native
+// PlaySequence with a used item and its ammunition (since 0.2.0-dev.33.3, ask S: a villager's bow shot) offline: the native
 // table's and the request's layout against kiln_abilities.h, the guard's refusal kept for a consuming sequence with no item
 // (the game's own bow shot), the item rules from the game's data, and PlayUsed against a fake sequence_play_used. The native
 // checks are native/services/abilities/tests/item_use_test.cpp (test_sequence_use); what the game does with them is the

@@ -19,7 +19,7 @@
 | `combat.action_speed` | sigdb feature | core (sigdb); Kiln.Combat lowers it | not yet observed in a running game | `ActionSpeed` scales the sequence clock of a player's classified action |
 | `combat.heal` | managed | Kiln.Combat | | `Health.Heal` works |
 
-## Rows added in 0.2.0-dev.33
+## Rows added in 0.2.0-dev.33.3
 
 | Row | Kind | Reported by | Unconfirmed | What it says |
 |---|---|---|---|---|

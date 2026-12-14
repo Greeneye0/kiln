@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ranged and caster fight styles for villager combat (since 0.2.0-dev.33, ask S: alicerce): the game's own Ranger and Mage
+// Ranged and caster fight styles for villager combat (since 0.2.0-dev.33.3, ask S: alicerce): the game's own Ranger and Mage
 // behaviour of the enemy brain a fighting villager carries (enemy01), set on his private brain copy. Building blocks only: the
 // class and the distance band the game's ranged and caster enemies use, and which distances his attacks may start from. What he
 // shoots or casts is the mod's (VillagerAttacks.Choose, Abilities.TryPlaySequence with SequenceOptions.UsedItem).

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// VillagerFightRange over the real game (since 0.2.0-dev.33, ask S): the enemy brain's class and preferred-distance band on a
+// VillagerFightRange over the real game (since 0.2.0-dev.33.3, ask S): the enemy brain's class and preferred-distance band on a
 // fighting villager's private Enemy01BehaviorState copy (kiln.creatures' copies: him alone), as layers of villager combat's own
 // owner (kiln.villagers:combat), so Stand (GameVillagerCombat.Clear) drops them with the rest; and the reach variants of the style
 // arsenals (Kiln-owned, as VillagerMoves' own). Evidence: docs/re/villager-ranged.md.

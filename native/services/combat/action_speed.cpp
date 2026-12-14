@@ -31,7 +31,7 @@
 // actionspeed_internal.h, published here for kiln-content's live back-end). A guest (kiln.client's session REMOTE) leaves
 // its own registry factors out: its mods' layer is the server's effective one, sent by Kiln.ActionSpeed.
 //
-// Creature attack speed (since 0.2.0-dev.33, creature_speed.h; Kiln.CreatureAttackSpeed): the same three links (no other
+// Creature attack speed (since 0.2.0-dev.33.3, creature_speed.h; Kiln.CreatureAttackSpeed): the same three links (no other
 // detour) also scale a creature's attack sequences in the server world, by a sparse table of creatures (entity, the body's
 // incarnation from kiln.world's lifetime ledger, rate) and each creature's arsenal attacks (kiln.creatures' arsenal_of and
 // arsenal_info, read here on the tick thread); a game client's client world plays the instances the authority scaled
@@ -129,7 +129,7 @@ bool g_seq_on = false, g_graph_on = false, g_bow_on = false;
 
 thread_local Mark t_mark;
 
-// ---- creature attack speed (creature_speed.h; since 0.2.0-dev.33) ----
+// ---- creature attack speed (creature_speed.h; since 0.2.0-dev.33.3) ----
 namespace cs = kc::speed::creature;
 cs::CreatureTable g_ctable;                // the authority's rows (tick thread writes, hooks read)
 cs::Records g_crec_auth, g_crec_pres;      // per-run records: the server world's, the client world's
@@ -1187,7 +1187,7 @@ KilnResult KILN_CALL t_status(KilnActionSpeedStatus* out) {
     return KILN_OK;
 }
 
-// ---- creature attack speed (since 0.2.0-dev.33) ----
+// ---- creature attack speed (since 0.2.0-dev.33.3) ----
 bool in_program_now() {
     return g_world && g_world->header.size >= offsetof(KilnWorldApi, in_program) + sizeof(void*) && g_world->in_program &&
            g_world->in_program();

@@ -25,7 +25,7 @@
 // kCrashStopWaitMs, then hands the crash on). A process ended from outside (TerminateProcess, a kill, __fastfail) leaves
 // the motors as they were: what the controller's driver or Steam does then is theirs (docs/re/pad-rumble.md).
 //
-// A wired DualSense (since 0.2.0-dev.33, ui.pad_rumble.usb; kiln#271): a slot dualsense.cpp serves gets its motors as a HID
+// A wired DualSense (since 0.2.0-dev.33.3, ui.pad_rumble.usb; kiln#271): a slot dualsense.cpp serves gets its motors as a HID
 // output report there (dualsense_rumble) instead of XInputSetState; every other slot is XInput's as before. The same
 // effects, mixing, focus mute, window and exit stops and the crash stop (dualsense_crash_zero) apply to it.
 #include <windows.h>
@@ -286,7 +286,7 @@ KilnResult rumble_state(uint32_t controller, KilnUiRumbleState* out) {
     const bool xinput = set_state_fn() != nullptr;
     dualsense_start();
     const bool wired = dualsense_served();
-    // where this slot's rumble goes (since 0.2.0-dev.33): a wired DualSense Kiln serves, else a connected XInput
+    // where this slot's rumble goes (since 0.2.0-dev.33.3): a wired DualSense Kiln serves, else a connected XInput
     // controller, else nothing (the slot says what is there)
     const uint32_t slot = dualsense_slot(controller);
     const bool xinput_here = xinput && (input_xinput_connected_mask() & (1u << controller)) != 0;

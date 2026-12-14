@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The fake kiln.combat.speed (native/core/abi/services/kiln_action_speed.h) under the real Kiln.Combat: its creature
-// members (since 0.2.0-dev.33) answer from the harness's script; the players' eleven members are not modelled.
+// members (since 0.2.0-dev.33.3) answer from the harness's script; the players' eleven members are not modelled.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -61,7 +61,7 @@ internal static unsafe class CreatureSpeedAbi
         public delegate* unmanaged[Cdecl]<uint, float*, uint*, float*, uint, int> SetRatesN;
         public delegate* unmanaged[Cdecl]<void*, uint, int> SetItemRates;
         public delegate* unmanaged[Cdecl]<void*, uint, uint*, uint*, int> RegistryItemRates;
-        // ---- creature attack speed (since 0.2.0-dev.33) ----
+        // ---- creature attack speed (since 0.2.0-dev.33.3) ----
         public delegate* unmanaged[Cdecl]<Rate*, uint, int> SetCreatureRates;
         public delegate* unmanaged[Cdecl]<uint, uint*, int> CreatureIncarnation;
         public delegate* unmanaged[Cdecl]<Instance*, uint, uint*, int> CreatureInstances;
