@@ -255,7 +255,8 @@ layer is a warning. **Mods' items (since 0.2.0-dev.33.4):** the same file lists 
 same layer gives each the player object the game's items have (Flags, every flag, one knowledge per flag, no XP) and the
 ItemKnowledge row, so the backpack's "new" diamond clears on it even when no `KnowledgeBlock` tracks it (a tracked item had
 both since 32.36; [content.md](content.md) "New marks"). The objects have no names (`Knowledge.Resolve` does not list them). They show as
-`KnowledgeChangedEvent`s / `KnowledgeRequestEvent`s for the recipe's id when a player hovers or crafts it.
+`KnowledgeChangedEvent`s / `KnowledgeRequestEvent`s for the recipe's id when a player hovers or crafts it, and for the item's id
+when a player picks it up, uses it or looks at it.
 [content.md](content.md) "New marks", Q§2.7.
 
 **Other mods' writes to the table (since 0.2.0-dev.32.14).** Once Kiln serves its own `GameKnowledgeResource`, the game

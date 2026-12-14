@@ -611,7 +611,14 @@ client exe, kfc over the game's archive, the reflection by name (`tools/kfc/test
   object, `isAdditionalPlayerKnowledgePerFlag` 1). So Kiln now records every item a mod registers (kiln.content's `<mod>.recipes.json`
   `"items"`) and gives it the same two things at the next start: a player object (Flags, every flag, per flag 1, no XP, no world
   object: the world half of a game item is "found in the world", which nothing here reads) and the common `{id, 0x10}` row. The
-  player table (16,384 objects) and the row table (5,000) stay under their caps, the recipes' objects first.
+  player table (16,384 objects) and the row table (5,000) stay under their caps, the recipes' objects first and the rows to
+  every mod's tracked items before the recorded ones (the game's 4,607 rows leave about 393).
+- **A joined Kiln client whose game lacks the mod** **[hyp]**: the inspect is kept on the server (which has the mod and so the
+  player object), and the client stores replicated knowledge without a static-map check (quests.md 2.7), so that client
+  would need only the row in its own resource. Kiln does not record items it got by the server's sync (no mod owns them),
+  so they get no row there and keep the mark. Giving them one needs a Kiln-owned record of the synced items with its own
+  bound and stale-row handling (one server's items would otherwise use up the ~393 free rows for every later game);
+  not done in 0.2.0-dev.33.4.
 
 ## 9. A client world's first steps, and item ids the client does not know (client 26430625) **[dump] [dis] [rt]**
 Evidence: minidumps, kiln.log and the game's log of the crashes.
