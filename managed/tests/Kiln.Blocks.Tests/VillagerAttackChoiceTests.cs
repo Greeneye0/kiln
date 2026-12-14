@@ -34,7 +34,9 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         public long NowMs => Now;
         public IEnumerable<EntityId> Fighters() => Fighting.Keys.ToList();
 
-        public VillagerCombatSnapshot? Fight(EntityId v) => Fighting.TryGetValue(v, out var f)
+        public Exception? FightThrows;
+
+        public VillagerCombatSnapshot? Fight(EntityId v) => FightThrows is { } x ? throw x : Fighting.TryGetValue(v, out var f)
             ? new VillagerCombatSnapshot(null!, VillagerCombatMode.Fighting, null, new EntityId(900), 100, 100, 10,
                 VillagerFightStyle.SwordAndShield, f.Owner)
             : null;
@@ -317,6 +319,25 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         _fake.Calls.Clear();
         Tick(VillagerAttackChoices.SyncMs);
         Assert.Equal(["pick sword False", "clear 200"], _fake.Calls);
+        Assert.False(VillagerAttackChoices.Busy);
+    }
+
+    [Fact]
+    public void AnAskThatFailsStillAnswersSoHeIsNeverLeftWithoutAttacks()
+    {
+        // the pick posts him once and waits for an override: an ask that throws (his fight's snapshot, a seam) must still
+        // answer, else he would start no attack for the rest of the fight, and the rule pump's step would end there
+        Fighting(Archer, Sword);
+        using var c = Choose(_ => VillagerAttackChoice.Sequence(BowShot));
+        Tick(1000);
+        _fake.FightThrows = new KilnUnavailableException("kiln.combat", "health is not readable now");
+        _fake.Calls.Clear();
+        Assert.True(VillagerAttackChoices.Asked(Archer.Value, Sword));
+        Assert.Equal(["allow 200 all"], _fake.Calls);  // his own attack
+        Assert.True(VillagerAttackChoices.Busy);
+        _fake.FightThrows = null;
+        Tick(VillagerAttackChoices.NaturalMs);
+        Assert.Equal("clear 200", _fake.Calls[^1]);  // the next attack asks again
         Assert.False(VillagerAttackChoices.Busy);
     }
 

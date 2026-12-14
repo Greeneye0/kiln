@@ -112,9 +112,27 @@ internal static class VillagerAttackChoices
     internal static bool Asked(uint entity, Guid arsenal)
     {
         if (!Enabled.Contains(arsenal)) return false;
-        Ask(new EntityId(entity));
+        var e = new EntityId(entity);
+        try
+        {
+            Ask(e);
+        }
+        catch (Exception x)
+        {
+            // never leave the ask unanswered: the pick posts him once and waits for an override (rules.cpp pick_asked), so
+            // with none he would start no attack for the rest of the fight; his own attack, and the next one asks again
+            if (!_askWarned)
+            {
+                _askWarned = true;
+                Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Creatures: villager attack choices: asking about villager {e} failed, he uses his own attack: {x}");
+            }
+            Game.Allow(e, true);
+            Hold(e, Game.NowMs, NaturalMs, false, null);
+        }
         return true;
     }
+
+    private static bool _askWarned;
 
     private static void Ask(EntityId e)
     {
@@ -300,6 +318,7 @@ internal static class VillagerAttackChoices
         Enabled.Clear();
         Refused.Clear();
         _nextSync = 0;
+        _askWarned = false;
     }
 }
 
