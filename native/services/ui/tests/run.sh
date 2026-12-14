@@ -41,6 +41,12 @@ if [[ -f $here/xess_test.cpp ]]; then  # the XeSS backend's test (dev29/upscale-
         "$here/xess_test.cpp" -o "$out/xess_test"
     "$out/xess_test"
 fi
+# The Windows harnesses that link input.cpp are opt-in targets (EXCLUDE_FROM_ALL), so nothing else builds them and a
+# symbol input.cpp or ui.h newly needs from ui.cpp used to surface only when someone next ran them (the window-input one
+# in 29.18, the addon one in 33.3: five of them). Cross-build both here, so a missing provider fails this suite, and run
+# the addon harness's fixture modes (timeout, unrelated) under plain Wine; the real-addon modes need SHROUDLINK_ADDON.
+"$here/../../../build.sh" ui-window-input-test >/dev/null
+bash "$here/test-addon-wine.sh"
 # Vulkan OOM: real ImGui backend over a fake driver, budget preflight and clean failure; no game or GPU.
 bash "$here/vk_oom_test.sh"
 # Vulkan present, swapchain recreation, bounded waits, and VK_SUBOPTIMAL_KHR: production vk.cpp paths over a fake driver.
