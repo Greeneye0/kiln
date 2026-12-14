@@ -923,11 +923,12 @@ the page draws the game's own). Host tests: `native/services/skills/tests/test_l
 moves, recolours, retexts, hides, new labels, several mods, sections' colours) and
 `managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs`. **Not yet tried in a real game.**
 
-**Open: a link's colour per node.** The link draw (`skills/TreePageDrawLink`) picks one of three `linkConfigs` by the
-link's state, and the link knows only its two entries' indices. Colouring a section's links needs a link hook (already
-linked by `skills.page_overflow`), a map from the two entries to node ids through that copy, and a swap of the config's
-`coreTint` / `glowTint` (80-byte `FbUiLinkConfig`: core tint at +0x18, glow tint at +0x40) around the call. Not in
-0.2.0-dev.33.4.
+**Open: a link's colour per node.** The link draw (`skills/TreePageDrawLink(?, state, link)`) picks one of three
+`linkConfigs` (bundle+0xf248) by the link's state. The link record holds its two entries' indices (two u16) into the
+page's entries (state+0x80, 80 bytes each, the node id at +0). Colouring a section's links needs a second hook on that
+function, which `skills.page_overflow` already steers on trees past 256 nodes (its stand-in entries and links must be
+the ones read, so the colour hook has to run inside it), and a swap of the picked config's `coreTint` / `glowTint`
+(80-byte `FbUiLinkConfig`: core tint at +0x18, glow tint at +0x40) around the call. Not in 0.2.0-dev.33.4.
 
 ## B. Kiln talent trees
 
