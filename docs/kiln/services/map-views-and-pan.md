@@ -76,15 +76,21 @@ kiln.map links the end of the play HUD path (`ui/PlayHudClose`), after the HUD w
 scope closes. The two full-screen paths bypass this link. A hidden HUD suppresses even `ALL_SCREENS`, which opts
 into the ordinary inventory, map and menu screens. For each live, visible canvas, in that frame only, during a drawing pass on an eligible HUD screen, Kiln takes the following steps.
 
-1. Open a UI scope with a stable node for each canvas and client session.
+1. Open a UI scope with a stable node for each canvas and client session. The game's scope open reads and increments
+   a count in the top window entry without checking that the window stack has one, so Kiln opens no scope on an
+   empty or unreadable window stack.
 2. Save the node's rectangle and set the whole world map's rectangle for the canvas's scale and offset.
 3. Check the parent clip, scissor and any active transform, then push the canvas rectangle. ClipPush appends to three
    of the game's slices (the clips, the scissor rectangles and the scissor indices) without testing their storage, and
-   a full clip or index slice without a change function is the game's fatal error, which never returns. Each slice
-   must be coherent and have a readable slot or a change function before the push. Both stacks must grow by one. The
-   new scissor index must refer to the appended rectangle, and the intersection must have positive area.
+   a full clip or index slice without a change function is the game's fatal error, which never returns. The map draw
+   then clips its own parts the same way: up to four, each pushed and popped in turn. So each slice must be coherent
+   and have readable slots for every append before Kiln's pop (two clips, two indices, five rectangles), or a change
+   function. Both stacks must grow by one. The new scissor index must refer to the appended rectangle, and the
+   intersection must have positive area.
 4. Call the game's map draw under a structured-exception guard with the scale, world size and fit in a temporary
-   view. Kiln's map view, layers and control hooks ignore this call.
+   view. Kiln's map view, layers and control hooks ignore this call. The map draw pushes one sub-layer at a time onto
+   the context's layer slice with the same unchecked append, so Kiln calls it only when that slice has a readable
+   slot or a change function.
 5. Check the last recorded command at `ui/MapFogLayer`, immediately after the terrain quad. It must belong to
    the terrain layer on this draw list and use this canvas's scissor, terrain shader and a valid material binding.
    The quad can return normally without recording a command. The canvas then waits.
@@ -217,7 +223,9 @@ Rows and citations: `sigdb/capabilities/map.json`.
 Both features are qualified **static** on client 27234833 only (`level: static`, one exe): every pattern resolves once,
 each constant is read from the exe, and `native/core/tests/map_canvas_pan_sigdb_test.py` proves the sites from the exe
 file (read, never run): the HUD link precedes the shared root close and both full-screen branches bypass its bytes; the clip push and pop are the game's clip stack on the same depth, and the push appends to slices with a capacity
-and change function (a full fixed slice ends in the game's fatal error); the map draw reads its
+and change function (a full fixed slice ends in the game's fatal error); the map draw's own parts each push and pop one
+clip, and it pushes and pops one sub-layer at a time on the same context; the scope open increments the top window
+entry's count without checking the depth; the map draw reads its
 view block only at the scale and the fit (its sub-layer callee only at the scale); the fit base is 2048; the view update
 keeps its view in one register for its whole body, its frame size gives the return address's place, the merge window has
 no branch target and nothing position-dependent, and the map menu's return follows its call of the update. On other
