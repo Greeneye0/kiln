@@ -406,8 +406,11 @@ int load_labels(KilnOwner owner, const std::string& owner_id, const std::string&
         } else {
             x.def.owner_id = owner_id, x.def.source = source, x.def.seq = ++g_label_seq;
             x.owner = owner, x.code = code;
-            // the GUID its own text is drawn under (deterministic: the same mod and name give the same one on every client)
-            look::label_guid(owner_id, x.def.game ? hex32(x.def.target_tag) : x.def.name, x.def.guid);
+            // the GUID its own text is drawn under (deterministic: the same mod and name give the same one on every client). A
+            // define without a mod id (a native caller that names none) keys it by its owner, so two such callers' labels of one
+            // name stay two labels with two texts
+            const std::string key_mod = owner_id.empty() ? "owner:" + std::to_string(owner) : owner_id;
+            look::label_guid(key_mod, x.def.game ? hex32(x.def.target_tag) : x.def.name, x.def.guid);
             if (!x.def.game) r["name"] = x.def.name;
             r["tag"] = hex32(look::fnv1a32(x.def.guid, 16));
             r["state"] = "defined";

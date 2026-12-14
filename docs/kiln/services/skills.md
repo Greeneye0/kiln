@@ -848,7 +848,7 @@ GameTree.Edit(new GameNodeEdit(0x81d8b64f) { Color = new Color(0x6a, 0x3d, 0x8f)
 | `name` | a new label's key in its mod (default: its text): the same name again replaces it |
 | `text` | a string (every language) or `{"*": .., "en": .., ..}`, through kiln.content's texts like a node's. On a game label: its own text instead of the game's |
 | `position` | `[x, y]` in tree units (a node's space). The game stores a whole degree around the tree's centre and a distance from its centre ring, so a label lands within half a degree of the point. Not together with `direction` / `distance` |
-| `direction`, `distance` | the game's own form: whole degrees around the centre (0 along +x, 90 along +y) and tree units out from the ring (the game's: 1500 to 2100) |
+| `direction`, `distance` | the game's own form: whole degrees around the centre (0 along +x, 90 along +y; any number, kept in 0 to 359 as the game's own are) and tree units out from the ring (the game's: 1500 to 2100) |
 | `class` | `Warrior`, `Mage`, `Ranger`, `Neutral` (`None`): the colour of the game's labels of that class, at their highest intensity. Neutral has no game label, so it takes the game's neutral key colour. A new label's default is Neutral |
 | `color` | `"#rrggbb"` or `"#rrggbbaa"`, applied after `class`. Red, green and blue replace the colour, and alpha only when it is written |
 | `intensity` | the colour's intensity (the game's labels use 0.7 and 1) |
@@ -903,13 +903,14 @@ the mods changed them, then the mods' own rows, into memory within reach of the 
 the copy as its own labels. For colours, the page picks a node's glow pair and its hover card's key colour by the class of
 the node's page record. Around the draw of a coloured node (`skills/TreePageDrawNodeVisual`, `skills/TreePageDrawTooltip`),
 Kiln puts the node's colour in that class's slot of the bundle and restores the game's colour right after the call. All
-of this runs on the UI thread. If the game loaded the bundle's few bytes read-only, Kiln makes that one page writable once.
+of this runs on the UI thread. If the game loaded the bundle's few bytes read-only (a plain `PAGE_READONLY` private page),
+Kiln makes only the page holding them writable, once per bundle, and logs it. Any other protection turns the row off.
 
 `SkillTreeCanvas.Labels` (`SkillTreeCanvasLabel`: `TagId`, `GameTagId`, `Label`, `Position` in canvas units,
 `Direction`, `Distance`, `Color`, `Intensity`, `Primary`, `Source` (`Game`, `ChangedByMod`, `Mod`), `Mod`,
 `DisplayName` (never null: the game's text, else the mod's, else `skill_label_<tag>`), `DisplayNameSource`) lists what
 the page draws: the game's labels as mods changed them (hidden ones left out), then the mods' own. It works whether or
-not the page is open. It is empty with no UI bundle yet (the main menu before a world). It throws
+not the page is open. It is empty while the game has not loaded its UI data yet. It throws
 `KilnUnavailableException` naming `skills.labels` when that row is off or on a dedicated server.
 C: `kiln.skills.canvas` v2 `labels(out, capacity, out_count)` (`KilnSkillsCanvasLabel`, 120 bytes).
 

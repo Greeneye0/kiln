@@ -18,7 +18,8 @@
 //                       hover card) pick colours by the class of the node's page record. Around a call for a node with a
 //                       colour, the class's glow pair (16 bytes) or key colour (8 bytes) in the bundle holds the node's
 //                       colour, and the game's comes back right after (the UI thread: nothing else reads them meanwhile).
-// The bundle's few bytes Kiln writes (one page) are made writable once if the game loaded them read-only.
+// The bundle's few bytes Kiln writes (one page) are made writable once if the game loaded them plain read-only (private
+// PAGE_READONLY); any other protection turns the row off.
 #include "look.h"
 
 #include <windows.h>
@@ -120,13 +121,17 @@ void turn_off(const char* feature, std::atomic<bool>& on, uint32_t reason, const
 
 // ---- the bundle's bytes Kiln writes: made writable once per bundle ----
 
+// Writable as it is: a read-write protection without PAGE_GUARD (a guard page faults on the first touch). PAGE_NOCACHE and
+// PAGE_WRITECOMBINE do not stop a write.
 bool writable(DWORD p) {
+    if (p & PAGE_GUARD) return false;
     p &= 0xff;
     return p == PAGE_READWRITE || p == PAGE_EXECUTE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_WRITECOPY;
 }
 
-// Every page of [lo, hi) committed and writable; a read-only private page (how the game keeps loaded resources) is made
-// read-write (only the pages holding Kiln's bytes). False with `why` otherwise.
+// Every page of [lo, hi) committed and writable; a plain read-only private page (PAGE_READONLY with no modifier, how the
+// game keeps loaded resources) is made read-write (only the pages holding Kiln's bytes). Any other protection (a guard,
+// no-access, execute, a mapped or image page) is left alone: false with `why`, and the caller turns its row off.
 bool make_writable(uintptr_t lo, uintptr_t hi, const char** why) {
     SYSTEM_INFO si{};
     GetSystemInfo(&si);
@@ -138,10 +143,11 @@ bool make_writable(uintptr_t lo, uintptr_t hi, const char** why) {
         const uintptr_t end = std::min<uintptr_t>(reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize, (hi + page - 1) & ~(page - 1));
         if (!writable(mbi.Protect)) {
             DWORD old = 0;
-            if ((mbi.Protect & 0xff) != PAGE_READONLY || mbi.Type != MEM_PRIVATE ||
+            if (mbi.Protect != PAGE_READONLY || mbi.Type != MEM_PRIVATE ||
                 !VirtualProtect(reinterpret_cast<void*>(p), end - p, PAGE_READWRITE, &old))
                 return *why = "the UI bundle's memory is not writable", false;
-            logf(KILN_LOG_INFO, "skills: the SKILLS page's look fields (%zu bytes of the UI bundle) made writable", static_cast<size_t>(end - p));
+            logf(KILN_LOG_INFO, "skills: the SKILLS page's look fields: %zu bytes of the UI bundle at %p made writable (were PAGE_READONLY)",
+                 static_cast<size_t>(end - p), reinterpret_cast<void*>(p));
         }
         p = end;
     }
@@ -170,6 +176,13 @@ bool prepare(int feature, uintptr_t bundle) {
     return true;
 }
 
+// The next prepare() of `feature` checks the pages again (another bundle, or the game put its own header back: the memory
+// may be new).
+void unprepare(int feature) {
+    std::lock_guard lock(g_prep_mu);
+    g_prepared[feature] = 0;
+}
+
 // ---- labels ----
 
 std::mutex g_mu;  // the definitions, the colours and the label state below
@@ -191,7 +204,7 @@ struct LabelState {
     uint64_t ours = 0;        // the header Kiln wrote
     bool redirected = false;
     uint64_t gen = 0;         // the definitions it was built from (0: none yet)
-    std::vector<uint8_t> rows;  // the game's rows it was built from
+    UiColor keys[4];          // the class key colours read at that build (the hover-card swap never runs then)
     uintptr_t buf = 0;
     size_t cap = 0;           // rows the buffer holds
     std::vector<Drawn> drawn;
@@ -232,6 +245,15 @@ std::vector<const LabelDef*> defs_of(const std::shared_ptr<const std::vector<Lab
     return out;
 }
 
+// skills.labels faulted: the game's header goes back first if Kiln's copy is in (best effort: the fault may be the header
+// itself), so the page draws the game's own labels as the log says, not a stale copy. g_mu held.
+void labels_fault_locked(const char* what) {
+    LabelState& s = g_ls;
+    uint64_t now = 0;
+    if (s.redirected && rd(s.header, &now) && now == s.ours && wrn(s.header, &s.orig, 8)) s.redirected = false;
+    turn_off(kLabels, g_labels_on, KILN_CAP_REASON_FAULTED, what);
+}
+
 // Before the page's labels draw (the UI thread; g_mu held).
 void labels_frame_locked() {
     LabelState& s = g_ls;
@@ -239,12 +261,13 @@ void labels_frame_locked() {
     if (!bundle) return;
     const uintptr_t header = bundle + static_cast<uintptr_t>(L.hints);
     uint64_t now = 0;
-    if (!rd(header, &now)) return turn_off(kLabels, g_labels_on, KILN_CAP_REASON_FAULTED, "the labels' header could not be read");
+    if (!rd(header, &now)) return labels_fault_locked("the labels' header could not be read");
     if (bundle != s.bundle || now != (s.redirected ? s.ours : s.orig)) {  // another bundle, or the header is someone else's now
-        const uintptr_t buf = s.bundle == bundle ? s.buf : 0;
+        const uintptr_t buf = s.bundle == bundle ? s.buf : 0;  // Kiln's copy is never freed: an old header may still point at it
         const size_t cap = s.bundle == bundle ? s.cap : 0;
         s = LabelState{};
         s.bundle = bundle, s.header = header, s.orig = now, s.buf = buf, s.cap = cap;
+        unprepare(0);
     }
     if (s.gen == g_label_gen) return;  // built from these definitions already (the game's rows never change under a bundle)
     if (!prepare(0, bundle)) return;
@@ -252,15 +275,14 @@ void labels_frame_locked() {
     std::vector<Hint> game;
     Geometry geo;
     UiColor keys[4];
-    if (!read_game(bundle, header, s.orig, &rows, &game, &geo, keys))
-        return turn_off(kLabels, g_labels_on, KILN_CAP_REASON_FAULTED, "the game's labels could not be read");
+    if (!read_game(bundle, header, s.orig, &rows, &game, &geo, keys)) return labels_fault_locked("the game's labels could not be read");
     const Outcome o = build_labels(game, defs_of(g_label_defs), geo, keys);
     for (const std::string& p : o.problems)
         if (s.told.insert(p).second) logf(KILN_LOG_WARN, "skills: %s", p.c_str());
-    s.gen = g_label_gen, s.rows = rows, s.drawn = o.drawn, s.geo = geo;
+    s.gen = g_label_gen, s.drawn = o.drawn, s.geo = geo;
+    std::copy(keys, keys + 4, s.keys);
     if (!o.changed) {
-        if (s.redirected && !wrn(header, &s.orig, 8))
-            return turn_off(kLabels, g_labels_on, KILN_CAP_REASON_FAULTED, "the labels' header could not be put back");
+        if (s.redirected && !wrn(header, &s.orig, 8)) return labels_fault_locked("the labels' header could not be put back");
         s.redirected = false;
         g_labels_active = g_label_defs && !g_label_defs->empty();
         return;
@@ -270,8 +292,7 @@ void labels_frame_locked() {
         const size_t want = std::max<size_t>(n, 64);
         const uintptr_t b = near_memory().alloc(header, want * size);
         const int64_t d = static_cast<int64_t>(b) - static_cast<int64_t>(header);
-        if (!b || d < INT32_MIN || d > INT32_MAX)
-            return turn_off(kLabels, g_labels_on, KILN_CAP_REASON_FAULTED, "no memory within reach of the UI bundle for the labels");
+        if (!b || d < INT32_MIN || d > INT32_MAX) return labels_fault_locked("no memory within reach of the UI bundle for the labels");
         s.buf = b, s.cap = want;
     }
     std::vector<uint8_t> copy(n * size, 0);
@@ -280,7 +301,7 @@ void labels_frame_locked() {
         uint8_t* row = copy.data() + i * size;
         if (o.drawn[i].game) {  // a game row: its bytes first (what Kiln does not know stays)
             while (gi < game.size() && game[gi].tag() != o.drawn[i].game_tag) ++gi;
-            if (gi < game.size()) std::memcpy(row, rows.data() + gi * size, size);
+            if (gi < game.size()) std::memcpy(row, rows.data() + gi++ * size, size);  // each game row once, in order
         }
         write_hint(row, L.hint, o.drawn[i].hint);
     }
@@ -288,7 +309,7 @@ void labels_frame_locked() {
     const int64_t rel = static_cast<int64_t>(s.buf) - static_cast<int64_t>(header);
     // the header the page reads: the copy's offset from the header itself, then the count (the BlobArray's own form)
     const uint64_t hv = static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(rel))) | static_cast<uint64_t>(n) << 32;
-    if (!wrn(header, &hv, 8)) return turn_off(kLabels, g_labels_on, KILN_CAP_REASON_FAULTED, "the labels' header could not be written");
+    if (!wrn(header, &hv, 8)) return labels_fault_locked("the labels' header could not be written");
     s.ours = hv, s.redirected = true;
     g_labels_active = true;
 }
@@ -337,11 +358,12 @@ bool node_slot(uintptr_t entry, const int64_t slots[4], NodeColor* out, uintptr_
     return true;
 }
 
+// The game's bytes at `at` into `sw`, then `bytes` over them. A failed write keeps `sw` armed: a write that faulted part way
+// (a slot across a page edge) is put back by swap_out all the same.
 bool swap_in(uintptr_t at, size_t n, const uint8_t* bytes, Swap* sw) {
-    sw->at = at, sw->n = n;
     if (!rdn(at, sw->old, n)) return false;
-    if (!wrn(at, bytes, n)) return false;
-    return true;
+    sw->at = at, sw->n = n;
+    return wrn(at, bytes, n);
 }
 
 void swap_out(const Swap& sw, const char* what) {
@@ -371,10 +393,8 @@ void hk_visual(void* entry, void* state, uint64_t flag) {
             uint8_t mine[16];
             put_color(mine, paint(color_at(now), c.idle));                // {idle, activated}: two UiColors
             put_color(mine + L.color_size, paint(color_at(now + L.color_size), c.activated));
-            if (!swap_in(at, sizeof mine, mine, &sw)) {
-                sw = Swap{};
+            if (!swap_in(at, sizeof mine, mine, &sw))
                 turn_off(kColors, g_colors_on, KILN_CAP_REASON_FAULTED, "a node's glow colours could not be written");
-            }
         }
     }
     g_hk_visual.call<void>(entry, state, flag);
@@ -392,10 +412,8 @@ void hk_tooltip(void* frame, void* state, void* entry) {
         if (rdn(at, now, sizeof now)) {
             uint8_t mine[8];
             put_color(mine, paint(color_at(now), c.key));
-            if (!swap_in(at, sizeof mine, mine, &sw)) {
-                sw = Swap{};
+            if (!swap_in(at, sizeof mine, mine, &sw))
                 turn_off(kColors, g_colors_on, KILN_CAP_REASON_FAULTED, "a node's hover-card colour could not be written");
-            }
         }
     }
     g_hk_tooltip.call<void>(frame, state, entry);
@@ -559,6 +577,8 @@ KilnResult labels(std::vector<KilnSkillsCanvasLabel>* out) {
         std::vector<Hint> game;
         UiColor keys[4];
         if (!read_game(bundle, header, hv, &rows, &game, &geo, keys)) return KILN_ERR_NOT_FOUND;
+        // the key colours of the page's last build: on the UI thread a hover card may hold a node's colour in its class's slot
+        if (g_ls.bundle == bundle && g_ls.gen) std::copy(g_ls.keys, g_ls.keys + 4, keys);
         drawn = build_labels(game, defs_of(g_label_defs), geo, keys).drawn;
     }
     for (const Drawn& d : drawn) {

@@ -350,7 +350,10 @@ inline bool parse_label(const json& j, LabelDef* d, std::string* why) {
     if (j.contains("direction")) {
         if (!j["direction"].is_number() || !std::isfinite(j["direction"].get<double>()) || std::fabs(j["direction"].get<double>()) > 1e6)
             return *why = "\"direction\" must be a number of degrees (the game keeps whole degrees)", false;
-        d->direction = static_cast<int32_t>(std::lround(j["direction"].get<double>()));
+        // whole degrees in 0..359, as the game's own rows have them: the page turns a row's angle into 0..2pi with one add or
+        // subtract of 2pi, so 400 or -400 would not land where they point
+        const long deg = std::lround(j["direction"].get<double>());
+        d->direction = static_cast<int32_t>(((deg % 360) + 360) % 360);
         d->has_dir = true;
     }
     if (j.contains("distance")) {

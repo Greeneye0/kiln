@@ -1576,7 +1576,8 @@ not covered.
   it restores the game's header. The header stays redirected between frames because `ClassHints` is its only reader.
 - Colours: around `DrawNodeVisual` and `DrawTooltip` for a coloured node, Kiln swaps the class's 16-byte glow pair or
   8-byte key colour and restores it after the call.
-- The bundle is loaded into private memory. If the pages holding these bytes are `PAGE_READONLY`, Kiln makes them
-  `PAGE_READWRITE` once per bundle (only the pages holding its bytes, logged). Any other protection turns the row off.
+- If the pages holding these bytes are plain `PAGE_READONLY` private memory, Kiln makes them `PAGE_READWRITE` once per
+  bundle (only the pages holding its bytes, logged). Any other protection (a guard page, a mapped or image page, no
+  access) turns the row off. How the game protects the bundle on a real client is not yet seen.
 - Unconfirmed: none of this has run in a game. Whether the bundle's pages are read-only on a real client, and how the
   labels and glows look, are still to be seen.

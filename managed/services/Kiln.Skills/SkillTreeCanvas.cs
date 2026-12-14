@@ -541,7 +541,8 @@ public static unsafe class SkillTreeCanvas
         {
             int r;
             fixed (SkillTreeCanvasNative.Label* p = rows) r = t->Labels(p, (uint)rows.Length, &n);
-            if (r == SkillTreeCanvasNative.BufferTooSmall && n > rows.Length && n <= 1 << 16)
+            // more labels than room: read again with room for all of them (no Kiln-side cap: every label the page draws)
+            if (r == SkillTreeCanvasNative.BufferTooSmall && n > rows.Length)
             {
                 rows = new SkillTreeCanvasNative.Label[n];
                 continue;

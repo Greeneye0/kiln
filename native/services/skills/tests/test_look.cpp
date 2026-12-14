@@ -155,6 +155,13 @@ void definitions() {
     check(why.empty() && !d.game && d.name == "Necromancer" && d.cls == 1, "a new label: text, position, class (its name defaults to its text)");
     d = label("{\"text\": {\"*\": \"Bard\", \"de\": \"Barde\"}, \"name\": \"bard\", \"direction\": 90, \"distance\": 1200}", "mod.a", 4, &why);
     check(why.empty() && d.name == "bard" && d.has_dir && d.direction == 90 && d.has_dist, "a new label in several languages, by direction");
+    // review (kiln#283): a direction is kept in 0..359 like the game's own rows (the page corrects an angle by one turn only)
+    d = label("{\"label\": \"0x8fb8af89\", \"direction\": 400}", "mod.a", 4, &why);
+    const int32_t over = d.direction;
+    d = label("{\"label\": \"0x8fb8af89\", \"direction\": -30}", "mod.a", 4, &why);
+    const int32_t under = d.direction;
+    d = label("{\"label\": \"0x8fb8af89\", \"direction\": -1080.4}", "mod.a", 4, &why);
+    check(over == 40 && under == 330 && d.direction == 0, "a direction past a whole turn or below 0 is kept in 0..359 (400 -> 40, -30 -> 330)");
     label("{\"text\": \"X\"}", "mod.a", 5, &why);
     check(!why.empty(), "a new label without a place is refused (" + why + ")");
     label("{\"position\": [1, 2]}", "mod.a", 6, &why);
