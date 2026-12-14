@@ -62,9 +62,9 @@ the slot. `await Items.SetPerk(item, 2, null)` restores the type's perk. A batch
 In `await Items.SetPerks(item, [null, null, "none", null, null])`, the four nulls **keep the current choices**.
 The write leaves the rarity, level and unlock count alone. The game still decides when a slot is active.
 
-The `PerkRef` extensions live in `Kiln.Blocks` under `namespace Kiln`. A Kiln client labels changed slots
-after the item's stats. Vanilla clients can still see the type's perks. Check the server result before assuming
-a change took effect.
+The `PerkRef` extensions live in `Kiln.Blocks` under `namespace Kiln`. The change is the copy's own slots, replicated
+like a vanilla one: the game's own enhancement rows show the new perks and Kiln adds no tooltip lines. The server's
+kiln.log gets one line per confirmed change. Check the server result before assuming a change took effect.
 
 ### Upgrading rarity and rolling it (dev.30+)
 `Items.UpgradeRarity` raises one item by one step of a rule and pays for it, all or nothing: the next enhancement slot
