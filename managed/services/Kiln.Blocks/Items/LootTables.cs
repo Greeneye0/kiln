@@ -348,7 +348,7 @@ internal static class LootRuntime
             var s = stacks[i];
             if (IdOf(s.Item) is not { } id)
             {
-                BlocksBridge.Log(LogLevel.Warn, $"blocks: {plan.Label}: the game has no item \"{s.Item}\": nothing dropped for it");
+                BlocksBridge.Log(LogLevel.Warn, $"blocks: {plan.Label}: {RunningGame.NoNamed("item", s.Item)}; nothing dropped for it");  // b-332
                 continue;
             }
             // around the place, not on one spot: they would stand inside each other

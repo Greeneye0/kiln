@@ -767,7 +767,7 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
                 var e = entries[i] ?? throw Bad($"Entries[{i}]", "an entry that is null");
                 var f = $"Entries[{i}]";
                 if (e.Item.IsNone) throw Bad($"{f}.Item", "no item");
-                if (!world.ItemKnown(e.Item)) throw Bad($"{f}.Item", $"the game has no item {e.Item}");
+                if (!world.ItemKnown(e.Item)) throw Bad($"{f}.Item", RunningGame.NoNamed("item", e.Item.ToString()));  // b-332
                 var max = e.CountMax ?? e.CountMin;
                 if (e.CountMin is < 1 or > MaxCount) throw Bad($"{f}.CountMin", $"{e.CountMin} is outside 1..{MaxCount}");
                 if (max < e.CountMin || max > MaxCount) throw Bad($"{f}.CountMax", $"{max} is outside {e.CountMin}..{MaxCount}");
@@ -790,7 +790,7 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
         if (policy.Lock is { } lk)
         {
             if (lk.Item.IsNone) throw Bad("Lock.Item", "no item");
-            if (!world.ItemKnown(lk.Item)) throw Bad("Lock.Item", $"the game has no item {lk.Item}");
+            if (!world.ItemKnown(lk.Item)) throw Bad("Lock.Item", RunningGame.NoNamed("item", lk.Item.ToString()));
             if (lk.Amount is < 1 or > MaxCount) throw Bad("Lock.Amount", $"{lk.Amount} is outside 1..{MaxCount}");
             if (!Enum.IsDefined(lk.Mode)) throw Bad("Lock.Mode", $"{(int)lk.Mode} is not OneShot or Repeating");
         }
@@ -842,7 +842,8 @@ internal static class LootChestRolls
                 : byName(s.Item);
             if (info is null)
             {
-                why = $"the game has no item {s.Item} now";
+                // b-332: an entry's item as the policy gave it (0x... ids), a table's by name
+                why = RunningGame.NoNamed("item", ids && uint.TryParse(s.Item, NumberStyles.None, CultureInfo.InvariantCulture, out var raw) ? new ItemId(raw).ToString() : s.Item);
                 return null;
             }
             list.Add(new LootChestRolled(info.Id, info.Name, s.Count, info.IsGear));

@@ -165,7 +165,7 @@ internal static class TamingJson
     internal static ItemId ResolveItem(string id, string path, Func<string, ItemInfo?> lookup)
     {
         if (id.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-            return lookup(id)?.Id ?? throw Bad(path, $"ItemUnknown: no item {id} on this build");
+            return lookup(id)?.Id ?? throw Bad(path, $"ItemUnknown: {RunningGame.NoNamed("item", id)}");  // b-332: the code stays
         if (!id.StartsWith("game:", StringComparison.Ordinal))
             throw Bad(path, $"ItemUnknown: \"{id}\" is not a game item's registry id (game:<name>); a mod's own items are named in C# by their ItemId");
         var name = id["game:".Length..];
@@ -178,11 +178,11 @@ internal static class TamingJson
         }
         if (hex is null && name.StartsWith("item_", StringComparison.Ordinal) && name.Length == "item_".Length + 8 &&
             uint.TryParse(name.AsSpan("item_".Length), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var raw))
-            return lookup($"0x{raw:x8}")?.Id ?? throw Bad(path, $"ItemUnknown: no item {id} on this build");
+            return lookup($"0x{raw:x8}")?.Id ?? throw Bad(path, $"ItemUnknown: {RunningGame.NoNamed("item", id)}");
         var info = lookup(name);
         if (info is null || !string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)
             || hex is not null && !info.Guid.ToString("N").StartsWith(hex, StringComparison.OrdinalIgnoreCase))
-            throw Bad(path, $"ItemUnknown: the game has no item {id} on this build");
+            throw Bad(path, $"ItemUnknown: {RunningGame.NoNamed("item", id)}");
         return info.Id;
     }
 }
