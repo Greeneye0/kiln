@@ -28,7 +28,8 @@ type Ref = { kind: string; id: string; version: string; hash: string };
 type Mocks = {
   m: {
     addLibraryMod: (kind: string, m: Record<string, unknown>) => Ref; serverMods: { put: (rows: Record<string, unknown>[]) => void; failList: (on: boolean) => void }; rentedMod: (s: string, r: unknown) => void;
-    calls: () => string[];
+    calls: () => string[]; holdTasks: (kind: string, hold: { gate: string } | null) => void; openGate: (name: string) => void;
+    planCommand: (cmd: string, plan: { gate?: string }) => void;
   };
   u: { source: (kind: string, id: string, repo: string, version?: string) => void; calls: () => { offline?: boolean }[] };
 };
@@ -248,6 +249,63 @@ test("(review 3) a drop whose server mods can't be read offers no Install: the r
   await mocks(page, ({ m }) => m.serverMods.failList(false));
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(serverRow(page, "hearth-bond")).toContainText("1.0.0");
+});
+
+test("(review 4) Match a profile waits for the server's mods: its button is off until the page has read them", async ({ page }) => {
+  await open(page, "/servers");
+  const next = await seedHearth(page);
+  await page.evaluate((r) => (window as unknown as { __kilnMock: { profileMod: (p: string, r: unknown) => void } }).__kilnMock.profileMod("vanilla-plus", r), next);
+  // the page's reads of the server's mods wait until the test lets them through
+  await mocks(page, ({ m }) => { for (let i = 0; i < 4; i++) m.planCommand("server_mods", { gate: "mods-list" }); });
+  await go(page, "/servers/lab/mods");
+  const match = page.getByTestId("match-profile");
+  await expect(match).toBeVisible();
+  await expect(match).toBeDisabled();
+  await page.waitForTimeout(500);
+  await expect(match).toBeDisabled();
+  await mocks(page, ({ m }) => m.openGate("mods-list"));
+  await expect(serverRow(page, "hearth-bond")).toBeVisible();
+  await expect(match).toBeEnabled();
+  // read: the plan's update of the copy that changes characters starts unticked with its words
+  await match.click();
+  await page.getByRole("dialog", { name: "Match a profile on Lab server" }).locator('[data-profile="vanilla-plus"]').click();
+  const hearth = page.getByTestId("match-preview").locator('li[data-match="add:hearth-bond"]');
+  await expect(hearth).toHaveAttribute("data-default", "off", { timeout: 8000 });
+  await expect(hearth.locator('[data-warn="characters"]')).toContainText("It gives every joining character the host's hearth.");
+});
+
+test("(review 4) a change that needs the server stopped says to wait while another of its flows runs, and asks nothing", async ({ page }) => {
+  await open(page, "/servers");
+  await mocks(page, ({ m }) => {
+    // a native mod's update can't go into a running server: it needs a stop
+    const old = m.addLibraryMod("native", { id: "lamp-oil", name: "Lamp Oil", version: "1.0.0", side: "server", clients: "none" });
+    m.addLibraryMod("native", { id: "lamp-oil", name: "Lamp Oil", version: "1.1.0", side: "server", clients: "none" });
+    m.serverMods.put([{ id: "lamp-oil", name: "Lamp Oil", version: "1.0.0", folder: "lamp-oil", enabled: true, source: old, clients: "none", state: null, kind: "native" }]);
+  });
+  await go(page, "/servers/lab/mods");
+  const update = libRow(page, "lamp-oil").getByRole("button", { name: "Update Lamp Oil to 1.1.0" });
+  await expect(update).toBeVisible();
+  const count = async (cmd: string) => (await mocks(page, ({ m }) => m.calls())).filter((c) => c === cmd).length;
+  // a restart from the server's head, held before its last step: another flow of the server runs
+  await mocks(page, ({ m }) => m.holdTasks("server_restart", { gate: "busy-restart" }));
+  const restart = page.locator(".k-server-head").getByRole("button", { name: "Restart", exact: true });
+  await restart.click();
+  await expect.poll(() => count("server_restart")).toBe(1);
+  const adds = await count("server_mods_add");
+  await update.click();
+  await expect(toastWith(page, "Wait for the server's current action to finish.")).toBeVisible();
+  // no stop asked in vain, nothing put on
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await count("server_mods_add")).toBe(adds);
+  await expect(serverRow(page, "lamp-oil")).toContainText("1.0.0");
+  // the restart ends: the same Update asks for the stop
+  await mocks(page, ({ m }) => { m.holdTasks("server_restart", null); m.openGate("busy-restart"); });
+  await expect(restart).toBeEnabled({ timeout: 20_000 });
+  await update.click();
+  const stop = page.getByRole("dialog").filter({ hasText: "Stop the server first" });
+  await expect(stop).toContainText("Lamp Oil can't change while the server runs.");
+  await stop.getByRole("button", { name: "Cancel" }).click();
+  expect(await count("server_mods_add")).toBe(adds);
 });
 
 /** Links a rented server (SFTP, the mock's) and opens its page; gives its id. */
