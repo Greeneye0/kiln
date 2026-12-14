@@ -7,7 +7,8 @@ namespace PerkRoomTest;
 /// <summary>
 /// The perk room in a real server (0.2.0-dev.33): 600 perk clones defined in OnLoad, so they register at world load,
 /// where the game's perk list (372 perks, room for 512) must grow. At OnReady it waits for every one to settle, then checks
-/// that all 600 registered, that the game finds them (<c>Content.Perks.Get</c>), and that the status shows the grown list.
+/// that all 600 registered, that the game finds them (<c>Content.Perks.Get</c>), and that the status shows the grown list; a few
+/// steps later it checks that the table the growth replaced was freed by the game's own destroy and every perk is still found.
 /// </summary>
 public sealed class PerkRoomTestMod : Mod
 {
@@ -75,6 +76,32 @@ public sealed class PerkRoomTestMod : Mod
         {
             Expect(false, $"the status reads: {e.GetType().Name}: {e.Message}");
         }
+        await CheckFreed(mine);
         Log.Info($"perk-room-test done: {_pass} PASS, {_fail} FAIL");
+    }
+
+    /// <summary>
+    /// The table the growth replaced is freed by the game's own destroy at the world's next step: a few steps on, the status
+    /// shows it freed (nothing kept), every perk is still found, and the server goes on (the bot of --bot-smoke joins after this).
+    /// </summary>
+    private async Task CheckFreed(HashSet<Guid> mine)
+    {
+        for (var t = 0; t < 50; t++) await Context.Scheduler.NextTick();
+        try
+        {
+            var room = JsonNode.Parse(Content.GameDataStatus())?["clones"]?["perkRoom"];
+            Log.Info($"perk-room-test: perk room after the free {room?.ToJsonString()}");
+            var server = room?["worlds"]?.AsArray().FirstOrDefault(w => (string?)w?["world"] == "server");
+            Expect(room?["canFree"]?.GetValue<bool>() == true, $"the replaced table can be freed on this build ({room?["freeWhy"]})");
+            var kept = server?["keptBytes"]?.GetValue<long>() ?? -1;
+            var freed = server?["freedBytes"]?.GetValue<long>() ?? 0;
+            Expect(server != null && kept == 0 && freed > 0, $"the replaced table is freed by the game's own destroy ({freed} bytes freed, {kept} kept)");
+        }
+        catch (Exception e)
+        {
+            Expect(false, $"the status after the free reads: {e.GetType().Name}: {e.Message}");
+        }
+        var found = mine.Count(g => Content.Perks.Get(g) != null);
+        Expect(found == Count, $"the perks registry still finds all {Count} after the free ({found})");
     }
 }
