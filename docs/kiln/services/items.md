@@ -1639,8 +1639,9 @@ that game is the server: `Items.SetPerk` changes the copy's real perk slots in t
 host and for joined players, the overrides reach every Kiln game by the instance-data sync (the host's own game is a
 connection like any other, [saves.md](saves.md)), and the saved names are applied again when the world is loaded, as on a
 dedicated server. A game build Kiln has not qualified for the perk slots keeps `Items.PerkWriteAvailable` false and every
-write answers `GearStatus.Unavailable`: nothing is half applied, on a hosted world as on a dedicated one (kiln.log says
-"items.gear.perks: off" once). The hosted case rests on the static match of the game's code (the same three consumers,
+write answers `GearStatus.Unavailable`: nothing is half applied, on a hosted world as on a dedicated one. kiln.log says
+"items.gear.perks: off, ..." once with the reason, and `Capabilities.Is("items.gear.perks")` is false with it (since
+0.2.0-dev.33.4; before, the row said available there). The hosted case rests on the static match of the game's code (the same three consumers,
 offsets, loop bounds and registry calls as on the five dedicated server builds) and on Kiln's tests; no hosted game has
 run it yet.
 

@@ -2,6 +2,7 @@
 // Run the production table and the three installed MidHook2 handlers with synthetic gear and job frames.
 #include "../gear.h"
 #include "../perks.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 
 #include <array>
@@ -21,6 +22,10 @@ int checks;
 
 KilnApi host{};
 KilnHooksApi hooks{};
+KilnCapsApi caps{};
+// kiln-items' own report of the items.gear.perks row: none yet, or the last state and reason
+int cap_reports;
+uint32_t cap_state = KILN_CAP_AVAILABLE, cap_reason = KILN_CAP_REASON_NONE;
 bool tick = true, verified = true, qualified = true, enabled = true, server = true, missing = false, gear = true;
 uint64_t epoch = 1;
 uint32_t stamp = 14;
@@ -84,7 +89,18 @@ void setup() {
         if (key(n) == "impact::AttributeRegistry") return attributes ? 30 : 0;
         return key(n) == "PerkRegistry" ? reg : 0;
     };
-    host.service = [](KilnStr n, uint32_t) -> const void* { return key(n) == KILN_HOOKS_SERVICE ? &hooks : nullptr; };
+    host.service = [](KilnStr n, uint32_t) -> const void* {
+        if (key(n) == KILN_CAPS_SERVICE) return &caps;
+        return key(n) == KILN_HOOKS_SERVICE ? &hooks : nullptr;
+    };
+    caps.header = {sizeof caps, KILN_CAPS_VERSION};
+    caps.report = [](KilnOwner, KilnStr n, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
+        if (key(n) != "items.gear.perks") return KILN_ERR_INVALID_ARGUMENT;
+        ++cap_reports;
+        cap_state = state;
+        cap_reason = reason;
+        return KILN_OK;
+    };
     hooks.header = {sizeof hooks, 2};
     hooks.mid2_checked = [](KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn fn, void* user, KilnHandle* h,
                             uint32_t*) -> KilnResult {
@@ -149,18 +165,27 @@ KilnResult gear_read_with_defaults(KilnEntity e, uint32_t s, KilnItemsGearState*
 int main(int argc, char**) {
     server = argc == 1;
     setup();
+    // Every refused build also lowers the capability row (the core's own is the sigdb feature alone, so
+    // Capabilities.Is("items.gear.perks") said available on an unqualified client build while every write was refused).
+    // A feature that is off already has the core's row; kiln-items adds nothing to it.
     for (auto* flag : {&verified, &qualified, &enabled, &missing, &hooks_enabled}) {
         *flag = !*flag;
+        const int before = cap_reports;
+        cap_state = KILN_CAP_AVAILABLE;
         perks_resolve(&host, 1);
         CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
+        if (flag == &enabled) CHECK(cap_reports == before);
+        else CHECK(cap_reports == before + 1 && cap_state == KILN_CAP_UNAVAILABLE &&
+                   cap_reason == (flag == &missing ? KILN_CAP_REASON_SYMBOL_MISSING : KILN_CAP_REASON_POLICY));
         *flag = !*flag;
     }
+    const int reports = cap_reports;
     perk_offset = 0x658;
     perks_resolve(&host, 1);
     CHECK(perk_slots_write(7, nullptr) == KILN_OK && read().mask == 0 && !installs);
     perk_offset = 0x65c;
     perks_resolve(&host, 1);
-    CHECK(perk_slots_write(7, nullptr) == KILN_OK && !installs);
+    CHECK(perk_slots_write(7, nullptr) == KILN_OK && !installs && cap_reports == reports);
     tick = false;
     CHECK(perk_slots_write(7, nullptr) == KILN_ERR_WRONG_THREAD);
     tick = true;
@@ -223,11 +248,17 @@ int main(int argc, char**) {
     fail_site = Equip;
     CHECK(perk_slots_write(7, &a) == KILN_ERR_UNAVAILABLE && revokes == 2 && !sites[Armor].fn && !sites[Damage].fn);
     CHECK(read().mask == 0);
+    CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_FAULTED);
     fail_site = 0;
     CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
     CHECK(perk_slots_write(7, &a) == KILN_ERR_UNAVAILABLE && installs == 3);
-    perks_world_reset();
+    perks_world_reset();  // the next world retries the links, so the row comes back
+    CHECK(cap_state == KILN_CAP_AVAILABLE && cap_reason == KILN_CAP_REASON_NONE);
+    const int faulted = cap_reports;
     CHECK(perk_slots_write(7, nullptr) == KILN_OK);
+    CHECK(perk_slots_write(7, &a) == KILN_OK && installs == 6);
+    perks_world_reset();
+    CHECK(cap_reports == faulted);  // a world whose links went in reports nothing at its reset
     CHECK(perk_slots_write(7, &a) == KILN_OK && installs == 6);
     auto snap = read();
     CHECK(snap.mask == a.mask && snap.ids[0] == Modded && snap.ids[1] == 0 && snap.ids[3] == base[3] && snap.ids[4] == 48);

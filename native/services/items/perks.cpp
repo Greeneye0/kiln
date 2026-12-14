@@ -5,6 +5,7 @@
 #include "gear.h"
 #include "instances.h"
 #include "kiln_hook.hpp"
+#include "services/kiln_caps.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -47,6 +48,15 @@ uint64_t epoch = 0;
 uint32_t steps = 0;
 
 KilnStr str(const char* s) { return {s, std::strlen(s)}; }
+
+// The capability row. The core's own report is the sigdb feature alone, so kiln.items lowers it wherever every write
+// is refused (Capabilities.Is then agrees with Items.PerkWriteAvailable); a later report of this owner replaces it.
+void report(uint32_t state, uint32_t reason, const char* why) {
+    const auto* caps = api && api->service
+                           ? static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION))
+                           : nullptr;
+    if (caps && caps->report) caps->report(owner, str("items.gear.perks"), state, reason, str(why));
+}
 
 template <typename T> T load(uintptr_t ptr, size_t offset) {
     T value{};
@@ -121,6 +131,7 @@ bool install() {
     equip_hook.revoke();
     install_failed = true;
     items_log(KILN_LOG_ERROR, "items.gear.perks: could not install all three hooks, overrides off until the next world");
+    report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the three perk links could not be installed, off until the next world");
     return false;
 }
 
@@ -218,15 +229,27 @@ void perks_resolve(const KilnApi* a, KilnOwner plugin) {
     find_perk = nullptr;
     KilnBuildInfo b{};
     b.size = sizeof b;
-    if (!api->feature(str("items.gear.perks"))) return;
-    if (!api->build_info || api->build_info(&b) != KILN_OK || !b.verified ||
-        !b.hooks_enabled || !api->feature(str("qualified/items.gear.perks")) || !addresses()) {
-        items_log(KILN_LOG_WARN, "items.gear.perks: off, needs a verified build and all three qualified consumers");
+    if (!api->feature(str("items.gear.perks"))) return;  // the core's feature row already says why
+    const char* why = nullptr;
+    uint32_t reason = KILN_CAP_REASON_POLICY;
+    if (!api->build_info || api->build_info(&b) != KILN_OK || !b.verified || !b.hooks_enabled)
+        why = "needs a verified game build with hooks on";
+    else if (!api->feature(str("qualified/items.gear.perks")))
+        why = "this game build's record does not qualify items.gear.perks";
+    else if (!addresses()) {
+        why = "the three consumers, the registry call or the item and cache offsets do not agree";
+        reason = KILN_CAP_REASON_SYMBOL_MISSING;
+    }
+    if (why) {
+        items_log(KILN_LOG_WARN, "items.gear.perks: off, %s", why);
+        report(KILN_CAP_UNAVAILABLE, reason, why);
     }
 }
 
 void perks_world_reset() {
     std::unique_lock lock(mutex);
+    // a failed install is retried in the next world, so its row comes back with it
+    if (install_failed) report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
     install_failed = false;
     reset_locked();
 }
