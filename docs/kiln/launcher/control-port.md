@@ -625,7 +625,7 @@ The host's firewall or provider does that part:
 | | viewer | operator | owner |
 |---|---|---|---|
 | Host ops | read-only ones (table 2.2) | all except users, tokens, audit, `backup_delete`, the manager log | all |
-| Kiln.Admin ops | an allowlist: `ping`, `status`, `admin_info`, `players`, `save_status`, `backup_list`, `mods`, `log_tail`, `world_status`, `gameplay_status`, `network_status`, `config_list`, `config_get`, `content_status`, `update_list`; topics `state`, `metrics`, `log` | all except a denylist (below) | all |
+| Kiln.Admin ops | an allowlist: `ping`, `status`, `admin_info`, `players`, `save_status`, `backup_list`, `mods`, `log_tail`, `world_status`, `gameplay_status`, `network_status`, `content_status`, `update_list`; topics `state`, `metrics`, `log`. Not `config_list` or `config_get`: a mod's config can hold a webhook URL or an API key | all except a denylist (below) | all |
 | File areas | `logs` (game, kiln) | `config`, `saves` (read), `backups`, `logs` | all areas |
 
 **The operator's denylist**

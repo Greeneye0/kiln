@@ -439,10 +439,11 @@ pub const HOST_TOPICS: &[(&str, Role)] = &[
 ];
 
 /// Kiln.Admin's ops a viewer may call (section 5). Everything else is refused to a viewer, also ops this table does
-/// not know (a newer Kiln).
+/// not know (a newer Kiln). No `config_list` or `config_get`: a mod's config can hold a webhook URL or an API key, and
+/// Kiln.Admin does not redact them.
 pub const VIEWER_ADMIN_OPS: &[&str] = &[
     "ping", "status", "admin_info", "players", "save_status", "backup_list", "mods", "log_tail", "world_status",
-    "gameplay_status", "network_status", "config_list", "config_get", "content_status", "update_list",
+    "gameplay_status", "network_status", "content_status", "update_list",
 ];
 
 /// Kiln.Admin's topics a viewer may subscribe to.
@@ -757,6 +758,10 @@ mod tests {
         assert!(may_call(Role::Viewer, "players"));
         assert!(!may_call(Role::Viewer, "server_restart"));
         assert!(!may_call(Role::Viewer, "some_future_op"));
+        // mod configs can hold secrets: viewers read neither the list nor a file
+        assert!(!may_call(Role::Viewer, "config_list"));
+        assert!(!may_call(Role::Viewer, "config_get"));
+        assert!(may_call(Role::Operator, "config_get"));
         // operator: all but the denylist and the owner's host ops
         assert!(may_call(Role::Operator, "host.stop"));
         assert!(may_call(Role::Operator, "server_restart"));
