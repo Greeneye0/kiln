@@ -31,7 +31,7 @@ namespace gf = kiln::gate::functions;
 namespace sr = kiln::summonroom;
 
 sr::Layout g_layout;
-sr::Allocator g_alloc;  // lives as long as the module: a list may hold it until the end of its frame
+sr::Allocator g_alloc;  // lives as long as the module: a list holds it until the end of its frame; set up by summon_room_main
 bool g_ready = false;   // the feature and every constant resolved and agree
 std::string g_why;      // why not
 std::mutex g_mu;
@@ -83,7 +83,6 @@ void on_grow_before(gf::quests::npcSummonListGrow::BeforeEvent& ev) {
 // ============================================================================================= the service ======
 
 void summon_room_main() {
-    sr::init(g_alloc);
     if (g_api->side() != KILN_SIDE_CLIENT) {
         g_why = "a server has no summoning menu";
         return;
@@ -92,9 +91,11 @@ void summon_room_main() {
         g_why = "the summoning menu's list grow did not resolve on this game build (feature quests.npc_summon_room)";
         return;
     }
-    int64_t cap = -1, alloc = -1, room = -1, room8 = -1, buf = -1;
+    int64_t cap = -1, alloc = -1, room = -1, room8 = -1, buf = -1, alloc_slot = -1, free_slot = -1;
     if (!cst("quests/npcsumlist.cap", &cap) || !cst("quests/npcsumlist.alloc", &alloc) || !cst("quests/npcsumlist.room", &room) ||
-        !cst("quests/npcsumlist.room8", &room8) || !cst("quests/npcsumlist.buf", &buf) || !gf::quests::npcSummonListGrow::is_resolved()) {
+        !cst("quests/npcsumlist.room8", &room8) || !cst("quests/npcsumlist.buf", &buf) ||
+        !cst("quests/npcsumlist.alloc_slot", &alloc_slot) || !cst("quests/npcsumlist.free_slot", &free_slot) ||
+        !gf::quests::npcSummonListGrow::is_resolved()) {
         g_why = "a symbol or constant of feature quests.npc_summon_room is missing";
         return;
     }
@@ -102,6 +103,11 @@ void summon_room_main() {
     // the layout the allocator word and the inline room were written for: {data, count, capacity, grow, allocator, inline entries}
     if (!g_layout.valid() || room8 != room || buf != alloc + 8) {
         g_why = "the summoning menu's list layout is not the one Kiln was written for on this build";
+        return;
+    }
+    // the engine allocator's allocate and free slots, where this build's grow and release call them
+    if (!sr::init(g_alloc, sr::Slots{alloc_slot, free_slot})) {
+        g_why = "the engine allocator's slots on this build are not ones Kiln's allocator table holds";
         return;
     }
     if (!gf::bound()) {

@@ -8,12 +8,13 @@
 // ("No allocator set in BaseDynamicArray", then a deliberate fault). docs/re/npc-roster.md "The summoning menu".
 //
 // The fix is Kiln's, never a count: before the game's grow function (quests/NpcSummonListGrow, the one function that
-// changes these lists' capacity: its 7 callers are the push's grow callback and the six lists' release) leaves the
-// inline room of a list that has no allocator, the list gets one: Kiln's `Allocator` below, an object with the engine's
-// allocator interface (vtable slot 1 allocates, slot 2 frees; the game's own grow and release call exactly those). The
-// game then grows the list itself (it allocates the new buffer, copies the entries, frees the old one when it was
-// not the inline room) and releases it with the list at the end of the frame. Nothing is limited here: a list holds as
-// many entries as the roster has.
+// changes these lists' capacity: the push's grow callback and the six lists' release reach it; its eighth reference, a
+// reserve helper, has no caller) leaves the inline room of a list that has no allocator, the list gets one: Kiln's
+// `Allocator` below, an object with the engine's allocator interface (the game's own grow and release call its allocate
+// and free slots, at the offsets sigdb captures from the two engine helpers they go through). The game then grows the
+// list itself (it allocates the new buffer, copies the entries, frees the old one when it was not the inline room) and
+// releases it with the list at the end of the frame. Nothing is limited here: a list holds as many entries as the roster
+// has.
 //
 // What this does not do: a list that has an allocator of its own is left alone (the game's own way), and so is a list
 // whose capacity is already past its inline room with no allocator (storage the game did not make through an allocator:
@@ -49,14 +50,33 @@ struct MemoryOps {
     void* user = nullptr;
 };
 
-// The engine's allocator interface as the grow and release of these lists call it (docs/re/npc-roster.md): the object's
-// first word is a vtable; slot 1 is `void* allocate(this, size, align, mode, flag)` (mode 0: the caller stops the game
-// on a null; mode 4: null is allowed; flag: the caller's byte), slot 2 `void release(this, ptr, 0)`. Slot 0 is the
-// engine's destructor slot, never called on these.
+// The engine's allocator interface (docs/re/npc-roster.md "The summoning menu"; client 27234833: the interface's base
+// table 0x1401380 and the TLSF allocator's 0x14013a8): five slots. 0 the deleting destructor (this, flags); 1 allocate
+// (this, size, align, mode, flag) -> pointer (mode and flag are bytes: mode 0 means the caller stops the game on a null,
+// 4 that a null is allowed); 2 free (this, pointer, flag byte); 3 and 4 small queries that fill the caller's struct
+// (this, out) -> out, whose base default zeroes its first byte. The lists' grow and release call only allocate and free,
+// through two engine helpers (27234833 0x88d110: `call [vtbl + alloc]`, 0x8a2e70: `jmp [vtbl + free]`) whose offsets
+// sigdb captures (quests/npcsumlist.alloc_slot, quests/npcsumlist.free_slot). Kiln's table has kSlots entries: allocate
+// and free where this build's helpers call them, a destructor that does nothing in slot 0, and the base's default query
+// in every other slot, so no slot of the interface reads past Kiln's table.
 struct Allocator;
-using AllocateFn = void* (*)(Allocator*, size_t size, size_t align, uint64_t mode, uint64_t flag);
-using ReleaseFn = void (*)(Allocator*, void* ptr, uint64_t zero);
-using DestroyFn = void (*)(Allocator*);
+using AllocateFn = void* (*)(Allocator*, size_t size, size_t align, uint8_t mode, uint8_t flag);
+using ReleaseFn = void (*)(Allocator*, void* ptr, uint8_t flag);
+using DestroyFn = void (*)(Allocator*, uint32_t flags);
+using QueryFn = void* (*)(Allocator*, void* out);
+inline constexpr size_t kSlots = 8;  // Kiln's table: the interface's five slots and room past them
+
+// Where the build's helpers find allocate and free: byte offsets into the table (sigdb).
+struct Slots {
+    int64_t alloc = 0;    // quests/npcsumlist.alloc_slot
+    int64_t release = 0;  // quests/npcsumlist.free_slot
+    bool valid() const noexcept {
+        const auto word = static_cast<int64_t>(sizeof(void*));
+        const auto end = static_cast<int64_t>(kSlots) * word;
+        const auto ok = [&](int64_t o) { return o >= word && o < end && o % word == 0; };  // never slot 0, the destructor
+        return ok(alloc) && ok(release) && alloc != release;
+    }
+};
 
 // What the memory comes from (the host tests count it; the service uses the default).
 struct Backing {
@@ -65,10 +85,13 @@ struct Backing {
     void* user = nullptr;
 };
 
-struct Allocator {
-    const void* const* vtable;  // must stay the first member: the game reads [object] as the vtable
+// One object for the whole process: a list holds its address until the list is released, and the game frees what it
+// allocated through it, so it must live as long as the module (the service's is a static).
+struct alignas(16) Allocator {
+    const void* const* vtable = nullptr;  // must stay the first member: the game reads [object] as the table; null = not set up
     Backing backing;
     std::atomic<uint64_t> allocated{0}, released{0}, refused{0}, bytes{0};
+    const void* table[kSlots] = {};  // the table `vtable` points at, filled by init()
 };
 
 namespace detail {
@@ -76,7 +99,7 @@ inline void* default_get(size_t size, size_t align, void*) { return ::operator n
 inline void default_put(void* p, size_t align, void*) { ::operator delete(p, std::align_val_t{align}); }
 inline constexpr size_t kAlign = 16;  // what the list's grow asks for (r8d = 0x10); a stricter ask is refused
 
-inline void* allocate_slot(Allocator* self, size_t size, size_t align, uint64_t, uint64_t) {
+inline void* allocate_slot(Allocator* self, size_t size, size_t align, uint8_t, uint8_t) {
     if (!self || size == 0 || align > kAlign || (align & (align - 1)) != 0) {
         if (self) self->refused.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
@@ -91,30 +114,37 @@ inline void* allocate_slot(Allocator* self, size_t size, size_t align, uint64_t,
     self->bytes.fetch_add(size, std::memory_order_relaxed);
     return p;
 }
-inline void release_slot(Allocator* self, void* p, uint64_t) {
+inline void release_slot(Allocator* self, void* p, uint8_t) {
     if (!self || !p) return;
     const Backing& b = self->backing;
     if (b.put) b.put(p, kAlign, b.user);
     else default_put(p, kAlign, nullptr);
     self->released.fetch_add(1, std::memory_order_relaxed);
 }
-inline void destroy_slot(Allocator*) {}  // slot 0: the allocator is never destroyed through the game
-
-// The three slots, in the game's order (destroy, allocate, release).
-inline const void* const* vtable() noexcept {
-    static const void* const table[3] = {reinterpret_cast<const void*>(&destroy_slot), reinterpret_cast<const void*>(&allocate_slot),
-                                         reinterpret_cast<const void*>(&release_slot)};
-    return table;
+inline void destroy_slot(Allocator*, uint32_t) {}  // slot 0: the allocator is never destroyed through the game
+inline void* query_slot(Allocator*, void* out) {   // the interface base's default for its queries
+    if (out) *static_cast<uint8_t*>(out) = 0;
+    return out;
 }
 }  // namespace detail
 
-inline void init(Allocator& a, Backing b = {}) noexcept {
-    a.vtable = detail::vtable();
+// Sets the allocator up for this build's slots. false (and no table: before_grow refuses it) when the slots are not two
+// distinct slots of Kiln's table past the destructor.
+inline bool init(Allocator& a, Slots s, Backing b = {}) noexcept {
+    a.vtable = nullptr;
     a.backing = b;
     a.allocated = 0;
     a.released = 0;
     a.refused = 0;
     a.bytes = 0;
+    for (const void*& f : a.table) f = reinterpret_cast<const void*>(&detail::query_slot);
+    a.table[0] = reinterpret_cast<const void*>(&detail::destroy_slot);
+    if (!s.valid()) return false;
+    const auto word = static_cast<int64_t>(sizeof(void*));
+    a.table[s.alloc / word] = reinterpret_cast<const void*>(&detail::allocate_slot);
+    a.table[s.release / word] = reinterpret_cast<const void*>(&detail::release_slot);
+    a.vtable = a.table;
+    return true;
 }
 
 // What before_grow did for a list.

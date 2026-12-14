@@ -11,10 +11,11 @@
 //    else the traders'. Each entry is pushed with Push.
 //  - Push 0xd85fd0: count + 1 within the capacity, else the list's grow callback with -(count + 1), else the game stops.
 //  - Policy 0xb36280: the capacity doubles from max(capacity, 1) until it holds the request, then ChangeCapacity.
-//  - ChangeCapacity 0xda0a60 (the 72-byte, 16-inline instance; 7 callers: the policy and the frame's six releases): stays
-//    inline up to 16; past it takes the list's allocator (word at +0x20, bit 0 = may grow), asks it for room (vtbl+8),
-//    copies, frees the old buffer through it (vtbl+0x10) when that was not the inline room; no allocator: "No allocator
-//    set in BaseDynamicArray" and the game stops.
+//  - ChangeCapacity 0xda0a60 (the 72-byte, 16-inline instance; reached from the policy and the frame's six releases; its
+//    eighth reference, the reserve helper 0xd98be0, has no caller): stays inline up to 16; past it takes the list's
+//    allocator (word at +0x20, bit 0 = may grow), asks it for room through the helper 0x88d110 (`call [vtbl+8]`), copies,
+//    frees the old buffer through 0x8a2e70 (`jmp [vtbl+0x10]`) when that was not the inline room; no allocator: "No
+//    allocator set in BaseDynamicArray" and the game stops.
 //  - The frame ends with ChangeCapacity(list, 0) on each list.
 #include <algorithm>
 #include <cstdio>
@@ -58,11 +59,12 @@ struct Fatal : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// ---- the game's allocator calls: through the object's vtable, as 0x88d110 and 0x8a2e70 do
+// ---- the game's allocator calls: through the object's vtable, as 0x88d110 (slot +8) and 0x8a2e70 (slot +0x10) do
+constexpr Slots kGameSlots{8, 0x10};  // what sigdb captures on every client build (quests/npcsumlist.alloc_slot, .free_slot)
 void* game_allocate(uint64_t word, size_t size) {
     auto* obj = reinterpret_cast<Allocator*>(word & ~uint64_t{1});
     auto* vt = *reinterpret_cast<void* const* const*>(obj);
-    auto fn = reinterpret_cast<AllocateFn>(const_cast<void*>(vt[1]));
+    auto fn = reinterpret_cast<AllocateFn>(const_cast<void*>(vt[kGameSlots.alloc / 8]));
     void* p = fn(obj, size, 0x10, 0, 0);
     if (!p) throw Fatal("out of memory");
     return p;
@@ -71,7 +73,7 @@ void game_release(uint64_t word, void* p) {
     auto* obj = reinterpret_cast<Allocator*>(word & ~uint64_t{1});
     if (!obj) throw Fatal("free through a null allocator");
     auto* vt = *reinterpret_cast<void* const* const*>(obj);
-    auto fn = reinterpret_cast<ReleaseFn>(const_cast<void*>(vt[2]));
+    auto fn = reinterpret_cast<ReleaseFn>(const_cast<void*>(vt[kGameSlots.release / 8]));
     fn(obj, p, 0);
 }
 
@@ -338,7 +340,7 @@ void test_lists() {
         // with Kiln's allocator
         Store store;
         Allocator a;
-        init(a, Backing{&Store::get, &Store::put, &store});
+        CHECK(init(a, kGameSlots, Backing{&Store::get, &Store::put, &store}));
         for (int frame = 0; frame < 3; ++frame) {  // the menu runs every frame
             Result r = run_frame(roster, true, &a, &store);
             if (r.fatal) std::printf("  case %s: fatal: %s\n", c.name, r.why.c_str());
@@ -368,7 +370,7 @@ void test_lists() {
 void test_other_lists_unaffected() {
     Store store;
     Allocator a;
-    init(a, Backing{&Store::get, &Store::put, &store});
+    CHECK(init(a, kGameSlots, Backing{&Store::get, &Store::put, &store}));
     const std::vector<Npc> roster = make_roster(31, false);
     Result r = run_frame(roster, true, &a, &store);
     CHECK(!r.fatal);
@@ -387,7 +389,7 @@ void test_workshop_lists() {
     }
     Store store;
     Allocator a;
-    init(a, Backing{&Store::get, &Store::put, &store});
+    CHECK(init(a, kGameSlots, Backing{&Store::get, &Store::put, &store}));
     Result r = run_frame(roster, true, &a, &store);
     CHECK(!r.fatal && r.contents_ok && r.strays == 0 && r.live == 0);
     CHECK(r.assistants == 8 + 13 && r.traders == 10 + 12);
@@ -398,7 +400,7 @@ void test_before_grow_rules() {
     Layout L{0x10, 0x20, 16};
     Store store;
     Allocator a;
-    init(a, Backing{&Store::get, &Store::put, &store});
+    CHECK(init(a, kGameSlots, Backing{&Store::get, &Store::put, &store}));
     bool io_fail = false;
     MemoryOps ops{&host_read, &host_write, &io_fail};
     List list;
@@ -445,7 +447,7 @@ void test_before_grow_rules() {
 void test_allocator_slots() {
     Store store;
     Allocator a;
-    init(a, Backing{&Store::get, &Store::put, &store});
+    CHECK(init(a, kGameSlots, Backing{&Store::get, &Store::put, &store}));
     auto* vt = *reinterpret_cast<void* const* const*>(&a);
     auto alloc_fn = reinterpret_cast<AllocateFn>(const_cast<void*>(vt[1]));
     auto free_fn = reinterpret_cast<ReleaseFn>(const_cast<void*>(vt[2]));
@@ -460,13 +462,66 @@ void test_allocator_slots() {
     CHECK(a.refused.load() == 3);
     free_fn(&a, nullptr, 0);                            // a null free is nothing
     CHECK(a.released.load() == 1);
+    // the interface's other slots never read past Kiln's table: slot 0 (the destructor) does nothing, the queries (3, 4)
+    // and the room past them answer as the interface base's default does (zero the caller's struct, return it)
+    reinterpret_cast<DestroyFn>(const_cast<void*>(vt[0]))(&a, 1);
+    for (size_t i = 3; i < kSlots; ++i) {
+        uint8_t out[16];
+        std::memset(out, 0xCD, sizeof out);
+        CHECK(reinterpret_cast<QueryFn>(const_cast<void*>(vt[i]))(&a, out) == out && out[0] == 0);
+    }
+    CHECK(a.allocated.load() == 1 && a.released.load() == 1);
     // the default memory (no backing given)
     Allocator d;
-    init(d);
+    CHECK(init(d, kGameSlots));
     void* q = reinterpret_cast<AllocateFn>(const_cast<void*>((*reinterpret_cast<void* const* const*>(&d))[1]))(&d, 1152, 0x10, 0, 0);
     CHECK(q && (reinterpret_cast<uintptr_t>(q) & 15) == 0);
     reinterpret_cast<ReleaseFn>(const_cast<void*>((*reinterpret_cast<void* const* const*>(&d))[2]))(&d, q, 0);
     CHECK(d.allocated.load() == 1 && d.released.load() == 1);
+}
+
+// the slots come from sigdb: a build whose helpers call other slots gets Kiln's functions there; slots Kiln's table cannot
+// hold leave the allocator without a table, and before_grow then gives no list anything
+void test_slots_from_sigdb() {
+    CHECK(kGameSlots.valid());
+    CHECK((Slots{0x18, 0x20}).valid());
+    CHECK(!(Slots{}).valid());
+    CHECK(!(Slots{0, 0x10}).valid());                                     // slot 0 is the destructor
+    CHECK(!(Slots{8, 8}).valid());                                        // one slot for both
+    CHECK(!(Slots{8, 0x14}).valid());                                     // not a slot boundary
+    CHECK(!(Slots{8, static_cast<int64_t>(kSlots * sizeof(void*))}).valid());  // past Kiln's table
+    CHECK(!(Slots{-8, 0x10}).valid());
+
+    Store store;
+    Allocator a;
+    CHECK(init(a, Slots{0x18, 0x20}, Backing{&Store::get, &Store::put, &store}));
+    auto* vt = *reinterpret_cast<void* const* const*>(&a);
+    void* p = reinterpret_cast<AllocateFn>(const_cast<void*>(vt[3]))(&a, 144, 0x10, 0, 0);
+    CHECK(p != nullptr);
+    reinterpret_cast<ReleaseFn>(const_cast<void*>(vt[4]))(&a, p, 0);
+    CHECK(a.allocated.load() == 1 && a.released.load() == 1 && store.live.empty());
+    uint8_t out = 0xCD;
+    CHECK(reinterpret_cast<QueryFn>(const_cast<void*>(vt[1]))(&a, &out) == &out && out == 0);  // not the build's allocate
+
+    Allocator bad;
+    CHECK(!init(bad, Slots{8, 8}, Backing{&Store::get, &Store::put, &store}));
+    CHECK(bad.vtable == nullptr);
+    bool io_fail = false;
+    MemoryOps ops{&host_read, &host_write, &io_fail};
+    List list;
+    init_list(list);
+    CHECK(before_grow(ops, Layout{0x10, 0x20, 16}, reinterpret_cast<uintptr_t>(&list), 17, &bad) == Grow::Refused && list.alloc == 0);
+    // the game as shipped stops at the 17th entry of that list, as before
+    bool stopped = false;
+    try {
+        for (int i = 0; i < 17; ++i) {
+            uint8_t e[kEntry] = {};
+            push(&list, e);
+        }
+    } catch (const Fatal& f) {
+        stopped = std::string(f.what()) == "No allocator set in BaseDynamicArray";
+    }
+    CHECK(stopped && list.count == 16);
 }
 
 }  // namespace
@@ -478,6 +533,7 @@ int main() {
     test_workshop_lists();
     test_before_grow_rules();
     test_allocator_slots();
+    test_slots_from_sigdb();
     if (g_failures) {
         std::printf("summon_room_test: %d FAILED\n", g_failures);
         return 1;
