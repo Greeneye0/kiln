@@ -140,7 +140,7 @@ VillagerCombat.Fight(archer, new VillagerFightOrder.Escort(player.Entity), new V
 });
 VillagerCombat.Fight(mage, new VillagerFightOrder.Escort(player.Entity), new VillagerFightOptions
 {
-    Range = VillagerFightRange.FromTemplate("Enemy_Skeleton_Mage01"),   // the game's own caster values
+    Range = VillagerFightRange.FromTemplate("Enemy_Skeleton_Mage01") ?? VillagerFightRange.Mage(),   // the game's own caster values
 });
 ```
 

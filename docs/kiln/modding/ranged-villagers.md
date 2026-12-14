@@ -65,7 +65,8 @@ his hand, set a visual override ([villager-combat.md](../services/villager-comba
 ```csharp
 VillagerCombat.Fight(mage, new VillagerFightOrder.Escort(player.Entity), new VillagerFightOptions
 {
-    Range = VillagerFightRange.FromTemplate("Enemy_Skeleton_Mage01") with { AttackFrom = 0, AttackTo = 12 },
+    // the game's own caster values (null when this build has no such template: a Mage band of your own then)
+    Range = (VillagerFightRange.FromTemplate("Enemy_Skeleton_Mage01") ?? VillagerFightRange.Mage()) with { AttackFrom = 0, AttackTo = 12 },
 });
 VillagerAttacks.Choose(ask => ask.Fight.Villager.Entity == mage.Entity ? VillagerAttackChoice.Ability("mymod:frost-bolt") : null);
 ```
