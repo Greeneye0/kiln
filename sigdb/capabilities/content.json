@@ -1211,11 +1211,11 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2763",
-        "native/services/content/gamedata_clones.cpp:2236-2261",
+        "native/services/content/gamedata_clones.cpp:2895",
+        "native/services/content/gamedata_clones.cpp:2354-2379",
         "native/services/players/playerstate.cpp:1049-1055",
         "native/services/players/playerstate.cpp:1501",
-        "native/services/content/gamedata_clones.cpp:2236-2261"
+        "native/services/content/gamedata_clones.cpp:2354-2379"
       ],
       "confidence": "checked",
       "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
@@ -1245,7 +1245,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2757-2762"
+          "at": "native/services/content/gamedata_clones.cpp:2889-2894"
         }
       ],
       "api": [
@@ -1254,8 +1254,8 @@
       ],
       "evidence": [
         "native/services/content/gamedata_api.cpp:590-595",
-        "native/services/content/gamedata_clones.cpp:1981-1989",
-        "native/services/content/gamedata_clones.cpp:1981-1989"
+        "native/services/content/gamedata_clones.cpp:2099-2107",
+        "native/services/content/gamedata_clones.cpp:2099-2107"
       ],
       "confidence": "checked"
     },
@@ -1281,15 +1281,48 @@
           "constants": [
             "gamedata/buffreg.collection"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:1985"
+          "at": "native/services/content/gamedata_clones.cpp:2103"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1981-1992",
-        "native/services/content/gamedata_clones.cpp:1981-1992"
+        "native/services/content/gamedata_clones.cpp:2099-2110",
+        "native/services/content/gamedata_clones.cpp:2099-2110"
       ],
       "confidence": "guess",
       "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
+    },
+    "gamedata.perk_map_free": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "writes": [
+        {
+          "what": "the arrays of a perk id map Kiln replaced (the bits, keys and values the old header named) freed by the game's own map destroy, called on a copy of that header Kiln keeps, at a later Pre of the world and never on the live map",
+          "via": [
+            "gamedata/PerkMapDestroy"
+          ],
+          "constants": [
+            "gamedata/perkmap.bits",
+            "gamedata/perkmap.keys",
+            "gamedata/perkmap.values",
+            "gamedata/perkmap.limit"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1811"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone)"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_clones.cpp:1613-1620",
+        "native/services/content/gamedata_clones.cpp:1798-1840"
+      ],
+      "confidence": "checked",
+      "note": "the destroy is the create's first call (server 0x93a630 / client 0xea2c10 on Patch #2): it frees the three arrays through their own allocators and zeroes the header it is given; without this feature the replaced table stays allocated (a few KB per growth), docs/re/gamedata.md \"Perk room\""
     },
     "gamedata.perk_map_layout": {
       "kind": "sigdb-feature",
@@ -1300,8 +1333,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:314",
-        "sigdb/symbols/client.d/gamedata.json:314"
+        "sigdb/symbols/server.d/gamedata.json:326",
+        "sigdb/symbols/client.d/gamedata.json:326"
       ],
       "confidence": "checked",
       "note": "the PerkRegistry loader's call of the engine's HashMap create, the create itself and the header it writes (bits, keys, values, limit): what Kiln needs to grow a world's perk id map (gamedata.perk_room)"
@@ -1335,16 +1368,16 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:1701"
+          "at": "native/services/content/gamedata_clones.cpp:1742"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1551-1579",
-        "native/services/content/gamedata_clones.cpp:1664-1730",
-        "native/services/content/gamedata_clones.cpp:1740-1776"
+        "native/services/content/gamedata_clones.cpp:1580-1608",
+        "native/services/content/gamedata_clones.cpp:1705-1771",
+        "native/services/content/gamedata_clones.cpp:1856-1892"
       ],
       "confidence": "checked",
       "note": "reported by perk_grow_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, and then a perk past the game's own room is refused with that reason"
@@ -1369,15 +1402,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2757-2762"
+          "at": "native/services/content/gamedata_clones.cpp:2889-2894"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2752-2762",
-        "native/services/content/gamedata_clones.cpp:2752-2762"
+        "native/services/content/gamedata_clones.cpp:2884-2894",
+        "native/services/content/gamedata_clones.cpp:2884-2894"
       ],
       "confidence": "checked"
     },
@@ -1542,7 +1575,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2757-2762"
+          "at": "native/services/content/gamedata_clones.cpp:2889-2894"
         }
       ],
       "api": [
