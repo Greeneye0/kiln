@@ -884,6 +884,26 @@ public sealed class VillagerFightTests
     }
 
     [Fact]
+    public void AModThatSendsItsHoldAgainEveryFewSecondsCostsAStallLineAMinuteNotOnePerSend()
+    {
+        // each send starts a new run of walks that get him nowhere; without a floor that was a kiln.log line per send
+        var (g, f, mod) = Setup();
+        var hold = new VillagerFightOrder.Hold(Home with { X = Home.X + 18 }, Radius: 2, Leash: 4);
+        var start = g.Now;
+        for (var i = 0; i < 30; i++)  // two minutes, a send every 4 s
+        {
+            Assert.True(f.Fight(V(Gunther), hold, new VillagerFightOptions(), mod).Ok);
+            g.Now += VillagerFights.PostReturnRetryMs;
+            f.Pump();  // the walk got him nowhere: a run's 1st
+            g.Now += 1000;
+            f.Pump();
+        }
+        Assert.Equal(120_000, g.Now - start);
+        Assert.Equal(2, g.Notes.Count);  // at 0:03 and at the first run past 1:03
+        Assert.All(g.Notes, n => Assert.Contains("the walk to his post", n));
+    }
+
+    [Fact]
     public void HoldWalksToAFarPostWithNoHostileNearAndStaysThere()
     {
         // The report (32.38): Hold(pos, 2, 4) with no hostile near never walked him to the post.

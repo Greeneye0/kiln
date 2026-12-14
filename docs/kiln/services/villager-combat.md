@@ -73,8 +73,8 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
 - **At the post** means within 2 m across and 3 m up or down. Away from it with no target, Kiln starts the walk again 3 s
   later. A walk still under way to the same post is left alone. A walk that brought him less than 1 m nearer doubles the
   wait, up to 24 s: a post the grid cannot reach (in the air, behind walls) costs a path query per wait. The game's walk
-  gives up 0.5 s after the path walker first answers `Stuck` or `TargetNotReachable`, as its own walk home does (no Stuck
-  retries: villager bodies lack the game's `UseTaunt` feature). Before 0.2.0-dev.33.2 Kiln started the walk with a start
+  gives up at the path walker's first `Stuck` or `TargetNotReachable` answer once 0.5 s have passed since the walk
+  started, as its own walk home does (no Stuck retries: villager bodies lack the game's `UseTaunt` feature). Before 0.2.0-dev.33.2 Kiln started the walk with a start
   time of 0, so the walker's first such answer ended it at once and he could stand still, his brain going `Idle` ->
   `ReturnHome` -> `Idle` on each try (a report with a target 16-20 m away). Where there is no grid yet (no player near),
   the walk may instead wait for the grid's query in `ReturnHome` (not seen in a game). At the post he stands in his
@@ -82,7 +82,8 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
 - **kiln.log says when a walk gets him nowhere** (since 0.2.0-dev.33.2): `villagers.combat: villager <id>: the walk to
   his post (x, y, z) got him 0.3 m nearer in 3 s, 17.8 m from it (path walker TargetNotReachable, last path result
   NoPathFound); next walk in 6 s`, the path walker's state and the grid's last answer by the game's own names. The 1st,
-  2nd, 4th, 8th... such walk of one order in a row, so a post he never reaches costs a few lines.
+  2nd, 4th, 8th... such walk of one order in a row, so a post he never reaches costs a few lines. A new run (the order
+  sent again, or a target that came and went) starts its lines at most once a minute per villager.
 - **Fights first.** With a target he fights where the fight takes him; a hostile that comes near while he walks there
   turns the walk into a fight (the game's `ReturnHome` to `Combat`). When the fight ends, the game's own `ReturnHome`
   walks him back.
