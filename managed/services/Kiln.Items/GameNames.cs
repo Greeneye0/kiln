@@ -152,6 +152,7 @@ internal static class GameNames
     private static Task? _loading;
     private static long _failedAt;
     private static int _failures;
+    private static long _generation;  // bumped when the data is replaced (tests): a read still running then publishes nothing
     private static readonly Dictionary<uint, uint> ItemTags = new();
 
     /// <summary>Tests: the data to answer from (null: the game's again).</summary>
@@ -167,6 +168,7 @@ internal static class GameNames
         {
             _data = new Loaded { Layout = layout, Items = items, Workshops = workshops, Recipes = recipes };
             _loading = null;
+            _generation++;
             ItemTags.Clear();
             if (itemTags != null) foreach (var (k, v) in itemTags) ItemTags[k] = v;
             LanguageOverride = () => language;
@@ -197,10 +199,12 @@ internal static class GameNames
         {
             _data = null;
             _loading = null;
+            _generation++;
             _failedAt = 0;
             _failures = 0;
             ItemTags.Clear();
             LanguageOverride = null;
+            LoadStepForTests = null;
         }
         if (_testTexts) GameTextStore.UseSource(null);  // only the source UseForTests set
         _testTexts = false;
@@ -220,7 +224,8 @@ internal static class GameNames
             if (_loading == null)
             {
                 if (_failedAt != 0 && Environment.TickCount64 - _failedAt < RetryDelay.Of(_failures, 30_000, 600_000)) return null;
-                _loading = Task.Run(LoadData);
+                var generation = _generation;
+                _loading = Task.Run(() => LoadData(generation));
             }
             task = _loading;
         }
@@ -228,8 +233,15 @@ internal static class GameNames
         lock (Gate) return _data;
     }
 
-    private static void LoadData()
+    /// <summary>Tests: runs on the read's worker before it reads (false) and after it published or dropped what it read (true), so a
+    /// test can hold a read until the data was replaced and see that the late read changes nothing.</summary>
+    internal static Action<bool>? LoadStepForTests;
+
+    // A read that started before the data was replaced (a test's UseForTests or ResetForTests: the game's data is never replaced
+    // at run time) must publish nothing: a worker of one test landing in the next put "no data" over the data that test set up.
+    private static void LoadData(long generation)
     {
+        LoadStepForTests?.Invoke(false);
         Loaded? d = null;
         try
         {
@@ -262,11 +274,15 @@ internal static class GameNames
         }
         lock (Gate)
         {
-            _data = d;
-            _loading = null;
-            _failedAt = d == null ? Environment.TickCount64 : 0;
-            _failures = d == null ? _failures + 1 : 0;
+            if (generation == _generation)
+            {
+                _data = d;
+                _loading = null;
+                _failedAt = d == null ? Environment.TickCount64 : 0;
+                _failures = d == null ? _failures + 1 : 0;
+            }
         }
+        LoadStepForTests?.Invoke(true);
     }
 
     private static byte[]? One(string type)

@@ -44,6 +44,29 @@ public sealed class GameNamesTests : IDisposable
 
     private static uint Fnv(Guid g) => GameNameData.Fnv16(g.ToByteArray());
 
+    // The read that a test's first question starts (Data(): a worker) is still out when the test ends. It landed in the next
+    // test, put "no data" over what that test had just set up with UseForTests, and a name that test asked for was derived from
+    // the debug name (Blocks' DisplayNameTests: "Recipe Charcoal" for the recipe the game names "Charcoal Batch", one full run
+    // in ten). A read that began before the data was replaced publishes nothing.
+    [Fact]
+    public void A_read_that_began_before_the_data_was_replaced_publishes_nothing()
+    {
+        using var hold = new ManualResetEventSlim();
+        using var landed = new ManualResetEventSlim();
+        GameNames.LoadStepForTests = after =>
+        {
+            if (after) landed.Set();
+            else hold.Wait(TimeSpan.FromSeconds(10));
+        };
+        Assert.False(GameNames.DataReady());                                  // nothing yet: this starts the read, held before it reads
+        var game = Guid.NewGuid();
+        GameNames.UseForTests(L, new() { [7] = game }, [], [], "en-us", null);  // the next test's data
+        hold.Set();                                                           // the old read goes on
+        Assert.True(landed.Wait(TimeSpan.FromSeconds(10)));                   // ... and is done
+        Assert.True(GameNames.DataReady());
+        Assert.Equal(game, GameNames.ItemGuid(new ItemId(7)));
+    }
+
     // A store source of the game's texts (GameTextStore's seam): the tables it ships, read on GameTextStore's worker.
     private sealed class Texts(Dictionary<string, Dictionary<uint, string>> tables) : IGameTextSource
     {
