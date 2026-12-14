@@ -128,13 +128,18 @@ enum class Grow : uint8_t {
 // the frame). Gives a list that is about to leave its inline room and has no allocator Kiln's. Idempotent: a list that
 // has an allocator word (Kiln's from an earlier grow, or the game's) is not touched again.
 inline Grow before_grow(const MemoryOps& m, const Layout& L, uintptr_t list, uint64_t new_cap, Allocator* a) noexcept {
-    // The state before the fix: nothing gives a list an allocator, so a list that must grow stops the game.
-    (void)m;
-    (void)L;
-    (void)list;
-    (void)new_cap;
-    (void)a;
-    return Grow::Untouched;
+    if (!L.valid() || !m.read || !m.write || !a || !a->vtable) return Grow::Refused;
+    if (!list || (list & 7) != 0) return Grow::Unreadable;
+    if (new_cap <= static_cast<uint64_t>(L.room)) return Grow::Untouched;  // stays inline (or is released): nothing to give
+    uint64_t word = 0, cap = 0;
+    if (!m.read(list + static_cast<uint64_t>(L.alloc), &word, sizeof word, m.user) ||
+        !m.read(list + static_cast<uint64_t>(L.cap), &cap, sizeof cap, m.user))
+        return Grow::Unreadable;
+    if ((word & ~uint64_t{1}) != 0) return Grow::Untouched;  // an allocator is there already
+    if (cap > static_cast<uint64_t>(L.room)) return Grow::Foreign;
+    const uint64_t mine = reinterpret_cast<uint64_t>(a) | 1;
+    if (!m.write(list + static_cast<uint64_t>(L.alloc), &mine, sizeof mine, m.user)) return Grow::Unreadable;
+    return Grow::Gave;
 }
 
 }  // namespace kiln::summonroom
