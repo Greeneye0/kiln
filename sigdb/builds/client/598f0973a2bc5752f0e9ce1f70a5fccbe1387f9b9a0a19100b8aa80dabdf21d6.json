@@ -55,7 +55,7 @@
   },
   "declared": {
     "symbols": 2250,
-    "constants": 2417,
+    "constants": 2418,
     "features": 485
   },
   "features": {
@@ -3803,6 +3803,7 @@
     "ui/ammo.pending_item": "0xa14",
     "ui/ammo.pending_version": "0xa18",
     "ui/ammo.reveal_time": "0x320b0",
+    "ui/armor.isSet": "0x24",
     "ui/balancing.rootData": "0x20",
     "ui/balancing.waterChargeAmount": "0xfc",
     "ui/bar.current": "0x4",
@@ -6411,6 +6412,7 @@
         "ui/UiNodeSize": "static"
       },
       "constants": {
+        "ui/armor.isSet": "static",
         "ui/detail.available": "static",
         "ui/detail.compact": "static",
         "ui/detail.contentScope": "static",

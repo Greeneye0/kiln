@@ -9,7 +9,7 @@
   "note": "runtime-verified (three launches, GE-Proton11-11): boot (side client, sigdb 187/187 with the client.d overlays), SimStep + WorldDestroy hooks; main menu idle; hosted worlds Host_Online and Host_Offline: server world 60 steps/s on the GameServer thread, client world 60 and prediction on the main thread, local player; two hosted sessions per process with every service re-binding the next world (players LEFT at the close, saves reading the Steam cloud world2.ksd and reporting each load, settings refusing save() on a client, spawn keyed by the world GUID, items re-verified, time on the server world's Daytime/WeatherSystem); clean exits. Not covered: service write paths on the client (give/take, spawn, teleport, time set, weather reset), kiln.ui/kiln.net, joining a remote server.",
   "declared": {
     "symbols": 2034,
-    "constants": 2138,
+    "constants": 2139,
     "features": 444
   },
   "features": {
@@ -3244,6 +3244,7 @@
     "ui/ammo.pending_item": "0x63c",
     "ui/ammo.pending_version": "0x640",
     "ui/ammo.reveal_time": "0x31b48",
+    "ui/armor.isSet": "0x24",
     "ui/balancing.rootData": "0x20",
     "ui/balancing.waterChargeAmount": "0xfc",
     "ui/bar.current": "0x4",
@@ -6318,6 +6319,7 @@
         "ui/UiNodeSize": "static"
       },
       "constants": {
+        "ui/armor.isSet": "static",
         "ui/detail.available": "static",
         "ui/detail.compact": "static",
         "ui/detail.contentScope": "static",

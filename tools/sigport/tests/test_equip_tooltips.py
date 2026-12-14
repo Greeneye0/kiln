@@ -61,6 +61,7 @@ class TooltipValuesDefinitions(unittest.TestCase):
         for sym in ("ui/ItemDetail", "ui/DetailPower", "ui/DetailArmorAdd", "@ui/ViewFill.power", "@ui/DetailArmorAdd.call"):
             self.assertIn(sym, feat["symbols"])
         self.assertIn("ui/view.damage", feat["constants"])
+        self.assertIn("ui/armor.isSet", feat["constants"])
         # the values no longer multiply what StatValueDraw gets (that drew "base > scaled", its upgrade arrow)
         for sym in ("ui/StatValueDraw", "ui/DetailStatsBlockCall", "ui/DetailAfterStats"):
             self.assertNotIn(sym, feat["symbols"])
@@ -72,6 +73,13 @@ class TooltipValuesDefinitions(unittest.TestCase):
         holes = [(h.group(1), h.group(2)) for h in HOLE.finditer(finds[0]["pattern"])]
         self.assertEqual([("ui/DetailPower", "rel32"), ("ui/view.damage", "d8")], holes)
 
+    def test_armour_add_capture_pins_the_nine_shares(self):
+        # the base armour function's isSet test after the shares: kiln.ui.values installs only when it is 4 x 9
+        finds = json.loads(FRAGMENT.read_text())["symbols"]["@ui/DetailArmorAdd.call"]["find"]
+        self.assertEqual(1, len(finds))
+        holes = [(h.group(1), h.group(2)) for h in HOLE.finditer(finds[0]["pattern"])]
+        self.assertEqual([("ui/armor.isSet", "d8"), ("ui/DetailArmorAdd", "rel32")], holes)
+
     def test_client_records_resolve_power_armour_and_damage(self):
         for sha, (power, armor) in VALUES_RESOLVED.items():
             with self.subTest(sha=sha[:8]):
@@ -80,10 +88,12 @@ class TooltipValuesDefinitions(unittest.TestCase):
                 self.assertEqual(power, int(rec["symbols"]["ui/DetailPower"], 16))
                 self.assertEqual(armor, int(rec["symbols"]["ui/DetailArmorAdd"], 16))
                 self.assertEqual(0x28, int(rec["constants"]["ui/view.damage"], 16))
+                self.assertEqual(0x24, int(rec["constants"]["ui/armor.isSet"], 16))
                 svc = rec["services"]["equip-tooltips"]
                 for name in ("ui/DetailPower", "ui/DetailArmorAdd", "@ui/ViewFill.power", "@ui/DetailArmorAdd.call"):
                     self.assertEqual("static", svc["symbols"][name])
                 self.assertEqual("static", svc["constants"]["ui/view.damage"])
+                self.assertEqual("static", svc["constants"]["ui/armor.isSet"])
 
 @unittest.skipUnless(os.environ.get(ENV), f"set {ENV} to a read-only copy of enshrouded.exe")
 class TooltipClient27093864(unittest.TestCase):
@@ -125,6 +135,7 @@ class TooltipClient27093864(unittest.TestCase):
         self.assertEqual(0xE984D0, self.syms["ui/DetailPower"]["rva"])
         self.assertEqual(0xE8EB10, self.syms["ui/DetailArmorAdd"]["rva"])
         self.assertEqual(0x28, self.consts["ui/view.damage"]["value"])
+        self.assertEqual(0x24, self.consts["ui/armor.isSet"]["value"])
         # the power formula: mov rax, [r9+0x20] (the balancing's table); movaps xmm3, xmm1; movaps xmm4, xmm0
         self.assertEqual(bytes.fromhex("49 8B 41 20 0F 28 D9 0F 28 E0"), self.image.img[0xE984D0:0xE984DA])
         # the armour add: mov r10, [r9+0x20]; xorps xmm3, xmm3; xorps xmm0, xmm0

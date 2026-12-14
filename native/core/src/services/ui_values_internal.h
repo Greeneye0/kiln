@@ -681,6 +681,7 @@ struct ItemDetailCapture;
 // distribution, physical .. lightning, as kiln.items' kArmorValues). The adds into one values array inside an occurrence
 // (a piece's base armour, then each perk) are one run, scaled as one part and rounded once, as kiln.items scales a piece
 // on the server.
+// kiln-game-value: sigdb ui/armor.isSet (ArmorSetup's isSet after the shares: the values install only when it is 4 x this)
 inline constexpr uint32_t kArmorValues = 9;
 inline constexpr uint32_t kArmorRuns = 4;  // values arrays tracked per occurrence (the armour block uses two at once)
 struct ArmorRun {

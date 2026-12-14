@@ -74,7 +74,8 @@ void prime_tooltip(bool with_h2 = true) {
              {"ui/tt.palCommon", 0x8},       {"ui/tt.buffPositive", 0xd648}, {"ui/tt.buffNegative", 0xd658},
              {"ui/detail.contentScope", 0x40}, {"ui/detail.scrollScope", 0x1048}, {"ui/detail.mode", 0x170},
              {"ui/detail.compact", 0xbc},    {"ui/detail.available", 0x2d}, {"ui/detail.unlocked", 0x2e},
-             {"ui/text.lastDword", 0x140},   {"ui/frame.lastByte", 0x22},   {"ui/view.damage", 0x28}})
+             {"ui/text.lastDword", 0x140},   {"ui/frame.lastByte", 0x22},   {"ui/view.damage", 0x28},
+             {"ui/armor.isSet", 0x24}})
         fake::constants[k] = v;
     g_drawn.clear();
     g_order.clear();
@@ -701,6 +702,23 @@ void tooltip_values_reach() {
     values_game_off();
 }
 
+// A build whose ArmorSetup is not the nine values Kiln scales (sigdb ui/armor.isSet): the values refuse, none of their
+// hooks go in, the row goes off with the reason, and the game's numbers show.
+void tooltip_values_armor_layout() {
+    prime_api();
+    fake::constants["ui/armor.isSet"] = 0x28;  // ten shares
+    ScaleScript s;
+    s.set = 2.0f;
+    add_scale(fake::owner("mod:tooltip-layout"), 0, &s);
+    KilnUiTooltipNativeState ns{};
+    ns.size = sizeof ns;
+    CHECK(!tooltip_values_on() && !raw_fn("ui.tooltip/DetailPower") && !raw_fn("ui.tooltip/DetailArmorAdd") &&
+              fake::logged("item armour is not the nine values Kiln scales") == 1 &&
+              T()->tooltip_native_state(&ns) == KILN_OK && ns.values_on == 0,
+          "layout: armour shares other than nine refuse the values (no power or armour hook, the game's numbers)");
+    fake::constants["ui/armor.isSet"] = 0x24;
+}
+
 // The rounding is kiln.items' (native/services/items/scale_logic.h): the server's power and armour for the same factor.
 void tooltip_values_rounding() {
     bool power_same = true, armor_same = true;
@@ -927,6 +945,7 @@ void tooltip_tests() {
     tooltip_api_fallback();
     tooltip_api_values();
     tooltip_values_reach();
+    tooltip_values_armor_layout();
     tooltip_values_rounding();
     tooltip_compact_hover();
     tooltip_compact_hover_edges();

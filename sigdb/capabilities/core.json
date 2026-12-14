@@ -3819,9 +3819,9 @@
         "native/core/src/services/ui_item_detail.cpp:23-63",
         "native/core/src/services/ui_item_detail.cpp:175-184",
         "native/core/src/services/ui_values_tooltip.cpp:598-602",
-        "native/core/src/services/ui_values_tooltip.cpp:1093-1096",
+        "native/core/src/services/ui_values_tooltip.cpp:1097-1100",
         "native/core/src/services/ui_values_tooltip.cpp:598-602",
-        "native/core/src/services/ui_values_tooltip.cpp:1093-1096"
+        "native/core/src/services/ui_values_tooltip.cpp:1097-1100"
       ],
       "confidence": "checked",
       "note": "the stats window and the StatValueDraw detour are this row's alone: it calls the game's draw with the value unchanged (item_detail_stat); ui.tooltip.values scales at the numbers' sources (the record's damage, ui/DetailPower, ui/DetailArmorAdd), so the drawn number is already the scaled one"
@@ -4189,12 +4189,12 @@
         {
           "symbol": "ui/DetailPower",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:781"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:785"
         },
         {
           "symbol": "ui/DetailArmorAdd",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:789"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:793"
         }
       ],
       "writes": [

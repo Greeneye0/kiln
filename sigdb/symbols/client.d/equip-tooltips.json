@@ -87,10 +87,10 @@
       ]
     },
     "@ui/DetailArmorAdd.call": {
-      "comment": "ui.tooltip.values' armour: the item's base armour function (the ItemInfo's armour shares at a fixed offset, used when its isSet byte is set) tail-jumps into ui/DetailArmorAdd (rcx nine int32 armour values, rdx nine float shares, r8d the level, r9 the balancing), which adds int(round(level x creep + seed) x share) to each; the perk rows call it with a perk's shares. The client twin of the server's 0x915010 (docs/re/items.md section 20). The same bytes on clients 26404966..27234833",
+      "comment": "ui.tooltip.values' armour: the item's base armour function (the ItemInfo's armour shares at a fixed offset, used when its isSet byte is set) tail-jumps into ui/DetailArmorAdd (rcx nine int32 armour values, rdx nine float shares, r8d the level, r9 the balancing), which adds int(round(level x creep + seed) x share) to each; the perk rows call it with a perk's shares. The client twin of the server's 0x915010 (docs/re/items.md section 20). ui/armor.isSet is ArmorSetup's isSet byte after the shares: 0x24, nine floats, on clients 26404966..27234833; kiln.ui.values refuses the values unless it is 4 x the nine values it scales. The same bytes on clients 26404966..27234833",
       "find": [
         {
-          "pattern": "48 85 D2 74 ?? 48 81 C2 ?? ?? ?? ?? 80 7A ?? 00 0F 85 {ui/DetailArmorAdd:rel32} C3"
+          "pattern": "48 85 D2 74 ?? 48 81 C2 ?? ?? ?? ?? 80 7A {ui/armor.isSet:d8} 00 0F 85 {ui/DetailArmorAdd:rel32} C3"
         }
       ]
     },
@@ -364,7 +364,8 @@
         "ui/view.fuelMax",
         "ui/view.level",
         "ui/view.rarity",
-        "ui/view.damage"
+        "ui/view.damage",
+        "ui/armor.isSet"
       ]
     }
   }

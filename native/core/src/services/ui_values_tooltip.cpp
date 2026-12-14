@@ -775,6 +775,10 @@ bool install_values_hooks(std::string* why) {
     if (!sig_symbol("ui/DetailPower", &power) || !sig_symbol("ui/DetailArmorAdd", &armor) || !cst("ui/view.damage", &damage) ||
         damage < 0 || damage > static_cast<int64_t>(kViewBytes) - 4)
         return *why = "the item power formula, the armour add or the item view's damage did not resolve", false;
+    // the armour add's values are ArmorSetup's shares, one int32 each: a build whose shares are not the nine Kiln scales
+    // refuses the values (power included) rather than scale part of a piece
+    if (int64_t is_set = -1; !cst("ui/armor.isSet", &is_set) || is_set != 4 * static_cast<int64_t>(kArmorValues))
+        return *why = "this build's item armour is not the nine values Kiln scales (sigdb ui/armor.isSet)", false;
     if (!detail_hook_install()) return *why = "the item detail view could not be hooked", false;
     g_view_damage.store(damage, std::memory_order_release);  // before the hooks: an occurrence's entry reads it
     if (const KilnGateFunctionsApi* api = gf_api()) {

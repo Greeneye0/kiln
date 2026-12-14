@@ -717,7 +717,8 @@ tooltip) rests on.
   record and formula make the widget see equal values: one number, the game's style.
 - **sigdb.** `@ui/ViewFill.power` (a call to `ui/DetailPower` followed by the store to `ui/view.damage`, scoped to
   `ui/ViewFill`; one match on all six clients) and `@ui/DetailArmorAdd.call` (the base armour function's tail jump, the same
-  bytes on all six). Resolved:
+  bytes on all six; it captures `ui/armor.isSet`, ArmorSetup's isSet byte after the shares, 0x24 on all six, and
+  kiln.ui.values installs the values only when it is 4 × the nine values it scales). Resolved:
 
   | Client | `ui/DetailPower` | `ui/DetailArmorAdd` |
   |---|---|---|
