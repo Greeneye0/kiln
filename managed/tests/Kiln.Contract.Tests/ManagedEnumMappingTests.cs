@@ -147,6 +147,31 @@ public sealed unsafe class FactionMappingTests : ManagedReflectionTest
     }
 
     [Fact]
+    public void A_faction_read_before_kiln_types_is_up_is_asked_again_later()
+    {
+        // Since 0.2.0-dev.33.2: a read before kiln.types has a type table refused every later read until a restart
+        _number = 5;
+        var c = _creature;
+        var e = Assert.Throws<KilnUnavailableException>(() => c.Faction);
+        Assert.Contains("keen::FactionType", e.Reason);
+        EnumType("keen::FactionType", 1, ("Wildlife", 5));
+        Assert.Equal(Faction.Wildlife, c.Faction);
+        Assert.Equal(Faction.Wildlife, c.Faction);
+        Assert.Equal(2, Lookups);  // the miss and the hit; the hit is kept
+    }
+
+    [Fact]
+    public void A_build_without_the_faction_enum_is_not_asked_again_on_every_read()
+    {
+        EnumType("keen::Biome", 1, ("Grassland", 0));  // kiln.types is up, without keen::FactionType
+        _number = 5;
+        var c = _creature;
+        Assert.Throws<KilnUnavailableException>(() => c.Faction);
+        Assert.Throws<KilnUnavailableException>(() => c.Faction);
+        Assert.Equal(1, Lookups);
+    }
+
+    [Fact]
     public void A_lost_faction_refuses_only_that_value_and_never_writes_it()
     {
         EnumType("keen::FactionType", 1, ("Wildlife", 5));
