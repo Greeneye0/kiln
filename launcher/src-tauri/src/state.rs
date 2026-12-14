@@ -316,12 +316,14 @@ fn runtime_to_install(d: &DataDirs, install: &GameInstall) -> Option<std::path::
 
 /// `game::launch_options_info`, read again only when one of its inputs changed: the Steam roots it reads, the prefix's
 /// user.reg (MBs), each Steam user's localconfig.vdf, Steam's config.vdf (the compat tool mapping), the chain and loader
-/// files, and what tells the last start under Proton (0.2.0-dev.33.1: the prefix's version and config_info, the build's version
-/// file, Kiln's dinput8.dll, proxy.log and boot.json) (game_status runs every few seconds).
+/// files, the prefix's config_info and the build's version file, and what the last start under Proton did (#280:
+/// `game::last_proton_start`'s verdict, from the prefix's version, Kiln's dinput8.dll, proxy.log and boot.json, and the
+/// time since that start: it turns from pending to "did not load" with no file changed) (game_status runs every few
+/// seconds).
 fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]) -> Option<kiln_manage::game::LaunchOptionsInfo> {
     use kiln_manage::filecache::FileKey;
     use std::sync::{LazyLock, Mutex};
-    type Inputs = (String, Vec<(std::path::PathBuf, Option<FileKey>)>);
+    type Inputs = (String, Option<kiln_manage::game::LastStart>, Vec<(std::path::PathBuf, Option<FileKey>)>);
     static LAST: LazyLock<Mutex<std::collections::HashMap<String, (Inputs, Option<kiln_manage::game::LaunchOptionsInfo>)>>> =
         LazyLock::new(Default::default);
     if install.platform != kiln_manage::game::Platform::Proton {
@@ -342,16 +344,15 @@ fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]
     if let Some(p) = &install.prefix {
         files.push(p.join("user.reg"));
         if let Some(compatdata) = p.parent() {
-            files.push(compatdata.join("version"));
             files.push(compatdata.join("config_info"));
             if let Some(tool) = kiln_manage::server::proton::config_info_tool(compatdata) {
                 files.push(tool.join("version"));
             }
         }
     }
-    files.push(install.path.join("dinput8.dll"));
-    files.push(install.path.join(kiln_manage::paths::game::PROXY_LOG));
-    files.push(install.path.join(kiln_manage::paths::game::BOOT_JSON));
+    // Cache the verdict for version, dinput8.dll, proxy.log and boot.json. If the proxy never
+    // writes, the verdict changes when the startup grace expires even though no file changed.
+    let last_start = kiln_manage::game::last_proton_start(install).0;
     for r in &candidates {
         files.push(r.path.join("config/config.vdf"));
         let users = r.path.join("userdata");
@@ -361,7 +362,7 @@ fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]
         files.extend(u);
     }
     let what = format!("{:?}|{:?}|{:?}|{:?}|{:?}", install.platform, install.prefix, install.library, install.app_id, candidates.iter().map(|r| &r.path).collect::<Vec<_>>());
-    let inputs: Inputs = (what, files.into_iter().map(|f| { let k = FileKey::of(&f); (f, k) }).collect());
+    let inputs: Inputs = (what, last_start, files.into_iter().map(|f| { let k = FileKey::of(&f); (f, k) }).collect());
     if let Some((have, info)) = LAST.lock().ok().and_then(|m| m.get(&install.id).cloned())
         && have == inputs
     {
@@ -503,6 +504,39 @@ mod tests {
         check("UAL restored");
         put(&g.path.join("kiln/chain.ini"), "[profile]\n");
         check("profile disabled UAL");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// #280: a start under Proton with no record of its own yet is pending for `game::PROTON_START_PENDING`, and no file
+    /// changes when that window ends: the cached answer must not stay "pending" after it.
+    #[test]
+    fn launch_options_are_read_again_when_a_pending_start_settles() {
+        use std::time::{Duration, SystemTime};
+        let t = std::env::temp_dir().join(format!("kl-launchopts-pending-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let pfx = t.join("pfx");
+        let root = t.join("Steam");
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        let g = GameInstall {
+            id: "g-launchopts-pending".into(), kind: GameKind::Client, path: t.join("game"), exe: "enshrouded.exe".into(),
+            app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: Some(pfx), build_id: None,
+            exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+        };
+        let roots = vec![SteamRoot { flavor: SteamFlavor::Native, path: root }];
+        let at = |p: &Path, when: SystemTime| std::fs::File::options().write(true).open(p).unwrap().set_modified(when).unwrap();
+        let now = SystemTime::now();
+        // Kiln's dinput8.dll, the previous start's proxy.log, and a start (the prefix's version) 3 s short of the window
+        put(&g.path.join("dinput8.dll"), "MZ");
+        at(&g.path.join("dinput8.dll"), now - Duration::from_secs(600));
+        put(&g.path.join(kiln_manage::paths::game::PROXY_LOG), "previous start\n");
+        at(&g.path.join(kiln_manage::paths::game::PROXY_LOG), now - Duration::from_secs(500));
+        put(&t.join("version"), "11.0-100\n");
+        at(&t.join("version"), now - (kiln_manage::game::PROTON_START_PENDING - Duration::from_secs(3)));
+        assert_eq!(launch_options(&g, &roots).unwrap().last_start, None, "pending");
+        std::thread::sleep(Duration::from_secs(4));
+        let fresh = kiln_manage::game::launch_options_info(&g, &roots);
+        assert_eq!(fresh.as_ref().unwrap().last_start, Some(kiln_manage::game::LastStart::NotLoaded));
+        assert_eq!(launch_options(&g, &roots), fresh, "the window passed with no file changed");
         let _ = std::fs::remove_dir_all(&t);
     }
 }
