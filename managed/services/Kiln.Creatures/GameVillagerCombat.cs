@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>The real game for <see cref="VillagerFights"/>.</summary>
-internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
+internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
 {
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
 

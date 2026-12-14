@@ -65,6 +65,9 @@ internal interface IVillagerCombatGame
     string? Moves(VillagerFightStyle style, out Guid arsenal);
     /// <summary>His level, health and damage factors and his style's arsenal (layers of Kiln's owner on his enemy brain).</summary>
     void Values(EntityId villager, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal);
+    /// <summary>His brain's class and distance band, and his style's reach variant for an attack band (VillagerRangedGame.cs);
+    /// null: his brain's own. After <see cref="Values"/>.</summary>
+    void Range(EntityId villager, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) { }
     /// <summary>The Combat feature of his enemy brain (off in his body's template).</summary>
     void Combat(EntityId villager, bool on);
     void Escort(EntityId villager, EntityId player, double distance, double catchUp);
@@ -231,6 +234,7 @@ internal sealed class VillagerFights
         Within(o.DamageFactor, 0, 10, "DamageFactor");
         ArgumentNullException.ThrowIfNull(o.Downed, "Downed");
         if (o.Downed.Problem() is { } p) throw new ArgumentException(p, "Downed");
+        VillagerRanged.Check(o.Range);
     }
 
     // A refusal the order's target gives (the villager's own were checked)
@@ -294,6 +298,7 @@ internal sealed class VillagerFights
             f.Order = order;
             f.Options = options;
             _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style, arsenal);
+            _game.Range(v.Entity, options.Style, arsenal, options.Range);  // ask S: ranged and caster bands (VillagerRangedGame.cs)
             if (order is VillagerFightOrder.Watch && f.Mode != VillagerCombatMode.Fighting) Civilian(f);
             else if (!Engage(f, out var why))
                 return fresh ? Undo(f, why) : Dropped(f, from, why, StoodUpRecovery(f, from));

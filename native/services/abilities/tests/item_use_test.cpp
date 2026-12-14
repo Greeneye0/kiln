@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -173,6 +174,12 @@ static void test_resolve() {
     CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.cost_slot == -1 && L.cost_item == -1);
     g_context->fields = ctx_fields;
     CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.cost_slot == 8 + 0x1C);
+    // ask S (0.2.0-dev.33): the ammunition is ActorInput.triggerContext.usedAmmunition, optional as the cost item
+    CHECK(L.ammo_slot == 8 + 0x44 && L.ammo_item == 8 + 0x44 + 8);
+    g_context->fields.erase(g_context->fields.begin() + 4);
+    CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.ammo_slot == -1 && L.ammo_item == -1 &&
+          L.cost_slot == 8 + 0x1C);
+    g_context->fields = ctx_fields;
     CHECK(kab::use::field_path(&g_types_api, "keen::ecs::ActorInput", "triggerContext.nothing", nullptr) == -1);
     CHECK(kab::use::field_path(&g_types_api, "keen::NoSuchType", "a", nullptr) == -1);
     CHECK(kab::use::enum_value(&g_types_api, "keen::actor::StateFlag", "NoSuchFlag") == -1);
@@ -280,7 +287,21 @@ struct Engine {
     int64_t trigger_counter = 0x178;
 };
 static Engine E;
-struct SeqHold { uint32_t entity = 0; };
+// sequence_play's holds, as sequence_play_used (since 0.2.0-dev.33) sets them
+constexpr uint32_t kSeqFlagHold = 0x10000;
+struct HoldSeq { bool gates = false; };
+struct ActorHoldLayout { bool on = true; bool ok() const { return on; } };
+static ActorHoldLayout g_actor_hold;
+static std::shared_ptr<const HoldSeq> g_hold_spec;
+static std::shared_ptr<const HoldSeq> hold_spec(uint32_t) { return g_hold_spec; }
+static std::atomic<uint64_t> c_holds{0};
+struct SeqHold {
+    SeqHold() = default;
+    SeqHold(uint32_t e) : entity(e) {}
+    uint32_t entity = 0, sequence = 0;
+    int64_t time = 0;
+    std::shared_ptr<const HoldSeq> spec;
+};
 static std::vector<SeqHold> g_seq_holds;
 static std::atomic<uintptr_t> g_world{0};
 static bool g_have_sequences = true;
@@ -595,7 +616,196 @@ static void test_service() {
     CHECK(t_item_use(nullptr) == KILN_ERR_INVALID_ARGUMENT);
 }
 
+// ---- sequence_play_used (since 0.2.0-dev.33, ask S): a villager's bow shot with his own bow and arrows ----
+constexpr uint32_t kVillager = 9, kBow = 0xb0b, kArrow = 0xa770, kShot = 0xbbb;
+constexpr uint64_t kBowSlot = KILN_SLOT_ID(200, 0), kArrowSlot = KILN_SLOT_ID(200, 1);
+
+static void villager_world() {
+    reset_world();
+    g_comps[{kActorInput, kVillager}] = std::vector<uint8_t>(0x1C8, 0xEE);
+    std::memset(g_comps[{kActorInput, kVillager}].data() + 8, 0, 0x170);
+    g_comps[{kActor, kVillager}] = std::vector<uint8_t>(0xC20, 0);  // an NPC: not IsReadyForGameplay, which is not asked
+    g_slots.clear();
+    for (uint32_t i = 0; i < 8; ++i) {
+        KilnItemsSlot s{};
+        s.slot = KILN_SLOT_ID(200, i);
+        if (i == 0) { s.item = kBow; s.count = 1; }
+        if (i == 1) { s.item = kArrow; s.count = 20; }
+        g_slots.push_back(s);
+    }
+    g_setup_flags = 0x02;  // InventorySetup IsNpc: a villager's own inventory
+    g_seq_holds.clear();
+    g_hold_spec = nullptr;
+    g_actor_hold.on = true;
+}
+
+static KilnSequenceUse shot(uint32_t flags = KILN_SEQUENCE_USE_AMMUNITION) {
+    KilnSequenceUse u{};
+    u.size = sizeof u;
+    u.entity = kVillager;
+    u.used_slot = kBowSlot;
+    u.used_item = kBow;
+    u.sequence = kShot;
+    u.trigger = KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE;
+    u.flags = flags;
+    u.ammo_slot = kArrowSlot;
+    u.ammo_item = kArrow;
+    return u;
+}
+
+static uint8_t* villager_ai() { return g_comps[{kActorInput, kVillager}].data(); }
+static void read_item(const uint8_t* at, uint64_t* slot, uint32_t* item) {
+    std::memcpy(slot, at, 8);
+    std::memcpy(item, at + 8, 4);
+}
+
+static void test_sequence_use() {
+    std::memset(&g_items_api, 0, sizeof g_items_api);
+    g_items_api.header = KilnServiceHeader{sizeof(KilnItemsApi), KILN_ITEMS_VERSION};
+    g_items_api.read = &f_read;
+    uint64_t slot = 0;
+    uint32_t item = 0;
+
+    // the bow shot: the bow as the used item, the arrows as the ammunition, as the game's own ranged trigger writes them
+    villager_world();
+    KilnSequenceUse u = shot();
+    CHECK(t_sequence_play_used(&u) == KILN_OK);
+    CHECK(u.status == KILN_ITEM_USE_STARTED && u.count == 1 && u.ammo_count == 20 && u.trigger_time == 123456789);
+    CHECK(g_read_entity == kVillager);
+    CHECK(g_triggers.size() == 1 && g_triggers[0].entity == kVillager && g_triggers[0].sequence == kShot &&
+          g_triggers[0].trigger == KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE);
+    read_item(villager_ai() + 8 + 0x30, &slot, &item);
+    CHECK(slot == kBowSlot && item == kBow);
+    read_item(villager_ai() + 8 + 0x44, &slot, &item);
+    CHECK(slot == kArrowSlot && item == kArrow);
+    read_item(villager_ai() + 8 + 0x1C, &slot, &item);
+    CHECK(slot == 0 && item == 0);  // no cost item without the flag
+    CHECK(g_seq_holds.empty());
+
+    // the cost item too; no ammunition without its flag (a staff cast: only the staff)
+    villager_world();
+    u = shot(KILN_SEQUENCE_USE_COST_ITEM);
+    u.trigger = KILN_SEQUENCE_TRIGGER_EXTERNAL;
+    CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED && u.ammo_count == 0);
+    read_item(villager_ai() + 8 + 0x1C, &slot, &item);
+    CHECK(slot == kBowSlot && item == kBow);
+    read_item(villager_ai() + 8 + 0x44, &slot, &item);
+    CHECK(slot == 0 && item == 0);
+    CHECK(g_triggers.size() == 1 && g_triggers[0].trigger == KILN_SEQUENCE_TRIGGER_EXTERNAL);
+
+    // a running sequence is the trigger's business (sequence_play's rule)
+    villager_world();
+    std::memcpy(g_comps[{kActor, kVillager}].data() + 0xC08, &kSeq, 4);
+    u = shot();
+    CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED && g_triggers.size() == 1);
+
+    // refusals: nothing is triggered, nothing written
+    struct Case { void (*setup)(); uint32_t status; };
+    const Case cases[] = {
+        {[] { g_slots[0].slot = KILN_SLOT_ID(300, 0); }, KILN_ITEM_USE_NOT_OWN_SLOT},  // another inventory's slot
+        {[] { g_slots[0].item = 0; g_slots[0].count = 0; }, KILN_ITEM_USE_EMPTY_SLOT},
+        {[] { g_slots[0].item = kArrow; }, KILN_ITEM_USE_OTHER_ITEM},
+        {[] { g_slots[1].slot = KILN_SLOT_ID(300, 1); }, KILN_ITEM_USE_AMMO_NOT_OWN_SLOT},
+        {[] { g_slots[1].count = 0; }, KILN_ITEM_USE_AMMO_EMPTY_SLOT},
+        {[] { g_slots[1].item = kBow; }, KILN_ITEM_USE_AMMO_OTHER_ITEM},
+        {[] { g_comps.erase({kActorInput, kVillager}); }, KILN_ITEM_USE_NOT_A_PLAYER},
+        {[] { g_comps.erase({kActor, kVillager}); }, KILN_ITEM_USE_NOT_A_PLAYER},
+        {[] { const uint64_t dead = 1ull << 7; std::memcpy(g_comps[{kActor, kVillager}].data() + 0xBF8, &dead, 8); }, KILN_ITEM_USE_DEAD},
+        {[] { std::memcpy(villager_ai() + 8, &kSeq, 4); }, KILN_ITEM_USE_BUSY},  // a trigger waits for this step
+        {[] { g_read_rc = KILN_ERR_NOT_FOUND; }, KILN_ITEM_USE_NOT_OWN_SLOT},    // no inventory at all
+    };
+    for (const Case& c : cases) {
+        villager_world();
+        c.setup();
+        const std::vector<uint8_t> before = g_comps.count({kActorInput, kVillager}) ? g_comps[{kActorInput, kVillager}] : std::vector<uint8_t>{};
+        u = shot();
+        CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == c.status && g_triggers.empty());
+        if (!before.empty()) CHECK((g_comps[{kActorInput, kVillager}] == before));
+    }
+    // the ammunition is not checked without its flag
+    villager_world();
+    g_slots[1].count = 0;
+    u = shot(0);
+    CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED);
+
+    // the request's own mistakes
+    villager_world();
+    const auto bad = [](void (*edit)(KilnSequenceUse&)) {
+        KilnSequenceUse b = shot();
+        edit(b);
+        return t_sequence_play_used(&b) == KILN_ERR_INVALID_ARGUMENT;
+    };
+    CHECK(t_sequence_play_used(nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(bad([](KilnSequenceUse& b) { b.size = 8; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.entity = 0; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.used_slot = 0; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.used_item = 0; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.sequence = 0; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.trigger = 1; }));  // Primary is the hand use's (item_use)
+    CHECK(bad([](KilnSequenceUse& b) { b.trigger |= 0x20000; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.flags = 4; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.ammo_slot = 0; }));
+    CHECK(bad([](KilnSequenceUse& b) { b.ammo_item = 0; }));
+    CHECK(g_triggers.empty());
+
+    // where and when
+    villager_world();
+    u = shot();
+    t_slot = 3;  // inside a Kiln native: the world's step runs
+    CHECK(t_sequence_play_used(&u) == KILN_ERR_WRONG_THREAD);
+    t_slot = -1;
+    g_server_world = 0;  // a joined client
+    CHECK(t_sequence_play_used(&u) == KILN_ERR_WRONG_THREAD);
+    villager_world();
+    u = shot();
+    u.sequence = 0xfff;
+    CHECK(t_sequence_play_used(&u) == KILN_ERR_NOT_FOUND && g_triggers.empty());
+    villager_world();
+    g_read_rc = KILN_ERR_UNAVAILABLE;
+    u = shot();
+    CHECK(t_sequence_play_used(&u) == KILN_ERR_UNAVAILABLE && g_triggers.empty());
+
+    // no usedAmmunition in this build's reflection: the flag is unavailable, the rest works
+    villager_world();
+    {
+        auto ctx_fields = g_context->fields;
+        g_context->fields.erase(g_context->fields.begin() + 4);
+        u = shot();
+        CHECK(t_sequence_play_used(&u) == KILN_ERR_UNAVAILABLE && g_triggers.empty());
+        u = shot(0);
+        CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED);
+        g_context->fields = ctx_fields;
+    }
+
+    // a held shot keeps its keep-alive states, as sequence_play's HOLD
+    villager_world();
+    g_hold_spec = std::make_shared<const HoldSeq>(HoldSeq{true});
+    u = shot();
+    u.trigger |= KILN_SEQUENCE_FLAG_HOLD;
+    CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED);
+    CHECK(g_triggers.size() == 1 && g_triggers[0].trigger == KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE);  // the flag is not the game's
+    CHECK(g_seq_holds.size() == 1 && g_seq_holds[0].entity == kVillager && g_seq_holds[0].sequence == kShot);
+    villager_world();
+    g_actor_hold.on = false;
+    u = shot();
+    u.trigger |= KILN_SEQUENCE_FLAG_HOLD;
+    CHECK(t_sequence_play_used(&u) == KILN_ERR_UNAVAILABLE && g_triggers.empty());
+
+    // a TriggerSequence that faults half way is taken back: no trigger is left with a sequence and no item
+    villager_world();
+    g_trigger_half = true;
+    u = shot();
+    CHECK(t_sequence_play_used(&u) == KILN_ERR_INTERNAL);
+    uint32_t pending = 0;
+    std::memcpy(&pending, villager_ai() + 8, 4);
+    CHECK(pending == 0);
+    g_trigger_half = false;
+    villager_world();
+}
+
 int main() {
+    static_assert(sizeof(KilnSequenceUse) == 64 && offsetof(KilnSequenceUse, trigger_time) == 56);
+    static_assert(offsetof(KilnAbilitiesApi, sequence_play_used) == 392 && sizeof(KilnAbilitiesApi) == 400);
     static_assert(sizeof(KilnItemUse) == 48 && offsetof(KilnItemUse, trigger_time) == 40);
     static_assert(offsetof(KilnAbilitiesApi, item_use) == 312 && offsetof(KilnAbilitiesApi, buff_apply_item) == 320);
     build_types();
@@ -603,6 +813,7 @@ int main() {
     test_verdict();
     test_request();
     test_service();
+    test_sequence_use();
     for (auto* t : g_types) delete t;
     g_types.clear();
     if (g_fail) {

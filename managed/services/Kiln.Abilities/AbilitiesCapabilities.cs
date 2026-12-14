@@ -306,5 +306,6 @@ internal static class AbilitiesStartup
         HitCauseTracker.HookCombatOwnerResolver();  // wire Combat.OwnerPlayerResolver when Kiln.Combat is loaded or subscribed
         AimCache.Start();          // 0.2.0-dev.32.37 (More Spells K3): the native kiln.AimPoint, and its aim cache once asked
         AimBodies.Install();       // aim-entities: the aim stops at creatures, sized from their templates
+        VillagerAttackChoicePlays.Install();  // 0.2.0-dev.33 (ask S2): a villager's chosen sequence or ability starts here
     }
 }

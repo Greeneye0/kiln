@@ -918,6 +918,72 @@ Unverified in game for 0.2.0-dev.32.17: no lab run of Kiln's own program (the sa
 proven in game, and Archer's Aloe test with it); `DynamicUpgrade.entityId` is read from the game's reflection, not
 observed live.
 
+## Sequences with a used item (since 0.2.0-dev.33)
+
+A sequence whose events consume an item (a bow shot's `SpawnEntityEvent` takes one of the arrows, a potion's takes the
+potion) reads the trigger context's used item without a check; `PlaySequence` has no item, so it refuses such a sequence
+(the log names the event). Ask S gives it the actor's own items:
+
+```csharp
+var bow = new SequenceItem(bowSlot.Slot, bowSlot.Item);        // or SequenceItem.From(slot) from Items.Read(villager)
+var arrows = SequenceItem.From(arrowSlot);
+SequencePlayResult r = Abilities.TryPlaySequence(villager, bowShot, SequenceOptions.Default with
+{
+    UsedItem = bow,            // the trigger context's usedItem: the weapon
+    Ammunition = arrows,       // its usedAmmunition: what the shot spawns and takes one of
+    UsedItemPaysCost = false,  // true: the used item is the cost item too, its PayUsageCost paid from his attributes
+});
+```
+
+- **Checks, before anything changes:** the used item must take ammunition of the ammunition's type (`ammunitionType` in
+  the game's data: a bow takes `Arrow`), the ammunition must be `Ammunition` of that type, and a used item that takes
+  ammunition with a sequence that consumes needs `Ammunition` (else the consume would take the bow). An item the game's
+  data cannot describe is refused (fail closed). Then kiln.abilities checks both slots against the actor's own
+  inventories at the call (a villager's own 8 slots: `Items.Read(villager)`, `Items.Give(villager, ...)`), starts the
+  sequence and writes the items into its trigger context.
+- **`TryPlaySequence`** says what happened (`SequencePlayResult`): `Started`; `Refused` (the log says why);
+  `NotOwnSlot`, `EmptySlot`, `OtherItem` and the same three for the ammunition; `Dead`; `Busy` (a trigger already waits this
+  step); `NotPlayed` (no Actor/ActorInput, unknown sequence); `ServerOnly` (a joined client); `CostRefused`
+  ([below](#costs-for-villagers-and-creatures-since-020-dev33)). `PlaySequence(actor, guid, options)` is true for
+  `Started` only.
+- **What the game does then:** the shot spawns the arrow's own projectile and takes one arrow from that slot; an arrow
+  taken out since the call is the game's own clean failure (no spawn). Server (the host of a hosted world), tick thread,
+  between steps.
+- **Not proven yet [real-client check]:** the bow's spawn events require an item-sequence tag that a player's weapon sets
+  while its sequences play (villager-moves.md); a villager may not carry it, and then no arrow spawns
+  (docs/re/villager-ranged.md §5). The pose: the villager graph has no bow states (villager-combat.md).
+- No "animation only" option: a sequence cannot lose its spawn events safely (docs/re/villager-ranged.md §5).
+- C: `sequence_play_used(KilnSequenceUse*)` (kiln_abilities.h, after `impact_self`).
+
+## Costs for villagers and creatures (since 0.2.0-dev.33)
+
+A player's own use pays from his items and attributes the game's way. For an actor that is not a player:
+
+- **Sequences** (`PlaySequence`, `TryPlaySequence`, a villager's chosen attack): with no cost item the game's
+  `PayUsageCost` pays nothing; the items a shot consumes are the ones the caller gave. `SequenceCostEvent` (cancelable,
+  tick thread, only while subscribed, never for players) comes first: `Actor`, `Sequence`, `DisplayName`, `Consumes`,
+  `PaysUsageCost`, and `Options`, which a handler may set (another of his own slots as `Ammunition`, `UsedItemPaysCost`
+  off once it paid the item's costs itself; checked again as a caller's are). `Cancel()`: nothing plays and nothing
+  changed (`SequencePlayResult.CostRefused`; a chosen attack is skipped). `WhenStarted(action)`: the action runs only
+  once the sequence started (as the calling mod, right after the start), never for one that did not play (a later
+  handler refuses, the items are refused, he is busy or dead): check in the handler that you can pay, pay there. No
+  handler: the options as given. Kiln never picks an inventory. Filter by actor:
+  `Events.On<SequenceCostEvent>(handler, EventFilter.ForEntity(villager))`.
+- **Registered abilities** (`Abilities.Cast`, `VillagerAttackChoice.Ability`): `AbilityCastEvent` as for players; the
+  ability's `CastSequence` gets no `SequenceCostEvent` (the cast's cost is settled once, there). A
+  villager has no mana, so an ability with a mana cost is refused for him unless a handler pays it from a source of its
+  own and sets `Cost = AbilityCost.None` (or cancels: the cast is refused, nothing paid).
+
+```csharp
+Events.On<SequenceCostEvent>(e =>
+{
+    if (!companions.Contains(e.Actor) || !e.Consumes) return;
+    if (QuiverOf(e.Actor) is not { } arrows) { e.Cancel(); return; }  // out of arrows: no shot
+    e.Options = e.Options with { UsedItem = BowOf(e.Actor), Ammunition = arrows };
+    e.WhenStarted(() => CountShot(e.Actor));                          // only for a shot that started
+});
+```
+
 ## Using an item (since 0.2.0-dev.30.3, mod API 0.2.13)
 
 `Abilities.UseItem(player, slot)` makes a player use the consumable in one of their own slots the way the game does

@@ -436,7 +436,9 @@ internal static class AbilityRegistry
         {
             try
             {
-                if (!Abilities.PlaySequence(caster, seq)) e.Mod?.Log.Warn($"{d.Id}: cast sequence {seq} not played (no ActorInput or unknown sequence)");
+                // AbilityCastEvent settled the cast's cost: no SequenceCostEvent for its sequence (0.2.0-dev.33)
+                if (Abilities.PlayCastSequence(caster, seq) != SequencePlayResult.Started)
+                    e.Mod?.Log.Warn($"{d.Id}: cast sequence {seq} not played (no ActorInput, unknown sequence, or refused: kiln.log says why)");
             }
             catch (Exception ex)
             {

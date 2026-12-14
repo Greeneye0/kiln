@@ -613,40 +613,21 @@ public static unsafe partial class Abilities
     /// (<see cref="SequenceOptions.HoldInputs"/>). False when the entity has no ActorInput or the GUID is not an
     /// ActorSequenceResource the game has, and, with an error in the log, when the sequence has an event that consumes the used item
     /// (every potion and food): there is no used item here, and the game would read one that is not there and take the server down. A copy
-    /// of the sequence with <c>consume</c> off plays. Tick thread.</summary>
+    /// of the sequence with <c>consume</c> off plays, or (since 0.2.0-dev.33) the sequence with the actor's own item
+    /// (<see cref="SequenceOptions.UsedItem"/>, <see cref="SequenceOptions.Ammunition"/>: a villager's bow shot). Tick thread.</summary>
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Service)]
     [RequiresCapability(AbilitiesCaps.Sequences)]
     public static bool PlaySequence(EntityId actor, Guid sequence, bool abortCurrent = true) =>
         PlaySequence(actor, sequence, abortCurrent ? SequenceOptions.Default : SequenceOptions.Queue);
 
-    /// <summary>Starts an existing action sequence with explicit options (see the other overload). Tick thread.</summary>
+    /// <summary>Starts an existing action sequence with explicit options (see the other overload); false for every refusal
+    /// <see cref="TryPlaySequence"/> names. Tick thread.</summary>
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Service)]
     [RequiresCapability(AbilitiesCaps.Sequences)]
-    public static bool PlaySequence(EntityId actor, Guid sequence, SequenceOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        Game.AssertTickThread();
-        var t = AbilitiesNative.Require("Abilities.PlaySequence");
-        if (t->Header.Size < (uint)sizeof(AbilitiesNative.Table))
-            throw new KilnUnavailableException(AbilitiesCaps.Service, "PlaySequence needs a newer kiln.abilities");
-        if (SequenceGuard.ConsumingEvent(sequence) is { } consuming)
-        {
-            ModLog.Error($"PlaySequence: sequence {sequence} not played: its event ({consuming}) consumes the used item, and PlaySequence has none: the game would read an item that is not there and take the server down. Turn the event's consume off on a copy of the sequence");
-            return false;
-        }
-        var trigger = options.AbortCurrent ? AbilitiesNative.TriggerAbortOverride : AbilitiesNative.TriggerExternal;
-        var rc = t->SequencePlay(actor.Value, IdOf(sequence), trigger | (options.HoldInputs ? AbilitiesNative.SequenceHold : 0));
-        if (rc == AbilitiesNative.InvalidArgument && options.HoldInputs)  // an older kiln.abilities: no hold flag
-            rc = t->SequencePlay(actor.Value, IdOf(sequence), trigger);
-        if (rc == AbilitiesNative.Unavailable)
-        {
-            AbilitiesCaps.Ensure();
-            throw ServiceCaps.Unavailable(AbilitiesCaps.Sequences, "PlaySequence is unavailable on this build");
-        }
-        return rc == AbilitiesNative.Ok;
-    }
+    public static bool PlaySequence(EntityId actor, Guid sequence, SequenceOptions options) =>
+        TryPlaySequence(actor, sequence, options) == SequencePlayResult.Started;  // since 0.2.0-dev.33: the used item's path too
 
     /// <summary>FNV-1a of a GUID's bytes (program, sequence, skill ids).</summary>
     [AnyThread]

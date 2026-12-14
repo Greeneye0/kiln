@@ -106,6 +106,7 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
 | `DamageFactor` | 1 | 0 to 10, on the damage he deals |
 | `Targetable` | true | enemies may hit him while he fights; false: no hit lands on him and no enemy targets him |
 | `Downed` | `VillagerDownedPolicy.Default` | what a lethal hit does ([villager-bodies.md](villager-bodies.md#downed)): down 20 s at 1 health, then up at a quarter of his health, a civilian walking home |
+| `Range` | null | since 0.2.0-dev.33: the game's Ranger or Mage behaviour and the distance he keeps ([Ranged and caster villagers](#ranged-and-caster-villagers)); null: his brain's own (melee) |
 
 A bad distance, radius, factor, level, style or policy throws (`ArgumentOutOfRangeException`, `ArgumentException`); a
 refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
@@ -133,6 +134,80 @@ shield in a fighting (or civilian) villager's hand, set a visual override via [`
 with `VisualOverrideFlags.ApplyWhenEmpty` (for example
 `Visuals.Set(villager.Entity, VisualOverride.Show(VisualSlot.MainHand, weaponItem, flags: VisualOverrideFlags.ApplyWhenEmpty))`).
 Held visual entities replicate to both vanilla and Kiln clients and follow the villager's hand bones during swings.
+
+### Ranged and caster villagers
+
+Since 0.2.0-dev.33 (ask S). The game's archers and casters run the same enemy brain as its melee enemies; what makes them
+keep their distance is data: the brain's class (Melee, Ranger, Mage) and a preferred-distance band (docs/re/villager-ranged.md).
+`VillagerFightOptions.Range` sets both on his private brain copy, so he moves like the game's rangers and casters: he
+keeps the band, and with no attack ready he does not close in.
+
+```csharp
+VillagerCombat.Fight(archer, new VillagerFightOrder.Escort(player.Entity), new VillagerFightOptions
+{
+    Range = VillagerFightRange.Ranger(preferred: 10, variation: 2) with { AttackFrom = 6, AttackTo = 14 },
+});
+VillagerCombat.Fight(mage, new VillagerFightOrder.Escort(player.Entity), new VillagerFightOptions
+{
+    Range = VillagerFightRange.FromTemplate("Enemy_Skeleton_Mage01") ?? VillagerFightRange.Mage(),   // the game's own caster values
+});
+```
+
+| `VillagerFightRange` | |
+|---|---|
+| `Class` | `VillagerFightClass.Melee`, `Ranger` (the default) or `Mage`: the brain's `enemyClass` |
+| `Preferred`, `Variation` | metres, zero or more (the game's own longest band is 22 ± 13; no Kiln limit): the band he keeps while not engaged (Ranger: 10 ± 2, Mage: 12 ± 3) |
+| `Engaged`, `EngagedVariation` | metres, zero or more: the band once engaged |
+| `AttackFrom`, `AttackTo` | null: his style's moves start only within their reach. Set: a Kiln copy of his style's arsenal whose moves may start from `AttackFrom` to `AttackTo` m (one arsenal per band, kept to a quarter metre, for the rest of the process). What plays then is [Choosing each attack](#choosing-each-attack)'s to decide: a melee move swung from 10 m hits nothing |
+| `DisplayName` | never empty ("Ranger 10 ± 2 m") |
+
+`Ranger(preferred, variation)` and `Mage(preferred, variation)` derive the engaged band (0.8 and two thirds of the
+preferred distance); `FromTemplate(name)` copies a game enemy's class and bands (server, tick thread, `kiln.gamedata`).
+A value the game cannot hold (negative, not finite, beyond a float, `AttackFrom` above `AttackTo`) throws `ArgumentOutOfRangeException` before anything changes; Kiln sets no other limit. `Stand` and a new order without a
+range give his brain its own values back.
+
+The villager graph has the player's melee moves only: a bow or staff sequence played on him runs its events but has no
+pose of its own in this build (docs/re/villager-ranged.md §4).
+
+### Choosing each attack
+
+Since 0.2.0-dev.33 (ask S). `VillagerAttacks.Choose(chooser)` adds a callback Kiln asks each time a fighting villager's
+brain wants to start an attack; it answers with a `VillagerAttackChoice`:
+
+| Choice | What happens |
+|---|---|
+| `Default` (or null) | the brain's own attack, one of his style's moves |
+| `Sequence(guid)` | a game sequence, started as `Abilities.TryPlaySequence(villager, guid, SequenceOptions.Default)`: the sequence guard, and a `SequenceCostEvent` first ([abilities.md](abilities.md#costs-for-villagers-and-creatures-since-020-dev33)), where a mod gives him the bow and arrows a shot needs or pays its cost |
+| `Ability(id)` | a registered ability, cast as `Abilities.Cast(villager, id)` (its checks and `AbilityCastEvent`) |
+| `Handled(hold)` | the chooser started the attack itself (`Abilities.TryPlaySequence` with his own items, its own damage) or none; the brain starts none for `hold` (any length: the mod's own; it ends early when his fight ends or the chooser is disposed or its mod unloads) |
+
+```csharp
+var bowShot = new Guid("ca6fdde3-8890-42d5-bf3f-1e216a87ceec");
+var choosing = VillagerAttacks.Choose(ask =>
+{
+    if (!archers.Contains(ask.Fight.Villager.Entity)) return null;           // not mine: his own moves
+    var shot = Abilities.TryPlaySequence(ask.Fight.Villager.Entity, bowShot, SequenceOptions.Default with
+    {
+        UsedItem = bows[ask.Fight.Villager.Entity], Ammunition = arrows[ask.Fight.Villager.Entity],
+    });
+    return shot == SequencePlayResult.Started
+        ? VillagerAttackChoice.Handled(TimeSpan.FromSeconds(1))
+        : VillagerAttackChoice.Default;                                      // out of arrows: his own moves
+});
+```
+
+- **When:** the brain decides when (his target, range, cooldowns, `Range`); Kiln asks when it wants to start one. While a
+  chosen sequence or ability runs, the brain starts none of its own (at most `VillagerAttackChoice.MaxHold`, 10 s); then
+  the next attack asks again. A choice that cannot start (the guard, a cost refused, an ability on cooldown, kiln.abilities
+  not here) skips that attack: nothing half-started, the brain asks again half a second later.
+- **Order:** the choosers of the mod that gave him his order first, then every other in the order they were added; the
+  first answer other than `Default` wins and the rest are not asked. A chooser that throws counts as `Default` (logged once).
+- **Cost:** one call per attack; nothing at all while no chooser is registered. Kiln looks at which arsenals fighting
+  villagers use twice a second, so the first attack of a new fight can be the brain's own.
+- **Where:** the server, or the host of a hosted world, on the tick thread between steps; never a joined client. Dispose
+  the result to take the chooser off; it also goes when the mod unloads.
+- **Limit:** kiln.creatures' attack pick holds 32 arsenals across every mod; a villager arsenal it refuses keeps those
+  villagers on their own attacks (logged once).
 
 ### Health
 

@@ -39,6 +39,8 @@ struct Layout {
     int64_t used_item = -1;  // ActorInput.triggerContext.usedItem.itemId (4 bytes)
     int64_t cost_slot = -1;  // ActorInput.triggerContext.costItem.slotId (8 bytes); -1: not in this build's reflection, so
     int64_t cost_item = -1;  // ...costItem.itemId (4 bytes); KILN_ITEM_USE_COST_ITEM is unavailable (the rest works)
+    int64_t ammo_slot = -1;  // ActorInput.triggerContext.usedAmmunition.slotId (8 bytes; since 0.2.0-dev.33); -1: not in this
+    int64_t ammo_item = -1;  // build's reflection, so KILN_SEQUENCE_USE_AMMUNITION is unavailable (...usedAmmunition.itemId)
     int64_t pending = -1;    // ActorInput.triggerContext.sequenceRuntimeId.sequenceId (4 bytes): a trigger waiting for the step
     int64_t context = -1;    // ActorInput.triggerContext, and its size: what actor_clear_input clears (abort())
     uint32_t context_size = 0;
@@ -147,6 +149,12 @@ inline bool resolve(const KilnTypesApi* t, Layout* L, char* why, size_t cap) {
     if (L->context < 0 || L->context_size == 0 || !inside(L->used_slot, 8) || !inside(L->used_item, 4) || !inside(L->pending, 4))
         return std::snprintf(why, cap, "ActorInput.triggerContext is not in this build's reflection"), false;
     if (L->cost_slot >= 0 && (!inside(L->cost_slot, 8) || !inside(L->cost_item, 4))) L->cost_slot = L->cost_item = -1;
+    // the ammunition (since 0.2.0-dev.33, sequence_play_used) is optional too
+    uint32_t as = 0, ai = 0;
+    L->ammo_slot = field_path(t, "keen::ecs::ActorInput", "triggerContext.usedAmmunition.slotId", &as);
+    L->ammo_item = field_path(t, "keen::ecs::ActorInput", "triggerContext.usedAmmunition.itemId", &ai);
+    if (L->ammo_slot < 0 || as != 8 || L->ammo_item < 0 || ai != 4 || !inside(L->ammo_slot, 8) || !inside(L->ammo_item, 4))
+        L->ammo_slot = L->ammo_item = -1;
     L->state = field_path(t, "keen::ecs::Actor", "currentState", &n);
     if (L->state < 0 || n != 8) return std::snprintf(why, cap, "Actor.currentState is not in this build's reflection"), false;
     L->running = field_path(t, "keen::ecs::Actor", "sequenceRuntimeId.sequenceId", &n);
@@ -215,6 +223,76 @@ inline void write_used(uint8_t* actor_input, const Layout& L, uint64_t slot, uin
         std::memcpy(actor_input + L.cost_slot, &slot, sizeof slot);
         std::memcpy(actor_input + L.cost_item, &item, sizeof item);
     }
+}
+
+// ---- sequence_play_used (since 0.2.0-dev.33, ask S): a sequence with a real used item (and ammunition) from an actor's own
+// inventory, any actor (a villager's bow shot). The same slot checks as item_use, no player check: the game's consume path
+// needs a real item in the context, not a player (docs/re/villager-ranged.md).
+
+// One slot as kiln.items read it.
+struct SlotFacts {
+    bool own_slot = false;  // the slot is one of the entity's inventories
+    uint32_t item = 0;      // its stack now
+    uint32_t count = 0;
+    uint32_t expected = 0;  // the request's item
+};
+
+// What sequence_play_used found in the game.
+struct ActorFacts {
+    SlotFacts used, ammo;
+    bool with_ammo = false;  // KILN_SEQUENCE_USE_AMMUNITION
+    bool actor = false;      // an Actor and an ActorInput large enough for the layout
+    uint64_t state = 0;      // Actor.currentState
+    uint32_t pending = 0;    // a trigger waiting for this step (0: none)
+};
+
+inline uint32_t slot_verdict(const SlotFacts& s, uint32_t not_own, uint32_t empty, uint32_t other) {
+    if (!s.own_slot) return not_own;
+    if (s.item == 0 || s.count == 0) return empty;
+    if (s.item != s.expected) return other;
+    return KILN_ITEM_USE_STARTED;
+}
+
+// KILN_ITEM_USE_*: the slots first (the caller's mistakes), then the actor (what changes from step to step). A running
+// sequence is the trigger's business (sequence_play's rule): only a trigger already waiting for this step is BUSY, since
+// this one would replace it after its caller was told it started.
+inline uint32_t actor_verdict(const ActorFacts& f, const Layout& L) {
+    if (const uint32_t v = slot_verdict(f.used, KILN_ITEM_USE_NOT_OWN_SLOT, KILN_ITEM_USE_EMPTY_SLOT, KILN_ITEM_USE_OTHER_ITEM);
+        v != KILN_ITEM_USE_STARTED)
+        return v;
+    if (f.with_ammo)
+        if (const uint32_t v = slot_verdict(f.ammo, KILN_ITEM_USE_AMMO_NOT_OWN_SLOT, KILN_ITEM_USE_AMMO_EMPTY_SLOT,
+                                            KILN_ITEM_USE_AMMO_OTHER_ITEM);
+            v != KILN_ITEM_USE_STARTED)
+            return v;
+    if (!f.actor) return KILN_ITEM_USE_NOT_A_PLAYER;
+    if (f.state & (1ull << L.dead)) return KILN_ITEM_USE_DEAD;
+    if (f.pending != 0) return KILN_ITEM_USE_BUSY;
+    return KILN_ITEM_USE_STARTED;
+}
+
+inline constexpr uint32_t kSeqUseFlags = KILN_SEQUENCE_USE_COST_ITEM | KILN_SEQUENCE_USE_AMMUNITION;
+inline constexpr uint32_t kSeqUseHold = KILN_SEQUENCE_FLAG_HOLD;
+
+// KilnSequenceUse's own checks (KILN_OK or KILN_ERR_INVALID_ARGUMENT); clears the outputs.
+inline KilnResult check_sequence_use(KilnSequenceUse* u) {
+    if (!u || u->size < sizeof(KilnSequenceUse)) return KILN_ERR_INVALID_ARGUMENT;
+    u->status = KILN_ITEM_USE_STARTED;
+    u->count = u->ammo_count = 0;
+    u->trigger_time = 0;
+    const uint32_t trigger = u->trigger & 0xffffu, tflags = u->trigger & ~0xffffu;
+    if (!u->entity || !u->used_slot || !u->used_item || !u->sequence || (u->flags & ~kSeqUseFlags) ||
+        (trigger != KILN_SEQUENCE_TRIGGER_EXTERNAL && trigger != KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE) || (tflags & ~kSeqUseHold))
+        return KILN_ERR_INVALID_ARGUMENT;
+    if ((u->flags & KILN_SEQUENCE_USE_AMMUNITION) && (!u->ammo_slot || !u->ammo_item)) return KILN_ERR_INVALID_ARGUMENT;
+    return KILN_OK;
+}
+
+// The ammunition into a trigger context TriggerSequence has just written (after write_used). The caller checked
+// L.ammo_slot and guards the writes.
+inline void write_ammo(uint8_t* actor_input, const Layout& L, uint64_t slot, uint32_t item) {
+    std::memcpy(actor_input + L.ammo_slot, &slot, sizeof slot);
+    std::memcpy(actor_input + L.ammo_item, &item, sizeof item);
 }
 
 // Takes back a trigger that did not get its used item: the context cleared as actor_clear_input clears it, so

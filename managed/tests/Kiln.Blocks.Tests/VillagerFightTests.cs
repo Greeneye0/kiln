@@ -76,6 +76,8 @@ public sealed class VillagerFightTests
         }
         public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
             Calls.Add($"values level {level} health x{health} damage x{damage} {style}{(arsenal == ArsenalOf(style) ? "" : " arsenal " + arsenal)}");
+        public readonly List<(EntityId V, VillagerFightStyle Style, Guid Arsenal, VillagerFightRange? Range)> Ranges = [];  // ask S
+        public void Range(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) => Ranges.Add((v, style, arsenal, range));
         public void Combat(EntityId v, bool on)
         {
             Calls.Add(on ? "combat on" : "combat off");
@@ -1358,6 +1360,54 @@ public sealed class VillagerFightTests
         // Mirrors the static_assert in native/core/abi/services/kiln_creatures.h (target_forget, after villager_return_to_post)
         Assert.Equal(432, sizeof(TargetForgetNative.Table));
         Assert.Equal(424, (int)System.Runtime.InteropServices.Marshal.OffsetOf<TargetForgetNative.Table>(nameof(TargetForgetNative.Table.TargetForget)));
+    }
+
+    // ask S (api-ranged): a fight's range goes to the game after his values, with his style and its arsenal; none is null
+    [Fact]
+    public void AFightsRangeGoesToTheGameAfterHisValues()
+    {
+        var (g, f, mod) = Setup();
+        var archer = VillagerFightRange.Ranger(10, 2) with { AttackFrom = 6, AttackTo = 14 };
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Range = archer }, mod);
+        Assert.True(r.Ok, r.Reason);
+        var (v, style, arsenal, range) = Assert.Single(g.Ranges);
+        Assert.Equal((Gunther, VillagerFightStyle.SwordAndShield, Game.ArsenalOf(VillagerFightStyle.SwordAndShield)), (v, style, arsenal));
+        Assert.Same(archer, range);
+
+        // a new order of the same mod keeps the options and sends them again; a fight without a range sends null
+        Assert.True(f.Order(V(Gunther), new VillagerFightOrder.Hold(Home), mod).Ok);
+        Assert.Same(archer, g.Ranges[^1].Range);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod).Ok);
+        Assert.Null(g.Ranges[^1].Range);
+    }
+
+    [Fact]
+    public void ARangeFarBeyondTheGamesOwnBandsIsTheModsChoice()
+    {
+        // owner: no arbitrary limits on Kiln's side; a 120 m sniper band is set as given
+        var (g, f, mod) = Setup();
+        var sniper = VillagerFightRange.Ranger(120, 10) with { AttackFrom = 80, AttackTo = 150 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Range = sniper }, mod).Ok);
+        Assert.Equal(sniper, Assert.Single(g.Ranges).Range);
+    }
+
+    [Fact]
+    public void ARangeOutsideItsLimitsIsRefusedBeforeAnythingChanges()
+    {
+        var (g, f, mod) = Setup();
+        foreach (var bad in new[]
+                 {
+                     new VillagerFightRange { Preferred = 1e39 }, new VillagerFightRange { Variation = double.NaN },
+                     new VillagerFightRange { Engaged = -1 }, new VillagerFightRange { EngagedVariation = double.PositiveInfinity },
+                     new VillagerFightRange { Class = (VillagerFightClass)7 }, new VillagerFightRange { AttackTo = 0 },
+                     new VillagerFightRange { AttackTo = 1e39 }, new VillagerFightRange { AttackFrom = 5, AttackTo = 4 },
+                     new VillagerFightRange { AttackFrom = 2 }, new VillagerFightRange { Preferred = -0.5 },
+                 })
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Range = bad }, mod));
+        Assert.Empty(g.Calls);
+        Assert.Empty(g.Ranges);
+        Assert.Null(f.Get(Gunther));
     }
 }
 
