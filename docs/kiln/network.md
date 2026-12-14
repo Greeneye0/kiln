@@ -692,9 +692,9 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   true result means queued, not delivered: a message that must arrive needs an answer from the other side and a resend
   until it comes, as the server windows' hello does (`services/server-ui.md`).
 - Kiln pings Ready peers every 10 s (`NetPeer.RoundTrip`).
-- The NPC speech and dialog join snapshot (`kiln:npcspeech`, `kiln:npcdialog`) is such a message too: since 0.2.0-dev.33.4 a game that
-  says `kiln.npc.snapshot_ack` = `1` in its handshake confirms it, and the host sends it again until it does
-  (`services/npc-speech.md`, "The join snapshot is confirmed").
+- The NPC speech and dialog join snapshot (`kiln:npcspeech`, `kiln:npcdialog`) is such a message too: since
+  0.2.0-dev.33.4 a game that says `kiln.npc.snapshot_ack` = `1` in its handshake confirms it, and the host sends it again
+  until it does (`services/npc-speech.md`, "The join snapshot is confirmed").
 - Shutdown (since 0.2.0-dev.31.13): once the game's shutdown begins (its `Trigger gameflow shutdown` line: Ctrl+C,
   the console's quit, a game client quitting), kiln.net sends nothing more, to any peer, and drops what waits; from the
   server world's stop until the next world starts, the server role sends nothing. Channel 12 is still read and freed

@@ -208,8 +208,9 @@ out of range, an empty or too long text, no line or more than 32) throw `Argumen
   message. The host does not check that the player stands at the NPC or has the menu open: guard what a topic gives
   (items, quest steps) as you would any player's request.
 - Channel `kiln:npcdialog` v1, `required: false` (since 0.2.0-dev.32: Lines, Next, Topics, MenuSay, Reset to clients;
-  Opened, Picked to the server; since 0.2.0-dev.33.4: SnapshotEnd to clients, SnapshotAck to the server, below). A dev.32 client whose server has it takes greetings from it (with their pick) and
-  ignores v1's Speech; a 31.16-31.21 client never sees it and keeps v1 as it was.
+  Opened, Picked to the server; since 0.2.0-dev.33.4: SnapshotEnd to clients, SnapshotAck to the server, below). A dev.32
+  client whose server has it takes greetings from it (with their pick) and ignores v1's Speech; a 31.16-31.21 client never
+  sees it and keeps v1 as it was.
 - **The join snapshot is confirmed (since 0.2.0-dev.33.4, kiln#284's pattern).** A game that joins gets the whole state at
   once: kiln:npcspeech's Reset, Speech and Say and kiln:npcdialog's Reset, Lines and Topics. kiln.net drops a frame the
   game does not take within 2 s without telling the sender, and a joining game is often busy loading, so a lost snapshot
@@ -222,8 +223,8 @@ out of range, an empty or too long text, no line or more than 32) throw `Argumen
     (message 9: the seq);
   - until that answer comes, the round goes again, built from the state of then (a change since is in it, as well as having
     gone out live as before), 2 s after the last, then 4, 8, 16, and every 30 s. A round has a new seq each time, and only
-    the latest round's answer counts. A message the channel refuses (a full queue) keeps the round from ending: it goes
-    again at the next check (2 s), without a `SnapshotEnd`;
+    the latest round's answer counts. A message the channel refuses (a full queue) keeps the round from ending: it has no
+    `SnapshotEnd`, and the round goes again on the same pace (so a queue that stays full is asked every 30 s at most);
   - the answer stops the rounds for that connection; a new connection of the same player starts over. The host sends
     nothing when it takes an answer, and one line per connection in kiln.log names a round that was not confirmed.
   A game that does not confirm (31.16-31.21, and 0.2.0-dev.32-33.3, which send `kiln:npcspeech` only or both channels
