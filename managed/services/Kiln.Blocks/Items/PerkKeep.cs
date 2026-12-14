@@ -9,7 +9,7 @@ internal sealed class PerkKeptData
     public string?[] Slots { get; set; } = [];
 }
 
-internal static class PerkKeepRuntime
+internal static partial class PerkKeepRuntime
 {
     internal const string DataKey = "perk-overrides";
     internal static InstanceKey<PerkKeptData> Key => GearKeepRuntime.Declare<PerkKeptData>(DataKey);
@@ -17,7 +17,10 @@ internal static class PerkKeepRuntime
     internal static void Start()
     {
         Items.RegisterPerkKeeper(new Keeper());
+        if (Client.IsClient) StartTooltip();
     }
+
+    static partial void StartTooltip();
 
     internal sealed class Keeper : IPerkKeeper
     {
