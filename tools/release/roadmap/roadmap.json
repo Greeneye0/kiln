@@ -7296,7 +7296,7 @@
         },
         {
           "title": "Prop boxes, item names and more",
-          "text": "Mods can find props by their model box, list a creature's attachments, give one game item its own name and description, choose whether guarding blocks an explosion, decide what the Grounding Hook may pull, and keep a growing window's corner in place. Grounding Hook rules requested by sdfox945.",
+          "text": "Mods can find props by their model box, list a creature's attachments, give one game item its own name and description, choose whether guarding blocks an explosion, decide what the Grounding Hook may pull, and keep a growing window's corner in place. Grounding Hook rules requested by sdfox945, creature attachments by denu.",
           "area": "api",
           "gamePending": true
         },
