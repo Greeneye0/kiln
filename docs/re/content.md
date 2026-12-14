@@ -600,7 +600,20 @@ client exe, kfc over the game's archive, the reflection by name (`tools/kfc/test
   static-map check (quests.md 4, an older build).
 - **Kiln's side** (0.2.0-dev.32.36, `questpack.cpp` `auto_item_rows`): the boot build's last layer adds the game's common row,
   `{id, Inspected}`, for each item a mod tracks with a player object (`"track": "pickup"`, scope player or both) that has no row
-  yet, the layout by name (questbuild `kPartItems`), the total at most 5,000 (the rest keep the mark, one warning)., and item ids the client does not know (client 26430625) **[dump] [dis] [rt]**
+  yet, the layout by name (questbuild `kPartItems`), the total at most 5,000 (the rest keep the mark, one warning).
+- **Items nothing tracks (lane b334-newitem-diamond, 0.2.0-dev.33.4; follow-up of kiln#254)** **[dec] [dis]** (no new disassembly: the
+  chain above, read for an id with neither object nor row). The two halves are separate: the client's mark reads **its own
+  resource's rows** (`0xeb5350` visits only those; no row, no entry, `0xee8e90` reads 0, the diamond stays), and the inspect that
+  clears it is kept by the server **only for an id in the static player map** (`0x9b6830`; "Unknown ids (not in the static maps)
+  are silently dropped", quests.md 2.5). kiln#254's fix gave the row (and, through the mod's `KnowledgeBlock`, the player object)
+  to items a mod **tracks**; an item registered by a data pack, Blocks or C# with no tracking had neither, so the inspect was
+  dropped and, even with a row, nothing could clear the mark. Every item of the game has both (4,607 rows, each with a player
+  object, `isAdditionalPlayerKnowledgePerFlag` 1). So Kiln now records every item a mod registers (kiln.content's `<mod>.recipes.json`
+  `"items"`) and gives it the same two things at the next start: a player object (Flags, every flag, per flag 1, no XP, no world
+  object: the world half of a game item is "found in the world", which nothing here reads) and the common `{id, 0x10}` row. The
+  player table (16,384 objects) and the row table (5,000) stay under their caps, the recipes' objects first.
+
+## 9. A client world's first steps, and item ids the client does not know (client 26430625) **[dump] [dis] [rt]**
 Evidence: minidumps, kiln.log and the game's log of the crashes.
 
 ### The crash: `enshrouded.exe+0x3834a4` on a join

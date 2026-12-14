@@ -438,8 +438,10 @@ Blocks.Define("staff-made", new KnowledgeBlock { Trigger = KnowledgeTrigger.Craf
   first start when the mod is built with Kiln.Sdk, and Kiln's own object never replaces it.
 - Since 0.2.0-dev.32.36 a tracked item (`Pickup`, scope `Both` or `Player`) also gets the row the game's own items have in its item knowledge
   table, so its backpack "new" mark (the yellow diamond) clears once the player looks at it and stays cleared, as for the game's items. Kiln adds the
-  row by itself in the same boot build: nothing more to write. An item that is not tracked keeps the mark, as before. The game holds 5,000 rows;
-  past that the rest keep the mark, with one warning in kiln.log ([../services/content.md](../services/content.md) "New marks").
+  row by itself in the same boot build: nothing more to write. Since 0.2.0-dev.33.4 that holds for every item the mod registers, tracked or not
+  (an untracked item got no row and kept the diamond for ever): Kiln records the mod's items and, from the next start, gives each the player
+  object and the row. A `Pickup` block is not needed for it; tracking in the `World` scope only is the one choice that keeps the mark. The game
+  holds 5,000 rows; past that the rest keep the mark, with one warning in kiln.log ([../services/content.md](../services/content.md) "New marks").
 - The table is built at start, before any mod runs: what a block adds is there from the next start, or from the first one when the mod is built
   with Kiln.Sdk (its build bakes it into `quests/generated/<mod>.json`). Until then the mod's report says so.
 - Players need the mod (`clients` `mod`): every player's game builds its own table. Refused when it is built: an id the game's table already has,

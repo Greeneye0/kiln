@@ -251,7 +251,10 @@ and a kiln.assets override registered right after the service starts reaches it.
 recipe's "crafted once" works, with nothing in the mod. kiln.content records the ids
 (`kiln/data/kiln-quests/native/<mod>.recipes.json`), and the boot build adds them as its last layer
 (`bootpack:kiln-auto-knowledge`), after every mod's own knowledge. An id already there is skipped, and a failure of that
-layer is a warning. The objects have no names (`Knowledge.Resolve` does not list them). They show as
+layer is a warning. **Mods' items (since 0.2.0-dev.33.4):** the same file lists every item a mod registers (`"items"`), and the
+same layer gives each the player object the game's items have (Flags, every flag, one knowledge per flag, no XP) and the
+ItemKnowledge row, so the backpack's "new" diamond clears on it even when no `KnowledgeBlock` tracks it (a tracked item had
+both since 32.36; [content.md](content.md) "New marks"). The objects have no names (`Knowledge.Resolve` does not list them). They show as
 `KnowledgeChangedEvent`s / `KnowledgeRequestEvent`s for the recipe's id when a player hovers or crafts it.
 [content.md](content.md) "New marks", Q§2.7.
 
