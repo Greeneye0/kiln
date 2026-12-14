@@ -106,8 +106,8 @@ int g_lines_state = 0;   // 0 not tried, 1 on, -1 off
 int g_values_state = 0;  // the same for the values
 int g_perks_state = 0;   // and the perks
 std::atomic<bool> g_lines_on{false}, g_values_on{false}, g_probe_on{false}, g_perks_on{false};
-std::atomic<uint64_t> g_drawn{0}, g_scaled{0}, g_perk_walks{0};
-std::string g_lines_why, g_values_why, g_perks_why;
+std::atomic<uint64_t> g_drawn{0}, g_scaled{0};
+std::string g_lines_why, g_values_why;
 
 bool cst(const char* n, int64_t* out) { return sig_constant(n, out); }
 
@@ -715,7 +715,6 @@ bool perk_rows(uintptr_t* slots, uintptr_t info, uintptr_t model) {
     if (!c) return false;
     *slots = reinterpret_cast<uintptr_t>(c->perk_ids);
     c->perks_shown |= c->perks_mask & ((1u << n) - 1);  // the replaced slots the rows reach
-    g_perk_walks.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
@@ -726,7 +725,6 @@ bool perk_shares(uintptr_t* slot, uintptr_t info, uintptr_t record) {
     DetailCopy* c = perk_walk(*slot, info, record, &n);
     if (!c) return false;
     *slot = reinterpret_cast<uintptr_t>(c->perk_ids);
-    g_perk_walks.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
@@ -1058,7 +1056,6 @@ bool install_perks_natives(Allowed allowed) {
     else install_perks_hooks(&why);
     if (!why.empty()) {
         g_perks_state = -1;
-        g_perks_why = why;
         logf(KILN_LOG_WARN, "ui.tooltip: no perk rows of a copy: %s; the game's rows show the item type's perks", why.c_str());
         return false;
     }
@@ -1460,8 +1457,8 @@ void tooltip_reset_for_tests() {
     g_perk_available.store(-1, std::memory_order_relaxed);
     g_lines_state = g_values_state = g_perks_state = 0;
     g_lines_on.store(false), g_values_on.store(false), g_probe_on.store(false), g_perks_on.store(false);
-    g_drawn.store(0), g_scaled.store(0), g_perk_walks.store(0);
-    g_lines_why.clear(), g_values_why.clear(), g_perks_why.clear();
+    g_drawn.store(0), g_scaled.store(0);
+    g_lines_why.clear(), g_values_why.clear();
     g_probe = Probe{};
     g_stat_next = nullptr;
     g_power_next = nullptr;

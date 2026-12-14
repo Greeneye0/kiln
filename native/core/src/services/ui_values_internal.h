@@ -733,6 +733,7 @@ struct DetailCopy {
     uint8_t raw[kViewBytes] = {};
     bool ok = false, collected = false;
     uintptr_t record = 0;      // ItemDetail's record (valid while ItemDetail runs)
+    DetailCopy* outer = nullptr;    // the occurrence it runs inside on this thread (null: none); both links set it
     bool native_ready = false;      // the native lines below were gathered (once per occurrence)
     bool content_end_seen = false;  // DetailContentEnd already ran inside scrollScope (compact == 0)
     uint32_t native_count = 0;
@@ -768,7 +769,7 @@ const KilnUiItemDetailApi* item_detail_table();
 const KilnUiSlotsApi* slots_table();
 void item_detail_reset_for_tests();
 DetailCopy* current_detail();          // this thread's innermost detail occurrence, or null
-DetailCopy* detail_of(uintptr_t record);  // this thread's detail occurrence (innermost first) of that record, or null
+DetailCopy* detail_of(uintptr_t record);  // this thread's open occurrence of that record (innermost first), or null
 void collect_once(DetailCopy& c);      // runs the lines providers over c once (the details window's snapshot)
 // The ItemDetail link (shared by the lines, the native lines and the values): installed once; false = not possible.
 bool detail_hook_install();

@@ -257,6 +257,7 @@ void detail_before_impl(uintptr_t detail) {
     ++t_detail_stack->depth;
     c.ok = detail_wanted() && env().read(c.raw, detail, sizeof c.raw);
     c.record = detail;
+    c.outer = t_detail;
     t_detail = &c;
     if (c.ok) {
         tooltip_detail_enter(c);
@@ -288,6 +289,7 @@ void hk_item_detail(void* detail, uint8_t flag) {
     DetailCopy* outer = t_detail;
     c.ok = detail_wanted() && env().read(c.raw, reinterpret_cast<uintptr_t>(detail), sizeof c.raw);
     c.record = reinterpret_cast<uintptr_t>(detail);
+    c.outer = outer;
     t_detail = &c;
     if (c.ok) { tooltip_detail_enter(c); item_detail_begin(c); }
     g_detail_next(detail, flag);
@@ -364,14 +366,12 @@ void invalidate(Details& d, uint64_t session) {  // d.mu held
 
 DetailCopy* current_detail() { return t_detail; }
 
-// The occurrence of `record` on this thread: the innermost first, then the outer ones the ItemDetail link keeps (its
-// raw fallback keeps only the innermost). A walk of an outer item's detail while a nested one runs finds its own.
+// The occurrence of `record` on this thread: the innermost first, then the ones it runs inside (DetailCopy::outer,
+// which both ItemDetail links set). A walk of an outer item's detail while a nested one runs finds its own.
 DetailCopy* detail_of(uintptr_t record) {
     if (!record) return nullptr;
-    if (t_detail && t_detail->record == record) return t_detail;
-    if (const DetailStack* s = t_detail_stack)
-        for (size_t i = s->depth; i-- > 0;)
-            if (s->items[i].record == record) return &t_detail_stack->items[i];
+    for (DetailCopy* c = t_detail; c; c = c->outer)
+        if (c->record == record) return c;
     return nullptr;
 }
 

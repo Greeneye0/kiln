@@ -361,6 +361,31 @@ void perks_occurrences() {
     show(0x7000, 0, 0xCC, 960, 3);
     CHECK(g_walks.size() == 2 && g_walks[0].rows_steered && g_walks[0].rows.front() == kSkillPerk && type_rows(g_walks[1]),
           "nested: the changed copy inside another item's view shows its own, the outer one the type's");
+    // the raw link keeps the outer occurrences too (DetailCopy::outer): the outer copy's walk under the open inner view
+    fill_view_bytes(inner, 0x7000, 0, 0xCC, 1, 960, 0, 0);
+    put(inner, 0x2d, uint8_t{3});
+    g_walks.clear();
+    g_nested_tooltip_record = inner;
+    g_detail_stats = +[](const uint8_t* rec) {
+        walk(rec);
+        if (rec != g_tm->record) walk(g_tm->record);  // inside the inner view: a walk of the outer copy's record
+    };
+    show(0x5000, 0, 0xAA, 900, 3);
+    g_detail_stats = &walk;
+    CHECK(g_walks.size() == 3 && type_rows(g_walks[0]) && g_walks[1].rows_steered &&
+              g_walks[1].rows.front() == kSkillPerk && g_walks[2].rows_steered && g_walks[2].rows.front() == kSkillPerk,
+          "nested (raw link): the outer copy's walk under the open inner view finds its own, the inner keeps the type's");
+
+    // threads: a walk of the copy's record on another thread while its view is open keeps the game's ids
+    g_walks.clear();
+    g_detail_stats = +[](const uint8_t* rec) {
+        std::thread([rec] { walk(rec); }).join();
+        walk(rec);
+    };
+    show(0x5000, 0, 0xAA, 900, 3);
+    g_detail_stats = &walk;
+    CHECK(g_walks.size() == 2 && type_rows(g_walks[0]) && g_walks[1].rows_steered && g_walks[1].rows.front() == kSkillPerk,
+          "threads: another thread's walk of the same record reads the type's ids, the view's own thread the copy's");
 
     // the gate-function link keeps every occurrence: an outer copy's walk while a nested one is open finds its own
     alignas(16) uint8_t outer[0x200]{}, other[0x200]{};
