@@ -9,6 +9,10 @@
 // Since 0.2.0-dev.32 the greetings' picks, farewells, the menu's line and topics travel on kiln:npcdialog
 // (NpcDialogEngine.cs); this channel stays as 31.16-31.21 clients know it. Both snapshots go once more when a ready
 // client first has a player (ResendSweep): an older client drops what lands while it loads.
+// Since 0.2.0-dev.33.4 a game that says so in the handshake (kiln.npc.snapshot_ack = 1) gets the two snapshots as a confirmed
+// round instead: a SnapshotEnd (kiln:npcdialog) closes it, the game answers with a SnapshotAck once every message arrived,
+// and the round goes again (built from the state of then) 2 s after, doubling to every 30 s, until it does (kiln#284's
+// pattern for the server windows' list; NpcDialogEngine.cs). Older games get exactly what they got.
 namespace Kiln;
 
 internal sealed record SpeechMsg(uint Npc, SpeechMode Mode, string[] Lines);
@@ -26,6 +30,8 @@ internal static partial class NpcSpeechEngine
     public const string ChannelName = "kiln:npcspeech";
     public const string ChannelVersion = "1";
     public const ushort MsgSpeech = 1, MsgSay = 2, MsgReset = 3;
+    /// <summary>The handshake property a 0.2.0-dev.33.4 game sends: it confirms snapshot rounds (SnapshotAck).</summary>
+    public const string SnapshotAckProperty = "kiln.npc.snapshot_ack";
     internal const int MaxLineBytes = SpeechText.MaxBytes;
     /// <summary>Distinct texts a world registers with kiln.content (which keeps each for the process).</summary>
     internal const int MaxTexts = 4096;
@@ -65,6 +71,8 @@ internal static partial class NpcSpeechEngine
         {
             Events.On<ServerStoppingEvent>(_ => WorldEnded(), EventPriority.Lowest);
             if (!Network.Available) return;
+            // before the channels: a handshake that announces them carries it (the host also checks kiln:npcdialog is there)
+            Network.SetHandshakeProperty(SnapshotAckProperty, static () => "1");
             _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: 96 * 1024)
                 .Register<SpeechMsg>(MsgSpeech, EncodeSpeech, DecodeSpeech, static (m, _) => Received(m), NetDirection.ToClient)
                 .Register<SayMsg>(MsgSay, static (m, w) => w.UInt32(m.Npc).String(m.Text).UInt32(m.Ms),
@@ -73,11 +81,7 @@ internal static partial class NpcSpeechEngine
                 .Register<SpeechResetMsg>(MsgReset, static (m, w) => w.Bool(m.All), static (ref NetReader r) => new SpeechResetMsg(r.Bool()),
                     static (_, _) => ReceivedReset(), NetDirection.ToClient);
             _dialog = RegisterDialog();
-            Events.On<NetPeerReadyEvent>(e =>
-            {
-                Snapshot(e.Peer);
-                if (e.Peer.HasChannel(DialogChannel)) DialogSnapshot(PeerOf(e.Peer));
-            }, EventPriority.Monitor);
+            Events.On<NetPeerReadyEvent>(e => JoinSnapshot(PeerOf(e.Peer)), EventPriority.Monitor);
             Network.Disconnected += _ => ServerGone();
         }
         catch (Exception e)
@@ -284,11 +288,11 @@ internal static partial class NpcSpeechEngine
         }
     }
 
-    private static void SendTo(NetChannel channel, NetPeer peer, object m)
+    private static bool SendTo(NetChannel channel, NetPeer peer, object m)
     {
         try
         {
-            _ = m switch
+            return m switch
             {
                 SpeechMsg s => channel.SendTo(peer, s),
                 SayMsg s => channel.SendTo(peer, s),
@@ -299,7 +303,15 @@ internal static partial class NpcSpeechEngine
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or ArgumentException)
         {
             if (Interlocked.Increment(ref _warned) <= 3) ModLog.Warn($"kiln.npcspeech: could not send to {peer}: {e.Message}");
+            return false;
         }
+    }
+
+    /// <summary>One kiln:npcspeech message to one client (the seam in tests); false when it did not go out.</summary>
+    private static bool SendSpeechTo(SpeechPeer peer, object m)
+    {
+        if (SendToHook is { } hook) return hook(peer, m);
+        return peer.Net is NetPeer np && _channel is { } channel && SendTo(channel, np, m);
     }
 
     /// <summary>Host: everything to one client that just became ready (a Reset first).</summary>
@@ -309,19 +321,28 @@ internal static partial class NpcSpeechEngine
         SnapshotCore(m => SendTo(channel, peer, m));
     }
 
-    private static void SnapshotCore(Action<object> send)
+    /// <summary>The snapshot's messages through <paramref name="send"/> (true: it went out). <paramref name="tally"/>: a
+    /// round's count of them, and whether all went out.</summary>
+    private static void SnapshotCore(Func<object, bool> send, Tally? tally = null)
     {
         if (!IsHost) return;
         lock (Order)
         {
             var now = Clock();
-            send(new SpeechResetMsg(true));
+            void Put(object m)
+            {
+                var ok = send(m);
+                if (tally is null) return;
+                tally.Speech++;
+                tally.Ok &= ok;
+            }
+            Put(new SpeechResetMsg(true));
             foreach (var npc in Book.Npcs())
             {
                 var eff = Book.Effective(npc, now);
-                if (eff.Mode != SpeechMode.Game) send(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
+                if (eff.Mode != SpeechMode.Game) Put(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
                 if (eff.Say is { } s && eff.SayUntilMs > now)
-                    send(new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds)));
+                    Put(new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds)));
             }
         }
     }
@@ -331,6 +352,7 @@ internal static partial class NpcSpeechEngine
     internal static void Received(SpeechMsg m)
     {
         if (IsHost) return;  // the host's own screen follows its book
+        lock (Gate) _inSpeech++;
         if (ServerHasDialog) return;  // a dev.32 server: kiln:npcdialog's Lines carry the greeting with its pick
         UiText[] lines;
         try { lines = m.Lines.Select(SpeechText.FromJson).ToArray(); }
@@ -343,6 +365,7 @@ internal static partial class NpcSpeechEngine
     internal static void Received(SayMsg m)
     {
         if (IsHost) return;
+        lock (Gate) _inSpeech++;
         UiText? text = null;
         if (m.Text.Length > 0)
         {
@@ -357,6 +380,7 @@ internal static partial class NpcSpeechEngine
     internal static void ReceivedReset()
     {
         if (IsHost) return;
+        lock (Gate) (_inSpeech, _speechReset) = (1, true);
         // its Says, and the greetings when this server sends them here (not on kiln:npcdialog, whose Reset is its own)
         var greetings = !ServerHasDialog;
         foreach (var npc in Book.DropLayer(SpeechLayer.Remote, k => greetings && k == NpcLineKind.Greeting, says: true)) Changed(npc);
