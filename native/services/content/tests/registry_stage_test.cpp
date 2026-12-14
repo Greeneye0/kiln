@@ -61,6 +61,17 @@ const char* kBalance = "82706b40-61b1-4b8f-8b23-dcec6971bda1";
 const std::string kExe = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";
 const std::string kClientExe = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
 
+// J1: whether the committed regmap/notread.json (copied into the fixture) names this exe for a row.
+bool rm_has_not_read(const std::string& dir, const std::string& side, const std::string& exe, const std::string& q) {
+    map::RegMap rm;
+    std::vector<std::string> errs;
+    map::load_dir(dir, side, exe, &rm, &errs);
+    for (const std::string& e : errs)
+        if (e.rfind("notread.json", 0) == 0) return false;  // a committed list that does not read is a failure too
+    const auto it = rm.not_read.find(q);
+    return it != rm.not_read.end() && std::find(it->second.exes.begin(), it->second.exes.end(), exe) != it->second.exes.end();
+}
+
 void registry_caps(const std::string& dir) {
     struct Row {
         uint32_t state, reason;
@@ -164,6 +175,157 @@ void registry_caps(const std::string& dir) {
     expect(incomplete, "registry.items", KILN_CAP_REASON_NONE, "verified");
     expect(incomplete, "registry.balance", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
     expect(incomplete, "registry.balance.levelCap", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
+
+    // 0.2.0-dev.33 J1: regmap/notread.json's structured per-build evidence makes an unproven field not-applicable; nothing
+    // else does. The committed list names this fixture's server exe for items.fuel.burnTime and movement.slide.*.
+    check(rm_has_not_read(dir, "server", kExe, "items.fuel.burnTime") && rm_has_not_read(dir, "client", kClientExe, "movement.slide.lateralAcceleration") &&
+              !rm_has_not_read(dir, "server", kExe, "perks.damage.healing"),
+          "the committed notread.json lists exact rows of this fixture's exes, never a perks.damage family");
+    auto unproven_on_build = [](std::initializer_list<const char*> rows) {
+        return [rows](map::RegMap& rm) {
+            for (const char* q : rows) rm.build.rows[q] = map::BuildRow::Unproven;
+        };
+    };
+    const auto unread = run("server", kExe, unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"}));
+    expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
+    const auto& detail = unread.at("registry.items.fuel.burnTime").detail;
+    check(detail.find("docs/re/") == std::string::npos && detail.find("0x") == std::string::npos,
+          "the public reason leaves internal evidence and offsets in the regmap");
+    expect(unread, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
+    // the verified used control and the mixed rollups: items and movement keep their verified fields' answer
+    expect(unread, "registry.items.power", KILN_CAP_REASON_NONE, "applies: now");
+    expect(unread, "registry.items", KILN_CAP_REASON_NONE, "never read on this build");
+    expect(unread, "registry.movement", KILN_CAP_REASON_NONE, "verified");
+    // a row the record does not hold as unproven (the fixture's ok) keeps the common row's reason: no evidence, no new code
+    expect(unread, "registry.movement.slide.lateralAcceleration", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    // evidence for another exe, an unverified record and a record of another regmap/common keep their own reason
+    const auto other_exe = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        for (auto& [q, nr] : rm.not_read) nr.exes = {std::string(64, 'c')};
+    });
+    expect(other_exe, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    const auto stale = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        rm.exe_sha256 = rm.build.exe_sha256 = std::string(64, 'c');
+        rm.not_read.at("items.fuel.burnTime").exes = {rm.exe_sha256};
+    });
+    expect(stale, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    const auto unread_unverified = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        rm.build.verified = false;
+    });
+    expect(unread_unverified, "registry.items.fuel.burnTime", KILN_CAP_REASON_POLICY, "unverified");
+    const auto unread_other_common = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        rm.build.regmap_digest = std::string(64, 'b');
+    });
+    expect(unread_other_common, "registry.items.fuel.burnTime", KILN_CAP_REASON_POLICY, "unverified regmap record");
+    // a mapped row is never not-applicable, even when a list names it (a later build's reader wins)
+    const auto mapped_listed = run("server", kExe, [&](map::RegMap& rm) {
+        rm.not_read["items.power"] = map::NotRead{{kExe}, "a wrong list"};
+        rm.build.rows["items.power"] = map::BuildRow::Unproven;
+    });
+    expect(mapped_listed, "registry.items.power", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    // a client-only field on a server stays the wrong side whatever a list says
+    const auto wrong_side = run("server", kExe, [&](map::RegMap& rm) {
+        rm.not_read["difficultyUi.enemyDamage"] = map::NotRead{{kExe}, "x"};
+        rm.build.rows["difficultyUi.enemyDamage"] = map::BuildRow::Unproven;
+    });
+    expect(wrong_side, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_WRONG_SIDE, "client only");
+    // a registry rolls up to not-applicable only when every field it has here is one; one other field keeps its reason
+    auto all_movement = [&](bool all) {
+        return [&, all](map::RegMap& rm) {
+            auto& rows = rm.registries.at("movement").rows;
+            bool first = true;
+            for (auto& [field, row] : rows) {
+                row.state = map::RowState::Unproven;
+                rm.build.rows["movement." + field] = map::BuildRow::Unproven;
+                if (all || !first) rm.not_read["movement." + field] = map::NotRead{{kExe}, "test evidence"};
+                else rm.not_read.erase("movement." + field);
+                first = false;
+            }
+        };
+    };
+    expect(run("server", kExe, all_movement(true)), "registry.movement", KILN_CAP_REASON_NOT_APPLICABLE, "never read on this build");
+    expect(run("server", kExe, all_movement(false)), "registry.movement", KILN_CAP_REASON_SYMBOL_MISSING, "never read on this build");
+
+    // 0.2.0-dev.33 F: registry.<registry>.game_texts, one row per registry whose entries take texts, as kiln.content answers
+    {
+        Rows rows;
+        stage::Env e;
+        e.side = "client";
+        e.exe_sha256 = kClientExe;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) { return map::load_dir(dir, "client", kClientExe, rm, errs); };
+        e.report_cap = [&](const std::string& name, uint32_t state, uint32_t reason, const std::string& detail) {
+            check(rows.emplace(name, Row{state, reason, detail}).second, "row reported once: " + name);
+            return KILN_OK;
+        };
+        e.game_text_layout = [] { return 0x07009d37u; };
+        e.game_text_support = [](const std::string& registry, std::string* why) -> uint32_t {
+            if (registry == "items") return KILN_CAP_REASON_NONE;
+            *why = "this kiln.content has no record text backend for " + registry + " yet";
+            return KILN_CAP_REASON_SERVICE_OLDER;
+        };
+        auto unknown = e;
+        unknown.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errs);
+            rm->build.verified = false;
+            return ok;
+        };
+        auto carry = e;
+        carry.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errs);
+            rm->build.proven_by = "carry";
+            return ok;
+        };
+        stage::Runner reads_only(std::move(carry));
+        reads_only.run({});
+        check(rows.at("registry.items.game_texts").reason == KILN_CAP_REASON_POLICY,
+              "a reads-only carry cannot authorize writes to item tags");
+        rows.clear();
+        auto wrong_layout = e;
+        wrong_layout.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errs);
+            rm->build.layouts["keen::ItemInfo"] ^= 1;
+            return ok;
+        };
+        stage::Runner wrong(std::move(wrong_layout));
+        wrong.run({});
+        check(rows.at("registry.items.game_texts").reason == KILN_CAP_REASON_POLICY,
+              "the recorded item layout must match the running type");
+        rows.clear();
+        auto mismatch = e;
+        mismatch.exe_sha256 = std::string(64, 'd');
+        stage::Runner different(std::move(mismatch));
+        different.run({});
+        check(rows.at("registry.items.game_texts").reason == KILN_CAP_REASON_POLICY,
+              "a verified map for another executable cannot authorize the current client");
+        rows.clear();
+        stage::Runner unverified(std::move(unknown));
+        unverified.run({});
+        const auto unavailable = rows.find("registry.items.game_texts");
+        check(unavailable != rows.end() && unavailable->second.state == KILN_CAP_UNAVAILABLE &&
+              unavailable->second.reason == KILN_CAP_REASON_POLICY, "an unverified map cannot authorize item tag writes");
+        rows.clear();
+        stage::Runner runner(std::move(e));
+        runner.run({});
+        size_t text_rows = 0;
+        for (const gen::Registry& r : gen::kRegistries) text_rows += r.texts[0] != 0;
+        size_t game_text_rows = 0;
+        for (const auto& [name, row] : rows) game_text_rows += name.size() > 11 && name.compare(name.size() - 11, 11, ".game_texts") == 0;
+        check(game_text_rows == text_rows && text_rows >= 3, "one game_texts row per registry whose entries take texts: " + std::to_string(game_text_rows));
+        const auto items = rows.find("registry.items.game_texts");
+        check(items != rows.end() && items->second.state == KILN_CAP_AVAILABLE && items->second.reason == KILN_CAP_REASON_NONE &&
+                  items->second.detail.find("text tag of its own") != std::string::npos,
+              "items: available, the record's own tag");
+        for (const char* name : {"registry.perks.game_texts", "registry.buffs.game_texts"}) {
+            const auto r = rows.find(name);
+            check(r != rows.end() && r->second.state == KILN_CAP_UNAVAILABLE && r->second.reason == KILN_CAP_REASON_SERVICE_OLDER &&
+                      r->second.detail.find("no record text backend") != std::string::npos,
+                  std::string(name) + ": unavailable, service-older, says why");
+        }
+        check(!rows.count("registry.recipes.game_texts"), "a registry whose entries take no texts has no row");
+    }
 }
 
 struct TreeView final : kiln::boot_view::BaseView {
@@ -300,6 +462,85 @@ std::vector<boothook::OldDoc> old_patch() {
     d.type = "keen::BalancingTable";
     d.sets = {{"playerLevelCap", 55}, {"skillPointsPerLevel", {{"mul", 2}}}};
     return {d};
+}
+
+void stock_text_stage(const std::string& dir) {
+    auto run = [&](Files& files, const std::string& side, const std::string& name, const std::string& local = "", bool verified = true,
+                   bool missing_id = false, uint32_t layout = 0x07009d37u, uint32_t client_support = KILN_CAP_REASON_NONE) {
+        TreeView view = world();
+        if (missing_id) view.values[g(2)]["itemId"] = 0;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.exe_sha256 = side == "client" ? kClientExe : kExe;
+        e.prepare_live = true;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = map::load_dir(dir, side, side == "client" ? kClientExe : kExe, rm, errors);
+            if (!verified) rm->build.verified = false;
+            return ok;
+        };
+        e.game_text_layout = [layout] { return layout; };
+        e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
+            return side == "client" ? client_support : KILN_CAP_REASON_WRONG_SIDE;
+        };
+        e.data = [&](const Schema& schema) {
+            auto edit = [&](const std::string& mod, const std::string& value) {
+                json row = {{"registry", "items"}, {"select", "game:plank"}, {"gameTexts", true}, {"name", {{"de", value}}}};
+                return stage::read_sections(mod, "1", {{"content/words.json", json{{"registry", {{"alter", json::array({row})}}}}.dump()}}, schema);
+            };
+            auto rows = edit("shared", name);
+            if (!local.empty()) {
+                auto only = edit("personal", local);
+                rows.insert(rows.end(), only.begin(), only.end());
+            }
+            return rows;
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"shared","version":"1","side":"both","registry":true},{"mod":"personal","version":"1","side":"client","registry":true}])");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+        runner.run({});
+        runner.finish({});
+        json report = json::parse(files.report);
+        const bool accepted = verified && !missing_id && layout == 0x07009d37u && (side != "client" || client_support == KILN_CAP_REASON_NONE);
+        if (!accepted) {
+            // the other peer may accept the same shared edit: a start that refused it compares nothing (network.md), never a part without it
+            check(!report.contains("bootSync"), "a refused shared stock edit sends no registry boot part: " + report.value("bootSync", json()).dump());
+            check(!report.contains("gameTexts") && report["counts"]["refused"] == 1 &&
+                  live.result && live.result->game_texts.empty(), "unproven builds and items hand no tag to the writer");
+        } else {
+            check(report.contains("gameTexts") && report["gameTexts"].size() == 1 && report["counts"]["refused"] == 0,
+                  "a stock text plan reaches the live handoff: " + report["refused"].dump());
+        }
+        if (live.report && live.result) {
+            Result sparse = *live.result;
+            sparse.game_texts.clear();
+            sparse.refused.clear();
+            if (!accepted) sparse.game_texts[{"items", "game:plank"}].texts["name"]["de"] = name;
+            live.report(std::move(sparse), true);
+            const auto again = json::parse(files.report);
+            check(accepted ? again.contains("gameTexts") && again.at("gameTexts") == report["gameTexts"]
+                           : !again.contains("gameTexts") && again.at("counts").at("refused") == 1,
+                  "world reports retain exactly the GameStart decisions on texts");
+        }
+        return report["bootSync"];
+    };
+    Files unsupported;
+    run(unsupported, "client", "Brett", "", false);
+    Files unproven_server, no_number, server, client, changed, personal;
+    run(unproven_server, "server", "Brett", "", false);
+    run(no_number, "client", "Brett", "", true, true);
+    const auto a = run(server, "server", "Brett"), b = run(client, "client", "Brett");
+    check(a == b && a.at("fields").contains("items.game_texts"), "joining peers compare the same versioned game texts");
+    check(run(client, "client", "Brett") == b, "a cached plan has the same game text digest");
+    run(client, "client", "Brett", "", true, false, 0);  // a cache hit still needs live proof
+    run(server, "server", "Brett", "", true, false, 0x1ad982c9u);
+    // the server keeps the shared row; a client whose text hooks are out refuses it, so it must not send a part without it
+    Files hookless;
+    check(run(hookless, "client", "Brett", "", true, false, 0x07009d37u, KILN_CAP_REASON_SYMBOL_MISSING).is_null() && a.contains("values"),
+          "a client-only refusal of a shared stock text never makes the join differ from a server that accepted it");
+    const auto c = run(changed, "client", "Planke");
+    check(a.at("values") != c.at("values") && a.at("order") != c.at("order"), "language value changes affect the join");
+    check(run(personal, "client", "Brett", "Local") == b, "a personal overlay keeps the shared digest");
 }
 
 void client_only_stage(const std::string& dir) {
@@ -4400,7 +4641,8 @@ void plan_cache_round_trip(const std::string& dir) {
               {"registry": "recipes", "select": {"id": "game:craft_planks"}, "field": "inputs[0].count", "op": {"mul": 2}},
               {"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60},
               {"registry": "items", "select": "game:*", "field": "maxStack", "op": {"mul": 2, "max": 9999}},
-              {"registry": "items", "select": {"id": "game:nothing_here"}, "field": "maxStack", "op": 5}]}})"}}, schema);
+              {"registry": "items", "select": {"id": "game:nothing_here"}, "field": "maxStack", "op": 5},
+              {"registry": "items", "select": "game:plank", "gameTexts": true, "name": {"en": "Board", "de": "Brett"}}]}})"}}, schema);
     };
     stage::Runner r(std::move(e));
     const auto docs = old_patch();
@@ -4425,6 +4667,11 @@ void plan_cache_round_trip(const std::string& dir) {
     line = !p.result.lines.empty();
     check(element && added && line && !p.old.empty() && !p.places.empty(), "element rows with their spec, entry adds, lines, old rows, places: " +
                                                                               j["plan"].dump().substr(0, 600));
+    // 0.2.0-dev.33 F: a game entry's own texts come back with their writers
+    const auto gt = p.result.game_texts.find({"items", "game:plank"});
+    check(gt != p.result.game_texts.end() && gt->second.texts.at("name").at("de") == "Brett" && gt->second.by.at("name").at("en") == "bigmod" &&
+              gt->second.mods == std::vector<std::string>({"bigmod"}),
+          "a game entry's own texts, who shows them and the mods");
 }
 
 // Review of G2: a kept plan's rows keep their generation and a "base": "game" row its game value. A hit takes the plan's result
@@ -4944,6 +5191,7 @@ int main(int argc, char** argv) {
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }}, {"plan_cache_keeps_a_raw_members_chain", [&] { plan_cache_keeps_a_raw_members_chain(dir); }}, {"plan_cache_keeps_an_entrys_texts", [&] { plan_cache_keeps_an_entrys_texts(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"balance_reward_family_stage", [&] { balance_reward_family_stage(dir); }}, {"reward_family_join_and_refusal", [&] { reward_family_join_and_refusal(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"stock_text_stage", [&] { stock_text_stage(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

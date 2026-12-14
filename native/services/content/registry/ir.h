@@ -294,6 +294,11 @@ struct Edit {
     // the entries it selects, which a mod added). Slot ("name", "description") -> language key ("*" every language, "en", "de",
     // "pt-br": lower case, '_' read as '-') -> the text. Empty: no texts.
     TextSlots texts;
+    // 0.2.0-dev.33 F ("gameTexts": true): the texts edit opts in to one GAME entry by its exact id (a plain id selector, no glob,
+    // where or traits). Only such an edit gives a game entry texts of its own: Kiln gives the entry's record a loca tag of its own
+    // for the slot (registry-and-world-identities.md), so no other entry that shares the game's tag changes. A mod's own entry
+    // takes it as a plain texts edit. Without it a game entry is refused as before (its texts are shared tags).
+    bool game_texts = false;
     bool exclusive = false, yield = false;
     // Kiln-internal, never read from IR: a target this edit cannot take (a conflict, a value that does not fit) refuses that
     // entry alone, named, and the edit applies to the others (entry-point live changes, review4 NS6). Off: the whole edit.

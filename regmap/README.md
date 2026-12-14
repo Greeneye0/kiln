@@ -9,6 +9,7 @@ reads it, and a game update that moves a member changes a row here, not a mod.
 | `common/<registry>.json` | where the registry's entries come from and one row per Kiln field |
 | `server/<exe sha256>.json`, `client/<exe sha256>.json` | the record of one game build: verified or not, each row's state, the root types' layout hashes, the alias deltas |
 | `views.json` | the advanced registry views' alias table (since 0.2.0-dev.32; [views.md](../docs/kiln/modding/registries/views.md)): deltas only |
+| `notread.json` | fields a game build provably never reads, by exe (since 0.2.0-dev.33): the capability reason `not-applicable`, never an enabled edit |
 
 Read by kiln.content (`native/services/content/registry/regmap.{h,cpp}`); checked offline by
 `tools/registrygen/regmap_check.py` (against the committed type dumps under `sigdb/types/`, or against a game
@@ -503,6 +504,26 @@ tables are pinned when their name would move (or clash), not all at once: pinnin
 put a list of the game's template names in the repository; the previous build's id table plus these deltas keep every
 id. How ids are made: docs/kiln/modding/registries/README.md "Ids"; the same rules in regmap_ids.py and regmap.cpp, tested
 on native/services/content/tests/registry_ids_cases.json.
+
+## notread.json: fields a game build never reads
+
+Some fields are mapped onto a game member that no game code reads (`movement.slide.*`, `items.fuel.burnTime`): the row stays
+`unproven` and every edit of it is refused, as before. This file lets the capability report say why, with the reason code
+`not-applicable` (`KILN_CAP_REASON_NOT_APPLICABLE`, `CapabilityReason.NotApplicable`) instead of `symbol-missing`. It is not under
+`common/`, so it is not part of `regmapDigest`: an edit of it turns no row on or off.
+
+```jsonc
+{ "notRead": 1,
+  "rows": { "items.fuel.burnTime": { "exes": ["<exe sha256>", ...], "evidence": "docs/re/content.md section 11: ..." } } }
+```
+
+A row applies on one exe only when all of these hold (kiln.content's `RegMap::not_read_here`): the row names that exe's SHA-256;
+the exe's record is verified on the deployed `regmap/common`; the common row and the record's row are both `unproven`. A mapped,
+unmapped or changed row, an unverified build, another side and an exe the row does not name keep their own reason. Rows are exact
+`<registry>.<field>` names. For example, a hit reads eight `perks.damage` shares, and a client tooltip also reads healing.
+Each share needs its own evidence. A registry reports `not-applicable` only when every field on that side qualifies. Evidence for a new
+build comes from the RE notes or `tools/registrygen/notread_scan.py <exe>` (a static scan; it never runs the exe), compared with the
+build the notes were made on.
 
 ## views.json: the advanced views' alias table
 

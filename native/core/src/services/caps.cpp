@@ -86,12 +86,13 @@ namespace {
 constexpr KilnHandle kHandleTag = 1ull << 60;  // kiln.caps handles, so one passed to another unsubscribe is not found
 constexpr double kMinGapMs = 1000;            // capabilities.json: at most one write a second
 constexpr size_t kSourceMax = 256;            // bytes of a source kept (owner names are file names)
-constexpr uint32_t kReasonNames = 12;          // reason codes with a name in the file (NONE .. CONFLICT; UNKNOWN is never stored)
+constexpr uint32_t kReasonNames = 13;          // reason codes with a name in the file (NONE .. NOT_APPLICABLE; UNKNOWN is never stored)
 
 const char* const kStateName[] = {"unavailable", "available", "pending"};
 const char* const kReasonName[kReasonNames] = {"none",   "symbol-missing", "service-missing", "service-older",
                                                "wrong-side", "needs-kiln-client", "policy", "faulted",
-                                               "offline", "session", "unknown", "conflict"};
+                                               "offline", "session", "unknown", "conflict",
+                                               "not-applicable"};
 
 // The kinds of the core's own reports, by precedence: a name the core reports from two lists shows the higher one.
 enum Kind : int { kNotCore = 0, kIdleDll = 1, kDll = 2, kPublished = 3, kService = 4, kFeature = 5, kGate = 6 };
@@ -881,6 +882,7 @@ KilnResult KILN_CALL c_report(KilnOwner owner, KilnStr name, uint32_t state, uin
     const std::string_view n = sv(name);
     if (!name_ok(n) || state > KILN_CAP_PENDING || reason == KILN_CAP_REASON_UNKNOWN) return KILN_ERR_INVALID_ARGUMENT;
     if ((state == KILN_CAP_AVAILABLE) != (reason == KILN_CAP_REASON_NONE)) return KILN_ERR_INVALID_ARGUMENT;
+    if (reason == KILN_CAP_REASON_NOT_APPLICABLE && state != KILN_CAP_UNAVAILABLE) return KILN_ERR_INVALID_ARGUMENT;
     try {
         refresh_tick();
         const std::string source = reg::owner_name(owner);

@@ -160,6 +160,55 @@ public static class RegistryEntryOperations
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(pattern, texts);
     }
+    /// <summary>Sets the name or description of one item by exact ID during GameStart Alter or Final.
+    /// Other items sharing the original text keep it. The client chooses its current language, then its primary
+    /// language, English and finally <c>*</c>. If none match, it uses the original translation. For the same
+    /// slot and language the later mod wins, and the conflict report names both. Registry additions take a
+    /// regular text edit. Later entry points return RestartRequired. Since 0.2.0-dev.33.</summary>
+    /// <remarks>Declare shared edits on both peers. The client reports presentation support through
+    /// <c>registry.items.game_texts</c> and needs a verified mapping for every requested slot. If a slot
+    /// is refused, the item keeps its original texts. The client applies accepted edits on its world step.
+    /// Remove the declaration and restart to withdraw an accepted GameStart edit. A dedicated server
+    /// compares shared edits at join and leaves the game's records unchanged. The edit changes what the game
+    /// shows. Kiln's managed item names, such as <c>Items.DisplayName</c>, <c>Items.DisplayNameIn</c> and
+    /// <c>Items.Description</c>, read the game's shipped texts and keep the stock text.</remarks>
+    /// <example><code>stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" });</code></example>
+    /// <param name="entries">The item entries in this Alter or Final pass.</param>
+    /// <param name="id">One exact game or registry-added item ID.</param>
+    /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>
+    /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
+    /// name nor a description.</exception>
+    public static void SetTexts(this RegistryEntries<ItemEntry> entries, RegistryId id, RegistryTexts texts)
+    {
+        ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
+    }
+    /// <summary>Sets the name or description of a registry-added perk by exact ID during GameStart Alter
+    /// or Final. Stock perks currently lack a text backend. Kiln reports <c>registry.perks.game_texts</c>
+    /// as unavailable and names refused stock edits in the registry report. Since 0.2.0-dev.33.</summary>
+    /// <param name="entries">The perk entries in this Alter or Final pass.</param>
+    /// <param name="id">One exact game or registry-added perk ID.</param>
+    /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>
+    /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
+    /// name nor a description.</exception>
+    public static void SetTexts(this RegistryEntries<PerkEntry> entries, RegistryId id, RegistryTexts texts)
+    {
+        ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
+    }
+    /// <summary>Sets the name or description of a registry-added buff by exact ID during GameStart Alter
+    /// or Final. Stock buffs currently lack a text backend. Kiln reports <c>registry.buffs.game_texts</c>
+    /// as unavailable and names refused stock edits in the registry report. Since 0.2.0-dev.33.</summary>
+    /// <param name="entries">The buff entries in this Alter or Final pass.</param>
+    /// <param name="id">One exact game or registry-added buff ID.</param>
+    /// <param name="texts">The name, description or both. Omitted slots keep their existing texts.</param>
+    /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
+    /// name nor a description.</exception>
+    public static void SetTexts(this RegistryEntries<BuffEntry> entries, RegistryId id, RegistryTexts texts)
+    {
+        ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
+    }
     /// <summary>Hides matching items from loot, drops and recipes. Copies already in inventories, equipment or containers stay usable.
     /// Refused whole for an item when drop exclusion is unproven or would leave an unsafe all-zero group.</summary>
     [RequiresCapability("registry.items.remove")]

@@ -660,6 +660,73 @@ int main() {
         bool game_refused = false;
         for (const Refusal& x : g.refused) game_refused |= x.reason.find("is a game entry") != std::string::npos;
         CHECK(game_refused && g.definitions.at({"items", "a:lance"}).texts.at("name").at("en") == "Frost Lance", "a game entry's texts are refused, whole");
+        // 0.2.0-dev.33 F: "gameTexts" opts a texts edit in to ONE game entry by its exact id: its own texts (Result::game_texts), never
+        // the shared tag's; a second game entry is untouched; a later mod's text of the same slot and language overrides (a line names
+        // both), its other languages add; a mod's own entry takes it as a plain texts edit
+        {
+            BaseModel::Entry twin;
+            twin.id = "game:potion_twin";
+            twin.fields["tags"] = Value::of_list({});
+            twin.fields["perks"] = Value::of_list({});
+            BaseModel gb = tb;
+            gb.registries["items"].push_back(twin);
+            const Batch own = batch(t, "a", "alter", R"([{"registry": "items", "select": "game:potion", "gameTexts": true, "name": {"en": "Frost Draught"}}])");
+            CHECK(own.edits.size() == 1 && own.edits[0].game_texts && own.edits[0].texts.at("name").at("en") == "Frost Draught", "gameTexts is read");
+            const json again_json = batch_json(own)["edits"][0];
+            CHECK(again_json.value("gameTexts", false) && again_json["name"] == json::parse(R"({"en": "Frost Draught"})"),
+                  ("batch_json writes gameTexts back (the plan's fingerprint covers it): " + again_json.dump()).c_str());
+            Batch back;
+            std::vector<Refusal> none2;
+            std::string err2;
+            CHECK(parse_batch(batch_json(own), t, &back, &none2, &err2) && none2.empty() && back.edits[0].game_texts, "and reads it again");
+            const Result gt = compose(t, gb, {}, {
+                mod("a", {own}),
+                mod("b", {batch(t, "b", "alter", R"([{"registry": "items", "select": "game:potion", "gameTexts": true,
+                    "name": {"en": "Ice Draught", "de": "Eistrank"}, "description": "Cold."}])")}),
+                mod("c", {batch(t, "c", "add", R"([{"registry": "items", "entry": "add", "id": "c:x", "like": "game:potion"}])"),
+                          batch(t, "c", "alter", R"([{"registry": "items", "select": "c:x", "gameTexts": true, "name": "Mine"}])")})});
+            const auto it = gt.game_texts.find({"items", "game:potion"});
+            CHECK(it != gt.game_texts.end() && it->second.texts.at("name") == TextSet({{"en", "Ice Draught"}, {"de", "Eistrank"}}) &&
+                      it->second.texts.at("description") == TextSet({{"*", "Cold."}}),
+                  "the game entry's own texts: the later mod's English, its German and its description");
+            CHECK(it != gt.game_texts.end() && it->second.by.at("name").at("en") == "b" && it->second.mods == std::vector<std::string>({"a", "b"}),
+                  "who shows per slot and language; every mod that gave one, in load order");
+            CHECK(!gt.game_texts.count({"items", "game:potion_twin"}), "the other game entry (which may share its tag) has none");
+            bool line = false;
+            for (const Line& l : gt.lines)
+                line |= l.kind == LineKind::Overridden && l.winner == "b" && l.loser == "a" && l.text.find("game:potion's name in language en") != std::string::npos;
+            CHECK(line, "an override line names both mods");
+            bool refused_any = false;
+            for (const Refusal& x : gt.refused) refused_any |= x.mod == "a" || x.mod == "b";
+            CHECK(!refused_any, "nothing of a or b refused");
+            CHECK(gt.definitions.count({"items", "c:x"}) && gt.definitions.at({"items", "c:x"}).texts.at("name").at("*") == "Mine" &&
+                      !gt.game_texts.count({"items", "c:x"}),
+                  "a mod's own entry takes gameTexts as its plain texts");
+            // compose after (a pack reload): the established game texts stay
+            const Result after = compose(t, gb, {}, {mod("a", {own})}, gt);
+            CHECK(after.game_texts.count({"items", "game:potion"}), "a composition after the start keeps the game texts");
+            CHECK(compose_after(t, gb, gt, {}).game_texts == gt.game_texts, "a later pass with no text edits preserves the GameStart plan");
+            // refusals: a pattern, a where, traits, no text, an add or remove, a value that is no boolean
+            for (const auto& [edits, says] : std::vector<std::pair<std::string, std::string>>{
+                     {R"([{"registry": "items", "select": "game:pot*", "gameTexts": true, "name": "x"}])", "exact id"},
+                     {R"([{"registry": "items", "select": "*", "gameTexts": true, "name": "x"}])", "exact id"},
+                     {R"([{"registry": "items", "select": {"id": "game:potion", "where": {"tags": "x"}}, "gameTexts": true, "name": "x"}])", "exact id"},
+                     {R"([{"registry": "items", "select": {"id": "game:potion", "has": ["t"]}, "gameTexts": true, "name": "x"}])", "exact id"},
+                     {R"([{"registry": "items", "select": "game:potion", "gameTexts": false, "field": "tags", "op": []}])", "gives no text"},
+                     {R"([{"registry": "items", "select": "game:potion", "gameTexts": true}])", "gives no text"},
+                     {R"([{"registry": "items", "select": "game:potion", "gameTexts": true, "field": "tags", "op": []}])", "gives no text"},
+                     {R"([{"registry": "items", "entry": "remove", "select": "game:potion", "gameTexts": true, "name": "x"}])", "not to an entry add"},
+                     {R"([{"registry": "items", "select": "game:potion", "gameTexts": 1, "name": "x"}])", "is true or false"}}) {
+                std::vector<Refusal> r;
+                batch(t, "a", "alter", edits, &r);
+                CHECK(r.size() == 1 && r[0].reason.find(says) != std::string::npos, (says + ": " + (r.empty() ? std::string("none") : r[0].reason)).c_str());
+            }
+            // without the opt-in a game entry's texts stay refused (the shared tag): the edit as before
+            const Result plain_game = compose(t, gb, {}, {mod("a", {batch(t, "a", "alter", R"([{"registry": "items", "select": "game:potion", "name": "x"}])")})});
+            bool still = false;
+            for (const Refusal& x : plain_game.refused) still |= x.reason.find("is a game entry") != std::string::npos;
+            CHECK(still && plain_game.game_texts.empty(), "without gameTexts a game entry's texts are refused as before");
+        }
         // an add with no texts: none (the like entry's tag stays); the report lists them for one that has
         const Result plain = compose(t, tb, {}, {mod("a", {batch(t, "a", "add", R"([{"registry": "items", "entry": "add", "id": "a:plain", "like": "game:potion"}])")})});
         CHECK(plain.definitions.at({"items", "a:plain"}).texts.empty(), "an add without texts has none (it shows its like entry's)");

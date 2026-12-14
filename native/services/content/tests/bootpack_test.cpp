@@ -74,6 +74,22 @@ int main() {
     CHECK(call(Abort, 11) == KILN_OK); // enclosing OnBoot can still withdraw a finished pack
     CHECK(kc::g_defs.empty() && entry(tag) == original);
 
+    // Exercise the two lookup owners directly. Aborting a definition may only undo its own shard.
+    kc::GameTextApplied stock;
+    stock.tag = 44;
+    stock.fallback = 45;
+    {
+        std::lock_guard lock(kc::g_text_mu);
+        stock.entry = kc::publish_game_text_locked(stock.tag, {{"*", "stock edit"}}, stock.fallback);
+    }
+    CHECK(call(Begin, 16, R"({"mod":"overlay"})") == KILN_OK);
+    CHECK(call(Text, 16, R"({"tag":44,"texts":"temporary"})") == KILN_OK);
+    CHECK(kc::text_entry(stock.tag) != stock.entry && !kc::text_fallback(stock.tag));
+    CHECK(call(Abort, 16) == KILN_OK);
+    CHECK(!entry(stock.tag) && kc::text_entry(stock.tag) == stock.entry && kc::text_fallback(stock.tag) == stock.fallback);
+    kc::drop_game_text(stock);
+    CHECK(!kc::text_entry(stock.tag) && !kc::text_fallback(stock.tag));
+
     CHECK(call(Begin, 13, R"({"mod":"conflict"})") == KILN_OK);
     CHECK(call(Text, 13, R"({"tag":42,"texts":"owned"})") == KILN_OK);
     CHECK(call(Text, 13, R"({"tag":43,"texts":"new tag"})") == KILN_OK);

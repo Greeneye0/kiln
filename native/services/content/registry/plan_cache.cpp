@@ -404,8 +404,14 @@ json result_json(const Result& r) {
         put(rem, "reason", x.reason);
         rems.push_back(std::move(rem));
     }
-    return {{"fields", fields}, {"lines", lines}, {"refused", refusals_json(r.refused)}, {"added", added}, {"removed", removed},
-            {"definitions", defs}, {"removals", rems}};
+    json out = {{"fields", fields}, {"lines", lines}, {"refused", refusals_json(r.refused)}, {"added", added}, {"removed", removed},
+                {"definitions", defs}, {"removals", rems}};
+    if (!r.game_texts.empty()) {  // 0.2.0-dev.33 F: game entries' own texts; left out when none (a plan without them is as before)
+        json gt = json::array();
+        for (const auto& [ref, t] : r.game_texts) gt.push_back({{"ref", entry_ref_json(ref)}, {"texts", t.texts}, {"by", t.by}, {"mods", t.mods}});
+        out["gameTexts"] = std::move(gt);
+    }
+    return out;
 }
 Result result_from(const json& j, const Schema& schema) {
     Result r;
@@ -456,6 +462,34 @@ Result result_from(const json& j, const Schema& schema) {
             }
         }
         if (!r.definitions.emplace(entry_ref_from(at(d, "ref")), std::move(def)).second) bad("an entry defined twice");
+    }
+    if (j.contains("gameTexts")) {  // 0.2.0-dev.33 F
+        for (const json& g : arr(j, "gameTexts")) {
+            GameTexts t;
+            const json& texts = at(g, "texts");
+            const json& by = at(g, "by");
+            if (!texts.is_object() || !by.is_object()) bad("a game entry's texts are not objects");
+            for (const auto& [slot, langs] : texts.items()) {
+                if (!langs.is_object()) bad("a game entry's texts are not objects");
+                for (const auto& [lang, text] : langs.items()) {
+                    if (!text.is_string()) bad("a game entry's text is not text");
+                    t.texts[slot][lang] = text.get<std::string>();
+                }
+            }
+            for (const auto& [slot, langs] : by.items()) {
+                if (!langs.is_object()) bad("a game entry's text writers are not objects");
+                for (const auto& [lang, mod] : langs.items()) {
+                    if (!mod.is_string()) bad("a game entry's text writer is not text");
+                    t.by[slot][lang] = mod.get<std::string>();
+                }
+            }
+            for (const json& m : arr(g, "mods")) {
+                if (!m.is_string()) bad("a game entry's text mod is not text");
+                t.mods.push_back(m.get<std::string>());
+            }
+            if (t.texts.empty()) bad("a game entry without texts");
+            if (!r.game_texts.emplace(entry_ref_from(at(g, "ref")), std::move(t)).second) bad("a game entry's texts twice");
+        }
     }
     for (const json& x : arr(j, "removals")) {
         EntryRemoval rem;

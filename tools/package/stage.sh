@@ -396,6 +396,7 @@ install -m 644 "$repo"/sigdb/foreign/*.json "$stage/core/kiln/sigdb/foreign/"
 # beside that side's sigdb.
 mkdir -p "$stage/core/kiln/regmap/common"
 install -m 644 "$repo"/regmap/common/*.json "$stage/core/kiln/regmap/common/"
+install -m 644 "$repo/regmap/notread.json" "$stage/core/kiln/regmap/notread.json"
 # the advanced registry views' alias table (regmap/README.md "views.json"): both sides, so core's too
 if [ -f "$repo/regmap/views.json" ]; then install -m 644 "$repo/regmap/views.json" "$stage/core/kiln/regmap/views.json"; fi
 # Exact engine profiles are runtime data, owned by the matching side's sigdb component.

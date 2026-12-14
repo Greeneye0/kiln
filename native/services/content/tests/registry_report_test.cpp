@@ -210,7 +210,11 @@ int main(int argc, char** argv) {
     {
         ReportCaps small;
         small.fields = 2, small.conflicts = 1, small.refused = 1, small.entries = 0;
-        const json cut = report_json(s, r, meta, small);
+        Result texts = r;
+        texts.game_texts[{"items", "game:plank"}].texts["name"]["*"] = "Board";
+        const json cut = report_json(s, texts, meta, small);
+        CHECK(cut["gameTexts"].empty() && cut["counts"].value("gameTexts", 0) == 1 &&
+              cut["truncated"].value("gameTexts", 0) == 1, "omitted game texts are counted");
         CHECK(cut["fields"].size() == 2 && cut["truncated"].value("fields", 0) == 4 && cut["conflicts"].size() == 1 && cut["truncated"].value("conflicts", 0) == 2 &&
                   cut["refused"].size() == 1 && cut["truncated"].value("refused", 0) == 1 && cut["added"].empty() && cut["truncated"].value("added", 0) == 1 &&
                   cut["counts"].value("fields", 0) == 6,

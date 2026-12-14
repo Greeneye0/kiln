@@ -389,8 +389,8 @@ void rules() {
               rep(0, "t.bad", U, KILN_CAP_REASON_POLICY) == KILN_ERR_INVALID_ARGUMENT &&
               rep(b, "t.bad", U, KILN_CAP_REASON_POLICY) == KILN_ERR_REVOKED && get("t.bad").rc == KILN_ERR_NOT_FOUND,
           "bad arguments: state, NONE exactly with available, UNKNOWN, owner 0; a revoked owner");
-    CHECK(rep(d, "t.future", U, 12, "a newer code") == KILN_OK && is("t.future", U, 12),
-          "an unnamed reason after CONFLICT is kept for newer callers");
+    CHECK(rep(d, "t.future", U, 13, "a newer code") == KILN_OK && is("t.future", U, 13),
+          "an unnamed reason after NOT_APPLICABLE is kept for newer callers");
     KilnCapRow small{};
     small.size = sizeof(KilnCapRow) - 1;
     KilnCapRow out{};
@@ -1312,7 +1312,8 @@ void json_file() {
     caps::core_rows(false, false, "the game image cannot be parsed");
     const KilnOwner o = owner("host");
     rep(o, "items.moves", P, KILN_CAP_REASON_SESSION, "no world is loaded yet");
-    rep(o, "z.future", U, 12, "bad \xFF byte");
+    rep(o, "z.future", U, 13, "bad \xFF byte");
+    rep(o, "z.unread", U, KILN_CAP_REASON_NOT_APPLICABLE, "no reader of movement.slide.lateralAcceleration on this build");
     rep(o, "z.conflict", U, KILN_CAP_REASON_CONFLICT, "symbol items/Find: changed by find.dll [greeneye/find/find.dll]");
     rep(o, "a.ok", A, 0, "v3");
     json doc = json::parse(caps::render(kMustEnd));
@@ -1340,7 +1341,7 @@ void json_file() {
               row("a.ok")["reason"] == "none" && !row("a.ok").contains("session") &&
               row("kiln.caps")["source"] == "core",
           "json: state and reason names, session only on session rows");
-    CHECK(row("z.future")["reason"] == "other-12" && row("z.future")["state"] == "unavailable" &&
+    CHECK(row("z.future")["reason"] == "other-13" && row("z.future")["state"] == "unavailable" &&
               row("z.future")["reasonText"].get<std::string>().find("bad ") == 0,
           "json: a code with no name is other-<n>; a bad UTF-8 byte does not stop the file");
     // kiln#265: another module's change to code a capability needs, as the launcher's Conflicts page reads it
@@ -1351,6 +1352,16 @@ void json_file() {
     CHECK(get("z.conflict").reason == KILN_CAP_REASON_CONFLICT && get("z.conflict").state == U &&
               rep(o, "z.conflict2", U, KILN_CAP_REASON_UNKNOWN, "x") == KILN_ERR_INVALID_ARGUMENT,
           "caps: a conflict row is stored with its reason; unknown (10) is still refused");
+    // 0.2.0-dev.33 J1: a field the game provably never reads on this build, appended after conflict (11)
+    CHECK(row("z.unread")["reason"] == "not-applicable" && row("z.unread")["state"] == "unavailable" &&
+              row("z.unread")["reasonText"] == "no reader of movement.slide.lateralAcceleration on this build" &&
+              KILN_CAP_REASON_NOT_APPLICABLE == 12 && KILN_CAP_REASON_CONFLICT == 11,
+          "json: reason 12 is not-applicable, appended after conflict, with its text as reported");
+    CHECK(get("z.unread").reason == KILN_CAP_REASON_NOT_APPLICABLE && get("z.unread").state == U &&
+              rep(o, "z.unread2", A, KILN_CAP_REASON_NOT_APPLICABLE, "x") == KILN_ERR_INVALID_ARGUMENT &&
+              rep(o, "z.unread2", KILN_CAP_PENDING, KILN_CAP_REASON_NOT_APPLICABLE, "x") == KILN_ERR_INVALID_ARGUMENT &&
+              get("z.unread2").rc == KILN_ERR_NOT_FOUND,
+          "caps: a not-applicable row can only be stored unavailable");
     // Since 0.2.0-dev.32.17: the boot the report belongs to, as boot.json says it. boot.cpp names it before anything is
     // written; without it (a host test, an older core) the fields are left out, never empty.
     CHECK(!doc.contains("bootId") && !doc.contains("bootStarted"), "json: no boot named, no bootId or bootStarted");

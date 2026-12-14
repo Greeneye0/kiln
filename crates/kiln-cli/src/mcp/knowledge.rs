@@ -352,6 +352,7 @@ pub fn reason_fix(code: &str) -> &'static str {
         "session" => "it waits for the world: ask again after `ServerStartedEvent` (a client: in `Client.Tick`), or subscribe to `CapabilityChangedEvent`",
         "unknown" => "no row of this name: check the spelling (kiln_capabilities with a query)",
         "conflict" => "check `Capabilities.Is(name)` before using the feature. Look for the game function and module in the reason text or on the launcher's Conflicts page. If a module is named, try disabling its mod and restarting the game.",
+        "not-applicable" => "this game build never reads what the row names (Kiln has per-build evidence that no game code reads the field), so a value set there would change nothing: leave it out; the edit is refused like any unavailable field",
         _ => "a code this Kiln has no name for (`other-<n>`): treat it as unavailable and update the tools",
     }
 }

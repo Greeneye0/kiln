@@ -45,7 +45,9 @@ const char* applies_word(Applies a) { return a == Applies::Now ? "now" : a == Ap
 static_assert(std::size(gen::kRegistries) + std::size(gen::kFields) < KILN_CAP_OWNER_MAX);
 
 // In increasing order of registry coverage. A registry is available if any of its fields is verified here.
-enum class CapCoverage { WrongSide, Unmapped, Unverified, Verified };
+// NotRead (0.2.0-dev.33 J1): an unproven field the running exe provably never reads (regmap/notread.json); it stands
+// outside the order: a registry rolls up to it only when every field on this side is one.
+enum class CapCoverage { WrongSide, Unmapped, Unverified, Verified, NotRead };
 
 const char* only_side(gen::Side side) {
     if (side == gen::Side::Client) return "client";
@@ -570,6 +572,7 @@ struct Runner::Impl {
     map::RegMap rm;
     std::vector<std::string> rm_errs;
     bool rm_loaded = false;
+    uint32_t item_layout = 0;  // GameStart proof shared by capability reporting and plan admission
     std::vector<std::pair<std::string, std::string>> order;  // the active load order (Kiln.Host, or the folders at run)
     // mod -> kiln.mod.json side ("server", "client"; absent or "both": both), from set_order or the mod's data files. The join
     // fingerprint (bootSync) leaves out fields a one-side mod writes: the other side never runs it (kiln.boot skips such mods too).
@@ -1417,6 +1420,39 @@ struct Runner::Impl {
         });
     }
 
+    uint32_t game_text_reason(const std::string& name, std::string* why, bool for_plan = false) const {
+        if (!env.game_text_support)
+            return *why = "no record text backend", KILN_CAP_REASON_SERVICE_MISSING;
+        const auto reason = env.game_text_support(name, why);
+        // A dedicated server has no presentation hook. Its contribution to the join comparison
+        // still needs the same item mapping proof. A read-only layout carry never grants writes.
+        if (reason != KILN_CAP_REASON_NONE && !(for_plan && reason == KILN_CAP_REASON_WRONG_SIDE && env.side == "server" && name == "items"))
+            return reason;
+        if (!rm.verified() || rm.exe_sha256 != env.exe_sha256 || rm.build.exe_sha256 != rm.exe_sha256 ||
+            rm.build.side != env.side || rm.side != env.side || rm.common_digest.empty() ||
+            map::record_rank(rm.build, rm.common_digest, true) < 2)
+            return *why = "unverified regmap record for this game build", KILN_CAP_REASON_POLICY;
+        const auto layout = rm.build.layouts.find("keen::ItemInfo");
+        if (!item_layout || layout == rm.build.layouts.end() || layout->second != item_layout)
+            return *why = "this build's item layout is missing or differs from the verified mapping", KILN_CAP_REASON_POLICY;
+        const auto it = rm.registries.find(name);
+        if (it == rm.registries.end()) return *why = "missing item identity map", KILN_CAP_REASON_SYMBOL_MISSING;
+        const auto& src = it->second.entries;
+        if (src.kind != map::EntryKind::Resource || src.resource_type != "keen::ItemInfo" || src.id != "itemId" ||
+            src.guid != "objectId" || src.name != "debugName" || (src.side != "both" && src.side != env.side))
+            return *why = "unverified item identity mapping", KILN_CAP_REASON_SYMBOL_MISSING;
+        return reason;
+    }
+
+    // A live report may contain just the fields that changed, or a fresh composition of the original
+    // batches. Neither can replace the accepted GameStart presentation plan or revive a refused slot.
+    void keep_game_texts(Result& next) const {
+        next.game_texts = result.game_texts;
+        std::erase_if(next.refused, [](const Refusal& r) { return r.field == "game_texts"; });
+        for (const auto& r : result.refused)
+            if (r.field == "game_texts") next.refused.push_back(r);
+    }
+
     void report_caps() {
         if (!env.report_cap) return;
         const bool verified_build = rm.verified();  // a record of another regmap/common enables nothing (review3 S4)
@@ -1438,6 +1474,10 @@ struct Runner::Impl {
                     status = "mapped and verified";
                     reason = KILN_CAP_REASON_NONE;
                     break;
+                case CapCoverage::NotRead:
+                    status = "no game code reads it on this game build (an edit would change nothing; edits stay refused)";
+                    reason = KILN_CAP_REASON_NOT_APPLICABLE;
+                    break;
             }
             const uint32_t state = reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE;
             const KilnResult rc = env.report_cap(name, state, reason, std::string(status) + "; " + detail);
@@ -1446,7 +1486,7 @@ struct Runner::Impl {
         for (const auto& reg : gen::kRegistries) {
             const std::string prefix = std::string("registry.") + reg.name;
             CapCoverage best = CapCoverage::WrongSide;
-            size_t verified_fields = 0;
+            size_t verified_fields = 0, here_fields = 0, not_read_fields = 0;
             for (size_t i = reg.first; i < reg.first + reg.count; ++i) {
                 const auto& f = gen::kFields[i];
                 std::string detail = std::string("applies: ") + applies_word(schema_detail::applies_of(f.applies));
@@ -1461,12 +1501,21 @@ struct Runner::Impl {
                     const auto mapping = rm.mapping(reg.name, f.path, &edit_reason);
                     coverage = mapping == map::Mapping::Mapped ? CapCoverage::Verified :
                                mapping == map::Mapping::Unproven ? CapCoverage::Unverified : CapCoverage::Unmapped;
+                    // The evidence includes private layout details. Only report the conclusion.
+                    if (mapping == map::Mapping::Unproven && rm.side == env.side && rm.exe_sha256 == env.exe_sha256 &&
+                        rm.not_read_here(reg.name, f.path, nullptr))
+                        coverage = CapCoverage::NotRead;
+                    ++here_fields;
                 }
                 if (coverage == CapCoverage::Verified) ++verified_fields;
-                best = std::max(best, coverage);
+                if (coverage == CapCoverage::NotRead) ++not_read_fields;
+                else best = std::max(best, coverage);
                 publish(field_cap_name(prefix, f.path), coverage, detail);
             }
-            publish(prefix, best, std::to_string(verified_fields) + " of " + std::to_string(reg.count) + " fields verified on this side");
+            // a mixed registry keeps its other fields' reason: not-applicable only when no field here could be read at all
+            if (verified_fields == 0 && not_read_fields > 0 && not_read_fields == here_fields) best = CapCoverage::NotRead;
+            publish(prefix, best, std::to_string(verified_fields) + " of " + std::to_string(reg.count) + " fields verified on this side" +
+                                      (not_read_fields ? "; " + std::to_string(not_read_fields) + " never read on this build" : std::string()));
         }
         if (env.entry_support) for (const auto& [name, spec] : schema.registries) {
             if (declared::is_declared_name(name)) continue;  // G13: a declared registry's entries are Kiln-held (no game entry backend)
@@ -1485,6 +1534,17 @@ struct Runner::Impl {
                     available ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_POLICY,
                     "GameStart only; " + (available ? std::string("entry backend ready") : reason));
             }
+        }
+        // 0.2.0-dev.33 F: one game entry's own name and description ("gameTexts" by exact id), per registry whose entries take texts
+        if (env.game_text_support) for (const auto& [name, spec] : schema.registries) {
+            if (spec.texts.empty() || declared::is_declared_name(name)) continue;
+            std::string why;
+            const uint32_t reason = game_text_reason(name, &why);
+            const bool available = reason == KILN_CAP_REASON_NONE;
+            env.report_cap("registry." + name + ".game_texts", available ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE, reason,
+                           "GameStart only; " + (available ? std::string("one game entry's own texts: its record gets a text tag of its own on this "
+                                                                         "client, the entries sharing the game's tag keep theirs")
+                                                           : why));
         }
     }
 };
@@ -1832,6 +1892,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         d.merge_declared();  // G13: declared registries are the stage's registries too
         d.load_regmap();
     }
+    // Read the running layout once, outside the stage lock. The recorded layout is only a claim.
+    if (d.env.game_text_layout) d.item_layout = d.env.game_text_layout();
     // Reports can invoke capability subscribers synchronously, so keep the stage mutex out of the call.
     d.report_caps();
     if (mode_.load() == Mode::OnBoot)
@@ -2895,6 +2957,47 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     for (const auto& ref : refused_families) r.fields.erase(ref);
     r.refused.insert(r.refused.end(), family_refusals.begin(), family_refusals.end());
     d.outside.insert(d.outside.end(), family_refusals.begin(), family_refusals.end());
+    // Validate cached and newly composed rows alike before handing anything to the client writer.
+    // The dedicated server retains the item plan for peer comparison without publishing any tag.
+    for (auto it = r.game_texts.begin(); it != r.game_texts.end();) {
+        const auto& ref = it->first;
+        std::string why;
+        auto reason = d.game_text_reason(ref.registry, &why, true);
+        if (reason == KILN_CAP_REASON_NONE && d.env.game_text_slot)
+            for (const auto& [slot, texts] : it->second.texts)
+                if (!d.env.game_text_slot(slot, texts, &why)) {
+                    reason = KILN_CAP_REASON_SYMBOL_MISSING;
+                    break;
+                }
+        if (reason == KILN_CAP_REASON_NONE ||
+            (reason == KILN_CAP_REASON_WRONG_SIDE && d.env.side == "server" && ref.registry == "items")) {
+            // The boot digest is computed before the live handoff. Never compare an edit the
+            // writer would have to discard for lacking either part of its resolved identity.
+            const auto key = ref.registry + "|" + ref.id;
+            const auto num = d.nums.find(key);
+            const auto guid = d.ids.find(key);
+            uint8_t bytes[16]{};
+            if (num == d.nums.end() || !num->second) why = "no stable numeric identity on this build";
+            else if (guid == d.ids.end() || !guid_parse(guid->second, bytes) ||
+                     std::all_of(std::begin(bytes), std::end(bytes), [](uint8_t b) { return !b; }))
+                why = "no stable object identity on this build";
+            else {
+                ++it;
+                continue;
+            }
+        }
+        for (const auto& mod : it->second.mods) {
+            Refusal failure;
+            failure.mod = mod;
+            failure.registry = ref.registry;
+            failure.id = ref.id;
+            failure.field = "game_texts";
+            failure.reason = ref.registry + " " + ref.id + ": " + why;
+            r.refused.push_back(failure);
+            d.outside.push_back(std::move(failure));
+        }
+        it = r.game_texts.erase(it);
+    }
     d.result = std::move(r);
     d.boot = boot;
     d.fronts = std::move(verdicts);
@@ -2903,7 +3006,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     uint32_t edits = 0;
     for (const auto& [ref, fo] : d.result.fields)
         for (const ChainRow& c : fo.chain) edits += c.kind == WriterKind::Registry;
-    d.counts.edits = edits + static_cast<uint32_t>(d.result.added.size() + d.result.removed.size());
+    d.counts.edits = edits + static_cast<uint32_t>(d.result.added.size() + d.result.removed.size() + d.result.game_texts.size());
     return boot;
 }
 
@@ -2998,6 +3101,7 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
                     for (const auto& [ref, fo] : d.boot_fields)
                         if (reward(ref)) data.result.fields[ref] = fo;
                     d.base = std::move(data.base); d.old = std::move(data.old);
+                    d.keep_game_texts(data.result);
                     d.live_result = std::move(data.result); d.result = d.live_result;
                     d.ids = std::move(data.ids); d.nums = std::move(data.nums); d.decoded = std::move(data.decoded);
                     d.meta.base.origin = origin;
@@ -3202,6 +3306,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 if (!local) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
             } else if (!x.raw && !x.field.empty() && joins(x.registry, x.field, local))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
+            // 0.2.0-dev.33 F: a shared stock item text joins as items.game_texts (below). A refusal of it here can be this
+            // side's alone (a client's text hooks or language selector, a peer's build proof): the other peer keeps the row.
+            else if (!local && x.registry == "items" && x.field == "game_texts")
+                not_compared = "mod " + x.mod + "'s own texts of items " + x.id + " were refused on this game";
         }
         // A family and an entry edit share storage even though their registry fields differ. Do not publish a
         // fingerprint for a mix of local and shared edits to the same reward: the other side cannot replay the local band.
@@ -3297,6 +3405,40 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 json& rows = by_field[field_cap_name(ref.registry, generic_path(ref.field).c_str())];
                 if (rows.is_null()) rows = json::array();
                 rows.push_back({ref.id, ref.field, value});
+            }
+        }
+        // The joining client owns its tags. Compare only versioned shared text content, never addresses,
+        // derived tags or a player's language. Replay accepted inputs in compose order so a personal overlay
+        // cannot hide a shared value from the comparison. The additive boot contract is unchanged without edits.
+        if (!d.result.game_texts.empty()) {
+            std::map<EntryRef, TextSlots> shared;
+            for (int generation : {0, 1}) for (Stage stage : {Stage::Alter, Stage::Final}) {
+                for (const ModInput& mod : d.inputs) {
+                    if (mod.generation != generation || one_side(mod.id)) continue;
+                    for (const Batch& batch : mod.batches) {
+                        if (batch.stage != stage || batch.mod != mod.id || batch.source == "kiln.settings") continue;
+                        for (const Edit& edit : batch.edits) {
+                            if (!edit.game_texts || edit.registry != "items") continue;
+                            std::string id = lc(edit.select.id);
+                            if (id.find(':') == std::string::npos) id = "game:" + id;
+                            const EntryRef ref{edit.registry, id};
+                            const auto plan = d.result.game_texts.find(ref);
+                            if (plan == d.result.game_texts.end()) continue;
+                            const auto& mods = plan->second.mods;
+                            if (std::find(mods.begin(), mods.end(), mod.id) == mods.end()) continue;
+                            auto& edits = contributions[mod.id];
+                            if (edits.is_null()) edits = json::array();
+                            edits.push_back({"gameTexts", 1, ref.registry, ref.id, stage_name(stage), edit.texts});
+                            for (const auto& [slot, texts] : edit.texts)
+                                for (const auto& [lang, text] : texts) shared[ref][slot][lang] = text;
+                        }
+                    }
+                }
+            }
+            for (const auto& [ref, texts] : shared) {
+                const json row = {"gameTexts", 1, ref.registry, ref.id, texts};
+                values.push_back(row);
+                by_field["items.game_texts"].push_back(row);
             }
         }
         for (const auto& o : d.meta.order) {
@@ -3410,6 +3552,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             std::string index_text;
             {
                 std::lock_guard l2(d_->mu);
+                if (application || !d_->installing_live) d_->keep_game_texts(r);
                 // registry-rollback: a world started on this plan; without a refused edit it is the last good plan, and the good
                 // one before it stays its "previous" (plans/index.json)
                 if (world_event && !d_->meta.plan.hash.empty() && d_->env.write_data) {
@@ -3437,7 +3580,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 d_->result = r;
                 d_->counts.refused = static_cast<uint32_t>(refusal_count(r.refused));
                 d_->counts.conflicts = static_cast<uint32_t>(r.lines.size() + d_->meta.hook_lines.size());
-                d_->counts.edits = static_cast<uint32_t>(r.added.size() + r.removed.size());
+                d_->counts.edits = static_cast<uint32_t>(r.added.size() + r.removed.size() + r.game_texts.size());
                 for (const auto& [ref, field] : r.fields)
                     for (const auto& row : field.chain) d_->counts.edits += row.kind == WriterKind::Registry;
                 if (application) {

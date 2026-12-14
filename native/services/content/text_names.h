@@ -30,7 +30,8 @@ struct PoolRead {
 inline uint32_t effective(const PoolRead& r) { return r.selected && r.selected_table ? r.selected : r.fallback; }
 
 inline uint32_t flags_of(const PoolRead& r) {
-    return (r.selected_table ? KILN_CONTENT_TEXT_SELECTED_LOADED : 0u) | (r.fallback_table ? KILN_CONTENT_TEXT_FALLBACK_LOADED : 0u);
+    return (r.selected_table ? uint32_t{KILN_CONTENT_TEXT_SELECTED_LOADED} : 0u) |
+           (r.fallback_table ? uint32_t{KILN_CONTENT_TEXT_FALLBACK_LOADED} : 0u);
 }
 
 // The values are the game's languages: `languages` is how many keen::LanguageId has (0: the reflection has none, then

@@ -1,0 +1,49 @@
+{
+  "notRead": 1,
+  "_comment": "0.2.0-dev.33 J1: fields a game build provably never reads, by exe (regmap/README.md \"notread.json\"). Exact rows only; outside common/ and its digest. A row explains a refusal (capability reason not-applicable); it never enables an edit.",
+  "rows": {
+    "items.fuel.burnTime": {
+      "exes": [
+        "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3"
+      ],
+      "evidence": "docs/re/content.md section 11 (server 26430253, client 26430625): no qword read of ItemInfo.fuelSetup.burnTime (+0x6e8) in either exe, only isSet (S 0x7c95b, C 0x26a17b); server 27235125: tools/registrygen/notread_scan.py finds the same eight +0x6e8 qword loads as on 26430253, one to one, the one isSet test (0x7d87f) and the same reflected burnTime (+0x6e8) and isSet (+0x6f4) offsets"
+    },
+    "movement.slide.downhillAcceleration": {
+      "exes": [
+        "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+      ],
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+    },
+    "movement.slide.downhillFactor": {
+      "exes": [
+        "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+      ],
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+    },
+    "movement.slide.lateralAcceleration": {
+      "exes": [
+        "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+      ],
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+    },
+    "movement.slide.maxUphillSpeed": {
+      "exes": [
+        "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+      ],
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+    },
+    "movement.slide.uphillAcceleration": {
+      "exes": [
+        "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+      ],
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+    }
+  }
+}

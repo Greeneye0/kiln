@@ -239,10 +239,14 @@ def deploy_fixture(root):
         raise AssertionError("tools/deploy-server.sh has no server_pid() to swap out; update deploy_fixture")
     files = {
         repo / "tools/deploy-server.sh": script,
+        # Check only the inert private runtime below. A fixture must never fetch a runtime.
+        repo / "tools/package/fetch-dotnet.sh": b'#!/bin/sh\n[ "$1" = --check ] && test -s "$(dirname "$0")/../../.cache/dotnet-win-x64/root/dotnet.exe"\n',
+        repo / "tools/sigport/sides.py": (ROOT / "tools/sigport/sides.py").read_bytes(),
         repo / "native/core/compat-rules.json": b"{}\n",
         repo / "runtime/locales/en.json": b"{}\n",
         repo / "sigdb/symbols/server.json": b"{}\n",
         repo / "sigdb/engine/server/fixture.json": b"{}\n",
+        repo / "regmap/notread.json": (ROOT / "regmap/notread.json").read_bytes(),
         repo / "regmap/common/items.json": b"{}\n",
         repo / ".cache/dotnet-win-x64/root/dotnet.exe": b"MZ fixture",
         out / "cmake/bin/dinput8.dll": b"MZ fixture",
@@ -261,6 +265,7 @@ def deploy_fixture(root):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     (repo / "tools/deploy-server.sh").chmod(0o755)
+    (repo / "tools/package/fetch-dotnet.sh").chmod(0o755)
     return repo, out, server
 
 
@@ -272,6 +277,14 @@ def run_deploy(root, *args):
 
 
 class WiringTests(unittest.TestCase):
+    def test_deploy_installs_no_reader_evidence(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            repo, _, server = deploy_fixture(root)
+            result = run_deploy(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((server / "kiln/regmap/notread.json").read_bytes(), (repo / "regmap/notread.json").read_bytes())
+
     def test_lab_only_parts_are_deployed_to_labs_only(self):
         # tools/deploy-server.sh deploys labs (--policy any) and also real servers: tools/live/live.sh upgrades the live
         # server with it (--policy verified-only). kiln-labbot and the labbot-test mod (bot players and their control

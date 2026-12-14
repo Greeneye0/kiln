@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The shown texts of registry entries a mod adds (0.2.0-dev.32.37, lane G): a name and a description, in every language or per
+// Displayed texts for registry additions and supported stock entries. The name and description can be supplied per
 // language, as kiln.content's definitions take texts (an item's displayName / description / texts). The IR's "name" and
 // "description" (native ir.h text_set_of): a lone every-language text is written as a plain string, the rest as an object.
 using System.Collections;
@@ -11,7 +11,7 @@ namespace Kiln.Registry;
 /// <summary>A text players see, in every language or per language: <c>new RegistryText("Frost Lance") { ["de"] = "Frostlanze" }</c>.
 /// A language key is <c>"en"</c>, <c>"de"</c>, <c>"pt-BR"</c> (case and <c>_</c> or <c>-</c> do not matter), or <c>"*"</c> for every
 /// language; the game's language picks its own key, then its primary language (<c>"pt"</c>), then <c>"en"</c>, then <c>"*"</c>;
-/// a language none of them gives shows the like entry's own text. A plain string converts to the every-language text. Since
+/// when none match, the original stock text or the base entry's text applies. A plain string converts to the every-language text. Since
 /// 0.2.0-dev.32.37.</summary>
 [Experimental("KILNX031")]
 public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
@@ -84,11 +84,11 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
     }
 }
 
-/// <summary>The shown texts of an entry a mod adds (items, perks, buffs: the registries whose page lists them): its name and its
-/// description. Null: not given (an add keeps its like entry's; an edit leaves it as it is). Since 0.2.0-dev.32.37.</summary>
-/// <remarks>Kiln clients show them in tooltips, the inventory, crafting and the HUD through kiln.content's texts, the path its new
-/// items' names take. A vanilla client is never sent an added entry (an added item reaches it as an empty slot), so it shows none
-/// of them.</remarks>
+/// <summary>Name and description for a registry addition or an exact stock entry that supports text edits.
+/// An omitted slot keeps the existing text. Since 0.2.0-dev.32.37.</summary>
+/// <remarks>Declare stock edits in a GameStart Alter or Final pass. Each client needs the corresponding
+/// <c>registry.&lt;registry&gt;.game_texts</c> capability to display them in its current language. Only stock
+/// items currently support this. Clients without Kiln see the original stock text.</remarks>
 [Experimental("KILNX031")]
 public sealed record RegistryTexts
 {
@@ -97,6 +97,24 @@ public sealed record RegistryTexts
 
     /// <summary>The description players see (an item's tooltip text, a perk's or a buff's description).</summary>
     public RegistryText? Description { get; init; }
+
+    /// <summary>A nonempty label for this edit, available on either side. Uses an English name, a wildcard name,
+    /// then the first nonblank translation. A description-only or empty edit gets a generic label. This reads
+    /// only the supplied texts, so it also works before the game loads its language table.</summary>
+    public string DisplayName
+    {
+        get
+        {
+            if (Name is { } name)
+            {
+                if (name["en"] is { } english && !string.IsNullOrWhiteSpace(english)) return english;
+                if (name["*"] is { } fallback && !string.IsNullOrWhiteSpace(fallback)) return fallback;
+                foreach (var value in name.Languages.Values)
+                    if (!string.IsNullOrWhiteSpace(value)) return value;
+            }
+            return Description is null ? "Entry texts" : "Entry description";
+        }
+    }
 
     // the IR's members: "name" / "description"; an empty text set is refused (nothing to give)
     internal void WriteTo(JsonObject edit, string parameter)

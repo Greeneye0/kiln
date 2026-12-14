@@ -258,6 +258,16 @@ struct EntryDefinition {
     TextSlots texts;
     std::map<std::string, std::vector<std::string>> texts_by;
 };
+// 0.2.0-dev.33 F: a GAME entry's own shown texts ("gameTexts" edits by exact id), after every stage: a later edit's languages
+// replace those languages of the slot, the others stay; a language no edit gives shows the game's own text of the entry's tag.
+// by: slot -> language -> the mod whose text shows; mods: every mod with a text there, in load order. The back-end gives the
+// record a Kiln tag of its own per slot (newcontent.cpp nc_registry_game_texts), so other entries sharing the game tag keep it.
+struct GameTexts {
+    TextSlots texts;
+    std::map<std::string, std::map<std::string, std::string>> by;
+    std::vector<std::string> mods;
+    bool operator==(const GameTexts&) const = default;
+};
 struct EntryRemoval {
     std::string mod, source;
     Stage stage = Stage::Alter;
@@ -272,6 +282,7 @@ struct Result {
     std::vector<EntryRef> added, removed;
     std::map<EntryRef, EntryDefinition> definitions;
     std::map<EntryRef, EntryRemoval> removals;
+    std::map<EntryRef, GameTexts> game_texts;  // 0.2.0-dev.33 F: game entries' own texts (no removed entry)
     // The live back-end's (J3c): a replayed package (its stand-in mod id) taken out of this world whole, and why (a field of it
     // its saves check refuses, or one it cannot write here) with what stays of it (its restart fields until the next start, review-j3c),
     // one sentence; registry.json "replay" says it is refused in this world, in these words.

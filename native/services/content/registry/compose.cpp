@@ -267,6 +267,7 @@ struct EntryState {
     std::map<std::string, std::string> covers;  // BaseModel::Entry::covers: raw map keys that are a named field's place here
     TextSlots texts;  // 32.37 lane G: an added entry's shown texts so far (EntryDefinition::texts)
     std::map<std::string, std::vector<std::string>> texts_by;
+    GameTexts game_texts;  // 0.2.0-dev.33 F: a game entry's own texts so far (Result::game_texts)
     // The packages named on `field`, in run order: each whole-entry package, and each per-field one whose fields hold it.
     std::vector<std::pair<std::string, bool>> archive_for(const std::string& field) const {
         std::vector<std::pair<std::string, bool>> out;
@@ -503,6 +504,7 @@ struct Ctx {
     uint8_t generation = 0;  // the pass's generation (ModInput::generation): every Registry row of the pass carries it
     bool pending_reward_family = false;
     uint64_t reward_order = 0;
+    std::set<EntryRef> game_text_refs{};  // 0.2.0-dev.33 F: entries a gameTexts edit reached (Result::game_texts)
 };
 std::map<EntryRef, std::string> unsafe_item_removals(const Ctx& c, const State& s, const std::string& table_id = {});
 
@@ -1212,11 +1214,15 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
         if (!select(StateView(s, &c.schema), c.schema, s, e.registry, e.select, &ids, &why, &dropped_by)) return refuse(c, w, e, why);
         if (!dropped_by.empty()) return;
     }
-    std::vector<std::string> take;
+    std::vector<std::string> take, take_game;
     for (const std::string& id : ids) {
         const EntryState* x = s.entry(e.registry, id);
         if (!x) continue;
         std::string why;
+        if (!x->added && e.game_texts) {  // 0.2.0-dev.33 F: the opt-in by exact id (ir.cpp): this one game entry's own texts
+            take_game.push_back(id);
+            continue;
+        }
         if (!x->added) why = e.registry + " " + id + " is a game entry: its name and description are the game's own texts (shared with what "
                              "else names them), which the registry does not change; add an entry like it with its own";
         else if (x->adopted) why = e.registry + " " + id + " was defined by an older front-end (a block, NewContent.Register, kiln.gamedata "
@@ -1235,6 +1241,24 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
             for (const auto& [lang, text] : t) x->texts[slot][lang] = text;
             x->texts_by[slot].push_back(w.mod);
         }
+    }
+    // 0.2.0-dev.33 F: a game entry's own texts. Another mod's text of the same slot and language is overridden (a conflict line
+    // naming both); a mod's own earlier text is simply replaced.
+    for (const std::string& id : take_game) {
+        EntryState* x = s.entry(e.registry, id);
+        GameTexts& g = x->game_texts;
+        for (const auto& [slot, t] : e.texts)
+            for (const auto& [lang, text] : t) {
+                std::string& who = g.by[slot][lang];
+                if (!who.empty() && who != w.mod)
+                    c.out.lines.push_back({LineKind::Overridden, {e.registry, id, slot}, w.mod, who,
+                                           "overridden: " + e.registry + " " + id + "'s " + slot + " in language " + lang + " was " + who +
+                                               "'s; " + w.mod + "'s shows (the later in load order)", Certainty::Certain, {}});
+                g.texts[slot][lang] = text;
+                who = w.mod;
+            }
+        if (std::find(g.mods.begin(), g.mods.end(), w.mod) == g.mods.end()) g.mods.push_back(w.mod);
+        c.game_text_refs.insert({e.registry, id});
     }
 }
 
@@ -1987,6 +2011,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
         note_row(fo);
     }
     if (previous) {
+        out.game_texts = previous->game_texts;  // a later pass is not a new GameStart
         s.fields = previous->fields; // summaries travel with the chains: exclusive/yield stay exact
         for (const auto& [ref, definition] : previous->definitions) {
             if (!s.entry(ref.registry, ref.id) && !prepared) {
@@ -2109,6 +2134,10 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
     c.generation = 0;
     if (!previous) refuse_unsafe_item_removals(c, s);
     check_references(c, s, prepared != nullptr);
+    // 0.2.0-dev.33 F: the game entries' own texts as every stage left them (a removed entry shows none)
+    for (const EntryRef& ref : c.game_text_refs)
+        if (const EntryState* x = s.entry(ref.registry, ref.id); x && !x->removed && !x->added && !x->game_texts.texts.empty())
+            out.game_texts[ref] = x->game_texts;
     if (!previous) {
         for (const EntryRef& ref : out.added) {
             const EntryState* e = s.entry(ref.registry, ref.id);

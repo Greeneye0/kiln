@@ -131,6 +131,7 @@ Case-sensitive, 1 to 96 bytes of `[A-Za-z0-9._/-]`:
 | `session` | waits for the session (no world yet, world data not loaded); the usual reason of a pending row |
 | `unknown` | no row of this name; never stored, only `Capabilities.Get` answers it |
 | `conflict` | Another module changed code this feature needs. Kiln skipped the hook (code 11, since 0.2.0-dev.32.38). The launcher's Conflicts page shows the feature and the module when known. |
+| `not-applicable` | This build never reads the field. An edit would have no effect, so the row stays unavailable (code 12). |
 
 For a conflict, the tools service asks sigdb about the first foreign change in the checked range. Its reason text looks like
 `symbol <name>: changed by <module> [<path>] (hooked or patched by someone else); Kiln does not put its own hook over it`.
@@ -713,8 +714,9 @@ not passed yet for a row that is on.
 | `registry.<name>.<field>` | native, static | kiln.content, after the registry stage loads its regmap at resources-ready | — | This field has a mapped, verified row for this executable and side. The text includes `applies: now`, `applies: worldLoad` or `applies: restart`. |
 
 Registry rows use `wrong-side` for fields limited to the other side, `policy` when a field needs a verified build record,
-and `symbol-missing` for unmapped or unverified field mappings. The text distinguishes those last two cases. Query these
-rows at runtime after resources-ready. The host resolves manifest features earlier.
+and `symbol-missing` for unmapped or unverified field mappings. When the exact build has evidence that no game code
+reads the field, the row reports `not-applicable` and edits stay refused. Query these rows at runtime after
+resources-ready. The host resolves manifest features earlier.
 [Registry capability names and list-field aliases](../modding/registries/README.md#capabilities)
 
 Kiln.ModValues ([mod-values.md](mod-values.md)), managed rows reported at its start (the first service tick) and every 25
@@ -1017,3 +1019,5 @@ mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.m
 | `queries.placement_exclusions` | service row | `kiln.queries` | dedicated lab and static hosted qualification | Incarnation-checked entity exclusions on `Queries.CheckBodyPlacement` and `Queries.RevalidateBodyPlacement`: requires `world.entity_incarnation` ([queries.md](queries.md#body-placement)). |
 | `world.rider_fall`, `world.rider_fall_guard`, `world.rider_realm`, `world.rider_teleport` | sigdb features / service rows | core (sigdb); `kiln.world` | dedicated lab and static hosted qualification; mortal carry refused by default | Core rider fall protection, realm proof publication, and guarded stock teleport prerequisites for mortal rider recovery (`docs/re/rider-recovery.md`, `docs/re/rider-fall.md`, `docs/re/rider-realm.md`). |
 | `skills.page_overflow` | sigdb feature (`client.d/skills-page.json`), client only; qualified on clients 27054636, 27063612, 27093864 and 27234833 (`qualified/skills.page_overflow`); lowered on an unqualified build or a missing name (`symbol-missing`), when a page hook does not install, and after a fault (`faulted`, until the game restarts) | kiln.skills (kiln-skills.dll) | static analysis and host tests only; not yet tried in a real game | kiln#274: the SKILLS page shows every node of the tree, up to 4096, past the game's 256 nodes, 512 links, 32 roots and 8 links per node, with hover, learn and unlearn, links, the respec check and the cost badge; `SkillTreeCanvas.Nodes` lists them all ([skills.md](skills.md#the-skills-page-past-256-nodes-skillspage_overflow-since-020-dev33)). Off: the game's own page (256 nodes at most) and a warning in kiln.log when the tree is larger |
+| `registry.items.game_texts` | native, static | kiln.content | real client UI and joins | A Kiln client can give one stock item a localized name or description at GameStart. Each requested slot needs a verified mapping. A dedicated server reports `wrong-side`. |
+| `registry.perks.game_texts`, `registry.buffs.game_texts` | native, static | kiln.content | stock edits unavailable | Stock perk and buff text edits report `service-older`. Registry additions still accept their own texts. |

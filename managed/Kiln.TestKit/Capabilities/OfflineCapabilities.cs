@@ -32,6 +32,8 @@ internal enum CapReason
     Unknown = 10,
     /// <summary>Another module hooked or patched code the ability needs (since 0.2.0-dev.32.38).</summary>
     Conflict = 11,
+    /// <summary>The game build provably never reads what the row names (since 0.2.0-dev.33).</summary>
+    NotApplicable = 12,
 }
 
 /// <summary>One row (SHAPE.md <c>Capability</c>).</summary>
@@ -113,6 +115,7 @@ internal sealed class OfflineCapabilities : ICapabilityRegistry
         CapReason.ServiceOlder => "service-older",
         CapReason.WrongSide => "wrong-side",
         CapReason.NeedsKilnClient => "needs-kiln-client",
+        CapReason.NotApplicable => "not-applicable",
         _ => reason.ToString().ToLowerInvariant(),
     };
 
@@ -120,6 +123,8 @@ internal sealed class OfflineCapabilities : ICapabilityRegistry
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
         ArgumentException.ThrowIfNullOrEmpty(name);
+        if (reason == CapReason.NotApplicable && state != CapState.Unavailable)
+            throw new ArgumentException("NotApplicable requires an unavailable capability", nameof(reason));
         if (state == CapState.Available) reason = CapReason.None;
         else if (reason == CapReason.None) throw new ArgumentException($"{name}: a row that is not available needs a reason", nameof(reason));
         if (reason == CapReason.Unknown) throw new ArgumentException("Unknown is never reported, it is the answer for a name with no row", nameof(reason));

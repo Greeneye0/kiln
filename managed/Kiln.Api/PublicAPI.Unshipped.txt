@@ -1,5 +1,6 @@
 #nullable enable
-const Kiln.GameModelRef.MaxPropKeyBytes = 127 -> int
+Kiln.CapabilityReason.NotApplicable = 12 -> Kiln.CapabilityReason
+Kiln.CapabilityReasons
 Kiln.GameModelRef
 Kiln.GameModelRef.DisplayName.get -> string!
 Kiln.GameModelRef.Equals(Kiln.GameModelRef other) -> bool
@@ -16,13 +17,15 @@ Kiln.GameModelRefKind.LiveVisual = 3 -> Kiln.GameModelRefKind
 Kiln.GameModelRefKind.None = 0 -> Kiln.GameModelRefKind
 Kiln.GameModelRefKind.Prop = 2 -> Kiln.GameModelRefKind
 Kiln.GameModelRefKinds
+const Kiln.GameModelRef.MaxPropKeyBytes = 127 -> int
 override Kiln.GameModelRef.Equals(object? obj) -> bool
 override Kiln.GameModelRef.GetHashCode() -> int
 override Kiln.GameModelRef.ToString() -> string!
+static Kiln.CapabilityReasons.DisplayName(this Kiln.CapabilityReason reason) -> string!
 static Kiln.GameModelRef.Item(Kiln.ItemId item) -> Kiln.GameModelRef
 static Kiln.GameModelRef.None.get -> Kiln.GameModelRef
-static Kiln.GameModelRef.operator !=(Kiln.GameModelRef a, Kiln.GameModelRef b) -> bool
-static Kiln.GameModelRef.operator ==(Kiln.GameModelRef a, Kiln.GameModelRef b) -> bool
 static Kiln.GameModelRef.Prop(string! propKey) -> Kiln.GameModelRef
 static Kiln.GameModelRef.TryParse(string? text, out Kiln.GameModelRef value) -> bool
+static Kiln.GameModelRef.operator !=(Kiln.GameModelRef a, Kiln.GameModelRef b) -> bool
+static Kiln.GameModelRef.operator ==(Kiln.GameModelRef a, Kiln.GameModelRef b) -> bool
 static Kiln.GameModelRefKinds.DisplayName(Kiln.GameModelRefKind kind) -> string!

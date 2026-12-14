@@ -220,7 +220,7 @@
         },
         {
           "title": "texts edit (stage alter or final)",
-          "description": "The shown name and description of the selected entries (since 0.2.0-dev.32.37): entries a mod added through the registry only (a game entry's or an older front-end's are refused). A language given replaces that language; the others stay. GameStart only: a later entry point's is RestartRequired.",
+          "description": "The shown name and description of the selected entries (since 0.2.0-dev.32.37): entries a mod added through the registry, or one exact game entry with \"gameTexts\": true. Older front-end definitions remain ineligible. Only the given languages change. Later entry points return RestartRequired.",
           "required": [
             "select"
           ],
@@ -245,6 +245,10 @@
             },
             "description": {
               "$ref": "#/$defs/text"
+            },
+            "gameTexts": {
+              "type": "boolean",
+              "description": "Since 0.2.0-dev.33: true gives ONE game entry, named by its exact id (\"select\": \"game:<name>\", no pattern, where or traits), texts of its own: its record gets a text tag of its own on each Kiln game client, so other entries sharing the game's text keep theirs. A text with neither \"en\" nor \"*\" shows the game's own in the languages it lacks. On a mod's own entry it is a plain texts edit. Capability registry.<registry>.game_texts (items today)."
             }
           },
           "not": {

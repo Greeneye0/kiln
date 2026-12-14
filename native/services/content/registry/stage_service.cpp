@@ -52,6 +52,7 @@
 #include "assets_section.h"
 #include "status_fill.h"
 #include "../../assets/kiln_assets_internal.h"
+#include "game_texts.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -683,6 +684,17 @@ Env make_env() {
         return fs::remove(data_root() / u8(rel), ec) && !ec;
     };
     e.entry_support = &nc_registry_supports;
+    e.game_text_layout = []() -> uint32_t {
+        // The reflection record carries the type name hash immediately followed by its layout
+        // signature (tools/kfc/kfc/refl.py, REC_HASH and REC_LAYOUT). Check both on this executable.
+        const auto name = kc::fnv1a("keen::ItemInfo");
+        const auto type = type_by_hash(name);
+        uint32_t hashes[2]{};
+        if (!type || !rd(type + E.type_hash, hashes, sizeof hashes) || hashes[0] != name) return 0;
+        return hashes[1];
+    };
+    e.game_text_support = &nc_registry_game_text_reason;  // 0.2.0-dev.33 F
+    e.game_text_slot = &nc_registry_game_text_slot;
     e.stack_guard = [](std::string* why) { return guard_set(true, why); };
     e.level_guard = [](std::string* why) { return level_guard_set(true, why); };
     e.log = [](int level, const std::string& line) {
@@ -1160,6 +1172,41 @@ void look_for_other_hooks(bool force) {
     runner().set_hook_lines(std::move(lines));
 }
 
+// 0.2.0-dev.33 F: the composed game entries' own texts go to kiln.content (nc_registry_game_texts), which gives each listed item's
+// record a text tag of its own on the client world; what this side cannot do is refused by name (each mod that gave a text) and
+// leaves the plan's texts. An unchanged set does nothing there, so the same start's handoff again (a world load) is free.
+void hand_game_texts(RegistryLive& in) {
+    Result* result = &in.result;
+    std::vector<GameTextRow> rows;
+    for (const auto& [ref, texts] : result->game_texts) {
+        const std::string key = ref.registry + "|" + ref.id;
+        const auto num = in.nums.find(key);
+        const auto guid = in.ids.find(key);
+        std::string mods;
+        for (const auto& mod : texts.mods) mods += (mods.empty() ? "" : ", ") + mod;
+        for (const auto& [slot, set] : texts.texts)
+            rows.push_back({ref.registry, ref.id, num == in.nums.end() ? 0u : num->second, slot,
+                            {set.begin(), set.end()}, mods, guid == in.ids.end() ? std::string() : guid->second});
+    }
+    std::map<std::string, std::string> failed;
+    nc_registry_game_texts(rows, &failed);
+    for (auto it = result->game_texts.begin(); it != result->game_texts.end();) {
+        const auto why = failed.find(it->first.registry + "|" + it->first.id);
+        if (why == failed.end()) { ++it; continue; }
+        for (const auto& mod : it->second.mods) {
+            Refusal r;
+            r.mod = mod;
+            r.reason = why->second;
+            r.registry = it->first.registry;
+            r.id = it->first.id;
+            r.field = "game_texts";
+            in.pre_refused.push_back(r);
+            result->refused.push_back(std::move(r));
+        }
+        it = result->game_texts.erase(it);
+    }
+}
+
 }  // namespace
 
 Runner& runner() {
@@ -1399,6 +1446,7 @@ void bind_service() {
         in.runtime_writes = &runtime_writes_now;
         wire_entries(in);  // the older front-ends' definitions are adopted at each world's begin (registry_live.cpp), a deferred base's when it is installed
         registry_entries_start(&in);  // the added entries, and the links between game skill nodes (review-gate-g6b: with no entry too)
+        hand_game_texts(in);
         Result reconciled = in.result;
         const auto schema = in.schema;
         registry_live_install(std::move(in));

@@ -1,0 +1,65 @@
+# Localized item texts and unread registry fields
+
+Since 0.2.0-dev.33 you can give one game item its own name and description and identify fields that a particular
+game build ignores. See the [service design and evidence](../services/registry-and-world-identities.md).
+
+## One game entry's own name and description
+
+Several game items can share a name. Use the exact `RegistryId` overload in the GameStart Alter or Final pass to
+change just one of them. This example also reads the status of a fuel field. The status read is independent of the rename.
+
+```csharp
+#pragma warning disable KILNX031
+using Kiln;
+using Kiln.Registry;
+using DataRegistry = Kiln.Registry.Registries;
+
+public sealed class TkGameTextMod : Mod
+{
+    public static string FuelStatus() => Capabilities.Get("registry.items.fuel.burnTime").Reason.DisplayName();
+
+    public override void OnRegistry(RegistryContext context)
+    {
+        var registry = DataRegistry.For(context);
+        registry.Alter(stage => stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"),
+            new RegistryTexts { Name = new() { ["en"] = "Frost Lance", ["de"] = "Frostlanze" } }));
+    }
+}
+```
+
+- **Selection.** The string overload still accepts patterns for registry additions and refuses stock entries.
+  A data pack can opt in with `{"registry":"items","select":"game:ammo_t1_spell_ice_bolt_lvl5","gameTexts":true,"name":{"en":"Frost Lance","de":"Frostlanze"}}`.
+- **Languages.** The client tries the current language, its primary language, English and finally `*`. If none
+  match, the original game translation remains. Omit a slot to keep the original name or description.
+  `RegistryTexts.DisplayName` labels the supplied edit even when no game language table is loaded.
+- **Conflicts.** The last writer for a slot and language wins. The registry report lists contributors under
+  `gameTexts`. Remove the declaration and restart to withdraw an accepted GameStart edit. Unloading the
+  mod during play leaves that edit in the startup plan.
+- **World changes.** The client applies the plan on its own step. When the world stops, Kiln restores only
+  tags it still owns. If it cannot safely restore a tag, that tag falls back to the original game text.
+  Editing an item that still carries such a tag requires a restart.
+- **Kiln's item names.** The edit changes what the game shows: tooltips, the inventory and the client's
+  `item_name()` copy. Kiln's managed item names, such as `Items.DisplayName`, `Items.DisplayNameIn` and
+  `Items.Description`, read the game's shipped texts. They keep the stock text, so a mod's own list or search
+  shows the original name.
+- **Multiplayer.** Install the translation on each client. Peers with the same shared mods and registry boot
+  comparison check shared text values on join. If a peer refuses a shared edit, it skips that comparison and the
+  mod lists decide the join. Personal translations stay on that client. A dedicated
+  server displays no text and a vanilla player keeps the game's translation.
+- **Availability.** Check `registry.items.game_texts` for client presentation. Kiln needs a verified build,
+  matching item layout, working text hooks and the client world lifecycle. It checks the name and description
+  separately. If you request both and either fails, Kiln keeps the original texts. A single English or wildcard value works
+  when the game language selector is unavailable. Stock perks and buffs currently return `service-older` for
+  `registry.perks.game_texts` and `registry.buffs.game_texts`. The registry report names edits refused at startup.
+  For a later refusal, such as an item number now belonging to a different object, see the client log.
+
+## Fields no game code reads: `not-applicable`
+
+`CapabilityReason.NotApplicable` (12, `"not-applicable"`) marks a registry field that Kiln's per-build evidence shows no game
+code reads on the running game build. Setting it would change nothing, so an edit stays refused, as before. The difference
+is the reason: `SymbolMissing` or `Policy` means "Kiln cannot reach it here"; `NotApplicable` means "the game ignores it
+here". Kiln gives it only from a structured record of the exact game executable (`regmap/notread.json`), never from a guess.
+A registry is `NotApplicable` only when every field of it on that side is.
+
+`reason.DisplayName()` gives a player-facing name of any reason ("Not applicable"). Readers built before dev.33 show code 12 as
+"unavailable for another reason" with the row's text.

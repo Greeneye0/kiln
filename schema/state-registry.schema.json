@@ -545,6 +545,30 @@
       },
       "description": "Entries mods removed."
     },
+    "gameTexts": {
+      "type": "array",
+      "description": "Since 0.2.0-dev.33: game entries mods gave texts of their own (an edit with \"gameTexts\": true, one exact id). Each Kiln game client gives the entry's record a text tag of its own for each slot; entries that share the game's text keep theirs; a text with neither en nor * shows the game's own in the languages it lacks. Left out when none.",
+      "items": {
+        "type": "object",
+        "required": ["registry", "id", "texts", "by", "mods"],
+        "properties": {
+          "registry": { "type": "string" },
+          "id": { "type": "string" },
+          "texts": {
+            "type": "object",
+            "description": "Slot (name, description) -> language key (\"*\" every language) -> the text that shows.",
+            "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+          },
+          "by": {
+            "type": "object",
+            "description": "Slot -> language key -> the mod whose text shows (the later in load order).",
+            "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+          },
+          "mods": { "type": "array", "items": { "type": "string" }, "description": "Every mod that gave this entry a text, in load order." }
+        },
+        "additionalProperties": false
+      }
+    },
     "counts": {
       "type": "object",
       "required": [
@@ -572,6 +596,10 @@
           "minimum": 0
         },
         "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gameTexts": {
           "type": "integer",
           "minimum": 0
         },
@@ -615,6 +643,10 @@
           "minimum": 0
         },
         "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gameTexts": {
           "type": "integer",
           "minimum": 0
         },
