@@ -25,6 +25,8 @@
 #include <set>
 #include <unordered_map>
 
+#include "look_logic.h"  // kiln#283: a node's "color"
+
 namespace kiln::skills {
 
 uint32_t fnv1a(const void* p, size_t n, uint32_t h) {
@@ -310,6 +312,11 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         if (!j["entry"].is_boolean()) return *why = "\"entry\" must be true or false", false;
         d->entry = j["entry"].get<bool>();
     }
+    if (j.contains("color")) {  // kiln#283
+        look::NodeColor c;
+        if (!look::parse_node_color(j["color"], &c, why)) return false;
+        d->color = j["color"];
+    }
     if (d->from.empty() && d->to.empty() && !d->entry)
         return *why = "a node needs a link: \"from\" (the nodes that lead to it) or \"to\", or \"entry\": true (a section's start)", false;
     if (d->entry && !d->has_pos && d->near_ref.empty() && d->from.empty() && d->to.empty())
@@ -324,7 +331,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         return *why = "\"node\" must be the game node's \"0x<id>\" (a Kiln node changes through its own definition)", false;
     static const char* const kKnown[] = {"node", "position", "move", "cost", "maxLevel", "type", "class", "like", "program", "configs",
                                          "scales", "refs", "attribute", "amount", "texts", "displayName", "description", "perLevel",
-                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "comment"};
+                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "comment"};
     for (auto& [k, _] : j.items()) {
         bool known = false;
         for (const char* n : kKnown) known |= k == n;
@@ -397,6 +404,11 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
     if (j.contains("hidden")) {
         if (!j["hidden"].is_boolean()) return *why = "\"hidden\" must be true or false", false;
         d->hidden = j["hidden"].get<bool>() ? 1 : 0;
+    }
+    if (j.contains("color")) {  // kiln#283
+        look::NodeColor c;
+        if (!look::parse_node_color(j["color"], &c, why)) return false;
+        d->color = j["color"];
     }
     return true;
 }
