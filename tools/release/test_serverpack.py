@@ -429,7 +429,7 @@ class ReleaseWiringTests(Base):
         block = "units=()" + script.split("units=()", 1)[1].split('put "$dir/runtime/kilnctl"', 1)[0]
         runtime = self.dir / "runtime"
         runtime.mkdir()
-        for unit in ("kiln@.service", "kiln-backup@.service", "kiln-backup@.timer"):
+        for unit in ("kiln@.service", "kiln-backup@.service", "kiln-backup@.timer", "kiln-control@.service"):
             (runtime / unit).write_bytes((HERE.parent.parent / "runner/systemd" / unit).read_bytes())
         stage = Path(str(self.dir) + ".github")
         self.addCleanup(shutil.rmtree, stage, True)

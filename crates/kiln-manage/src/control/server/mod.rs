@@ -9,15 +9,27 @@
 //!
 //! The core serves the logins, tokens and audit ops itself (`HostOp::core`), checks every call against the role
 //! tables ([`proto::may_call_with`]) before it reaches either trait, and audits every op that changes something.
+//!
+//! Lane B's half: [`relay`] (the [`Relay`] over one upstream KAP/1 connection), [`host`] (the [`HostOps`] of a Docker
+//! image or a kilnctl host, with [`tasks`], [`logs`] and [`ops`]), and [`daemon`] (`kilnctl control serve`).
 
 pub mod audit;
+#[cfg(unix)]
+pub mod daemon;
 pub mod files;
+#[cfg(unix)]
+pub mod host;
 pub mod http;
 pub mod limits;
+pub mod logs;
+#[cfg(unix)]
+pub mod ops;
 pub mod proxy;
+pub mod relay;
 pub mod session;
 #[doc(hidden)]
 pub mod stub;
+pub mod tasks;
 pub mod tls;
 pub mod ws;
 

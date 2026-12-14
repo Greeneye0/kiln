@@ -1,0 +1,27 @@
+# The Kiln control port of one kilnctl instance (docs/kiln/launcher/control-port.md section 9, docs/kiln/kilnctl.md).
+# User unit, installed and started by `kilnctl control enable <name>` (which prints the owner password and the pin once):
+#   kilnctl control enable <name> [--port N] [--bind IP]
+#   kilnctl control disable <name>
+# By hand: install -Dm644 runner/systemd/kiln-control@.service ~/.config/systemd/user/kiln-control@.service
+#   systemctl --user daemon-reload && systemctl --user enable --now kiln-control@<name>
+# Expects kilnctl in ~/.local/bin like kiln@.service (enable writes the path of the kilnctl that ran it instead).
+
+[Unit]
+Description=Kiln control port (instance %i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/kilnctl control serve %i
+# The port stays up whatever the game does (it starts and stops the game); a crash comes back.
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+SyslogIdentifier=kiln-control@%i
+# Its state (logins, TLS key, audit log) is 0600 in $XDG_STATE_HOME/kiln/control/%i
+UMask=0077
+
+[Install]
+WantedBy=default.target

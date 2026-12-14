@@ -52,7 +52,8 @@ Your own Linux server
 ---------------------
 Use kilnctl from the same release (runtime/kilnctl, with kiln-runtime-@VERSION@.zip): it installs the game with
 SteamCMD, sets up Wine, installs Kiln and runs the server, with systemd units for start at boot and daily backups
-(runtime/kiln@.service, kiln-backup@.service, kiln-backup@.timer). See docs/kiln/kilnctl.md.
+(runtime/kiln@.service, kiln-backup@.service, kiln-backup@.timer) and the control port (kiln-control@.service, for
+the launcher's remote server pages). See docs/kiln/kilnctl.md.
 Running the server under Wine by hand? Unzip this pack the same way and start Wine with WINEDLLOVERRIDES="dinput8=n,b".
 
 

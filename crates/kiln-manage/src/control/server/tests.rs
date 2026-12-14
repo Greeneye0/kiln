@@ -15,6 +15,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 
+// lane B: the relay against a mock Kiln.Admin, and a real host backend behind the port
+#[cfg(unix)]
+mod hosts;
+mod relay;
+
 // ---------------------------------------------------------------------------------------------------------------
 // Test clients
 

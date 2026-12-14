@@ -207,7 +207,7 @@ def members(folder, kind, version):
         out = [(os.path.join(rt, "kilnctl"), None, True)]
         if os.path.isfile(os.path.join(rt, "kilnctl.exe")):
             out.append((os.path.join(rt, "kilnctl.exe"), None, False))
-        # kilnctl's systemd user units (kiln@.service, kiln-backup@.service, kiln-backup@.timer)
+        # kilnctl's systemd user units (kiln@.service, kiln-backup@.service, kiln-backup@.timer, kiln-control@.service)
         out += [(os.path.join(rt, n), None, False) for n in sorted(os.listdir(rt)) if n.endswith((".service", ".timer"))]
         return out
     if kind == "server":
