@@ -418,19 +418,30 @@ class ControlDaemon:
     def _note_reaped(self, rc: int) -> None:
         self._reaped_rc = rc
 
-    def ensure(self, settings: ControlSettings | None, kilnctl: str, environ: dict[str, str], wait: bool = True) -> None:
-        """Brings the daemon in line: stopped when `settings` is None, (re)started when they or kilnctl changed."""
+    def ensure(
+        self,
+        settings: ControlSettings | None,
+        kilnctl: str,
+        environ: dict[str, str],
+        wait: bool = True,
+        defer_kilnctl_restart: bool = False,
+    ) -> bool:
+        """Brings the daemon in line: stopped when `settings` is None, (re)started when they or kilnctl changed.
+        `defer_kilnctl_restart`: a running daemon whose only change is a new kilnctl keeps running, and the answer is
+        True; the caller calls again without it once what the daemon waits for is answered (the manager's socket)."""
         self.environ = dict(environ)
         if settings is None:
             if self.proc is not None:
                 log_info("Control port: off; stopping its daemon")
             self.stop()
             self.settings = None
-            return
+            return False
         ident = _file_ident(kilnctl)
         if self.proc is not None and self.running():
             if settings == self.settings and ident == self._kilnctl_ident:
-                return
+                return False
+            if defer_kilnctl_restart and settings == self.settings:
+                return True
             why = "kilnctl was updated" if settings == self.settings else "its settings changed"
             log_info(f"Control port: restarting its daemon ({why})")
             self.stop()
@@ -440,9 +451,10 @@ class ControlDaemon:
         changed = settings != self.settings or ident != self._kilnctl_ident
         self.settings, self.kilnctl, self._kilnctl_ident = settings, kilnctl, ident
         if self.restart_at is not None and not changed:
-            return  # a backoff is running: poll() starts it
+            return False  # a backoff is running: poll() starts it
         self.restart_at = None
         self._spawn(banner=wait)
+        return False
 
     def _is_supported(self) -> bool:
         assert self.kilnctl is not None

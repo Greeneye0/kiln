@@ -241,11 +241,46 @@ class DaemonChildTests(unittest.TestCase):
                 os.replace(new, h.kilnctl)
 
             h.update_hook = replace_kilnctl
-            self.assertTrue(h.send({"cmd": "update", "by": "test"})["ok"])
-            self.assertEqual(len(h.daemons), 2)
+            with mock.patch.object(manager, "CONTROL_RESTART_GRACE_S", 0.2):
+                self.assertTrue(h.send({"cmd": "update", "by": "test"})["ok"])
+                self.assertTrue(wait_for(lambda: len(h.daemons) == 2))
             self.assertIn("daemon-terminate", h.events)
             self.assertEqual(len(h.games), 1)  # still held
             h.stop()
+
+    def test_an_update_over_the_socket_answers_before_its_new_kilnctl_restarts_the_daemon(self) -> None:
+        # control port end to end (lane E review): the daemon that asked for the update was restarted under its own
+        # request, so the update's task went with it and the launcher, following it, said the update failed
+        for fails in (False, True):
+            with self.subTest(fails=fails), tempfile.TemporaryDirectory() as td, quiet():
+                h = _Harness(Path(td))
+                h.start()
+                self.assertTrue(wait_for(lambda: len(h.games) == 1))
+
+                def replace_kilnctl(**kw: Any) -> None:
+                    new = h.kilnctl.with_name("kilnctl.new")
+                    new.write_text("#!/bin/sh\n# a newer kilnctl\n")
+                    new.chmod(0o755)
+                    os.replace(new, h.kilnctl)
+                    # as apply_coordinated_update does at its end, also after a failure
+                    kw["stop_server_cb"]()
+                    kw["start_server_cb"]()
+                    if fails:
+                        raise RuntimeError("kilnctl deploy failed: the test says no")
+
+                h.update_hook = replace_kilnctl
+                with mock.patch.object(manager, "CONTROL_RESTART_GRACE_S", 1.5):
+                    resp = h.send({"cmd": "update", "by": "test"})
+                    # the answer reached the daemon that asked, which still runs
+                    self.assertEqual(resp["ok"], not fails, resp)
+                    self.assertEqual(len(h.daemons), 1)
+                    self.assertNotIn("daemon-terminate", h.events)
+                    self.assertEqual(len(h.games), 2)  # the game started again (on the old daemon's port)
+                    # then the new kilnctl's daemon
+                    self.assertTrue(wait_for(lambda: len(h.daemons) == 2))
+                self.assertIn("daemon-terminate", h.events)
+                self.assertEqual(len(h.games), 2)
+                h.stop()
 
     def test_an_update_does_not_start_the_server_again_while_the_container_stops_or_held(self) -> None:
         with tempfile.TemporaryDirectory() as td, quiet():

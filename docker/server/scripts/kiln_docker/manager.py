@@ -61,6 +61,10 @@ FAST_COMMANDS = frozenset({"state", "mods_owner", "config_owner", "settings_lock
 MAX_SOCKET_CLIENTS = 32
 MAX_REQUEST_BYTES = 64 * 1024
 SOCKET_WAIT_S = 6 * 3600.0
+# an update asked over the socket that brought a new kilnctl: the daemon that asked gets its answer, and is restarted on
+# the new kilnctl this long after, so a client following the update's task (the launcher reads it each second) sees how
+# it ended before the daemon's restart signs everyone out
+CONTROL_RESTART_GRACE_S = 5.0
 MAX_BY_CHARS = 128
 GE_COMPAT_ROOTS = (
     Path("/usr/share/steam/compatibilitytools.d"),
@@ -419,6 +423,11 @@ class ServerManager:
         self._control = control.ControlDaemon(popen_fn=control_popen_fn, probe_fn=control_probe_fn, run_fn=self.run_fn)
         self._control_error: str | None = None
         self._query_port: int | None = None
+        # while a socket update runs, a new kilnctl does not restart the daemon (it waits for the answer); after the
+        # answer, the restart is due at this monotonic time
+        self._defer_control_restart = False
+        self._control_restart_waits = False
+        self._control_restart_due: float | None = None
 
     def _parse_optional_cron(self, env_name: str, default: str) -> CronSchedule | None:
         raw = env_str(env_name, default, self.environ).strip()
@@ -554,7 +563,15 @@ class ServerManager:
         if error is not None and error != self._control_error:
             log_error(f"Control port: {error}. It stays closed until this is fixed")
         self._control_error = error
-        self._control.ensure(settings, resolve_kilnctl_bin(self.dirs["state"]), self.environ, wait=wait)
+        kilnctl = resolve_kilnctl_bin(self.dirs["state"])
+        if self._control.ensure(settings, kilnctl, self.environ, wait=wait, defer_kilnctl_restart=self._defer_control_restart):
+            self._control_restart_waits = True
+
+    def _tick_control_restart(self) -> None:
+        """The daemon's restart on a new kilnctl that waited for a socket update's answer (`_drain_commands`)."""
+        if self._control_restart_due is not None and time.monotonic() >= self._control_restart_due:
+            self._control_restart_due = None
+            self._control_sync(wait=True)
 
     def _control_settings(self) -> control.ControlSettings | None:
         return self._control.settings
@@ -854,7 +871,13 @@ class ServerManager:
             dry = bool(req.get("dryRun", False))
             if "by" in req:
                 log_info(f"Update{' check' if dry else ''} asked by {by}")
-            plan = self.run_update_cycle(dry_run=dry)
+            # the control port's daemon asks and waits for this answer: a new kilnctl restarts it after the answer
+            # (_drain_commands), never under it, or the update's task would go with the old daemon
+            self._defer_control_restart = True
+            try:
+                plan = self.run_update_cycle(dry_run=dry)
+            finally:
+                self._defer_control_restart = False
             return {
                 "ok": True,
                 "action": getattr(plan, "game_update_action", None),
@@ -923,6 +946,10 @@ class ServerManager:
                 box.update({"ok": False, "error": str(exc)})
             finally:
                 done.set()
+                if self._control_restart_waits:
+                    # the asker has its answer: its daemon restarts on the new kilnctl a moment later
+                    self._control_restart_waits = False
+                    self._control_restart_due = time.monotonic() + CONTROL_RESTART_GRACE_S
 
     def _tick_schedule(self) -> None:
         now = self.now_fn()
@@ -1025,6 +1052,7 @@ class ServerManager:
 
             while not self._stop_event.is_set():
                 self._drain_commands()
+                self._tick_control_restart()
                 self._tick_schedule()
                 self._control.poll()
 

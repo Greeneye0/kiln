@@ -1174,7 +1174,7 @@ Test vector: `schema/fixtures/control/scram.json`, made by an independent implem
 
 | Module | What |
 |---|---|
-| `control.py` | `KILN_CONTROL_*` → `ControlSettings` (errors never quote a secret); the daemon's command and environment; the game's environment; the pin (SHA-256 of the SPKI); the loopback `GET /v1/health` probe (TLS 1.3); `ControlDaemon`: started before the game, 1 s backoff doubling to 60 s (back to 1 s after a minute up), restarted for a new kilnctl or new settings, stopped after the game, the banner |
+| `control.py` | `KILN_CONTROL_*` → `ControlSettings` (errors never quote a secret); the daemon's command and environment; the game's environment; the pin (SHA-256 of the SPKI); the loopback `GET /v1/health` probe (TLS 1.3); `ControlDaemon`: started before the game, 1 s backoff doubling to 60 s (back to 1 s after a minute up), restarted for a new kilnctl or new settings, stopped after the game, the banner. A new kilnctl from an update asked over the socket restarts it 5 s after the answer, not under it (lane E review) |
 | `manager.py` | The hold, `manager-state.json`, the socket commands, restore, `mods_change`, `manager.log`, `kiln-cmd start`, `stop` and `state`. The socket takes a thread per connection (at most 32); `state`, `mods_owner`, `config_owner` and `settings_locks` answer at once, also during an update; the others wait their turn on the main loop (up to 6 h) |
 | `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dest`; the modpack sync records its `units` |
 | `config_sync.py` | `config_owner`, `settings_locks` |
@@ -1222,7 +1222,7 @@ daemon, `kiln-cmd`, and the game: the account is the boundary, section 8) and ro
 | `start {by}` | Clears a hold and starts: `{ok, message, state}` |
 | `stop {by, hold}` | `hold` is true unless `false` is sent (anything but a boolean is refused). The hold is written before the stop: `{ok, held, message, state}` |
 | `restart {by}` | Clears a hold, stops if running, starts |
-| `update {dryRun, by}`, `backup {reason, by}` | As before. Any request that fails answers `{ok: false, error}` and `manager.log` gets the error too: an update that restarts the daemon leaves no one to read the answer (lane E) |
+| `update {dryRun, by}`, `backup {reason, by}` | As before. Any request that fails answers `{ok: false, error}` and `manager.log` gets the error too (lane E). An update that brings a new kilnctl answers first: the daemon that asked restarts on it 5 s after the answer (`CONTROL_RESTART_GRACE_S`), so the update's task ends `done` or `failed` on that daemon and a launcher following it reads how it went; then everyone is signed out and signs in again (lane E review) |
 | `restore {name, by}` | `name`: an archive in `/data/backups` with the image's backup name. A safety backup (`pre-restore`; pruning waits until after), stop, restore, start unless held: `{ok, restored, safety, started, error?}` |
 | `mods_owner {dest}` | `{ok, dest, origin, src, srcRel, writable, why, exists, disabled}`. `dest` is relative to the server folder. `src` is absolute in the container and `srcRel` relative to `/data/mods` (`folder` units only). A `folder` unit switched off (no copy in the server, its source in `.kiln-disabled`) answers `disabled: true`, and its `srcRel` is relative to `.kiln-disabled` (what `enable` takes). The wire's `changeable` is `writable` |
 | `mods_change {action, src?, dest?, upload?, name?, by}` | `{ok, action, changed, synced, why, ...}` (below) |
