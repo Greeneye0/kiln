@@ -115,6 +115,7 @@ internal static class FlightKeys
             _sinkKey = KeyBindings.Register(SinkId, SinkDefault, null, KilnText.T("flight.key.sink"), category);
             _fastKey = KeyBindings.Register(FastId, FastDefault, null, KilnText.T("flight.key.fast"), category);
             _sinkKey.Consume = _fastKey.Consume = false;
+            _sinkKey.AnyModifiers = _fastKey.AnyModifiers = true;  // Left Shift held for fast, then C: both, a fast sink
             _sinkKey.OnPress = () => _sink = true;
             _sinkKey.OnRelease = () => _sink = false;
             _fastKey.OnPress = () => _fast = true;

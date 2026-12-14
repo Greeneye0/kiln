@@ -1143,6 +1143,10 @@ else changes:
 - On the ground (the character is not in the flying state) Kiln presses nothing either, so a build mode's own use of those keys
   (and sprinting or sneaking on foot with the hammer out) stays the game's.
 - The two keys never keep the key from the game (`Consume` false): build mode still gets C and Left Shift as it uses them.
+- They fire with other modifiers held too, so Left Shift and C together sink fast. Before the review of this change a binding on
+  Left Shift by itself never fired in Kiln's key dispatch (Windows sends one Shift code for both keys, and Shift is held while
+  it goes down); it does now ([ui.md](../ui.md), key names). The Keys page cannot take a lone Shift as a new key: **Reset** puts
+  Left Shift back.
 - The keys listen only while the rules fly the character, and the input sample is hooked the first time they do (a game whose
   rules never fly the character never hooks game input for them).
 - The first press logs one line in kiln.log: the held item and whether the game's own sneak and sprint were held at that sample
