@@ -100,6 +100,7 @@ internal sealed class VillagerFollows
     {
         public required Villager V;
         public EntityId Target;          // Follow: whom; None for a stay
+        public object? WalkGeneration;    // only allocated when a walk releases this order
         public WorldPosition? Spot;      // Stay: where
         public double Distance, CatchUp;
         public long NextMs, Session;
@@ -177,6 +178,24 @@ internal sealed class VillagerFollows
     /// <summary>Since 0.2.0-dev.32.3: a Stay runs (not a Follow).</summary>
     internal bool IsStaying(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is not null && f.Session == _game.Session;
 
+    internal bool CanPause(EntityId e, ModContext? owner) =>
+        !_all.TryGetValue(e, out var f) || f.Session != _game.Session ||
+        (ReferenceEquals(f.Owner, owner) && f.Moving is not { IsCompleted: false } &&
+            (f.Spot != null || _game.TryGetPosition(f.Target, out _)));
+
+    internal object? GenerationOf(EntityId e) =>
+        _all.TryGetValue(e, out var f) && f.Session == _game.Session ? f.WalkGeneration ??= new() : null;
+
+    internal EntityId TargetOf(EntityId e) => IsFollowing(e) ? _all[e].Target : EntityId.None;
+
+    internal void AfterWalk(EntityId e)
+    {
+        if (!_all.TryGetValue(e, out var f) || f.Session != _game.Session) return;
+        f.Aim = f.StandFrom = null;  // time spent walking elsewhere is not a failed Follow
+        f.NextMs = 0;
+        ReachNow(f);
+    }
+
     internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true,
         long noPathMs = NoPathCatchUpMs)
     {
@@ -253,6 +272,7 @@ internal sealed class VillagerFollows
             };
             _all[v.Entity] = f;
         }
+        f.WalkGeneration = null; // Take can reuse the entry for a different order
         f.Owner = owner;  // a catch-up in flight stays tracked: one teleport at a time
         Watch(owner);
         return f;
@@ -261,11 +281,23 @@ internal sealed class VillagerFollows
     // The owner's unload ends its follows and stays, whichever of Follow and Stay it called first.
     private void Watch(object? owner)
     {
-        if (owner != null && _owners.Add(owner)) _game.WhenRetired(owner, () =>
+        if (owner == null || !_owners.Add(owner)) return;
+        _game.WhenRetired(owner, () =>
+        {
+            if (owner is ModContext { Alive: false } mod) Villagers.Walks.RetireOrder(mod, Cleanup);
+            else Cleanup(true);
+        });
+
+        void Cleanup(bool server)
         {
             _owners.Remove(owner);
-            Retire(owner);
-        });
+            if (server) { Retire(owner); return; }
+            foreach (var f in _all.Values.Where(f => ReferenceEquals(f.Owner, owner)).ToList())
+            {
+                _all.Remove(f.V.Entity);
+                _dropAll |= f.Widened;
+            }
+        }
     }
 
     // An entry of an older server world: its entity id names another entity now, so nothing is sent for it; a layer
@@ -356,6 +388,7 @@ internal sealed class VillagerFollows
         foreach (var f in _all.Values.ToList())
         {
             if (now < f.NextMs) continue;
+            if (Villagers.Walks.IsWalking(f.V.Entity)) continue;  // since dev.33: a WalkTo leads him; the Follow or Stay waits
             f.NextMs = now + (f.Spot is null && f.ReAim ? FollowPumpMs : PumpMs);
             if (!_game.TryGetPosition(f.V.Entity, out var me))
             {

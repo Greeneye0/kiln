@@ -51,11 +51,13 @@ Kiln.TestKit.HarnessGrapple.Role.get -> Kiln.ClientState
 Kiln.TestKit.HarnessGrapple.Role.set -> void
 Kiln.TestKit.HarnessGrapple.ServerMatches.get -> bool
 Kiln.TestKit.HarnessGrapple.ServerMatches.set -> void
+Kiln.TestKit.KilnHarness.AddRespawnAltar(Kiln.EntityId altar, System.Guid baseId, Kiln.WorldPosition position, bool denyChanges = false) -> void
 Kiln.TestKit.KilnHarness.CreatureAttackSpeed.get -> Kiln.TestKit.HarnessCreatureAttackSpeed!
 Kiln.TestKit.KilnHarness.Explosions.get -> Kiln.TestKit.HarnessExplosions!
 Kiln.TestKit.KilnHarness.Grapple.get -> Kiln.TestKit.HarnessGrapple!
 Kiln.TestKit.KilnHarness.SetCreatureAttachments(Kiln.EntityRef creature, ulong session, params (Kiln.EntityRef Child, string! Point, string! TemplateName)[]! attachments) -> void
 Kiln.TestKit.KilnHarness.SetPropBounds(System.Collections.Generic.IReadOnlyList<Kiln.PropGeometry!>! props, bool resident = true) -> void
+Kiln.TestKit.KilnHarness.SetVillagerPosition(Kiln.Villager! villager, Kiln.WorldPosition position) -> void
 override Kiln.TestKit.FakeExplosion.GetHashCode() -> int
 static Kiln.TestKit.FakeExplosion.operator !=(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool
 static Kiln.TestKit.FakeExplosion.operator ==(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool

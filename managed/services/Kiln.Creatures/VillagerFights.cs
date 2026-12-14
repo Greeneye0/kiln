@@ -125,6 +125,7 @@ internal sealed class VillagerFights
         public ModContext? Mod;
         public required VillagerFightOrder Order;
         public required VillagerFightOptions Options;
+        public object OrderGeneration = new();
         public VillagerCombatMode Mode;
         public long Session;
         public bool WorkerSkipped, BrainOn;  // the two halves of the switch as Kiln made them
@@ -252,6 +253,8 @@ internal sealed class VillagerFights
     {
         Check(order, v.Entity);
         Check(options);
+        if (Villagers.Walks.RetiredCallback(v.Entity)) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
+        if (mod is { Alive: false }) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
         Sync();
         if (_game.Unavailable() is { } off) return No(VillagerCombatRefusal.Unavailable, off);
         if (!_game.HasBody(v.Entity))
@@ -269,6 +272,9 @@ internal sealed class VillagerFights
         if (f is not { WorkerSkipped: true } && _game.StateOf(v.Entity) == VillagerState.WaitingCloseToPlayer)
             return No(VillagerCombatRefusal.Busy, $"villager {v.Entity}: a player is talking with him");
         if (Refused(order) is { } r) return r;
+        using var walk = Villagers.Walks.ChangeOrder(v.Entity, "a new fight order");
+        if (f != null && !Current(f, f.Mode))
+            return No(VillagerCombatRefusal.Unavailable, "the ordered villager left the world");
         var fresh = f == null;
         if (f == null)
         {
@@ -282,7 +288,9 @@ internal sealed class VillagerFights
         {
             if (fresh) _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
             if (from == VillagerCombatMode.Downed) GetUp(f);
-            if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order)) _game.StopOrders(v.Entity);
+            if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order))
+                _game.StopOrders(v.Entity);
+            f.OrderGeneration = new();  // a reissued order can reuse the same record
             f.Order = order;
             f.Options = options;
             _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style, arsenal);
@@ -309,6 +317,7 @@ internal sealed class VillagerFights
     internal VillagerCombatResult Order(Villager v, VillagerFightOrder order, ModContext? mod)
     {
         Check(order, v.Entity);
+        if (Villagers.Walks.RetiredCallback(v.Entity)) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         Sync();
         if (!_all.TryGetValue(v.Entity, out var f))
             return No(VillagerCombatRefusal.Other, $"villager {v.Entity}: he has no fight order to change (VillagerCombat.Fight gives one)");
@@ -319,11 +328,14 @@ internal sealed class VillagerFights
 
     internal VillagerCombatResult Stand(EntityId e, ModContext? mod)
     {
+        if (Villagers.Walks.RetiredCallback(e)) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
+        if (mod is { Alive: false }) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
         Sync();
         if (!_all.TryGetValue(e, out var f)) return Ok();  // no order: nothing to do
         if (!ReferenceEquals(f.Mod, mod))
             return No(VillagerCombatRefusal.OrderedByAnotherMod, $"villager {f.V.Entity}: mod {f.Mod?.Info.Id ?? "?"}'s order holds him");
-        End(f, VillagerCombatChange.Stand);
+        using var walk = Villagers.Walks.ChangeOrder(e, "Stand");
+        if (Current(f, f.Mode)) End(f, VillagerCombatChange.Stand);
         return Ok();
     }
 
@@ -541,12 +553,23 @@ internal sealed class VillagerFights
 
     private void Watch(ModContext? mod)
     {
-        if (mod != null && _hooked.Add(mod))
-            _game.WhenRetired(mod, () =>
+        if (mod == null || !_hooked.Add(mod)) return;
+        _game.WhenRetired(mod, () =>
+        {
+            if (mod.Alive) Cleanup(true);  // a driver ending its reservation before the mod retires
+            else Villagers.Walks.RetireOrder(mod, Cleanup);
+        });
+
+        void Cleanup(bool server)
+        {
+            _hooked.Remove(mod);
+            foreach (var f in _all.Values.Where(x => ReferenceEquals(x.Mod, mod)).ToList())
             {
-                _hooked.Remove(mod);
-                foreach (var f in _all.Values.Where(x => ReferenceEquals(x.Mod, mod)).ToList()) End(f, VillagerCombatChange.ModUnloaded);
-            });
+                if (!_all.TryGetValue(f.V.Entity, out var current) || !ReferenceEquals(f, current)) continue;
+                if (server && f.Session == _game.Session) End(f, VillagerCombatChange.ModUnloaded);
+                else _all.Remove(f.V.Entity);
+            }
+        }
     }
 
     // ---- downed ----
@@ -593,6 +616,8 @@ internal sealed class VillagerFights
     {
         if (!_all.TryGetValue(e, out var f) || f.Mode == VillagerCombatMode.Downed) return;
         var from = f.Mode;
+        using var walk = Villagers.Walks.ChangeOrder(e, "he was downed", interrupted: true, stop: false);
+        if (!Current(f, from)) return;
         f.Mode = VillagerCombatMode.Downed;
         f.DownSinceMs = _game.NowMs;
         ForgetReturn(f);
@@ -670,7 +695,8 @@ internal sealed class VillagerFights
         _hostiles = null;
         foreach (var f in _all.Values.ToList())
         {
-            if (!_all.ContainsKey(f.V.Entity)) continue;  // ended by another's step
+            // Another villager's alarm or walk completion can remove and replace this entry.
+            if (!_all.TryGetValue(f.V.Entity, out var current) || !ReferenceEquals(current, f)) continue;
             try { Step(f, now); }
             catch (Exception ex) { _game.Warn($"villager {f.V.Entity}: {ex.Message}"); }
         }
@@ -734,6 +760,8 @@ internal sealed class VillagerFights
                     if (f.Mode == VillagerCombatMode.Civilian)
                     {
                         if (!near || _game.StateOf(e) == VillagerState.WaitingCloseToPlayer) return;
+                        using var walk = Villagers.Walks.ChangeOrder(e, "his Watch was alarmed", interrupted: true);
+                        if (!Current(f, VillagerCombatMode.Civilian)) return;
                         if (Engage(f, out var why)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
                         else Refused(f, VillagerCombatMode.Civilian, why);
                         return;
@@ -742,6 +770,8 @@ internal sealed class VillagerFights
                     else if (f.CalmSinceMs < 0) f.CalmSinceMs = now;
                     else if (now - f.CalmSinceMs >= (long)(x.CalmAfter > TimeSpan.Zero ? x.CalmAfter : DefaultCalm).TotalMilliseconds)
                     {
+                        using var walk = Villagers.Walks.ChangeOrder(e, "his Watch calmed down", interrupted: true);
+                        if (!Current(f, VillagerCombatMode.Fighting)) return;
                         Civilian(f);
                         Changed(f, VillagerCombatMode.Fighting, VillagerCombatChange.Calm);
                         return;
@@ -820,6 +850,28 @@ internal sealed class VillagerFights
         var row = n > 1 ? FormattableString.Invariant($" ({n} such walks in a row)") : "";
         _game.Note(FormattableString.Invariant(
             $"villagers.combat: villager {f.V.Entity}: the walk to his post {post} {moved} in {waitedMs / 1000.0:0.#} s, {away:0.0} m from it ({walker}); next walk in {f.ReturnWaitMs / 1000.0:0.#} s{row}"));
+    }
+
+    // A reused entity still has a position. Forget only the generation that the walk saw.
+    // Stand would change the brains of the replacement. Notify after the walk has detached.
+    internal Action? ForgetWalkOrder(EntityId e, object generation)
+    {
+        if (!_all.TryGetValue(e, out var f) || !ReferenceEquals(f.OrderGeneration, generation)) return null;
+        _all.Remove(e);
+        _game.ForgetDowning(e);
+        if (f.WorkerSkipped) _game.Worker(f.V, run: true);
+        return () => _game.Post(new VillagerCombatChangedEvent(f.V, f.Mode, VillagerCombatMode.Civilian, null,
+            VillagerCombatChange.Gone, f.Mod?.Info));
+    }
+
+    /// <summary>Since dev.33 (Villager.WalkTo): his order, mode and target now; null without a fight order.</summary>
+    internal VillagerWalks.Fight? WalkView(EntityId e)
+    {
+        Sync();
+        if (!_all.TryGetValue(e, out var f)) return null;
+        var ready = f.Mode == VillagerCombatMode.Fighting && f.WorkerSkipped && f.BrainOn && f.WakeUntilMs == 0 &&
+            (_game is not GameVillagerCombat || VillagerWalkDriver.FighterHere);
+        return new VillagerWalks.Fight(f.Mode, f.Order, ready ? _game.Target(e) : EntityId.None, f.OrderGeneration, f.Mod, ready);
     }
 
     private static void ForgetReturn(Entry f)

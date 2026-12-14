@@ -96,6 +96,7 @@ public sealed partial class Villager
     [TickThreadOnly]
     public void Release()
     {
+        using var walk = Villagers.Walks.Manual(Entity, "Release");
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
     }
@@ -149,6 +150,8 @@ internal sealed class VillagerHolds
     public const int ForStay = 8;
     /// <summary>Since 0.2.0-dev.31.33: villager combat's fight (VillagerFights): the hold skips his worker.</summary>
     public const int ForFight = 4;
+    /// <summary>Since dev.33: a Villager.WalkTo (VillagerWalks): his home kept, no roam of the game's.</summary>
+    public const int ForWalk = 16;
     /// <summary>kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER.</summary>
     public const uint SkipWorker = 1;
     /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): kiln.routines' KILN_ROUTINES_HOLD_GET_UP. A Follow's hold asks
@@ -300,7 +303,9 @@ internal sealed class VillagerHolds
     {
         var reasons = h.Reasons;
         var takes = NativeFlags();
-        var flags = ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? takes & (GetUp | NoRoam) : 0);
+        var flags = ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? takes & (GetUp | NoRoam) : 0) |
+                    ((reasons & ForWalk) != 0 ? takes & NoRoam : 0);
+        if ((reasons & ForWalk) != 0) return flags | (takes & KeepHome);  // leave the other command's option intact
         if ((reasons & (ForFollow | ForSpot)) != 0) return flags | (h.KeepHome ? takes & KeepHome : 0);
         if ((reasons & ForStay) != 0 && h.KeepHome && (takes & (KeepHome | Passive)) == (KeepHome | Passive))
             flags |= KeepHome | ((reasons & ForFight) == 0 ? Passive : 0);  // a fight still skips the worker; PASSIVE must stand alone
@@ -312,6 +317,30 @@ internal sealed class VillagerHolds
 
     /// <summary>Since 0.2.0-dev.32.3: his native hold keeps his home (<see cref="KeepHome"/>).</summary>
     internal bool KeepsHome(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & KeepHome) != 0 && h.Session == Session();
+
+    internal Func<EntityId, bool> Walking = static e => Villagers.Walks.IsWalking(e);
+
+    internal bool CanPause(EntityId e, ModContext? owner) =>
+        !_held.TryGetValue(e, out var h) || h.Session != Session() || h.Spot is not { } s ||
+        (ReferenceEquals(s.Mod, owner) && s.Moving is not { IsCompleted: false });
+
+    internal object? GenerationOf(EntityId e) =>
+        _held.TryGetValue(e, out var h) && h.Session == Session() ? h.Spot : null;
+
+    internal void AfterWalk(EntityId e)
+    {
+        if (!_held.TryGetValue(e, out var h) || h.Session != Session() || h.Spot is not { } s) return;
+        if (Clock() >= s.UntilMs) { Drop(e, ForSpot); return; }
+        ResetAttempts(s);
+        s.Last = null;
+        s.Stuck = 0;
+        s.ReturnDue = false;
+        s.NextMs = s.ResendAtMs = 0;
+    }
+
+    internal bool WalkReady(EntityId e) => _held.TryGetValue(e, out var h) && h.Session == Session() &&
+        h.Native && (NativeFlags() & (NoRoam | KeepHome)) == (NoRoam | KeepHome) &&
+        (h.Reasons & ForWalk) != 0 && (h.Flags & (NoRoam | KeepHome | SkipWorker | Passive)) == (NoRoam | KeepHome);
 
     private bool HoldNative(uint npc, ref uint flags)
     {
@@ -345,7 +374,8 @@ internal sealed class VillagerHolds
         // teleport back landed, its pace and one in flight carry over
         var again = _held.TryGetValue(v.Entity, out var was) && was.Session == Session() && was.Spot is { } w &&
                     w.At.DistanceTo(target) < 0.5 ? w : null;
-        // a new manual command: a Follow ends (as GoTo ends it), an older hold's spot is replaced
+        // a new manual command: a WalkTo (since dev.33) and a Follow end (as GoTo ends them), an older hold's spot is replaced
+        using var walk = Villagers.Walks.Manual(v.Entity, "HoldAt");
         Villagers.StopFollow(v.Entity);
         End(v.Entity);
         var now = Clock();
@@ -365,7 +395,11 @@ internal sealed class VillagerHolds
         };
         Retain(v.Entity, v.NpcId, ForSpot, keepHome);
         _held[v.Entity].Spot = spot;
-        if (mod != null && _hooked.Add(mod)) mod.Retiring += () => Retire(mod);
+        if (mod != null && _hooked.Add(mod)) mod.Retiring += () =>
+        {
+            if (HooksWorldStop) Villagers.Walks.RetireOrder(mod, server => Retire(mod, server));
+            else Retire(mod, true);
+        };
         Reach(spot);
         if (spot.Moving is null && !spot.ReturnDue &&
             !(spot.Landing is { } landing && at is { } current && On(current, landing)))
@@ -395,6 +429,7 @@ internal sealed class VillagerHolds
     public void RangesChanged(EntityId e)
     {
         if (_held.TryGetValue(e, out var h) && h.Session == Session() && h.Spot is { } s) Reach(s);
+        Villagers.Walks.RangesChanged(e);
     }
 
     /// <summary>Adds a reason to the villager's one hold. <paramref name="keepHome"/> (since 0.2.0-dev.32.3): a Kiln
@@ -425,6 +460,17 @@ internal sealed class VillagerHolds
         else if (h.Flags != want && HoldNative(npcId, ref want))
         {
             h.Flags = want;  // the one hold, held again with the flags its reasons want
+        }
+    }
+
+    internal void EndWalk(EntityId e)
+    {
+        if (Backend.Current.OnServerWorldThread) Drop(e, ForWalk);
+        else if (_held.TryGetValue(e, out var h))
+        {
+            // An idle host has no world to write to. Native routines already dropped that world's holds.
+            h.Reasons &= ~ForWalk;
+            if (h.Reasons == 0) _held.Remove(e);
         }
     }
 
@@ -479,11 +525,15 @@ internal sealed class VillagerHolds
         if (widened) NarrowAll();
     }
 
-    private void Retire(ModContext mod)
+    private void Retire(ModContext mod, bool server)
     {
         _hooked.Remove(mod);
         foreach (var (e, h) in _held.ToList())
-            if (h.Spot?.Mod == mod) Drop(e, ForSpot);
+        {
+            if (h.Spot?.Mod != mod) continue;
+            if (server) Drop(e, ForSpot);
+            else Forget(e, h);
+        }
     }
 
     /// <summary>A Follow's villager wants a GoTo at once: asleep or on its way to bed (every look), or at the Follow's first
@@ -538,7 +588,17 @@ internal sealed class VillagerHolds
         var now = Clock();
         foreach (var (e, h) in _held.ToList())
         {
-            if (h.Spot is not { } s || now < s.NextMs) continue;
+            if (!_held.TryGetValue(e, out var live) || !ReferenceEquals(h, live) || h.Spot is not { } s) continue;
+            if (Walking(e))
+            {
+                if (now >= s.UntilMs)
+                {
+                    Drop(e, ForSpot);  // suspend steering only, never the deadline
+                    if (s.Widened) Villagers.Walks.RangesChanged(e);
+                }
+                continue;
+            }
+            if (now < s.NextMs) continue;
             s.NextMs = now + PumpMs;
             if (PositionOf(e) is not { } at)
             {
@@ -624,7 +684,7 @@ internal sealed class VillagerHolds
         if (reason is null) return true;  // a spent ray budget: the next look, not a ray on every step
         s.Told = true;  // before posting: a handler may renew the same spot
         Post(new VillagerHoldUnreachableEvent(s.V, s.At, at, reason.Value, s.Stalls, s.Mod?.Info));
-        return _held.TryGetValue(e, out var still) && still == h && h.Spot == s;
+        return _held.TryGetValue(e, out var still) && still == h && h.Spot == s && !Walking(e);
     }
 
     private VillagerHoldUnreachableReason? UnreachableReason(Spot s)
@@ -695,7 +755,7 @@ internal sealed class VillagerHolds
         var ev = new VillagerHoldMovedEvent(s.V, s.At, from, at, reason, s.Mod?.Info) { Return = returns };
         Post(ev);
         // the handler may have ended the hold (Release) or given a new one (HoldAt, Follow)
-        if (!_held.TryGetValue(e, out var still) || still != h || h.Spot != s) return false;
+        if (!_held.TryGetValue(e, out var still) || still != h || h.Spot != s || Walking(e)) return false;
         s.Landing = null;
         s.ReturnDue = ev.Return;
         s.ResendAtMs = Math.Min(s.ResendAtMs, now);  // no return now (a handler's no, the 10 s, no teleport here): the GoTo at once

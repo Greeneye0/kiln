@@ -371,8 +371,8 @@ internal static unsafe class VillagerAnimStateNative
         public void* GateSet;               // 336
         public void* GateBelow;             // 344
         public void* NpcMotion;             // 352
-        public void* NpcGoTo;               // 360
-        public void* NpcGoToDrop;           // 368
+        public delegate* unmanaged[Cdecl]<ulong, uint, CreaturesNative.Vec3, int> NpcGoTo; // 360
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> NpcGoToDrop;                   // 368
         public void* Calm;                  // 376
         public void* CalmReady;             // 384
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, int> AnimStateSet;   // 392
@@ -587,7 +587,12 @@ internal static unsafe class VillagerCombatCaps
 /// later Pre). An order reports it at once as before. It also registers Kiln's built-in <c>/creature</c> admin command.</summary>
 internal static class VillagerCombatStartup
 {
-    internal static readonly ServiceCapRows Rows = new(VillagerCombat.Capability, static () => VillagerCombatCaps.Report(), everySteps: 25);
+    internal static readonly ServiceCapRows Rows = new(VillagerCombat.Capability, static () =>
+    {
+        VillagerCombatCaps.Report();
+        HoldsNative.Report();
+        VillagerWalks.Report();  // publish before first use, and follow the brain gate through hosted world changes
+    }, everySteps: 25);
 
     static VillagerCombatStartup()
     {

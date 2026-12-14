@@ -1,1 +1,40 @@
 #nullable enable
+Kiln.RespawnAltar
+Kiln.RespawnAltar.<Clone>$() -> Kiln.RespawnAltar!
+Kiln.RespawnAltar.Altar.get -> Kiln.EntityId
+Kiln.RespawnAltar.Altar.init -> void
+Kiln.RespawnAltar.BaseId.get -> System.Guid
+Kiln.RespawnAltar.BaseId.init -> void
+Kiln.RespawnAltar.Deconstruct(out System.Guid BaseId, out Kiln.EntityId Altar, out Kiln.WorldPosition? Position) -> void
+Kiln.RespawnAltar.DisplayName.get -> string!
+Kiln.RespawnAltar.Equals(Kiln.RespawnAltar? other) -> bool
+Kiln.RespawnAltar.InWorld.get -> bool
+Kiln.RespawnAltar.Position.get -> Kiln.WorldPosition?
+Kiln.RespawnAltar.Position.init -> void
+Kiln.RespawnAltar.RespawnAltar(System.Guid BaseId, Kiln.EntityId Altar, Kiln.WorldPosition? Position) -> void
+Kiln.RespawnChoiceResult
+Kiln.RespawnChoiceResult.<Clone>$() -> Kiln.RespawnChoiceResult!
+Kiln.RespawnChoiceResult.Current.get -> Kiln.RespawnAltar?
+Kiln.RespawnChoiceResult.Current.init -> void
+Kiln.RespawnChoiceResult.Deconstruct(out bool Ok, out Kiln.RespawnAltar? Current, out string? Reason) -> void
+Kiln.RespawnChoiceResult.DisplayName.get -> string!
+Kiln.RespawnChoiceResult.Equals(Kiln.RespawnChoiceResult? other) -> bool
+Kiln.RespawnChoiceResult.Ok.get -> bool
+Kiln.RespawnChoiceResult.Ok.init -> void
+Kiln.RespawnChoiceResult.Reason.get -> string?
+Kiln.RespawnChoiceResult.Reason.init -> void
+Kiln.RespawnChoiceResult.RespawnChoiceResult(bool Ok, Kiln.RespawnAltar? Current, string? Reason) -> void
+Kiln.RespawnChoiceResult.Uncertain.get -> bool
+Kiln.RespawnChoiceResult.Uncertain.init -> void
+override Kiln.RespawnAltar.Equals(object? obj) -> bool
+override Kiln.RespawnAltar.GetHashCode() -> int
+override Kiln.RespawnAltar.ToString() -> string!
+override Kiln.RespawnChoiceResult.Equals(object? obj) -> bool
+override Kiln.RespawnChoiceResult.GetHashCode() -> int
+override Kiln.RespawnChoiceResult.ToString() -> string!
+static Kiln.Players.PreferredRespawnAltar() -> Kiln.RespawnAltar?
+static Kiln.Players.SetRespawnAltar(Kiln.EntityId player, Kiln.EntityId altar) -> System.Threading.Tasks.Task<Kiln.RespawnChoiceResult!>!
+static Kiln.RespawnAltar.operator !=(Kiln.RespawnAltar? left, Kiln.RespawnAltar? right) -> bool
+static Kiln.RespawnAltar.operator ==(Kiln.RespawnAltar? left, Kiln.RespawnAltar? right) -> bool
+static Kiln.RespawnChoiceResult.operator !=(Kiln.RespawnChoiceResult? left, Kiln.RespawnChoiceResult? right) -> bool
+static Kiln.RespawnChoiceResult.operator ==(Kiln.RespawnChoiceResult? left, Kiln.RespawnChoiceResult? right) -> bool

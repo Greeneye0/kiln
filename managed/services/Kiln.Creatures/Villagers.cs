@@ -104,6 +104,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void GoTo(WorldPosition target)
     {
+        using var walk = Villagers.Walks.Manual(Entity, "GoTo", stop: false);
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
         Villagers.Send(1, NpcId, target, 0);
@@ -115,6 +116,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void Teleport(WorldPosition at, float yawDegrees = 0)
     {
+        using var walk = Villagers.Walks.Manual(Entity, "Teleport", stop: false);
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
         Villagers.Send(0, NpcId, at, yawDegrees);
@@ -129,6 +131,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void Stay()
     {
+        using var walk = Villagers.Walks.Manual(Entity, "Stay");
         Villagers.Holds.End(Entity);
         Villagers.Follows.Stay(this, ModContext.CurrentMod);
         // since 0.2.0-dev.32.3 (Living Legends #51): a passive hold keeps his home (it decides nothing)
@@ -169,7 +172,11 @@ public sealed partial class Villager
     /// <summary>Ends a <see cref="Follow"/> or a <see cref="Stay"/>. Its home and bed are as they were; a villager farther
     /// from home than its leash is taken home by the game (its own teleport), otherwise its routine goes on where it
     /// is.</summary>
-    public void StopFollowing() => Villagers.StopFollow(Entity);
+    public void StopFollowing()
+    {
+        using var walk = Villagers.Walks.Manual(Entity, "StopFollowing");
+        Villagers.StopFollow(Entity);
+    }
 
     /// <summary>The villager, its roster id and its state now, for a log line.</summary>
     public override string ToString() => $"villager {Entity} (0x{NpcId:x8}) {State}";
@@ -252,6 +259,7 @@ public static unsafe partial class Villagers
             Size = (uint)sizeof(CreaturesNative.NpcCommand), Type = type, NpcId = npcId, X = at.X, Y = at.Y, Z = at.Z,
             Ry = MathF.Sin(half), Rw = MathF.Cos(half),
         };
+        Walks.WithdrawStop(npcId); // the owned queue emits after this legacy command
         Creatures.Check(t->SendNpcCommand(&c), $"npc 0x{npcId:x8}: command {type}");
     }
 
@@ -260,6 +268,7 @@ public static unsafe partial class Villagers
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp, double? start = null, bool reAim = true,
         long noPathMs = VillagerFollows.NoPathCatchUpMs, bool keepHome = true)
     {
+        using var walk = Walks.Manual(v.Entity, "Follow");
         Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
         Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod, start, reAim, noPathMs);  // the mod's unload ends it (VillagerFollows)
         HoldForFollow(v, keepHome);  // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
@@ -286,6 +295,7 @@ public static unsafe partial class Villagers
     {
         var now = Clock.ElapsedMilliseconds;
         RangeLayers.Pump();  // an older world's SetRanges layers come off (VillagerRanges.cs)
+        Walks.Pump();        // since dev.33: WalkTo leases, before the Follow and HoldAt steering they suspend
         Follows.Pump();
         Holds.Pump();
         if (now >= _nextPoll && Watched.Count > 0)
