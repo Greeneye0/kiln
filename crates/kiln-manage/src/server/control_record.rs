@@ -69,7 +69,7 @@ impl ControlSpec {
             return Err(Error::invalid("the kept salt is not 16 to 64 bytes of hex"));
         }
         if let Some(n) = &self.name
-            && (n.len() > 256 || n.chars().any(|c| c.is_control()))
+            && (n.chars().count() > 256 || n.chars().any(|c| c.is_control()))
         {
             return Err(Error::invalid("the server's name has control characters or is too long"));
         }
@@ -139,9 +139,18 @@ pub fn instance(id: &str, name: &str) -> ServerInstance {
     }
 }
 
+/// A name a server or a host gave (`hello.server.name`, an address) made fit for the launcher: control characters
+/// dropped, spaces at the ends trimmed, at most `max` characters. None when nothing is left.
+pub fn clean_name(name: &str, max: usize) -> Option<String> {
+    let s: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let s: String = s.trim().chars().take(max).collect();
+    let s = s.trim_end().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
 fn check_name(name: &str) -> Result<&str> {
     let name = name.trim();
-    if name.is_empty() || name.len() > 64 || name.chars().any(|c| c.is_control()) {
+    if name.is_empty() || name.chars().count() > 64 || name.chars().any(|c| c.is_control()) {
         return Err(Error::invalid("server name: 1 to 64 characters"));
     }
     Ok(name)
@@ -164,17 +173,18 @@ pub fn add(name: &str, spec: &ControlSpec) -> Result<ServerInstance> {
     Ok(s)
 }
 
-/// Changes the connection (and the launcher's name for it). Another host, port or login drops the kept pin, salt and
-/// KDF unless `spec` brings its own (the caller signed in to the new one first).
+/// Changes the connection (and the launcher's name for it). `spec` is what a sign-in to the new connection just
+/// confirmed: the caller signs in first, and its pin, salt and KDF are kept as they are (another login or address to the
+/// same server keeps the same key, so a pin equal to the old one is right, not stale). A spec without a pin keeps no
+/// salt or KDF either.
 pub fn update(id: &str, name: Option<&str>, spec: &ControlSpec) -> Result<ServerInstance> {
     let mut s = super::instance::get(id)?;
     if s.runner != ServerRunner::Control {
         return Err(Error::new(ErrorCode::Unsupported, format!("{id} is not a remote Kiln server")));
     }
-    let old = load(id)?;
+    load(id)?;
     let mut spec = spec.clone();
-    if !old.same_login(&spec) && spec.pin == old.pin {
-        spec.pin = None;
+    if spec.pin.is_none() {
         spec.salt = None;
         spec.kdf = None;
     }
@@ -195,8 +205,8 @@ pub fn remember_login(id: &str, pin: &str, salt: &str, kdf: ControlKdf, server_n
     spec.pin = Some(pin.to_string());
     spec.salt = Some(salt.to_string());
     spec.kdf = Some(kdf);
-    if let Some(n) = server_name.filter(|n| !n.is_empty()) {
-        spec.name = Some(n.to_string());
+    if let Some(n) = server_name.and_then(|n| clean_name(n, 256)) {
+        spec.name = Some(n);
     }
     if spec != before {
         save(id, &spec)?;
@@ -248,6 +258,19 @@ mod tests {
         let old: ControlSpec = serde_json::from_str(r#"{"host":"h.example","port":15637,"user":"owner"}"#).unwrap();
         old.validate().unwrap();
         assert_eq!(old.pin, None);
+    }
+
+    #[test]
+    fn a_name_a_server_gives_is_made_fit_for_the_launcher() {
+        assert_eq!(clean_name("  Ember Isles  ", 64).as_deref(), Some("Ember Isles"));
+        assert_eq!(clean_name("a\u{7}b\nc", 64).as_deref(), Some("a b c"));
+        assert_eq!(clean_name(&"x".repeat(300), 64).map(|n| n.chars().count()), Some(64));
+        assert_eq!(clean_name("\u{1b}[31m", 64).as_deref(), Some("[31m"));
+        assert_eq!(clean_name(" \t\n ", 64), None);
+        // what comes out always passes the record's own checks
+        let long = clean_name(&"\u{e9}".repeat(400), 256).unwrap();
+        ControlSpec { name: Some(long), ..spec() }.validate().unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(check_name(&clean_name(&"n".repeat(200), 64).unwrap()).is_ok());
     }
 
     #[test]
