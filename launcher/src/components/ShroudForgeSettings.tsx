@@ -16,6 +16,7 @@ import { qk, useGame, useGameStatus } from "../api/hooks";
 import { useT, type TFunction } from "../i18n";
 import { Badge, Banner, Button, Card, EmptyState, Modal, Skeleton, errorText, toast } from "../ui";
 import { canSave, choiceRows, draftFor, type Draft } from "./shroudForgeBackend";
+import { KilnNotInstalled } from "../pages/settings/parts";
 
 /** The kiln.json section this card edits; the kiln.json card leaves it out. */
 export const isShroudForgePath = (path: string) => path === "shroudforge" || path.startsWith("shroudforge.");
@@ -74,7 +75,7 @@ function ShroudForge({ gameId }: { gameId: GameId }) {
     <Card id="shroudforge" title={t(`${L}.title`)} sub={t(`${L}.sub`)} aria-label={t(`${L}.title`)}
       actions={c && c.setting.kind !== "default" && !c.unreadable
         ? <Button size="s" variant="ghost" disabled={running} onClick={() => ask(null)}>{t(`${L}.reset`)}</Button> : undefined}>
-      {status.data && !status.data.runtime.installed ? <EmptyState title={t("settings.kilnJson.notInstalled")} hint={t("settings.kilnJson.notInstalledHint")} /> :
+      {status.data && !status.data.runtime.installed ? <KilnNotInstalled /> :
         card.isLoading ? <Skeleton lines={4} /> : card.error ? <EmptyState title={t("settings.kilnJson.unavailable")} hint={errorText(card.error)} /> : c && (
           <div className="k-stack" style={{ gap: 10 }}>
             <Now card={c} />

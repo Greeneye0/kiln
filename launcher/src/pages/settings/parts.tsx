@@ -3,8 +3,9 @@
 // right), the marks search puts on what it found. Rows and groups read their words from the search index
 // (./searchIndex.ts), so what search finds is what the row says.
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { useT } from "../../i18n";
-import { Card } from "../../ui";
+import { Button, Card, EmptyState } from "../../ui";
 import { groupById, markParts, matchItem, sectionTitle, snippet, type SearchItem, type SectionId, type SettingsCtx } from "./model";
 
 export interface SettingsView {
@@ -193,4 +194,13 @@ export function CardGroup({ id, items, children }: { id: string; items?: string[
       {children}
     </div>
   );
+}
+
+/** "Kiln is not installed": the game's Kiln settings wait for Kiln, and Runtime installs it. A button, since Runtime's
+ *  header tab may be hidden (Settings > General > Tabs, shell/navTabs.ts). */
+export function KilnNotInstalled() {
+  const t = useT();
+  const nav = useNavigate();
+  return <EmptyState title={t("settings.kilnJson.notInstalled")} hint={t("settings.kilnJson.notInstalledHint")}
+    action={<Button size="s" onClick={() => nav("/runtime")}>{t("settings.kilnJson.openRuntime")}</Button>} />;
 }

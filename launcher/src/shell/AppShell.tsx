@@ -18,6 +18,7 @@ import { RouteErrorBoundary } from "./ErrorBoundary";
 import { DataFolderNotice } from "./DataFolderGate";
 import { OwnFilesNotice } from "./OwnFilesNotice";
 import { NAV_MAIN, NAV_SIDE, navFor } from "./nav";
+import { headerTabs } from "./navTabs";
 import { DropAnywhere, ModpackDropOffer, useAddMods } from "./drop";
 import { ImportDetails, PickProfile } from "./importResult";
 import { NxmListener } from "./catalogInstall";
@@ -35,7 +36,7 @@ import { startWords } from "./startProgress";
 import { useT } from "../i18n";
 import { CommunityDesktopHost } from "../community/Host";
 import { NavCount } from "../community/parts";
-import { useShown } from "../community/state";
+import { useCommunity, useShown } from "../community/state";
 import { watchCrashes } from "../community/crash";
 import { CrucibleHost } from "../crucible/Host";
 import { useCrucibleOn } from "../crucible/state";
@@ -82,7 +83,17 @@ function Header({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
   const nexusEnabled = useNexusEnabled();
   const community = useShown();
   const crucible = useCrucibleOn();
-  const main = NAV_MAIN.filter((n) => (nexusEnabled || n.to !== "/catalog") && (community || n.to !== "/community") && (crucible || n.to !== "/studio"));
+  const settings = useSettings();
+  // a new reply from Kiln support brings a hidden Community tab back, with its count, until it is read
+  const unread = useCommunity().data?.unread ?? 0;
+  // the player's tabs (Settings > General > Tabs: shell/navTabs.ts), and the open page's own while it is open
+  const main = headerTabs(NAV_MAIN, {
+    choices: settings.data?.navTabs,
+    available: (id) => (nexusEnabled || id !== "catalog") && (community || id !== "community") && (crucible || id !== "studio"),
+    active: active?.id,
+    calling: community && unread > 0 ? ["community"] : undefined,
+  });
+  const shownKey = main.map((n) => n.id).join(" ");
   // the gold diamond sits under the active word (placed from its offset: words differ in width)
   useLayoutEffect(() => {
     const place = () => {
@@ -96,7 +107,7 @@ function Header({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
     window.addEventListener("resize", place);
     document.fonts?.ready.then(place).catch(() => {});
     return () => window.removeEventListener("resize", place);
-  }, [active?.to, nexusEnabled, community, crucible]);
+  }, [active?.to, shownKey]);
   const v = ctl.view;
   // a start that says what it does: its step, and the time left (else how far, in percent)
   const tl = ctl.timeline;

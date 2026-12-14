@@ -79,6 +79,7 @@
     "install": "Installer",
     "ok": "OK",
     "open": "Ouvrir",
+    "openRuntime": "Ouvrir Runtime",
     "refresh": "Actualiser",
     "remove": "Retirer",
     "reset": "Réinitialiser",
@@ -3679,6 +3680,7 @@
       "sub": "{file} · s'applique au prochain démarrage",
       "notInstalled": "Kiln n'est pas installé",
       "notInstalledHint": "Installez-le d'abord sur la page Runtime.",
+      "openRuntime": "Ouvrir Runtime",
       "unavailable": "kiln.json indisponible",
       "overrides": "Les sections de remplacement « client » et « server » sont gardées telles quelles."
     },
@@ -3899,11 +3901,14 @@
       "mcp": "Un assistant IA sur cet ordinateur, comme Claude Code ou Claude Desktop, peut utiliser les outils de Kiln tant que le launcher est ouvert.",
       "mcpMore": "Désactivé par défaut. Seuls les programmes de cet ordinateur qui ont le jeton d'accès peuvent se connecter ; les sites web, non. Il voit ce que le launcher vous montre, tel quel : les journaux, les dossiers, votre nom d'utilisateur et vos identifiants Steam ne lui sont pas masqués (les rapports d'assistance que vous enregistrez ou envoyez les masquent toujours). Tout ce qui supprime quelque chose, ainsi que les mods ou packs qui n'ont pas été créés sur ce PC, vous le demandent ici d'abord. Il n'obtient jamais votre compte Nexus Mods, les mots de passe de serveur ni les accès admin, et ne lance jamais le jeu.",
       "mcpToken": "Gardé dans un fichier que vous seul pouvez lire. Renouveler : l'ancien jeton cesse de fonctionner aussitôt.",
-      "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert."
+      "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert.",
+      "tabs": "Choisissez les pages qui ont un onglet. Une page masquée s'ouvre toujours depuis ses liens.",
+      "tabsMore": "Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis."
     },
     "groups": {
       "tray": "Zone de notification et notifications",
-      "assistants": "Assistants IA"
+      "assistants": "Assistants IA",
+      "tabs": "Onglets"
     },
     "tray": {
       "keep": "Rester dans la zone de notification à la fermeture",
@@ -3931,6 +3936,16 @@
       "copiedCode": "Commande copiée. Exécutez-la dans un terminal.",
       "copiedDesktop": "Configuration copiée. Ajoutez-la à claude_desktop_config.json de Claude Desktop, puis redémarrez Claude Desktop.",
       "notListening": "N'écoute pas : {error}"
+    },
+    "tabs": {
+      "label": "Onglets en haut",
+      "showAll": "Tout afficher",
+      "reset": "Rétablir par défaut",
+      "fixed": "Jouer, Paramètres et À propos sont toujours affichés : Jouer est la page d'accueil, et c'est ici que les onglets masqués se réaffichent.",
+      "fixedTitle": "{tab} : toujours affiché",
+      "shownTitle": "{tab} : affiché. Cliquez pour le masquer.",
+      "hiddenTitle": "{tab} : masqué. Cliquez pour l'afficher.",
+      "openHidden": "Ouvrir une page masquée :"
     }
   },
   "configEditor": {
@@ -4722,7 +4737,7 @@
       "verified": "La version est vérifiée et prête à être installée.",
       "restartToRun": "Redémarrez maintenant pour l'utiliser.",
       "restartRestore": "Redémarrez maintenant pour l'utiliser ; vos profils et paramètres d'avant la bêta sont d'abord restaurés.",
-      "installTestKiln": "Installez le Kiln de la version de test sur la page Runtime pour l’utiliser dans votre jeu.",
+      "installTestKiln": "Après le redémarrage, la page Jouer affiche un bouton Runtime : installez-y le Kiln de la version de test pour l’utiliser dans votre jeu.",
       "thisIsTest": "Ceci est la version de test {beta} de {current}.",
       "notInPlace": "{reason} La page de téléchargement propose la version ; le lanceur suit désormais son canal.",
       "betaTitle": "Version de test {beta} de {current}. Cliquez pour revenir à la version publiée.",
@@ -5294,7 +5309,7 @@
       "worldWarning": "Un monde joué avec une version de test peut ne pas se charger de la même façon avec la version publiée, et les serveurs et les joueurs doivent avoir la même version pour jouer ensemble.",
       "toBeta": {
         "title": "Passer à la bêta ?",
-        "what": "Des versions de test de la prochaine version, à tester avec le Discord de Kiln. Le lanceur installe la plus récente et redémarre. Pour tester son Kiln dans votre jeu, installez-le sur la page Runtime.",
+        "what": "Des versions de test de la prochaine version, à tester avec le Discord de Kiln. Le lanceur installe la plus récente et redémarre. Pour tester son Kiln dans votre jeu, installez-le quand le lanceur vous le propose après le redémarrage.",
         "back": "Vous pouvez revenir à la version publiée ici à tout moment.",
         "confirm": "Passer maintenant",
         "task": "Passer à la bêta"

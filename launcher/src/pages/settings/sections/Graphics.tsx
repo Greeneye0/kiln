@@ -15,7 +15,7 @@ import { useT } from "../../../i18n";
 import { Banner, Button, EmptyState, ProgressBar, SchemaForm, Select, Skeleton, errorText } from "../../../ui";
 import { useKilnJson } from "../kilnJson";
 import { moreBeyond, textOr } from "../model";
-import { Group, SettingRow, useSettingsView } from "../parts";
+import { Group, KilnNotInstalled, SettingRow, useSettingsView } from "../parts";
 
 export function GraphicsSection() {
   const t = useT();
@@ -49,7 +49,7 @@ function Graphics({ gameId }: { gameId: GameId }) {
   const schema = doc?.schema ? graphicsSchema(doc.schema) : null;
   const ids = (schema?.entries ?? []).map((e) => `kj:${e.path}`);
   const shown = v.hits ? schema && { ...schema, entries: schema.entries.filter((e) => v.hits!.has(`kj:${e.path}`)) } : schema;
-  const blocked = status.data && !installed ? <EmptyState title={t("settings.kilnJson.notInstalled")} hint={t("settings.kilnJson.notInstalledHint")} />
+  const blocked = status.data && !installed ? <KilnNotInstalled />
     : k.doc.isLoading ? <Skeleton lines={4} /> : k.doc.error ? <EmptyState title={t("settings.kilnJson.unavailable")} hint={errorText(k.doc.error)} /> : null;
   const running = !!status.data?.running;
   return (

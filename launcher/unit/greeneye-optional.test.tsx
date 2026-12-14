@@ -4,9 +4,11 @@ import { expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { GameInstall, InstallReceipt, LibraryEntry, ModKind, Profile, ProfileMod, RuntimeBundle } from "../src/api/commands";
+import { MemoryRouter } from "react-router-dom";
+import type { EngineStatus, GameInstall, InstallReceipt, LibraryEntry, ModKind, Profile, ProfileMod, RuntimeBundle } from "../src/api/commands";
 import { qk } from "../src/api/hooks";
 import { emptyMods } from "../src/api/kinds";
+import { EngineRow } from "../src/components/EngineStatus";
 import { buildRows, countLine, type ModInputs } from "../src/shell/mods";
 import { GREENEYE_DLL, GREENEYE_PART, partsWithout, resolveParts } from "../src/shell/parts";
 import { RuntimeFailure, WithoutPart, withoutAction, withoutText } from "../src/shell/RuntimeFailure";
@@ -108,6 +110,8 @@ test("Greeneye mods while GreenEye support is off: a quiet note on the row and i
   const off = buildRows(inputs({ library, profile: p, greeneyeOff: true }));
   const zoom = off.find((r) => r.id === "zoom")!;
   expect(zoom.note).toMatchObject({ text: "GreenEye support is turned off in Runtime", tone: "idle" });
+  // Runtime's tab is hidden by default: the note has a link there (shown beside it on Play's list)
+  expect(zoom.note?.link).toEqual({ label: "Open Runtime", to: "/runtime" });
   expect(zoom.on).toBe(true);
   expect(off.find((r) => r.id === "fly")!.note).toBeNull();
   expect(countLine(off).text).toBe("2 mods on. Zoom Out will not run: GreenEye support is turned off in Runtime.");
@@ -119,4 +123,16 @@ test("Greeneye mods while GreenEye support is off: a quiet note on the row and i
   }
   // switched off in the profile: nothing to say
   expect(buildRows(inputs({ library, profile: profile({ greeneye: [pm("zoom", false)] }), greeneyeOff: true }))[0].note).toBeNull();
+});
+
+test("Logs > Engines: the Greeneye row's \"Turned off in Runtime\" has a link to Runtime, whose tab may be hidden", () => {
+  const row: EngineStatus = { kind: "greeneye", plugin: "kiln-greeneye", file: "kiln/state/greeneye.json", state: null,
+    prerequisite: { available: false, text: "GreenEye support is turned off in Runtime: Kiln does not run Greeneye mods without it" } };
+  const html = renderToStaticMarkup(<MemoryRouter><EngineRow s={row} /></MemoryRouter>);
+  expect(html).toContain("Turned off in Runtime");
+  expect(html).toMatch(/<a [^>]*href="\/runtime"[^>]*>Open Runtime<\/a>/);
+  // XHL-Core's missing host is not Runtime's to fix: no link
+  const xhl = renderToStaticMarkup(<MemoryRouter><EngineRow s={{ kind: "xhl", plugin: "", file: "", state: null, prerequisite: { available: false, text: "Requires XHL-Core" } }} /></MemoryRouter>);
+  expect(xhl).toContain("Requires XHL-Core");
+  expect(xhl).not.toContain("href=");
 });

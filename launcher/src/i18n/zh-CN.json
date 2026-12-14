@@ -79,6 +79,7 @@
     "install": "安装",
     "ok": "确定",
     "open": "打开",
+    "openRuntime": "打开「运行时」",
     "refresh": "刷新",
     "remove": "移除",
     "reset": "重置",
@@ -3916,6 +3917,7 @@
       "sub": "{file} · 下次启动生效",
       "notInstalled": "未安装 Kiln",
       "notInstalledHint": "请先在「运行时」页安装。",
+      "openRuntime": "打开「运行时」",
       "unavailable": "无法读取 kiln.json",
       "overrides": "保留原有的 \"client\" 和 \"server\" 覆盖配置。"
     },
@@ -4200,7 +4202,8 @@
       "steam": "Steam 文件夹",
       "kilnjson": "Kiln 配置文件",
       "developer": "开发者选项",
-      "assistants": "AI 助手"
+      "assistants": "AI 助手",
+      "tabs": "标签页"
     },
     "rows": {
       "removeReplaced": "更新替换模组时，从模组库中移除旧版本。",
@@ -4238,7 +4241,9 @@
       "mcp": "启动器打开时，这台电脑上的 AI 助手（如 Claude Code 或 Claude Desktop）可以使用 Kiln 的工具。",
       "mcpMore": "默认关闭。只有这台电脑上持有访问令牌的程序可以连接，网站不行。它看到的就是启动器显示给你的原样内容：日志、文件夹、你的用户名和 Steam ID 都不会对它隐藏（你保存或发送的支持报告仍会隐藏这些）。任何删除操作，以及不是在这台电脑上制作的模组或整合包，都会先在这里询问你。它永远拿不到你的 Nexus Mods 账号、服务器密码或管理员登录，也不会启动游戏。",
       "mcpToken": "保存在只有你能读取的文件中。轮换后旧令牌立即失效。",
-      "mcpConnect": "复制要粘贴的设置。助手会用 --mcp 启动 Kiln Launcher，连接到这个已打开的启动器。"
+      "mcpConnect": "复制要粘贴的设置。助手会用 --mcp 启动 Kiln Launcher，连接到这个已打开的启动器。",
+      "tabs": "选择哪些页面有标签页。隐藏的页面仍可从链接打开。",
+      "tabsMore": "模组目录、运行时、冲突和社区默认隐藏。打开隐藏的页面时会显示它的标签页；Kiln 支持有新回复时，社区标签页会重新出现。启动器更新会保留你选择的标签页。"
     },
     "tag": {
       "nextStart": "下次启动生效",
@@ -4334,6 +4339,16 @@
       "copiedCode": "已复制命令。请在终端中运行。",
       "copiedDesktop": "已复制设置。把它加入 Claude Desktop 的 claude_desktop_config.json，然后重启 Claude Desktop。",
       "notListening": "未在监听：{error}"
+    },
+    "tabs": {
+      "label": "顶部标签页",
+      "showAll": "全部显示",
+      "reset": "恢复默认",
+      "fixed": "开始游戏、设置和关于始终显示：开始游戏是主页，隐藏的标签页可在这里恢复。",
+      "fixedTitle": "{tab}：始终显示",
+      "shownTitle": "{tab}：已显示。点击隐藏。",
+      "hiddenTitle": "{tab}：已隐藏。点击显示。",
+      "openHidden": "打开隐藏的页面："
     }
   },
   "configEditor": {
@@ -5106,7 +5121,7 @@
       "verified": "此构建已验证，可开始安装。",
       "restartToRun": "立即重启以运行此版本。",
       "restartRestore": "选择立即重启后，Kiln 会先还原切换到测试版之前的配置方案和设置，再重启并运行正式版。",
-      "installTestKiln": "要在游戏中使用测试版 Kiln，请在「运行时」页安装配套版本。",
+      "installTestKiln": "重启后，「开始游戏」页会显示「运行时」按钮：在那里安装测试版 Kiln，即可在游戏中使用。",
       "thisIsTest": "这是 {current} 的测试构建 {beta}。",
       "notInPlace": "{reason} 可在下载页面获取此构建；启动器今后将跟随该频道。",
       "betaTitle": "{current} 的测试构建 {beta}。点击切回正式版。",
@@ -5686,7 +5701,7 @@
       "worldWarning": "测试版玩过的世界，切回正式版后可能无法正常载入。联机时，服务器和玩家须使用同一构建版本。",
       "toBeta": {
         "title": "切换到测试版？",
-        "what": "这是下一正式版的测试构建，可与 Kiln Discord 社区一起测试。启动器将安装最新版测试构建并重启。要进游戏测试，请在「运行时」页安装配套版本。",
+        "what": "这是下一正式版的测试构建，可与 Kiln Discord 社区一起测试。启动器将安装最新版测试构建并重启。要进游戏测试，请在重启后按启动器的提示安装配套版本。",
         "back": "随时可以在这里切回正式版。",
         "confirm": "立即切换",
         "task": "切换到测试版"

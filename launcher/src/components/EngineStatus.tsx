@@ -1,7 +1,7 @@
 // Other engines' plugins at a glance (engine_status: `kiln/state/<engine>.json`) and read-only shared archive backup guidance
 // (eml_backup). Used by the Logs page's Engines tab and the mods' Engines view (/mods/engines). docs/kiln/engines.md.
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { EngineStatus, GameId, Json, ModKind } from "../api/commands";
 import { GAME_POLL_MS, useActiveProfile, usePoll, useProfile } from "../api/hooks";
@@ -116,7 +116,11 @@ export function EngineRow({ s, gameId }: { s: EngineStatus; gameId?: GameId }) {
       <Badge tone={KIND_TONE[s.kind]} title={KIND_NAME[s.kind]}>{KIND_SHORT[s.kind]}</Badge>
       <span className="k-mono k-muted">{s.plugin}</span>
       <span className="k-spacer" />
-      {s.prerequisite ? <span className={`k-word-sm k-tone-${s.prerequisite.available ? "info" : s.kind === "greeneye" ? "idle" : "warn"}`}>{s.prerequisite.available ? t("engineStatus.hostRecognized") : s.kind === "greeneye" ? t("engineStatus.partOff") : t("engineStatus.requiresXhl")}</span> : s.error ? <span className="k-word-sm k-tone-err">{t("engineStatus.unreadableShort")}</span> : s.state === null && !selfFile ? <span className="k-hint">{current ? t("engineStatus.reportAvailable") : t("engineStatus.notRun")}</span> : (
+      {s.prerequisite ? <>
+        <span className={`k-word-sm k-tone-${s.prerequisite.available ? "info" : s.kind === "greeneye" ? "idle" : "warn"}`}>{s.prerequisite.available ? t("engineStatus.hostRecognized") : s.kind === "greeneye" ? t("engineStatus.partOff") : t("engineStatus.requiresXhl")}</span>
+        {/* GreenEye support turned off: Runtime turns the part on again, a link away (its header tab may be hidden) */}
+        {!s.prerequisite.available && s.kind === "greeneye" && <Link className="k-link" to="/runtime">{t("common.openRuntime")}</Link>}
+      </> : s.error ? <span className="k-word-sm k-tone-err">{t("engineStatus.unreadableShort")}</span> : s.state === null && !selfFile ? <span className="k-hint">{current ? t("engineStatus.reportAvailable") : t("engineStatus.notRun")}</span> : (
         <>
           {word && <span className={`k-word-sm k-tone-${tone}`}>{word}</span>}
           {mods.length > 0 && <span className="k-hint">{t("engineStatus.mods", { count: mods.length })}</span>}

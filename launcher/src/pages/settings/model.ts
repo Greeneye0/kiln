@@ -42,6 +42,8 @@ export interface GroupDef {
 export const GROUPS: GroupDef[] = [
   { id: "language", section: "general", title: () => t("languageSettings.title") },
   { id: "look", section: "general", title: () => t("settings.groups.look") },
+  // (0.2.0-dev.33.1) the header's tabs (shell/navTabs.ts)
+  { id: "tabs", section: "general", title: () => t("settings.groups.tabs") },
   { id: "deck", section: "general", title: () => t("deck.modeCard.title") },
   { id: "computer", section: "general", title: () => t("settings.groups.computer"), when: (c) => !!c.info?.desktop },
   { id: "tray", section: "general", title: () => t("settings.groups.tray"), when: (c) => c.tauri || !!c.info?.mock },
@@ -78,6 +80,7 @@ const ALIASES: Record<string, string> = {
   appearance: "look", fire: "look", festive: "look", launcher: "adding", sandbox: "protection", render: "drawing", gameart: "art",
   upscaler: "upscaler", dlss: "graphics", discord: "community", privacy: "sends", dev: "developer",
   notifications: "tray", notify: "tray", background: "tray",
+  "nav-tabs": "tabs", navTabs: "tabs", header: "tabs", navigation: "tabs",
 };
 
 /** Where an anchor (a URL hash without "#") points: a group (its section) or a section's top. */

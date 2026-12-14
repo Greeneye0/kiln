@@ -1773,7 +1773,11 @@ upscaler files are out of preview); left out while empty), steamcmdPath?: string
 SteamCMD, the SteamCMD that installs and updates the dedicated servers; `app_settings_set` checks it without running it
 (`kiln_manage::server::steamcmd::check_program`: an absolute path to steamcmd.exe on Windows, steamcmd.sh or steamcmd
 elsewhere, or the folder that holds it, kept as the program's path) and refuses anything else; absent: `steamcmd` on
-PATH; [servers.md](servers.md) "Supervision")}` (`checkUpdates`, never used, is gone;
+PATH; [servers.md](servers.md) "Supervision"), navTabs?: Record<string, boolean> (0.2.0-dev.33.1: Settings > General >
+Tabs, the header tabs the player showed (true) or hid (false) by id, `catalog`, `runtime`, `logs`, `doctor`, `conflicts`,
+`saves`, `editor`, `studio`, `servers`, `community`; only the player's own choices, a tab without one follows the
+launcher's default (Catalog, Runtime, Conflicts and Community hidden); a value that is not true or false is dropped on
+read; left out while empty; only the page reads it; [app.md](app.md) "Header tabs")}` (`checkUpdates`, never used, is gone;
 readers ignore it), `UpdateStatus` (`launcher/src-tauri/src/selfupdate/mod.rs`; [releasing.md](releasing.md); `distribution`
 "direct", or in the Nexus build "nexus" with `phase: "disabled"`, `commands/update.rs`),
 `Task {id, kind (the command), title, state: 'queued'|'running'|'done'|'failed'|'canceled', progress: number|null,

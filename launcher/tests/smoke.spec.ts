@@ -444,7 +444,8 @@ test("a runtime change that fails says so on Runtime and on Play until dismissed
   await open(page, "/");
   // Play names the build, so two dev builds of the same version differ
   await expect(page.locator(".k-hero-facts")).toContainText("0.2.0-dev (20261104)");
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Runtime" }).click();
+  // Runtime has no tab by default (Settings > General > Tabs): its page by its address, the mock's state kept
+  await page.evaluate(() => { location.hash = "#/runtime"; });
   await page.getByRole("row").filter({ hasText: "0.1.9+20261101.a41c2d0" }).getByRole("button", { name: "Roll back" }).click();
   const dialog = page.getByRole("dialog", { name: "Install Kiln 0.1.9" });
   // a client is offered only the parts a client can take

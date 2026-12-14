@@ -8,6 +8,7 @@ import { graphicsLabels, isGraphicsPath, UPSCALER_PATHS } from "../../components
 import { isShroudForgePath } from "../../components/ShroudForgeSettings";
 import { choiceOf } from "../../components/upscalerStatus";
 import { keyWords, moreBeyond, textOr, type SearchItem, type SectionId, type SettingsCtx } from "./model";
+import { NAV_MAIN, NAV_SIDE } from "../../shell/nav";
 
 /** kiln.json entries of Game & Kiln > Kiln in the game (the rest but language, graphics and ShroudForge: Advanced). */
 export const KILN_GAME_PATHS = ["ui.look", "ui.theme", "ui.background", "ui.scale", "ui.chatHistory", "ui.chatCompletion", "ui.offlineChat", "ui.chatLinks", "ui.chatClicks", "ui.chatLog", "ui.outlines", "ui.kilnMenusAndNotices"];
@@ -147,6 +148,9 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   add("general", "look", "fire", t("settings.appearance.fire"), forced ? fireOff(info) : t("settings.rows.fire"), forced ? undefined : textOr("settings.rows.fireMore", "settings.appearance.fireHint"), ["WebGL", "animation"]);
   // the festive season's look (shell/season.ts): offered only during the season
   if (c.festive) add("general", "look", "festive", t("settings.appearance.festive"), t("settings.appearance.festiveHint"), t("settings.appearance.festiveMore"), ["holiday", "winter", "snow", "season", "theme"]);
+  // (0.2.0-dev.33.1) the header's tabs (shell/navTabs.ts): every tab's name finds the row, so a hidden page is found here
+  add("general", "tabs", "navTabs", t("settings.tabs.label"), t("settings.rows.tabs"), t("settings.rows.tabsMore"),
+    [...[...NAV_MAIN, ...NAV_SIDE].map((n) => n.label), "tab", "tabs", "hide", "show", "header", "menu", "navigation", "sidebar"]);
   add("general", "deck", "deck.startIn", t("deck.modeCard.startIn"), t("settings.rows.deck"), deckLine(info), ["Steam Deck", "Deck mode", "desktop", "SteamOS"]);
   if (info?.desktop) add("general", "computer", "desktop", t("settings.appearance.desktop"), t("settings.rows.desktop"), desktopHint(info.desktop), ["AppImage", "icon", "taskbar"]);
   // (0.2.0-dev.32.9) the tray and desktop notifications (src-tauri/src/tray.rs, notify.rs): the desktop app (and the mock)

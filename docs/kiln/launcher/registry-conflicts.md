@@ -3,6 +3,9 @@
 The launcher's **Conflicts** page reads the selected game's `kiln/state/registry.json`. This is a saved snapshot, not
 live telemetry, and it does not change mods, profiles, load order or registry values. Profiles remain in Settings.
 
+Since 0.2.0-dev.33.1 the Conflicts tab is hidden until you show it: open the page from Settings > General > Tabs ("Open
+a hidden page"), or switch its tab on there ([app.md](app.md#header-tabs)).
+
 For each retained field, expand the row to see the base origin and value, the owners and operations in application
 order, each intermediate value, and the recorded winner and result. Earlier omitted writers are counted explicitly.
 Refused edits retain their reasons, including `RestartRequired` and `Unproven`. Conflict attribution distinguishes

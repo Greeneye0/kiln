@@ -6,7 +6,8 @@ import type { LauncherSettings, UpdateChannel } from "../../../api/commands";
 import { RELEASE_CHANNEL, channelOptions, switchKind } from "../../../api/channel";
 import { useDistribution, useNexusEnabled, useSettings } from "../../../api/hooks";
 import { useUpdate, useUpdateStore } from "../../../api/update";
-import { setCommunity, useCommunitySettings } from "../../../community/state";
+import { useCommunitySettings } from "../../../community/state";
+import { setCommunityShown } from "../../../community/parts";
 import { NexusCard } from "../../../components/NexusSettings";
 import { CheckLineText, NexusTestBuildsLink, NexusVersionsLink, useCheckNow } from "../../../components/UpdateSettings";
 import { useCrucibleOn } from "../../../crucible/state";
@@ -95,7 +96,9 @@ function SelfUpdates() {
   );
 }
 
-/** Show the Community page (the launcher's Discord page: community/). */
+/** Show the Community page (the launcher's Discord page: community/). Its own switch, apart from the header's tabs
+ *  (General > Tabs): off hides the page, every Send to Kiln support and stops what the launcher does with Discord; a
+ *  hidden tab hides only the word in the header. Turning the page on shows its tab too (the player asked for the page). */
 function CommunityGroup() {
   const qc = useQueryClient();
   const s = useCommunitySettings();
@@ -103,7 +106,7 @@ function CommunityGroup() {
     <Group id="community" items={["community.shown"]}>
       <SettingRow id="community.shown" htmlFor="st-community" testId="community-shown"
         control={<Toggle id="st-community" checked={s.data?.shown !== false} disabled={!s.data}
-          onChange={(on) => { setCommunity(qc, { shown: on }).catch((e) => toast.error(e)); }} />} />
+          onChange={(on) => { setCommunityShown(qc, on).catch((e) => toast.error(e)); }} />} />
     </Group>
   );
 }

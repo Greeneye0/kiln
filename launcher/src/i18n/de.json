@@ -79,6 +79,7 @@
     "install": "Installieren",
     "ok": "OK",
     "open": "Öffnen",
+    "openRuntime": "Runtime öffnen",
     "refresh": "Aktualisieren",
     "remove": "Entfernen",
     "reset": "Zurücksetzen",
@@ -3679,6 +3680,7 @@
       "sub": "{file} · gilt ab dem nächsten Start",
       "notInstalled": "Kiln ist nicht installiert",
       "notInstalledHint": "Installiere es zuerst unter Runtime.",
+      "openRuntime": "Runtime öffnen",
       "unavailable": "kiln.json nicht verfügbar",
       "overrides": "Die Abschnitte \"client\" und \"server\" mit Überschreibungen bleiben, wie sie sind."
     },
@@ -3899,11 +3901,14 @@
       "mcp": "Ein KI-Assistent auf diesem Computer, etwa Claude Code oder Claude Desktop, kann Kilns Werkzeuge nutzen, solange der Launcher offen ist.",
       "mcpMore": "Standardmäßig aus. Nur Programme auf diesem Computer mit dem Zugangstoken können sich verbinden, Websites nicht. Er sieht, was der Launcher dir zeigt, unverändert: Logs, Ordner, dein Benutzername und deine Steam-IDs werden vor ihm nicht verborgen (Supportberichte, die du speicherst oder sendest, verbergen sie weiterhin). Alles, was etwas entfernt, und Mods oder Packs, die nicht auf diesem PC erstellt wurden, fragen dich vorher hier. Er bekommt nie dein Nexus-Mods-Konto, Serverpasswörter oder Admin-Zugänge und startet nie das Spiel.",
       "mcpToken": "In einer Datei, die nur du lesen kannst. Erneuern: Das alte Token gilt sofort nicht mehr.",
-      "mcpConnect": "Kopiert die Einrichtung zum Einfügen. Der Assistent startet den Kiln Launcher mit --mcp, der diesen offenen Launcher erreicht."
+      "mcpConnect": "Kopiert die Einrichtung zum Einfügen. Der Assistent startet den Kiln Launcher mit --mcp, der diesen offenen Launcher erreicht.",
+      "tabs": "Wähle, welche Seiten einen Tab haben. Eine ausgeblendete Seite lässt sich weiterhin über ihre Links öffnen.",
+      "tabsMore": "Katalog, Runtime, Konflikte und Community sind anfangs ausgeblendet. Der Tab einer ausgeblendeten Seite erscheint, solange diese Seite offen ist, und der von Community kommt zurück, solange eine neue Antwort vom Kiln-Support da ist. Launcher-Updates behalten die gewählten Tabs."
     },
     "groups": {
       "tray": "Systemleiste und Benachrichtigungen",
-      "assistants": "KI-Assistenten"
+      "assistants": "KI-Assistenten",
+      "tabs": "Tabs"
     },
     "tray": {
       "keep": "Beim Schließen in der Systemleiste weiterlaufen",
@@ -3931,6 +3936,16 @@
       "copiedCode": "Befehl kopiert. Führe ihn in einem Terminal aus.",
       "copiedDesktop": "Einrichtung kopiert. Füge sie in die claude_desktop_config.json von Claude Desktop ein und starte Claude Desktop neu.",
       "notListening": "Nicht erreichbar: {error}"
+    },
+    "tabs": {
+      "label": "Tabs oben",
+      "showAll": "Alle zeigen",
+      "reset": "Auf Standard zurücksetzen",
+      "fixed": "Spielen, Einstellungen und Info sind immer sichtbar: Spielen ist die Startseite, und hier holst du ausgeblendete Tabs zurück.",
+      "fixedTitle": "{tab}: immer sichtbar",
+      "shownTitle": "{tab}: sichtbar. Zum Ausblenden klicken.",
+      "hiddenTitle": "{tab}: ausgeblendet. Zum Anzeigen klicken.",
+      "openHidden": "Ausgeblendete Seite öffnen:"
     }
   },
   "configEditor": {
@@ -4722,7 +4737,7 @@
       "verified": "Die Version ist geprüft und bereit zur Installation.",
       "restartToRun": "Starte jetzt neu, um sie zu nutzen.",
       "restartRestore": "Starte jetzt neu, um sie zu nutzen; deine Profile und Einstellungen von vor der Beta werden zuerst zurückgeholt.",
-      "installTestKiln": "Installiere das Kiln der Testversion auf der Seite Runtime, um es in deinem Spiel zu nutzen.",
+      "installTestKiln": "Nach dem Neustart hat die Seite Spielen eine Schaltfläche Runtime: Installiere dort das Kiln der Testversion, um es in deinem Spiel zu nutzen.",
       "thisIsTest": "Das ist Testversion {beta} von {current}.",
       "notInPlace": "{reason} Die Download-Seite hat die Version; der Launcher folgt ab jetzt ihrem Kanal.",
       "betaTitle": "Testversion {beta} von {current}. Klicke, um zur Release-Version zurückzuwechseln.",
@@ -5294,7 +5309,7 @@
       "worldWarning": "Eine Welt, die du mit einer Testversion spielst, lädt im Release vielleicht nicht genauso, und Server und Spieler müssen dieselbe Version nutzen, um zusammen zu spielen.",
       "toBeta": {
         "title": "Zur Beta wechseln?",
-        "what": "Testversionen des nächsten Releases, zum Testen mit dem Kiln-Discord. Der Launcher installiert die neueste und startet neu. Um ihr Kiln in deinem Spiel zu testen, installiere es auf der Seite Runtime.",
+        "what": "Testversionen des nächsten Releases, zum Testen mit dem Kiln-Discord. Der Launcher installiert die neueste und startet neu. Um ihr Kiln in deinem Spiel zu testen, installiere es, sobald der Launcher es dir nach dem Neustart anbietet.",
         "back": "Du kannst hier jederzeit zurück zum Release wechseln.",
         "confirm": "Jetzt wechseln",
         "task": "Zur Beta wechseln"

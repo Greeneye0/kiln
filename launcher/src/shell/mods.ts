@@ -15,9 +15,14 @@ export interface ModNote {
   title?: string;
   /** What to do about it, in a sentence (the title has it too). */
   hint?: string;
-  /** Where to get what is missing: a link the row shows beside the note. */
-  link?: { label: string; url: string; title?: string };
+  /** Where to get what is missing, or where to fix it: a link the row shows beside the note. `url` opens in the browser;
+   *  `to` is a launcher page, a link since its header tab may be hidden (Settings > General > Tabs, shell/navTabs.ts). */
+  link?: { label: string; url?: string; to?: string; title?: string };
 }
+
+/** The note's "Open Runtime": Runtime installs Kiln's parts (GreenEye support, the admin part), and its tab is hidden by
+ *  default. */
+const openRuntime = (): NonNullable<ModNote["link"]> => ({ label: t("common.openRuntime"), to: "/runtime" });
 
 export interface ModRow {
   /** "<kind>/<id>" for a Library or profile entry, "found:<path>" for a mod in the game folder. */
@@ -259,7 +264,7 @@ export function buildRows(x: ModInputs): ModRow[] {
         row.note = { text: t("shell.mods.needsXhl"), tone: "warn", title: t("shell.mods.xhlTip") };
       } else if (kind === "greeneye" && x.greeneyeOff) {
         row.wontRun = t("shell.mods.greeneyeOffWhy");
-        row.note = { text: t("shell.mods.greeneyeOff"), tone: "idle", title: t("shell.mods.greeneyeOffTip") };
+        row.note = { text: t("shell.mods.greeneyeOff"), tone: "idle", title: t("shell.mods.greeneyeOffTip"), link: openRuntime() };
       } else if (kind === "kiln" && x.preview) {
         const r = rejected.get(id);
         if (world.has(id)) {
@@ -369,7 +374,7 @@ export function foundNote(f: FoundMod): ModNote {
   if (f.reason === "package-folder-conflict") return { text: t("shell.mods.folderWins"), tone: "warn", title: t("shell.mods.folderWins") };
   // a hand copy of a runtime part's mod (kiln/mods/kiln-admin without the admin part): updates and Repair leave it,
   // so it may be from an older Kiln; adding the part (Runtime, or Play for a mod that needs it) replaces it
-  if (f.partCopy) return { text: t("shell.mods.partCopy", { part: f.partCopy }), tone: "warn", title: t("shell.mods.partCopyTip", { part: f.partCopy }) };
+  if (f.partCopy) return { text: t("shell.mods.partCopy", { part: f.partCopy }), tone: "warn", title: t("shell.mods.partCopyTip", { part: f.partCopy }), link: openRuntime() };
   return { ...foundWord(f.state), title: f.reason };
 }
 

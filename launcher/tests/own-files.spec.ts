@@ -22,7 +22,7 @@ test("the launcher's own uninstall.exe an antivirus took is said once, with the 
     .toContain("https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/launcher/app.md#antivirus");
   await expect(notice).toHaveCount(0);
   // once a start: another page and back say nothing again
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Runtime" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Logs" }).click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play" }).click();
   await page.waitForTimeout(500);
   await expect(page.locator(".k-toast").filter({ hasText: "of the launcher" })).toHaveCount(0);

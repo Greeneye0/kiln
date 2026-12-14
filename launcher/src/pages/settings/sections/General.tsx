@@ -1,7 +1,7 @@
-// Settings > General: the launcher's language and Kiln's in the game, the fire, Steam Deck, the app menu entry, the tray
-// and desktop notifications.
+// Settings > General: the launcher's language and Kiln's in the game, the fire, the header's tabs, Steam Deck, the app
+// menu entry, the tray and desktop notifications.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { Eye, EyeOff, Lock, RefreshCw } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../../../api/commands";
 import type { Json, UiMode } from "../../../api/commands";
@@ -14,12 +14,16 @@ import { Button, IconButton, PathText, Segmented, Select, Toggle, getPath, toast
 import { Group, Hi, SettingRow, useSettingsView } from "../parts";
 import { setFestive, useFestiveSwitch } from "../../../shell/season";
 import { trayKey } from "../../../shell/trayNotify";
+import { NAV_MAIN, NAV_SIDE } from "../../../shell/nav";
+import { allTabsShown, anyTabChoice, chooseTab, isFixedTab, resetTabs, showAllTabs, tabWanted, type TabChoices } from "../../../shell/navTabs";
+import { useShown as useCommunityShown } from "../../../community/state";
 
 export function GeneralSection() {
   return (
     <>
       <LanguageGroup />
       <LookGroup />
+      <TabsGroup />
       <DeckGroup />
       <ComputerGroup />
       <TrayGroup />
@@ -37,6 +41,7 @@ function LanguageGroup() {
   const v = useSettingsView();
   const { game } = useGame();
   const status = useGameStatus(game?.id);
+  const nav = useNavigate();
   const key = qk.kilnJson(game?.id ?? "");
   const doc = useQuery({ queryKey: key, queryFn: () => api.configKilnRead(game!.id), enabled: !!game });
   const setGame = useMutation({
@@ -85,7 +90,9 @@ function LanguageGroup() {
                 (e) => toast.error(e))} />
           </span>
         )} />
-      <SettingRow id="language.game" htmlFor="st-lang-game" tag={t("settings.tag.thisGame")} hint={gameBlocked ?? undefined}
+      <SettingRow id="language.game" htmlFor="st-lang-game" tag={t("settings.tag.thisGame")}
+        // no Kiln yet: Runtime installs it, a button away (its header tab may be hidden: General > Tabs)
+        hint={gameBlocked && game ? <>{gameBlocked} <button type="button" className="k-link" onClick={() => nav("/runtime")}>{t("settings.kilnJson.openRuntime")}</button></> : gameBlocked ?? undefined}
         control={<Select id="st-lang-game" value={gameOptions.find((o) => o.value.toLowerCase() === ingame.toLowerCase())?.value ?? ingame}
           disabled={!!gameBlocked || !doc.data || setGame.isPending} onChange={(v) => setGame.mutate(v)} options={gameOptions} />} />
     </Group>
@@ -110,6 +117,61 @@ function LookGroup() {
         <SettingRow id="festive" htmlFor="st-festive"
           control={<Toggle id="st-festive" checked={festive.on} onChange={(on) => setFestive(on)} />} />
       )}
+    </Group>
+  );
+}
+
+/** (0.2.0-dev.33.1) The header's tabs: one switch per tab, in the header's order (shell/navTabs.ts). Hidden is the header
+ *  only: a hidden page still opens from its links, and from here. Play, Settings and About always show. A tab this
+ *  launcher does not have now is not listed (Catalog without Nexus, Pack Studio without Crucible, Community with its
+ *  page off in Updates & online). Show all and Reset to default (no choices: every tab follows the default again). */
+function TabsGroup() {
+  const t = useT();
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const s = useSettings();
+  const v = useSettingsView();
+  const community = useCommunityShown();
+  const choices = s.data?.navTabs;
+  const has = (id: string) => (v.ctx.nexus || id !== "catalog") && (v.ctx.crucible || id !== "studio") && (community || id !== "community");
+  const tabs = [...NAV_MAIN, ...NAV_SIDE].filter((n) => has(n.id));
+  const hideable = tabs.filter((n) => !isFixedTab(n.id)).map((n) => n.id);
+  const hidden = tabs.filter((n) => !tabWanted(n.id, choices));
+  const save = (change: (cur: TabChoices | undefined) => Record<string, boolean>) => void saveSettings(qc, (cur) => ({ navTabs: change(cur.navTabs) }));
+  return (
+    <Group id="tabs" items={["navTabs"]} testId="tabs-group"
+      actions={<>
+        <Button size="s" variant="ghost" disabled={!s.data || allTabsShown(choices, hideable)} onClick={() => save((c) => showAllTabs(c, hideable))}>{t("settings.tabs.showAll")}</Button>
+        <Button size="s" variant="ghost" disabled={!s.data || !anyTabChoice(choices)} onClick={() => save(() => resetTabs())}>{t("settings.tabs.reset")}</Button>
+      </>}>
+      <SettingRow id="navTabs" wide
+        control={
+          <div className="k-st-tabs-box">
+            <div className="k-st-tabs" role="group" aria-label={t("settings.tabs.label")} data-testid="nav-tabs">
+              {tabs.map((n) => {
+                const fixed = isFixedTab(n.id), on = tabWanted(n.id, choices);
+                return (
+                  <button key={n.id} type="button" role="switch" aria-checked={on} disabled={fixed || !s.data} data-tab={n.id}
+                    className={"k-st-tab" + (on ? " on" : "") + (fixed ? " fixed" : "")}
+                    title={fixed ? t("settings.tabs.fixedTitle", { tab: n.label }) : on ? t("settings.tabs.shownTitle", { tab: n.label }) : t("settings.tabs.hiddenTitle", { tab: n.label })}
+                    onClick={() => save((c) => chooseTab(c, n.id, !on))}>
+                    {fixed ? <Lock aria-hidden /> : on ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+                    <span>{n.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="k-st-hint">{t("settings.tabs.fixed")}</span>
+            {hidden.length > 0 && (
+              <span className="k-st-hint" data-testid="nav-tabs-hidden">
+                {t("settings.tabs.openHidden")}{" "}
+                {hidden.map((n, i) => (
+                  <span key={n.id}>{i > 0 && " · "}<button type="button" className="k-link" onClick={() => nav(n.to)}>{n.label}</button></span>
+                ))}
+              </span>
+            )}
+          </div>
+        } />
     </Group>
   );
 }

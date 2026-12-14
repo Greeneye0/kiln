@@ -83,7 +83,10 @@ test("a game without problems says so", async ({ page }) => {
 
 test("all header controls fit at 1280px with Pack Studio and Community", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await open(page);
+  // every tab shown (Settings > General > Tabs): the widest header
+  await page.goto("/?tabs=all#/doctor");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(page.getByRole("heading", { name: "Doctor", exact: true })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.locator('a[href="#/studio"]')).toBeVisible();
   await expect(nav.locator('a[href="#/community"]')).toBeVisible();

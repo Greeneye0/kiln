@@ -33,7 +33,9 @@ Code: `launcher/src/community/` (the UI), `launcher/src/api/commands.ts` (the co
 ## What it does
 
 **Where it lives.** Desktop: "Community", the last word of the header (after Servers), with a flame numeral for new
-replies from Kiln support. Deck: a Community tab between Editor and Help, with the same numeral. Both are hidden, with
+replies from Kiln support. Since 0.2.0-dev.33.1 its tab is hidden until the player shows it (Settings > General > Tabs,
+[app.md](app.md) "Header tabs"); it still shows while the page is open and while a reply from Kiln support is unread,
+and Send to Kiln support stays on the Logs page, Play's banners and the crash notice. Deck: a Community tab between Editor and Help, with the same numeral. Both are hidden, with
 every "Send to Kiln support", while Settings' "Show the Community page" is off (desktop Settings, Launcher; Deck
 Settings). The page and tab: Get help, your support posts, the tester programme, news and events, the Discord account,
 Rich Presence with its preview, links, and "What is sent and kept".

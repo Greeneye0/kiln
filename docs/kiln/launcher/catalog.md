@@ -8,7 +8,8 @@ for a future approved configuration, not this build.
 
 The launcher's Catalog lists Enshrouded's mods on Nexus Mods, Kiln mods first. It shows each mod's details, adds a
 mod to the active profile (with Undo), takes "Mod Manager Download" (`nxm://`) links, and tells you when an installed
-mod has a newer file. Desktop: the Catalog page (`/catalog`) and Settings > Nexus Mods. Deck mode: the Catalog tab.
+mod has a newer file. Desktop: the Catalog page (`/catalog`; its header tab is hidden until the player shows it in
+Settings > General > Tabs, and Catalog on Play's mods bar opens it) and Settings > Nexus Mods. Deck mode: the Catalog tab.
 Mod authors: [catalog-authors.md](catalog-authors.md).
 
 Code:

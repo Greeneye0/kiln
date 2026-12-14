@@ -690,7 +690,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                       {r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
                       {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
                       {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
-                      {r.note?.link && (
+                      {/* a launcher page (`to`: Runtime, whose header tab may be hidden), else the browser (`url`) */}
+                      {r.note?.link?.to ? <Link className="k-link" to={r.note.link.to} title={r.note.link.title}>{r.note.link.label}</Link> : r.note?.link && (
                         <button type="button" className="k-link" title={r.note.link.title}
                           onClick={() => { const url = r.note?.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
                           {r.note.link.label}

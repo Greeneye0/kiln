@@ -57,7 +57,10 @@ test("a hand copy of the admin part says what it is, not just that it loads", ()
   expect(n.text).toBe("Kiln's admin part, copied in by hand");
   expect(n.tone).toBe("warn");
   expect(n.title).toContain("Kiln's updates and Repair don't touch it");
+  // Runtime adds the part (its tab is hidden by default): a link beside the note, not just the tooltip's words
+  expect(n.link).toEqual({ label: "Open Runtime", to: "/runtime" });
   expect(foundNote(found()).text).toBe("Loads from the game folder");
+  expect(foundNote(found()).link).toBeUndefined();
 });
 
 const boot = (kiln: string): BootJson => ({ format: 1, kiln, pid: 1, written: "2026-12-10T00:00:00Z", side: "client", hooks: true, generation: 1, capabilities: [] } as unknown as BootJson);

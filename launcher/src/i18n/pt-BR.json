@@ -79,6 +79,7 @@
     "install": "Instalar",
     "ok": "OK",
     "open": "Abrir",
+    "openRuntime": "Abrir Runtime",
     "refresh": "Recarregar",
     "remove": "Remover",
     "reset": "Redefinir",
@@ -3679,6 +3680,7 @@
       "sub": "{file} · vale no próximo início",
       "notInstalled": "O Kiln não está instalado",
       "notInstalledHint": "Instale-o em Runtime primeiro.",
+      "openRuntime": "Abrir Runtime",
       "unavailable": "kiln.json indisponível",
       "overrides": "As seções de sobreposição \"client\" e \"server\" ficam como estão."
     },
@@ -3899,11 +3901,14 @@
       "mcp": "Um assistente de IA neste computador, como o Claude Code ou o Claude Desktop, pode usar as ferramentas do Kiln enquanto o launcher está aberto.",
       "mcpMore": "Desligado por padrão. Só programas deste computador que têm o token de acesso podem se conectar; sites não. Ele vê o que o launcher mostra a você, como está: logs, pastas, seu nome de usuário e seus IDs da Steam não ficam escondidos dele (os relatórios de suporte que você salva ou envia continuam escondendo isso). Tudo que remove algo, e mods ou pacotes que não foram criados neste PC, perguntam a você aqui antes. Ele nunca recebe sua conta do Nexus Mods, senhas de servidor ou logins de admin, e nunca inicia o jogo.",
       "mcpToken": "Guardado em um arquivo que só você pode ler. Renovar: o token antigo para de funcionar na hora.",
-      "mcpConnect": "Copia a configuração para colar. O assistente inicia o Kiln Launcher com --mcp, que chega a este launcher aberto."
+      "mcpConnect": "Copia a configuração para colar. O assistente inicia o Kiln Launcher com --mcp, que chega a este launcher aberto.",
+      "tabs": "Escolha quais páginas têm aba. Uma página oculta ainda abre pelos links dela.",
+      "tabsMore": "Catálogo, Runtime, Conflitos e Comunidade começam ocultas. A aba de uma página oculta aparece enquanto essa página está aberta, e a de Comunidade volta enquanto o suporte do Kiln tiver uma resposta nova para você. As atualizações do launcher mantêm as abas que você escolheu."
     },
     "groups": {
       "tray": "Bandeja e notificações",
-      "assistants": "Assistentes de IA"
+      "assistants": "Assistentes de IA",
+      "tabs": "Abas"
     },
     "tray": {
       "keep": "Continuar na bandeja ao fechar",
@@ -3931,6 +3936,16 @@
       "copiedCode": "Comando copiado. Execute-o em um terminal.",
       "copiedDesktop": "Configuração copiada. Adicione-a ao claude_desktop_config.json do Claude Desktop e reinicie o Claude Desktop.",
       "notListening": "Sem escutar: {error}"
+    },
+    "tabs": {
+      "label": "Abas no topo",
+      "showAll": "Mostrar todas",
+      "reset": "Restaurar padrão",
+      "fixed": "Jogar, Configurações e Sobre sempre aparecem: Jogar é a página inicial, e as abas ocultas voltam por aqui.",
+      "fixedTitle": "{tab}: sempre visível",
+      "shownTitle": "{tab}: visível. Clique para ocultar.",
+      "hiddenTitle": "{tab}: oculta. Clique para mostrar.",
+      "openHidden": "Abrir uma página oculta:"
     }
   },
   "configEditor": {
@@ -4722,7 +4737,7 @@
       "verified": "A build foi verificada e está pronta para instalar.",
       "restartToRun": "Reinicie agora para rodá-la.",
       "restartRestore": "Reinicie agora para rodá-la; seus perfis e configurações de antes do beta voltam primeiro.",
-      "installTestKiln": "Instale o Kiln da versão de teste na página Runtime para usá-lo no seu jogo.",
+      "installTestKiln": "Depois de reiniciar, a página Jogar mostra um botão Runtime: instale ali o Kiln da versão de teste para usá-lo no seu jogo.",
       "thisIsTest": "Esta é a versão de teste {beta} de {current}.",
       "notInPlace": "{reason} A página de download tem a build; o launcher segue o canal dela a partir de agora.",
       "betaTitle": "Versão de teste {beta} de {current}. Clique para voltar à versão estável.",
@@ -5294,7 +5309,7 @@
       "worldWarning": "Um mundo que você joga com uma versão de teste pode não carregar do mesmo jeito na versão estável, e servidores e jogadores precisam rodar a mesma build para jogar juntos.",
       "toBeta": {
         "title": "Trocar para o beta?",
-        "what": "Versões de teste da próxima versão, para testar com o Discord do Kiln. O launcher instala a mais nova e reinicia. Para testar o Kiln dela no seu jogo, instale-o na página Runtime.",
+        "what": "Versões de teste da próxima versão, para testar com o Discord do Kiln. O launcher instala a mais nova e reinicia. Para testar o Kiln dela no seu jogo, instale-o quando o launcher oferecer depois de reiniciar.",
         "back": "Você pode voltar para a versão estável aqui a qualquer momento.",
         "confirm": "Trocar agora",
         "task": "Trocar para o beta"

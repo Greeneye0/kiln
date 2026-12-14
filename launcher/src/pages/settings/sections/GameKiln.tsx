@@ -10,7 +10,7 @@ import { ShroudForgeCard } from "../../../components/ShroudForgeSettings";
 import { useT } from "../../../i18n";
 import { Badge, Button, ConfirmDanger, EmptyState, IconButton, NumberInput, PathPicker, SchemaForm, Select, Skeleton, TextInput, errorText, pickPaths, toast } from "../../../ui";
 import { useKilnJson } from "../kilnJson";
-import { CardGroup, Group, SettingRow, useSettingsView, useShown } from "../parts";
+import { CardGroup, Group, KilnNotInstalled, SettingRow, useSettingsView, useShown } from "../parts";
 import { kilnGroupOf, kilnLabels, kilnSchema } from "../searchIndex";
 import { useSetSettings } from "./Mods";
 import { saveSettings } from "../../../deck/mode";
@@ -158,7 +158,7 @@ function KilnGameGroup() {
   const installed = status.data?.runtime.installed;
   return (
     <Group id="kiln" items={ids} hint={t("settings.groups.kilnHint")}>
-      {status.data && !installed ? <EmptyState title={t("settings.kilnJson.notInstalled")} hint={t("settings.kilnJson.notInstalledHint")} /> :
+      {status.data && !installed ? <KilnNotInstalled /> :
         k.doc.isLoading ? <Skeleton lines={4} /> : k.doc.error ? <EmptyState title={t("settings.kilnJson.unavailable")} hint={errorText(k.doc.error)} /> : schema && (
           <SchemaForm clamp schema={kilnSchema(schema, "kiln", only)} values={k.doc.data!.values} errors={k.doc.data!.errors} disabled={k.busy} labels={kilnLabels()}
             onChange={(path, value) => k.set.mutate({ path, value })} onReset={(path) => k.reset.mutate(path)} />
