@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""The player's melee, block, hit, stun and die machines merged into the villager's animation graph, so a villager on the player's
-skeleton can play the player's own combat moves (villager combat, docs/re/villager-combat.md §4.2). The reference for the native merge
+"""The player's melee, block, hit, stun and die machines and the tools' harvest states merged into the villager's animation graph, so
+a villager on the player's skeleton can play the player's own combat moves (villager combat, docs/re/villager-combat.md §4.2) and a
+chop (docs/kiln/services/villager-moves.md, the harvest swing). The reference for the native merge
 (native/services/playeranim/villager.cpp), which is compared with this one byte for byte: every step below is written in the order a
 port follows.
 
@@ -65,9 +66,13 @@ SPRINT_SPEED = 6.75
 RUN_SPEED_MULTIPLIER = 1.125
 WALK_RUN_INTERP = 0.125
 # The player's states that go in, in this order: (machine, state). The first is the nested machine's entry; the second holds the
-# player's melee machine (one state per weapon style).
+# player's melee machine (one state per weapon style). The last is the tools' harvest states (since 0.2.0-dev.33.3): the player's
+# SM_Use_Tools_Items_FullBody/Mine holds SM_Mine_FullBody, the axe's chop (Mine_Wood_Loop, Mine_Wood_End: the states a chop sequence
+# names) and a player's ore swing (MineOre: the state locomotion_animation sets while a player is Mining; a lab saw it never written for
+# a villager). Only that state: the machine's others (Sleep, Sit, ...) enter on ids the villager's own states use.
 TRANSPLANT = (("SM_Idle_FullBody", "Idle_Combat_FullBody"), ("SM_Main", "Melee_Attack_FullBody"), ("SM_Main", "Block_FullBody"),
-              ("SM_Main", "Hit_FullBody"), ("SM_Main", "Stun_FullBody"), ("SM_Main", "Die_FullBody"), ("SM_Main", "Die_Idle_Fullbody"))
+              ("SM_Main", "Hit_FullBody"), ("SM_Main", "Stun_FullBody"), ("SM_Main", "Die_FullBody"), ("SM_Main", "Die_Idle_Fullbody"),
+              ("SM_Use_Tools_Items_FullBody", "Mine"))
 WRAPPER_FROM = 1  # the transplanted state whose state node and entry the wrapper copies (the melee wrapper of SM_Main)
 OVERLAY = "SM_Overlay"
 MELEE_MACHINE = "SM_Melee_Attack_FullBody"

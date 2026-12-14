@@ -254,6 +254,11 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     played the same way, `4 steps without the hold, 18 with it`, until Kiln began to refuse sequences that consume the
     used item: `PlaySequence` gives the game none, and the lab now checks the refusal.) For food, drinks and potions use
     `UseItem` ([Using an item](#using-an-item-since-020-dev303-mod-api-0213)): it gives the game the used item.
+  - **Trigger requirements**: a sequence's `triggerRequirements` (actor states it requires or forbids) are the game's
+    check when it starts the sequence in the actor's next step, not `PlaySequence`'s. On an actor that does not meet them
+    it returns `true` and nothing plays: `SequenceOf` never names it. Lab (12-14, server 27235125): the game did not set
+    `Grounded` on a villager (standing, idle or on Hold), so `Mine_Chop_Tree_Interaction1` (requires `Grounded`) ran 0
+    steps on him, and 40 with `Grounded` written on him.
   - C: `sequence_play(entity, id, trigger | 0x10000)` holds (the flag is a Kiln extension; older services answer
     `INVALID_ARGUMENT` and the managed API retries without it).
   - **In a vanilla client joined to a lab, the player's own character:** the Greet and Dance emotes (`queue`, trigger 22) animate on the player's own screen
@@ -918,72 +923,6 @@ Unverified in game for 0.2.0-dev.32.17: no lab run of Kiln's own program (the sa
 proven in game, and Archer's Aloe test with it); `DynamicUpgrade.entityId` is read from the game's reflection, not
 observed live.
 
-## Sequences with a used item (since 0.2.0-dev.33.3)
-
-A sequence whose events consume an item (a bow shot's `SpawnEntityEvent` takes one of the arrows, a potion's takes the
-potion) reads the trigger context's used item without a check; `PlaySequence` has no item, so it refuses such a sequence
-(the log names the event). Ask S gives it the actor's own items:
-
-```csharp
-var bow = new SequenceItem(bowSlot.Slot, bowSlot.Item);        // or SequenceItem.From(slot) from Items.Read(villager)
-var arrows = SequenceItem.From(arrowSlot);
-SequencePlayResult r = Abilities.TryPlaySequence(villager, bowShot, SequenceOptions.Default with
-{
-    UsedItem = bow,            // the trigger context's usedItem: the weapon
-    Ammunition = arrows,       // its usedAmmunition: what the shot spawns and takes one of
-    UsedItemPaysCost = false,  // true: the used item is the cost item too, its PayUsageCost paid from his attributes
-});
-```
-
-- **Checks, before anything changes:** the used item must take ammunition of the ammunition's type (`ammunitionType` in
-  the game's data: a bow takes `Arrow`), the ammunition must be `Ammunition` of that type, and a used item that takes
-  ammunition with a sequence that consumes needs `Ammunition` (else the consume would take the bow). An item the game's
-  data cannot describe is refused (fail closed). Then kiln.abilities checks both slots against the actor's own
-  inventories at the call (a villager's own 8 slots: `Items.Read(villager)`, `Items.Give(villager, ...)`), starts the
-  sequence and writes the items into its trigger context.
-- **`TryPlaySequence`** says what happened (`SequencePlayResult`): `Started`; `Refused` (the log says why);
-  `NotOwnSlot`, `EmptySlot`, `OtherItem` and the same three for the ammunition; `Dead`; `Busy` (a trigger already waits this
-  step); `NotPlayed` (no Actor/ActorInput, unknown sequence); `ServerOnly` (a joined client); `CostRefused`
-  ([below](#costs-for-villagers-and-creatures-since-020-dev333)). `PlaySequence(actor, guid, options)` is true for
-  `Started` only.
-- **What the game does then:** the shot spawns the arrow's own projectile and takes one arrow from that slot; an arrow
-  taken out since the call is the game's own clean failure (no spawn). Server (the host of a hosted world), tick thread,
-  between steps.
-- **Not proven yet [real-client check]:** the bow's spawn events require an item-sequence tag that a player's weapon sets
-  while its sequences play (villager-moves.md); a villager may not carry it, and then no arrow spawns
-  (docs/re/villager-ranged.md §5). The pose: the villager graph has no bow states (villager-combat.md).
-- No "animation only" option: a sequence cannot lose its spawn events safely (docs/re/villager-ranged.md §5).
-- C: `sequence_play_used(KilnSequenceUse*)` (kiln_abilities.h, after `impact_self`).
-
-## Costs for villagers and creatures (since 0.2.0-dev.33.3)
-
-A player's own use pays from his items and attributes the game's way. For an actor that is not a player:
-
-- **Sequences** (`PlaySequence`, `TryPlaySequence`, a villager's chosen attack): with no cost item the game's
-  `PayUsageCost` pays nothing; the items a shot consumes are the ones the caller gave. `SequenceCostEvent` (cancelable,
-  tick thread, only while subscribed, never for players) comes first: `Actor`, `Sequence`, `DisplayName`, `Consumes`,
-  `PaysUsageCost`, and `Options`, which a handler may set (another of his own slots as `Ammunition`, `UsedItemPaysCost`
-  off once it paid the item's costs itself; checked again as a caller's are). `Cancel()`: nothing plays and nothing
-  changed (`SequencePlayResult.CostRefused`; a chosen attack is skipped). `WhenStarted(action)`: the action runs only
-  once the sequence started (as the calling mod, right after the start), never for one that did not play (a later
-  handler refuses, the items are refused, he is busy or dead): check in the handler that you can pay, pay there. No
-  handler: the options as given. Kiln never picks an inventory. Filter by actor:
-  `Events.On<SequenceCostEvent>(handler, EventFilter.ForEntity(villager))`.
-- **Registered abilities** (`Abilities.Cast`, `VillagerAttackChoice.Ability`): `AbilityCastEvent` as for players; the
-  ability's `CastSequence` gets no `SequenceCostEvent` (the cast's cost is settled once, there). A
-  villager has no mana, so an ability with a mana cost is refused for him unless a handler pays it from a source of its
-  own and sets `Cost = AbilityCost.None` (or cancels: the cast is refused, nothing paid).
-
-```csharp
-Events.On<SequenceCostEvent>(e =>
-{
-    if (!companions.Contains(e.Actor) || !e.Consumes) return;
-    if (QuiverOf(e.Actor) is not { } arrows) { e.Cancel(); return; }  // out of arrows: no shot
-    e.Options = e.Options with { UsedItem = BowOf(e.Actor), Ammunition = arrows };
-    e.WhenStarted(() => CountShot(e.Actor));                          // only for a shot that started
-});
-```
-
 ## Using an item (since 0.2.0-dev.30.3, mod API 0.2.13)
 
 `Abilities.UseItem(player, slot)` makes a player use the consumable in one of their own slots the way the game does
@@ -1124,18 +1063,36 @@ anything else (a sword, a bow, a rake, food, an item kiln.gamedata does not know
 
 Other tiers answer from their own data: in a lab (12-14, server 27235125) the T7 `Tool_T7_Axe_Celesthium_Ancientlands`
 and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1. The game also has
-`Mine_Chop_Tree_Interaction2` and `…3`. In the same lab, `PlaySequence` of the pickaxe swing on a villager ran
-(`SequenceOf` named it), but a villager's body does not show it: his animation graph has no harvest states. Kiln's
-merge for combat villagers copies only the player's combat states ([the villager graph](villager-moves.md#the-villager-graph)),
-so the call returns `true` and nothing animates (reported on 0.2.0-dev.33.2). On a villager, use the tool's combat swing
-for the look until the harvest states are merged too. The swing is only the animation: it harvests nothing by itself. To play it on a villager, a
-creature or a player:
+`Mine_Chop_Tree_Interaction2` and `…3`. The swing is only the animation: it harvests nothing by itself.
+
+**On a villager.** The game's villager graph has no harvest states. Since 0.2.0-dev.33.3 Kiln merges the player's
+harvest states into it with his combat states ([the harvest swing](villager-moves.md#the-harvest-swing)), in a start
+where a mod's `VillagerCombatBlock` gives villagers a combat body. The 39 villager templates on the player's skeleton
+share that one graph, so in such a start every one of them has the states, not only the villagers with a combat body.
+What a villager shows, in a lab (12-14, server 27235125; the lab read the server's animation state, no client watched):
+
+- **The chop: play `Mine_Chop_Tree_Interaction3`** (`cb26ff73-c687-4292-871b-891860e030ca`). His graph goes to
+  `Mine_Wood_Loop`, then `Mine_Wood_End` (the sequence's own switch at 0.85 s), and back to `Idle` when the sequence
+  ends (1.8 s).
+- The axe's answer, `Mine_Chop_Tree_Interaction1`, does not start on a villager: it requires the actor state `Grounded`,
+  which the game did not set on him in the lab ([trigger requirements](#running-impacts-programs-and-sequences)).
+  `PlaySequence` returns `true` and nothing plays. `Mine_Chop_Tree_Interaction2` requires `Grounded` too.
+- The pickaxe's answer runs (`SequenceOf` names it for its 0.87 s) and shows nothing: the swing sets no animation state
+  of its own, and his state stays `Idle`, also with the actor state `Mining` written on him. The player's ore look
+  (`MineOre`) has no route to a villager in this build. For a pickaxe look, the tools' combat swing
+  (`Attack_Player_2H_Tool_Combat_Chain_1`, the axe's and the pickaxe's) animates on a combat villager (Gaby saw it).
+
+In 0.2.0-dev.33.2, and in a start without combat bodies, his graph has none of these states and nothing animates. To play a
+swing on a villager, a creature or a player:
 
 ```csharp
 var item = Content.Items.Get("Tool_T7_Axe_Celesthium_Ancientlands");   // or the ItemId a slot holds
 if (item != null && Abilities.HarvestSequenceOf(new ItemId(item.Id)) is { } swing)
-    Abilities.PlaySequence(villager, swing);
+    Abilities.PlaySequence(player, swing);
 // by name, without the item: Content.Sequences.Get("Mine_Chop_Tree_Interaction1")?.Guid
+// a villager: the chop that does not require Grounded
+if (Content.Sequences.Get("Mine_Chop_Tree_Interaction3")?.Guid is { } chop)
+    Abilities.PlaySequence(villager, chop);
 ```
 
 `PlaySequence` plays the animation and its effects; there is no used item, so it harvests nothing by itself

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-// kiln.playeranim, portable part: the player's melee, block, hit, stun and die machines nested under the villager graph 402df515's
-// Main (villager combat, docs/re/villager-combat.md §4.2), the port of tools/animcook/anicook/villagergraph.py. It is compared with the
-// Python byte for byte and report for report (tests/run.sh), so it follows the Python step for step: the rules are numbered in
-// villagergraph.py's docstring. Fails closed: a merge that cannot be proven gives no graph and the reason. No Windows, no game, no
-// Kiln API: tests/ runs it on the host.
+// kiln.playeranim, portable part: the player's melee, block, hit, stun and die machines and harvest states nested under the villager
+// graph 402df515's Main (villager combat, docs/re/villager-combat.md §4.2), the port of tools/animcook/anicook/villagergraph.py. It is
+// compared with the Python byte for byte and report for report (tests/run.sh), so it follows the Python step for step: the rules are
+// numbered in villagergraph.py's docstring. Fails closed: a merge that cannot be proven gives no graph and the reason. No Windows, no
+// game, no Kiln API: tests/ runs it on the host.
 #pragma once
 #include <cstdint>
 #include <optional>

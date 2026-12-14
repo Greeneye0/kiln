@@ -144,10 +144,11 @@ typedef struct KilnPlayerAnimApi {
 
     /* ---- the villager graph (appended in 0.2.0-dev.31.33, villager combat; check header.size before calling) ----
      * The villager graph 402df515-5965-4b01-a17b-17d482a91af4 (the game's 39 villagers on the player's skeleton) gets the
-     * player's melee (unarmed, sword and shield, greatsword, hammer, dual daggers), block, hit, stun and die machines and the
-     * hit flinch overlay, nested under its Main machine (reference tools/animcook/anicook/villagergraph.py, port
-     * native/services/playeranim/villager.cpp: the same bytes), in a start where villager combat bodies are made
-     * (capability villagers.combat.body), once, when the resource service comes up, from the game's own two graphs.
+     * player's melee (unarmed, sword and shield, greatsword, hammer, dual daggers), block, hit, stun and die machines, the
+     * tools' harvest swing (since 0.2.0-dev.33.3) and the hit flinch overlay, nested under its Main machine (reference
+     * tools/animcook/anicook/villagergraph.py, port native/services/playeranim/villager.cpp: the same bytes), in a start
+     * where villager combat bodies are made (capability villagers.combat.body), once, when the resource service comes up,
+     * from the game's own two graphs.
      * Capability anim.villager_states, decided then, before mods load. */
     /* KILN_PA_*: UNTOUCHED when no villager got a combat body in this start, OFF when the merge cannot be proven (the
      * game's villager graph is served), MERGED when the merged graph is served. */

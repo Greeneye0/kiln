@@ -25,9 +25,11 @@ the game reads the graph:
 
 - the player's `Idle_Combat_FullBody` (from `SM_Idle_FullBody`), and of `SM_Main`: `Melee_Attack_FullBody` (the melee machine with
   every style: unarmed, sword and shield, greatsword, hammer, dual daggers), `Block_FullBody`, `Hit_FullBody`, `Stun_FullBody`,
-  `Die_FullBody` and `Die_Idle_Fullbody`, with every node they reach, and the player's hit flinch overlay `SM_Overlay`;
+  `Die_FullBody` and `Die_Idle_Fullbody`, and the tools' harvest swing, `Mine` of `SM_Use_Tools_Items_FullBody` (since
+  0.2.0-dev.33.3, [below](#the-harvest-swing)), with every node they reach, and the player's hit flinch overlay `SM_Overlay`;
 - as one nested machine, `kiln.villager.Combat`, in a state of the villager's `Main` entered on one list of every id those
-  states are entered on (60 on Steam 26430253), the flinch overlay layered over it;
+  states are entered on (63 on server 27235125, whose two graphs are Steam 26430253's bytes; 60 before the harvest swing), the
+  flinch overlay layered over it;
 - the graph's inputs the player's graph declares and the villager's does not (12 floats, 9 bools, 2 ids), `usedInputIds` by the
   game's own rule, the player's sync pairs between two copied nodes;
 - his locomotion follows his speed across Walk, Run and Sprint: `Main/Walk`'s male and female clips become two 3-item blend
@@ -48,7 +50,7 @@ inputs become the blend spaces (his own walk and run clips and Run's compare sta
 game's own two graphs, never from a merged player graph, so a mod's player states do not reach villagers. kiln.log:
 
 ```
-playeranim: villager graph: 442 node(s) of the player's combat machines nested under Main (60 entry ids), 25656 -> 88932 bytes, ... hash 1597c0d857c2a93a
+playeranim: villager graph: 505 node(s) of the player's combat machines and harvest swing nested under Main (63 entry ids), 25656 -> 98464 bytes, ... hash 536791f5ed6c647a
 playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched
 playeranim: villager graph: off: <reason>: the game's villager graph is untouched, villagers fight with no moves of their own
 ```
@@ -70,9 +72,40 @@ the reason, the hash, the capability row, the merge's report, the number of entr
 **Join.** The merged graph is the same bytes on every side with the same game build and the same boot mods. HELLO and WELCOME
 carry the villager graph's hash (`kiln.playeranim.villager`). A server with the merge refuses a client that serves the game's own
 villager graph or another merge (modSync off: a warning instead), as for the player graph. A server without it (no villager
-combat bodies there) lets a client with it in, with a line in its log: the server never sends a villager a combat state id, and
-the villager's own states are the same bytes in both graphs, so a player with a villager combat mod for his own worlds can still
-join other servers.
+combat bodies there) lets a client with it in, with a line in its log: Kiln's villager combat never sends a villager a merged
+state's id there (a mod that plays a player sequence on a villager itself, a chop for one, does, and then only a client with
+the merge shows the move: a look, nothing else), and the villager's own states are the same bytes in both graphs, so a player
+with a villager combat mod for his own worlds can still join other servers. Any change to the merge changes the hash: with
+the harvest swing, a 0.2.0-dev.33.2 side and a 0.2.0-dev.33.3 side that both have combat bodies refuse each other.
+
+### The harvest swing
+
+`Abilities.HarvestSequenceOf` answers one swing per tool kind, the same at every tier: `Mine_Chop_Tree_Interaction1` for the 8
+axes, `Mine_Terraforming_Ore_Interaction_StoneMining` for the 8 pickaxes ([abilities.md](abilities.md#a-tools-harvest-swing-since-020-dev332)).
+On a player both end in states of his `SM_Use_Tools_Items_FullBody/Mine`, which holds `SM_Mine_FullBody`, so that one
+state is merged:
+
+| The player's state | Set by |
+|---|---|
+| `Mine_Wood_Loop` (`0xE62F5023`), `Mine_Wood_End` (`0x2003695A`) | the chops' own `SetAnimationEvent`s: `Mine_Chop_Tree_Interaction1` at 0 s and 1.40 s, `Mine_Chop_Tree_Interaction3` at 0 s and 0.85 s |
+| `MineOre` (`0x6390DE69`) | no event: the game's `locomotion_animation` writes it while the actor has `Mining` and not `InRangeCombat` [RE: server, the state-id chain that also writes Idle, Walk, Run and Sprint]; the pickaxe swing (`0x6BC5D8B1`) sets no state of its own |
+
+`MineOre` picks by the moving bool (`0x0D5E0B74`): standing, the full-body ore swing (`SM_Mining/Mine`); moving, the tools'
+lower-body walk. The player's upper-body ore swing for a moving player (`SM_UpperBodyOverride/MineOre_Overlay`, a root
+machine of his graph) is not merged.
+
+**On a villager** (lab 12-14, server 27235125, `mods/tests/villager-harvest-probe`, reading his `ServerAnimationGraphInput`
+every step): `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
+graph enters both; when the sequence ends (1.8 s) his state input is `Idle` again and `Main`'s own Idle entry takes him out
+(`SM_Mine_FullBody` has no transition of its own: it is left only on another entry id). `Mine_Chop_Tree_Interaction1`, the
+axe's `HarvestSequenceOf` answer, requires the actor state `Grounded`, which the game did not set on him (standing, idle or
+on Hold): it does not start (`PlaySequence` returns `true`); with `Grounded` written on him it runs and reaches the same two
+states. The pickaxe swing runs (0.9 s) and his state input stays `Idle`, also with `Mining` written on him: the game does not
+write `MineOre` for a villager, so the merged `MineOre` is never reached.
+
+Only `Mine`: the machine's other states (`Sleep`, `Sit` and the rest) are entered on ids the villager's own states already
+compare, which the merge refuses. Not merged either: `Mine_Chop_Tree_Interaction2` (a `SM_Main` state of its own) and the
+skill swings `Mine_Wood_Heavy` and `Mine_Ore_Heavy`, which `HarvestSequenceOf` never answers.
 
 ## The move sets
 
@@ -126,4 +159,5 @@ villager may fight with; the graph holds all five whenever any body was made (it
 
 The merge was run on the game's own graphs (Steam 26430253) on the host. Not seen: the moves drawn on a
 villager in a client, the gender variants (the player's clips carry female alternatives, which this graph's `hasGenderMapping`
-off does not pick: 8 nodes), the flinch overlay, poses by weapon set, and a hit from a move.
+off does not pick: 9 nodes with the harvest swing), the flinch overlay, poses by weapon set, and a hit from a move. The harvest
+swing: the lab read the server's state input and the served graph's entries, not a drawn pose; no client watched him chop.
