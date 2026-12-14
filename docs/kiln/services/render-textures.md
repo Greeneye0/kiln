@@ -6,6 +6,9 @@ four-cornered screen area (`RenderDraw.ImageQuad`) or on a plane at a world posi
 be read back on the CPU (8-bit sRGB RGBA) to save or send them. Built for portal and camera mods: a portal that shows
 what its far end looked like, a photo mode, a minimap snapshot, a security camera that refreshes every few seconds.
 
+World captures (the world's picture before the HUD) and textured surfaces tested against the scene's depth are in
+[scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) (since 0.2.0-dev.33.3).
+
 Built after GreeneyeDS' [Town Portals](https://github.com/Greeneye0/town-portals-enshrouded) 2.0.4 (MIT, repository
 `town-portals-enshrouded`): its snapshot of a portal's far side (taken on the GPU, kept as a picture, drawn in the
 portal's shape over the world) is the use this API serves. Kiln's code is its own: no game memory, hook or function is

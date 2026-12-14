@@ -11,9 +11,12 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [baked.md](baked.md) | Definitions baked at build: quests, game-tree nodes, VFX and materials a mod defines in code, there at the first start |
 | [manifest.md](manifest.md) | `kiln.mod.json` v2: fields, version ranges, dependencies, load order, exports, sides |
 | [data-packs.md](data-packs.md) | Data-only changes, startup registry edits, and root/well/level skill-point rewards |
+| [registry-and-world-identities.md](registry-and-world-identities.md) | One game item's own name and description, and the registry fields a game build ignores (since 0.2.0-dev.33.3) |
 | [game-look-ui.md](game-look-ui.md) | Mod UI in the game's look (0.2.0-dev.32.2, KILNX033): how your windows look and how older mods keep theirs, UI units and the scale, tokens, text styles, the game's art, sounds and controller glyphs, the widget set, controller rules, your mod in Kiln's menu (icon, settings form, action buttons, keys, confirmations), toasts and HUD lines |
 | [ui-kit.md](ui-kit.md) | The mod UI kit (0.2.0-dev.32.9, KILNX033): `UiKit`, the pieces Kiln's own pages are drawn with (the book and inspector split, heads, dividers, pairs, text, icons, hand-drawn rows, the empty state), so a mod's window looks exactly like them; names-not-ids, pickers and controller rules; the preview sample |
 | [ui-layout-and-client-views.md](ui-layout-and-client-views.md) | Windows that keep their top left corner as they grow and the saved placement before showing (0.2.0-dev.33.3); titles and table columns are in [ui.md](../ui.md) |
+| [map-views-and-pan.md](map-views-and-pan.md) | Map views and pan limits (since 0.2.0-dev.33.3): the game's own map in a box on the HUD (a minimap) and keeping the world map from scrolling past an area |
+| [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) | Scene textures and surfaces (since 0.2.0-dev.33.3): a live picture of the world on a rectangle in the world, hidden by whatever stands in front of it |
 | [mod-icons.md](mod-icons.md) | Mod icons for every framework: `mod-icon.png`, the picture's spec, the default emblems |
 | [lifecycle.md](lifecycle.md) | Mod and server lifecycle events, the `Mods` API, inter-mod messages, hot reload |
 | [testing.md](testing.md) | Kiln.Testing: `[KilnTest]` methods that run inside the server |
@@ -36,11 +39,15 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [npc-blocks.md](npc-blocks.md) | Creature bodies, animation, AI, behaviour, drops, friendly NPCs and vendors |
 | [npc-ai.md](npc-ai.md) | Creature AI and behaviour: who a creature fights, how it notices, chases, wanders and runs, and the rules on top of the game's combat |
 | [ranged-villagers.md](ranged-villagers.md) | Ranged and caster villagers (since 0.2.0-dev.33.3): the distance they keep, what each attack is, a bow shot with their own bow and arrows, who pays |
+| [villager-walk-and-travel.md](villager-walk-and-travel.md) | Walking a villager to a player or a point, and choosing the world's preferred respawn altar (since 0.2.0-dev.33.3) |
 | [creature-attachments.md](creature-attachments.md) | Attach, change and remove rigid models on creatures and pets. See the [stock point table](creature-points.md). |
+| [prop-geometry-and-attachments.md](prop-geometry-and-attachments.md) | Find props by their model box and list a creature's rigid attachments (since 0.2.0-dev.33.3) |
 | [controlled-creatures.md](controlled-creatures.md) | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats |
 | [ui-blocks.md](ui-blocks.md) | Windows, HUD lines and key bindings as blocks, in C# or JSON: rows on your config and a few game values, buttons that run a command, set a value, cast an ability or open a window; server validation and the client checklist; `mods/samples/UiBlocks` |
 | [cosmetics.md](cosmetics.md) | Pieces for the vanity slots on models of your own: skinned or on one joint, both bodies from one file, `kiln skeleton player` |
+| [model-presentation.md](model-presentation.md) | Model particles (since 0.2.0-dev.33.3): a game model as a VFX particle that spins, drifts and circles |
 | [impact.md](impact.md) | Impact programs: tools/impact (dis/asm/lint/clone/cook), Kiln natives, packaging into kiln.assets |
+| [blast-and-grapple.md](blast-and-grapple.md) | Whether guarding can block your explosion, and which actors the Grounding Hook may pull (since 0.2.0-dev.33.3) |
 | [spell-events.md](spell-events.md) | Spell lifecycle events (0.2.0-dev.32.37): `SpellEvents.OnCastStart`, `OnCastReady`, `OnCast`, `OnImpact`; what cancel does at each phase, what counts as a spell, where each runs |
 | [ecs-programs.md](ecs-programs.md) | ECS programs in the game's scheduler (`kiln.programs.json`, `EcsPrograms.Bind`) and hooks on the game's systems |
 | [client-hooks.md](client-hooks.md) | Client hooks for mods (advanced tier, may break on game updates): typed hooks of the game client from a mod's own `sigdb/client.json`, what is allowed, what Kiln refuses; `mods/samples/ClientHookSample` |
@@ -83,7 +90,9 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [player-states.md](player-states.md) | Every state and action a player can be in: `player.Is(...)`, `PlayerStateChangedEvent`, `PlayerActionEvent`, and what is left out |
 | [../services/client-building-input.md](../services/client-building-input.md) | Building input (0.2.0-dev.30.3, game client only): select, place, remove, undo and dismantle through the local player's own input (`kiln.client`); the server still checks permissions, resources and range; one request at a time; game client 26430625 (`client.building_input`), not checked in a real game yet. Guide: [building-input.md](building-input.md) |
 | [game-input.md](game-input.md) | Game input (0.2.0-dev.31.30, game client only): read the local player's actions after the game's own bindings, press or release one for an input step, repeat it (hold-to-repeat in ten lines, a bow that lets go when drawn); `client.game_input`, not checked in a real game yet. Reference: [../services/client-game-input.md](../services/client-game-input.md); for Combat And Attack Tweaks: [catt-porting-input.md](catt-porting-input.md) |
+| [windows-content-and-controller.md](windows-content-and-controller.md) | Wired DualSense rumble and touchpad, and mod content on Windows 11 (since 0.2.0-dev.33.3) |
 | [action-speed.md](action-speed.md) | Attack and action speed per player and per weapon category (`ActionSpeed`, since 0.2.0-dev.31.30; categories and `GameComboSpeedOf` since 0.2.0-dev.32.9): faster or slower attacks, bow draws and tool swings |
+| [creature-attack-speed.md](creature-attack-speed.md) | One creature's attack speed (`CreatureAttackSpeed`, since 0.2.0-dev.33.3): a chill that slows the creature you hit |
 | [catt-action-speed.md](catt-action-speed.md) | For the Combat And Attack Tweaks author: which of the native notes' sites each Kiln API replaces, and what is still the mod's |
 | [boot-gamedata.md](boot-gamedata.md) | The boot game-data snapshot: the game's data as shipped, read by `Mod.OnBoot` before the game has loaded any of it, and how the snapshot is made |
 | [../services/net-steam-messages.md](../services/net-steam-messages.md) | Steam messages (0.2.0-dev.30.3): a mod's own Steam peer-to-peer messages on leased Steam channels, beside the game's connection (`kiln.net`): status, open, close, maintain (who may start a session), send, receive, accept (`net.steam_messages`); a mod opts in with `"steamMessages": true` in kiln.mod.json |

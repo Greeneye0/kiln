@@ -141,6 +141,20 @@ row above and grows its own page.
 | [gameplay-hammer.md](gameplay-hammer.md) | kiln.gameplay.hammer / `HammerMaterials` (Kiln.Gameplay, server, since 0.2.0-dev.32.16): a voxel material per player for the game's own hammer placements (any terrain or building material the game defines) |
 | [visuals.md](visuals.md) | kiln.visuals / `Kiln.Visuals` (since 0.2.0-dev.32.30): entity equipment and glider visual overrides with cross-mod priority layering, client-only local try-on preview, and internal `kiln:visuals` v1 replication |
 
+### Service pages added in dev.33.3
+
+| Page | What |
+|---|---|
+| [prop-geometry-and-attachments.md](prop-geometry-and-attachments.md) | `GameModelRef` (Kiln.Api), `Build.PropBounds` / `Build.PropsOverlapping` (a prop's model box, props meeting a box) and `CreatureAttachments` (a creature's rigid attachments), kiln.build prop extents and kiln.queries streaming cell coverage; hosted world (a dedicated server has no model boxes). Guide: [modding/prop-geometry-and-attachments.md](../modding/prop-geometry-and-attachments.md). |
+| [model-presentation.md](model-presentation.md) | Model particles (kiln.vfx): a game model as a VFX particle that spins, drifts and orbits (`ParticleBlock` model, `Orbit`); the per-play model, other-entity preview and silhouette asks are recorded, not built. Guide: [modding/model-presentation.md](../modding/model-presentation.md). |
+| [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) | `RenderTexture.CaptureWorld` / `CaptureWorldEvery` (the world's picture before the HUD) and textured surfaces in the world tested against the scene's depth (Kiln.Ui, client). Guide: [modding/scene-textures-and-surfaces.md](../modding/scene-textures-and-surfaces.md). |
+| [map-views-and-pan.md](map-views-and-pan.md) | kiln.map v5 / Kiln.Map: map canvases (the game's own map drawn into a HUD rectangle, a minimap) and pan limits on the world map; game client, hosted or joined. Guide: [modding/map-views-and-pan.md](../modding/map-views-and-pan.md). |
+| [registry-and-world-identities.md](registry-and-world-identities.md) | One game entry's own name and description by exact `RegistryId`, and registry fields a game build never reads (`CapabilityReason.NotApplicable`). Guide: [modding/registry-and-world-identities.md](../modding/registry-and-world-identities.md). |
+| [blast-and-grapple.md](blast-and-grapple.md) | `ExplosionSpec.Blockable` (Kiln.Abilities: can guarding block this blast) and `GrappleTargets` / kiln.gameplay.grapple (Kiln.Gameplay: which actors the Grounding Hook may pull). Guide: [modding/blast-and-grapple.md](../modding/blast-and-grapple.md). |
+| [creature-attack-speed.md](creature-attack-speed.md) | `CreatureAttackSpeed.Set` / `Clear` (Kiln.Combat): an attack multiplier for one creature's arsenal attacks; players use [ActionSpeed](combat.md#action-speed). Guide: [modding/creature-attack-speed.md](../modding/creature-attack-speed.md). |
+| [villager-walk-and-travel.md](villager-walk-and-travel.md) | Walking a villager to a point, and the world's preferred respawn altar (`Players.PreferredRespawnAltar`, `Players.SetRespawnAltar`: one per world, shared by every player); server tick. Guide: [modding/villager-walk-and-travel.md](../modding/villager-walk-and-travel.md). |
+| [windows-content-and-controller.md](windows-content-and-controller.md) | Windows client: the opt-in disk container for mod blobs (`assets.disk_container`) and the wired DualSense: `PadRumble` over USB and its touchpad (`PadInput.OnTouchpad`; `ui.pad_rumble.usb`, `ui.pad_touch`). Guide: [modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md). |
+
 ### Kiln-internal pages
 
 These describe seams between Kiln's own parts. No mod or plugin can use them.

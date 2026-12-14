@@ -6,6 +6,9 @@ selection box) with a colour and alpha each, and Kiln's overlay draws them at ev
 character is hidden (or dimmed), one in front is drawn over the picture. Batches are drawn on the GPU (one draw a batch),
 so tens of thousands of faces cost far less than the same shapes drawn through `RenderDraw` each frame.
 
+World captures (the world's picture before the HUD) and textured surfaces tested against the scene's depth are in
+[scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) (since 0.2.0-dev.33.3).
+
 Faces tested against the scene's depth follow GreeneyeDS' [Town Portals](https://github.com/Greeneye0/town-portals-enshrouded)
 (MIT, repository `town-portals-enshrouded`), whose portal planes first did it for an Enshrouded mod. Kiln's code is its own:
 the depth is read at the game's upscaler pass through Kiln's sigdb names, per game build. See [CREDITS.md](../../../CREDITS.md).

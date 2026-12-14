@@ -189,12 +189,12 @@ inside, sort, area deposit, upgrade) and `GameplayActions.Altar`. A move between
 refused by zones or objects (it is still posted). Capabilities `gameplay.transfer`, `gameplay.container_ops`,
 `gameplay.altar_actions` (sigdb features of `server.d/gameplay-protect.json`).
 
-A player's preferred respawn altar: `AltarActionEvent` with `Action == AltarAction.SetAsSpawn` is the player choosing
-an altar as their respawn point (`Altar` is the altar's entity), so a mod can follow (or refuse) a choice made while
-it runs. Kiln has no read of a player's current choice and no way to set it yet. The server keeps the choice in the
-player's record and in the world's `known_users` (docs/re/characters.md sections 2 and 3), and the game's own change is a
-`PlayerSpawnInfoChangeEvent`. Reading it needs new record offsets for this build, and a game client to confirm that a
-change shows in the altar menu.
+The preferred respawn altar: `AltarActionEvent` with `Action == AltarAction.SetAsSpawn` is a player choosing an altar
+as the respawn point (`Altar` is the altar's entity), so a mod can follow (or refuse) a choice made while it runs. The
+game keeps **one preferred altar per world**, shared by every player (whoever picks last wins), not one per player.
+Since 0.2.0-dev.33.3 `Players.PreferredRespawnAltar()` reads it and `Players.SetRespawnAltar(player, altar)` changes it
+through the same veto: [villager-walk-and-travel.md](villager-walk-and-travel.md#respawn-altar-q2) (capabilities
+`players.preferred_altar`, `players.respawn_choice`).
 
 What else is covered (kiln.gameplay.protect, a review of the transfer handler S `0x19e860`):
 - **Quick stack and move all** from a container's window, and moves to the action bar or the backpack, are the same
