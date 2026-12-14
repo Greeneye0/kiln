@@ -467,12 +467,12 @@
             "quests/npcsumlist.room8",
             "quests/npcsumlist.buf"
           ],
-          "at": "native/services/quests/summon_room_core.h:141"
+          "at": "native/services/quests/summon_room_core.h:143"
         }
       ],
       "evidence": [
         "native/services/quests/summon_room.cpp:129",
-        "native/services/quests/summon_room_core.h:130-142",
+        "native/services/quests/summon_room_core.h:132-144",
         "sigdb/symbols/client.d/quests-summon-room.json:1-60"
       ],
       "confidence": "guess",
