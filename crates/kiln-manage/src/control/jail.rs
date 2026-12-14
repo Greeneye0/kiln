@@ -189,6 +189,8 @@ pub struct Written {
 /// One area's root, opened once. Every open below it is relative to that folder and never follows a link.
 pub struct Jail {
     root: PathBuf,
+    /// What errors call the root (`logs/game`): clients see `<name>/<rel>`, never the host's path.
+    name: String,
     dir: std::fs::File,
     /// Tests: skip `openat2` and walk per component.
     #[cfg(unix)]
@@ -199,9 +201,10 @@ pub struct Jail {
 impl Jail {
     /// Opens the area's root (the host's own path: links up to it are the host's business).
     pub fn open(root: &Path) -> Result<Jail> {
-        let dir = open_root(root).map_err(|e| io_err(root, e))?;
+        let dir = open_root(root).map_err(|e| io_err(&root.display().to_string(), e))?;
         Ok(Jail {
             root: root.to_path_buf(),
+            name: String::new(),
             dir,
             #[cfg(unix)]
             force_walk: false,
@@ -210,6 +213,13 @@ impl Jail {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Names the area in errors (`logs/game`), instead of nothing: error messages carry `<name>/<rel>` and never the
+    /// host's path.
+    pub fn named(mut self, name: &str) -> Jail {
+        self.name = name.to_string();
+        self
     }
 
     /// Tests: the `O_NOFOLLOW` walk instead of `openat2`.
@@ -250,6 +260,19 @@ impl Jail {
     /// The temporary file is removed when anything fails; the target is then unchanged.
     pub fn write(&self, rel: &str, src: &mut dyn Read, size: u64, guard: &DiskGuard, mkdirs: bool) -> Result<Written> {
         let parts = check_rel(rel)?;
+        // the jail's writes need the Unix walk (no link followed, no race): elsewhere nothing is touched, folders
+        // included
+        #[cfg(not(unix))]
+        {
+            let _ = (parts, src, size, guard, mkdirs);
+            return Err(Error::new(ErrorCode::Unsupported, format!("{rel}: the control port's writes are Unix-only in 0.2.0-dev.33.2")));
+        }
+        #[cfg(unix)]
+        self.write_parts(rel, &parts, src, size, guard, mkdirs)
+    }
+
+    #[cfg(unix)]
+    fn write_parts(&self, rel: &str, parts: &[&str], src: &mut dyn Read, size: u64, guard: &DiskGuard, mkdirs: bool) -> Result<Written> {
         let (name, dirs) = parts.split_last().expect("check_rel answers at least one part");
         let dir = if dirs.is_empty() {
             self.dir.try_clone().map_err(|e| self.io_err(rel, e))?
@@ -263,7 +286,7 @@ impl Jail {
     }
 
     fn io_err(&self, rel: &str, e: std::io::Error) -> Error {
-        io_err(&self.root.join(rel), e)
+        if self.name.is_empty() { io_err(rel, e) } else { io_err(&format!("{}/{rel}", self.name), e) }
     }
 }
 
@@ -273,22 +296,28 @@ enum Open {
     Dir,
 }
 
-fn io_err(path: &Path, e: std::io::Error) -> Error {
+/// An I/O error as clients see it: `path` is the area's name and the relative path (never the host's path), and
+/// the OS error is said in words.
+fn io_err(path: &str, e: std::io::Error) -> Error {
     #[cfg(unix)]
     if matches!(e.raw_os_error(), Some(libc::ELOOP) | Some(libc::EXDEV)) {
-        return Error::new(ErrorCode::Permission, format!("{}: a link in the path is not followed", path.display()))
+        return Error::new(ErrorCode::Permission, format!("{path}: a link in the path is not followed"))
             .with_detail(serde_json::json!({"reason": "link"}));
     }
     match e.kind() {
-        std::io::ErrorKind::NotFound => Error::not_found(format!("{}: not found", path.display())),
-        std::io::ErrorKind::PermissionDenied => Error::new(ErrorCode::Permission, format!("{}: {e}", path.display())),
+        std::io::ErrorKind::NotFound => Error::not_found(format!("{path}: not found")),
+        std::io::ErrorKind::PermissionDenied => Error::new(ErrorCode::Permission, format!("{path}: permission denied")),
         _ => {
             #[cfg(unix)]
             if e.raw_os_error() == Some(libc::ENOTDIR) {
-                return Error::new(ErrorCode::Permission, format!("{}: a path part is not a folder (or is a link)", path.display()))
+                return Error::new(ErrorCode::Permission, format!("{path}: a path part is not a folder (or is a link)"))
                     .with_detail(serde_json::json!({"reason": "link"}));
             }
-            Error::new(ErrorCode::Io, format!("{}: {e}", path.display()))
+            #[cfg(unix)]
+            if e.raw_os_error() == Some(libc::ENXIO) {
+                return Error::new(ErrorCode::InvalidArgument, format!("{path}: not a file")).with_detail(serde_json::json!({"reason": "not_a_file"}));
+            }
+            Error::new(ErrorCode::Io, format!("{path}: {}", e.kind()))
         }
     }
 }
@@ -342,7 +371,9 @@ fn openat2(dir: &std::fs::File, rel: &str, flags: libc::c_int) -> std::io::Resul
 impl Jail {
     fn open_parts(&self, parts: &[&str], kind: Open, between: &dyn Fn(usize)) -> std::io::Result<std::fs::File> {
         let flags = match kind {
-            Open::ReadFile => libc::O_RDONLY,
+            // O_NONBLOCK: a FIFO (or a device) in an area must not hang the open; regular files ignore it, and
+            // `open_file` refuses anything else after the open
+            Open::ReadFile => libc::O_RDONLY | libc::O_NONBLOCK,
             Open::Dir => libc::O_RDONLY | libc::O_DIRECTORY,
         };
         #[cfg(target_os = "linux")]
@@ -438,8 +469,8 @@ fn write_in(dir: &std::fs::File, name: &str, src: &mut dyn Read) -> std::io::Res
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Elsewhere (the Windows daemon is later, control-port.md section 9): the same rules with a link check per component.
-// Not free of races; nothing ships it yet.
+// Elsewhere (the Windows daemon is later, control-port.md section 9): the same rules with a link check per component,
+// for reads only. Not free of races; nothing ships it yet. [`Jail::write`] refuses before touching anything.
 
 #[cfg(not(unix))]
 fn open_root(root: &Path) -> std::io::Result<std::fs::File> {
@@ -472,18 +503,6 @@ impl Jail {
         }
         if p.is_dir() { open_dir_handle(&p) } else { std::fs::File::open(p) }
     }
-
-    fn make_dirs(&self, parts: &[&str]) -> std::io::Result<std::fs::File> {
-        let p = self.walk(parts)?;
-        std::fs::create_dir_all(&p)?;
-        self.walk(parts)?;
-        open_dir_handle(&p)
-    }
-}
-
-#[cfg(not(unix))]
-fn write_in(_dir: &std::fs::File, _name: &str, _src: &mut dyn Read) -> std::io::Result<Written> {
-    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "the control port's writes are Unix-only in 0.2.0-dev.33.2"))
 }
 
 #[cfg(all(test, unix))]
@@ -615,6 +634,36 @@ mod tests {
             }
         });
         assert_eq!(r.unwrap_err().code, ErrorCode::Permission);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A FIFO in an area does not hang the open (it would block a runtime thread for good), and errors name the area
+    /// and the relative path, never the host's path.
+    #[test]
+    fn fifos_do_not_hang_and_errors_name_no_host_path() {
+        let d = tmp("fifo");
+        let root = d.join("area");
+        std::fs::create_dir_all(&root).unwrap();
+        let c = std::ffi::CString::new(root.join("pipe.log").to_str().unwrap()).unwrap();
+        // SAFETY: a valid path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        for walk in [false, true] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let root2 = root.clone();
+            std::thread::spawn(move || {
+                let j = if walk { Jail::open(&root2).unwrap().walk_only() } else { Jail::open(&root2).unwrap() };
+                let _ = tx.send(j.named("logs/game").open_file("pipe.log").map(|_| ()).map_err(|e| e.code));
+            });
+            let r = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the open of a FIFO came back");
+            assert_eq!(r, Err(ErrorCode::InvalidArgument), "walk={walk}");
+        }
+        let j = Jail::open(&root).unwrap().named("logs/game");
+        let e = j.open_file("none.log").unwrap_err();
+        assert_eq!(e.message, "logs/game/none.log: not found");
+        let root_s = root.display().to_string();
+        for e in [e, j.open_file("pipe.log").unwrap_err(), Jail::open(&root).unwrap().open_file("x/y").unwrap_err()] {
+            assert!(!e.message.contains(&root_s), "{}", e.message);
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

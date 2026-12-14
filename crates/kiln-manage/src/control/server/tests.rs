@@ -894,3 +894,295 @@ async fn health_says_nothing_else() {
     let r = c.send("GET", proto::path::HEALTH, &[("X-Big", big)], b"").await;
     assert_eq!(r.status, 431);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Security review (dev33/cp-core): the login's denial-of-service limits, the connection binding, timing, sockets and
+// uploads
+
+/// A connection from another loopback address (Linux routes all of 127/8 to lo).
+#[cfg(target_os = "linux")]
+async fn connect_from(addr: SocketAddr, from: &str) -> std::io::Result<Client> {
+    let seen = Arc::new(Mutex::new(None));
+    let sock = tokio::net::TcpSocket::new_v4()?;
+    sock.bind(format!("{from}:0").parse().unwrap())?;
+    let tcp = sock.connect(addr).await?;
+    let tls = tokio_rustls::TlsConnector::from(client_config(seen.clone(), false)).connect(ServerName::try_from("localhost").unwrap(), tcp).await?;
+    Ok(Client { tls, seen })
+}
+
+fn start_body(user: &str) -> Value {
+    json!({"user": user, "cnonce": "ab".repeat(32), "cbind": "tls-exporter"})
+}
+
+/// One address that starts logins and never finishes them used to fill the 200 places and spend the global rate, so
+/// nobody could sign in while it went on. Now it holds 8 (here 2), its refusals spend nothing, and others sign in.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_address_cannot_lock_everyone_out_of_logins() {
+    let f = fixture_with("pendingip", None, |c| {
+        c.limits.pending_per_ip = 2;
+        c.limits.login_starts_per_s = 3;
+    })
+    .await;
+    let mut a = connect_from(f.srv.addr, "127.0.0.1").await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(a.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await.status, 200);
+    }
+    for _ in 0..5 {
+        let r = a.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await;
+        assert_eq!((r.status, r.json()["code"].clone()), (429, json!("rate_limited")));
+        let wait: u64 = r.header("retry-after").unwrap().parse().unwrap();
+        assert!((1..=30).contains(&wait), "until its oldest login expires: {wait}");
+    }
+    // the refusals above spent none of the 3 a second: another address signs in at once
+    let mut b = connect_from(f.srv.addr, "127.0.0.2").await.unwrap();
+    login_on(&mut b, "owner", &f.owner_pw).await.expect("another address is not locked out");
+}
+
+/// `start` and `finish` must share the TLS connection: a finish elsewhere fails, even with the right password and a
+/// proof made for the connection it arrives on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_login_finishes_only_on_the_connection_that_started_it() {
+    let f = fixture("sameconn").await;
+    let mut a = connect(f.srv.addr).await.unwrap();
+    let mut b = connect(f.srv.addr).await.unwrap();
+    let (login, start) = ClientLogin::new("owner", &f.owner_pw).unwrap();
+    let r = a.json("POST", proto::path::LOGIN_START, None, &serde_json::to_value(&start).unwrap()).await;
+    let ch: LoginChallenge = serde_json::from_slice(&r.body).unwrap();
+    let cb = b.cb();
+    let (fin, _) = tokio::task::block_in_place(|| login.finish(&ch, &cb)).unwrap();
+    let r = b.json("POST", proto::path::LOGIN_FINISH, None, &serde_json::to_value(&fin).unwrap()).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (401, json!("auth_failed")));
+    // the sid was used up: the right connection cannot finish it afterwards either
+    let r = a.json("POST", proto::path::LOGIN_FINISH, None, &serde_json::to_value(&fin).unwrap()).await;
+    assert_eq!(r.status, 401);
+    // a name no login can have is refused at start, before anything is kept
+    let long = "a".repeat(65);
+    for bad in ["", ".hidden", "-x", "a b", "a\nb", "token:x", long.as_str()] {
+        let r = a.json("POST", proto::path::LOGIN_START, None, &start_body(bad)).await;
+        assert_eq!(r.status, 400, "{bad:?}");
+    }
+    assert_eq!(f.srv.core.pending.len(), 0);
+}
+
+/// A login of one's own does not clear the address's failures on another name (it did: a viewer could guess the
+/// owner's password with three tries per own login). The audit names known logins only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_own_login_does_not_reset_the_wait_for_another() {
+    let f = fixture_with("ownlogin", None, |c| c.limits.backoff_first = Duration::from_millis(300)).await;
+    let owner = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap().session;
+    add_login(&f, &owner, "watcher", "viewer", "viewer password 1").await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    for _ in 0..3 {
+        assert!(login_on(&mut c, "owner", "a guess at it!").await.unwrap_err().header("retry-after").is_none());
+    }
+    login_on(&mut c, "watcher", "viewer password 1").await.expect("the viewer's own login");
+    let e = login_on(&mut c, "owner", "a guess at it!").await.unwrap_err();
+    assert_eq!(e.header("retry-after"), Some("1"), "the 4th guess at the owner waits, own login or not");
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    // something that looks like a generated password typed into the name field: never in the audit log
+    let typed = "abcd-efgh-jkmn-pqrs-tuvw-xyz2";
+    let e = login_on(&mut c, typed, "x password long").await.unwrap_err();
+    assert_eq!(e.status, 401);
+    let audit = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
+    assert!(!audit.contains(typed), "an unknown login's name is not logged");
+    assert!(audit.contains("\"user\":\"(unknown)\""));
+    assert!(audit.lines().any(|l| l.contains("\"user\":\"owner\"") && l.contains("\"ok\":false")), "a known login's failure is");
+}
+
+/// A connection that never signs in is closed after its lifetime, however busy it keeps itself; one that signed in
+/// stays. A JSON body that does not arrive in time is cut off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsigned_connections_and_slow_bodies_end() {
+    let f = fixture_with("lifetime", None, |c| {
+        c.limits.unauthed_lifetime = Duration::from_millis(600);
+        c.limits.body_read = Duration::from_millis(300);
+    })
+    .await;
+    let mut signed = connect(f.srv.addr).await.unwrap();
+    let ok = login_on(&mut signed, "owner", &f.owner_pw).await.unwrap();
+    let t0 = std::time::Instant::now();
+    let mut probe = connect(f.srv.addr).await.unwrap();
+    let mut closed = false;
+    while t0.elapsed() < Duration::from_secs(3) {
+        // health every 100 ms: fine for a while, then the server closes the connection
+        let req = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        if probe.tls.write_all(req).await.is_err() {
+            closed = true;
+            break;
+        }
+        let mut buf = vec![0u8; 4096];
+        match tokio::time::timeout(Duration::from_secs(1), probe.tls.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => {
+                closed = true;
+                break;
+            }
+            _ => {}
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(closed, "an unsigned connection does not live past its lifetime");
+    assert!(t0.elapsed() >= Duration::from_millis(400), "not before it: {:?}", t0.elapsed());
+    assert_eq!(signed.op(&ok.session, "host.status", json!({})).await.status, 200, "a signed-in connection stays");
+    // a body sent too slowly: 400 and the connection closes
+    let mut c = connect(f.srv.addr).await.unwrap();
+    c.tls.write_all(b"POST /v1/login/start HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{\"user\"").await.unwrap();
+    c.tls.flush().await.unwrap();
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), c.tls.read_to_end(&mut buf)).await.expect("an answer and a close in time");
+    let text = String::from_utf8_lossy(&buf);
+    assert!(text.starts_with("HTTP/1.1 400"), "{text}");
+    assert!(text.to_ascii_lowercase().contains("connection: close"), "{text}");
+}
+
+/// A token removed while its WebSocket is open ends the socket at its next frame (4401), not at the next minute's
+/// check. Op names past 128 bytes are not looked at; `pong` echoes only a numeric `ts`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ws_token_removed_and_odd_frames() {
+    let f = fixture("wstoken").await;
+    let owner = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap().session;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let r = c.op(&owner, "host.token_add", json!({"name": "panel", "role": "viewer"})).await.json();
+    let (tok, id) = (r["data"]["token"].as_str().unwrap().to_string(), r["data"]["id"].as_str().unwrap().to_string());
+    let mut ws = ws_open(f.srv.addr, &tok).await.unwrap();
+    ws_ready(&mut ws).await;
+    ws_send(&mut ws, json!({"t": "ping", "id": 9, "ts": "x".repeat(10_000)})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap(), json!({"t": "pong", "id": 9, "ts": null}));
+    ws_send(&mut ws, json!({"t": "ping", "id": 10, "ts": 1234})).await;
+    assert_eq!(ws_next(&mut ws).await.unwrap()["ts"], 1234);
+    ws_send(&mut ws, json!({"t": "req", "id": 11, "op": "x".repeat(200)})).await;
+    let e = ws_next(&mut ws).await.unwrap();
+    assert_eq!((e["t"].clone(), e["code"].clone()), (json!("error"), json!("bad_frame")));
+    assert!(e.to_string().len() < 200, "the long name is not echoed");
+    assert_eq!(c.op(&owner, "host.token_remove", json!({"id": id})).await.status, 200);
+    ws_send(&mut ws, json!({"t": "req", "id": 12, "op": "host.status"})).await;
+    use futures_util::StreamExt;
+    let mut closed = None;
+    while let Ok(Some(m)) = tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
+        match m {
+            Ok(tokio_tungstenite::tungstenite::Message::Close(Some(cf))) => {
+                closed = Some(u16::from(cf.code));
+                break;
+            }
+            Ok(tokio_tungstenite::tungstenite::Message::Text(t)) => assert!(!t.as_str().contains("\"res\""), "no answer after removal: {t}"),
+            _ => {}
+        }
+    }
+    assert_eq!(closed, Some(proto::CLOSE_NOT_SIGNED_IN));
+    // REST: the same long-name rule
+    let r = c.op(&owner, &"y".repeat(200), json!({})).await;
+    assert_eq!(r.status, 404);
+    // host.logs: the run log is the operators' (as its download); another spelling is invalid
+    add_login(&f, &owner, "watcher", "viewer", "viewer password 1").await;
+    let viewer = login(f.srv.addr, "watcher", "viewer password 1").await.unwrap().session;
+    assert_eq!(c.op(&viewer, "host.logs", json!({"file": "game"})).await.status, 200);
+    assert_eq!(c.op(&viewer, "host.logs", json!({"file": "run"})).await.status, 403);
+    assert_eq!(c.op(&owner, "host.logs", json!({"file": "run"})).await.status, 200);
+    for odd in [json!("Manager"), json!("../manager"), json!(["manager"])] {
+        let r = c.op(&owner, "host.logs", json!({"file": odd})).await;
+        assert_eq!((r.status, r.json()["code"].clone()), (400, json!("invalid_argument")), "{odd}");
+    }
+}
+
+/// Uploads belong to one login or one token (token names are not ids), one uploader has at most 64 waiting, and
+/// token names are unique. Errors name areas, never the host's folders.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn uploads_belong_to_one_token_and_errors_name_no_host_path() {
+    let f = fixture("uptoken").await;
+    let logs = f.dir.join("logs-game");
+    std::fs::create_dir_all(&logs).unwrap();
+    f.host.set_area(Area::Logs, Some("game"), logs.clone());
+    let owner = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap().session;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let r = c.op(&owner, "host.token_add", json!({"name": "ci", "role": "operator"})).await.json();
+    let tok_a = r["data"]["token"].as_str().unwrap().to_string();
+    let r = c.op(&owner, "host.token_add", json!({"name": "ci", "role": "operator"})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (409, json!("conflict")), "a second token named ci");
+    let r = c.op(&owner, "host.token_add", json!({"name": "ci 2", "role": "operator"})).await.json();
+    let tok_b = r["data"]["token"].as_str().unwrap().to_string();
+    let auth = |b: &str| ("Authorization", format!("Bearer {b}"));
+    let r = c.send("PUT", proto::path::UPLOAD, &[auth(&tok_a)], b"bytes").await;
+    assert_eq!(r.status, 200);
+    let id = r.json()["upload"].as_str().unwrap().to_string();
+    let r = c.op(&tok_b, "host.mods_add", json!({"upload": id})).await;
+    assert_eq!(r.status, 404, "another token cannot take it");
+    // at most 64 waiting per uploader
+    for i in 1..crate::control::server::files::UPLOADS_PER_UPLOADER {
+        assert_eq!(c.send("PUT", proto::path::UPLOAD, &[auth(&tok_a)], b"x").await.status, 200, "upload {i}");
+    }
+    let r = connect(f.srv.addr).await.unwrap().send("PUT", proto::path::UPLOAD, &[auth(&tok_a)], b"x").await;
+    assert_eq!((r.status, r.json()["code"].clone()), (503, json!("busy")));
+    let r = connect(f.srv.addr).await.unwrap().send("PUT", proto::path::UPLOAD, &[auth(&tok_b)], b"x").await;
+    assert_eq!(r.status, 200, "the other token has its own");
+    // a missing file: the area's name, not the folder
+    let mut c3 = connect(f.srv.addr).await.unwrap();
+    let r = c3.send("GET", "/v1/download/logs/game/none.log", &[auth(&owner)], b"").await;
+    assert_eq!(r.status, 404);
+    let msg = r.json()["error"].as_str().unwrap().to_string();
+    assert_eq!(msg, "logs/game/none.log: not found");
+    assert!(!msg.contains(&f.dir.display().to_string()));
+}
+
+fn median(mut v: Vec<Duration>) -> Duration {
+    v.sort();
+    v[v.len() / 2]
+}
+
+/// An unknown user takes the same time as a known one with a wrong password: both paths of `start` do the same work
+/// (the stand-in salt and keys are made either way) and `finish` runs the same check and the same failure. Timing on
+/// a shared runner cannot prove equality to the microsecond, so this guards against the gross kind (an Argon2id, a
+/// file read or a sleep on one path only): medians of interleaved calls in process, within 1 ms of each other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unknown_user_takes_the_same_time_as_a_wrong_password() {
+    use http_body_util::BodyExt;
+    let f = fixture_with("timing", None, |c| {
+        c.limits.login_starts_per_s = 1_000_000;
+        c.limits.pending_max = 100_000;
+        c.limits.pending_per_ip = 100_000;
+        c.limits.free_failures = u32::MAX;
+    })
+    .await;
+    let core = f.srv.core.clone();
+    let ip: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let conn = Arc::new(http::ConnInfo { peer: SocketAddr::new(ip, 1), cb: [7; 32], guard: core.conns.admit(ip).unwrap() });
+    let n = 300;
+    let (mut start_k, mut start_u) = (Vec::new(), Vec::new());
+    let (mut sids_k, mut sids_u) = (Vec::new(), Vec::new());
+    for i in 0..n {
+        let order: [(&str, bool); 2] = if i % 2 == 0 { [("owner", true), ("nobody", false)] } else { [("nobody", false), ("owner", true)] };
+        for (user, known) in order {
+            let t = std::time::Instant::now();
+            let r = http::login_start(&core, &conn, start_body(user)).unwrap();
+            let took = t.elapsed();
+            let body: Value = serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap();
+            let sid = body["sid"].as_str().unwrap().to_string();
+            if known {
+                start_k.push(took);
+                sids_k.push(sid);
+            } else {
+                start_u.push(took);
+                sids_u.push(sid);
+            }
+        }
+    }
+    let (mut fin_k, mut fin_u) = (Vec::new(), Vec::new());
+    for i in 0..n {
+        let order = if i % 2 == 0 { [(&sids_k[i], true), (&sids_u[i], false)] } else { [(&sids_u[i], false), (&sids_k[i], true)] };
+        for (sid, known) in order {
+            let fin = json!({"sid": sid, "proof": proto::hex(&crate::control::scram::random::<32>().unwrap())});
+            let t = std::time::Instant::now();
+            let e = match http::login_finish(&core, &conn, fin) {
+                Err(e) => e,
+                Ok(_) => panic!("a random proof signed in"),
+            };
+            let took = t.elapsed();
+            assert_eq!(e.body.code, "auth_failed");
+            if known { fin_k.push(took) } else { fin_u.push(took) }
+        }
+    }
+    let (sk, su, fk, fu) = (median(start_k), median(start_u), median(fin_k), median(fin_u));
+    let close = |a: Duration, b: Duration| a.abs_diff(b) < Duration::from_millis(1);
+    assert!(close(sk, su), "start: known {sk:?}, unknown {su:?}");
+    assert!(close(fk, fu), "finish: wrong password {fk:?}, unknown user {fu:?}");
+}

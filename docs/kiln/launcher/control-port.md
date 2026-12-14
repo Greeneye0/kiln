@@ -163,16 +163,20 @@ The two share one login and one op dispatcher.
   (`forbidden` 403, `unknown_op` 404, `refused`/`op_failed`/`conflict` 409, `game_down`/`busy`/`shutting_down` 503,
   `disk_full` 507).
 - A session is `Authorization: Bearer kcs_<43 base64url chars>`; a token is `Bearer kct_<16 hex id>_<43 base64url
-  chars>`. A token's caller is named `token:<name>` (audit, attribution).
-- Request headers are capped at 16 KiB and JSON bodies at 1 MiB. An upload has no limit except the disk guard.
-- An upload is operator and owner only, and only the login that sent it can hand it to an op.
+  chars>`. A token's caller is named `token:<name>` (audit, attribution); token names are unique.
+- Request headers are capped at 16 KiB and JSON bodies at 1 MiB; a JSON body must arrive within 60 s (else 400 and
+  `Connection: close`). An upload has no limit except the disk guard. Op names over 128 bytes are `unknown_op`.
+- An upload is operator and owner only, and only the login (or the token, by its id) that sent it can hand it to an
+  op. One uploader has at most 64 uploads waiting (503 `busy`). Uploads still arriving count for the disk guard.
 - Connections are kept alive. A JSON request's body (at most 1 MiB) is read before any refusal, so a 401, 403 or
   429 keeps the connection (a login's `start` and `finish` must share it). A refused upload's body is not read: the
   answer says `Connection: close`, and the client opens a new connection. Clients may send
   `Expect: 100-continue` on uploads so a refusal comes before the body.
 - Downloads from `logs` name the log folder first: `/v1/download/logs/<game|kiln|manager|run>/<file>`.
 - `/v1/kap` without a good session or token answers HTTP 401 before the upgrade (its clients are the launcher and
-  scripts, not browsers); a socket whose session ends later is closed with 4401.
+  scripts, not browsers); a socket whose session ends later is closed with 4401 (a removed token: at its next frame).
+  A client that stops reading its answers is closed with 1008 once 16 MiB of them wait; pushes stop at 4 MiB.
+- Errors name an area and a relative path (`logs/game/x.log: not found`), never the host's folders.
 
 ### 2.2 Ops
 
@@ -189,7 +193,7 @@ The same op answers the same over the WebSocket and over `POST /v1/op`.
 | `host.stop` | up | operator+ | `seconds?`, `message?` → task. When `seconds` > 0, countdown notices go out through KAP `broadcast`. Then the manager's or kilnctl's stop (SIGINT: the game saves). The server stays **held** stopped: it is not restarted until someone starts it, also across a container restart. |
 | `host.restart` | either | operator+ | `seconds?`, `message?` → task. While up, it uses Kiln.Admin's `server_restart` (countdown, save, exit 75; the manager or the systemd unit starts it again). Otherwise stop + start. |
 | `host.update` | either | operator+ | `dryRun?` → task. Docker: the manager's coordinated update (backup, SteamCMD, Kiln, build packs, preflight, start), under the image's hold rule for unverified builds. kilnctl: `kilnctl update`. |
-| `host.logs` | either | viewer+ (`manager`: owner) | `file` (`game`, `kiln`, `manager`, `run`), `lines?` (200; at most 5000) → `{file, lines, size}` |
+| `host.logs` | either | viewer+ (`run`: operator+, `manager`: owner; the `logs` area's rule) | `file` (`game`, `kiln`, `manager`, `run`; anything else: 400), `lines?` (200; at most 5000) → `{file, lines, size}` |
 | `host.mods` | either | viewer+ | `[{unit, id, name, version, kind, enabled, origin, changeable, why?, sha256, bytes}]`. `origin` is one of `folder`, `server`, `modpack`, `kilnwarden`, `kiln` (section 8). |
 | `host.mods_add` | either | operator+ | `upload`, `name?` → task. Takes effect at the next start. |
 | `host.mods_remove` | either | operator+ | `unit` |
@@ -211,7 +215,7 @@ The same op answers the same over the WebSocket and over `POST /v1/op`.
 | `host.user_add` | either | owner | `name`, `role`, `verifier` |
 | `host.user_set_verifier` | either | owner (own login: anyone) | `name`, `verifier` |
 | `host.user_remove` | either | owner | `name` |
-| `host.tokens`, `host.token_add`, `host.token_remove` | either | owner | `token_add` (`name`, `role`) answers the token once |
+| `host.tokens`, `host.token_add`, `host.token_remove` | either | owner | `token_add` (`name`, `role`) answers the token once; a name in use answers 409 `conflict` |
 | `host.audit` | either | owner | `since?`, `limit?` |
 | Kiln.Admin's ops | up | by role (section 5) | Relayed (section 2.3) |
 
@@ -289,10 +293,15 @@ finish  client -> {sid, proof}
         server -> {session, serverSignature, role, user, expiresAt}
 ```
 - The server echoes `cbind`; a client refuses an answer without it ("a server that does not do the channel binding").
-- `finish` goes over the TLS connection whose exporter the proof used (normally the same keep-alive connection as
-  `start`). A `sid` is used once and lives 30 s.
+- `finish` goes over the TLS connection that sent `start`, and the proof uses that connection's exporter. A `finish`
+  on another connection fails (`auth_failed`) and uses the `sid` up. A `sid` is used once and lives 30 s.
+- `start` refuses a name no login can have (400), before anything is kept.
 - The unknown user's salt is `HMAC-SHA256(secret, "salt\n" + user)`, first 16 bytes, with the secret kept in
   `auth.json`: stable across restarts, like a real one. Its keys are random, so `finish` runs the same check and fails.
+  `start` makes the stand-in salt and keys for every login, known or not, so both take the same work (a test checks
+  the medians stay within 1 ms; equality to the microsecond holds by construction only). A login whose verifier has a
+  salt longer than 16 bytes or a KDF above the default can be told from an unknown one by its challenge; the launcher
+  makes default verifiers.
 - `expiresAt` is RFC 3339 UTC (the 12-hour end).
 
 **The proof**
@@ -352,20 +361,28 @@ A server in the middle could otherwise send cheap parameters and guess the passw
 
 **Limits**
 - **Failed logins, per IP address:** from the 4th, the address waits 2, 4, 8 ... s, at most 15 minutes. It gets 429
-  with `Retry-After`. A success clears it. A wrong user and a wrong password look the same and take the same time.
-  IPv6 addresses count per /64 (one host usually has a whole /64), IPv4-mapped ones as IPv4. The failing answer that
-  starts a wait carries `Retry-After` already.
+  with `Retry-After`. A success clears that login name's failures from the address (not the others': a login of
+  one's own does not reset the wait for guessing someone else's password). A wrong user and a wrong password look
+  the same and take the same time. IPv6 addresses count per /64 (one host usually has a whole /64), IPv4-mapped ones
+  as IPv4. The failing answer that starts a wait carries `Retry-After` already. The table keeps at most 100,000
+  addresses (the oldest go first).
 - **Across all addresses:** 20 login starts a second, 200 pending, each pending for 30 s at most.
+- **Per address:** 8 logins pending. A 9th `start` gets 429 with `Retry-After` (until its oldest expires) and spends
+  none of the 20 a second, so one address that starts logins and never finishes them cannot lock everyone out.
 - **Connections:** 64 in all, 8 per address before signing in. The TLS handshake must finish within 10 s, and each
   request's headers within 10 s of the server waiting for them, so a connection idle that long between requests is
-  closed too (clients open a new one; sessions are not tied to a connection).
+  closed too (clients open a new one; sessions are not tied to a connection). A connection that has not signed in
+  within 60 s is closed, however busy (health probes and logins take seconds).
+- Many addresses together (a botnet) can still slow logins while they keep at it; nothing locks a login out for
+  good, and the waits end when they stop.
 
 There are no limits on ops beyond KAP's 64 in flight.
 
 **Audit**
 - `audit.jsonl` holds every login (ok or failed, with the address) and every op that changes something:
-  `{at, user, role, ip, op, args, ok, code, ms}`.
-- Args are kept without secrets or file contents (names and sizes stay).
+  `{at, user, role, ip, op, args, ok, code, ms}`. A failed login of a name this server does not have is written as
+  `"user": "(unknown)"` (a password typed into the name field never lands in the log).
+- Args are kept without secrets or file contents (names and sizes stay), in nested objects and arrays too.
 - It rotates at 10 MB and keeps 5 files (`audit.jsonl`, then `audit.1.jsonl` ... `audit.4.jsonl`). `host.audit`
   reads it (`since`: RFC 3339; `limit`: 200, at most 5000; oldest first).
 - Relayed Kiln.Admin ops are audited unless they are on the viewer's read-only allowlist (section 5); refused calls
@@ -373,7 +390,7 @@ There are no limits on ops beyond KAP's 64 in flight.
 
 ## 4. TLS and the pin
 
-- **TLS.** rustls with ring, TLS 1.3 only.
+- **TLS.** rustls with ring, TLS 1.3 only, no 0-RTT (early data could be replayed).
 - **The certificate.**
   - Made at first start with an ECDSA P-256 key (`rcgen`): CN `Kiln control port`, valid 10 years.
   - The key file is mode 0600.
@@ -437,7 +454,9 @@ Clients name an **area** and a relative path, never a host path.
 - opened one component at a time without following links (`openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`, else
   `O_NOFOLLOW` per component), so a link swapped in between a check and the open is refused too. The walk is used
   when `openat2` answers `ENOSYS` or `EPERM` (old kernels, older container seccomp profiles). No link is followed at
-  all, also one that points inside the area.
+  all, also one that points inside the area. Files open without blocking, so a FIFO in an area is refused at once
+  ("not a file") instead of hanging the daemon.
+- Windows (no daemon in 33.2): path checks per component, reads only; a write is refused before anything is made.
 
 **Writes**
 - Each write goes to a temporary file in the target folder (`.kiln-tmp-<hex>`: a dot name, which the image's syncs
