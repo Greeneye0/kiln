@@ -6,7 +6,11 @@
  setui::configure(work,work,sink);
  assert(setui::service()->open({nullptr,0})==KILN_ERR_UNAVAILABLE);
  setui::bind(&toolsUi,1);
- assert(toolsMenu&&toolsKey);
+ // b-332: binding puts nothing in the game's menus; "SET tools" goes in the main and pause menus once a SET mod is
+ // installed (at start, or when a later load finds one), once however often that is said.
+ assert(!toolsMenu&&toolsKey&&toolsMenuAdds==0);
+ setui::modsInstalled();setui::modsInstalled();
+ assert(toolsMenu&&toolsMenuAdds==2);
  assert(setui::service()->open({"one",3})==KILN_OK&&toolsDemand==1&&toolsCapture==1);
  {const std::string longest(257,'m');                                       // a mod name has at most 256 bytes
   assert(setui::service()->open({longest.data(),257})==KILN_ERR_UNAVAILABLE&&setui::service()->open({longest.data(),256})==KILN_OK);
@@ -175,11 +179,24 @@
   // A start that ran no SET (play once without mods) clears the marker: a crash in it is not SET's.
   std::ofstream(mark)<<"running=1\n";crashAt("noset",std::filesystem::file_time_type::clock::now());
   setui::sessionOff(controlFolder);assert(slurp(mark)=="running=0\n"&&!opensNotice());
-  std::filesystem::remove_all(game/"crash_dumps/noset");}
+  std::filesystem::remove_all(game/"crash_dumps/noset");
+  // b-332: a client start with no SET mod installed is no SET session: the marker says so, and the last SET session's
+  // crash opens no notice (there is no "SET tools" to reopen it from). A mod that loads later (reload()) makes it one.
+  std::ofstream(prev)<<"previous session log";std::filesystem::last_write_time(prev,std::filesystem::file_time_type::clock::now());
+  std::ofstream(mark)<<"running=1\n";std::filesystem::last_write_time(mark,std::filesystem::last_write_time(prev)-std::chrono::minutes(5));
+  crashAt("nomods",std::filesystem::last_write_time(prev)-std::chrono::minutes(1));
+  const int adds=toolsMenuAdds;
+  setui::configure(logFolder,controlFolder);setui::sessionOff(controlFolder);setui::bind(&toolsUi,1);
+  if(setui::isOpen())std::cerr<<"last session: a start without SET mods opened the SET crash notice\n";
+  assert(!setui::isOpen()&&!toolsDemand&&slurp(mark)=="running=0\n"&&toolsMenuAdds==adds);
+  setui::modsInstalled();
+  assert(slurp(mark)=="running=1\n"&&toolsMenuAdds==adds+2&&!setui::isOpen());
+  setui::stop();assert(slurp(mark)=="running=0\n");
+  std::filesystem::remove_all(game/"crash_dumps/nomods");}
  std::filesystem::create_directories(game/"crash_dumps/test");std::ofstream(controlFolder/"set-session.txt")<<"running=1\n";
  std::ofstream(game/"crash_dumps/test/enshrouded.info")<<R"({"info":"fixture crash","exception":"fixture exception","source":")"
    <<std::string(199,'x')<<"\u00e9 and more\"}";  // the 200-byte cut of a value falls inside the two bytes of the e
- setui::configure(logFolder,controlFolder);setui::bind(&toolsUi,1);
+ setui::configure(logFolder,controlFolder);setui::bind(&toolsUi,1);setui::modsInstalled();
  if(setui::isOpen()&&toolsCapture)std::cerr<<"last session: the crash notice took the game's input\n";
  assert(setui::isOpen()&&!setui::hasInput()&&toolsDemand==1&&toolsCapture==0);toolsRows.clear();setui::draw();
  assert(std::any_of(toolsRows.begin(),toolsRows.end(),[](const auto& row){return row.find("Last Session:")!=std::string::npos&&row.find("fixture exception")!=std::string::npos;}));
