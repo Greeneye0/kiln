@@ -766,9 +766,17 @@ def apply_coordinated_update(
     is_running_cb: Any = None,
     start_server_cb: Any = None,
     dry_run: bool = False,
+    stage_cb: Any = None,
 ) -> UpdatePlan:
-    """Execute full coordinated update: Kiln feed/packs first -> Steam check -> hold/update -> backup -> deploy."""
+    """Execute full coordinated update: Kiln feed/packs first -> Steam check -> hold/update -> backup -> deploy.
+    `stage_cb(stage, message)` follows it (check, stop, backup, steamcmd, kiln, packs, start) for manager-state.json."""
     env = os.environ if environ is None else environ
+
+    def stage(name: str, message: str | None = None) -> None:
+        if stage_cb is not None:
+            stage_cb(name, message)
+
+    stage("check", "checking Kiln and the game for updates")
     dirs = data_dirs(env)
     server_dir = dirs["server"]
     state_dir = dirs["state"]
@@ -866,6 +874,7 @@ def apply_coordinated_update(
 
     was_running = bool(is_running_cb()) if is_running_cb else False
     if was_running and stop_server_cb:
+        stage("stop", "stopping the server for the update")
         log_info("Stopping server cleanly before applying update...")
         stop_server_cb()
 
@@ -874,11 +883,13 @@ def apply_coordinated_update(
         write_kilnctl_instance(query_port=int(cfg["queryPort"]), environ=env)
 
     if plan.has_game and env_bool("BACKUP_BEFORE_UPDATE", True, env):
+        stage("backup", "backup before the update")
         keep = env_int("BACKUP_KEEP", env_int("BACKUP_MAX_COUNT", 20, env), env, minimum=0)
         comp = env_str("BACKUP_COMPRESSION", "zstd", env)
         create_backup(server_dir, prefix_dir, backup_dir, reason="pre-update", compression=comp, keep=keep)
 
     if do_game_update:
+        stage("steamcmd", f"updating the game (build {plan.remote_game_build or '?'})")
         run_steamcmd_app_update(server_dir, steamcmd_bin)
 
     if staged_bundle is None and do_game_update and not (server_dir / "dinput8.dll").is_file():
@@ -889,6 +900,7 @@ def apply_coordinated_update(
         policy = raw_policy or ("any" if env_bool("ALLOW_UNVERIFIED_GAME_BUILD", False, env) else "ask")
         samples = env_bool("KILN_SAMPLES", False, env)
         switch_sf = env_bool("KILN_SWITCH_FROM_SHROUDFORGE", False, env)
+        stage("kiln", f"installing Kiln {plan.target_kiln_version or ''}".strip())
         deploy_kiln_bundle(
             instance_name=instance_name,
             server_dir=server_dir,
@@ -900,6 +912,7 @@ def apply_coordinated_update(
         )
 
     if (server_dir / "kiln" / ".install.json").is_file() and (server_dir / "enshrouded_server.exe").is_file():
+        stage("packs", "build packs")
         sync_build_packs(instance_name, kilnctl_bin)
         verified, sha = is_server_exe_verified(server_dir, read_installed_kiln_version(server_dir))
         if verified:
@@ -913,6 +926,7 @@ def apply_coordinated_update(
     _save_update_state(state_dir, plan)
 
     if was_running and start_server_cb:
+        stage("start", "starting the server after the update")
         log_info("Restarting server after update...")
         start_server_cb()
 

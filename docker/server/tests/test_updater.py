@@ -7,6 +7,7 @@ import hashlib
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -354,6 +355,9 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue(plan.kiln_needs_update)
             self.assertEqual(toml_seen, [True])
 
+    # fetch-artifacts.sh runs only inside `docker build`, whose image installs jq (Dockerfile); a test host without jq
+    # (win1's WSL) lacks a build tool, not a product part
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; fetch-artifacts.sh needs it to read the feed (the image build installs it)")
     def test_fetch_artifacts_resolves_beta_folder_and_runtime_zip(self) -> None:
         script = Path(__file__).resolve().parent.parent / "scripts" / "fetch-artifacts.sh"
         with tempfile.TemporaryDirectory() as td:

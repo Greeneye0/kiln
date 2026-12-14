@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Docker HEALTHCHECK implementation: maintenance guard, kilnctl status, and UDP A2S_INFO query."""
+"""Docker HEALTHCHECK implementation: maintenance guard, the hold, kilnctl status, UDP A2S_INFO query, and the control
+port's daemon (`GET /v1/health` on loopback while KILN_CONTROL=on)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from . import control
 from .common import data_dirs, env_bool, env_int, read_json_optional
 from .config_sync import get_instance_name
 from .updater import resolve_kilnctl_bin
@@ -96,10 +98,41 @@ def resolve_query_target(server_dir: Path, environ: dict[str, str] | None = None
     return host, port
 
 
+def read_hold(state_dir: Path) -> dict | None:
+    """`/data/state/held.json` (`{by, at}`): a stop from the control port or `kiln-cmd stop` that keeps the server down."""
+    try:
+        doc = read_json_optional(state_dir / "held.json")
+    except (OSError, ValueError):
+        return {"by": None}
+    if doc is None:
+        return None
+    return doc if isinstance(doc, dict) else {"by": None}
+
+
+def check_control(
+    server_dir: Path,
+    state_dir: Path,
+    environ: dict[str, str],
+    probe: Callable[..., control.Probe] | None = None,
+) -> tuple[bool, str] | None:
+    """None while the control port is off; else whether its daemon answers `GET /v1/health` on loopback."""
+    try:
+        if not control.control_enabled(environ):
+            return None
+        _host, query_port = resolve_query_target(server_dir, environ)
+        settings = control.resolve_settings(environ, query_port, state_dir)
+    except ValueError as exc:
+        return False, f"control port misconfigured: {exc}"
+    timeout_s = float(env_int("HEALTHCHECK_TIMEOUT", 3, environ, minimum=1, maximum=30))
+    res = control.check_daemon(settings, timeout_s, probe)
+    return res.ok, res.detail
+
+
 def check_health(
     environ: dict[str, str] | None = None,
     runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
     udp_querier: Callable[[str, int, float], tuple[bool, str]] | None = None,
+    control_probe: Callable[..., control.Probe] | None = None,
 ) -> tuple[bool, str]:
     env = os.environ if environ is None else environ
     dirs = data_dirs(env)
@@ -112,6 +145,15 @@ def check_health(
             return False, f"starting ({reason})"
         return True, f"maintenance active ({reason})"
 
+    hold = read_hold(state_dir)
+    if hold is not None:
+        # a customer's Stop: healthy, so an orchestrator does not restart the container to undo it
+        who = f" by {hold.get('by')}" if hold.get("by") else ""
+        ctl = check_control(server_dir, state_dir, env, control_probe)
+        if ctl is not None and not ctl[0]:
+            return False, ctl[1]
+        return True, f"held stopped{who}" + (f"; {ctl[1]}" if ctl else "")
+
     instance = get_instance_name(env)
     kilnctl = resolve_kilnctl_bin(state_dir)
     run_fn = subprocess.run if runner is None else runner
@@ -119,7 +161,7 @@ def check_health(
     try:
         res = run_fn(
             [kilnctl, "status", instance],
-            env=env,
+            env=control.without_secrets(dict(env)),
             capture_output=True,
             text=True,
             timeout=5,
@@ -133,15 +175,22 @@ def check_health(
         return False, f"kilnctl status exited {res.returncode}: {detail}"
 
     if not env_bool("HEALTHCHECK_QUERY", True, env):
-        return True, "kilnctl status ok (UDP query disabled)"
+        detail = "kilnctl status ok (UDP query disabled)"
+    else:
+        host, port = resolve_query_target(server_dir, env)
+        timeout_s = float(env_int("HEALTHCHECK_TIMEOUT", 3, env, minimum=1, maximum=30))
+        querier = query_a2s_info if udp_querier is None else udp_querier
+        ok, info = querier(host, port, timeout_s)
+        if not ok:
+            return False, info
+        detail = f"healthy ({info})"
 
-    host, port = resolve_query_target(server_dir, env)
-    timeout_s = float(env_int("HEALTHCHECK_TIMEOUT", 3, env, minimum=1, maximum=30))
-    querier = query_a2s_info if udp_querier is None else udp_querier
-    ok, info = querier(host, port, timeout_s)
-    if not ok:
-        return False, info
-    return True, f"healthy ({info})"
+    ctl = check_control(server_dir, state_dir, env, control_probe)
+    if ctl is not None:
+        if not ctl[0]:
+            return False, ctl[1]
+        detail += f"; {ctl[1]}"
+    return True, detail
 
 
 def main(argv: list[str] | None = None) -> int:

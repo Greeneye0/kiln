@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Container lifecycle supervisor: bootstrap, sync, kilnctl run, cron scheduler, control socket, signals."""
+"""Container lifecycle supervisor: bootstrap, sync, kilnctl run, cron scheduler, control socket, signals, the hold,
+manager-state.json, and the control port's daemon (control-port.md section 8)."""
 
 from __future__ import annotations
 
@@ -15,11 +16,13 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
-from .backup import create_backup, main as backup_main, resolve_save_dir
+from . import control
+from .backup import BACKUP_NAME_RE, create_backup, main as backup_main, prune_backups, resolve_save_dir, restore_backup
 from .common import (
     data_dirs,
     env_bool,
@@ -30,22 +33,35 @@ from .common import (
     log_warn,
     now_utc,
     now_utc_iso,
+    read_json_optional,
+    set_log_file,
     write_json_atomic,
 )
 from .config_sync import (
+    config_owner,
     get_instance_name,
     resolve_wine_spec,
+    settings_locks,
     sync_config_directory,
     sync_enshrouded_server_json,
     write_kilnctl_instance,
 )
 from .cron import CronSchedule
 from .kilnwarden import sync_kilnwarden
-from .mods_sync import sync_modpack, sync_mods_directory
+from .mods_sync import change_mods, kilnwarden_unit, mod_owner, sync_modpack, sync_mods_directory
 from .updater import apply_coordinated_update, resolve_kilnctl_bin
 
 REFUSAL_EXIT_CODES = (1, 2, 3)
 RESTART_EXIT_CODE = 75
+HELD_FILE = "held.json"
+STATE_FILE = "manager-state.json"
+LOG_FILE = Path("logs") / "manager.log"
+# answered on the socket's own thread from files and the held state, so they never wait behind an update
+FAST_COMMANDS = frozenset({"state", "mods_owner", "config_owner", "settings_locks"})
+MAX_SOCKET_CLIENTS = 32
+MAX_REQUEST_BYTES = 64 * 1024
+SOCKET_WAIT_S = 6 * 3600.0
+MAX_BY_CHARS = 128
 GE_COMPAT_ROOTS = (
     Path("/usr/share/steam/compatibilitytools.d"),
     Path("/opt/kiln/proton"),
@@ -222,8 +238,12 @@ def _waitstatus_to_exitcode(status: int) -> int:
     return 1
 
 
-def _reap_zombies(protected_pid: int | None = None) -> int | None:
-    """Reap orphaned child processes (PID 1 duties), preserving protected_pid's exit status if caught."""
+def _reap_zombies(
+    protected_pid: int | None = None,
+    others: dict[int, Callable[[int], None]] | None = None,
+) -> int | None:
+    """Reap orphaned child processes (PID 1 duties), preserving protected_pid's exit status if caught; another child
+    the manager watches (the control port's daemon) gets its status through `others[pid]`."""
     protected_rc: int | None = None
     while True:
         try:
@@ -232,6 +252,8 @@ def _reap_zombies(protected_pid: int | None = None) -> int | None:
                 break
             if protected_pid is not None and pid == protected_pid:
                 protected_rc = _waitstatus_to_exitcode(status)
+            elif others and pid in others:
+                others[pid](_waitstatus_to_exitcode(status))
         except ChildProcessError:
             break
         except OSError:
@@ -248,12 +270,18 @@ class _ControlSocketServer(threading.Thread):
         self.dispatch_cb = dispatch_cb
         self._stop = threading.Event()
         self._srv: socket.socket | None = None
+        self._slots = threading.BoundedSemaphore(MAX_SOCKET_CLIENTS)
 
     def start_listening(self) -> None:
         self.sock_path.parent.mkdir(parents=True, exist_ok=True)
         self.sock_path.unlink(missing_ok=True)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(str(self.sock_path))
+        # made 0600 from the start: no moment where another account in the container could connect
+        old_umask = os.umask(0o177)
+        try:
+            srv.bind(str(self.sock_path))
+        finally:
+            os.umask(old_umask)
         os.chmod(self.sock_path, 0o600)
         srv.listen(8)
         srv.settimeout(0.5)
@@ -281,30 +309,52 @@ class _ControlSocketServer(threading.Thread):
                 continue
             except OSError:
                 break
-            try:
-                conn.settimeout(600.0)
-                raw = b""
-                while b"\n" not in raw and len(raw) < 65536:
-                    chunk = conn.recv(4096)
-                    if not chunk:
-                        break
-                    raw += chunk
-                req = json.loads(raw.decode("utf-8").strip() or "{}")
-                if not isinstance(req, dict):
-                    resp = {"ok": False, "error": "request must be a JSON object"}
+            # one thread per connection: a long command (an update) never holds up `state` or another caller
+            if not self._slots.acquire(blocking=False):
+                try:
+                    conn.sendall((json.dumps({"ok": False, "why": "busy", "error": "busy: too many manager socket clients"}) + "\n").encode("utf-8"))
+                except OSError:
+                    pass
+                conn.close()
+                continue
+            threading.Thread(target=self._serve, args=(conn,), name="kiln-ctl-conn", daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        try:
+            conn.settimeout(600.0)
+            raw = b""
+            while b"\n" not in raw and len(raw) <= MAX_REQUEST_BYTES:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                raw += chunk
+            line, nl, _rest = raw.partition(b"\n")
+            resp: dict[str, Any]
+            if not nl and len(raw) > MAX_REQUEST_BYTES:
+                resp = {"ok": False, "why": "invalid", "error": f"request longer than {MAX_REQUEST_BYTES} bytes"}
+            else:
+                try:
+                    req = json.loads(line.decode("utf-8").strip() or "{}")
+                except (UnicodeDecodeError, ValueError):
+                    req = None
+                    resp = {"ok": False, "why": "invalid", "error": "request is not one line of JSON"}
                 else:
-                    resp = self.dispatch_cb(req)
-                conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
-            except Exception as exc:
-                try:
-                    conn.sendall((json.dumps({"ok": False, "error": str(exc)}) + "\n").encode("utf-8"))
-                except OSError:
-                    pass
-            finally:
-                try:
-                    conn.close()
-                except OSError:
-                    pass
+                    if not isinstance(req, dict):
+                        resp = {"ok": False, "why": "invalid", "error": "request must be a JSON object"}
+                    else:
+                        resp = self.dispatch_cb(req)
+            conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
+        except Exception as exc:
+            try:
+                conn.sendall((json.dumps({"ok": False, "error": str(exc)}) + "\n").encode("utf-8"))
+            except OSError:
+                pass
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
+            self._slots.release()
 
 
 class ServerManager:
@@ -321,8 +371,14 @@ class ServerManager:
         backup_fn: Callable[..., Any] | None = None,
         now_fn: Callable[[], datetime] | None = None,
         enable_socket: bool = True,
+        control_popen_fn: Callable[..., Any] | None = None,
+        control_probe_fn: Callable[..., control.Probe] | None = None,
+        restore_fn: Callable[..., Any] | None = None,
     ):
         self.environ = dict(os.environ if environ is None else environ)
+        # the control port's password stays out of every child but its daemon (kilnctl, steamcmd, wine, the game):
+        # `_control_sync` reads it from here, and the daemon gets it from ControlSettings
+        self._control_secrets = {k: self.environ.pop(k) for k in control.SECRET_VARS if k in self.environ}
         self.dirs = data_dirs(self.environ)
         self.instance = get_instance_name(self.environ)
         self.popen_fn = subprocess.Popen if popen_fn is None else popen_fn
@@ -331,6 +387,7 @@ class ServerManager:
         self.preflight_fn = default_run_preflight if preflight_fn is None else preflight_fn
         self.update_fn = apply_coordinated_update if update_fn is None else update_fn
         self.backup_fn = create_backup if backup_fn is None else backup_fn
+        self.restore_fn = restore_backup if restore_fn is None else restore_fn
         self.now_fn = now_utc if now_fn is None else now_fn
         self.enable_socket = enable_socket
 
@@ -346,6 +403,22 @@ class ServerManager:
         self._update_interval_min = env_int("UPDATE_CHECK_INTERVAL_MIN", 0, self.environ, minimum=0)
         self._last_cron_minute: tuple[int, int, int, int, int] | None = None
         self._last_update_check_mono = time.monotonic()
+
+        # manager-state.json: what the control port's daemon shows (host.status, host.state)
+        self._state_lock = threading.Lock()
+        self._state_doc: dict[str, Any] = {}
+        self._phase: str | None = None
+        self._task: str | None = None
+        self._stage: str | None = None
+        self._message: str | None = None
+        self._last_exit: int | None = None
+        # a crash's backoff: the game starts again at this monotonic time unless something else happens first
+        self._restart_at: float | None = None
+        self._crashes = 0
+
+        self._control = control.ControlDaemon(popen_fn=control_popen_fn, probe_fn=control_probe_fn, run_fn=self.run_fn)
+        self._control_error: str | None = None
+        self._query_port: int | None = None
 
     def _parse_optional_cron(self, env_name: str, default: str) -> CronSchedule | None:
         raw = env_str(env_name, default, self.environ).strip()
@@ -378,6 +451,116 @@ class ServerManager:
         except OSError:
             pass
 
+    # -- the hold and manager-state.json ---------------------------------------------------------------------
+
+    def read_held(self) -> dict[str, Any] | None:
+        """`/data/state/held.json` (`{by, at}`): a stop that keeps the server down, also across a container restart."""
+        try:
+            doc = read_json_optional(self.dirs["state"] / HELD_FILE)
+        except (OSError, ValueError):
+            return {"by": None, "at": None}  # unreadable: still a hold (a customer's Stop means stopped)
+        if doc is None:
+            return None
+        return doc if isinstance(doc, dict) else {"by": None, "at": None}
+
+    def set_held(self, by: str) -> None:
+        write_json_atomic(self.dirs["state"] / HELD_FILE, {"by": by, "at": now_utc_iso()}, mode=0o600)
+        self._publish()
+
+    def clear_held(self) -> None:
+        try:
+            (self.dirs["state"] / HELD_FILE).unlink(missing_ok=True)
+        except OSError as exc:
+            log_warn(f"Could not clear the hold ({exc})")
+        self._publish()
+
+    def _publish(self) -> None:
+        """Writes manager-state.json when anything in it changed: `{state, since, held, heldBy, task, stage, message,
+        lastExit}`; `state` is running, stopped, held, starting, stopping or updating (control::proto::HostState)."""
+        held = self.read_held()
+        if self._phase is not None:
+            state = self._phase
+        elif self.is_running():
+            state = "running"
+        elif held is not None:
+            state = "held"
+        else:
+            state = "stopped"
+        with self._state_lock:
+            prev = self._state_doc
+            doc = {
+                "state": state,
+                "since": prev.get("since") if prev.get("state") == state else now_utc_iso(),
+                "held": held is not None,
+                "heldBy": held.get("by") if held is not None else None,
+                "task": self._task,
+                "stage": self._stage,
+                "message": self._message,
+                "lastExit": self._last_exit,
+            }
+            if doc == prev:
+                return
+            self._state_doc = doc
+        try:
+            write_json_atomic(self.dirs["state"] / STATE_FILE, doc)
+        except OSError as exc:
+            log_warn(f"Could not write {STATE_FILE}: {exc}")
+
+    def state_snapshot(self) -> dict[str, Any]:
+        with self._state_lock:
+            return dict(self._state_doc)
+
+    @contextmanager
+    def _phase_ctx(self, phase: str) -> Iterator[None]:
+        prev = self._phase
+        self._phase = phase
+        self._publish()
+        try:
+            yield
+        finally:
+            self._phase = prev
+            self._publish()
+
+    @contextmanager
+    def _task_ctx(self, task: str, stage: str | None = None, message: str | None = None) -> Iterator[None]:
+        prev = (self._task, self._stage, self._message)
+        self._task, self._stage, self._message = task, stage, message
+        self._publish()
+        try:
+            yield
+        finally:
+            self._task, self._stage, self._message = prev
+            self._publish()
+
+    def _set_stage(self, stage: str | None, message: str | None = None) -> None:
+        self._stage, self._message = stage, message
+        self._publish()
+
+    # -- the control port's daemon ----------------------------------------------------------------------------
+
+    def _control_sync(self, query_port: int | None = None, wait: bool = True) -> None:
+        """Starts, restarts or stops the daemon to match KILN_CONTROL, the query port and kilnctl."""
+        if query_port is not None:
+            self._query_port = query_port
+        if self._query_port is None:
+            return
+        settings: control.ControlSettings | None = None
+        try:
+            if control.control_enabled(self.environ):
+                settings = control.resolve_settings({**self.environ, **self._control_secrets}, self._query_port, self.dirs["state"])
+            error = None
+        except ValueError as exc:
+            error = str(exc)
+        if error is not None and error != self._control_error:
+            log_error(f"Control port: {error}. It stays closed until this is fixed")
+        self._control_error = error
+        self._control.ensure(settings, resolve_kilnctl_bin(self.dirs["state"]), self.environ, wait=wait)
+
+    def _control_settings(self) -> control.ControlSettings | None:
+        return self._control.settings
+
+    # -- the game ---------------------------------------------------------------------------------------------
+
     def _poll_proc(self) -> int | None:
         if self.proc is None:
             return None
@@ -399,6 +582,10 @@ class ServerManager:
         if not self.is_running():
             self.proc = None
             return
+        with self._phase_ctx("stopping"):
+            self._stop_server()
+
+    def _stop_server(self) -> None:
         kilnctl = resolve_kilnctl_bin(self.dirs["state"])
         stop_timeout = env_int("STOP_TIMEOUT", 90, self.environ, minimum=10, maximum=900)
         log_info(f"Stopping Enshrouded server cleanly via `{kilnctl} stop {self.instance}`...")
@@ -419,10 +606,12 @@ class ServerManager:
 
         assert self.proc is not None
         deadline = time.monotonic() + max(15, stop_timeout)
-        while self._poll_proc() is None and time.monotonic() < deadline:
+        rc = self._poll_proc()
+        while rc is None and time.monotonic() < deadline:
             time.sleep(0.2)
+            rc = self._poll_proc()
 
-        if self._reaped_proc_rc is None and self.proc.poll() is None:
+        if rc is None and self._reaped_proc_rc is None and self.proc.poll() is None:
             log_warn("kilnctl run supervisor still alive after stop; sending SIGTERM")
             try:
                 self.proc.terminate()
@@ -434,8 +623,16 @@ class ServerManager:
                     self.proc.wait(timeout=5)
                 except Exception:
                     pass
+        if rc is None:
+            rc = getattr(self.proc, "returncode", None)
+        if isinstance(rc, int):
+            self._last_exit = rc
         self._reaped_proc_rc = None
         self.proc = None
+
+    def _protected_dests(self) -> set[str]:
+        rel = kilnwarden_unit(self.dirs["state"])
+        return {rel} if rel else set()
 
     def sync_all(self, skip_modpack: bool = False) -> int:
         server_dir = self.dirs["server"]
@@ -477,15 +674,22 @@ class ServerManager:
     def start_server(self) -> None:
         if self.is_running():
             return
+        with self._phase_ctx("starting"):
+            self._start_server()
+
+    def _start_server(self) -> None:
+        self._restart_at = None
         self.ensure_layout()
         self.ensure_prefix_fn(self.dirs["prefix"], self.environ)
-        self.sync_all()
+        query_port = self.sync_all()
+        # the daemon holds its port before the game starts (an older Kiln.Admin would take the query port number)
+        self._control_sync(query_port, wait=True)
 
         kilnctl = resolve_kilnctl_bin(self.dirs["state"])
         if env_bool("PREFLIGHT_ON_START", True, self.environ):
             self.preflight_fn(kilnctl, self.instance, self.environ)
 
-        launch_env = dict(self.environ)
+        launch_env = control.game_env(self.environ, self._control_settings())
         launch_env["INVOCATION_ID"] = secrets.token_hex(16)
         launch_env.pop("SYSTEMD_EXEC_PID", None)
 
@@ -496,17 +700,108 @@ class ServerManager:
     def run_update_cycle(self, dry_run: bool = False, reason: str = "update") -> Any:
         self.acquire_maintenance(reason)
         try:
-            res = self.update_fn(
-                environ=self.environ,
-                stop_server_cb=self.stop_server,
-                is_running_cb=self.is_running,
-                start_server_cb=self.start_server,
-                dry_run=dry_run,
-            )
+            with self._task_ctx("update", "check"), self._phase_ctx("updating"):
+                res = self.update_fn(
+                    environ=self.environ,
+                    stop_server_cb=self.stop_server,
+                    is_running_cb=self.is_running,
+                    start_server_cb=self.start_server,
+                    dry_run=dry_run,
+                    stage_cb=self._set_stage,
+                )
             self._last_update_check_mono = time.monotonic()
             return res
         finally:
             self.release_maintenance()
+            # an update that replaced kilnctl restarts the daemon (also when the game was down); waiting prints the
+            # banner, which a daemon that first comes up now (the old kilnctl had no control port) has not shown yet
+            self._control_sync(wait=True)
+
+    def restore(self, name: str, by: str) -> dict[str, Any]:
+        """`restore {name, by}`: a safety backup, stop, restore, start (unless the server is held)."""
+        if not isinstance(name, str) or "/" in name or not BACKUP_NAME_RE.fullmatch(name):
+            return {"ok": False, "why": "invalid", "error": f"not one of the image's backups: {name!r}"}
+        archive = self.dirs["backups"] / name
+        if not archive.is_file() or archive.is_symlink():
+            return {"ok": False, "why": "not-found", "error": f"backups/{name}: not found"}
+        log_info(f"Restore of {name} asked by {by}")
+        keep = env_int("BACKUP_KEEP", env_int("BACKUP_MAX_COUNT", 20, self.environ), self.environ, minimum=0)
+        comp = env_str("BACKUP_COMPRESSION", "zstd", self.environ)
+        self.acquire_maintenance("restore")
+        safety: dict[str, Any] | None = None
+        try:
+            with self._task_ctx("restore", "backup", f"safety backup before restoring {name}"):
+                # keep=0: no pruning yet, so the backup being restored cannot be pruned away by its own safety copy
+                safety = self.backup_fn(
+                    self.dirs["server"], self.dirs["prefix"], self.dirs["backups"],
+                    reason="pre-restore", compression=comp, keep=0,
+                )
+                was_running = self.is_running()
+                self._set_stage("stop")
+                self.stop_server()
+                self._set_stage("restore", f"restoring {name}")
+                error: str | None = None
+                try:
+                    self.restore_fn(archive, self.dirs["server"], self.dirs["prefix"], server_running_check=self.is_running)
+                except Exception as exc:
+                    error = str(exc)
+                    log_error(f"Restore of {name} failed: {exc}")
+                started = False
+                if self.read_held() is None:
+                    self._set_stage("start")
+                    self.start_server()
+                    started = True
+                elif was_running:
+                    log_info("The server is held; it stays stopped after the restore (Start clears the hold)")
+                if keep > 0:
+                    prune_backups(self.dirs["backups"], keep=keep)
+        finally:
+            self.release_maintenance()
+        out: dict[str, Any] = {
+            "ok": error is None,
+            "restored": name if error is None else None,
+            "safety": (safety or {}).get("archive"),
+            "started": started,
+        }
+        if error is not None:
+            out["error"] = f"restore failed: {error}" + (f"; the safety backup is {out['safety']}" if out["safety"] else "")
+        return out
+
+    def mods_change(self, req: dict[str, Any], by: str) -> dict[str, Any]:
+        log_info(f"Mods change {req.get('action')!r} asked by {by}")
+        server_dir, mods_dir, state_dir = self.dirs["server"], self.dirs["mods"], self.dirs["state"]
+        with self._task_ctx("mods_change", str(req.get("action") or "")):
+            return change_mods(
+                server_dir,
+                mods_dir,
+                state_dir,
+                req,
+                sync_fn=lambda: sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=self._protected_dests()),
+                uploads_dir=state_dir / control.STATE_SUBDIR / "uploads",
+                save_dir=resolve_save_dir(server_dir, self.dirs["prefix"]),
+                environ=self.environ,
+            )
+
+    # -- the manager socket -----------------------------------------------------------------------------------
+
+    def _socket_request(self, req: dict[str, Any]) -> dict[str, Any]:
+        cmd = str(req.get("cmd") or "").strip().lower()
+        if cmd in FAST_COMMANDS:
+            try:
+                return self._handle_fast_request(cmd, req)
+            except ValueError as exc:  # a path the jail rules refuse (`..`, absolute, ...)
+                return {"ok": False, "why": "invalid", "error": str(exc)}
+        return self._enqueue_socket_request(req)
+
+    def _handle_fast_request(self, cmd: str, req: dict[str, Any]) -> dict[str, Any]:
+        d = self.dirs
+        if cmd == "state":
+            return {"ok": True, **self.state_snapshot()}
+        if cmd == "mods_owner":
+            return {"ok": True, **mod_owner(d["server"], d["mods"], d["state"], str(req.get("dest") or ""), self.environ)}
+        if cmd == "config_owner":
+            return {"ok": True, **config_owner(d["server"], d["config"], d["state"], str(req.get("file") or ""), self.environ)}
+        return {"ok": True, **settings_locks(d["server"], self.environ)}
 
     def _enqueue_socket_request(self, req: dict[str, Any]) -> dict[str, Any]:
         done = threading.Event()
@@ -514,12 +809,19 @@ class ServerManager:
         self._cmd_queue.put((req, done, box))
         with self._wake_cond:
             self._wake_cond.notify_all()
-        if not done.wait(timeout=600.0):
-            return {"ok": False, "error": "timed out waiting for manager"}
+        if not done.wait(timeout=SOCKET_WAIT_S):
+            return {"ok": False, "why": "busy", "error": "timed out waiting for manager"}
         return box
+
+    @staticmethod
+    def _by(req: dict[str, Any]) -> str:
+        raw = req.get("by")
+        text = "".join(ch for ch in str(raw) if ch.isprintable()).strip()[:MAX_BY_CHARS] if raw is not None else ""
+        return text or "manager socket"
 
     def _handle_control_request(self, req: dict[str, Any]) -> dict[str, Any]:
         cmd = str(req.get("cmd") or "").strip().lower()
+        by = self._by(req)
         if cmd == "status":
             return {
                 "ok": True,
@@ -527,15 +829,23 @@ class ServerManager:
                 "pid": getattr(self.proc, "pid", None) if self.is_running() else None,
                 "instance": self.instance,
             }
+        if cmd in FAST_COMMANDS:
+            return self._handle_fast_request(cmd, req)
         if cmd == "sync":
-            self.sync_all(skip_modpack=bool(req.get("skipModpack", False)))
+            with self._task_ctx("sync"):
+                self.sync_all(skip_modpack=bool(req.get("skipModpack", False)))
             return {"ok": True, "message": "Synced configs, mods, and Kilnwarden settings"}
         if cmd == "backup":
             reason = str(req.get("reason") or "manual")
-            res = self.run_backup(reason=reason)
+            if "by" in req:
+                log_info(f"Backup ({reason}) asked by {by}")
+            with self._task_ctx("backup", "backup"):
+                res = self.run_backup(reason=reason)
             return {"ok": True, "backup": res}
         if cmd == "update":
             dry = bool(req.get("dryRun", False))
+            if "by" in req:
+                log_info(f"Update{' check' if dry else ''} asked by {by}")
             plan = self.run_update_cycle(dry_run=dry)
             return {
                 "ok": True,
@@ -547,11 +857,46 @@ class ServerManager:
                 "notes": getattr(plan, "notes", []),
             }
         if cmd == "restart":
-            if self.is_running():
-                self.stop_server()
-            self.start_server()
+            self._restart_at = None
+            if self.read_held() is not None:
+                log_info(f"Restart asked by {by}: the hold is cleared")
+                self.clear_held()
+            with self._task_ctx("restart"):
+                if self.is_running():
+                    self.stop_server()
+                self.start_server()
             return {"ok": True, "message": "Server restarted"}
-        return {"ok": False, "error": f"unknown command {cmd!r}"}
+        if cmd == "start":
+            self._restart_at = None
+            held = self.read_held()
+            if held is not None:
+                log_info(f"Start asked by {by}: the hold (by {held.get('by')}) is cleared")
+                self.clear_held()
+            if self.is_running():
+                return {"ok": True, "message": "The server is running already", "state": self.state_snapshot()}
+            log_info(f"Starting the server (asked by {by})")
+            with self._task_ctx("start"):
+                self.start_server()
+            return {"ok": True, "message": "Server started", "state": self.state_snapshot()}
+        if cmd == "stop":
+            hold = req.get("hold", True)
+            if not isinstance(hold, bool):
+                return {"ok": False, "why": "invalid", "error": "hold must be true or false"}
+            self._restart_at = None
+            if hold:
+                # written before the stop: a manager that dies half way still comes back held
+                self.set_held(by)
+            log_info(f"Stop asked by {by}" + ("; the server stays stopped until it is started (kiln-cmd start, or Start in the launcher)" if hold else ""))
+            if self.is_running():
+                with self._task_ctx("stop"):
+                    self.stop_server()
+            return {"ok": True, "held": hold, "message": "Server stopped", "state": self.state_snapshot()}
+        if cmd == "restore":
+            return self.restore(str(req.get("name") or ""), by)
+        if cmd == "mods_change":
+            return self.mods_change(req, by)
+        # the daemon reads "unknown command" as an image older than its commands: keep the words
+        return {"ok": False, "why": "invalid", "error": f"unknown command {cmd!r}"}
 
     def _drain_commands(self) -> None:
         while True:
@@ -578,7 +923,8 @@ class ServerManager:
                 if self._backup_cron.matches(now):
                     log_info("Scheduled backup triggered by BACKUP_CRON")
                     try:
-                        self.run_backup(reason="scheduled")
+                        with self._task_ctx("backup", "backup"):
+                            self.run_backup(reason="scheduled")
                     except Exception as exc:
                         log_error(f"Scheduled backup failed: {exc}")
             if self._update_cron is not None and self._update_cron.matches(now):
@@ -604,57 +950,88 @@ class ServerManager:
             or (self.dirs["server"] / "kiln" / "data").is_dir()
         )
 
-    def _bootstrap_initial(self) -> None:
+    def _bootstrap_config(self) -> int:
         self.ensure_layout()
         cfg = sync_enshrouded_server_json(
             self.dirs["server"], self.dirs["config"], self.dirs["state"], self.environ
         )
-        write_kilnctl_instance(query_port=int(cfg["queryPort"]), environ=self.environ)
+        query_port = int(cfg["queryPort"])
+        write_kilnctl_instance(query_port=query_port, environ=self.environ)
+        return query_port
+
+    def _bootstrap_update(self) -> None:
         has_game = (self.dirs["server"] / "enshrouded_server.exe").is_file()
         if env_bool("UPDATE_ON_START", True, self.environ) or not has_game:
             self.run_update_cycle(reason="initial-update")
         if env_bool("BACKUP_ON_START", False, self.environ) and self._has_backup_sources():
             self.acquire_maintenance("initial-backup")
             try:
-                self.run_backup(reason="startup")
+                with self._task_ctx("backup", "backup"):
+                    self.run_backup(reason="startup")
             finally:
                 self.release_maintenance()
 
+    def _bootstrap_initial(self) -> None:
+        self._bootstrap_config()
+        self._bootstrap_update()
+
+    def _reap_hooks(self) -> dict[int, Callable[[int], None]]:
+        return self._control.reap_hooks()
+
+    def _start_unless_held(self) -> None:
+        held = self.read_held()
+        if held is None:
+            self.start_server()
+            return
+        log_warn(
+            f"The server is held stopped (by {held.get('by') or 'unknown'} at {held.get('at') or '?'}); it is not started. "
+            "Start it with `kiln-cmd start`, or Start in the Kiln Launcher"
+        )
+        self._publish()
+
     def run_forever(self) -> int:
         self.ensure_layout()
+        set_log_file(self.dirs["state"] / LOG_FILE)
+        self._publish()
         if self.enable_socket:
             sock_path = self.dirs["state"] / "manager.sock"
-            self._sock_server = _ControlSocketServer(sock_path, self._enqueue_socket_request)
+            self._sock_server = _ControlSocketServer(sock_path, self._socket_request)
             self._sock_server.start_listening()
 
-        crashes = 0
         exit_code = 0
         auto_restart = env_bool("AUTO_RESTART", True, self.environ)
         restart_on_zero = env_bool("RESTART_ON_EXIT", True, self.environ)
         max_crashes = env_int("MAX_CRASH_RESTARTS", 10, self.environ, minimum=0)
 
         try:
-            self._bootstrap_initial()
-            self.start_server()
+            # the daemon first: it answers (state, logs, updating) while the initial update runs
+            self._control_sync(self._bootstrap_config(), wait=True)
+            self._bootstrap_update()
+            # commands that came in during the initial update first: a Stop holds before the game starts
+            self._drain_commands()
+            self._start_unless_held()
 
             while not self._stop_event.is_set():
                 self._drain_commands()
                 self._tick_schedule()
+                self._control.poll()
 
                 if self.proc is not None:
                     rc = self._poll_proc()
-                    reaped_rc = _reap_zombies(getattr(self.proc, "pid", None) if rc is None else None)
+                    reaped_rc = _reap_zombies(getattr(self.proc, "pid", None) if rc is None else None, self._reap_hooks())
                     if rc is None and reaped_rc is not None:
                         rc = reaped_rc
                     if rc is not None:
                         self.proc = None
                         self._reaped_proc_rc = None
+                        self._last_exit = rc
+                        self._publish()
                         if self._stop_event.is_set():
                             break
                         if rc == RESTART_EXIT_CODE:
                             log_info("Server exited with restart request (75); syncing and starting cleanly")
-                            crashes = 0
-                            self.start_server()
+                            self._crashes = 0
+                            self._start_unless_held()
                             continue
                         if rc in REFUSAL_EXIT_CODES:
                             log_error(
@@ -665,30 +1042,39 @@ class ServerManager:
                         if rc == 0:
                             if restart_on_zero:
                                 log_info("Server exited 0 cleanly; restarting because RESTART_ON_EXIT=true")
-                                crashes = 0
-                                self.start_server()
+                                self._crashes = 0
+                                self._start_unless_held()
                                 continue
                             log_info("Server exited 0; shutting down cleanly")
                             exit_code = 0
                             break
 
-                        crashes += 1
+                        self._crashes += 1
                         if not auto_restart:
                             log_error(f"Server exited unexpectedly with code {rc} (AUTO_RESTART=false)")
                             exit_code = rc if rc != 0 else 1
                             break
-                        if max_crashes > 0 and crashes > max_crashes:
+                        if max_crashes > 0 and self._crashes > max_crashes:
                             log_error(f"Exceeded MAX_CRASH_RESTARTS={max_crashes}; exiting with code {rc}")
                             exit_code = rc if rc != 0 else 1
                             break
-                        backoff = min(60, 5 * (2 ** (crashes - 1)))
-                        log_warn(f"Server exited unexpectedly with code {rc}; restarting in {backoff}s (attempt {crashes})")
-                        self._stop_event.wait(backoff)
-                        if not self._stop_event.is_set():
-                            self.start_server()
+                        backoff = min(60, 5 * (2 ** (self._crashes - 1)))
+                        log_warn(f"Server exited unexpectedly with code {rc}; restarting in {backoff}s (attempt {self._crashes})")
+                        # the loop keeps answering commands meanwhile: a Stop now holds it, a Start starts it at once
+                        self._restart_at = time.monotonic() + backoff
+                        self._message = f"restarting in {backoff} s after exit code {rc}"
+                        self._publish()
                         continue
                 else:
-                    _reap_zombies()
+                    _reap_zombies(None, self._reap_hooks())
+                    if self._restart_at is not None and time.monotonic() >= self._restart_at:
+                        self._restart_at = None
+                        self._message = None
+                        if self.read_held() is None:
+                            self.start_server()
+                        else:
+                            self._publish()
+                        continue
 
                 with self._wake_cond:
                     self._wake_cond.wait(timeout=0.5)
@@ -707,8 +1093,11 @@ class ServerManager:
                     self.release_maintenance()
                 exit_code = 0
         finally:
+            # after the game: the daemon answers (stopping) until the end
+            self._control.stop()
             if self._sock_server is not None:
                 self._sock_server.stop_listening()
+            set_log_file(None)
         return exit_code
 
 
@@ -758,8 +1147,8 @@ def cli_main(argv: list[str] | None = None) -> int:
     bk_p.add_argument("--restore", dest="restore_flag", action="store_true", help="Restore a backup")
     bk_p.add_argument("extra", nargs=argparse.REMAINDER)
 
-    cmd_p = sub.add_parser("cmd", help="Control server (status|stop|restart|preflight)")
-    cmd_p.add_argument("action", choices=("status", "stop", "restart", "preflight"))
+    cmd_p = sub.add_parser("cmd", help="Control server (status|state|start|stop|restart|preflight)")
+    cmd_p.add_argument("action", choices=("status", "state", "start", "stop", "restart", "preflight"))
 
     args = parser.parse_args(argv)
     if args.command is None:
@@ -844,11 +1233,24 @@ def cli_main(argv: list[str] | None = None) -> int:
     if args.command == "cmd":
         inst = get_instance_name(env)
         kilnctl = resolve_kilnctl_bin(dirs["state"])
-        if args.action in ("status", "preflight", "stop"):
-            res = subprocess.run([kilnctl, args.action, inst], env=env, check=False)
+        if args.action in ("status", "preflight"):
+            res = subprocess.run([kilnctl, args.action, inst], env=control.without_secrets(env), check=False)
             return res.returncode
-        if args.action == "restart":
-            resp = send_socket_command({"cmd": "restart"})
+        if args.action == "stop":
+            # through the manager, which keeps it stopped (held) until `kiln-cmd start`; a bare `kilnctl stop` would be
+            # started again at once (RESTART_ON_EXIT)
+            resp = send_socket_command({"cmd": "stop", "by": "kiln-cmd", "hold": True})
+            if resp is None:
+                log_warn("Manager socket unavailable; stopping with kilnctl directly")
+                res = subprocess.run([kilnctl, "stop", inst], env=control.without_secrets(env), check=False)
+                return res.returncode
+            print(json.dumps(resp, indent=2))
+            return 0 if resp.get("ok") else 1
+        if args.action in ("start", "restart", "state"):
+            req: dict[str, Any] = {"cmd": args.action}
+            if args.action != "state":
+                req["by"] = "kiln-cmd"
+            resp = send_socket_command(req)
             if resp is None:
                 log_error("Manager socket unavailable; container manager is not running")
                 return 1
