@@ -291,7 +291,7 @@ The other subcommands:
 | Command | What |
 |---|---|
 | `kilnctl control serve <name>` | The daemon in the foreground (what the unit runs); `--host docker [--state DIR]` is the Docker image's (`/data`, its manager socket) |
-| `kilnctl control disable <name>` | Stops and disables the unit and removes `control_port`; the logins and the TLS key stay |
+| `kilnctl control disable <name>` | Stops and disables the unit and removes `control_port`; the logins and the TLS key stay. When systemd cannot stop a unit that runs, it fails and keeps `control_port` |
 | `kilnctl control password <name>` | A new owner password, printed once. It stops the unit (when it is active, starting, reloading or waiting to restart), writes, and starts it again; every owner session ends |
 | `kilnctl control users [<name>] [--state DIR]` | The logins: name, role, last change |
 | `kilnctl control tokens [<name>] [--state DIR]` | The script tokens: id, name, role, last use (never the token) |
