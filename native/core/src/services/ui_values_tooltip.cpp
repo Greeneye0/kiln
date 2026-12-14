@@ -79,11 +79,12 @@ struct TtLayout {
     int64_t content_scope = -1, scroll_scope = -1, header_model = -1, header_color = -1;
     int64_t detail_mode = -1, detail_compact = -1, detail_available = -1, detail_unlocked = -1;
     int64_t model_rows = -1, model_stride = 0, model_available = -1, model_unlocked = -1, model_base = -1;
-    uintptr_t power = 0, armor_add = 0;  // ui/DetailPower, ui/DetailArmorAdd (the values)
-    int64_t damage = -1;                 // ui/view.damage: the record's power
     ViewLayout view;
 };
 TtLayout g_l;
+// ui/view.damage (the record's power) once the values' hooks are in, -1 before. Not in g_l: the lines' loader rewrites
+// g_l (another thread may add the first lines provider) while an occurrence on the UI thread reads this.
+std::atomic<int64_t> g_view_damage{-1};
 
 std::mutex g_mu;
 int g_lines_state = 0;   // 0 not tried, 1 on, -1 off
@@ -163,7 +164,6 @@ bool load_lines_layout(std::string* why) {
     g_l = l;
     // keep what the values loader already set
     g_l.gate = keep.gate, g_l.h4 = keep.h4;
-    g_l.power = keep.power, g_l.armor_add = keep.armor_add, g_l.damage = keep.damage;
     if (!g_l.h2) g_l.h2 = keep.h2;
     return true;
 }
@@ -478,11 +478,13 @@ void note_scaled(float before, float after) {
 }
 
 // ItemDetail's entry: the occurrence's scale (the providers once), and the record's damage times it. The record is
-// the copy ItemDetail's caller made for this call (docs/re/game-ui.md "Tooltip values"); detail_exit puts it back.
+// the copy ItemDetail's caller made for this call (docs/re/game-ui.md "Tooltip values"); values_exit puts it back at
+// the address written here.
 void values_enter(DetailCopy& c) {
     const float s = occurrence_scale(c);
-    if (s == 1.0f || g_l.damage < 0 || !c.record) return;
-    const uintptr_t at = c.record + static_cast<uintptr_t>(g_l.damage);
+    const int64_t off = g_view_damage.load(std::memory_order_acquire);
+    if (s == 1.0f || off < 0 || !c.record) return;
+    const uintptr_t at = c.record + static_cast<uintptr_t>(off);
     uint32_t was = 0;
     if (!game_read(at, &was) || was == 0) return;
     const uint32_t now = scale_power(was, s);
@@ -494,16 +496,17 @@ void values_enter(DetailCopy& c) {
             logf(KILN_LOG_WARN, "ui.tooltip: writing an item detail's damage failed; that view shows the game's numbers");
         return;
     }
-    c.damage_patched = true;
+    c.damage_at = at;
     c.damage_was = was;
     c.damage_now = now;
     note_scaled(static_cast<float>(was), static_cast<float>(now));
 }
 
+// ItemDetail returns (also when it unwinds): the record's damage back, unless the game wrote another value meanwhile.
 void values_exit(DetailCopy& c) {
-    if (!c.damage_patched) return;
-    c.damage_patched = false;
-    const uintptr_t at = c.record + static_cast<uintptr_t>(g_l.damage);
+    const uintptr_t at = c.damage_at;
+    if (!at) return;
+    c.damage_at = 0;
     uint32_t cur = 0;
     if (game_read(at, &cur) && cur == c.damage_now && env().write) env().write(at, &c.damage_was, sizeof c.damage_was);
 }
@@ -749,7 +752,7 @@ bool install_values_hooks(std::string* why) {
         damage < 0 || damage > static_cast<int64_t>(kViewBytes) - 4)
         return *why = "the item power formula, the armour add or the item view's damage did not resolve", false;
     if (!detail_hook_install()) return *why = "the item detail view could not be hooked", false;
-    g_l.damage = damage;  // before the hooks: an occurrence's entry reads it
+    g_view_damage.store(damage, std::memory_order_release);  // before the hooks: an occurrence's entry reads it
     if (const KilnGateFunctionsApi* api = gf_api()) {
         auto power_sub = gf::ui::detailPower::after(
             api, 0, [](gf::ui::detailPower::AfterEvent& ev) {
@@ -775,7 +778,7 @@ bool install_values_hooks(std::string* why) {
             armor_before.reset();
             armor_after.reset();
             power_sub.reset();
-            g_l.damage = -1;
+            g_view_damage.store(-1, std::memory_order_release);
             return *why = "hooking the item power formula or the armour add failed", false;
         }
         auto& subs = tt_gf_subs();
@@ -789,11 +792,10 @@ bool install_values_hooks(std::string* why) {
         if (rc == KILN_OK) rc = env().hook_raw(armor, "ui.tooltip/DetailArmorAdd", 0, reinterpret_cast<void*>(&hk_armor),
                                                reinterpret_cast<void**>(&g_armor_next));
         if (rc != KILN_OK || !g_power_next || !g_armor_next) {
-            g_l.damage = -1;
+            g_view_damage.store(-1, std::memory_order_release);
             return *why = "hooking the item power formula or the armour add failed", false;
         }
     }
-    g_l.power = power, g_l.armor_add = armor;
     return true;
 }
 
@@ -1184,6 +1186,7 @@ void tooltip_reset_for_tests() {
     t_armor = ArmorCall{};
     std::lock_guard lk(g_mu);
     g_l = TtLayout{};
+    g_view_damage.store(-1, std::memory_order_relaxed);
     g_lines_state = g_values_state = 0;
     g_lines_on.store(false), g_values_on.store(false), g_probe_on.store(false);
     g_drawn.store(0), g_scaled.store(0);

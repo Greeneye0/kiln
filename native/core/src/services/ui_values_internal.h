@@ -691,8 +691,9 @@ struct DetailCopy {
     uintptr_t nodes[kNativeLines] = {};
     bool scaled = false;  // the values scale below was computed (once per occurrence)
     float scale = 1.0f;
-    // ui.tooltip.values wrote the record's damage (record + ui/view.damage) at ItemDetail's entry; put back when it returns
-    bool damage_patched = false;
+    // ui.tooltip.values wrote the record's damage at ItemDetail's entry: damage_at is where (record + ui/view.damage, as
+    // resolved then; 0 = nothing written); damage_was goes back there when ItemDetail returns
+    uintptr_t damage_at = 0;
     uint32_t damage_was = 0, damage_now = 0;
 };
 bool item_detail_on();

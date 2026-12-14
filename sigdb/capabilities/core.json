@@ -3797,17 +3797,17 @@
         {
           "symbol": "ui/DetailStatsBlockCall",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:731"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:734"
         },
         {
           "symbol": "ui/DetailAfterStats",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:732"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:735"
         },
         {
           "symbol": "ui/StatValueDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:733"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:736"
         }
       ],
       "api": [
@@ -3818,10 +3818,10 @@
         "native/core/src/services/ui_item_detail.cpp:5",
         "native/core/src/services/ui_item_detail.cpp:23-63",
         "native/core/src/services/ui_item_detail.cpp:175-184",
-        "native/core/src/services/ui_values_tooltip.cpp:571-575",
-        "native/core/src/services/ui_values_tooltip.cpp:1067-1070",
-        "native/core/src/services/ui_values_tooltip.cpp:571-575",
-        "native/core/src/services/ui_values_tooltip.cpp:1067-1070"
+        "native/core/src/services/ui_values_tooltip.cpp:574-578",
+        "native/core/src/services/ui_values_tooltip.cpp:1069-1072",
+        "native/core/src/services/ui_values_tooltip.cpp:574-578",
+        "native/core/src/services/ui_values_tooltip.cpp:1069-1072"
       ],
       "confidence": "checked",
       "note": "the stats window and the StatValueDraw detour are this row's alone: it calls the game's draw with the value unchanged (item_detail_stat); ui.tooltip.values scales at the numbers' sources (the record's damage, ui/DetailPower, ui/DetailArmorAdd), so the drawn number is already the scaled one"
@@ -4088,17 +4088,17 @@
         {
           "symbol": "ui/DetailContentEnd",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:634"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:637"
         },
         {
           "symbol": "ui/DetailAfterStats",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:671"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:674"
         },
         {
           "symbol": "ui/DetailLinesAppend",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:672"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:675"
         }
       ],
       "writes": [
@@ -4144,7 +4144,7 @@
             "native/core/src/services/ui_values_service.cpp:299 0x40 / bits |= 1 (colour flags)",
             "native/core/src/services/ui_values_service.cpp:305 8 (small-size flag)",
             "native/core/src/services/ui_values_tooltip.cpp:288 0x101 / 0x102 (alignment)",
-            "native/core/src/services/ui_values_tooltip.cpp:146 0x100 (palette entry bound)",
+            "native/core/src/services/ui_values_tooltip.cpp:147 0x100 (palette entry bound)",
             "native/core/src/services/ui_values_internal.h:660 0x150 (the game's text object size bounding the field offsets)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:278"
@@ -4157,12 +4157,12 @@
       "evidence": [
         "sigdb/symbols/client.d/equip-tooltips.json:281",
         "native/core/src/services/ui_values_tooltip.cpp:5-21",
-        "native/core/src/services/ui_values_tooltip.cpp:96-163",
+        "native/core/src/services/ui_values_tooltip.cpp:97-164",
         "native/core/src/services/ui_values_tooltip.cpp:254-292",
-        "native/core/src/services/ui_values_tooltip.cpp:623-652",
+        "native/core/src/services/ui_values_tooltip.cpp:626-655",
         "native/core/src/services/ui_values_service.cpp:275-322",
         "native/core/src/services/ui_values_internal.h:643-660",
-        "native/core/src/services/ui_values_tooltip.cpp:623-652",
+        "native/core/src/services/ui_values_tooltip.cpp:626-655",
         "native/core/src/services/ui_values_internal.h:643-660"
       ],
       "confidence": "checked"
@@ -4189,12 +4189,12 @@
         {
           "symbol": "ui/DetailPower",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:754"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:757"
         },
         {
           "symbol": "ui/DetailArmorAdd",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:762"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:765"
         }
       ],
       "writes": [
@@ -4203,21 +4203,21 @@
           "via": [
             "ui/ItemDetail"
           ],
-          "at": "native/core/src/services/ui_values_tooltip.cpp:490"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:492"
         },
         {
           "what": "the client's power formula's result inside an ItemDetail occurrence whose scale is not 1 (on its thread)",
           "via": [
             "ui/DetailPower"
           ],
-          "at": "native/core/src/services/ui_values_tooltip.cpp:512"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:515"
         },
         {
           "what": "what one armour add added to the nine armour values, times the scale, inside such an occurrence",
           "via": [
             "ui/DetailArmorAdd"
           ],
-          "at": "native/core/src/services/ui_values_tooltip.cpp:555"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:558"
         }
       ],
       "api": [
@@ -4228,7 +4228,7 @@
         "sigdb/symbols/client.d/equip-tooltips.json:77",
         "sigdb/symbols/client.d/equip-tooltips.json:344",
         "native/core/src/services/ui_values_tooltip.cpp:372-437",
-        "native/core/src/services/ui_values_tooltip.cpp:744-798"
+        "native/core/src/services/ui_values_tooltip.cpp:747-801"
       ],
       "confidence": "checked"
     },

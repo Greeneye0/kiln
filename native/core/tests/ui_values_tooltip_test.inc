@@ -120,6 +120,7 @@ int32_t g_game_armor[9] = {};              // what the game's armour add adds to
 int32_t g_armor_start[9] = {};             // the values before the add
 uint32_t g_show_damage = 0;                // show() puts it at the record's damage (+0x28)
 bool g_values_game = false, g_values_thread = false;
+bool g_values_drop_offset = false;  // game_numbers clears the resolved damage offset mid-view (the exit must not need it)
 struct SeenNumbers {
     uint32_t damage = 0, power = 0, thread_power = 0;
     int32_t armor[9] = {};
@@ -150,6 +151,7 @@ void game_numbers(const uint8_t* rec) {
     std::memcpy(n.armor, g_armor_start, sizeof n.armor);
     call_armor(n.armor);
     if (g_values_thread) std::thread([&n] { n.thread_power = call_power(); }).join();
+    if (g_values_drop_offset) tt::g_view_damage.store(-1, std::memory_order_relaxed);
     g_seen.push_back(n);
 }
 uint8_t* g_nested_tooltip_record = nullptr;
@@ -641,6 +643,14 @@ void tooltip_values_reach() {
     CHECK(g_seen.size() == 2 && g_seen[0].damage == 300 && g_seen[0].power == 605 && g_seen[1].damage == 242 &&
               g_seen[1].power == 242 && record_damage(inner) == 120,
           "reach: the kept item's detail nested inside another's is scaled, the outer one not");
+    // ItemDetail returns to the address its entry wrote, whatever the offset reads by then (another thread's install)
+    g_values_drop_offset = true;
+    g_seen.clear();
+    show(0xAA);
+    g_values_drop_offset = false;
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 605 && record_damage() == 242,
+          "reach: the record's damage goes back where the entry wrote it, even if the offset was cleared meanwhile");
+    tt::g_view_damage.store(0x28, std::memory_order_relaxed);
     // a record whose write faults: the game's numbers, nothing scaled from it
     const auto write_was = env().write;
     env().write = +[](uintptr_t, const void*, size_t) { return false; };
