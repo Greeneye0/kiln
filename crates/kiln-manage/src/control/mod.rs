@@ -22,6 +22,8 @@ pub mod jail;
 pub mod proto;
 #[cfg(feature = "control")]
 pub mod scram;
+#[cfg(feature = "control-server")]
+pub mod server;
 
 pub const CONTROL: &str = "kiln/control";
 pub const CONSOLE: &str = "kiln/control/console";
