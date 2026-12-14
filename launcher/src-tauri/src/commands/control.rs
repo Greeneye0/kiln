@@ -5,8 +5,9 @@
 //! whose password the server refused, answers `auth_failed` with `detail.needSecret` so the page asks for it; a key
 //! that changed answers `consent_required` with `detail.{pin, was}` before any login message went out.
 //!
-//! Sessions live in this process only (one signed-in client per server, one sign-in at a time per server); a session the
-//! server ended (idle, its age, a daemon restart) is signed in again from the kept password once per call. A keyring
+//! Sessions live in this process only (one signed-in client per server, one sign-in at a time per server, and calls that
+//! waited for a sign-in that failed get its answer rather than trying again); a session the server ended (idle, its age,
+//! a daemon restart) is signed in again from the kept password once per call. A keyring
 //! that refuses the password keeps it in this launcher's memory instead (the answer says `memory`). The servers list
 //! reads each server's state from its port's `/v1/health` (no sign-in, the pinned key only).
 
@@ -85,12 +86,52 @@ fn kdf_of(k: &proto::Kdf) -> ControlKdf {
 /// One signed-in client per server.
 static CLIENTS: LazyLock<Mutex<HashMap<String, Arc<Client>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// One sign-in at a time per server: a page asks several things at once, and each would otherwise make its own
-/// Argon2id (64 MiB) and its own session (a login keeps at most 32, the oldest going first: maybe the hub's).
-static SIGNING: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// One sign-in at a time per server, and how the last one under it failed. Several calls at once (a page's reads, the
+/// hub) would otherwise each run an Argon2id (64 MiB) and make a session (a login keeps at most 32, the oldest going
+/// first: maybe the hub's); and with a wrong kept password or a server that is off, each would fail in turn after the
+/// other, every failed one counting toward the port's wait.
+#[derive(Default)]
+struct Gate {
+    /// When the last background sign-in under this gate ended in failure, and its error.
+    failed: Option<(Instant, Error)>,
+}
 
-fn signing(id: &str) -> Arc<Mutex<()>> {
+static SIGNING: LazyLock<Mutex<HashMap<String, Arc<Mutex<Gate>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn gate(id: &str) -> Arc<Mutex<Gate>> {
     SIGNING.lock().unwrap().entry(id.to_string()).or_default().clone()
+}
+
+/// `sign` under `gate`, unless, once this call has the gate, `ready` has what a sign-in makes (another call signed in
+/// while this one waited) or a sign-in that ended while this one waited failed: then its error, not a second try. A
+/// sign-in that panicked leaves the gate usable (the next call tries again).
+fn single_flight<T>(gate: &Mutex<Gate>, ready: impl Fn() -> Option<T>, sign: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    let asked = Instant::now();
+    let mut g = gate.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(c) = ready() {
+        return Ok(c);
+    }
+    if let Some((at, e)) = &g.failed
+        && *at >= asked
+    {
+        return Err(e.clone());
+    }
+    let r = sign();
+    g.failed = r.as_ref().err().map(|e| (Instant::now(), e.clone()));
+    r
+}
+
+/// A sign-in the player asked for (a password typed, a key trusted, a changed connection): under the server's gate, so
+/// the page's own calls wait for it and then use its client. It always runs: another sign-in's failure is not its answer,
+/// and its own failure (a typo) is not theirs.
+fn as_asked<T>(id: &str, f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    let gate = gate(id);
+    let mut g = gate.lock().unwrap_or_else(|e| e.into_inner());
+    let r = f();
+    if r.is_ok() {
+        g.failed = None;
+    }
+    r
 }
 
 fn cached(id: &str) -> Option<Arc<Client>> {
@@ -111,30 +152,28 @@ fn drop_client(id: &str, c: &Arc<Client>) {
     }
 }
 
-/// Signs in to `pin` with `password` and keeps what a good sign-in teaches (the pin, salt, KDF) in the record.
-fn sign_in(id: &str, spec: &ControlSpec, pin: &str, password: &str) -> Result<(Arc<Client>, Login), Error> {
+/// Signs in to `pin` with `password` and keeps what a good sign-in teaches (the pin, salt, KDF) in the record. `kept`: the
+/// password is the kept one, which worked before (a refusal is tried once more: a busy port drops waiting logins).
+fn sign_in(id: &str, spec: &ControlSpec, pin: &str, password: &str, kept: bool) -> Result<(Arc<Client>, Login), Error> {
     let c = Arc::new(Client::new(target(spec), pin));
-    let login = c.login(&spec.user, password).map_err(asks_again)?;
+    let login = if kept { c.login_kept(&spec.user, password) } else { c.login(&spec.user, password) }.map_err(asks_again)?;
     record::remember_login(id, &login.pin, &login.salt, kdf_of(&login.kdf), None)?;
     CLIENTS.lock().unwrap().insert(id.to_string(), c.clone());
     Ok((c, login))
 }
 
 /// The server's signed-in client: the cached one, else a sign-in with the kept password (one at a time: a call that
-/// waited for another's sign-in uses it).
+/// waited for another's sign-in uses its client, or its error when it failed).
 fn client(id: &str) -> Result<Arc<Client>, Error> {
     if let Some(c) = cached(id) {
         return Ok(c);
     }
-    let lock = signing(id);
-    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(c) = cached(id) {
-        return Ok(c);
-    }
-    let (_, spec) = control(id)?;
-    let pin = spec.pin.clone().ok_or_else(|| Error::new(ErrorCode::ConsentRequired, "This server's key is not trusted yet: link it again."))?;
-    let secret = need_secret(id)?;
-    Ok(sign_in(id, &spec, &pin, secret.expose())?.0)
+    single_flight(&gate(id), || cached(id), || {
+        let (_, spec) = control(id)?;
+        let pin = spec.pin.clone().ok_or_else(|| Error::new(ErrorCode::ConsentRequired, "This server's key is not trusted yet: link it again."))?;
+        let secret = need_secret(id)?;
+        Ok(sign_in(id, &spec, &pin, secret.expose(), true)?.0)
+    })
 }
 
 /// Runs `f` signed in; a session the server ended is signed in again once.
@@ -154,6 +193,7 @@ fn with_client<T>(id: &str, mut f: impl FnMut(&Client) -> Result<T, Error>) -> R
 pub fn forget(server_id: &str) {
     forget_client(server_id);
     forget_health(server_id);
+    SIGNING.lock().unwrap().remove(server_id);
     let _ = store().clear(server_id);
 }
 
@@ -269,16 +309,19 @@ pub async fn control_update(server_id: String, name: Option<String>, spec: Contr
         };
         let pin = spec.pin.clone().or_else(|| old.same_login(&spec).then(|| old.pin.clone()).flatten())
             .ok_or_else(|| Error::invalid("connect first: the server's key is not known yet"))?;
-        let c = Client::new(target(&spec), &pin);
-        let login = c.login(&spec.user, password.expose()).map_err(asks_again)?;
-        let status = c.op("host.status", json!({}))?;
-        let kept = ControlSpec { pin: Some(login.pin.clone()), salt: Some(login.salt.clone()), kdf: Some(kdf_of(&login.kdf)), name: old.name.clone(), ..spec };
-        let server = record::update(&server_id, name.as_deref(), &kept)?;
-        let place = keep(&server_id, &password, remember);
-        forget_client(&server_id);
-        forget_health(&server_id);
-        CLIENTS.lock().unwrap().insert(server_id.clone(), Arc::new(c));
-        Ok(ControlLinked { server, secret: place, status })
+        as_asked(&server_id, || {
+            let c = Client::new(target(&spec), &pin);
+            let login = if secret.is_none() { c.login_kept(&spec.user, password.expose()) } else { c.login(&spec.user, password.expose()) }
+                .map_err(asks_again)?;
+            let status = c.op("host.status", json!({}))?;
+            let kept = ControlSpec { pin: Some(login.pin.clone()), salt: Some(login.salt.clone()), kdf: Some(kdf_of(&login.kdf)), name: old.name.clone(), ..spec.clone() };
+            let server = record::update(&server_id, name.as_deref(), &kept)?;
+            let place = keep(&server_id, &password, remember);
+            forget_client(&server_id);
+            forget_health(&server_id);
+            CLIENTS.lock().unwrap().insert(server_id.clone(), Arc::new(c));
+            Ok(ControlLinked { server, secret: place, status })
+        })
     })
     .await
 }
@@ -308,9 +351,11 @@ pub async fn control_secret(server_id: String, secret: String, remember: bool) -
     blocking(move || {
         let (_, spec) = control(&server_id)?;
         let pin = spec.pin.clone().ok_or_else(|| Error::new(ErrorCode::ConsentRequired, "This server's key is not trusted yet: link it again."))?;
-        forget_client(&server_id);
-        sign_in(&server_id, &spec, &pin, &secret)?;
-        Ok(keep(&server_id, &Secret::new(secret), remember))
+        as_asked(&server_id, || {
+            forget_client(&server_id);
+            sign_in(&server_id, &spec, &pin, &secret, false)?;
+            Ok(keep(&server_id, &Secret::new(secret.clone()), remember))
+        })
     })
     .await
 }
@@ -330,13 +375,15 @@ pub async fn control_trust(server_id: String, pin: String, secret: Option<String
             Some(s) => s.clone(),
             None => need_secret(&server_id)?,
         };
-        forget_client(&server_id);
-        forget_health(&server_id);
-        sign_in(&server_id, &spec, &pin, password.expose())?;
-        if let Some(s) = &typed {
-            keep(&server_id, s, remember.unwrap_or(false));
-        }
-        record::load(&server_id)
+        as_asked(&server_id, || {
+            forget_client(&server_id);
+            forget_health(&server_id);
+            sign_in(&server_id, &spec, &pin, password.expose(), typed.is_none())?;
+            if let Some(s) = &typed {
+                keep(&server_id, s, remember.unwrap_or(false));
+            }
+            record::load(&server_id)
+        })
     })
     .await
 }
@@ -493,10 +540,14 @@ pub async fn control_set_password(server_id: String, user: String, password: Str
         let v = verifier(&password)?;
         with_client(&server_id, |c| c.op("host.user_set_verifier", json!({ "name": user, "verifier": v })))?;
         if user == spec.user {
-            // kept where it was kept (the keyring stays the keyring, memory stays memory)
+            // kept where it was kept (the keyring stays the keyring, memory stays memory), before the old session goes:
+            // a sign-in that starts meanwhile (the hub's, a page's) waits at the gate and then uses the new password
             let remember = store().place(&server_id) == Some(Place::Keyring);
-            forget_client(&server_id);
-            keep(&server_id, &Secret::new(password.clone()), remember);
+            as_asked(&server_id, || {
+                keep(&server_id, &Secret::new(password.clone()), remember);
+                forget_client(&server_id);
+                Ok(())
+            })?;
         }
         Ok(())
     })
@@ -514,4 +565,89 @@ pub async fn control_user_add(server_id: String, name: String, role: proto::Role
         Ok(())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Eight calls at once with no client: one sign-in runs; when it fails, the seven that waited get its error rather
+    /// than each failing in turn (a wrong kept password, a server that is off); a call that comes after tries again.
+    #[test]
+    fn calls_that_waited_for_a_failed_sign_in_get_its_error_not_a_second_try() {
+        let gate = Mutex::new(Gate::default());
+        let tries = AtomicUsize::new(0);
+        let start = std::sync::Barrier::new(8);
+        let got: Vec<Result<u32, Error>> = std::thread::scope(|s| {
+            let calls: Vec<_> = (0..8)
+                .map(|_| {
+                    s.spawn(|| {
+                        start.wait();
+                        single_flight(&gate, || None, || {
+                            tries.fetch_add(1, Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(300));
+                            Err(Error::new(ErrorCode::AuthFailed, "The server refused the password: enter it again."))
+                        })
+                    })
+                })
+                .collect();
+            calls.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        assert_eq!(tries.load(Ordering::SeqCst), 1, "one sign-in for eight calls");
+        assert!(got.iter().all(|r| r.as_ref().is_err_and(|e| e.code == ErrorCode::AuthFailed)), "{got:?}");
+        // later: the failure is not an answer for a call that did not wait for it
+        assert_eq!(single_flight(&gate, || None, || Ok(7)).unwrap(), 7);
+        assert!(gate.lock().unwrap().failed.is_none(), "a good sign-in clears the failure");
+    }
+
+    /// One sign-in for calls that came together; the others use what it made.
+    #[test]
+    fn calls_that_waited_for_a_good_sign_in_use_its_client() {
+        let gate = Mutex::new(Gate::default());
+        let made: Mutex<Option<u32>> = Mutex::new(None);
+        let tries = AtomicUsize::new(0);
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    start.wait();
+                    let r = single_flight(&gate, || *made.lock().unwrap(), || {
+                        tries.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(100));
+                        *made.lock().unwrap() = Some(42);
+                        Ok(42)
+                    });
+                    assert_eq!(r.unwrap(), 42);
+                });
+            }
+        });
+        assert_eq!(tries.load(Ordering::SeqCst), 1);
+    }
+
+    /// A sign-in that panicked (a bug, a cancelled call) leaves no call stuck: the gate opens and the next call tries.
+    #[test]
+    fn a_sign_in_that_panicked_does_not_hold_the_gate() {
+        let gate = Mutex::new(Gate::default());
+        let first = std::thread::scope(|s| s.spawn(|| single_flight::<u32>(&gate, || None, || panic!("sign-in bug"))).join());
+        assert!(first.is_err(), "the panic reached its own call only");
+        assert_eq!(single_flight(&gate, || None, || Ok(3)).unwrap(), 3);
+    }
+
+    /// A sign-in the player asked for always runs, even right after a background one failed, and a good one clears that
+    /// failure so a call that waited behind it signs in with the new client.
+    #[test]
+    fn a_sign_in_the_player_asked_for_always_runs() {
+        let id = format!("gate-test-{}", std::process::id());
+        let g = gate(&id);
+        let _ = single_flight::<u32>(&g, || None, || Err(Error::new(ErrorCode::Network, "off")));
+        assert!(g.lock().unwrap().failed.is_some());
+        let ran = AtomicUsize::new(0);
+        assert!(as_asked::<()>(&id, || { ran.fetch_add(1, Ordering::SeqCst); Err(Error::new(ErrorCode::AuthFailed, "typo")) }).is_err());
+        assert!(g.lock().unwrap().failed.as_ref().is_some_and(|(_, e)| e.code == ErrorCode::Network), "a typo is not the page's answer");
+        as_asked(&id, || { ran.fetch_add(1, Ordering::SeqCst); Ok(()) }).unwrap();
+        assert_eq!(ran.load(Ordering::SeqCst), 2);
+        assert!(g.lock().unwrap().failed.is_none());
+        SIGNING.lock().unwrap().remove(&id);
+    }
 }
