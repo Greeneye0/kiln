@@ -158,7 +158,8 @@ public static unsafe partial class Items
         if (result is { Ok: true, Changed: GearChanges.Perks, Before: { } before, After: { } after })
         {
             var origin = mod?.Info.Id ?? "kiln";
-            // The game's own enhancement rows show the new perks, so this line is the only record of the change.
+            // The server's record of the change. The game's own enhancement rows read the item type, so they never show a
+            // per-copy perk; on Kiln clients the tooltip's "This item · Perk N replaced by ..." line names it.
             if (PerkChangeLine(before, after, origin) is { } line)
                 Backend.Current.Log(0, LogLevel.Info, line);
             GearEvents.Changed(gear.Item, before, after, GearChangeSource.Code, origin);
