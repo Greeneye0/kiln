@@ -1,38 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## Ui — Kiln's overlay: windows, per-frame drawing, the Kiln menu; the game's screens (`Screens`), entries in its menus (`Menus`), crafting menus (`Crafting`) and full mod...
-- `static AddConfigPage(string modId, Action<UiDraw> draw) -> IDisposable` — Adds a page to the Kiln menu's config tab for `modId` (the seam for the config registry: a config editor registers...
-- `static Available { get; } -> bool` — The overlay exists in this process (a game client with a supported renderer).
-- `static CanConfirm { get; } -> bool` `0.2.35` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
-- `static CanOpenEntityScreen(EntityScreenKind screen) -> bool` `0.2.35` — True when `Ui.OpenEntityScreen` can ask the game for `screen` now (capability `ui.entity_screens`): a game client on...
-- `const CharacterPreviewCapability = "ui.character_preview" -> string` `0.2.35` — The local-character preview's capability: available on a game client whose build has every engine site the preview...
-- `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `0.2.35` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
-- `const ConfirmCapability = "ui.confirm" -> string` `0.2.35` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
-- `static ConfirmUnavailableReason { get; } -> string` `0.2.35` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
-- `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `0.2.35` — Creates a session/local-player-bound character preview (each dimension 1..4096).
-- `static EntityScreenNavAvailable { get; } -> bool` `0.2.44` — True when `Ui.OpenEntityScreenSession` can open a session now (capability `ui.entity_screens.nav`): a game client on...
-- `const EntityScreenNavCapability = "ui.entity_screens.nav" -> string` `0.2.44` — The capability of `Ui.OpenEntityScreenSession`: a navigation session over an NPC's or a station's crafting screen.
-- `static EntityScreenNavUnavailableReason { get; } -> string` `0.2.44` — Why `Ui.EntityScreenNavAvailable` is false, in plain words; empty when it is true.
-- `const EntityScreensCapability = "ui.entity_screens" -> string` `0.2.35` — The capability of `Ui.OpenEntityScreen`: the game's screens about an entity.
-- `static EntityScreenUnavailableReason(EntityScreenKind screen) -> string` `0.2.35` — Why `Ui.CanOpenEntityScreen` is false for `screen`, in plain words; empty when it is true.
-- `static FindWindow(string modId, string placementId) -> UiWindowHandle?` `0.2.23` — A window of `modId` that accepts docks (`UiWindowOptions.AcceptDock`), by its `UiWindowOptions.PlacementId` (else...
-- `static Frame -> Action<UiDraw>?` — Every overlay frame (render thread).
-- `static ItemIconsAvailable { get; } -> bool` `0.2.7` — Whether `Ui.ItemImage` draws the game's icons here (a game client whose overlay draws, with this Kiln's kiln.ui and...
-- `static ItemImage(ItemId item) -> UiImage?` `0.2.7` — The game's own icon of `item` as an image for `UiDraw.Image`, `UiDraw.ImageButton` and `RenderDraw.Image` (since...
-- `static ItemImageAsShown(ItemId item) -> UiImage?` `0.2.34` — `Ui.ItemImage` of the item the game shows for `item` (`Items.ShownAs`; since 0.2.0-dev.32.1): for an item as a slot...
-- `static LoadFont(byte[] ttf) -> UiFontFile?` `0.2.8` — A TrueType or OpenType font (TTF or OTF) for your own windows (a theme's `UiThemeSpec.Font`, or `UiDraw.ModFont`).
-- `static LoadFont(string path) -> UiFontFile?` `0.2.8` — A font file (absolute, or relative to the calling mod's folder); null when it is missing (see `Ui.LoadFont`).
-- `static LoadImage(byte[] png) -> UiImage?` — A PNG (8-bit RGBA/RGB/grey, up to 4096x4096) as an image for Kiln windows; null when it is not a PNG or there is no...
-- `static LoadImage(string path) -> UiImage?` — A PNG file (absolute, or relative to the calling mod's folder).
-- `static MenuOpen { get; set; } -> bool` — The Kiln menu (mods, network, keys).
-- `static OpenEntityScreen(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` `0.2.35` — Opens one of the game's own screens about an entity for the local player: `screen` about `target`, the screen the...
-- `static OpenEntityScreenSession(EntityId target, EntityScreenKind screen, IReadOnlyList<EntityScreenNavEntry> entries, int selected = 0, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenSessionResult>` `0.2.44` — Opens `screen` about `target` (as `Ui.OpenEntityScreen`) with the mod's own `entries` in the screen's top navigation...
-- `static OpenScreens { get; } -> IReadOnlyList<UiScreen>` — The screens open now, the top one last.
-- `static OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` — Opens a radial wheel (`UiWheel`) with `entries`; `onResult` gets the chosen index or -1 (render thread).
-- `static Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null) -> UiScreen` — A full screen drawn by `draw` every frame while open (closed at first).
-- `static Status { get; } -> UiStatus` — Overlay diagnostics.
-- `static Window(string title, Action<UiDraw> draw, UiWindowOptions? options = null) -> UiWindow` — Creates a window drawn by `draw` every frame while open.
-
 ## Ui.AmmoList `0.2.15` — The HUD's ammunition (arrows) and spell lists: rows a mod adds or puts in place of the game's, and picks of rows the game cannot equip itself (`AmmoList.Picked`).
 - `static Available { get; } -> bool` — Whether `AmmoList.Provide` works on this game build (capability `ui.ammo.list`)...
 - `const ListCapability = "ui.ammo.list" -> string` — The capability row of `AmmoList.Provide`: the game build's list builder is measured.
@@ -265,6 +232,9 @@ enum: None, Border, Padding, AutoHeight, FrameStyle, NavFlattened
 ## UiColorSlot — A colour of the current look (`UiDraw.PushColor`).
 enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, FrameBgActive, Button, ButtonHovered, ButtonActive, Header, HeaderHovered, HeaderActive, Separator, ScrollbarBg, ScrollbarGrab, NavCursor, CheckMark, SliderGrab, TitleBg `0.2.8`, TitleBgActive `0.2.8`, PopupBg `0.2.8`, Tab `0.2.8`, TabHovered `0.2.8`, TabSelected `0.2.8`, TableHeaderBg `0.2.8`, TextSelectedBg `0.2.8`
 
+## UiColumnSizing `upcoming` — How a `UiTableColumn` takes its width.
+enum: Stretch, Fixed
+
 ## UiCursor — Where the next widget goes (`UiDraw.Cursor`).
 - `UiCursor()`
 - `UiCursor(float X, float Y, float ScreenX, float ScreenY, float AvailWidth, float AvailHeight, float WindowX, float WindowY, float WindowWidth, float WindowHeight, float FontSize, float LineHeight, float ScrollY, float ScrollMaxY)`
@@ -295,10 +265,13 @@ enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, Fr
 - `BeginControlledTab(string label, bool select) -> bool` `0.2.17` — A tab of a tab bar (`UiDraw.BeginTabBar`) that code can select: with `select` it becomes the selected tab (from this...
 - `BeginTab(string label) -> bool` — A tab of the tab bar; true while it is the selected one (then draw its contents and call `UiDraw.EndTab`).
 - `BeginTabBar(string id) -> bool` — Starts a tab bar; true when it is shown (then add tabs with `UiDraw.BeginTab` and end it with `UiDraw.EndTabBar`).
+- `BeginTable(string id, UiTableOptions? options, params UiTableColumn[] columns) -> bool` `upcoming` — `UiDraw.BeginTable` with `options` (null: the defaults), for a table without Kiln's header row...
+- `BeginTable(string id, params UiTableColumn[] columns) -> bool` `upcoming` — A table with described columns; returns false when hidden (then skip the rows).
 - `BeginTable(string id, params string[] columns) -> bool` — A table; returns false when hidden (then skip the rows).
 - `Button(string label, float width = 0, float height = 0) -> bool` — A button; true on the frame it is clicked.
 - `ButtonHeld(UiMouseButton button = UiMouseButton.Left) -> bool` `0.2.13` — `button` is held down now (pressed in an earlier frame or this one, not yet released), wherever the pointer is.
 - `Capturing { get; } -> bool` — Kiln captures mouse and keyboard right now.
+- `CellAlign(TextAlign align, float width) -> void` `upcoming` — Moves the cursor so the next widget, `width` pixels wide, sits at the left, centre or right of the space left on the...
 - `CharacterPreview(UiCharacterPreview preview, float width = 0, float height = 0) -> void` `0.2.35` — Draws a character preview through its kiln.ui image, or nothing before a frame exists.
 - `Checkbox(string label, ref bool value) -> bool` — A check box; true on the frame `value` was toggled.
 - `CloseScreen() -> void` — Closes the `UiScreen` being drawn (inside its draw callback).
@@ -414,3 +387,27 @@ enum: Default, Game, GameBold
 ## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
 - `Bytes { get; } -> int` — The size of its file in bytes.
 - `Dispose() -> void` — Frees the font.
+
+## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
+- `Dispose() -> void` — Frees the image.
+- `Height { get; } -> int` — The image's height in pixels.
+- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
+- `Width { get; } -> int` — The image's width in pixels.
+
+## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
+- `UiItem()`
+- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
+- `Activated { get; init; } -> bool` — It became active this frame.
+- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
+- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
+- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
+- `Edited { get; init; } -> bool` — Its value changed this frame.
+- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
+- `Height { get; } -> float` — The widget's height in pixels.
+- `Hovered { get; init; } -> bool` — The mouse is over it.
+- `MaxX { get; init; } -> float` — The widget's right edge.
+- `MaxY { get; init; } -> float` — The widget's bottom edge.
+- `MinX { get; init; } -> float` — The widget's left edge.
+- `MinY { get; init; } -> float` — The widget's top edge.
+- `Visible { get; init; } -> bool` — It is not clipped away.
+- `Width { get; } -> float` — The widget's width in pixels.

@@ -4,6 +4,6 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/set.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "managed/services/Kiln.Ui/SetTools.cs:24": "var table = Services",
-    "native/plugins/set/src/plugin.cpp:456": "if (api->register_service"
+    "native/plugins/set/src/plugin.cpp:473": "if (api->register_service"
   }
 }

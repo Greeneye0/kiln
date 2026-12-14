@@ -40,6 +40,8 @@ pub const KILN_BUILD_F_IN_BASES: i32 = 2;
 pub const KILN_BUILD_F_RESPECT_ZONES: i32 = 1;
 pub const KILN_BUILD_F_TRANSIENT: i32 = 32;
 pub const KILN_BUILD_F_UNLOADED: i32 = 8;
+pub const KILN_BUILD_KEPT_BASE_KNOWN: i32 = 1;
+pub const KILN_BUILD_KEPT_IN_BASE: i32 = 2;
 pub const KILN_BUILD_OP_ADD: i32 = 2;
 pub const KILN_BUILD_OP_DIG: i32 = 1;
 pub const KILN_BUILD_OP_FLATTEN: i32 = 3;
@@ -212,6 +214,13 @@ pub struct KilnBuildStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnBuildKeptChunk {
+    pub chunk: [i32; 3],
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnBuildGridSpec {
     pub size: u32,
     pub reserved: u32,
@@ -342,4 +351,5 @@ pub struct KilnBuildApi {
     pub break_box_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildBreak, *mut KilnBuildBreakResult) -> KilnResult>,
     pub zone_query: Option<unsafe extern "C" fn(*mut KilnBuildZoneQuery) -> KilnResult>,
     pub write_blocks: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildBlockWrite, *mut KilnBuildBlockResult) -> KilnResult>,
+    pub kept_chunks: Option<unsafe extern "C" fn(*mut KilnBuildKeptChunk, usize, *mut usize) -> KilnResult>,
 }

@@ -1165,6 +1165,7 @@
             "item_material": 104,
             "item_template": 112,
             "keep": 120,
+            "kept_chunks": 240,
             "prop_info": 88,
             "prop_place": 64,
             "prop_place_by": 200,
@@ -1185,7 +1186,7 @@
             "write_by": 184,
             "zone_query": 224
           },
-          "size": 240
+          "size": 248
         },
         "KilnBuildBase": {
           "align": 8,
@@ -1320,6 +1321,14 @@
           },
           "size": 96
         },
+        "KilnBuildKeptChunk": {
+          "align": 4,
+          "fields": {
+            "chunk": 0,
+            "flags": 12
+          },
+          "size": 16
+        },
         "KilnBuildProp": {
           "align": 8,
           "fields": {
@@ -1440,7 +1449,7 @@
           "size": 104
         }
       },
-      "sha256": "459e54174f660a20652c90006413ca94b5774560fe7bd59bbdca3e148f3a090b"
+      "sha256": "017c0f75f06da661b850d30e2f8d00af823df1fadbe910a1e143dec67696b3e1"
     },
     "native/core/abi/services/kiln_camera.h": {
       "function_macros": [],
@@ -3594,7 +3603,7 @@
           "size": 216
         }
       },
-      "sha256": "158fff74a232cc4727f0d6b6409ece0c652f05a4bc3881826b16ea53c8243aea"
+      "sha256": "67ca51de8a9422222854c4a597ff4c01db40e7e5a283b9a775e76e5c479a017e"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -12829,15 +12838,15 @@
             "caption": 8,
             "flags": 4,
             "mark": 24,
+            "note": 40,
             "panel_alpha": 36,
-            "reserved": 40,
             "size": 0,
             "window_flags": 32
           },
           "size": 56
         }
       },
-      "sha256": "0c16f0a80657c1e9066dfd8aa2dee676eb78ff805cb8c0e2d9c086e7f78ecdfe"
+      "sha256": "5642919da675f9fa2c6909dc8ffddc5849648a5f7ffdfa97215331ac6d49d6e0"
     },
     "native/core/abi/services/kiln_ui_confirm.h": {
       "function_macros": [],
@@ -15755,7 +15764,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "34f47d01edac52b632a7ce6d33bf1c1fec2f2c86558dddc56fbdf336ce3da54e",
+    "src/layout.rs": "3a8140b3d9d28ef560291d1b01b34317416e2df0ba9646f0bffaab2a00bb3528",
     "src/services/kiln_abilities.rs": "9e878cf91fa289ccdb410f7656e22bc5ed392c1013b07fe20d58e15aff5c3f0a",
     "src/services/kiln_action_speed.rs": "763c6710b9833cf5263cce42a2850af11b73d46c27cd10ecd7f819218a4d45ce",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -15766,7 +15775,7 @@
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
-    "src/services/kiln_build.rs": "e74025400a17f50b0628ac438af5ecbc3f2dcea685ebd8ea089aee4676cde2df",
+    "src/services/kiln_build.rs": "bc01a5fe3ef52d6a5e688e0760ba13d38f738fd6cedc0e353fb66b65b5e71c82",
     "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "e6d461cfccf8b2cf3aaa74fa4055cc4f300fe16282383154c3512b0d892926aa",
@@ -15869,7 +15878,7 @@
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",
-    "src/services/kiln_ui_chrome.rs": "ab11212a6893ed7c1f36332992e5bc7cd0cbded93390584cbd08c35953868ad6",
+    "src/services/kiln_ui_chrome.rs": "95d1037671b59e69c11d24d24d7612f920c865a10c86254c72d07b77f864d783",
     "src/services/kiln_ui_confirm.rs": "b289538b25bef43bc6d1998e86ffb5802926092441b876e4bb8e9d6ce043949e",
     "src/services/kiln_ui_damagenumbers.rs": "1901b800d1c228b45d0bf4a1a4d79060a962c68c00f8e86a011cba158c86d3aa",
     "src/services/kiln_ui_enemybars.rs": "f7f1281558fdf59bc4f7ee06ff43f503a2b718c1178795a97e6aed6b629a70de",

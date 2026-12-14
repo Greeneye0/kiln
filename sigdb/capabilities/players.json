@@ -1107,7 +1107,7 @@
         "sigdb/symbols/server.d/progression.json:129-135",
         "sigdb/symbols/server.d/progression.json:300-308",
         "native/services/players/progression.cpp:1330-1386",
-        "native/services/players/progression.cpp:2094-2097"
+        "native/services/players/progression.cpp:2104-2107"
       ],
       "confidence": "checked",
       "note": "XPGainedEvent read by the host-only program kiln_players_xp_gained (kiln.world program_events); observe only"

@@ -116,6 +116,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static JobSettings { get; } -> BuildJobSettings` `0.2.44` — The shared server job budget.
 - `static JournalOwner(BuildOptions? options = null) -> string` — The owner of edits with these options.
 - `static Keep(CellBox box) -> void` — Adds a box to Kiln's save regions: the game then saves every terrain change there, players' digging included (as...
+- `static KeptChunks() -> IReadOnlyList<KeptChunk>` `upcoming` — A snapshot of the 16 m chunks Kiln keeps in its save regions: the chunks its own edits touched (unless...
 - `static Load(CellBox box, TimeSpan? timeout = null) -> Task<bool>` — Waits (on the tick thread) until the tiles under the box are loaded.
 - `static MaterialOf(uint itemId) -> byte` — The voxel material a building-material item places ("Stone Block" ...), 0 when none.
 - `static Paint(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Gives every non-air cell inside `material`, keeping its fill.
@@ -434,6 +435,16 @@ enum: None, PlayerTerrain, Terrain
 - `Owner { get; init; } -> string` — The mod id or player:\<entity>.
 - `PropsPlaced { get; init; } -> int` — Placed props.
 - `PropsRemoved { get; init; } -> int` — Removed props.
+
+## KeptChunk `upcoming` — One 16 m chunk of the terrain Kiln keeps in its save regions (`Build.KeptChunks`): the chunk's place, and whether the game's own bases save it.
+- `KeptChunk()`
+- `KeptChunk(int X, int Y, int Z, bool? SavedByBase)`
+- `Bounds { get; } -> CellBox` — The chunk's cells: low corner `(X, Y, Z) *`, `KeptChunk.Cells` on each side.
+- `const Cells = 32 -> int` — The cells along a chunk's edge: 32, that is 16 m at the 0.5 m cell size (`VoxelGrid.CellSize`).
+- `SavedByBase { get; init; } -> bool?` — Whether the game's own region list saves the chunk whole, as of the last world save since the world loaded: true, a...
+- `X { get; init; } -> int` — The chunk's x coordinate: its cells start at `X *`.
+- `Y { get; init; } -> int` — The chunk's y coordinate.
+- `Z { get; init; } -> int` — The chunk's z coordinate.
 
 ## PackStructure `0.2.44` — One structure of a loaded mod's data pack: its rule, its record in this world and its last failure (`Build.Structures`).
 - `At { get; } -> WorldPosition?` — Its point in world metres (`"at"`); null when the rule has none (then a request gives one).

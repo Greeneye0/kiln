@@ -51,7 +51,7 @@ pub struct KilnUiChromeWindow {
     pub mark: KilnHandle,
     pub window_flags: u32,
     pub panel_alpha: f32,
-    pub reserved: [u32; 4],
+    pub note: KilnStr,
 }
 
 #[repr(C)]

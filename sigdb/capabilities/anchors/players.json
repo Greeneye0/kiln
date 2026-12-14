@@ -105,7 +105,7 @@
     "native/services/players/progression.cpp:1861-1865": "KilnEntity e;",
     "native/services/players/progression.cpp:1866-1878": "uint8_t type = 0;",
     "native/services/players/progression.cpp:1879-1882": "int reachable(uint32_t",
-    "native/services/players/progression.cpp:2094-2097": "g_xp_seen_ok = feat(\"",
+    "native/services/players/progression.cpp:2104-2107": "g_xp_seen_ok = feat(\"",
     "native/services/players/progression_internal.h:1-12": "// SPDX-License-Identifier",
     "native/services/players/special_full.cpp:72": "ev.value = kForcedValue",
     "native/services/players/special_full.cpp:98": "auto sub = tap::modify",

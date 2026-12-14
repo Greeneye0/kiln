@@ -151,7 +151,7 @@
         },
         {
           "name": "kiln.gamedata",
-          "members": 2
+          "members": 3
         },
         {
           "name": "kiln.items",
@@ -309,7 +309,7 @@
         },
         {
           "name": "kiln.npcai",
-          "members": 5
+          "members": 7
         },
         {
           "name": "kiln.progression",
@@ -495,7 +495,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 43
+          "members": 44
         }
       ],
       "samples": [
@@ -809,11 +809,11 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 71
+          "members": 72
         },
         {
           "name": "villagers.combat",
-          "members": 2
+          "members": 3
         },
         {
           "name": "villagers.hold",
@@ -1326,7 +1326,7 @@
         },
         {
           "name": "kiln.progression",
-          "members": 11
+          "members": 12
         },
         {
           "name": "labbot.join",

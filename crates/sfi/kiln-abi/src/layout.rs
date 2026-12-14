@@ -897,6 +897,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildStatus, kept_chunks) == 240);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildStatus, saves_seen) == 248);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildStatus, boxes_added) == 256);
+    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildKeptChunk>() == 16);
+    assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildKeptChunk>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildKeptChunk, chunk) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildKeptChunk, flags) == 12);
     assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildGridSpec>() == 96);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildGridSpec>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildGridSpec, size) == 0);
@@ -978,7 +982,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBlockResult, zone) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBlockResult, at) == 36);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildBlockResult, milliseconds) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 240);
+    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 248);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, status) == 8);
@@ -1010,6 +1014,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, break_box_by) == 216);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, zone_query) == 224);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, write_blocks) == 232);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, kept_chunks) == 240);
     assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraPose>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_camera::KilnCameraPose>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraPose, position) == 0);
@@ -9004,7 +9009,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeWindow, mark) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeWindow, window_flags) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeWindow, panel_alpha) == 36);
-    assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeWindow, reserved) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeWindow, note) == 40);
     assert!(core::mem::size_of::<crate::services::kiln_ui_chrome::KilnUiChromeToast>() == 96);
     assert!(core::mem::align_of::<crate::services::kiln_ui_chrome::KilnUiChromeToast>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeToast, size) == 0);
