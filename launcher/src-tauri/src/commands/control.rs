@@ -5,8 +5,10 @@
 //! whose password the server refused, answers `auth_failed` with `detail.needSecret` so the page asks for it; a key
 //! that changed answers `consent_required` with `detail.{pin, was}` before any login message went out.
 //!
-//! Sessions live in this process only (one signed-in client per server); a session the server ended (idle, its age,
-//! a daemon restart) is signed in again from the kept password once per call.
+//! Sessions live in this process only (one signed-in client per server, one sign-in at a time per server); a session the
+//! server ended (idle, its age, a daemon restart) is signed in again from the kept password once per call. A keyring
+//! that refuses the password keeps it in this launcher's memory instead (the answer says `memory`). The servers list
+//! reads each server's state from its port's `/v1/health` (no sign-in, the pinned key only).
 
 use super::TaskId;
 use super::app::{spawn_task, to_value};
@@ -18,6 +20,7 @@ use kiln_manage::rented::Secret;
 use kiln_manage::rented::secret::{self, Place};
 use kiln_manage::server::control_record::{self as record, ControlKdf, ControlSpec};
 use kiln_manage::server::instance::{self, ServerInstance, ServerRunner};
+use kiln_manage::server::{ServerState, ServerStatus};
 use kiln_manage::task::Progress;
 use kiln_manage::{Error, ErrorCode};
 use serde::Serialize;
@@ -41,6 +44,16 @@ fn store() -> &'static secret::Secrets {
 
 fn ask_secret(message: &str) -> Error {
     Error::new(ErrorCode::AuthFailed, message.to_string()).with_detail(json!({ "needSecret": true }))
+}
+
+/// Keeps the password as the player asked; a keyring that refuses it (none running, a locked one, a session without
+/// one) keeps it in this launcher's memory instead, and the answer says so, rather than failing a sign-in that worked.
+fn keep(id: &str, secret: &Secret, remember: bool) -> Place {
+    match store().set(id, secret, remember) {
+        Ok(p) => p,
+        // memory first in set(): a keyring that also fails to forget it still leaves it there
+        Err(_) => store().set(id, secret, false).unwrap_or(Place::Memory),
+    }
 }
 
 /// The kept password, or the error that makes the page ask for it.
@@ -72,9 +85,29 @@ fn kdf_of(k: &proto::Kdf) -> ControlKdf {
 /// One signed-in client per server.
 static CLIENTS: LazyLock<Mutex<HashMap<String, Arc<Client>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// One sign-in at a time per server: a page asks several things at once, and each would otherwise make its own
+/// Argon2id (64 MiB) and its own session (a login keeps at most 32, the oldest going first: maybe the hub's).
+static SIGNING: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn signing(id: &str) -> Arc<Mutex<()>> {
+    SIGNING.lock().unwrap().entry(id.to_string()).or_default().clone()
+}
+
+fn cached(id: &str) -> Option<Arc<Client>> {
+    CLIENTS.lock().unwrap().get(id).filter(|c| c.signed_in().is_some()).cloned()
+}
+
 fn forget_client(id: &str) {
     if let Some(c) = CLIENTS.lock().unwrap().remove(id) {
         std::thread::spawn(move || c.logout());
+    }
+}
+
+/// Drops `c` as the server's client, unless another call has already put a newer one there.
+fn drop_client(id: &str, c: &Arc<Client>) {
+    let mut all = CLIENTS.lock().unwrap();
+    if all.get(id).is_some_and(|x| Arc::ptr_eq(x, c)) {
+        all.remove(id);
     }
 }
 
@@ -87,10 +120,16 @@ fn sign_in(id: &str, spec: &ControlSpec, pin: &str, password: &str) -> Result<(A
     Ok((c, login))
 }
 
-/// The server's signed-in client: the cached one, else a sign-in with the kept password.
+/// The server's signed-in client: the cached one, else a sign-in with the kept password (one at a time: a call that
+/// waited for another's sign-in uses it).
 fn client(id: &str) -> Result<Arc<Client>, Error> {
-    if let Some(c) = CLIENTS.lock().unwrap().get(id).filter(|c| c.signed_in().is_some()) {
-        return Ok(c.clone());
+    if let Some(c) = cached(id) {
+        return Ok(c);
+    }
+    let lock = signing(id);
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(c) = cached(id) {
+        return Ok(c);
     }
     let (_, spec) = control(id)?;
     let pin = spec.pin.clone().ok_or_else(|| Error::new(ErrorCode::ConsentRequired, "This server's key is not trusted yet: link it again."))?;
@@ -103,7 +142,7 @@ fn with_client<T>(id: &str, mut f: impl FnMut(&Client) -> Result<T, Error>) -> R
     let c = client(id)?;
     match f(&c) {
         Err(e) if port::session_gone(&e) => {
-            CLIENTS.lock().unwrap().remove(id);
+            drop_client(id, &c);
             let c = client(id)?;
             f(&c)
         }
@@ -111,10 +150,44 @@ fn with_client<T>(id: &str, mut f: impl FnMut(&Client) -> Result<T, Error>) -> R
     }
 }
 
-/// What remove does besides the record: the kept password and the session.
+/// What remove does besides the record: the kept password, the session and the list's last look.
 pub fn forget(server_id: &str) {
     forget_client(server_id);
+    forget_health(server_id);
     let _ = store().clear(server_id);
+}
+
+// ------------------------------------------------------------------------------------------------- the servers list
+
+/// The port's state per server and when it was read (None: no answer, no pin, or a changed key).
+static HEALTH: LazyLock<Mutex<HashMap<String, (Instant, Option<proto::HostState>)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn forget_health(id: &str) {
+    HEALTH.lock().unwrap().remove(id);
+}
+
+/// The servers list's state of a remote Kiln server (`server_status`): its port's `/v1/health`, with no sign-in and to
+/// the pinned key only (a changed key or no answer is Unknown: its page says why). An answer is kept 4 s and no answer
+/// 20 s, so the list's polling neither opens a connection each second nor waits on a server that is off. A hold is
+/// Stopped; an update is Unknown (its page shows it).
+pub fn list_status(id: &str, mut st: ServerStatus) -> ServerStatus {
+    let kept = HEALTH.lock().unwrap().get(id).copied();
+    let state = match kept {
+        Some((at, s)) if at.elapsed() < if s.is_some() { Duration::from_secs(4) } else { Duration::from_secs(20) } => s,
+        _ => {
+            let s = record::load(id).ok().and_then(|spec| port::health(&target(&spec), spec.pin.as_deref()?).ok());
+            HEALTH.lock().unwrap().insert(id.to_string(), (Instant::now(), s));
+            s
+        }
+    };
+    st.state = match state {
+        Some(proto::HostState::Running) => ServerState::Running,
+        Some(proto::HostState::Starting) => ServerState::Starting,
+        Some(proto::HostState::Stopping) => ServerState::Stopping,
+        Some(proto::HostState::Stopped | proto::HostState::Held) => ServerState::Stopped,
+        Some(proto::HostState::Updating) | None => ServerState::Unknown,
+    };
+    st
 }
 
 /// The hub's connector for a remote Kiln server: KAP over the port's WebSocket, signed in (again) as needed.
@@ -163,18 +236,19 @@ pub async fn control_add(name: Option<String>, spec: ControlSpec, secret: String
         let c = Client::new(target(&spec), &pin);
         let login = c.login(&spec.user, &secret)?;
         let status = c.op("host.status", json!({}))?;
+        // the server's own name and the address are the host's words: made fit for a launcher name (no control
+        // characters, at most 64 characters), so they never fail a link that signed in
         let own = server_name(&c);
-        let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).or_else(|| own.clone()).unwrap_or_else(|| spec.host.clone());
+        let name = name
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .or_else(|| own.as_deref().and_then(|n| record::clean_name(n, 64)))
+            .or_else(|| record::clean_name(&spec.host, 64))
+            .unwrap_or_else(|| "Kiln server".into());
+        let own = own.and_then(|n| record::clean_name(&n, 256));
         let kept = ControlSpec { pin: Some(login.pin.clone()), salt: Some(login.salt.clone()), kdf: Some(kdf_of(&login.kdf)), name: own, ..spec };
         let server = record::add(&name, &kept)?;
-        let place = match store().set(&server.id, &Secret::new(secret), remember) {
-            Ok(p) => p,
-            Err(e) => {
-                // no server half linked: the record goes again
-                let _ = instance::remove(&server.id, false);
-                return Err(e);
-            }
-        };
+        let place = keep(&server.id, &Secret::new(secret), remember);
         CLIENTS.lock().unwrap().insert(server.id.clone(), Arc::new(c));
         Ok(ControlLinked { server, secret: place, status })
     })
@@ -200,8 +274,9 @@ pub async fn control_update(server_id: String, name: Option<String>, spec: Contr
         let status = c.op("host.status", json!({}))?;
         let kept = ControlSpec { pin: Some(login.pin.clone()), salt: Some(login.salt.clone()), kdf: Some(kdf_of(&login.kdf)), name: old.name.clone(), ..spec };
         let server = record::update(&server_id, name.as_deref(), &kept)?;
-        let place = store().set(&server_id, &password, remember)?;
+        let place = keep(&server_id, &password, remember);
         forget_client(&server_id);
+        forget_health(&server_id);
         CLIENTS.lock().unwrap().insert(server_id.clone(), Arc::new(c));
         Ok(ControlLinked { server, secret: place, status })
     })
@@ -235,23 +310,32 @@ pub async fn control_secret(server_id: String, secret: String, remember: bool) -
         let pin = spec.pin.clone().ok_or_else(|| Error::new(ErrorCode::ConsentRequired, "This server's key is not trusted yet: link it again."))?;
         forget_client(&server_id);
         sign_in(&server_id, &spec, &pin, &secret)?;
-        store().set(&server_id, &Secret::new(secret), remember)
+        Ok(keep(&server_id, &Secret::new(secret), remember))
     })
     .await
 }
 
-/// The user's yes to a changed key: a sign-in to `pin` (the one they saw) with the kept password; only a sign-in that
-/// worked keeps the new pin.
+/// The user's yes to a changed key: a sign-in to `pin` (the one they saw) with the password they just typed (`secret`:
+/// the password prompt met the changed key), else the kept one; only a sign-in that worked keeps the new pin, and then
+/// the typed password (`remember`: in the keyring).
 #[tauri::command]
-pub async fn control_trust(server_id: String, pin: String) -> Result<ControlSpec, Error> {
+pub async fn control_trust(server_id: String, pin: String, secret: Option<String>, remember: Option<bool>) -> Result<ControlSpec, Error> {
     blocking(move || {
         let (_, spec) = control(&server_id)?;
         if !record::valid_pin(&pin) {
             return Err(Error::invalid("that is not a key pin"));
         }
-        let secret = need_secret(&server_id)?;
+        let typed = secret.filter(|s| !s.is_empty()).map(Secret::new);
+        let password = match &typed {
+            Some(s) => s.clone(),
+            None => need_secret(&server_id)?,
+        };
         forget_client(&server_id);
-        sign_in(&server_id, &spec, &pin, secret.expose())?;
+        forget_health(&server_id);
+        sign_in(&server_id, &spec, &pin, password.expose())?;
+        if let Some(s) = &typed {
+            keep(&server_id, s, remember.unwrap_or(false));
+        }
         record::load(&server_id)
     })
     .await
@@ -311,13 +395,16 @@ fn follow(id: &str, task: &str, p: &mut dyn Progress) -> Result<Value, Error> {
 /// One op as a task; one that answers `{task}` is followed to its end.
 fn run_op(id: &str, op: &str, args: Value, p: &mut dyn Progress) -> Result<Value, Error> {
     let data = with_client(id, |c| c.op(op, args.clone()))?;
-    match task_of(&data) {
+    let out = match task_of(&data) {
         Some(task) => follow(id, &task, p),
         None => {
             p.report(Some(1.0), "");
             Ok(data)
         }
-    }
+    };
+    // a start, stop, restart, update or restore changed the state: the list looks again
+    forget_health(id);
+    out
 }
 
 #[tauri::command]
@@ -409,7 +496,7 @@ pub async fn control_set_password(server_id: String, user: String, password: Str
             // kept where it was kept (the keyring stays the keyring, memory stays memory)
             let remember = store().place(&server_id) == Some(Place::Keyring);
             forget_client(&server_id);
-            store().set(&server_id, &Secret::new(password.clone()), remember)?;
+            keep(&server_id, &Secret::new(password.clone()), remember);
         }
         Ok(())
     })
