@@ -27,7 +27,7 @@ const go = (page: Page, route: string) => page.evaluate((r) => { location.hash =
 type Ref = { kind: string; id: string; version: string; hash: string };
 type Mocks = {
   m: {
-    addLibraryMod: (kind: string, m: Record<string, unknown>) => Ref; serverMods: { put: (rows: Record<string, unknown>[]) => void }; rentedMod: (s: string, r: unknown) => void;
+    addLibraryMod: (kind: string, m: Record<string, unknown>) => Ref; serverMods: { put: (rows: Record<string, unknown>[]) => void; failList: (on: boolean) => void }; rentedMod: (s: string, r: unknown) => void;
     calls: () => string[];
   };
   u: { source: (kind: string, id: string, repo: string, version?: string) => void; calls: () => { offline?: boolean }[] };
@@ -228,6 +228,24 @@ test("(review 3) a dropped newer version of a copy that changes characters says 
   const row = dialog.getByRole("list", { name: "What goes where" }).locator("li").filter({ hasText: "Hearth Bond" });
   await expect(row).toContainText("Update", { timeout: 8000 });
   await expect(row.locator('[data-warn="characters"]')).toContainText("It gives every joining character the host's hearth.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(serverRow(page, "hearth-bond")).toContainText("1.0.0");
+});
+
+test("(review 3) a drop whose server mods can't be read offers no Install: the replaced copy's ask is never skipped", async ({ page }) => {
+  await open(page, "/servers");
+  await seedHearth(page);
+  await go(page, "/servers/lab/mods");
+  await expect(serverRow(page, "hearth-bond")).toBeVisible();
+  await mocks(page, ({ m }) => m.serverMods.failList(true));
+  const dt = await page.evaluateHandle(() => { const d = new DataTransfer(); d.items.add(new File(["x"], "hearth-bond-1.1.0.zip")); return d; });
+  const table = page.getByRole("table", { name: "Server mods" });
+  await table.dispatchEvent("dragover", { dataTransfer: dt });
+  await table.dispatchEvent("drop", { dataTransfer: dt });
+  const dialog = page.getByRole("dialog", { name: "Add mods to Lab server" });
+  await expect(dialog).toContainText("permission denied", { timeout: 8000 });
+  await expect(dialog.getByRole("list", { name: "What goes where" })).toHaveCount(0);
+  await mocks(page, ({ m }) => m.serverMods.failList(false));
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(serverRow(page, "hearth-bond")).toContainText("1.0.0");
 });

@@ -60,12 +60,16 @@ async function asked(s: ModsServer, what: "add" | "remove", ask: ModsAsk, others
 /** Puts Library entries on the server: the check, the ask, then the copy (a flow when the server must stop).
  *  (0.2.0-dev.33.2) An update of a copy that changes characters asks too (withReplaced), read against the server's mods
  *  as they are now, not as the page last listed them (it may not have yet: an Update of a row the running Kiln reports
- *  before the folder's list is read); `onServer`, the page's list, only when that read fails. */
+ *  before the folder's list is read); `onServer`, the page's list, only when that read fails. With neither, the add
+ *  fails as a failed check does: an update is never put on without knowing what the copy it replaces does. */
 export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null): Promise<boolean> {
   if (!refs.length) return false;
   let items: ServerAddItem[];
   try {
-    const [checked, now] = await Promise.all([api.serverModsCheck(s.id, refs), api.serverMods(s.id).catch(() => null)]);
+    const [checked, now] = await Promise.all([
+      api.serverModsCheck(s.id, refs),
+      api.serverMods(s.id).catch((e: unknown) => (onServer ? null : Promise.reject(e))),
+    ]);
     items = withReplaced(checked, now ?? onServer);
   } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
   const refused = items.filter((i) => i.action === "refused");

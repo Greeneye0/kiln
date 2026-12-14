@@ -3952,7 +3952,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** "Open web panel": Kilnwarden and/or Kiln Web Admin on the lab server (src/pages/servers/mockServers.ts). */
   webPanelMods: webPanelModMockHooks,
   /** (dev.32.25) The lab server's mods (rows as server_mods answers them) and the launcher's backups of removed ones. */
-  serverMods: { put: serverModsMockHooks.put, list: serverModsMockHooks.list, backups: serverModsMockHooks.backups },
+  serverMods: { put: serverModsMockHooks.put, list: serverModsMockHooks.list, backups: serverModsMockHooks.backups, failList: serverModsMockHooks.failList },
   /** (dev.32.25) A mod in the Library (as an import puts it there); a rented server's mod row (`rentedMod`). */
   addLibraryMod: (kind: ModKind, m: MockManifest) => {
     const fresh = entryFor(kind, m, now());

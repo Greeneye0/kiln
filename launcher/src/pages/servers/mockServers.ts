@@ -55,10 +55,14 @@ export const MOCK_EFFECTS: Record<string, { skillCosts?: string[]; changesCharac
 const withEffects = (r: Record<string, unknown>) => (MOCK_EFFECTS[String(r.id)] && !r.effects ? { ...r, effects: MOCK_EFFECTS[String(r.id)] } : r);
 /** (0.2.0-dev.32.25) The launcher's backups of removed mods (server_mods_remove), newest first. */
 const modBackups: { name: string; created: string; what: string; mods: Record<string, unknown>[]; rows: Record<string, unknown>[] }[] = [];
+/** (0.2.0-dev.33.2, tests) server_mods fails while on (serverModsMockHooks.failList). */
+let listFails = false;
 /** (0.2.0-dev.31.31) A drop on the server's Mods page put these in (server_mods_add): a row replaces the one of its
  *  folder and kind, or joins the list. (dev.32.25) Removals go into the backups; undo puts them back. */
 export const serverModsMockHooks = {
   list: () => [...mods, ...(webAdmin ? [webadminMod] : []), ...panelMods.map(panelModRow)].map(withEffects),
+  /** (0.2.0-dev.33.2, tests) While on, server_mods fails as a mods folder that can't be read does. */
+  failList: (on: boolean) => { listFails = on; },
   put: (rows: Record<string, unknown>[]) => {
     for (const r of rows) {
       const i = mods.findIndex((m) => m.folder === r.folder && (m.kind ?? "kiln") === (r.kind ?? "kiln"));
@@ -221,7 +225,10 @@ export const serverMockHandlers: Record<string, (args: Args) => unknown> = {
     const values = { ...settings, ...v, gameSettings: { ...settings.gameSettings, ...(v.gameSettings as object | undefined) }, userGroups };
     return { path: "/home/player/srv/enshrouded/lab/enshrouded_server.json", values, schema, running: false };
   },
-  server_mods: () => serverModsMockHooks.list(),
+  server_mods: () => {
+    if (listFails) throw { code: "io", message: "Couldn't read /home/player/srv/enshrouded/lab/kiln/mods: permission denied." };
+    return serverModsMockHooks.list();
+  },
   // (dev.32.25) as kiln_manage::server::manage::switch: the mod's files (MOCK_EFFECTS by id) ask first, whatever the list
   // said: off for a mod that changes skill costs, on for one that changes characters
   server_mod_enable: (a) => {

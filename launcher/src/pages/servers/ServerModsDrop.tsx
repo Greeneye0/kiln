@@ -238,8 +238,9 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
   useEffect(() => {
     let live = true;
     // (0.2.0-dev.33.2) an update of a copy that changes characters when players join says so and asks, as an add of one
-    // does, also when the dropped version no longer says so (withReplaced, against the server's mods as they are now)
-    Promise.all([runTask<ServerAddPlan>(() => api.serverModsPlan(id, paths), { quiet: true }), api.serverMods(id).catch(() => null)]).then(([p, mods]) => {
+    // does, also when the dropped version no longer says so (withReplaced, against the server's mods as they are now).
+    // A list that cannot be read fails the plan as the plan's own read would: no update goes on without that answer.
+    Promise.all([runTask<ServerAddPlan>(() => api.serverModsPlan(id, paths), { quiet: true }), api.serverMods(id)]).then(([p, mods]) => {
       if (!live) return;
       p = { ...p, items: withReplaced(p.items, mods) };
       setPlan(p);
