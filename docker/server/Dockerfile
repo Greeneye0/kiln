@@ -172,7 +172,8 @@ RUN chmod 0755 \
       /usr/local/bin/kiln-cmd \
       /usr/local/bin/kiln-healthcheck
 
-EXPOSE 15637/udp 8080/tcp
+# 15637/tcp: the Kiln control port (KILN_CONTROL=on; the query port's number by default)
+EXPOSE 15637/udp 15637/tcp 8080/tcp
 VOLUME ["/data"]
 WORKDIR /data
 
