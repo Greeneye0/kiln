@@ -156,8 +156,32 @@ public static unsafe partial class Items
             return Task.FromResult(GearResult.Fail(GearStatus.NotGear, item, "This item has no enhancement slots.", false));
         var result = ApplyPerks(t, gear, stamp, changes, names, catalog, keeper, Services.CallerOwner);
         if (result is { Ok: true, Changed: GearChanges.Perks, Before: { } before, After: { } after })
-            GearEvents.Changed(gear.Item, before, after, GearChangeSource.Code, mod?.Info.Id ?? "kiln");
+        {
+            var origin = mod?.Info.Id ?? "kiln";
+            // The game's own enhancement rows show the new perks, so this line is the only record of the change.
+            if (PerkChangeLine(before, after, origin) is { } line)
+                Backend.Current.Log(0, LogLevel.Info, line);
+            GearEvents.Changed(gear.Item, before, after, GearChangeSource.Code, origin);
+        }
         return Task.FromResult(result);
+    }
+
+    /// <summary>The one kiln.log line of a confirmed perk change: the item copy (type id and entity), then each slot that
+    /// differs (its index as <c>Items.SetPerk</c> counts, 0 through 4) with the perk it has now (<c>none</c> when
+    /// suppressed; a slot given back to its type says so). Null when no slot differs. Pure.</summary>
+    internal static string? PerkChangeLine(GearState before, GearState after, string origin)
+    {
+        var slots = new List<string>();
+        for (int i = 0; i < Math.Min(before.Perks.Count, after.Perks.Count); ++i)
+        {
+            var was = before.Perks[i];
+            var now = after.Perks[i];
+            if (was.PerkName == now.PerkName && was.IsOverridden == now.IsOverridden) continue;
+            var perk = now.PerkName ?? "unknown";
+            slots.Add(now.IsOverridden ? $"slot {i} -> {perk}" : $"slot {i} -> {perk} (the item type's own)");
+        }
+        if (slots.Count == 0) return null;
+        return $"kiln.items: perk change on item {after.Item} by {origin}: {string.Join(", ", slots)}";
     }
 
     // One read-modify-write on the server tick. Capture all names before the native write, then confirm
