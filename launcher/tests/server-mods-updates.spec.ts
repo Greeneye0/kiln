@@ -162,27 +162,56 @@ test("no wrong Update: a copy put there by hand whose id comes from its name, an
   await expect(aside.locator('[data-update-line="none"]')).not.toHaveText("Up to date");
 });
 
+/** Hearth Bond 1.0.0 on the lab server says it changes characters when players join; the Library's 1.1.0 no longer does.
+ *  Isle Guard 1.0.0 is there too, with 1.1.0 in the Library. */
+async function seedHearth(page: Page) {
+  return mocks(page, ({ m }) => {
+    const old = m.addLibraryMod("kiln", { id: "hearth-bond", name: "Hearth Bond", version: "1.0.0", side: "server", clients: "none" });
+    const next = m.addLibraryMod("kiln", { id: "hearth-bond", name: "Hearth Bond", version: "1.1.0", side: "server", clients: "none" });
+    const guard = m.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.0.0", side: "server", clients: "none" });
+    m.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.1.0", side: "server", clients: "none" });
+    m.serverMods.put([{ id: "hearth-bond", name: "Hearth Bond", version: "1.0.0", folder: "hearth-bond", enabled: true, source: old, clients: "none", state: null, kind: "kiln",
+      effects: { changesCharacters: "It gives every joining character the host's hearth." } },
+    { id: "isle-guard", name: "Isle Guard", version: "1.0.0", folder: "isle-guard", enabled: true, source: guard, clients: "none", state: null, kind: "kiln" }]);
+    return next;
+  });
+}
+
 test("an Update that replaces a copy changing characters when players join asks first, as an add of one does", async ({ page }) => {
   await open(page, "/servers");
-  await mocks(page, ({ m }) => {
-    const old = m.addLibraryMod("kiln", { id: "hearth-bond", name: "Hearth Bond", version: "1.0.0", side: "server", clients: "none" });
-    m.addLibraryMod("kiln", { id: "hearth-bond", name: "Hearth Bond", version: "1.1.0", side: "server", clients: "none" });
-    // the server's copy says it changes characters when players join; the new version's manifest no longer does
-    m.serverMods.put([{ id: "hearth-bond", name: "Hearth Bond", version: "1.0.0", folder: "hearth-bond", enabled: true, source: old, clients: "none", state: null, kind: "kiln",
-      effects: { changesCharacters: "It gives every joining character the host's hearth." } }]);
-  });
+  await seedHearth(page);
   await go(page, "/servers/lab/mods");
   const row = serverRow(page, "hearth-bond");
+  const guardMark = serverRow(page, "isle-guard").locator('[data-update-mark="library"]');
   await row.locator('[data-update-mark="library"]').click();
   const ask = page.getByTestId("mods-ask");
   await expect(ask).toContainText("It gives every joining character the host's hearth.");
   await shot(page.getByRole("dialog"), "server-mods-updates-ask");
+  // (review 2) one change at a time on this server: while it asks, the other marks wait
+  await expect(guardMark).toBeDisabled();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(row).toContainText("1.0.0");
+  // Cancel lets go of the server
+  await expect(guardMark).toBeEnabled();
   await row.locator('[data-update-mark="library"]').click();
   await page.getByTestId("ask-yes").click();
   await expect(row.locator("[data-update-mark]")).toHaveCount(0);
   await expect(row).toContainText("1.1.0");
+  await expect(guardMark).toBeEnabled();
+});
+
+test("(review 2) Match a profile: an update of a copy that changes characters starts unticked and says so, as the Update does", async ({ page }) => {
+  await open(page, "/servers");
+  const next = await seedHearth(page);
+  await page.evaluate((r) => (window as unknown as { __kilnMock: { profileMod: (p: string, r: unknown) => void } }).__kilnMock.profileMod("vanilla-plus", r), next);
+  await go(page, "/servers/lab/mods");
+  await expect(serverRow(page, "hearth-bond")).toBeVisible();
+  await page.getByTestId("match-profile").click();
+  await page.getByRole("dialog", { name: "Match a profile on Lab server" }).locator('[data-profile="vanilla-plus"]').click();
+  const hearth = page.getByTestId("match-preview").locator('li[data-match="add:hearth-bond"]');
+  await expect(hearth).toHaveAttribute("data-default", "off", { timeout: 8000 });
+  await expect(hearth.getByRole("switch")).not.toBeChecked();
+  await expect(hearth.locator('[data-warn="characters"]')).toContainText("It gives every joining character the host's hearth.");
 });
 
 test("a rented server's Mods card shows the same marks, and Update plans the change", async ({ page }) => {

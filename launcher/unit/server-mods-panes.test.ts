@@ -248,3 +248,24 @@ test("the Library pane reads the side of the copy it would add: the server's cop
   expect(row.version?.hash).toBe("kdh1:s");
   expect(P.librarySide(row)).toBe("server");
 });
+
+test("(0.2.0-dev.33.2) one Mods change at a time per server: a second one meanwhile is told to wait; the lock goes on every way out", async () => {
+  P.useModsActing.setState({ ids: {} });
+  let release!: () => void;
+  const first = P.oneAtATime("lab", () => new Promise<string>((r) => { release = () => r("done"); }), () => { throw new Error("not busy"); });
+  expect(P.useModsActing.getState().ids).toEqual({ lab: true });
+  // the same server: nothing runs, the page says to wait
+  let waited = 0, ran = false;
+  expect(await P.oneAtATime("lab", async () => { ran = true; }, () => { waited++; })).toBeUndefined();
+  expect([waited, ran]).toEqual([1, false]);
+  // another server is not held up
+  expect(await P.oneAtATime("gtx", async () => 7, () => { waited++; })).toBe(7);
+  expect(waited).toBe(1);
+  release();
+  expect(await first).toBe("done");
+  expect(P.useModsActing.getState().ids).toEqual({});
+  // a change that fails lets go too
+  await expect(P.oneAtATime("lab", async () => { throw new Error("refused"); }, () => {})).rejects.toThrow("refused");
+  expect(P.useModsActing.getState().ids).toEqual({});
+  expect(await P.oneAtATime("lab", async () => false, () => {})).toBe(false);
+});

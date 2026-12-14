@@ -18,10 +18,14 @@ import { runFlow, type FlowSpec, type StepSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { askFirst, type MatchApply } from "./ServerModsPanes";
-import { addAsk, askEmpty, askOf, isAdmin, joinAsk, modName, removalAsk, targetOf, withReplaced, type ModsAsk } from "./serverModsModel";
+import { addAsk, askEmpty, askOf, isAdmin, joinAsk, modName, oneAtATime, removalAsk, targetOf, withReplaced, type ModsAsk } from "./serverModsModel";
 
 /** The server the actions are for. */
 export interface ModsServer { id: string; name: string; qc: QueryClient; running: boolean }
+
+/** (0.2.0-dev.33.2) Runs a Mods page change as server `id`'s one change under way (serverModsModel.ts oneAtATime); a
+ *  second one meanwhile says to wait instead of doing nothing. */
+export const actOn = <T,>(id: string, f: () => Promise<T>) => oneAtATime(id, f, () => toast.info(t("admin.world.reset.busy")));
 
 const refresh = (s: ModsServer) => { s.qc.invalidateQueries({ queryKey: sk.mods(s.id) }); void invalidateAdmin(s.qc, s.id, ["mods"]); };
 const code = (e: unknown) => (e as { code?: string } | null)?.code;

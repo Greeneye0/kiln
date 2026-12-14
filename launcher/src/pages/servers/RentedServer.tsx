@@ -12,7 +12,7 @@
 // characters going on, a copy put there by hand replaced); a removal's toast has Undo (its backup put back, a plan).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, GripVertical, MoreHorizontal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
@@ -23,8 +23,10 @@ import {
   type DragLoad, type PaneName,
 } from "./ServerModsPanes";
 import {
-  addAsk, askEmpty, askOf, entryKey, entryOf, isAdmin, joinAsk, libraryRows, modKey, modName, modPath, refOf, removalAsk, targetOf, updateChoices, withReplaced, type LibraryRow,
+  addAsk, askEmpty, askOf, entryKey, entryOf, isAdmin, joinAsk, libraryRows, modKey, modName, modPath, refOf, removalAsk, targetOf, updateChoices, useModsActing, withReplaced,
+  type LibraryRow,
 } from "./serverModsModel";
+import { actOn } from "./serverModsFlows";
 import { checkTargets, serverModUpdate } from "./serverModUpdates";
 import { copyText } from "./ServerFolder";
 import { useT } from "../../i18n";
@@ -132,7 +134,13 @@ function SecretPrompt({ id, onDone, onCancel, keyring }: { id: string; onDone: (
   );
 }
 
+/** (0.2.0-dev.33.2) One page per rented server: opening another one builds a new page, so a change under way on one
+ *  (its asks, its plan) never shows on another's or writes there. */
 export default function RentedServer({ id }: { id: string }) {
+  return <RentedServerPage key={id} id={id} />;
+}
+
+function RentedServerPage({ id }: { id: string }) {
   const t = useT();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -252,25 +260,24 @@ export default function RentedServer({ id }: { id: string }) {
   const library = lib.data ?? [];
   const libAll = useMemo(() => libraryRows(library, mods), [library, mods]);
   const libShown = useMemo(() => (lq ? libraryRows(library, mods, lq) : libAll), [library, mods, lq, libAll]);
-  const canWrite = phase === "ready" && !busy && !plan;
+  // (0.2.0-dev.33.2) an Update or Add under way on this server (its check, its asks, its plan), from this page or one
+  // built before it: one at a time per server (serverModsModel.ts useModsActing)
+  const acting = useModsActing((s) => !!s.ids[id]);
+  const canWrite = phase === "ready" && !busy && !plan && !acting;
   // (0.2.0-dev.33.2) update marks from the shared check (read offline until "Check for updates"); Update is one plan
   const checked = useMemo(() => checkTargets(mods, library), [mods, library]);
   const updates = useServerUpdates(checked.entries);
-  /** A server mod's mark and the Library entry it is the same mod as (serverModUpdates.ts libraryMatch). */
+  /** A server mod's mark and the Library entry it is the same mod as (serverModUpdates.ts libraryMatch). None for
+   *  Kiln.Admin, nor for a .kiln that a folder of the same id beats (it doesn't load: the folder has the mark). */
   const markOf = (m: ServerMod) => {
     const entry = checked.targets.find((x) => x.mod === m)?.entry ?? null;
-    const mark = entry && !isAdmin(m) ? serverModUpdate(m, entry, updates.data) : null;
+    const mark = entry && !isAdmin(m) && !m.folderConflict ? serverModUpdate(m, entry, updates.data) : null;
     return mark && entry ? { mark, entry } : null;
   };
   const remotePath = (m: ServerMod) => `${(spec?.dir ?? "").replace(/\/+$/, "")}/${modPath(m)}`;
-  /** Library rows onto the server: the check (what each does), the asks, then one plan. One at a time: a second Update or
-   *  Add while one is being checked or asked about is dropped (its marks and buttons are off while the check runs). */
-  const adding = useRef(false);
-  const addRows = async (list: LibraryRow[]) => {
-    if (adding.current) return;
-    adding.current = true;
-    try { await addRowsNow(list); } finally { adding.current = false; }
-  };
+  /** Library rows onto the server: the check (what each does), the asks, then one plan. One at a time per server: a
+   *  second Update or Add meanwhile says to wait (serverModsFlows.ts actOn; the marks and buttons are off meanwhile). */
+  const addRows = (list: LibraryRow[]) => actOn(id, () => addRowsNow(list));
   const addRowsNow = async (list: LibraryRow[]) => {
     const refs = list.filter((r) => r.version && r.state !== "notNeeded").map((r) => refOf(r.entry, r.version!));
     if (!refs.length) return;
@@ -483,7 +490,7 @@ export default function RentedServer({ id }: { id: string }) {
         void ask({ kind: "add", entries });
       }} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
-      {matching && <MatchDialog id={id} server={name} onClose={() => setMatching(false)} onApply={async (_, c) => ask({
+      {matching && <MatchDialog id={id} server={name} onServer={mods} onClose={() => setMatching(false)} onApply={async (_, c) => ask({
         kind: "change", add: c.add, remove: c.remove, replaceByHand: c.addItems.some((i) => i.byHand), changesCharacters: c.addItems.some((i) => !!i.effects?.changesCharacters),
         removeOptions: { byHand: c.removals.some((m) => m.byHand), skillCosts: c.removals.some((m) => !!m.effects?.skillCosts?.length) },
       })} />}

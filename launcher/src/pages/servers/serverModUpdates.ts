@@ -24,9 +24,15 @@ import { compareVersions, hasUpdate, offeredFor, type CheckReport, type ModUpdat
 import { defaultVersion } from "../../shell/mods";
 import { isRemote } from "./serverAddMods";
 
-/** Whether `a` is an update for a copy at `b`, as the update check decides one: both semantic versions, `a` after `b`
- *  by precedence (build metadata not compared). False when either is missing or not a semantic version. */
-export const isNewer = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && compareVersions(a, b) === 1;
+/** kiln_manage::semver reads a version's major, minor and patch as a C# int: a larger one is no semantic version there. */
+const INT_MAX = 2_147_483_647;
+const fitsInt = (v: string) => (/^[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(v.trim())?.slice(1) ?? []).every((n) => n === undefined || Number(n) <= INT_MAX);
+
+/** Whether `a` is an update for a copy at `b`, as the update check decides one: both semantic versions as
+ *  kiln_manage::semver reads them, `a` after `b` by precedence (build metadata not compared). False when either is
+ *  missing or not a semantic version there. */
+export const isNewer = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  !!a && !!b && fitsInt(a) && fitsInt(b) && compareVersions(a, b) === 1;
 
 /** `a` is `b`, or (both semantic versions) comes before it. */
 const atOrBefore = (a: string, b: string) => a.trim() === b.trim() || (compareVersions(a, b) ?? 1) <= 0;
@@ -120,11 +126,14 @@ export function serverModUpdate(m: Pick<ServerMod, "version" | "source">, entry:
   const from = serverVersion(m, entry);
   if (!from) return null;
   const best = defaultVersion(entry, "server") ?? null;
-  const library = best && best.hash !== m.source?.hash && isNewer(best.version, from) ? best : null;
+  // a version made for the game client only is no update for a server (the Library pane says "Not needed on a server")
+  const library = best && best.side !== "client" && best.hash !== m.source?.hash && isNewer(best.version, from) ? best : null;
   const status = statusFor(report, entry);
   const cand = status?.candidateVersion ?? null;
-  // a candidate the Library already has (or one at or below a version it has) is the Library's to offer
-  const inLibrary = !!cand && entry.versions.some((v) => v.version === cand || (!v.kept && (compareVersions(v.version, cand) ?? -1) >= 0));
+  // a candidate the Library already has (or one at or below a version it has) is the Library's to offer; a new upload
+  // keeps its version's number, so the Library having that number says nothing (its bytes are the new ones)
+  const inLibrary = !!cand && entry.versions.some((v) => status?.state === "new-upload" ? !v.kept && compareVersions(v.version, cand) === 1
+    : v.version === cand || (!v.kept && (compareVersions(v.version, cand) ?? -1) >= 0));
   const online = status && !inLibrary && onlineFor(status, m, from) ? status : null;
   if (!library && !online) return null;
   return { from, library, online, to: online ? (cand ?? online.installedVersion) : library!.version };

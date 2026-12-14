@@ -56,6 +56,14 @@ describe("newer, as the update check decides an update (kiln_manage::updates::gi
     // a numeric pre-release part with a leading zero is no semantic version to kiln_manage::semver
     expect(U.isNewer("1.0.0-beta.02", "1.0.0-beta.1")).toBe(false);
   });
+  test("a major, minor or patch above a C# int is no semantic version to kiln_manage::semver: never newer either way", () => {
+    expect(U.isNewer("2147483647.0.0", "1.0.0")).toBe(true);
+    expect(U.isNewer("2147483648.0.0", "1.0.0")).toBe(false);
+    expect(U.isNewer("1.0.0", "1.2147483648.0")).toBe(false);
+    expect(U.isNewer("v1.0.99999999999", "1.0.0")).toBe(false);
+    // a pre-release number has no such limit (compare_numeric)
+    expect(U.isNewer("1.0.0-99999999999", "1.0.0-9")).toBe(true);
+  });
   test("newer needs both versions", () => {
     expect(U.isNewer("1.1.0", "1.0.0")).toBe(true);
     expect(U.isNewer("1.0.0", "1.0.0")).toBe(false);
@@ -143,6 +151,24 @@ describe("a server mod's mark", () => {
     const m = U.serverModUpdate(mod("lamps", "1.2.0"), e, report(status("lamps", { installedVersion: "1.2.0", candidateVersion: "1.3.0", state: "available" })));
     expect(m?.online).toBeNull();
     expect(m?.library?.version).toBe("1.3.0");
+  });
+  test("a new upload of the version the Library has: the main list's notice (the Library has the number, not the new bytes)", () => {
+    const e = entry("lamps", [ver("1.2.0")]);
+    const s = status("lamps", { installedVersion: "1.2.0", candidateVersion: "1.2.0", state: "new-upload", libraryRef: { kind: "kiln", id: "lamps", version: "1.2.0", hash: "kdh1:1.2.0" } });
+    expect(U.serverModUpdate(mod("lamps", "1.2.0"), e, report(s))).toEqual({ from: "1.2.0", library: null, online: s, to: "1.2.0" });
+    // a server copy behind it gets the notice too (as the main list's row behind it does), with the Library's newer one
+    const behind = U.serverModUpdate(mod("lamps", "1.1.0"), e, report(s));
+    expect(behind?.online).toBe(s);
+    expect(behind?.library?.version).toBe("1.2.0");
+    // the facts never say "Up to date" for it
+    expect(U.upToDate(s, mod("lamps", "1.2.0"), "1.2.0", e)).toBe(false);
+    // a later version in the Library than the re-uploaded one: the Library's to offer
+    expect(U.serverModUpdate(mod("lamps", "1.2.0"), entry("lamps", [ver("1.3.0"), ver("1.2.0")]), report(s))?.online).toBeNull();
+  });
+  test("a version made for the game client only is no update for a server", () => {
+    const e = entry("tide", [ver("2.1.0", { side: "client" }), ver("2.0.0")]);
+    expect(U.serverModUpdate(mod("tide", "2.0.0"), e, report())).toBeNull();
+    expect(U.serverModUpdate(mod("tide", "2.0.0"), entry("tide", [ver("2.1.0", { side: "both" }), ver("2.0.0")]), report())?.library?.version).toBe("2.1.0");
   });
   test("a version kept for a roll back is not offered; the server's own copy never is", () => {
     const e = entry("tide", [ver("2.0.0"), ver("2.1.0", { kept: { replacedBy: "2.0.0" } as unknown as LibraryVersion["kept"] })]);

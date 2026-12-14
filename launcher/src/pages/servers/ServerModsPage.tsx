@@ -17,7 +17,7 @@
 // Update puts the Library's newer version on through the add flow above.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { create } from "zustand";
 import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp, useInAdminProvider } from "../../api/admin";
@@ -40,9 +40,10 @@ import {
   AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateLine, ServerUpdateMark, VersionDialog, useModDrag, useServerUpdates,
   type DragLoad, type PaneName,
 } from "./ServerModsPanes";
-import { addToServer, applyMatch, removeFromServer, switchMod, type ModsServer } from "./serverModsFlows";
+import { actOn, addToServer, applyMatch, removeFromServer, switchMod, type ModsServer } from "./serverModsFlows";
 import {
-  entryKey, entryOf, isAdmin, isPackage, joinPath, joinText, joinTitle, libraryRows, modKey, modName, modPath, packageConflicts, refOf, updateChoices, type LibraryRow,
+  entryKey, entryOf, isAdmin, isPackage, joinPath, joinText, joinTitle, libraryRows, modKey, modName, modPath, packageConflicts, refOf, updateChoices, useModsActing,
+  type LibraryRow,
 } from "./serverModsModel";
 import { useT } from "../../i18n";
 import type { ModUpdateStatus } from "../../api/updates";
@@ -120,7 +121,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const [version, setVersion] = useState<{ title: string; name: string; choices: { version: LibraryVersion; current: boolean }[]; onPick: (v: LibraryVersion) => void } | null>(null);
   const [matching, setMatching] = useState(false);
   const [coding, setCoding] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // one change at a time per server, whichever page started it (serverModsModel.ts useModsActing)
+  const busy = useModsActing((s) => !!s.ids[id]);
   const srv = useServer(id);
   const st = useServerStatus(id);
   const remote = isRemote(srv.data);
@@ -152,9 +154,10 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const libAll = useMemo(() => libraryRows(library, disk.data ?? []), [library, disk.data]);
   const libShown = useMemo(() => (lq ? libraryRows(library, disk.data ?? [], lq) : libAll), [library, disk.data, lq, libAll]);
   const refresh = () => { qc.invalidateQueries({ queryKey: sk.mods(id) }); void invalidateAdmin(qc, id, ["mods"]); };
-  // (0.2.0-dev.33.2) update marks: the shared check's result (read offline until "Check for updates"), per row
+  // (0.2.0-dev.33.2) update marks: the shared check's result (read offline until "Check for updates"), per row; not for
+  // Kiln.Admin, nor for a .kiln that a folder of the same id beats (it doesn't load: the folder's row has the mark)
   const checked = useMemo(() => {
-    const list = rows.filter((r) => !isAdminRow(r)).map((r) => ({ r, m: checkMod(r) })).filter((x): x is { r: Row; m: MatchMod } => !!x.m);
+    const list = rows.filter((r) => !isAdminRow(r) && !r.disk?.folderConflict).map((r) => ({ r, m: checkMod(r) })).filter((x): x is { r: Row; m: MatchMod } => !!x.m);
     return { rows: list.map((x) => x.r), ...checkTargets(list.map((x) => x.m), library) };
   }, [rows, library]);
   const updates = useServerUpdates(checked.entries);
@@ -172,14 +175,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const canWrite = !remote && !busy;
 
   // ---------------------------------------------------------------- actions
-  // one action at a time: a second click before the page shows the first one's busy state is dropped
-  const acting = useRef(false);
-  const act = async (f: () => Promise<unknown>) => {
-    if (acting.current) return;
-    acting.current = true;
-    setBusy(true);
-    try { await f(); } finally { acting.current = false; setBusy(false); }
-  };
+  // one change at a time per server: a second one meanwhile says to wait (serverModsFlows.ts actOn)
+  const act = <T,>(f: () => Promise<T>) => actOn(id, f);
   const addRows = (list: LibraryRow[]) => act(async () => {
     const refs = list.filter((r) => r.version && r.state !== "notNeeded").map((r) => refOf(r.entry, r.version!));
     if (await addToServer(ms, refs, disk.data)) setLibPicked(new Set());
@@ -200,7 +197,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   /** A row's Update: the Library's newer version through the server's own add flow (its asks, a stop when one is needed). */
   const updateRow = (r: Row, v: LibraryVersion) => {
     const e = rowUpdates.get(r.key)?.entry;
-    if (e && canWrite) void act(() => addToServer(ms, [refOf(e, v)], disk.data));
+    if (e && !remote) void act(() => addToServer(ms, [refOf(e, v)], disk.data));
   };
   const otherVersion = (l: LibraryRow) => {
     const m = l.onServer[0] ?? null;
@@ -348,7 +345,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
       {adding && <ServerAddDialog id={id} name={name} paths={adding} onClose={() => setAdding(null)} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
       {coding && <ServerCrucibleCode id={id} name={name} onClose={() => setCoding(false)} />}
-      {matching && <MatchDialog id={id} server={name} onClose={() => setMatching(false)} onApply={(_, choice) => applyMatch(ms, choice)} />}
+      {matching && <MatchDialog id={id} server={name} onServer={disk.data} onClose={() => setMatching(false)} onApply={async (_, choice) => (await act(() => applyMatch(ms, choice))) === true} />}
       <AskHost />
       <DragChip at={drag.at} />
     </Page>

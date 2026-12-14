@@ -7,6 +7,7 @@ import { currentLanguage, lookupOrder, type TFunction } from "../../i18n";
 import { normalizeTag } from "../../i18n/format";
 import { folderOffer, type FolderOffer } from "../mods/openFolder";
 import { countSides, defaultVersion, presentSides, sideMatches, versionSide, type RowSide, type SideChoice } from "../../shell/mods";
+import { create } from "zustand";
 import { isNewer, libraryMatch, serverVersion, servingCopy } from "./serverModUpdates";
 
 /** Kiln's own admin mod: it comes and goes with Kiln (the backend refuses to remove or switch it off). */
@@ -222,6 +223,24 @@ export function withReplaced(items: ServerAddItem[], onServer: Pick<ServerMod, "
     const fx = onServer.find((m) => (m.kind ?? "kiln") === i.entry.kind && m.id === i.entry.id && m.effects?.changesCharacters)?.effects;
     return fx ? { ...i, effects: { ...i.effects, changesCharacters: fx.changesCharacters, changesCharactersIn: fx.changesCharactersIn, changesWorldOnly: fx.changesWorldOnly } } : i;
   });
+}
+
+/** (0.2.0-dev.33.2) The servers with a Mods page change under way: an Update or Add (its check, its asks, the copy, or the
+ *  stop, change and start flow, or a rented server's plan), a removal, a switch, a match. Kept here, not in the page: the
+ *  page is built again when the server starts or stops on the way, or when the player opens another server and comes
+ *  back, and another server's page is not held up. */
+export const useModsActing = create<{ ids: Record<string, true> }>(() => ({ ids: {} }));
+
+/** Runs `f` as server `id`'s one Mods change, and gives its answer. With one under way already nothing runs, `busy` is
+ *  called (the page says so) and the answer is undefined. The lock goes on every way out: done, failed or cancelled. */
+export async function oneAtATime<T>(id: string, f: () => Promise<T>, busy: () => void): Promise<T | undefined> {
+  if (useModsActing.getState().ids[id]) { busy(); return undefined; }
+  useModsActing.setState((s) => ({ ids: { ...s.ids, [id]: true } }));
+  try {
+    return await f();
+  } finally {
+    useModsActing.setState((s) => { const ids = { ...s.ids }; delete ids[id]; return { ids }; });
+  }
 }
 
 export const askEmpty = (a: ModsAsk | null) => !a || (!a.byHand.length && !a.skillCosts.length && !a.changesCharacters.length);

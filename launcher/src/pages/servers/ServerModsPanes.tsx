@@ -16,11 +16,11 @@
 //   - (0.2.0-dev.33.2) the update marks of the server's mods and their "Check for updates" (serverModUpdates.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, GripVertical, MoreHorizontal, UserRoundCog } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import * as api from "../../api/commands";
-import type { LibraryEntry, LibraryVersion, MatchPlan, MatchRemoval, ProfileSummary, ServerAddItem } from "../../api/commands";
+import type { LibraryEntry, LibraryVersion, MatchPlan, MatchRemoval, ProfileSummary, ServerAddItem, ServerMod } from "../../api/commands";
 import { useProfiles } from "../../api/hooks";
 import { ModIcon } from "../../shell/modIcons";
 import { UpdateBadge, checkModUpdates, checkNow, useModUpdates } from "../../shell/modUpdates";
@@ -30,7 +30,8 @@ import { SideChips } from "../../components/SideChips";
 import { Banner, Button, EmptyState, Menu, Modal, Skeleton, Toggle, WellInput, errorText, fmtAgo, shortHash, toast, type MenuItem } from "../../ui";
 import { useT } from "../../i18n";
 import {
-  addDefault, addKey, entryKey, joinHint, joinText, joinTitle, libraryRowFolders, librarySideRows, librarySides, matchChoice, matchDefaults, refOf, removalDefault, removalKey, type LibraryRow, type ModsAsk,
+  addDefault, addKey, entryKey, joinHint, joinText, joinTitle, libraryRowFolders, librarySideRows, librarySides, matchChoice, matchDefaults, refOf, removalDefault, removalKey, withReplaced,
+  type LibraryRow, type ModsAsk,
 } from "./serverModsModel";
 import { serverVersion, servingCopy, type ServerModUpdate } from "./serverModUpdates";
 
@@ -429,7 +430,7 @@ export function ServerUpdateLine({ mark, status, match, current, name, server, b
     <span className="k-stack" style={{ gap: 6 }} data-update-line="update">
       {mark.online && (
         <span className="k-row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <UpdateBadge status={mark.online} installed={mark.from ?? undefined} />
+          <UpdateBadge status={mark.online} installed={mark.from} />
           <span className="k-hint">{t("servers.mods.updates.getFirst", { version: mark.to })}</span>
         </span>
       )}
@@ -486,16 +487,25 @@ export type MatchApply = ReturnType<typeof matchChoice>;
 /** Step 1, the player's profiles as cards; step 2, what the server gets and loses (server mods only), each row ticked
  *  or not (a mod that changes skill costs and a server-only mod start unticked when they would come off, a mod that
  *  changes characters when it would go on), with the warnings as rows. Apply hands the ticked rows to `onApply`. */
-export function MatchDialog({ id, server, onApply, onClose }: { id: string; server: string; onApply: (plan: MatchPlan, choice: MatchApply) => Promise<boolean>; onClose: () => void }) {
+export function MatchDialog({ id, server, onServer, onApply, onClose }: {
+  id: string; server: string;
+  /** (0.2.0-dev.33.2) The server's mods as the page lists them: an update of a copy that changes characters when players
+   *  join is marked and starts unticked as an add of one is, also when the new version no longer says so (withReplaced). */
+  onServer?: ServerMod[] | null;
+  onApply: (plan: MatchPlan, choice: MatchApply) => Promise<boolean>; onClose: () => void;
+}) {
   const t = useT();
   const profiles = useProfiles();
   const [profile, setProfile] = useState<ProfileSummary | null>(null);
   const plan = useQuery({ queryKey: ["server_mods_match", id, profile?.id], queryFn: () => api.serverModsMatch(id, profile!.id), enabled: !!profile, retry: false, staleTime: 0, gcTime: 0 });
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (plan.data) setTicked(matchDefaults(plan.data)); }, [plan.data]);
+  // the server's mods when the dialog opened (the page reads them again every few seconds; a change since is asked
+  // about by the backend)
+  const [mods] = useState(onServer);
+  const p = useMemo(() => (plan.data ? { ...plan.data, add: withReplaced(plan.data.add, mods) } : undefined), [plan.data, mods]);
+  useEffect(() => { if (p) setTicked(matchDefaults(p)); }, [p]);
   const tick = (k: string, on: boolean) => { const next = new Set(ticked); if (on) next.add(k); else next.delete(k); setTicked(next); };
-  const p = plan.data;
   const choice = p ? matchChoice(p, ticked) : null;
   const count = choice ? choice.add.length + choice.remove.length : 0;
   const apply = async () => {
