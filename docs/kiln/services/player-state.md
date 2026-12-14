@@ -448,10 +448,13 @@ replicates to other players are the held ones. This is read from the game's code
 not been seen on a real player's client yet.
 
 - **The player's own menu loses for those slots.** While a slot is held, the player's Hide menu for it
-  changes nothing on the server. The hold lasts until the player leaves or the world stops, and Kiln sets it
-  again on the next join from the saved choice (`Persisted`). A later `HideGear` or `ShowGear` for a slot
-  replaces its earlier request. A hold does not end when the mod that asked unloads, as the saved choice
-  does not. There is no call yet that hands a slot back to the player; write the state you want instead.
+  changes nothing on the server. The hold lasts until `ReleaseGear` hands the slot back (below), the player
+  leaves or the world stops, and Kiln sets it again on the next join from the saved choice (`Persisted`). A
+  later `HideGear` or `ShowGear` for a slot replaces its earlier request. A hold does not end when the mod
+  that asked unloads, as the saved choice does not.
+- **A request that fails holds nothing.** When the world turns a request down (`Refused`, `Dropped`,
+  `Faulted`, `OutOfRange`, `StaleSession`), its slots leave the hold again, except those a later request
+  holds now.
 - **A vanilla client is treated the same.** The hold is only in the server, so no client mod is needed
   and the game does not tell one client from the other here.
 - **Slots you did not write are the player's own.** Kiln changes only the five Hide bits of the settings and
@@ -461,12 +464,32 @@ not been seen on a real player's client yet.
   resolve; the same one `players.client_action_hold` needs), `Reason` says that the player's own Hide settings
   put it back. A spawned test character has no client, so its flags stay as written either way.
 - **What no server check can show.** Whether a player's own screen draws the held state. The server
-  readback and the replicated flags are the held ones; whether the owner's client renders the replicated
-  flags or its own prediction of them is not established here. If a player's own armour does not follow
-  while others see it, use a [visual override](visuals.md)
+  readback and the replicated flags are the held ones, so other players should see them. But the owner's
+  own client runs the same copy in its prediction world from its own settings, so its own screen may keep
+  following its own Hide menu; which copy it draws for its own character is not established. A hosted
+  world's host plays through a client of its own and is the same case. If a player's own armour does not
+  follow while others see it, use a [visual override](visuals.md)
   (`Visuals.Set(entity, VisualOverride.Hide(VisualSlot.Head))`), which draws over the game's flags on every
   Kiln client and lasts until the mod clears it or the player leaves. Players without Kiln see only what the
   flags say.
+
+### Handing slots back (since 0.2.0-dev.33.4)
+
+`player.ReleaseGear(slots)` or `PlayerStates.ReleaseGear(entity or player, slots)` gives slots back to the
+player. Kiln stops holding them, takes them out of the character's saved choice so the next join does not
+restore them, and a request for them still in flight no longer saves them (its result says a slot was
+superseded). From the next step the player's own Hide settings decide those slots again. Nothing is written
+now, and a slot that was never written is fine. Call it on the server tick thread.
+
+```csharp
+// The mod no longer decides the helmet: the player's own Hide Helmet setting does again.
+if (Capabilities.Is(PlayerStates.GearVisibilityCapability) && !player.ReleaseGear(PlayerGearSlots.Helmet))
+    Log.Warn("helmet not handed back"); // not in game, or the saved choice could not be changed (kiln.log)
+```
+
+It returns false when the player is not in game (a snapshot of a session that ended), or when the saved choice
+could not be changed: the character data is not ready or is in a form this Kiln does not know. The slots are
+still handed back for this session then.
 
 ## What has been run
 With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`): every read; the state table against the running game; every event; `Cancel` on an emote, on eating, on a glide from input and on an equip action, also one written right after the game's own input copy, where a joined client's arrives (the ring stays, the same equip not canceled goes through); 5 mushrooms to 4 through the game's own consume code with a real used item, and drink and potion likewise; a glide, a jump and a dodge from input bits through the game's own control programs; fail-safe with the signatures broken on purpose. Item use from a key press, and everything on a real client, is a manual test: nothing here has seen a real player yet. The hold on a player's Hide settings (above) has run only against fakes: the copy it works against was read from the decompiled server and client builds 27235125 / 27234833, and a joined or hosted client has not seen it.

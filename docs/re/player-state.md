@@ -468,10 +468,15 @@ A game update that moves or renumbers them is followed; one that removes them tu
 
 **What is not shown.** (1) Nothing here ran on a real client or hosted world: host tests with fakes only. (2) Which copy of
 `PlayerState` a joined client's render reads for its own character. `render_equipment_models_ag2` (client world) reads `PlayerState`
-with `read_opt`, and a client also runs `player_control_not_predicted` in its prediction world from its own settings. The owner's own
-`Hide.isHidden` reaches the owner's client from the server (section above), which suggests the replicated state is what renders, but
-that is not shown for `PlayerState`. If the owner's own armour follows its menu instead, the missing half is a Kiln client writing the
-same slots into its own `ClientPlayerSettings`/`PlayerInput`; a server write cannot reach it. (3) The client's own persisted Hide
+with `read_opt`, and a client also runs `player_control_not_predicted` (flags `0x200`, not host-only `0x10`) in its prediction world
+from its own settings. Two things point different ways: the owner's own `Hide.isHidden` reaches the owner's client from the server
+(section above), but the prediction world rewrites `PlayerState`'s Hide bits from the client's own menu every step. Which copy the
+owner's render reads for its own character is not shown, so the owner's own screen may keep following its menu. A hosted world's
+host plays through its own client and prediction world, so it is the same case. If the owner's own armour follows its menu, the
+missing half is a Kiln client writing the same slots into its own `ClientPlayerSettings`/`PlayerInput` in the prediction world
+(`playerstate.cpp` already resolves that world); a server write cannot reach it. Kiln's hold ends with
+`release_gear_visibility` (`PlayerStates.ReleaseGear`), the player leaving or the world stopping, and a request that kiln.world
+turns down takes its own slots back. (3) The client's own persisted Hide
 setting is not read or written.
 
 ## Signatures
