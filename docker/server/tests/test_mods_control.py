@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -327,6 +329,135 @@ class ModChangeTests(unittest.TestCase):
             self.assertEqual(m.change(action="explode")["why"], "invalid")
             self.assertEqual(m.leftovers(), [])
             self.assertEqual(sorted(p.name for p in m.mods.iterdir()), [])
+
+
+    def test_what_comes_back_must_not_take_another_owners_unit(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td), KILN_MODPACK_URL="https://example.invalid/pack.kilnpack")
+            for n in ("packed", "placed", "twice"):
+                write_kiln(m.mods / f"{n}.kiln", n)
+            m.sync()
+            removed = {n: m.change(action="remove", dest=f"kiln/mods/{n}.kiln")["removed"] for n in ("packed", "placed")}
+            self.assertEqual(m.change(action="disable", dest="kiln/mods/twice.kiln")["disabled"], "twice.kiln")
+            # meanwhile: the modpack places packed.kiln, the launcher places placed.kiln straight into the server, and
+            # another /data/mods source makes twice.kiln
+            write_kiln(m.server / "kiln" / "mods" / "packed.kiln", "packed", b"pack")
+            (m.state / "modpack-state.json").write_text(json.dumps({"appliedKey": "k", "units": ["kiln/mods/packed.kiln"]}))
+            write_kiln(m.server / "kiln" / "mods" / "placed.kiln", "placed", b"server")
+            write_kiln(m.mods / "kiln" / "twice.kiln", "twice", b"other")
+            m.sync()
+
+            for req, why in (({"action": "put_back", "name": removed["packed"]}, "modpack"),
+                             ({"action": "put_back", "name": removed["placed"]}, "server"),
+                             ({"action": "enable", "src": "twice.kiln"}, "exists")):
+                res = m.change(**req)
+                self.assertEqual((res["ok"], res["why"]), (False, why), req)
+            # nothing moved, and nothing was copied over the other owners' units
+            self.assertTrue((m.mods / ".kiln-removed" / removed["packed"]).is_file())
+            self.assertTrue((m.mods / ".kiln-removed" / removed["placed"]).is_file())
+            self.assertTrue((m.mods / ".kiln-disabled" / "twice.kiln").is_file())
+            for n, body in (("packed", b"pack"), ("placed", b"server"), ("twice", b"other")):
+                with zipfile.ZipFile(m.server / "kiln" / "mods" / f"{n}.kiln") as zf:
+                    self.assertEqual(zf.read(f"{n}.dll"), body, n)
+
+            # once the server's own copy is gone, the removed source comes back
+            (m.server / "kiln" / "mods" / "placed.kiln").unlink()
+            res = m.change(action="put_back", name=removed["placed"])
+            self.assertEqual((res["ok"], res["dest"]), (True, "kiln/mods/placed.kiln"), res)
+            self.assertEqual(m.owner("kiln/mods/placed.kiln")["origin"], "folder")
+
+    def test_remove_or_disable_by_source_checks_its_units_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_kiln(m.mods / "kiln-core.kiln", "core")  # a host's copy over one of Kiln's own files
+            m.sync()
+            (m.server / "kiln" / ".install.json").write_text(json.dumps({"files": [{"path": "kiln/mods/kiln-core.kiln"}]}))
+            for action in ("remove", "disable"):
+                res = m.change(action=action, src="kiln-core.kiln")
+                self.assertEqual((res["ok"], res["why"]), (False, "kiln"), action)
+            self.assertTrue((m.mods / "kiln-core.kiln").is_file())
+            self.assertTrue((m.server / "kiln" / "mods" / "kiln-core.kiln").is_file())
+
+    def test_put_over_a_unit_placed_in_the_server_is_left_to_the_daemon(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_kiln(m.server / "kiln" / "mods" / "placed.kiln", "placed", b"server")
+            up = write_kiln(m.uploads / "u", "placed", b"new")
+            res = m.change(action="put", name="placed.kiln", upload=str(up))
+            self.assertEqual((res["ok"], res["why"], res["dest"]), (False, "server", "kiln/mods/placed.kiln"))
+            self.assertEqual(sorted(p.name for p in m.mods.iterdir()), [])
+            with zipfile.ZipFile(m.server / "kiln" / "mods" / "placed.kiln") as zf:
+                self.assertEqual(zf.read("placed.dll"), b"server")
+
+    def test_a_switched_off_unit_stays_the_folders_and_switches_on_by_unit(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            unit = "kiln/mods/coolmod.kiln"
+            write_kiln(m.mods / "coolmod.kiln", "coolmod")
+            m.sync()
+            self.assertTrue(m.change(action="disable", dest=unit)["ok"])
+            o = m.owner(unit)
+            self.assertEqual((o["origin"], o["disabled"], o["srcRel"], o["exists"], o["writable"]),
+                             ("folder", True, "coolmod.kiln", False, True))
+            self.assertEqual(o["src"], str(m.mods / ".kiln-disabled" / "coolmod.kiln"))
+            self.assertEqual(m.change(action="disable", dest=unit)["why"], "exists")
+            self.assertEqual(m.change(action="remove", dest=unit)["why"], "not-found")
+            self.assertEqual(m.change(action="enable", dest="kiln/mods/nothere.kiln")["why"], "not-found")
+
+            res = m.change(action="enable", dest=unit)
+            self.assertEqual((res["ok"], res["src"], res["dest"]), (True, "coolmod.kiln", unit), res)
+            self.assertTrue((m.server / unit).is_file())
+            self.assertFalse(m.owner(unit)["disabled"])
+
+            # an upload of a switched-off mod replaces the switched-off copy
+            self.assertTrue(m.change(action="disable", dest=unit)["ok"])
+            up = write_kiln(m.uploads / "u", "coolmod", b"v2")
+            res = m.change(action="put", name="coolmod.kiln", upload=str(up))
+            self.assertTrue(res["ok"], res)
+            self.assertEqual([r.split("/", 1)[1] for r in res["replaced"]], ["coolmod.kiln"])
+            self.assertFalse((m.mods / ".kiln-disabled" / "coolmod.kiln").exists())
+            with zipfile.ZipFile(m.server / unit) as zf:
+                self.assertEqual(zf.read("coolmod.dll"), b"v2")
+
+    def test_a_put_that_fails_half_way_puts_back_what_it_moved_and_answers_why(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_kiln(m.mods / "coolmod.kiln", "coolmod")
+            m.sync()
+            up = write_kiln(m.uploads / "u", "coolmod", b"v2")
+            real_move = mods_sync._move
+
+            def full_disk(src: Path, dst: Path) -> None:
+                if src.parent.name.startswith(mods_sync.TMP_PREFIX):
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                real_move(src, dst)
+
+            with mock.patch.object(mods_sync, "_move", side_effect=full_disk):
+                res = m.change(action="put", name="coolmod.kiln", upload=str(up))
+            self.assertEqual((res["ok"], res["why"], res["changed"]), (False, "disk-full", False))
+            with zipfile.ZipFile(m.mods / "coolmod.kiln") as zf:
+                self.assertEqual(zf.read("coolmod.dll"), b"MZ")
+            self.assertEqual(list((m.mods / ".kiln-removed").iterdir()), [])
+            self.assertEqual(m.leftovers(), [])
+
+            with mock.patch.object(mods_sync, "_move", side_effect=OSError(errno.EIO, "Input/output error")):
+                res = m.change(action="remove", dest="kiln/mods/coolmod.kiln")
+            self.assertEqual((res["ok"], res["why"]), (False, "io-error"))
+
+    def test_a_put_clears_temporary_folders_a_stopped_put_left(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            m.mods.mkdir(parents=True, exist_ok=True)
+            stale = m.mods / f"{mods_sync.TMP_PREFIX}dead"
+            stale.mkdir()
+            (stale / "half.kiln").write_bytes(b"half")
+            old = time.time() - 2 * 3600
+            os.utime(stale, (old, old))
+            fresh = m.mods / f"{mods_sync.TMP_PREFIX}live"
+            fresh.mkdir()
+            up = write_kiln(m.uploads / "u", "newmod")
+            self.assertTrue(m.change(action="put", name="newmod.kiln", upload=str(up))["ok"])
+            self.assertEqual(m.leftovers(), [fresh.name])
 
 
 class ConfigTests(unittest.TestCase):
