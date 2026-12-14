@@ -438,9 +438,16 @@ server flag changes only for confirmed slots without pending edits. Spawn defaul
 attempts cannot replace the stored choices for untouched slots.
 
 The pinned game records show matching hide flags in client settings and player state. They list
-`player_control` as reading player input and writing player state. They do not establish how often
-the game copies these settings. The server check cannot confirm later stability, network delivery,
-prediction, stock UI behavior or what any player sees. Those effects remain unverified in a live client.
+`player_control` as reading player input and writing player state.
+
+**A player with a game client overwrites these writes.** The game copies the client's own hide settings
+(its Hide Helmet menu and the matching flags) back into player state. On a hosted world in 0.2.0-dev.33.1,
+the first write was undone after 1.6 seconds and every later one before Kiln's readback, so `Kept` came
+back false. Until Kiln can write the client's own settings, `HideGear`, `ShowGear` and `SetGearVisibility`
+only stick on characters without a client, such as spawned test players. To hide armour on real players,
+use a [visual override](visuals.md) (`Visuals.Set(entity, VisualOverride.Hide(VisualSlot.Head))`). It draws
+over the game's flags on every Kiln client and lasts until the mod clears it or the player leaves. Players
+without Kiln still see the armour.
 
 ## What has been run
 With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`): every read; the state table against the running game; every event; `Cancel` on an emote, on eating, on a glide from input and on an equip action, also one written right after the game's own input copy, where a joined client's arrives (the ring stays, the same equip not canceled goes through); 5 mushrooms to 4 through the game's own consume code with a real used item, and drink and potion likewise; a glide, a jump and a dodge from input bits through the game's own control programs; fail-safe with the signatures broken on purpose. Item use from a key press, and everything on a real client, is a manual test: nothing here has seen a real player yet.
