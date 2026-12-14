@@ -1479,3 +1479,10 @@ stamp epoch before using its ID.
 and accepts `KILN_FPTOOL` for the hook contracts. `perk_slots_test.cpp` exercises the production
 handlers with synthetic frames, stamps and a registry. Those checks do not measure a live
 character's stats. A vanilla client continues to render its local item descriptions.
+
+### The client's rows (0.2.0-dev.33.3)
+
+The client has no per-copy ids either: its item detail reads the type's `ItemInfo.perkIds` in two walks (the
+enhancement rows and the damage shares). On a Kiln client, `ui.tooltip.perks` points both walks at the copy's own ids for
+the one detail view of a copy the UI has proven, from the overrides Kiln.Blocks syncs (`kiln-gear:perk-overrides`); a
+register, no game memory. Sites, registers and the six clients' addresses: docs/re/game-ui.md "Tooltip perk rows".

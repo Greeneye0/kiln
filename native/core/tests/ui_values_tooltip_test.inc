@@ -178,6 +178,9 @@ void game_numbers(const uint8_t* rec) {
 }
 uint8_t* g_nested_tooltip_record = nullptr;
 bool g_nested_tooltip_active = false;
+// The stats builder's walks over the type's perk ids (ui_values_perks_test.inc): ItemDetail builds its stats model before
+// the compact-4 exit (ui/DetailStatsBuild at 0xc1d27c, the exit at 0xc1d293 on 27234833).
+void (*g_detail_stats)(const uint8_t* rec) = nullptr;
 void tooltip_game_detail(void* detail, uint8_t) {
     const uint8_t* rec = (detail && g_nested_tooltip_active) ? static_cast<const uint8_t*>(detail) : g_tm->record;
     if (g_nested_tooltip_record) {
@@ -196,6 +199,7 @@ void tooltip_game_detail(void* detail, uint8_t) {
     uintptr_t mode_ptr = 0;
     std::memcpy(&mode_ptr, rec + 0x170, sizeof mode_ptr);
     const uint32_t mode = mode_ptr ? *reinterpret_cast<const uint32_t*>(mode_ptr) : 0;
+    if (g_detail_stats) g_detail_stats(rec);
     if (compact == 4) return;
     if (g_values_game) game_numbers(rec);
     if (mode == 0 && compact == 0) {

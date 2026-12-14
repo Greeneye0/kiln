@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Read-only static checks for ItemDetail tooltip lines (kiln#219, client 27093864) and values (the power and armour).
+"""Read-only static checks for ItemDetail tooltip lines (kiln#219, client 27093864), values (the power and armour) and
+perks (the enhancement rows' and damage shares' walks over ItemInfo.perkIds).
 
 Checks sigdb definitions in sigdb/symbols/client.d/equip-tooltips.json and, when KILN_CHECKED_CLIENT_EXE is set
 to enshrouded.exe 27093864, verifies @ui/DetailMode.fields captures 0x180 (not 0x58) and ItemDetail compact-mode
@@ -95,6 +96,86 @@ class TooltipValuesDefinitions(unittest.TestCase):
                 self.assertEqual("static", svc["constants"]["ui/view.damage"])
                 self.assertEqual("static", svc["constants"]["ui/armor.isSet"])
 
+
+# ui.tooltip.perks points the item detail's two walks over ItemInfo.perkIds at the copy's own perks (kiln b-perk-rows,
+# Items.SetPerk): the stats builder's enhancement rows (the slot pointer's store) and the damage-kind shares (the first
+# slot read). sigdb_check.py on each client exe, with the site contracts checked by kiln-fptool; checked by hand
+# against each exe's code. sha -> (ui/DetailPerkRows, ui/DetailPerkShares, ui/info.perkIds)
+PERKS_RESOLVED = {
+    "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618": (0xB1E638, 0xDA2C32, 0x658),  # 26404966
+    "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": (0xB1E718, 0xDA2D12, 0x658),  # 26430625
+    "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": (0xB24998, 0xDBC1E2, 0x65C),  # 27054636
+    "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": (0xB24968, 0xDBC0D2, 0x65C),  # 27063612
+    "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33": (0xB24EB8, 0xDBC762, 0x65C),  # 27093864
+    "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": (0xB25128, 0xDBC9E2, 0x65C),  # 27234833
+}
+SITES = ROOT / "sigdb/symbols/client.d/sites-ui-client.json"
+
+
+class TooltipPerksDefinitions(unittest.TestCase):
+    def setUp(self):
+        self.doc = json.loads(FRAGMENT.read_text())
+
+    def test_perks_feature_names_both_walks_and_the_bound(self):
+        feat = self.doc["features"]["ui.tooltip.perks"]
+        for sym in ("ui/ItemDetail", "ui/DetailStatsBuild", "ui/DetailPerkRows", "ui/DetailPerkShares"):
+            self.assertIn(sym, feat["symbols"])
+        for const in ("ui/info.perkIds", "ui/detail.available"):
+            self.assertIn(const, feat["constants"])
+        self.assertEqual({"min_votes": 2}, self.doc["constants"]["ui/info.perkIds"])
+
+    def test_rows_site_is_the_slot_pointer_store_inside_the_stats_builder(self):
+        finds = self.doc["symbols"]["ui/DetailPerkRows"]["find"]
+        self.assertEqual(1, len(finds))
+        self.assertEqual("ui/DetailStatsBuild", finds[0]["scope"]["symbol"])
+        # lea r8, [r13+perkIds] | mov [rbp-0x80], r8 | nop4: the mid replaces the store and the nop (no branch lands there)
+        self.assertEqual("4D 8D 85 {ui/info.perkIds:d32} 4C 89 45 80 0F 1F 40 00", finds[0]["pattern"])
+        self.assertEqual(7, finds[0]["offset"])
+
+    def test_shares_site_is_the_first_slot_read_before_the_registry_find(self):
+        finds = self.doc["symbols"]["ui/DetailPerkShares"]["find"]
+        self.assertEqual(1, len(finds))
+        holes = [(h.group(1), h.group(2)) for h in HOLE.finditer(finds[0]["pattern"])]
+        self.assertEqual([("ui/info.perkIds", "d32")], holes)
+        self.assertTrue(finds[0]["pattern"].startswith("4C 8D AF "))  # lea r13, [rdi+perkIds]
+        self.assertTrue(finds[0]["pattern"].endswith("41 8B 4D 00 E8"))  # mov ecx, [r13]; call
+        self.assertEqual(40, finds[0]["offset"])
+
+    def test_site_contracts_name_the_registers_the_handlers_use(self):
+        sites = json.loads(SITES.read_text())["sites"]
+        self.assertEqual({"r8", "r13", "rdi"}, set(sites["ui/DetailPerkRows"]["reads"]))
+        self.assertEqual({"r8"}, set(sites["ui/DetailPerkRows"]["writes"]))
+        self.assertEqual({"r13", "rdi", "r15"}, set(sites["ui/DetailPerkShares"]["reads"]))
+        self.assertEqual({"r13"}, set(sites["ui/DetailPerkShares"]["writes"]))
+
+    def test_qualification_matches_every_record(self):
+        q = self.doc["features"]["ui.tooltip.perks"]["qualification"]
+        self.assertEqual("client", q["side"])
+        builds = {b["exe_sha256"]: b for b in q["builds"]}
+        self.assertEqual(set(PERKS_RESOLVED), set(builds))
+        for sha, (_rows, _shares, perk_ids) in PERKS_RESOLVED.items():
+            with self.subTest(sha=sha[:8]):
+                rec = json.loads((ROOT / "sigdb/builds/client" / f"{sha}.json").read_text())
+                self.assertEqual(rec["steam_build"], builds[sha]["steam_build"])
+                self.assertEqual(perk_ids, builds[sha]["constants"]["ui/info.perkIds"])
+                self.assertEqual(int(rec["constants"]["ui/detail.available"], 16),
+                                 builds[sha]["constants"]["ui/detail.available"])
+
+    def test_client_records_resolve_both_walks(self):
+        for sha, (rows, shares, perk_ids) in PERKS_RESOLVED.items():
+            with self.subTest(sha=sha[:8]):
+                rec = json.loads((ROOT / "sigdb/builds/client" / f"{sha}.json").read_text())
+                self.assertTrue(rec["features"]["ui.tooltip.perks"])
+                self.assertEqual(rows, int(rec["symbols"]["ui/DetailPerkRows"], 16))
+                self.assertEqual(shares, int(rec["symbols"]["ui/DetailPerkShares"], 16))
+                self.assertEqual(perk_ids, int(rec["constants"]["ui/info.perkIds"], 16))
+                svc = rec["services"]["equip-tooltips"]
+                self.assertEqual("static", svc["symbols"]["ui/DetailPerkRows"])
+                self.assertEqual("static", svc["symbols"]["ui/DetailPerkShares"])
+                self.assertEqual("static", svc["constants"]["ui/info.perkIds"])
+                self.assertEqual("static", svc["features"]["ui.tooltip.perks"])
+
+
 @unittest.skipUnless(os.environ.get(ENV), f"set {ENV} to a read-only copy of enshrouded.exe")
 class TooltipClient27093864(unittest.TestCase):
     @classmethod
@@ -140,6 +221,19 @@ class TooltipClient27093864(unittest.TestCase):
         self.assertEqual(bytes.fromhex("49 8B 41 20 0F 28 D9 0F 28 E0"), self.image.img[0xE984D0:0xE984DA])
         # the armour add: mov r10, [r9+0x20]; xorps xmm3, xmm3; xorps xmm0, xmm0
         self.assertEqual(bytes.fromhex("4D 8B 51 20 0F 57 DB 0F 57 C0"), self.image.img[0xE8EB10:0xE8EB1A])
+
+    def test_perks_walks_resolve_to_the_slot_pointer(self):
+        self.assertTrue(self.feats["ui.tooltip.perks"])
+        rows, shares = self.syms["ui/DetailPerkRows"]["rva"], self.syms["ui/DetailPerkShares"]["rva"]
+        self.assertEqual((0xB24EB8, 0xDBC762), (rows, shares))
+        self.assertEqual(0x65C, self.consts["ui/info.perkIds"]["value"])
+        self.assertEqual(0x2D, self.consts["ui/detail.available"]["value"])
+        # rows: lea r8, [r13+0x65c]; mov [rbp-0x80], r8; nop dword [rax+0] (the loop head follows the nop)
+        self.assertEqual(bytes.fromhex("4D 8D 85 5C 06 00 00 4C 89 45 80 0F 1F 40 00"), self.image.img[rows - 7:rows + 8])
+        self.assertLess(self.syms["ui/DetailStatsBuild"]["rva"], rows)
+        # shares: lea r13, [rdi+0x65c] 40 bytes before; at the site mov ecx, [r13+0]; call (the client perk find)
+        self.assertEqual(bytes.fromhex("4C 8D AF 5C 06 00 00"), self.image.img[shares - 40:shares - 33])
+        self.assertEqual(bytes.fromhex("41 8B 4D 00 E8"), self.image.img[shares:shares + 5])
 
 
 if __name__ == "__main__":

@@ -27,6 +27,16 @@
 //                                     row's own) added is multiplied, rounded once over them as kiln.items rounds a piece
 // Each only on the thread and inside the ItemDetail occurrence whose scale is not 1; the rounding is kiln.items'.
 //
+// Perks (ui.tooltip.perks, Kiln-internal: Kiln.Blocks' Items.SetPerk) are read by the detail view in two walks over the
+// item type's ItemInfo.perkIds, never from the copy (docs/re/game-ui.md "Tooltip perk rows"):
+//   mid ui/DetailPerkRows             the stats builder's slot pointer (r8 = r13 + perkIds, stored to its frame): the
+//                                     enhancement rows (name, icon, value, description, the armour block's perk shares)
+//   mid ui/DetailPerkShares           the damage-kind shares' first slot read (r13 = rdi + perkIds; r15 the record): the
+//                                     main number, its compare and the breakdown
+// In the occurrence whose perks providers replaced a slot, both point at the occurrence's own ids (the type's with those
+// slots overlaid) instead: a register for that walk, no game memory written, nothing to put back. Only for the walk of
+// that occurrence's record on its thread, and only when the record's available count (the walks' bound) is 5 or less.
+//
 // Each line is built as the game builds the detail's description (TextDraw in ui_values_internal.h: the same style,
 // alignment and size mode {1, 0}, so the game's shaper wraps it at the panel's width) and drawn as a child of the
 // scrolled content list, so the list's own layout places it after the vanilla lines and the scroll extent grows with
@@ -63,6 +73,7 @@ namespace tt {  // named: the host tests compile every ui_values file into one u
 
 constexpr const char* kLinesRow = "ui.tooltip.lines";
 constexpr const char* kValuesRow = "ui.tooltip.values";
+constexpr const char* kPerksRow = "ui.tooltip.perks";
 // Q6 of the client session decides these: until then Positive is the game's Uncommon (green) rarity colour and Negative
 // the detail text's own colour. The probe also draws the stats block's two buff tints to compare.
 constexpr uint32_t kPositiveFrom = kColorUncommon;
@@ -86,11 +97,15 @@ TtLayout g_l;
 // ui/view.damage (the record's power) once the values' hooks are in, -1 before. Not in g_l: the lines' loader rewrites
 // g_l (another thread may add the first lines provider) while an occurrence on the UI thread reads this.
 std::atomic<int64_t> g_view_damage{-1};
+// ui/info.perkIds and ui/detail.available once the perks' hooks are in, -1 before (the walks' taps read them on the UI
+// thread while another thread may install)
+std::atomic<int64_t> g_perk_ids{-1}, g_perk_available{-1};
 
 std::mutex g_mu;
 int g_lines_state = 0;   // 0 not tried, 1 on, -1 off
 int g_values_state = 0;  // the same for the values
-std::atomic<bool> g_lines_on{false}, g_values_on{false}, g_probe_on{false};
+int g_perks_state = 0;   // and the perks
+std::atomic<bool> g_lines_on{false}, g_values_on{false}, g_probe_on{false}, g_perks_on{false};
 std::atomic<uint64_t> g_drawn{0}, g_scaled{0};
 std::string g_lines_why, g_values_why;
 
@@ -232,6 +247,8 @@ struct TooltipGfSubs {
     gf::Subscription power_after;
     gf::Subscription armor_before;
     gf::Subscription armor_after;
+    gf::Subscription perk_rows;
+    gf::Subscription perk_shares;
     gf::Subscription probe_model;
     gf::Subscription probe_header;
 };
@@ -368,27 +385,35 @@ using ArmorFn = void (*)(int32_t*, const float*, uint32_t, const void*);
 PowerFn g_power_next = nullptr;
 ArmorFn g_armor_next = nullptr;
 
-// The value providers over one occurrence, once: the product of their scales (each sees the product before it).
-float run_values(const DetailCopy& c, float s) {
-    if (!any(kListValues) || !env().call_scale) return s;
+// The view an occurrence's tooltip providers get (false: no item) and its stamp.
+bool occurrence_view(const DetailCopy& c, KilnUiItemView* out, ChainStamp* st) {
     KilnUiItemView v{};
     v.size = sizeof v;
     fill_view(c.raw, g_l.view, KUI_DETAIL_COPY, &v);
-    if (v.item == 0) return s;
-    ChainStamp st;
+    if (v.item == 0) return false;
     ClientNow now{};
     if (env().client && env().client(&now)) {
         v.local_player = now.local_player;
-        st.session = now.session;
-        st.step = now.step;
+        st->session = now.session;
+        st->step = now.step;
     }
     KilnUiScreen screen{};
     if (env().screen && env().screen(&screen)) {
         v.screen = screen;
-        st.frame = screen.frame + 1;  // the frame being built
+        st->frame = screen.frame + 1;  // the frame being built
     }
-    v.session = st.session;
-    v.frame = st.frame;
+    v.session = st->session;
+    v.frame = st->frame;
+    *out = v;
+    return true;
+}
+
+// The value providers over one occurrence, once: the product of their scales (each sees the product before it).
+float run_values(const DetailCopy& c, float s) {
+    if (!any(kListValues) || !env().call_scale) return s;
+    KilnUiItemView v{};
+    ChainStamp st;
+    if (!occurrence_view(c, &v, &st)) return s;
     const auto list = providers(kListValues);
     if (any_wants_server_entity(*list)) prove_detail_server_entity(&v);  // kiln#249: for the providers that asked
     for (const auto& sp : *list) {
@@ -593,6 +618,121 @@ void hk_armor(int32_t* values, const float* shares, uint32_t level, const void* 
     armor_before_impl(values);
     g_armor_next(values, shares, level, balancing);
     armor_after_impl(values, false);
+}
+
+// ---- perks (ui.tooltip.perks) ----
+constexpr uint32_t kPerkMask = (1u << KUI_PERK_SLOTS) - 1;
+
+// The perks providers over one occurrence, once at ItemDetail's entry: the slots they replaced and the ids (each sees
+// the slots so far). Nothing else happens here: the walks read them when the game builds the view.
+void perks_enter(DetailCopy& c) {
+    c.perks_mask = c.perks_shown = 0;
+    if (!any(kListPerks) || !env().call_perks) return;
+    KilnUiItemView v{};
+    ChainStamp st;
+    if (!occurrence_view(c, &v, &st)) return;
+    const auto list = providers(kListPerks);
+    if (any_wants_server_entity(*list)) prove_detail_server_entity(&v);  // kiln#249: for the providers that asked
+    KilnUiPerkSlots acc{};
+    acc.size = sizeof acc;
+    for (const auto& sp : *list) {
+        Provider& p = *sp;
+        if (!provider_live(p) || (p.item != 0 && p.item != v.item)) continue;
+        CallState cs;
+        cs.magic = kCallMagic;
+        cs.provider = &p;
+        KilnUiProviderContext ctx{};
+        ctx.size = sizeof ctx;
+        ctx.kind = kListPerks;
+        ctx.session = st.session;
+        ctx.frame = st.frame;
+        ctx.client_step = st.step;
+        ctx.owner = p.owner;
+        ctx.text = text_ops();
+        ctx.reserved = &cs;
+        KilnUiItemView view = v;
+        if (!provider_wants_server_entity(p)) withhold_server_entity(&view);  // kiln#249: it did not ask
+        KilnUiPerkSlots out = acc;
+        KilnResult rc = KILN_ERR_INTERNAL;
+        bool called;
+        {
+            CallScope scope(&cs);
+            called = env().call_perks(reinterpret_cast<KilnUiPerksFn>(p.fn), &ctx, &view, &out, p.user, &rc);
+        }
+        if (!env().owner_alive(p.owner)) continue;
+        if (!called || rc == KILN_ERR_INTERNAL) {
+            fault(p, called ? "returned an internal error" : "faulted");
+            continue;
+        }
+        if (rc != KILN_OK) {
+            refused(p, KUI_REJECTED);  // the slots before it stay
+            continue;
+        }
+        if (out.size != sizeof out || (out.mask & ~kPerkMask) || out.reserved != 0) {
+            fault(p, "wrote invalid perk slots");
+            continue;
+        }
+        acc = out;
+        succeeded(p);
+    }
+    for (uint32_t i = 0; i < KUI_PERK_SLOTS; ++i) c.perk_set[i] = (acc.mask >> i) & 1 ? acc.perks[i] : 0;
+    c.perks_mask = acc.mask;
+}
+
+// The ids a redirected walk reads: the type's (at `slots`, where the game's walk pointed) with the occurrence's replaced
+// slots overlaid, then zeros (the game skips an id 0, as a type slot without a perk).
+bool perk_walk_ids(DetailCopy& c, uintptr_t slots) {
+    uint32_t type[KUI_PERK_SLOTS] = {};
+    if (!env().read || !env().read(type, slots, sizeof type)) return false;
+    for (uint32_t i = 0; i < kPerkWalk; ++i)
+        c.perk_ids[i] = i >= KUI_PERK_SLOTS ? 0 : (c.perks_mask >> i) & 1 ? c.perk_set[i] : type[i];
+    return true;
+}
+
+// The occurrence whose walk over the type's ids (`slots`, the walk's pointer; `info` the ItemInfo it came from) of
+// `record` reads its own ids, with the walks' bound (the record's available count, 5 at most): null = leave it the game's.
+DetailCopy* perk_walk(uintptr_t slots, uintptr_t info, uintptr_t record, uint32_t* available) {
+    if (!g_perks_on.load(std::memory_order_acquire)) return nullptr;
+    const int64_t ids = g_perk_ids.load(std::memory_order_acquire);
+    const int64_t avail = g_perk_available.load(std::memory_order_acquire);
+    if (ids <= 0 || avail < 0 || !info || slots != info + static_cast<uintptr_t>(ids)) return nullptr;
+    DetailCopy* c = detail_of(record);
+    uint8_t n = 0;
+    if (!c || !c->ok || !c->perks_mask || !game_read(record + static_cast<uintptr_t>(avail), &n) || n > KUI_PERK_SLOTS ||
+        !perk_walk_ids(*c, slots))
+        return nullptr;
+    *available = n;
+    return c;
+}
+
+// The rows' walk (ui/DetailPerkRows): *slots is r8 = r13 (ItemInfo) + perkIds; the stats model's first qword (rdi) is
+// the record. True = *slots points at the occurrence's ids (the store and every later slot read take it).
+bool perk_rows(uintptr_t* slots, uintptr_t info, uintptr_t model) {
+    uintptr_t record = 0;
+    uint32_t n = 0;
+    if (!g_perks_on.load(std::memory_order_acquire) || !game_read(model, &record)) return false;
+    DetailCopy* c = perk_walk(*slots, info, record, &n);
+    if (!c) return false;
+    *slots = reinterpret_cast<uintptr_t>(c->perk_ids);
+    c->perks_shown |= c->perks_mask & ((1u << n) - 1);  // the replaced slots the rows reach
+    return true;
+}
+
+// The shares' walk (ui/DetailPerkShares): *slot is r13, at the first slot rdi (ItemInfo) + perkIds; r15 the record. The
+// later slots follow from the first (r13 + 4 per slot; rdi holds the ItemInfo only on that pass).
+bool perk_shares(uintptr_t* slot, uintptr_t info, uintptr_t record) {
+    uint32_t n = 0;
+    DetailCopy* c = perk_walk(*slot, info, record, &n);
+    if (!c) return false;
+    *slot = reinterpret_cast<uintptr_t>(c->perk_ids);
+    return true;
+}
+
+void KILN_CALL on_perk_rows(KilnRegisters* r, void*) {
+    if (r) perk_rows(&r->r8, r->r13, r->rdi);
+}
+void KILN_CALL on_perk_shares(KilnRegisters* r, void*) {
+    if (r) perk_shares(&r->r13, r->rdi, r->r15);
 }
 
 void on_stats_open_impl(bool has_info) {
@@ -845,6 +985,86 @@ bool install_values_natives(Allowed allowed) {
     return true;
 }
 
+// The perks' sites: the ItemDetail link and the two walks. g_mu held.
+bool install_perks_hooks(std::string* why) {
+    uintptr_t rows = 0, shares = 0;
+    int64_t ids = -1, available = -1;
+    // the occurrence's view (the providers' item and entity): its own, also when no lines or values provider loaded it
+    if (!load_view_layout(&g_l.view)) return *why = "the item view constants did not resolve", false;
+    if (!sig_symbol("ui/DetailPerkRows", &rows) || !sig_symbol("ui/DetailPerkShares", &shares))
+        return *why = "the item detail's perk walks did not resolve", false;
+    if (!cst("ui/info.perkIds", &ids) || ids <= 0 || ids > 0x10000 || !cst("ui/detail.available", &available) ||
+        available < 0 || available >= static_cast<int64_t>(kViewBytes))
+        return *why = "the item's perk ids or the detail record's available count did not resolve", false;
+    if (!detail_hook_install()) return *why = "the item detail view could not be hooked", false;
+    g_perk_ids.store(ids, std::memory_order_release);  // before the hooks: a walk reads them
+    g_perk_available.store(available, std::memory_order_release);
+    const auto unresolve = [] {
+        g_perk_ids.store(-1, std::memory_order_release);
+        g_perk_available.store(-1, std::memory_order_release);
+    };
+    if (const KilnGateFunctionsApi* api = gf_api()) {
+        // both or neither: the rows and the main number never disagree about a copy's perks
+        auto rows_sub = gf::ui::detailPerkRows::tap_perkIds::modify(
+            api, 0, [](gf::ui::detailPerkRows::tap_perkIds::ModifyEvent& ev) {
+                uintptr_t s = reinterpret_cast<uintptr_t>(ev.slots);
+                if (perk_rows(&s, reinterpret_cast<uintptr_t>(ev.itemInfo), reinterpret_cast<uintptr_t>(ev.model)))
+                    ev.slots = reinterpret_cast<void*>(s);
+            },
+            0, 0, "ui.tooltip/DetailPerkRows");
+        auto shares_sub = rows_sub ? gf::ui::detailPerkShares::tap_perkIds::modify(
+                                         api, 0, [](gf::ui::detailPerkShares::tap_perkIds::ModifyEvent& ev) {
+                                             uintptr_t s = reinterpret_cast<uintptr_t>(ev.slot);
+                                             if (perk_shares(&s, reinterpret_cast<uintptr_t>(ev.itemInfo),
+                                                             reinterpret_cast<uintptr_t>(ev.record)))
+                                                 ev.slot = reinterpret_cast<void*>(s);
+                                         },
+                                         0, 0, "ui.tooltip/DetailPerkShares")
+                                   : gf::Subscription{};
+        if (!rows_sub || !shares_sub) {
+            shares_sub.reset();
+            rows_sub.reset();
+            unresolve();
+            return *why = "hooking the item detail's perk walks failed", false;
+        }
+        auto& subs = tt_gf_subs();
+        subs.perk_rows = std::move(rows_sub);
+        subs.perk_shares = std::move(shares_sub);
+    } else {
+        const KilnResult rows_rc =
+            env().hook_mid ? env().hook_mid(rows, "ui.tooltip/DetailPerkRows", &on_perk_rows) : KILN_ERR_UNAVAILABLE;
+        const KilnResult rc =
+            rows_rc == KILN_OK ? env().hook_mid(shares, "ui.tooltip/DetailPerkShares", &on_perk_shares) : rows_rc;
+        if (rc != KILN_OK) {
+            unresolve();  // a link already in does nothing without them
+            return *why = "hooking the item detail's perk walks failed", false;
+        }
+    }
+    return true;
+}
+
+// The perks need the sigdb qualification on top of the row: the walks' registers and the bound were measured on these
+// builds only (an unqualified build refuses, the rows stay the type's and Kiln.Blocks' lines say what differs).
+bool install_perks_natives(Allowed allowed) {
+    std::lock_guard lk(g_mu);
+    if (g_perks_state) return g_perks_state > 0;
+    std::string why, q;
+    if (!env().layout_supported || !env().layout_supported()) why = "private UI layout is not measured for this client image";
+    else if (!allowed(kPerksRow)) why = "the capability is off or held";
+    else if (!env().qualified || !env().qualified(kPerksRow, &q))
+        why = "the item detail's perk walks are not measured on this client build" + (q.empty() ? std::string() : ": " + q);
+    else install_perks_hooks(&why);
+    if (!why.empty()) {
+        g_perks_state = -1;
+        logf(KILN_LOG_WARN, "ui.tooltip: no perk rows of a copy: %s; the game's rows show the item type's perks", why.c_str());
+        return false;
+    }
+    g_perks_state = 1;
+    g_perks_on.store(true, std::memory_order_release);
+    logf(KILN_LOG_INFO, "ui.tooltip: perk rows on (the item detail's enhancement rows and perk shares read a copy's own perks)");
+    return true;
+}
+
 bool feature_allowed(const char* name) { return env().feature_open && env().feature_open(name); }
 bool row_allowed(const char* name) { return env().row_available && env().row_available(name); }
 
@@ -853,6 +1073,11 @@ bool install_values_list(uint32_t list) { return list == kListValues && install_
 struct ValuesInstaller {
     ValuesInstaller() { set_installer(kListValues, &install_values_list); }
 } g_values_installer;
+// The first tooltip_perks provider installs the perk walks' sites.
+bool install_perks_list(uint32_t list) { return list == kListPerks && install_perks_natives(&row_allowed); }
+struct PerksInstaller {
+    PerksInstaller() { set_installer(kListPerks, &install_perks_list); }
+} g_perks_installer;
 
 // ============================================================================================ the tooltip probe
 // The guided client session's build (TOOLTIPS.md §9): a fixed test block drawn through the native path above, in
@@ -1087,12 +1312,22 @@ void probe_value(float before, float after) {
 }  // namespace tt
 
 using tt::g_lines_on;
+using tt::g_perks_on;
 using tt::g_probe_on;
 using tt::g_values_on;
 
 bool tooltip_lines_on() { return g_lines_on.load(std::memory_order_acquire); }
 bool tooltip_values_on() { return g_values_on.load(std::memory_order_acquire); }
 bool tooltip_probe_on() { return g_probe_on.load(std::memory_order_acquire); }
+bool tooltip_perks_on() { return g_perks_on.load(std::memory_order_acquire); }
+
+KilnResult tooltip_perks_shown(uint32_t* mask) {
+    *mask = 0;
+    const DetailCopy* c = current_detail();
+    if (!c || !c->ok) return KILN_ERR_UNAVAILABLE;
+    *mask = c->perks_shown;
+    return KILN_OK;
+}
 
 bool item_detail_stats_install() {
     std::lock_guard lk(tt::g_mu);
@@ -1120,6 +1355,7 @@ KilnResult tooltip_native_state(KilnUiTooltipNativeState* out) {
 void tooltip_detail_enter(DetailCopy& c) {
     if (g_probe_on.load(std::memory_order_relaxed)) tt::probe_detail(c);
     if (g_values_on.load(std::memory_order_acquire)) tt::values_enter(c);
+    if (g_perks_on.load(std::memory_order_acquire)) tt::perks_enter(c);
 }
 
 void tooltip_detail_exit(DetailCopy& c) { tt::values_exit(c); }
@@ -1203,6 +1439,8 @@ void tooltip_reset_for_tests() {
     subs.armor_before.reset();
     subs.armor_after.reset();
     subs.power_after.reset();
+    subs.perk_shares.reset();
+    subs.perk_rows.reset();
     subs.stats_close.reset();
     subs.stats_open.reset();
     subs.lines_append.reset();
@@ -1215,8 +1453,10 @@ void tooltip_reset_for_tests() {
     std::lock_guard lk(g_mu);
     g_l = TtLayout{};
     g_view_damage.store(-1, std::memory_order_relaxed);
-    g_lines_state = g_values_state = 0;
-    g_lines_on.store(false), g_values_on.store(false), g_probe_on.store(false);
+    g_perk_ids.store(-1, std::memory_order_relaxed);
+    g_perk_available.store(-1, std::memory_order_relaxed);
+    g_lines_state = g_values_state = g_perks_state = 0;
+    g_lines_on.store(false), g_values_on.store(false), g_probe_on.store(false), g_perks_on.store(false);
     g_drawn.store(0), g_scaled.store(0);
     g_lines_why.clear(), g_values_why.clear();
     g_probe = Probe{};

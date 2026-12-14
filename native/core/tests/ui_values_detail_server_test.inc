@@ -347,7 +347,7 @@ void detail_server_entity_per_provider() {
 void detail_server_flags() {
     prime_detail_server();
     static_assert(offsetof(KilnUiValuesApi, gemforge_linked_stock) == 152 && offsetof(KilnUiValuesApi, tooltip_values_flags) == 160 &&
-                  offsetof(KilnUiValuesApi, subscribe_flags) == 168 && sizeof(KilnUiValuesApi) == 176);
+                  offsetof(KilnUiValuesApi, subscribe_flags) == 168 && sizeof(KilnUiValuesApi) >= 176);  // tooltip_perks follows
     const KilnOwner o = fake::owner("mod:detail-flags");
     LinesScript ls;
     ls.lines = {"line"};

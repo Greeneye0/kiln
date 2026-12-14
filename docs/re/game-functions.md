@@ -119,6 +119,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.statValueDraw` | Item Tooltip Stat Value Draw | client | clientMain | internal | before, after | `-` | `ui/StatValueDraw` | - |
 | `ui.detailPower` | Item Power Formula | client | any | internal | after | `ui.tooltip.values` | `ui/DetailPower` | - |
 | `ui.detailArmorAdd` | Item Armour Add | client | any | internal | before, after | `ui.tooltip.values` | `ui/DetailArmorAdd` | - |
+| `ui.detailPerkRows` | Item Detail Perk Rows | client | clientMain | internal | taps only | `ui.tooltip.perks` | `ui/DetailPerkRows` | perkIds |
+| `ui.detailPerkShares` | Item Detail Perk Shares | client | any | internal | taps only | `ui.tooltip.perks` | `ui/DetailPerkShares` | perkIds |
 | `ui.itemSlot` | Inventory Item Slot Draw | client | clientMain | service | before, after | `-` | `ui/ItemSlot` | geometry, barDraw |
 | `ui.playerUiUpdate` | Player UI Update | client | clientMain | service | before, after | `-` | `ui/PlayerUiUpdate` | entityScreenMerge, playCapture, backpackLocalModelFill, heldItemCapture, playerNearDistance, playerNearDistanceExtra |
 | `ui.gemForgeGrid` | Gem Forge Grid Draw | client | clientMain | internal | before, after | `-` | `ui/GemForgeGrid` | - |
@@ -1714,6 +1716,34 @@ Adds int(round(level x creep + seed) x share) to nine armour values for nine sha
 - Stability: internal; capability: `ui.tooltip.values`
 - Parameters: values: opaquePtr (rcx), shares: constOpaquePtr (rdx), level: u32 (r8d), balancing: constOpaquePtr (r9)
 - Returns: `void`
+
+### `ui.detailPerkRows`
+
+The item detail's enhancement rows: the stats builder (ui/DetailStatsBuild) walks the item type's five perk slots (ItemInfo.perkIds) and fills one row per slot whose perk the registry finds (level, perk id and perk; name, icon, value and description draw from those rows). Anchored on the walk's slot pointer (no own function entry; the builder has none in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk).
+
+- Stable id: `0x0036025a`
+- Symbol: `ui/DetailPerkRows` (client, clientMain, win64)
+- Stability: internal; capability: `ui.tooltip.perks`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `perkIds` | `ui/DetailPerkRows` | modify | yes | `ui.tooltip.perks` | slots:opaquePtr (r8), itemInfo:constOpaquePtr (r13), model:constOpaquePtr (rdi) | slots:opaquePtr (r8) |
+
+### `ui.detailPerkShares`
+
+The item detail's damage breakdown walks the item type's perk slots (ItemInfo.perkIds) for each perk's damage-kind shares; the stats block, its comparison arrow and the item detail's mode-1 view reach it with the item record. Anchored on the walk's first slot read (no own function entry in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk), so the numbers match the rows.
+
+- Stable id: `0x0036025b`
+- Symbol: `ui/DetailPerkShares` (client, any, win64)
+- Stability: internal; capability: `ui.tooltip.perks`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `perkIds` | `ui/DetailPerkShares` | modify | yes | `ui.tooltip.perks` | slot:opaquePtr (r13), itemInfo:constOpaquePtr (rdi), record:constOpaquePtr (r15) | slot:opaquePtr (r13) |
 
 ### `ui.itemSlot`
 

@@ -5,6 +5,7 @@ use crate::*;
 pub use super::kiln_ui::*;
 pub type KilnUiTextId = u64;
 pub type KilnUiScaleFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *mut f32, *mut core::ffi::c_void) -> KilnResult>;
+pub type KilnUiPerksFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *mut KilnUiPerkSlots, *mut core::ffi::c_void) -> KilnResult>;
 pub type KilnUiValueFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *const KilnUiBarValue, *mut KilnUiBarEdit, *mut core::ffi::c_void) -> KilnResult>;
 pub type KilnUiLinesFn = Option<unsafe extern "C" fn(*const KilnUiProviderContext, *const KilnUiItemView, *mut KilnUiLineWriter, *mut core::ffi::c_void) -> KilnResult>;
 pub type KilnUiSlotsFn = Option<unsafe extern "C" fn(*const KilnUiSlotsFrame, *const KilnUiVisibleSlot, u32, *mut core::ffi::c_void)>;
@@ -57,6 +58,7 @@ pub const KUI_NATIVE_STATE: i32 = 4;
 pub const KUI_NO_FRAME: i32 = 5;
 pub const KUI_NO_TOOLTIP: i32 = 10;
 pub const KUI_OUTER_RECT: i32 = 1;
+pub const KUI_PERKS_SERVER_ENTITY: i32 = 1;
 pub const KUI_PIXEL_MAPPING_VERIFIED: i32 = 16;
 pub const KUI_REASON_NONE: i32 = 0;
 pub const KUI_REGISTRATION_BUDGET: i32 = 8;
@@ -165,6 +167,15 @@ pub struct KilnUiLineWriter {
     pub reserved: *mut core::ffi::c_void,
     pub append: Option<unsafe extern "C" fn(*mut KilnUiLineWriter, KilnUiTextId) -> KilnResult>,
     pub append_line: Option<unsafe extern "C" fn(*mut KilnUiLineWriter, KilnUiTextId, u32) -> KilnResult>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiPerkSlots {
+    pub size: u32,
+    pub mask: u32,
+    pub perks: [u32; 5],
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -445,4 +456,6 @@ pub struct KilnUiValuesApi {
     pub gemforge_linked_stock: Option<unsafe extern "C" fn(u32, *const KilnUiGemForgeStock, u32) -> KilnResult>,
     pub tooltip_values_flags: Option<unsafe extern "C" fn(KilnOwner, u32, u32, KilnUiScaleFn, *mut core::ffi::c_void, *mut KilnUiRegistration) -> KilnResult>,
     pub subscribe_flags: Option<unsafe extern "C" fn(KilnOwner, u32, u32, u32, KilnUiValueFn, *mut core::ffi::c_void, *mut KilnUiRegistration) -> KilnResult>,
+    pub tooltip_perks: Option<unsafe extern "C" fn(KilnOwner, u32, u32, KilnUiPerksFn, *mut core::ffi::c_void, *mut KilnUiRegistration) -> KilnResult>,
+    pub tooltip_perks_shown: Option<unsafe extern "C" fn(*mut u32) -> KilnResult>,
 }

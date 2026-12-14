@@ -276,6 +276,7 @@ internal static unsafe class UiValueBridge
         public TooltipPlace Place;
         public UiTooltipValuesProvider? Values;  // Ui.Tooltip.AddValues
         public bool Instance;  // Ui.Tooltip.AddInstanceLines / AddInstanceValues, Ui.Values.InstanceItemBar: told the item's server entity (kiln#249)
+        public UiTooltipPerksProvider? Perks;  // Kiln-internal: Kiln.Blocks' copy perks in the game's rows (ui.tooltip.perks)
         public ModContext? Mod;
         public string ModName = "kiln";
         public ulong Handle;

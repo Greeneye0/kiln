@@ -62,9 +62,9 @@
     }
   },
   "declared": {
-    "symbols": 2066,
-    "constants": 2172,
-    "features": 446
+    "symbols": 2068,
+    "constants": 2173,
+    "features": 447
   },
   "features": {
     "abilities.attributes": true,
@@ -479,6 +479,7 @@
     "ui.slots.tint": true,
     "ui.system_menu": false,
     "ui.tooltip.lines": false,
+    "ui.tooltip.perks": true,
     "ui.tooltip.values": true,
     "ui.values.detail": true,
     "ui.values.held": true,
@@ -1498,6 +1499,8 @@
     "ui/DetailContentEnd": "0xc11fa0",
     "ui/DetailHeaderModel": "0xc10f30",
     "ui/DetailLinesAppend": "0xc1216e",
+    "ui/DetailPerkRows": "0xb1e718",
+    "ui/DetailPerkShares": "0xda2d12",
     "ui/DetailPower": "0xe779a0",
     "ui/DetailStatsBlockCall": "0xc11924",
     "ui/DetailStatsBuild": "0xb1e350",
@@ -3561,6 +3564,7 @@
     "ui/hud.no_ui": "0x33",
     "ui/image.format_rgba8": "0x25",
     "ui/image.usage_tile": "0x46",
+    "ui/info.perkIds": "0x658",
     "ui/list.bar": "0xe0",
     "ui/list.bar_cfg_a": "0x124",
     "ui/list.bar_cfg_a_hi": "0x134",
@@ -6462,6 +6466,8 @@
         "ui/DetailArmorAdd": "static",
         "ui/DetailContentEnd": "static",
         "ui/DetailHeaderModel": "static",
+        "ui/DetailPerkRows": "static",
+        "ui/DetailPerkShares": "static",
         "ui/DetailPower": "static",
         "ui/DetailStatsBlockCall": "static",
         "ui/DetailStatsBuild": "static",
@@ -6481,6 +6487,7 @@
         "ui/detail.scrollScope": "static",
         "ui/detail.unlocked": "static",
         "ui/headerModel.color": "static",
+        "ui/info.perkIds": "static",
         "ui/statsModel.available": "static",
         "ui/statsModel.baseLevel": "static",
         "ui/statsModel.rowStride": "static",
@@ -6513,6 +6520,7 @@
       },
       "features": {
         "ui.tooltip.lines": "unresolved",
+        "ui.tooltip.perks": "static",
         "ui.tooltip.values": "static"
       },
       "unresolved": {

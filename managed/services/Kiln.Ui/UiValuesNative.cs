@@ -368,6 +368,43 @@ internal static unsafe class UiValuesNative
         }
     }
 
+    // KUI_PERK_SLOTS and KilnUiNativePerksFlags (0.2.0-dev.33.3, Kiln-internal: Kiln.Blocks' Items.SetPerk)
+    public const int PerkSlotCount = 5;
+    public const uint PerkSlotMask = (1u << PerkSlotCount) - 1, PerksServerEntity = 1;
+
+    /// <summary>KilnUiPerkSlots (32 bytes): bit i of Mask set = slot i shows Perks[i] (0: no perk, the game leaves the row
+    /// out) in place of the item type's perk.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PerkSlots
+    {
+        public uint Size, Mask;
+        public fixed uint Perks[PerkSlotCount];
+        public uint Reserved;
+    }
+
+    // ---- appended in 0.2.0-dev.33.3 (Kiln-internal, not a mod API): tooltip_perks, tooltip_perks_shown ----
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PerksTable
+    {
+        public BarFlagsTable Base;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint,
+            delegate* unmanaged[Cdecl]<ProviderContext*, ItemView*, PerkSlots*, void*, int>, void*, Registration*, int> TooltipPerks;
+        public delegate* unmanaged[Cdecl]<uint*, int> TooltipPerksShown;
+    }
+
+    /// <summary>The table with the perk slots of the game's item detail rows (ui.tooltip.perks), or null (a server, a core
+    /// older than 0.2.0-dev.33.3: Items.SetPerk's copies keep their tooltip lines).</summary>
+    public static PerksTable* PerksT
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < sizeof(PerksTable)) return null;
+            var s = (PerksTable*)t;
+            return s->TooltipPerks != null && s->TooltipPerksShown != null ? s : null;
+        }
+    }
+
     public static GemForgeTable* GemForgeT
     {
         get
