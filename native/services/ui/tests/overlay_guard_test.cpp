@@ -3,6 +3,7 @@
 #include "../overlay_mode.h"
 #include "../overlay_wrappers.h"
 #include "../overlay_optiscaler.h"
+#include "../overlay_text.h"
 #include <sstream>
 #include <cassert>
 #include <string_view>
@@ -671,6 +672,43 @@ int main() {
         expect(parse_optiscaler_ini("[Menu]\nOverlayMenu=yes\n").overlay_menu == 1, "OverlayMenu=yes is on");
         expect(is_dbghelp_name("dbghelp.dll") && is_dbghelp_name("DBGHELP.DLL") && !is_dbghelp_name("dxgi.dll"),
                "is_dbghelp_name matches dbghelp.dll case-insensitively");
+    }
+    {  // overlay_text.h: what kiln.log and the Mods entry say when the overlay does not draw (b334-optiscaler)
+        auto say = [&](bool ok, const std::string& what) { expect(ok, what.c_str()); };
+        // what stays with the drawing off: keys and mods' own rows; never "the Mods menu" (the entry shows its reason)
+        const std::string effect(drawing_off_effect);
+        say(effect.find("key bindings") != std::string::npos && effect.find("mods' own rows in the game's menus still work") != std::string::npos,
+               "the effect names the key bindings and mods' own rows");
+        say(effect.find("Mods menu") == std::string::npos && effect.find("the Mods entry shows why instead of opening a menu") != std::string::npos,
+               "the effect does not say the Mods menu works: the entry shows the reason");
+        say(effect.find("Kiln's menu, windows and HUDs do not show") != std::string::npos, "and says what does not show");
+        // each reason fits Ui.Status.Error (127 bytes) behind "the overlay's drawing is off: ", and does not offer the switch
+        for (FrameGenTool tool : {FrameGenTool::unknown, FrameGenTool::optiscaler, FrameGenTool::streamline}) {
+            const std::string reason(frame_generation_reason(tool));
+            say(!reason.empty() && reason.size() <= kMaxReason && drawing_off_prefix.size() + reason.size() < 128,
+                   "the reason fits Ui.Status.Error whole: " + reason);
+            say(reason.find("anyway") == std::string::npos && reason.find("ui.overlay") == std::string::npos,
+                   "the reason does not say the switch draws next to frame generation: " + reason);
+            say(reason.find("turn it off") != std::string::npos, "the reason says what to do: " + reason);
+            say(is_frame_generation_reason(reason), "announce_failure knows it again: " + reason);
+            const std::string detail = frame_generation_detail(tool, 2, true);
+            say(detail.size() < 512, "the detail fits vk.cpp's g_fail_detail (512 bytes)");
+            say(detail.find("(queue family 2, which cannot draw)") != std::string::npos, "the detail names the family and that it cannot draw");
+            say(detail.find("whatever kiln.json ui.overlay says") != std::string::npos || tool == FrameGenTool::streamline,
+                   "the detail says the switch changes nothing");
+            say(frame_generation_detail(tool, 0, false).find("which cannot draw") == std::string::npos, "a queue with graphics is not said to lack it");
+        }
+        say(frame_generation_reason(FrameGenTool::optiscaler).find("OptiScaler.ini") != std::string_view::npos, "OptiScaler's reason names its ini");
+        say(frame_generation_detail(FrameGenTool::optiscaler, 2, true).find("set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto") != std::string::npos,
+               "OptiScaler's detail says how to turn its frame generation off");
+        say(frame_gen_tool(true, true) == FrameGenTool::optiscaler && frame_gen_tool(false, true) == FrameGenTool::streamline &&
+               frame_gen_tool(false, false) == FrameGenTool::unknown, "OptiScaler first, then Streamline, else a tool Kiln did not find");
+        // other failures keep "the next start tries the overlay again"
+        for (const char* other : {"its Vulkan submit failed", "the game presents from a queue that cannot draw", "the game presents from a queue Kiln does not know",
+                                  "its Vulkan device changed", ""})
+            say(!is_frame_generation_reason(other), std::string("not a frame generation reason: ") + other);
+        say(std::string(frame_generation_next).find("while frame generation is on") != std::string::npos, "the next start repeats it while frame generation is on");
+        say(std::string(frame_generation_switch_note).find("whatever this switch says") != std::string::npos, "the switch note says it changes nothing");
     }
     std::filesystem::remove_all(root);
     std::printf("overlay_guard: %u checks, %u failures\n", checks, failures);

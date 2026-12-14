@@ -37,7 +37,7 @@ import { ArchText, Banner, Button, Field, KeyValue, Modal, PathPicker, StepTrack
 import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
 import { PreferSystem32Notice, clearPreferSystem32Dismissed } from "../components/PreferSystem32Banner";
 import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
-import { OverlayAnyway, overlayAsideTools } from "../components/OverlayAnyway";
+import { OverlayAnyway, overlayAsideTools, overlayFrameGen } from "../components/OverlayAnyway";
 import { SendToSupport } from "../community/parts";
 import { crashLine, useCrash, useCrashNotice } from "../community/crash";
 import { ShareDock } from "../crucible/Share";
@@ -457,12 +457,13 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
   const tools = s?.runtime.installed ? s.graphicsTools ?? [] : [];
   const streamline = s?.runtime.installed ? s.graphicsStepAside?.find((a) => a.kind === "streamline") : undefined;
   const overlayTools = s?.runtime.installed ? overlayAsideTools(s.graphicsStepAside ?? [], tools) : [];
+  const overlayFg = overlayFrameGen(tools);
   let anyway = overlayTools.length > 0;
   if (streamline) {
     out.push(
       <Banner key="gfx-streamline" tone="info" fold={`graphics-tool:streamline:${streamline.file}`} title={t("play.banner.graphicsTool", { name: "NVIDIA Streamline", file: streamline.file })}>
         <span data-testid="graphics-tool-note">{t("play.banner.streamlineNote")}</span>
-        {anyway && <OverlayAnyway gameId={game.id} tools={overlayTools} />}
+        {anyway && <OverlayAnyway gameId={game.id} tools={overlayTools} frameGen={overlayFg} />}
       </Banner>,
     );
     anyway = false;
@@ -473,7 +474,7 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
     out.push(
       <Banner key={`gfx-${g.engine}`} tone="info" fold={`graphics-tool:${g.engine}:${g.file}`} title={t("play.banner.graphicsTool", { name: g.engine === "optiscaler" ? "OptiScaler" : g.engine, file: g.file })}>
         <span data-testid="graphics-tool-note">{g.text}</span>
-        {here && <OverlayAnyway gameId={game.id} tools={overlayTools} />}
+        {here && <OverlayAnyway gameId={game.id} tools={overlayTools} frameGen={overlayFg} />}
       </Banner>,
     );
   }

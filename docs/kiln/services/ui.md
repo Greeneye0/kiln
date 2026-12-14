@@ -376,8 +376,10 @@ No table change. Player side: [ui.md](../ui.md#frame-generation-mods-and-drawing
   with that text.
 - **kiln.json `"ui": {"overlay": "on"}`** (0.2.0-dev.31.25) is `KILN_UI_OVERLAY=1` in the player's file: the drawing on
   next to NVIDIA Streamline and OptiScaler and despite the crash guard ([ui.md](../ui.md#drawing-it-anyway-kilnjson-on-and-kiln_ui_overlay1)).
-  No table change. With the drawing stepping aside for Streamline or OptiScaler, `KilnUiStatus.error` (and the rows)
-  end "(kiln.json ui.overlay "on" draws it anyway)". Expected, not yet seen: when a frame generation tool's present
+  No table change. With the drawing stepping aside for Streamline or OptiScaler's own menu, `KilnUiStatus.error` (and
+  the rows) end "(kiln.json ui.overlay "on" draws it anyway)"; next to OptiScaler's frame generation they read "OptiScaler's
+  frame generation is on (turn it off in OptiScaler.ini for Kiln's overlay)" instead, since the setting cannot draw
+  there (0.2.0-dev.33.4; [OptiScaler and frame generation](../ui.md#optiscaler-and-frame-generation)). Expected, not yet seen: when a frame generation tool's present
   thread presents through Kiln's hook, pre-overlay and frame callbacks run on that thread, once per frame shown (the
   generated ones too), not once per frame the game renders.
 - **Drawing that turns off during a session.** The overlay's first failure (its submit, its resources, ImGui, a fault,

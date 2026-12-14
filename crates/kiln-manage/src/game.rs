@@ -429,6 +429,11 @@ pub struct GraphicsToolNote {
     /// drawing steps aside on its own (unless the player draws it anyway, kiln.json ui.overlay "on": `text` says so; the
     /// launcher keeps offering that switch next to it).
     pub kiln_overlay: bool,
+    /// (0.2.0-dev.33.4) OptiScaler's frame generation is set in OptiScaler.ini (`FGInput` and `FGOutput` under
+    /// `[FrameGen]`): the game's frames are then presented from OptiScaler's own queue, where Kiln's overlay cannot draw,
+    /// so "Draw Kiln's overlay anyway" cannot draw it either (docs/kiln/ui.md, "OptiScaler and frame generation").
+    #[serde(default)]
+    pub frame_gen: bool,
 }
 
 /// The graphics tools in a game folder that change what Kiln's overlay does (`GameStatus.graphics_tools`).
@@ -440,6 +445,7 @@ pub fn graphics_tools(game_dir: &Path) -> Vec<GraphicsToolNote> {
                 engine: crate::engines::Engine::OptiScaler,
                 text: crate::engines::optiscaler_overlay_note_for(&ini, overlay_anyway(game_dir)),
                 kiln_overlay: ini.kiln_overlay_draws(),
+                frame_gen: ini.frame_gen,
                 file,
             }
         })

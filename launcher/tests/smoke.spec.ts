@@ -617,6 +617,12 @@ test("NVIDIA Streamline next to the game: Play says Kiln's overlay steps aside a
   const opti = banners.filter({ has: page.locator(".k-banner-title", { hasText: /^OptiScaler is installed/ }) });
   await expect(banner).toHaveCount(0);
   await expect(opti.getByTestId("overlay-anyway")).toContainText("next to OptiScaler.");
+  // (0.2.0-dev.33.4, Nexus 301) its frame generation set: the switch says it cannot draw there, not that Kiln's overlay shows
+  await page.evaluate(() => (window as unknown as OverlayMock).__kilnMock.setGraphicsTools([
+    { engine: "optiscaler", file: "winmm.dll", kilnOverlay: false, frameGen: true, text: "Kiln's in-game overlay steps aside while OptiScaler's frame generation is set." },
+  ]));
+  await expect(opti.getByTestId("overlay-anyway")).toContainText("Next to OptiScaler's frame generation this cannot draw Kiln's overlay");
+  await expect(opti.getByTestId("overlay-anyway")).not.toContainText("show next to OptiScaler");
   // its own menu off and no frame generation: Kiln draws next to it, nothing to offer
   await page.evaluate(() => (window as unknown as OverlayMock).__kilnMock.setGraphicsTools([
     { engine: "optiscaler", file: "winmm.dll", kilnOverlay: true, text: "Kiln's in-game overlay draws next to it." },

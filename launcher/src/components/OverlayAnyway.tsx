@@ -3,7 +3,8 @@
 // kiln.json "ui": {"overlay": "on"}, which kiln.ui reads at the game's start as KILN_UI_OVERLAY=1 (Steam's launch options
 // cannot set that variable on Windows): the overlay draws next to those tools, and at every start, also after one that
 // closed while the overlay was starting (the crash guard still records each attempt; native/services/ui/overlay_setting.h,
-// docs/kiln/ui.md). Off removes the key: Kiln decides again. A trade of stability for function, so it is only ever the
+// docs/kiln/ui.md), except next to OptiScaler's frame generation, where it cannot draw (0.2.0-dev.33.4: overlayFrameGen,
+// and the hint says so). Off removes the key: Kiln decides again. A trade of stability for function, so it is only ever the
 // player's choice, made here, never Kiln's. Shown on the Play page (under the tool's banner) and in Settings, Graphics
 // (under the step-aside lines), and in Graphics also while the setting is on with no such tool, so it can be switched off.
 import type { GameId, GraphicsStepAside, GraphicsToolNote, Json } from "../api/commands";
@@ -36,23 +37,37 @@ export function overlayAsideTools(aside: GraphicsStepAside[], tools: GraphicsToo
   return out;
 }
 
-/** The switch itself: what it does, next to which tools, and what it risks. */
-export function OverlayAnywaySwitch({ on, tools, disabled, onChange }: { on: boolean; tools: string[]; disabled?: boolean; onChange: (on: boolean) => void }) {
+/** (0.2.0-dev.33.4, DreamStare, Nexus 301) OptiScaler steps aside for its frame generation (GameStatus.graphicsTools
+ *  `frameGen`): the game's frames are then presented from OptiScaler's own queue, where Kiln's overlay cannot draw, and
+ *  the switch cannot change that (kiln.ui tries, and its drawing turns off at the first frame). */
+export function overlayFrameGen(tools: GraphicsToolNote[]): boolean {
+  return tools.some((g) => g.engine === "optiscaler" && !g.kilnOverlay && !!g.frameGen);
+}
+
+/** The switch itself: what it does, next to which tools, and what it risks. Next to OptiScaler's frame generation
+ *  (`frameGen`) it does not promise Kiln's overlay next to OptiScaler: it says it cannot draw there, and what can. */
+export function OverlayAnywaySwitch({ on, tools, frameGen, disabled, onChange }: {
+  on: boolean; tools: string[]; frameGen?: boolean; disabled?: boolean; onChange: (on: boolean) => void;
+}) {
   const t = useT();
+  const drawn = frameGen ? tools.filter((n) => n !== "OptiScaler") : tools;
+  const hint = [
+    ...(drawn.length ? [t("settings.graphics.overlayAnyway.hint", { tools: drawn.join(", ") })] : []),
+    ...(frameGen ? [t("settings.graphics.overlayAnyway.hintFrameGen")] : []),
+  ].join(" ") || t("settings.graphics.overlayAnyway.hintNoTool");
   return (
     <div data-testid="overlay-anyway">
-      <Toggle checked={on} disabled={disabled} onChange={onChange} label={t("settings.graphics.overlayAnyway.label")}
-        hint={tools.length ? t("settings.graphics.overlayAnyway.hint", { tools: tools.join(", ") }) : t("settings.graphics.overlayAnyway.hintNoTool")} />
+      <Toggle checked={on} disabled={disabled} onChange={onChange} label={t("settings.graphics.overlayAnyway.label")} hint={hint} />
     </div>
   );
 }
 
 /** The switch for a game: reads and writes its kiln/kiln.json (Settings' query, so every place shows the same). */
-export function OverlayAnyway({ gameId, tools }: { gameId: GameId; tools: string[] }) {
+export function OverlayAnyway({ gameId, tools, frameGen }: { gameId: GameId; tools: string[]; frameGen?: boolean }) {
   const k = useKilnJson(gameId);
   const doc = k.doc.data;
   return (
-    <OverlayAnywaySwitch on={overlayAnyway(doc?.values)} tools={tools} disabled={!doc || k.busy}
+    <OverlayAnywaySwitch on={overlayAnyway(doc?.values)} tools={tools} frameGen={frameGen} disabled={!doc || k.busy}
       onChange={(on) => (on ? k.set.mutate({ path: OVERLAY_PATH, value: "on" }) : k.reset.mutate(OVERLAY_PATH))} />
   );
 }

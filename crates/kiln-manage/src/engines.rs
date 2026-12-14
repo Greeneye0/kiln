@@ -153,14 +153,35 @@ pub fn optiscaler_overlay_note(ini: &OptiScalerIni) -> String {
 /// "on", [`crate::game::overlay_anyway`]). On, Kiln does not step aside for OptiScaler's menu or frame generation
 /// (0.2.0-dev.31.25): the note says so, the risk, and how to undo it.
 pub fn optiscaler_overlay_note_for(ini: &OptiScalerIni, anyway: bool) -> String {
-    if anyway && !ini.kiln_overlay_draws() {
-        if ini.overlay_menu == Some(false) {
-            return "\"Draw Kiln's overlay anyway\" is on (kiln.json ui.overlay \"on\"), so Kiln tries its in-game overlay although \
-                    OptiScaler's frame generation is set in OptiScaler.ini (FGInput and FGOutput under [FrameGen]), at your own risk: the \
-                    game's frames are then presented from OptiScaler's own queue, where Kiln cannot draw, so its windows can still go off \
-                    during a session. If the game closes at start, switch it off in the launcher."
-                .into();
+    // Frame generation set (its menu on or off): the game's frames are presented from a queue OptiScaler added while the
+    // device was made, where Kiln does not draw. "Draw Kiln's overlay anyway" cannot change that (kiln.ui turns its drawing
+    // off at the first present from that queue), so no note offers it as a way to get Kiln's overlay here (b334-optiscaler,
+    // Nexus 301, DreamStare).
+    if ini.frame_gen {
+        let menu = if ini.overlay_menu == Some(false) {
+            ""
+        } else {
+            " (and OverlayMenu=false under [Menu]: its own menu draws in the game's presents too)"
+        };
+        if anyway {
+            return format!(
+                "\"Draw Kiln's overlay anyway\" is on (kiln.json ui.overlay \"on\"), so Kiln tries its in-game overlay, but \
+                 OptiScaler's frame generation is set in OptiScaler.ini (FGInput and FGOutput under [FrameGen]): the game's frames are \
+                 then presented from OptiScaler's own queue, where Kiln cannot draw, so the overlay's drawing turns off at the first \
+                 frame and Kiln's windows don't show. Kiln's key bindings still work, and the Mods entry shows why. For Kiln's overlay, \
+                 set FGInput and FGOutput to auto (frame generation off, upscaling stays){menu}. If the game closes at start, switch \
+                 \"Draw Kiln's overlay anyway\" off in the launcher."
+            );
         }
+        return format!(
+            "Kiln's in-game overlay steps aside while OptiScaler's frame generation is set in OptiScaler.ini (FGInput and FGOutput \
+             under [FrameGen]): the game's frames are then presented from OptiScaler's own queue, where Kiln cannot draw, and \
+             \"Draw Kiln's overlay anyway\" (kiln.json ui.overlay \"on\") cannot change that. Kiln's key bindings and mods' own menu \
+             rows still work; Kiln's windows and Mods page don't show, and the Mods entry shows why. For Kiln's overlay, set FGInput \
+             and FGOutput to auto (frame generation off, upscaling stays){menu}."
+        );
+    }
+    if anyway && !ini.kiln_overlay_draws() {
         return "\"Draw Kiln's overlay anyway\" is on (kiln.json ui.overlay \"on\"), so Kiln's in-game overlay draws although \
                 OptiScaler's own menu is on (its default; both open with Insert), at your own risk. If the game closes at start, switch \
                 it off in the launcher. For both without that risk, set OverlayMenu=false under [Menu] in OptiScaler.ini and leave \
@@ -172,19 +193,11 @@ pub fn optiscaler_overlay_note_for(ini: &OptiScalerIni, anyway: bool) -> String 
                 in-game overlay draws next to it."
             .into();
     }
-    if ini.overlay_menu == Some(false) {
-        return "Kiln's in-game overlay steps aside while OptiScaler's frame generation is set in OptiScaler.ini (FGInput and FGOutput \
-                under [FrameGen]): the game's frames are then presented from OptiScaler's own queue, where Kiln cannot draw. Kiln's key \
-                bindings and the Mods entry still work, Kiln's windows and Mods page don't show. For Kiln's overlay, set FGInput and \
-                FGOutput to auto (frame generation off, upscaling stays), or, at your own risk, switch on \"Draw Kiln's overlay anyway\" \
-                in the launcher to try both (kiln.json ui.overlay \"on\")."
-            .into();
-    }
     "Kiln's in-game overlay steps aside while OptiScaler's own menu is on (its default; both open with Insert): Kiln's key \
-     bindings and the Mods entry still work, Kiln's windows and Mods page don't show. For Kiln's overlay, set OverlayMenu=false \
-     under [Menu] in OptiScaler.ini and leave FGInput and FGOutput under [FrameGen] at auto (OptiScaler's menu and frame \
-     generation off, its upscaling on), or, at your own risk, switch on \"Draw Kiln's overlay anyway\" in the launcher to try \
-     both (kiln.json ui.overlay \"on\")."
+     bindings and mods' own menu rows still work; Kiln's windows and Mods page don't show, and the Mods entry shows why. For \
+     Kiln's overlay, set OverlayMenu=false under [Menu] in OptiScaler.ini and leave FGInput and FGOutput under [FrameGen] at auto \
+     (OptiScaler's menu and frame generation off, its upscaling on), or, at your own risk, switch on \"Draw Kiln's overlay anyway\" \
+     in the launcher to try both (kiln.json ui.overlay \"on\")."
         .into()
 }
 

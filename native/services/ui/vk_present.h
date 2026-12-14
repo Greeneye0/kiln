@@ -39,6 +39,8 @@
 #include <map>
 #include <vector>
 
+#include "overlay_text.h"  // the words for a queue that is a tool's (frame generation's)
+
 namespace kui::vk_present {
 
 inline constexpr uint32_t kGraphicsBit = 0x1;  // VK_QUEUE_GRAPHICS_BIT
