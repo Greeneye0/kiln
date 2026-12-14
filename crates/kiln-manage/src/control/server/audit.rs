@@ -8,7 +8,7 @@
 //! of the 50 MB (about four days of failures at that rate).
 //!
 //! One caller's (a login's or a token's) refused calls and calls that did nothing (`forbidden`, `unknown_op`,
-//! `game_down`, `invalid_argument` ...) and its sign-ins are written at most one a second (bursts of 60); the next line
+//! `game_down`, `invalid_argument`, `busy` ...) and its sign-ins are written at most one a second (bursts of 60); the next line
 //! of that caller carries `unlisted: n` for those left out. Changes are always written. An args value is kept to 256
 //! characters, 32 items and 8 levels, and args over 4 KiB in all are written as `{"bytes": n}`: no login, not even a
 //! viewer's, can push the history out with a flood of refusals or a few huge ones. Counts not yet written go out once
@@ -44,7 +44,7 @@ pub const MAX_ARGS_BYTES: usize = 4096;
 /// Callers whose line rates are kept (logins and tokens are 256 each).
 const CALLERS_MAX: usize = 1024;
 /// Refusals of calls that changed nothing: their lines count against the caller's rate.
-const NOTHING_DONE: &[&str] = &[code::FORBIDDEN, code::UNKNOWN_OP, code::GAME_DOWN, code::INVALID_ARGUMENT, code::BAD_REQUEST, code::NOT_FOUND, code::UNKNOWN_TOPIC, code::AUTH_REQUIRED];
+const NOTHING_DONE: &[&str] = &[code::FORBIDDEN, code::UNKNOWN_OP, code::GAME_DOWN, code::INVALID_ARGUMENT, code::BAD_REQUEST, code::NOT_FOUND, code::UNKNOWN_TOPIC, code::AUTH_REQUIRED, code::BUSY];
 
 /// Argument names whose values never go into the log.
 const SECRET_KEYS: &[&str] = &["verifier", "password", "token", "secret", "proof", "storedKey", "serverKey", "session", "adminToken"];
