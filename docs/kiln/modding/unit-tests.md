@@ -55,7 +55,9 @@ the mod's output folder (`locales/`, `blocks/`, ...) to `<Assembly>.mod/` in the
 **Threads.** The harness has a tick thread of its own. `Game.IsTickThread` is true there only, so tick-thread API
 from a worker fails as in the game. Every harness call runs on that thread and returns when done. Test code calls
 Kiln API through it: `kiln.Run(() => Players.All)`, or as a mod, `kiln.As(mod, () => ...)`. One harness lives at a
-time per process (Kiln's state is process-wide): a second waits for the first to be disposed.
+time per process (Kiln's state is process-wide): a second waits for the first to be disposed. Since
+0.2.0-dev.33.4 a new harness also puts the build job budget (`Build.ConfigureJobs`) back to a fresh server's
+default, so a small budget one test set no longer slows the undos and jobs of the tests after it.
 
 **Building-tool declarations (since 0.2.0-dev.30.5).** `ToolMaterialPoolBlock`, `TerrainBrushBlock` and
 `BuildingToolBlock` can load offline. New policy pools and computed `toolBrushShapes` descriptors are pending,
