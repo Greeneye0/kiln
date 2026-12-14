@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# tools/control-live/run.sh --bundle <kiln-runtime-*.zip> --out <dir>: the control port end to end in the Kiln Docker
-# image (lane E of the control port), in the shape of the SSH lane's tools/docker-host-test:
+# tools/control-live/run.sh --bundle <kiln-runtime-*.zip> --out <dir> [--engine docker|podman]: the control port end
+# to end in the Kiln Docker image (lane E of the control port), in the shape of the SSH lane's tools/docker-host-test:
 # 1. builds the image from this tree with local artifacts only (docker/server/build.sh --from-source: kilnctl from
 #    this tree; --bundle: a Kiln runtime zip on disk). Never a registry, never a push;
 # 2. a /data with a stand-in game (stub_game.py behind a kilnctl in /data/state/kiln/bin that runs the image's real
@@ -10,19 +10,25 @@
 # 3. kiln-manage's control_live test (docker_end_to_end) drives it with lane D's client;
 # 4. removes the container, the image's tags and the /data it made; the container log is kept with the password
 #    taken out.
+# --engine podman runs the same with rootless Podman (a `docker` on PATH that is podman, images in Docker format so
+# the HEALTHCHECK stays, --userns=keep-id so /data stays the caller's), in a Podman store of its own under --out that
+# is removed at the end.
 # The PC's root disk holds Docker's images: it refuses to build while a release builds or with less than 20 GB free.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-bundle="" out=""
+bundle="" out="" engine=docker
+usage() { echo "run.sh: --bundle ZIP --out DIR [--engine docker|podman]" >&2; exit 2; }
 while (($#)); do
   case $1 in
     --bundle) bundle=$(realpath "$2"); shift 2 ;;
     --out) out=$2; shift 2 ;;
-    *) echo "run.sh: --bundle ZIP --out DIR" >&2; exit 2 ;;
+    --engine) engine=$2; shift 2 ;;
+    *) usage ;;
   esac
 done
-[ -f "$bundle" ] && [ -n "$out" ] || { echo "run.sh: --bundle ZIP --out DIR" >&2; exit 2; }
+[ -f "$bundle" ] && [ -n "$out" ] || usage
+case $engine in docker | podman) ;; *) usage ;; esac
 if [ -n "$(systemctl --user list-units --state=active 'kiln-release-*' --no-legend 2>/dev/null)" ]; then
   echo "run.sh: a Kiln release builds now; not building an image" >&2; exit 3
 fi
@@ -39,43 +45,71 @@ version=$(basename "$bundle" .zip)
 version=${version#kiln-runtime-}
 img=$repo:$tag
 mkdir -p "$run"
+
+if [ "$engine" = podman ]; then
+  command -v podman >/dev/null || { echo "run.sh: podman is not installed on this runner" >&2; exit 3; }
+  [ "$(podman info --format '{{.Host.Security.Rootless}}')" = true ] || { echo "run.sh: podman is not rootless here" >&2; exit 3; }
+  store=$out/podman-store-$$
+  runroot=${XDG_RUNTIME_DIR:-/tmp}/cp-live-podman-$$
+  mkdir -p "$store" "$run/bin"
+  printf '[storage]\ndriver = "overlay"\ngraphroot = "%s"\nrunroot = "%s"\n' "$store" "$runroot" >"$run/storage.conf"
+  # the build's temporary files too (buildah uses TMPDIR, else /var/tmp on the root disk)
+  mkdir -p "$store-tmp"
+  export CONTAINERS_STORAGE_CONF=$run/storage.conf BUILDAH_FORMAT=docker TMPDIR=$store-tmp
+  printf '#!/bin/sh\nexec podman "$@"\n' >"$run/bin/docker"
+  chmod +x "$run/bin/docker"
+  export PATH=$run/bin:$PATH
+fi
+
 cat >"$run/container.env" <<EOF
+CPL_ENGINE=$engine
 CPL_NAME=kiln-cp-live-$$
 CPL_IMAGE=$img
 CPL_DATA=$data
 CPL_UID=$(id -u)
 CPL_GID=$(id -g)
 CPL_HOST_PORT=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+CPL_HOST_PORT2=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 EOF
 # shellcheck source=/dev/null
 . "$run/container.env"
 cp "$here/container.sh" "$run/container.sh"
 
-pw=""
+# the generated owner password, from the banner: taken out of every log this run keeps
+pw_now() { docker logs "$CPL_NAME" 2>&1 | sed -n "s/.*Login 'owner', password: //p" | head -1 | tr -d '\r'; }
+redact() { CPL_PW=$1 python3 -I -c 'import os, sys; p = os.environ["CPL_PW"]; d = sys.stdin.read(); sys.stdout.write(d.replace(p, "<password>") if p else d)'; }
 cleanup() {
   set +e
+  local pw=""
   if docker inspect "$CPL_NAME" >/dev/null 2>&1; then
-    if [ -n "$pw" ]; then docker logs "$CPL_NAME" 2>&1 | sed "s/$pw/<password>/g" >"$out/docker-$$.log"; else docker logs "$CPL_NAME" >"$out/docker-$$.log" 2>&1; fi
+    pw=$(pw_now)
+    docker logs "$CPL_NAME" 2>&1 | redact "$pw" >"$out/$engine-$$.log"
   fi
-  cp "$data/state/logs/manager.log" "$out/manager-$$.log" 2>/dev/null
-  [ -n "$pw" ] && sed -i "s/$pw/<password>/g" "$out/manager-$$.log" 2>/dev/null
-  cp -r "$data/state/stub-game" "$out/stub-game-$$" 2>/dev/null
+  [ -f "$data/state/logs/manager.log" ] && redact "$pw" <"$data/state/logs/manager.log" >"$out/manager-$engine-$$.log"
+  cp -r "$data/state/stub-game" "$out/stub-game-$engine-$$" 2>/dev/null
   bash "$run/container.sh" down "$run"
-  # files the container made as root go through a throwaway container of the same image
+  # files the container made as its root go through a throwaway container of the same image
   if docker image inspect "$img" >/dev/null 2>&1; then
     docker run --rm --entrypoint /bin/sh -v "$run:/w" "$img" -c 'rm -rf /w/data' >/dev/null 2>&1
   fi
-  rm -rf "$run"
   for t in "$tag" dev "$version"; do
     if docker image inspect "$repo:$t" >/dev/null 2>&1; then docker rmi "$repo:$t" >/dev/null; fi
   done
-  echo "== cleanup: images left with repo $repo: $(docker images -q "$repo" | wc -l); docker disk:"
+  echo "== cleanup: images left with repo $repo: $(docker images -q "$repo" | wc -l); $engine disk:"
   docker system df
+  if [ "$engine" = podman ]; then
+    # the store is this run's own (CONTAINERS_STORAGE_CONF): nothing else is in it. Its files belong to the user
+    # namespace's ids, so it goes from inside that namespace. No `podman system reset`: that reaches past this store.
+    podman unshare rm -rf "$store" "$store-tmp" "$runroot" 2>/dev/null
+    rm -rf "$store" "$store-tmp" "$runroot"
+  fi
+  rm -rf "$run"
+  echo "== / free after: $(df -h --output=avail / | tail -1)"
 }
 trap cleanup EXIT
 
-echo "== podman: $(command -v podman || echo 'not installed on this runner')"
-echo "== docker disk before"
+echo "== engine $engine: $("$engine" --version 2>&1 | head -1); podman on this runner: $(command -v podman || echo 'not installed')"
+echo "== $engine disk before"
 docker system df
 echo "== build $img ($version, kilnctl from this tree) $(date -u +%T)"
 "$root/docker/server/build.sh" --from-source --bundle "$bundle" --registry "$repo" --no-latest --tag "$tag"
@@ -118,21 +152,19 @@ json.dump({"format": 1, "appliedUrl": "/data/state/control-live/pack.kilnpack", 
           open(f"{data}/state/modpack-state.json", "w"))
 EOF
 
-echo "== container $CPL_NAME on 127.0.0.1:$CPL_HOST_PORT $(date -u +%T)"
+echo "== container $CPL_NAME on 127.0.0.1:$CPL_HOST_PORT and :$CPL_HOST_PORT2 $(date -u +%T)"
 bash "$run/container.sh" up "$run"
 # the test calls `bash <containerSh> <up|ro-mods|down>`: this one passes the run's directory on
 printf '#!/bin/sh\nexec bash %s "$1" %s\n' "$run/container.sh" "$run" >"$run/container-of-run.sh"
 cat >"$run/live.json" <<EOF
-{"mode": "docker", "host": "127.0.0.1", "port": $CPL_HOST_PORT, "container": "$CPL_NAME", "data": "$data",
- "queryPort": 15637, "controlPort": 15637, "containerSh": "$run/container-of-run.sh", "gamma": "$run/gamma.kiln",
- "delta": "$run/delta.kiln", "aliases": ["127.0.0.1", "localhost", "127.1"]}
+{"mode": "docker", "engine": "$engine", "host": "127.0.0.1", "port": $CPL_HOST_PORT, "container": "$CPL_NAME",
+ "data": "$data", "queryPort": 15637, "controlPort": 15637, "containerSh": "$run/container-of-run.sh",
+ "gamma": "$run/gamma.kiln", "delta": "$run/delta.kiln", "aliases": ["127.0.0.1", "localhost", "127.0.0.1:$CPL_HOST_PORT2"]}
 EOF
 
-echo "== docker_end_to_end $(date -u +%T)"
+echo "== docker_end_to_end ($engine) $(date -u +%T)"
 rc=0
-pw_now() { docker logs "$CPL_NAME" 2>&1 | sed -n "s/.*Login 'owner', password: //p" | head -1 | tr -d '\r'; }
 (cd "$root" && KILN_CONTROL_LIVE=$run/live.json cargo test -p kiln-manage --features control-client --test control_live -- --nocapture --test-threads 1 docker_end_to_end) || rc=$?
-pw=$(pw_now)
 echo "== container health at the end: $(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$CPL_NAME" 2>/dev/null)"
 echo "== done rc=$rc $(date -u +%T)"
 exit $rc

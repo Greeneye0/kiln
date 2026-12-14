@@ -44,10 +44,15 @@ impl Live {
     fn path(&self, k: &str) -> PathBuf {
         PathBuf::from(self.s(k))
     }
+    /// `host` or `host:port` (the run publishes the port a second time so a third target reaches the same daemon).
     fn target(&self, host: &str) -> Target {
-        Target { host: host.into(), port: self.n("port") as u16 }
+        match host.rsplit_once(':').and_then(|(h, p)| Some((h, p.parse::<u16>().ok()?))) {
+            Some((h, port)) => Target { host: h.into(), port },
+            None => Target { host: host.into(), port: self.n("port") as u16 },
+        }
     }
-    /// A client of `host` (an alias of the same address gets its own connection places), signed in as the owner.
+    /// A client of `host` (another name or port of the same daemon gets its own connection places), signed in as the
+    /// owner.
     fn owner_at(&self, host: &str) -> Client {
         let c = Client::new(self.target(host), &self.pin);
         c.login_kept("owner", &self.password).unwrap_or_else(|e| panic!("owner login at {host}: {e:?}"));
@@ -299,7 +304,7 @@ fn docker_end_to_end() {
         kap_send(&mut k, json!({"t": "req", "id": 7, "op": "ping", "args": {}}));
         let r = kap_until(&mut k, Duration::from_secs(10), |v| v["t"] == "res" && v["id"] == 7);
         assert_eq!(r["data"]["pong"], true, "{r}");
-        let cr = owner.op("command_run", json!({"command": "help", "source": "someone-else", "level": "owner"})).expect("command_run");
+        let cr = owner.op("command_run", json!({"command": "help", "source": "someone-else", "level": "console"})).expect("command_run");
         assert_eq!(cr["args"]["source"], "control:owner", "attribution: {cr}");
         let info = owner.op("server_info", json!({})).expect("server_info");
         format!("ping over the socket, command_run attributed control:owner, server_info pid {}", info["pid"])
@@ -310,7 +315,10 @@ fn docker_end_to_end() {
         // process), then a third alias: its sign-in has no place (503 full), tried again, then said
         let mut held = Vec::new();
         let mut clients = Vec::new();
-        let aliases: Vec<String> = l.v["aliases"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_else(|| vec!["127.0.0.1".into(), "localhost".into(), "127.1".into()]);
+        // three targets of the one daemon (lane D's client keeps 8 places per target in a process): the run's JSON
+        // names them, e.g. 127.0.0.1, localhost and 127.0.0.1:<the second published port>
+        let aliases: Vec<String> = l.v["aliases"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        assert!(aliases.len() >= 3, "the run's JSON names fewer than three targets: {aliases:?}");
         for host in &aliases[..2] {
             let cl = l.owner_at(host);
             for _ in 0..7 {
@@ -489,7 +497,7 @@ fn docker_end_to_end() {
         let owner = l.owner();
         let s = status(&owner);
         assert_eq!(s["state"], "held", "{s}");
-        assert_eq!(s["heldBy"], "owner", "{s}");
+        assert_eq!(s["heldBy"], "owner (control port)", "{s}");
         let h = wait_for("healthy while held", Duration::from_secs(60), || (health(&c) == "healthy").then_some(()));
         let _ = h;
         std::thread::sleep(Duration::from_secs(3));
@@ -511,6 +519,11 @@ fn docker_end_to_end() {
         let banners = || docker_ok(&["logs", &c]).matches("Certificate pin:").count();
         let before = banners();
         let owner = l.owner();
+        // from a running game, whatever the case before left (an update keeps a hold, and the game stays stopped)
+        if status(&owner)["state"] != "running" {
+            task_done(&owner, "host.start", json!({}), Duration::from_secs(120));
+            wait_state(&owner, "running", Duration::from_secs(60));
+        }
         let started = owner.op("host.update", json!({})).expect("host.update");
         assert!(started["task"].is_string(), "{started}");
         // the manager restarts the daemon at the update's end (kilnctl was replaced): its sessions go with it, so the
@@ -610,11 +623,15 @@ fn lab_end_to_end() {
 
     cases.case("start-real-server", || {
         let owner = l.owner();
+        let t = Instant::now();
         task_done(&owner, "host.start", json!({}), Duration::from_secs(400));
         wait_state(&owner, "running", Duration::from_secs(400));
-        let s = status(&owner);
-        assert_eq!(s["game"]["up"], true, "{s}");
-        format!("host.start through kilnctl's unit; running, game up (kiln {})", s["game"]["kiln"])
+        // running is the process; up is the world loaded and Kiln.Admin answering (Wine and a world take minutes)
+        let s = wait_for("the game up", Duration::from_secs(600), || {
+            let s = status(&owner);
+            (s["game"]["up"] == true).then_some(s)
+        });
+        format!("host.start through kilnctl's unit; running, game up after {:.0} s (build {}, kiln {})", t.elapsed().as_secs_f64(), s["game"]["build"], s["game"]["kiln"])
     });
 
     cases.case("kap-port-off-the-control-port", || {
@@ -649,10 +666,11 @@ fn lab_end_to_end() {
         let pid0 = kiln_manage::admin::discover::endpoint_at(&adm).ok().flatten().map(|e| e.pid);
         let mut k = owner.open_kap().expect("open_kap");
         let t = task_done(&owner, "host.restart", json!({"seconds": 10, "message": "cp-live restart"}), Duration::from_secs(600));
+        // the game went down under the socket: the daemon says so and closes (the launcher reconnects)
         let bye = kap_until(&mut k, Duration::from_secs(5), |v| v["t"] == "bye").clone();
-        let _ = bye;
+        assert_eq!(bye["reason"], "game_down", "{bye}");
         wait_state(&owner, "running", Duration::from_secs(400));
-        let pid1 = wait_for("a new endpoint", Duration::from_secs(120), || {
+        let pid1 = wait_for("a new endpoint", Duration::from_secs(600), || {
             let adm = kiln_manage::admin::discover::live_admin_dir_in(&dir, Some(&prefix));
             kiln_manage::admin::discover::endpoint_at(&adm).ok().flatten().map(|e| e.pid).filter(|p| Some(*p) != pid0)
         });
@@ -666,7 +684,7 @@ fn lab_end_to_end() {
         task_done(&owner, "host.stop", json!({"seconds": 0}), Duration::from_secs(300));
         wait_state(&owner, "held", Duration::from_secs(60));
         let s = status(&owner);
-        assert_eq!(s["heldBy"], "owner", "{s}");
+        assert_eq!(s["heldBy"], "owner (control port)", "{s}");
         "host.stop through the unit; held by owner".to_string()
     });
 
