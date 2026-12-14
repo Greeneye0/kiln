@@ -201,9 +201,19 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
 
             void QuietPeriod(bool available)
             {
-                // Drain the preceding change, then cross two refresh boundaries with fixed inputs.
-                kiln.Step(25);
+                // Settle the registry, then cross two refresh boundaries with fixed inputs. Rows that other services own decide
+                // at their own steps: build.structures waits for kiln.gamedata and is decided again at step 5 of every 25, and
+                // whether kiln.gamedata is noted before that step's turn depends on which services the process has loaded (33.3
+                // loads more than 33.2 did), so one 25-step drain does not always cover it. Whole 25-step rounds keep the
+                // refresh boundary where the steps below expect it; the bound makes a row that never stops changing a failure.
                 var snapshotField = typeof(Capabilities).GetField("_snapshot", Static)!;
+                for (int quiet = 0, rounds = 0; quiet < 2; rounds++)
+                {
+                    Assert.True(rounds < 12, "the capability rows still changed after 12 rounds of 25 steps");
+                    var before = snapshotField.GetValue(null);
+                    kiln.Step(25);
+                    quiet = ReferenceEquals(before, snapshotField.GetValue(null)) ? quiet + 1 : 0;
+                }
                 var snapshot = snapshotField.GetValue(null);
                 var count = changes.Count;
                 var logs = kiln.FindLogs("capabilit").Count;
