@@ -42,6 +42,7 @@ for the count's meaning and the source schemas.
 | `windows` | the exe, on Windows | the exe with `CREATE_NO_WINDOW`, output into the capture file | Ctrl-C into the server's console (AttachConsole + GenerateConsoleCtrlEvent; the game saves and exits), else the admin `save_now` op, then TerminateProcess |
 | `remote` | another machine over SSH (`remote {host, port?, dir, instance?}`) | `ssh <host> kilnctl start <instance>` | `ssh <host> kilnctl stop <instance>` |
 | `rented` (0.2.0-dev.31.33) | a server at a game host, reached only through its file access: SFTP, FTPS or FTP ([Rented servers](#rented-servers)) | refused: the host's panel | refused: the host's panel |
+| `control` (0.2.0-dev.33.2) | a Kiln server image or kilnctl daemon on another machine, reached through its password-protected control port ([Remote Kiln servers](#remote-kiln-servers-control-port)) | `host.start` over the port (its page); refused in kiln-manage | `host.stop` over the port, with a countdown; refused in kiln-manage |
 
 A start returns when the game log says `LoadEcsScene to Run` (or fails: the process vanished, 10 min timeout). kilnctl
 and the launcher manage the same kilnctl instances; `kilnctl status <id>` and the launcher agree.
@@ -775,6 +776,76 @@ openssh-server and vsftpd in a container on 127.0.0.1, removed after), `tests/re
 the test on 127.0.0.1: one passive port, a name filter, refused data connections and a passive port that stops
 answering, each counted rather than timed; no Docker), `launcher/unit/rented.test.ts`,
 `launcher/tests/rented-server.spec.ts`.
+
+## Remote Kiln servers (control port)
+
+0.2.0-dev.33.2. The protocol and the server side are in [control-port.md](control-port.md); this is the launcher's
+half. Code: `crates/kiln-manage/src/control/client.rs` (feature `control-client`), the record
+`crates/kiln-manage/src/server/control_record.rs`, the WebSocket link in `crates/kiln-manage/src/admin/client.rs`
+(`Transport::Ws`); commands `launcher/src-tauri/src/commands/control.rs`; pages
+`launcher/src/pages/servers/{ControlLink,ControlServer,ControlCards}.tsx`, `controlApi.ts`.
+
+**Linking** (Servers, "Link a remote Kiln server"): an address (`host[:port]`, port 15637 by default; a pasted
+`host:port` or `[v6]:port` is split), a login (`owner` by default), a password, "Keep the password" and an optional name
+(empty: the server's own name from its WebSocket `hello`). Connect (`control_probe`) opens TLS 1.3 without a pin and
+reads `/v1/health`: the dialog shows the key's pin (`sha256//<base64 SPKI>`, in groups) and the port's state, and says
+where the host sees the pin (next to the password in the server's log, or `kilnctl control status`). Nothing secret
+goes out. "Sign in and link" (`control_add`) signs in **to that pin** (a different key stops before any login
+message), reads `host.status`, then writes the record: `<data>/servers/<id>.json` (runner `control`, no folder) and
+`<data>/servers/control/<id>/connection.json` (`ControlSpec`: host, port, user, pin, and the salt and KDF of the last
+good sign-in, the server's own name). The password goes to the keyring (`rented::secret::control_store()`: Linux
+`secret-tool` with `service kiln-control`, Windows Credential Manager `Kiln Launcher/control/<id>`) or this launcher's
+memory, never a file.
+
+**Signing in.** One signed-in client per server, in memory (`commands/control.rs`). Every connection does a full TLS
+1.3 handshake (no session resumption) whose certificate must have the record's pin, and the handshake's signature is
+checked against that key. The login is the SCRAM-Argon2id of control-port.md section 3 on one connection: start, the
+client's floor (channel binding, KDF at least m 64 MiB, t 3, a salt of at least 16 bytes) before any Argon2id, the
+proof bound to that connection's exporter, the server's signature checked before the session is used. A session the
+server ended (`auth_required`: idle, its age, a daemon restart) is signed in again from the kept password, once per
+call. Errors the page reads:
+- no kept password, or a password the server refused: `auth_failed` with `detail.needSecret` (the page's password
+  prompt, `control_secret`, which signs in first and keeps the password only then);
+- a changed key: `consent_required` with `detail.{pin, was}` (the page shows both; "Trust it and sign in",
+  `control_trust`, signs in to the new pin with the kept password and keeps the pin only after that worked);
+- every other refusal keeps the port's code in `detail.portCode` (and `retryAfter` for 429).
+
+**The page** (`ControlServer.tsx`, cards in `ControlCards.tsx`) asks `host.status` every 5 s:
+- status (state, held by whom, game build and players, Kiln, image or kilnctl, the signed-in login and role, the last
+  exit) with Start, Restart and Stop for operators; Restart and Stop pick a countdown (now, 30 s, 1, 2, 5 min; 1 min
+  by default while players are online) and an optional notice;
+- Admin pages (the hub over the port's WebSocket, below), Updates (Check is `host.update{dryRun}`, then Update Kiln
+  and the game), Logs (game, Kiln, kilnctl's run log; the manager's for the owner; 200, 1000 or 5000 lines);
+- Mods: each with its origin (host's mods folder, on the server, modpack, Kilnwarden, Kiln) and, when it can't change,
+  why; on/off, remove (moved aside on the server), put back, Add from Library (cards to tick; each entry packed: a
+  plugin's DLL, a `.kiln`, else a zip of its folder under its id, uploaded, `host.mods_add`), Add a file
+  (`.kiln`, `.zip`, `.dll`); a change offers Restart;
+- Backups: list, back up now, restore (type the server's name; the server makes a safety backup and, while up,
+  counts down), download (resumed with `Range` after a break), import (upload, `host.backup_import`), delete (owner);
+- Settings: name, slots, preset, voice and text chat; keys the host's environment sets are disabled and marked;
+- Access (owner): logins with roles (picked from cards), tokens (shown once, with a `curl --pinnedpubkey` example),
+  remove, recent changes (`host.audit`); "Change my password" for every role. A password is never sent: the launcher
+  makes the verifier (`scram::new_verifier`) and sends `host.user_add` / `host.user_set_verifier`; one's own new
+  password replaces the kept one where it was kept (keyring or memory).
+- Connection: address, login, pin, where the password is kept; Edit signs in to the changed connection first
+  (`control_update`; another login needs its password).
+
+Long ops answer `{task}`; `control_task` follows `host.task_get` once a second (progress, stage, message) until `done`,
+`held` (a toast says so: an unverified game build) or `failed`. Uploads stream from disk with their SHA-256
+(`Kiln-Sha256`) and progress, then run the op with `{upload}`.
+
+**Admin pages through the hub.** `admin_connect` for a `control` server gives the hub a connector that opens
+`/v1/kap` (signed in again as needed): KAP frames, one per WebSocket text message. The link (`Inner::Ws`) has one I/O
+thread that owns the TLS socket: reads with a 20 ms timeout, sends what callers queued on its channel between reads,
+WebSocket pings when quiet (the `ready.limits` interval), and closes on silence past the idle limit. `bye{game_up}` or
+`bye{game_down}` closes the link with `retry`: the hub reconnects, re-subscribes and gets the new `ready` (Kiln.Admin's
+ops appear when the game is up). The session's transport is `ws`.
+
+**Refused for this kind** (`kiln_manage`): start, stop and restart outside the port (`run::refuse_rented` says to use
+the server's page), Kiln installs from the Runtime page (the image or kilnctl updates Kiln), create, import, world
+reset, the players' pack, and deleting files: removing the server forgets its record, kept password and session only
+(`server_remove` with `deleteFiles` is refused). The status kiln-manage reports is `unknown` (it does not sign in); the
+list shows "Open it to see".
 
 ## Admin sessions
 `AdminHub` (`kiln_manage::admin::hub`, held in a process-wide OnceLock by `commands/admin.rs`): one session per server,

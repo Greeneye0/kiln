@@ -614,10 +614,13 @@ is the host's step, and the docs will show it.
 1. The user enters an address (`host[:port]`, port 15637 by default), a login (`owner` by default), a password and
    "Keep the password". The keyring code is the rented servers' (`rented::secret`, a new service name
    `kiln-control`).
-2. The launcher connects, shows the pin and the server's name and Kiln version, and signs in.
-3. It stores the record `<data>/servers/<id>.json` (runner `control`) and
-   `<data>/servers/control/<id>/connection.json` (`{host, port, user, pin, salt, kdf, name}`). The password never goes
-   in a file.
+2. The launcher connects (`control_probe`: TLS without a pin, then `/v1/health`), shows the pin and the port's state
+   (the health answer has nothing else; the server's name and Kiln version come from the WebSocket `hello` after the
+   sign-in), and signs in **to that pin** (`control_add`).
+3. Only after a sign-in that worked, it stores the record `<data>/servers/<id>.json` (runner `control`) and
+   `<data>/servers/control/<id>/connection.json` (`{host, port, user, pin, salt, kdf, name}`; `name` is the server's
+   own, from `hello`). The password never goes in a file: `rented::secret::control_store()` (service `kiln-control`,
+   Windows target `Kiln Launcher/control/<id>`) or the launcher's memory.
 
 **Changes in `kiln_manage`**
 - **`control::proto`:** the op and role tables, the auth file schema, SCRAM-Argon2id, the jail rules. Server and
@@ -634,7 +637,60 @@ is the host's step, and the docs will show it.
 - **Refused for this kind:** Kiln install from the Runtime page (the image or kilnctl updates Kiln; the page offers
   "Update Kiln and the game"), create, import and delete files.
 
-**Pages.** They come from the SSH lane's WIP (`DockerServer.tsx`, `dockerApi.ts`, transport-agnostic):
+As built (lane D, launcher; the details are in [servers.md](servers.md#remote-kiln-servers-control-port)):
+- The client is feature `control-client` (`control` + `admin` + rustls + sync `tungstenite`). Every connection does a
+  full TLS 1.3 handshake (session resumption off, so the pin check never gets skipped); the verifier records the pin and
+  refuses a different one in the handshake, and still checks the handshake signature against the pinned key. A changed
+  key answers `consent_required` with `detail.{pin, was}`.
+- Errors keep the port's code in `detail.portCode` (and `retryAfter`); `auth_required` (a session that ended) makes the
+  launcher sign in again once from the kept password.
+- The WebSocket link (`Transport::Ws`, serialized `ws`) keeps itself alive with WebSocket pings, not KAP pings, so it
+  does not depend on the daemon answering KAP's `ping`; close codes 4401 and 4403 end it (the hub signs in again).
+- Ops share one kept-alive connection. One the server let go while idle is opened again once, only when no byte of
+  an answer came; one whose answer said `Connection: close` is not kept.
+- Uploads send `Expect: 100-continue` and wait up to 3 s for the go-ahead, so a refusal (no room, too large, not
+  allowed, signed out) arrives before any byte of the file; a server that says nothing gets the file anyway.
+- Long ops are followed with `host.task_get` once a second (not the `host.tasks` topic).
+- A Library entry goes to `host.mods_add` as one upload: a plugin's DLL, a packaged mod's `.kiln`, else a zip of its
+  folder whose one top folder is the mod id.
+
+**What the launcher sends and reads.** Rows marked "core" are the daemon's own answers (lane A's `core_op`); the others
+are what the host backends answer:
+
+| Op | Sends | Reads |
+|---|---|---|
+| `host.status` | | `{kind, state, since?, held, heldBy?, game: {up, build?, kiln?, players?}, image?: {tag?, kiln?}, control: {version, user, role}, lastExit?}` (`lastExit` a number or `{code, at, reason}`) |
+| `host.start` | | `{task}` |
+| `host.stop`, `host.restart` | `{seconds, message?}` (the countdown; 0 = now) | `{task}` |
+| `host.update` | `{dryRun?}` | `{task}`; the task's `result` is shown as text |
+| `host.logs` | `{file: game\|kiln\|manager\|run, lines}` | `{file, lines: [string], size}` |
+| `host.mods` | | `[{unit, id, name, version, kind, enabled, origin: folder\|server\|modpack\|kilnwarden\|kiln, changeable, why?, sha256?, bytes?}]` |
+| `host.mods_add` | `{upload, name}` | `{task}` or `{ok, changed, restart}` |
+| `host.mods_set_enabled` | `{unit, on}` | `{ok, changed, restart}` |
+| `host.mods_remove` | `{unit}` | `{ok, changed, restart}` |
+| `host.mods_removed` | | `[{name, unit, at, origin}]` |
+| `host.mods_put_back` | `{name}` | `{ok, changed, restart}` |
+| `host.settings_get` | | `{settings, locked: [path], mode}` |
+| `host.settings_set` | `{path, value}` (one call per changed key) | |
+| `host.backups` | | `[{name, at, reason, gameBuild, kiln, bytes, sha256}]` |
+| `host.backup_create` | `{reason: "launcher"}` | `{task}` |
+| `host.backup_restore` | `{name}` | `{task}` |
+| `host.backup_import` | `{upload, name}` | |
+| `host.backup_delete` | `{name}` | |
+| `host.task_get` | `{id}` | `{id, kind, state, stage, progress (0 to 1), message, result, by, started, ended}` |
+| `host.users` (core) | | `{users: [{name, role, origin, created, changed}]}` |
+| `host.user_add` (core) | `{name, role, verifier}` | `{user: {name, role}}` |
+| `host.user_set_verifier` (core) | `{name, verifier}` | `{changed}` |
+| `host.user_remove` (core) | `{name}` | `{removed}` |
+| `host.tokens` (core) | | `{tokens: [{id, name, role, created, lastUsed?}]}` |
+| `host.token_add` (core) | `{name, role}` | `{token, id, name, role, created}` (`token` shown once) |
+| `host.token_remove` (core) | `{id}` | `{removed}` |
+| `host.audit` (core) | `{limit: 50}` | `{entries: [{at, user, role, ip, op, args, ok, code?, ms}]}`, oldest first |
+
+Downloads: `GET /v1/download/backups/<name>` (`Range: bytes=<n>-` to resume a `.part`; 416 starts over).
+
+**Pages** (`ControlLink.tsx`, `ControlServer.tsx`, `ControlCards.tsx`, `controlApi.ts`). They follow the SSH lane's WIP
+(`DockerServer.tsx`, `dockerApi.ts`, transport-agnostic):
 - status card, Start/Stop/Restart with the world-save wording, logs (game, Kiln, manager);
 - Updates card; admin pages through the hub;
 - a Mods card: origin and why, add from the Library or a drop, remove, on/off, put back;
