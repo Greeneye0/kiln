@@ -561,7 +561,8 @@ fn docker_end_to_end() {
             }
             std::thread::sleep(Duration::from_millis(250));
         }
-        assert!(seen.iter().any(|s| s.starts_with("updating")), "never saw updating: {seen:?}");
+        // the update phase wraps its stop (stopping/stop) and its steps (updating/backup, updating/kiln, ...)
+        assert!(seen.iter().any(|s| s.starts_with("updating") || s == "stopping/stop"), "never saw the update under way: {seen:?}");
         let mlog = std::fs::read_to_string(data.join("state/logs/manager.log")).unwrap_or_default();
         format!("states seen {seen:?}; the daemon restarted (banner {before} -> {}); manager.log {} lines", banners(), mlog.lines().count())
     });
@@ -662,7 +663,7 @@ fn lab_end_to_end() {
         let sub = kap_until(&mut k, Duration::from_secs(15), |v| v["t"] == "res" && v["id"] == 1);
         assert_eq!(sub["ok"], true, "{sub}");
         let push = kap_until(&mut k, Duration::from_secs(30), |v| v["t"] == "push" && v["topic"] == "state");
-        owner.op("broadcast", json!({"message": "cp-live: hello through the control port"})).expect("broadcast");
+        owner.op("broadcast", json!({"text": "cp-live: hello through the control port"})).expect("broadcast");
         format!("{} relayed ops; admin_info {}; players {}; state push {}", k.ready.ops.len(), short(&info), short(&players), short(&push["data"]))
     });
 

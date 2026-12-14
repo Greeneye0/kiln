@@ -12,7 +12,10 @@ case "$1" in
     [ -n "$pid" ] || exit 0
     kill -INT "$pid" 2>/dev/null || exit 0
     i=0
-    while kill -0 "$pid" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+    # gone, or a zombie its parent (the manager) has not reaped yet
+    while [ -e "/proc/$pid" ] && [ "$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$pid/status" 2>/dev/null)" != Z ] && [ $i -lt 300 ]; do
+      sleep 0.1; i=$((i + 1))
+    done
     exit 0 ;;
   status)
     pid=$(cat "$pidf" 2>/dev/null)

@@ -130,7 +130,9 @@ WINE REGISTRY Version 2
 EOF
 install -m 755 "$here/kilnctl-stub.sh" "$data/state/kiln/bin/kilnctl"
 install -m 644 "$here/stub_game.py" "$data/state/control-live/stub_game.py"
-install -m 755 "$here/fake-steamcmd.sh" "$data/state/control-live/fake-steamcmd.sh"
+# kilnctl takes only a file named steamcmd.sh or steamcmd as SteamCMD
+mkdir -p "$data/state/control-live/steamcmd"
+install -m 755 "$here/fake-steamcmd.sh" "$data/state/control-live/steamcmd/steamcmd.sh"
 python3 -I - "$data" "$run" <<'EOF'
 import hashlib, json, sys, zipfile
 data, run = sys.argv[1], sys.argv[2]

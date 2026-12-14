@@ -26,6 +26,6 @@ docker run -d --name "$CPL_NAME" --label kiln.test=cp-live \
   -p "127.0.0.1:$CPL_HOST_PORT:15637/tcp" -p "127.0.0.1:$CPL_HOST_PORT2:15637/tcp" "${mounts[@]}" \
   -e KILN_CONTROL=on -e PUID="$CPL_UID" -e PGID="$CPL_GID" \
   -e UPDATE_ON_START=false -e PREFLIGHT_ON_START=false -e HEALTHCHECK_QUERY=false -e BACKUP_ON_STOP=false \
-  -e STEAMCMD_PATH=/data/state/control-live/fake-steamcmd.sh \
+  -e STEAMCMD_PATH=/data/state/control-live/steamcmd/steamcmd.sh -e KILN_POLICY=any \
   -e KILN_MODPACK_URL=/data/state/control-live/pack.kilnpack \
   "$CPL_IMAGE" >/dev/null
