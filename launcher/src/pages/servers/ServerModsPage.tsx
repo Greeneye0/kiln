@@ -12,6 +12,9 @@
 // mod_reload, mod_unload, mod_load, mod_test) and shows its facts.
 // (0.2.0-dev.31.31, Genshi) Files dropped on the page, or picked with "Add mods", go into this server's folder after
 // a plan of what goes where (ServerModsDrop.tsx); a remote server's page says why it can't take them.
+// (0.2.0-dev.33.2, SirVulpin) Update marks: a server mod with a newer version says so beside its version, read from the
+// main list's update result (serverModUpdates.ts); "Check for updates" in the header is that list's check, and the mark's
+// Update puts the Library's newer version on through the add flow above.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -19,7 +22,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { create } from "zustand";
 import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp, useInAdminProvider } from "../../api/admin";
 import * as api from "../../api/commands";
-import type { LibraryVersion, ServerMod } from "../../api/commands";
+import type { LibraryEntry, LibraryVersion, ServerMod } from "../../api/commands";
 import { useLibrary } from "../../api/hooks";
 import { confirm } from "../../admin/ui";
 import type { KilnMod, ModOpResult, TestReport } from "../../admin/types";
@@ -33,12 +36,17 @@ import { isRemote } from "./serverAddMods";
 import { WEB_PANEL_MOD_IDS } from "./webPanelMod";
 import { copyText, openServerPath } from "./ServerFolder";
 import { CrucibleCodeButton, ServerCrucibleCode } from "./ServerCrucibleCode";
-import { AskHost, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, VersionDialog, useModDrag, type DragLoad, type PaneName } from "./ServerModsPanes";
+import {
+  AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateLine, ServerUpdateMark, VersionDialog, useModDrag, useServerUpdates,
+  type DragLoad, type PaneName,
+} from "./ServerModsPanes";
 import { addToServer, applyMatch, removeFromServer, switchMod, type ModsServer } from "./serverModsFlows";
 import {
   entryKey, entryOf, isAdmin, isPackage, joinPath, joinText, joinTitle, libraryRows, modKey, modName, modPath, packageConflicts, refOf, updateChoices, type LibraryRow,
 } from "./serverModsModel";
 import { useT } from "../../i18n";
+import type { ModUpdateStatus } from "../../api/updates";
+import { checkTargets, markCount, serverModUpdate, serverVersion, updateBlock, type ServerModUpdate } from "./serverModUpdates";
 
 const TICK_MS = 1000 / 24.5;
 const STATE_TONE: Record<string, Tone> = { Loaded: "ok", Failed: "err", Disabled: "warn", Unloaded: "idle", Skipped: "idle", Pending: "idle" };
@@ -54,6 +62,13 @@ interface Row {
   disk: ServerMod | null;
   live: KilnMod | null;
 }
+
+/** A row as the update check reads it: the files on disk, else what the running Kiln reports (a Kiln mod). */
+const checkMod = (r: Row): Pick<ServerMod, "id" | "kind" | "version" | "source"> | null =>
+  r.disk ?? (r.live ? { id: r.live.id, kind: "kiln", version: r.live.version || null, source: null } : null);
+
+/** What a row's update mark and its Updates line read (0.2.0-dev.33.2). */
+interface RowUpdate { mark: ServerModUpdate | null; status: ModUpdateStatus | undefined; checked: boolean; from: string | null; entry: LibraryEntry | null }
 
 /** What the running server's Kiln.Admin does to a mod (the row menus' Reload, Unload, Load). */
 interface LiveOps {
@@ -130,6 +145,16 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const libAll = useMemo(() => libraryRows(library, disk.data ?? []), [library, disk.data]);
   const libShown = useMemo(() => (lq ? libraryRows(library, disk.data ?? [], lq) : libAll), [library, disk.data, lq, libAll]);
   const refresh = () => { qc.invalidateQueries({ queryKey: sk.mods(id) }); void invalidateAdmin(qc, id, ["mods"]); };
+  // (0.2.0-dev.33.2) update marks: the shared check's result (read offline until "Check for updates"), per row
+  const updates = useServerUpdates(useMemo(() => checkTargets(rows.map(checkMod).filter((m): m is NonNullable<typeof m> => !!m), library).entries, [rows, library]));
+  const block = updateBlock(srv.data);
+  const rowUpdates = useMemo(() => new Map(rows.map((r): [string, RowUpdate] => {
+    const m = checkMod(r);
+    const entry = m ? entryOf(library, m) : null;
+    const status = entry ? updates.data?.mods.find((x) => x.libraryRef.kind === entry.kind && x.libraryRef.id === entry.id) : undefined;
+    return [r.key, { mark: m ? serverModUpdate(m, entry, updates.data) : null, status, checked: !!entry, from: m ? serverVersion(m, entry) : null, entry }];
+  })), [rows, library, updates.data]);
+  const marked = markCount([...rowUpdates.values()].map((u) => u.mark));
   const conflicts = packageConflicts(disk.data ?? []);
   const canWrite = !remote && !busy;
 
@@ -137,7 +162,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const act = async (f: () => Promise<unknown>) => { setBusy(true); try { await f(); } finally { setBusy(false); } };
   const addRows = (list: LibraryRow[]) => act(async () => {
     const refs = list.filter((r) => r.version && r.state !== "notNeeded").map((r) => refOf(r.entry, r.version!));
-    if (await addToServer(ms, refs)) setLibPicked(new Set());
+    if (await addToServer(ms, refs, disk.data)) setLibPicked(new Set());
   });
   const removeRows = (list: Row[]) => act(async () => {
     const mods = list.map((r) => r.disk).filter((m): m is ServerMod => !!m);
@@ -150,12 +175,17 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     const m = r.disk;
     const e = m && entryOf(library, m);
     if (!m || !e) return;
-    pickVersion(t("servers.mods.version.title", { name: r.name }), r.name, updateChoices(e, m), (v) => void act(() => addToServer(ms, [refOf(e, v)])));
+    pickVersion(t("servers.mods.version.title", { name: r.name }), r.name, updateChoices(e, m), (v) => void act(() => addToServer(ms, [refOf(e, v)], disk.data)));
+  };
+  /** A row's Update: the Library's newer version through the server's own add flow (its asks, a stop when one is needed). */
+  const updateRow = (r: Row, v: LibraryVersion) => {
+    const e = rowUpdates.get(r.key)?.entry;
+    if (e && canWrite) void act(() => addToServer(ms, [refOf(e, v)], disk.data));
   };
   const otherVersion = (l: LibraryRow) => {
     const m = l.onServer[0] ?? null;
     pickVersion(t("servers.mods.version.addTitle", { name: l.entry.name, server: name }), l.entry.name,
-      m ? updateChoices(l.entry, m) : l.entry.versions.map((v) => ({ version: v, current: false })), (v) => void act(() => addToServer(ms, [refOf(l.entry, v)])));
+      m ? updateChoices(l.entry, m) : l.entry.versions.map((v) => ({ version: v, current: false })), (v) => void act(() => addToServer(ms, [refOf(l.entry, v)], disk.data)));
   };
   const drag = useModDrag((load: DragLoad, to: PaneName) => {
     if (!canWrite) return;
@@ -226,6 +256,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
         {r.disk && !isAdmin(r.disk) && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
         <NameId name={r.name} id={r.id} dim={!!r.disk && !r.disk.enabled} />
         {(r.live?.version ?? r.disk?.version) && <span className="k-mono k-muted k-srv-mod-ver">{r.live?.version ?? r.disk?.version}</span>}
+        {rowUpdates.get(r.key)?.mark && <ServerUpdateMark mark={rowUpdates.get(r.key)!.mark!} name={r.name} server={name} block={block} disabled={!canWrite}
+          onUpdate={(v) => updateRow(r, v)} />}
         {r.disk && isPackage(r.disk.folder) && <span className="k-badge k-tone-idle" title={r.disk.folder}>.kiln</span>}
         {r.disk && (r.disk.kind ?? "kiln") !== "kiln" && <span className="k-badge k-tone-idle">{r.disk.kind}</span>}
         {r.disk?.side === "client" && <span className="k-badge k-tone-warn">{t("servers.mods.clientOnly")}</span>}
@@ -251,9 +283,10 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   return (
     <div ref={drop.ref} className="k-srv-drop" data-drop {...drop.props}>
     <Page fill>
-      <PageHeader title={t("servers.mods.title")} sub={say} actions={<div className="k-row" style={{ gap: 8 }}>{matchButton}<CrucibleCodeButton disabled={!canWrite} onClick={() => setCoding(true)} />{addButton}</div>} />
+      <PageHeader title={t("servers.mods.title")} sub={say} actions={<div className="k-row" style={{ gap: 8 }}><CheckUpdatesButton />{matchButton}<CrucibleCodeButton disabled={!canWrite} onClick={() => setCoding(true)} />{addButton}</div>} />
       {remote && <RemoteAddNote id={id} host={srv.data?.remote?.host ?? null} kilnwarden={kilnwarden} />}
       {!remote && <span className="k-hint">{t("servers.addMods.dropHint", { name })}</span>}
+      {marked > 0 && <span className="k-tone-warn" data-testid="server-updates-count">{t("shell.modUpdates.found", { count: marked })}</span>}
       {liveError && <Banner tone="warn" title="Kiln.Admin">{liveError}</Banner>}
       {disk.error && !remote && <Banner tone="warn" title={t("servers.mods.files")}>{api.toKilnError(disk.error).message}</Banner>}
       {conflicts.map(({ pkg, folder }) => (
@@ -284,7 +317,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
           {cur && (
             <aside className="k-srv-detail" aria-label={t("servers.mods.selected")}>
               <IconButton className="k-srv-detail-close" size="s" label={t("common.close")} icon={<X />} onClick={() => setSel(null)} />
-              <ModDetail id={id} row={cur} live={!!live} canWrite={canWrite} onEnable={(on) => enable(cur, on)} onDone={refresh} />
+              <ModDetail id={id} row={cur} live={!!live} canWrite={canWrite} onEnable={(on) => enable(cur, on)} onDone={refresh}
+                update={rowUpdates.get(cur.key) ? { ...rowUpdates.get(cur.key)!, server: name, block, onUpdate: (v) => updateRow(cur, v) } : null} />
             </aside>
           )}
         </section>
@@ -303,7 +337,10 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   );
 }
 
-function ModDetail({ id, row, live, canWrite, onEnable, onDone }: { id: string; row: Row; live: boolean; canWrite: boolean; onEnable: (on: boolean) => void; onDone: () => void }) {
+function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
+  id: string; row: Row; live: boolean; canWrite: boolean; onEnable: (on: boolean) => void; onDone: () => void;
+  update: (RowUpdate & { server: string; block: "remote" | null; onUpdate: (v: LibraryVersion) => void }) | null;
+}) {
   const m = row.live;
   const t = useT();
   const self = !!row.disk && isAdmin(row.disk) || row.id === "kiln-admin";
@@ -331,6 +368,8 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone }: { id: string; 
         m?.state === "Loaded" && [t("servers.mods.cost"), <span className="k-mono">{t("servers.mods.costValue", { ms: per.toFixed(3), peak: (m.maxMs ?? 0).toFixed(1) })}</span>],
         !!m?.faults && [t("servers.mods.faults"), <span className="k-tone-warn">{m.faults}</span>],
         !!m?.dependencies?.length && [t("servers.mods.needs"), m.dependencies.join(", ")],
+        update && !self && [t("servers.mods.updates.label"), <ServerUpdateLine mark={update.mark} status={update.status} checked={update.checked} from={update.from} name={row.name}
+          server={update.server} block={update.block} disabled={!canWrite} onUpdate={update.onUpdate} />],
         d && [t("servers.mods.playersNeed"), d.clients === "mod" ? t("servers.mods.theMod") : d.clients === "kiln" ? "Kiln" : t("servers.mods.nothing")],
         d && [t("servers.mods.from"), d.source ? <span className="k-mono" title={d.source.hash}>{t("servers.mods.fromLibrary", { hash: shortHash(d.source.hash) })}</span> : t("servers.mods.byHand")],
         d && [t("servers.mods.folder"), <span className="k-mono" style={{ overflowWrap: "anywhere" }}>{modPath(d)}</span>],

@@ -2684,6 +2684,15 @@
       "pickNamed": "{name} を選択",
       "pickColumn": "選択",
       "update": "更新",
+      "updates": {
+        "label": "更新",
+        "libraryTip": "ライブラリに {version} があります。クリックすると {server} に入れます。",
+        "libraryAria": "{server} の {name} を {version} に更新",
+        "inLibrary": "ライブラリに {version} があります。",
+        "getFirst": "先に {version} をライブラリに入れてから、ここでサーバーを更新してください。",
+        "notChecked": "更新は確認していません。このモッドはライブラリにありません。",
+        "remote": "このサーバーのファイルは別のコンピューターにあります。{version} をそちらのモッドフォルダーにコピーしてください。"
+      },
       "add": "追加",
       "moreFor": "{name} のその他の操作",
       "actions": "操作",

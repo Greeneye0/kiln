@@ -7,6 +7,7 @@ import { currentLanguage, lookupOrder, type TFunction } from "../../i18n";
 import { normalizeTag } from "../../i18n/format";
 import { folderOffer, type FolderOffer } from "../mods/openFolder";
 import { countSides, defaultVersion, presentSides, sideMatches, versionSide, type RowSide, type SideChoice } from "../../shell/mods";
+import { isNewer, serverVersion, servingCopy } from "./serverModUpdates";
 
 /** Kiln's own admin mod: it comes and goes with Kiln (the backend refuses to remove or switch it off). */
 export const ADMIN_ID = "kiln-admin";
@@ -73,7 +74,10 @@ export type LibraryState =
   | "add"
   /** there at this version */
   | "same"
-  /** there at another version */
+  /** there at an older version than the row's: Update puts the row's on (0.2.0-dev.33.2: a real newer-than, in the order the
+   *  update check uses, serverModUpdates.ts versionOrder) */
+  | "newer"
+  /** there at another version the row's is not newer than (an older one, or one that can't be ordered) */
   | "other"
   /** made for the game client only (its side, or its kind) */
   | "notNeeded";
@@ -100,7 +104,9 @@ export function libraryRows(library: LibraryEntry[], server: ServerMod[], q = ""
     const onServer = server.filter((m) => (m.kind ?? "kiln") === entry.kind && m.id === entry.id);
     const clientOnly = !takes || (!!version && version.side === "client");
     const there = onServer.find((m) => m.source?.hash === version?.hash || m.version === version?.version);
-    const state: LibraryState = clientOnly ? "notNeeded" : !onServer.length ? "add" : there ? "same" : "other";
+    const from = servingCopy(onServer);
+    const newer = !!version && !!from && isNewer(version.version, serverVersion(from, entry));
+    const state: LibraryState = clientOnly ? "notNeeded" : !onServer.length ? "add" : there ? "same" : newer ? "newer" : "other";
     rows.push({ entry, version, onServer, state });
   }
   const rank = (r: LibraryRow) => (r.state === "notNeeded" ? 1 : 0);
@@ -203,6 +209,18 @@ export function addAsk(items: ServerAddItem[]): ModsAsk {
     skillCosts: [],
     changesCharacters: go.filter((i) => i.effects?.changesCharacters).map((i) => joinAsk(i.entry.id, i.name, i.effects!)),
   };
+}
+
+/** (0.2.0-dev.33.2) An update replacing a server copy that changes characters or the world when players join asks as an
+ *  add of such a mod does, also when the new version no longer says so: the item takes the copy's words (owner rule: ask
+ *  before adding or changing a join-time mod on a live server). `onServer`: the server's mods. */
+export function withReplaced(items: ServerAddItem[], onServer: Pick<ServerMod, "id" | "kind" | "effects">[] | null | undefined): ServerAddItem[] {
+  if (!onServer?.length) return items;
+  return items.map((i) => {
+    if (i.action !== "update" || i.effects?.changesCharacters) return i;
+    const fx = onServer.find((m) => (m.kind ?? "kiln") === i.entry.kind && m.id === i.entry.id && m.effects?.changesCharacters)?.effects;
+    return fx ? { ...i, effects: { ...i.effects, changesCharacters: fx.changesCharacters, changesCharactersIn: fx.changesCharactersIn, changesWorldOnly: fx.changesWorldOnly } } : i;
+  });
 }
 
 export const askEmpty = (a: ModsAsk | null) => !a || (!a.byHand.length && !a.skillCosts.length && !a.changesCharacters.length);

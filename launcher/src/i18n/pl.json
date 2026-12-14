@@ -3657,6 +3657,15 @@
       "pickNamed": "Wybierz {name}",
       "pickColumn": "Wybór",
       "update": "Aktualizuj",
+      "updates": {
+        "label": "Aktualizacje",
+        "libraryTip": "Twoja biblioteka ma wersję {version}: kliknij, aby wgrać ją na {server}.",
+        "libraryAria": "Zaktualizuj {name} na {server} do wersji {version}",
+        "inLibrary": "Twoja biblioteka ma wersję {version}.",
+        "getFirst": "Najpierw dodaj wersję {version} do biblioteki, a potem zaktualizuj serwer stąd.",
+        "notChecked": "Aktualizacje nie są sprawdzane: tego moda nie ma w twojej bibliotece.",
+        "remote": "Pliki tego serwera są na innym komputerze: skopiuj tam wersję {version} do jego folderu modów."
+      },
       "add": "Dodaj",
       "moreFor": "Więcej dla {name}",
       "actions": "Akcje",

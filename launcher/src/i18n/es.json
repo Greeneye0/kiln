@@ -2734,6 +2734,15 @@
       "pickNamed": "Elegir {name}",
       "pickColumn": "Elegir",
       "update": "Actualizar",
+      "updates": {
+        "label": "Actualizaciones",
+        "libraryTip": "Tu biblioteca tiene la {version}: haz clic para ponerla en {server}.",
+        "libraryAria": "Actualizar {name} en {server} a la {version}",
+        "inLibrary": "Tu biblioteca tiene la {version}.",
+        "getFirst": "Primero pon la {version} en tu biblioteca y luego actualiza el servidor desde aquí.",
+        "notChecked": "No se buscan actualizaciones: este mod no está en tu biblioteca.",
+        "remote": "Los archivos de este servidor están en otro ordenador: copia la {version} en su carpeta de mods allí."
+      },
       "add": "Añadir",
       "moreFor": "Más para {name}",
       "actions": "Acciones",

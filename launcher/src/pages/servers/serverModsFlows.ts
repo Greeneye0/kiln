@@ -18,7 +18,7 @@ import { runFlow, type FlowSpec, type StepSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { askFirst, type MatchApply } from "./ServerModsPanes";
-import { addAsk, askEmpty, askOf, isAdmin, joinAsk, modName, removalAsk, targetOf, type ModsAsk } from "./serverModsModel";
+import { addAsk, askEmpty, askOf, isAdmin, joinAsk, modName, removalAsk, targetOf, withReplaced, type ModsAsk } from "./serverModsModel";
 
 /** The server the actions are for. */
 export interface ModsServer { id: string; name: string; qc: QueryClient; running: boolean }
@@ -41,11 +41,12 @@ async function asked(s: ModsServer, what: "add" | "remove", ask: ModsAsk, others
   return askFirst({ what, server: s.name, ask, others });
 }
 
-/** Puts Library entries on the server: the check, the ask, then the copy (a flow when the server must stop). */
-export async function addToServer(s: ModsServer, refs: LibraryRef[]): Promise<boolean> {
+/** Puts Library entries on the server: the check, the ask, then the copy (a flow when the server must stop). `onServer`:
+ *  the server's mods as the page lists them (0.2.0-dev.33.2: an update of a copy that changes characters asks too). */
+export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null): Promise<boolean> {
   if (!refs.length) return false;
   let items: ServerAddItem[];
-  try { items = await api.serverModsCheck(s.id, refs); } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
+  try { items = withReplaced(await api.serverModsCheck(s.id, refs), onServer); } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
   const refused = items.filter((i) => i.action === "refused");
   let go = items.filter((i) => i.action === "new" || i.action === "update");
   if (refused.length) toast.info(t("servers.mods.cantGo", { server: s.name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));

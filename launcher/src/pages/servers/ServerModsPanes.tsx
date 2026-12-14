@@ -12,16 +12,19 @@
 //     costs warns and offers to keep it; an add of a mod that changes characters when players join says what it does;
 //     replacing or removing a copy put there by hand says it goes into the launcher's backups;
 //   - Update to… (a visual version picker) and Match a profile… (a profile picked from cards, then a preview of what
-//     comes on and off, with the same warnings as rows).
-import { useQuery } from "@tanstack/react-query";
+//     comes on and off, with the same warnings as rows);
+//   - (0.2.0-dev.33.2) the update marks of the server's mods and their "Check for updates" (serverModUpdates.ts).
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, GripVertical, MoreHorizontal, UserRoundCog } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import * as api from "../../api/commands";
-import type { LibraryVersion, MatchPlan, MatchRemoval, ProfileSummary, ServerAddItem } from "../../api/commands";
+import type { LibraryEntry, LibraryVersion, MatchPlan, MatchRemoval, ProfileSummary, ServerAddItem } from "../../api/commands";
 import { useProfiles } from "../../api/hooks";
 import { ModIcon } from "../../shell/modIcons";
+import { UpdateBadge, checkModUpdates, checkNow, useModUpdates } from "../../shell/modUpdates";
+import { updateWords, type ModUpdateStatus } from "../../api/updates";
 import { sideNow as sideAsShown, type SideChoice } from "../../shell/mods";
 import { SideChips } from "../../components/SideChips";
 import { Banner, Button, EmptyState, Menu, Modal, Skeleton, Toggle, WellInput, errorText, fmtAgo, shortHash, toast, type MenuItem } from "../../ui";
@@ -29,6 +32,7 @@ import { useT } from "../../i18n";
 import {
   addDefault, addKey, entryKey, joinHint, joinText, joinTitle, libraryRowFolders, librarySideRows, librarySides, matchChoice, matchDefaults, refOf, removalDefault, removalKey, type LibraryRow, type ModsAsk,
 } from "./serverModsModel";
+import { serverVersion, servingCopy, type ServerModUpdate } from "./serverModUpdates";
 
 // ---------------------------------------------------------------- the drag
 
@@ -216,8 +220,9 @@ export function AskHost() {
 // ---------------------------------------------------------------- the Library pane
 
 const STATE_WORD: Record<LibraryRow["state"], string> = {
-  add: "", same: "servers.mods.lib.onServer", other: "servers.mods.lib.otherVersion", notNeeded: "servers.mods.lib.notNeeded",
+  add: "", same: "servers.mods.lib.onServer", newer: "servers.mods.lib.otherVersion", other: "servers.mods.lib.otherVersion", notNeeded: "servers.mods.lib.notNeeded",
 };
+const STATE_TONE: Record<LibraryRow["state"], string> = { add: "idle", same: "ok", newer: "ember", other: "idle", notNeeded: "idle" };
 
 export interface LibraryPaneProps {
   server: string;
@@ -284,11 +289,18 @@ export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, 
             {rows.map((r) => {
               const k = entryKey(r.entry);
               const name = r.entry.name;
+              // Add, or Update when the row's version comes after the server's (0.2.0-dev.33.2: newer, not just other); another
+              // version the row's is not newer than goes on only from the menu
               const can = !disabled && r.state !== "notNeeded" && r.state !== "same" && !!r.version;
+              const button = can && (r.state === "add" || r.state === "newer");
+              // the version of the server's copy that loads, as the comparison read it
+              const on = servingCopy(r.onServer);
+              const there = on ? serverVersion(on, r.entry) : null;
               const folders = libraryRowFolders(r, remote ? null : dir);
               const open = (path: string, base?: string) => () => { void api.appOpenPath(path, base).catch((e) => toast.error(e, t("servers.folder.openFailed"))); };
               const items: MenuItem[] = [
-                { label: r.state === "other" ? t("servers.mods.lib.updateTo", { version: r.version?.version ?? "" }) : t("servers.mods.lib.addTo", { server }), disabled: !can, onSelect: () => onAdd([r]) },
+                { label: r.state === "newer" ? t("servers.mods.lib.updateTo", { version: r.version?.version ?? "" })
+                  : r.state === "other" ? t("servers.mods.version.use", { version: r.version?.version ?? "" }) : t("servers.mods.lib.addTo", { server }), disabled: !can, onSelect: () => onAdd([r]) },
                 { label: t("servers.mods.lib.anotherVersion"), disabled: disabled || r.state === "notNeeded" || r.entry.versions.length < 2, onSelect: () => onVersions(r) },
                 { label: t("servers.mods.lib.show"), sep: true, onSelect: () => onShow(r) },
                 // the mod's copy in the server's mods folder, when it is there and on this PC; the Library copy always (its
@@ -310,13 +322,13 @@ export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, 
                   </span>
                   <span className="k-spacer" />
                   {r.state !== "add" && (
-                    <span className={`k-word-sm k-tone-${r.state === "same" ? "ok" : r.state === "other" ? "ember" : "idle"}`}>
-                      {t(STATE_WORD[r.state], { version: r.onServer[0]?.version ?? "" })}
+                    <span className={`k-word-sm k-tone-${STATE_TONE[r.state]}`}>
+                      {(r.state === "newer" || r.state === "other") && !there ? t(STATE_WORD.same) : t(STATE_WORD[r.state], { version: there ?? "" })}
                     </span>
                   )}
-                  {can && (
-                    <Button size="s" onClick={() => onAdd([r])} aria-label={r.state === "other" ? t("servers.mods.lib.updateNamed", { name, version: r.version!.version }) : t("servers.mods.lib.addNamed", { name, server })}>
-                      {r.state === "other" ? t("servers.mods.update") : t("servers.mods.add")}
+                  {button && (
+                    <Button size="s" onClick={() => onAdd([r])} aria-label={r.state === "newer" ? t("servers.mods.lib.updateNamed", { name, version: r.version!.version }) : t("servers.mods.lib.addNamed", { name, server })}>
+                      {r.state === "newer" ? t("servers.mods.update") : t("servers.mods.add")}
                     </Button>
                   )}
                   <Menu label={t("servers.mods.moreFor", { name })} icon={<MoreHorizontal />} size="s" items={items} />
@@ -328,6 +340,103 @@ export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, 
         <PaneDrop at={drag.at} pane="library" text={t("servers.mods.dropRemove", { server })} />
       </div>
     </section>
+  );
+}
+
+// ---------------------------------------------------------------- update marks (0.2.0-dev.33.2)
+
+/** The shared update result for a server's Mods page (shell/modUpdates.tsx useModUpdates: the main list's). When it
+ *  lacks a Library entry the server's mods go through (one the Library gained since the last read), it is read again
+ *  once, offline: no request to any provider. `entries`: serverModUpdates.ts checkTargets(...).entries. */
+export function useServerUpdates(entries: LibraryEntry[]) {
+  const qc = useQueryClient();
+  const report = useModUpdates();
+  const asked = useRef(new Set<string>());
+  const data = report.data;
+  const missing = data ? entries.filter((e) => !data.mods.some((s) => s.libraryRef.kind === e.kind && s.libraryRef.id === e.id)).map(entryKey).sort().join("|") : "";
+  useEffect(() => {
+    if (!missing || asked.current.has(missing) || report.isFetching) return;
+    asked.current.add(missing);
+    void checkModUpdates(qc, { offline: true }).catch(() => {});
+  }, [missing, report.isFetching, qc]);
+  return report;
+}
+
+/** "Check for updates" on a server's Mods page: the main mod list's check (the same words, the same one request per
+ *  source, the same toast), whose result both pages read. Until it is pressed, the marks are what is remembered (no
+ *  request), as on the main list. */
+export function CheckUpdatesButton() {
+  const t = useT();
+  const qc = useQueryClient();
+  const [checking, setChecking] = useState(false);
+  return (
+    <Button size="s" loading={checking} title={t("mods.list.checkUpdatesHint")} data-testid="server-check-updates"
+      onClick={() => { setChecking(true); void checkNow(qc).finally(() => setChecking(false)); }}>
+      {checking ? t("mods.list.checking") : t("mods.list.checkUpdates")}
+    </Button>
+  );
+}
+
+export interface UpdateMarkProps {
+  mark: ServerModUpdate;
+  name: string;
+  server: string;
+  /** Why this server can't take it from here (serverModUpdates.ts updateBlock), null: it can. */
+  block: "remote" | null;
+  /** Busy, or the page can't write now: Update waits. */
+  disabled?: boolean;
+  /** Puts a Library version on the server (the server's own add flow, or a rented server's plan). */
+  onUpdate: (v: LibraryVersion) => void;
+}
+
+/** A server mod row's mark: the newest version known, as the main list marks a mod. Online only: the main list's notice
+ *  (its page, or a Crucible pack's Install into the Library). In the Library: Update puts it on this server. */
+export function ServerUpdateMark({ mark, name, server, block, disabled, onUpdate }: UpdateMarkProps) {
+  const t = useT();
+  if (mark.online) return <span data-update-mark="online"><UpdateBadge status={mark.online} installed={mark.from ?? undefined} /></span>;
+  const v = mark.library!;
+  const word = t("api.updates.word.updateTo", { version: v.version });
+  if (block) return <span className="k-tone-warn k-mod-update" data-update-mark="library" title={t("servers.mods.updates.remote", { version: v.version })}>{word}</span>;
+  return (
+    <button type="button" className="k-link k-mod-update" data-update-mark="library" disabled={disabled}
+      title={t("servers.mods.updates.libraryTip", { version: v.version, server })} aria-label={t("servers.mods.updates.libraryAria", { name, version: v.version, server })}
+      onClick={() => onUpdate(v)}>{word}</button>
+  );
+}
+
+/** The selected server mod's Updates line: what the check knows of it against the server's copy, and what to do. */
+export function ServerUpdateLine({ mark, status, checked, from, name, server, block, disabled, onUpdate }: Omit<UpdateMarkProps, "mark"> & {
+  mark: ServerModUpdate | null; status: ModUpdateStatus | undefined; checked: boolean; /** the server copy's version (null: unknown) */ from: string | null;
+}) {
+  const t = useT();
+  if (!checked) return <span className="k-hint" data-update-line="unchecked">{t("servers.mods.updates.notChecked")}</span>;
+  if (!mark) {
+    if (!status) return null;
+    if (!from) return <span className="k-tone-idle" data-update-line="none">{t("shell.modUpdates.unknown")}</span>;
+    // nothing newer than the server's copy. A newer version the check found is one the server has already: up to date
+    // as far as the check knows, unless that answer is stale. Otherwise the check's own word (never "up to date" while
+    // it could not tell, or for a mod with no source).
+    const w = updateWords(status);
+    const has = (status.state === "available" || status.state === "new-upload" || status.state === "current") && !status.stale;
+    return <span className={`k-tone-${has ? "ok" : "idle"}`} data-update-line="none" title={w.detail}>{has ? t("api.updates.word.current") : w.word}</span>;
+  }
+  return (
+    <span className="k-stack" style={{ gap: 6 }} data-update-line="update">
+      {mark.online && (
+        <span className="k-row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <UpdateBadge status={mark.online} installed={mark.from ?? undefined} />
+          <span className="k-hint">{t("servers.mods.updates.getFirst", { version: mark.to })}</span>
+        </span>
+      )}
+      {mark.library && (
+        <span className="k-row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <span>{t("servers.mods.updates.inLibrary", { version: mark.library.version })}</span>
+          {block ? <span className="k-hint">{t("servers.mods.updates.remote", { version: mark.library.version })}</span>
+            : <Button size="s" disabled={disabled} onClick={() => onUpdate(mark.library!)} data-testid="server-update-go"
+              aria-label={t("servers.mods.updates.libraryAria", { name, version: mark.library.version, server })}>{t("servers.mods.update")}</Button>}
+        </span>
+      )}
+    </span>
   );
 }
 
