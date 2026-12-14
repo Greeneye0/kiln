@@ -1,13 +1,13 @@
 //! Uploads and downloads (control-port.md sections 2.1 and 6).
 //! - `PUT /v1/upload`: `Content-Length` required, `Kiln-Sha256` optional (checked when sent); the disk guard first
-//!   (counting the uploads still arriving); streamed to `uploads/.<id>.part`, then renamed. Answers
+//!   (counting the uploads still arriving); streamed to `uploads/.<id>.part` (at least 16 KiB a minute), then renamed. Answers
 //!   `{upload, bytes, sha256}`. An upload is kept 1 hour or until an op takes it ([`super::OpCtx::take_upload`]); only
 //!   its uploader (that login, or that token) may take it, and one uploader has at most 64 waiting. Operator and owner.
 //! - `GET /v1/download/<area>/<path>`: a file from a readable area, through the jail; `Range` works (one range), for
 //!   resumes. `logs/<folder>/<file>`: the first part names the log folder.
 
 use super::http::{Body, HttpError};
-use super::limits::lock;
+use super::limits::{UPLOAD_MIN_BYTES_PER_WINDOW, lock};
 use super::{Caller, Core, OpError};
 use crate::control::jail;
 use crate::control::proto::{self, Area, Role, UploadOk, code};
@@ -176,10 +176,28 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
     let mut body = req.into_body();
     let mut hasher = sha2::Sha256::new();
     let mut got = 0u64;
+    // an upload sent a few bytes a minute would hold its connection and its share of the disk guard for good: each
+    // window (60 s) must bring 16 KiB
+    let window = core.cfg.limits.body_read;
+    let mut window_end = tokio::time::Instant::now() + window;
+    let mut in_window = 0u64;
     let result: std::result::Result<(), HttpError> = async {
-        while let Some(frame) = body.frame().await {
+        loop {
+            let frame = tokio::select! {
+                f = body.frame() => f,
+                _ = tokio::time::sleep_until(window_end) => {
+                    if in_window < UPLOAD_MIN_BYTES_PER_WINDOW {
+                        return Err(HttpError::new(code::BAD_REQUEST, "the upload is too slow (under 16 KiB a minute)"));
+                    }
+                    in_window = 0;
+                    window_end += window;
+                    continue;
+                }
+            };
+            let Some(frame) = frame else { break };
             let frame = frame.map_err(|e| HttpError::new(code::BAD_REQUEST, format!("the upload broke off: {e}")))?;
             if let Ok(data) = frame.into_data() {
+                in_window += data.len() as u64;
                 got += data.len() as u64;
                 if got > len {
                     return Err(HttpError::new(code::BAD_REQUEST, "more bytes than Content-Length"));
