@@ -380,8 +380,8 @@ On a build where the layout does not verify the perk is refused:
     recorded perk clone gets a placeholder only when something asks for its id or name (a loaded item type's slot, a
     per-copy override restored for a copy the player brings, `gd_perk_named`), so what nothing names costs nothing, and a
     world's record can drop a clone no override of this world ever named (Kiln writes every override name; the world's
-    record could keep the set of names ever stored). That touches `Items.SetPerk`'s store and Kiln.Saves' parked records,
-    which `b334-hosted-perks` changes in the same patch: not done in this lane. Until then a placeholder costs one Perk
+    record could keep the set of names ever stored). That changes when placeholders are made, `Items.SetPerk`'s store and
+    Kiln.Saves' parked records: a design change of its own, not done in 0.2.0-dev.33.4. Until then a placeholder costs one Perk
     resource copy in near memory and 12 bytes of the map, takes no mod's room where the list grows, and stays while the
     world's record has it.
 - **[host]** `native/services/content/tests/perkroom_test.cpp` (the real gamedata_clones.cpp over made-up maps with an
