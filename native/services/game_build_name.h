@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt kiln record (Kiln's own build record files under kiln/sigdb/builds, found through the core's paths; no game memory)
 // The running game build in words, for the messages about a name the running build's game data lacks (b-332), shared by
 // the services that say them (kiln.content: content/game_build.h; kiln.worldtables). A player on a game build older than
 // the 2026-12-01 update had a content pack name two perks that only newer builds have, and Kiln said '"<name>" is neither
