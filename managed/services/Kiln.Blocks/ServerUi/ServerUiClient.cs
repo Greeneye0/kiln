@@ -14,6 +14,8 @@
 //    while off means our "off" was lost: it is said again.
 //  - What is recorded before a send is undone when the send fails: a HelloAck that did not go out is said again at the next
 //    pump, a window whose Open did not go out closes with a notice, a submit that did not go out is no longer waited for.
+//  - A window the player picked that has no page 2 s later (its page was lost on the way) sends the same Open again,
+//    doubling to every 30 s, until a page or a closed notice comes.
 // Messages arrive on the client's main thread; the renderer (ServerUiView, render thread) reads snapshots under the lock.
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -36,8 +38,13 @@ internal sealed class ServerUiClient
     /// <summary>Whether the player allows server windows for this server now.</summary>
     internal Func<bool> Allowed = static () => true;
     internal Action<string> Toast = static _ => { };
-    /// <summary>kiln.log (the channel sets it): a send that failed, once per connection.</summary>
+    /// <summary>kiln.log (the channel sets it): a send that failed, or a page asked for again, once per connection.</summary>
     internal Action<string> Log = static _ => { };
+
+    /// <summary>A window the player picked that has no page yet asks for it again (the same Open): this long after, doubling
+    /// up to the most. The server's page can be lost on the way, as its list can (kiln#284); every server answers an Open
+    /// of a window it has open with the page again.</summary>
+    internal long PageAgainMs = 2_000, PageAgainMaxMs = 30_000;
 
     internal sealed record WindowEntry(string Key, string Id, string Mod, string Title);
 
@@ -54,6 +61,8 @@ internal sealed class ServerUiClient
         public bool LastOk;
         public bool Waiting;  // a submit is out
         public int Version;
+        /// <summary>While no page came (Revision 0): when the Open goes again, and the wait before that.</summary>
+        public long AskAt, AskEvery;
         /// <summary>Row id → the Sensitive link's URL (UTF-8, pinned), cleared when the window closes or the page changes.</summary>
         public readonly Dictionary<string, byte[]> Links = new(StringComparer.Ordinal);
         /// <summary>Row id → the Sensitive link's host as the dialog shows it, read from its scheme and authority alone when
@@ -64,7 +73,7 @@ internal sealed class ServerUiClient
     private readonly object _gate = new();
     private string? _nonceHex;
     private byte[]? _nonce, _serverKey, _keyId, _clientPrivate, _clientPublic, _clientKeyId;
-    private bool _acked, _sentOff, _answerAgain, _failNoted;
+    private bool _acked, _sentOff, _answerAgain, _failNoted, _askNoted;
     private ulong _nextId = 1;
     /// <summary>The seq of the list held now (0: none, or one from a server before 0.2.0-dev.33.4, which sends none).</summary>
     private ulong _listSeq;
@@ -254,8 +263,10 @@ internal sealed class ServerUiClient
             if (!_open.TryGetValue(key, out var shown) || shown.Closed is not null)
             {
                 if (shown is not null) ClearLinks(shown);
-                _open[key] = new Shown { Key = key, Title = w.Title };
+                _open[key] = shown = new Shown { Key = key, Title = w.Title };
             }
+            shown.AskEvery = PageAgainMs;
+            shown.AskAt = Clock() + PageAgainMs;
             _outbox.Enqueue(new ServerUiWire.Open(_nonceHex, key));
         }
     }
@@ -354,6 +365,7 @@ internal sealed class ServerUiClient
                 else if (_answerAgain && _acked)
                     ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), _sentOff, ServerUiWire.Revision);  // the same answer
                 _answerAgain = false;
+                if (_acked && !_sentOff) AskAgainLocked();
             }
         }
         // an answer that did not go out is said again at the next pump (the state it set stays: it is what we answer)
@@ -367,6 +379,28 @@ internal sealed class ServerUiClient
         if (again is not null)
             lock (_gate)
                 if (nonce == _nonceHex) foreach (var m in again) _outbox.Enqueue(m);
+    }
+
+    // A window the player picked that still has no page: its page was lost on the way (a frame the game would not take for
+    // 2 s is dropped, and the server is not told), or the server has not answered yet. The same Open goes again, 2 s after,
+    // doubling to every 30 s, until a page or a closed notice comes; the server builds the page again (any server: OnOpen of
+    // a window it has open is unchanged since 0.2.0-dev.31.33), at most 2 opens a second there.
+    private void AskAgainLocked()
+    {
+        if (_open.Count == 0) return;
+        var now = Clock();
+        foreach (var s in _open.Values)
+        {
+            if (s.Revision != 0 || s.Closed is not null || now < s.AskAt) continue;
+            if (!_askNoted)
+            {
+                _askNoted = true;
+                Log($"server-ui: no page came for {s.Key} in {s.AskEvery / 1000} s: asked again (until one comes, at most every {PageAgainMaxMs / 1000} s; said once per connection)");
+            }
+            s.AskEvery = Math.Min(s.AskEvery * 2, PageAgainMaxMs);
+            s.AskAt = now + s.AskEvery;
+            _outbox.Enqueue(new ServerUiWire.Open(_nonceHex, s.Key));
+        }
     }
 
     private bool IsOpen(string? key)
@@ -447,7 +481,7 @@ internal sealed class ServerUiClient
         while (_outbox.TryDequeue(out _)) { }
         if (_clientPrivate is not null) CryptographicOperations.ZeroMemory(_clientPrivate);
         _clientPrivate = _clientPublic = _clientKeyId = _serverKey = _keyId = _nonce = null;
-        _acked = _sentOff = _answerAgain = _failNoted = false;
+        _acked = _sentOff = _answerAgain = _failNoted = _askNoted = false;
         _listSeq = 0;
     }
 

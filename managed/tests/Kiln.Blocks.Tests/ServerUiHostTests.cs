@@ -30,7 +30,7 @@ public sealed class ServerUiHostTests
     private readonly ServerUiHost.Entry _entry;
     private int _lostHellos, _lostAcks;  // messages that "went out" (Send said true) and never arrived
     private readonly List<ServerUiWire.HelloAck> _acks = [];
-    private int _failLists, _lostLists, _failPages, _lostListAcks;  // Send said false / went out and never arrived
+    private int _failLists, _lostLists, _failPages, _lostPages, _lostListAcks;  // Send said false / went out and never arrived
     private readonly List<(Peer Peer, ServerUiWire.List List)> _listsOut = [];  // every List that went out, arrived or not
     private readonly List<(Peer Peer, ServerUiWire.ListAck Ack)> _listAcksOut = [];
 
@@ -87,6 +87,11 @@ public sealed class ServerUiHostTests
                     _lostLists--;
                     return true;
                 }
+            }
+            if (msg is ServerUiWire.Page && _lostPages > 0)
+            {
+                _lostPages--;
+                return true;
             }
             var bytes = ServerUiWire.Encode(msg);
             _wire.Add(Encoding.UTF8.GetString(bytes));
@@ -968,6 +973,48 @@ public sealed class ServerUiHostTests
         _host.Refresh(_entry, null);
         Assert.Equal(pages + 1, a.FromServer.OfType<ServerUiWire.Page>().Count());
         Assert.Single(_log, l => l.Text.StartsWith("client: ", StringComparison.Ordinal));  // once per connection
+    }
+
+    [Fact]
+    public void A_first_page_that_went_out_and_never_arrived_is_asked_for_again_until_one_comes()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        var opens = 0;
+        a.NotTaken = m => m is ServerUiWire.Open && ++opens < 0;  // counts the Opens; the link takes them all
+        _lostPages = 3;
+        a.Client.Open(Key);
+        a.Client.Pump();
+        Assert.Equal(0ul, a.Client.Get(Key)!.Revision);  // before: blank until the player picked another window and this one again
+        Seconds(1);
+        Assert.Equal(1, opens);
+        Seconds(5);  // asked again at 2 s and 6 s: those pages are lost too
+        Assert.Equal(3, opens);
+        Assert.Equal(0ul, a.Client.Get(Key)!.Revision);
+        Seconds(7);
+        Assert.Equal(3, opens);
+        Seconds(1);  // 14 s: this one arrives
+        Assert.Equal(4, opens);
+        var shown = a.Client.Get(Key)!;
+        Assert.True(shown.Revision > 0);
+        Assert.Null(shown.Closed);
+        Assert.Contains(shown.Rows, r => r.Id == "intro");
+        Assert.Single(_log, l => l.Text.StartsWith("client: server-ui: no page came for kilnwarden/pairing in 2 s: asked again", StringComparison.Ordinal));
+        var pages = a.FromServer.OfType<ServerUiWire.Page>().Count();
+        Seconds(600);
+        Assert.Equal(4, opens);  // it has its page: nothing more is asked
+        Assert.Equal(pages, a.FromServer.OfType<ServerUiWire.Page>().Count());
+        // a window closed before its page came asks for nothing
+        a.Client.Close(Key);
+        a.Client.Pump();
+        _now += 5000;
+        _lostPages = 1;
+        a.Client.Open(Key);
+        a.Client.Pump();
+        Assert.Equal(5, opens);
+        a.Client.Close(Key);
+        Seconds(120);
+        Assert.Equal(5, opens);
+        Assert.Single(_log, l => l.Text.Contains("no page came", StringComparison.Ordinal));  // once per connection
     }
 
     [Fact]
