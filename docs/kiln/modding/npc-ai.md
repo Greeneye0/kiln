@@ -65,6 +65,10 @@ few species leave each other alone (Vukahs and wild beasts). kiln.npcai answers 
    if (VillagerCombat.Get(villager) is { Target: var t } && !t.IsNone && Creatures.Of(t).Faction is Faction.Wildlife or Faction.FarmAnimal)
        Factions.Relate(villager.Entity, t, Relation.Neutral, 30);   // a "hunt" order just does not call it
    ```
+   The pair does not clear his current target on the spot. The game drops a target that is no longer an enemy at its
+   own pace. In a lab (12-14, dedicated server), a Holding villager left a paired Fae Deer after 6 to 8 s and did not
+   go back to it in the 20 s watched, but then picked a Hophare nearby. A Holding villager there also picked a Hophare
+   with no player around, so do the check every few steps, not once.
 2. **`AIBlock.Relations`**: one creature about a faction. `{ [Faction.Vukah] = Relation.Hostile }` makes a Vukah-bodied creature hunt Vukahs.
 3. **`Factions.Relate(a, b, relation, mutual: true)`**: the world's table, for every creature of faction a. `Factions.Reset()` gives back what
    your mod set; it all goes when the mod unloads. Two mods on one pair: the last set wins.
