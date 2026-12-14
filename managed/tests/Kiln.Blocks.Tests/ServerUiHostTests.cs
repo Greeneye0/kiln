@@ -867,7 +867,7 @@ public sealed class ServerUiHostTests
     }
 
     [Fact]
-    public void Server_windows_on_again_after_an_off_that_never_arrived_gets_the_list()
+    public void An_off_that_never_arrived_is_said_again_at_the_next_list_and_on_again_gets_the_list()
     {
         var a = Join("A", 1, 76561198000000001);
         Assert.Single(a.Client.Windows);
@@ -879,6 +879,23 @@ public sealed class ServerUiHostTests
         a.Client.Allowed = () => true;
         a.Client.Pump();
         Assert.Equal([Key], a.Client.Windows.Select(w => w.Key));
+        // lost again, and this time the list changes while the game is off: hearing it, the game says "off" again
+        _lostAcks = 1;
+        a.Client.Allowed = () => false;
+        a.Client.Pump();
+        Assert.True(_host.CanShow(a.Player));
+        _host.Add("kilnwarden", null, new ServerWindow
+        {
+            Id = "status", Title = "Status", Visible = _ => true, Page = _ => _page, Submit = _ => ValueTask.FromResult(ServerUiReply.Done()),
+        });
+        Seconds(1);
+        Assert.False(_host.CanShow(a.Player));
+        Assert.Empty(a.Client.Windows);
+        Seconds(600);
+        Assert.Equal(3, ListsOut(a).Count);  // off now: nothing more
+        a.Client.Allowed = () => true;
+        a.Client.Pump();
+        Assert.Equal(2, a.Client.Windows.Count);
     }
 
     [Fact]

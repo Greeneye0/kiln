@@ -10,7 +10,8 @@
 //    ids go out strictly increasing per nonce.
 //  - Off (for every server or this one): no HelloAck is sent at all, or HelloAck {off: true} when it is turned off later.
 //  - The HelloAck says v 2 (0.2.0-dev.33.4): a List with a seq is confirmed with a ListAck, also when the same list comes
-//    again (our confirmation was lost); an older list arriving after a newer one is dropped (kiln#284).
+//    again (our confirmation was lost); an older list arriving after a newer one is dropped (kiln#284). A List that comes
+//    while off means our "off" was lost: it is said again.
 //  - What is recorded before a send is undone when the send fails: a HelloAck that did not go out is said again at the next
 //    pump, a window whose Open did not go out closes with a notice, a submit that did not go out is no longer waited for.
 // Messages arrive on the client's main thread; the renderer (ServerUiView, render thread) reads snapshots under the lock.
@@ -134,7 +135,12 @@ internal sealed class ServerUiClient
     {
         lock (_gate)
         {
-            if (m.Nonce != _nonceHex || !_acked || _sentOff) return;
+            if (m.Nonce != _nonceHex || !_acked) return;
+            if (_sentOff)
+            {
+                _answerAgain = true;  // a list while off: our "off" never arrived. The pump says it again
+                return;
+            }
             if (ServerUiWire.TryParseId(m.Seq, out var seq))
             {
                 if (seq < _listSeq) return;  // an older list that came after a newer one: the newer one stays

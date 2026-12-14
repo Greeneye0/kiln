@@ -149,7 +149,8 @@ during the join). Since 0.2.0-dev.33.4:
   confirmed list goes again only when it changes, so a game that has its list hears nothing more.
 - The game takes a list once per `seq`: the same list again is confirmed again (its confirmation was lost) and not taken
   twice, and an older list that arrives after a newer one is dropped. A list without a `seq` (an older server) is taken
-  as before and confirmed with nothing.
+  as before and confirmed with nothing. A list that arrives while the game is off means its "off" was lost: it says
+  "off" again.
 - A `HelloAck` (on) from a `v: 2` game means it holds no list (its first answer, or on again after off, also when its
   "off" never arrived): it gets the list now, under the same 2 a second as other opens.
 - A page that could not be sent goes again as it was (its revision, notice and a reply's own page) 2 s later, after
