@@ -7,7 +7,7 @@ namespace Kiln;
 /// <summary>Scales a creature's arsenal attack sequences. Each mod's multiplier contributes to a product
 /// limited to 1e-6 through 1e6. A value of 1.0 is the game's timing, 2.0 twice as fast and 0.5 half as fast.</summary>
 /// <remarks>
-/// <para>Since Kiln 0.2.0-dev.33. Kiln provides the mechanism; which multipliers to use (a slow, a frenzy, a boss phase)
+/// <para>Since Kiln 0.2.0-dev.33.3. Kiln provides the mechanism; which multipliers to use (a slow, a frenzy, a boss phase)
 /// is the mod's choice, and nothing changes in a game until a mod sets a value.</para>
 /// <para>The server or host scales the sequence clock and the actor's graph delta during a matching attack.
 /// Other sequences, hit reactions and death triggers retain their normal timing. Blended movement can advance

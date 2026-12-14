@@ -547,7 +547,7 @@
     },
     "gameTexts": {
       "type": "array",
-      "description": "Since 0.2.0-dev.33: game entries mods gave texts of their own (an edit with \"gameTexts\": true, one exact id). Each Kiln game client gives the entry's record a text tag of its own for each slot; entries that share the game's text keep theirs; a text with neither en nor * shows the game's own in the languages it lacks. Left out when none.",
+      "description": "Since 0.2.0-dev.33.3: game entries mods gave texts of their own (an edit with \"gameTexts\": true, one exact id). Each Kiln game client gives the entry's record a text tag of its own for each slot; entries that share the game's text keep theirs; a text with neither en nor * shows the game's own in the languages it lacks. Left out when none.",
       "items": {
         "type": "object",
         "required": ["registry", "id", "texts", "by", "mods"],

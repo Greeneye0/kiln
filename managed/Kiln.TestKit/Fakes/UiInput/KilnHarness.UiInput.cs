@@ -182,7 +182,7 @@ public sealed class HarnessInput
     }
 
     /// <summary>A wired DualSense (USB) in controller slot <paramref name="controller"/>: <c>PadInput.Touchpad</c> says it is
-    /// available and <see cref="Touch"/> plays its touchpad. Since 0.2.0-dev.33.</summary>
+    /// available and <see cref="Touch"/> plays its touchpad. Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="InvalidOperationException">An XInput controller (<see cref="SetPad"/>) has that slot: Kiln gives a
     /// DualSense a slot no XInput controller has.</exception>
     public void PlugDualSense(int controller = 0)
@@ -201,7 +201,7 @@ public sealed class HarnessInput
     }
 
     /// <summary>The wired DualSense at <paramref name="controller"/> is unplugged: Kiln releases a held click or finger
-    /// (<c>PadTouch.Reset</c>, handed over at once) and the slot says so. Nothing when none is there. Since 0.2.0-dev.33.</summary>
+    /// (<c>PadTouch.Reset</c>, handed over at once) and the slot says so. Nothing when none is there. Since 0.2.0-dev.33.3.</summary>
     public void UnplugDualSense(int controller = 0)
     {
         Check(controller);
@@ -220,7 +220,7 @@ public sealed class HarnessInput
     /// (<paramref name="clicked"/>) or not, and a finger at <paramref name="x"/> (0 the left edge .. 1 the right edge) or
     /// none (null: lifted). A change is one <c>PadTouch</c> to <c>PadInput.OnTouchpad</c>'s handlers, run now on this thread;
     /// true when it was a change. A press held through Kiln's release counts once it is released. With the
-    /// <c>ui.pad_touch</c> row switched off (<c>Capabilities.Override</c>) nothing is read: false. Since 0.2.0-dev.33.</summary>
+    /// <c>ui.pad_touch</c> row switched off (<c>Capabilities.Override</c>) nothing is read: false. Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="InvalidOperationException">No DualSense is plugged in there (<see cref="PlugDualSense"/>).</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="x"/> is not 0 to 1.</exception>
     public bool Touch(int controller, bool clicked, float? x = null)

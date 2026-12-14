@@ -1,6 +1,6 @@
 {
   "notRead": 1,
-  "_comment": "0.2.0-dev.33 J1: fields a game build provably never reads, by exe (regmap/README.md \"notread.json\"). Exact rows only; outside common/ and its digest. A row explains a refusal (capability reason not-applicable); it never enables an edit.",
+  "_comment": "Since 0.2.0-dev.33.3: fields a game build provably never reads, by exe (regmap/README.md \"notread.json\"). Exact rows only; outside common/ and its digest. A row explains a refusal (capability reason not-applicable); it never enables an edit.",
   "rows": {
     "items.fuel.burnTime": {
       "exes": [

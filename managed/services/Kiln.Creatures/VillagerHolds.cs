@@ -150,7 +150,7 @@ internal sealed class VillagerHolds
     public const int ForStay = 8;
     /// <summary>Since 0.2.0-dev.31.33: villager combat's fight (VillagerFights): the hold skips his worker.</summary>
     public const int ForFight = 4;
-    /// <summary>Since dev.33: a Villager.WalkTo (VillagerWalks): his home kept, no roam of the game's.</summary>
+    /// <summary>Since 0.2.0-dev.33.3: a Villager.WalkTo (VillagerWalks): his home kept, no roam of the game's.</summary>
     public const int ForWalk = 16;
     /// <summary>kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER.</summary>
     public const uint SkipWorker = 1;

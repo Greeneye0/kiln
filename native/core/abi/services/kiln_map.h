@@ -386,7 +386,7 @@ typedef struct KilnMapLayerInfo {
     char reason[KILN_MAP_REASON];       /* 184  why available is 0 ("" when it is 1); UTF-8, NUL-terminated */
 } KilnMapLayerInfo;                     /* 344 bytes */
 
-/* ---- v5 (dev.33, lane atlas): map canvases and pan limits; check header.size >= KILN_MAP_V5_SIZE ----
+/* ---- v5 (since 0.2.0-dev.33.3): map canvases and pan limits; check header.size >= KILN_MAP_V5_SIZE ----
  * A canvas: the game's own world map drawn by the game's own map renderer (ui/MapCanvasDraw: terrain, explored-map fog)
  * into a rectangle of the play HUD a mod names, north up, the world bounds it names drawn whole and centred at one
  * scale (the shorter side fits; the longer side shows more world). Drawn in every UI frame of the play HUD until it is
@@ -592,7 +592,7 @@ typedef struct KilnMapApi {
      * INVALID_ARGUMENT: out NULL or out->size below 344. NOT_FOUND: an unknown layer. Any thread. */
     KilnResult(KILN_CALL* layer_info)(KilnHandle layer, KilnMapLayerInfo* out);
 
-    /* ---- v5 (dev.33): map canvases and pan limits; check header.size >= KILN_MAP_V5_SIZE (the version stays 4) ----
+    /* ---- v5 (since 0.2.0-dev.33.3): map canvases and pan limits; check header.size >= KILN_MAP_V5_SIZE (the version stays 4) ----
      * A server: UNAVAILABLE (not canvas_info / pan_info, which report it, and not the destroys). */
     /* A canvas owned by `owner` (desc above; the name is copied): drawn from the next UI frame of the play HUD on. It
      * exists while no world is loaded or the feature waits for kiln.map's install. OK: *out. INVALID_ARGUMENT: owner 0,

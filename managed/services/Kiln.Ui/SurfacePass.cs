@@ -7,7 +7,7 @@ namespace Kiln;
 
 /// <summary>How a <see cref="SceneSurface"/> draws (<see cref="Render.DrawSurface"/>): its tint, how it meets the scene's
 /// depth and its texture coordinates. Immutable: a change is a new pass (<see cref="SurfaceDraw.Update"/>), and
-/// <see cref="Render.OverrideSurface"/> edits it before Kiln hands it to the overlay. Since 0.2.0-dev.33.</summary>
+/// <see cref="Render.OverrideSurface"/> edits it before Kiln hands it to the overlay. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Tint">Multiplies each texel, alpha included (<see cref="Color.White"/>: as captured).</param>
 /// <param name="Depth">How the surface meets the scene (<see cref="WorldFaceDepth.Tested"/>: a part behind terrain, a wall
 /// or a character is not drawn; a frame without the scene depth omits the surface).</param>
@@ -18,23 +18,23 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
 {
     private readonly string _displayName = NameOf(DisplayName);
 
-    /// <summary>The whole texture as captured, tested against the scene's depth. Since 0.2.0-dev.33.</summary>
+    /// <summary>The whole texture as captured, tested against the scene's depth. Since 0.2.0-dev.33.3.</summary>
     public static SurfacePass Default { get; } = new(Color.White, WorldFaceDepth.Tested, new Vector4(1, 1, 0, 0), "Surface pass");
 
-    /// <summary>The name given, or "Surface pass". Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>The name given, or "Surface pass". Never null. Since 0.2.0-dev.33.3.</summary>
     public string DisplayName { get => _displayName; init => _displayName = NameOf(value); }
 
     /// <summary>Metres a part may lie behind the scene and still count as in front, 0..1000 (default 0.02: a surface on a
-    /// wall stays visible). Since 0.2.0-dev.33.</summary>
+    /// wall stays visible). Since 0.2.0-dev.33.3.</summary>
     public float DepthBias { get; init; } = 0.02f;
 
-    /// <summary>Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre). Since 0.2.0-dev.33.</summary>
+    /// <summary>Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre). Since 0.2.0-dev.33.3.</summary>
     public float DepthBiasPerMetre { get; init; } = 0.001f;
 
-    /// <summary>The drawing order among surfaces (higher later: on top), then the order of creation. Since 0.2.0-dev.33.</summary>
+    /// <summary>The drawing order among surfaces (higher later: on top), then the order of creation. Since 0.2.0-dev.33.3.</summary>
     public int Priority { get; init; }
 
-    /// <summary>Kept but not drawn (no overlay frame is drawn for it). Since 0.2.0-dev.33.</summary>
+    /// <summary>Kept but not drawn (no overlay frame is drawn for it). Since 0.2.0-dev.33.3.</summary>
     public bool Hidden { get; init; }
 
     private static string NameOf(string? name) => string.IsNullOrWhiteSpace(name) ? "Surface pass" : name;

@@ -11,7 +11,7 @@ namespace Kiln;
 /// <summary>A sequence is about to play on an actor that is not a player (a villager, an NPC, a creature) through
 /// <see cref="Abilities.PlaySequence(EntityId, Guid, SequenceOptions)"/> or <see cref="Abilities.TryPlaySequence"/>,
 /// nothing checked against its inventory yet and nothing paid: where a mod pays the sequence's cost from a source it
-/// chooses, or refuses it. Since 0.2.0-dev.33.</summary>
+/// chooses, or refuses it. Since 0.2.0-dev.33.3.</summary>
 /// <remarks>
 /// <para>Posted on the tick thread, before every such play (a mod's own call, an attack Kiln plays for an attack-choice
 /// handler), only while the event has subscribers; handlers run in <see cref="Events"/>' order (priority, then subscription
@@ -82,7 +82,7 @@ public sealed class SequenceCostEvent : CancelableEvent, IEntityEvent
     /// item at the call. Where a handler takes a payment from its own source (an arrow from a chest, its own mana), so nothing
     /// is paid for a sequence that did not start; check in the handler that it can pay (cancel when it cannot), pay here.
     /// Runs on the tick thread right after the start, as the mod that called this, in the order added; one that throws is
-    /// logged and the others still run. Since 0.2.0-dev.33.</summary>
+    /// logged and the others still run. Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="ArgumentNullException">No action.</exception>
     public void WhenStarted(Action paid)
     {

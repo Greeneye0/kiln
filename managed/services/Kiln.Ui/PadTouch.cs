@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>The first touchpad contact in a <see cref="PadTouch"/>. Only X is read. Y and a second contact are unverified and omitted. Since 0.2.0-dev.33.</summary>
+/// <summary>The first touchpad contact in a <see cref="PadTouch"/>. Only X is read. Y and a second contact are unverified and omitted. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Id">The contact's place in the controller's report: 0 the first (the only one Kiln reads now).</param>
 /// <param name="Active">A finger is on the pad. When it lifts, its last sample has Active false and keeps its last X.</param>
 /// <param name="X">Where the finger is across the pad: 0 the left edge, 1 the right edge.</param>
@@ -40,7 +40,7 @@ public sealed record TouchContact(int Id, bool Active, float X, string DisplayNa
 }
 
 /// <summary>One change of a controller's touchpad, for <see cref="PadInput.OnTouchpad"/>: the click pressed or released, a
-/// finger put down, moved or lifted, or a release Kiln made (<see cref="Reset"/>). Since 0.2.0-dev.33.</summary>
+/// finger put down, moved or lifted, or a release Kiln made (<see cref="Reset"/>). Since 0.2.0-dev.33.3.</summary>
 /// <param name="Controller">The controller slot it came from, 0 to 3 (as <see cref="PadInput.Read"/> and
 /// <see cref="PadRumble"/> number them).</param>
 /// <param name="Clicked">The touchpad is pressed down (its click) after this change.</param>
@@ -101,7 +101,7 @@ public sealed record PadTouch(int Controller, bool Clicked, bool ClickDown, IRea
     }
 }
 
-/// <summary>A controller slot's touchpad, from <see cref="PadInput.Touchpad"/>. Since 0.2.0-dev.33.</summary>
+/// <summary>A controller slot's touchpad, from <see cref="PadInput.Touchpad"/>. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Available">Touch samples come from this controller slot now: a wired DualSense (or DualSense Edge) Kiln
 /// drives is there.</param>
 /// <param name="Reason">Why, in a sentence: the controller there, or why its touchpad does not reach mods (none connected, a
@@ -148,14 +148,14 @@ public sealed record TouchpadStatus(bool Available, string Reason, string Displa
 public static unsafe partial class PadInput
 {
     /// <summary>The capability row of the touchpad (<see cref="Touchpad"/>, <see cref="OnTouchpad"/>): available while a
-    /// wired DualSense Kiln drives is connected. Since 0.2.0-dev.33.</summary>
+    /// wired DualSense Kiln drives is connected. Since 0.2.0-dev.33.3.</summary>
     public const string TouchpadCapability = "ui.pad_touch";
 
     /// <summary>Controller slot <paramref name="controller"/>'s touchpad: whether touch samples come from it and why
     /// (<see cref="TouchpadStatus.Reason"/>). A wired DualSense or DualSense Edge in a slot no XInput controller has is
     /// read; one over Bluetooth, one Steam Input presents as an XInput controller (Steam keeps its touchpad) and other
     /// controllers are not. Never throws for a missing backend: <see cref="TouchpadStatus.Available"/> is false. The first
-    /// call starts Kiln's look for wired DualSense controllers. Any thread. Since 0.2.0-dev.33.</summary>
+    /// call starts Kiln's look for wired DualSense controllers. Any thread. Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3.</exception>
     public static TouchpadStatus Touchpad(int controller = 0)
     {
@@ -190,7 +190,7 @@ public static unsafe partial class PadInput
     /// (<see cref="PadTouch.Reset"/>) when the game window loses the front, the world changes or the controller is
     /// unplugged. No new player input comes while the game is in the background. Earlier changes are not replayed.
     /// Dispose the result to stop; it stops by itself when the calling mod unloads. A subscription can wait for a wired
-    /// controller to be connected. Any thread. Since 0.2.0-dev.33.
+    /// controller to be connected. Any thread. Since 0.2.0-dev.33.3.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
     /// <exception cref="KilnUnavailableException">The touchpad table, initial history read or client UI tick is unavailable

@@ -869,7 +869,7 @@ internal sealed class VillagerFights
             VillagerCombatChange.Gone, f.Mod?.Info));
     }
 
-    /// <summary>Since dev.33 (Villager.WalkTo): his order, mode and target now; null without a fight order.</summary>
+    /// <summary>Since 0.2.0-dev.33.3 (Villager.WalkTo): his order, mode and target now; null without a fight order.</summary>
     internal VillagerWalks.Fight? WalkView(EntityId e)
     {
         Sync();

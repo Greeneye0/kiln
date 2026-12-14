@@ -16,7 +16,7 @@ internal sealed class CreatureSpeedFakeState
 
 /// <summary>The kit's fake of kiln.combat.speed (native/core/abi/services/kiln_action_speed.h): the creature members
 /// answer as action_speed.cpp does, from what the test scripts (bodies, attacks); the players' members answer unavailable
-/// (Kiln.ActionSpeed reads as with no table). Since 0.2.0-dev.33.</summary>
+/// (Kiln.ActionSpeed reads as with no table). Since 0.2.0-dev.33.3.</summary>
 internal sealed class CreatureSpeedFake : IKitFake
 {
     public string Service => CreatureSpeedAbi.Service;

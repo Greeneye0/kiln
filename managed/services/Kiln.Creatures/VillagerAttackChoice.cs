@@ -24,7 +24,7 @@ public enum VillagerAttackChoiceKind
 }
 
 /// <summary>What a fighting villager does for one attack: the answer of a <see cref="VillagerAttackChooser"/>. Since
-/// 0.2.0-dev.33.</summary>
+/// 0.2.0-dev.33.3.</summary>
 public sealed record VillagerAttackChoice
 {
     /// <summary>The longest a chosen sequence or ability holds the brain's own attacks: Kiln's watchdog for one whose end it
@@ -93,7 +93,7 @@ public sealed record VillagerAttackChoice
 }
 
 /// <summary>A fighting villager's brain wants to start an attack: what a <see cref="VillagerAttackChooser"/> is asked about.
-/// Since 0.2.0-dev.33.</summary>
+/// Since 0.2.0-dev.33.3.</summary>
 /// <param name="Fight">His fight now: the villager, his order, the brain's target, his health, his style, the mod that gave
 /// the order.</param>
 public sealed record VillagerAttackAsk(VillagerCombatSnapshot Fight)
@@ -108,7 +108,7 @@ public sealed record VillagerAttackAsk(VillagerCombatSnapshot Fight)
 public delegate VillagerAttackChoice? VillagerAttackChooser(VillagerAttackAsk ask);
 
 /// <summary>Attack choices for fighting villagers (<see cref="VillagerCombat.Fight"/>): a mod picks what a villager does for
-/// each attack his brain starts, a game sequence, a registered ability or the brain's own move. Since 0.2.0-dev.33.</summary>
+/// each attack his brain starts, a game sequence, a registered ability or the brain's own move. Since 0.2.0-dev.33.3.</summary>
 /// <remarks>
 /// <para>The brain keeps deciding when to attack (his target, range, cooldowns, <see cref="VillagerFightRange"/>); Kiln asks
 /// the choosers when it wants to start one and, for a sequence or an ability, holds the brain's own attacks while that runs

@@ -12,7 +12,7 @@ namespace Kiln;
 /// <summary>Where a render texture's picture shows in the world (<see cref="Render.DrawSurface"/>): a flat four-cornered
 /// surface around <paramref name="Center"/>, <paramref name="Width"/> along <paramref name="Right"/> and
 /// <paramref name="Height"/> along <paramref name="Up"/>. The texture's top left corner is at Center - Right * Width / 2 +
-/// Up * Height / 2. Both sides show the picture (seen from behind it is mirrored). Since 0.2.0-dev.33.</summary>
+/// Up * Height / 2. Both sides show the picture (seen from behind it is mirrored). Since 0.2.0-dev.33.3.</summary>
 /// <param name="Center">The surface's centre (world metres, within 1e9 of 0).</param>
 /// <param name="Right">The texture's +x direction in the world (any length but 0; not parallel to <paramref name="Up"/>).</param>
 /// <param name="Up">The texture's top direction in the world (any length but 0).</param>
@@ -25,7 +25,7 @@ public sealed record SceneSurface(WorldPosition Center, Vector3 Right, Vector3 U
 {
     private readonly string _displayName = NameOf(DisplayName);
 
-    /// <summary>The name given, or "Scene surface". Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>The name given, or "Scene surface". Never null. Since 0.2.0-dev.33.3.</summary>
     public string DisplayName { get => _displayName; init => _displayName = NameOf(value); }
 
     private static string NameOf(string? name) => string.IsNullOrWhiteSpace(name) ? "Scene surface" : name;
@@ -67,24 +67,24 @@ public sealed record SceneSurface(WorldPosition Center, Vector3 Right, Vector3 U
     }
 }
 
-/// <summary>A <see cref="SurfaceDraw"/>'s state. Since 0.2.0-dev.33.</summary>
+/// <summary>A <see cref="SurfaceDraw"/>'s state. Since 0.2.0-dev.33.3.</summary>
 public enum SurfaceDrawState
 {
-    /// <summary>Drawn at each of Kiln's overlay frames (<see cref="SurfaceDraw.LastFrame"/> says what the last one did). Since 0.2.0-dev.33.</summary>
+    /// <summary>Drawn at each of Kiln's overlay frames (<see cref="SurfaceDraw.LastFrame"/> says what the last one did). Since 0.2.0-dev.33.3.</summary>
     Live = 0,
     /// <summary>Not drawn any more: disposed, its mod unloaded, the world changed or another record took its place. Only the
     /// mod's own <see cref="SurfaceDraw.Update"/> makes an ended draw (not a disposed one) again; another mod's
-    /// <see cref="Render.OverrideSurface"/> never does. Since 0.2.0-dev.33.</summary>
+    /// <see cref="Render.OverrideSurface"/> never does. Since 0.2.0-dev.33.3.</summary>
     Ended = 1,
     /// <summary>No scene surfaces here (a dedicated server, Kiln's overlay off, an older Kiln, a render texture that never
-    /// worked): <see cref="SurfaceDraw.Detail"/> says why. Since 0.2.0-dev.33.</summary>
+    /// worked): <see cref="SurfaceDraw.Detail"/> says why. Since 0.2.0-dev.33.3.</summary>
     Unavailable = 3,
 }
 
-/// <summary>Display names of <see cref="SurfaceDrawState"/>. Since 0.2.0-dev.33.</summary>
+/// <summary>Display names of <see cref="SurfaceDrawState"/>. Since 0.2.0-dev.33.3.</summary>
 public static class SurfaceDrawStates
 {
-    /// <summary>A short name of the state for logs and tools. Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>A short name of the state for logs and tools. Never null. Since 0.2.0-dev.33.3.</summary>
     public static string DisplayName(this SurfaceDrawState state) => state switch
     {
         SurfaceDrawState.Live => "Live",
@@ -94,29 +94,29 @@ public static class SurfaceDrawStates
     };
 }
 
-/// <summary>Why a <see cref="SurfaceDraw"/> is in its state. Since 0.2.0-dev.33.</summary>
+/// <summary>Why a <see cref="SurfaceDraw"/> is in its state. Since 0.2.0-dev.33.3.</summary>
 public enum SurfaceDrawReason
 {
-    /// <summary>Nothing is wrong. Since 0.2.0-dev.33.</summary>
+    /// <summary>Nothing is wrong. Since 0.2.0-dev.33.3.</summary>
     None = 0,
-    /// <summary>A dedicated server, or a process without Kiln's overlay or scene surfaces. Since 0.2.0-dev.33.</summary>
+    /// <summary>A dedicated server, or a process without Kiln's overlay or scene surfaces. Since 0.2.0-dev.33.3.</summary>
     NoBackend = 1,
-    /// <summary>Kiln's overlay does not draw with Vulkan in this session. Since 0.2.0-dev.33.</summary>
+    /// <summary>Kiln's overlay does not draw with Vulkan in this session. Since 0.2.0-dev.33.3.</summary>
     OverlayOff = 2,
-    /// <summary>Disposed (ended). Since 0.2.0-dev.33.</summary>
+    /// <summary>Disposed (ended). Since 0.2.0-dev.33.3.</summary>
     Released = 3,
-    /// <summary>Its mod unloaded (ended). Since 0.2.0-dev.33.</summary>
+    /// <summary>Its mod unloaded (ended). Since 0.2.0-dev.33.3.</summary>
     OwnerUnloaded = 4,
-    /// <summary>The client world it was made in stopped, or another started (ended). Since 0.2.0-dev.33.</summary>
+    /// <summary>The client world it was made in stopped, or another started (ended). Since 0.2.0-dev.33.3.</summary>
     WorldChanged = 5,
-    /// <summary>Another native record took its place (ended). Since 0.2.0-dev.33.</summary>
+    /// <summary>Another native record took its place (ended). Since 0.2.0-dev.33.3.</summary>
     Replaced = 6,
 }
 
-/// <summary>Display names of <see cref="SurfaceDrawReason"/>. Since 0.2.0-dev.33.</summary>
+/// <summary>Display names of <see cref="SurfaceDrawReason"/>. Since 0.2.0-dev.33.3.</summary>
 public static class SurfaceDrawReasons
 {
-    /// <summary>A short, readable name of the reason. Never null or empty. Since 0.2.0-dev.33.</summary>
+    /// <summary>A short, readable name of the reason. Never null or empty. Since 0.2.0-dev.33.3.</summary>
     public static string DisplayName(this SurfaceDrawReason reason) => reason switch
     {
         SurfaceDrawReason.None => "None",
@@ -130,33 +130,33 @@ public static class SurfaceDrawReasons
     };
 }
 
-/// <summary>What Kiln's last overlay frame did with a live <see cref="SurfaceDraw"/>. Since 0.2.0-dev.33.</summary>
+/// <summary>What Kiln's last overlay frame did with a live <see cref="SurfaceDraw"/>. Since 0.2.0-dev.33.3.</summary>
 public enum SurfaceDrawOutcome
 {
-    /// <summary>Drawn. Since 0.2.0-dev.33.</summary>
+    /// <summary>Drawn. Since 0.2.0-dev.33.3.</summary>
     Drawn = 0,
-    /// <summary>No overlay frame since it was made. Since 0.2.0-dev.33.</summary>
+    /// <summary>No overlay frame since it was made. Since 0.2.0-dev.33.3.</summary>
     Waiting = 1,
-    /// <summary><see cref="SurfacePass.Hidden"/>. Since 0.2.0-dev.33.</summary>
+    /// <summary><see cref="SurfacePass.Hidden"/>. Since 0.2.0-dev.33.3.</summary>
     Hidden = 2,
-    /// <summary>Its render texture has no picture (not Ready yet, disposed or ended). Since 0.2.0-dev.33.</summary>
+    /// <summary>Its render texture has no picture (not Ready yet, disposed or ended). Since 0.2.0-dev.33.3.</summary>
     NoTexture = 3,
-    /// <summary>Behind the camera or outside the view. Since 0.2.0-dev.33.</summary>
+    /// <summary>Behind the camera or outside the view. Since 0.2.0-dev.33.3.</summary>
     OutOfView = 4,
-    /// <summary><see cref="WorldFaceDepth.Tested"/> and the frame had no scene depth: omitted. Since 0.2.0-dev.33.</summary>
+    /// <summary><see cref="WorldFaceDepth.Tested"/> and the frame had no scene depth: omitted. Since 0.2.0-dev.33.3.</summary>
     NoDepth = 5,
-    /// <summary>The camera was not known that frame. Since 0.2.0-dev.33.</summary>
+    /// <summary>The camera was not known that frame. Since 0.2.0-dev.33.3.</summary>
     NoCamera = 6,
-    /// <summary>Not live. Since 0.2.0-dev.33.</summary>
+    /// <summary>Not live. Since 0.2.0-dev.33.3.</summary>
     Ended = 7,
-    /// <summary>The surfaces' pipeline could not be made on the game's device. Since 0.2.0-dev.33.</summary>
+    /// <summary>The surfaces' pipeline could not be made on the game's device. Since 0.2.0-dev.33.3.</summary>
     Gpu = 8,
 }
 
-/// <summary>Display names of <see cref="SurfaceDrawOutcome"/>. Since 0.2.0-dev.33.</summary>
+/// <summary>Display names of <see cref="SurfaceDrawOutcome"/>. Since 0.2.0-dev.33.3.</summary>
 public static class SurfaceDrawOutcomes
 {
-    /// <summary>A short, readable name of the outcome. Never null or empty. Since 0.2.0-dev.33.</summary>
+    /// <summary>A short, readable name of the outcome. Never null or empty. Since 0.2.0-dev.33.3.</summary>
     public static string DisplayName(this SurfaceDrawOutcome outcome) => outcome switch
     {
         SurfaceDrawOutcome.Drawn => "Drawn",
@@ -172,7 +172,7 @@ public static class SurfaceDrawOutcomes
     };
 }
 
-/// <summary><see cref="Render.SurfaceStats"/>: the scene surfaces of every mod. Since 0.2.0-dev.33.</summary>
+/// <summary><see cref="Render.SurfaceStats"/>: the scene surfaces of every mod. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Available">Surfaces draw now (<see cref="Render.SurfacePassCapability"/>'s native side).</param>
 /// <param name="Live">Live surfaces, all mods.</param>
 /// <param name="Drawn">Surfaces drawn in the last overlay frame.</param>
@@ -181,7 +181,7 @@ public static class SurfaceDrawOutcomes
 /// <param name="Detail">Why surfaces or their depth are off, in words; empty when nothing is. Never null.</param>
 public readonly record struct SceneSurfaceStats(bool Available, int Live, int Drawn, bool DepthLive, long Frames, string Detail)
 {
-    /// <summary>"Scene surfaces". Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>"Scene surfaces". Never null. Since 0.2.0-dev.33.3.</summary>
     public string DisplayName => "Scene surfaces";
 }
 
@@ -218,13 +218,13 @@ public sealed unsafe class SurfaceDraw : IDisposable
             Reason = (uint)SurfaceDrawReason.NoBackend, WhyNot = (uint)SurfaceDrawOutcome.Ended };
     }
 
-    /// <summary>The surface's name (<see cref="SceneSurface.DisplayName"/>). Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>The surface's name (<see cref="SceneSurface.DisplayName"/>). Never null. Since 0.2.0-dev.33.3.</summary>
     public string DisplayName { get { lock (_lock) return _surface.DisplayName; } }
-    /// <summary>Where it draws (the last <see cref="Update"/>'s). Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>Where it draws (the last <see cref="Update"/>'s). Never null. Since 0.2.0-dev.33.3.</summary>
     public SceneSurface Surface { get { lock (_lock) return _surface; } }
-    /// <summary>The pass the mod asked for. Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>The pass the mod asked for. Never null. Since 0.2.0-dev.33.3.</summary>
     public SurfacePass Pass { get { lock (_lock) return _pass; } }
-    /// <summary>The pass drawn: <see cref="Pass"/> after every <see cref="Render.OverrideSurface"/> edit. Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>The pass drawn: <see cref="Pass"/> after every <see cref="Render.OverrideSurface"/> edit. Never null. Since 0.2.0-dev.33.3.</summary>
     public SurfacePass EffectivePass { get { lock (_lock) return _effective; } }
 
     private RenderNative.SurfaceInfo Read()
@@ -255,21 +255,21 @@ public sealed unsafe class SurfaceDraw : IDisposable
         }
     }
 
-    /// <summary>The current state, also after disposal. Since 0.2.0-dev.33.</summary>
+    /// <summary>The current state, also after disposal. Since 0.2.0-dev.33.3.</summary>
     public SurfaceDrawState State => (SurfaceDrawState)Read().State;
-    /// <summary>Why it is in its state (None while live). Since 0.2.0-dev.33.</summary>
+    /// <summary>Why it is in its state (None while live). Since 0.2.0-dev.33.3.</summary>
     public SurfaceDrawReason Reason => (SurfaceDrawReason)Read().Reason;
-    /// <summary>What the last overlay frame did with it. Since 0.2.0-dev.33.</summary>
+    /// <summary>What the last overlay frame did with it. Since 0.2.0-dev.33.3.</summary>
     public SurfaceDrawOutcome LastFrame => (SurfaceDrawOutcome)Read().WhyNot;
-    /// <summary>The last frame tested it against the scene depth. Since 0.2.0-dev.33.</summary>
+    /// <summary>The last frame tested it against the scene depth. Since 0.2.0-dev.33.3.</summary>
     public bool DepthTested => Read().Tested != 0;
-    /// <summary>The overlay frame (present count) that last drew it; 0 before the first. Since 0.2.0-dev.33.</summary>
+    /// <summary>The overlay frame (present count) that last drew it; 0 before the first. Since 0.2.0-dev.33.3.</summary>
     public ulong Frame => Read().Frame;
-    /// <summary>Why, in words; empty when nothing is wrong. Never null. Since 0.2.0-dev.33.</summary>
+    /// <summary>Why, in words; empty when nothing is wrong. Never null. Since 0.2.0-dev.33.3.</summary>
     public string Detail { get { lock (_lock) { Refresh(); return _detail; } } }
 
     /// <summary>Registers the surface again with a new placement and pass: the new native record replaces the old in the same
-    /// step (overrides apply to the new pass). Returns None when taken, else why not (the draw is not live). Since 0.2.0-dev.33.</summary>
+    /// step (overrides apply to the new pass). Returns None when taken, else why not (the draw is not live). Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of its range.</exception>
     /// <exception cref="ObjectDisposedException">The draw, or the surface's render texture, was disposed.</exception>
@@ -359,7 +359,7 @@ public sealed unsafe class SurfaceDraw : IDisposable
         _detail = detail;
     }
 
-    /// <summary>Ends the draw now. Idempotent; also called when the mod unloads. Since 0.2.0-dev.33.</summary>
+    /// <summary>Ends the draw now. Idempotent; also called when the mod unloads. Since 0.2.0-dev.33.3.</summary>
     public void Dispose()
     {
         lock (_lock)
@@ -578,19 +578,19 @@ public static partial class Render
 {
     /// <summary>Scene surfaces (<see cref="DrawSurface"/>): available on a game client once Kiln's overlay draws with Vulkan on
     /// the game's device; pending before that, unavailable with the reason otherwise (<see cref="Capabilities.Why"/>).
-    /// Surfaces draw without the scene depth too (<see cref="SurfaceDepthCapability"/>). Since 0.2.0-dev.33.</summary>
+    /// Surfaces draw without the scene depth too (<see cref="SurfaceDepthCapability"/>). Since 0.2.0-dev.33.3.</summary>
     public const string SurfacePassCapability = "render.surface_pass";
 
     /// <summary>Scene surfaces tested against the game's scene depth (<see cref="WorldFaceDepth.Tested"/>): the depth world
     /// faces read (<see cref="FaceDepthCapability"/>). A frame of anti-aliasing that does not upscale still has no depth:
-    /// <see cref="SurfaceDraw.LastFrame"/> says NoDepth then. Since 0.2.0-dev.33.</summary>
+    /// <see cref="SurfaceDraw.LastFrame"/> says NoDepth then. Since 0.2.0-dev.33.3.</summary>
     public const string SurfaceDepthCapability = "render.surface_depth";
 
-    /// <summary><see cref="SurfacePassCapability"/> is available now. Since 0.2.0-dev.33.</summary>
+    /// <summary><see cref="SurfacePassCapability"/> is available now. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static bool SurfacesAvailable => Capabilities.Is(SurfacePassCapability);
 
-    /// <summary><see cref="SurfaceDepthCapability"/> is available now. Since 0.2.0-dev.33.</summary>
+    /// <summary><see cref="SurfaceDepthCapability"/> is available now. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static bool SurfaceDepthAvailable => Capabilities.Is(SurfaceDepthCapability);
 
@@ -647,7 +647,7 @@ public static partial class Render
         return SceneSurfaces.Add(owner, edit);
     }
 
-    /// <summary>Every mod's scene surfaces together and why they are off; null without kiln.render's scene surfaces. Since 0.2.0-dev.33.</summary>
+    /// <summary>Every mod's scene surfaces together and why they are off; null without kiln.render's scene surfaces. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static unsafe SceneSurfaceStats? SurfaceStats
     {

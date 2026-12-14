@@ -9,7 +9,7 @@ reads it, and a game update that moves a member changes a row here, not a mod.
 | `common/<registry>.json` | where the registry's entries come from and one row per Kiln field |
 | `server/<exe sha256>.json`, `client/<exe sha256>.json` | the record of one game build: verified or not, each row's state, the root types' layout hashes, the alias deltas |
 | `views.json` | the advanced registry views' alias table (since 0.2.0-dev.32; [views.md](../docs/kiln/modding/registries/views.md)): deltas only |
-| `notread.json` | fields a game build provably never reads, by exe (since 0.2.0-dev.33): the capability reason `not-applicable`, never an enabled edit |
+| `notread.json` | fields a game build provably never reads, by exe (since 0.2.0-dev.33.3): the capability reason `not-applicable`, never an enabled edit |
 
 Read by kiln.content (`native/services/content/registry/regmap.{h,cpp}`); checked offline by
 `tools/registrygen/regmap_check.py` (against the committed type dumps under `sigdb/types/`, or against a game

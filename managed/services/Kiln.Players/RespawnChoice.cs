@@ -20,7 +20,7 @@
 namespace Kiln;
 
 /// <summary>A Flame Altar picked as the world's preferred spawn altar (<see cref="Players.PreferredRespawnAltar"/>). Since
-/// dev.33.</summary>
+/// 0.2.0-dev.33.3.</summary>
 /// <param name="BaseId">The stable identifier of the base. The altar's entity ID can change between sessions.</param>
 /// <param name="Altar">The altar entity in the server world now; <see cref="EntityId.None"/> when no loaded altar carries
 /// that base id (its area is not loaded, or the altar is gone).</param>
@@ -34,7 +34,7 @@ public sealed record RespawnAltar(Guid BaseId, EntityId Altar, WorldPosition? Po
     public string DisplayName => InWorld ? "Flame Altar" : "Flame Altar (not in the world now)";
 }
 
-/// <summary>Outcome of <see cref="Players.SetRespawnAltar"/>. Since dev.33.</summary>
+/// <summary>Outcome of <see cref="Players.SetRespawnAltar"/>. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Ok">True when the world's preferred spawn altar is the requested altar now (read back after the write, or
 /// it already was).</param>
 /// <param name="Current">The world's preferred spawn altar as read last; null when none is set or it could not be read.</param>
@@ -345,7 +345,7 @@ public static partial class Players
         return new RespawnChoiceLayout(id.Offset);
     }
 
-    /// <summary>The world's preferred spawn altar (since dev.33): the Flame Altar the altar menu's "Set as preferred spawn
+    /// <summary>The world's preferred spawn altar (since 0.2.0-dev.33.3): the Flame Altar the altar menu's "Set as preferred spawn
     /// altar" picked, marked as preferred on every altar's menu. The game keeps one per world, shared by every player; a
     /// player's own respawn point (the last spawn point they walked into) is <see cref="RespawnPointOf"/>. Server, tick
     /// thread; a host reads its server world.</summary>
@@ -365,7 +365,7 @@ public static partial class Players
     }
 
     /// <summary>Makes <paramref name="altar"/> the world's preferred spawn altar on behalf of <paramref name="player"/>, as the
-    /// altar menu's "Set as preferred spawn altar" does (since dev.33). The player's group must be allowed to extend bases.
+    /// altar menu's "Set as preferred spawn altar" does (since 0.2.0-dev.33.3). The player's group must be allowed to extend bases.
     /// Object and zone rules can cancel the injected <c>AltarActionEvent</c> for <c>SetAsSpawn</c>. Handlers that receive
     /// canceled events can change that decision. A canceled action leaves the choice unchanged.
     /// The preference is shared by the world. The player's own last respawn

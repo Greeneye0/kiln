@@ -37,11 +37,11 @@ public readonly record struct PadRumbleState(int Controller, float Low, float Hi
 
     /// <summary>Where this controller's rumble goes now: <see cref="PadBackend.XInput"/> (an Xbox controller, or one Steam
     /// Input presents as one), <see cref="PadBackend.DualSenseUsb"/> (a wired DualSense Kiln drives itself) or
-    /// <see cref="PadBackend.None"/> (nothing there Kiln can reach; <see cref="Reason"/> says why). Since 0.2.0-dev.33.</summary>
+    /// <see cref="PadBackend.None"/> (nothing there Kiln can reach; <see cref="Reason"/> says why). Since 0.2.0-dev.33.3.</summary>
     public PadBackend Backend { get; init; }
 
     /// <summary>What Kiln knows of this controller slot, in a sentence (never null): the controller there, or why rumble does
-    /// not reach one (none connected, a DualSense over Bluetooth, Steam Input has it, ...). Since 0.2.0-dev.33.</summary>
+    /// not reach one (none connected, a DualSense over Bluetooth, Steam Input has it, ...). Since 0.2.0-dev.33.3.</summary>
     public string Reason
     {
         get => _reason ?? "";
@@ -49,7 +49,7 @@ public readonly record struct PadRumbleState(int Controller, float Low, float Hi
     }
 }
 
-/// <summary>Where a controller's rumble (and touchpad) goes (<see cref="PadRumbleState.Backend"/>). Since 0.2.0-dev.33.</summary>
+/// <summary>Where a controller's rumble (and touchpad) goes (<see cref="PadRumbleState.Backend"/>). Since 0.2.0-dev.33.3.</summary>
 public enum PadBackend
 {
     /// <summary>Nothing Kiln can reach is there.</summary>
@@ -60,7 +60,7 @@ public enum PadBackend
     DualSenseUsb = 2,
 }
 
-/// <summary><see cref="PadBackend"/>'s names for players. Since 0.2.0-dev.33.</summary>
+/// <summary><see cref="PadBackend"/>'s names for players. Since 0.2.0-dev.33.3.</summary>
 public static class PadBackends
 {
     /// <summary>The backend's name for a player ("XInput", "wired DualSense", "none"); never null.</summary>
@@ -109,7 +109,7 @@ public static class PadBackends
 public static unsafe class PadRumble
 {
     /// <summary>The capability row of the wired DualSense backend: available while a DualSense or DualSense Edge on USB has
-    /// a controller slot Kiln sets the motors of (<see cref="PadBackend.DualSenseUsb"/>). Since 0.2.0-dev.33.</summary>
+    /// a controller slot Kiln sets the motors of (<see cref="PadBackend.DualSenseUsb"/>). Since 0.2.0-dev.33.3.</summary>
     public const string UsbCapability = "ui.pad_rumble.usb";
 
     /// <summary>The controller the player last moved (a stick off centre, a button, a trigger).

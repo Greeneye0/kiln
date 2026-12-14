@@ -29,7 +29,7 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
-/// <summary>Where a <see cref="Villager.WalkTo"/> is. Since dev.33.</summary>
+/// <summary>Where a <see cref="Villager.WalkTo"/> is. Since 0.2.0-dev.33.3.</summary>
 public enum VillagerWalkState
 {
     /// <summary>Waiting for the path query. A fighter’s existing return continues.</summary>
@@ -59,7 +59,7 @@ public enum VillagerWalkState
     Unavailable,
 }
 
-/// <summary>How a <see cref="Villager.WalkTo"/> ended. Since dev.33.</summary>
+/// <summary>How a <see cref="Villager.WalkTo"/> ended. Since 0.2.0-dev.33.3.</summary>
 /// <param name="State">How it ended (never <see cref="VillagerWalkState.PathPending"/> or <see cref="VillagerWalkState.Walking"/>).</param>
 /// <param name="Position">Where he stood when it ended; null when he is gone or unreadable.</param>
 /// <param name="Reason">Why it did not arrive; null when <see cref="Ok"/>.</param>
@@ -76,7 +76,7 @@ public sealed record VillagerWalkResult(VillagerWalkState State, WorldPosition? 
 }
 
 /// <summary>A villager's walk to a point (<see cref="Villager.WalkTo"/>). Dispose or <see cref="Cancel"/> to end it early;
-/// <see cref="Completion"/> ends once, after Kiln gave his order back. Since dev.33.</summary>
+/// <see cref="Completion"/> ends once, after Kiln gave his order back. Since 0.2.0-dev.33.3.</summary>
 public sealed class VillagerWalk : IDisposable
 {
     private readonly TaskCompletionSource<VillagerWalkResult> _done = new();
@@ -175,7 +175,7 @@ public sealed class VillagerWalk : IDisposable
 public sealed partial class Villager
 {
     /// <summary>Requests a walk to <paramref name="point"/> on the server step. A surviving Follow, Stay, HoldAt, Hold
-    /// or Watch resumes when the walk ends. The walk never teleports him or changes his bed or saved home. Since dev.33.</summary>
+    /// or Watch resumes when the walk ends. The walk never teleports him or changes his bed or saved home. Since 0.2.0-dev.33.3.</summary>
     /// <remarks>Fighters require <see cref="Villagers.WalkFightingCapability"/>. For a Hold or alarmed Watch,
     /// WalkTo can observe the order's return to its own post. A detour reports Busy unless already in range.
     /// Cancellation ends observation and leaves the order in control. Escort, Attack, occupied workers and
@@ -218,11 +218,11 @@ public static partial class Villagers
     };
 
     /// <summary>Villager walks (<see cref="Villager.WalkTo"/>) require worker commands with withdrawal,
-    /// kiln.routines holds, path queries and server entity identity. Since dev.33.</summary>
+    /// kiln.routines holds, path queries and server entity identity. Since 0.2.0-dev.33.3.</summary>
     public const string WalkCapability = "villagers.walk";
 
     /// <summary>Observing a Hold or alarmed Watch returning to its own post requires <see cref="WalkCapability"/>, villager combat and
-    /// kiln.creatures' walk to a post. Since dev.33.</summary>
+    /// kiln.creatures' walk to a post. Since 0.2.0-dev.33.3.</summary>
     public const string WalkFightingCapability = "villagers.walk.fighting";
 
     internal static VillagerWalks Walks = new() { HooksWorldStop = true };

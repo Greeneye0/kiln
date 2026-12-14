@@ -248,7 +248,7 @@
             },
             "gameTexts": {
               "type": "boolean",
-              "description": "Since 0.2.0-dev.33: true gives ONE game entry, named by its exact id (\"select\": \"game:<name>\", no pattern, where or traits), texts of its own: its record gets a text tag of its own on each Kiln game client, so other entries sharing the game's text keep theirs. A text with neither \"en\" nor \"*\" shows the game's own in the languages it lacks. On a mod's own entry it is a plain texts edit. Capability registry.<registry>.game_texts (items today)."
+              "description": "Since 0.2.0-dev.33.3: true gives ONE game entry, named by its exact id (\"select\": \"game:<name>\", no pattern, where or traits), texts of its own: its record gets a text tag of its own on each Kiln game client, so other entries sharing the game's text keep theirs. A text with neither \"en\" nor \"*\" shows the game's own in the languages it lacks. On a mod's own entry it is a plain texts edit. Capability registry.<registry>.game_texts (items today)."
             }
           },
           "not": {

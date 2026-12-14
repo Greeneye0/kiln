@@ -5,13 +5,13 @@ public sealed partial class KilnHarness
 {
     /// <summary>The fake creature attack speed of this harness (kiln.combat.speed's creature members): the creature bodies
     /// Kiln can follow, the rates Kiln.CreatureAttackSpeed gave the native service, the attacks creatures play. Since
-    /// 0.2.0-dev.33.</summary>
+    /// 0.2.0-dev.33.3.</summary>
     public HarnessCreatureAttackSpeed CreatureAttackSpeed => new(this);
 }
 
 /// <summary>
 /// The fake creature attack speed of a harness (<see cref="KilnHarness.CreatureAttackSpeed"/>): Kiln.Combat's
-/// <c>CreatureAttackSpeed</c> runs on it unchanged. Since 0.2.0-dev.33.
+/// <c>CreatureAttackSpeed</c> runs on it unchanged. Since 0.2.0-dev.33.3.
 /// </summary>
 /// <remarks>
 /// <para><b>Modelled.</b> The bodies of kiln.world's lifetime ledger: a creature the test <see cref="Place"/>s has one;

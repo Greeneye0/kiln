@@ -362,7 +362,7 @@ enum {
     KILN_UI_WINDOW_STATE_EXISTS = 1u, /* ImGui knows the window (it was begun in this or an earlier frame); x..height are set */
     KILN_UI_WINDOW_STATE_MOVING = 2u, /* the player holds it to drag it (ImGui's moving window, whichever part was clicked) */
     KILN_UI_WINDOW_STATE_RESIZING = 4u, /* the player holds one of its resize grips or borders */
-    KILN_UI_WINDOW_STATE_HIDDEN = 8u, /* since dev.33: includes the initial measurement frame even if begin returns true */
+    KILN_UI_WINDOW_STATE_HIDDEN = 8u, /* since 0.2.0-dev.33.3: includes the initial measurement frame even if begin returns true */
 };
 typedef struct KilnUiWindowState {
     uint32_t size;       /* set to sizeof(KilnUiWindowState) before calling window_state() */

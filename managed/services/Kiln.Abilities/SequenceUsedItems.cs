@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>An item of the actor's own inventory a sequence plays with (<see cref="SequenceOptions.UsedItem"/>,
-/// <see cref="SequenceOptions.Ammunition"/>): its slot, and the item expected there. Since 0.2.0-dev.33.</summary>
+/// <see cref="SequenceOptions.Ammunition"/>): its slot, and the item expected there. Since 0.2.0-dev.33.3.</summary>
 /// <param name="Slot">A slot of the actor's own inventories (<see cref="InventorySlot.Slot"/> of <see cref="Items.Read"/>).</param>
 /// <param name="Item">The item expected in that slot (the call is refused when the slot holds another).</param>
 public sealed record SequenceItem(SlotId Slot, ItemId Item)
@@ -30,7 +30,7 @@ public sealed record SequenceItem(SlotId Slot, ItemId Item)
     }
 }
 
-/// <summary>What <see cref="Abilities.TryPlaySequence"/> did. Since 0.2.0-dev.33.</summary>
+/// <summary>What <see cref="Abilities.TryPlaySequence"/> did. Since 0.2.0-dev.33.3.</summary>
 public enum SequencePlayResult
 {
     /// <summary>The sequence is triggered; the actor starts it in its next step.</summary>
@@ -72,7 +72,7 @@ public static unsafe partial class Abilities
     /// game's data and the actor's own inventory at the call; without one such a sequence is <see cref="SequencePlayResult.Refused"/>
     /// as before. On an actor that is not a player, <see cref="SequenceCostEvent"/>'s handlers pay its cost from a source they
     /// choose, change the items, or refuse it (<see cref="SequencePlayResult.CostRefused"/>) first.
-    /// Server for used items; tick thread, between steps (not in a native handler or attachment). Since 0.2.0-dev.33.</summary>
+    /// Server for used items; tick thread, between steps (not in a native handler or attachment). Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="ArgumentNullException">No options.</exception>
     /// <exception cref="ArgumentException"><see cref="SequenceOptions.Ammunition"/> without a used item, or an item with no
     /// slot or no item.</exception>

@@ -87,7 +87,7 @@ public sealed record VillagerFightOptions
     public VillagerDownedPolicy Downed { get; init; } = VillagerDownedPolicy.Default;
 
     /// <summary>The distance he keeps and his brain's class (the game's ranged and caster enemies' own: see
-    /// <see cref="VillagerFightRange"/>). Null (the default): his brain's own (a melee fighter who closes in). Since 0.2.0-dev.33.</summary>
+    /// <see cref="VillagerFightRange"/>). Null (the default): his brain's own (a melee fighter who closes in). Since 0.2.0-dev.33.3.</summary>
     public VillagerFightRange? Range { get; init; }
 }
 

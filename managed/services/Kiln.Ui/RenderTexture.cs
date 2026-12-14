@@ -58,15 +58,15 @@ public enum RenderTextureReason
     /// the game's anti-aliasing does not upscale (no upscaler pass), its colour is in a format the copy does not read, no
     /// world was drawn for 2 seconds (the main menu, a loading screen), or this game build's site is not known
     /// (render.capture_world). Never a fallback to the presented picture: the mod asks again, or chooses
-    /// <see cref="RenderTexture.Capture(RenderCaptureArea?, bool)"/>. Since 0.2.0-dev.33.</summary>
+    /// <see cref="RenderTexture.Capture(RenderCaptureArea?, bool)"/>. Since 0.2.0-dev.33.3.</summary>
     NoWorldSource = 15,
 }
 
-/// <summary>Readable names of <see cref="RenderTextureReason"/> values. Since 0.2.0-dev.33.</summary>
+/// <summary>Readable names of <see cref="RenderTextureReason"/> values. Since 0.2.0-dev.33.3.</summary>
 public static class RenderTextureReasons
 {
     /// <summary>A short readable name of <paramref name="reason"/> for logs and UIs; never null or empty (a value this
-    /// Kiln does not know reads "Reason N"). Since 0.2.0-dev.33.</summary>
+    /// Kiln does not know reads "Reason N"). Since 0.2.0-dev.33.3.</summary>
     public static string DisplayName(this RenderTextureReason reason) => reason switch
     {
         RenderTextureReason.None => "None",
@@ -235,7 +235,7 @@ public sealed unsafe class RenderTexture : IDisposable
     /// the game's HUD and Kiln's overlay, in Kiln's own 8-bit sRGB format whatever the swapchain. A waiting capture changes it
     /// only when it completes: after <see cref="CaptureWorld"/> it stays false while the texture still holds an earlier
     /// presented picture (HUD included) or none, so Ready together with WorldCapture means a picture without the HUD.
-    /// Since 0.2.0-dev.33.</summary>
+    /// Since 0.2.0-dev.33.3.</summary>
     public bool WorldCapture => (Read().Flags & RenderNative.TextureWorldCapture) != 0;
 
     /// <summary>Asks for one capture of <paramref name="area"/> (default: the whole picture) at Kiln's next overlay frame
@@ -267,7 +267,7 @@ public sealed unsafe class RenderTexture : IDisposable
     /// never a copy of the presented picture instead. <paramref name="readBack"/> as for
     /// <see cref="Capture(RenderCaptureArea?, bool)"/>. A presented picture the texture holds stays shown (and readable)
     /// until the world picture replaces it, and stays when the world capture is refused or stopped first. Returns None when
-    /// it was queued, else the refusal. Since 0.2.0-dev.33.</summary>
+    /// it was queued, else the refusal. Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The area is not inside 0..1 or is empty.</exception>
     /// <exception cref="ObjectDisposedException">The texture was disposed.</exception>
     public RenderTextureReason CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) =>
@@ -276,7 +276,7 @@ public sealed unsafe class RenderTexture : IDisposable
     /// <summary>Like <see cref="CaptureWorld"/>, again every <paramref name="interval"/> (16 ms to one hour) until
     /// <see cref="StopCapturing"/>, another request or the texture's end: a live picture of the world without the HUD.
     /// A frame with no such picture ends the repeat with <see cref="RenderTextureReason.NoWorldSource"/> (the picture
-    /// already in it stays). Since 0.2.0-dev.33.</summary>
+    /// already in it stays). Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The interval or the area is out of range.</exception>
     /// <exception cref="ObjectDisposedException">The texture was disposed.</exception>
     public RenderTextureReason CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false)
@@ -392,11 +392,11 @@ public static partial class Render
 
     /// <summary>World captures (<see cref="RenderTexture.CaptureWorld"/>): the picture of the world before the game's
     /// HUD, read where the game's upscaler pass reads its scene colour (a game client; the game build's site known to
-    /// sigdb). Needs <see cref="TextureCapability"/> too. Since 0.2.0-dev.33.</summary>
+    /// sigdb). Needs <see cref="TextureCapability"/> too. Since 0.2.0-dev.33.3.</summary>
     public const string WorldCaptureCapability = "render.capture_world";
 
     /// <summary><see cref="WorldCaptureCapability"/> and <see cref="TextureCapability"/> are available now (a frame without
-    /// an upscaler pass still refuses a capture: <see cref="RenderTextureReason.NoWorldSource"/>). Since 0.2.0-dev.33.</summary>
+    /// an upscaler pass still refuses a capture: <see cref="RenderTextureReason.NoWorldSource"/>). Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static bool WorldCaptureAvailable => Capabilities.Is(WorldCaptureCapability) && Capabilities.Is(TextureCapability);
 
