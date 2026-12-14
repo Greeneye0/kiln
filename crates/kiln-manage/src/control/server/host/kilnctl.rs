@@ -14,7 +14,6 @@ use super::super::tasks::TaskEnd;
 use super::super::{BoxFut, OpCtx, OpError, OpResult};
 use super::docker::run_bounded;
 use super::{Backend, ConfigOwner, HostInfo, local};
-use crate::control::jail;
 use crate::control::proto::{Area, HostState, code};
 use crate::server::instance::ServerInstance;
 use crate::task::NoProgress;
@@ -320,7 +319,7 @@ impl Backend for Kilnctl {
                 let stamp = crate::util::ts_compact(crate::util::now_unix());
                 let fallback = format!("{}-savegame-{stamp}-import.tar.gz", si.id);
                 let name = match name {
-                    Some(n) if jail::check_component(&n).is_ok() && n.ends_with(".tar.gz") && !n.starts_with('.') => n,
+                    Some(n) if super::check_name(&n).is_ok() && n.ends_with(".tar.gz") && !n.starts_with('.') => n,
                     _ => fallback,
                 };
                 if existing.iter().any(|b| b["name"].as_str() == Some(name.as_str())) {

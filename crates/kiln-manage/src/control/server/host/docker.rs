@@ -259,7 +259,7 @@ fn read_small(p: &Path) -> Option<Value> {
 
 /// Is `name` one of the image's backup archives (`enshrouded-kiln-<stamp>[-reason][.n].tar.(zst|gz)`)?
 pub fn is_archive_name(name: &str) -> bool {
-    jail::check_component(name).is_ok()
+    super::check_name(name).is_ok()
         && name.starts_with("enshrouded-kiln-")
         && (name.ends_with(".tar.zst") || name.ends_with(".tar.gz"))
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
@@ -439,7 +439,7 @@ pub fn delete_backup(dir: &Path, name: &str, listed: &[Value]) -> OpResult {
     if !listed.iter().any(|b| b["name"].as_str() == Some(name)) {
         return Err(OpError::new(code::NOT_FOUND, format!("no backup {name:?}")));
     }
-    jail::check_component(name).map_err(OpError::from)?;
+    super::check_name(name)?;
     let p = dir.join(name);
     if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
         return Err(OpError::new(code::NOT_FOUND, format!("no backup {name:?}")));

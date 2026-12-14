@@ -129,7 +129,7 @@ pub fn removed_list(dirs: &DataDirs, instance: &ServerInstance) -> std::result::
 
 /// Puts a server-mods backup back (blocking).
 pub fn put_back(dirs: &DataDirs, instance: &ServerInstance, name: &str) -> OpResult {
-    crate::control::jail::check_component(name).map_err(OpError::from)?;
+    super::check_name(name)?;
     let r = manage::undo(dirs, instance, name, &mut NoProgress).map_err(op_err)?;
     let restored: Vec<Value> = r.restored.iter().map(|m| json!({"unit": m.path, "id": m.id, "name": m.name, "version": m.version})).collect();
     Ok(json!({"restored": restored, "canceled": r.canceled, "loaded": r.loaded, "notes": r.notes}))
@@ -170,7 +170,7 @@ pub fn sweep_named(uploads: &std::path::Path) {
 /// A private folder next to an upload (the same volume: the rename is free), and the upload moved into it under the
 /// name its owner gave (blocking). The folder is the caller's to delete.
 pub fn named_upload(upload: &super::super::files::UploadFile, name: &str) -> std::result::Result<(std::path::PathBuf, std::path::PathBuf), OpError> {
-    crate::control::jail::check_component(name).map_err(OpError::from)?;
+    super::check_name(name)?;
     let parent = upload.path.parent().ok_or_else(|| OpError::new(code::INTERNAL, "the upload has no folder"))?;
     let mut rnd = [0u8; 8];
     getrandom::fill(&mut rnd).map_err(|_| OpError::new(code::INTERNAL, "no randomness"))?;
@@ -211,7 +211,11 @@ mod tests {
         let path = dir.join("u1");
         std::fs::write(&path, b"mod bytes").unwrap();
         let up = super::super::super::files::UploadFile { path: path.clone(), bytes: 9, sha256: String::new() };
-        assert!(named_upload(&up, "../x.pak").is_err());
+        for bad in ["../x.pak", "a/b.pak", "..", ""] {
+            assert_eq!(named_upload(&up, bad).unwrap_err().code, code::INVALID_ARGUMENT, "{bad:?}");
+            assert!(super::super::check_name(bad).is_err(), "{bad:?}");
+        }
+        assert!(path.exists(), "a refused name leaves the upload where it was");
         let (folder, named) = named_upload(&up, "Some Mod.pak").unwrap();
         assert_eq!(std::fs::read(&named).unwrap(), b"mod bytes");
         assert!(!path.exists());

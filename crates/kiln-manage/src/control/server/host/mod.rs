@@ -218,6 +218,15 @@ async fn poll_loop<B: Backend>(b: Arc<B>, state: watch::Sender<HostSnapshot>, in
 // ---------------------------------------------------------------------------------------------------------------
 // Arguments
 
+/// A file or folder name a client gives (an upload's name, a backup's, a mod backup's): one path part, without `/`,
+/// by the jail's rules. `jail::check_component` alone takes a part already split on `/`.
+pub fn check_name(name: &str) -> std::result::Result<(), OpError> {
+    if name.contains('/') {
+        return Err(OpError::new(code::INVALID_ARGUMENT, format!("{name:?}: a name, without folders")));
+    }
+    crate::control::jail::check_component(name).map_err(OpError::from)
+}
+
 pub(crate) fn arg_str<'a>(args: &'a Map<String, Value>, k: &str) -> std::result::Result<&'a str, OpError> {
     args.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| OpError::new(code::INVALID_ARGUMENT, format!("{k} is required (a string)")))
 }
@@ -473,7 +482,7 @@ impl<B: Backend> Host<B> {
                     Some(n) => n,
                     None => return Err(OpError::new(code::INVALID_ARGUMENT, "name is required (the file's name, with its extension)")),
                 };
-                crate::control::jail::check_component(&name).map_err(OpError::from)?;
+                check_name(&name)?;
                 let consent = Consent::from_args(&args)?;
                 let id = self.tasks.start("host.mods_add", &who, false, move |t| async move {
                     t.stage("add", Some(0.2), Some(&format!("adding {name}")));
