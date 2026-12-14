@@ -908,6 +908,10 @@ class ServerManager:
                 resp = self._handle_control_request(req)
                 box.update(resp)
             except Exception as exc:
+                # the asker gets the error; the log keeps it too (an update that restarts the control port's daemon
+                # leaves no one to read the answer)
+                cmd = req.get("cmd") if isinstance(req, dict) else None
+                log_error(f"{cmd if isinstance(cmd, str) and cmd.isidentifier() else 'A request'} over the manager socket failed: {exc}")
                 box.update({"ok": False, "error": str(exc)})
             finally:
                 done.set()

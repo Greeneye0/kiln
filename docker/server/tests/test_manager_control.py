@@ -248,6 +248,23 @@ class DaemonChildTests(unittest.TestCase):
             h.stop()
 
 
+    def test_a_request_that_fails_is_logged_as_well_as_answered(self) -> None:
+        # control port end to end (lane E): an update that failed and restarted the daemon left no trace of why
+        with tempfile.TemporaryDirectory() as td, quiet():
+            h = _Harness(Path(td))
+            h.start()
+
+            def fail(**_kw: Any) -> None:
+                raise RuntimeError("kilnctl deploy failed: the test says no")
+
+            h.update_hook = fail
+            resp = h.send({"cmd": "update", "by": "test"})
+            self.assertEqual(resp["ok"], False)
+            self.assertIn("the test says no", resp["error"])
+            log = (Path(td) / "state" / "logs" / "manager.log").read_text()
+            self.assertIn("update over the manager socket failed: kilnctl deploy failed: the test says no", log)
+            h.stop()
+
 class HoldTests(unittest.TestCase):
     def test_socket_stop_holds_start_clears_and_the_hold_outlives_the_manager(self) -> None:
         with tempfile.TemporaryDirectory() as td, quiet():
