@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Xunit;
 
 namespace Kiln.KilnTextTests;
@@ -237,6 +238,55 @@ public sealed class KilnTextTests : IDisposable
         Assert.Equal("帧率上限 {fps} fps", ready["native.graphics.cap"]);
         Assert.Equal("按 {key} 关闭。", ready["native.fallback.close"]);
         Assert.Equal("模组", ready["native.menu.mods"]);
+    }
+
+    // The first read of the table on another thread (the mod list's worker: ModCatalog.Read asks KilnText.Generation) saw it empty,
+    // waited for the lock while this thread's Configure built the table, then made it again with the setting auto: the language
+    // that was just set was gone. KeysPageClashTests.Shared_line_formats_across_shipped_locales met it one run in ten.
+    [Fact]
+    public void A_first_read_on_another_thread_never_undoes_a_language_set_meanwhile()
+    {
+        File("de.json", """{ "native": { "menu": { "mods": "Modifikationen" } } }""");
+        using var stop = new CancellationTokenSource();
+        var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested) _ = KilnText.Generation;
+        })).ToArray();
+        try
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                KilnText.Directory = _dir;   // the table is read again: nothing in it until the next read or Configure
+                KilnText.Configure("de");
+                var until = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 500;  // a late reader lands within microseconds
+                do
+                {
+                    Assert.Equal("de", KilnText.Setting);
+                    Assert.Equal("de", KilnText.Language);
+                } while (Stopwatch.GetTimestamp() < until);
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            Assert.True(Task.WaitAll(readers, TimeSpan.FromSeconds(10)));
+        }
+        Assert.Equal("Modifikationen", KilnText.T("native.menu.mods"));
+    }
+
+    // The setting a caller read before it waited for the lock is not the one to rebuild with: the glyph state, the game's
+    // language and a reload all keep whatever Configure set meanwhile.
+    [Fact]
+    public void A_glyph_or_game_language_change_keeps_the_setting_in_use()
+    {
+        File("de.json", """{ "native": { "menu": { "mods": "Modifikationen" } } }""");
+        KilnText.Configure("de");
+        KilnText.Glyphs(false);
+        KilnText.Glyphs(true);
+        KilnText.Refresh("fr-fr");
+        KilnText.Reload();
+        Assert.Equal("de", KilnText.Setting);
+        Assert.Equal("Modifikationen", KilnText.T("native.menu.mods"));
     }
 
     [Fact]
