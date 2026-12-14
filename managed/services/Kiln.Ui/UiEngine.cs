@@ -834,7 +834,7 @@ internal static unsafe partial class UiEngine
         if (chrome)
         {
             shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
-                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed, UiWindowChrome.MarkOf(w));
+                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed, UiWindowChrome.MarkOf(w), w.TitleNote);
             if (closed) open = false;
         }
         else shown = ui.BeginWindow(w.Key, ref open, flags);

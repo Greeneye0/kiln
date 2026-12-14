@@ -308,6 +308,28 @@ without a game, not yet seen in a running game. In the test kit: `KilnHarness.Ui
 ([unit tests](modding/unit-tests.md#ui-placement)). For two windows that stay together, use
 [docking](#docking-windows-since-020-dev3116-mod-api-0223) instead: no messages, no lag.
 
+### Changing a window's title (since 0.2.0-dev.33.2)
+A window can show a state in its title ("Perennial Crops - Restart Needed to Apply Some Changes" while a change waits for
+the next game start; GitHub issue 270, thanks Fuzen777) without becoming a new window: `UiWindow.Title` has a setter
+since 0.2.0-dev.33.2 (read-only before), any thread, applied the next frame the window is drawn.
+
+| Member | What it does |
+|---|---|
+| `UiWindow.Title` (get, set) | the title; a null title throws `ArgumentNullException` |
+| `UiWindow.TitleNote` (get, set) | a muted suffix after the title, drawn by Kiln: in the game's look, in the title row after the caption in its style and the muted colour; in another look the title bar reads "Title · note". Null or empty (the default): none |
+
+The window keeps what it had: its placement id (`UiWindowOptions.PlacementId`, else the title it was made with, so a retitled
+window still finds its remembered place and size), its dock (`Ui.FindWindow` also looks under that id) and its open state.
+Kiln's own windows change theirs the same way when the language changes.
+```csharp
+_window = Ui.Window("Perennial Crops", Draw, new UiWindowOptions { RememberPlacement = true });
+// ... when a change waits for the next game start:
+_window.TitleNote = "restart needed";   // "PERENNIAL CROPS  RESTART NEEDED" in the title row, the note muted
+// ... and when it is applied:
+_window.TitleNote = null;
+_window.Title = "Perennial Crops 2";    // a new title, the same window, the same place
+```
+
 ### Docking windows (since 0.2.0-dev.31.16, mod API 0.2.23)
 A window can dock to another window, also one of another mod, and Kiln keeps the two together in every frame, on the
 render thread (GitHub issue 149, thanks Fuzen777: what Grimoire and Better Spells did with messages, frame counting and

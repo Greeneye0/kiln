@@ -716,12 +716,11 @@ public sealed partial class UiWindow : IDisposable
 
     internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
     {
-        Title = title;
         Draw = draw;
         Options = options;
         Owner = owner;
         _id = $"###kiln.w{Interlocked.Increment(ref _ids)}";
-        Key = title + _id;
+        _shown = new ShownTitle(title, null, title + _id);
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true);
         DockKey = options.PlacementId ?? title;
@@ -734,21 +733,58 @@ public sealed partial class UiWindow : IDisposable
     private readonly string _id;
     internal UiPlacer Placer { get; }
 
-    /// <summary>The window's title.</summary>
-    public string Title { get; private set; }
+    // The title, its note and the ImGui name made from them, swapped as one so the render thread never reads a title with the
+    // name of another.
+    private sealed record ShownTitle(string Title, string? Note, string Key);
+    private volatile ShownTitle _shown;
+
+    /// <summary>The window's title. Setting it changes the title from the next frame the window is drawn; the window keeps its
+    /// placement id (<see cref="UiWindowOptions.PlacementId"/>, else the title it was created with), its remembered place and
+    /// size, its dock and its open state, so a title that shows a status ("Perennial Crops - Restart Needed") does not make a
+    /// new window. Any thread.</summary>
+    /// <exception cref="ArgumentNullException">A null title.</exception>
+    /// <remarks>Since 0.2.0-dev.33.2 (GitHub issue 270); read-only before.</remarks>
+    [AnyThread]
+    public string Title
+    {
+        get => _shown.Title;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            var was = _shown;
+            if (was.Title != value) _shown = Shown(value, was.Note);
+        }
+    }
+
+    /// <summary>A muted suffix after the title, for a state the title should not carry itself ("Restart needed"): in the
+    /// game's look, in the title row after the caption in its style and the muted colour; in another look, the title bar reads
+    /// "Title · note". Null or empty (the default): none. Applies from the next frame, any thread.</summary>
+    /// <remarks>Since 0.2.0-dev.33.2 (GitHub issue 270).</remarks>
+    [AnyThread]
+    public string? TitleNote
+    {
+        get => _shown.Note;
+        set
+        {
+            if (string.IsNullOrEmpty(value)) value = null;
+            var was = _shown;
+            if (was.Note != value) _shown = Shown(was.Title, value);
+        }
+    }
+
+    private ShownTitle Shown(string title, string? note) =>
+        new(title, note, (note is null ? title : title + " · " + note) + _id);
+
     /// <summary>The options the window was created with.</summary>
     public UiWindowOptions Options { get; }
     internal Action<UiDraw> Draw { get; }
     internal ModContext? Owner { get; }
-    internal string Key { get; private set; }
+    /// <summary>The ImGui name of the window: the title (and its note) and the id that keeps its place and size.</summary>
+    internal string Key => _shown.Key;
 
     /// <summary>Kiln's own windows: a new title in the language Kiln's UI shows (KilnText.Changed); the ImGui id stays, so
     /// the window keeps its place and size. Any thread.</summary>
-    internal void Retitle(string title)
-    {
-        Title = title;
-        Key = title + _id;
-    }
+    internal void Retitle(string title) => Title = title;
     internal bool Disposed;
     private volatile bool _open;
 

@@ -248,8 +248,11 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     if (appearing) st.appeared_ms = now;
     const float fade = (o.flags & KILN_UI_CHROME_NO_MOTION) ? 1.0f : skin::appear_alpha(t, static_cast<float>(now - st.appeared_ms));
 
+    // the muted note after the caption (KilnUiChromeWindow.note, 0.2.0-dev.33.2): only in a title row
+    const std::string note(row && o.note.ptr && o.note.len ? std::string(o.note.ptr, o.note.len) : std::string());
     const float cap_w = row && !caption.empty() ? text_w(KILN_TEXT_STYLE_UI_MARK, caption, units::kCaption, s) / s : 0.0f;
-    const skin::Chrome ch = skin::chrome(before ? before->Size.x / s : 0.0f, cap_w, row, has_close);
+    const float note_w = !note.empty() ? text_w(KILN_TEXT_STYLE_UI_MARK, note, units::kCaption, s) / s : 0.0f;
+    const skin::Chrome ch = skin::chrome(before ? before->Size.x / s : 0.0f, skin::caption_span(cap_w, note_w), row, has_close);
 
     ImGuiStyle& gs = ImGui::GetStyle();
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, gs.Alpha * fade);  // kept until end: the contents fade in with the frame
@@ -296,12 +299,16 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     if (row) {
         const Box mk{p.x + ch.mark.x0 * s, p.y + ch.mark.y0 * s, p.x + ch.mark.x1 * s, p.y + ch.mark.y1 * s};
         image(d, o.mark ? o.mark : mark(), mk, IM_COL32(255, 255, 255, static_cast<int>(255 * fade)));
-        if (!caption.empty()) {
+        if (!caption.empty() || !note.empty()) {
             // the caption between the mark and the close button: cut to fit
             float room = (has_close ? sz.x - (units::kWinPadX + units::kHead + units::kRowGap) * s : sz.x - units::kWinPadX * s) - (p.x + ch.caption_x * s - p.x);
             d->PushClipRect(ImVec2(p.x + ch.caption_x * s, p.y), ImVec2(p.x + ch.caption_x * s + std::max(0.0f, room), p.y + ch.title_bar * s + ch.pad_y * s), true);
-            text(d, KILN_TEXT_STYLE_UI_MARK, p.x + ch.caption_x * s, p.y + ch.row_y * s, caption, units::kCaption, s,
-                 with_alpha(c[KILN_UI_TOKEN_CAPTION_GOLD], fade), KILN_RENDER_TEXT_CENTER_Y);
+            if (!caption.empty())
+                text(d, KILN_TEXT_STYLE_UI_MARK, p.x + ch.caption_x * s, p.y + ch.row_y * s, caption, units::kCaption, s,
+                     with_alpha(c[KILN_UI_TOKEN_CAPTION_GOLD], fade), KILN_RENDER_TEXT_CENTER_Y);
+            if (!note.empty())
+                text(d, KILN_TEXT_STYLE_UI_MARK, p.x + (ch.caption_x + cap_w + (cap_w > 0 ? units::kMarkGap : 0.0f)) * s,
+                     p.y + ch.row_y * s, note, units::kCaption, s, with_alpha(c[KILN_UI_TOKEN_MUTED], fade), KILN_RENDER_TEXT_CENTER_Y);
             d->PopClipRect();
         }
         if (has_close) {

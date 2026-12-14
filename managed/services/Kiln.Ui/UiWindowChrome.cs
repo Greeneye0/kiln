@@ -46,7 +46,8 @@ internal static unsafe class ChromeNative
         public ulong Mark;
         public uint WindowFlags;
         public float PanelAlpha;
-        public fixed uint Reserved[4];
+        /// <summary>Since 0.2.0-dev.33.2 (was the reserved words): a muted suffix after the caption; empty: none.</summary>
+        public NativeStr Note;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -215,9 +216,9 @@ internal static unsafe class UiWindowChrome
 
     /// <summary>Begins a framed window (after its look was pushed and its placement applied). <paramref name="mark"/>: the kiln.ui
     /// image in the title row's mark (0: Kiln's own; <see cref="UiTitleMark"/>). <paramref name="closed"/>: the close button was
-    /// pressed.</summary>
+    /// pressed. <paramref name="note"/>: the muted suffix after the caption (<see cref="UiWindow.TitleNote"/>).</summary>
     internal static bool Begin(string key, string caption, uint imguiFlags, bool titleRow, bool closeButton, float panelAlpha,
-        out bool closed, ulong mark = 0)
+        out bool closed, ulong mark = 0, string? note = null)
     {
         closed = false;
         var t = ChromeNative.T;
@@ -230,6 +231,7 @@ internal static unsafe class UiWindowChrome
             Mark = mark,
             WindowFlags = imguiFlags,
             PanelAlpha = panelAlpha,
+            Note = titleRow && !string.IsNullOrEmpty(note) ? Utf8.Of(note) : default,  // an older kiln.ui.chrome leaves these bytes alone
         };
         var name = Utf8.Of(IdOnly(key));
         OpenScales.Add(t->ScaleHere != null ? t->ScaleHere() : 0);  // the look around it, as kiln.ui.chrome reads it at its begin

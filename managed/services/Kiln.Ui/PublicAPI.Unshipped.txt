@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.UiWindow.Title.set -> void
+Kiln.UiWindow.TitleNote.get -> string?
+Kiln.UiWindow.TitleNote.set -> void
