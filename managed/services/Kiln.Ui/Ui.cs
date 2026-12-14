@@ -784,13 +784,13 @@ public sealed partial class UiWindow : IDisposable
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
             options.RememberPlacement ? options.RememberPivot : null);
         DockKey = options.PlacementId ?? title;
-        // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
-        _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", UiWindowIds.KeyOf(options.PlacementId, title));
-        _shown = new ShownTitle(title, null, _id);
 #pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
 #pragma warning restore KILNX033
+        // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
+        _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", UiWindowIds.KeyOf(options.PlacementId, title));
+        _shown = new ShownTitle(title, null, _id);
     }
 
     // "###kiln.w." + the owner + the key + a hash (UiWindowIds.cs): the same every session, never another live window's
