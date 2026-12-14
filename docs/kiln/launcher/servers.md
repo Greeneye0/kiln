@@ -802,14 +802,22 @@ names the Windows error code) or this launcher's memory, never a file. A keyring
 this run (the dialog says it is not kept) instead of failing the link.
 
 **Signing in.** One signed-in client per server, in memory (`commands/control.rs`), and one sign-in at a time per
-server: the page's parallel calls wait for it and share its session (each sign-in is an Argon2id of 64 MiB, and the
-port keeps at most 32 sessions per login). A call that fails drops only its own client. Every connection does a full
+server: the page's parallel calls and the hub wait for it and share its session (each sign-in is an Argon2id of 64 MiB,
+and the port keeps at most 32 sessions per login). Calls that waited for a sign-in that failed get its error instead of
+each trying again (with a wrong kept password every try would count toward the port's wait). A sign-in the player asked
+for (a typed password, a trusted key, an edited connection) always runs, under the same gate. A call that fails drops
+only its own client. One client keeps at most 8 connections to its server open at once (the port allows a login 16);
+a call past that waits for a place, at most 30 s. Every connection does a full
 TLS 1.3 handshake (no session resumption) whose certificate must have the record's pin, and the handshake's signature
 is checked against that key; each address the name resolves to is tried in turn. The login is the SCRAM-Argon2id of control-port.md section 3 on one connection: start, the
 client's floor (channel binding, KDF at least m 64 MiB, t 3, a salt of at least 16 bytes) before any Argon2id, the
 proof bound to that connection's exporter, the server's signature checked before the session is used. A session the
 server ended (`auth_required`: idle, its age, a daemon restart) is signed in again from the kept password, once per
-call. Errors the page reads:
+call. A sign-in with the kept password that the port refuses is tried once more before the page asks for the password
+(a busy port drops its oldest waiting login and answers it `auth_failed`, as it does a wrong password); a typed one is
+not. A connection the server closed before it answered (under load it lets connections go that have not signed in) is
+opened again after 0.5 s and 1.5 s: logins, the probe, the list's look, ops, downloads, and an upload before its file
+went out. Errors the page reads:
 - no kept password, or a password the server refused: `auth_failed` with `detail.needSecret` (the page's password
   prompt, `control_secret`, which signs in first and keeps the password only then);
 - a changed key: `consent_required` with `detail.{pin, was}` (the page shows both; "Trust it and sign in",
@@ -819,8 +827,11 @@ call. Errors the page reads:
   `{ok: false}` with a 200 is a refusal too.
 
 The page says these in plain words, with the backend's sentence under them (`controlProblem`): no answer, too slow,
-not a control port, the port's wait (429 with `Retry-After`: failed sign-ins, or 8 still under way from one address),
-busy (503), a clash with the server's state (409) and signed out (`auth_required`). Ops share one kept-alive
+not a control port, the port's wait (429 with `Retry-After`: failed sign-ins, too many under way or started from one
+address or network; the page does not retry by itself), busy (503), a clash with the server's state (409), the 256
+logins or tokens a server keeps (409 `refused`), an upload the port stopped while it went out (under 16 KiB a minute,
+or broken off) and signed out (`auth_required`). The audit list shows a login line's `suppressed` count (failed
+sign-ins the port did not write one by one). Ops share one kept-alive
 connection, not reused once it has been idle 8 s (the daemon closes one idle 10 s); one the server let go anyway is
 opened again once.
 

@@ -736,8 +736,20 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
 - Ops share one kept-alive connection, not reused after 8 s idle (the daemon closes one at 10 s). One the server let
   go while idle anyway is opened again once, only when no byte of an answer came; one whose answer said
   `Connection: close` is not kept. Each address the host name resolves to is tried in turn.
-- One sign-in per server at a time (the page's parallel calls share it). A login name that breaks the port's rule is
-  refused before connecting. An op answered `{ok: false}` with 200 is a refusal.
+- One sign-in per server at a time (the page's parallel calls and the hub share it). Calls that waited for a sign-in
+  that failed get its error; they do not each try again (a wrong kept password or a server that is off would otherwise
+  count one failure per call toward the port's wait). A sign-in the player asked for (a typed password, a trusted key,
+  an edited connection) always runs, under the same gate. A login name that breaks the port's rule is refused before
+  connecting. An op answered `{ok: false}` with 200 is a refusal.
+- One client keeps at most 8 connections to its server open at once (the kept one, calls that overlap it, uploads,
+  downloads, the WebSocket). The port allows a login 16 and refuses the 17th with 503 `busy`; 8 leaves room for the
+  same login on another PC. A call past the 8 waits for a place (at most 30 s, then `busy`).
+- A connection the server closed before it answered is tried again after 0.5 s, then 1.5 s (under load the port lets
+  connections go that have not signed in yet: section 3). That covers the login (it starts over with `login/start`),
+  the probe, the list's health look, ops, downloads, and an upload before any byte of its file went out. A login with
+  the kept password that is refused (`auth_failed`, no `Retry-After`) is tried once more before the page asks for the
+  password: a port with 200 pending logins drops the oldest, and that one's `finish` answers `auth_failed` too. A typed
+  password is not tried twice (a typo would count two failures).
 - The servers list reads `/v1/health` to the pinned key, with no login (kept 4 s, 20 s without an answer); no answer,
   a changed key or `updating` shows "Open it to see".
 - A changed key with no kept password: the password prompt's sign-in stops at the key, the page shows both pins, and
@@ -745,8 +757,11 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
 - The pin is shown whole, in groups of four, at first contact and when it changed (no short fingerprint: a few bytes
   can be matched by a made-up key).
 - A keyring that refuses keeps the password in memory for this run (said as such), not a failed link.
-- The pages say these in plain words: no answer, too slow, not a control port, 429 (the `Retry-After` wait), 503
-  `busy`, 409 `conflict` (a token name in use is said as such) and `auth_required` (signed out). The run log is offered
+- The pages say these in plain words: no answer, too slow, not a control port, 429 (the `Retry-After` wait; the page
+  does not retry by itself), 503 `busy`, 409 `conflict` (a token name in use is said as such), 409 `refused` from
+  `host.user_add` and `host.token_add` (256 logins or 256 tokens), a 400 while an upload's file was going out (under
+  16 KiB a minute, or broken off: the client marks it `detail.upload = "broke"`) and `auth_required` (signed out). An
+  audit login line's `suppressed: n` (failed sign-ins the port did not write one by one) shows next to it. The run log is offered
   to operators and the owner only (the `logs` area rule). Made passwords use the alphabet of section 3.
 - Uploads send `Expect: 100-continue` and wait up to 3 s for the go-ahead, so a refusal (no room, too large, not
   allowed, signed out) arrives before any byte of the file; a server that says nothing gets the file anyway.
@@ -785,7 +800,7 @@ are what the host backends answer:
 | `host.tokens` (core) | | `{tokens: [{id, name, role, created, lastUsed?}]}` |
 | `host.token_add` (core) | `{name, role}` | `{token, id, name, role, created}` (`token` shown once) |
 | `host.token_remove` (core) | `{id}` | `{removed}` |
-| `host.audit` (core) | `{limit: 50}` | `{entries: [{at, user, role, ip, op, args, ok, code?, ms}]}`, oldest first |
+| `host.audit` (core) | `{limit: 50}` | `{entries: [{at, user, role, ip, op, args, ok, code?, ms, suppressed?}]}`, oldest first |
 
 Downloads: `GET /v1/download/backups/<name>` (`Range: bytes=<n>-` to resume a `.part`; 416, or a 206 from another
 offset, starts over).
