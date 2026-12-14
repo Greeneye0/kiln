@@ -297,3 +297,57 @@ public sealed class ModAttributionTaskTests : TaskTest
         // Pool.Leaks (checked at the end) is empty: every dispatch restored its thread
     }
 }
+
+public sealed class ModAttributionDispatchTests : KilnTest
+{
+    // The API handed to the thread pool as a delegate: no frame of the handler's mod above it, only the flow can name it.
+    private static readonly Func<ModContext?> ApiFromThePool = AttributionWork.Api;
+
+    // Mod A's tick posts an event (or the game function it called fires a hook) that mod B and Kiln handle. A worker B's handler
+    // starts is B's, Kiln's handler's is no mod's: neither is A's, whose unload would otherwise retire what B's worker made.
+    [Fact]
+    public void A_handler_inside_another_mods_entry_hands_its_workers_its_own_mod()
+    {
+        var (fromB, fromKiln, flowAfter) = PostInsideAnEntry(() => Events.Post(new PingEvent()));
+        Assert.Equal("post-b", fromB?.Info.Id);
+        Assert.Null(fromKiln);
+        Assert.Equal("post-a", flowAfter?.Info.Id);  // put back for the rest of A's tick
+    }
+
+    [Fact]
+    public void The_main_threads_dispatch_does_the_same()
+    {
+        var (fromB, fromKiln, flowAfter) = PostInsideAnEntry(() => ClientEvents.Dispatch(new PingEvent()));
+        Assert.Equal("post-b", fromB?.Info.Id);
+        Assert.Null(fromKiln);
+        Assert.Equal("post-a", flowAfter?.Info.Id);
+    }
+
+    [Fact]
+    public void A_dispatch_outside_any_entry_writes_no_flow()
+    {
+        var b = NewMod("post-b");
+        ModContext? inHandler = b;
+        As(b, () => Events.On<PingEvent>(_ => inHandler = ModAttribution.FlowedMod));
+        Assert.Null(ModAttribution.FlowedMod);
+        Events.Post(new PingEvent());
+        Assert.Null(inHandler);  // the hot path stays as it was: no entry, nothing written
+        Assert.Null(ModAttribution.FlowedMod);
+    }
+
+    private (ModContext? FromB, ModContext? FromKiln, ModContext? FlowAfter) PostInsideAnEntry(Action post)
+    {
+        var a = NewMod("post-a");
+        var b = NewMod("post-b");
+        Task<ModContext?>? fromB = null, fromKiln = null;
+        ModContext? flowAfter = null;
+        As(b, () => Events.On<PingEvent>(_ => fromB = Task.Run(ApiFromThePool)));
+        As(null, () => Events.On<PingEvent>(_ => fromKiln = Task.Run(ApiFromThePool)));  // Kiln's own handler
+        As(a, () =>
+        {
+            post();
+            flowAfter = ModAttribution.FlowedMod;
+        });
+        return (fromB!.GetAwaiter().GetResult(), fromKiln!.GetAwaiter().GetResult(), flowAfter);
+    }
+}
