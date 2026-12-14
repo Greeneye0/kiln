@@ -787,19 +787,25 @@ half. Code: `crates/kiln-manage/src/control/client.rs` (feature `control-client`
 
 **Linking** (Servers, "Link a remote Kiln server"): an address (`host[:port]`, port 15637 by default; a pasted
 `host:port` or `[v6]:port` is split), a login (`owner` by default), a password, "Keep the password" and an optional name
-(empty: the server's own name from its WebSocket `hello`). Connect (`control_probe`) opens TLS 1.3 without a pin and
-reads `/v1/health`: the dialog shows the key's pin (`sha256//<base64 SPKI>`, in groups) and the port's state, and says
-where the host sees the pin (next to the password in the server's log, or `kilnctl control status`). Nothing secret
-goes out. "Sign in and link" (`control_add`) signs in **to that pin** (a different key stops before any login
+(empty: the server's own name from its WebSocket `hello`, else the host). Connect (`control_probe`) opens TLS 1.3
+without a pin and reads `/v1/health`: the dialog shows the key's whole pin (`sha256//<base64 SPKI>`, in groups of four:
+not a short fingerprint, whose few bytes a made-up key could match) and the port's state, and says where the host
+sees the pin (next to the password in the server's log, or `kilnctl control status`). Nothing secret goes out. The
+login name follows the port's rule (1 to 64 of `A-Z a-z 0-9 . _ -`, not starting with `.` or `-`; checked before
+anything connects: the port answers 400 to another). A name the server gives is made fit (control characters out, at
+most 64 characters for the list, 256 in the record), so it never fails a link that signed in. "Sign in and link" (`control_add`) signs in **to that pin** (a different key stops before any login
 message), reads `host.status`, then writes the record: `<data>/servers/<id>.json` (runner `control`, no folder) and
 `<data>/servers/control/<id>/connection.json` (`ControlSpec`: host, port, user, pin, and the salt and KDF of the last
 good sign-in, the server's own name). The password goes to the keyring (`rented::secret::control_store()`: Linux
-`secret-tool` with `service kiln-control`, Windows Credential Manager `Kiln Launcher/control/<id>`) or this launcher's
-memory, never a file.
+`secret-tool` with `service kiln-control`, Windows Credential Manager `Kiln Launcher/control/<id>`; a failure there
+names the Windows error code) or this launcher's memory, never a file. A keyring that refuses keeps it in memory for
+this run (the dialog says it is not kept) instead of failing the link.
 
-**Signing in.** One signed-in client per server, in memory (`commands/control.rs`). Every connection does a full TLS
-1.3 handshake (no session resumption) whose certificate must have the record's pin, and the handshake's signature is
-checked against that key. The login is the SCRAM-Argon2id of control-port.md section 3 on one connection: start, the
+**Signing in.** One signed-in client per server, in memory (`commands/control.rs`), and one sign-in at a time per
+server: the page's parallel calls wait for it and share its session (each sign-in is an Argon2id of 64 MiB, and the
+port keeps at most 32 sessions per login). A call that fails drops only its own client. Every connection does a full
+TLS 1.3 handshake (no session resumption) whose certificate must have the record's pin, and the handshake's signature
+is checked against that key; each address the name resolves to is tried in turn. The login is the SCRAM-Argon2id of control-port.md section 3 on one connection: start, the
 client's floor (channel binding, KDF at least m 64 MiB, t 3, a salt of at least 16 bytes) before any Argon2id, the
 proof bound to that connection's exporter, the server's signature checked before the session is used. A session the
 server ended (`auth_required`: idle, its age, a daemon restart) is signed in again from the kept password, once per
@@ -807,26 +813,39 @@ call. Errors the page reads:
 - no kept password, or a password the server refused: `auth_failed` with `detail.needSecret` (the page's password
   prompt, `control_secret`, which signs in first and keeps the password only then);
 - a changed key: `consent_required` with `detail.{pin, was}` (the page shows both; "Trust it and sign in",
-  `control_trust`, signs in to the new pin with the kept password and keeps the pin only after that worked);
-- every other refusal keeps the port's code in `detail.portCode` (and `retryAfter` for 429).
+  `control_trust`, signs in to the new pin with the kept password, or with the one the prompt just took when none is
+  kept, and keeps the pin, and that password, only after that worked);
+- every other refusal keeps the port's code in `detail.portCode` (and `retryAfter` for 429); an op answered
+  `{ok: false}` with a 200 is a refusal too.
+
+The page says these in plain words, with the backend's sentence under them (`controlProblem`): no answer, too slow,
+not a control port, the port's wait (429 with `Retry-After`: failed sign-ins, or 8 still under way from one address),
+busy (503), a clash with the server's state (409) and signed out (`auth_required`). Ops share one kept-alive
+connection, not reused once it has been idle 8 s (the daemon closes one idle 10 s); one the server let go anyway is
+opened again once.
 
 **The page** (`ControlServer.tsx`, cards in `ControlCards.tsx`) asks `host.status` every 5 s:
 - status (state, held by whom, game build and players, Kiln, image or kilnctl, the signed-in login and role, the last
   exit) with Start, Restart and Stop for operators; Restart and Stop pick a countdown (now, 30 s, 1, 2, 5 min; 1 min
   by default while players are online) and an optional notice;
 - Admin pages (the hub over the port's WebSocket, below), Updates (Check is `host.update{dryRun}`, then Update Kiln
-  and the game), Logs (game, Kiln, kilnctl's run log; the manager's for the owner; 200, 1000 or 5000 lines);
+  and the game), Logs (game, Kiln; kilnctl's run log for operators and the owner; the manager's for the owner, as the
+  port's `logs` area rule has it; 200, 1000 or 5000 lines);
 - Mods: each with its origin (host's mods folder, on the server, modpack, Kilnwarden, Kiln) and, when it can't change,
   why; on/off, remove (moved aside on the server), put back, Add from Library (cards to tick; each entry packed: a
   plugin's DLL, a `.kiln`, else a zip of its folder under its id, uploaded, `host.mods_add`), Add a file
   (`.kiln`, `.zip`, `.dll`); a change offers Restart;
-- Backups: list, back up now, restore (type the server's name; the server makes a safety backup and, while up,
-  counts down), download (resumed with `Range` after a break), import (upload, `host.backup_import`), delete (owner);
+- Backups: list (a failed read says so, not "no backups"), back up now, restore (type the server's name; the server
+  makes a safety backup and, while up, counts down), download (resumed with `Range` after a break; a 416, or a 206
+  from another offset, starts over), import (upload, `host.backup_import`), delete (owner);
 - Settings: name, slots, preset, voice and text chat; keys the host's environment sets are disabled and marked;
-- Access (owner): logins with roles (picked from cards), tokens (shown once, with a `curl --pinnedpubkey` example),
-  remove, recent changes (`host.audit`); "Change my password" for every role. A password is never sent: the launcher
-  makes the verifier (`scram::new_verifier`) and sends `host.user_add` / `host.user_set_verifier`; one's own new
-  password replaces the kept one where it was kept (keyring or memory).
+- Access (owner): logins with roles (picked from cards; names by the port's login rule), tokens (any name of 1 to 64
+  characters without control characters, unique: a name in use is said as such; shown once, with a `curl
+  --pinnedpubkey` example for the server's address), remove, recent changes (`host.audit`); "Change my password" for
+  every role. A made password is 24 characters of `23456789abcdefghjkmnpqrstuvwxyz` (the server's own alphabet, about
+  119 bits) in groups of four. A password is never sent: the launcher makes the verifier (`scram::new_verifier`) and
+  sends `host.user_add` / `host.user_set_verifier`; one's own new password replaces the kept one where it was kept
+  (keyring or memory). A failed read of logins or tokens shows as an error.
 - Connection: address, login, pin, where the password is kept; Edit signs in to the changed connection first
   (`control_update`; another login needs its password).
 
@@ -839,13 +858,19 @@ Long ops answer `{task}`; `control_task` follows `host.task_get` once a second (
 thread that owns the TLS socket: reads with a 20 ms timeout, sends what callers queued on its channel between reads,
 WebSocket pings when quiet (the `ready.limits` interval), and closes on silence past the idle limit. `bye{game_up}` or
 `bye{game_down}` closes the link with `retry`: the hub reconnects, re-subscribes and gets the new `ready` (Kiln.Admin's
-ops appear when the game is up). The session's transport is `ws`.
+ops appear when the game is up). Close codes 4401 (signed out) and 1008 end the link with `retry`: the connector signs
+in again from the kept password. A changed key or a refused password stops the hub's retries (they would not fix
+themselves); the page asks. Closing answers the server's close and waits at most 2 s before it cuts the socket. The
+session's transport is `ws`.
 
 **Refused for this kind** (`kiln_manage`): start, stop and restart outside the port (`run::refuse_rented` says to use
 the server's page), Kiln installs from the Runtime page (the image or kilnctl updates Kiln), create, import, world
 reset, the players' pack, and deleting files: removing the server forgets its record, kept password and session only
-(`server_remove` with `deleteFiles` is refused). The status kiln-manage reports is `unknown` (it does not sign in); the
-list shows "Open it to see".
+(`server_remove` with `deleteFiles` is refused). kiln-manage's own status is `unknown` (it does not sign in); the
+launcher's `server_status` reads the port's `/v1/health` to the pinned key instead (no login, nothing audited; kept
+4 s, 20 s when nothing answers): running, starting, stopping, stopped (a hold too). No answer, a changed key or an
+update under way is `unknown`, and the list shows "Open it to see" (the page says why). The A2S query is not used for
+these rows.
 
 ## Admin sessions
 `AdminHub` (`kiln_manage::admin::hub`, held in a process-wide OnceLock by `commands/admin.rs`): one session per server,

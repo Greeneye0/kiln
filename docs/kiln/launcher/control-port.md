@@ -664,9 +664,23 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
 - Errors keep the port's code in `detail.portCode` (and `retryAfter`); `auth_required` (a session that ended) makes the
   launcher sign in again once from the kept password.
 - The WebSocket link (`Transport::Ws`, serialized `ws`) keeps itself alive with WebSocket pings, not KAP pings, so it
-  does not depend on the daemon answering KAP's `ping`; close codes 4401 and 4403 end it (the hub signs in again).
-- Ops share one kept-alive connection. One the server let go while idle is opened again once, only when no byte of
-  an answer came; one whose answer said `Connection: close` is not kept.
+  does not depend on the daemon answering KAP's `ping`; close codes 4401 and 4403 end it (the hub signs in again). A
+  changed key or a refused password stops the hub's retries. A close is answered, and a shutdown waits at most 2 s.
+- Ops share one kept-alive connection, not reused after 8 s idle (the daemon closes one at 10 s). One the server let
+  go while idle anyway is opened again once, only when no byte of an answer came; one whose answer said
+  `Connection: close` is not kept. Each address the host name resolves to is tried in turn.
+- One sign-in per server at a time (the page's parallel calls share it). A login name that breaks the port's rule is
+  refused before connecting. An op answered `{ok: false}` with 200 is a refusal.
+- The servers list reads `/v1/health` to the pinned key, with no login (kept 4 s, 20 s without an answer); no answer,
+  a changed key or `updating` shows "Open it to see".
+- A changed key with no kept password: the password prompt's sign-in stops at the key, the page shows both pins, and
+  "Trust it and sign in" signs in to the new pin with that typed password (kept only after it worked).
+- The pin is shown whole, in groups of four, at first contact and when it changed (no short fingerprint: a few bytes
+  can be matched by a made-up key).
+- A keyring that refuses keeps the password in memory for this run (said as such), not a failed link.
+- The pages say these in plain words: no answer, too slow, not a control port, 429 (the `Retry-After` wait), 503
+  `busy`, 409 `conflict` (a token name in use is said as such) and `auth_required` (signed out). The run log is offered
+  to operators and the owner only (the `logs` area rule). Made passwords use the alphabet of section 3.
 - Uploads send `Expect: 100-continue` and wait up to 3 s for the go-ahead, so a refusal (no room, too large, not
   allowed, signed out) arrives before any byte of the file; a server that says nothing gets the file anyway.
 - Long ops are followed with `host.task_get` once a second (not the `host.tasks` topic).
@@ -706,11 +720,13 @@ are what the host backends answer:
 | `host.token_remove` (core) | `{id}` | `{removed}` |
 | `host.audit` (core) | `{limit: 50}` | `{entries: [{at, user, role, ip, op, args, ok, code?, ms}]}`, oldest first |
 
-Downloads: `GET /v1/download/backups/<name>` (`Range: bytes=<n>-` to resume a `.part`; 416 starts over).
+Downloads: `GET /v1/download/backups/<name>` (`Range: bytes=<n>-` to resume a `.part`; 416, or a 206 from another
+offset, starts over).
 
 **Pages** (`ControlLink.tsx`, `ControlServer.tsx`, `ControlCards.tsx`, `controlApi.ts`). They follow the SSH lane's WIP
 (`DockerServer.tsx`, `dockerApi.ts`, transport-agnostic):
-- status card, Start/Stop/Restart with the world-save wording, logs (game, Kiln, manager);
+- status card, Start (when stopped)/Stop/Restart with the world-save wording, logs (game, Kiln; run for operators;
+  manager for the owner);
 - Updates card; admin pages through the hub;
 - a Mods card: origin and why, add from the Library or a drop, remove, on/off, put back;
 - Backups (list, create, restore, download, import);
