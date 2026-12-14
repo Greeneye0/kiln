@@ -79,10 +79,10 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `const MaxAimRange = 200 -> double` `0.2.56` — The longest reach accepted by `Players.AimPoint` and `Players.GroundAimPoint`, in metres.
 - `static OnJumpSelecting(JumpSelectingHandler handler) -> IDisposable` `0.2.35` — Changes a candidate jump type before the caller consumes it.
 - `static PositionOf(EntityId entity) -> WorldPosition?` — The player's position now (tick thread) or at the last step (other threads); null if the entity is not a player in...
-- `static PreferredRespawnAltar() -> RespawnAltar?` `upcoming` — The world's preferred spawn altar (since 0.2.0-dev.33.3): the Flame Altar the altar menu's "Set as preferred spawn...
+- `static PreferredRespawnAltar() -> RespawnAltar?` `0.2.61` — The world's preferred spawn altar (since 0.2.0-dev.33.3): the Flame Altar the altar menu's "Set as preferred spawn...
 - `static RespawnPointOf(EntityId player) -> RespawnPoint?` `0.2.56` — Where `player` respawns (since 0.2.0-dev.32.37): the respawn point the game keeps for the character (a Flame Altar...
 - `static SetInvisible(EntityId player, bool invisible) -> void` `0.2.56` — Makes `player` invisible to everyone, or visible again (since 0.2.0-dev.32.37): the game's own invisibility, so...
-- `static SetRespawnAltar(EntityId player, EntityId altar) -> Task<RespawnChoiceResult>` `upcoming` — Makes `altar` the world's preferred spawn altar on behalf of `player`, as the altar menu's "Set as preferred spawn...
+- `static SetRespawnAltar(EntityId player, EntityId altar) -> Task<RespawnChoiceResult>` `0.2.61` — Makes `altar` the world's preferred spawn altar on behalf of `player`, as the altar menu's "Set as preferred spawn...
 - `static Source { get; } -> PlayerSource` — Where the data comes from on this build.
 
 ## Players.Diagnostics — Diagnostics and testing: status, raw records, the log tracker.
@@ -348,7 +348,7 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `TreeNodes { get; init; } -> int` — How many nodes the skill tree has.
 - `World { get; init; } -> bool` — The server world's singletons were found.
 
-## RespawnAltar `upcoming` — A Flame Altar picked as the world's preferred spawn altar (`Players.PreferredRespawnAltar`).
+## RespawnAltar `0.2.61` — A Flame Altar picked as the world's preferred spawn altar (`Players.PreferredRespawnAltar`).
 - `RespawnAltar(Guid BaseId, EntityId Altar, WorldPosition? Position)`
 - `Altar { get; init; } -> EntityId` — The altar entity in the server world now; `EntityId.None` when no loaded altar carries that base id (its area is not...
 - `BaseId { get; init; } -> Guid` — The stable identifier of the base.
@@ -356,7 +356,7 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `InWorld { get; } -> bool` — True when the altar is in the server world now (`RespawnAltar.Altar` is set).
 - `Position { get; init; } -> WorldPosition?` — Where the altar stands; null when it is not in the world now.
 
-## RespawnChoiceResult `upcoming` — Outcome of `Players.SetRespawnAltar`.
+## RespawnChoiceResult `0.2.61` — Outcome of `Players.SetRespawnAltar`.
 - `RespawnChoiceResult(bool Ok, RespawnAltar? Current, string? Reason)`
 - `Current { get; init; } -> RespawnAltar?` — The world's preferred spawn altar as read last; null when none is set or it could not be read.
 - `DisplayName { get; } -> string` — In words, never null or empty: "Respawn altar set", "Respawn altar change unconfirmed" or "Respawn altar not set".

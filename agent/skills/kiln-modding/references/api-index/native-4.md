@@ -267,8 +267,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_input.h `KilnUiInputApi.rumble_state` @72 `0.2.56` — Controller 0..3's motors (set out->size first: 32, or 40 for backend and slot since 0.2.0-dev.33.3).
 - kiln_ui_input.h `KilnUiInputApi.set_game_rumble` @80 `0.2.56` — The player's "Controller rumble" setting: on (1) or off (0), and its strength 0..2 (1: as the game's...
 - kiln_ui_input.h `KilnUiInputApi.game_rumble` @88 `0.2.56` — The setting: 1 on, 0 off (the default: Enshrouded has rumble off on PC); *strength (may be NULL) its strength.
-- kiln_ui_input.h `KilnUiInputApi.touch_status` @96 `upcoming` — since 0.2.0-dev.33.3 (ui.pad_rumble.usb, ui.pad_touch; kiln#271): the wired DualSense (above); check...
-- kiln_ui_input.h `KilnUiInputApi.touch_read` @104 `upcoming` — The touch samples after 'after' (0: every one kept), oldest first, at most 'cap' into 'out' (an array of...
+- kiln_ui_input.h `KilnUiInputApi.touch_status` @96 `0.2.61` — since 0.2.0-dev.33.3 (ui.pad_rumble.usb, ui.pad_touch; kiln#271): the wired DualSense (above); check...
+- kiln_ui_input.h `KilnUiInputApi.touch_read` @104 `0.2.61` — The touch samples after 'after' (0: every one kept), oldest first, at most 'cap' into 'out' (an array of...
 
 ## services/kiln_ui_inventory.h — service `kiln.ui.inventory`
 ### KilnUiInventoryApi — 48 bytes
@@ -358,8 +358,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_values.h `KilnUiValuesApi.gemforge_linked_stock` @152 `0.2.51` — Extra counts of items held in the player's Gems-opted linked sources (excluding bag and base Magic chests...
 - kiln_ui_values.h `KilnUiValuesApi.tooltip_values_flags` @160 `0.2.54` — tooltip_values_flags: tooltip_values with flags (KilnUiNativeValuesFlags).
 - kiln_ui_values.h `KilnUiValuesApi.subscribe_flags` @168 `0.2.54` — subscribe_flags: subscribe with flags (KilnUiNativeBarFlags; check header.size).
-- kiln_ui_values.h `KilnUiValuesApi.tooltip_perks` @176 `upcoming` — appended in 0.2.0-dev.33.3: Kiln-internal, not a mod API (Kiln.Blocks' Items.SetPerk).
-- kiln_ui_values.h `KilnUiValuesApi.tooltip_perks_shown` @184 `upcoming`
+- kiln_ui_values.h `KilnUiValuesApi.tooltip_perks` @176 `0.2.61` — appended in 0.2.0-dev.33.3: Kiln-internal, not a mod API (Kiln.Blocks' Items.SetPerk).
+- kiln_ui_values.h `KilnUiValuesApi.tooltip_perks_shown` @184 `0.2.61`
 
 ## services/kiln_ui_widgets.h — service `kiln.ui.widgets`
 ### KilnUiWidgetsApi — 256 bytes
@@ -434,7 +434,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.set_ex` @64 `0.2.54` — v2, since 0.2.0-dev.32.35 (check header.size >= offsetof(KilnVisualsApi, get_effective_ex) +...
 - kiln_visuals.h `KilnVisualsApi.set_batch_ex` @72 `0.2.54`
 - kiln_visuals.h `KilnVisualsApi.get_effective_ex` @80 `0.2.54`
-- kiln_visuals.h `KilnVisualsApi.creature_attachments` @88 `upcoming` — since 0.2.0-dev.33.3 (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +...
+- kiln_visuals.h `KilnVisualsApi.creature_attachments` @88 `0.2.61` — since 0.2.0-dev.33.3 (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +...
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes

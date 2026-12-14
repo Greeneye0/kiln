@@ -211,7 +211,7 @@ enum: Apply, Update, End
 - `Scale { get; init; } -> float` — Widget scale multiplier.
 - `ScreenPosition { get; init; } -> Vector2` — Screen position in swapchain pixels.
 
-## TestKit.FakeExplosion `upcoming` — One blast `Explosions.Explode` started in a harness (`HarnessExplosions.Blasts`).
+## TestKit.FakeExplosion `0.2.61` — One blast `Explosions.Explode` started in a harness (`HarnessExplosions.Blasts`).
 - `FakeExplosion()`
 - `FakeExplosion(ExplosionPath Path, WorldPosition At, EntityId Owner, string Template, bool? Blockable, ulong Step)`
 - `At { get; init; } -> WorldPosition` — Its centre.

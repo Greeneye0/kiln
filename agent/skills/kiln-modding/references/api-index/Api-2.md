@@ -336,7 +336,7 @@
 ## GameLogEvents — Lines of the game's own log.
 - `Line -> Action<LogLevel, string>?` — One game log line (without trailing newline), on the tick thread, a step or so after it was written.
 
-## GameModelRef `upcoming` — A typed reference to a game model (since 0.2.0-dev.33.3).
+## GameModelRef `0.2.61` — A typed reference to a game model (since 0.2.0-dev.33.3).
 - `DisplayName { get; } -> string` — A name to show for the model, never null or empty: the item's name, a readable name made from the template name, the...
 - `Equals(GameModelRef other) -> bool`
 - `IsNone { get; } -> bool` — True for `GameModelRef.None`.
@@ -353,10 +353,10 @@
 - `PropKey { get; } -> string?` — The template name of a `GameModelRefKind.Prop` reference; null otherwise.
 - `static TryParse(string? text, out GameModelRef value) -> bool` — Reads the text form `GameModelRef.Key` gives for a portable reference (`item:0x1234abcd`, `item:305441741`...
 
-## GameModelRefKind `upcoming` — What a `GameModelRef` names.
+## GameModelRefKind `0.2.61` — What a `GameModelRef` names.
 enum: None, Item, Prop, LiveVisual
 
-## GameModelRefKinds `upcoming` — Display names of `GameModelRefKind` values.
+## GameModelRefKinds `0.2.61` — Display names of `GameModelRefKind` values.
 - `static DisplayName(GameModelRefKind kind) -> string` — A readable name of `kind`, never null or empty.
 
 ## GamePixelFormat `0.2.13` — The game's pixel formats (`keen::PixelFormat`), with the game's numbers: the value a texture resource stores is the enum value.

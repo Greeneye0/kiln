@@ -17,14 +17,14 @@ enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Uniq
 ## TooltipPlace `0.2.12` — Where a tooltip line goes in the game's item detail view.
 enum: End, AfterStats
 
-## TouchContact `upcoming` — The first touchpad contact in a `PadTouch`.
+## TouchContact `0.2.61` — The first touchpad contact in a `PadTouch`.
 - `TouchContact(int Id, bool Active, float X, string DisplayName)`
 - `Active { get; init; } -> bool` — A finger is on the pad.
 - `DisplayName { get; init; } -> string` — The contact in words ("finger 1 at 40% from the left", "finger 1 lifted"); never null or empty, including when...
 - `Id { get; init; } -> int` — The contact's place in the controller's report: 0 the first (the only one Kiln reads now).
 - `X { get; init; } -> float` — Where the finger is across the pad: 0 the left edge, 1 the right edge.
 
-## TouchpadStatus `upcoming` — A controller slot's touchpad, from `PadInput.Touchpad`.
+## TouchpadStatus `0.2.61` — A controller slot's touchpad, from `PadInput.Touchpad`.
 - `TouchpadStatus(bool Available, string Reason, string DisplayName)`
 - `Available { get; init; } -> bool` — Touch samples come from this controller slot now: a wired DualSense (or DualSense Edge) Kiln drives is there.
 - `Backend { get; init; } -> PadBackend` — What is at the slot: `PadBackend.DualSenseUsb` when samples come, `PadBackend.XInput` for an XInput controller (it...
@@ -280,7 +280,7 @@ enum: End, AfterStats
 
 ## UiCharacterPreview `0.2.35` — A disposable local-character preview for Kiln UI/render callbacks, bound to the current client session and local player.
 - `Detail { get; } -> string` — A non-null diagnostic; empty when nothing is wrong.
-- `DisplayName { get; } -> string` `upcoming` — A readable name, never null or empty: "Local character preview" (it shows the local player's own character).
+- `DisplayName { get; } -> string` `0.2.61` — A readable name, never null or empty: "Local character preview" (it shows the local player's own character).
 - `Dispose() -> void` — Ends the handle immediately; backend resources retire only when their last use completes.
 - `Frame { get; } -> ulong` — The last completed backend frame; 0 before a frame exists.
 - `Height { get; } -> int` — The latest requested height in pixels, 1..4096.

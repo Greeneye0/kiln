@@ -169,7 +169,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.shroud_sample` @168 `0.2.51`
 - kiln_queries.h `KilnQueriesApi.placement_origins_by` @176 `0.2.58` — Since dev.33.
 - kiln_queries.h `KilnQueriesApi.placement_volume_by` @184 `0.2.58` — Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live...
-- kiln_queries.h `KilnQueriesApi.coverage` @192 `upcoming` — Tick thread, between steps (as ray_voxels).
+- kiln_queries.h `KilnQueriesApi.coverage` @192 `0.2.61` — Tick thread, between steps (as ray_voxels).
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -256,11 +256,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.faces_clear` @288 `0.2.44`
 - kiln_render.h `KilnRenderApi.faces_status` @296 `0.2.44`
 - kiln_render.h `KilnRenderApi.gpu_frames` @304 `0.2.45` — v8 (since 0.2.0-dev.32.17; check header.size >= offsetof(KilnRenderApi, gpu_frames) + sizeof(void*)) ----...
-- kiln_render.h `KilnRenderApi.surface_create` @312 `upcoming` — scene surfaces (0.2.0-dev.33.3, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.surface_info` @320 `upcoming`
-- kiln_render.h `KilnRenderApi.surface_release` @328 `upcoming`
-- kiln_render.h `KilnRenderApi.surface_clear` @336 `upcoming`
-- kiln_render.h `KilnRenderApi.surface_status` @344 `upcoming`
+- kiln_render.h `KilnRenderApi.surface_create` @312 `0.2.61` — scene surfaces (0.2.0-dev.33.3, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.surface_info` @320 `0.2.61`
+- kiln_render.h `KilnRenderApi.surface_release` @328 `0.2.61`
+- kiln_render.h `KilnRenderApi.surface_clear` @336 `0.2.61`
+- kiln_render.h `KilnRenderApi.surface_status` @344 `0.2.61`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

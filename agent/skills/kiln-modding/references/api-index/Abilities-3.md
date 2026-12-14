@@ -257,7 +257,7 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 
 ## RawAttribute `0.2.4` — On a `uint` parameter of an `ImpactNativeAttribute` method: the program may pass a raw integer (a literal) as well as a variable.
 
-## SequenceCostEvent `upcoming` — A sequence is about to play on an actor that is not a player (a villager, an NPC, a creature) through `Abilities.PlaySequence` or `Abilities.TryPlaySequence`, nothing...
+## SequenceCostEvent `0.2.61` — A sequence is about to play on an actor that is not a player (a villager, an NPC, a creature) through `Abilities.PlaySequence` or `Abilities.TryPlaySequence`, nothing...
 - `Actor { get; } -> EntityId` — The actor the sequence plays on (not a player).
 - `Consumes { get; } -> bool` — True when an event of the sequence consumes an item (a shot's spawn takes one of the ammunition, else the used...
 - `DisplayName { get; } -> string` — The sequence's name players would read: its readable debug name (`DisplayNames.FromDebugName`), else the GUID; never...
@@ -272,7 +272,7 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `Duration { get; } -> TimeSpan` — Wall time it was seen running.
 - `Sequence { get; } -> uint` — The sequence that ended: FNV-1a of the ActorSequenceResource GUID (`Abilities.IdOf`).
 
-## SequenceItem `upcoming` — An item of the actor's own inventory a sequence plays with (`SequenceOptions.UsedItem`, `SequenceOptions.Ammunition`): its slot, and the item expected there.
+## SequenceItem `0.2.61` — An item of the actor's own inventory a sequence plays with (`SequenceOptions.UsedItem`, `SequenceOptions.Ammunition`): its slot, and the item expected there.
 - `SequenceItem(SlotId Slot, ItemId Item)`
 - `DisplayName { get; } -> string` — The item's name players see; never null.
 - `static From(InventorySlot slot) -> SequenceItem` — The item in a slot as `Items.Read` gave it.
@@ -281,14 +281,14 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 
 ## SequenceOptions — How `Abilities.PlaySequence` starts a sequence.
 - `AbortCurrent { get; init; } -> bool` — Abort the actor's current sequence (trigger ExternalAbortAndOverride, as fall damage does); false = ExternalTrigger...
-- `Ammunition { get; init; } -> SequenceItem?` `upcoming` — The used item's ammunition, from the actor's own inventory (arrows for a bow): the trigger context's...
+- `Ammunition { get; init; } -> SequenceItem?` `0.2.61` — The used item's ammunition, from the actor's own inventory (arrows for a bow): the trigger context's...
 - `static readonly Default -> SequenceOptions` — Abort what the actor is doing (ExternalAbortAndOverride), hold the keep-alive states.
 - `HoldInputs { get; init; } -> bool` — Hold the states the sequence's KeepAlive and Loop events wait for (InRangeCombat, InRangeCombatShooting, ...: what a...
 - `static readonly Queue -> SequenceOptions` — ExternalTrigger (the trigger the game's emotes use), hold the keep-alive states.
-- `UsedItem { get; init; } -> SequenceItem?` `upcoming` — The item the sequence plays with, from the actor's own inventory (a bow, a staff): the trigger context's used item...
-- `UsedItemPaysCost { get; init; } -> bool` `upcoming` — The used item is the trigger context's cost item too, as the game's hand use makes it: the sequence's PayUsageCost...
+- `UsedItem { get; init; } -> SequenceItem?` `0.2.61` — The item the sequence plays with, from the actor's own inventory (a bow, a staff): the trigger context's used item...
+- `UsedItemPaysCost { get; init; } -> bool` `0.2.61` — The used item is the trigger context's cost item too, as the game's hand use makes it: the sequence's PayUsageCost...
 
-## SequencePlayResult `upcoming` — What `Abilities.TryPlaySequence` did.
+## SequencePlayResult `0.2.61` — What `Abilities.TryPlaySequence` did.
 enum: Started, NotPlayed, Refused, NotOwnSlot, EmptySlot, OtherItem, AmmunitionNotOwnSlot, AmmunitionEmptySlot, AmmunitionOtherItem, Dead, Busy, ServerOnly, CostRefused
 
 ## SequenceStartedEvent — An actor started an action sequence (attack, spell cast, ability, hit reaction ...): its `Actor.sequenceRuntimeId` changed.
@@ -536,9 +536,9 @@ enum: ReplaceOldest, Refuse
 enum: Remove, Flatten, FlattenHorizontal, OvergrowthAdd, OvergrowthRemove, DecayAdd, DecayRemove
 
 ## TerrainRefusal `0.2.56` — Why an explosion or a terrain blast did not happen, or did only in part.
-enum: None, KilnZone, GamePermission, NotLoaded, Budget, Failed, Unsupported `upcoming`
+enum: None, KilnZone, GamePermission, NotLoaded, Budget, Failed, Unsupported `0.2.61`
 
-## TerrainRefusals `upcoming` — Names of `TerrainRefusal` for players (since 0.2.0-dev.33.3).
+## TerrainRefusals `0.2.61` — Names of `TerrainRefusal` for players (since 0.2.0-dev.33.3).
 - `static DisplayName(this TerrainRefusal refusal) -> string` — The refusal's name for players, in English, never null or empty ("Kiln zone", "Not supported").
 
 ## TerrainStrength `0.2.56` — How hard a terrain blast hits each hardness of material: the damage it deals to one cell of that hardness (the game's `DamageTerraformingSetup`).

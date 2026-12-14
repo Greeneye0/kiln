@@ -130,11 +130,11 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static PlaceProp(string template, WorldPosition position, Quaternion? rotation = null, uint itemId = 0, BuildOptions? options = null) -> EntityId` — Places a prop the way the game's building helper does (CurrentTransform, DisableRandomLootOnDestroy, UsedItem).
 - `static PlaceStructure(string id, PlaceStructureOptions? options = null) -> Task<StructureResult>` `0.2.44` — Places the data-pack structure `id` (`<mod>:<name>`, any placement kind) as its mod: once per world (its mod's...
 - `static Prop(EntityId entity) -> PlacedProp?` — The prop's template, transform and UsedItem; null when it does not exist.
-- `static PropBounds(EntityId entity) -> PropGeometry?` `upcoming` — A prop's model extent and whether it draws anything, read on the server world's step (a host's too).
+- `static PropBounds(EntityId entity) -> PropGeometry?` `0.2.61` — A prop's model extent and whether it draws anything, read on the server world's step (a host's too).
 - `static Props(CellBox box, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props inside a cell box (positions within its world-space bounds).
 - `static Props(WorldPosition min, WorldPosition max, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props whose position lies in the box between `min` and `max`, nearest to its centre first.
 - `static PropScaleAvailable { get; } -> bool` `0.2.45` — Whether props can be placed at a scale (`BuildOptions.Scale`; capability `build.prop_scale`): kiln.build checked its...
-- `static PropsOverlapping(WorldPosition min, WorldPosition max, PropExtent extent = PropExtent.Model, PropFilter filter = PropFilter.Placed) -> PropOverlap` `upcoming` — The props of `filter` whose `extent` meets the closed box between `min` and `max` (corners in any order), read on...
+- `static PropsOverlapping(WorldPosition min, WorldPosition max, PropExtent extent = PropExtent.Model, PropFilter filter = PropFilter.Placed) -> PropOverlap` `0.2.61` — The props of `filter` whose `extent` meets the closed box between `min` and `max` (corners in any order), read on...
 - `static RaiseStructureEvent(string name, PlaceStructureOptions? options = null) -> Task<IReadOnlyList<StructureResult>>` `0.2.44` — Raises the structure event `name` (ignoring case): places every data-pack structure whose rule says...
 - `static Read(CellBox box) -> Voxel[]` — Reads the cells of a box (x fastest).
 - `static ReadAsync(CellBox box, TimeSpan? timeout = null) -> Task<Voxel[]>` — Loads the tiles, then reads.
@@ -566,10 +566,10 @@ enum: None, NoBuild, NoBuildStrict, OutsidePlayableArea
 - `Contains(WorldPosition p) -> bool` — Whether a world position lies inside the zone: within `PlayerBase.Half` of `PlayerBase.Center` on all three axes...
 - `Half { get; init; } -> Vector3` — Half the zone's size along x, y and z, in metres.
 
-## PropExtent `upcoming` — Which extent of a prop a query compares.
+## PropExtent `0.2.61` — Which extent of a prop a query compares.
 enum: Model
 
-## PropExtents `upcoming` — Names for `PropExtent`.
+## PropExtents `0.2.61` — Names for `PropExtent`.
 - `static DisplayName(PropExtent extent) -> string` — What players call `extent`; never null or empty.
 
 ## PropFilter — Which entities `Build.Props` returns.
@@ -578,7 +578,7 @@ enum: Static, Placed, Saved, All
 ## PropFlags — What a prop is (`PlacedProp.Flags`).
 enum: None, Placed, Altar, Saved
 
-## PropGeometry `upcoming` — A prop's extents.
+## PropGeometry `0.2.61` — A prop's extents.
 - `PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVisibleModel, string Reason)`
 - `DisplayName { get; } -> string` — The prop's name as players read it (`PlacedProp.DisplayName`); never null or empty.
 - `HasVisibleModel { get; init; } -> bool?` — True: some part draws known geometry and is not hidden (the game's Hide flag); false: known to draw nothing (no...
@@ -589,7 +589,7 @@ enum: None, Placed, Altar, Saved
 - `Prop { get; init; } -> PlacedProp` — The prop (its template, transform and item).
 - `Reason { get; init; } -> string` — Why the model extent is unknown.
 
-## PropOverlap `upcoming` — The props whose extent meets a box (`Build.PropsOverlapping`).
+## PropOverlap `0.2.61` — The props whose extent meets a box (`Build.PropsOverlapping`).
 - `PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Complete, string Reason)`
 - `Complete { get; init; } -> bool` — True when every loaded candidate was decided and the query cells were resident.
 - `DisplayName { get; } -> string` — The answer as players read it; never null or empty.
@@ -757,7 +757,7 @@ enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 - `Ok { get; init; } -> bool` — Every requested column or game call succeeded.
 - `Reason { get; init; } -> string` — Plain refusal reason; empty on success, never null.
 
-## WorldAabb `upcoming` — A closed axis-aligned box in world metres (+Y up).
+## WorldAabb `0.2.61` — A closed axis-aligned box in world metres (+Y up).
 - `WorldAabb(WorldPosition Min, WorldPosition Max)`
 - `Center { get; } -> WorldPosition` — The box's centre.
 - `Contains(WorldPosition position) -> bool` — Whether `position` is inside or on a finite, ordered box.

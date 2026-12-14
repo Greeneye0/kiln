@@ -198,7 +198,7 @@ Extension members (C# 14): call them on the receiver (`CostResource.X`), not on 
 - `CostResource.DisplayName { get; } -> string`
 - `static DisplayNameOf(CostResource resource) -> string` — The resource's readable name ("Stamina", "Mana", "Special ability"); never null: a value outside the enum reads...
 
-## CreatureAttackSpeed `upcoming` — Scales a creature's arsenal attack sequences.
+## CreatureAttackSpeed `0.2.61` — Scales a creature's arsenal attack sequences.
 - `static Available { get; } -> bool` — Creature attacks can be scaled in this process now: the authority's part is there (capability `combat.creature_speed`).
 - `static Clear(EntityRef creature) -> void` — Removes this mod's multiplier for the creature (the other mods' stay).
 - `static DisplayName { get; } -> string` — A readable name for this feature (logs, menus).

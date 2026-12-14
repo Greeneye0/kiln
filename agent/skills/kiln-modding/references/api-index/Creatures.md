@@ -624,14 +624,14 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 - `Stay() -> void` — Stays where it stands; its home and its bed stay as they are (since 0.2.0-dev.31.32: before, the spot became its home).
 - `StopFollowing() -> void` — Ends a `Villager.Follow` or a `Villager.Stay`.
 - `Teleport(WorldPosition at, float yawDegrees = 0) -> void` — Teleports it to `at` and makes that its home (the game's Reset, what its summon tool does).
-- `WalkTo(WorldPosition point, double arriveRadius = 1) -> VillagerWalk` `upcoming` — Requests a walk to `point` on the server step.
+- `WalkTo(WorldPosition point, double arriveRadius = 1) -> VillagerWalk` `0.2.61` — Requests a walk to `point` on the server step.
 
-## VillagerAttackAsk `upcoming` — A fighting villager's brain wants to start an attack: what a `VillagerAttackChooser` is asked about.
+## VillagerAttackAsk `0.2.61` — A fighting villager's brain wants to start an attack: what a `VillagerAttackChooser` is asked about.
 - `VillagerAttackAsk(VillagerCombatSnapshot Fight)`
 - `DisplayName { get; } -> string` — The villager's name players see; never null or empty.
 - `Fight { get; init; } -> VillagerCombatSnapshot` — His fight now: the villager, his order, the brain's target, his health, his style, the mod that gave the order.
 
-## VillagerAttackChoice `upcoming` — What a fighting villager does for one attack: the answer of a `VillagerAttackChooser`.
+## VillagerAttackChoice `0.2.61` — What a fighting villager does for one attack: the answer of a `VillagerAttackChooser`.
 - `static Ability(string id) -> VillagerAttackChoice` — Casts a registered ability as him, as `Abilities.Cast(villager, id)` does (its cooldown, cost and `AbilityCastEvent`).
 - `AbilityId { get; } -> string?` — The registered ability's id of an `VillagerAttackChoiceKind.Ability` choice; null otherwise.
 - `static Default { get; } -> VillagerAttackChoice` — The brain's own attack, one of his style's moves (also what a chooser's null means).
@@ -643,13 +643,13 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 - `static Sequence(Guid sequence) -> VillagerAttackChoice` — Starts a game sequence on him, as `Abilities.TryPlaySequence(villager, sequence, SequenceOptions.Default)` does: the...
 - `SequenceId { get; } -> Guid` — The game sequence (its ActorSequenceResource GUID) of a `VillagerAttackChoiceKind.Sequence` choice; empty otherwise.
 
-## VillagerAttackChoiceKind `upcoming` — What `VillagerAttackChoice` starts.
+## VillagerAttackChoiceKind `0.2.61` — What `VillagerAttackChoice` starts.
 enum: Default, Sequence, Ability, Handled
 
-## VillagerAttackChooser `upcoming` — Decides what a fighting villager does for this attack.
+## VillagerAttackChooser `0.2.61` — Decides what a fighting villager does for this attack.
 - `Invoke(VillagerAttackAsk ask) -> VillagerAttackChoice?`
 
-## VillagerAttacks `upcoming` — Attack choices for fighting villagers (`VillagerCombat.Fight`): a mod picks what a villager does for each attack his brain starts, a game sequence, a registered...
+## VillagerAttacks `0.2.61` — Attack choices for fighting villagers (`VillagerCombat.Fight`): a mod picks what a villager does for each attack his brain starts, a game sequence, a registered...
 - `static Choose(VillagerAttackChooser chooser) -> IDisposable` — Adds a chooser; dispose the result to take it off (it also goes when the calling mod unloads).
 - `static Count { get; } -> int` — How many choosers are registered now.
 
@@ -716,7 +716,7 @@ enum: GoHome, Recover, StayDown
 - `Then { get; set; } -> VillagerDownedOutcome` — What he does once he is up (`VillagerDownedOutcome.StayDown`: he stays down until his mod stands him up or orders...
 - `Villager { get; } -> Villager` — The villager.
 
-## VillagerFightClass `upcoming` — The class of a fighting villager's enemy brain: the game's own `keen::enemy01::EnemyClass` (`Enemy01BehaviorState.enemyClass`).
+## VillagerFightClass `0.2.61` — The class of a fighting villager's enemy brain: the game's own `keen::enemy01::EnemyClass` (`Enemy01BehaviorState.enemyClass`).
 enum: Melee, Ranger, Mage
 
 ## VillagerFightOptions `0.2.30` — How a villager fights (`VillagerCombat.Fight`).
@@ -724,7 +724,7 @@ enum: Melee, Ranger, Mage
 - `Downed { get; init; } -> VillagerDownedPolicy` — What a lethal hit does: `VillagerDownedPolicy.Default` is down for 20 s at 1 health, then up at a quarter of his...
 - `HealthFactor { get; init; } -> double` — A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it at its next update...
 - `Level { get; init; } -> int?` — His level (1 to 60; his health follows it).
-- `Range { get; init; } -> VillagerFightRange?` `upcoming` — The distance he keeps and his brain's class (the game's ranged and caster enemies' own: see `VillagerFightRange`).
+- `Range { get; init; } -> VillagerFightRange?` `0.2.61` — The distance he keeps and his brain's class (the game's ranged and caster enemies' own: see `VillagerFightRange`).
 - `Style { get; init; } -> VillagerFightStyle` — The moves he fights with (the player's own sequences): unarmed, sword and shield (the default) and dual daggers in...
 - `Targetable { get; init; } -> bool` — Enemies may hit him while he fights (and a lethal hit downs him).
 
@@ -753,7 +753,7 @@ enum: Melee, Ranger, Mage
 - `CalmAfter { get; init; } -> TimeSpan` — How long no hostile has to be near before he calms down; zero (the default): 10 seconds.
 - `Post { get; init; } -> WorldPosition` — The place he watches (his home, a gate).
 
-## VillagerFightRange `upcoming` — How far from his target a fighting villager stays, and from how far his attacks may start (`VillagerFightOptions.Range`): the class and preferred-distance band of the...
+## VillagerFightRange `0.2.61` — How far from his target a fighting villager stays, and from how far his attacks may start (`VillagerFightOptions.Range`): the class and preferred-distance band of the...
 - `AttackFrom { get; init; } -> double?` — The nearest distance his style's attacks may start from (the arsenal's `minRange`; metres, 0 to...
 - `AttackTo { get; init; } -> double?` — The furthest distance his style's attacks may start from (the arsenal's `maxRange`; metres, more than 0).
 - `Class { get; init; } -> VillagerFightClass` — The brain's class (`enemyClass`).
@@ -821,8 +821,8 @@ enum: NoGround, InsideGround, NoPath
 - `static Available { get; } -> bool` — True when kiln.creatures can send the game's NpcCommandEvent on this build.
 - `static CanHold { get; } -> bool` `0.2.30` — Kiln can hold villagers here (`Villagers.HoldCapability`): a server world runs with kiln.routines' holds.
 - `static CanSetHome { get; } -> bool` `0.2.30` — Kiln can set a villager's home here (`Villagers.HomeCapability`).
-- `static DisplayName(this VillagerFightClass fightClass) -> string` `upcoming` — The class as the game's enemy data names it ("Melee", "Ranger", "Mage"), or "Unknown" for an unrecognized value.
-- `static DisplayName(this VillagerWalkState state) -> string` `upcoming` — The walk state in words, or "Unknown" for an unrecognized value.
+- `static DisplayName(this VillagerFightClass fightClass) -> string` `0.2.61` — The class as the game's enemy data names it ("Melee", "Ranger", "Mage"), or "Unknown" for an unrecognized value.
+- `static DisplayName(this VillagerWalkState state) -> string` `0.2.61` — The walk state in words, or "Unknown" for an unrecognized value.
 - `static Find(Guid template) -> Villager?` — The world's villager of a template (the game keeps one per NpcId); null when it has none.
 - `const HoldCapability = "villagers.hold" -> string` `0.2.30` — The capability of `Villager.HoldAt`: kiln.routines holds villagers on this build (it needs `routines.decisions`).
 - `const HoldRadius = 4 -> double` `0.2.30` — How far from its spot a held villager may stand before Kiln sends it back (metres): more than the game's walk falls...
@@ -830,8 +830,8 @@ enum: NoGround, InsideGround, NoPath
 - `static List() -> IReadOnlyList<Villager>` — Every villager in the world.
 - `static NpcIdOf(Guid template) -> uint` — The roster id of a template: FNV-1a-32 of its GUID bytes.
 - `static Of(EntityId entity) -> Villager?` — The villager behind an entity; null when it is not one (no DynamicActiveNpcState).
-- `const WalkCapability = "villagers.walk" -> string` `upcoming` — Villager walks (`Villager.WalkTo`) require worker commands with withdrawal, kiln.routines holds, path queries and...
-- `const WalkFightingCapability = "villagers.walk.fighting" -> string` `upcoming` — Observing a Hold or alarmed Watch returning to its own post requires `Villagers.WalkCapability`, villager combat and...
+- `const WalkCapability = "villagers.walk" -> string` `0.2.61` — Villager walks (`Villager.WalkTo`) require worker commands with withdrawal, kiln.routines holds, path queries and...
+- `const WalkFightingCapability = "villagers.walk.fighting" -> string` `0.2.61` — Observing a Hold or alarmed Watch returning to its own post requires `Villagers.WalkCapability`, villager combat and...
 - `static Watch(EntityId entity) -> void` — Posts `VillagerStateEvent` about four times a second for this villager.
 
 ## VillagerState — keen::active_npc::State.
@@ -851,7 +851,7 @@ enum: Invalid, Start, FindBed, Idle, DecideTask, FindTarget, GoToTarget, Roam, S
 - `Target { get; } -> EntityId` — The target he has now (`EntityId.None`: none; he lost it or dropped it).
 - `Villager { get; } -> Villager` — The villager.
 
-## VillagerWalk `upcoming` — A villager's walk to a point (`Villager.WalkTo`).
+## VillagerWalk `0.2.61` — A villager's walk to a point (`Villager.WalkTo`).
 - `ArriveRadius { get; } -> double` — Within this many metres (3D) he has arrived, for civilians and fighters alike.
 - `Cancel() -> void` — Ends the walk (`VillagerWalkState.Canceled`) unless it ended already.
 - `Completion { get; } -> Task<VillagerWalkResult>` — Ends once with the outcome, after the walk released everything it held.
@@ -861,7 +861,7 @@ enum: Invalid, Start, FindBed, Idle, DecideTask, FindTarget, GoToTarget, Roam, S
 - `Target { get; } -> WorldPosition` — The point.
 - `Villager { get; } -> Villager` — The villager.
 
-## VillagerWalkResult `upcoming` — How a `Villager.WalkTo` ended.
+## VillagerWalkResult `0.2.61` — How a `Villager.WalkTo` ended.
 - `VillagerWalkResult(VillagerWalkState State, WorldPosition? Position, string? Reason)`
 - `DisplayName { get; } -> string` — In words, never null or empty: "Arrived", "No route", ...
 - `Ok { get; } -> bool` — True only for `VillagerWalkState.Arrived`.
@@ -869,5 +869,5 @@ enum: Invalid, Start, FindBed, Idle, DecideTask, FindTarget, GoToTarget, Roam, S
 - `Reason { get; init; } -> string?` — Why it did not arrive; null when `VillagerWalkResult.Ok`.
 - `State { get; init; } -> VillagerWalkState` — How it ended (never `VillagerWalkState.PathPending` or `VillagerWalkState.Walking`).
 
-## VillagerWalkState `upcoming` — Where a `Villager.WalkTo` is.
+## VillagerWalkState `0.2.61` — Where a `Villager.WalkTo` is.
 enum: PathPending, Walking, Arrived, NoGrid, Unreachable, Stalled, Busy, Canceled, Superseded, Interrupted, Gone, Unavailable

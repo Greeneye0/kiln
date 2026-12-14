@@ -215,9 +215,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_grapple.h — service `kiln.gameplay.grapple`
 ### KilnGameplayGrappleApi — 32 bytes
-- kiln_grapple.h `KilnGameplayGrappleApi.set_decider` @8 `upcoming` — Adds 'fn' (owner-scoped; asked after every decider set before it).
-- kiln_grapple.h `KilnGameplayGrappleApi.clear` @16 `upcoming` — Removes a decider.
-- kiln_grapple.h `KilnGameplayGrappleApi.status` @24 `upcoming` — A copy of the state and counters.
+- kiln_grapple.h `KilnGameplayGrappleApi.set_decider` @8 `0.2.61` — Adds 'fn' (owner-scoped; asked after every decider set before it).
+- kiln_grapple.h `KilnGameplayGrappleApi.clear` @16 `0.2.61` — Removes a decider.
+- kiln_grapple.h `KilnGameplayGrappleApi.status` @24 `0.2.61` — A copy of the state and counters.
 
 ## services/kiln_hooks.h — service `kiln.hooks`
 ### KilnHooksApi — 352 bytes
@@ -432,13 +432,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.layer_release_tile` @136 `0.2.49` — Forgets one key (MISSING from now on; the GPU image is recycled once the GPU is done with it) / every key...
 - kiln_map.h `KilnMapApi.layer_clear` @144 `0.2.49`
 - kiln_map.h `KilnMapApi.layer_info` @152 `0.2.49` — The layer as set and its tiles; layer 0: the service as a whole (available, reason, totals over every layer).
-- kiln_map.h `KilnMapApi.canvas_create` @160 `upcoming` — v5 (since 0.2.0-dev.33.3): map canvases and pan limits; check header.size >= KILN_MAP_V5_SIZE (the version...
-- kiln_map.h `KilnMapApi.canvas_update` @168 `upcoming` — Everything in desc, from the next UI frame on.
-- kiln_map.h `KilnMapApi.canvas_destroy` @176 `upcoming` — Gone at once: not drawn in any UI frame that starts after this returns.
-- kiln_map.h `KilnMapApi.canvas_info` @184 `upcoming` — The canvas as set and as last drawn; canvas 0: the service (state OFF with reason, or WAITING/DRAWN...
-- kiln_map.h `KilnMapApi.pan_limit` @192 `upcoming` — A pan limit owned by 'owner': from the next frame of the world map on, the map keeps what it shows inside...
-- kiln_map.h `KilnMapApi.pan_limit_remove` @200 `upcoming` — Ends a limit: the map moves freely again from the next frame unless other limits remain.
-- kiln_map.h `KilnMapApi.pan_info` @208 `upcoming` — The limits in force.
+- kiln_map.h `KilnMapApi.canvas_create` @160 `0.2.61` — v5 (since 0.2.0-dev.33.3): map canvases and pan limits; check header.size >= KILN_MAP_V5_SIZE (the version...
+- kiln_map.h `KilnMapApi.canvas_update` @168 `0.2.61` — Everything in desc, from the next UI frame on.
+- kiln_map.h `KilnMapApi.canvas_destroy` @176 `0.2.61` — Gone at once: not drawn in any UI frame that starts after this returns.
+- kiln_map.h `KilnMapApi.canvas_info` @184 `0.2.61` — The canvas as set and as last drawn; canvas 0: the service (state OFF with reason, or WAITING/DRAWN...
+- kiln_map.h `KilnMapApi.pan_limit` @192 `0.2.61` — A pan limit owned by 'owner': from the next frame of the world map on, the map keeps what it shows inside...
+- kiln_map.h `KilnMapApi.pan_limit_remove` @200 `0.2.61` — Ends a limit: the map moves freely again from the next frame unless other limits remain.
+- kiln_map.h `KilnMapApi.pan_info` @208 `0.2.61` — The limits in force.
 
 ## services/kiln_map_actions.h — service `kiln.map.actions`
 ### KilnMapActionsApi — 40 bytes
@@ -501,9 +501,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_model_ref.h — service `kiln.internal.model_ref`
 ### KilnModelRefApi — 32 bytes
-- kiln_model_ref.h `KilnModelRefApi.resolve` @8 `upcoming`
-- kiln_model_ref.h `KilnModelRefApi.generation` @16 `upcoming` — Any thread.
-- kiln_model_ref.h `KilnModelRefApi.status` @24 `upcoming`
+- kiln_model_ref.h `KilnModelRefApi.resolve` @8 `0.2.61`
+- kiln_model_ref.h `KilnModelRefApi.generation` @16 `0.2.61` — Any thread.
+- kiln_model_ref.h `KilnModelRefApi.status` @24 `0.2.61`
 
 ## services/kiln_native_image.h — service `kiln.ui.native_image`
 ### KilnNativeImageApi — 72 bytes
