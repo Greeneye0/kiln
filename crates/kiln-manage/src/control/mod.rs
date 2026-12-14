@@ -4,10 +4,24 @@
 //! console, `#as <source>` directives, `#complete <partial>`). Works on clients and servers while the game runs.
 //! The writer renames a finished `.tmp` to `.cmd`; Kiln writes `<name>.result.json.tmp` and renames it, so a result
 //! file that exists is complete.
+//!
+//! The control port (docs/kiln/launcher/control-port.md, 0.2.0-dev.33.2) lives in the submodules: [`proto`] (the
+//! client-facing wire types, op and role tables), [`scram`] (the SCRAM-Argon2id login, both sides), [`auth_store`]
+//! (`auth.json`), [`jail`] (file areas) behind the feature `control`, and [`server`] (the daemon's TLS port) behind
+//! `control-server`.
 
 use crate::{Error, ErrorCode, Result};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+#[cfg(feature = "control")]
+pub mod auth_store;
+#[cfg(feature = "control")]
+pub mod jail;
+#[cfg(feature = "control")]
+pub mod proto;
+#[cfg(feature = "control")]
+pub mod scram;
 
 pub const CONTROL: &str = "kiln/control";
 pub const CONSOLE: &str = "kiln/control/console";

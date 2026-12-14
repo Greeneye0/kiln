@@ -1,0 +1,28 @@
+{
+  "description": "kiln-control/1 SCRAM-Argon2id test vector (docs/kiln/launcher/control-port.md section 3). Made by an independent implementation (Python: cryptography's Argon2id, hmac, hashlib; kiln-wave dev33/out/cp-core/make_scram_vector.py). Bytes are lower-case hex; password is UTF-8 NFC (passwordNfd is the same password decomposed, which hashes the same); cb is the TLS exporter (EXPORTER-Channel-Binding, empty context, 32 bytes). Throwaway values.",
+  "input": {
+    "user": "owner",
+    "password": "Kiln café test password ✓",
+    "passwordNfd": "Kiln café test password ✓",
+    "salt": "101112131415161718191a1b1c1d1e1f",
+    "kdf": {
+      "alg": "argon2id",
+      "m": 65536,
+      "t": 3,
+      "p": 1
+    },
+    "cnonce": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "snonce": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "cb": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+  },
+  "expected": {
+    "saltedPassword": "f55eeca330c4adb610c4ac6082f41021bea4d303bfff7593cddd50b7dc50136a",
+    "clientKey": "1c20199b089b4fa662ab230405139e1ddc1795e86e7fd53d8b1b3accfde4a259",
+    "storedKey": "55f4ed88709482332135bf6083c157bc4bbc7b6243422120f9ece6514363730d",
+    "serverKey": "18c1b365defb73180af1ebbd08e8e28a687bb938ae836f5062d2f80ee50a62de",
+    "kdfCanonical": "{\"alg\":\"argon2id\",\"m\":65536,\"p\":1,\"t\":3}",
+    "authMessage": "kiln-control/1 scram\nowner\n404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f\n606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f\n101112131415161718191a1b1c1d1e1f\n{\"alg\":\"argon2id\",\"m\":65536,\"p\":1,\"t\":3}\na0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "proof": "25f4caafd7a56670778c1338bf2f7a71c74cc7aa519cd7cc2b2e43c11bd91196",
+    "serverSignature": "0e73f803f790a30a49a477f1c85cd3c74757a11186e07ed016bcb9d206d116d2"
+  }
+}
