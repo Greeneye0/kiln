@@ -102,8 +102,9 @@ the zip's own bytes even when nothing compresses (headers and central directory 
 with long names; deflate's stored blocks, 5 bytes in 64 KiB). A report holds at most 250 files
 (`report::FILES_MAX`, summary.txt and report.json among them): one more is left out and named in summary.txt (Kiln.Host
 writes a `kiln/state/mod-files-<pid>.json` at each game start and deletes the ones earlier starts left, so only a running
-game's file stays). The largest of 130 real reports: summary.txt 17 KB,
-report.json 3 KB, a ratio of 12.6 (the relay refuses over 50).
+game's file stays; under Proton or Wine it deletes only those over a day old, since a game in another Wine prefix is not
+visible to it). The largest of 130 real reports: summary.txt 17 KB, report.json 3 KB, a ratio of 12.6 (the relay refuses
+over 50).
 
 The launcher log records profile activation and Steam handoff with the resolved game id, host game folder,
 profile file and Proton prefix. Deactivation also records its command or internal caller, the previous profile id

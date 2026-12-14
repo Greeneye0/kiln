@@ -104,8 +104,8 @@ pub const SUMMARY_MAX: usize = 192 * 1024;
 /// report.json, outside [`TOTAL_MAX`] ([`report_json`]; the relay takes 512 KiB; the largest of 130 real reports: 3 KB).
 pub const REPORT_JSON_MAX: usize = 64 * 1024;
 /// Entries in the zip, summary.txt and report.json among them: the relay refuses more than 300. Kiln.Host writes a
-/// `kiln/state/mod-files-<pid>.json` at each game start, deletes those of ended games at the next start, and each is
-/// a state file.
+/// `kiln/state/mod-files-<pid>.json` at each game start, deletes those of ended games at the next start (under Wine only
+/// those over a day old), and each is a state file.
 pub const FILES_MAX: usize = 250;
 
 /// summary.txt within [`SUMMARY_MAX`]: its first whole lines, then a line that says the rest was left out.
