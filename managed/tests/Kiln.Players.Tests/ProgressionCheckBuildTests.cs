@@ -159,18 +159,21 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     }
 
     [Fact]
-    public void Both_check_overloads_are_tick_thread_members_of_kiln_progression()
+    public void Both_checks_are_tick_thread_members_of_kiln_progression()
     {
+        // CheckBuild keeps its one shape (a compiled mod calls it by its signature, and a second overload would break code that
+        // takes it as a method group); the empty-tree check is CheckBuildAfterReset
         var overloads = typeof(Progression).GetMethods().Where(m => m.Name == nameof(Progression.CheckBuild)).ToArray();
-        Assert.Equal(2, overloads.Length);  // the two-argument one stays: a compiled mod calls it by its signature
-        foreach (var m in overloads)
+        Assert.Single(overloads);
+        var afterReset = Assert.Single(typeof(Progression).GetMethods(), m => m.Name == nameof(Progression.CheckBuildAfterReset));
+        foreach (var m in overloads.Append(afterReset))
         {
             Assert.NotNull(m.GetCustomAttributes(typeof(TickThreadOnlyAttribute), false).SingleOrDefault());
             var cap = (RequiresCapabilityAttribute)m.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false).Single();
             Assert.Equal("kiln.progression", cap.Name);
         }
-        Assert.Contains(overloads, m => m.GetParameters().Select(p => p.ParameterType).SequenceEqual(
-            [typeof(EntityId), typeof(IReadOnlyList<SkillBuildNode>)]));
+        Assert.All(overloads.Append(afterReset), m => Assert.Equal([typeof(EntityId), typeof(IReadOnlyList<SkillBuildNode>)],
+            m.GetParameters().Select(p => p.ParameterType)));
     }
 
     // ---- 0.2.0-dev.33.2: CheckBuildAfterReset(player, build), the check against an empty tree ----
