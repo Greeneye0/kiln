@@ -1134,6 +1134,83 @@ int main() {
     kb::g_boxes_stale = true;
     kb::regions_flush();
     check(bytes("SAVE") == json_before, "the saves above leave the kept-chunk JSON byte for byte as it was");
+
+    // kiln.build's kept_chunks (since 0.2.0-dev.33.2): a read-only copy of the store, with what the last save's region list said
+    {
+        const auto keep_chunk = [](int32_t cx, int32_t cy, int32_t cz) {
+            const int32_t origin[3] = {cx * 32 + 5, cy * 32 + 5, cz * 32 + 5};  // inside the chunk, not on its corner
+            const uint32_t dims[3] = {1, 1, 1};
+            kb::regions_keep(origin, dims);
+        };
+        using Key = std::array<int32_t, 3>;
+        const auto keys = [](const std::vector<kb::KeptChunk>& v) {
+            std::vector<Key> out;
+            for (const auto& k : v) out.push_back({k.chunk[0], k.chunk[1], k.chunk[2]});
+            return out;
+        };
+        bind("KEPT-EMPTY");
+        check(kb::regions_kept_chunks().empty(), "a world that keeps nothing lists nothing");
+        check(!kb::g_dirty && kb::g_chunks.empty(), "asking for the list keeps and releases nothing");
+
+        bind("KEPT-A");
+        keep_chunk(2, 0, 0), keep_chunk(0, 0, 0), keep_chunk(-1, 3, 5), keep_chunk(0, 1, 0), keep_chunk(2, 0, 0);
+        auto list = kb::regions_kept_chunks();
+        check(keys(list) == std::vector<Key>{{-1, 3, 5}, {0, 0, 0}, {0, 1, 0}, {2, 0, 0}},
+              "the list holds each kept chunk once, in ascending (x, y, z) order, whichever order they were kept in");
+        check(list.size() == kb::g_chunks.size() &&
+                  std::equal(list.begin(), list.end(), kb::g_chunks.begin(), [](const kb::KeptChunk& a, const Key& b) {
+                      return a.chunk[0] == b[0] && a.chunk[1] == b[1] && a.chunk[2] == b[2];
+                  }),
+              "the list matches the store's contents");
+        check(std::none_of(list.begin(), list.end(), [](const kb::KeptChunk& k) { return k.base_known || k.in_base; }),
+              "before any save read the game's region list, nothing is known about bases");
+
+        // a world save read the game's list: one altar of 120 m (chunks 0..6 whole, 7 on its edge)
+        const std::vector<kb::RegionBounds> altar_list{kb::RegionBounds{{0.f, 0.f, 0.f}, {120.f, 120.f, 120.f}}};
+        {
+            std::lock_guard lock(kb::g_mu);
+            kb::plan_locked(&altar_list, kb::kBaseSlots);
+        }
+        list = kb::regions_kept_chunks();
+        check(keys(list).size() == 4 && list[0].base_known && !list[0].in_base,
+              "after a save the list says the bases are known; a chunk outside every base is not in one");
+        check(list[1].base_known && list[1].in_base && list[2].base_known && list[2].in_base && list[3].base_known && list[3].in_base,
+              "after a save the chunks the game's entries save whole say so");
+        check(kb::g_boxes_stale == false, "reading the list does not invalidate the save's plan");
+        {
+            std::lock_guard lock(kb::g_mu);
+            kb::plan_locked(nullptr, kb::kBaseSlots);  // a save whose list could not be read
+        }
+        list = kb::regions_kept_chunks();
+        check(std::none_of(list.begin(), list.end(), [](const kb::KeptChunk& k) { return k.base_known || k.in_base; }),
+              "a save whose region list could not be read leaves the bases unknown, not outside");
+
+        // a copy: changing it, or the store after it, changes neither
+        list = kb::regions_kept_chunks();
+        const auto snapshot = list;
+        list.clear();
+        check(kb::regions_kept_chunks().size() == 4 && kb::g_chunks.size() == 4, "emptying the copy leaves the store alone");
+        keep_chunk(9, 9, 9);
+        check(snapshot.size() == 4 && kb::regions_kept_chunks().size() == 5, "a chunk kept after the copy is not in it, and is in the next");
+        const int32_t o[3] = {0, 32, 0};  // the cells of chunk (0, 1, 0)
+        const uint32_t dims[3] = {32, 32, 32};
+        check(kb::regions_release(o, dims) == 1 && snapshot.size() == 4, "a release is not in an earlier copy");
+        check(keys(kb::regions_kept_chunks()) == std::vector<Key>{{-1, 3, 5}, {0, 0, 0}, {2, 0, 0}, {9, 9, 9}},
+              "the next copy has what the store has: the released chunk is gone");
+
+        // another world's list is not this one's, and the world's own file is read by a first call after a start
+        bind("KEPT-B");
+        check(kb::regions_kept_chunks().empty(), "another world starts with its own (empty) list");
+        keep_chunk(1, 1, 1);
+        list = kb::regions_kept_chunks();
+        check(list.size() == 1 && !list[0].base_known, "the region list of another world's save is not kept for this one");
+        kb::regions_flush();
+        kb::close_locked();            // the server stopped
+        kb::identity = "KEPT-B";       // ... and started again: nothing has touched the store yet
+        check(keys(kb::regions_kept_chunks()) == std::vector<Key>{{1, 1, 1}}, "the first read after a start sees the world's file");
+        kb::close_locked();
+        kb::identity.clear();
+    }
     std::filesystem::remove_all(dir);
     std::printf("regions: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

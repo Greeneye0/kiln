@@ -892,6 +892,59 @@ void unlock_with_free_skills_skips_the_cost_check() {
     CHECK(unlock(0xb).status == KILN_ERR_INVALID_ARGUMENT);
     teardown_plan();
 }
+
+// 0.2.0-dev.33.2: KILN_PLAN_F_ASSUME_RESET plans from an empty tree with the player's total points (respec mods: "is this build
+// valid after a reset"), whatever the player has now, and never writes the player's own list.
+void plan_assume_reset_starts_from_an_empty_tree() {
+    plan_fixture();
+    points_total_is(6);
+    // the player has 0xa and 0xb at level 3: 7 of 6 points spent (over budget, as after a points loss)
+    const uint32_t a = 0xa, b = 0xb;
+    std::memcpy(plan_unlocked + kU_Known, &a, 4);
+    std::memcpy(plan_unlocked + kU_Known + 4, &b, 4);
+    plan_unlocked[kU_Levels + 1] = 3 << 5;
+    uint8_t before[kUnlockedSize];
+    std::memcpy(before, plan_unlocked, sizeof before);
+    uint32_t order[8] = {};
+    KilnSkillPlanResult r{};
+    const auto ask = [&](const KilnSkillPlanEntry* build, uint32_t n, uint32_t flags, uint32_t capacity = 8) {
+        std::memset(order, 0, sizeof order);
+        r = {};
+        r.size = sizeof r;
+        r.flags = flags;
+        return t_plan(1, build, n, &r, order, capacity);
+    };
+    // a smaller build than the tree: the default plan says reset first; the empty-tree plan walks it from the root
+    const KilnSkillPlanEntry smaller[] = {{0xa, 1}, {0xb, 2}};
+    CHECK(ask(smaller, 2, 0) == KILN_OK && r.problem == KILN_PLAN_NEEDS_RESET && r.node == 0xb && r.flags == 0);
+    CHECK(ask(smaller, 2, KILN_PLAN_F_ASSUME_RESET) == KILN_OK && r.problem == KILN_PLAN_OK);
+    CHECK(r.flags == KILN_PLAN_F_ASSUME_RESET && r.steps == 3 && order[0] == 0xa && order[1] == 0xb && order[2] == 0xb);
+    CHECK(r.need == 1 + 2 + 2 && r.have == 6);  // counted from 0, not from the 7 spent now
+    // a node whose prerequisite (0xa) is not in the build is not reachable on the empty tree
+    const KilnSkillPlanEntry orphan[] = {{0xb, 1}};
+    CHECK(ask(orphan, 1, KILN_PLAN_F_ASSUME_RESET) == KILN_OK && r.problem == KILN_PLAN_NOT_CONNECTED && r.node == 0xb);
+    // a build that costs more than the player's total
+    const KilnSkillPlanEntry dear[] = {{0xa, 1}, {0xb, 3}};
+    CHECK(ask(dear, 2, KILN_PLAN_F_ASSUME_RESET) == KILN_OK && r.problem == KILN_PLAN_NOT_ENOUGH_POINTS && r.need == 7 && r.have == 6);
+    // the same tree as the player's own: nothing to reset, the default plan is OK with no steps; the empty-tree one plans all of it
+    CHECK(ask(dear, 2, 0) == KILN_OK && r.problem == KILN_PLAN_OK && r.steps == 0);
+    // no steps and an unreadable spent sum are not needed: only the player's total has to read
+    G.points_spent = nullptr;
+    F.points_spent = false;
+    CHECK(ask(smaller, 2, KILN_PLAN_F_ASSUME_RESET) == KILN_OK && r.problem == KILN_PLAN_OK && r.need == 5 && r.have == 6);
+    // a flag this build does not know is ignored and not echoed
+    CHECK(ask(smaller, 2, 0x80) == KILN_OK && r.flags == 0);
+    // answers about the player are the same as before: not a player, an uninitialised tree
+    CHECK(t_plan(2, smaller, 2, &r, order, 8) == KILN_OK && r.problem == KILN_PLAN_NOT_A_PLAYER);
+    plan_unlocked[0] = 0;
+    CHECK(ask(smaller, 2, KILN_PLAN_F_ASSUME_RESET) == KILN_OK && r.problem == KILN_PLAN_UNAVAILABLE);
+    plan_unlocked[0] = 1;
+    // the order buffer: too small says how long
+    CHECK(ask(smaller, 2, KILN_PLAN_F_ASSUME_RESET, 1) == KILN_ERR_BUFFER_TOO_SMALL && r.steps == 3);
+    CHECK(std::memcmp(before, plan_unlocked, sizeof before) == 0);  // the player's own list: untouched
+    CHECK(marks == 0);
+    teardown_plan();
+}
 }  // namespace
 // A2 C1: the level and skill paths are gated by players' own features, as on the base (players.progression with
 // players/AttrRecompute, players.skills with players/SkillUiRebuild and SkillTreeConnected). Another service's
@@ -949,6 +1002,7 @@ int runtime_tests() {
     unlock_under_a_factor_pays_the_rule_price();
     an_older_skills_table_or_unavailable_cost_hook_uses_the_game_price();
     unlock_with_free_skills_skips_the_cost_check();
+    plan_assume_reset_starts_from_an_empty_tree();
     g_knowledge_hook.reset();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;

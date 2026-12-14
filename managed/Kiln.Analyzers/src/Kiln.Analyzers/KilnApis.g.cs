@@ -25,6 +25,7 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.GrantImmunity(Kiln.EntityId,Kiln.BuffId)", // Abilities.GrantImmunity(EntityId, BuffId): Game.AssertTickThread
         "M:Kiln.Abilities.GrantImmunityForAll(Kiln.BuffId)", // Abilities.GrantImmunityForAll(BuffId): Game.AssertTickThread
         "M:Kiln.Abilities.GrantsOf(Kiln.EntityId)", // Abilities.GrantsOf(EntityId): Game.AssertTickThread
+        "M:Kiln.Abilities.HarvestSequenceOf(Kiln.ItemId)", // Abilities.HarvestSequenceOf(ItemId): Game.AssertTickThread
         "M:Kiln.Abilities.Impacts.AutoRelease(System.Guid,System.TimeSpan)", // Abilities.Impacts.AutoRelease(Guid, TimeSpan): via Abilities.Impacts.Track(Guid, ImpactTrackOptions?)
         "M:Kiln.Abilities.Impacts.Get(System.UInt32)", // Abilities.Impacts.Get(uint): Game.AssertTickThread
         "M:Kiln.Abilities.Impacts.Live", // Abilities.Impacts.Live(): via Abilities.Impacts.List(uint, Guid)
@@ -204,6 +205,7 @@ internal static partial class KilnApis
         "M:Kiln.Build.ForgetStructure(System.String)", // Build.ForgetStructure(string): via BuildStructures.Require(string)
         "M:Kiln.Build.IsLoaded(Kiln.CellBox)", // Build.IsLoaded(CellBox): via Build.Require(string)
         "M:Kiln.Build.Keep(Kiln.CellBox)", // Build.Keep(CellBox): via Build.Require(string)
+        "M:Kiln.Build.KeptChunks", // Build.KeptChunks(): via Build.Require(string)
         "M:Kiln.Build.Load(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.Load(CellBox, TimeSpan?): via Build.IsLoaded(CellBox)
         "M:Kiln.Build.Paint(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Paint(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.PlaceOnce(System.String,Kiln.Schematic,Kiln.WorldPosition,Kiln.PasteOptions)", // Build.PlaceOnce(string, Schematic, WorldPosition, PasteOptions?): via Build.PlaceOnceCore(string, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>>)
@@ -480,8 +482,10 @@ internal static partial class KilnApis
         "M:Kiln.ExtraEquipmentSlot.Equipped(Kiln.EntityId)", // ExtraEquipmentSlot.Equipped(EntityId): via ExtraEquipmentSlot.Cell(EntityId)
         "M:Kiln.ExtraEquipmentSlot.Unequip(Kiln.EntityId)", // ExtraEquipmentSlot.Unequip(EntityId): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
         "M:Kiln.Factions.Between(Kiln.EntityId,Kiln.EntityId)", // Factions.Between(EntityId, EntityId): via Factions.RequireTick(string)
+        "M:Kiln.Factions.Relate(Kiln.EntityId,Kiln.EntityId,Kiln.Relation,System.Double)", // Factions.Relate(EntityId, EntityId, Relation, double): via Factions.RequireTick(string)
         "M:Kiln.Factions.Relate(Kiln.Faction,Kiln.Faction,Kiln.Relation,System.Boolean)", // Factions.Relate(Faction, Faction, Relation, bool): via Factions.Set(Faction, Faction, Relation)
         "M:Kiln.Factions.Reset", // Factions.Reset(): via Factions.RequireTick(string)
+        "M:Kiln.Factions.Reset(Kiln.EntityId)", // Factions.Reset(EntityId): via Factions.RequireTick(string)
         "M:Kiln.Factions.TryBetween(Kiln.EntityId,Kiln.EntityId)", // Factions.TryBetween(EntityId, EntityId): via Factions.RequireTick(string)
         "M:Kiln.FieldAccess.Get``1(Kiln.ContentEntry,Kiln.Field{``0})", // FieldAccess.Get<T>(ContentEntry, Field<T>): via FieldAccess.ReadContent<T>(ContentEntry, string, bool)
         "M:Kiln.FieldAccess.Get``1(Kiln.ContentEntry,Kiln.ReadOnlyField{``0})", // FieldAccess.Get<T>(ContentEntry, ReadOnlyField<T>): via FieldAccess.ReadContent<T>(ContentEntry, string, bool)
@@ -870,7 +874,8 @@ internal static partial class KilnApis
         "M:Kiln.ProgramWrap`1.Replace(Kiln.SliceHandler)", // ProgramWrap<T>.Replace(SliceHandler): via ProgramWrap.Replace(SliceHandler)
         "M:Kiln.ProgressFact.Holds(Kiln.EntityId)", // ProgressFact.Holds(EntityId): Services.RequireTickThread
         "M:Kiln.ProgressFact.Holds(Kiln.Player)", // ProgressFact.Holds(Player): via ProgressFact.Holds(EntityId)
-        "M:Kiln.Progression.CheckBuild(Kiln.EntityId,System.Collections.Generic.IReadOnlyList{Kiln.SkillBuildNode})", // Progression.CheckBuild(EntityId, IReadOnlyList<SkillBuildNode>): Services.RequireTickThread
+        "M:Kiln.Progression.CheckBuild(Kiln.EntityId,System.Collections.Generic.IReadOnlyList{Kiln.SkillBuildNode})", // Progression.CheckBuild(EntityId, IReadOnlyList<SkillBuildNode>): via Progression.CheckBuildCore(EntityId, IReadOnlyList<SkillBuildNode>, bool)
+        "M:Kiln.Progression.CheckBuild(Kiln.EntityId,System.Collections.Generic.IReadOnlyList{Kiln.SkillBuildNode},System.Boolean)", // Progression.CheckBuild(EntityId, IReadOnlyList<SkillBuildNode>, bool): via Progression.CheckBuildCore(EntityId, IReadOnlyList<SkillBuildNode>, bool)
         "M:Kiln.Progression.Diagnostics.ExperienceForLevel(System.Int32)", // Progression.Diagnostics.ExperienceForLevel(int): Services.RequireTickThread
         "M:Kiln.Progression.Diagnostics.ProbeAttributes(System.Boolean,System.UInt32[],System.UInt32,System.UInt32)", // Progression.Diagnostics.ProbeAttributes(bool, uint[], uint, uint): Services.RequireTickThread
         "M:Kiln.Progression.Diagnostics.Simulate(System.Collections.Generic.IReadOnlyList{System.ValueTuple{Kiln.Progression.Diagnostics.SimOp,System.UInt32}})", // Progression.Diagnostics.Simulate(IReadOnlyList<(Progression.Diagnostics.SimOp Op, uint Node)>): Services.RequireTickThread

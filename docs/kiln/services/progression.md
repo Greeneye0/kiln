@@ -66,6 +66,7 @@ async Task Reward(Player p)
 | `Progression.Tree`, `FindNode(id)`, `ParseNode("0x…")` | any (after the world's first step) | `SkillNode`: `Id`, `Type`, `Cost`, `MaxLevel`, `ClassAlignment` (0 Warrior, 1 Mage, 2 Ranger, 3 Neutral), `ActiveSkillItem`, links, UI position. Since 0.2.0-dev.32 `Cost` is the skills registry's value where a mod changed it (`skills.cost` of `game:skill_<id>`: registry edits, data packs), and the tree is read again when the registry's values change (before: kept from the first read for the whole process) |
 | `Progression.UnlockedNodes(EntityId)` | tick thread | `UnlockedSkillNode`: `Id`, `Level`, `MaxLevel`, `Cost` (now), native and shadow nodes |
 | `Progression.CheckBuild(EntityId, build)` | tick thread | since 0.2.0-dev.32.11: can the player's tree be raised to a build (`SkillBuildNode(Id, Level)` list) with `Unlock` without force, and in which order. Read-only. `SkillBuildCheck`: `Ok`, `Problem`, `Node`, `Level`, `CurrentLevel`, `MaxLevel`, `PointsNeeded`, `PointsHave`, `Order`, `Reason`. See [Restoring a build](#restoring-a-build-checkbuild) |
+| `Progression.CheckBuild(EntityId, build, assumeReset: true)` | tick thread | since 0.2.0-dev.33.2: the same check against an **empty tree** with all the player's points, as after a reset: "would this build be valid after a reset", whatever the player has unlocked now. `NeedsReset` never comes back; `Order` is the `Unlock` order *after* the reset; `SkillBuildCheck.AssumedReset` is true. Read-only. See [Checking a build against an empty tree](#checking-a-build-against-an-empty-tree-assumereset) |
 | `PlayerLevelChangedEvent`, `PlayerSkillsChangedEvent` | posted on the tick thread | seen in the snapshots (every 8 steps) and after Kiln's changes (`Request` = its id, 0 = the game). Not cancelable. Several level-ups between two snapshots are one event |
 | `PlayerExperienceGainedEvent {Entity, Player, Amount, Source, Step, QuestEntryId, Withheld}` | posted on the tick thread, server only | since 0.2.0-dev.32.13: the game's own XP-gained event, which every source sends (knowledge such as lore and exploration, quests, combat, mining, item sets, `AddExperience`), read by the host-only program `kiln_players_xp_gained`; one event per gain, a step or two after the game paid it. `QuestEntryId`: the journal quest whose reward it is (`JournalQuest.EntryId`), 0 for other XP. The game's event has no knowledge id; kiln.knowledge sees the quest when `trigger_quest_rewards` pays it (capability `quests.quest_rewards`) and the announcement is matched by player, amount and source. `Withheld`: a quest reward `KnowledgeScope.WithholdExperience` kept back; `Amount` is what the game would have paid, and the game paid and showed nothing. Observe only (to keep a knowledge object's or a quest's XP from being paid: `KnowledgeScope.WithholdExperience`, [knowledge.md](knowledge.md#shared-progression-since-020-dev3213); what it kept, per id and for knowledge XP too: `ExperienceWithheldEvent`, since 0.2.0-dev.32.17, [knowledge.md](knowledge.md#what-the-guard-held-since-020-dev3217)). Needs `Status.ExperienceGains` (capability `players.xp_gained`) |
 | `Progression.Diagnostics` | tick thread | `ExperienceForLevel(level)` (the game's table and cap), `Simulate(steps)` (the game's skill functions on a scratch tree), `ProbeAttributes(...)` (attribute lookup + formulas on a scratch component) |
@@ -144,6 +145,43 @@ foreach (var node in check.Order)
   the player already has at the build's level is fine.
 - An older kiln-players.dll without the member: `KilnUnavailableException` naming `kiln.progression`. Native:
   `KilnProgressionApi.plan` (appended; check `header.size`), `KilnSkillPlanResult`, `KILN_PLAN_*`.
+
+### Checking a build against an empty tree (`assumeReset`)
+Since 0.2.0-dev.33.2. `CheckBuild(player, build)` plans on top of the tree the player has now, so a build that leaves out
+a node the player has stops at `NeedsReset`, before the links and the points are looked at. A respec or loadout mod that
+wants to know whether the build is valid *after* a reset (to say so before it charges the Flame Altar's price, or lets
+the player pick it) passes `assumeReset: true`. No `GameTree.Simulate` (KILNX001, 256 steps at most) is needed.
+
+```csharp
+// tick thread, server side: is this saved build valid for a player who has reset? Then, and only then, reset and restore.
+var check = Progression.CheckBuild(player, saved.Select(n => new SkillBuildNode(n.Id, n.Level)).ToList(), assumeReset: true);
+if (!check.Ok) return Say(check.Reason);       // "... is not linked to a root through the rest of the build", "the build needs 40 skill points; ..."
+// ... charge the reset (SkillRespec.Price), then Progression.Respec(player) or the Flame Altar, then:
+foreach (var node in check.Order)               // the Unlock order for the EMPTY tree, so run it only after the reset
+{
+    var r = await Progression.Unlock(player, node);
+    if (!r.Ok) return Say($"stopped: {r.Reason}");
+}
+```
+
+- **What is assumed:** every point refunded and every node but the roots locked. The player's total points
+  (`PointsHave`: level and knowledge points, spent or not) are the budget; `PointsNeeded` is what the whole `Order` costs,
+  counted from 0 under the player's `PlayerRules.SkillCost` rule, exactly `Unlock`'s check step by step (free skills and a
+  node of price 0 are not checked, as in the game).
+- **The links are still the game's own:** kiln.progression runs the game's link check and node setter on a copy of the node
+  list that starts empty (as `GameTree.Simulate` does), then the game's whole-tree check on the result. The player's own
+  list is never written. Nothing is re-implemented in managed code, so a data pack's changed links and costs count.
+- **Answers:** the same as `CheckBuild` without it, except `NeedsReset` (the reset is the assumption). A node the build
+  lists that nothing in the build links to a root says `NotConnected`; a build that costs more than all the points says
+  `NotEnoughPoints`; a Kiln shadow node the build raises says `ShadowNode`, also when the player has it now.
+- **It does not reset anything.** `Order` is good for an empty tree: if the player still has nodes, an `Unlock` of a node
+  they already have is refused, and a step may be unreachable. Reset first, check again if the tree may have changed in
+  between, and run the order at once.
+- A kiln-players.dll older than 0.2.0-dev.33.2 would answer for the tree as it is, so the call throws
+  `KilnUnavailableException` naming `kiln.progression` instead. Native: `KilnSkillPlanResult.flags` (was reserved) with
+  `KILN_PLAN_F_ASSUME_RESET`, which the plan hands back when it honoured it. Host tests:
+  `native/services/players/tests/progression_refresh_runtime_test.cpp` (`plan_assume_reset_starts_from_an_empty_tree`),
+  `managed/tests/Kiln.Players.Tests/ProgressionCheckBuildTests.cs`.
 
 ## C
 ```c

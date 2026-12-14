@@ -254,6 +254,22 @@ typedef struct KilnBuildStatus {
     uint64_t boxes_added;   /* region boxes appended over all saves */
 } KilnBuildStatus;
 
+/* One 16 m chunk of Kiln's save regions (kept_chunks, since 0.2.0-dev.33.2). */
+typedef struct KilnBuildKeptChunk {
+    int32_t chunk[3];  /* chunk coordinates: the chunk's cells are [32 * chunk, 32 * chunk + 32) on each axis (16 m at the
+                          0.5 m cell size; kiln.build's grid says the cell size) */
+    uint32_t flags;    /* KILN_BUILD_KEPT_* */
+} KilnBuildKeptChunk;
+enum {
+    /* The game's own region list was read at the last world save since this world loaded, so KILN_BUILD_KEPT_IN_BASE says
+     * something. Without it nothing is known about bases yet (no save ran, or its list could not be read). */
+    KILN_BUILD_KEPT_BASE_KNOWN = 1u << 0,
+    /* Valid with BASE_KNOWN: the game's own entries of that save (the bases' zones) save this chunk whole, so Kiln adds no
+     * box (and no Flame Altar) for it; without it Kiln's boxes save it. The list of a later save may differ (a base that
+     * moved, shrank or went). */
+    KILN_BUILD_KEPT_IN_BASE = 1u << 1,
+};
+
 /* ======================================================================= Voxels from task threads ====== */
 /* Since 0.2.0-dev.30.3 (the version stays 1): check header.size for each member and the kiln.caps row
  * build.voxel_grid_tasks (it says why not). These members read the SERVER world's voxel grid (a dedicated server, or a
@@ -504,6 +520,14 @@ typedef struct KilnBuildApi {
      * one call (KilnBuildBlockWrite, "Prepared block writes" above). Tick thread. `owner`: the caller's KilnOwner, for
      * the Gate's records as the *_by members; 0 counts under kiln.build itself. ---- */
     KilnResult(KILN_CALL* write_blocks)(KilnOwner owner, const KilnBuildBlockWrite* write, KilnBuildBlockResult* result);
+    /* ---- since 0.2.0-dev.33.2 at offset 240 (check header.size): the 16 m chunks Kiln keeps in its save regions, the store
+     * keep() and Kiln's own edits write (the number is KilnBuildStatus.kept_chunks). Tick thread. Read-only: a copy of the
+     * store under its lock, in ascending (x, y, z) order; nothing is kept or released. *count = how many there are; up to
+     * `capacity` are written. KILN_OK, or KILN_ERR_BUFFER_TOO_SMALL when `out` could not hold them all (the first `capacity`
+     * are written; ask again with *count). KILN_ERR_INVALID_ARGUMENT (null count, or null out with a capacity),
+     * KILN_ERR_WRONG_THREAD, KILN_ERR_UNAVAILABLE (as keep: the save regions are not hooked or no server world runs).
+     * The store holds coordinates only: no owner and no "temporary" mark (a transient edit keeps nothing). ---- */
+    KilnResult(KILN_CALL* kept_chunks)(KilnBuildKeptChunk* out, size_t capacity, size_t* count);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -520,8 +544,10 @@ static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBu
               "grid_for_session stays at 152 (the table was 184 bytes, x64, before the owner members)");
 static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && offsetof(KilnBuildApi, zone_query) == 224,
               "the owner members (0.2.0-dev.32) append at 184; zone_query (0.2.0-dev.32.17) at 224");
-static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && sizeof(KilnBuildApi) == 240,
-              "write_blocks (0.2.0-dev.32.18) appends at 232 (table 240 bytes, x64)");
+static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && offsetof(KilnBuildApi, kept_chunks) == 240 &&
+                  sizeof(KilnBuildApi) == 248,
+              "write_blocks (0.2.0-dev.32.18) appends at 232; kept_chunks (0.2.0-dev.33.2) at 240 (table 248 bytes, x64)");
+static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
 static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite, origins) == 16 &&
                   offsetof(KilnBuildBlockWrite, after) == 56 && offsetof(KilnBuildBlockWrite, actor) == 64 &&
                   offsetof(KilnBuildBlockWrite, origin_mod) == 72 && sizeof(KilnBuildBlockResult) == 48 &&
@@ -540,8 +566,9 @@ static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id)
 #else
 _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184 &&
                    offsetof(KilnBuildApi, zone_query) == 224 && offsetof(KilnBuildApi, write_blocks) == 232 &&
-                   sizeof(KilnBuildApi) == 240,
-               "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232 (table 240 bytes, x64)");
+                   offsetof(KilnBuildApi, kept_chunks) == 240 && sizeof(KilnBuildApi) == 248,
+               "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232; kept_chunks at 240 (table 248 bytes, x64)");
+_Static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
 _Static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite, origin_mod) == 72 &&
                    sizeof(KilnBuildBlockResult) == 48 && offsetof(KilnBuildBlockResult, milliseconds) == 40,
                "KilnBuildBlockWrite / KilnBuildBlockResult layout (x64)");

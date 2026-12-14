@@ -1,1 +1,22 @@
 #nullable enable
+const Kiln.KeptChunk.Cells = 32 -> int
+Kiln.KeptChunk
+Kiln.KeptChunk.Bounds.get -> Kiln.CellBox
+Kiln.KeptChunk.Deconstruct(out int X, out int Y, out int Z, out bool? SavedByBase) -> void
+Kiln.KeptChunk.Equals(Kiln.KeptChunk other) -> bool
+Kiln.KeptChunk.KeptChunk() -> void
+Kiln.KeptChunk.KeptChunk(int X, int Y, int Z, bool? SavedByBase) -> void
+Kiln.KeptChunk.SavedByBase.get -> bool?
+Kiln.KeptChunk.SavedByBase.init -> void
+Kiln.KeptChunk.X.get -> int
+Kiln.KeptChunk.X.init -> void
+Kiln.KeptChunk.Y.get -> int
+Kiln.KeptChunk.Y.init -> void
+Kiln.KeptChunk.Z.get -> int
+Kiln.KeptChunk.Z.init -> void
+~override Kiln.KeptChunk.Equals(object obj) -> bool
+override Kiln.KeptChunk.GetHashCode() -> int
+~override Kiln.KeptChunk.ToString() -> string
+static Kiln.Build.KeptChunks() -> System.Collections.Generic.IReadOnlyList<Kiln.KeptChunk>!
+static Kiln.KeptChunk.operator !=(Kiln.KeptChunk left, Kiln.KeptChunk right) -> bool
+static Kiln.KeptChunk.operator ==(Kiln.KeptChunk left, Kiln.KeptChunk right) -> bool

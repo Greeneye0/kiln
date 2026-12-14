@@ -254,8 +254,17 @@ typedef struct KilnSkillPlanResult {
                           a step the unlock's own check refuses (none for a price of 0 or under free skills) */
     int64_t have;      /* the player's skill points in all */
     uint32_t steps;    /* unlock requests in the plan (on OK: all of them, also when `order` was too small) */
-    uint32_t reserved;
+    uint32_t flags;    /* in: KILN_PLAN_F_* (0 before 0.2.0-dev.33.2: that field was reserved and zero); out: the flags this
+                          plan honoured. A kiln-players older than 0.2.0-dev.33.2 answers 0 whatever was asked: a caller that
+                          sets a flag checks that it came back */
 } KilnSkillPlanResult;
+/* KilnSkillPlanResult.flags, since 0.2.0-dev.33.2. */
+enum {
+    /* Plan as if every point were refunded: the player's tree starts empty (roots only) and the player's total points
+     * are the budget, so the answer is "would this build be valid after a reset". KILN_PLAN_NEEDS_RESET never comes
+     * back; `need` counts from 0. The player's own list is still never written. */
+    KILN_PLAN_F_ASSUME_RESET = 1u << 0,
+};
 
 typedef struct KilnProgressionApi {
     KilnServiceHeader header; /* { sizeof(KilnProgressionApi), KILN_PROGRESSION_VERSION } */

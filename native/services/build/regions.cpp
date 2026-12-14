@@ -50,6 +50,8 @@
 #include <string>
 #include <string_view>
 
+#include "kept_chunks.h"
+
 #ifndef KILN_REGIONS_HOST_TEST
 #include <cstddef>
 
@@ -499,6 +501,7 @@ void close_locked() {
     g_dirty = false;
     g_boxes_stale = true;
     g_last_log = {};
+    g_plan = {};  // its region list was the closed world's (kept_chunks reads it; the next save plans again anyway)
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
@@ -532,6 +535,7 @@ void load_locked() {
     g_dirty = g_chunks.size() != loaded;
     g_boxes_stale = true;
     g_last_log = {};
+    g_plan = {};  // the old world's region list is not this world's (kept_chunks reads it; the next save plans again anyway)
     KB_I("save regions: %zu chunk(s) kept for world %s (%s)", loaded, w.c_str(), reinterpret_cast<const char*>(g_file.u8string().c_str()));
 }
 
@@ -1261,6 +1265,26 @@ bool regions_saves_written(uint64_t* written) {
 }
 
 #endif
+
+// since 0.2.0-dev.33.2 (kiln.build's kept_chunks): a copy of the kept chunks, ascending (x, y, z). Read-only: it binds the store
+// to the running world as keep, release and flush do (a first call after a start sees the world's file), and changes nothing
+// else. base_known / in_base come from the game's region list of the last plan (a world save), the list kiln.build's boxes are
+// planned against: chunk_saved_whole is that plan's own test, so in_base is the chunks that plan did not box.
+std::vector<KeptChunk> regions_kept_chunks() {
+    std::lock_guard lock(g_mu);
+    load_locked();
+    const bool known = g_plan.valid && g_plan.bounds;
+    std::vector<KeptChunk> out;
+    out.reserve(g_chunks.size());
+    for (const auto& c : g_chunks) {
+        KeptChunk k{};
+        k.chunk[0] = c[0], k.chunk[1] = c[1], k.chunk[2] = c[2];
+        k.base_known = known;
+        k.in_base = known && chunk_saved_whole(c, g_plan.native);
+        out.push_back(k);
+    }
+    return out;
+}
 
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes) {
     std::lock_guard lock(g_mu);
