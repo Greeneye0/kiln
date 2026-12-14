@@ -70,7 +70,12 @@ internal sealed partial class ModManager
 
     private void PublishContentSources(IEnumerable<ModCandidate>? replacements = null)
     {
-        var file = Path.Combine(Path.GetDirectoryName(_modsDirectory)!, "state", $"mod-files-{Environment.ProcessId}.json");
+        var state = Path.Combine(Path.GetDirectoryName(_modsDirectory)!, "state");
+        var file = ModFilesIndex.PathFor(state, Environment.ProcessId);
+        // Every game start left its own index behind. Earlier processes' files go (a running game's and this one's stay);
+        // before the folder-only return below, so an install that dropped its packages still sheds the old files.
+        var pruned = ModFilesIndex.Prune(state, Environment.ProcessId);
+        if (pruned > 0) _host.Log(LogLevel.Info, $"mod file index: removed {pruned} file(s) left by earlier game starts");
         if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))) return; // folder-only installations keep their discovery unchanged
         var rows = new List<NativeContentRow>();
         foreach (var c in BootCandidates())
