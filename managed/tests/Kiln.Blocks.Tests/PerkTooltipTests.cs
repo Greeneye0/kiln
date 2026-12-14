@@ -17,6 +17,11 @@ public sealed class PerkTooltipTests
     private int _lookups;
     private uint _seq;
     private string? _modName = "Bright Step";
+    private int _typeReads;
+    // The item type's five perk ids as the game's own rows show them (0 = empty). Null = the type cannot be read,
+    // which is how every test that does not set it keeps today's "a line for every override".
+    private uint?[]? _typeSlots;
+    private const uint Health = 101, Step = 202;
 
     public PerkTooltipTests()
     {
@@ -24,6 +29,11 @@ public sealed class PerkTooltipTests
         {
             ++_lookups;
             return name switch { "game:health" => "More Health", "sample:step" => _modName, _ => null };
+        }, name => name switch { "game:health" => Health, "sample:step" => Step, _ => null },
+        type =>
+        {
+            ++_typeReads;
+            return type == Type ? _typeSlots : null;
         });
     }
 
@@ -215,5 +225,113 @@ public sealed class PerkTooltipTests
         _tooltip.Invalidate();
         _tooltip.Tick(Read, Install);
         Assert.Equal(2, installs);
+    }
+
+    [Fact]
+    public void An_override_naming_the_perk_the_type_already_has_adds_no_line()
+    {
+        _typeSlots = [Health, null, Step, 0, 0];
+        Receive(101, Data("game:health", null, "sample:step", null, null));
+        _tooltip.Refresh(_sync.All());
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+        Assert.Equal(0, _lookups); // a skipped slot never asks for a title
+    }
+
+    [Fact]
+    public void An_override_naming_another_perk_than_the_types_keeps_its_line()
+    {
+        _typeSlots = [Step, 0, Health, 0, 0];
+        Receive(101, Data("game:health", "sample:step", "sample:step", null, null));
+        _tooltip.Refresh(_sync.All());
+        Assert.Equal(["This item · Perk 1 replaced by More Health", "This item · Perk 2 replaced by Bright Step",
+            "This item · Perk 3 replaced by Bright Step"], Text(_tooltip.Provide(default, View(101))));
+    }
+
+    [Fact]
+    public void Equal_slots_drop_out_of_a_mixed_record_and_the_rest_keep_their_own_numbers()
+    {
+        _typeSlots = [Health, 0, Step, Health, 0];
+        Receive(101, Data("game:health", "none", "game:health", "none", "sample:step"));
+        _tooltip.Refresh(_sync.All());
+        Assert.Equal(["This item · Perk 3 replaced by More Health", "This item · Perk 4 removed",
+            "This item · Perk 5 replaced by Bright Step"], Text(_tooltip.Provide(default, View(101))));
+    }
+
+    [Fact]
+    public void None_on_a_slot_the_type_leaves_empty_adds_no_line()
+    {
+        _typeSlots = [0, Health, 0, 0, 0];
+        Receive(101, Data("none", null, "NONE", null, null));
+        _tooltip.Refresh(_sync.All());
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+    }
+
+    [Fact]
+    public void None_on_a_filled_type_slot_still_says_removed()
+    {
+        _typeSlots = [0, Health, 0, 0, 0];
+        Receive(101, Data(null, "none", null, null, null));
+        _tooltip.Refresh(_sync.All());
+        var lines = _tooltip.Provide(default, View(101));
+        Assert.Equal(["This item · Perk 2 removed"], Text(lines));
+        Assert.Equal(TooltipColor.Muted, lines.Lines[0].Color);
+    }
+
+    [Fact]
+    public void Anything_unreadable_keeps_the_line_instead_of_dropping_it()
+    {
+        // The whole type cannot be read (kiln.gamedata not ready, another type).
+        _typeSlots = null;
+        Receive(101, Data("game:health", "none", null, null, null));
+        _tooltip.Refresh(_sync.All());
+        Assert.Equal(["This item · Perk 1 replaced by More Health", "This item · Perk 2 removed"],
+            Text(_tooltip.Provide(default, View(101))));
+
+        // One slot the build cannot read, and an override the catalog cannot resolve yet.
+        _typeSlots = [null, null, 0, 0, 0];
+        Receive(102, Data("game:health", "none", "game:unknown", null, null));
+        _tooltip.Refresh(_sync.All());
+        Assert.Equal(["This item · Perk 1 replaced by More Health", "This item · Perk 2 removed",
+            "This item · Perk 3 replaced by Unknown perk"], Text(_tooltip.Provide(default, View(102))));
+    }
+
+    [Fact]
+    public void A_type_is_read_once_per_refresh_however_many_copies_there_are()
+    {
+        _typeSlots = [Health, 0, 0, 0, 0];
+        Receive(101, Data("game:health", null, null, null, null));
+        Receive(102, Data("sample:step", null, null, null, null), slot: 1);
+        Receive(103, Data("game:health", "none", null, null, null), slot: 2);
+        _tooltip.Refresh(_sync.All());
+        Assert.Equal(1, _typeReads);
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+        Assert.Equal(["This item · Perk 1 replaced by Bright Step"], Text(_tooltip.Provide(default, View(102))));
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(103)));
+        _tooltip.Refresh(_sync.All());
+        Assert.Equal(2, _typeReads);
+    }
+
+    [Fact]
+    public void When_every_slot_equals_the_type_there_is_no_entry_and_no_registration()
+    {
+        int installs = 0, removals = 0;
+        UiValueRegistration Install(UiTooltipLinesProvider fn, TooltipPlace place) =>
+            new(true, null, (ulong)++installs, _ => ++removals);
+
+        _typeSlots = [Health, 0, Step, 0, 0];
+        Receive(101, Data("game:health", "none", "sample:step", null, null));
+        _tooltip.Tick(_sync.All, Install);
+        Assert.Equal((0, 0), (installs, removals));
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+
+        // A real override registers the provider, and a later edit back to the type's own perk releases it again.
+        Receive(101, Data("sample:step", "none", "sample:step", null, null));
+        _tooltip.Tick(_sync.All, Install);
+        Assert.Equal((1, 0), (installs, removals));
+        Assert.Equal(["This item · Perk 1 replaced by Bright Step"], Text(_tooltip.Provide(default, View(101))));
+        Receive(101, Data("game:health", "none", "sample:step", null, null));
+        _tooltip.Tick(_sync.All, Install);
+        Assert.Equal((1, 1), (installs, removals));
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
     }
 }
