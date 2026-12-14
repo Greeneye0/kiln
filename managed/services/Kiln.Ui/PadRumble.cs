@@ -28,6 +28,11 @@ public readonly record struct RumbleHandle(ulong Value)
 /// <param name="LastResult">The last XInput or USB write result for this controller: 0 (ERROR_SUCCESS), 1167
 /// (ERROR_DEVICE_NOT_CONNECTED: no controller there), <see cref="uint.MaxValue"/> when Kiln never set it.</param>
 /// <param name="Sets">How many times Kiln set this controller's motors since the game started.</param>
+/// <remarks>Equality compares the six motor values (<see cref="Controller"/> through <see cref="Sets"/>), as it has since
+/// 0.2.0-dev.32.37; <see cref="Backend"/> and <see cref="Reason"/> are not compared (compare them yourself). The hash is
+/// the hash of the same six values. <c>Equals</c>, <c>==</c>, <c>!=</c>, <c>ToString</c> and <c>Deconstruct</c> are the ones
+/// the compiler writes for a record struct (which cannot carry their own XML docs); <c>Deconstruct</c> gives the six motor
+/// values in the order of the constructor.</remarks>
 public readonly record struct PadRumbleState(int Controller, float Low, float High, int Effects, uint LastResult, ulong Sets)
 {
     private readonly string? _reason;
@@ -48,13 +53,15 @@ public readonly record struct PadRumbleState(int Controller, float Low, float Hi
         init => _reason = string.IsNullOrEmpty(value) ? null : value;  // "" and none are the same state
     }
 
-    /// <summary>Equal when the six motor values are (<see cref="Controller"/> through <see cref="Sets"/>), as since
-    /// 0.2.0-dev.32.37: <see cref="Backend"/> and <see cref="Reason"/> are not compared (compare them yourself).</summary>
+    // Equal when the six motor values are (Controller through Sets), as since 0.2.0-dev.32.37: Backend and Reason are not compared.
+    // These two carry no XML summary on purpose: the docs gate treats a struct as a record struct (and skips the members the
+    // compiler writes for it: Equals(object), ==, !=, ToString, Deconstruct, which cannot carry docs) only while Equals(T) and
+    // GetHashCode have none; the type's <remarks> says what they do.
     public bool Equals(PadRumbleState other) =>
         Controller == other.Controller && Low.Equals(other.Low) && High.Equals(other.High) && Effects == other.Effects &&
         LastResult == other.LastResult && Sets == other.Sets;
 
-    /// <summary>The hash of the six motor values (<see cref="Equals(PadRumbleState)"/>).</summary>
+    // The hash of the six motor values (Equals(PadRumbleState)).
     public override int GetHashCode() => HashCode.Combine(Controller, Low, High, Effects, LastResult, Sets);
 }
 
