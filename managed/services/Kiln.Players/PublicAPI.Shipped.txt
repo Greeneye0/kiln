@@ -174,11 +174,15 @@ Kiln.Player.Entity.get -> Kiln.EntityId
 Kiln.Player.Entity.init -> void
 Kiln.Player.Equals(Kiln.Player? other) -> bool
 Kiln.Player.Equipment.get -> Kiln.PlayerEquipment?
+Kiln.Player.GearVisibility.get -> Kiln.PlayerGearVisibility?
+Kiln.Player.GetActionHoldAvailability(Kiln.PlayerActions actions) -> Kiln.PlayerActionHoldAvailability
 Kiln.Player.Handle.get -> uint
 Kiln.Player.Handle.init -> void
 Kiln.Player.Health.get -> int?
 Kiln.Player.HealthMax.get -> int?
 Kiln.Player.HeldItem.get -> Kiln.PlayerItem
+Kiln.Player.HideGear(Kiln.PlayerGearSlots slots) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+Kiln.Player.HoldActions(Kiln.PlayerActions actions) -> Kiln.PlayerActionHold!
 Kiln.Player.InGame.get -> bool
 Kiln.Player.Is(Kiln.PlayerStateId state) -> bool
 Kiln.Player.IsAdmin.get -> bool
@@ -226,6 +230,9 @@ Kiln.Player.Player() -> void
 Kiln.Player.Position.get -> Kiln.WorldPosition?
 Kiln.Player.Position.init -> void
 Kiln.Player.Progression.get -> Kiln.PlayerProgression!
+Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+Kiln.Player.ShowGear(Kiln.PlayerGearSlots slots) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 Kiln.Player.ShroudTimeLeft.get -> System.TimeSpan?
 Kiln.Player.Slot.get -> int
 Kiln.Player.Slot.init -> void
@@ -283,6 +290,26 @@ Kiln.PlayerActionEvent.Player.get -> Kiln.Player!
 Kiln.PlayerActionEvent.SequenceName.get -> string!
 Kiln.PlayerActionEvent.Step.get -> ulong
 Kiln.PlayerActionEvent.Trigger.get -> Kiln.PlayerStateId
+Kiln.PlayerActionHold
+Kiln.PlayerActionHold.Dispose() -> void
+Kiln.PlayerActionHold.IsInstalled.get -> bool
+Kiln.PlayerActionHoldAvailability
+Kiln.PlayerActionHoldAvailability.Available.get -> Kiln.PlayerActions
+Kiln.PlayerActionHoldAvailability.Available.init -> void
+Kiln.PlayerActionHoldAvailability.Deconstruct(out Kiln.PlayerActions Available, out Kiln.PlayerActions Held, out string! Reason) -> void
+Kiln.PlayerActionHoldAvailability.Equals(Kiln.PlayerActionHoldAvailability other) -> bool
+Kiln.PlayerActionHoldAvailability.Held.get -> Kiln.PlayerActions
+Kiln.PlayerActionHoldAvailability.Held.init -> void
+Kiln.PlayerActionHoldAvailability.PlayerActionHoldAvailability() -> void
+Kiln.PlayerActionHoldAvailability.PlayerActionHoldAvailability(Kiln.PlayerActions Available, Kiln.PlayerActions Held, string! Reason) -> void
+Kiln.PlayerActionHoldAvailability.Reason.get -> string!
+Kiln.PlayerActionHoldAvailability.Reason.init -> void
+Kiln.PlayerActions
+Kiln.PlayerActions.Building = 8 -> Kiln.PlayerActions
+Kiln.PlayerActions.Dodge = 4 -> Kiln.PlayerActions
+Kiln.PlayerActions.Glider = 2 -> Kiln.PlayerActions
+Kiln.PlayerActions.Movement = 1 -> Kiln.PlayerActions
+Kiln.PlayerActions.None = 0 -> Kiln.PlayerActions
 Kiln.PlayerAim
 Kiln.PlayerAim.<Clone>$() -> Kiln.PlayerAim!
 Kiln.PlayerAim.At(double metres) -> Kiln.WorldPosition
@@ -559,6 +586,69 @@ Kiln.PlayerExperienceGainedEvent.QuestEntryId.get -> uint
 Kiln.PlayerExperienceGainedEvent.Source.get -> Kiln.ExperienceSource
 Kiln.PlayerExperienceGainedEvent.Step.get -> ulong
 Kiln.PlayerExperienceGainedEvent.Withheld.get -> bool
+Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.All = Kiln.PlayerGearSlots.Helmet | Kiln.PlayerGearSlots.UpperBody | Kiln.PlayerGearSlots.LowerBody | Kiln.PlayerGearSlots.Feet | Kiln.PlayerGearSlots.Gloves -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.Feet = 8 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.Gloves = 16 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.Helmet = 1 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.LowerBody = 4 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.None = 0 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearSlots.UpperBody = 2 -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility
+Kiln.PlayerGearVisibility.CheckHidden(Kiln.PlayerGearSlots slot) -> bool?
+Kiln.PlayerGearVisibility.Deconstruct(out Kiln.PlayerGearSlots Known, out Kiln.PlayerGearSlots Hidden, out Kiln.PlayerStateOrigin Source) -> void
+Kiln.PlayerGearVisibility.DisplayName.get -> string!
+Kiln.PlayerGearVisibility.Equals(Kiln.PlayerGearVisibility other) -> bool
+Kiln.PlayerGearVisibility.Hidden.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility.Hidden.init -> void
+Kiln.PlayerGearVisibility.IsHidden(Kiln.PlayerGearSlots slots) -> bool
+Kiln.PlayerGearVisibility.IsShown(Kiln.PlayerGearSlots slots) -> bool
+Kiln.PlayerGearVisibility.Known.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility.Known.init -> void
+Kiln.PlayerGearVisibility.PlayerGearVisibility() -> void
+Kiln.PlayerGearVisibility.PlayerGearVisibility(Kiln.PlayerGearSlots Known, Kiln.PlayerGearSlots Hidden, Kiln.PlayerStateOrigin Source) -> void
+Kiln.PlayerGearVisibility.Shown.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibility.Source.get -> Kiln.PlayerStateOrigin
+Kiln.PlayerGearVisibility.Source.init -> void
+Kiln.PlayerGearVisibilityResult
+Kiln.PlayerGearVisibilityResult.<Clone>$() -> Kiln.PlayerGearVisibilityResult!
+Kiln.PlayerGearVisibilityResult.AfterHidden.get -> Kiln.PlayerGearSlots?
+Kiln.PlayerGearVisibilityResult.AfterHidden.init -> void
+Kiln.PlayerGearVisibilityResult.BeforeHidden.get -> Kiln.PlayerGearSlots?
+Kiln.PlayerGearVisibilityResult.BeforeHidden.init -> void
+Kiln.PlayerGearVisibilityResult.Changed.get -> bool
+Kiln.PlayerGearVisibilityResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.PlayerGearSlots Slots, out Kiln.PlayerGearSlots RequestedHidden, out Kiln.PlayerGearSlots? BeforeHidden, out Kiln.PlayerGearSlots? AfterHidden, out Kiln.PlayerGearVisibilityStatus Status, out string? Reason, out bool? Kept, out bool? SaveTracked, out bool? ReplicationTracked, out bool? Persisted) -> void
+Kiln.PlayerGearVisibilityResult.DisplayName.get -> string!
+Kiln.PlayerGearVisibilityResult.Entity.get -> Kiln.EntityId
+Kiln.PlayerGearVisibilityResult.Entity.init -> void
+Kiln.PlayerGearVisibilityResult.Equals(Kiln.PlayerGearVisibilityResult? other) -> bool
+Kiln.PlayerGearVisibilityResult.Kept.get -> bool?
+Kiln.PlayerGearVisibilityResult.Kept.init -> void
+Kiln.PlayerGearVisibilityResult.Ok.get -> bool
+Kiln.PlayerGearVisibilityResult.Persisted.get -> bool?
+Kiln.PlayerGearVisibilityResult.Persisted.init -> void
+Kiln.PlayerGearVisibilityResult.PlayerGearVisibilityResult(Kiln.EntityId Entity, Kiln.PlayerGearSlots Slots, Kiln.PlayerGearSlots RequestedHidden, Kiln.PlayerGearSlots? BeforeHidden, Kiln.PlayerGearSlots? AfterHidden, Kiln.PlayerGearVisibilityStatus Status, string? Reason, bool? Kept, bool? SaveTracked, bool? ReplicationTracked, bool? Persisted) -> void
+Kiln.PlayerGearVisibilityResult.Reason.get -> string?
+Kiln.PlayerGearVisibilityResult.Reason.init -> void
+Kiln.PlayerGearVisibilityResult.ReplicationTracked.get -> bool?
+Kiln.PlayerGearVisibilityResult.ReplicationTracked.init -> void
+Kiln.PlayerGearVisibilityResult.RequestedHidden.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibilityResult.RequestedHidden.init -> void
+Kiln.PlayerGearVisibilityResult.SaveTracked.get -> bool?
+Kiln.PlayerGearVisibilityResult.SaveTracked.init -> void
+Kiln.PlayerGearVisibilityResult.Slots.get -> Kiln.PlayerGearSlots
+Kiln.PlayerGearVisibilityResult.Slots.init -> void
+Kiln.PlayerGearVisibilityResult.Status.get -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityResult.Status.init -> void
+Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Dropped = 7 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Faulted = 6 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.NoComponent = 3 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.OutOfRange = 4 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Refused = 5 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.StaleSession = 2 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Unchanged = 1 -> Kiln.PlayerGearVisibilityStatus
+Kiln.PlayerGearVisibilityStatus.Written = 0 -> Kiln.PlayerGearVisibilityStatus
 Kiln.PlayerGlideEvent
 Kiln.PlayerGlideEvent.Duration.get -> System.TimeSpan
 Kiln.PlayerGlideEvent.Ended.get -> bool
@@ -571,6 +661,56 @@ Kiln.PlayerHotbarChangedEvent.Held.get -> Kiln.PlayerItem
 Kiln.PlayerHotbarChangedEvent.HeldBefore.get -> Kiln.PlayerItem
 Kiln.PlayerHotbarChangedEvent.Now.get -> int
 Kiln.PlayerHotbarChangedEvent.Player.get -> Kiln.Player!
+Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.Jump = 4 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.None = 0 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.Sneak = 16 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.Sprint = 8 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Jump = 4 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Look = 2 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Move = 1 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.None = 0 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Sneak = 16 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Sprint = 8 -> Kiln.PlayerInputFields
+Kiln.PlayerInputSample
+Kiln.PlayerInputSample.AgeSteps.get -> ulong?
+Kiln.PlayerInputSample.Deconstruct(out Kiln.PlayerInputStatus Status, out Kiln.PlayerInputSource Source, out Kiln.PlayerInputFields Fields, out ulong SampleStep, out ulong ReadStep, out System.Numerics.Vector2 Move, out System.Numerics.Vector3 Look, out Kiln.PlayerInputButtons Held, out Kiln.PlayerInputButtons Pressed, out Kiln.PlayerInputButtons Released) -> void
+Kiln.PlayerInputSample.Equals(Kiln.PlayerInputSample other) -> bool
+Kiln.PlayerInputSample.Fields.get -> Kiln.PlayerInputFields
+Kiln.PlayerInputSample.Fields.init -> void
+Kiln.PlayerInputSample.Held.get -> Kiln.PlayerInputButtons
+Kiln.PlayerInputSample.Held.init -> void
+Kiln.PlayerInputSample.Look.get -> System.Numerics.Vector3
+Kiln.PlayerInputSample.Look.init -> void
+Kiln.PlayerInputSample.Move.get -> System.Numerics.Vector2
+Kiln.PlayerInputSample.Move.init -> void
+Kiln.PlayerInputSample.PlayerInputSample() -> void
+Kiln.PlayerInputSample.PlayerInputSample(Kiln.PlayerInputStatus Status, Kiln.PlayerInputSource Source, Kiln.PlayerInputFields Fields, ulong SampleStep, ulong ReadStep, System.Numerics.Vector2 Move, System.Numerics.Vector3 Look, Kiln.PlayerInputButtons Held, Kiln.PlayerInputButtons Pressed, Kiln.PlayerInputButtons Released) -> void
+Kiln.PlayerInputSample.Pressed.get -> Kiln.PlayerInputButtons
+Kiln.PlayerInputSample.Pressed.init -> void
+Kiln.PlayerInputSample.ReadStep.get -> ulong
+Kiln.PlayerInputSample.ReadStep.init -> void
+Kiln.PlayerInputSample.Released.get -> Kiln.PlayerInputButtons
+Kiln.PlayerInputSample.Released.init -> void
+Kiln.PlayerInputSample.SampleStep.get -> ulong
+Kiln.PlayerInputSample.SampleStep.init -> void
+Kiln.PlayerInputSample.Source.get -> Kiln.PlayerInputSource
+Kiln.PlayerInputSample.Source.init -> void
+Kiln.PlayerInputSample.Status.get -> Kiln.PlayerInputStatus
+Kiln.PlayerInputSample.Status.init -> void
+Kiln.PlayerInputSession
+Kiln.PlayerInputSession.Entity.get -> Kiln.EntityId
+Kiln.PlayerInputSession.Equals(Kiln.PlayerInputSession other) -> bool
+Kiln.PlayerInputSession.PlayerInputSession() -> void
+Kiln.PlayerInputSource
+Kiln.PlayerInputSource.None = 0 -> Kiln.PlayerInputSource
+Kiln.PlayerInputSource.Replicated = 1 -> Kiln.PlayerInputSource
+Kiln.PlayerInputSource.Synthetic = 2 -> Kiln.PlayerInputSource
+Kiln.PlayerInputStatus
+Kiln.PlayerInputStatus.Fresh = 2 -> Kiln.PlayerInputStatus
+Kiln.PlayerInputStatus.Stale = 1 -> Kiln.PlayerInputStatus
+Kiln.PlayerInputStatus.Unavailable = 0 -> Kiln.PlayerInputStatus
 Kiln.PlayerItem
 Kiln.PlayerItem.Category.get -> string!
 Kiln.PlayerItem.DisplayName.get -> string!
@@ -1588,10 +1728,12 @@ Kiln.UnlockedSkillNode.UnlockedSkillNode(uint Id, int Level, int MaxLevel, int C
 [KILNX001]static Kiln.LabBotStatus.operator !=(Kiln.LabBotStatus? left, Kiln.LabBotStatus? right) -> bool
 [KILNX001]static Kiln.LabBotStatus.operator ==(Kiln.LabBotStatus? left, Kiln.LabBotStatus? right) -> bool
 [KILNX001]static Kiln.LabBots.All() -> System.Collections.Generic.IReadOnlyList<Kiln.LabBotInfo!>!
+[KILNX001]static Kiln.LabBots.DriveSample(int id) -> (uint Command, ulong ProducerStep, ulong CommandStep)?
 [KILNX001]static Kiln.LabBots.Info(int id) -> Kiln.LabBotInfo?
 [KILNX001]static Kiln.LabBots.Join(string! name, Kiln.LabBotGroup group = Kiln.LabBotGroup.Admin, int groupIndex = 0) -> int
 [KILNX001]static Kiln.LabBots.Leave(int id, bool drop = false) -> void
 [KILNX001]static Kiln.LabBots.SetCamera(int id, Kiln.WorldPosition position, System.Numerics.Quaternion rotation, float distance = 0) -> void
+[KILNX001]static Kiln.LabBots.SetDriveInput(int id, float x, float y, bool jump = false, bool sprint = false, bool sneak = false, bool glider = false) -> uint
 [KILNX001]static Kiln.LabBots.SetReady(int id, bool ready = true) -> void
 [KILNX001]static Kiln.LabBots.Status() -> Kiln.LabBotStatus!
 [KILNX001]static Kiln.PlayerCharacters.Simulate(int slot, ulong account, System.Guid? id) -> bool
@@ -1600,6 +1742,7 @@ Kiln.UnlockedSkillNode.UnlockedSkillNode(uint Id, int Level, int MaxLevel, int C
 [KILNX001]static Kiln.Progression.Diagnostics.SimResult.operator !=(Kiln.Progression.Diagnostics.SimResult left, Kiln.Progression.Diagnostics.SimResult right) -> bool
 [KILNX001]static Kiln.Progression.Diagnostics.SimResult.operator ==(Kiln.Progression.Diagnostics.SimResult left, Kiln.Progression.Diagnostics.SimResult right) -> bool
 [KILNX001]static Kiln.Progression.Diagnostics.Simulate(System.Collections.Generic.IReadOnlyList<(Kiln.Progression.Diagnostics.SimOp Op, uint Node)>! steps) -> System.Collections.Generic.IReadOnlyList<Kiln.Progression.Diagnostics.SimResult>!
+const Kiln.PlayerStates.GearVisibilityCapability = "players.gear_visibility" -> string!
 const Kiln.Players.DefaultAimRange = 50 -> double
 const Kiln.Players.MaxAimRange = 200 -> double
 const Kiln.Progression.Diagnostics.AttrExperience = 2379078388 -> uint
@@ -1630,6 +1773,7 @@ override Kiln.PlayerAction.Equals(object? obj) -> bool
 override Kiln.PlayerAction.GetHashCode() -> int
 override Kiln.PlayerAction.ToString() -> string!
 override Kiln.PlayerActionEvent.ToString() -> string!
+override Kiln.PlayerActionHoldAvailability.GetHashCode() -> int
 override Kiln.PlayerAim.Equals(object? obj) -> bool
 override Kiln.PlayerAim.GetHashCode() -> int
 override Kiln.PlayerAim.ToString() -> string!
@@ -1649,6 +1793,12 @@ override Kiln.PlayerEvent.Equals(object? obj) -> bool
 override Kiln.PlayerEvent.GetHashCode() -> int
 override Kiln.PlayerEvent.ToString() -> string!
 override Kiln.PlayerExperienceGainedEvent.ToString() -> string!
+override Kiln.PlayerGearVisibility.GetHashCode() -> int
+override Kiln.PlayerGearVisibilityResult.Equals(object? obj) -> bool
+override Kiln.PlayerGearVisibilityResult.GetHashCode() -> int
+override Kiln.PlayerGearVisibilityResult.ToString() -> string!
+override Kiln.PlayerInputSample.GetHashCode() -> int
+override Kiln.PlayerInputSession.GetHashCode() -> int
 override Kiln.PlayerItem.Equals(object? obj) -> bool
 override Kiln.PlayerItem.GetHashCode() -> int
 override Kiln.PlayerItem.ToString() -> string!
@@ -1716,6 +1866,8 @@ static Kiln.Player.operator !=(Kiln.Player? left, Kiln.Player? right) -> bool
 static Kiln.Player.operator ==(Kiln.Player? left, Kiln.Player? right) -> bool
 static Kiln.PlayerAction.operator !=(Kiln.PlayerAction? left, Kiln.PlayerAction? right) -> bool
 static Kiln.PlayerAction.operator ==(Kiln.PlayerAction? left, Kiln.PlayerAction? right) -> bool
+static Kiln.PlayerActionHoldAvailability.operator !=(Kiln.PlayerActionHoldAvailability left, Kiln.PlayerActionHoldAvailability right) -> bool
+static Kiln.PlayerActionHoldAvailability.operator ==(Kiln.PlayerActionHoldAvailability left, Kiln.PlayerActionHoldAvailability right) -> bool
 static Kiln.PlayerAim.operator !=(Kiln.PlayerAim? left, Kiln.PlayerAim? right) -> bool
 static Kiln.PlayerAim.operator ==(Kiln.PlayerAim? left, Kiln.PlayerAim? right) -> bool
 static Kiln.PlayerBuff.operator !=(Kiln.PlayerBuff? left, Kiln.PlayerBuff? right) -> bool
@@ -1730,6 +1882,14 @@ static Kiln.PlayerClientActionInfo.operator !=(Kiln.PlayerClientActionInfo? left
 static Kiln.PlayerClientActionInfo.operator ==(Kiln.PlayerClientActionInfo? left, Kiln.PlayerClientActionInfo? right) -> bool
 static Kiln.PlayerEvent.operator !=(Kiln.PlayerEvent? left, Kiln.PlayerEvent? right) -> bool
 static Kiln.PlayerEvent.operator ==(Kiln.PlayerEvent? left, Kiln.PlayerEvent? right) -> bool
+static Kiln.PlayerGearVisibility.operator !=(Kiln.PlayerGearVisibility left, Kiln.PlayerGearVisibility right) -> bool
+static Kiln.PlayerGearVisibility.operator ==(Kiln.PlayerGearVisibility left, Kiln.PlayerGearVisibility right) -> bool
+static Kiln.PlayerGearVisibilityResult.operator !=(Kiln.PlayerGearVisibilityResult? left, Kiln.PlayerGearVisibilityResult? right) -> bool
+static Kiln.PlayerGearVisibilityResult.operator ==(Kiln.PlayerGearVisibilityResult? left, Kiln.PlayerGearVisibilityResult? right) -> bool
+static Kiln.PlayerInputSample.operator !=(Kiln.PlayerInputSample left, Kiln.PlayerInputSample right) -> bool
+static Kiln.PlayerInputSample.operator ==(Kiln.PlayerInputSample left, Kiln.PlayerInputSample right) -> bool
+static Kiln.PlayerInputSession.operator !=(Kiln.PlayerInputSession left, Kiln.PlayerInputSession right) -> bool
+static Kiln.PlayerInputSession.operator ==(Kiln.PlayerInputSession left, Kiln.PlayerInputSession right) -> bool
 static Kiln.PlayerItem.operator !=(Kiln.PlayerItem a, Kiln.PlayerItem b) -> bool
 static Kiln.PlayerItem.operator !=(Kiln.PlayerItem a, string? name) -> bool
 static Kiln.PlayerItem.operator !=(Kiln.PlayerItem a, uint id) -> bool
@@ -1760,11 +1920,21 @@ static Kiln.PlayerStates.Diagnostics.PumpTotalNanoseconds.get -> long
 static Kiln.PlayerStates.Diagnostics.Watch(Kiln.EntityId entity, bool on = true) -> void
 static Kiln.PlayerStates.EquipmentOf(Kiln.EntityId player) -> Kiln.PlayerEquipment?
 static Kiln.PlayerStates.Find(string! gameName, Kiln.PlayerStateSource source = Kiln.PlayerStateSource.None) -> Kiln.PlayerStateId?
+static Kiln.PlayerStates.GearVisibilityOf(Kiln.EntityId player) -> Kiln.PlayerGearVisibility?
 static Kiln.PlayerStates.InfoOf(Kiln.PlayerStateId state) -> Kiln.PlayerStateInfo?
+static Kiln.PlayerStates.InputFields.get -> Kiln.PlayerInputFields
+static Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession session) -> Kiln.PlayerInputSample
+static Kiln.PlayerStates.InputSessionOf(Kiln.EntityId player) -> Kiln.PlayerInputSession?
 static Kiln.PlayerStates.Is(Kiln.EntityId player, Kiln.PlayerStateId state) -> bool
 static Kiln.PlayerStates.NameOf(Kiln.PlayerStateId state) -> string!
 static Kiln.PlayerStates.Raw(Kiln.PlayerStateSource source, int raw) -> Kiln.PlayerStateId
 static Kiln.PlayerStates.Read(Kiln.EntityId player) -> Kiln.PlayerSnapshot?
+static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.Player! player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.Player! player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.PlayerRef player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
+static Kiln.PlayerStates.SetGearVisibility(Kiln.PlayerRef player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 static Kiln.PlayerStates.SourceOf(Kiln.PlayerStateId state) -> Kiln.PlayerStateSource
 static Kiln.PlayerStates.Status.get -> Kiln.PlayerStateServiceStatus?
 static Kiln.Players.AimPoint(Kiln.EntityId player, double maxRange = 50) -> Kiln.AimTarget?
@@ -1836,6 +2006,14 @@ virtual Kiln.JumpSelectingHandler.Invoke(ref Kiln.JumpSelection jump) -> void
 ~[KILNX001]override Kiln.Progression.Diagnostics.SimResult.ToString() -> string
 ~override Kiln.AttributeRow.Equals(object obj) -> bool
 ~override Kiln.AttributeValue.Equals(object obj) -> bool
+~override Kiln.PlayerActionHoldAvailability.Equals(object obj) -> bool
+~override Kiln.PlayerActionHoldAvailability.ToString() -> string
+~override Kiln.PlayerGearVisibility.Equals(object obj) -> bool
+~override Kiln.PlayerGearVisibility.ToString() -> string
+~override Kiln.PlayerInputSample.Equals(object obj) -> bool
+~override Kiln.PlayerInputSample.ToString() -> string
+~override Kiln.PlayerInputSession.Equals(object obj) -> bool
+~override Kiln.PlayerInputSession.ToString() -> string
 ~override Kiln.PlayerSlotRaw.Equals(object obj) -> bool
 ~override Kiln.PlayerSlotRaw.ToString() -> string
 ~override Kiln.Progression.Diagnostics.AttrProbe.Equals(object obj) -> bool

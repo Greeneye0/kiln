@@ -1,4 +1,24 @@
 #nullable enable
+Kiln.ActorAnimations
+Kiln.AnimationLease
+Kiln.AnimationLease.Status.get -> Kiln.AnimationPlaybackStatus
+Kiln.AnimationPlaybackStatus
+Kiln.AnimationPlaybackStatus.Completed = 2 -> Kiln.AnimationPlaybackStatus
+Kiln.AnimationPlaybackStatus.Interrupted = 3 -> Kiln.AnimationPlaybackStatus
+Kiln.AnimationPlaybackStatus.Playing = 1 -> Kiln.AnimationPlaybackStatus
+Kiln.AnimationPlaybackStatus.Released = 4 -> Kiln.AnimationPlaybackStatus
+Kiln.AnimationPlaybackStatus.Unavailable = 5 -> Kiln.AnimationPlaybackStatus
+Kiln.AnimationPlaybackStatus.Waiting = 0 -> Kiln.AnimationPlaybackStatus
+Kiln.AnimationRequest
+Kiln.AnimationRequest.<Clone>$() -> Kiln.AnimationRequest!
+Kiln.AnimationRequest.AnimationRequest(Kiln.AnimationLease? Lease, string? Reason) -> void
+Kiln.AnimationRequest.Deconstruct(out Kiln.AnimationLease? Lease, out string? Reason) -> void
+Kiln.AnimationRequest.Equals(Kiln.AnimationRequest? other) -> bool
+Kiln.AnimationRequest.Lease.get -> Kiln.AnimationLease?
+Kiln.AnimationRequest.Lease.init -> void
+Kiln.AnimationRequest.Ok.get -> bool
+Kiln.AnimationRequest.Reason.get -> string?
+Kiln.AnimationRequest.Reason.init -> void
 Kiln.PlayerAnimDefineResult
 Kiln.PlayerAnimDefineResult.<Clone>$() -> Kiln.PlayerAnimDefineResult!
 Kiln.PlayerAnimDefineResult.Deconstruct(out string! Mod, out string! Name, out System.Guid Guid, out uint Id, out Kiln.PlayerAnimStateStatus Status, out string? Reason) -> void
@@ -77,6 +97,7 @@ Kiln.PlayerAnimStateInfo.Status.get -> Kiln.PlayerAnimStateStatus
 Kiln.PlayerAnimStateInfo.Status.init -> void
 Kiln.PlayerAnimStateKind
 Kiln.PlayerAnimStateKind.Overlay = 1 -> Kiln.PlayerAnimStateKind
+Kiln.PlayerAnimStateKind.Pose = 2 -> Kiln.PlayerAnimStateKind
 Kiln.PlayerAnimStateKind.State = 0 -> Kiln.PlayerAnimStateKind
 Kiln.PlayerAnimStateStatus
 Kiln.PlayerAnimStateStatus.Live = 0 -> Kiln.PlayerAnimStateStatus
@@ -84,6 +105,9 @@ Kiln.PlayerAnimStateStatus.Pending = 2 -> Kiln.PlayerAnimStateStatus
 Kiln.PlayerAnimStateStatus.Refused = 1 -> Kiln.PlayerAnimStateStatus
 Kiln.PlayerAnimStateStatus.Unavailable = 3 -> Kiln.PlayerAnimStateStatus
 Kiln.PlayerAnimStates
+override Kiln.AnimationRequest.Equals(object? obj) -> bool
+override Kiln.AnimationRequest.GetHashCode() -> int
+override Kiln.AnimationRequest.ToString() -> string!
 override Kiln.PlayerAnimDefineResult.Equals(object? obj) -> bool
 override Kiln.PlayerAnimDefineResult.GetHashCode() -> int
 override Kiln.PlayerAnimDefineResult.ToString() -> string!
@@ -96,6 +120,15 @@ override Kiln.PlayerAnimState.ToString() -> string!
 override Kiln.PlayerAnimStateInfo.Equals(object? obj) -> bool
 override Kiln.PlayerAnimStateInfo.GetHashCode() -> int
 override Kiln.PlayerAnimStateInfo.ToString() -> string!
+static Kiln.ActorAnimations.DefineSequence(Kiln.BootContext! boot, string! name, System.Guid state, System.TimeSpan duration) -> bool
+static Kiln.ActorAnimations.OverrideLocomotion(Kiln.EntityId actor, System.Guid? idle, System.Guid? moving, int priority = 0) -> Kiln.AnimationRequest!
+static Kiln.ActorAnimations.OverrideLocomotionStates(Kiln.EntityId actor, uint? idle, uint? moving, int priority = 0) -> Kiln.AnimationRequest!
+static Kiln.ActorAnimations.Play(Kiln.EntityId actor, string! sequence, int priority = 0) -> Kiln.AnimationRequest!
+static Kiln.ActorAnimations.Release(Kiln.AnimationLease! lease) -> bool
+static Kiln.ActorAnimations.SetLocomotion(Kiln.AnimationLease! lease, System.Guid? idle, System.Guid? moving) -> bool
+static Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease! lease, uint? idle, uint? moving) -> bool
+static Kiln.AnimationRequest.operator !=(Kiln.AnimationRequest? left, Kiln.AnimationRequest? right) -> bool
+static Kiln.AnimationRequest.operator ==(Kiln.AnimationRequest? left, Kiln.AnimationRequest? right) -> bool
 static Kiln.PlayerAnimDefineResult.operator !=(Kiln.PlayerAnimDefineResult? left, Kiln.PlayerAnimDefineResult? right) -> bool
 static Kiln.PlayerAnimDefineResult.operator ==(Kiln.PlayerAnimDefineResult? left, Kiln.PlayerAnimDefineResult? right) -> bool
 static Kiln.PlayerAnimGameState.operator !=(Kiln.PlayerAnimGameState? left, Kiln.PlayerAnimGameState? right) -> bool
@@ -107,9 +140,11 @@ static Kiln.PlayerAnimStateInfo.operator ==(Kiln.PlayerAnimStateInfo? left, Kiln
 static Kiln.PlayerAnimStates.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerAnimStateInfo!>!
 static Kiln.PlayerAnimStates.Available.get -> bool
 static Kiln.PlayerAnimStates.Define(Kiln.PlayerAnimState! state) -> Kiln.PlayerAnimDefineResult!
+static Kiln.PlayerAnimStates.DefinePose(Kiln.BootContext! boot, string! name, string! clip, float blendIn = 0.15) -> Kiln.PlayerAnimDefineResult!
 static Kiln.PlayerAnimStates.Find(string! mod, string! name) -> Kiln.PlayerAnimStateInfo?
 static Kiln.PlayerAnimStates.FindGameStates(string! name) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerAnimGameState!>!
 static Kiln.PlayerAnimStates.Graph.get -> Kiln.PlayerAnimGraphState
 static Kiln.PlayerAnimStates.GraphHash.get -> string!
 static Kiln.PlayerAnimStates.GuidOf(string! mod, string! name) -> System.Guid
 static Kiln.PlayerAnimStates.IdOf(System.Guid state) -> uint
+static Kiln.PlayerAnimStates.RequestPose(Kiln.EntityId player, string! name, int priority = 0) -> Kiln.AnimationRequest!

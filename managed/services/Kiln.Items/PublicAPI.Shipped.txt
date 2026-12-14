@@ -471,6 +471,32 @@ Kiln.EquipmentSlotValue.Item.get -> Kiln.ItemId
 Kiln.EquipmentSlotValue.Item.init -> void
 Kiln.EquipmentSlotValue.Source.get -> Kiln.SlotId
 Kiln.EquipmentSlotValue.Source.init -> void
+Kiln.ExtraEquipmentChangedEvent
+Kiln.ExtraEquipmentChangedEvent.Current.get -> Kiln.InventorySlot?
+Kiln.ExtraEquipmentChangedEvent.DisplayName.get -> string!
+Kiln.ExtraEquipmentChangedEvent.Player.get -> Kiln.EntityId
+Kiln.ExtraEquipmentChangedEvent.Previous.get -> Kiln.InventorySlot?
+Kiln.ExtraEquipmentChangedEvent.Slot.get -> Kiln.ExtraEquipmentSlot!
+Kiln.ExtraEquipmentSlot
+Kiln.ExtraEquipmentSlot.Accepts(Kiln.ItemId item) -> bool
+Kiln.ExtraEquipmentSlot.DisplayName.get -> string!
+Kiln.ExtraEquipmentSlot.Equip(Kiln.EntityId player, Kiln.InventorySlot! from) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
+Kiln.ExtraEquipmentSlot.Equipped(Kiln.EntityId player) -> Kiln.InventorySlot?
+Kiln.ExtraEquipmentSlot.FullId.get -> string!
+Kiln.ExtraEquipmentSlot.Group.get -> string!
+Kiln.ExtraEquipmentSlot.Icon.get -> Kiln.ItemId
+Kiln.ExtraEquipmentSlot.Id.get -> string!
+Kiln.ExtraEquipmentSlot.Order.get -> int
+Kiln.ExtraEquipmentSlot.Status(Kiln.EntityId player) -> Kiln.PlayerStorageStatus!
+Kiln.ExtraEquipmentSlot.Unequip(Kiln.EntityId player) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
+Kiln.ExtraEquipmentSlotView
+Kiln.ExtraEquipmentSlotView.Count.get -> int
+Kiln.ExtraEquipmentSlotView.DisplayName.get -> string!
+Kiln.ExtraEquipmentSlotView.FullId.get -> string!
+Kiln.ExtraEquipmentSlotView.Group.get -> string!
+Kiln.ExtraEquipmentSlotView.Icon.get -> Kiln.ItemId
+Kiln.ExtraEquipmentSlotView.Item.get -> Kiln.ItemId
+Kiln.ExtraEquipmentSlotView.Level.get -> int
 Kiln.FuelChange
 Kiln.FuelChange.After.get -> int
 Kiln.FuelChange.After.init -> void
@@ -2155,6 +2181,7 @@ static Kiln.Items.GiveOrDrop(Kiln.EntityId target, Kiln.ItemId item, int count =
 static Kiln.Items.GiveRecipeResult(Kiln.EntityId target, uint recipeId, int count = 1, Kiln.GiveOptions options = Kiln.GiveOptions.None) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
 static Kiln.Items.Held(Kiln.EntityId player) -> Kiln.ItemInstanceRef
 static Kiln.Items.InPlaceEquipsAvailable.get -> bool
+static Kiln.Items.LocalExtraEquipment.get -> System.Collections.Generic.IReadOnlyList<Kiln.ExtraEquipmentSlotView!>!
 static Kiln.Items.Lookup(string! nameOrId) -> Kiln.ItemInfo?
 static Kiln.Items.Move(Kiln.EntityId from, Kiln.SlotId slot, Kiln.EntityId to, int count = 0, Kiln.MoveOptions options = Kiln.MoveOptions.None, Kiln.SlotId? toSlot = null) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.MoveAll(Kiln.EntityId from, Kiln.EntityId to, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
@@ -2173,6 +2200,7 @@ static Kiln.Items.QuickStack(Kiln.EntityId from, Kiln.EntityId to, Kiln.MoveOpti
 static Kiln.Items.RarityOf(Kiln.ItemInstanceRef item) -> Kiln.ItemRarity?
 static Kiln.Items.Read(Kiln.EntityId entity) -> Kiln.InventoryContents?
 static Kiln.Items.ReceivedEventsAvailable.get -> bool
+static Kiln.Items.RegisterEquipmentSlot(string! id, string! displayName, Kiln.ItemId icon, Kiln.StorageFilter accepts = default(Kiln.StorageFilter), string! group = "Equipment", int order = 0) -> Kiln.ExtraEquipmentSlot!
 static Kiln.Items.RegisterPlayerStorage(string! key, int slots, Kiln.StorageFilter filter, Kiln.StorageDeath death = Kiln.StorageDeath.Keep) -> Kiln.PlayerStorage!
 static Kiln.Items.Replace(Kiln.EntityId owner, Kiln.ItemInstanceRef old, Kiln.ItemId item, int count = 1, Kiln.Gear? gear = null, Kiln.GiveOptions options = Kiln.GiveOptions.None) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
 static Kiln.Items.ReplacesAvailable.get -> bool

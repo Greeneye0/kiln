@@ -39,6 +39,56 @@ Kiln.BlinkResult.Refusal.get -> Kiln.BlinkRefusal
 Kiln.BlinkResult.Refusal.init -> void
 Kiln.BlinkResult.Teleport.get -> Kiln.TeleportResult?
 Kiln.BlinkResult.Teleport.init -> void
+Kiln.BodyPlacementCandidate
+Kiln.BodyPlacementCandidate.Body.get -> Kiln.ConcurrentEntity
+Kiln.BodyPlacementCandidate.Coverage.get -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCandidate.HalfDepth.get -> double
+Kiln.BodyPlacementCandidate.HalfWidth.get -> double
+Kiln.BodyPlacementCandidate.Height.get -> double
+Kiln.BodyPlacementCandidate.Origin.get -> Kiln.WorldPosition
+Kiln.BodyPlacementCandidate.Realm.get -> byte
+Kiln.BodyPlacementCandidate.Step.get -> ulong
+Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.EntityColliders = 16 -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.EntityOrigins = 4 -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.FullClearance = Kiln.BodyPlacementCoverage.Sampled | Kiln.BodyPlacementCoverage.VoxelVolume | Kiln.BodyPlacementCoverage.EntityColliders -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.None = 0 -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.Sampled = Kiln.BodyPlacementCoverage.VoxelSupportSamples | Kiln.BodyPlacementCoverage.VoxelHeadroomSamples | Kiln.BodyPlacementCoverage.EntityOrigins -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.VoxelHeadroomSamples = 2 -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.VoxelSupportSamples = 1 -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementCoverage.VoxelVolume = 8 -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementRequest
+Kiln.BodyPlacementRequest.<Clone>$() -> Kiln.BodyPlacementRequest!
+Kiln.BodyPlacementRequest.Body.get -> Kiln.ConcurrentEntity
+Kiln.BodyPlacementRequest.Body.init -> void
+Kiln.BodyPlacementRequest.BodyPlacementRequest(Kiln.WorldPosition Origin, double HalfWidth, double HalfDepth, double Height) -> void
+Kiln.BodyPlacementRequest.Deconstruct(out Kiln.WorldPosition Origin, out double HalfWidth, out double HalfDepth, out double Height) -> void
+Kiln.BodyPlacementRequest.Equals(Kiln.BodyPlacementRequest? other) -> bool
+Kiln.BodyPlacementRequest.Exclusions.get -> System.ReadOnlyMemory<Kiln.ConcurrentEntity>
+Kiln.BodyPlacementRequest.Exclusions.init -> void
+Kiln.BodyPlacementRequest.HalfDepth.get -> double
+Kiln.BodyPlacementRequest.HalfDepth.init -> void
+Kiln.BodyPlacementRequest.HalfWidth.get -> double
+Kiln.BodyPlacementRequest.HalfWidth.init -> void
+Kiln.BodyPlacementRequest.Height.get -> double
+Kiln.BodyPlacementRequest.Height.init -> void
+Kiln.BodyPlacementRequest.Origin.get -> Kiln.WorldPosition
+Kiln.BodyPlacementRequest.Origin.init -> void
+Kiln.BodyPlacementRequest.Realm.get -> byte
+Kiln.BodyPlacementRequest.Realm.init -> void
+Kiln.BodyPlacementRequest.RequiredCoverage.get -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementRequest.RequiredCoverage.init -> void
+Kiln.BodyPlacementResult
+Kiln.BodyPlacementResult.BodyPlacementResult() -> void
+Kiln.BodyPlacementResult.Candidate.get -> Kiln.BodyPlacementCandidate?
+Kiln.BodyPlacementResult.Coverage.get -> Kiln.BodyPlacementCoverage
+Kiln.BodyPlacementResult.Reason.get -> string?
+Kiln.BodyPlacementResult.Status.get -> Kiln.BodyPlacementStatus
+Kiln.BodyPlacementStatus
+Kiln.BodyPlacementStatus.Blocked = 1 -> Kiln.BodyPlacementStatus
+Kiln.BodyPlacementStatus.Candidate = 3 -> Kiln.BodyPlacementStatus
+Kiln.BodyPlacementStatus.PendingBudget = 2 -> Kiln.BodyPlacementStatus
+Kiln.BodyPlacementStatus.Unresolved = 0 -> Kiln.BodyPlacementStatus
 Kiln.CropPart
 Kiln.CropPart.Crop = 3 -> Kiln.CropPart
 Kiln.CropPart.None = 1 -> Kiln.CropPart
@@ -375,6 +425,8 @@ const Kiln.Blink.MinMoveMetres = 0.5 -> double
 const Kiln.Blink.StopShortMetres = 0.6 -> double
 const Kiln.BlinkOptions.DefaultGroundOffset = 10 -> double
 const Kiln.Crops.Capability = "queries.crops" -> string!
+const Kiln.Queries.MaxBodyPlacementExclusions = 8 -> int
+const Kiln.Queries.MaxBodyPlacementRays = 10 -> int
 const Kiln.Queries.MaxEntities = 4096 -> int
 const Kiln.Queries.MaxPathDistance = 200 -> double
 const Kiln.Queries.MaxRayLength = 256 -> double
@@ -386,6 +438,9 @@ override Kiln.BlinkOptions.ToString() -> string!
 override Kiln.BlinkResult.Equals(object? obj) -> bool
 override Kiln.BlinkResult.GetHashCode() -> int
 override Kiln.BlinkResult.ToString() -> string!
+override Kiln.BodyPlacementRequest.Equals(object? obj) -> bool
+override Kiln.BodyPlacementRequest.GetHashCode() -> int
+override Kiln.BodyPlacementRequest.ToString() -> string!
 override Kiln.CropResult.Equals(object? obj) -> bool
 override Kiln.CropResult.GetHashCode() -> int
 override Kiln.CropResult.ToString() -> string!
@@ -438,6 +493,8 @@ static Kiln.BlinkOptions.operator !=(Kiln.BlinkOptions? left, Kiln.BlinkOptions?
 static Kiln.BlinkOptions.operator ==(Kiln.BlinkOptions? left, Kiln.BlinkOptions? right) -> bool
 static Kiln.BlinkResult.operator !=(Kiln.BlinkResult? left, Kiln.BlinkResult? right) -> bool
 static Kiln.BlinkResult.operator ==(Kiln.BlinkResult? left, Kiln.BlinkResult? right) -> bool
+static Kiln.BodyPlacementRequest.operator !=(Kiln.BodyPlacementRequest? left, Kiln.BodyPlacementRequest? right) -> bool
+static Kiln.BodyPlacementRequest.operator ==(Kiln.BodyPlacementRequest? left, Kiln.BodyPlacementRequest? right) -> bool
 static Kiln.CropResult.operator !=(Kiln.CropResult? left, Kiln.CropResult? right) -> bool
 static Kiln.CropResult.operator ==(Kiln.CropResult? left, Kiln.CropResult? right) -> bool
 static Kiln.Crops.All(Kiln.WorldPosition? near = null, double radius = 0) -> System.Collections.Generic.IReadOnlyList<Kiln.CropResult!>!
@@ -450,6 +507,7 @@ static Kiln.EntityQueryResult.operator !=(Kiln.EntityQueryResult? left, Kiln.Ent
 static Kiln.EntityQueryResult.operator ==(Kiln.EntityQueryResult? left, Kiln.EntityQueryResult? right) -> bool
 static Kiln.Queries.CanReach(Kiln.QueryPathRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.QueryReachabilityResult!>!
 static Kiln.Queries.CancelPath(ulong request) -> Kiln.QueryCancelResult!
+static Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult
 static Kiln.Queries.EntitiesInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.FindPath(Kiln.QueryPathRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.QueryPathResult!>!
@@ -457,6 +515,7 @@ static Kiln.Queries.GroundBelow(Kiln.WorldPosition from, double maxDown = 100, b
 static Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.LineOfSight sight = Kiln.LineOfSight.Voxels, byte realm = 0) -> Kiln.VoxelSightResult!
 static Kiln.Queries.RaycastVoxels(Kiln.WorldPosition from, Kiln.WorldPosition to, byte realm = 0) -> Kiln.VoxelRayResult!
 static Kiln.Queries.RequestPath(Kiln.QueryPathRequest! request) -> Kiln.QueryPathTicket!
+static Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate! candidate, Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult
 static Kiln.Queries.VoxelLineOfSight(Kiln.EntityId from, Kiln.EntityId to, Kiln.VoxelSightOptions? options = null) -> Kiln.VoxelSightResult!
 static Kiln.Queries.VoxelLineOfSightBetween(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.VoxelSightOptions? options = null) -> Kiln.VoxelSightResult!
 static Kiln.Queries.WaterArea(Kiln.WorldPosition center, double halfExtent, double spacing, double maxRise = 0) -> Kiln.WaterAreaReading!
