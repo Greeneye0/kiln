@@ -9,6 +9,13 @@
 //  - A submit seals each Secret field's UTF-8 to the server's key (ServerUiWire.Seal) right away and clears the plaintext;
 //    ids go out strictly increasing per nonce.
 //  - Off (for every server or this one): no HelloAck is sent at all, or HelloAck {off: true} when it is turned off later.
+//  - The HelloAck says v 2 (0.2.0-dev.33.4): a List with a seq is confirmed with a ListAck, also when the same list comes
+//    again (our confirmation was lost); an older list arriving after a newer one is dropped (kiln#284). A List that comes
+//    while off means our "off" was lost: it is said again.
+//  - What is recorded before a send is undone when the send fails: a HelloAck that did not go out is said again at the next
+//    pump, a window whose Open did not go out closes with a notice, a submit that did not go out is no longer waited for.
+//  - A window the player picked that has no page 2 s later (its page was lost on the way) sends the same Open again,
+//    doubling to every 30 s, until a page or a closed notice comes.
 // Messages arrive on the client's main thread; the renderer (ServerUiView, render thread) reads snapshots under the lock.
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -31,6 +38,13 @@ internal sealed class ServerUiClient
     /// <summary>Whether the player allows server windows for this server now.</summary>
     internal Func<bool> Allowed = static () => true;
     internal Action<string> Toast = static _ => { };
+    /// <summary>kiln.log (the channel sets it): a send that failed, or a page asked for again, once per connection.</summary>
+    internal Action<string> Log = static _ => { };
+
+    /// <summary>A window the player picked that has no page yet asks for it again (the same Open): this long after, doubling
+    /// up to the most. The server's page can be lost on the way, as its list can (kiln#284); every server answers an Open
+    /// of a window it has open with the page again.</summary>
+    internal long PageAgainMs = 2_000, PageAgainMaxMs = 30_000;
 
     internal sealed record WindowEntry(string Key, string Id, string Mod, string Title);
 
@@ -47,6 +61,8 @@ internal sealed class ServerUiClient
         public bool LastOk;
         public bool Waiting;  // a submit is out
         public int Version;
+        /// <summary>While no page came (Revision 0): when the Open goes again, and the wait before that.</summary>
+        public long AskAt, AskEvery;
         /// <summary>Row id → the Sensitive link's URL (UTF-8, pinned), cleared when the window closes or the page changes.</summary>
         public readonly Dictionary<string, byte[]> Links = new(StringComparer.Ordinal);
         /// <summary>Row id → the Sensitive link's host as the dialog shows it, read from its scheme and authority alone when
@@ -57,8 +73,10 @@ internal sealed class ServerUiClient
     private readonly object _gate = new();
     private string? _nonceHex;
     private byte[]? _nonce, _serverKey, _keyId, _clientPrivate, _clientPublic, _clientKeyId;
-    private bool _acked, _sentOff, _answerAgain;
+    private bool _acked, _sentOff, _answerAgain, _failNoted, _askNoted;
     private ulong _nextId = 1;
+    /// <summary>The seq of the list held now (0: none, or one from a server before 0.2.0-dev.33.4, which sends none).</summary>
+    private ulong _listSeq;
     private WindowEntry[] _windows = [];
     private readonly Dictionary<string, Shown> _open = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, string> _pending = new();  // submit id → window key
@@ -126,7 +144,19 @@ internal sealed class ServerUiClient
     {
         lock (_gate)
         {
-            if (m.Nonce != _nonceHex || !_acked || _sentOff) return;
+            if (m.Nonce != _nonceHex || !_acked) return;
+            if (_sentOff)
+            {
+                _answerAgain = true;  // a list while off: our "off" never arrived. The pump says it again
+                return;
+            }
+            if (ServerUiWire.TryParseId(m.Seq, out var seq))
+            {
+                if (seq < _listSeq) return;  // an older list that came after a newer one: the newer one stays
+                _outbox.Enqueue(new ServerUiWire.ListAck(_nonceHex, m.Seq));  // confirmed: until then the server says it again
+                if (seq == _listSeq) return;  // the same list again (our confirmation was lost): taken once
+                _listSeq = seq;
+            }
             var list = new List<WindowEntry>();
             foreach (var w in m.Windows ?? [])
             {
@@ -233,8 +263,10 @@ internal sealed class ServerUiClient
             if (!_open.TryGetValue(key, out var shown) || shown.Closed is not null)
             {
                 if (shown is not null) ClearLinks(shown);
-                _open[key] = new Shown { Key = key, Title = w.Title };
+                _open[key] = shown = new Shown { Key = key, Title = w.Title };
             }
+            shown.AskEvery = PageAgainMs;
+            shown.AskAt = Clock() + PageAgainMs;
             _outbox.Enqueue(new ServerUiWire.Open(_nonceHex, key));
         }
     }
@@ -308,32 +340,109 @@ internal sealed class ServerUiClient
     public void Pump()
     {
         object? ack = null;
+        string? nonce;
         lock (_gate)
         {
+            nonce = _nonceHex;
             if (_nonceHex is not null)
             {
                 var allowed = Allowed();
                 if (allowed && (!_acked || _sentOff))
                 {
-                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), false);
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), false, ServerUiWire.Revision);
                     _acked = true;
                     _sentOff = false;
                 }
                 else if (!allowed && _acked && !_sentOff)
                 {
-                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), true);
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), true, ServerUiWire.Revision);
                     _sentOff = true;
                     foreach (var k in _open.Keys.ToList()) CloseLocked(k, null);
                     _windows = [];
+                    _listSeq = 0;
                     _listVersion++;
                 }
                 else if (_answerAgain && _acked)
-                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), _sentOff);  // the same answer
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), _sentOff, ServerUiWire.Revision);  // the same answer
                 _answerAgain = false;
+                if (_acked && !_sentOff) AskAgainLocked();
             }
         }
-        if (ack is not null) Send(ack);
-        while (_outbox.TryDequeue(out var m)) Send(m);
+        // an answer that did not go out is said again at the next pump (the state it set stays: it is what we answer)
+        if (ack is not null && !Send(ack)) NotSent(nonce, ack);
+        List<object>? again = null;
+        while (_outbox.TryDequeue(out var m))
+        {
+            if (m is ServerUiWire.Close c && IsOpen(c.Window)) continue;  // opened here again since: the open goes, not the close
+            if (!Send(m) && NotSent(nonce, m)) (again ??= []).Add(m);
+        }
+        if (again is not null)
+            lock (_gate)
+                if (nonce == _nonceHex) foreach (var m in again) _outbox.Enqueue(m);
+    }
+
+    // A window the player picked that still has no page: its page was lost on the way (a frame the game would not take for
+    // 2 s is dropped, and the server is not told), or the server has not answered yet. The same Open goes again, 2 s after,
+    // doubling to every 30 s, until a page or a closed notice comes; the server builds the page again (any server: OnOpen of
+    // a window it has open is unchanged since 0.2.0-dev.31.33), at most 2 opens a second there.
+    private void AskAgainLocked()
+    {
+        if (_open.Count == 0) return;
+        var now = Clock();
+        foreach (var s in _open.Values)
+        {
+            if (s.Revision != 0 || s.Closed is not null || now < s.AskAt) continue;
+            if (!_askNoted)
+            {
+                _askNoted = true;
+                Log($"server-ui: no page came for {s.Key} in {s.AskEvery / 1000} s: asked again (until one comes, at most every {PageAgainMaxMs / 1000} s; said once per connection)");
+            }
+            s.AskEvery = Math.Min(s.AskEvery * 2, PageAgainMaxMs);
+            s.AskAt = now + s.AskEvery;
+            _outbox.Enqueue(new ServerUiWire.Open(_nonceHex, s.Key));
+        }
+    }
+
+    private bool IsOpen(string? key)
+    {
+        lock (_gate) return key is not null && _open.ContainsKey(key);
+    }
+
+    // A message the link did not take: whatever was recorded for it is undone, so nothing waits for an answer that cannot
+    // come. True: send it again at the next pump (a Close: the server would keep the window open, and count it).
+    private bool NotSent(string? nonce, object message)
+    {
+        lock (_gate)
+        {
+            if (nonce is null || nonce != _nonceHex) return false;  // another hello (or none) since: all of it is forgotten anyway
+            if (!_failNoted)
+            {
+                _failNoted = true;
+                Log($"server-ui: a {message.GetType().Name} to the server could not be sent: undone, or said again (said once per connection)");
+            }
+            switch (message)
+            {
+                case ServerUiWire.HelloAck:
+                    _answerAgain = true;
+                    return false;
+                case ServerUiWire.Open o when o.Window is { } key && _open.TryGetValue(key, out var shown) && shown.Revision == 0 && shown.Closed is null:
+                    CloseLocked(key, "The server could not be reached: open the window again.");
+                    return false;
+                case ServerUiWire.Submit sub when ServerUiWire.TryParseId(sub.Id, out var id) && _pending.Remove(id, out var key):
+                    if (_open.TryGetValue(key, out var w))
+                    {
+                        w.Waiting = _pending.ContainsValue(key);
+                        w.LastOk = false;
+                        w.LastReply = "Not sent: the server could not be reached. Try again.";
+                        w.Version++;
+                    }
+                    return false;
+                case ServerUiWire.Close c:
+                    return c.Window is not null && !_open.ContainsKey(c.Window);
+                default:
+                    return false;  // a ListAck: the server says the list again until one arrives
+            }
+        }
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------------
@@ -372,7 +481,8 @@ internal sealed class ServerUiClient
         while (_outbox.TryDequeue(out _)) { }
         if (_clientPrivate is not null) CryptographicOperations.ZeroMemory(_clientPrivate);
         _clientPrivate = _clientPublic = _clientKeyId = _serverKey = _keyId = _nonce = null;
-        _acked = _sentOff = _answerAgain = false;
+        _acked = _sentOff = _answerAgain = _failNoted = _askNoted = false;
+        _listSeq = 0;
     }
 
     /// <summary>Tests: what this client would bind into a secret's seal (nonce bytes, key id).</summary>

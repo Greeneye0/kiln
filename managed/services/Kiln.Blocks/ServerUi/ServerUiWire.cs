@@ -4,15 +4,23 @@
 // registered in this order:
 //   0 Hello     S->C {nonce, serverKey, keyId}            a fresh 128-bit hex nonce per connection and player; the server's
 //                                                         X25519 public key (hex) and the first 8 bytes of its SHA-256 (hex)
-//   1 HelloAck  C->S {nonce, clientKey, off}              a fresh X25519 public key per connection; off: the player turned
-//                                                         server windows off (for every server or this one)
-//   2 List      S->C {nonce, windows: [{id, mod, title}]} the windows Visible lets this player see now
+//   1 HelloAck  C->S {nonce, clientKey, off, v}           a fresh X25519 public key per connection; off: the player turned
+//                                                         server windows off (for every server or this one); v: the game's
+//                                                         revision of these messages (absent before 0.2.0-dev.33.4; 2: it
+//                                                         confirms each List with a ListAck)
+//   2 List      S->C {nonce, windows: [{id, mod, title}], seq}  the windows Visible lets this player see now; seq (since
+//                                                         33.4): decimal u64, new for each new list, the same when it is sent again
 //   3 Open      C->S {nonce, window}                      window = "<mod id>/<window id>"
 //   4 Close     C->S {nonce, window}
 //   5 Page      S->C {nonce, window, revision, page, closed, notice}   revision: decimal u64, increasing per window
 //   6 Submit    C->S {nonce, id, window, revision, button, values, secrets}  id: decimal u64, strictly increasing per nonce
 //   7 Reply     S->C {nonce, id, ok, message}
 //   8 Hint      S->C {nonce, window, text}                a toast; it never opens anything
+//   9 ListAck   C->S {nonce, seq}                         (since 33.4, a game that says v 2) the list it holds now; the server
+//                                                         says the same list again until it has this
+// The channel's version stays "1" (kiln.net routes a channel only between peers with the same version, so a new one would
+// cut every older peer off): a field an older peer does not know is skipped when read, and a message id it never
+// registered is dropped by kiln.net unread.
 // No message names a player, an account or an admin flag: the server takes the player from the connection.
 // Secrets (C->S): each Secret field's value is sealed alone with HPKE (Hpke.cs) to the server's key:
 //   info = "kiln server-ui secret v1" 0x00 mod 0x00 window 0x00 row
@@ -36,7 +44,12 @@ internal static partial class ServerUiWire
     public const string ChannelName = "kiln:server-ui";
     public const string ChannelVersion = "1";
     public const int MaxChannelBytes = 32 * 1024;
-    public const ushort HelloId = 0, HelloAckId = 1, ListId = 2, OpenId = 3, CloseId = 4, PageId = 5, SubmitId = 6, ReplyId = 7, HintId = 8;
+    public const ushort HelloId = 0, HelloAckId = 1, ListId = 2, OpenId = 3, CloseId = 4, PageId = 5, SubmitId = 6, ReplyId = 7, HintId = 8, ListAckId = 9;
+
+    /// <summary>The revision of these messages a game says in its HelloAck (<c>v</c>). 2 (since 0.2.0-dev.33.4): the game
+    /// confirms each List it takes with a ListAck, and the server says the list again until it does. A game before 33.4
+    /// says none (0).</summary>
+    public const int Revision = 2, ListAckRevision = 2;
 
     // ---- page limits (the spec's; docs/kiln/services/server-ui.md "Limits") ----
     public const int MaxRows = 200, MaxText = 2048, MaxChecks = 16, MaxLabel = 128, MaxCheckLabel = 256, MaxDetail = 512, MaxOptions = 64;
@@ -52,7 +65,8 @@ internal static partial class ServerUiWire
     internal sealed record HelloAck(
         [property: JsonPropertyName("nonce")] string? Nonce,
         [property: JsonPropertyName("clientKey")] string? ClientKey,
-        [property: JsonPropertyName("off")] bool Off);
+        [property: JsonPropertyName("off")] bool Off,
+        [property: JsonPropertyName("v"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int V = 0);
 
     internal sealed record ListEntry(
         [property: JsonPropertyName("id")] string Id,
@@ -61,7 +75,12 @@ internal static partial class ServerUiWire
 
     internal sealed record List(
         [property: JsonPropertyName("nonce")] string? Nonce,
-        [property: JsonPropertyName("windows")] ListEntry[]? Windows);
+        [property: JsonPropertyName("windows")] ListEntry[]? Windows,
+        [property: JsonPropertyName("seq"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seq = null);
+
+    internal sealed record ListAck(
+        [property: JsonPropertyName("nonce")] string? Nonce,
+        [property: JsonPropertyName("seq")] string? Seq);
 
     internal sealed record Open(
         [property: JsonPropertyName("nonce")] string? Nonce,

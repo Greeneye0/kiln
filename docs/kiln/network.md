@@ -690,7 +690,7 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   socket is logged the same way). `SendTo` returns false when the queue is full. On a client, `SendToServer`'s frames wait in its outbox (8192
   frames, 32 MiB) until the game takes them, and are dropped at a disconnect; a full outbox makes it return false. So a
   true result means queued, not delivered: a message that must arrive needs an answer from the other side and a resend
-  until it comes, as the server windows' hello does (`services/server-ui.md`).
+  until it comes, as the server windows' hello and, since 0.2.0-dev.33.4, their window list do (`services/server-ui.md`).
 - Kiln pings Ready peers every 10 s (`NetPeer.RoundTrip`).
 - Shutdown (since 0.2.0-dev.31.13): once the game's shutdown begins (its `Trigger gameflow shutdown` line: Ctrl+C,
   the console's quit, a game client quitting), kiln.net sends nothing more, to any peer, and drops what waits; from the
