@@ -7250,7 +7250,72 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.3",
+      "status": "next",
+      "title": "Building blocks for villagers, maps, scenes and controllers",
+      "summary": "Mods get eleven new sets of building blocks: villagers that walk to a point or fight from range, one creature's attack speed, the world's preferred respawn altar, a minimap from the game's own map, live pictures of the world on surfaces, game models as VFX particles, prop boxes, one game item's own name, a say in explosions and the Grounding Hook, windows that keep their corner, and rumble and touchpad on a wired DualSense.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Walking and ranged villagers",
+          "text": "A mod can walk a fighting villager to a point and keep his order, give him the game's own archer or caster behaviour and the distance he keeps, pick each of his attacks, and let him shoot with his own bow and arrows, paying costs from a source it chooses. Requested by Gaby.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "One creature's attack speed",
+          "text": "A mod can make one creature attack faster or slower. The server's hits follow it; joined players still see the game's own timing for now. Requested by Gaby.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "The world's preferred respawn altar",
+          "text": "A mod can read and change the altar the world respawns players at, through the same protections as the altar menu. The game keeps one per world, shared by every player.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "A minimap from the game's own map",
+          "text": "A mod can draw the game's own map into a box on the HUD and keep the world map from scrolling past an area, in hosted and joined worlds.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Live pictures of the world on surfaces",
+          "text": "A mod can capture the world before the game draws its HUD and show it on a rectangle in the world that whatever stands in front hides: a screen, a window, a portal.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Game models as VFX particles",
+          "text": "A VFX particle can be a real game model with its own spin and orbit, such as a sword circling the caster.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Prop boxes, item names and more",
+          "text": "Mods can find props by their model box, list a creature's attachments, give one game item its own name and description, choose whether guarding blocks an explosion, decide what the Grounding Hook may pull, and keep a growing window's corner in place. Grounding Hook rules requested by sdfox945.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Rumble and touchpad on a wired DualSense",
+          "text": "Mod rumble reaches a DualSense plugged in by USB on Windows, and client mods get its touchpad. Requested by zetsubou-io.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mod content from a file on Windows 11",
+          "text": "An opt-in setting lets the game's own Windows 11 I/O ring read mod content from a file, so the game keeps its fast loading with mods. Off by default until a real Windows 11 client shows it working.",
+          "area": "core",
+          "gamePending": true,
+          "held": "all"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
