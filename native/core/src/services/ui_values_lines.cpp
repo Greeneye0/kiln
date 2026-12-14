@@ -364,6 +364,17 @@ void invalidate(Details& d, uint64_t session) {  // d.mu held
 
 DetailCopy* current_detail() { return t_detail; }
 
+// The occurrence of `record` on this thread: the innermost first, then the outer ones the ItemDetail link keeps (its
+// raw fallback keeps only the innermost). A walk of an outer item's detail while a nested one runs finds its own.
+DetailCopy* detail_of(uintptr_t record) {
+    if (!record) return nullptr;
+    if (t_detail && t_detail->record == record) return t_detail;
+    if (const DetailStack* s = t_detail_stack)
+        for (size_t i = s->depth; i-- > 0;)
+            if (s->items[i].record == record) return &t_detail_stack->items[i];
+    return nullptr;
+}
+
 void collect_once(DetailCopy& c) {
     if (!c.ok || c.collected || !any(kListLines)) return;
     c.collected = true;  // once per detail occurrence
@@ -419,7 +430,9 @@ bool detail_hook_install() {
     return true;
 }
 
-bool detail_wanted() { return any(kListLines) || tooltip_probe_on() || tooltip_values_on() || item_detail_on(); }
+bool detail_wanted() {
+    return any(kListLines) || tooltip_probe_on() || tooltip_values_on() || tooltip_perks_on() || item_detail_on();
+}
 
 KilnResult tooltip_open(KilnOwner owner, KilnUiTooltipOpen* out) {
     if (const KilnResult rc = check_caller(owner)) return rc;

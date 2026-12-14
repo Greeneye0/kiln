@@ -213,6 +213,24 @@ enum KilnUiNativeBarFlags { KUI_BAR_SERVER_ENTITY = 1 };
 typedef KilnResult(KILN_CALL* KilnUiScaleFn)(const KilnUiProviderContext*, const KilnUiItemView*, float* scale,
                                              void* user);
 
+/* Kiln-internal (since 0.2.0-dev.33.3), not a mod API: Kiln.Blocks shows a copy's own perks (Items.SetPerk, which mods
+ * call on the server) in the game's item detail view. The perk slots of one detail occurrence (ui.tooltip.perks): bit i
+ * of mask set = slot i (0..4) shows perks[i] instead of the item type's perk there (0 = no perk: the game leaves the row
+ * out, as for a type slot without one). A provider gets the earlier providers' slots (mask 0, perks 0 for the first) and
+ * may set or clear bits; KILN_OK commits them, any other result keeps the slots before it (a refusal, not a fault). A size
+ * other than sizeof(KilnUiPerkSlots), a mask bit above 4 or a nonzero reserved is an invalid edit (a fault). */
+#define KUI_PERK_SLOTS 5u
+typedef struct KilnUiPerkSlots {
+    uint32_t size; /* sizeof(KilnUiPerkSlots) */
+    uint32_t mask;
+    uint32_t perks[KUI_PERK_SLOTS];
+    uint32_t reserved; /* 0 */
+} KilnUiPerkSlots;
+typedef KilnResult(KILN_CALL* KilnUiPerksFn)(const KilnUiProviderContext*, const KilnUiItemView*, KilnUiPerkSlots* slots,
+                                             void* user);
+/* tooltip_perks flags: KUI_PERKS_SERVER_ENTITY as KUI_VALUES_SERVER_ENTITY (kiln#249). Other bits: KILN_ERR_INVALID_ARGUMENT. */
+enum KilnUiNativePerksFlags { KUI_PERKS_SERVER_ENTITY = 1 };
+
 /* What the native tooltip paths are doing now (tooltip_native_state). */
 typedef struct KilnUiTooltipNativeState {
     uint32_t size;          /* set to sizeof(KilnUiTooltipNativeState) before calling */
@@ -524,6 +542,21 @@ typedef struct KilnUiValuesApi {
      * than KUI_DETAIL. */
     KilnResult(KILN_CALL* subscribe_flags)(KilnOwner, uint32_t kind, uint32_t item_filter, uint32_t flags, KilnUiValueFn,
                                            void* user, KilnUiRegistration*);
+    /* ---- appended in 0.2.0-dev.33.3: Kiln-internal, not a mod API (Kiln.Blocks' Items.SetPerk). Check header.size. ----
+     * tooltip_perks: a KilnUiPerksFn for one item id or 0 (ui.tooltip.perks), called once per item detail occurrence at
+     * ItemDetail's entry, in registration order. The game's enhancement rows (name, icon, value, description) and its
+     * damage-kind perk shares (the main number, its compare, the breakdown) of that occurrence then read the slots' perks
+     * in place of the item type's: Kiln points the two walks over the type's perk ids at the occurrence's own ids (a
+     * register, never game memory), only inside that occurrence and on its thread, only for the slots the game walks (the
+     * record's available count, five at most). Flags as tooltip_values_flags (KilnUiNativePerksFlags). Client only, any
+     * thread. KILN_ERR_UNAVAILABLE: a server, the row off (an unqualified build: the rows stay the type's), or its hooks
+     * could not go in. KILN_ERR_INVALID_ARGUMENT: owner 0, no fn, an unknown flag bit.
+     * tooltip_perks_shown: inside a callback of the calling thread's current item detail occurrence (a lines provider,
+     * after the stats block was built), the slots whose rows the game read from that occurrence's perks (bit i = slot i);
+     * 0 when it read the type's. KILN_ERR_UNAVAILABLE (mask 0): no occurrence on this thread. */
+    KilnResult(KILN_CALL* tooltip_perks)(KilnOwner, uint32_t item_filter, uint32_t flags, KilnUiPerksFn, void* user,
+                                         KilnUiRegistration*);
+    KilnResult(KILN_CALL* tooltip_perks_shown)(uint32_t* mask);
 } KilnUiValuesApi;
 
 #ifdef __cplusplus

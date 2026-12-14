@@ -89,7 +89,7 @@ inline constexpr double kNewStringsPerSecond = 64;  // per mod
 inline constexpr double kNewStringsBurst = 128;
 
 // Registration lists: the value kinds (KilnUiValueKind), then these.
-enum : uint32_t { kListLines = kValueKinds, kListSlots, kListChanges, kListGemForge, kListValues, kListClicks, kListTints, kListChest, kListMap, kLists };
+enum : uint32_t { kListLines = kValueKinds, kListSlots, kListChanges, kListGemForge, kListValues, kListClicks, kListTints, kListChest, kListMap, kListPerks, kLists };
 
 // The capability row of a list ("ui.values.hud" for the three HUD kinds).
 const char* row_of(uint32_t list);
@@ -155,6 +155,9 @@ struct Env {
     // A sigdb feature resolved on this build and not held by the client gate (usable before kiln.caps has rows).
     bool (*feature_open)(const char* name) = nullptr;
     bool (*call_scale)(KilnUiScaleFn fn, const KilnUiProviderContext* c, const KilnUiItemView* v, float* scale,
+                       void* user, KilnResult* rc) = nullptr;
+    // ui.tooltip.perks (0.2.0-dev.33.3): a perks provider under a structured-exception guard: false = it faulted.
+    bool (*call_perks)(KilnUiPerksFn fn, const KilnUiProviderContext* c, const KilnUiItemView* v, KilnUiPerkSlots* s,
                        void* user, KilnResult* rc) = nullptr;
     // kiln.inventory (0.2.0-dev.30): kiln.ui's subscribe_pointer_press with the service's owner (false: not there, too
     // old, refused); a click subscriber called under a structured-exception guard; the cursor in the game window's
@@ -449,7 +452,8 @@ struct Provider {
     uint32_t list = 0;
     uint32_t item = 0;  // 0 = any nonempty item
     uint32_t flags = 0;  // lines: KilnUiNativeLinesFlags (tooltip_lines_native); values: KilnUiNativeValuesFlags (tooltip_values_flags);
-                         // KUI_DETAIL: KilnUiNativeBarFlags (subscribe_flags); slots: the record size (subscribe_slots_v2)
+                         // KUI_DETAIL: KilnUiNativeBarFlags (subscribe_flags); slots: the record size (subscribe_slots_v2);
+                         // perks: KilnUiNativePerksFlags (tooltip_perks)
     void* fn = nullptr;
     void* user = nullptr;
     KilnUiTextId label = 0; // permanent native chest caption, set before publication
@@ -474,7 +478,8 @@ size_t active(std::string_view mod);  // registrations the mod holds (tests)
 void owner_retired(KilnOwner owner);  // core owner-retiring notification: flags old dispatch snapshots dead
 bool provider_live(const Provider& p);
 // kiln#249: whether a registration of `list` with `flags` asks for a detail view's server entity (tooltip_lines_native
-// KUI_LINES_SERVER_ENTITY, tooltip_values_flags KUI_VALUES_SERVER_ENTITY, a KUI_DETAIL subscribe_flags KUI_BAR_SERVER_ENTITY),
+// KUI_LINES_SERVER_ENTITY, tooltip_values_flags KUI_VALUES_SERVER_ENTITY, a KUI_DETAIL subscribe_flags KUI_BAR_SERVER_ENTITY,
+// tooltip_perks KUI_PERKS_SERVER_ENTITY),
 // whether `p` did, and whether any provider of the snapshot did. Every other provider of a detail view is given the view with
 // `withhold_server_entity`: the field and flag 2 clear.
 bool wants_server_entity(uint32_t list, uint32_t flags);
@@ -714,6 +719,8 @@ struct ItemDetailCapture;
 // kiln-game-value: sigdb ui/armor.isSet (ArmorSetup's isSet after the shares: the values install only when it is 4 x this)
 inline constexpr uint32_t kArmorValues = 9;
 inline constexpr uint32_t kArmorRuns = 4;  // values arrays tracked per occurrence (the armour block uses two at once)
+// ui.tooltip.perks: the ids a redirected perk walk reads (KUI_PERK_SLOTS, then zeros: Kiln-owned room, not a game size)
+inline constexpr uint32_t kPerkWalk = 8;
 struct ArmorRun {
     uintptr_t values = 0;               // the array (0: free)
     int32_t origin[kArmorValues] = {};  // its values before the run's first add
@@ -740,6 +747,13 @@ struct DetailCopy {
     uint32_t damage_was = 0, damage_now = 0;
     ArmorRun armor_runs[kArmorRuns];  // ui.tooltip.values' armour adds in this occurrence
     uint32_t armor_next = 0;          // the run a new array takes next (round robin)
+    // ui.tooltip.perks: the slots the perks providers replaced at ItemDetail's entry (bit i = slot i; 0: none) and their
+    // ids; perk_ids is what the game's two walks over the type's perk ids read instead (the type's ids, the replaced slots
+    // overlaid; the tail stays 0, which the game skips, so a walk never reads past Kiln's array). perks_shown: the slots
+    // the enhancement rows' walk read from perk_ids in this occurrence (tooltip_perks_shown).
+    uint32_t perks_mask = 0, perks_shown = 0;
+    uint32_t perk_set[KUI_PERK_SLOTS] = {};
+    uint32_t perk_ids[kPerkWalk] = {};
 };
 bool item_detail_on();
 bool item_detail_stats_install();
@@ -754,6 +768,7 @@ const KilnUiItemDetailApi* item_detail_table();
 const KilnUiSlotsApi* slots_table();
 void item_detail_reset_for_tests();
 DetailCopy* current_detail();          // this thread's innermost detail occurrence, or null
+DetailCopy* detail_of(uintptr_t record);  // this thread's detail occurrence (innermost first) of that record, or null
 void collect_once(DetailCopy& c);      // runs the lines providers over c once (the details window's snapshot)
 // The ItemDetail link (shared by the lines, the native lines and the values): installed once; false = not possible.
 bool detail_hook_install();
@@ -842,12 +857,15 @@ KilnResult tooltip_native_state(KilnUiTooltipNativeState* out);
 bool tooltip_lines_on();     // native lines are drawn now
 bool tooltip_values_on();    // the detail view's power and armour are scaled now
 bool tooltip_probe_on();
+bool tooltip_perks_on();     // the detail view's perk walks read an occurrence's own perks now
+KilnResult tooltip_perks_shown(uint32_t* mask);
 // Starts the tooltip probe (the guided client session's build): spec = the key name ("" = the default). Installs the
 // ItemDetail link and the native sites the open features allow. Client only.
 bool probe_start(KilnOwner owner, const char* spec);
 uint32_t probe_key_of(const char* spec);  // the virtual-key code of a key name ("F1".."F24", "A".."Z"), 0 = invalid
 // ItemDetail entry: the probe's DETAIL line and its key, then the values scale of the occurrence (its record's damage
-// scaled for the occurrence when the scale is not 1). tooltip_detail_exit: ItemDetail returns (the record's damage back).
+// scaled for the occurrence when the scale is not 1), then its perk slots (the perks providers once). tooltip_detail_exit:
+// ItemDetail returns (the record's damage back).
 void tooltip_detail_enter(DetailCopy& c);
 void tooltip_detail_exit(DetailCopy& c);
 void tooltip_reset_for_tests();

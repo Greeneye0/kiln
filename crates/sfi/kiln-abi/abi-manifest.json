@@ -14537,6 +14537,16 @@
           },
           "size": 296
         },
+        "KilnUiPerkSlots": {
+          "align": 4,
+          "fields": {
+            "mask": 4,
+            "perks": 8,
+            "reserved": 28,
+            "size": 0
+          },
+          "size": 32
+        },
         "KilnUiProviderContext": {
           "align": 8,
           "fields": {
@@ -14710,11 +14720,13 @@
             "tooltip_lines": 16,
             "tooltip_lines_native": 128,
             "tooltip_native_state": 144,
+            "tooltip_perks": 176,
+            "tooltip_perks_shown": 184,
             "tooltip_values": 136,
             "tooltip_values_flags": 160,
             "unsubscribe": 24
           },
-          "size": 176
+          "size": 192
         },
         "KilnUiVisibleSlot": {
           "align": 8,
@@ -14767,7 +14779,7 @@
           "size": 120
         }
       },
-      "sha256": "dbac1d488569b6745dadfc634b4125366ff2ab50ac9fc11ac40e9ea4b5331b1d"
+      "sha256": "64e36bf8e1f97a67198b33c62940a12f604179b15453883c69076910bb95d5a6"
     },
     "native/core/abi/services/kiln_ui_widgets.h": {
       "function_macros": [],
@@ -16189,7 +16201,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "b34c53426838fdf993a441068033542d6c932824ca0fb2caa19863a8cafe5f5d",
+    "src/layout.rs": "a43583a302a1da63fb94c8e296f95027c04cc182411ae3620c4149867b2f6c86",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16323,7 +16335,7 @@
     "src/services/kiln_ui_snapshot.rs": "789a0d13f6a7a770b42537e758f3e4f10dd6e05480c445848930fb54bfd6de4e",
     "src/services/kiln_ui_theme.rs": "aab2957dfe988f0bbae384cebcafac3712db9b853be563c53dfd3f4cd5ac9b4d",
     "src/services/kiln_ui_tints.rs": "25f47ba11c95eaff66d0864f1b3c1024c77260e0188d8883d69a70267f6a1f6a",
-    "src/services/kiln_ui_values.rs": "d05b586a2fe9817808d9f63b8b5f871d80bb61113501f49a7bb6709ce07bfa6e",
+    "src/services/kiln_ui_values.rs": "364f38b0ec646d66e7f4fef41cc8f79dbd4be8996b08f55344f1239a0b90d23d",
     "src/services/kiln_ui_widgets.rs": "dc801f232c09105e3580d35f60f940ad9eb264f7b819ec0261bd3f74cca0f482",
     "src/services/kiln_vfx.rs": "bf55421e7669816691cadf4bfac191a796150373e2feb93edfb3e1413bbf01f7",
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",

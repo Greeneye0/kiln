@@ -37,9 +37,10 @@ constexpr KilnHandle kHandleMask = (1ull << 48) - 1;
 const char* const kRows[kLists] = {"ui.values.detail",        "ui.values.slot",   "ui.values.held",
                                    "ui.values.hud",           "ui.values.hud",    "ui.values.hud",
                                    "ui.values.tooltip_lines", "ui.slots.inspect", nullptr, "ui.gemforge.inspect",
-                                   "ui.tooltip.values", "ui.slots.click", "ui.slots.tint", "ui.chest.buttons", "map.view"};
-const char* const kListNames[kLists] = {"detail", "slot",  "held",  "health", "stamina",
-                                        "mana",   "lines", "slots", "changes", "gemforge", "values", "clicks", "tints", "chest", "map"};
+                                   "ui.tooltip.values", "ui.slots.click", "ui.slots.tint", "ui.chest.buttons", "map.view",
+                                   "ui.tooltip.perks"};
+const char* const kListNames[kLists] = {"detail", "slot",  "held",  "health", "stamina", "mana",  "lines", "slots",
+                                        "changes", "gemforge", "values", "clicks", "tints", "chest", "map", "perks"};
 
 // Edit masks per value kind (chapter 05a §5.1).
 constexpr uint32_t kMask[kValueKinds] = {
@@ -304,6 +305,22 @@ KilnResult KILN_CALL t_tooltip_values_flags(KilnOwner owner, uint32_t item_filte
     });
 }
 
+// Kiln-internal (Kiln.Blocks' Items.SetPerk): the game's perk rows of a detail occurrence read the provider's slots.
+KilnResult KILN_CALL t_tooltip_perks(KilnOwner owner, uint32_t item_filter, uint32_t flags, KilnUiPerksFn fn, void* user,
+                                     KilnUiRegistration* out) {
+    if (!out || out->size < sizeof(KilnUiRegistration)) return KILN_ERR_INVALID_ARGUMENT;
+    clear_registration(out);
+    if (owner == 0 || !fn || (flags & ~static_cast<uint32_t>(KUI_PERKS_SERVER_ENTITY))) return KILN_ERR_INVALID_ARGUMENT;
+    return guarded("tooltip_perks", [&] {
+        return register_in(owner, kListPerks, item_filter, reinterpret_cast<void*>(fn), user, out, flags);
+    });
+}
+
+KilnResult KILN_CALL t_tooltip_perks_shown(uint32_t* mask) {
+    if (!mask) return KILN_ERR_INVALID_ARGUMENT;
+    return guarded("tooltip_perks_shown", [&] { return tooltip_perks_shown(mask); });
+}
+
 KilnResult KILN_CALL t_tooltip_native_state(KilnUiTooltipNativeState* out) {
     if (!out || out->size < sizeof(KilnUiTooltipNativeState)) return KILN_ERR_INVALID_ARGUMENT;
     return guarded("tooltip_native_state", [&] { return tooltip_native_state(out); });
@@ -336,6 +353,8 @@ const KilnUiValuesApi kTable = {
     &t_gemforge_linked_stock,
     &t_tooltip_values_flags,
     &t_subscribe_flags,
+    &t_tooltip_perks,
+    &t_tooltip_perks_shown,
 };
 
 // ---- text ops for providers ----
@@ -498,7 +517,7 @@ bool provider_live(const Provider& p) {
 
 bool wants_server_entity(uint32_t list, uint32_t flags) {
     return (list == kListLines && (flags & KUI_LINES_SERVER_ENTITY)) || (list == kListValues && (flags & KUI_VALUES_SERVER_ENTITY)) ||
-           (list == KUI_DETAIL && (flags & KUI_BAR_SERVER_ENTITY));
+           (list == KUI_DETAIL && (flags & KUI_BAR_SERVER_ENTITY)) || (list == kListPerks && (flags & KUI_PERKS_SERVER_ENTITY));
 }
 
 bool provider_wants_server_entity(const Provider& p) { return wants_server_entity(p.list, p.flags); }

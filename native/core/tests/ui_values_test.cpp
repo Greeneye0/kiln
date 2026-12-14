@@ -3122,6 +3122,7 @@ void moved_layout() {
 #include "ui_values_sources_test.inc"
 #include "ui_values_tooltip_test.inc"
 #include "ui_values_detail_server_test.inc"
+#include "ui_values_perks_test.inc"
 #include "ui_item_detail_test.inc"
 #include "ui_native_tints_test.inc"
 #include "ui_native_chest_test.inc"
@@ -3750,6 +3751,7 @@ int main() {
     lines_writer_tampering();
     tooltip_tests();
     detail_server_tests();
+    perks_tests();
     item_detail_tests();
     native_tints_tests();
     native_tints_build_tests();

@@ -10153,6 +10153,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiLineWriter, reserved) == 272);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiLineWriter, append) == 280);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiLineWriter, append_line) == 288);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_values::KilnUiPerkSlots>() == 32);
+    assert!(core::mem::align_of::<crate::services::kiln_ui_values::KilnUiPerkSlots>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiPerkSlots, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiPerkSlots, mask) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiPerkSlots, perks) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiPerkSlots, reserved) == 28);
     assert!(core::mem::size_of::<crate::services::kiln_ui_values::KilnUiTooltipNativeState>() == 152);
     assert!(core::mem::align_of::<crate::services::kiln_ui_values::KilnUiTooltipNativeState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiTooltipNativeState, size) == 0);
@@ -10358,7 +10364,7 @@ const _: () = {
     assert!(core::mem::align_of::<crate::services::kiln_ui_values::KilnUiGemForgeStock>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiGemForgeStock, item) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiGemForgeStock, count) == 4);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_values::KilnUiValuesApi>() == 176);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_values::KilnUiValuesApi>() == 192);
     assert!(core::mem::align_of::<crate::services::kiln_ui_values::KilnUiValuesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiValuesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiValuesApi, subscribe) == 8);
@@ -10382,6 +10388,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiValuesApi, gemforge_linked_stock) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiValuesApi, tooltip_values_flags) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiValuesApi, subscribe_flags) == 168);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiValuesApi, tooltip_perks) == 176);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_values::KilnUiValuesApi, tooltip_perks_shown) == 184);
     assert!(core::mem::size_of::<crate::services::kiln_ui_widgets::KilnUiWidgetsInput>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_ui_widgets::KilnUiWidgetsInput>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_widgets::KilnUiWidgetsInput, size) == 0);
