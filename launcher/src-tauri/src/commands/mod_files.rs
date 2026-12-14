@@ -149,8 +149,9 @@ fn take_inbox_with(d: &DataDirs, mut before_delivery: impl FnMut(&Path)) -> Resu
     for (_, p) in files {
         match p.extension().and_then(|s| s.to_str()) {
             Some("json") => {},
-            // Left by a reader that died (or a launcher from before claims): removed once stale, never piled up.
-            Some(CLAIM | READING) => { clear_stale(&p); continue }
+            // Left by a reader that died (or a launcher from before claims), or a sender's temporary file from a write it
+            // did not finish: removed once stale, never piled up.
+            Some(CLAIM | READING | "kiln-tmp") => { clear_stale(&p); continue }
             _ => continue,
         }
         let Ok(id) = kiln_manage::util::uuid_v4() else { continue };
@@ -170,8 +171,9 @@ fn take_inbox_with(d: &DataDirs, mut before_delivery: impl FnMut(&Path)) -> Resu
     Ok(out)
 }
 
-/// Removes a [`STALE`] claim or `.reading` file. A claim's reader died before it moved the queued file (or right after):
-/// a file still queued was never read, and is judged as any queued file is. It is as old as its claim, so it goes unread.
+/// Removes a [`STALE`] claim, `.reading` or temporary file. A claim's reader died before it moved the queued file (or
+/// right after): a file still queued was never read, and is judged as any queued file is. It is no newer than its claim,
+/// so it goes unread.
 fn clear_stale(p: &Path) {
     if std::fs::symlink_metadata(p).is_ok_and(|m| stale(&m)) { let _ = std::fs::remove_file(p); }
 }
@@ -386,8 +388,8 @@ mod tests {
     }
 
     /// A reader that died holding a claim strands its file only until the claim is stale: nobody reads it meanwhile, then
-    /// the claim goes, and the file (older than its claim) goes unread. So do an orphaned stale claim and an old
-    /// launcher's stale `.reading` file.
+    /// the claim goes, and the file (older than its claim) goes unread. So do an orphaned stale claim, an old launcher's
+    /// stale `.reading` file and a stale temporary file of a sender that died writing.
     #[test]
     fn a_dead_readers_claim_expires_and_its_file_goes_unread() {
         let root = std::env::temp_dir().join(format!("kiln-mod-stale-{}", std::process::id()));
@@ -397,7 +399,7 @@ mod tests {
         let queued = inbox(&d).join("dead.json");
         std::fs::write(&queued, serde_json::to_vec(root.join("Torch 日本語.kiln").to_str().unwrap()).unwrap()).unwrap();
         std::fs::write(queued.with_extension(CLAIM), b"").unwrap(); // its reader died here
-        for name in ["orphan.claim", "old.reading", "fresh.reading"] {
+        for name in ["orphan.claim", "old.reading", "fresh.reading", ".x.json.00112233aabbccdd.kiln-tmp"] {
             std::fs::write(inbox(&d).join(name), b"").unwrap();
         }
         assert!(take_inbox(&d).unwrap().is_empty(), "read under another reader's claim");
@@ -407,14 +409,14 @@ mod tests {
             names.sort();
             names
         };
-        assert_eq!(names(), ["dead.claim", "dead.json", "fresh.reading", "old.reading", "orphan.claim"]);
+        assert_eq!(names(), [".x.json.00112233aabbccdd.kiln-tmp", "dead.claim", "dead.json", "fresh.reading", "old.reading", "orphan.claim"]);
         let old = std::time::SystemTime::now() - STALE - std::time::Duration::from_secs(60);
         let age = |name: &str, by: u64| {
             let f = std::fs::File::options().write(true).open(inbox(&d).join(name)).unwrap();
             f.set_modified(old - std::time::Duration::from_secs(by)).unwrap();
         };
         age("dead.json", 60); // queued before its reader claimed it
-        for name in ["dead.claim", "orphan.claim", "old.reading"] { age(name, 0); }
+        for name in ["dead.claim", "orphan.claim", "old.reading", ".x.json.00112233aabbccdd.kiln-tmp"] { age(name, 0); }
         // Oldest first, the file may still be claimed when its turn comes; the round after, its claim is gone too.
         for _ in 0..2 { assert!(take_inbox(&d).unwrap().is_empty(), "a stale claim's file was read"); }
         assert_eq!(names(), ["fresh.reading"]);
