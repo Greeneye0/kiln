@@ -1360,6 +1360,8 @@ support (kiln-greeneye.dll). Kiln works without it; you only need it for Greeney
 GreenEye support**. You can also turn the `greeneye` part off yourself: Runtime, Install (or Update), switch off "Keep
 my parts" and untick `greeneye`. Updates keep it off until you turn it on again the same way. While it is off, Greeneye
 mods in your profile say "GreenEye support is turned off in Runtime" and do not run; everything else starts as usual.
+That note, and Logs > Engines' "Turned off in Runtime", have an **Open Runtime** link (Runtime's tab is hidden by
+default).
 
 **What Kiln puts in the game folder.** The receipt, `kiln\.install.json`, lists every file Kiln installed with its
 SHA-256 checksum. On the game client these are:
