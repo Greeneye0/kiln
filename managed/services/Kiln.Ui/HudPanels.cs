@@ -166,7 +166,7 @@ public sealed class HudPanelSnapshot
     /// for it (<see cref="IsVisible"/> is false, there is no preview): the game does, as kiln-core moves, hides and scales
     /// it. Its <see cref="Layout"/> is the difference from the game's own place, not a screen position: offsets in
     /// 1080-high canvas units from where the game draws the part, the anchor always top left, scale 1 and no offset when
-    /// untouched. See <see cref="Ui.GameHud"/>. Since 0.2.0-dev.33.</summary>
+    /// untouched. See <see cref="Ui.GameHud"/>. Since 0.2.0-dev.33.1.</summary>
     public GameHudPart? GamePart { get; }
 }
 

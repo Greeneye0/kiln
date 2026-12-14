@@ -122,7 +122,7 @@ public readonly record struct GameHudResult(bool Ok, string Reason) : IKilnResul
 }
 
 /// <summary>The pieces of the game's own HUD that Kiln can move, hide and scale (<see cref="Ui.GameHud"/>). The numbers are
-/// kiln-core's part ids. Since 0.2.0-dev.33.</summary>
+/// kiln-core's part ids. Since 0.2.0-dev.33.1.</summary>
 public enum GameHudPart
 {
     /// <summary>Health, mana and stamina.</summary>
@@ -154,7 +154,7 @@ public enum GameHudPart
 }
 
 /// <summary>One of the game's own HUD parts as <see cref="Ui.GameHud.Parts"/> reports it. A detached copy: read the list
-/// again to see changes. Since 0.2.0-dev.33.</summary>
+/// again to see changes. Since 0.2.0-dev.33.1.</summary>
 public sealed class GameHudPartInfo
 {
     internal GameHudPartInfo(GameHudPart part, bool seen, bool drawn, UiRect gameRect, UiRect? screenRect, bool hidden)
@@ -205,7 +205,7 @@ public static partial class Ui
     /// reading <see cref="Parts"/>, an open arrangement, a saved layout of a part in the active profile, or a live
     /// <see cref="Hide"/> handle; a player who uses none of these pays nothing. Seen in a game on one build: a read of
     /// <see cref="Parts"/>, a <see cref="Hide"/> handle, and an arrangement that moved, scaled, hid and saved the parts. A
-    /// saved layout as the difference from the game's own place is not yet seen in a game. Since 0.2.0-dev.33.</summary>
+    /// saved layout as the difference from the game's own place is not yet seen in a game. Since 0.2.0-dev.33.1.</summary>
     [ClientOnly]
     public static class GameHud
     {
@@ -375,7 +375,7 @@ internal static unsafe class GameHudNative
     public const int PartCount = 13;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
-    public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33)";
+    public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33.1)";
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Hint

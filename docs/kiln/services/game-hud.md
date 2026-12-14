@@ -86,7 +86,7 @@ guards check against the record's captured size.
   (`UiGameLook.Scale`), else by min(width / 1920, height / 1080).
 - `Available` also needs Kiln's drawing (kiln.render) and the camera (`render.camera`).
 
-## HUD parts (`ui.game_hud_parts`, `ui.game_hud_scale`; since 0.2.0-dev.33)
+## HUD parts (`ui.game_hud_parts`, `ui.game_hud_scale`; since 0.2.0-dev.33.1)
 
 `kiln.ui.gamehud` v1 gets two more table members, `parts` and `set_part_edits`
 (`native/core/abi/services/kiln_ui_gamehud.h`), and `prepare` takes two more kinds, `KILN_UI_GAMEHUD_PARTS` and
