@@ -190,7 +190,11 @@ pub fn run(cmd: ControlCmd) -> Result<i32> {
         }
         ControlCmd::Disable { name } => {
             crate::config::validate_name(&name)?;
-            let _ = systemctl(&["disable", "--now", &format!("kiln-control@{name}")]);
+            // a unit never enabled fails to disable, which is fine; a daemon that still runs (or will) is not "off"
+            let unit = format!("kiln-control@{name}");
+            if !systemctl(&["disable", "--now", &unit]).unwrap_or(false) && unit_may_run(&systemctl_out(&["is-active", &unit])) {
+                bail!("systemctl --user disable --now {unit} failed and the control port still runs (journalctl --user -u {unit})");
+            }
             kiln_manage::server::instance::set_control_port(&name, None).km()?;
             println!("Kiln control port for {name}: off (its logins and key stay in {})", daemon::kilnctl_state(&name).display());
             Ok(0)
