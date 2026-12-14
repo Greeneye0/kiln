@@ -63,7 +63,9 @@ fn bad(msg: impl Into<String>) -> Error {
 
 /// The daemon's [`Config`] from the environment: `default_port` (the query port) and `default_bind` when they are not
 /// set. A bad value is a start error, never a silent default (a `KILN_CONTROL_PROXY_FROM` that does not parse would
-/// otherwise turn the PROXY header off and make every client the proxy).
+/// otherwise turn the PROXY header off and make every client the proxy). `KILN_CONTROL_PROXY_FROM` names proxies'
+/// own addresses: a range (`172.18.0.0/16`, a Docker network) is a start error too, because every address in it could
+/// send a PROXY header and pick the address the limits and the audit log see.
 pub fn config_from(env: &Env, state: &Path, default_port: u16, default_bind: IpAddr, password_file: Option<PathBuf>) -> Result<(Config, Option<String>)> {
     let port = match &env.port {
         Some(p) => p.trim().parse::<u16>().ok().filter(|p| *p > 0).ok_or_else(|| bad(format!("KILN_CONTROL_PORT {p:?} is not a port (1 to 65535)")))?,
@@ -81,8 +83,8 @@ pub fn config_from(env: &Env, state: &Path, default_port: u16, default_bind: IpA
     };
     if let Some(p) = &env.proxy_from {
         cfg.proxy_from = proxy::parse_list(p).map_err(|e| bad(format!("KILN_CONTROL_PROXY_FROM: {e}")))?;
-        if is_range(p) {
-            say("KILN_CONTROL_PROXY_FROM holds a range: name the proxy's own address only, never a network's range or gateway");
+        if let Some(r) = cfg.proxy_from.iter().find(|c| !c.is_single()) {
+            return Err(bad(format!("KILN_CONTROL_PROXY_FROM holds the range {r}: name each proxy's own address, never a network's range")));
         }
     }
     cfg.password_file = password_file;
@@ -100,14 +102,6 @@ pub fn config_from(env: &Env, state: &Path, default_port: u16, default_bind: IpA
         (None, None) => None,
     };
     Ok((cfg, password))
-}
-
-/// Does a `KILN_CONTROL_PROXY_FROM` value hold a range wider than one address?
-pub fn is_range(list: &str) -> bool {
-    list.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()).any(|p| match p.split_once('/') {
-        Some((_, bits)) => bits != "32" && bits != "128",
-        None => false,
-    })
 }
 
 /// The default bind: every IPv4 address (Docker publishes the port; `KILN_CONTROL_PUBLISH` limits it on the host).
@@ -208,12 +202,22 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| Error::new(ErrorCode::Internal, format!("starting the runtime: {e}")))
 }
 
+/// The image's query port, the control port's default: `QUERY_PORT` as compose publishes the port by it (the image
+/// sets the server's file from it at every start, after this reads it), else the server's file, else 15637. A
+/// `QUERY_PORT` that is not a port is a start error, as it is for the image's own scripts.
+pub fn docker_query_port(query_env: Option<&str>, server: &Path) -> Result<u16> {
+    if let Some(q) = query_env.map(str::trim).filter(|q| !q.is_empty()) {
+        return q.parse::<u16>().ok().filter(|p| *p >= 1024).ok_or_else(|| bad(format!("QUERY_PORT {q:?} is not a port (1024 to 65535)")));
+    }
+    Ok(crate::server::game::read_config(&server.join(crate::server::game::CONFIG)).map(|c| c.query_port).unwrap_or(crate::server::instance::DEFAULT_PORT))
+}
+
 /// `kilnctl control serve --host docker`: the image's folders from the environment; the state in
 /// `<STATE_DIR>/control` unless `state` says otherwise; a generated password in `<STATE_DIR>/control-password.txt`.
 pub fn serve_docker(state: Option<PathBuf>) -> Result<()> {
     let paths = super::host::docker::DockerPaths::from_env();
     let state = state.unwrap_or_else(|| paths.state.join("control"));
-    let query = crate::server::game::read_config(&paths.server.join(crate::server::game::CONFIG)).map(|c| c.query_port).unwrap_or(crate::server::instance::DEFAULT_PORT);
+    let query = docker_query_port(std::env::var("QUERY_PORT").ok().as_deref(), &paths.server)?;
     let (cfg, pw) = config_from(&Env::from_process(), &state, query, ANY, Some(paths.state.join("control-password.txt")))?;
     let backend = Arc::new(super::host::docker::Docker::new(paths));
     runtime()?.block_on(serve(cfg, pw, backend, stop_signal()))
@@ -249,8 +253,14 @@ mod tests {
         assert_eq!(cfg.proxy_from.len(), 1);
         assert_eq!(pw.as_deref(), Some("throwaway-pw"));
         assert!(!env.redacted().contains("throwaway"));
-        assert!(is_range("10.0.0.5, 172.18.0.0/16"));
-        assert!(!is_range("10.0.0.5,10.0.0.6/32"));
+        // single addresses, also written as /32 or /128 (an IPv4-mapped one is its IPv4 address)
+        let one = Env { proxy_from: Some("10.0.0.5, 10.0.0.6/32 2001:db8::7/128,::ffff:10.0.0.8/128".into()), ..Env::default() };
+        assert_eq!(config_from(&one, &state, 15637, ANY, None).unwrap().0.proxy_from.len(), 4);
+        // a range is a start error that names the variable (an IPv6 /32 is a range too)
+        for range in ["10.0.0.5, 172.18.0.0/16", "2001:db8::/32", "10.0.0.0/31", "0.0.0.0/0"] {
+            let e = config_from(&Env { proxy_from: Some(range.into()), ..Env::default() }, &state, 15637, ANY, None).unwrap_err();
+            assert!(e.message.contains("KILN_CONTROL_PROXY_FROM") && e.message.contains("range"), "{range}: {}", e.message);
+        }
         for bad in [
             Env { proxy_from: Some("proxy.local".into()), ..Env::default() },
             Env { port: Some("0".into()), ..Env::default() },
@@ -260,5 +270,22 @@ mod tests {
         ] {
             assert!(config_from(&bad, &state, 15637, ANY, None).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_images_query_port() {
+        let d = std::env::temp_dir().join(format!("km-ctl-daemon-qp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(docker_query_port(None, &d).unwrap(), crate::server::instance::DEFAULT_PORT, "no file yet");
+        std::fs::write(d.join(crate::server::game::CONFIG), "{\"queryPort\": 16010, \"saveDirectory\": \"./savegame\", \"logDirectory\": \"./logs\"}").unwrap();
+        assert_eq!(docker_query_port(None, &d).unwrap(), 16010);
+        assert_eq!(docker_query_port(Some(""), &d).unwrap(), 16010, "blank is unset");
+        // compose publishes the port by QUERY_PORT: it wins over a file the image has not synced yet
+        assert_eq!(docker_query_port(Some("16020"), &d).unwrap(), 16020);
+        for bad in ["80", "port", "70000"] {
+            assert!(docker_query_port(Some(bad), &d).unwrap_err().message.contains("QUERY_PORT"), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

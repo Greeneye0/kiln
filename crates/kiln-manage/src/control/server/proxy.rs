@@ -52,6 +52,11 @@ impl Cidr {
         }
     }
 
+    /// One address (`/32`, `/128`), not a range.
+    pub fn is_single(&self) -> bool {
+        self.bits == if self.net.is_ipv4() { 32 } else { 128 }
+    }
+
     pub fn contains(&self, ip: IpAddr) -> bool {
         match (self.net, canonical(ip)) {
             (IpAddr::V4(n), IpAddr::V4(i)) => prefix_eq(&n.octets(), &i.octets(), self.bits),
