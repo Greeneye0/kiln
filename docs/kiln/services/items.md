@@ -1633,12 +1633,18 @@ Kiln stores the names in `InstanceData` under `kiln-gear:perk-overrides`. After 
 identify the same copy and resolve its saved perks. Editing one slot leaves pending choices in other slots intact.
 A null in the five-entry list preserves both the live slot and its saved choice.
 
-The change is the copy's own enhancement slots, replicated like a vanilla one: the game's own enhancement rows show the
-new perks, and Kiln adds no tooltip lines for it. Each confirmed change writes one
-`kiln.log` line on the server, `kiln.items: perk change on item <type>@<entity> by <mod>: slot 2 -> mymod:sharpness-t5`,
-with each changed slot (the index `Items.SetPerk` takes, 0 through 4) and the perk it now has: `none` for a suppressed
-slot, or the type's own perk (marked as that) for a slot given back to its type. A repair of saved data that changes
-nothing live writes no line.
+On a Kiln client, the item's ordinary enhancement rows remain. After the stats, the tooltip can add
+“This item · Perk 3 replaced by Bright Step” or “This item · Perk 3 removed”. Positions 1 through 5 match API
+indices 0 through 4. These labels describe assignments, including locked slots. `Ui.Tooltip.AddInstanceLines`
+uses synced data only when the client can identify the exact item in the local inventory or open container.
+Inherited slots, recipes, stale or unconfirmed copies and vanilla clients get no extra lines. A slot that names the perk
+the item's type already has there, or `none` where the type has no perk, gets no line either, because the game's own row
+already says it (an unreadable type keeps the line). An unresolved name shows “Unknown perk”. If the game cannot draw these lines, Kiln uses the Item details window for a confirmed copy.
+The game's own enhancement rows read the item type, so they keep showing the type's perks for a changed slot (a
+skill-buff perk such as Necromancer on a wand, 0.2.0-dev.33.2); Kiln's line is what names the copy's own perk there.
+Each confirmed change also writes one `kiln.log` line on the server,
+`kiln.items: perk change on item <type>@<entity> by <mod>: slot 2 -> mymod:sharpness-t5`, with each changed slot (the
+index `Items.SetPerk` takes, 0 through 4) and the perk it now has.
 
 ## Upgrading rarity (v8, since 0.2.0-dev.30)
 
