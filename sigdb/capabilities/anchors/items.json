@@ -3,7 +3,7 @@
   "area": "items",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/items.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "docs/re/items.md:1232": "## 25. Items arriving",
+    "docs/re/items.md:1246": "## 25. Items arriving",
     "managed/services/Kiln.Blocks/World/Stations/ClientStations.cs:140": "public static unsafe",
     "managed/services/Kiln.Blocks/World/Stations/ClientStations.cs:144": "public const string Capability",
     "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:192": "internal const string FillUiCapability",
