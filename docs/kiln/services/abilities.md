@@ -254,6 +254,11 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     played the same way, `4 steps without the hold, 18 with it`, until Kiln began to refuse sequences that consume the
     used item: `PlaySequence` gives the game none, and the lab now checks the refusal.) For food, drinks and potions use
     `UseItem` ([Using an item](#using-an-item-since-020-dev303-mod-api-0213)): it gives the game the used item.
+  - **Trigger requirements**: a sequence's `triggerRequirements` (actor states it requires or forbids) are the game's
+    check when it starts the sequence in the actor's next step, not `PlaySequence`'s. On an actor that does not meet them
+    it returns `true` and nothing plays: `SequenceOf` never names it. Lab (12-14, server 27235125): a villager never has
+    `Grounded`, so `Mine_Chop_Tree_Interaction1` (requires `Grounded`) ran 0 steps on him, and 40 with `Grounded`
+    written on him.
   - C: `sequence_play(entity, id, trigger | 0x10000)` holds (the flag is a Kiln extension; older services answer
     `INVALID_ARGUMENT` and the managed API retries without it).
   - **In a vanilla client joined to a lab, the player's own character:** the Greet and Dance emotes (`queue`, trigger 22) animate on the player's own screen
@@ -1058,15 +1063,33 @@ anything else (a sword, a bow, a rake, food, an item kiln.gamedata does not know
 
 Other tiers answer from their own data: in a lab (12-14, server 27235125) the T7 `Tool_T7_Axe_Celesthium_Ancientlands`
 and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1. The game also has
-`Mine_Chop_Tree_Interaction2` and `…3`. In the same lab, `PlaySequence` of the pickaxe swing on a villager ran
-(`SequenceOf` named it). The swing is only the animation: it harvests nothing by itself. To play it on a villager, a
-creature or a player:
+`Mine_Chop_Tree_Interaction2` and `…3`. The swing is only the animation: it harvests nothing by itself.
+
+**On a villager.** The game's villager graph has no harvest states. Since 0.2.0-dev.33.3 Kiln merges the player's
+harvest states into it with his combat states ([the harvest swing](villager-moves.md#the-harvest-swing)), in a start
+where a mod's `VillagerCombatBlock` gives villagers a combat body (it is the one graph of the 39 villager templates that
+use it, so all of them have the states then). What a villager shows, in a lab (12-14, server 27235125):
+
+- **The chop: play `Mine_Chop_Tree_Interaction3`** (`cb26ff73-c687-4292-871b-891860e030ca`). His graph goes to
+  `Mine_Wood_Loop`, then `Mine_Wood_End` at 0.85 s.
+- The axe's answer, `Mine_Chop_Tree_Interaction1`, does not start on a villager: it requires the actor state `Grounded`,
+  which a villager never has ([trigger requirements](#running-impacts-programs-and-sequences)). `PlaySequence` returns
+  `true` and nothing plays. `Mine_Chop_Tree_Interaction2` requires `Grounded` too.
+- The pickaxe's answer runs (`SequenceOf` names it for its 0.87 s) and shows nothing: the swing sets no animation state
+  of its own, and his state stays `Idle`, also with the actor state `Mining` written on him. The player's ore look
+  (`MineOre`) has no route to a villager in this build.
+
+In 0.2.0-dev.33.2, and in a start without combat bodies, his graph has none of these states and nothing animates. To play a
+swing on a villager, a creature or a player:
 
 ```csharp
 var item = Content.Items.Get("Tool_T7_Axe_Celesthium_Ancientlands");   // or the ItemId a slot holds
 if (item != null && Abilities.HarvestSequenceOf(new ItemId(item.Id)) is { } swing)
-    Abilities.PlaySequence(villager, swing);
+    Abilities.PlaySequence(player, swing);
 // by name, without the item: Content.Sequences.Get("Mine_Chop_Tree_Interaction1")?.Guid
+// a villager: the chop that does not require Grounded
+if (Content.Sequences.Get("Mine_Chop_Tree_Interaction3")?.Guid is { } chop)
+    Abilities.PlaySequence(villager, chop);
 ```
 
 `PlaySequence` plays the animation and its effects; there is no used item, so it harvests nothing by itself
