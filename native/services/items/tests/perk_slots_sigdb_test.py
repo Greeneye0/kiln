@@ -67,6 +67,17 @@ def verify(build, path, qualification, doc):
     print(f'PASS build {build} — equipped impacts, armor, damage and live registry', flush=True)
 
 
+# The six game clients (a hosted world's code): exe sha256, ItemInfo.perkIds displacement, and the same four sites as above.
+CLIENTS = {
+    26404966: ('ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618', 1624, [0x3833c6, 0x3f0fd9, 0x3861de, 0xe985c0]),
+    26430625: ('5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77', 1624, [0x3834a6, 0x3f10b9, 0x3862be, 0xe986a0]),
+    27054636: ('9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c', 1628, [0x387c26, 0x3f6229, 0x38aa3e, 0xeb80a0]),
+    27063612: ('20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d', 1628, [0x387c26, 0x3f6229, 0x38aa3e, 0xeb8b80]),
+    27093864: ('12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33', 1628, [0x387d56, 0x3f6359, 0x38ab6e, 0xeb9210]),
+    27234833: ('598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6', 1628, [0x387e46, 0x3f64b9, 0x38ac5e, 0xeb9540]),
+}
+
+
 def main():
     defs = ROOT / 'sigdb/symbols'
     client = Tree(defs / 'client.json').doc
@@ -76,15 +87,20 @@ def main():
     assert set(FIELDS).issubset(gate['constants'])
     builds = gate['qualification']['builds']
     assert {b['steam_build'] for b in builds} == set(EXPECTED)
-    build = 27234833
-    EXPECTED[build] = [0x387e46, 0x3f64b9, 0x38ac5e, 0xeb9540]
-    path = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries/client-27234833/enshrouded.exe')
-    if path.is_file() or '--require-all' in sys.argv:
-        verify(build, path, {'exe_sha256': '598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6',
-                             'constants': {'items/PerkSlots.ids': 1628}}, client)
+    # A hosted world runs this server-world code inside the game client, so every client build gets the same checks as
+    # the server builds: the sites, offsets, loop bounds and registry calls (and, with KILN_FPTOOL, the code at the sites).
+    cache = Path(os.environ.get('KILN_GAME_EXES_CACHE', Path.home() / '.local/state/kiln/exe-cache'))
+    for build, (sha, ids, rvas) in CLIENTS.items():
+        EXPECTED[build] = rvas
+        path = cache / (sha + '.exe')
+        if not path.is_file():
+            path = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries') / f'client-{build}' / 'enshrouded.exe'
+        if not path.is_file() and '--require-all' not in sys.argv:
+            print(f'SKIP client {build}, archived executable absent')
+            continue
+        verify(build, path, {'exe_sha256': sha, 'constants': {'items/PerkSlots.ids': ids}}, client)
     if '--client' in sys.argv:
         return
-    cache = Path(os.environ.get('KILN_GAME_EXES_CACHE', Path.home() / '.local/state/kiln/exe-cache'))
     for entry in builds:
         build = entry['steam_build']
         path = cache / (entry['exe_sha256'] + '.exe')

@@ -7,10 +7,17 @@
   "steam_build": 26404966,
   "verified": true,
   "note": "runtime-verified (three launches, GE-Proton11-11): boot (side client, sigdb 187/187 with the client.d overlays), SimStep + WorldDestroy hooks; main menu idle; hosted worlds Host_Online and Host_Offline: server world 60 steps/s on the GameServer thread, client world 60 and prediction on the main thread, local player; two hosted sessions per process with every service re-binding the next world (players LEFT at the close, saves reading the Steam cloud world2.ksd and reporting each load, settings refusing save() on a client, spawn keyed by the world GUID, items re-verified, time on the server world's Daytime/WeatherSystem); clean exits. Not covered: service write paths on the client (give/take, spawn, teleport, time set, weather reset), kiln.ui/kiln.net, joining a remote server.",
+  "qualified": {
+    "items.gear.perks": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "26404966 hosted server world, static: perk_slots_sigdb_test.py resolves the three consumer sites and PerkRegistryFind on this client, the item and cache offsets, loop bounds and registry calls agree as on the server builds. Live behaviour pending."
+    }
+  },
   "declared": {
-    "symbols": 2036,
-    "constants": 2140,
-    "features": 445
+    "symbols": 2040,
+    "constants": 2145,
+    "features": 446
   },
   "features": {
     "abilities.attributes": true,
@@ -167,6 +174,7 @@
     "items.fuel": true,
     "items.gear": true,
     "items.gear.armor": true,
+    "items.gear.perks": true,
     "items.gear.power": true,
     "items.gear.rolls": true,
     "items.give_equip": true,
@@ -839,6 +847,10 @@
     "items/MoveAll": "0x414330",
     "items/PageBuilder": "0xe56010",
     "items/PageTemplateGuid": "0x1dae268",
+    "items/PerkArmor": "0x3833c6",
+    "items/PerkDamage": "0x3f0fd9",
+    "items/PerkEquip": "0x3861de",
+    "items/PerkRegistryFind": "0xe985c0",
     "items/PideFromRecord": "0xe50080",
     "items/PideLevelIndex": "0x1ff64a8",
     "items/PideLevelMaxIndex": "0x1fe14a8",
@@ -2243,6 +2255,11 @@
     "impact/sys.pool": "0x78",
     "items/ArmorSlot.pide": "0x6c",
     "items/ItemPower.power": "0x24",
+    "items/PerkSlots.delta": "0x640",
+    "items/PerkSlots.ids": "0x658",
+    "items/PerkSlots.item": "0x8",
+    "items/PerkSlots.pide": "0xc",
+    "items/PerkSlots.registry": "0x78",
     "items/attr.durability": "0xed71dc01",
     "items/attr.durability_max": "0x3c8a292f",
     "items/attr.fuel": "0x5b0bf75",
@@ -7493,6 +7510,28 @@
         "pacing.message_wait": "static",
         "pacing.server_wait": "static",
         "pacing.task_workers": "static"
+      }
+    },
+    "perk-slots": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/PerkDamageEntity": "static",
+        "items/PerkArmor": "static",
+        "items/PerkDamage": "static",
+        "items/PerkEquip": "static",
+        "items/PerkRegistryFind": "static"
+      },
+      "constants": {
+        "items/PerkSlots.delta": "static",
+        "items/PerkSlots.ids": "static",
+        "items/PerkSlots.item": "static",
+        "items/PerkSlots.pide": "static",
+        "items/PerkSlots.registry": "static"
+      },
+      "features": {
+        "items.gear.perks": "static"
       }
     },
     "personal-map-pins": {

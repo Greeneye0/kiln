@@ -22,6 +22,11 @@
         "26430625"
       ]
     },
+    "items.gear.perks": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "26430625 hosted server world, static: perk_slots_sigdb_test.py resolves the three consumer sites and PerkRegistryFind on this client, the item and cache offsets, loop bounds and registry calls agree as on the server builds. Live behaviour pending."
+    },
     "items.tool_wear_debit": {
       "level": "static",
       "date": "2026-11-13",
@@ -62,9 +67,9 @@
     }
   },
   "declared": {
-    "symbols": 2068,
-    "constants": 2173,
-    "features": 447
+    "symbols": 2072,
+    "constants": 2178,
+    "features": 448
   },
   "features": {
     "abilities.attributes": true,
@@ -221,6 +226,7 @@
     "items.fuel": true,
     "items.gear": true,
     "items.gear.armor": true,
+    "items.gear.perks": true,
     "items.gear.power": true,
     "items.gear.rolls": true,
     "items.give_equip": true,
@@ -898,6 +904,10 @@
     "items/MoveAll": "0x414410",
     "items/PageBuilder": "0xe560f0",
     "items/PageTemplateGuid": "0x1dae268",
+    "items/PerkArmor": "0x3834a6",
+    "items/PerkDamage": "0x3f10b9",
+    "items/PerkEquip": "0x3862be",
+    "items/PerkRegistryFind": "0xe986a0",
     "items/PideFromRecord": "0xe50160",
     "items/PideLevelIndex": "0x1ff64a8",
     "items/PideLevelMaxIndex": "0x1fe14a8",
@@ -2325,6 +2335,11 @@
     "impact/sys.pool": "0x78",
     "items/ArmorSlot.pide": "0x6c",
     "items/ItemPower.power": "0x24",
+    "items/PerkSlots.delta": "0x640",
+    "items/PerkSlots.ids": "0x658",
+    "items/PerkSlots.item": "0x8",
+    "items/PerkSlots.pide": "0xc",
+    "items/PerkSlots.registry": "0x78",
     "items/attr.durability": "0xed71dc01",
     "items/attr.durability_max": "0x3c8a292f",
     "items/attr.fuel": "0x5b0bf75",
@@ -7646,6 +7661,28 @@
         "pacing.message_wait": "static",
         "pacing.server_wait": "static",
         "pacing.task_workers": "static"
+      }
+    },
+    "perk-slots": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/PerkDamageEntity": "static",
+        "items/PerkArmor": "static",
+        "items/PerkDamage": "static",
+        "items/PerkEquip": "static",
+        "items/PerkRegistryFind": "static"
+      },
+      "constants": {
+        "items/PerkSlots.delta": "static",
+        "items/PerkSlots.ids": "static",
+        "items/PerkSlots.item": "static",
+        "items/PerkSlots.pide": "static",
+        "items/PerkSlots.registry": "static"
+      },
+      "features": {
+        "items.gear.perks": "static"
       }
     },
     "personal-map-pins": {
