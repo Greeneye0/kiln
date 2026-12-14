@@ -677,6 +677,18 @@ struct NativeLine {
     uint32_t flags = 0;
 };
 struct ItemDetailCapture;
+// ui.tooltip.values' armour (ui_values_tooltip.cpp): ui/DetailArmorAdd adds to nine int32 armour values (ArmorSetup's
+// distribution, physical .. lightning, as kiln.items' kArmorValues). The adds into one values array inside an occurrence
+// (a piece's base armour, then each perk) are one run, scaled as one part and rounded once, as kiln.items scales a piece
+// on the server.
+inline constexpr uint32_t kArmorValues = 9;
+inline constexpr uint32_t kArmorRuns = 4;  // values arrays tracked per occurrence (the armour block uses two at once)
+struct ArmorRun {
+    uintptr_t values = 0;               // the array (0: free)
+    int32_t origin[kArmorValues] = {};  // its values before the run's first add
+    int64_t added[kArmorValues] = {};   // what the game's adds put in since, unscaled
+    int32_t last[kArmorValues] = {};    // what Kiln left in it after the last add
+};
 struct DetailCopy {
     std::shared_ptr<ItemDetailCapture> capture;
     bool suppress_capture = false;
@@ -695,6 +707,8 @@ struct DetailCopy {
     // resolved then; 0 = nothing written); damage_was goes back there when ItemDetail returns
     uintptr_t damage_at = 0;
     uint32_t damage_was = 0, damage_now = 0;
+    ArmorRun armor_runs[kArmorRuns];  // ui.tooltip.values' armour adds in this occurrence
+    uint32_t armor_next = 0;          // the run a new array takes next (round robin)
 };
 bool item_detail_on();
 bool item_detail_stats_install();

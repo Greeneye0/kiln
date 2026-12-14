@@ -120,10 +120,15 @@ int32_t g_game_armor[9] = {};              // what the game's armour add adds to
 int32_t g_armor_start[9] = {};             // the values before the add
 uint32_t g_show_damage = 0;                // show() puts it at the record's damage (+0x28)
 bool g_values_game = false, g_values_thread = false;
+// g_piece_adds (non-empty): the armour block's piece as the client builds it (0xb52d30), each add's first value: the base
+// armour, then each unlocked perk into the same zeroed values; then a perk row's own number (0xb3f2b0) in fresh values
+// and, in the piece's values zeroed again, the last perk's alone (the game reusing a stack array for the next row)
+std::vector<int32_t> g_piece_adds;
 bool g_values_drop_offset = false;  // game_numbers clears the resolved damage offset mid-view (the exit must not need it)
 struct SeenNumbers {
     uint32_t damage = 0, power = 0, thread_power = 0;
     int32_t armor[9] = {};
+    int32_t piece = 0, row = 0, reused = 0;
 };
 std::vector<SeenNumbers> g_seen;
 uint32_t game_power(float, float, uint32_t, const void*) { return g_game_power; }
@@ -150,6 +155,22 @@ void game_numbers(const uint8_t* rec) {
     n.power = call_power();
     std::memcpy(n.armor, g_armor_start, sizeof n.armor);
     call_armor(n.armor);
+    if (!g_piece_adds.empty()) {
+        int32_t keep[9];
+        std::memcpy(keep, g_game_armor, sizeof keep);
+        int32_t piece[9] = {}, row[9] = {};
+        for (int32_t a : g_piece_adds) {
+            g_game_armor[0] = a;
+            call_armor(piece);
+        }
+        n.piece = piece[0];
+        call_armor(row);  // the last perk's row
+        n.row = row[0];
+        std::memset(piece, 0, sizeof piece);
+        call_armor(piece);
+        n.reused = piece[0];
+        std::memcpy(g_game_armor, keep, sizeof keep);
+    }
     if (g_values_thread) std::thread([&n] { n.thread_power = call_power(); }).join();
     if (g_values_drop_offset) tt::g_view_damage.store(-1, std::memory_order_relaxed);
     g_seen.push_back(n);
@@ -378,6 +399,7 @@ void values_game(uint32_t damage, uint32_t power, std::initializer_list<int32_t>
 void values_game_off() {
     g_values_game = g_values_thread = false;
     g_show_damage = 0;
+    g_piece_adds.clear();
     g_seen.clear();
 }
 uint32_t record_damage(const uint8_t* rec = nullptr) {
@@ -643,6 +665,22 @@ void tooltip_values_reach() {
     CHECK(g_seen.size() == 2 && g_seen[0].damage == 300 && g_seen[0].power == 605 && g_seen[1].damage == 242 &&
               g_seen[1].power == 242 && record_damage(inner) == 120,
           "reach: the kept item's detail nested inside another's is scaled, the outer one not");
+    // an armour piece: the base and its perks into one array round once, as kiln.items rounds the piece on the server
+    // (50 + 7 + 7 = 64 x 2.5 = 160; per add it would be 125 + 18 + 18 = 161); a perk row's own number, and the same array
+    // zeroed for the next row, start afresh (7 x 2.5 = 17.5 -> 18)
+    g_piece_adds = {50, 7, 7};
+    g_seen.clear();
+    show(0xAA);
+    int32_t server[9] = {64}, zero[9] = {};
+    kitems::scale::apply_armor(server, zero, 9, 2.5f);
+    CHECK(g_seen.size() == 1 && g_seen[0].piece == 160 && server[0] == 160 && g_seen[0].row == 18 && g_seen[0].reused == 18,
+          "reach: a piece's base and perks round once as the server's (64 -> 160, not 161); a perk row and a zeroed array "
+          "start afresh (7 -> 18)");
+    g_seen.clear();
+    show(0xBB);
+    CHECK(g_seen.size() == 1 && g_seen[0].piece == 64 && g_seen[0].row == 7 && g_seen[0].reused == 7,
+          "reach: factor 1 leaves the piece and its rows alone");
+    g_piece_adds.clear();
     // ItemDetail returns to the address its entry wrote, whatever the offset reads by then (another thread's install)
     g_values_drop_offset = true;
     g_seen.clear();
@@ -670,8 +708,13 @@ void tooltip_values_rounding() {
         for (uint32_t v : {0u, 1u, 2u, 3u, 7u, 121u, 242u, 314u, 999u, 65535u, 1000000u, 1073741824u}) {
             power_same = power_same && tt::scale_power(v, sc) == static_cast<uint32_t>(kitems::scale::apply(static_cast<int32_t>(v), sc));
             int32_t a[9], b[9], before[9];
-            for (int i = 0; i < 9; ++i) before[i] = static_cast<int32_t>(i * 13) - 40, a[i] = b[i] = before[i] + static_cast<int32_t>(v % 5000) * (i % 3);
-            tt::scale_added(a, before, sc);
+            int64_t added[9];
+            for (int i = 0; i < 9; ++i) {
+                before[i] = static_cast<int32_t>(i * 13) - 40;
+                added[i] = static_cast<int64_t>(v % 5000) * (i % 3);
+                b[i] = before[i] + static_cast<int32_t>(added[i]);
+            }
+            tt::scale_run(a, before, added, sc);
             kitems::scale::apply_armor(b, before, 9, sc);
             armor_same = armor_same && std::memcmp(a, b, sizeof a) == 0;
         }

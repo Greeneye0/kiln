@@ -23,7 +23,8 @@
 //                                     multiplied by the occurrence's scale; put back when ItemDetail returns
 //   after ui/DetailPower              the client's power formula: its result is multiplied inside that occurrence (the
 //                                     breakdown's perk shares, the upgrade preview, the level rows)
-//   around ui/DetailArmorAdd          what one armour add (the base armour, an armour perk) added is multiplied
+//   around ui/DetailArmorAdd          what the adds into one values array (a piece's base armour, then its perks; a perk
+//                                     row's own) added is multiplied, rounded once over them as kiln.items rounds a piece
 // Each only on the thread and inside the ItemDetail occurrence whose scale is not 1; the rounding is kiln.items'.
 //
 // Each line is built as the game builds the detail's description (TextDraw in ui_values_internal.h: the same style,
@@ -366,7 +367,6 @@ using PowerFn = uint32_t (*)(float, float, uint32_t, const void*);
 using ArmorFn = void (*)(int32_t*, const float*, uint32_t, const void*);
 PowerFn g_power_next = nullptr;
 ArmorFn g_armor_next = nullptr;
-constexpr uint32_t kArmorValues = 9;  // ui/DetailArmorAdd adds to nine int32 (the damage kinds; docs/re/items.md section 20)
 
 // The value providers over one occurrence, once: the product of their scales (each sees the product before it).
 float run_values(const DetailCopy& c, float s) {
@@ -452,14 +452,14 @@ uint32_t scale_power(uint32_t v, float s) {
     return static_cast<uint32_t>(r);
 }
 
-// What one call added to each value (after - before) times s, added back to before: kiln.items' apply_armor.
-void scale_added(int32_t* values, const int32_t* before, float s) {
+// What a piece added to each value times s, added back to the values before it: kiln.items' apply_armor (the nearest
+// whole number of the added part, inside int32).
+void scale_run(int32_t* out, const int32_t* origin, const int64_t* added, float s) {
     for (uint32_t i = 0; i < kArmorValues; ++i) {
-        const int64_t added = static_cast<int64_t>(values[i]) - before[i];
-        double v = static_cast<double>(before[i]) + std::floor(static_cast<double>(added) * s + 0.5);
+        double v = static_cast<double>(origin[i]) + std::floor(static_cast<double>(added[i]) * s + 0.5);
         if (v > 2147483647.0) v = 2147483647.0;
         if (v < -2147483648.0) v = -2147483648.0;
-        values[i] = static_cast<int32_t>(v);
+        out[i] = static_cast<int32_t>(v);
     }
 }
 
@@ -545,6 +545,24 @@ void armor_before_impl(void* values) {
     t_armor.armed = true;
 }
 
+// The run an add into `values` belongs to. The armour block adds a piece's base armour and then each perk into the same
+// values, so an add that starts from what Kiln left there continues that run; any other add (a new array, or one the
+// game zeroed for the next row) starts one, so a perk row's own number is that perk's part alone.
+ArmorRun& armor_run(DetailCopy& c, uintptr_t values, const int32_t* before) {
+    bool fresh = true;  // zeroed values: the game starts a piece or a row there
+    for (uint32_t i = 0; i < kArmorValues && fresh; ++i) fresh = before[i] == 0;
+    if (!fresh)
+        for (ArmorRun& r : c.armor_runs)
+            if (r.values == values && std::memcmp(r.last, before, sizeof r.last) == 0) return r;
+    for (ArmorRun& r : c.armor_runs)
+        if (r.values == values) r = ArmorRun{};  // that array's earlier run ended
+    ArmorRun& r = c.armor_runs[c.armor_next++ % kArmorRuns];
+    r = ArmorRun{};
+    r.values = values;
+    std::memcpy(r.origin, before, sizeof r.origin);
+    return r;
+}
+
 void armor_after_impl(void* values, bool unwinding) {
     const bool armed = t_armor.armed && t_armor.values == reinterpret_cast<uintptr_t>(values);
     t_armor.armed = false;
@@ -552,11 +570,17 @@ void armor_after_impl(void* values, bool unwinding) {
     if (!c) return;
     int32_t now[kArmorValues] = {};
     if (!env().read || !env().read(now, t_armor.values, sizeof now)) return;
+    ArmorRun& run = armor_run(*c, t_armor.values, t_armor.before);
+    for (uint32_t i = 0; i < kArmorValues; ++i) run.added[i] += static_cast<int64_t>(now[i]) - t_armor.before[i];
     int32_t scaled[kArmorValues];
-    std::memcpy(scaled, now, sizeof now);
-    scale_added(scaled, t_armor.before, c->scale);
-    if (std::memcmp(scaled, now, sizeof now) == 0 || !env().write || !env().write(t_armor.values, scaled, sizeof scaled))
+    scale_run(scaled, run.origin, run.added, c->scale);
+    const bool changed = std::memcmp(scaled, now, sizeof now) != 0;
+    if (changed && (!env().write || !env().write(t_armor.values, scaled, sizeof scaled))) {
+        run = ArmorRun{};  // the game's values stay; a later add there starts afresh
         return;
+    }
+    std::memcpy(run.last, scaled, sizeof run.last);
+    if (!changed) return;
     int64_t added = 0, after = 0;
     for (uint32_t i = 0; i < kArmorValues; ++i) {
         added += static_cast<int64_t>(now[i]) - t_armor.before[i];

@@ -660,7 +660,7 @@ How it behaves:
   from them follows: the main number (one number in the game's own style, not "base > scaled"), its breakdown by damage
   type, the damage and armour shares of the perk and enhancement rows, in the full view and in the small popup of a
   chest or other container. Block, parry, critical chance and flat stat numbers stay the game's. One factor scales both
-  the power and the armour; armour is scaled per row, so a row can differ by 1 from the server's whole-piece rounding.
+  the power and the armour; a piece's armour (its base and its perks) is rounded once, as the server rounds it.
   Other items' compare views and anything drawn outside the detail view keep the game's numbers. Details:
   [game-ui.md, Tooltip values](../re/game-ui.md#tooltip-values).
 - **Budgets and threads** are `Ui.Values`' (above): 16 lines per detail view for all line providers together, text

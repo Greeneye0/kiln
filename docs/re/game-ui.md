@@ -702,8 +702,11 @@ tooltip) rests on.
   (an after hook, gate function `ui.detailPower`); `ui/DetailArmorAdd`'s added part (after − before, per value) is scaled
   (`ui.detailArmorAdd`, before and after). Each acts only on the detail's thread and inside the innermost `ui/ItemDetail`
   occurrence (a compare view of another item has its own scale), so other screens and gameplay code keep the game's numbers.
-  Rounding is kiln.items' (`floor(v × s + 0.5)`, clamped; armour per add, so one row can differ by 1 from the server's
-  whole-piece rounding). The scaled record and formula make the widget see equal values: one number, the game's style.
+  Rounding is kiln.items' (`floor(v × s + 0.5)`, clamped). Armour: the adds into one values array (the armour block
+  `0xb52d30` zeroes one, adds the base through `0xe8f000`, then each unlocked perk with `ui/DetailArmorAdd`) are one run,
+  scaled as `origin + round(added × s)` over the whole run, as kiln.items' `apply_armor` scales a piece on the server; a
+  perk row's own number (`0xb3f2b0`, fresh zeroed values) and an array the game zeroed again start a new run. The scaled
+  record and formula make the widget see equal values: one number, the game's style.
 - **sigdb.** `@ui/ViewFill.power` (a call to `ui/DetailPower` followed by the store to `ui/view.damage`, scoped to
   `ui/ViewFill`; one match on all six clients) and `@ui/DetailArmorAdd.call` (the base armour function's tail jump, the same
   bytes on all six). Resolved:
