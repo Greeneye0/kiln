@@ -3633,7 +3633,7 @@
       "stability": "internal",
       "modes": [],
       "capability": "ui.tooltip.perks",
-      "doc": "The item detail's damage breakdown walks the item type's perk slots (ItemInfo.perkIds) for each perk's damage-kind shares; the stats block, its comparison arrow and the perk section all call it with the item record. Anchored on the walk's first slot read (no own function entry in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk), so the numbers match the rows.",
+      "doc": "The item detail's damage breakdown walks the item type's perk slots (ItemInfo.perkIds) for each perk's damage-kind shares; the stats block, its comparison arrow and the item detail's mode-1 view reach it with the item record. Anchored on the walk's first slot read (no own function entry in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk), so the numbers match the rows.",
       "params": [],
       "returns": "void",
       "taps": [

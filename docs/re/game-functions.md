@@ -1732,7 +1732,7 @@ The item detail's enhancement rows: the stats builder (ui/DetailStatsBuild) walk
 
 ### `ui.detailPerkShares`
 
-The item detail's damage breakdown walks the item type's perk slots (ItemInfo.perkIds) for each perk's damage-kind shares; the stats block, its comparison arrow and the perk section all call it with the item record. Anchored on the walk's first slot read (no own function entry in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk), so the numbers match the rows.
+The item detail's damage breakdown walks the item type's perk slots (ItemInfo.perkIds) for each perk's damage-kind shares; the stats block, its comparison arrow and the item detail's mode-1 view reach it with the item record. Anchored on the walk's first slot read (no own function entry in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk), so the numbers match the rows.
 
 - Stable id: `0x0036025a`
 - Symbol: `ui/DetailPerkShares` (client, any, win64)

@@ -757,9 +757,13 @@ perks) rests on.
 - **The shares.** `0xdbc800` adds each slot's damage shares to its kind entries (the main number, its compare and the
   breakdown): `r15` is the record (`mov r15, rdx`), `rdi` the ItemInfo (`mov rdi, rax`) on the first pass only
   (`xor dil, dil` at `0xdbc9f9` for the next), `0xdbc9ba` `lea r13, [rdi + 0x65c]`, and each slot is read at `0xdbc9e2`
-  `mov ecx, [r13]; call PerkRegistryFind` (`ui/DetailPerkShares`; `r13` +4 per slot, bound the record's `+0x2d`). Callers:
-  the stats block at `0xc0814d`, the compare `0xd72d05` (from `ui/DetailStatsBuild` at `0xb24fd8`) and `0xb5037c`; a fourth,
-  `0xb823ed`, was not followed.
+  `mov ecx, [r13]; call PerkRegistryFind` (`ui/DetailPerkShares`; `r13` +4 per slot, bound the record's `+0x2d`). Its only
+  caller is `0xb219a0` (the per-kind entries, call at `0xb22030`; it takes the record in `rdx`), and that is called with
+  the detail record by the stats block at `0xc0814d`, the compare `0xd72c70` at `0xd72d05` (from `ui/DetailStatsBuild` at
+  `0xb24fd8`) and ItemDetail's mode-1 body `0xb50210` at `0xb5037c` (ItemDetail's mode switch `0xc1d5e4` → `0xc1e327`).
+  Its fourth caller, `0xb823ed` (in `0xb81e00`), passes another record: `0xb50210` calls `0xb81e00` at `0xb5061e` once
+  per entry of a list it builds (`0xd3d4f0`; 0x48-byte entries, item id at `+8`) with that entry in `rcx`, which reaches
+  `0xb219a0` as the record. No occurrence has that record, so the walk there stays the type's, as for any other item.
 - **Left the type's:** the item slot's perk pips `0xc09da0` read `ItemInfo.perkIds` themselves (not steered: a slot icon
   is not the detail view), and every other screen.
 - **Kiln's hooks.** Both sites are mids (gate functions `ui.detailPerkRows` / `ui.detailPerkShares`, modify taps
@@ -768,8 +772,9 @@ perks) rests on.
   read) point at the occurrence's own five ids, the type's with the replaced slots overlaid (0 for a suppressed one). Only
   for the walk of that occurrence's record (the rows: `[rdi]`; the shares: `r15`), on its thread, and only when the
   pointer is exactly ItemInfo + perkIds and the record's available count is 5 or less (else the game's). No game memory is
-  written and nothing is put back: the register lives as long as the walk. The gate link keeps every open occurrence, so
-  an outer copy's walk while a nested view is open still finds its own; the mid fallback keeps the innermost only. Other
+  written and nothing is put back: the register lives as long as the walk. Both ItemDetail links (the gate and the mid
+  fallback) chain every open occurrence of the thread, so an outer copy's walk while a nested view is open still finds
+  its own (in the game each ItemDetail walks only its own record, a stack copy its single caller `0xc1c330` makes). Other
   copies, recipes, compare views of other items, other players' gear and vanilla clients keep the type's rows.
   `tooltip_perks_shown` tells a lines provider which slots the rows read from the copy (Kiln.Blocks drops those lines).
 - **sigdb.** `ui/DetailPerkRows`: `4D 8D 85 {ui/info.perkIds:d32} 4C 89 45 80 0F 1F 40 00` + 7, scoped to
@@ -789,7 +794,7 @@ perks) rests on.
 
   `tools/sigport/tests/test_equip_tooltips.py` checks the table and, on 27093864's exe, both sites' bytes.
 - **Not seen in a real game:** the steered rows and shares in either view, the popup, the cost of the two mids (the
-  shares' builder also runs outside the detail view, where the mid passes through), and caller `0xb823ed`.
+  shares' builder also runs outside the detail view, where the mid passes through).
 
 ## Current crafting-tree lookup (dev.28; client 26430625 / server 26430253)
 
