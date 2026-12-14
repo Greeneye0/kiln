@@ -18,8 +18,8 @@
     }
   },
   "declared": {
-    "symbols": 2062,
-    "constants": 2170,
+    "symbols": 2066,
+    "constants": 2171,
     "features": 446
   },
   "features": {
@@ -1487,10 +1487,12 @@
     "ui/ConfirmZero": "0xb98cd2",
     "ui/CraftingMenu": "0xb89d70",
     "ui/DetailAfterStats": "0xc1d3c3",
+    "ui/DetailArmorAdd": "0xe8d9a0",
     "ui/DetailBarDraw": "0xc1fbd2",
     "ui/DetailContentEnd": "0xc1da20",
     "ui/DetailHeaderModel": "0xc1c940",
     "ui/DetailLinesAppend": "0xc1dc05",
+    "ui/DetailPower": "0xe97360",
     "ui/DetailStatsBlockCall": "0xc1d3a9",
     "ui/DetailStatsBuild": "0xb245d0",
     "ui/DetailStatsModel": "0xc1cae1",
@@ -3785,6 +3787,7 @@
     "ui/ui.data": "0xd0",
     "ui/upload.result_bytes": "0x40",
     "ui/view.count": "0x10",
+    "ui/view.damage": "0x28",
     "ui/view.durability": "0x18",
     "ui/view.durabilityMax": "0x1c",
     "ui/view.fuel": "0x20",
@@ -6487,6 +6490,7 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@ui/DetailArmorAdd.call": "static",
         "@ui/DetailCompact.fields": "static",
         "@ui/DetailMode.fields": "static",
         "@ui/DetailStatsBuild.fields": "static",
@@ -6494,9 +6498,12 @@
         "@ui/TooltipPalette.fields": "static",
         "@ui/TooltipSmall.fields": "static",
         "@ui/ViewFill.detailBytes": "static",
+        "@ui/ViewFill.power": "static",
         "ui/DetailAfterStats": "static",
+        "ui/DetailArmorAdd": "static",
         "ui/DetailContentEnd": "static",
         "ui/DetailHeaderModel": "static",
+        "ui/DetailPower": "static",
         "ui/DetailStatsBlockCall": "static",
         "ui/DetailStatsBuild": "static",
         "ui/DetailStatsModel": "static",
@@ -6541,7 +6548,8 @@
         "ui/tt.palette": "static",
         "ui/tt.smallField": "static",
         "ui/tt.smallFlags": "static",
-        "ui/tt.smallSize": "static"
+        "ui/tt.smallSize": "static",
+        "ui/view.damage": "static"
       },
       "features": {
         "ui.tooltip.lines": "static",

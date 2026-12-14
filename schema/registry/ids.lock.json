@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.23",
+      "version": "0.1.24",
       "since": "0.1.0",
       "history": [
         {
@@ -8933,6 +8933,9 @@
         },
         {
           "version": "0.1.23"
+        },
+        {
+          "version": "0.1.24"
         }
       ],
       "fields": {
@@ -24951,6 +24954,53 @@
           "thread": "clientMain",
           "params": [
             "layer:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.detailPower": {
+          "id": 599,
+          "since": "0.1.24",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DetailPower",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "damageModifier:f32@xmm0",
+            "speedModifier:f32@xmm1",
+            "level:u32@r8d",
+            "balancing:constOpaquePtr@r9"
+          ],
+          "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.detailArmorAdd": {
+          "id": 600,
+          "since": "0.1.24",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DetailArmorAdd",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "values:opaquePtr@rcx",
+            "shares:constOpaquePtr@rdx",
+            "level:u32@r8d",
+            "balancing:constOpaquePtr@r9"
           ],
           "returns": "void",
           "returnSize": 0,

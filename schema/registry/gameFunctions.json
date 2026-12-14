@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -3485,7 +3485,7 @@
         "before",
         "after"
       ],
-      "doc": "Formats and draws a numeric item stat inside ItemDetail's stats block; Kiln scales `value` before forwarding and captures formatted text after.",
+      "doc": "Formats and draws a numeric item stat inside ItemDetail's stats block (label: its loca id and the compare number; a value above the compare draws the game's upgrade arrow); Kiln captures the formatted text after (the item details window).",
       "params": [
         {
           "name": "label",
@@ -3496,6 +3496,81 @@
           "name": "value",
           "type": "f32",
           "reg": "xmm1"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.detailPower",
+      "displayName": "Item Power Formula",
+      "side": "client",
+      "thread": "any",
+      "symbol": "ui/DetailPower",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "after"
+      ],
+      "capability": "ui.tooltip.values",
+      "doc": "The client's item power formula: an item's power from its ItemInfo's two power factors at a level (ViewFill stores it as the item view's damage; the item detail's damage breakdown, perk shares, upgrade preview and level rows call it too). Kiln multiplies the result by the values scale of the item detail occurrence running on the calling thread (none elsewhere).",
+      "params": [
+        {
+          "name": "damageModifier",
+          "type": "f32",
+          "reg": "xmm0"
+        },
+        {
+          "name": "speedModifier",
+          "type": "f32",
+          "reg": "xmm1"
+        },
+        {
+          "name": "level",
+          "type": "u32",
+          "reg": "r8d"
+        },
+        {
+          "name": "balancing",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u32"
+    },
+    {
+      "id": "ui.detailArmorAdd",
+      "displayName": "Item Armour Add",
+      "side": "client",
+      "thread": "any",
+      "symbol": "ui/DetailArmorAdd",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.tooltip.values",
+      "doc": "Adds int(round(level x creep + seed) x share) to nine armour values for nine shares: an item's base armour and each armour perk (the client twin of the server's per-piece armour add). Kiln multiplies what one call added by the values scale of the item detail occurrence running on the calling thread (none elsewhere).",
+      "params": [
+        {
+          "name": "values",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "shares",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "level",
+          "type": "u32",
+          "reg": "r8d"
+        },
+        {
+          "name": "balancing",
+          "type": "constOpaquePtr",
+          "reg": "r9"
         }
       ],
       "returns": "void"

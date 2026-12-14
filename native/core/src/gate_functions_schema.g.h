@@ -649,6 +649,20 @@ inline constexpr KilnSigArg kParams_Ui_StatValueDraw[] = {
     {{"value", 5}, KILN_SIG_F32, 4u},
 };
 
+inline constexpr KilnSigArg kParams_Ui_DetailPower[] = {
+    {{"damageModifier", 14}, KILN_SIG_F32, 4u},
+    {{"speedModifier", 13}, KILN_SIG_F32, 4u},
+    {{"level", 5}, KILN_SIG_U32, 4u},
+    {{"balancing", 9}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_DetailArmorAdd[] = {
+    {{"values", 6}, KILN_SIG_PTR, 8u},
+    {{"shares", 6}, KILN_SIG_PTR, 8u},
+    {{"level", 5}, KILN_SIG_U32, 4u},
+    {{"balancing", 9}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Ui_ItemSlot[] = {
     {"geometry", "ui/SlotGeometry", "", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_R15 | KILN_GF_REG_RAX, 0ull},
     {"barDraw", "ui/SlotBarDraw", "ui.values.slot", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX | KILN_GF_REG_RBX, 0ull},
@@ -3697,6 +3711,8 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.slotAppearance", "Slot Appearance Options", "ui/SlotAppearance", "ui.slots.tint", 0x0036005fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.itemDetail", "Item Detail Tooltip Draw", "ui/ItemDetail", "", 0x00360060u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ItemDetail, 6u},
     {"ui.statValueDraw", "Item Tooltip Stat Value Draw", "ui/StatValueDraw", "", 0x00360061u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.detailPower", "Item Power Formula", "ui/DetailPower", "ui.tooltip.values", 0x00360257u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
+    {"ui.detailArmorAdd", "Item Armour Add", "ui/DetailArmorAdd", "ui.tooltip.values", 0x00360258u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.itemSlot", "Inventory Item Slot Draw", "ui/ItemSlot", "", 0x00360062u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, kTaps_Ui_ItemSlot, 2u},
     {"ui.playerUiUpdate", "Player UI Update", "ui/PlayerUiUpdate", "", 0x00360063u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_PlayerUiUpdate, 6u},
     {"ui.gemForgeGrid", "Gem Forge Grid Draw", "ui/GemForgeGrid", "", 0x00360064u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -4300,6 +4316,8 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Ui_SlotAppearance, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_ItemDetail, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_StatValueDraw, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Ui_DetailPower, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Ui_DetailArmorAdd, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_ItemSlot, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Ui_PlayerUiUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 6u, kParams_Ui_GemForgeGrid, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

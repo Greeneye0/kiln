@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.23, experimental (KILNX035)
+- Version: 0.1.24, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -117,6 +117,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.slotAppearance` | Slot Appearance Options | client | clientMain | internal | before | `ui.slots.tint` | `ui/SlotAppearance` | - |
 | `ui.itemDetail` | Item Detail Tooltip Draw | client | clientMain | service | before, after | `-` | `ui/ItemDetail` | headerModel, statsModel, statsBlockCall, afterStats, contentEnd, linesAppend |
 | `ui.statValueDraw` | Item Tooltip Stat Value Draw | client | clientMain | internal | before, after | `-` | `ui/StatValueDraw` | - |
+| `ui.detailPower` | Item Power Formula | client | any | internal | after | `ui.tooltip.values` | `ui/DetailPower` | - |
+| `ui.detailArmorAdd` | Item Armour Add | client | any | internal | before, after | `ui.tooltip.values` | `ui/DetailArmorAdd` | - |
 | `ui.itemSlot` | Inventory Item Slot Draw | client | clientMain | service | before, after | `-` | `ui/ItemSlot` | geometry, barDraw |
 | `ui.playerUiUpdate` | Player UI Update | client | clientMain | service | before, after | `-` | `ui/PlayerUiUpdate` | entityScreenMerge, playCapture, backpackLocalModelFill, heldItemCapture, playerNearDistance, playerNearDistanceExtra |
 | `ui.gemForgeGrid` | Gem Forge Grid Draw | client | clientMain | internal | before, after | `-` | `ui/GemForgeGrid` | - |
@@ -1684,12 +1686,32 @@ Draws an item tooltip/detail panel; hooked to maintain a per-thread detail stack
 
 ### `ui.statValueDraw`
 
-Formats and draws a numeric item stat inside ItemDetail's stats block; Kiln scales `value` before forwarding and captures formatted text after.
+Formats and draws a numeric item stat inside ItemDetail's stats block (label: its loca id and the compare number; a value above the compare draws the game's upgrade arrow); Kiln captures the formatted text after (the item details window).
 
 - Stable id: `0x00360061`
 - Symbol: `ui/StatValueDraw` (client, clientMain, win64)
 - Stability: internal; capability: `-`
 - Parameters: label: constOpaquePtr (rcx), value: f32 (xmm1)
+- Returns: `void`
+
+### `ui.detailPower`
+
+The client's item power formula: an item's power from its ItemInfo's two power factors at a level (ViewFill stores it as the item view's damage; the item detail's damage breakdown, perk shares, upgrade preview and level rows call it too). Kiln multiplies the result by the values scale of the item detail occurrence running on the calling thread (none elsewhere).
+
+- Stable id: `0x00360257`
+- Symbol: `ui/DetailPower` (client, any, win64)
+- Stability: internal; capability: `ui.tooltip.values`
+- Parameters: damageModifier: f32 (xmm0), speedModifier: f32 (xmm1), level: u32 (r8d), balancing: constOpaquePtr (r9)
+- Returns: `u32`
+
+### `ui.detailArmorAdd`
+
+Adds int(round(level x creep + seed) x share) to nine armour values for nine shares: an item's base armour and each armour perk (the client twin of the server's per-piece armour add). Kiln multiplies what one call added by the values scale of the item detail occurrence running on the calling thread (none elsewhere).
+
+- Stable id: `0x00360258`
+- Symbol: `ui/DetailArmorAdd` (client, any, win64)
+- Stability: internal; capability: `ui.tooltip.values`
+- Parameters: values: opaquePtr (rcx), shares: constOpaquePtr (rdx), level: u32 (r8d), balancing: constOpaquePtr (r9)
 - Returns: `void`
 
 ### `ui.itemSlot`
