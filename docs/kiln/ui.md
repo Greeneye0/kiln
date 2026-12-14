@@ -367,6 +367,32 @@ if (ui.BeginTable("cats",
 }
 ```
 
+### Content scale (since 0.2.0-dev.33.2)
+A window can lay itself out smaller or larger than the player's UI scale, so a whole card shrinks on a small screen at a
+high UI scale (a Kiln Shaper ask): `UiWindowOptions.ContentScale` (default 1, as before) and `UiWindow.ContentScale`
+(read and set, any thread, from the next frame). Inside that window's draw callback, and only there, four things follow
+the player's scale times it, always the same product:
+
+| What | Inside the window |
+|---|---|
+| `ui.Scale` | the look's scale times `ContentScale` (what you lay out with: `units * ui.Scale`, an image drawn at 0 size, a character preview) |
+| `UiKit.Scale` | a kit begun there (`kit.Begin(ui)`) starts from `ui.Scale`: `kit.U(units)` and every kit panel and row follow |
+| the unit sizes of Kiln's game-look widgets | `UiWidgetOptions.Width` and an icon's size in units are pixels at that scale |
+| `ui.StyledText` and `ui.MeasureStyledText` | a given size, or the style's own, is that much larger or smaller (the type of a kit page too) |
+
+It is put back after the window's draw: outside the callback, in another window and in the next frame nothing changes, and 1
+changes nothing anywhere. A value that breaks drawing (not a finite number above 0) throws `ArgumentOutOfRangeException`;
+every other value is yours (mechanism, not policy). It scales what you lay out with `Scale`: Dear ImGui's own font and
+paddings (`ui.Text`, `ui.Button`), the inside of Kiln's native widgets and the window's frame and title row keep the
+player's UI scale, so a window that scales is best laid out with `UiKit`, `StyledText` and `ui.Scale`, as the game-look
+guide does ([modding/game-look-ui.md](modding/game-look-ui.md)).
+```csharp
+var card = Ui.Window("Shaper", Draw, new UiWindowOptions { ContentScale = 0.8f });  // 20 % smaller from its first frame
+// later, when the player picks the compact card in the mod's settings (applied on the next frame):
+card.ContentScale = compact ? 0.7f : 0.8f;
+// inside Draw: kit.U(48) and 48 * ui.Scale are both 48 units at the player's scale times that
+```
+
 ### Docking windows (since 0.2.0-dev.31.16, mod API 0.2.23)
 A window can dock to another window, also one of another mod, and Kiln keeps the two together in every frame, on the
 render thread (GitHub issue 149, thanks Fuzen777: what Grimoire and Better Spells did with messages, frame counting and

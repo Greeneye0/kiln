@@ -33,8 +33,9 @@ public sealed unsafe partial class UiDraw
 
     /// <summary>UI scale: pixels per unit of the look in effect here; multiply your own pixel sizes by it. Inside a window in
     /// the game's look it follows the game's own UI scale (since 0.2.0-dev.32.2, unless the player turned "Match the game's
-    /// UI scale" off), elsewhere the display's DPI; the player's Kiln size applies to both.</summary>
-    public float Scale => UiWindowChrome.ScaleHere(Frame.DpiScale);
+    /// UI scale" off), elsewhere the display's DPI; the player's Kiln size applies to both. Inside a window with a
+    /// <see cref="UiWindowOptions.ContentScale"/> it is multiplied by it (since 0.2.0-dev.33.2).</summary>
+    public float Scale => UiWindowChrome.ScaleHere(Frame.DpiScale) * UiWindowChrome.ContentScale;
 
     /// <summary>Seconds since the previous overlay frame.</summary>
     public float DeltaSeconds => Frame.DeltaSeconds;
@@ -710,6 +711,28 @@ public sealed record UiWindowOptions
     /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
+
+    private float _contentScale = 1;
+
+    /// <summary>A multiplier on the scale of what the window's callback lays out and draws, on top of the player's UI scale:
+    /// inside this window <see cref="UiDraw.Scale"/>, <see cref="UiKit.Scale"/> (of a kit begun there), the unit sizes of Kiln's
+    /// game-look widgets (<c>UiWidgetOptions.Width</c>) and the sizes of <see cref="UiDraw.StyledText"/> and
+    /// <see cref="UiDraw.MeasureStyledText"/> are that much larger (above 1) or smaller (below 1), so a card that lays out in
+    /// <c>units * ui.Scale</c> shrinks as a whole on a small screen at a high UI scale. 1 (the default): as before. Outside the
+    /// callback nothing changes; it is put back after the window's draw. Mechanism, not policy: any finite number above 0. It
+    /// scales what you lay out with <c>Scale</c>; Dear ImGui's own font and paddings, the inside of Kiln's native widgets and the
+    /// window's frame and title row keep the player's UI scale. <see cref="UiWindow.ContentScale"/> changes it later.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A value that is not a finite number above 0.</exception>
+    /// <remarks>Since 0.2.0-dev.33.2.</remarks>
+    public float ContentScale
+    {
+        get => _contentScale;
+        init
+        {
+            UiWindow.CheckContentScale(value);
+            _contentScale = value;
+        }
+    }
 }
 
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
@@ -724,6 +747,7 @@ public sealed partial class UiWindow : IDisposable
         Owner = owner;
         _id = $"###kiln.w{Interlocked.Increment(ref _ids)}";
         _shown = new ShownTitle(title, null, title + _id);
+        _contentScale = options.ContentScale;
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true);
         DockKey = options.PlacementId ?? title;
@@ -773,6 +797,29 @@ public sealed partial class UiWindow : IDisposable
             var was = _shown;
             if (was.Note != value) _shown = Shown(was.Title, value);
         }
+    }
+
+    private float _contentScale = 1;
+
+    /// <summary>The window's <see cref="UiWindowOptions.ContentScale"/> now: the multiplier on <see cref="UiDraw.Scale"/> and
+    /// what follows it inside the window's callback. Starts as the option; set it to change the window's content scale from the
+    /// next frame it is drawn (a window on a small screen, a player's choice). Any thread.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A value that is not a finite number above 0.</exception>
+    /// <remarks>Since 0.2.0-dev.33.2.</remarks>
+    [AnyThread]
+    public float ContentScale
+    {
+        get => Volatile.Read(ref _contentScale);
+        set
+        {
+            CheckContentScale(value);
+            Volatile.Write(ref _contentScale, value);
+        }
+    }
+
+    internal static void CheckContentScale(float value)
+    {
+        if (!float.IsFinite(value) || !(value > 0)) throw new ArgumentOutOfRangeException(nameof(value), value, "A content scale is a finite number above 0.");
     }
 
     private ShownTitle Shown(string title, string? note) =>

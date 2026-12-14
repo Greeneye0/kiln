@@ -36,6 +36,10 @@ override Kiln.UiTableOptions.ToString() -> string!
 Kiln.UiTableOptions.UiTableOptions() -> void
 static Kiln.UiTableOptions.operator !=(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool
 static Kiln.UiTableOptions.operator ==(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool
+Kiln.UiWindow.ContentScale.get -> float
+Kiln.UiWindow.ContentScale.set -> void
 Kiln.UiWindow.Title.set -> void
 Kiln.UiWindow.TitleNote.get -> string?
 Kiln.UiWindow.TitleNote.set -> void
+Kiln.UiWindowOptions.ContentScale.get -> float
+Kiln.UiWindowOptions.ContentScale.init -> void

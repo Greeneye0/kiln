@@ -260,7 +260,12 @@ internal static unsafe class UiWindowChrome
     /// the game look's (<see cref="UiGameLook.Scale"/>). A page that lays out in pixels at another scale (Ui.Scale in a window
     /// of Kiln's ember look) turns its sizes into widget units with this one (kiln.ui's own rule, window_skin.h
     /// unit_in_window; since 0.2.0-dev.32.17). Render thread.</summary>
-    internal static float WidgetScale => UnitInWindow(UiGameLook.Scale.Scale, OpenScales.Count > 0 ? OpenScales[^1] : 0);
+    internal static float WidgetScale => UnitInWindow(UiGameLook.Scale.Scale, OpenScales.Count > 0 ? OpenScales[^1] : 0) * ContentScale;
+
+    /// <summary>The <see cref="UiWindow.ContentScale"/> of the window whose callback draws now (1: none, as everywhere else).
+    /// <see cref="UiDraw.Scale"/>, <see cref="WidgetScale"/> and the sizes of styled text follow it; UiKit starts from Ui.Scale.
+    /// Set around a mod window's callback and put back after it. Render thread.</summary>
+    internal static float ContentScale = 1;
 
     /// <summary>window_skin.h unit_in_window: the game's <paramref name="unit"/> where <paramref name="window"/> (a framed
     /// window's scale, 0: none) is it within 0.1 % (the default: bit for bit), else the window's.</summary>
@@ -285,6 +290,7 @@ internal static unsafe class UiWindowChrome
     internal static void Frame()
     {
         OpenScales.Clear();
+        ContentScale = 1;  // a frame never starts inside a window's callback
         var t = ChromeNative.T;
         if (t == null) return;
         Start();
@@ -332,6 +338,7 @@ internal static unsafe class UiWindowChrome
         LookOverride = null;
         MatchOverride = null;
         OpenScales.Clear();
+        ContentScale = 1;
         ChromeNative.ResetForTests();
     }
 }

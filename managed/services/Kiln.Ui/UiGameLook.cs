@@ -1008,7 +1008,20 @@ public sealed unsafe partial class UiDraw
         var t = ThemeNative.T;
         if (t == null || string.IsNullOrEmpty(text)) return;
         uint flags = align switch { TextAlign.Center => 4u, TextAlign.Right => 16u, _ => 0u };
-        t->Text((uint)style, x, y, Utf8.Of(text), size, flags, (uint)layer);
+        t->Text((uint)style, x, y, Utf8.Of(text), ContentSize(style, size), flags, (uint)layer);
+    }
+
+    // The size handed to kiln.ui.theme's text: inside a window with a content scale (UiWindow.ContentScale) the type is that much
+    // larger or smaller than the look's, a style's own size (0) included (its size in the tokens times the player's text scale,
+    // which kiln.ui.theme applies to a style's size and not to one given). Outside one: the size as given.
+    private static float ContentSize(GameTextStyle style, float size)
+    {
+        var k = UiWindowChrome.ContentScale;
+        if (k == 1) return size;
+        if (size > 0) return size * k;
+        var tokens = UiGameLook.Tokens;
+        var own = tokens.TypeOf(style).Size * (tokens.TextScale > 0 ? tokens.TextScale : 1f);
+        return own > 0 ? own * k : 0;
     }
 
     /// <summary>The size in pixels <see cref="StyledText"/> draws <paramref name="text"/> at; (0, 0) outside a draw
@@ -1019,7 +1032,7 @@ public sealed unsafe partial class UiDraw
         var t = ThemeNative.T;
         if (t == null || string.IsNullOrEmpty(text)) return (0, 0);
         float w = 0, h = 0;
-        t->TextSize((uint)style, Utf8.Of(text), size, &w, &h);
+        t->TextSize((uint)style, Utf8.Of(text), ContentSize(style, size), &w, &h);
         return (w, h);
     }
 
