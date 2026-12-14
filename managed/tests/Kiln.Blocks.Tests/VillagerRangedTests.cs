@@ -59,9 +59,11 @@ public sealed class VillagerRangedTests : IDisposable
         Assert.Equal(DisplayNames.FromDebugName("Enemy_Scavenger_Ranger_Crossbow02"), r.DisplayName);
         Assert.Null(VillagerFightRange.FromTemplate("NoSuchTemplate"));
         Assert.Throws<ArgumentException>(() => VillagerFightRange.FromTemplate(" "));
-        // a value the checks would refuse is kept inside them
+        // the game's values as they are (no Kiln-side limit); only what the checks refuse is kept inside them
         data[VillagerRanged.PreferredPath] = 500;
-        Assert.Equal(VillagerFightRange.MaxDistance, VillagerFightRange.FromTemplate("Enemy_Scavenger_Ranger_Crossbow02")!.Preferred);
+        Assert.Equal(500, VillagerFightRange.FromTemplate("Enemy_Scavenger_Ranger_Crossbow02")!.Preferred);
+        data[VillagerRanged.PreferredPath] = -3;
+        Assert.Equal(0, VillagerFightRange.FromTemplate("Enemy_Scavenger_Ranger_Crossbow02")!.Preferred);
     }
 
     [Fact]
@@ -102,16 +104,21 @@ public sealed class VillagerRangedTests : IDisposable
     }
 
     [Fact]
-    public void ReachVariantsAreBounded()
+    public void ReachVariantsHaveNoKilnSideLimit()
     {
-        VillagerMoves.Write = (id, _, _) => id;
+        // mods choose their bands (owner: no arbitrary limits on Kiln's side); the arsenal writer's own limits still apply
+        var writes = 0;
+        VillagerMoves.Write = (id, _, _) => { writes++; return id; };
         var own = VillagerMoves.Styles[0].Arsenal;
-        for (var i = 1; i <= VillagerRanged.MaxVariants; i++)
-            VillagerRanged.Arsenal(VillagerFightStyle.Unarmed, own, new VillagerFightRange { AttackTo = i * 0.5 });
-        Assert.Throws<InvalidOperationException>(() =>
-            VillagerRanged.Arsenal(VillagerFightStyle.Unarmed, own, new VillagerFightRange { AttackTo = 59.75 }));
-        // one already written still answers
+        for (var i = 1; i <= 200; i++)
+            Assert.NotEqual(own, VillagerRanged.Arsenal(VillagerFightStyle.Unarmed, own, new VillagerFightRange { AttackTo = i * 0.5 }));
+        Assert.Equal(200, writes);
+        // far past the game's own bands: a sniper at 250 m
+        var far = VillagerRanged.Arsenal(VillagerFightStyle.Unarmed, own, new VillagerFightRange { Preferred = 200, AttackFrom = 150, AttackTo = 250 });
+        Assert.NotEqual(own, far);
+        // one already written still answers, without a write
         Assert.NotEqual(own, VillagerRanged.Arsenal(VillagerFightStyle.Unarmed, own, new VillagerFightRange { AttackTo = 0.5 }));
+        Assert.Equal(201, writes);
     }
 
     [Fact]

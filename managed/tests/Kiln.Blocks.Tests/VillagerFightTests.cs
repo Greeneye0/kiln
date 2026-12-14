@@ -1123,16 +1123,26 @@ public sealed class VillagerFightTests
     }
 
     [Fact]
+    public void ARangeFarBeyondTheGamesOwnBandsIsTheModsChoice()
+    {
+        // owner: no arbitrary limits on Kiln's side; a 120 m sniper band is set as given
+        var (g, f, mod) = Setup();
+        var sniper = VillagerFightRange.Ranger(120, 10) with { AttackFrom = 80, AttackTo = 150 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Range = sniper }, mod).Ok);
+        Assert.Equal(sniper, Assert.Single(g.Ranges).Range);
+    }
+
+    [Fact]
     public void ARangeOutsideItsLimitsIsRefusedBeforeAnythingChanges()
     {
         var (g, f, mod) = Setup();
         foreach (var bad in new[]
                  {
-                     new VillagerFightRange { Preferred = 61 }, new VillagerFightRange { Variation = double.NaN },
+                     new VillagerFightRange { Preferred = 1e39 }, new VillagerFightRange { Variation = double.NaN },
                      new VillagerFightRange { Engaged = -1 }, new VillagerFightRange { EngagedVariation = double.PositiveInfinity },
                      new VillagerFightRange { Class = (VillagerFightClass)7 }, new VillagerFightRange { AttackTo = 0 },
-                     new VillagerFightRange { AttackTo = 61 }, new VillagerFightRange { AttackFrom = 5, AttackTo = 4 },
-                     new VillagerFightRange { AttackFrom = 2 },
+                     new VillagerFightRange { AttackTo = 1e39 }, new VillagerFightRange { AttackFrom = 5, AttackTo = 4 },
+                     new VillagerFightRange { AttackFrom = 2 }, new VillagerFightRange { Preferred = -0.5 },
                  })
             Assert.Throws<ArgumentOutOfRangeException>(() =>
                 f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Range = bad }, mod));

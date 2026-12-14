@@ -18,27 +18,29 @@ internal static class VillagerRanged
     /// <summary>Every path a range writes, in the order they are written.</summary>
     internal static readonly IReadOnlyList<string> Paths = [ClassPath, PreferredPath, VariationPath, EngagedPath, EngagedVariationPath];
 
-    /// <summary>How many reach variants one process keeps (each is an arsenal Kiln owns until the process ends).</summary>
-    internal const int MaxVariants = 64;
-
+    // Only what the game cannot hold is refused (mods choose their distances, Kiln sets no limits): each value is a float32
+    // field of the brain's template copy (an arsenal's minRange/maxRange too), so a distance is finite, zero or more and fits
+    // a float.
     private static void Within(double v, double min, double max, string name)
     {
         if (!double.IsFinite(v) || v < min || v > max) throw new ArgumentOutOfRangeException(name, v, $"outside {min} to {max}");
     }
+
+    private const double MaxFloat = float.MaxValue;
 
     /// <summary>Throws for a range that cannot be set (VillagerFights.Check calls it with the options).</summary>
     internal static void Check(VillagerFightRange? r)
     {
         if (r is null) return;
         if (!Enum.IsDefined(r.Class)) throw new ArgumentOutOfRangeException("Range.Class", r.Class, "not a fight class");
-        Within(r.Preferred, 0, VillagerFightRange.MaxDistance, "Range.Preferred");
-        Within(r.Variation, 0, VillagerFightRange.MaxDistance, "Range.Variation");
-        Within(r.Engaged, 0, VillagerFightRange.MaxDistance, "Range.Engaged");
-        Within(r.EngagedVariation, 0, VillagerFightRange.MaxDistance, "Range.EngagedVariation");
+        Within(r.Preferred, 0, MaxFloat, "Range.Preferred");
+        Within(r.Variation, 0, MaxFloat, "Range.Variation");
+        Within(r.Engaged, 0, MaxFloat, "Range.Engaged");
+        Within(r.EngagedVariation, 0, MaxFloat, "Range.EngagedVariation");
         if (r.AttackTo is { } to)
         {
-            if (!double.IsFinite(to) || to <= 0 || to > VillagerFightRange.MaxDistance)
-                throw new ArgumentOutOfRangeException("Range.AttackTo", to, $"outside 0 (exclusive) to {VillagerFightRange.MaxDistance}");
+            if (!double.IsFinite(to) || to <= 0 || to > MaxFloat)
+                throw new ArgumentOutOfRangeException("Range.AttackTo", to, "more than 0, and finite");
             if (r.AttackFrom is { } from) Within(from, 0, to, "Range.AttackFrom");
         }
         else if (r.AttackFrom is not null)
@@ -79,8 +81,8 @@ internal static class VillagerRanged
 
     /// <summary>The arsenal a fighting villager of <paramref name="style"/> gets with <paramref name="range"/>:
     /// <paramref name="own"/> (his style's) without a reach band, else the style's reach variant, written on the first ask in
-    /// this process (VillagerMoves' owner and writer). Throws <see cref="InvalidOperationException"/> past
-    /// <see cref="MaxVariants"/> different bands; the writer's own exceptions pass through.</summary>
+    /// this process (VillagerMoves' owner and writer; no Kiln-side count limit). The writer's own exceptions pass through
+    /// (a full arsenal table: the order is refused).</summary>
     [TickThreadOnly]
     internal static Guid Arsenal(VillagerFightStyle style, Guid own, VillagerFightRange? range)
     {
@@ -90,8 +92,6 @@ internal static class VillagerRanged
         lock (Gate)
         {
             if (Written.TryGetValue(source, out var id)) return id;
-            if (Written.Count >= MaxVariants)
-                throw new InvalidOperationException($"{MaxVariants} attack ranges of villager styles are in use in this process; use one of them");
             id = VillagerMoves.Write(IdOf(s, band.From, band.To), Spec(s, band.From, band.To), source);
             Written[source] = id;
             return id;
@@ -127,7 +127,7 @@ internal static class VillagerRanged
         if (Field(template, ClassPath) is not { } cls) return null;
         double N(string path) => Field(template, path)?.AsDouble ?? 0;
         var c = (VillagerFightClass)Math.Clamp(cls.Integer, 0, 2);
-        static double Fit(double v) => double.IsFinite(v) ? Math.Clamp(v, 0, VillagerFightRange.MaxDistance) : 0;
+        static double Fit(double v) => double.IsFinite(v) ? Math.Clamp(v, 0, MaxFloat) : 0;
         return new VillagerFightRange
         {
             DisplayName = TemplateName(template) ?? DisplayNames.FromDebugName(template),

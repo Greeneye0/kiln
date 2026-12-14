@@ -40,9 +40,6 @@ public enum VillagerFightClass
 /// </example>
 public sealed record VillagerFightRange
 {
-    /// <summary>The furthest distance any value takes (metres): the game's own longest band is 22 ± 13.</summary>
-    public const double MaxDistance = 60;
-
     private readonly string? _displayName;
 
     /// <summary>A name for logs and UIs; never null. Default: the class and the band ("Ranger 10 ± 2 m"); a band read with
@@ -56,28 +53,27 @@ public sealed record VillagerFightRange
     /// <summary>The brain's class (<c>enemyClass</c>). Default <see cref="VillagerFightClass.Ranger"/>.</summary>
     public VillagerFightClass Class { get; init; } = VillagerFightClass.Ranger;
 
-    /// <summary>The distance he keeps before he is engaged (<c>combatSetup.preferedDistance</c>; metres, 0 to
-    /// <see cref="MaxDistance"/>). Default 10.</summary>
+    /// <summary>The distance he keeps before he is engaged (<c>combatSetup.preferedDistance</c>; metres, zero or more; the
+    /// game's own longest band is 22 ± 13). Default 10.</summary>
     public double Preferred { get; init; } = 10;
 
-    /// <summary>How far the kept distance may vary either way (<c>preferedDistanceVariation</c>; metres, 0 to
-    /// <see cref="MaxDistance"/>). Default 2.</summary>
+    /// <summary>How far the kept distance may vary either way (<c>preferedDistanceVariation</c>; metres, zero or more).
+    /// Default 2.</summary>
     public double Variation { get; init; } = 2;
 
-    /// <summary>The distance he keeps once engaged (<c>preferedDistanceEngaged</c>; metres, 0 to <see cref="MaxDistance"/>).
-    /// Default 8.</summary>
+    /// <summary>The distance he keeps once engaged (<c>preferedDistanceEngaged</c>; metres, zero or more). Default 8.</summary>
     public double Engaged { get; init; } = 8;
 
-    /// <summary>How far the engaged distance may vary either way (<c>preferedDistanceEngagedVariation</c>; metres, 0 to
-    /// <see cref="MaxDistance"/>). Default 2.</summary>
+    /// <summary>How far the engaged distance may vary either way (<c>preferedDistanceEngagedVariation</c>; metres, zero or
+    /// more). Default 2.</summary>
     public double EngagedVariation { get; init; } = 2;
 
     /// <summary>The nearest distance his style's attacks may start from (the arsenal's <c>minRange</c>; metres, 0 to
     /// <see cref="AttackTo"/>). Used only with <see cref="AttackTo"/>; null: 0.</summary>
     public double? AttackFrom { get; init; }
 
-    /// <summary>The furthest distance his style's attacks may start from (the arsenal's <c>maxRange</c>; metres, more than 0
-    /// and at most <see cref="MaxDistance"/>). Null (the default): his style's own reach, so the brain's own attacks start
+    /// <summary>The furthest distance his style's attacks may start from (the arsenal's <c>maxRange</c>; metres, more than
+    /// 0). Null (the default): his style's own reach, so the brain's own attacks start
     /// only in melee reach. Set: his style's moves in a Kiln-owned arsenal with this range, so the brain's attack decisions
     /// come at range (what plays then is <see cref="VillagerAttacks.Choose"/>'s to decide; a melee move swung from
     /// afar does not land). Values are kept to a quarter metre.</summary>

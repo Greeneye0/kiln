@@ -25,7 +25,6 @@ Kiln.VillagerFightRange.Preferred.init -> void
 Kiln.VillagerFightRange.Variation.get -> double
 Kiln.VillagerFightRange.Variation.init -> void
 Kiln.VillagerFightRange.VillagerFightRange() -> void
-const Kiln.VillagerFightRange.MaxDistance = 60 -> double
 override Kiln.VillagerFightRange.Equals(object? obj) -> bool
 override Kiln.VillagerFightRange.GetHashCode() -> int
 override Kiln.VillagerFightRange.ToString() -> string!

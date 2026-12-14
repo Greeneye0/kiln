@@ -147,14 +147,14 @@ VillagerCombat.Fight(mage, new VillagerFightOrder.Escort(player.Entity), new Vil
 | `VillagerFightRange` | |
 |---|---|
 | `Class` | `VillagerFightClass.Melee`, `Ranger` (the default) or `Mage`: the brain's `enemyClass` |
-| `Preferred`, `Variation` | metres, 0 to 60: the band he keeps while not engaged (Ranger: 10 ± 2, Mage: 12 ± 3) |
-| `Engaged`, `EngagedVariation` | metres, 0 to 60: the band once engaged |
-| `AttackFrom`, `AttackTo` | null: his style's moves start only within their reach. Set: a Kiln copy of his style's arsenal whose moves may start from `AttackFrom` to `AttackTo` m (`AttackTo` up to 60; at most 64 different bands in a process). What plays then is [Choosing each attack](#choosing-each-attack)'s to decide: a melee move swung from 10 m hits nothing |
+| `Preferred`, `Variation` | metres, zero or more (the game's own longest band is 22 ± 13; no Kiln limit): the band he keeps while not engaged (Ranger: 10 ± 2, Mage: 12 ± 3) |
+| `Engaged`, `EngagedVariation` | metres, zero or more: the band once engaged |
+| `AttackFrom`, `AttackTo` | null: his style's moves start only within their reach. Set: a Kiln copy of his style's arsenal whose moves may start from `AttackFrom` to `AttackTo` m (one arsenal per band, kept to a quarter metre, for the rest of the process). What plays then is [Choosing each attack](#choosing-each-attack)'s to decide: a melee move swung from 10 m hits nothing |
 | `DisplayName` | never empty ("Ranger 10 ± 2 m") |
 
 `Ranger(preferred, variation)` and `Mage(preferred, variation)` derive the engaged band (0.8 and two thirds of the
 preferred distance); `FromTemplate(name)` copies a game enemy's class and bands (server, tick thread, `kiln.gamedata`).
-Values outside the limits throw `ArgumentOutOfRangeException` before anything changes. `Stand` and a new order without a
+A value the game cannot hold (negative, not finite, beyond a float, `AttackFrom` above `AttackTo`) throws `ArgumentOutOfRangeException` before anything changes; Kiln sets no other limit. `Stand` and a new order without a
 range give his brain its own values back.
 
 The villager graph has the player's melee moves only: a bow or staff sequence played on him runs its events but has no
