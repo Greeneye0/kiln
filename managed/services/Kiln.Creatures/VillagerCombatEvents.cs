@@ -141,3 +141,42 @@ public sealed class VillagerRecoveredEvent : KilnEvent
     /// <summary>The villager and his outcome, for a log line.</summary>
     public override string ToString() => $"{Villager}: up ({Outcome}, health {Health})";
 }
+
+/// <summary>A fighting villager's combat target changed: he picked one, dropped it, or changed to another. Kiln looks at his target
+/// about four times a second (<see cref="VillagerCombatSnapshot.Target"/>) for every villager with an order of a mod
+/// (<see cref="VillagerCombat.Fight"/>, also a <see cref="VillagerFightOrder.Watch"/> still a civilian, or a downed one), and posts
+/// one event per change it sees, whoever made it: the game's own pick, the mod's <see cref="VillagerFightOrder.Attack"/>, a
+/// <see cref="VillagerCombat.ClearTarget"/>. Two changes inside one look (a target gone and another picked before the next look)
+/// are one event from the first to the last. A villager no mod ordered is not looked at (<see cref="CreatureTargetEvent"/> is the
+/// event of every creature with enemy AI). Nothing is read while no handler exists; the first look after one is added only takes
+/// the target he has, so the first event is the first change after it.
+/// <para>A handler may answer at once: <c>Factions.Relate(e.Villager.Entity, e.Target, Relation.Neutral, 30)</c> and
+/// <see cref="VillagerCombat.ClearTarget"/> to keep him off a peaceful animal. Posted on the tick thread, after the change; every
+/// mod's handlers see it (<see cref="Owner"/> says whose order he fights for); a handler goes with its mod at unload. Server side.
+/// Since 0.2.0-dev.33.2.</para></summary>
+[ServerOnly, TickThreadOnly]
+public sealed class VillagerTargetChangedEvent : KilnEvent
+{
+    internal VillagerTargetChangedEvent(Villager villager, EntityId previous, EntityId target, ModInfo? owner)
+    {
+        Villager = villager;
+        Previous = previous;
+        Target = target;
+        Owner = owner;
+    }
+
+    /// <summary>The villager.</summary>
+    public Villager Villager { get; }
+    /// <summary>The target he had at Kiln's last look (<see cref="EntityId.None"/>: none).</summary>
+    public EntityId Previous { get; }
+    /// <summary>The target he has now (<see cref="EntityId.None"/>: none; he lost it or dropped it).</summary>
+    public EntityId Target { get; }
+    /// <summary>The mod whose order he fights for.</summary>
+    public ModInfo? Owner { get; }
+    /// <summary>He had no target and has one now.</summary>
+    public bool Acquired => Previous.IsNone && !Target.IsNone;
+    /// <summary>He has no target now.</summary>
+    public bool Lost => Target.IsNone;
+    /// <summary>The villager and his change, for a log line (no live world read).</summary>
+    public override string ToString() => $"villager {Villager.Entity}: target {Previous} -> {Target}";  // no live world read
+}

@@ -134,6 +134,33 @@ public readonly unsafe struct CreatureRef
         Creatures.Changed(Entity, "Target");
     }
 
+    /// <summary>He forgets <paramref name="target"/>: the game's own reset of what a creature holds against an entity, done in
+    /// the coming step. Every threat slot (the game's <c>DynamicAggro</c> memory) that names <paramref name="target"/> is reset, and
+    /// his current pick is dropped when it is <paramref name="target"/> (the game chooses again, from what else he senses).
+    /// A target held with <see cref="PreferTarget"/> stays his pick (its hold wins; the slots still go). One call forgets once:
+    /// it does <b>not</b> keep him from choosing <paramref name="target"/> again when he sees it again. To keep him off it, set
+    /// the pair as well (<c>Factions.Relate(who, target, Relation.Neutral, seconds)</c>), before or after. The target may be gone
+    /// already (its slots are cleared the same). Server or host only. Since 0.2.0-dev.33.2.</summary>
+    /// <param name="target">What he forgets (not <see cref="EntityId.None"/>).</param>
+    /// <exception cref="ArgumentException"><paramref name="target"/> is <see cref="EntityId.None"/>.</exception>
+    /// <exception cref="KeyNotFoundException">The creature is not in the world.</exception>
+    /// <exception cref="NotSupportedException">No server world here (a joined client), kiln.creatures or the game's target layout is not
+    /// available on this build, or the game's write is not ready yet (the reason is in kiln.log).</exception>
+    /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code (a forget belongs to a mod).</exception>
+    [RequiresCapability("kiln.creatures")]
+    [ServerOnly]
+    [TickThreadOnly]
+    public void ForgetTarget(EntityId target)
+    {
+        var t = Creatures.Tick("CreatureRef.ForgetTarget");
+        var o = Creatures.RequireOwner(_owner, "CreatureRef.ForgetTarget");
+        if (target.IsNone) throw new ArgumentException("CreatureRef.ForgetTarget: a target, not EntityId.None", nameof(target));
+        var f = TargetForgetNative.T;
+        if (f == null) throw new NotSupportedException("CreatureRef.ForgetTarget: this kiln.creatures is older than the call (since 0.2.0-dev.33.2)");
+        Creatures.Check(f->TargetForget(o.Native, Entity.Value, target.Value), $"entity {Entity}: forget {target}");
+        Creatures.Changed(Entity, "Target");
+    }
+
     /// <summary>The enemy AI state (Invalid without enemy AI).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]

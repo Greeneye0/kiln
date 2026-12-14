@@ -98,7 +98,20 @@ public sealed class VillagerFightTests
             Calls.Add($"health {value}");
             Healths[v] = (value, Healths.TryGetValue(v, out var h) ? h.Max : value);
         }
-        public EntityId Target(EntityId v) => Targets.TryGetValue(v, out var t) ? t : EntityId.None;
+        public int TargetReads;
+        public EntityId Target(EntityId v)
+        {
+            TargetReads++;
+            return Targets.TryGetValue(v, out var t) ? t : EntityId.None;
+        }
+        public bool Listen;  // a handler of VillagerTargetChangedEvent exists (the look at his target is made only then)
+        public bool Listening(Type eventType) => Listen && eventType == typeof(VillagerTargetChangedEvent);
+        public Exception? ForgetRefuses;  // what the game side throws when kiln.creatures refuses (Creatures.Check)
+        public void Forget(EntityId v, EntityId target)
+        {
+            Calls.Add($"forget {v} {target}");
+            if (ForgetRefuses != null) throw ForgetRefuses;
+        }
         public int Level(EntityId v) => 1;
         public void WhenRetired(ModContext mod, Action retired) => Retired[mod] = retired;
         public Action<KilnEvent>? OnPost;
@@ -545,6 +558,8 @@ public sealed class VillagerFightTests
         public (int Current, int Max)? Health(EntityId v) => inner.Health(v);
         public void SetHealth(EntityId v, int value) => inner.SetHealth(v, value);
         public EntityId Target(EntityId v) => inner.Target(v);
+        public void Forget(EntityId v, EntityId target) => inner.Forget(v, target);
+        public bool Listening(Type eventType) => inner.Listening(eventType);
         public int Level(EntityId v) => inner.Level(v);
         public void WhenRetired(ModContext mod, Action retired) => inner.WhenRetired(mod, retired);
         public void Warn(string text) => inner.Warn(text);
@@ -1167,6 +1182,182 @@ public sealed class VillagerFightTests
         var changes = g.Events.Skip(eventsBefore).OfType<VillagerCombatChangedEvent>().ToList();
         Assert.DoesNotContain(changes, c => c.Reason == VillagerCombatChange.Recovered);
         Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatChange.Order), (changes[^1].To, changes[^1].Reason));
+    }
+
+    // ---- VillagerTargetChangedEvent and ClearTarget (since 0.2.0-dev.33.2) ----
+
+    private static readonly EntityId Deer = new(5001), Hophare = new(5002);
+
+    private static List<VillagerTargetChangedEvent> TargetEvents(Game g) => g.Events.OfType<VillagerTargetChangedEvent>().ToList();
+
+    [Fact]
+    public void ATargetChangePostsOneEventWithTheOldAndTheNewTarget()
+    {
+        var (g, f, mod) = Setup();
+        g.Listen = true;
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        void Look() { g.Now += VillagerFights.PumpMs; f.Pump(); }
+        Look();
+        Assert.Empty(TargetEvents(g));  // none at the order, none now
+        g.Targets[Gunther] = Deer;
+        Look();
+        var e = Assert.Single(TargetEvents(g));
+        Assert.Equal((Gunther, EntityId.None, Deer), (e.Villager.Entity, e.Previous, e.Target));
+        Assert.Equal("living-legends", e.Owner!.Id);
+        Assert.True(e.Acquired);
+        Assert.False(e.Lost);
+        // it stays the same over later looks: no second event
+        Look();
+        Look();
+        Assert.Single(TargetEvents(g));
+        // another target: one event from the old to the new
+        g.Targets[Gunther] = Hophare;
+        Look();
+        Assert.Equal(2, TargetEvents(g).Count);
+        e = TargetEvents(g)[1];
+        Assert.Equal((Deer, Hophare, false, false), (e.Previous, e.Target, e.Acquired, e.Lost));
+        // two changes inside one look are one event, from the first to the last
+        g.Targets[Gunther] = Deer;
+        g.Targets[Gunther] = Vukah;
+        Look();
+        Assert.Equal(3, TargetEvents(g).Count);
+        e = TargetEvents(g)[2];
+        Assert.Equal((Hophare, Vukah), (e.Previous, e.Target));
+        // a change and back inside one look is none
+        g.Targets[Gunther] = Deer;
+        g.Targets[Gunther] = Vukah;
+        Look();
+        Assert.Equal(3, TargetEvents(g).Count);
+        // no target now: he lost it
+        g.Targets.Remove(Gunther);
+        Look();
+        e = TargetEvents(g)[3];
+        Assert.Equal((Vukah, EntityId.None, true), (e.Previous, e.Target, e.Lost));
+        Assert.Equal(4, TargetEvents(g).Count);
+        Assert.Contains("target", e.ToString());
+    }
+
+    [Fact]
+    public void TheTargetIsReadOnlyWhileAHandlerListensAndTheFirstLookOnlyTakesIt()
+    {
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        void Look() { g.Now += VillagerFights.PumpMs; f.Pump(); }
+        g.Targets[Gunther] = Deer;
+        Look();
+        Look();
+        Assert.Empty(TargetEvents(g));
+        Assert.Equal(0, g.TargetReads);  // nobody listens: not one native read for the event
+        // a handler arrives while he holds the deer: the first look takes the baseline and posts nothing
+        g.Listen = true;
+        Look();
+        Assert.Empty(TargetEvents(g));
+        g.Targets[Gunther] = Hophare;
+        Look();
+        var e = Assert.Single(TargetEvents(g));
+        Assert.Equal((Deer, Hophare), (e.Previous, e.Target));
+        // the handler leaves and comes back: no event for what changed meanwhile
+        g.Listen = false;
+        g.Targets.Remove(Gunther);
+        Look();
+        g.Listen = true;
+        Look();
+        Assert.Single(TargetEvents(g));
+    }
+
+    [Fact]
+    public void AnAttackOrdersTargetIsTheFirstChangeAndAVillagerNoModOrderedIsNotLooked()
+    {
+        var (g, f, mod) = Setup();
+        g.Listen = true;
+        g.Positions[Deer] = Home with { X = 1008 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Attack(Deer), new VillagerFightOptions(), mod).Ok);
+        g.Targets[Gunther] = Deer;  // the held target the order set
+        g.Targets[Hannah] = Hophare;  // a civilian no mod ordered
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        var e = Assert.Single(TargetEvents(g));
+        Assert.Equal((Gunther, EntityId.None, Deer), (e.Villager.Entity, e.Previous, e.Target));
+    }
+
+    [Fact]
+    public void AHandlerThatStandsHimDownEndsThatLook()
+    {
+        var (g, f, mod) = Setup();
+        g.Listen = true;
+        // a post 100 m away: with no target and his fight going on, the look would start his walk there
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home with { X = 1100 }), new VillagerFightOptions(), mod).Ok);
+        void Look() { g.Now += VillagerFights.PumpMs; f.Pump(); }
+        g.Targets[Gunther] = Deer;
+        Look();
+        Assert.Single(TargetEvents(g));
+        g.Calls.Clear();
+        g.OnPost = ev =>
+        {
+            if (ev is VillagerTargetChangedEvent) Assert.True(f.Stand(Gunther, mod).Ok);
+        };
+        g.Targets.Remove(Gunther);
+        Look();
+        Assert.Equal(2, TargetEvents(g).Count);
+        Assert.Null(f.Get(Gunther));
+        // the look went no further: no walk to his post for a fight that is over
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("return to post"));
+    }
+
+    [Fact]
+    public void ClearTargetForgetsHisCurrentTargetAndRefusesWhyNot()
+    {
+        var (g, f, mod) = Setup();
+        // no target: nothing to forget, and no call to the game
+        var r = f.ClearTarget(V(Gunther));
+        Assert.True(r.Ok, r.Reason);
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("forget"));
+        g.Targets[Gunther] = Deer;
+        r = f.ClearTarget(V(Gunther));
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(VillagerCombatRefusal.None, r.Refusal);
+        Assert.Equal([$"forget {Gunther} {Deer}"], g.Calls.Where(c => c.StartsWith("forget")));
+        // whichever mod's order holds him: the call is not an order (mechanism, no policy)
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        Assert.True(f.ClearTarget(V(Gunther)).Ok);
+        Assert.Equal(2, g.Calls.Count(c => c.StartsWith("forget")));
+        // a villager with no combat body in this start
+        r = f.ClearTarget(V(new EntityId(9999)));
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, r.Refusal);
+        Assert.False(r.Ok);
+        // the capability is off
+        g.Off = "the villager death guard is off";
+        r = f.ClearTarget(V(Gunther));
+        Assert.Equal((VillagerCombatRefusal.Unavailable, "the villager death guard is off"), (r.Refusal, r.Reason));
+        g.Off = null;
+        // what kiln.creatures refuses, in the words of its exceptions
+        g.ForgetRefuses = new KeyNotFoundException("entity 2001: forget 5001: no such entity (or name)");
+        r = f.ClearTarget(V(Gunther));
+        Assert.Equal(VillagerCombatRefusal.Other, r.Refusal);
+        Assert.Contains("gone", r.Reason);
+        g.ForgetRefuses = new NotSupportedException("forget 5001: unavailable (the entity lacks that component, or this build/world does not support it)");
+        r = f.ClearTarget(V(Gunther));
+        Assert.Equal(VillagerCombatRefusal.Unavailable, r.Refusal);
+        Assert.Contains("unavailable", r.Reason);
+        g.ForgetRefuses = new KilnUnavailableException("kiln.creatures", "no server world");
+        Assert.Equal(VillagerCombatRefusal.Unavailable, f.ClearTarget(V(Gunther)).Refusal);
+        g.ForgetRefuses = new InvalidOperationException("CreatureRef.ForgetTarget: call it from mod code (changes belong to a mod)");
+        r = f.ClearTarget(V(Gunther));
+        Assert.Equal(VillagerCombatRefusal.Other, r.Refusal);
+        Assert.Contains("mod code", r.Reason);
+        g.ForgetRefuses = new ArgumentException("a target");
+        Assert.Equal(VillagerCombatRefusal.Other, f.ClearTarget(V(Gunther)).Refusal);
+        // a refusal is never thrown
+        g.ForgetRefuses = null;
+        Assert.True(f.ClearTarget(V(Gunther)).Ok);
+    }
+
+    [Fact]
+    public unsafe void TargetForgetNativeLayoutMatchesHeader()
+    {
+        // Mirrors the static_assert in native/core/abi/services/kiln_creatures.h (target_forget, after villager_return_to_post)
+        Assert.Equal(432, sizeof(TargetForgetNative.Table));
+        Assert.Equal(424, (int)System.Runtime.InteropServices.Marshal.OffsetOf<TargetForgetNative.Table>(nameof(TargetForgetNative.Table.TargetForget)));
     }
 }
 

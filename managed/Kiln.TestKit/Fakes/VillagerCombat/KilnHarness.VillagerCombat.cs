@@ -12,7 +12,7 @@ public sealed partial class KilnHarness
 
 /// <summary>
 /// The fake game side of villager combat in a harness (<see cref="KilnHarness.VillagerCombat"/>): Kiln.Creatures' own rules
-/// (<c>VillagerCombat.Fight</c>, <c>Order</c>, <c>Stand</c>, <c>Get</c>, <c>Fighting</c>, the three events) run on it. Since
+/// (<c>VillagerCombat.Fight</c>, <c>Order</c>, <c>Stand</c>, <c>ClearTarget</c>, <c>Get</c>, <c>Fighting</c>, the four events) run on it. Since
 /// 0.2.0-dev.31.33.
 /// </summary>
 /// <remarks>

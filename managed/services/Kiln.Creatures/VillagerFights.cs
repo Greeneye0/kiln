@@ -87,6 +87,10 @@ internal interface IVillagerCombatGame
     (int Current, int Max)? Health(EntityId villager);
     void SetHealth(EntityId villager, int value);
     EntityId Target(EntityId villager);
+    /// <summary>The calling mod's CreatureRef.ForgetTarget on him (a refusal throws, as Creatures.Check does).</summary>
+    void Forget(EntityId villager, EntityId target);
+    /// <summary>A handler of <paramref name="eventType"/> exists now: the look at his target costs a native read per villager.</summary>
+    bool Listening(Type eventType);
     int Level(EntityId villager);
     /// <summary>Calls <paramref name="retired"/> once when <paramref name="mod"/> unloads.</summary>
     void WhenRetired(ModContext mod, Action retired);
@@ -135,6 +139,8 @@ internal sealed class VillagerFights
         public VillagerDownedOutcome? OwnThen;  // the downing event changed the outcome: Kiln's own timer
         public long DownSinceMs;
         public bool DownedPoseActive, DownedIdle;  // downed animation hold (Fall -> Idle -> None)
+        public EntityId LastTarget;  // his target at Kiln's last look (VillagerTargetChangedEvent); valid while TargetKnown
+        public bool TargetKnown;     // false: nobody listened at the last look, so the next look only takes the baseline
     }
 
     private readonly Dictionary<EntityId, Entry> _all = [];
@@ -269,6 +275,7 @@ internal sealed class VillagerFights
             f = new Entry { V = v, Mod = mod, Order = order, Options = options, Session = _game.Session };
             _all[v.Entity] = f;
             Watch(mod);
+            WatchTarget(f);  // the target he has before the order: the first change is measured from it
         }
         var from = f.Mode;
         try
@@ -317,6 +324,33 @@ internal sealed class VillagerFights
         if (!ReferenceEquals(f.Mod, mod))
             return No(VillagerCombatRefusal.OrderedByAnotherMod, $"villager {f.V.Entity}: mod {f.Mod?.Info.Id ?? "?"}'s order holds him");
         End(f, VillagerCombatChange.Stand);
+        return Ok();
+    }
+
+    internal VillagerCombatResult ClearTarget(Villager v)
+    {
+        Sync();
+        if (_game.Unavailable() is { } off) return No(VillagerCombatRefusal.Unavailable, off);
+        if (!_game.HasBody(v.Entity))
+            return No(VillagerCombatRefusal.NotCombatReady, $"villager {v.Entity}: his template has no combat body in this start (no villager combat block names him)");
+        var target = _game.Target(v.Entity);
+        if (target.IsNone) return Ok();  // nothing to forget
+        try
+        {
+            _game.Forget(v.Entity, target);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return No(VillagerCombatRefusal.Other, $"villager {v.Entity}: he is gone ({ex.Message})");
+        }
+        catch (NotSupportedException ex)  // also KilnUnavailableException: no server world, kiln.creatures or the game's target write is not here
+        {
+            return No(VillagerCombatRefusal.Unavailable, $"villager {v.Entity}: the game's target write is not available ({ex.Message})");
+        }
+        catch (Exception ex) when (Refusal(ex))
+        {
+            return No(VillagerCombatRefusal.Other, $"villager {v.Entity}: the game refused to forget {target} ({ex.Message})");
+        }
         return Ok();
     }
 
@@ -653,6 +687,8 @@ internal sealed class VillagerFights
             _game.Post(new VillagerCombatChangedEvent(f.V, f.Mode, VillagerCombatMode.Civilian, null, VillagerCombatChange.Gone, f.Mod?.Info));
             return;
         }
+        WatchTarget(f);
+        if (!_all.TryGetValue(e, out var live) || !ReferenceEquals(live, f)) return;  // a handler stood him down or ordered him anew
         switch (f.Mode)
         {
             case VillagerCombatMode.Downed:
@@ -715,6 +751,24 @@ internal sealed class VillagerFights
                     MaybeReturnToPost(f, x.Post, now, at);
                 return;
         }
+    }
+
+    // His target at this look against the one at the last (VillagerTargetChangedEvent, since 0.2.0-dev.33.2): one event per change,
+    // whoever made it (the game's pick, his mod's Attack, a ClearTarget). The look is a native read, so nothing is read while no
+    // handler exists; a look that finds one takes the baseline and posts nothing.
+    private void WatchTarget(Entry f)
+    {
+        if (!_game.Listening(typeof(VillagerTargetChangedEvent)))
+        {
+            f.TargetKnown = false;
+            return;
+        }
+        var now = _game.Target(f.V.Entity);
+        var was = f.LastTarget;
+        var known = f.TargetKnown;
+        f.LastTarget = now;
+        f.TargetKnown = true;
+        if (known && now != was) _game.Post(new VillagerTargetChangedEvent(f.V, was, now, f.Mod?.Info));
     }
 
     // His walk to a held post (a Hold, or a Watch while alarmed). The game's enemy brain walks a fighter to his home zone

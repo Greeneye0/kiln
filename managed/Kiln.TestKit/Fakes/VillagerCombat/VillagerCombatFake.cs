@@ -32,7 +32,7 @@ internal sealed class VillagerCombatFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Villager combat", CoverageKind.RecordingFake,
         ["villagers.combat"],
-        "Kiln.Creatures' VillagerCombat (Fight, Order, Stand, Get, Fighting, CanFight, Available) and its three events on the " +
+        "Kiln.Creatures' VillagerCombat (Fight, Order, Stand, ClearTarget, Get, Fighting, CanFight, Available) and its four events on the " +
         "kit's game side: the villagers, players and hostiles the test adds (KilnHarness.VillagerCombat), each villager's two " +
         "brains (worker skipped, enemy brain on) and guard mode as Kiln sets them, downings the test plays (Down) with the " +
         "policy's time on the harness's virtual clock, a Watch's alarm from the hostiles near its post, the build's refusal of a " +
@@ -58,6 +58,7 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
         public VillagerDownedPolicy Policy = VillagerDownedPolicy.Default;
         public long DownedAtMs = -1;  // the driver's downing (-1: none)
         public EntityId Target;
+        public bool Held;  // his Attack order holds the target (a preference: a forget leaves the pick)
         public Guid Arsenal;
     }
 
@@ -222,12 +223,12 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
 
     public void Attack(EntityId v, EntityId target)
     {
-        if (Of(v) is { } x) x.Target = target;
+        if (Of(v) is { } x) (x.Target, x.Held) = (target, true);
     }
 
     public void StopOrders(EntityId v)
     {
-        if (Of(v) is { } x) x.Target = EntityId.None;
+        if (Of(v) is { } x) (x.Target, x.Held) = (EntityId.None, false);
     }
 
     public void DownedPose(EntityId v, VillagerDownedPose pose)
@@ -253,6 +254,14 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
     }
 
     public EntityId Target(EntityId v) => Of(v)?.Target ?? EntityId.None;
+    public bool Listening(Type eventType) => Events.HasSubscribers(eventType);
+
+    public void Forget(EntityId v, EntityId target)
+    {
+        Calls.Add($"{v}: forget {target}");
+        if (Of(v) is not { } x) throw new KeyNotFoundException($"entity {v}: no such entity (or name)");
+        if (x.Target == target && !x.Held) x.Target = EntityId.None;  // his threat memory and his pick go; a held pick stays (the game: the coming step)
+    }
     public int Level(EntityId v) => Of(v)?.Level ?? 0;
     public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
 
