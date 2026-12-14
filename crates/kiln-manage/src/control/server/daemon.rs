@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(config_from(&one, &state, 15637, ANY, None).unwrap().0.proxy_from.len(), 4);
         // a range is a start error that names the variable (an IPv6 /32 is a range too)
         for range in ["10.0.0.5, 172.18.0.0/16", "2001:db8::/32", "10.0.0.0/31", "0.0.0.0/0"] {
-            let e = config_from(&Env { proxy_from: Some(range.into()), ..Env::default() }, &state, 15637, ANY, None).unwrap_err();
+            let e = config_from(&Env { proxy_from: Some(range.into()), ..Env::default() }, &state, 15637, ANY, None).err().unwrap_or_else(|| panic!("{range} was taken"));
             assert!(e.message.contains("KILN_CONTROL_PROXY_FROM") && e.message.contains("range"), "{range}: {}", e.message);
         }
         for bad in [

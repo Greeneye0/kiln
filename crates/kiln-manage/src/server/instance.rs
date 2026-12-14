@@ -1030,9 +1030,12 @@ mod control_port_tests {
 
     #[test]
     fn control_port_is_set_and_cleared_before_the_tables() {
-        let text = "dir = \"/srv/e\"\nquery_port = 15637\n\n[kiln]\npolicy = \"ask\"\n";
+        // an absolute dir on either system (parse checks it)
+        let dir = if cfg!(windows) { "C:/srv/e" } else { "/srv/e" };
+        let text = format!("dir = \"{dir}\"\nquery_port = 15637\n\n[kiln]\npolicy = \"ask\"\n");
+        let text = text.as_str();
         let set = with_control_port(text, Some(16000));
-        assert_eq!(set, "dir = \"/srv/e\"\nquery_port = 15637\n\ncontrol_port = 16000\n[kiln]\npolicy = \"ask\"\n");
+        assert_eq!(set, format!("dir = \"{dir}\"\nquery_port = 15637\n\ncontrol_port = 16000\n[kiln]\npolicy = \"ask\"\n"));
         let home = std::path::Path::new("/home/x");
         let i = parse("e", std::path::Path::new("/x/e.toml"), &set, home).unwrap();
         assert_eq!(i.control_port, Some(16000));
@@ -1043,6 +1046,6 @@ mod control_port_tests {
         assert_eq!(parse("e", std::path::Path::new("/x/e.toml"), &cleared, home).unwrap().control_port, None);
         assert!(parse("e", std::path::Path::new("/x/e.toml"), &with_control_port(text, Some(80)), home).is_err());
         // no table: at the end
-        assert_eq!(with_control_port("dir = \"/srv/e\"\n", Some(16000)), "dir = \"/srv/e\"\ncontrol_port = 16000\n");
+        assert_eq!(with_control_port(&format!("dir = \"{dir}\"\n"), Some(16000)), format!("dir = \"{dir}\"\ncontrol_port = 16000\n"));
     }
 }
