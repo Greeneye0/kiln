@@ -68,6 +68,9 @@ public sealed unsafe class UnreadableValueTests
             var bare = kiln.Entities.Create(new WorldPosition(20, 0, 20));
             ex = Assert.Throws<NotSupportedException>(() => kiln.Run(() => Creatures.Of(bare).SpeedFactor));
             Assert.StartsWith($"entity {bare} (no template): read SpeedFactor: unavailable", ex.Message);
+            ex = Assert.Throws<NotSupportedException>(() => kiln.Run(() => Creatures.Of(bare).Resistance[DamageKind.Cut]));
+            Assert.StartsWith($"entity {bare} (no template): read Resistance[Cut]: unavailable", ex.Message);
+            Assert.DoesNotContain('\n', ex.Message);
         });
     }
 

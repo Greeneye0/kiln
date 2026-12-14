@@ -151,14 +151,14 @@ public readonly unsafe struct CreatureRef
         var t = Creatures.Tick("CreatureRef");
         var v = new CreaturesNative.Value();
         var rc = t->Get(Entity.Value, field, index, &v);
-        Creatures.Check(rc, rc == CreaturesNative.Unavailable ? Unreadable(field) : $"entity {Entity}: read");
+        Creatures.Check(rc, rc == CreaturesNative.Unavailable ? Unreadable(field, index) : $"entity {Entity}: read");
         return v;
     }
 
     // An entity that exists but has no such value: names the value and what the entity is (its template, its parent), so
     // a mod and its report can tell a creature from a part, a prop or a corpse. Lab 12-14: the villager's own target id
     // for a deer or a hare reads Faction (Wildlife).
-    private string Unreadable(uint field)
+    private string Unreadable(uint field, uint index)
     {
         string what;
         try
@@ -170,7 +170,8 @@ public readonly unsafe struct CreatureRef
         {
             what = "its template unknown";
         }
-        return $"entity {Entity} ({what}): read {FieldName(field)}";
+        var name = field == CreaturesNative.Resist ? $"Resistance[{(DamageKind)index}]" : FieldName(field);
+        return $"entity {Entity} ({what}): read {name}";
     }
 
     internal static string FieldName(uint field) => field switch
@@ -213,6 +214,10 @@ public readonly unsafe struct CreatureRef
     }
 
     /// <summary>Faction: who it fights. <see cref="Kiln.Faction.PlayerAlly"/> makes it fight on the players' side.</summary>
+    /// <exception cref="KeyNotFoundException">The entity is gone.</exception>
+    /// <exception cref="NotSupportedException">The entity has no Faction (a part, a prop): the message names the entity's
+    /// template and parent (since 0.2.0-dev.33.2). A <see cref="KilnUnavailableException"/>: kiln.types cannot name the
+    /// game's faction value on this build, or is not up yet (asked again on the next read since 0.2.0-dev.33.2).</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public Faction Faction
