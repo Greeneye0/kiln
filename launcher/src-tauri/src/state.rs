@@ -321,7 +321,7 @@ fn runtime_to_install(d: &DataDirs, install: &GameInstall) -> Option<std::path::
 fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]) -> Option<kiln_manage::game::LaunchOptionsInfo> {
     use kiln_manage::filecache::FileKey;
     use std::sync::{LazyLock, Mutex};
-    type Inputs = (String, Vec<(std::path::PathBuf, Option<FileKey>)>);
+    type Inputs = (String, Option<kiln_manage::game::LastStart>, Vec<(std::path::PathBuf, Option<FileKey>)>);
     static LAST: LazyLock<Mutex<std::collections::HashMap<String, (Inputs, Option<kiln_manage::game::LaunchOptionsInfo>)>>> =
         LazyLock::new(Default::default);
     if install.platform != kiln_manage::game::Platform::Proton {
@@ -342,16 +342,15 @@ fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]
     if let Some(p) = &install.prefix {
         files.push(p.join("user.reg"));
         if let Some(compatdata) = p.parent() {
-            files.push(compatdata.join("version"));
             files.push(compatdata.join("config_info"));
             if let Some(tool) = kiln_manage::server::proton::config_info_tool(compatdata) {
                 files.push(tool.join("version"));
             }
         }
     }
-    files.push(install.path.join("dinput8.dll"));
-    files.push(install.path.join(kiln_manage::paths::game::PROXY_LOG));
-    files.push(install.path.join(kiln_manage::paths::game::BOOT_JSON));
+    // Cache the verdict for version, dinput8.dll, proxy.log and boot.json. If the proxy never
+    // writes, the verdict changes when the startup grace expires even though no file changed.
+    let last_start = kiln_manage::game::last_proton_start(install).0;
     for r in &candidates {
         files.push(r.path.join("config/config.vdf"));
         let users = r.path.join("userdata");
@@ -361,7 +360,7 @@ fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]
         files.extend(u);
     }
     let what = format!("{:?}|{:?}|{:?}|{:?}|{:?}", install.platform, install.prefix, install.library, install.app_id, candidates.iter().map(|r| &r.path).collect::<Vec<_>>());
-    let inputs: Inputs = (what, files.into_iter().map(|f| { let k = FileKey::of(&f); (f, k) }).collect());
+    let inputs: Inputs = (what, last_start, files.into_iter().map(|f| { let k = FileKey::of(&f); (f, k) }).collect());
     if let Some((have, info)) = LAST.lock().ok().and_then(|m| m.get(&install.id).cloned())
         && have == inputs
     {

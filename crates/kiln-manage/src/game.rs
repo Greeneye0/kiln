@@ -105,7 +105,7 @@ pub enum LastStart {
 /// The game's last start under Proton, from the files' times: Proton's script rewrites the prefix's `version`
 /// (`<compatdata>/version`) on every start, before the game runs; Kiln's proxy then writes `kiln/logs/proxy.log` (and
 /// the core `kiln/state/boot.json`). The second value is the start's time. None as the first value: no start since
-/// Kiln's `dinput8.dll` was put there (an install or an update), or the times are unreadable.
+/// Kiln's `dinput8.dll` was put there, the proxy still has time to load, or the times are unreadable.
 pub fn last_proton_start(install: &GameInstall) -> (Option<LastStart>, Option<std::time::SystemTime>) {
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let Some(start) = install.prefix.as_deref().and_then(Path::parent).and_then(|c| mtime(&c.join("version"))) else { return (None, None) };
@@ -116,6 +116,12 @@ pub fn last_proton_start(install: &GameInstall) -> (Option<LastStart>, Option<st
         .any(|w| w + slack >= start);
     if loaded {
         return (Some(LastStart::Loaded), Some(start));
+    }
+    // Proton updates version before the game can load dinput8 (#280). Accept a current log
+    // immediately, but allow the same 30 s as the Play page's KILN_LOAD_GRACE_MS before
+    // treating missing logs as a failure. Until then the selected runner decides routine advice.
+    if start.elapsed().unwrap_or_default() < std::time::Duration::from_secs(30) {
+        return (None, Some(start));
     }
     let proxy = file_named(&install.path, "dinput8.dll").and_then(|f| mtime(&install.path.join(f)));
     (proxy.is_some_and(|p| p <= start).then_some(LastStart::NotLoaded), Some(start))

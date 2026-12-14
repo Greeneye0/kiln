@@ -413,6 +413,47 @@ fn set_mtime(p: &Path, t: std::time::SystemTime) {
     fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
 }
 
+/// #280: Proton rewrites the prefix version before the game has loaded the proxy.
+#[cfg(unix)]
+#[test]
+fn delayed_proton_proxy_does_not_trigger_steam_advice() {
+    use game::LastStart;
+    use std::time::{Duration, SystemTime};
+    let f = fake_steam("delayed-proton-proxy");
+    let roots = [root_of(&f)];
+    let install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+    fs::remove_dir_all(f.root.join("userdata")).unwrap();
+    write(&f.root.join("config/config.vdf"), r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "1203620" { "name" "GE-Proton11-12-x86_64" } } } } } }"#);
+    let version = install.prefix.as_deref().unwrap().parent().unwrap().join("version");
+    let proxy = f.client.join("kiln/logs/proxy.log");
+    let old = SystemTime::now() - Duration::from_secs(3600);
+    for file in [f.client.join("dinput8.dll"), proxy.clone(), f.client.join("kiln/state/boot.json")] {
+        write(&file, "previous start");
+        set_mtime(&file, old);
+    }
+    let info = || game::launch_options_info(&install, &roots).unwrap();
+    write(&version, "11.0-100");
+    let start = SystemTime::now() - Duration::from_secs(2);
+    set_mtime(&version, start);
+    let pending = info();
+    assert!(pending.dinput8_native_by_runner && pending.advice.is_none(), "{pending:?}");
+    assert_eq!(pending.last_start, None);
+    assert!(!pending.dinput8_override_needed);
+    assert_eq!(pending.fallback_advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));
+
+    set_mtime(&proxy, start + Duration::from_millis(2488));
+    let loaded = info();
+    assert_eq!(loaded.last_start, Some(LastStart::Loaded));
+    assert!(loaded.advice.is_none());
+    // No current log or boot record after the grace period: even this runner gets the warning.
+    set_mtime(&proxy, old);
+    set_mtime(&version, SystemTime::now() - Duration::from_secs(31));
+    let missed = info();
+    assert_eq!(missed.last_start, Some(LastStart::NotLoaded));
+    assert_eq!(missed.advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));
+    fs::remove_dir_all(f.home).unwrap();
+}
+
 /// 0.2.0-dev.33: a Steam Deck on Valve's Proton 11.0-3 (Steam's default, no mapping), empty launch options, Kiln booted,
 /// and the launcher still said the override was needed. What the last start under Proton did decides first (the
 /// prefix's `version` file, which Proton rewrites on every start, against `kiln/logs/proxy.log` and `boot.json`); the
