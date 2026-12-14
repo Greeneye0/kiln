@@ -64,7 +64,7 @@
     "native/services/skills/tree.cpp:1-16": "// SPDX-License-Identifier",
     "native/services/skills/tree.cpp:6": "// SkillTreeResource",
     "native/services/skills/tree.cpp:7": "// BlobArray = {i32 offset",
-    "native/services/skills/tree.cpp:1237": "case 0x1836a3c6u: { float",
+    "native/services/skills/tree.cpp:1243": "case 0x1836a3c6u: { float",
     "sigdb/symbols/client.d/skills-canvas.json:1-5": {"text": "\"format\": 1,", "offset": 1},
     "sigdb/symbols/client.d/skills-page.json:1-5": {"text": "\"format\": 1,", "offset": 1}
   }
