@@ -1,6 +1,14 @@
-# Native ABI rows (mod API 0.2.60): part 3 of 4
+# Native ABI rows (mod API 0.2.61): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
+
+## services/kiln_pacing.h — service `kiln.pacing`
+### KilnPacingApi — 48 bytes
+- kiln_pacing.h `KilnPacingApi.sites` @8 `0.2.0` — The places this build has (KILN_PACING_*).
+- kiln_pacing.h `KilnPacingApi.set_receiver` @16 `0.2.0` — The one receiver of loop and server waits (the managed half; either may be NULL).
+- kiln_pacing.h `KilnPacingApi.arm` @24 `0.2.0` — Which places deliver now (KILN_PACING_LOOP_WAIT | MESSAGE_WAIT | SERVER_WAIT).
+- kiln_pacing.h `KilnPacingApi.cap_task_workers` @32 `0.2.0` — Caps the worker threads each task group starts with (0: leave a group).
+- kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
 
 ## services/kiln_pets.h — service `kiln.pets`
 ### KilnPetsApi — 112 bytes
@@ -137,7 +145,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 192 bytes
+### KilnQueriesApi — 200 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -161,6 +169,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.shroud_sample` @168 `0.2.51`
 - kiln_queries.h `KilnQueriesApi.placement_origins_by` @176 `0.2.58` — Since dev.33.
 - kiln_queries.h `KilnQueriesApi.placement_volume_by` @184 `0.2.58` — Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live...
+- kiln_queries.h `KilnQueriesApi.coverage` @192 `upcoming` — Tick thread, between steps (as ray_voxels).
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -208,7 +217,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 312 bytes
+### KilnRenderApi — 352 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -247,6 +256,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.faces_clear` @288 `0.2.44`
 - kiln_render.h `KilnRenderApi.faces_status` @296 `0.2.44`
 - kiln_render.h `KilnRenderApi.gpu_frames` @304 `0.2.45` — v8 (since 0.2.0-dev.32.17; check header.size >= offsetof(KilnRenderApi, gpu_frames) + sizeof(void*)) ----...
+- kiln_render.h `KilnRenderApi.surface_create` @312 `upcoming` — scene surfaces (0.2.0-dev.33.3, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.surface_info` @320 `upcoming`
+- kiln_render.h `KilnRenderApi.surface_release` @328 `upcoming`
+- kiln_render.h `KilnRenderApi.surface_clear` @336 `upcoming`
+- kiln_render.h `KilnRenderApi.surface_status` @344 `upcoming`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

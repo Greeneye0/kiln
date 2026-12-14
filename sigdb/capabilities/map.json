@@ -144,17 +144,17 @@
         {
           "symbol": "ui/MapFogLayer",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:780"
+          "at": "native/core/src/services/ui_map_canvas.cpp:782"
         },
         {
           "symbol": "ui/MapCanvasGridGate",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_canvas.cpp:783"
+          "at": "native/core/src/services/ui_map_canvas.cpp:785"
         },
         {
           "symbol": "ui/PlayHudClose",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:784"
+          "at": "native/core/src/services/ui_map_canvas.cpp:786"
         }
       ],
       "writes": [
@@ -162,7 +162,7 @@
           "what": "restore the HUD texture, shader, flags and material binding after the map pass and unwind a verified outstanding sub-layer after a fault",
           "via": ["ui/SubLayerPop"],
           "constants": ["ui/owner.ctx", "map/canvas.layer_depth", "map/canvas.layer", "map/canvas.active_command"],
-          "at": "native/core/src/services/ui_map_canvas.cpp:458-486"
+          "at": "native/core/src/services/ui_map_canvas.cpp:460-488"
         },
         {
           "what": "the canvas widget node's rectangle (the map's projection into the canvas) for the length of its own draw, put back before the scope closes",
@@ -170,7 +170,7 @@
             "ui/scope.node",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:535"
+          "at": "native/core/src/services/ui_map_canvas.cpp:537"
         },
         {
           "what": "the play state's UI draw list: one scope per drawn canvas, inside it the clip rectangle pushed, the game's map drawn with a view block of Kiln's (zoom, world size, fit), the clip popped and the scope closed, before the play state's root frame closes",
@@ -190,7 +190,7 @@
             "map/view.size",
             "map/view.fit"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:491-575"
+          "at": "native/core/src/services/ui_map_canvas.cpp:493-577"
         }
       ],
       "api": [
@@ -204,11 +204,11 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-canvas.json:182",
-        "native/core/src/services/ui_map_canvas.cpp:61-69",
-        "native/core/src/services/ui_map_canvas.cpp:83-95",
-        "native/core/src/services/ui_map_canvas.cpp:183-202",
-        "native/core/src/services/ui_map_canvas.cpp:577-659",
-        "native/core/src/services/ui_map_canvas.cpp:714-775",
+        "native/core/src/services/ui_map_canvas.cpp:63-71",
+        "native/core/src/services/ui_map_canvas.cpp:85-97",
+        "native/core/src/services/ui_map_canvas.cpp:185-204",
+        "native/core/src/services/ui_map_canvas.cpp:579-661",
+        "native/core/src/services/ui_map_canvas.cpp:716-777",
         "native/core/tests/map_canvas_pan_sigdb_test.py:170",
         "native/core/tests/ui_map_canvas_test.inc:613"
       ],
@@ -246,7 +246,7 @@
         {
           "symbol": "ui/MapViewUpdateMerge",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_pan.cpp:224"
+          "at": "native/core/src/services/ui_map_pan.cpp:226"
         }
       ],
       "writes": [
@@ -256,7 +256,7 @@
             "map/view.centre",
             "map/view.base"
           ],
-          "at": "native/core/src/services/ui_map_pan.cpp:129-134"
+          "at": "native/core/src/services/ui_map_pan.cpp:131-136"
         }
       ],
       "api": [
@@ -267,9 +267,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-pan.json:51",
-        "native/core/src/services/ui_map_pan.cpp:91-148",
-        "native/core/src/services/ui_map_pan.cpp:162-184",
-        "native/core/src/services/ui_map_pan.cpp:188-218",
+        "native/core/src/services/ui_map_pan.cpp:93-150",
+        "native/core/src/services/ui_map_pan.cpp:164-186",
+        "native/core/src/services/ui_map_pan.cpp:190-220",
         "native/core/tests/map_canvas_pan_sigdb_test.py:466",
         "native/core/tests/ui_map_canvas_test.inc:897"
       ],

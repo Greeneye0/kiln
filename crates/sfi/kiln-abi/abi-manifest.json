@@ -223,12 +223,13 @@
             "program_vars": 88,
             "release_owner": 200,
             "sequence_play": 232,
+            "sequence_play_used": 392,
             "sequence_state": 224,
             "set_listener": 16,
             "set_wrap_dispatcher": 184,
             "status": 8
           },
-          "size": 392
+          "size": 400
         },
         "KilnAbilitiesStatus": {
           "align": 8,
@@ -505,9 +506,28 @@
             "size": 0
           },
           "size": 88
+        },
+        "KilnSequenceUse": {
+          "align": 8,
+          "fields": {
+            "ammo_count": 52,
+            "ammo_item": 40,
+            "ammo_slot": 32,
+            "count": 48,
+            "entity": 4,
+            "flags": 28,
+            "sequence": 20,
+            "size": 0,
+            "status": 44,
+            "trigger": 24,
+            "trigger_time": 56,
+            "used_item": 16,
+            "used_slot": 8
+          },
+          "size": 64
         }
       },
-      "sha256": "a324670e2fbb45a0f6af5795fdf647ad4cce59392ac4c7630fabc5f1e5ebf818"
+      "sha256": "123466c96368181b579ee4aa9886b107d609d68d6c4707458d98e27a9cdd95bf"
     },
     "native/core/abi/services/kiln_action_speed.h": {
       "function_macros": [],
@@ -567,19 +587,24 @@
           "align": 8,
           "fields": {
             "combo_speed": 64,
+            "creature_incarnation": 104,
+            "creature_instances": 112,
+            "creature_status": 128,
             "header": 0,
             "item_kinds": 24,
             "registry_item_rates": 88,
             "set_class_rates": 40,
+            "set_creature_rates": 96,
             "set_item_kinds": 32,
             "set_item_rates": 80,
             "set_rates": 8,
             "set_rates_n": 72,
+            "set_remote_creature_instances": 120,
             "set_weapon_classes": 56,
             "status": 16,
             "weapon_classes": 48
           },
-          "size": 96
+          "size": 136
         },
         "KilnActionSpeedStatus": {
           "align": 8,
@@ -614,9 +639,52 @@
             "reserved": 1
           },
           "size": 44
+        },
+        "KilnCreatureInstance": {
+          "align": 8,
+          "fields": {
+            "entity": 0,
+            "local_incarnation": 20,
+            "rate": 16,
+            "sequence": 4,
+            "trigger_time": 8
+          },
+          "size": 24
+        },
+        "KilnCreatureRate": {
+          "align": 4,
+          "fields": {
+            "entity": 0,
+            "incarnation": 4,
+            "rate": 8,
+            "reserved": 12
+          },
+          "size": 16
+        },
+        "KilnCreatureSpeedStatus": {
+          "align": 8,
+          "fields": {
+            "attacks": 12,
+            "authority_scaled": 32,
+            "busy": 64,
+            "detail": 88,
+            "dropped": 24,
+            "full": 72,
+            "gone": 56,
+            "instances": 16,
+            "kept": 48,
+            "parts": 4,
+            "presentation_scaled": 40,
+            "remote": 20,
+            "reserved": 28,
+            "rows": 8,
+            "size": 0,
+            "unmarked": 80
+          },
+          "size": 344
         }
       },
-      "sha256": "e2760ea61992b2ebac949391431a830f1a3eefeb2e8b3f7b3f3d75675e7fdc3c"
+      "sha256": "4e919e11cea8205c0ec116d00b077ca06a8b324bfea7caca5c74150601dcf4f1"
     },
     "native/core/abi/services/kiln_assets.h": {
       "function_macros": [],
@@ -1166,12 +1234,14 @@
             "item_template": 112,
             "keep": 120,
             "kept_chunks": 240,
+            "prop_geometry": 248,
             "prop_info": 88,
             "prop_place": 64,
             "prop_place_by": 200,
             "prop_remove": 72,
             "prop_remove_by": 208,
             "props_in_box": 80,
+            "props_overlapping": 256,
             "read": 32,
             "ready": 24,
             "release": 128,
@@ -1186,7 +1256,7 @@
             "write_by": 184,
             "zone_query": 224
           },
-          "size": 248
+          "size": 264
         },
         "KilnBuildBase": {
           "align": 8,
@@ -1329,6 +1399,30 @@
           },
           "size": 16
         },
+        "KilnBuildOverlapQuery": {
+          "align": 8,
+          "fields": {
+            "extent": 4,
+            "filter": 8,
+            "max": 40,
+            "min": 16,
+            "reserved": 12,
+            "size": 0
+          },
+          "size": 64
+        },
+        "KilnBuildOverlapResult": {
+          "align": 4,
+          "fields": {
+            "complete": 4,
+            "count": 16,
+            "incomplete": 8,
+            "scanned": 12,
+            "size": 0,
+            "undecided": 20
+          },
+          "size": 24
+        },
         "KilnBuildProp": {
           "align": 8,
           "fields": {
@@ -1345,6 +1439,20 @@
             "template_name": 24
           },
           "size": 112
+        },
+        "KilnBuildPropGeometry": {
+          "align": 8,
+          "fields": {
+            "flags": 4,
+            "incarnation": 280,
+            "model_max": 248,
+            "model_min": 224,
+            "model_reason": 272,
+            "parts": 276,
+            "prop": 8,
+            "size": 0
+          },
+          "size": 288
         },
         "KilnBuildPropInfo": {
           "align": 8,
@@ -1449,7 +1557,7 @@
           "size": 104
         }
       },
-      "sha256": "017c0f75f06da661b850d30e2f8d00af823df1fadbe910a1e143dec67696b3e1"
+      "sha256": "89c9b6a12d895fb1068dc299d35a74fe768975d722130d2dcffb10fdb0802c21"
     },
     "native/core/abi/services/kiln_camera.h": {
       "function_macros": [],
@@ -1679,7 +1787,7 @@
           "size": 64
         }
       },
-      "sha256": "df3348419afeeff070ffc1dd2ee6961b333855af0d4435d662e361e3d730a7e5"
+      "sha256": "6e52e2af5363044b3194821793e4d8f1c753fa6d0327006b1060c3c7a28ab963"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -4995,6 +5103,52 @@
       },
       "sha256": "7cf42f2394f576e72ce5ddbfa6cdf0031c5561b64011d305053d9ffa1417e255"
     },
+    "native/core/abi/services/kiln_grapple.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnGameplayGrappleApi": {
+          "align": 8,
+          "fields": {
+            "clear": 16,
+            "header": 0,
+            "set_decider": 8,
+            "status": 24
+          },
+          "size": 32
+        },
+        "KilnGameplayGrappleStatus": {
+          "align": 8,
+          "fields": {
+            "accepted": 24,
+            "asked": 16,
+            "deciders": 8,
+            "faults": 40,
+            "reason": 48,
+            "rejected": 32,
+            "reserved": 12,
+            "size": 0,
+            "state": 4
+          },
+          "size": 304
+        },
+        "KilnGrappleCandidate": {
+          "align": 4,
+          "fields": {
+            "anchor": 12,
+            "flying_enemy": 17,
+            "original": 16,
+            "player": 4,
+            "reserved0": 18,
+            "reserved1": 19,
+            "size": 0,
+            "target": 8
+          },
+          "size": 20
+        }
+      },
+      "sha256": "87c6d493787663fec515b4055e756e51a3b8e99af42ed339d2c85ecef10b2f53"
+    },
     "native/core/abi/services/kiln_hooks.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -7000,6 +7154,10 @@
         "KilnMapApi": {
           "align": 8,
           "fields": {
+            "canvas_create": 160,
+            "canvas_destroy": 176,
+            "canvas_info": 184,
+            "canvas_update": 168,
             "cursor": 80,
             "fog": 32,
             "fog_extent": 88,
@@ -7016,12 +7174,56 @@
             "layer_release_tile": 136,
             "layer_supply": 128,
             "layer_update": 104,
+            "pan_info": 208,
+            "pan_limit": 192,
+            "pan_limit_remove": 200,
             "request": 24,
             "state": 16,
             "view": 8,
             "zoom_steps": 64
           },
-          "size": 160
+          "size": 216
+        },
+        "KilnMapCanvasDesc": {
+          "align": 8,
+          "fields": {
+            "clip_height": 68,
+            "clip_width": 64,
+            "clip_x": 56,
+            "clip_y": 60,
+            "display_name": 8,
+            "flags": 4,
+            "reserved": 72,
+            "size": 0,
+            "world": 24
+          },
+          "size": 80
+        },
+        "KilnMapCanvasInfo": {
+          "align": 8,
+          "fields": {
+            "canvas_height": 104,
+            "canvas_width": 100,
+            "canvases": 108,
+            "clip_height": 84,
+            "clip_width": 80,
+            "clip_x": 72,
+            "clip_y": 76,
+            "display_name": 112,
+            "draws": 32,
+            "flags": 12,
+            "frame": 16,
+            "reason": 240,
+            "session": 24,
+            "size": 0,
+            "state": 4,
+            "units_per_metre": 88,
+            "visible": 40,
+            "why": 8,
+            "world_depth": 96,
+            "world_width": 92
+          },
+          "size": 400
         },
         "KilnMapFog": {
           "align": 8,
@@ -7097,6 +7299,20 @@
             "uploaded": 40
           },
           "size": 344
+        },
+        "KilnMapPanInfo": {
+          "align": 8,
+          "fields": {
+            "bounds": 16,
+            "frames": 48,
+            "limits": 8,
+            "moves": 56,
+            "reason": 64,
+            "reserved": 12,
+            "size": 0,
+            "state": 4
+          },
+          "size": 224
         },
         "KilnMapRequest": {
           "align": 8,
@@ -7209,7 +7425,7 @@
           "size": 32
         }
       },
-      "sha256": "8637c19de18bf28395bcd904e91744786e8c31fd17ba48bf9e089a8e8a7f2e2a"
+      "sha256": "ec4b294ef9f0bd8848effb0b272a3f8ec75c3427c20dd4609c8d84d06b84ecbf"
     },
     "native/core/abi/services/kiln_map_actions.h": {
       "function_macros": [],
@@ -7693,6 +7909,72 @@
         }
       },
       "sha256": "b788f531cf932825536a04915c91351bd5fb3ce05c90844f879ecb34c2d45632"
+    },
+    "native/core/abi/services/kiln_model_ref.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnModelDescriptor": {
+          "align": 8,
+          "fields": {
+            "flags": 4,
+            "generation": 16,
+            "item_id": 92,
+            "local_max": 68,
+            "local_min": 56,
+            "lod_count": 84,
+            "material_count": 88,
+            "mesh_count": 80,
+            "model_guid": 40,
+            "reason": 12,
+            "size": 0,
+            "source": 8,
+            "template_guid": 24
+          },
+          "size": 96
+        },
+        "KilnModelRef": {
+          "align": 8,
+          "fields": {
+            "entity": 12,
+            "item_id": 8,
+            "key": 56,
+            "kind": 4,
+            "reserved": 36,
+            "serial": 16,
+            "session": 24,
+            "size": 0,
+            "template_guid": 40,
+            "world_kind": 32
+          },
+          "size": 184
+        },
+        "KilnModelRefApi": {
+          "align": 8,
+          "fields": {
+            "generation": 16,
+            "header": 0,
+            "resolve": 8,
+            "status": 24
+          },
+          "size": 32
+        },
+        "KilnModelRefStatus": {
+          "align": 8,
+          "fields": {
+            "cached": 12,
+            "detail": 40,
+            "generation": 16,
+            "hits": 32,
+            "layout_ok": 8,
+            "model_data": 4,
+            "resolves": 24,
+            "size": 0
+          },
+          "size": 184
+        }
+      },
+      "sha256": "218d2267f7f20ef1722a7b49c74fab74350268c181f53bef17f4e2e4cefd156a"
     },
     "native/core/abi/services/kiln_native_image.h": {
       "function_macros": [],
@@ -8901,6 +9183,7 @@
         "KilnQueriesApi": {
           "align": 8,
           "fields": {
+            "coverage": 192,
             "door_bind": 120,
             "door_lock": 144,
             "door_release_owner": 152,
@@ -8926,7 +9209,18 @@
             "water_clear_box": 96,
             "water_remove": 88
           },
-          "size": 192
+          "size": 200
+        },
+        "KilnQueryCoverage": {
+          "align": 8,
+          "fields": {
+            "cells": 8,
+            "reason": 16,
+            "reserved": 12,
+            "resident": 4,
+            "size": 0
+          },
+          "size": 32
         },
         "KilnQueryDoor": {
           "align": 8,
@@ -9195,7 +9489,7 @@
           "size": 80
         }
       },
-      "sha256": "70ccdc8666905844a103ac8f472e7d073b4fa7f8e194bf52745bdeec12f6e67f"
+      "sha256": "114f70d06cd242b3b73757e4a36fea43498a2eeef46c955e1bc1c845a012b0ca"
     },
     "native/core/abi/services/kiln_registry.h": {
       "function_macros": [],
@@ -9405,6 +9699,11 @@
             "rect": 56,
             "release": 24,
             "status": 8,
+            "surface_clear": 336,
+            "surface_create": 312,
+            "surface_info": 320,
+            "surface_release": 328,
+            "surface_status": 344,
             "text": 88,
             "text_size": 96,
             "text_styled": 152,
@@ -9419,7 +9718,7 @@
             "triangle": 72,
             "world_to_screen": 40
           },
-          "size": 312
+          "size": 352
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -9620,6 +9919,55 @@
           },
           "size": 32
         },
+        "KilnRenderSurface": {
+          "align": 8,
+          "fields": {
+            "center": 8,
+            "depth_bias": 108,
+            "depth_bias_rel": 112,
+            "depth_mode": 104,
+            "flags": 4,
+            "height": 60,
+            "priority": 116,
+            "replaces": 120,
+            "right": 32,
+            "size": 0,
+            "texture": 64,
+            "tint": 72,
+            "up": 44,
+            "uv": 88,
+            "width": 56
+          },
+          "size": 128
+        },
+        "KilnRenderSurfaceInfo": {
+          "align": 8,
+          "fields": {
+            "detail": 32,
+            "frame": 24,
+            "reason": 8,
+            "reserved": 20,
+            "size": 0,
+            "state": 4,
+            "tested": 16,
+            "why_not": 12
+          },
+          "size": 160
+        },
+        "KilnRenderSurfaceStatus": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "depth": 16,
+            "detail": 32,
+            "drawn": 12,
+            "frames": 24,
+            "live": 8,
+            "reserved": 20,
+            "size": 0
+          },
+          "size": 160
+        },
         "KilnRenderTextureInfo": {
           "align": 8,
           "fields": {
@@ -9652,7 +10000,7 @@
           "size": 168
         }
       },
-      "sha256": "f9f5cf48c0f92751c3363a41d7f2b7315b06acc2c2fd624c0052f68122285b0b"
+      "sha256": "f8eeb33938078a5c9bb0305a62e971029f2a44cf6de4cb019fd11a986ea35aca"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -12638,7 +12986,7 @@
           "size": 24
         }
       },
-      "sha256": "9dc92a960c7058499b4332f1bc6801278465fedc8077715385aba4dd6a760d10"
+      "sha256": "450d1f227c336e5941eb5e0214cabaa017cba9883e07a24cb34cc1451acae7c0"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -13346,9 +13694,11 @@
             "rumble_stop_owner": 64,
             "set_game_rumble": 80,
             "subscribe_owned": 8,
+            "touch_read": 104,
+            "touch_status": 96,
             "unsubscribe": 16
           },
-          "size": 96
+          "size": 112
         },
         "KilnUiOwnedInput": {
           "align": 4,
@@ -13418,18 +13768,61 @@
         "KilnUiRumbleState": {
           "align": 8,
           "fields": {
+            "backend": 32,
             "controller": 4,
             "effects": 16,
             "high": 12,
             "last_result": 20,
             "low": 8,
             "sets": 24,
-            "size": 0
+            "size": 0,
+            "slot": 36
+          },
+          "size": 40
+        },
+        "KilnUiTouchContact": {
+          "align": 4,
+          "fields": {
+            "active": 1,
+            "id": 0,
+            "reserved": 2,
+            "reserved2": 8,
+            "x": 4
+          },
+          "size": 12
+        },
+        "KilnUiTouchSample": {
+          "align": 8,
+          "fields": {
+            "click_down": 25,
+            "click_up": 26,
+            "clicked": 24,
+            "contact": 32,
+            "contacts": 27,
+            "controller": 4,
+            "flags": 28,
+            "reserved": 44,
+            "seq": 8,
+            "size": 0,
+            "time_ms": 16
+          },
+          "size": 56
+        },
+        "KilnUiTouchStatus": {
+          "align": 8,
+          "fields": {
+            "backend": 8,
+            "contacts": 16,
+            "controller": 4,
+            "flags": 20,
+            "samples": 24,
+            "size": 0,
+            "slot": 12
           },
           "size": 32
         }
       },
-      "sha256": "47f49c3c865b75d6d3fa867870a17984f707e3ec335f66039dce0a4d8804964b"
+      "sha256": "8bcc93f9b31f40453dc272249fb9a3b37884b424fbfb1bc14aa7e07baa8cc179"
     },
     "native/core/abi/services/kiln_ui_inventory.h": {
       "function_macros": [],
@@ -14714,6 +15107,7 @@
             "clear_entity": 32,
             "clear_owner": 40,
             "clear_slot": 24,
+            "creature_attachments": 88,
             "get_effective": 48,
             "get_effective_ex": 80,
             "header": 0,
@@ -14723,7 +15117,38 @@
             "set_ex": 64,
             "status": 56
           },
-          "size": 88
+          "size": 96
+        },
+        "KilnVisualsAttachment": {
+          "align": 8,
+          "fields": {
+            "child": 4,
+            "flags": 24,
+            "incarnation": 8,
+            "model_guid": 56,
+            "parent": 12,
+            "parent_incarnation": 16,
+            "point": 72,
+            "reserved": 28,
+            "session": 32,
+            "size": 0,
+            "slot": 20,
+            "template_guid": 40,
+            "template_name": 104
+          },
+          "size": 232
+        },
+        "KilnVisualsAttachmentList": {
+          "align": 4,
+          "fields": {
+            "ok": 4,
+            "reason": 8,
+            "reserved": 20,
+            "size": 0,
+            "skipped": 16,
+            "total": 12
+          },
+          "size": 24
         },
         "KilnVisualsStatus": {
           "align": 4,
@@ -14738,7 +15163,7 @@
           "size": 148
         }
       },
-      "sha256": "4cafffd3d7c95105ac90d55d38203235117400203db97937bf4162fff1e601de"
+      "sha256": "4dc4d973d7d99523facb500d2c79562b5118a9caca0bd1ba22ee86e2982e8551"
     },
     "native/core/abi/services/kiln_window_clock.h": {
       "function_macros": [],
@@ -15764,9 +16189,9 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "3a8140b3d9d28ef560291d1b01b34317416e2df0ba9646f0bffaab2a00bb3528",
-    "src/services/kiln_abilities.rs": "9e878cf91fa289ccdb410f7656e22bc5ed392c1013b07fe20d58e15aff5c3f0a",
-    "src/services/kiln_action_speed.rs": "763c6710b9833cf5263cce42a2850af11b73d46c27cd10ecd7f819218a4d45ce",
+    "src/layout.rs": "b34c53426838fdf993a441068033542d6c932824ca0fb2caa19863a8cafe5f5d",
+    "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
+    "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
     "src/services/kiln_attachments.rs": "77f14a59c1d3e4c6df3c5ce3290a751220e96ad97b6238b3dbc394fc618e826f",
@@ -15775,10 +16200,10 @@
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
-    "src/services/kiln_build.rs": "bc01a5fe3ef52d6a5e688e0760ba13d38f738fd6cedc0e353fb66b65b5e71c82",
+    "src/services/kiln_build.rs": "90522b70e74de61ebc2f24e8efabf30fca62198bf1204fb5c8b64bf386f28fcf",
     "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
-    "src/services/kiln_caps.rs": "e6d461cfccf8b2cf3aaa74fa4055cc4f300fe16282383154c3512b0d892926aa",
+    "src/services/kiln_caps.rs": "d5e14ce35b9c5f41a77678c11587a1f18688acb11081eb4acac06e5823ec065a",
     "src/services/kiln_chat.rs": "c55095f560d982d043810b9d3c81720879944ee315b6960862356171bef57deb",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
@@ -15813,6 +16238,7 @@
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gate_functions.rs": "ba3e5b7dd20a60918adbb718e80dba00609b87e9569226861d20ab1e0ab6cde6",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
+    "src/services/kiln_grapple.rs": "9130b9234fad4919cbd69e24d6d3e95a31169d3a45b13746a6b12dad574a43b1",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
     "src/services/kiln_items.rs": "58a369cdd6311a5904ed82fcfdf8e2e55528c4b08be7b2b802f4c0b5b3aa1274",
@@ -15826,12 +16252,13 @@
     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
     "src/services/kiln_log.rs": "86b18decab13965acd7a5e9d0c3166a80ac5441359f928717b8f4a02cd395df1",
     "src/services/kiln_loot.rs": "71f9e3a7badf05ff5d7d45448681309443a5767a5e1756ba9b54f9c93ffe0ef3",
-    "src/services/kiln_map.rs": "beba769828bbdedcb96cb945077f13527566fcc2ad4405d9b59a7c9399da286f",
+    "src/services/kiln_map.rs": "fe6613925f3865d6f2dc4afe46ba15eae199a108359ed9aab10cbae061db5b84",
     "src/services/kiln_map_actions.rs": "5ff75ee52859166c0a70bca68fdffc778dd35b3be3c08b521c38f0fc275fc319",
     "src/services/kiln_markers.rs": "dccd07e9e2bbc37710285755e37e3f0220101181d67a3062f1ccbed299a517b5",
     "src/services/kiln_markers_lab.rs": "e03f1722b7550af2260b4c0092d25a8df38d98222faa6d1b5b2980dbb35e0c3e",
     "src/services/kiln_markers_map.rs": "c01bcf1efd9dbd3e0679eb58d9c38ac7ad787982d7cdcf2322d210f2d30de764",
     "src/services/kiln_mod_values.rs": "b8ffa4c778b215cf6b6a9137e8b1ec0925ccdc0a9b23a916c352d9aeee00af90",
+    "src/services/kiln_model_ref.rs": "b5025e9f9bfa610e284e483401d0923adf95c669ab7bd1237b65c63350293b01",
     "src/services/kiln_native_image.rs": "29ca640c61b13b2ff6441de4609708fbaf6a7337d40088d7f1afca4a5714d487",
     "src/services/kiln_net.rs": "a80d9ff754549a78c03fdc6423f97a582bacbcc11a114ce68a75ecefd873b9ca",
     "src/services/kiln_net_holds.rs": "e8cc62ce376786acb56cabbeb9e47878dcade75684e46008acb1161223619ec5",
@@ -15847,12 +16274,12 @@
     "src/services/kiln_preview.rs": "72c79f82fdae9fc042581a85ac182479769dc634a83865a9c12dc2d43d777fd6",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
-    "src/services/kiln_queries.rs": "e8bd8ea14bf591b21c41b9f4650afc7a6fbb19ac9588e5cb06f3d42f265bf767",
+    "src/services/kiln_queries.rs": "04c628d3cdbe78f6214576ea4ecf41a4027ffc7c5599a1ab46a9514b89df7fa5",
     "src/services/kiln_registry.rs": "ced91393dd4941908706424a61c1f14cb9a17bf685ac7a2f1c656c4023c0e41b",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "eb7c925eae61757ffc60ef7a9dc4680a17c6eac90c4e61957deac3a383c5bb83",
+    "src/services/kiln_render.rs": "0bf0d7c40364768a9a8df3ef4c2379794e8f13f06465269f5ad24257f8e870d2",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
     "src/services/kiln_rules.rs": "7bb5cd7c8f2cbc9fde64144074ebd1e94475db406023ee31e04215bf8322d687",
@@ -15874,7 +16301,7 @@
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "5b7b8676054ecbbd00d3cdd7001f086135587075203af5f443c952640efd5192",
+    "src/services/kiln_ui.rs": "e33cc5b3ca9f23301faf65106052b1fd4d300bba050e4ad8bde38a18f9f1957d",
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",
@@ -15887,7 +16314,7 @@
     "src/services/kiln_ui_gamehud.rs": "f2a9f235ac69f8b6c0c66f3fa61f3cbe8c01006c555f9c8c6aafa6382db140e1",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
-    "src/services/kiln_ui_input.rs": "dff87c8f72da374ae7786a018db46ba8358b0b8e97b7fca73f84b7830ffb9bb5",
+    "src/services/kiln_ui_input.rs": "df89d8f3729d95746d9c239dbd7d808be736465c57681e98672cb81cd76e1dbb",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
     "src/services/kiln_ui_playerbars.rs": "6453c6bb121b77afebb8b151e330126b80a6cd8bce816778303e01e375709586",
@@ -15900,13 +16327,13 @@
     "src/services/kiln_ui_widgets.rs": "dc801f232c09105e3580d35f60f940ad9eb264f7b819ec0261bd3f74cca0f482",
     "src/services/kiln_vfx.rs": "bf55421e7669816691cadf4bfac191a796150373e2feb93edfb3e1413bbf01f7",
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
-    "src/services/kiln_visuals.rs": "fa716bd79e0b94cb68cd289299647c450f8adb8b80b59657761d937d6adc1a99",
+    "src/services/kiln_visuals.rs": "1e6b132f01e412f48fdba1e9f0404a33b68c955280decd00f9867ca4c48de2bb",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
     "src/services/kiln_world.rs": "fc15135f989454ef07033599658cd9a0fa5b3bf1da08d003c8ed2db2e81511ec",
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "b56252a3a4c1c4eb2b8bdc7e764a3209f716487a244b4fc94bec13563728bf1d"
+    "src/services/mod.rs": "9d58e107469eaf71e02efa36b75b508122f91826a5b7a3491d1fed48a699c830"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

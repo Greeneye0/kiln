@@ -1,19 +1,5 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
-## TestKit.FakeVisualsCall `0.2.51` — One call recorded by the fake `kiln.visuals` service.
-- `FakeVisualsCall()`
-- `FakeVisualsCall(ulong Step, TestKit.FakeVisualsCallKind Kind, ulong Owner, EntityId Entity, VisualSlot? Slot, VisualOverride? Override, bool LocalPreview)`
-- `Entity { get; init; } -> EntityId` — Target entity id, or `EntityId.None` for owner-wide clears.
-- `Kind { get; init; } -> TestKit.FakeVisualsCallKind` — Which native operation was called.
-- `LocalPreview { get; init; } -> bool` — True when the call targeted the client-only local preview layer.
-- `Override { get; init; } -> VisualOverride?` — Override payload for set operations, or null for clear operations.
-- `Owner { get; init; } -> ulong` — Native owner id of the caller.
-- `Slot { get; init; } -> VisualSlot?` — Target visual slot, or null for entity-wide or owner-wide clears.
-- `Step { get; init; } -> ulong` — Harness step when the call was made.
-
-## TestKit.FakeVisualsCallKind `0.2.51` — Which native `kiln.visuals` call was recorded by `HarnessVisuals`.
-enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
-
 ## TestKit.FakeVitals `0.2.17` — The local player's health, stamina and mana and their maxima, as the game has them.
 - `FakeVitals()`
 - `FakeVitals(uint Health, uint HealthMax, uint Stamina = 0, uint StaminaMax = 0, uint Mana = 0, uint ManaMax = 0)`
@@ -206,6 +192,17 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `Sources { get; } -> IReadOnlyList<TestKit.FakeCraftSourceRegistration>` — Live registrations, in registration order.
 - `Stock(EntityId player) -> IReadOnlyDictionary<ItemId, long>` — Registered source counts only (not the bag), with the same per-player allow/deny union and current inventory...
 
+## TestKit.HarnessCreatureAttackSpeed `upcoming` — The fake creature attack speed of a harness (`KilnHarness.CreatureAttackSpeed`): Kiln.Combat's `CreatureAttackSpeed` runs on it unchanged.
+- `HarnessCreatureAttackSpeed(TestKit.KilnHarness harness)`
+- `Busy { get; set; } -> bool` — While true, kiln.world's lifetime ledger has no answer (it is being written): a `Set` throws...
+- `DisplayName { get; } -> string` — A readable name for this fake (test output).
+- `Place(EntityId creature) -> EntityRef` — A creature body Kiln can follow, with the id `creature` (not a player's 1..1023).
+- `Pushes { get; } -> int` — How many times Kiln gave the native service a new table.
+- `Rate(EntityId creature) -> double` — The rate the native service holds for the creature's current body (1.0 when none).
+- `Remove(EntityId creature) -> void` — The creature's body is gone (despawned, unloaded).
+- `Respawn(EntityId creature) -> EntityRef` — The creature died and its id came back for another body: values set for the last body are gone at Kiln's next body...
+- `Rows { get; } -> int` — How many creatures have a rate in the native table now.
+
 ## TestKit.HarnessCreatureControl `0.2.3` — The fake kiln.creature_control of a harness (`KilnHarness.CreatureControl`): Kiln.CreatureControl's own code (`CreatureControl.Acquire`, `WaitActive`, `Inspect`...
 - `Calls { get; } -> IReadOnlyList<TestKit.FakeControlCall>` — Every call mods made, in order.
 - `IsControlled(EntityId body) -> bool` — True while the broker holds `body` (its AI-off layer and the SteeringAgent removal, in the game).
@@ -225,11 +222,29 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `Outcomes { get; } -> IReadOnlyList<DecisionResult>` — How every decision ended so far, in order: what the service recorded, whether or not a mod listened for...
 - `RestartWorld() -> void` — The server world stops and the next one starts, as when a hosted world is switched: every open decision ends...
 
+## TestKit.HarnessExplosions `upcoming` — The recording world of a harness behind `Explosions.Explode` (`KilnHarness.Explosions`).
+- `Blasts { get; } -> IReadOnlyList<TestKit.FakeExplosion>` — Every blast started so far, in order (a copy).
+- `DisplayName { get; } -> string` — A name for logs, never null or empty.
+- `GuardCarrier { get; set; } -> bool` — As `HarnessExplosions.GuardExact`, for the carrier path (row `abilities.explosion_guard.carrier`).
+- `GuardExact { get; set; } -> bool` — The exact path's guard input is there (row `abilities.explosion_guard.exact`).
+
 ## TestKit.HarnessGameTexts `0.2.22` — The game's text tables and the items' text tags of a harness (`KilnHarness.GameTexts`).
 - `Add(string language, uint locaId, string text) -> TestKit.HarnessGameTexts` — Adds (or replaces) a text of `language` (`"de-de"`; `"De_De"` works too), with the game's markup if you like.
 - `AddItem(ItemId item, ItemTextTags tags) -> TestKit.HarnessGameTexts` — Makes `item` a game item with these text tags (`Items.TextTags`); its texts are the tables' texts of the tags...
 - `Languages { get; } -> IReadOnlyList<string>` — The languages added so far, in order.
 - `Reads { get; } -> int` — How many times Kiln read a table of this harness (a table is read once, then kept).
+
+## TestKit.HarnessGrapple `upcoming` — The scripted world of a harness behind `GrappleTargets` (`KilnHarness.Grapple`).
+- `ConnectClient(EntityId player, bool sameMods = true) -> void` — On the authority (hosting or a dedicated server): a client connects as `player`.
+- `DisconnectClient(EntityId player) -> bool` — The client of `player` leaves.
+- `DisplayName { get; } -> string` — A name for logs, never null or empty.
+- `Eligible(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> bool` — Whether the game would treat `target` as a pull target for `player` after the subscriptions (`HarnessGrapple.Offer`...
+- `Linked { get; set; } -> bool` — The game's pull-target check resolves here (row `gameplay.grapple_eligibility`).
+- `LocalPlayer { get; set; } -> EntityId` — This client's own player while hosting or joined (default player 1).
+- `Offer(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> GrappleDecision` — Asks about one pull-target candidate as the game's link would, on the calling thread: the answer of the...
+- `Offers { get; } -> int` — How many candidates `HarnessGrapple.Offer` and `HarnessGrapple.Eligible` asked about in this harness.
+- `Role { get; set; } -> ClientState` — What runs: `ClientState.Hosting` (default), `ClientState.DedicatedServer`, `ClientState.Remote` (a joined client) or...
+- `ServerMatches { get; set; } -> bool` — While joined (`ClientState.Remote`): the server declares this side's registrations (the same mods, revisions and facts).
 
 ## TestKit.HarnessImpactNatives `0.2.4` — The fake kiln.abilities natives of a harness (`KilnHarness.ImpactNatives`): Kiln.Abilities' own code (`Abilities.Natives.RegisterSync`, `Attach`, `DeclareTyped`, an...
 - `AddProgram(uint program, params TestKit.FakeEcall[] calls) -> void` — Declares a game program in the world's ImpactRegistry with the natives it calls and where (the ECALL's call-site...
@@ -262,9 +277,12 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `HiddenFromGame(uint code, int controller = 0) -> bool` — The game is not told `code` is held although it is: an owned (or nobody's) press it never saw go down.
 - `Leak(uint code, int controller = 0) -> void` — The game saw the owned press of `code` go down after all (in the game: Alt+F4, or a mouse record Kiln could not...
 - `Others { get; } -> IReadOnlyList<string>` — What Kiln's other key handlers were given (listeners without KeyListenFlags.Own, key bindings, pointer subscribers)...
+- `PlugDualSense(int controller = 0) -> void` `upcoming` — A wired DualSense (USB) in controller slot `controller`: `PadInput.Touchpad` says it is available and...
 - `Repeat(uint code, KeyMods mods = KeyMods.None) -> bool` — The auto-repeat of a held key.
 - `SetPad(int controller, PadButtons held, Vector2 leftStick = default(Vector2), Vector2 rightStick = default(Vector2), float leftTrigger = 0, float rightTrigger = 0) -> void` — The game's next poll of `controller` reads these: `held` buttons, the sticks (-1..1, after the dead zone) and the...
+- `Touch(int controller, bool clicked, float? x = null) -> bool` `upcoming` — The touchpad of the wired DualSense at `controller` now: pressed down (`clicked`) or not, and a finger at `x` (0 the...
 - `Unplug(int controller) -> void` — The game's next poll of `controller` fails (unplugged): PadInput.Read says not connected.
+- `UnplugDualSense(int controller = 0) -> void` `upcoming` — The wired DualSense at `controller` is unplugged: Kiln releases a held click or finger (`PadTouch.Reset`, handed...
 - `Up(uint code, int controller = 0, Vector2? at = null) -> bool` — The release of `code` (on `controller`).
 - `WorldChange() -> void` — The client world started or stopped: the owners of presses made before hear KeyOwnEnd.World; those presses' releases...
 
@@ -403,13 +421,3 @@ enum: DedicatedServer, HostingClient, JoinedClient
 - `Calls { get; } -> IReadOnlyList<TestKit.FakeSpawnCall>` — Every spawn, item drop, destroy and cleanup a mod asked for, in order, refused ones included.
 - `Of(string template) -> IReadOnlyList<TestKit.FakeSpawned>` — The live spawned entities of a template (by name, ignoring case).
 - `const PickupTemplate = "Base_LootPickup_Generic_Gravity" -> string` — The name of the game's generic item pickup, the template of every item drop.
-
-## TestKit.HarnessSpecialAbility `0.2.56` — Scripted focus updates for `Abilities.SpecialAbility` on `KilnHarness.SpecialAbility`.
-- `HarnessSpecialAbility(TestKit.KilnHarness harness)`
-- `PendingFires { get; } -> int` — Fire requests waiting.
-- `Step(params TestKit.FakeFocusStep[] steps) -> IReadOnlyList<TestKit.FakeFocusFull>` — Runs the game's test for each step (with the waiting fire requests) and returns the notifications sent.
-
-## TestKit.HarnessState `0.2.1` — Where a harness's server is in its life.
-enum: Created, Starting, Running, Stopped, Disposed, Abandoned
-
-## TestKit.HarnessStoppedException `0.2.1` — The harness's tick thread was given up on (a test blocked it and the watchdog stopped the harness): no call works any more.

@@ -18,6 +18,13 @@ pub const KILN_ACTION_SPEED_VERSION: u32 = 1;
 pub const KILN_ACTION_STAFF: i32 = 3;
 pub const KILN_ACTION_TOOL: i32 = 2;
 pub const KILN_ACTION_WAND: i32 = 4;
+pub const KILN_CREATURE_SPEED_AUTHORITY: i32 = 1;
+pub const KILN_CREATURE_SPEED_INSTANCES_MAX: u32 = 4096;
+pub const KILN_CREATURE_SPEED_LEDGER: i32 = 4;
+pub const KILN_CREATURE_SPEED_PRESENTATION: i32 = 2;
+pub const KILN_CREATURE_SPEED_RATE_CEIL: f32 = 1000000.0;
+pub const KILN_CREATURE_SPEED_RATE_FLOOR: f32 = 1e-06;
+pub const KILN_CREATURE_SPEED_ROWS_MAX: u32 = 1024;
 pub const KILN_SPEED_BOW: i32 = 4;
 pub const KILN_SPEED_CAST: i32 = 512;
 pub const KILN_SPEED_CLASSES: i32 = 256;
@@ -108,6 +115,46 @@ pub struct KilnActionSpeedStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureRate {
+    pub entity: KilnEntity,
+    pub incarnation: u32,
+    pub rate: f32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCreatureInstance {
+    pub entity: KilnEntity,
+    pub sequence: u32,
+    pub trigger_time: i64,
+    pub rate: f32,
+    pub local_incarnation: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCreatureSpeedStatus {
+    pub size: u32,
+    pub parts: u32,
+    pub rows: u32,
+    pub attacks: u32,
+    pub instances: u32,
+    pub remote: u32,
+    pub dropped: u32,
+    pub reserved: u32,
+    pub authority_scaled: u64,
+    pub presentation_scaled: u64,
+    pub kept: u64,
+    pub gone: u64,
+    pub busy: u64,
+    pub full: u64,
+    pub unmarked: u64,
+    pub detail: [core::ffi::c_char; 256],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnActionSpeedApi {
     pub header: KilnServiceHeader,
     pub set_rates: Option<unsafe extern "C" fn(*const f32, *const KilnActionRate, u32) -> KilnResult>,
@@ -121,4 +168,9 @@ pub struct KilnActionSpeedApi {
     pub set_rates_n: Option<unsafe extern "C" fn(u32, *const f32, *const KilnEntity, *const f32, u32) -> KilnResult>,
     pub set_item_rates: Option<unsafe extern "C" fn(*const KilnActionItemRate, u32) -> KilnResult>,
     pub registry_item_rates: Option<unsafe extern "C" fn(*mut KilnActionItemRate, u32, *mut u32, *mut u32) -> KilnResult>,
+    pub set_creature_rates: Option<unsafe extern "C" fn(*const KilnCreatureRate, u32) -> KilnResult>,
+    pub creature_incarnation: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
+    pub creature_instances: Option<unsafe extern "C" fn(*mut KilnCreatureInstance, u32, *mut u32) -> KilnResult>,
+    pub set_remote_creature_instances: Option<unsafe extern "C" fn(*const KilnCreatureInstance, u32) -> KilnResult>,
+    pub creature_status: Option<unsafe extern "C" fn(*mut KilnCreatureSpeedStatus) -> KilnResult>,
 }

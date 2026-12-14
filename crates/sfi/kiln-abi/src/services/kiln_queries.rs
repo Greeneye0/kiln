@@ -21,6 +21,7 @@ pub const KILN_PATH_SWIM: u32 = 64;
 pub const KILN_PATH_WALK: u32 = 1;
 pub const KILN_QUERIES_SERVICE: &[u8] = b"kiln.queries\0";
 pub const KILN_QUERIES_VERSION: u32 = 1;
+pub const KILN_QUERY_COVERAGE_MAX_CELLS: u32 = 6400;
 pub const KILN_QUERY_PATH_MAX_DISTANCE: f64 = 200.0;
 pub const KILN_QUERY_PATH_MAX_POINTS: u32 = 4096;
 pub const KILN_QUERY_PATH_NO_GAME_RESULT: u32 = 4294967295;
@@ -314,6 +315,16 @@ pub struct KilnQueryShroudResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryCoverage {
+    pub size: u32,
+    pub resident: u32,
+    pub cells: u32,
+    pub reserved: u32,
+    pub reason: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -339,4 +350,5 @@ pub struct KilnQueriesApi {
     pub shroud_sample: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryShroudRequest, *mut KilnQueryShroudResult) -> KilnResult>,
     pub placement_origins_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *const KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub placement_volume_by: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnQueryEntityRequest, *const KilnEntity, u32, u32, *mut KilnQueryEntityResult) -> KilnResult>,
+    pub coverage: Option<unsafe extern "C" fn(u32, *const KilnVec3, *const KilnVec3, *mut KilnQueryCoverage) -> KilnResult>,
 }

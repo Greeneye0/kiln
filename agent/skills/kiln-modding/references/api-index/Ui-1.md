@@ -526,3 +526,45 @@ enum: Backpack, Chest
 
 ## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
 enum: Backpack, Chest, All
+
+## KeyBinding — One registered key binding (Forge: a KeyMapping).
+- `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
+- `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
+- `Default { get; } -> KeyChord` — The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's, any...
+- `Description { get; } -> string` — What the key does, as the Keys page shows it.
+- `Dispose() -> void` — Removes the binding.
+- `Enabled { get; set; } -> bool` — False: the binding does not fire.
+- `Id { get; } -> string` — The id the binding was registered under ("mymod.toggle").
+- `IsDown { get; } -> bool` — Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
+- `Key { get; } -> KeyChord` — The key in use (the player's choice from keybinds.json, else `KeyBinding.Default`): its keyboard key or mouse input...
+- `KeyboardKey { get; } -> KeyChord` `0.2.59` — The keyboard key or mouse input in use (the Keys page's Keyboard column), never a controller button; None when there...
+- `OnGameScreens { get; set; } -> bool` — A key that types something (a letter, digit, punctuation or Space, without Ctrl or Alt) fires only during play or...
+- `OnPress { get; set; } -> Action?` — Runs on key press (the game's main thread).
+- `OnRelease { get; set; } -> Action?` — Runs on key release.
+- `PadKey { get; } -> KeyChord` `0.2.59` — The controller button in use (a "Pad:" chord: the Keys page's Controller column); None when there is none.
+- `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
+- `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
+
+## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
+- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
+- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
+- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
+- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
+- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
+- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
+- `static Reset(string id) -> void` — Puts `id` back on its default key (and nothing on the other device) and saves keybinds.json.
+
+## KeyChord — A key with modifiers, written like "F8", "Ctrl+K", "Shift+Alt+F2", "Insert", "Numpad5", "Backquote", "Key223", or a mouse input (since 0.2.0-dev.27): "Mouse4"...
+- `KeyChord()`
+- `KeyChord(uint VirtualKey, KeyMods Mods)`
+- `IsNone { get; } -> bool` — True for `KeyChord.None`: no key.
+- `IsPad { get; } -> bool` `0.2.14` — A game controller's button (with the pad's shoulder buttons or triggers held): "Pad:LB+A".
+- `Mods { get; init; } -> KeyMods` — The modifiers held with it.
+- `static readonly None -> KeyChord` — No key (the default value); written "None".
+- `static Parse(string text) -> KeyChord` — Parses "Ctrl+Shift+F8" like `KeyChord.TryParse`.
+- `static TryParse(string? text, out KeyChord chord) -> bool` — Parses "Ctrl+Shift+F8"; false for an unknown key name.
+- `VirtualKey { get; init; } -> uint` — The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.
+
+## KeyInput `0.2.11` — Key and mouse presses as they come, for a mod that reads them itself (its own "press a key" field, a key it handles by state, a shortcut layer of its own).
+- `static Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags = KeyListenFlags.Mouse) -> KeyListener` — Calls `onKey` for every key press and release Kiln's overlay gets, and with `KeyListenFlags.Mouse` (the default) for...
+- `static PressCode(uint virtualKey, uint scanCode) -> uint` — The code a binding stores for a press of `virtualKey` with `scanCode`, as the Kiln menu's Keys page saves it: a...

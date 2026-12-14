@@ -1,16 +1,5 @@
 # Players (Kiln.Players): part 2 of 2
 
-## PlayerJoinedEvent — A player logged in (their entity exists).
-- `Player { get; } -> Player` — The player who logged in.
-- `Sequence { get; } -> ulong` — kiln.players' running event number.
-- `Step { get; } -> ulong` — The server-world step of the join.
-
-## PlayerJumpEvent — A player jumped.
-- `Count { get; } -> int` — Jumps since the last landing.
-- `IsDoubleJump { get; } -> bool` — The jump was a double jump (`PlayerJumpEvent.Type` is one of the `JumpDouble*` states).
-- `Player { get; } -> Player` — The player who jumped.
-- `Type { get; } -> PlayerStateId` — `PlayerStateId.JumpDefault`, `PlayerStateId.JumpDoubleDefault`, ...
-
 ## PlayerKickedEvent `0.2.2` — Kiln kicked a player: `Players.Kick`, a ban, or a `PlayerLoginEvent` handler that refused.
 - `Banned { get; } -> bool` — True when Kiln's ban list refused the connection.
 - `By { get; } -> string?` — The mod that kicked; null for Kiln (a ban, a login refusal) or the console.
@@ -90,8 +79,10 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `const MaxAimRange = 200 -> double` `0.2.56` — The longest reach accepted by `Players.AimPoint` and `Players.GroundAimPoint`, in metres.
 - `static OnJumpSelecting(JumpSelectingHandler handler) -> IDisposable` `0.2.35` — Changes a candidate jump type before the caller consumes it.
 - `static PositionOf(EntityId entity) -> WorldPosition?` — The player's position now (tick thread) or at the last step (other threads); null if the entity is not a player in...
+- `static PreferredRespawnAltar() -> RespawnAltar?` `upcoming` — The world's preferred spawn altar (since dev.33): the Flame Altar the altar menu's "Set as preferred spawn altar"...
 - `static RespawnPointOf(EntityId player) -> RespawnPoint?` `0.2.56` — Where `player` respawns (since 0.2.0-dev.32.37): the respawn point the game keeps for the character (a Flame Altar...
 - `static SetInvisible(EntityId player, bool invisible) -> void` `0.2.56` — Makes `player` invisible to everyone, or visible again (since 0.2.0-dev.32.37): the game's own invisibility, so...
+- `static SetRespawnAltar(EntityId player, EntityId altar) -> Task<RespawnChoiceResult>` `upcoming` — Makes `altar` the world's preferred spawn altar on behalf of `player`, as the altar menu's "Set as preferred spawn...
 - `static Source { get; } -> PlayerSource` — Where the data comes from on this build.
 
 ## Players.Diagnostics — Diagnostics and testing: status, raw records, the log tracker.
@@ -356,6 +347,22 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `Submitted { get; init; } -> ulong` — Requests submitted so far.
 - `TreeNodes { get; init; } -> int` — How many nodes the skill tree has.
 - `World { get; init; } -> bool` — The server world's singletons were found.
+
+## RespawnAltar `upcoming` — A Flame Altar picked as the world's preferred spawn altar (`Players.PreferredRespawnAltar`).
+- `RespawnAltar(Guid BaseId, EntityId Altar, WorldPosition? Position)`
+- `Altar { get; init; } -> EntityId` — The altar entity in the server world now; `EntityId.None` when no loaded altar carries that base id (its area is not...
+- `BaseId { get; init; } -> Guid` — The stable identifier of the base.
+- `DisplayName { get; } -> string` — In words, never null or empty: "Flame Altar", or "Flame Altar (not in the world now)".
+- `InWorld { get; } -> bool` — True when the altar is in the server world now (`RespawnAltar.Altar` is set).
+- `Position { get; init; } -> WorldPosition?` — Where the altar stands; null when it is not in the world now.
+
+## RespawnChoiceResult `upcoming` — Outcome of `Players.SetRespawnAltar`.
+- `RespawnChoiceResult(bool Ok, RespawnAltar? Current, string? Reason)`
+- `Current { get; init; } -> RespawnAltar?` — The world's preferred spawn altar as read last; null when none is set or it could not be read.
+- `DisplayName { get; } -> string` — In words, never null or empty: "Respawn altar set", "Respawn altar change unconfirmed" or "Respawn altar not set".
+- `Ok { get; init; } -> bool` — True when the world's preferred spawn altar is the requested altar now (read back after the write, or it already was).
+- `Reason { get; init; } -> string?` — Why it was refused or is not confirmed; null when `Ok`.
+- `Uncertain { get; init; } -> bool` — True when the write was asked for but its effect could not be confirmed (the world changed, another change replaced...
 
 ## RespawnKind `0.2.56` — What kind of respawn point a player has (the game's `keen::ecs::PlayerSpawnType`, mapped by name).
 enum: StartLocation, SavePoint, Base, NoRespawn

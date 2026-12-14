@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.60): part 2 of 4
+# Native ABI rows (mod API 0.2.61): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -213,6 +213,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gemcraft.h `KilnGemcraftApi.payers` @104 `0.2.7` — Who would pay for 'player' with pay_from / pay_holder now, in order (what a request resolves in the step...
 - kiln_gemcraft.h `KilnGemcraftApi.forge_material` @112 `0.2.7` — The forge's own upgrade material (ShroudForge.upgradeMaterial), what payers other than the player pay in.
 
+## services/kiln_grapple.h — service `kiln.gameplay.grapple`
+### KilnGameplayGrappleApi — 32 bytes
+- kiln_grapple.h `KilnGameplayGrappleApi.set_decider` @8 `upcoming` — Adds 'fn' (owner-scoped; asked after every decider set before it).
+- kiln_grapple.h `KilnGameplayGrappleApi.clear` @16 `upcoming` — Removes a decider.
+- kiln_grapple.h `KilnGameplayGrappleApi.status` @24 `upcoming` — A copy of the state and counters.
+
 ## services/kiln_hooks.h — service `kiln.hooks`
 ### KilnHooksApi — 352 bytes
 - kiln_hooks.h `KilnHooksApi.image_base` @8
@@ -406,7 +412,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
-### KilnMapApi — 160 bytes
+### KilnMapApi — 216 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
@@ -426,6 +432,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.layer_release_tile` @136 `0.2.49` — Forgets one key (MISSING from now on; the GPU image is recycled once the GPU is done with it) / every key...
 - kiln_map.h `KilnMapApi.layer_clear` @144 `0.2.49`
 - kiln_map.h `KilnMapApi.layer_info` @152 `0.2.49` — The layer as set and its tiles; layer 0: the service as a whole (available, reason, totals over every layer).
+- kiln_map.h `KilnMapApi.canvas_create` @160 `upcoming` — A server: UNAVAILABLE (not canvas_info / pan_info, which report it, and not the destroys).
+- kiln_map.h `KilnMapApi.canvas_update` @168 `upcoming` — Everything in desc, from the next UI frame on.
+- kiln_map.h `KilnMapApi.canvas_destroy` @176 `upcoming` — Gone at once: not drawn in any UI frame that starts after this returns.
+- kiln_map.h `KilnMapApi.canvas_info` @184 `upcoming` — The canvas as set and as last drawn; canvas 0: the service (state OFF with reason, or WAITING/DRAWN...
+- kiln_map.h `KilnMapApi.pan_limit` @192 `upcoming` — A pan limit owned by 'owner': from the next frame of the world map on, the map keeps what it shows inside...
+- kiln_map.h `KilnMapApi.pan_limit_remove` @200 `upcoming` — Ends a limit: the map moves freely again from the next frame unless other limits remain.
+- kiln_map.h `KilnMapApi.pan_info` @208 `upcoming` — The limits in force.
 
 ## services/kiln_map_actions.h — service `kiln.map.actions`
 ### KilnMapActionsApi — 40 bytes
@@ -485,6 +498,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_mod_values.h `KilnModValuesApi.read_synced` @48 `0.2.17` — Client, any thread (stats.sync): this player's copy of a value as the server last sent it, read with the...
 - kiln_mod_values.h `KilnModValuesApi.subscribe` @56 `0.2.17` — fn(change, user) for each event of event_scope whose key passes qualified_filter: "namespace:id" (one...
 - kiln_mod_values.h `KilnModValuesApi.unsubscribe` @64 `0.2.17` — Any thread.
+
+## services/kiln_model_ref.h — service `kiln.internal.model_ref`
+### KilnModelRefApi — 32 bytes
+- kiln_model_ref.h `KilnModelRefApi.resolve` @8 `upcoming`
+- kiln_model_ref.h `KilnModelRefApi.generation` @16 `upcoming` — Any thread.
+- kiln_model_ref.h `KilnModelRefApi.status` @24 `upcoming`
 
 ## services/kiln_native_image.h — service `kiln.ui.native_image`
 ### KilnNativeImageApi — 72 bytes
@@ -556,11 +575,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcspeech.h `KilnNpcSpeechApi.dialog_status` @72 `0.2.33` — Any thread.
 - kiln_npcspeech.h `KilnNpcSpeechApi.menu_say` @80 `0.2.33` — One text (a tag) in the speech box of the NPC's dialogue menu on this game: now if it is open, else when...
 - kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
-
-## services/kiln_pacing.h — service `kiln.pacing`
-### KilnPacingApi — 48 bytes
-- kiln_pacing.h `KilnPacingApi.sites` @8 `0.2.0` — The places this build has (KILN_PACING_*).
-- kiln_pacing.h `KilnPacingApi.set_receiver` @16 `0.2.0` — The one receiver of loop and server waits (the managed half; either may be NULL).
-- kiln_pacing.h `KilnPacingApi.arm` @24 `0.2.0` — Which places deliver now (KILN_PACING_LOOP_WAIT | MESSAGE_WAIT | SERVER_WAIT).
-- kiln_pacing.h `KilnPacingApi.cap_task_workers` @32 `0.2.0` — Caps the worker threads each task group starts with (0: leave a group).
-- kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`

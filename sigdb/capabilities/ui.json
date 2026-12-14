@@ -607,7 +607,7 @@
       "evidence": [
         "native/core/abi/services/kiln_ui_damagenumbers.h:22",
         "native/core/abi/services/kiln_ui_damagenumbers.h:151-177",
-        "native/core/src/services/ui_values_service.cpp:1057"
+        "native/core/src/services/ui_values_service.cpp:1093"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.DamageNumbers calls it; native plugins may call it with their own owner. Client only; hooks install lazily at prepare/set_hidden/subscribe and report ui.damage_numbers."
@@ -651,7 +651,7 @@
       "evidence": [
         "native/core/abi/services/kiln_ui_enemybars.h:27",
         "native/core/abi/services/kiln_ui_enemybars.h:74-85",
-        "native/core/src/services/ui_values_service.cpp:1061"
+        "native/core/src/services/ui_values_service.cpp:1097"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.EnemyBars calls it; native plugins may call it with their own owner. Client only; hooks install lazily at prepare/set_hidden/hide_entity and report ui.enemy_bars."
@@ -913,7 +913,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_ui_screenrows.h:85-105",
-        "native/core/src/services/ui_values_service.cpp:1048"
+        "native/core/src/services/ui_values_service.cpp:1084"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.GameScreenRows calls it; a native plugin may call it with its own owner. The table itself only keeps rows; every screen's own row decides whether anything is drawn."
@@ -2812,7 +2812,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_ui_playerbars.h:45",
-        "native/core/src/services/ui_values_service.cpp:1065"
+        "native/core/src/services/ui_values_service.cpp:1101"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars."

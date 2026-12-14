@@ -5,19 +5,26 @@
 - `static Available { get; } -> bool` — The map view is read on this client (capability `map.view`).
 - `static CanControl(MapOperation operation) -> bool` `0.2.39` — `operation` is available on this game build and Kiln.
 - `static CanSetZoomSteps { get; } -> bool` `0.2.41` — `Map.SetZoomSteps` works here (capability `map.zoom`).
+- `static CanvasesAvailable { get; } -> bool` `upcoming` — Map canvases draw on this client and game version (capability `map.canvas`).
+- `static CanvasesUnavailableReason { get; } -> string` `upcoming` — Why `Map.CanvasesAvailable` is false, in plain words; "" when it is true.
 - `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Centres the map that shows on `position` with the map's own focus, the one the game's map uses to show a marker: the...
 - `static Clicked -> Action<MapClick>?` — A click with any mouse button on the open map (on its visible part), on the game's main thread after the click.
 - `static Close() -> Task<MapControlResult>` `0.2.39` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
 - `static Close(MapScreen screen) -> Task<MapControlResult>` `0.2.39` — Closes the map only while `screen` still shows (a handle from `Map.State` or a click's `MapView.Screen`): once the...
 - `static ControlUnavailableReason(MapOperation operation) -> string` `0.2.39` — Why `operation` is not available here ("" when it is).
 - `static CursorPosition { get; } -> WorldPosition?` `0.2.47` — The current foreground game-window pointer on the open map, in world metres (height zero), or null outside the...
+- `static DrawCanvas(MapCanvasView view) -> MapCanvas` `upcoming` — Shows a part of the game's world map in a rectangle of the HUD, owned by the calling mod: from the next UI frame of...
 - `static GameMarkersAvailable { get; } -> bool` `0.2.40` — This game build's map hover is read here: `MapView.GameMarker` names the game's marker under the cursor while the...
 - `static GameMarkersUnavailableReason { get; } -> string` `0.2.40` — Why `Map.GameMarkersAvailable` is false ("" when it is true).
 - `static IsOpen { get; } -> bool` — The game's world map is open now (the M screen or the in-game menu's map tab).
 - `static LayersAvailable { get; } -> bool` `0.2.49` — Map layers draw on this client and game version (capability `map.layers`).
 - `static LayersUnavailableReason { get; } -> string` `0.2.49` — Why `Map.LayersAvailable` is false, in plain words; "" when it is true.
+- `static LimitPan(MapWorldBounds bounds) -> IDisposable` `upcoming` — Keeps the world map inside `bounds`, owned by the calling mod: from the map's next frame on, whatever moves the map...
 - `const MaxZoomSteps = 32 -> int` `0.2.41` — The largest number of scales `Map.SetZoomSteps` takes.
 - `static Open(MapScreenKind kind = MapScreenKind.Standalone) -> Task<MapControlResult>` `0.2.39` — Opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key opens it...
+- `static PanBounds { get; } -> MapWorldBounds?` `upcoming` — The bounds the world map keeps to now: the intersection of every live limit (every mod's), or null with none (or...
+- `static PanLimitsAvailable { get; } -> bool` `upcoming` — Pan limits act on this client and game version (capability `map.pan_bounds`).
+- `static PanLimitsUnavailableReason { get; } -> string` `upcoming` — Why `Map.PanLimitsAvailable` is false, in plain words; "" when it is true.
 - `static SetZoomSteps(params float[] scales) -> IDisposable` `0.2.41` — Gives the map other zoom steps than the game's (its own are 2, 4, 8 and 16 on the measured builds, in the game's...
 - `static State { get; } -> MapState` `0.2.39` — The map's screen state of the last UI frame (see `MapState`).
 - `static SwitchTab(MapMenuTab tab, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Switches the in-game menu (also the map key's map) to `tab`, as the game's own tab keys do; with `screen` only while...
@@ -68,6 +75,28 @@ enum: Ok, Refused, Failed
 
 ## MapButton `0.2.33` — A mouse button on the map.
 enum: Left, Right, Middle, Back, Forward
+
+## MapCanvas `upcoming` — A mod's map canvas (`Map.DrawCanvas`): the game's world map drawn into a rectangle of the HUD.
+- `DisplayName { get; } -> string` — The canvas's name for players and logs (the view's).
+- `Dispose() -> void` — Removes the canvas: no UI frame that starts after this returns draws it.
+- `IsDisposed { get; } -> bool` — The canvas is gone: disposed, or its mod unloaded.
+- `Ready { get; } -> bool` — The game submitted terrain for this canvas in the last UI frame.
+- `Reason { get; } -> string` — Why `MapCanvas.Ready` is false, in plain words; "" when it is true.
+- `UiCanvasSize { get; } -> Vector2?` — The size of the game's UI canvas in UI units at the canvas's last draw (the space `MapCanvasView.Clip` is in: 1920 x...
+- `Update(MapCanvasView view) -> void` — Shows another part of the world, moves the rectangle or renames the canvas, from the next UI frame on (for example...
+- `View { get; } -> MapCanvasView` — The view as set last (`Map.DrawCanvas`, `MapCanvas.Update`).
+
+## MapCanvasView `upcoming` — What a map canvas shows and where (`Map.DrawCanvas`, `MapCanvas.Update`).
+- `MapCanvasView(MapWorldBounds World, UiRect Clip, string DisplayName)`
+- `AllScreens { get; init; } -> bool` — Also drawn while a game screen is open over the HUD (inventory, map, menus).
+- `Clip { get; init; } -> UiRect` — Where on the HUD: top-left corner and size in the game's UI units (the space the game lays its HUD out in: 1920 x...
+- `DisplayName { get; init; } -> string` — The name for players and logs.
+- `ToUi(WorldPosition position) -> Vector2` — Where a world position shows on the HUD, in UI units (its height is ignored).
+- `ToUi(double x, double z) -> Vector2` — Where the world point (`x`, `z`) shows on the HUD, in UI units (north up: a larger z is higher, a smaller y).
+- `UnitsPerMetre { get; } -> double` — UI units per world metre the canvas draws at: the smaller of the rectangle's width over the world's width and its...
+- `Visible { get; init; } -> bool` — Drawn (the default) or kept but not drawn.
+- `VisibleWorld { get; } -> MapWorldBounds` — The world the rectangle shows: `MapCanvasView.World`, widened about its centre on the axis where the rectangle is...
+- `World { get; init; } -> MapWorldBounds` — The world to show, metres (x east, z north; finite, with an area).
 
 ## MapClick `0.2.33` — A click on the world map: which button, where in the world, the marker under the cursor if any, and the map's view at the time.
 - `MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, WorldPosition Position, MapMarkerRef? Marker, MapView View)`

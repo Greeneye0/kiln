@@ -171,6 +171,43 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2
 - `WorldRunning { get; init; } -> bool` — True when a server world is stepping.
 - `Zones { get; init; } -> int` — How many protection zones are registered.
 
+## GrappleCandidate `upcoming` — One pull-target candidate, as the game's eligibility check sees it.
+- `GrappleCandidate(EntityId Player, EntityId Target, bool Original, bool HasPullAnchor, bool? FlyingEnemy, string DisplayName)`
+- `DisplayName { get; init; } -> string` — A never-empty label (a derived one when null or empty was given).
+- `Facts { get; } -> GrappleFacts` — The facts known for this candidate.
+- `FlyingEnemy { get; init; } -> bool?` — True when the selector found both enemy and flying behavior on the actor.
+- `HasPullAnchor { get; init; } -> bool` — The actor has a pull anchor (always true here: the game only finds anchors).
+- `Original { get; init; } -> bool` — The game's own answer (its skill rule).
+- `Player { get; init; } -> EntityId` — The player the game picks a hook target for.
+- `Target { get; init; } -> EntityId` — The candidate's actor (the root of the anchor the game found).
+
+## GrappleDecision `upcoming` — A mod's answer about one Grounding Hook pull-target candidate (`GrappleTargets.Subscribe`).
+enum: Original, Accept, Reject
+
+## GrappleFacts `upcoming` — The facts a subscriber needs about a candidate.
+enum: None, FlyingEnemy
+
+## GrappleNames `upcoming` — Display names of the grapple values.
+- `static DisplayName(this GrappleDecision decision) -> string` — A never-empty name of `decision`.
+- `static DisplayName(this GrappleFacts facts) -> string` — A never-empty name of `facts` ("No facts" for none; a list otherwise).
+
+## GrappleReadiness `upcoming` — Where one registration of `GrappleTargets.Subscribe` stands: which of its required facts this process supplies, which the authority (the server) declared for the same...
+- `GrappleReadiness(GrappleFacts Local, GrappleFacts Authority, GrappleFacts Matched, string Reason, string DisplayName)`
+- `Authority { get; init; } -> GrappleFacts` — The required facts the authority declared for the same id and revision (on the authority itself: `Local`).
+- `DisplayName { get; init; } -> string` — A never-empty label.
+- `Local { get; init; } -> GrappleFacts` — The required facts this process supplies (`GrappleFacts.None` when the eligibility row is off here).
+- `Matched { get; init; } -> GrappleFacts` — The required facts both sides supply.
+- `Ready { get; init; } -> bool` — The registration is live and matched here: its subscriber is asked (for the players whose clients match, on the...
+- `Reason { get; init; } -> string` — Why it stands so (never empty).
+
+## GrappleTargets `upcoming` — A mod's say in the Grounding Hook's pull-target eligibility: which actors a player may pull to them.
+- `static Available { get; } -> bool` — The native link resolves here and is not failed (`GrappleTargets.EligibilityCapability`).
+- `static DisplayName { get; } -> string` — A never-empty name of this API.
+- `const EligibilityCapability = "gameplay.grapple_eligibility" -> string` — Capability row: the native link resolves on this build and is not failed (kiln-gameplay).
+- `const FlyingEnemyCapability = "gameplay.grapple_flying_enemy" -> string` — Capability row: `GrappleCandidate.FlyingEnemy` is supplied (the game's own fact for the check).
+- `static Readiness(string id) -> GrappleReadiness` — Where this mod's registration `id` stands here (see `GrappleReadiness`): on the authority its own facts (and how...
+- `static Subscribe(string id, string revision, GrappleFacts requires, Func<GrappleCandidate, GrappleDecision> decide) -> IDisposable` — Asks `decide` about every pull-target candidate whose `requires` facts are known, where the other side matches this...
+
 ## HammerMaterialResult `0.2.44` — What `HammerMaterials.Set` did.
 - `HammerMaterialResult(bool Ok, string? Reason)`
 - `Ok { get; init; } -> bool` — The player's hammer places in the material from now on.

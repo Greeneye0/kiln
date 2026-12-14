@@ -141,6 +141,8 @@ enum: Camera, Velocity
 - `Material { get; init; } -> MaterialRef?` — A material of this mod: its albedo as the `ParticleBlock.Texture`, its tint in the `ParticleBlock.Color`, and...
 - `MaxCount { get; init; } -> int?` — Particles alive at once, 1 to 4096.
 - `Mesh { get; init; } -> ParticleMesh?` — Default `ParticleMesh.Quad`.
+- `Model { get; init; } -> GameModelRef?` `upcoming` — A game model to draw for each particle instead of a quad (since 0.2.0-dev.33.3): an item's model...
+- `Orbit { get; init; } -> ParticleOrbit?` `upcoming` — A circle the model moves around, centred on the particle's path.
 - `Rate { get; init; } -> float?` — Particles per second.
 - `Roll { get; init; } -> VfxRange?` — Degrees at spawn: a number, or `(min, max)`.
 - `Sampler { get; init; } -> Sampler?` — How the texture repeats.
@@ -150,12 +152,22 @@ enum: Camera, Velocity
 - `SpawnRadius { get; init; } -> float?` — Metres: start inside a sphere this big.
 - `Speed { get; init; } -> VfxRange?` — Metres per second at spawn: a number, or `(min, max)`.
 - `Spin { get; init; } -> VfxRange?` — Degrees per second: a number, or `(min, max)`.
+- `SpinAxis { get; init; } -> Vector3?` `upcoming` — The axis that `ParticleBlock.Spin` and `ParticleBlock.Roll` turn a model about, in the effect's space (y is the...
 - `Spread { get; init; } -> Shape?` — Direction at spawn, around the effect's up.
 - `Stretch { get; init; } -> float?` — With `ParticleAlign.Velocity`: extra length in metres per metre per second of speed, 0 to 100.
 - `Texture { get; init; } -> VfxTexture?` — A PNG in your mod's folder, power of two on both sides, 4 to 2048.
 
 ## ParticleMesh — What a particle is drawn as.
 enum: Quad, QuadXz
+
+## ParticleOrbit `upcoming` — A circle that a model particle moves around (since 0.2.0-dev.33.3): `ParticleBlock.Orbit`.
+- `ParticleOrbit(Vector3 Axis, float Radius, VfxRange DegreesPerSecond, float PhaseDegrees = 0)`
+- `Axis { get; init; } -> Vector3` — The circle's axis, in the effect's space.
+- `Comment { init; }` — Data files may say it.
+- `DegreesPerSecond { get; init; } -> VfxRange` — How fast the model goes round: a number, or `(min, max)` picked for each particle.
+- `DisplayName { get; } -> string` — A readable name, never null or empty, for example "Orbit 1.5 m at 180 to 360 degrees/s".
+- `PhaseDegrees { get; init; } -> float` — Where on the circle each particle starts.
+- `Radius { get; init; } -> float` — Metres from the path, 0 or more.
 
 ## ParticleShader — Advanced: a mod's own particle hooks (a hook module).
 - `ParticleShader(string File, IReadOnlyList<float>? Constants = null)`

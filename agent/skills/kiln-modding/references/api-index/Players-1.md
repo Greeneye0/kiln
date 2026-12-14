@@ -554,3 +554,14 @@ enum: Unavailable, Stale, Fresh
 - `static operator ==(string? name, PlayerItem a) -> bool` — True when the item's game name equals `name` (ordinal).
 - `static operator ==(uint id, PlayerItem a) -> bool` — True when the item's id is `id`.
 - `SlotType { get; } -> string` — The game's EquipmentSlotType name: "Consumable", "MeleeWeapon", "Glider", ...
+
+## PlayerJoinedEvent — A player logged in (their entity exists).
+- `Player { get; } -> Player` — The player who logged in.
+- `Sequence { get; } -> ulong` — kiln.players' running event number.
+- `Step { get; } -> ulong` — The server-world step of the join.
+
+## PlayerJumpEvent — A player jumped.
+- `Count { get; } -> int` — Jumps since the last landing.
+- `IsDoubleJump { get; } -> bool` — The jump was a double jump (`PlayerJumpEvent.Type` is one of the `JumpDouble*` states).
+- `Player { get; } -> Player` — The player who jumped.
+- `Type { get; } -> PlayerStateId` — `PlayerStateId.JumpDefault`, `PlayerStateId.JumpDoubleDefault`, ...

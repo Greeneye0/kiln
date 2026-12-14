@@ -5,6 +5,7 @@ use crate::*;
 pub const KILN_RENDER_CAPTURE_READBACK: i32 = 2;
 pub const KILN_RENDER_CAPTURE_REPEAT: i32 = 1;
 pub const KILN_RENDER_CAPTURE_STOP: i32 = 4;
+pub const KILN_RENDER_CAPTURE_WORLD: i32 = 8;
 pub const KILN_RENDER_DEPTH_PLAIN: i32 = 2;
 pub const KILN_RENDER_DEPTH_TESTED: i32 = 0;
 pub const KILN_RENDER_DEPTH_TESTED_OR_PLAIN: i32 = 1;
@@ -56,6 +57,26 @@ pub const KILN_RENDER_SHAPE_NONE: i32 = 1;
 pub const KILN_RENDER_SHAPE_OFF: i32 = 2;
 pub const KILN_RENDER_SHAPE_OK: i32 = 0;
 pub const KILN_RENDER_SHAPE_UNREADABLE: i32 = 3;
+pub const KILN_RENDER_SURFACE_ENDED: i32 = 1;
+pub const KILN_RENDER_SURFACE_HIDDEN: i32 = 1;
+pub const KILN_RENDER_SURFACE_LIVE: i32 = 0;
+pub const KILN_RENDER_SURFACE_NO_BACKEND: i32 = 1;
+pub const KILN_RENDER_SURFACE_OK: i32 = 0;
+pub const KILN_RENDER_SURFACE_OVERLAY_OFF: i32 = 2;
+pub const KILN_RENDER_SURFACE_OWNER: i32 = 4;
+pub const KILN_RENDER_SURFACE_RELEASED: i32 = 3;
+pub const KILN_RENDER_SURFACE_REPLACED: i32 = 6;
+pub const KILN_RENDER_SURFACE_SHOWN: i32 = 0;
+pub const KILN_RENDER_SURFACE_SHOWN_ENDED: i32 = 7;
+pub const KILN_RENDER_SURFACE_SHOWN_GPU: i32 = 8;
+pub const KILN_RENDER_SURFACE_SHOWN_HIDDEN: i32 = 2;
+pub const KILN_RENDER_SURFACE_SHOWN_NO_CAMERA: i32 = 6;
+pub const KILN_RENDER_SURFACE_SHOWN_NO_DEPTH: i32 = 5;
+pub const KILN_RENDER_SURFACE_SHOWN_NO_TEXTURE: i32 = 3;
+pub const KILN_RENDER_SURFACE_SHOWN_OUT_OF_VIEW: i32 = 4;
+pub const KILN_RENDER_SURFACE_SHOWN_WAITING: i32 = 1;
+pub const KILN_RENDER_SURFACE_UNAVAILABLE: i32 = 3;
+pub const KILN_RENDER_SURFACE_WORLD: i32 = 5;
 pub const KILN_RENDER_TEXTURE_COVERED: i32 = 4;
 pub const KILN_RENDER_TEXTURE_DEVICE: i32 = 8;
 pub const KILN_RENDER_TEXTURE_ENDED: i32 = 2;
@@ -65,6 +86,7 @@ pub const KILN_RENDER_TEXTURE_GPU_MEMORY: i32 = 9;
 pub const KILN_RENDER_TEXTURE_IMAGE_LIMIT: i32 = 14;
 pub const KILN_RENDER_TEXTURE_MEMORY_LIMIT: i32 = 12;
 pub const KILN_RENDER_TEXTURE_NO_BACKEND: i32 = 1;
+pub const KILN_RENDER_TEXTURE_NO_WORLD_SOURCE: i32 = 15;
 pub const KILN_RENDER_TEXTURE_OK: i32 = 0;
 pub const KILN_RENDER_TEXTURE_OVERLAY_OFF: i32 = 2;
 pub const KILN_RENDER_TEXTURE_OWNER: i32 = 6;
@@ -80,6 +102,7 @@ pub const KILN_RENDER_TEXTURE_UNAVAILABLE: i32 = 4;
 pub const KILN_RENDER_TEXTURE_UNREADABLE: i32 = 3;
 pub const KILN_RENDER_TEXTURE_WAITING: i32 = 0;
 pub const KILN_RENDER_TEXTURE_WORLD: i32 = 7;
+pub const KILN_RENDER_TEXTURE_WORLD_CAPTURE: i32 = 16;
 pub const KILN_RENDER_TEXT_CENTER_X: i32 = 4;
 pub const KILN_RENDER_TEXT_CENTER_Y: i32 = 8;
 pub const KILN_RENDER_TEXT_OUTLINE: i32 = 2;
@@ -328,6 +351,52 @@ pub struct KilnRenderGpuFrames {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderSurface {
+    pub size: u32,
+    pub flags: u32,
+    pub center: [f64; 3],
+    pub right: [f32; 3],
+    pub up: [f32; 3],
+    pub width: f32,
+    pub height: f32,
+    pub texture: KilnHandle,
+    pub tint: [f32; 4],
+    pub uv: [f32; 4],
+    pub depth_mode: u32,
+    pub depth_bias: f32,
+    pub depth_bias_rel: f32,
+    pub priority: i32,
+    pub replaces: KilnHandle,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderSurfaceInfo {
+    pub size: u32,
+    pub state: u32,
+    pub reason: u32,
+    pub why_not: u32,
+    pub tested: u32,
+    pub reserved: u32,
+    pub frame: u64,
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderSurfaceStatus {
+    pub size: u32,
+    pub available: u32,
+    pub live: u32,
+    pub drawn: u32,
+    pub depth: u32,
+    pub reserved: u32,
+    pub frames: u64,
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -368,4 +437,9 @@ pub struct KilnRenderApi {
     pub faces_clear: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub faces_status: Option<unsafe extern "C" fn(*mut KilnRenderFacesStatus) -> KilnResult>,
     pub gpu_frames: Option<unsafe extern "C" fn(*mut KilnRenderGpuFrames) -> KilnResult>,
+    pub surface_create: Option<unsafe extern "C" fn(KilnOwner, *const KilnRenderSurface, *mut KilnHandle) -> KilnResult>,
+    pub surface_info: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderSurfaceInfo) -> KilnResult>,
+    pub surface_release: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub surface_clear: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub surface_status: Option<unsafe extern "C" fn(*mut KilnRenderSurfaceStatus) -> KilnResult>,
 }

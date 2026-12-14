@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:1033",
-        "native/services/players/players.cpp:1101",
+        "native/services/players/players.cpp:1034",
+        "native/services/players/players.cpp:1102",
         "native/plugins/emf/src/commands.cpp:288",
         "native/plugins/emf/src/commands.cpp:505",
         "native/plugins/emf/src/commands.cpp:721",
@@ -956,7 +956,7 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1089"
+          "at": "native/services/players/players.cpp:1090"
         }
       ],
       "api": [
@@ -964,8 +964,8 @@
       ],
       "evidence": [
         "native/services/players/players.cpp:223-228",
-        "native/services/players/players.cpp:940-944",
-        "native/services/players/players.cpp:1088-1095"
+        "native/services/players/players.cpp:941-945",
+        "native/services/players/players.cpp:1089-1096"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"
@@ -1460,7 +1460,7 @@
         "RespawnChoiceResult"
       ],
       "evidence": [
-        "native/services/players/players.cpp:969",
+        "native/services/players/players.cpp:970",
         "managed/services/Kiln.Players/RespawnChoice.cs:118-123",
         "managed/services/Kiln.Players/RespawnChoice.cs:124-148",
         "managed/services/Kiln.Players/RespawnChoice.cs:171-185",

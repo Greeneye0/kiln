@@ -15,8 +15,13 @@
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:89-90": "}\n\npublic static unsafe partial class Gameplay",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:104": "ServiceCaps.Static(Caps.Objects, false",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:105": "ServiceCaps.Static(Caps.ZoneOverlap, false",
+    "managed/services/Kiln.Gameplay/GrappleNative.cs:118-137": "internal static uint",
+    "managed/services/Kiln.Gameplay/GrappleNet.cs:230-278": "public bool FromClient",
+    "managed/services/Kiln.Gameplay/GrappleTargets.cs:268-309": "internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy,",
+    "managed/services/Kiln.Gameplay/GrappleTargets.cs:300": "candidate ??= new GrappleCandidate",
     "managed/services/Kiln.Gameplay/ProtectHolds.cs:100-128": "internal static (CapabilityReason",
     "managed/services/Kiln.Gameplay/Protection.cs:436-437": "if (zone.Overlap == ZoneOverlap",
+    "native/core/abi/services/kiln_grapple.h:80-91": "typedef struct KilnGameplayGrappleApi",
     "native/services/gameplay/craft_phase.h:31-39": "inline bool craft_reported",
     "native/services/gameplay/demand_hooks.cpp:36-47": "void publish(int i) {",
     "native/services/gameplay/demand_hooks.cpp:44-46": "const char* alias=i==",
@@ -38,6 +43,11 @@
     "native/services/gameplay/gameplay.cpp:585-594": "if (F.terraform && feat",
     "native/services/gameplay/gameplay.cpp:598-599": "if (feat(\"gameplay.spawn",
     "native/services/gameplay/gameplay.cpp:600-606": "if (feat(\"gameplay.discard",
+    "native/services/gameplay/grapple.cpp:83-108": "void KILN_CALL on_pull_check",
+    "native/services/gameplay/grapple.cpp:99": "c.flying_enemy = flying_enemy",
+    "native/services/gameplay/grapple.cpp:107": "if (input != type) r",
+    "native/services/gameplay/grapple.cpp:126": "const KilnResult rc = h",
+    "native/services/gameplay/grapple.cpp:188-222": "KilnResult grapple_register",
     "native/services/gameplay/hammer.cpp:39-48": "// At gameplay.placeBlueprint",
     "native/services/gameplay/hammer.cpp:47": "if (hammer::substitute",
     "native/services/gameplay/hammer.cpp:58": "auto sub = gf::gameplay",
@@ -116,9 +126,11 @@
     "native/services/gameplay/protect_core.h:197-211": "constexpr uint8_t kTransferTypeDestroy",
     "native/services/gameplay/protect_core.h:198": "constexpr uint8_t kTransferGift",
     "native/services/gameplay/recipes.cpp:96-132": "void recipes_init() {",
+    "native/services/gameplay/tests/grapple_sigdb_test.py:118-217": "def side_check(label",
     "native/services/gameplay/zones.cpp:47": "const bool allowed =",
     "native/services/gameplay/zones.cpp:116-129": "// the SMALLEST_WINS",
     "sigdb/symbols/server.d/decisions.json:181": "\"events.build\": {",
-    "sigdb/symbols/server.d/gameplay-hammer.json:5-45": "\"symbols\": {"
+    "sigdb/symbols/server.d/gameplay-hammer.json:5-45": "\"symbols\": {",
+    "sigdb/symbols/server.d/grapple.json:6-61": "\"gameplay/GrappleSelect\":"
   }
 }

@@ -31,6 +31,7 @@ pub const KILN_BUILD_BREAK_WORLD: i32 = 4;
 pub const KILN_BUILD_CELL_EXPECT: i32 = 2;
 pub const KILN_BUILD_CELL_LEAVE: i32 = 0;
 pub const KILN_BUILD_CELL_WRITE: i32 = 1;
+pub const KILN_BUILD_EXTENT_MODEL: i32 = 1;
 pub const KILN_BUILD_FIND_PLAYER_TERRAIN: i32 = 1;
 pub const KILN_BUILD_FIND_TERRAIN: i32 = 2;
 pub const KILN_BUILD_F_ALLOW_ALTARS: i32 = 4;
@@ -40,6 +41,21 @@ pub const KILN_BUILD_F_IN_BASES: i32 = 2;
 pub const KILN_BUILD_F_RESPECT_ZONES: i32 = 1;
 pub const KILN_BUILD_F_TRANSIENT: i32 = 32;
 pub const KILN_BUILD_F_UNLOADED: i32 = 8;
+pub const KILN_BUILD_GEO_MATCH_MODEL: i32 = 16;
+pub const KILN_BUILD_GEO_MODEL: i32 = 1;
+pub const KILN_BUILD_GEO_MODEL_NONE: i32 = 64;
+pub const KILN_BUILD_GEO_REASON_BAD_POSE: i32 = 7;
+pub const KILN_BUILD_GEO_REASON_LAYOUT: i32 = 2;
+pub const KILN_BUILD_GEO_REASON_MODEL_MISSING: i32 = 4;
+pub const KILN_BUILD_GEO_REASON_NONE: i32 = 0;
+pub const KILN_BUILD_GEO_REASON_NOT_READY: i32 = 3;
+pub const KILN_BUILD_GEO_REASON_NO_MODEL_DATA: i32 = 1;
+pub const KILN_BUILD_GEO_REASON_PARTS: i32 = 8;
+pub const KILN_BUILD_GEO_REASON_RESOLVER: i32 = 6;
+pub const KILN_BUILD_GEO_REASON_UNPLACED: i32 = 5;
+pub const KILN_BUILD_GEO_REASON_UNQUALIFIED: i32 = 9;
+pub const KILN_BUILD_GEO_VISIBLE: i32 = 8;
+pub const KILN_BUILD_GEO_VISIBLE_KNOWN: i32 = 4;
 pub const KILN_BUILD_KEPT_BASE_KNOWN: i32 = 1;
 pub const KILN_BUILD_KEPT_IN_BASE: i32 = 2;
 pub const KILN_BUILD_OP_ADD: i32 = 2;
@@ -48,6 +64,11 @@ pub const KILN_BUILD_OP_FLATTEN: i32 = 3;
 pub const KILN_BUILD_OP_PAINT: i32 = 5;
 pub const KILN_BUILD_OP_REPLACE: i32 = 6;
 pub const KILN_BUILD_OP_SMOOTH: i32 = 4;
+pub const KILN_BUILD_OVERLAP_FILTER: i32 = 32;
+pub const KILN_BUILD_OVERLAP_MODEL_UNKNOWN: i32 = 1;
+pub const KILN_BUILD_OVERLAP_PARTS: i32 = 16;
+pub const KILN_BUILD_OVERLAP_UNLOADED: i32 = 4;
+pub const KILN_BUILD_OVERLAP_UNPROVED: i32 = 8;
 pub const KILN_BUILD_PROPS_ALL: i32 = 4;
 pub const KILN_BUILD_PROPS_PLACED: i32 = 1;
 pub const KILN_BUILD_PROPS_SAVED: i32 = 2;
@@ -320,6 +341,41 @@ pub struct KilnBuildBlockResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnBuildPropGeometry {
+    pub size: u32,
+    pub flags: u32,
+    pub prop: KilnBuildPropInfo,
+    pub model_min: [f64; 3],
+    pub model_max: [f64; 3],
+    pub model_reason: u32,
+    pub parts: u32,
+    pub incarnation: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnBuildOverlapQuery {
+    pub size: u32,
+    pub extent: u32,
+    pub filter: u32,
+    pub reserved: u32,
+    pub min: KilnVec3,
+    pub max: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnBuildOverlapResult {
+    pub size: u32,
+    pub complete: u32,
+    pub incomplete: u32,
+    pub scanned: u32,
+    pub count: u32,
+    pub undecided: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnBuildApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnBuildStatus) -> KilnResult>,
@@ -352,4 +408,6 @@ pub struct KilnBuildApi {
     pub zone_query: Option<unsafe extern "C" fn(*mut KilnBuildZoneQuery) -> KilnResult>,
     pub write_blocks: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildBlockWrite, *mut KilnBuildBlockResult) -> KilnResult>,
     pub kept_chunks: Option<unsafe extern "C" fn(*mut KilnBuildKeptChunk, usize, *mut usize) -> KilnResult>,
+    pub prop_geometry: Option<unsafe extern "C" fn(KilnEntity, *mut KilnBuildPropGeometry) -> KilnResult>,
+    pub props_overlapping: Option<unsafe extern "C" fn(*const KilnBuildOverlapQuery, *mut KilnBuildPropGeometry, usize, *mut KilnBuildOverlapResult) -> KilnResult>,
 }

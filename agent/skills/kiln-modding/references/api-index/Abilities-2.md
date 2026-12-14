@@ -1,13 +1,5 @@
 # Abilities (Kiln.Abilities): part 2 of 3
 
-## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
-- `GemCost()`
-- `GemCost(ItemId Item, int Count)`
-- `Count { get; init; } -> int` — How many; 0 is nothing.
-- `static Free { get; } -> GemCost` — Nothing.
-- `IsFree { get; } -> bool` — True when this is nothing.
-- `Item { get; init; } -> ItemId` — The item.
-
 ## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
 enum: Socket, Unsocket, Upgrade, Recycle
 
@@ -503,3 +495,23 @@ enum: None, EntityGone, ImpactGone, Replaced
 - `Dispose() -> void` — Stops the watch.
 - `Percent { get; } -> double` — The threshold, in percent of the pool's capacity.
 - `RearmBelow { get; } -> double` — The usage it must fall below before the watch fires again (0: it fires once).
+
+## ImpactProgramInfo — A program in the game's ImpactRegistry.
+- `ImpactProgramInfo(uint Id, Guid Guid, int CodeWords, int ShutdownWords, int Variables, int DataBytes, int StackSize, int Streams, bool FromKiln)`
+- `CodeWords { get; init; } -> int` — Words of code in the program.
+- `DataBytes { get; init; } -> int` — Bytes of variable data one instance holds.
+- `FromKiln { get; init; } -> bool` — True when Kiln inserted the program (a mod's), false for a game program.
+- `Guid { get; init; } -> Guid` — The program's GUID.
+- `Id { get; init; } -> uint` — The program's id: FNV-1a of its GUID's bytes (`Programs.IdOf`).
+- `ShutdownWords { get; init; } -> int` — Words of shutdown code.
+- `StackSize { get; init; } -> int` — The program's stack size.
+- `Streams { get; init; } -> int` — The streams the program uses, as bits: OnCollision 1, OnHit 2, OnParry 4, EntityInRange 8.
+- `Variables { get; init; } -> int` — The number of variables.
+
+## ImpactRef — A running Impact program instance: the game's impact id, its program, the entity it runs on and that entity's ImpactHierarchy root (the caster of a player ability...
+- `ImpactRef()`
+- `ImpactRef(uint ImpactId, uint ProgramId, EntityId Self, EntityId Root)`
+- `ImpactId { get; init; } -> uint` — The game's id of the instance.
+- `ProgramId { get; init; } -> uint` — The id of the instance's program (FNV-1a of its GUID's bytes).
+- `Root { get; init; } -> EntityId` — The entity's ImpactHierarchy root: the caster of a player ability; none when it has none.
+- `Self { get; init; } -> EntityId` — The entity the program runs on.

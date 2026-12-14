@@ -1,5 +1,17 @@
 # Visuals (Kiln.Visuals)
 
+## CreatureAttachment `upcoming` — A read-only snapshot of a rigid child on a creature's rig, such as a lantern.
+- `DisplayName { get; } -> string` — "Visuals_Sword_01 on HandR": the child's template and its slot.
+- `Model { get; } -> GameModelRef` — The attachment's look: a live model reference bound to this child incarnation (not portable, never saved).
+- `Parent { get; } -> EntityRef` — The creature the attachment hangs on (the reference `CreatureAttachments.List` was given).
+- `Point { get; } -> string` — The game's slot label on the creature's rig, such as "HandR" or "Generic03".
+
+## CreatureAttachments `upcoming` — Lists a creature's existing rigid visual attachments (since 0.2.0-dev.33.3).
+- `static DisplayName { get; } -> string` — "Creature attachments".
+- `static List(EntityRef creature) -> IReadOnlyList<CreatureAttachment>` — Independent rigid attachments in ascending child order, on the hosted server world's tick thread.
+- `const ListCapability = "visuals.creature_attachments" -> string` — The capability row of `CreatureAttachments.List`.
+- `static TryList(EntityRef creature, out IReadOnlyList<CreatureAttachment> attachments, out string reason) -> bool` — `CreatureAttachments.List` without exceptions for an unsupported or absent creature: false with the reason instead...
+
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`
 - `VisualColors(Color Color0, Color Color1, Color Color2)`

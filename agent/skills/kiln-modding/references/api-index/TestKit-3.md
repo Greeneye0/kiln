@@ -1,5 +1,15 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
+## TestKit.HarnessSpecialAbility `0.2.56` — Scripted focus updates for `Abilities.SpecialAbility` on `KilnHarness.SpecialAbility`.
+- `HarnessSpecialAbility(TestKit.KilnHarness harness)`
+- `PendingFires { get; } -> int` — Fire requests waiting.
+- `Step(params TestKit.FakeFocusStep[] steps) -> IReadOnlyList<TestKit.FakeFocusFull>` — Runs the game's test for each step (with the waiting fire requests) and returns the notifications sent.
+
+## TestKit.HarnessState `0.2.1` — Where a harness's server is in its life.
+enum: Created, Starting, Running, Stopped, Disposed, Abandoned
+
+## TestKit.HarnessStoppedException `0.2.1` — The harness's tick thread was given up on (a test blocked it and the watchdog stopped the harness): no call works any more.
+
 ## TestKit.HarnessStorageCopy `0.2.16` — One storage of a restored copy in a test (`HarnessPlayerStorage.Restore`).
 - `HarnessStorageCopy(string FullKey, int Slots, IReadOnlyList<TestKit.HarnessStorageRecord> Records, bool Parked = false)`
 - `FullKey { get; init; } -> string` — "\<mod id>:\<name>".
@@ -186,6 +196,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 
 ## TestKit.KilnHarness `0.2.1` — A Kiln server with no game, for mod tests under `dotnet test`: a temp server folder with its `kiln/` tree, mods loaded the way the game loads them (Kiln.Host's own...
 - `KilnHarness(TestKit.KilnHarnessOptions? options = null)` — Creates the temp server folder, points Kiln at it and starts the tick thread.
+- `AddRespawnAltar(EntityId altar, Guid baseId, WorldPosition position, bool denyChanges = false) -> void` `upcoming` — Add a loaded Flame Altar for tests of `Players.SetRespawnAltar`.
 - `AmmoList { get; } -> TestKit.HarnessAmmoList` `0.2.15` — The fake kiln.ui.ammo of this harness: the HUD's ammunition and spell lists Ui.AmmoList adds rows to (the game's...
 - `As(TestKit.ModHandle mod, Action action) -> void` — Runs `action` on the tick thread as code of `mod`: its `HostAccess.Current` and synchronization context are set as...
 - `As<T>(TestKit.ModHandle mod, Func<T> func) -> T` — Runs `action` on the tick thread as code of `mod`: its `HostAccess.Current` and synchronization context are set as...
@@ -203,6 +214,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `ConfigDirectory { get; } -> string` — `kiln/config`: mod configs (`Config.Directory`).
 - `ControlDirectory { get; } -> string` — `kiln/control`: the console folder is `control/console` (Kiln.Chat polls it).
 - `Crafting { get; } -> TestKit.HarnessCrafting` `0.2.15` — The linked crafting-source recording fake.
+- `CreatureAttackSpeed { get; } -> TestKit.HarnessCreatureAttackSpeed` `upcoming` — The fake creature attack speed of this harness (kiln.combat.speed's creature members): the creature bodies Kiln can...
 - `CreatureControl { get; } -> TestKit.HarnessCreatureControl` `0.2.3` — The kit's fake kiln.creature_control of this harness: what a test scripts of the bodies a mod leases, and what the...
 - `Crosshair { get; } -> TestKit.HarnessCrosshair` `0.2.22` — The fake kiln.client.crosshair of this harness: what the game's crosshair hits, as the test aims it.
 - `CurrentStep { get; } -> ulong` — The last step that ran (0 before the first).
@@ -212,9 +224,11 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `DumpLogs() -> string` — The captured lines as text, one per line (for an assertion message).
 - `EnterWorld() -> void` `0.2.10` — The player hosts or joins again, for the tasks (#82): new sessions of the side's worlds (the server world first on a...
 - `Entities { get; } -> TestKit.FakeWorld` `0.2.2` — The fake world's entities and components: what Kiln.World (`World`), Kiln.Game's typed reads and tracked writes run...
+- `Explosions { get; } -> TestKit.HarnessExplosions` `upcoming` — The recording world behind `Explosions.Explode` in this harness (since 0.2.0-dev.33.3 in the kit): the blasts...
 - `FindLogs(string text, string? modId = null) -> IReadOnlyList<TestKit.LogLine>` — The lines whose text contains `text` (ordinal), optionally only those of one mod.
 - `GameLog(string text, LogLevel level = LogLevel.Info) -> void` — A line of the game's own log, delivered at the next step: to mods' `ModContext.GameLog` handlers, and to Kiln's...
 - `GameTexts { get; } -> TestKit.HarnessGameTexts` `0.2.22` — The game's texts per language and the items' text tags this harness's game has (the kit's content lookups, since...
+- `Grapple { get; } -> TestKit.HarnessGrapple` `upcoming` — The scripted world behind `GrappleTargets` in this harness (since 0.2.0-dev.33.3 in the kit): whether the game's...
 - `HasLog(string text, string? modId = null) -> bool` — Whether a line contains `text`, optionally only one of mod `modId`.
 - `ImpactNatives { get; } -> TestKit.HarnessImpactNatives` `0.2.4` — The kit's fake kiln.abilities natives of this harness: the game's programs and natives a test declares, and the...
 - `Impacts { get; } -> TestKit.HarnessImpacts` `0.2.56` — The kit's fake impact instances of this harness's server world (Kiln.Abilities' `Abilities.Impacts`).
@@ -259,6 +273,9 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `RunTest(TestKit.ModHandle mod, string name, TestKit.KilnTestOptions? options = null) -> TestKit.KilnTestResult` — Runs one `[KilnTest]` of `mod` through Kiln.Testing's own runner (as the control command `test <mod> =name` does)...
 - `RunTests(TestKit.ModHandle mod, TestKit.KilnTestOptions? options = null) -> IReadOnlyList<TestKit.KilnTestResult>` — Runs every `[KilnTest]` of `mod`, one `KilnHarness.RunTest` each, in the runner's order.
 - `ServerDirectory { get; } -> string` — The temp server folder (the game's install folder in a real server).
+- `SetCreatureAttachments(EntityRef creature, ulong session, params (EntityRef Child, string Point, string TemplateName)[] attachments) -> void` `upcoming` — Replaces one creature's independent rigid attachments.
+- `SetPropBounds(IReadOnlyList<PropGeometry> props, bool resident = true) -> void` `upcoming` — Replaces the loaded top-level prop snapshots for this harness.
+- `SetVillagerPosition(Villager villager, WorldPosition position) -> void` `upcoming` — Move a villager added by `KilnHarness.VillagerCombat` in the fake world.
 - `Spawned { get; } -> TestKit.HarnessSpawn` `0.2.2` — What Kiln.Spawn (`Spawn`) did in this server's fake world: the templates the game has, the entities mods spawned...
 - `SpecialAbility { get; } -> TestKit.HarnessSpecialAbility` `0.2.56` — Drives scripted focus updates against `Abilities.SpecialAbility` offline.
 - `State { get; } -> TestKit.HarnessState` — Where the server is.

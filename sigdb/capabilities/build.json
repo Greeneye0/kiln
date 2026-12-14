@@ -363,7 +363,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:600 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:619 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -511,7 +511,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:600 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:619 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -614,11 +614,11 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/build/build.cpp:616 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
+          "native/services/build/build.cpp:635 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:614-619",
+        "native/services/build/build.cpp:633-638",
         "native/services/build/props.cpp:220-231",
         "native/services/build/props.cpp:83"
       ],
@@ -639,7 +639,7 @@
           "world.lifecycle"
         ],
         "literals": [
-          "native/services/build/build.cpp:636 build/region.size == 0x30"
+          "native/services/build/build.cpp:655 build/region.size == 0x30"
         ]
       },
       "hooks": [
@@ -679,11 +679,11 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:634-637",
-        "native/services/build/regions.cpp:1018-1045",
-        "native/services/build/regions.cpp:1092-1137",
-        "native/services/build/regions.cpp:736-769",
-        "native/services/build/regions.cpp:771-858"
+        "native/services/build/build.cpp:653-656",
+        "native/services/build/regions.cpp:1022-1049",
+        "native/services/build/regions.cpp:1096-1141",
+        "native/services/build/regions.cpp:740-773",
+        "native/services/build/regions.cpp:775-862"
       ],
       "confidence": "checked",
       "note": "build/bzs.bases_data is declared but not read by kiln.build"
@@ -796,13 +796,13 @@
           "build/world.resources"
         ],
         "literals": [
-          "native/services/build/build.cpp:600 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
+          "native/services/build/build.cpp:619 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
           "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7]: wrapper [0], read [1], ready [3]",
           "native/services/build/voxel.cpp:77 level entry read as uint32_t[4] {tile x, tile z, tiles x, tiles z}"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:584-601",
+        "native/services/build/build.cpp:603-620",
         "native/services/build/voxel.cpp:41-96"
       ],
       "confidence": "checked",
@@ -891,7 +891,7 @@
         "kiln.build grid_for_session"
       ],
       "evidence": [
-        "native/services/build/build.cpp:460-492",
+        "native/services/build/build.cpp:478-510",
         "native/services/build/voxel_tasks.cpp:41-56",
         "native/services/build/voxel_tasks.cpp:110-134"
       ],
@@ -1006,7 +1006,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:600 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:619 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -1014,7 +1014,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:605-614",
+        "native/services/build/build.cpp:624-633",
         "native/services/build/voxel.cpp:244-411",
         "native/services/build/voxel.cpp:414-422",
         "native/services/build/voxel.cpp:417-419"
@@ -1035,7 +1035,7 @@
           "build/zone.abandoned"
         ],
         "literals": [
-          "native/services/build/build.cpp:621 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
+          "native/services/build/build.cpp:640 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
         ]
       },
       "writes": [
@@ -1053,7 +1053,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:619-622",
+        "native/services/build/build.cpp:638-641",
         "native/services/build/policy.cpp:23-48"
       ],
       "confidence": "checked",
@@ -1077,7 +1077,7 @@
           "native/services/build/placement.cpp:31 the no-build box is f32 {min xyz, pad, max xyz, pad}, 16-byte aligned",
           "native/services/build/placement.cpp:44 the playable-area test takes an i64[3] 32.32 position (m_to_fixed)",
           "native/services/build/placement.cpp:39 NoBuildZoneQuery(out, bzs, box, kinds, exclude 0)",
-          "native/services/build/build.cpp:626 each answer bit must be one bit and the kinds a byte"
+          "native/services/build/build.cpp:645 each answer bit must be one bit and the kinds a byte"
         ]
       },
       "api": [
@@ -1086,7 +1086,7 @@
         "Build.CheckPlacement"
       ],
       "evidence": [
-        "native/services/build/build.cpp:623-632",
+        "native/services/build/build.cpp:642-651",
         "native/services/build/placement.cpp:17-56",
         "native/services/build/placement.cpp:38-59"
       ],
@@ -1126,7 +1126,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:600 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:619 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -1177,8 +1177,8 @@
         "Build"
       ],
       "evidence": [
-        "native/services/build/build.cpp:523-552",
-        "native/services/build/build.cpp:662-683",
+        "native/services/build/build.cpp:541-570",
+        "native/services/build/build.cpp:681-702",
         "native/services/build/props.cpp:242-353",
         "native/core/abi/services/kiln_build.h:48"
       ],

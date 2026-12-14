@@ -211,6 +211,18 @@ enum: Apply, Update, End
 - `Scale { get; init; } -> float` — Widget scale multiplier.
 - `ScreenPosition { get; init; } -> Vector2` — Screen position in swapchain pixels.
 
+## TestKit.FakeExplosion `upcoming` — One blast `Explosions.Explode` started in a harness (`HarnessExplosions.Blasts`).
+- `FakeExplosion()`
+- `FakeExplosion(ExplosionPath Path, WorldPosition At, EntityId Owner, string Template, bool? Blockable, ulong Step)`
+- `At { get; init; } -> WorldPosition` — Its centre.
+- `Blockable { get; init; } -> bool?` — What the blast's own configs pass to the game's guard input: null when nothing was written (the path's own: an exact...
+- `BlockedBy(bool guarding) -> bool` — A guarding target blocks this blast's hit, by the game's rule for applyDamage's canBeBlocked input (unconnected or...
+- `DisplayName { get; } -> string` — A name for logs, never null or empty ("carrier Explosion_Player_Tool_TNT_T1, unblockable").
+- `Owner { get; init; } -> EntityId` — Its owner (the impact's root), or none.
+- `Path { get; init; } -> ExplosionPath` — The path it took: the game's carrier or Kiln's exact program.
+- `Step { get; init; } -> ulong` — The harness step it started in.
+- `Template { get; init; } -> string` — The carrier template's debug name; empty for the exact program.
+
 ## TestKit.FakeFocusFull `0.2.56` — One notification the scripted game sent in `HarnessSpecialAbility.Step`.
 - `FakeFocusFull(EntityId Entity, TestKit.FakeFocusWorld World, bool Fired, int Value)`
 - `Entity { get; init; } -> EntityId` — The entity.
@@ -592,3 +604,17 @@ enum: Entity, Item, Destroy, Cleanup
 - `ServerEntity { get; init; } -> uint` `0.2.54` — The server's entity of the item (0: none), as the game proves it for the detail view of an item in the local...
 - `SlotIndex { get; init; } -> byte` — The slot's index on its page; valid with flag 4.
 - `UnitsPerCharge { get; init; } -> uint` — The detail view's divisor for fuel (at least 1; default 1).
+
+## TestKit.FakeVisualsCall `0.2.51` — One call recorded by the fake `kiln.visuals` service.
+- `FakeVisualsCall()`
+- `FakeVisualsCall(ulong Step, TestKit.FakeVisualsCallKind Kind, ulong Owner, EntityId Entity, VisualSlot? Slot, VisualOverride? Override, bool LocalPreview)`
+- `Entity { get; init; } -> EntityId` — Target entity id, or `EntityId.None` for owner-wide clears.
+- `Kind { get; init; } -> TestKit.FakeVisualsCallKind` — Which native operation was called.
+- `LocalPreview { get; init; } -> bool` — True when the call targeted the client-only local preview layer.
+- `Override { get; init; } -> VisualOverride?` — Override payload for set operations, or null for clear operations.
+- `Owner { get; init; } -> ulong` — Native owner id of the caller.
+- `Slot { get; init; } -> VisualSlot?` — Target visual slot, or null for entity-wide or owner-wide clears.
+- `Step { get; init; } -> ulong` — Harness step when the call was made.
+
+## TestKit.FakeVisualsCallKind `0.2.51` — Which native `kiln.visuals` call was recorded by `HarnessVisuals`.
+enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner

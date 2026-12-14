@@ -50,7 +50,7 @@
       "writes": [
         {
           "what": "an owned transient impact runs the game's registered five-argument applyBuff native with a catalog ItemId; no synthetic inventory use or consuming event",
-          "at": "native/services/abilities/abilities.cpp:3655"
+          "at": "native/services/abilities/abilities.cpp:3752"
         }
       ],
       "api": [
@@ -84,16 +84,16 @@
           "constants": [
             "abilities/impact.pin"
           ],
-          "at": "native/services/abilities/abilities.cpp:1104-1114"
+          "at": "native/services/abilities/abilities.cpp:1111-1121"
         }
       ],
       "api": [
         "Abilities.Natives (ECS bridge)"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:1102-1114",
-        "native/services/abilities/abilities.cpp:1188-1189",
-        "native/services/abilities/abilities.cpp:3992-3998"
+        "native/services/abilities/abilities.cpp:1109-1121",
+        "native/services/abilities/abilities.cpp:1195-1196",
+        "native/services/abilities/abilities.cpp:4090-4096"
       ],
       "confidence": "checked",
       "note": "outside the lab the pin byte is only read (the ECS bridge's serial condition); the write runs only when g_lab_unpin is set"
@@ -164,12 +164,12 @@
         {
           "symbol": "abilities/CreateInstance",
           "mode": "steer",
-          "at": "native/services/abilities/abilities.cpp:4039"
+          "at": "native/services/abilities/abilities.cpp:4137"
         },
         {
           "symbol": "abilities/RunImpact",
           "mode": "steer",
-          "at": "native/services/abilities/abilities.cpp:4040"
+          "at": "native/services/abilities/abilities.cpp:4138"
         }
       ],
       "writes": [
@@ -186,9 +186,9 @@
             "abilities/inst.flags"
           ],
           "literals": [
-            "native/services/abilities/abilities.cpp:1010 iter_ctx+0x110 the native registry pointer (read, not captured)"
+            "native/services/abilities/abilities.cpp:1017 iter_ctx+0x110 the native registry pointer (read, not captured)"
           ],
-          "at": "native/services/abilities/abilities.cpp:1004-1030"
+          "at": "native/services/abilities/abilities.cpp:1011-1037"
         }
       ],
       "api": [
@@ -197,9 +197,9 @@
         "Abilities.Cancel"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:919-938",
-        "native/services/abilities/abilities.cpp:1004-1030",
-        "native/services/abilities/abilities.cpp:4033-4043"
+        "native/services/abilities/abilities.cpp:926-945",
+        "native/services/abilities/abilities.cpp:1011-1037",
+        "native/services/abilities/abilities.cpp:4131-4141"
       ],
       "confidence": "checked"
     },
@@ -215,7 +215,7 @@
         {
           "symbol": "abilities/RegisterNative",
           "mode": "observe",
-          "at": "native/services/abilities/abilities.cpp:4023"
+          "at": "native/services/abilities/abilities.cpp:4121"
         }
       ],
       "writes": [
@@ -228,16 +228,16 @@
             "abilities/natives.name_cap",
             "abilities/natives.map"
           ],
-          "at": "native/services/abilities/abilities.cpp:4064"
+          "at": "native/services/abilities/abilities.cpp:4162"
         }
       ],
       "api": [
         "Abilities.Natives.Register"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:889-906",
-        "native/services/abilities/abilities.cpp:4020-4030",
-        "native/services/abilities/abilities.cpp:4061-4067"
+        "native/services/abilities/abilities.cpp:896-913",
+        "native/services/abilities/abilities.cpp:4118-4128",
+        "native/services/abilities/abilities.cpp:4159-4165"
       ],
       "confidence": "checked",
       "note": "the RegisterNative detour calls on unchanged and captures the game's own registrations; the write is Kiln's own registration. native/services/abilities/abilities.cpp:3199-3202 cst(name, default): the natives/programs/instances/sequences constants fall back to compiled-in values (0x20, 0xbc, 0x78, 0x70, 0x90, 0xa8, 8, 4, 8, 0x1f2, 0x178) when sigdb has none; each feature only resolves with all its constants, so the defaults are unused while the feature is on"
@@ -342,8 +342,8 @@
         "Abilities.Programs"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:4010-4015",
-        "native/services/abilities/abilities.cpp:4029-4032"
+        "native/services/abilities/abilities.cpp:4108-4113",
+        "native/services/abilities/abilities.cpp:4127-4130"
       ],
       "confidence": "checked",
       "note": "GetProgram and the program map read (lookups)"
@@ -381,14 +381,14 @@
           "enums": [
             "keen::ecs::PlayerInputType.Count"
           ],
-          "at": "native/services/abilities/abilities.cpp:3475-3479"
+          "at": "native/services/abilities/abilities.cpp:3482-3486"
         },
         {
           "what": "a held sequence (sequence_play's hold flag): while it plays, each Pre sets the bits of the actor's setStateMask its KeepAlive/Loop events need and takes back only Kiln's own bits",
           "literals": [
-            "native/services/abilities/abilities.cpp:3312 the held-sequence resource parser still uses its compiled ActorSequenceResource/subsequence/event blob format; actor playback and runtime-id offsets now come from sequence_layout.h"
+            "native/services/abilities/abilities.cpp:3319 the held-sequence resource parser still uses its compiled ActorSequenceResource/subsequence/event blob format; actor playback and runtime-id offsets now come from sequence_layout.h"
           ],
-          "at": "native/services/abilities/abilities.cpp:3412-3456",
+          "at": "native/services/abilities/abilities.cpp:3419-3463",
           "layouts": [
             "keen::ecs::BaseActor@size",
             "keen::ecs::Actor.currentAction",
@@ -407,10 +407,10 @@
         "Abilities.PlaySequence"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:4053-4059",
-        "native/services/abilities/abilities.cpp:3468-3489",
-        "native/services/abilities/abilities.cpp:3412-3456",
-        "native/services/abilities/abilities.cpp:3933-3938"
+        "native/services/abilities/abilities.cpp:4151-4157",
+        "native/services/abilities/abilities.cpp:3475-3496",
+        "native/services/abilities/abilities.cpp:3419-3463",
+        "native/services/abilities/abilities.cpp:4031-4036"
       ],
       "confidence": "checked",
       "note": "g_have_sequences (this feature, GetComponent, world.storage, and PlayerInputType.Count from kiln.types) gates sequence_play, so it gates the hold too. A hold needs a sequence whose events kiln.assets can read (resource_read); without kiln.assets there is no hold, the trigger still works. Since 0.2.0-dev.32.16, only the hold option checks the reflected playback layout, after its own feature check. Missing playback fields do not disable ordinary triggers or any other ability. The state reader checks callIndex separately; the hold never requires it."
@@ -682,7 +682,7 @@
           "constants": [
             "abilities/actor.trigger_counter"
           ],
-          "at": "native/services/abilities/abilities.cpp:3475-3479"
+          "at": "native/services/abilities/abilities.cpp:3482-3486"
         }
       ],
       "api": [
@@ -690,7 +690,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_abilities.h:28",
-        "native/services/abilities/abilities.cpp:3991-4066"
+        "native/services/abilities/abilities.cpp:4089-4164"
       ],
       "confidence": "checked"
     },

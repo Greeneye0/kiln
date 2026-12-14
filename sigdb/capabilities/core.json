@@ -113,7 +113,7 @@
         "Kiln.BuildingInput"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:508-532",
+        "native/core/src/services/caps.cpp:509-533",
         "native/core/src/services/client.cpp:115-144",
         "native/core/src/services/client.cpp:175-244",
         "native/core/src/services/client_input.cpp:41-58",
@@ -156,7 +156,7 @@
         "Kiln.Crosshair"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:540-564",
+        "native/core/src/services/caps.cpp:541-565",
         "native/core/src/services/client_crosshair_service.cpp:69-72",
         "native/core/src/services/client_crosshair_service.cpp:67-135",
         "native/core/src/services/client_crosshair.h:8-20"
@@ -248,7 +248,7 @@
         "Kiln.BuildCursor.Available"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:650-679",
+        "native/core/src/services/caps.cpp:651-680",
         "native/core/src/services/client_build_cursor_service.cpp:91",
         "native/core/src/services/client_build_cursor_service.cpp:80-146",
         "native/core/src/services/client_build_cursor.cpp:231-249",
@@ -416,7 +416,7 @@
         "ToolInput.HotbarAvailable"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:606-628",
+        "native/core/src/services/caps.cpp:607-629",
         "native/core/src/services/client_game_input.cpp:275-290",
         "native/core/src/services/client_game_input.cpp:527",
         "native/core/src/services/client_game_input.cpp:637-655",
@@ -542,7 +542,7 @@
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:573-597",
+        "native/core/src/services/caps.cpp:574-598",
         "native/core/src/services/client_game_input_service.cpp:335-349",
         "native/core/src/services/client_game_input.cpp:316-335",
         "native/core/src/services/client_game_input.cpp:408-427",
@@ -703,7 +703,7 @@
         "Kiln.ClientSkills.ResetAll"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:615-637",
+        "native/core/src/services/caps.cpp:616-638",
         "native/core/src/services/client_skill_input_service.cpp:246-297",
         "native/core/src/services/client_skill_input.cpp:258-341",
         "native/core/src/services/client_skill_input.cpp:486-508"
@@ -961,7 +961,7 @@
           "kiln.hooks"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (client: the Gem Forge mask hooks only on this client image)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (client: the Gem Forge mask hooks only on this client image)"
         ]
       },
       "hooks": [
@@ -1033,7 +1033,7 @@
         "native/services/items/pide.cpp:347-358",
         "native/core/src/services/ui_values_sockets.cpp:63-71",
         "native/core/src/services/ui_values_sockets.cpp:76-94",
-        "native/core/src/services/ui_values_service.cpp:770-771"
+        "native/core/src/services/ui_values_service.cpp:786-787"
       ],
       "confidence": "checked",
       "note": "installed by kiln.items (server) and ui.values (client). Server: kiln.items' createPide mid hook (installed under items.pide_options; gems.sockets turns on the gemSlotOverride and roll paths). client: two mid hooks in the Gem Forge that OR extra category bits into its stack masks. PideLevelMaxIndex, @items/CreatePide.* are capture-only here"
@@ -1055,7 +1055,7 @@
         "Kiln.OriginalCode"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:1049-1063",
+        "native/core/src/services/caps.cpp:1051-1065",
         "native/core/src/services/hooks.cpp:278-281"
       ],
       "confidence": "checked",
@@ -1134,7 +1134,7 @@
         "Kiln.OriginalCode"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:1049-1063",
+        "native/core/src/services/caps.cpp:1051-1065",
         "native/core/src/services/hooks.cpp:269-277"
       ],
       "confidence": "checked",
@@ -1326,8 +1326,8 @@
       "game": false,
       "evidence": [
         "native/core/src/services/caps.cpp:1-42",
-        "native/core/src/services/caps.cpp:735-773",
-        "native/core/src/services/caps.cpp:1278-1280"
+        "native/core/src/services/caps.cpp:736-774",
+        "native/core/src/services/caps.cpp:1280-1282"
       ],
       "confidence": "checked",
       "note": "the registry of rows and capabilities.json; it derives rows from sigdb verdicts and Kiln state, touches no game memory, code or hook"
@@ -2065,22 +2065,22 @@
         {
           "symbol": "ui/MapCanvasDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1492"
+          "at": "native/core/src/services/ui_map.cpp:1502"
         },
         {
           "symbol": "ui/MapCenteringOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1519"
+          "at": "native/core/src/services/ui_map.cpp:1529"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1565"
+          "at": "native/core/src/services/ui_map.cpp:1575"
         },
         {
           "symbol": "ui/MapHoverRead",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1536"
+          "at": "native/core/src/services/ui_map.cpp:1546"
         }
       ],
       "api": [
@@ -2088,9 +2088,9 @@
       ],
       "evidence": [
         "native/core/src/services/ui_map.cpp:222-364",
-        "native/core/src/services/ui_map.cpp:1390-1586",
-        "native/core/src/services/ui_map.cpp:1676-1793",
-        "native/core/src/services/ui_values_service.cpp:941"
+        "native/core/src/services/ui_map.cpp:1398-1594",
+        "native/core/src/services/ui_map.cpp:1688-1805",
+        "native/core/src/services/ui_values_service.cpp:977"
       ],
       "confidence": "checked",
       "note": "the draw and frame detours call the next link with the same arguments and copy rectangles/zoom/size through sigdb ui/* and map/* constants; kiln.map checks its sites at the first use and puts every hook in on kiln.ui's post-frame UI tick (map_ensure, on_map_tick: the map-178 review); the control's writes are map.close's, map.tabs', map.open's, map.center's and map.zoom's rows; map.hover's mid only notes rbx (the map screen) and the hover is read after the frame"
@@ -2293,19 +2293,19 @@
           "kiln.hooks"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (every ui.values list incl. the map is off on another client image)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (every ui.values list incl. the map is off on another client image)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/MapCanvasDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1492"
+          "at": "native/core/src/services/ui_map.cpp:1502"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1565"
+          "at": "native/core/src/services/ui_map.cpp:1575"
         }
       ],
       "api": [
@@ -2315,10 +2315,10 @@
       ],
       "evidence": [
         "native/core/src/services/ui_map.cpp:17-23",
-        "native/core/src/services/ui_map.cpp:369-397",
-        "native/core/src/services/ui_map.cpp:1390-1404",
-        "native/core/src/services/ui_map.cpp:1437-1519",
-        "native/core/src/services/ui_values_service.cpp:825-830"
+        "native/core/src/services/ui_map.cpp:371-399",
+        "native/core/src/services/ui_map.cpp:1398-1412",
+        "native/core/src/services/ui_map.cpp:1445-1527",
+        "native/core/src/services/ui_values_service.cpp:841-846"
       ],
       "confidence": "checked",
       "note": "installed by kiln.map (ui.values). Raw links that call the next link with the same arguments and only copy values (the scope node rect, the view's zoom, size, cursor, the UI system's viewport) into Kiln's collector; nothing is written to the game. ui/UiNodeRect and map/view.pan are capture-only"
@@ -2335,14 +2335,14 @@
           "map.view"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (every ui.values list incl. the map is off on another client image)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (every ui.values list incl. the map is off on another client image)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/MapCenteringOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1519"
+          "at": "native/core/src/services/ui_map.cpp:1529"
         }
       ],
       "api": [
@@ -2350,8 +2350,8 @@
       ],
       "evidence": [
         "native/core/src/services/ui_map.cpp:269",
-        "native/core/src/services/ui_map.cpp:1464-1466",
-        "native/core/src/services/ui_map.cpp:1516-1521"
+        "native/core/src/services/ui_map.cpp:1472-1474",
+        "native/core/src/services/ui_map.cpp:1526-1531"
       ],
       "confidence": "checked",
       "note": "a mid link right after MapCenteringFrame opens: reads the scope's node rect at rsp + map/centering.scope; registers untouched"
@@ -2494,7 +2494,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:1079-1084",
+        "native/core/src/services/caps.cpp:1081-1086",
         "native/services/net/net.cpp:2403-2408"
       ],
       "confidence": "checked",
@@ -2563,7 +2563,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:1144-1174"
+        "native/core/src/services/caps.cpp:1146-1176"
       ],
       "confidence": "guess",
       "note": "a mod fragment's own sigdb features (sig/<fragment>/<Name>), loaded through kiln.hooks: what the mod does with them is the mod's code, so the default class stands"
@@ -2676,7 +2676,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/caps.cpp:471-510",
+        "native/core/src/services/caps.cpp:472-511",
         "native/core/src/services/tasks.cpp:543"
       ],
       "confidence": "checked",
@@ -2735,7 +2735,7 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
           "native/core/src/services/ui_native_chest.cpp:69 22 (HudScreenType StorageChest compared)",
           "native/core/src/services/ui_native_chest.cpp:196 0x400 (ActionRowEnd within 0x400 of ActionRow)"
         ]
@@ -3349,7 +3349,7 @@
         "native/core/src/services/ui_native_entity_screens.cpp:546-552",
         "native/core/src/services/ui_native_entity_screens.cpp:615-621",
         "native/core/src/services/ui_native_entity_screens.cpp:987-1009",
-        "native/core/src/services/ui_values_service.cpp:828-838"
+        "native/core/src/services/ui_values_service.cpp:844-854"
       ],
       "confidence": "checked",
       "note": "component layouts are compiled-in offsets (not kiln.types names); BasicPlayerInfos through api()->singleton"
@@ -3409,11 +3409,11 @@
           "kiln.items"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
           "native/core/src/services/ui_values_gemforge.cpp:353 0xd0 / 0x38 / 0xc / 0x1cd8 / 0x18 / 0x3060 / 0x3068 / 0 / 0x8f70 / 0x48 / view fields / gemforge fields 0x6b40 0x6b48 (every listed constant must equal its measured value)",
           "native/core/src/services/ui_values_gemforge.cpp:396 45 (HudScreenType of the Shroud Forge)",
-          "native/core/src/services/ui_values_service.cpp:737 45 - 22 / 4 (the screen switch's index for screen 45 in the file bytes)",
-          "native/core/src/services/ui_values_service.cpp:717-718 0x0f / 0xd0 / 300 (GemForgeGrid's fingerprint: reads, passes, instruction count)"
+          "native/core/src/services/ui_values_service.cpp:753 45 - 22 / 4 (the screen switch's index for screen 45 in the file bytes)",
+          "native/core/src/services/ui_values_service.cpp:733-734 0x0f / 0xd0 / 300 (GemForgeGrid's fingerprint: reads, passes, instruction count)"
         ]
       },
       "hooks": [
@@ -3443,7 +3443,7 @@
         "native/core/src/services/ui_values_gemforge.cpp:373-393",
         "native/core/src/services/ui_values_gemforge.cpp:378-391",
         "native/core/src/services/ui_values_gemforge.cpp:533-641",
-        "native/core/src/services/ui_values_service.cpp:764-812"
+        "native/core/src/services/ui_values_service.cpp:780-828"
       ],
       "confidence": "checked"
     },
@@ -3478,7 +3478,7 @@
           "kiln.items"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
           "native/core/src/services/ui_values_sources.cpp:139 15 (item category of a gem)"
         ]
       },
@@ -3576,7 +3576,7 @@
         "native/core/src/services/ui_values_sources.cpp:213-288",
         "native/core/src/services/ui_values_sources.cpp:316-323",
         "native/core/src/services/ui_values_sources.cpp:538-619",
-        "native/core/src/services/ui_values_service.cpp:764-812"
+        "native/core/src/services/ui_values_service.cpp:780-828"
       ],
       "confidence": "checked",
       "note": "the server decides the rows (Kiln.Abilities GemSources); the hooks go in at the first rows. Since 0.2.0-dev.32.16 every offset the hooks read or write is sigdb's (the selection, the view's fields, the view slot and the copy's last store, ui/gemforge.selectedViewLast); the instructions each mid relies on are pinned by its pattern and the live code must still be the exe file's there. The registers (esi/eax have, r15d cost, r10d material, rcx item) are fixed by those patterns"
@@ -3590,7 +3590,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
         ]
       },
       "hooks": [
@@ -3669,7 +3669,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
         ]
       },
       "hooks": [
@@ -3708,12 +3708,12 @@
             "ui/xp.textSize"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:660 0x150 (text object size bounding the fields)",
+            "native/core/src/services/ui_values_internal.h:690 0x150 (text object size bounding the fields)",
             "native/core/src/services/ui_values_service.cpp:388 0x80 (frame buffer; the game's is 0x28)",
             "native/core/src/services/ui_values_service.cpp:374 0x200 (text object buffer)",
             "native/core/src/services/ui_values_service.cpp:394 8 (small-size flag)",
             "native/core/src/services/ui_native_hudline.cpp:339 +5 (rip past the draw call)",
-            "native/core/src/services/ui_values_internal.h:660 0x150 (text object size bounding the fields)"
+            "native/core/src/services/ui_values_internal.h:690 0x150 (text object size bounding the fields)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:383"
         },
@@ -3779,7 +3779,7 @@
       "class": 2,
       "inputs": {
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
           "native/core/src/services/ui_item_detail.cpp:76 0x40 (NativeTextLineBody within 0x40 of NativeTextLine)"
         ]
       },
@@ -3868,7 +3868,7 @@
           "ui.slots.inspect"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
         ]
       },
       "writes": [
@@ -3921,10 +3921,10 @@
           "ui.screens"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
           "native/core/src/services/ui_values_slots.cpp:363 22 / 41 / 28 (HudScreenType numbers: chest, chest-style transfer, factory; the screens whose container is proven)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -3985,9 +3985,9 @@
           "ui/balancing.waterChargeAmount"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4076,7 +4076,7 @@
           "ui.values.tooltip_lines"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
         ]
       },
       "hooks": [
@@ -4138,14 +4138,14 @@
             "ui/tt.palUnique"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:660 0x150 (the game's text object size bounding the field offsets)",
+            "native/core/src/services/ui_values_internal.h:690 0x150 (the game's text object size bounding the field offsets)",
             "native/core/src/services/ui_values_service.cpp:281 0x200 (Kiln's buffer for the text object)",
             "native/core/src/services/ui_values_service.cpp:291 {1, 0} (UiNodeSize mode)",
             "native/core/src/services/ui_values_service.cpp:299 0x40 / bits |= 1 (colour flags)",
             "native/core/src/services/ui_values_service.cpp:305 8 (small-size flag)",
             "native/core/src/services/ui_values_tooltip.cpp:271 0x101 / 0x102 (alignment)",
             "native/core/src/services/ui_values_tooltip.cpp:133 0x100 (palette entry bound)",
-            "native/core/src/services/ui_values_internal.h:660 0x150 (the game's text object size bounding the field offsets)"
+            "native/core/src/services/ui_values_internal.h:690 0x150 (the game's text object size bounding the field offsets)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:278"
         }
@@ -4161,9 +4161,9 @@
         "native/core/src/services/ui_values_tooltip.cpp:237-275",
         "native/core/src/services/ui_values_tooltip.cpp:488-517",
         "native/core/src/services/ui_values_service.cpp:275-322",
-        "native/core/src/services/ui_values_internal.h:643-660",
+        "native/core/src/services/ui_values_internal.h:673-690",
         "native/core/src/services/ui_values_tooltip.cpp:488-517",
-        "native/core/src/services/ui_values_internal.h:643-660"
+        "native/core/src/services/ui_values_internal.h:673-690"
       ],
       "confidence": "checked"
     },
@@ -4176,7 +4176,7 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
           "native/core/src/services/ui_values_tooltip.cpp:58 1000 (scale bound)"
         ]
       },
@@ -4235,9 +4235,9 @@
           "ui/view.stride"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4275,7 +4275,7 @@
         "sigdb/symbols/client.d/ui-values.json:401",
         "native/core/src/services/ui_values_bars.cpp:82-101",
         "native/core/src/services/ui_values_bars.cpp:177-193",
-        "native/core/src/services/ui_values_service.cpp:770-772",
+        "native/core/src/services/ui_values_service.cpp:786-788",
         "native/core/src/services/ui_values_bars.cpp:177-193",
         "native/core/src/services/ui_values.cpp:584-591"
       ],
@@ -4300,9 +4300,9 @@
           "ui/balancing.waterChargeAmount"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4361,7 +4361,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)"
         ]
       },
       "hooks": [
@@ -4433,9 +4433,9 @@
           "ui/balancing.waterChargeAmount"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4488,9 +4488,9 @@
           "kiln.ui"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:557 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_service.cpp:787 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:587 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4574,7 +4574,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:438-447",
+        "native/core/src/services/caps.cpp:439-448",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
         "native/core/src/tick.cpp:946-948"
@@ -4598,7 +4598,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:438-447",
+        "native/core/src/services/caps.cpp:439-448",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
         "native/core/src/tick.cpp:946-948"
@@ -4622,7 +4622,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:438-447",
+        "native/core/src/services/caps.cpp:439-448",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
         "native/core/src/tick.cpp:946-948"
@@ -4647,18 +4647,18 @@
         {
           "symbol": "ui/HudMenuCloseTest",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:1261"
+          "at": "native/core/src/services/ui_map.cpp:1267"
         }
       ],
       "writes": [
         {
           "what": "the game's HUD menu's own close decision (bl) for one UI frame: the game then runs its own close (its state, sound, fade, toggleHudScreen to the return screen, its UI-state reset)",
-          "at": "native/core/src/services/ui_map.cpp:918",
+          "at": "native/core/src/services/ui_map.cpp:924",
           "via": [
             "ui/HudMenuCloseTest"
           ],
           "literals": [
-            "native/core/src/services/ui_map.cpp:918 1 (bl's low byte: the decision the game's own back press sets)"
+            "native/core/src/services/ui_map.cpp:924 1 (bl's low byte: the decision the game's own back press sets)"
           ]
         }
       ],
@@ -4669,7 +4669,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:121",
-        "native/core/src/services/ui_map.cpp:914-943",
+        "native/core/src/services/ui_map.cpp:920-949",
         "native/core/tests/map_control_sigdb_test.py:1-38"
       ],
       "confidence": "checked",
@@ -4703,13 +4703,13 @@
         {
           "symbol": "ui/HudMenuTabRead",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:1275"
+          "at": "native/core/src/services/ui_map.cpp:1281"
         }
       ],
       "writes": [
         {
           "what": "GameUiData's menu tab (the tab-key write of the game) at the menu's tab read",
-          "at": "native/core/src/services/ui_map.cpp:710",
+          "at": "native/core/src/services/ui_map.cpp:716",
           "via": [
             "ui/HudMenuTabRead"
           ],
@@ -4729,8 +4729,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:156",
-        "native/core/src/services/ui_map.cpp:728-776",
-        "native/core/src/services/ui_map.cpp:1127-1190"
+        "native/core/src/services/ui_map.cpp:734-782",
+        "native/core/src/services/ui_map.cpp:1133-1196"
       ],
       "confidence": "checked",
       "note": "kiln.map v2 (GitHub issue 178): also what Map.State reads of the menu (drawn, its tab). Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured tab numbers."
@@ -4758,20 +4758,20 @@
         {
           "symbol": "ui/ConfirmFrameInsert",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:1289"
+          "at": "native/core/src/services/ui_map.cpp:1295"
         }
       ],
       "writes": [
         {
           "what": "the game's toggleHudScreen(UiApp, Map or InGameMenu), a queued UI command, from GameUiFrame's insertion point",
-          "at": "native/core/src/services/ui_map.cpp:960",
+          "at": "native/core/src/services/ui_map.cpp:966",
           "via": [
             "ui/ConfirmFrameInsert",
             "ui/EntityScreenToggle",
             "ui/ConfirmUiApp"
           ],
           "literals": [
-            "native/core/src/services/ui_map.cpp:956 HudScreenType Map / InGameMenu (kiln.types by name, huds_known)"
+            "native/core/src/services/ui_map.cpp:962 HudScreenType Map / InGameMenu (kiln.types by name, huds_known)"
           ]
         }
       ],
@@ -4780,8 +4780,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:257",
-        "native/core/src/services/ui_map.cpp:976-1029",
-        "native/core/src/services/ui_values_service.cpp:889-895"
+        "native/core/src/services/ui_map.cpp:982-1035",
+        "native/core/src/services/ui_values_service.cpp:905-911"
       ],
       "confidence": "checked",
       "note": "kiln.map v2 (GitHub issue 178): only from the game's InGame HUD; while the in-game menu is up it switches the tab (map.tabs). Qualified for clients 26430625, 27054636, 27063612, 27093864."
@@ -4810,7 +4810,7 @@
       "writes": [
         {
           "what": "the map's own focus MapViewFocus(view, point, false), called from kiln.map's MapCanvasDraw link after the game drew the map: the game folds its zoom pivot, sets its view's base and glide and stamps the glide's time; it then glides and keeps the view on the map itself",
-          "at": "native/core/src/services/ui_map.cpp:838",
+          "at": "native/core/src/services/ui_map.cpp:844",
           "via": [
             "ui/MapViewFocus",
             "ui/MapCanvasDraw"
@@ -4827,8 +4827,8 @@
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:32",
         "sigdb/symbols/client.d/map-control.json:294",
-        "native/core/src/services/ui_map.cpp:783-874",
-        "native/core/src/services/ui_map.cpp:1191-1212",
+        "native/core/src/services/ui_map.cpp:789-880",
+        "native/core/src/services/ui_map.cpp:1197-1218",
         "native/core/src/services/ui_values_service.cpp:582-594",
         "native/core/tests/map_control_sigdb_test.py:236-288"
       ],
@@ -4860,7 +4860,7 @@
       "writes": [
         {
           "what": "the map's zoom buttons' own writes for a CENTER's zoom step: the step index behind the view's pointer, step mode 1, the zoom's animation from the zoom at the focus's time",
-          "at": "native/core/src/services/ui_map.cpp:769-779",
+          "at": "native/core/src/services/ui_map.cpp:775-785",
           "via": [
             "@ui/MapZoomStep.fields",
             "ui/MapCanvasDraw"
@@ -4872,7 +4872,7 @@
             "map/view.zoom_time"
           ],
           "literals": [
-            "native/core/src/services/ui_map.cpp:773 1 (the zoom buttons' step mode)"
+            "native/core/src/services/ui_map.cpp:779 1 (the zoom buttons' step mode)"
           ]
         },
         {
@@ -4900,8 +4900,8 @@
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:52",
         "sigdb/symbols/client.d/map-control.json:377",
-        "native/core/src/services/ui_map.cpp:744-779",
-        "native/core/src/services/ui_map.cpp:1213-1245",
+        "native/core/src/services/ui_map.cpp:750-785",
+        "native/core/src/services/ui_map.cpp:1219-1251",
         "native/core/tests/map_control_sigdb_test.py:279-312",
         "native/core/src/services/ui_map_native.cpp:554-609"
       ],
@@ -5134,7 +5134,7 @@
         {
           "symbol": "ui/MapHoverRead",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1536"
+          "at": "native/core/src/services/ui_map.cpp:1546"
         }
       ],
       "api": [
@@ -5145,9 +5145,9 @@
       "evidence": [
         "sigdb/symbols/client.d/map-hover.json:1",
         "native/core/src/services/ui_map.cpp:279-315",
-        "native/core/src/services/ui_map.cpp:403-409",
-        "native/core/src/services/ui_map.cpp:1404-1436",
-        "native/core/src/services/ui_map.cpp:1533-1550",
+        "native/core/src/services/ui_map.cpp:409-415",
+        "native/core/src/services/ui_map.cpp:1412-1444",
+        "native/core/src/services/ui_map.cpp:1543-1560",
         "native/core/tests/map_hover_sigdb_test.py:1",
         "managed/services/Kiln.Map/MapGameMarker.cs:88-162"
       ],

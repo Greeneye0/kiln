@@ -45,7 +45,7 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.Natives.Wrap(System.String,Kiln.NativeWrapHandler,System.Int32)", // Abilities.Natives.Wrap(string, NativeWrapHandler, int): via AbilitiesDispatch.AddWrap(uint, NativeWrapHandler, int)
         "M:Kiln.Abilities.OnDamage(Kiln.DamageHandler,System.Int32)", // Abilities.OnDamage(DamageHandler, int): via AbilitiesDispatch.AddWrap(uint, NativeWrapHandler, int)
         "M:Kiln.Abilities.OnHitDealtWhile(Kiln.BuffId,System.Action{Kiln.BuffHitDealt},Kiln.HitDealtOptions)", // Abilities.OnHitDealtWhile(BuffId, Action<BuffHitDealt>, HitDealtOptions?): Game.AssertTickThread
-        "M:Kiln.Abilities.PlaySequence(Kiln.EntityId,System.Guid,Kiln.SequenceOptions)", // Abilities.PlaySequence(EntityId, Guid, SequenceOptions): Game.AssertTickThread
+        "M:Kiln.Abilities.PlaySequence(Kiln.EntityId,System.Guid,Kiln.SequenceOptions)", // Abilities.PlaySequence(EntityId, Guid, SequenceOptions): via Abilities.TryPlaySequence(EntityId, Guid, SequenceOptions)
         "M:Kiln.Abilities.PlaySequence(Kiln.EntityId,System.Guid,System.Boolean)", // Abilities.PlaySequence(EntityId, Guid, bool): via Abilities.PlaySequence(EntityId, Guid, SequenceOptions)
         "M:Kiln.Abilities.Programs.Refresh", // Abilities.Programs.Refresh(): Game.AssertTickThread
         "M:Kiln.Abilities.Programs.Register(System.Byte[])", // Abilities.Programs.Register(byte[]): via Abilities.Programs.RegisterCore(byte[], out bool)
@@ -59,6 +59,7 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.RunImpact(System.String,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(string, WorldPosition, ImpactOptions?): via Abilities.RunImpact(Guid, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunProgram(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunProgram(Guid, WorldPosition, ImpactOptions?): Game.AssertTickThread
         "M:Kiln.Abilities.SequenceOf(Kiln.EntityId)", // Abilities.SequenceOf(EntityId): Game.AssertTickThread
+        "M:Kiln.Abilities.TryPlaySequence(Kiln.EntityId,System.Guid,Kiln.SequenceOptions)", // Abilities.TryPlaySequence(EntityId, Guid, SequenceOptions): via Abilities.TryPlay(EntityId, Guid, SequenceOptions, bool, ISequenceStarter)
         "M:Kiln.Abilities.UseItem(Kiln.EntityId,Kiln.SlotId)", // Abilities.UseItem(EntityId, SlotId): Game.AssertTickThread
         "M:Kiln.Abilities.WatchBuffs(Kiln.EntityId)", // Abilities.WatchBuffs(EntityId): Game.AssertTickThread
         "M:Kiln.AbilityCast.Impact(System.String,System.Nullable{Kiln.WorldPosition},Kiln.ImpactConfigs)", // AbilityCast.Impact(string, WorldPosition?, ImpactConfigs?): via Abilities.RunImpact(string, WorldPosition, ImpactOptions?)
@@ -214,8 +215,10 @@ internal static partial class KilnApis
         "M:Kiln.Build.PlaceProp(System.String,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(string, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
         "M:Kiln.Build.PlaceStructure(System.String,Kiln.PlaceStructureOptions)", // Build.PlaceStructure(string, PlaceStructureOptions?): via BuildStructures.Require(string)
         "M:Kiln.Build.Prop(Kiln.EntityId)", // Build.Prop(EntityId): via Build.Require(string)
+        "M:Kiln.Build.PropBounds(Kiln.EntityId)", // Build.PropBounds(EntityId): Services.RequireTickThread
         "M:Kiln.Build.Props(Kiln.CellBox,Kiln.PropFilter)", // Build.Props(CellBox, PropFilter): via Build.Props(WorldPosition, WorldPosition, PropFilter)
         "M:Kiln.Build.Props(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropFilter)", // Build.Props(WorldPosition, WorldPosition, PropFilter): via Build.Require(string)
+        "M:Kiln.Build.PropsOverlapping(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropExtent,Kiln.PropFilter)", // Build.PropsOverlapping(WorldPosition, WorldPosition, PropExtent, PropFilter): Services.RequireTickThread
         "M:Kiln.Build.RaiseStructureEvent(System.String,Kiln.PlaceStructureOptions)", // Build.RaiseStructureEvent(string, PlaceStructureOptions?): via BuildStructures.Require(string)
         "M:Kiln.Build.Read(Kiln.CellBox)", // Build.Read(CellBox): via Build.TryRead(CellBox, out Voxel[])
         "M:Kiln.Build.ReadAsync(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.ReadAsync(CellBox, TimeSpan?): via Build.Load(CellBox, TimeSpan?)
@@ -370,6 +373,10 @@ internal static partial class KilnApis
         "M:Kiln.CreativeTools.SetCycle(Kiln.TimeCycle,System.String)", // CreativeTools.SetCycle(TimeCycle, string): Game.AssertTickThread
         "M:Kiln.CreativeTools.SetTime(Kiln.EntityId,System.Double)", // CreativeTools.SetTime(EntityId, double): Game.AssertTickThread
         "M:Kiln.CreativeTools.SetTime(System.Double,System.String)", // CreativeTools.SetTime(double, string): Game.AssertTickThread
+        "M:Kiln.CreatureAttachments.List(Kiln.EntityRef)", // CreatureAttachments.List(EntityRef): via CreatureAttachments.Read(EntityRef, string)
+        "M:Kiln.CreatureAttachments.TryList(Kiln.EntityRef,System.Collections.Generic.IReadOnlyList{Kiln.CreatureAttachment}@,System.String@)", // CreatureAttachments.TryList(EntityRef, out IReadOnlyList<CreatureAttachment>, out string): via CreatureAttachments.Read(EntityRef, string)
+        "M:Kiln.CreatureAttackSpeed.Clear(Kiln.EntityRef)", // CreatureAttackSpeed.Clear(EntityRef): via CreatureAttackSpeedState.Clear(EntityRef)
+        "M:Kiln.CreatureAttackSpeed.Set(Kiln.EntityRef,System.Double)", // CreatureAttackSpeed.Set(EntityRef, double): via CreatureAttackSpeedState.Set(EntityRef, double)
         "M:Kiln.CreatureCommands.Attack(Kiln.EntityId,System.Single)", // CreatureCommands.Attack(EntityId, float): via CreatureCommands.Send(uint, EntityId, float, uint)
         "M:Kiln.CreatureCommands.ControlTarget(Kiln.EntityId)", // CreatureCommands.ControlTarget(EntityId): via CreatureCommands.Send(uint, EntityId, float, uint)
         "M:Kiln.CreatureCommands.Guard(Kiln.EntityId)", // CreatureCommands.Guard(EntityId): via CreatureCommands.Guard(EntityId, GuardOptions)
@@ -856,7 +863,9 @@ internal static partial class KilnApis
         "M:Kiln.Players.Diagnostics.RawSlot(System.Int32)", // Players.Diagnostics.RawSlot(int): Services.RequireTickThread
         "M:Kiln.Players.GroundAimPoint(Kiln.EntityId,System.Double)", // Players.GroundAimPoint(EntityId, double): via Players.ReadAimPoint(EntityId, double, bool)
         "M:Kiln.Players.Kick(Kiln.PlayerRef,System.String)", // Players.Kick(PlayerRef, string): Game.AssertTickThread
+        "M:Kiln.Players.PreferredRespawnAltar", // Players.PreferredRespawnAltar(): Services.RequireTickThread
         "M:Kiln.Players.RespawnPointOf(Kiln.EntityId)", // Players.RespawnPointOf(EntityId): Services.RequireTickThread
+        "M:Kiln.Players.SetRespawnAltar(Kiln.EntityId,Kiln.EntityId)", // Players.SetRespawnAltar(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.ProgramRegistration.Dispose", // ProgramRegistration.Dispose(): Services.RequireTickThread
         "M:Kiln.ProgramWrap.After(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.After(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
         "M:Kiln.ProgramWrap.AfterEach(Kiln.EntityHandler,System.Nullable{System.Int32})", // ProgramWrap.AfterEach(EntityHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
@@ -1344,6 +1353,7 @@ internal static partial class KilnApis
         "P:Kiln.GameSystems.Available=kiln.types", // t != null: Services.Get("kiln.types")
         "P:Kiln.GameTypes.Available=kiln.types", // table != null: Services.Get("kiln.types")
         "P:Kiln.Gameplay.Available=kiln.gameplay", // GameplayNative.T != null: Services.Get("kiln.gameplay")
+        "P:Kiln.GrappleTargets.Available=gameplay.grapple_eligibility", // [CapabilityGuard("gameplay.grapple_eligibility")]
         "P:Kiln.HammerMaterials.Available=gameplay.hammer_material,kiln.gameplay.hammer", // [CapabilityGuard("gameplay.hammer_material")]; HammerNative.T != null: Services.Get("kiln.gameplay.hammer")
         "P:Kiln.Hooks.Available=kiln.hooks", // HooksNative.T != null: Services.Get("kiln.hooks")
         "P:Kiln.ItemCosts.StacksAvailable=items.costs.exact", // StacksOn(): Is("items.costs.exact")
@@ -1409,7 +1419,10 @@ internal static partial class KilnApis
         "P:Kiln.Render.FaceDepthAvailable=ui.world_faces.depth", // Is("ui.world_faces.depth")
         "P:Kiln.Render.FacesAvailable=ui.world_faces", // Is("ui.world_faces")
         "P:Kiln.Render.GpuFramesAvailable=render.gpu_frames", // Is("render.gpu_frames")
+        "P:Kiln.Render.SurfaceDepthAvailable=render.surface_depth", // Is("render.surface_depth")
+        "P:Kiln.Render.SurfacesAvailable=render.surface_pass", // Is("render.surface_pass")
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
+        "P:Kiln.Render.WorldCaptureAvailable=render.capture_world,ui.render_texture", // Is("render.capture_world"); Is("ui.render_texture")
         "P:Kiln.Render.WorldImagesAvailable=ui.world_image", // Is("ui.world_image")
         "P:Kiln.RuleZones.Available=rules.zones", // Is("rules.zones")
         "P:Kiln.Rules.Available=kiln.rules", // RulesNative.T != null: Services.Get("kiln.rules")

@@ -33,6 +33,9 @@ pub const KILN_IMPACT_TYPE_FLOAT32: u32 = 3902764048;
 pub const KILN_IMPACT_TYPE_SINT32: u32 = 2556031774;
 pub const KILN_IMPACT_TYPE_TIME: u32 = 3756319748;
 pub const KILN_IMPACT_TYPE_UINT32: u32 = 848563180;
+pub const KILN_ITEM_USE_AMMO_EMPTY_SLOT: i32 = 9;
+pub const KILN_ITEM_USE_AMMO_NOT_OWN_SLOT: i32 = 8;
+pub const KILN_ITEM_USE_AMMO_OTHER_ITEM: i32 = 10;
 pub const KILN_ITEM_USE_BUSY: i32 = 7;
 pub const KILN_ITEM_USE_COST_ITEM: i32 = 1;
 pub const KILN_ITEM_USE_DEAD: i32 = 5;
@@ -96,6 +99,8 @@ pub const KILN_PROGRAM_INFO_ALIAS: i32 = 2;
 pub const KILN_SEQUENCE_FLAG_HOLD: i32 = 65536;
 pub const KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE: i32 = 24;
 pub const KILN_SEQUENCE_TRIGGER_EXTERNAL: i32 = 22;
+pub const KILN_SEQUENCE_USE_AMMUNITION: i32 = 2;
+pub const KILN_SEQUENCE_USE_COST_ITEM: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -304,6 +309,24 @@ pub struct KilnItemUse {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnSequenceUse {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub used_slot: u64,
+    pub used_item: u32,
+    pub sequence: u32,
+    pub trigger: u32,
+    pub flags: u32,
+    pub ammo_slot: u64,
+    pub ammo_item: u32,
+    pub status: u32,
+    pub count: u32,
+    pub ammo_count: u32,
+    pub trigger_time: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnImpactInstance {
     pub size: u32,
     pub impact_id: u32,
@@ -410,4 +433,5 @@ pub struct KilnAbilitiesApi {
     pub impact_untrack: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub impact_notes: Option<unsafe extern "C" fn(*mut KilnImpactNote, u32, *mut u32) -> KilnResult>,
     pub impact_self: Option<unsafe extern "C" fn(u32, *mut KilnEntity) -> KilnResult>,
+    pub sequence_play_used: Option<unsafe extern "C" fn(*mut KilnSequenceUse) -> KilnResult>,
 }

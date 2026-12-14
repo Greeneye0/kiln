@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2246,
-    "constants": 2416,
-    "features": 485
+    "symbols": 2275,
+    "constants": 2452,
+    "features": 490
   },
   "features": {
     "abilities.attributes": true,
@@ -202,6 +202,7 @@
     "gameplay.discard": true,
     "gameplay.emit": true,
     "gameplay.entities": true,
+    "gameplay.grapple_pull_check": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
     "gameplay.queues": true,
@@ -254,6 +255,7 @@
     "limits.altar_ui_layout": true,
     "log.mirror": true,
     "log.write": true,
+    "map.canvas": true,
     "map.center": true,
     "map.close": true,
     "map.fog": true,
@@ -262,6 +264,7 @@
     "map.layers": true,
     "map.markers.refresh": true,
     "map.open": true,
+    "map.pan_bounds": true,
     "map.tabs": true,
     "map.view": true,
     "map.view.clip": true,
@@ -312,6 +315,7 @@
     "players.input_capture": true,
     "players.jump_type": true,
     "players.knowledge_points_wide": true,
+    "players.preferred_altar": true,
     "players.progression": true,
     "players.progression_events": true,
     "players.records": true,
@@ -341,6 +345,7 @@
     "quests.objects": true,
     "quests.quest_rewards": true,
     "render.camera": true,
+    "render.capture_world": true,
     "render.gpu_frames": true,
     "repl.client": true,
     "repl.filter": true,
@@ -888,6 +893,9 @@
     "gameplay/DismantleBlock": "0x494fe0",
     "gameplay/DismantleBlock2": "0x495b70",
     "gameplay/EmitEvent": "0x967f80",
+    "gameplay/GrapplePullCheck": "0x3dbe30",
+    "gameplay/GrapplePullSite": "0x2c6dbe",
+    "gameplay/GrappleSelect": "0x2c68d0",
     "gameplay/ImpactPermissionId": "0x126ba20",
     "gameplay/ImpactRootId": "0x126ba90",
     "gameplay/InventoryActions": "0x409c70",
@@ -1038,6 +1046,7 @@
     "locks/LockPaid": "0x2aae03",
     "locks/client.LockRowCount": "0xc0259c",
     "locks/client.UiLockCountRet": "0x2bf4d8",
+    "map/FitBase": "0x1547e34",
     "map/FogTexelScale": "0x1406f24",
     "markers/Clear": "0x3079e0",
     "markers/MapDeleteRead": "0xc3da1d",
@@ -1622,6 +1631,8 @@
     "ui/ChestFooter": "0xc48060",
     "ui/ChestStorageScrollSize": "0xce86e5",
     "ui/ChestWindow": "0xba8430",
+    "ui/ClipPop": "0x11f1540",
+    "ui/ClipPush": "0x11f2960",
     "ui/ComputeWidgetAlpha": "0xd62200",
     "ui/ConfirmAnswer": "0xb99931",
     "ui/ConfirmBody": "0xb995ac",
@@ -1825,14 +1836,19 @@
     "ui/MainMenuSettingsB": "0xc3939b",
     "ui/MapCanvasDraw": "0xd96300",
     "ui/MapCanvasDrawReturn": "0xc43ee6",
+    "ui/MapCanvasGridGate": "0xd9686e",
     "ui/MapCenteringOpen": "0xc3c49f",
     "ui/MapFogLayer": "0xd97567",
     "ui/MapHoverRead": "0xc3c6a0",
     "ui/MapHoverTest": "0xc44046",
+    "ui/MapMenuViewUpdateReturn": "0xc3bf28",
     "ui/MapPinLayer": "0xc4243e",
     "ui/MapRebuildMarkers": "0xdbe470",
     "ui/MapTerrainLayer": "0xd96e3e",
+    "ui/MapTerrainQuad": "0x11d6c90",
     "ui/MapViewFocus": "0xdab340",
+    "ui/MapViewUpdate": "0xdaeee0",
+    "ui/MapViewUpdateMerge": "0xdaf6c7",
     "ui/NativeTextDraw": "0xb2beb0",
     "ui/NativeTextLine": "0xb24420",
     "ui/NativeTextLineBody": "0xb2443c",
@@ -1840,6 +1856,7 @@
     "ui/NativeTextLineSetupRet": "0xb2459a",
     "ui/NativeTextSetup": "0xd79c70",
     "ui/OverheadBarFill": "0xb5ace0",
+    "ui/PlayHudClose": "0xc71c39",
     "ui/PlayStateUi": "0xc70df0",
     "ui/PlayerUiPlayCapture": "0x2bbc0b",
     "ui/PlayerUiUpdate": "0x2bb410",
@@ -1928,6 +1945,7 @@
     "upscale/client.Fsr3CreateCall": "0x1074a7",
     "upscale/client.Fsr3Dispatch": "0x83710",
     "upscale/client.Fsr3DispatchCall": "0x11c6a6",
+    "upscale/client.FsrColorUseCall": "0x11c406",
     "upscale/client.FsrDepthUseCall": "0x11c459",
     "upscale/client.PassRecord": "0x11bf60",
     "upscale/client.ResolveHandle": "0x10585d0",
@@ -2509,6 +2527,7 @@
     "gameplay/events.map.count": "0xe18a0c",
     "gameplay/events.map.keys": "0xe189e0",
     "gameplay/events.map.values": "0xe189f8",
+    "gameplay/grapple.ctx": "0x890",
     "gameplay/impact.arg_base": "0x10",
     "gameplay/impact.arg_offset": "0xe",
     "gameplay/impact.arg_stride": "0x18",
@@ -2740,6 +2759,29 @@
     "locks/paid.tx": "0x1f0",
     "map/cache.dirty": "0xc1b4",
     "map/cache.dirty_value": "0x1",
+    "map/canvas.active_command": "0x35214",
+    "map/canvas.command_count": "0x20",
+    "map/canvas.commands": "0x18",
+    "map/canvas.fog": "0x18",
+    "map/canvas.frame_draw": "0xc8",
+    "map/canvas.frame_play": "0xd0",
+    "map/canvas.hide_hud": "0x1000",
+    "map/canvas.hud_flags": "0xb0",
+    "map/canvas.layer": "0x6ce8",
+    "map/canvas.layer_depth": "0x20",
+    "map/canvas.lod": "0xf540",
+    "map/canvas.lod_count": "0xf544",
+    "map/canvas.material": "0x371fc0",
+    "map/canvas.play_data": "0x38",
+    "map/canvas.scissor_count": "0x31118",
+    "map/canvas.scissor_depth": "0x58",
+    "map/canvas.terrain": "0x8",
+    "map/canvas.transform_depth": "0x4210",
+    "map/canvas.transforms": "0x21e0",
+    "map/canvas.window_count": "0x4698",
+    "map/canvas.window_node": "0x50",
+    "map/canvas.windows": "0x4690",
+    "map/canvas.world_size": "0x371fa0",
     "map/centering.scope": "0x60",
     "map/entry.loca": "0x38",
     "map/fog.depth": "0x4",
@@ -2753,6 +2795,7 @@
     "map/layer.terrain": "0x80",
     "map/menu.tab": "0x323f0",
     "map/menu.tab_last": "0x6",
+    "map/pan.frame": "0x138",
     "map/screen.hovered": "0x20",
     "map/screen.tooltip": "0x28",
     "map/tab.character": "0x5",
@@ -2762,9 +2805,14 @@
     "map/tab.map": "0x1",
     "map/tab.none": "0x7",
     "map/tab.skills": "0x6",
+    "map/view.base": "0x30",
+    "map/view.centre": "0x20",
     "map/view.cursor": "0x28",
+    "map/view.fit": "0x58",
     "map/view.focus_time": "0x1a0",
+    "map/view.frame": "0x1c0",
     "map/view.pan": "0x1d0",
+    "map/view.pivot": "0x188",
     "map/view.size": "0x38",
     "map/view.step_count": "0x54",
     "map/view.steps": "0x40",
@@ -2963,6 +3011,8 @@
     "players/know.single": "0xd2",
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
+    "players/progress.entity": "0x10",
+    "players/progress.preferred_base.size": "0x10",
     "players/rec.account": "0x48",
     "players/rec.count": "0x10",
     "players/rec.entity": "0x18",
@@ -3876,6 +3926,7 @@
     "ui/compass.quarter": "0x13a",
     "ui/compass.y": "0x2c",
     "ui/ctx.clip": "0x21d0",
+    "ui/ctx.clip_depth": "0x1b0",
     "ui/ctx.draw_list": "0x6ce0",
     "ui/ctx.kind": "0x8",
     "ui/ctx.kind_draw": "0x4",
@@ -4245,9 +4296,12 @@
     "upscale/client.desc.upscale": "0x120",
     "upscale/client.flush.mask_hi": "0x7",
     "upscale/client.flush.mask_lo": "0xffffffff",
+    "upscale/client.fsr.color_kind": "0x7",
+    "upscale/client.fsr.color_use": "0x8490",
     "upscale/client.fsr.input_kind": "0x7",
     "upscale/client.fsr.input_use": "0x8490",
     "upscale/client.handle.table": "0x178",
+    "upscale/client.in.color": "0x10",
     "upscale/client.in.depth": "0x20",
     "upscale/client.in.far": "0x90",
     "upscale/client.in.near": "0x94",
@@ -6813,6 +6867,23 @@
         "render.gpu_frames": "static"
       }
     },
+    "grapple": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gameplay/GrappleSelect.ids": "static",
+        "gameplay/GrapplePullCheck": "static",
+        "gameplay/GrapplePullSite": "static",
+        "gameplay/GrappleSelect": "static"
+      },
+      "constants": {
+        "gameplay/grapple.ctx": "static"
+      },
+      "features": {
+        "gameplay.grapple_pull_check": "static"
+      }
+    },
     "hooks": {
       "level": "static",
       "date": "2026-12-09",
@@ -7219,6 +7290,62 @@
         "content.loot_slots": "static"
       }
     },
+    "map-canvas": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@map/canvas.commands": "static",
+        "@map/canvas.fog": "static",
+        "@map/canvas.hud": "static",
+        "@map/canvas.layers": "static",
+        "@map/canvas.lod": "static",
+        "@map/canvas.material": "static",
+        "@map/canvas.quad_call": "static",
+        "@map/canvas.reads": "static",
+        "@map/canvas.scissors": "static",
+        "@map/canvas.transform": "static",
+        "@map/canvas.window": "static",
+        "@map/canvas.world": "static",
+        "@map/view.fit_init": "static",
+        "map/FitBase": "static",
+        "ui/ClipPop": "static",
+        "ui/ClipPush": "static",
+        "ui/MapCanvasGridGate": "static",
+        "ui/MapTerrainQuad": "static",
+        "ui/PlayHudClose": "static"
+      },
+      "constants": {
+        "map/canvas.active_command": "static",
+        "map/canvas.command_count": "static",
+        "map/canvas.commands": "static",
+        "map/canvas.fog": "static",
+        "map/canvas.frame_draw": "static",
+        "map/canvas.frame_play": "static",
+        "map/canvas.hide_hud": "static",
+        "map/canvas.hud_flags": "static",
+        "map/canvas.layer": "static",
+        "map/canvas.layer_depth": "static",
+        "map/canvas.lod": "static",
+        "map/canvas.lod_count": "static",
+        "map/canvas.material": "static",
+        "map/canvas.play_data": "static",
+        "map/canvas.scissor_count": "static",
+        "map/canvas.scissor_depth": "static",
+        "map/canvas.terrain": "static",
+        "map/canvas.transform_depth": "static",
+        "map/canvas.transforms": "static",
+        "map/canvas.window_count": "static",
+        "map/canvas.window_node": "static",
+        "map/canvas.windows": "static",
+        "map/canvas.world_size": "static",
+        "map/view.fit": "static",
+        "ui/ctx.clip_depth": "static"
+      },
+      "features": {
+        "map.canvas": "static"
+      }
+    },
     "map-control": {
       "level": "static",
       "date": "2026-12-09",
@@ -7337,6 +7464,27 @@
         "map.markers.refresh": "static",
         "markers.game_hidden": "static",
         "markers.game_visibility": "static"
+      }
+    },
+    "map-pan": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@map/pan.inertia": "static",
+        "ui/MapMenuViewUpdateReturn": "static",
+        "ui/MapViewUpdate": "static",
+        "ui/MapViewUpdateMerge": "static"
+      },
+      "constants": {
+        "map/pan.frame": "static",
+        "map/view.base": "static",
+        "map/view.centre": "static",
+        "map/view.frame": "static",
+        "map/view.pivot": "static"
+      },
+      "features": {
+        "map.pan_bounds": "static"
       }
     },
     "map-view": {
@@ -8532,6 +8680,21 @@
         "repl.touch": "static"
       }
     },
+    "respawn-choice": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@players/PreferredSpawnAltarWrite": "static"
+      },
+      "constants": {
+        "players/progress.entity": "static",
+        "players/progress.preferred_base.size": "static"
+      },
+      "features": {
+        "players.preferred_altar": "static"
+      }
+    },
     "respec-sources": {
       "level": "static",
       "date": "2026-12-09",
@@ -8957,6 +9120,22 @@
         "saves.reasons": "static",
         "saves.request": "static",
         "saves.write": "static"
+      }
+    },
+    "scene-capture": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "upscale/client.FsrColorUseCall": "static"
+      },
+      "constants": {
+        "upscale/client.fsr.color_kind": "static",
+        "upscale/client.fsr.color_use": "static",
+        "upscale/client.in.color": "static"
+      },
+      "features": {
+        "render.capture_world": "static"
       }
     },
     "set": {

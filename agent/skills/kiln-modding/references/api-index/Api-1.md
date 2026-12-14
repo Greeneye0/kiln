@@ -158,7 +158,10 @@ enum: None, Food, Buff, Debuff, Rested, TerrainDebuff, All
 - `Previous { get; } -> Capability` — The row before the change.
 
 ## CapabilityReason — Why a capability is off or pending (`Capability.Reason`).
-enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, NeedsKilnClient, Policy, Faulted, Offline, Session, Unknown, Conflict `0.2.57`
+enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, NeedsKilnClient, Policy, Faulted, Offline, Session, Unknown, Conflict `0.2.57`, NotApplicable `upcoming`
+
+## CapabilityReasons `upcoming` — Names of `CapabilityReason` for players and logs.
+- `static DisplayName(this CapabilityReason reason) -> string` — The reason's name for players, in English, never null or empty ("Symbol missing", "Not applicable").
 
 ## CapabilityState — Whether a capability works (`Capability.State`).
 enum: Unavailable, Available, Pending

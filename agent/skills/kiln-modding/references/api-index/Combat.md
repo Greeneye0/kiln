@@ -198,6 +198,15 @@ Extension members (C# 14): call them on the receiver (`CostResource.X`), not on 
 - `CostResource.DisplayName { get; } -> string`
 - `static DisplayNameOf(CostResource resource) -> string` — The resource's readable name ("Stamina", "Mana", "Special ability"); never null: a value outside the enum reads...
 
+## CreatureAttackSpeed `upcoming` — Scales a creature's arsenal attack sequences.
+- `static Available { get; } -> bool` — Creature attacks can be scaled in this process now: the authority's part is there (capability `combat.creature_speed`).
+- `static Clear(EntityRef creature) -> void` — Removes this mod's multiplier for the creature (the other mods' stay).
+- `static DisplayName { get; } -> string` — A readable name for this feature (logs, menus).
+- `static Get(EntityRef creature) -> double` — The creature's effective multiplier now: every mod's value for its current body multiplied (1.0 when there is none...
+- `static PresentationAvailable { get; } -> bool` — Whether the host supports local playback of a matching live attack (`combat.creature_speed.client`).
+- `static Reason { get; } -> string?` — Why `CreatureAttackSpeed.Available` or `CreatureAttackSpeed.PresentationAvailable` is false, or null when both parts...
+- `static Set(EntityRef creature, double multiplier) -> void` — Sets this mod's multiplier for the creature's attacks; it replaces this mod's earlier value for the same creature.
+
 ## DamageAmounts `0.2.37` — Read-only whole health points per damage type, after mitigation and handler edits.
 - `this[DamageType type] { get; } -> int` — Points of one type; 0 for a value outside the enum.
 - `Total { get; } -> int` — The sum of all types and `DamageAmounts.Unattributed`; exactly the current amount, or 0 when canceled.

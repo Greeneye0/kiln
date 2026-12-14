@@ -630,7 +630,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:125"
+          "at": "native/services/gameplay/grapple.cpp:126"
         }
       ],
       "writes": [
@@ -644,7 +644,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:106"
+          "at": "native/services/gameplay/grapple.cpp:107"
         }
       ],
       "api": [
@@ -678,7 +678,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Gameplay/GrappleTargets.cs:300",
-        "native/services/gameplay/grapple.cpp:98"
+        "native/services/gameplay/grapple.cpp:99"
       ],
       "confidence": "checked",
       "note": "FlyingEnemy = (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
@@ -695,7 +695,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:125"
+          "at": "native/services/gameplay/grapple.cpp:126"
         }
       ],
       "writes": [
@@ -709,7 +709,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:106"
+          "at": "native/services/gameplay/grapple.cpp:107"
         }
       ],
       "api": [
@@ -719,7 +719,7 @@
       "evidence": [
         "sigdb/symbols/server.d/grapple.json:6-61",
         "native/services/gameplay/tests/grapple_sigdb_test.py:118-217",
-        "native/services/gameplay/grapple.cpp:82-107"
+        "native/services/gameplay/grapple.cpp:83-108"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.33.3. The selector of player_update_hookshot_targeting (server 0xb07d0 / client 0x2c68d0 on 27235125 / 27234833, the same bytes: server.d is shared); grapple_sigdb_test.py checks the sites, that nothing writes edi, r13 or rbp between the ids and the site, the context slot, and the predicate's answers for every type and fact on both exes"
@@ -1591,7 +1591,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:125"
+          "at": "native/services/gameplay/grapple.cpp:126"
         }
       ],
       "writes": [
@@ -1603,14 +1603,14 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:106"
+          "at": "native/services/gameplay/grapple.cpp:107"
         }
       ],
       "api": [
         "Kiln.GrappleTargets"
       ],
       "evidence": [
-        "native/services/gameplay/grapple.cpp:187-221",
+        "native/services/gameplay/grapple.cpp:188-222",
         "native/core/abi/services/kiln_grapple.h:80-91"
       ],
       "confidence": "checked",

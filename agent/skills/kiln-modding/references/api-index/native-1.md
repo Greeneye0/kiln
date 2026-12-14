@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.60): part 1 of 4
+# Native ABI rows (mod API 0.2.61): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -33,7 +33,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_api.h `KilnApi.run_idle` @216 `0.2.48` — run_idle (since 0.2.0-dev.32.24): runs fn(user) now, on the calling thread, while no world of any kind is...
 
 ## services/kiln_abilities.h — service `kiln.abilities`
-### KilnAbilitiesApi — 392 bytes
+### KilnAbilitiesApi — 400 bytes
 - kiln_abilities.h `KilnAbilitiesApi.status` @8 — any thread
 - kiln_abilities.h `KilnAbilitiesApi.set_listener` @16 — NULL removes it
 - kiln_abilities.h `KilnAbilitiesApi.hold_filter` @24 — Narrows HOLD to instances of these programs (count 0 = hold every new instance while HOLD interest is set).
@@ -82,9 +82,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.impact_untrack` @368 `0.2.56` — NOT_FOUND: no such track.
 - kiln_abilities.h `KilnAbilitiesApi.impact_notes` @376 `0.2.56` — The notes since the last call, oldest first: at most 'cap' (each out[i].size set by the caller), *count =...
 - kiln_abilities.h `KilnAbilitiesApi.impact_self` @384 `0.2.56` — Appended since 0.2.0-dev.32.37: the entity a live impact instance runs on (its self: a swing's impact, a...
+- kiln_abilities.h `KilnAbilitiesApi.sequence_play_used` @392 `upcoming` — Appended since 0.2.0-dev.33.3 (ask S; old tables end at 392): sequence_play with a real used item (and...
 
 ## services/kiln_action_speed.h — service `kiln.combat.speed`
-### KilnActionSpeedApi — 96 bytes
+### KilnActionSpeedApi — 136 bytes
 - kiln_action_speed.h `KilnActionSpeedApi.set_rates` @8 `0.2.28` — Replaces the whole table: defaults (KILN_ACTION_KINDS rates for every player) and 'count' per-player sets...
 - kiln_action_speed.h `KilnActionSpeedApi.status` @16 `0.2.28`
 - kiln_action_speed.h `KilnActionSpeedApi.item_kinds` @24 `0.2.28` — The classified items of this process (kiln.items' catalog; KILN_ERR_UNAVAILABLE until it is read, as on a...
@@ -96,6 +97,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_action_speed.h `KilnActionSpeedApi.set_rates_n` @72 `0.2.56` — set_rates for 'kinds' kinds (KILN_ACTION_KINDS \<= kinds \<= the status' 'kinds'; more is...
 - kiln_action_speed.h `KilnActionSpeedApi.set_item_rates` @80 `0.2.56` — Replaces the mods' item layer: 'count' rows (count \<= KILN_ACTION_ITEM_RATES_MAX, item != 0, no item twice).
 - kiln_action_speed.h `KilnActionSpeedApi.registry_item_rates` @88 `0.2.56` — The items registry's factors here (its attackSpeed field, through kiln.internal.actionspeed): *count = how...
+- kiln_action_speed.h `KilnActionSpeedApi.set_creature_rates` @96 `upcoming` — Replaces the authority's creature table: 'count' rows (count \<= KILN_CREATURE_SPEED_ROWS_MAX; entity not...
+- kiln_action_speed.h `KilnActionSpeedApi.creature_incarnation` @104 `upcoming` — The body 'entity' is now, by kiln.world's lifetime ledger: KILN_OK with *incarnation != 0...
+- kiln_action_speed.h `KilnActionSpeedApi.creature_instances` @112 `upcoming` — The attack instances the authority plays at a rate now: *count = how many; up to 'capacity' copied, in...
+- kiln_action_speed.h `KilnActionSpeedApi.set_remote_creature_instances` @120 `upcoming` — Reserved v1 slot.
+- kiln_action_speed.h `KilnActionSpeedApi.creature_status` @128 `upcoming`
 
 ## services/kiln_assets.h — service `kiln.assets`
 ### KilnAssetsApi — 296 bytes
@@ -203,7 +209,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_boot.h `KilnBootApiV1.stop_start` @96 `0.2.4` — Appended (0.2.0-dev.29); check header.size before calling.
 
 ## services/kiln_build.h — service `kiln.build`
-### KilnBuildApi — 248 bytes
+### KilnBuildApi — 264 bytes
 - kiln_build.h `KilnBuildApi.status` @8 — any thread
 - kiln_build.h `KilnBuildApi.grid` @16 — Grid geometry.
 - kiln_build.h `KilnBuildApi.ready` @24 — KILN_OK when every streaming tile under the box is loaded.
@@ -234,6 +240,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.zone_query` @224 `0.2.45` — since 0.2.0-dev.32.17 at offset 224 (check header.size; feature build.placement): the game's own...
 - kiln_build.h `KilnBuildApi.write_blocks` @232 `0.2.46` — since 0.2.0-dev.32.18 at offset 232 (check header.size; capability build.patches): prepared whole blocks...
 - kiln_build.h `KilnBuildApi.kept_chunks` @240 `0.2.60` — since 0.2.0-dev.33.2 at offset 240 (check header.size): the 16 m chunks Kiln keeps in its save regions...
+- kiln_build.h `KilnBuildApi.prop_geometry` @248 `upcoming` — since 0.2.0-dev.33.3 at offset 248 (check header.size; api-geometry): prop extents ("Prop extents" above).
+- kiln_build.h `KilnBuildApi.props_overlapping` @256 `upcoming`
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes

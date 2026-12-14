@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.60): part 4 of 4
+# Native ABI rows (mod API 0.2.61): part 4 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -255,7 +255,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_hudpanels.h `KilnUiHudPanelsApi.release` @32 `0.2.57` — Any thread.
 
 ## services/kiln_ui_input.h — service `kiln.ui.input`
-### KilnUiInputApi — 96 bytes
+### KilnUiInputApi — 112 bytes
 - kiln_ui_input.h `KilnUiInputApi.subscribe_owned` @8 `0.2.22` — fn(input) for every new press of 'sources' (KILN_UI_OWN_*), and the repeats, release and end of the...
 - kiln_ui_input.h `KilnUiInputApi.unsubscribe` @16 `0.2.22` — Ends a subscription (KILN_OK: a call in flight has ended; from inside a kiln.ui callback it may answer...
 - kiln_ui_input.h `KilnUiInputApi.disown` @24 `0.2.22` — Gives up the subscription's press of 'vk' on 'controller' (vk 0: every press it owns) without a callback...
@@ -264,9 +264,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_input.h `KilnUiInputApi.rumble_play` @48 `0.2.56` — since 0.2.0-dev.32.37 (mod API 0.2.56): rumble (above); check header.size ---- Starts an effect; *out its...
 - kiln_ui_input.h `KilnUiInputApi.rumble_stop` @56 `0.2.56` — Ends an effect at once (the motors follow the other effects on its controller, or stop).
 - kiln_ui_input.h `KilnUiInputApi.rumble_stop_owner` @64 `0.2.56` — Ends every effect of 'owner'; returns how many.
-- kiln_ui_input.h `KilnUiInputApi.rumble_state` @72 `0.2.56` — Controller 0..3's motors (set out->size first).
+- kiln_ui_input.h `KilnUiInputApi.rumble_state` @72 `0.2.56` — Controller 0..3's motors (set out->size first: 32, or 40 for backend and slot since 0.2.0-dev.33.3).
 - kiln_ui_input.h `KilnUiInputApi.set_game_rumble` @80 `0.2.56` — The player's "Controller rumble" setting: on (1) or off (0), and its strength 0..2 (1: as the game's...
 - kiln_ui_input.h `KilnUiInputApi.game_rumble` @88 `0.2.56` — The setting: 1 on, 0 off (the default: Enshrouded has rumble off on PC); *strength (may be NULL) its strength.
+- kiln_ui_input.h `KilnUiInputApi.touch_status` @96 `upcoming` — since 0.2.0-dev.33.3 (ui.pad_rumble.usb, ui.pad_touch; kiln#271): the wired DualSense (above); check...
+- kiln_ui_input.h `KilnUiInputApi.touch_read` @104 `upcoming` — The touch samples after 'after' (0: every one kept), oldest first, at most 'cap' into 'out' (an array of...
 
 ## services/kiln_ui_inventory.h — service `kiln.ui.inventory`
 ### KilnUiInventoryApi — 48 bytes
@@ -419,7 +421,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_villager_guard.h `KilnVillagerGuardApi.status` @32 `0.2.30` — any thread.
 
 ## services/kiln_visuals.h — service `kiln.visuals`
-### KilnVisualsApi — 88 bytes
+### KilnVisualsApi — 96 bytes
 - kiln_visuals.h `KilnVisualsApi.set` @8 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.set_batch` @16 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.clear_slot` @24 `0.2.51`
@@ -430,6 +432,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.set_ex` @64 `0.2.54` — v2, since 0.2.0-dev.32.35 (check header.size >= offsetof(KilnVisualsApi, get_effective_ex) +...
 - kiln_visuals.h `KilnVisualsApi.set_batch_ex` @72 `0.2.54`
 - kiln_visuals.h `KilnVisualsApi.get_effective_ex` @80 `0.2.54`
+- kiln_visuals.h `KilnVisualsApi.creature_attachments` @88 `upcoming` — since 0.2.0-dev.33.3 (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +...
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes

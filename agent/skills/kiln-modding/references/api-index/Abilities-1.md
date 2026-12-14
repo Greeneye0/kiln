@@ -32,7 +32,7 @@
 - `static OnDamage(DamageHandler handler, int priority = 0) -> IDisposable` — Synchronous applyDamage hook (job thread): scale or cancel a program's hit before the game computes it (armour, crit...
 - `static OnHitDealtWhile(BuffId buff, Action<BuffHitDealt> handler, HitDealtOptions? options = null) -> IDisposable` `0.2.56` — Runs `handler` for the hits dealt by whoever has `buff`: a player, a creature or an NPC, on its tick-thread...
 - `static OwnerPlayerOf(EntityId entity) -> EntityId` `0.2.51` — Resolves the transitive owning player of `entity` through captured spawn chains (`Spawn.OwnerPlayerOf`), snapshotted...
-- `static PlaySequence(EntityId actor, Guid sequence, SequenceOptions options) -> bool` — Starts an existing action sequence with explicit options (see the other overload).
+- `static PlaySequence(EntityId actor, Guid sequence, SequenceOptions options) -> bool` — Starts an existing action sequence with explicit options (see the other overload); false for every refusal...
 - `static PlaySequence(EntityId actor, Guid sequence, bool abortCurrent = true) -> bool` — Starts an existing action sequence (its animation state, VFX/SFX notifies, timed SpawnImpacts, costs and ability...
 - `static ProgramOf(EntityId entity) -> uint` — The program id of an entity's Impact component (FNV of its program GUID), 0 if none.
 - `static Register(AbilityDefinition definition) -> AbilityHandle` — Registers a scripted ability (see `AbilityDefinition`).
@@ -48,6 +48,7 @@
 - `static RunProgram(Guid program, WorldPosition position, ImpactOptions? options = null) -> Task<EntityId>` — Runs a program (a game's or one Kiln registered) on the game's generic impact entity at `position`: the entity gets...
 - `static SequenceOf(EntityId actor) -> (uint Sequence, long TriggerTime, int CallIndex)?` — The actor's current action sequence: (sequence id = FNV-1a of the ActorSequenceResource GUID, trigger time in ECS...
 - `static Status { get; } -> AbilitiesStatus?` — kiln.abilities' state and counters, or null when it is not loaded.
+- `static TryPlaySequence(EntityId actor, Guid sequence, SequenceOptions options) -> SequencePlayResult` `upcoming` — Starts an action sequence as `Abilities.PlaySequence` does and says what happened.
 - `static UseItem(EntityId player, SlotId slot) -> ItemUseResult` `0.2.13` — The player uses the consumable in `slot` the way the game does when they use it from the hotbar: the item's own...
 - `static WatchBuffs(EntityId entity) -> IDisposable` `0.2.56` — Also watches `entity` (a creature, an NPC) for `BuffGainedEvent` and `BuffEndedEvent`: players in game are always...
 
@@ -404,20 +405,22 @@ enum: Carrier, Exact
 ## ExplosionResult `0.2.56` — What `Explosions.Explode` did.
 - `ExplosionResult(bool Exploded, ExplosionPath Path)`
 - `Carrier { get; init; } -> string` — The game's explosion template it used, by its debug name ("Explosion_Player_Tool_TNT_T1"); empty for...
-- `DisplayName { get; init; } -> string` — The look's name for players (`ExplosionLooks.DisplayName`), never null.
+- `DisplayName { get; init; } -> string` — The look's name for players (`ExplosionLooks.DisplayName`), or `Explosion` when unspecified.
 - `Entity { get; init; } -> EntityId` — The blast's entity: the game's explosion (`ExplosionPath.Carrier`) or Kiln's program (`ExplosionPath.Exact`); none...
 - `Exploded { get; init; } -> bool` — The blast was started.
 - `HitRadius { get; init; } -> float` — The radius the blast hits within, in metres.
 - `LookEntity { get; init; } -> EntityId` — The look's entity for an `ExplosionPath.Exact` blast (a show only), else none.
 - `Path { get; init; } -> ExplosionPath` — How it was made.
 - `Reason { get; init; } -> string` — What happened, in plain words, never null.
-- `Refusal { get; init; } -> TerrainRefusal` — Why it did not start (`TerrainRefusal.Budget`, `TerrainRefusal.Failed`), else `TerrainRefusal.None`.
+- `Refusal { get; init; } -> TerrainRefusal` — Why it did not start.
 - `Terrain { get; init; } -> TerrainDamageResult?` — The crater's result, or null when none was asked for.
 
 ## Explosions `0.2.56` — Explosions at any position: the game's own blast with your damage, push, reaction, debuff and owner, an optional crater, and what it looks like.
 - `static CarrierFor(ExplosionLook look, float radius) -> (string Template, float HitRadius)?` — The game's explosion `Explosions.Explode` uses for `look` and `radius` (the one closest in size): its template's...
 - `static Explode(WorldPosition at, ExplosionSpec spec) -> Task<ExplosionResult>` — An explosion at `at`.
 - `const ExplosionsPerTick = 16 -> int` — Explosions one mod starts in one server step; more wait for the next steps.
+- `const GuardCarrierCapability = "abilities.explosion_guard.carrier" -> string` `upcoming` — The capability row of `ExplosionSpec.Blockable` on the `ExplosionPath.Carrier` path (since 0.2.0-dev.33.3)...
+- `const GuardExactCapability = "abilities.explosion_guard.exact" -> string` `upcoming` — The capability row of `ExplosionSpec.Blockable` on the `ExplosionPath.Exact` path (since 0.2.0-dev.33.3)...
 - `const LargeRadiusLimit = 16 -> float` — The largest radius with `ExplosionSpec.AllowLargeRadius`, in metres.
 - `const MaxRadius = 8 -> float` — The largest radius by default, in metres (a crater of 8 m is about 17,000 cells).
 - `const MinRadius = 0.5 -> float` — The smallest explosion radius, in metres.
@@ -427,11 +430,13 @@ enum: Carrier, Exact
 
 ## ExplosionSpec `0.2.56` — An explosion for `Explosions.Explode`.
 - `AllowLargeRadius { get; init; } -> bool` — Lets `ExplosionSpec.Radius` (and the crater's) go up to `Explosions.LargeRadiusLimit`.
+- `Blockable { get; init; } -> bool?` `upcoming` — Whether a guarding target can block the hits (since 0.2.0-dev.33.3).
 - `Damage { get; init; } -> DamageSetup` — The damage of each hit (`ExplosionSpec.DefaultDamage` by default), in points, not factors: with no item behind the...
 - `Debuff { get; init; } -> Guid?` — A buff each landed hit also applies (a buff GUID, as `Abilities.ApplyBuff` takes), or null.
 - `DebuffDuration { get; init; } -> TimeSpan` — How long `ExplosionSpec.Debuff` (or `ExplosionSpec.DebuffId`) lasts; zero = the game's 12 seconds.
 - `DebuffId { get; init; } -> BuffId?` — `ExplosionSpec.Debuff` named by the game's buff id rather than a GUID (since 0.2.0-dev.32.37)...
 - `static readonly DefaultDamage -> DamageSetup` — The damage a blast deals when the spec gives none: 150 explosion and 40 fire, about a first-tier bomb's hit.
+- `DisplayName { get; } -> string` `upcoming` — A name for players and logs, never null or empty: the look and the radius ("TNT blast, 2.5 m").
 - `ExactRadius { get; init; } -> bool` — Hit exactly within `ExplosionSpec.Radius` with Kiln's program instead of the game's explosion closest in size...
 - `HitsOwner { get; init; } -> bool` — The owner is hit too.
 - `Look { get; init; } -> ExplosionLook` — What it looks and sounds like.
@@ -462,3 +467,11 @@ enum: NotFriends, Everyone
 - `ScaleFactor { get; init; } -> double?` — The level scaling of a scaled config; null for an unscaled one.
 - `Text { get; init; } -> string?` — The value as kiln.gamedata writes it when it is not a number: a GUID (a buff, a template), an enum name (`Big`)...
 - `Value { get; init; } -> double` — The base value; 0 when the value is not a number (see `GemConfigValue.Text`).
+
+## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
+- `GemCost()`
+- `GemCost(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many; 0 is nothing.
+- `static Free { get; } -> GemCost` — Nothing.
+- `IsFree { get; } -> bool` — True when this is nothing.
+- `Item { get; init; } -> ItemId` — The item.

@@ -21,7 +21,19 @@ pub const KILN_UI_OWN_PASS: i32 = 0;
 pub const KILN_UI_OWN_POINTER: i32 = 4;
 pub const KILN_UI_OWN_TAKE: i32 = 1;
 pub const KILN_UI_PAD_ACTIVE: u32 = 4294967295;
+pub const KILN_UI_PAD_BACKEND_DUALSENSE_USB: i32 = 2;
+pub const KILN_UI_PAD_BACKEND_NONE: i32 = 0;
+pub const KILN_UI_PAD_BACKEND_XINPUT: i32 = 1;
+pub const KILN_UI_PAD_SLOT_ABSENT: i32 = 0;
+pub const KILN_UI_PAD_SLOT_BLUETOOTH: i32 = 4;
+pub const KILN_UI_PAD_SLOT_DISCONNECTED: i32 = 5;
+pub const KILN_UI_PAD_SLOT_OCCUPIED: i32 = 2;
+pub const KILN_UI_PAD_SLOT_READY: i32 = 1;
+pub const KILN_UI_PAD_SLOT_UNSUPPORTED: i32 = 3;
 pub const KILN_UI_RUMBLE_FADE: i32 = 1;
+pub const KILN_UI_RUMBLE_STATE_V1_SIZE: u32 = 32;
+pub const KILN_UI_TOUCH_GAP: i32 = 2;
+pub const KILN_UI_TOUCH_RESET: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -95,6 +107,46 @@ pub struct KilnUiRumbleState {
     pub effects: u32,
     pub last_result: u32,
     pub sets: u64,
+    pub backend: u32,
+    pub slot: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiTouchStatus {
+    pub size: u32,
+    pub controller: u32,
+    pub backend: u32,
+    pub slot: u32,
+    pub contacts: u32,
+    pub flags: u32,
+    pub samples: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiTouchContact {
+    pub id: u8,
+    pub active: u8,
+    pub reserved: [u8; 2],
+    pub x: f32,
+    pub reserved2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiTouchSample {
+    pub size: u32,
+    pub controller: u32,
+    pub seq: u64,
+    pub time_ms: u64,
+    pub clicked: u8,
+    pub click_down: u8,
+    pub click_up: u8,
+    pub contacts: u8,
+    pub flags: u32,
+    pub contact: [KilnUiTouchContact; 1],
+    pub reserved: [u8; 12],
 }
 
 #[repr(C)]
@@ -112,4 +164,6 @@ pub struct KilnUiInputApi {
     pub rumble_state: Option<unsafe extern "C" fn(u32, *mut KilnUiRumbleState) -> KilnResult>,
     pub set_game_rumble: Option<unsafe extern "C" fn(u32, f32) -> KilnResult>,
     pub game_rumble: Option<unsafe extern "C" fn(*mut f32) -> u32>,
+    pub touch_status: Option<unsafe extern "C" fn(u32, *mut KilnUiTouchStatus) -> KilnResult>,
+    pub touch_read: Option<unsafe extern "C" fn(u64, *mut KilnUiTouchSample, u32, u32, *mut u32) -> KilnResult>,
 }

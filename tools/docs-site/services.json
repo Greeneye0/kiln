@@ -111,7 +111,7 @@
         },
         {
           "name": "abilities.sequences",
-          "members": 3
+          "members": 4
         },
         {
           "name": "abilities.special_full",
@@ -147,7 +147,7 @@
         },
         {
           "name": "kiln.abilities",
-          "members": 13
+          "members": 14
         },
         {
           "name": "kiln.gamedata",
@@ -495,7 +495,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 44
+          "members": 46
         }
       ],
       "samples": [
@@ -645,6 +645,10 @@
         },
         {
           "name": "combat.cost",
+          "members": 1
+        },
+        {
+          "name": "combat.creature_speed",
           "members": 1
         },
         {
@@ -812,6 +816,10 @@
           "members": 72
         },
         {
+          "name": "kiln.gamedata",
+          "members": 1
+        },
+        {
           "name": "villagers.combat",
           "members": 3
         },
@@ -821,6 +829,10 @@
         },
         {
           "name": "villagers.home",
+          "members": 1
+        },
+        {
+          "name": "villagers.walk",
           "members": 1
         }
       ],
@@ -884,6 +896,10 @@
       "capabilities": [
         {
           "name": "gameplay.emit",
+          "members": 1
+        },
+        {
+          "name": "gameplay.grapple_eligibility",
           "members": 1
         },
         {
@@ -1363,6 +1379,14 @@
         {
           "name": "players.positions",
           "members": 3
+        },
+        {
+          "name": "players.preferred_altar",
+          "members": 1
+        },
+        {
+          "name": "players.respawn_choice",
+          "members": 1
         },
         {
           "name": "queries.ground",
@@ -2174,6 +2198,10 @@
         {
           "name": "visuals.colors",
           "members": 1
+        },
+        {
+          "name": "visuals.creature_attachments",
+          "members": 2
         },
         {
           "name": "visuals.equipment",

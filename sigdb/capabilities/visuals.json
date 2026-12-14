@@ -313,8 +313,8 @@
         "native/services/visuals/model_ref.cpp:209",
         "native/services/visuals/model_ref.cpp:255",
         "native/services/visuals/model_ref.cpp:421",
-        "native/services/visuals/model_ref_core.h:68",
-        "native/services/visuals/model_ref_core.h:139",
+        "native/services/visuals/model_ref_core.h:69",
+        "native/services/visuals/model_ref_core.h:140",
         "native/services/visuals/visuals.cpp:813"
       ],
       "confidence": "checked",

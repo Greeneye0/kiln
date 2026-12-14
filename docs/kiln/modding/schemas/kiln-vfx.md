@@ -136,6 +136,8 @@ A particle emitter. It needs a burst or a rate.
 | `material` | [name](#name) |  | A material of this mod: its albedo as the texture, its tint in the colour, and lit, as far as the particle says nothing itself. A sprite draws with the game's transparent shaders, so the rest of a material doesn't apply. |
 | `maxCount` | integer |  | Particles alive at once. Derived when left out. The game reads it on the CPU, where the shaders can't enforce it, so it stops at 4096. min 1 max 4096 |
 | `mesh` | `"quad"` \| `"quad-xz"` |  | quad faces the camera; quad-xz lies flat. Default quad. |
+| `model` | string |  | Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start. |
+| `orbit` | object |  | With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x). |
 | `rate` | number |  | Particles per second. At most 64 spawn per tick. min 0 |
 | `roll` | [value](#value) |  | Degrees at spawn: a number or [min, max]. |
 | `sampler` | `"wrap"` \| `"mirror"` \| `"clamp"` \| `"clampToZero"` |  | How the texture repeats. Default wrap. |
@@ -145,6 +147,7 @@ A particle emitter. It needs a burst or a rate.
 | `spawnRadius` | number |  | Metres: start inside a sphere this big. Default 0, at the effect's position. The same as shape {"sphere": r}: say one or the other. min 0 |
 | `speed` | [value](#value) |  | Metres per second at spawn: a number or [min, max]. Default 1. |
 | `spin` | [value](#value) |  | Degrees per second: a number or [min, max]. |
+| `spinAxis` | [vec3](#vec3) |  | With model: the axis spin and roll turn the model about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). Default [0, 1, 0]. |
 | `spread` | `"up"` \| `"sphere"` \| `"outward"` or object |  | Direction at spawn, around the effect's up. outward: away from the centre of the shape. Default up. |
 | `stretch` | number |  | With align velocity: extra length in metres per metre per second of speed. min 0 max 100 |
 | `texture` | [png](#png) or object |  | A PNG in your mod, power of two on both sides, 4 to 2048. Without one (and without a material, flipbook, shader or mesh) the particle is the game's soft round glow (since 0.2.0-dev.32.37; before, a white square). |

@@ -377,7 +377,7 @@
       "writes": [
         {
           "what": "villagers ordered to fight, escort or watch (VillagerCombat.Fight/Stand): their AI and moves driven",
-          "at": "managed/services/Kiln.Creatures/VillagerCombat.cs:156"
+          "at": "managed/services/Kiln.Creatures/VillagerCombat.cs:160"
         }
       ],
       "api": [
@@ -385,7 +385,7 @@
         "VillagerCombat.Stand"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerCombat.cs:147-162"
+        "managed/services/Kiln.Creatures/VillagerCombat.cs:151-166"
       ],
       "confidence": "guess",
       "note": "drives creatures through kiln.creatures and creature control; not walked"
@@ -503,7 +503,7 @@
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerFights.cs:743-767",
+        "managed/services/Kiln.Creatures/VillagerFights.cs:813-835",
         "managed/services/Kiln.Creatures/VillagerWalks.cs:422-426",
         "managed/services/Kiln.Creatures/VillagerWalks.cs:564-602",
         "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:62-80"

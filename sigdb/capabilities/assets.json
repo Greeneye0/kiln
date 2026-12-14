@@ -137,7 +137,7 @@
         "native/services/assets/container_disk_win.cpp:117-174",
         "native/services/assets/store.cpp:1108-1127",
         "native/services/assets/store.cpp:507-524",
-        "native/services/assets/assets.cpp:1324-1351",
+        "native/services/assets/assets.cpp:1384-1411",
         "native/services/assets/hooks.cpp:472-556"
       ],
       "confidence": "checked",
@@ -323,7 +323,7 @@
           "literals": [
             "native/services/assets/image.cpp:22-41 pixel-format dispatch values (unchanged; separate literal batch)"
           ],
-          "at": "native/services/assets/assets.cpp:96-163",
+          "at": "native/services/assets/assets.cpp:97-164",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -350,7 +350,7 @@
       "evidence": [
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:63-70",
         "managed/services/Kiln.Assets/Assets.cs:494-499",
-        "native/services/assets/assets.cpp:96-163"
+        "native/services/assets/assets.cpp:97-164"
       ],
       "confidence": "checked",
       "note": "Unavailable (WrongSide) on a dedicated server. Client retexture headers are read and rewritten through named, width-checked kiln.types fields; missing reflection refuses this operation with a reason. The shared pixel reader and pixel-format encoder values are unchanged."
@@ -440,12 +440,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1598"
+          "at": "native/services/assets/assets.cpp:1662"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1549-1597"
+        "native/services/assets/assets.cpp:1609-1657"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -479,7 +479,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
-        "native/services/assets/assets.cpp:1127-1129",
+        "native/services/assets/assets.cpp:1187-1189",
         "native/services/assets/store.cpp:927-931",
         "native/services/assets/hooks.cpp:187-203"
       ],
@@ -497,7 +497,7 @@
       "game": false,
       "evidence": [
         "native/services/assets/kiln_assets_internal.h:32-44",
-        "native/services/assets/assets.cpp:1602"
+        "native/services/assets/assets.cpp:1662"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."

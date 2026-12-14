@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1272,
-    "constants": 1314,
-    "features": 310
+    "symbols": 1277,
+    "constants": 1317,
+    "features": 312
   },
   "features": {
     "abilities.attributes": true,
@@ -146,6 +146,7 @@
     "gameplay.discard": true,
     "gameplay.emit": true,
     "gameplay.entities": true,
+    "gameplay.grapple_pull_check": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
     "gameplay.queues": true,
@@ -223,6 +224,7 @@
     "players.input_capture": true,
     "players.jump_type": true,
     "players.knowledge_points_wide": true,
+    "players.preferred_altar": true,
     "players.progression": true,
     "players.progression_events": true,
     "players.records": true,
@@ -584,6 +586,9 @@
     "gameplay/DismantleBlock": "0x229cb0",
     "gameplay/DismantleBlock2": "0x22a840",
     "gameplay/EmitEvent": "0x600ab0",
+    "gameplay/GrapplePullCheck": "0x17acb0",
+    "gameplay/GrapplePullSite": "0xb0cbe",
+    "gameplay/GrappleSelect": "0xb07d0",
     "gameplay/ImpactPermissionId": "0x9a4fc0",
     "gameplay/ImpactRootId": "0x9a5030",
     "gameplay/InventoryActions": "0x1a8d60",
@@ -1517,6 +1522,7 @@
     "gameplay/events.map.count": "0xe18a0c",
     "gameplay/events.map.keys": "0xe189e0",
     "gameplay/events.map.values": "0xe189f8",
+    "gameplay/grapple.ctx": "0x890",
     "gameplay/impact.arg_base": "0x10",
     "gameplay/impact.arg_offset": "0xe",
     "gameplay/impact.arg_stride": "0x18",
@@ -1846,6 +1852,8 @@
     "players/know.single": "0xd2",
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
+    "players/progress.entity": "0x10",
+    "players/progress.preferred_base.size": "0x10",
     "players/rec.account": "0x48",
     "players/rec.count": "0x10",
     "players/rec.entity": "0x18",
@@ -3845,6 +3853,23 @@
         "items.give_equip.instance_ammo": "static"
       }
     },
+    "grapple": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gameplay/GrappleSelect.ids": "static",
+        "gameplay/GrapplePullCheck": "static",
+        "gameplay/GrapplePullSite": "static",
+        "gameplay/GrappleSelect": "static"
+      },
+      "constants": {
+        "gameplay/grapple.ctx": "static"
+      },
+      "features": {
+        "gameplay.grapple_pull_check": "static"
+      }
+    },
     "hooks": {
       "level": "static",
       "date": "2026-12-09",
@@ -5110,6 +5135,21 @@
         "repl.observe": "static",
         "repl.schema": "static",
         "repl.touch": "static"
+      }
+    },
+    "respawn-choice": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@players/PreferredSpawnAltarWrite": "static"
+      },
+      "constants": {
+        "players/progress.entity": "static",
+        "players/progress.preferred_base.size": "static"
+      },
+      "features": {
+        "players.preferred_altar": "static"
       }
     },
     "respec-sources": {
