@@ -547,6 +547,11 @@ kc::pre_parts::Part g_part_gamedata{"kiln.content: kiln.gamedata step"};
 #endif
 
 void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
+#if KC_GAMEDATA
+    // Kiln's Pre of this world on its own thread: no program of it runs, so kiln.gamedata may grow its perk id map here
+    // (the clones' registration, the ready callbacks' placeholders and definitions; gamedata_clones.cpp "perk room")
+    const gd::QuietPoint quiet(world);
+#endif
     kc::pre_parts::Laps laps;
     // review-gate-writes: what a Gate mod wrote since the last Post (a Post handler after kiln.content's, an event) lands first, a
     // part of its own: never inside the first part of this Pre that takes the store's lock (whose time would then name that part)

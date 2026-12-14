@@ -363,6 +363,18 @@ std::string waiting_json();  // sections kept for services that have not registe
 //    the buffs array, getBuffType server 0x933700), with no runtime map. Kiln serves the collection from its own
 //    copy: the game's records mirrored (kept in step with the game's records, where every layer stays: buffs_sync),
 //    then the clones, and a rebuilt map; the registries' pointer is swapped to it.
+// Kiln's Pre of `world` on this thread (kiln.content's pre(), the hosted client world's Pre): no program of that world
+// runs, so its perk id map may grow (gamedata_clones.cpp "perk room"). Nests; restores the previous one.
+class QuietPoint {
+public:
+    explicit QuietPoint(uintptr_t world);
+    ~QuietPoint();
+    QuietPoint(const QuietPoint&) = delete;
+    QuietPoint& operator=(const QuietPoint&) = delete;
+
+private:
+    uintptr_t prev_;
+};
 void clones_boot();
 void clones_world_ready(uintptr_t world, uint32_t kind);
 void clones_world_reset();

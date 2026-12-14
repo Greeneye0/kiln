@@ -374,6 +374,8 @@ void after_changes() {}
 void pending_mods_changed(const std::vector<std::string>&) {}
 void pending_owner_loaded(KilnOwner, const std::string&) {}
 KilnResult clones_define(KilnOwner, uint32_t, const std::string&, bool, const std::string&, std::string*) { return KILN_ERR_UNAVAILABLE; }
+QuietPoint::QuietPoint(uintptr_t) : prev_(0) {}
+QuietPoint::~QuietPoint() {}
 }  // namespace gd
 #endif
 bool nc_is_new(uint32_t, uint32_t) { return false; }
