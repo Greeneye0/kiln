@@ -4665,6 +4665,7 @@
       "sub": "{file} · vale dal prossimo avvio",
       "notInstalled": "Kiln non è installato",
       "notInstalledHint": "Prima installalo in Runtime.",
+      "openRuntime": "Apri Runtime",
       "unavailable": "kiln.json non disponibile",
       "overrides": "Le sezioni di override \"client\" e \"server\" restano come sono."
     },

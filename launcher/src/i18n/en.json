@@ -4841,6 +4841,7 @@
       "sub": "{file} · applies at the next start",
       "notInstalled": "Kiln is not installed",
       "notInstalledHint": "Install it on Runtime first.",
+      "openRuntime": "Open Runtime",
       "unavailable": "kiln.json unavailable",
       "overrides": "\"client\" and \"server\" override sections are kept as they are."
     },

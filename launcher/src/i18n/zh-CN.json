@@ -3916,6 +3916,7 @@
       "sub": "{file} · 下次启动生效",
       "notInstalled": "未安装 Kiln",
       "notInstalledHint": "请先在「运行时」页安装。",
+      "openRuntime": "打开「运行时」",
       "unavailable": "无法读取 kiln.json",
       "overrides": "保留原有的 \"client\" 和 \"server\" 覆盖配置。"
     },

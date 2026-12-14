@@ -3613,6 +3613,7 @@
       "sub": "{file} · 次回の起動時に反映",
       "notInstalled": "Kiln がインストールされていません",
       "notInstalledHint": "先に「ランタイム」でインストールしてください。",
+      "openRuntime": "「ランタイム」を開く",
       "unavailable": "kiln.json を利用できません",
       "overrides": "\"client\" と \"server\" の上書きセクションはそのまま保持されます。"
     },

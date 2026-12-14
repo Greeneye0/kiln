@@ -41,6 +41,7 @@ function LanguageGroup() {
   const v = useSettingsView();
   const { game } = useGame();
   const status = useGameStatus(game?.id);
+  const nav = useNavigate();
   const key = qk.kilnJson(game?.id ?? "");
   const doc = useQuery({ queryKey: key, queryFn: () => api.configKilnRead(game!.id), enabled: !!game });
   const setGame = useMutation({
@@ -89,7 +90,9 @@ function LanguageGroup() {
                 (e) => toast.error(e))} />
           </span>
         )} />
-      <SettingRow id="language.game" htmlFor="st-lang-game" tag={t("settings.tag.thisGame")} hint={gameBlocked ?? undefined}
+      <SettingRow id="language.game" htmlFor="st-lang-game" tag={t("settings.tag.thisGame")}
+        // no Kiln yet: Runtime installs it, a button away (its header tab may be hidden: General > Tabs)
+        hint={gameBlocked && game ? <>{gameBlocked} <button type="button" className="k-link" onClick={() => nav("/runtime")}>{t("settings.kilnJson.openRuntime")}</button></> : gameBlocked ?? undefined}
         control={<Select id="st-lang-game" value={gameOptions.find((o) => o.value.toLowerCase() === ingame.toLowerCase())?.value ?? ingame}
           disabled={!!gameBlocked || !doc.data || setGame.isPending} onChange={(v) => setGame.mutate(v)} options={gameOptions} />} />
     </Group>

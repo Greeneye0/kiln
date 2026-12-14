@@ -4827,6 +4827,7 @@
       "sub": "{file} · działa od następnego uruchomienia",
       "notInstalled": "Kiln nie jest zainstalowany",
       "notInstalledHint": "Najpierw zainstaluj go na stronie Środowisko.",
+      "openRuntime": "Otwórz Środowisko",
       "unavailable": "kiln.json niedostępny",
       "overrides": "Sekcje nadpisań \"client\" i \"server\" zostają bez zmian."
     },

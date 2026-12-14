@@ -13,7 +13,7 @@ import { rich, useT } from "../../../i18n";
 import { Badge, Button, EmptyState, IconButton, PathPicker, SchemaForm, Skeleton, Toggle, errorText, fmtAgo, fmtBytes, toast } from "../../../ui";
 import { claudeCodeSetup, claudeDesktopSetup } from "../mcpSetup";
 import { useKilnJson } from "../kilnJson";
-import { Group, SettingRow, useSettingsView, useShown } from "../parts";
+import { Group, KilnNotInstalled, SettingRow, useSettingsView, useShown } from "../parts";
 import { kilnGroupOf, kilnLabels, kilnSchema } from "../searchIndex";
 import { WIN } from "./GameKiln";
 import { useSetSettings } from "./Mods";
@@ -186,7 +186,7 @@ function KilnFileGroup() {
   const installed = status.data?.runtime.installed;
   return (
     <Group id="kilnjson" items={ids} hint={rich("settings.kilnJson.sub", { file: <span className="k-mono">kiln/kiln.json</span> })}>
-      {status.data && !installed ? <EmptyState title={t("settings.kilnJson.notInstalled")} hint={t("settings.kilnJson.notInstalledHint")} /> :
+      {status.data && !installed ? <KilnNotInstalled /> :
         k.doc.isLoading ? <Skeleton lines={5} /> : k.doc.error ? <EmptyState title={t("settings.kilnJson.unavailable")} hint={errorText(k.doc.error)} /> : schema && (
           <SchemaForm clamp schema={kilnSchema(schema, "kilnjson", only)} values={k.doc.data!.values} errors={k.doc.data!.errors} disabled={k.busy} labels={kilnLabels()}
             optionLabels={{ policy: { ask: t("gameStart.policyAsk"), "verified-only": t("gameStart.policyVerified"), any: t("gameStart.policyAny") } }}

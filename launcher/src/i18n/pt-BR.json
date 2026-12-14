@@ -3679,6 +3679,7 @@
       "sub": "{file} · vale no próximo início",
       "notInstalled": "O Kiln não está instalado",
       "notInstalledHint": "Instale-o em Runtime primeiro.",
+      "openRuntime": "Abrir Runtime",
       "unavailable": "kiln.json indisponível",
       "overrides": "As seções de sobreposição \"client\" e \"server\" ficam como estão."
     },

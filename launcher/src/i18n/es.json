@@ -3679,6 +3679,7 @@
       "sub": "{file} · se aplica en el siguiente inicio",
       "notInstalled": "Kiln no está instalado",
       "notInstalledHint": "Instálalo primero en Runtime.",
+      "openRuntime": "Abrir Runtime",
       "unavailable": "kiln.json no disponible",
       "overrides": "Las secciones de reemplazo \"client\" y \"server\" se conservan tal cual."
     },

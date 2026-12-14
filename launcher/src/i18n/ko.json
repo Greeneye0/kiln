@@ -3627,6 +3627,7 @@
       "sub": "{file} · 다음 실행 때 적용",
       "notInstalled": "Kiln이 설치되지 않음",
       "notInstalledHint": "먼저 런타임에서 설치하세요.",
+      "openRuntime": "런타임 열기",
       "unavailable": "kiln.json을 쓸 수 없음",
       "overrides": "\"client\"와 \"server\" 재정의 섹션은 그대로 둡니다."
     },

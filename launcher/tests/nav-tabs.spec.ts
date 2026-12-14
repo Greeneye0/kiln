@@ -1,8 +1,9 @@
 // The header's tabs in mock mode (src/shell/navTabs.ts; Settings > General > Tabs; docs/kiln/launcher/app.md "Header
 // tabs"): Catalog, Runtime, Conflicts and Community hidden until the player shows them; a switch hides or shows a tab at
 // once and is kept in settings.json `navTabs`; a hidden page still opens from its links (Play's "update ready", a deep
-// link, Settings' own list) and its tab shows only while it is open; Send to Kiln support still works with Community
-// hidden; Show all and Reset to default; "Show the Community page" on (desktop or Deck) shows its tab.
+// link, Settings' own list, Settings' "Kiln is not installed") and its tab shows only while it is open; Send to Kiln
+// support still works with Community hidden; Show all and Reset to default; "Show the Community page" on (desktop or
+// Deck) shows its tab.
 import { expect, test, type Page } from "@playwright/test";
 
 async function open(page: Page, url: string) {
@@ -131,4 +132,19 @@ test("the Deck's Show the Community page on shows the desktop's Community tab to
   await row.click();
   await expect(row).toContainText("On");
   await expect.poll(() => settings(page)).toEqual({ community: true });
+});
+
+test("Settings' \"Kiln is not installed\" opens the hidden Runtime page", async ({ page }) => {
+  await open(page, "/?mock=1#/settings/game");
+  // the game without Kiln (the mock's uninstall)
+  await page.evaluate(async () => {
+    const m = (await import("/src/api/commands.ts")) as unknown as { runtimeUninstall: (id: string) => Promise<string> };
+    await m.runtimeUninstall("client-steam");
+  });
+  const empty = page.locator(".k-empty", { hasText: "Kiln is not installed" }).first();
+  await expect(empty).toContainText("Install it on Runtime first.");
+  await expect(tab(page, "Runtime")).toHaveCount(0);
+  await empty.getByRole("button", { name: "Open Runtime" }).click();
+  await expect(page).toHaveURL(/#\/runtime$/);
+  await expect(tab(page, "Runtime")).toHaveAttribute("aria-current", "page");
 });
