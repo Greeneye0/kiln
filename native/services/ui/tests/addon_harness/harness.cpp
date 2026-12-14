@@ -36,6 +36,7 @@
 #include "foreign_scan.h"
 #include "common.h"
 #include "log.h"
+#include "services/gate_host.h"
 #include "sigdb.h"
 #include "safetyhook.hpp"
 #include "ui.h"
@@ -52,6 +53,10 @@ std::atomic<bool> g_menu_fell_back{false};  // overlay_guard.cpp: Kiln's menu fe
 std::atomic<uint32_t> g_chat_completion_demand{0};  // chat_input_probe.cpp: chat Tab completion's overlay demand (never here)
 std::atomic<uint32_t> g_chat_click_demand{0};       // chat_click.cpp: clickable chat lines' overlay demand (never here)
 std::atomic<HWND> g_hwnd{nullptr};  // input_poll_window's (drawing off); never called here
+std::atomic<uint64_t> g_texture_due_ms{UINT64_MAX};  // render_texture.cpp: kiln.render's next capture (none here; want_draw)
+std::atomic<uint32_t> g_faces_demand{0};             // faces.cpp: kiln.render's world face batches (none here; want_draw)
+void vk_display_message(HWND, uint32_t, uint64_t) {}  // vk.cpp: Kiln's looks follow a display change (no swapchain here)
+void theme_set_pad_family(uint32_t) {}  // theme.cpp (kiln.ui.theme's CURRENT pad glyphs; input_replay calls it)
 std::vector<std::string> g_log;
 void logf(int, const char* fmt, ...) {
     char b[1024];
@@ -100,6 +105,12 @@ std::string to_utf8(std::wstring_view w) {
     out.resize(n);
     return out;
 }
+// foreign_scan.cpp's G5b report (a loader installed beside Kiln, seen after the fact). The real Gate is not linked: this
+// records the calls so the modes can check them (one per addon wait).
+namespace gate {
+std::vector<std::pair<std::string, std::string>> g_loaders;
+void note_loader(std::string_view loader, std::string_view detail) { g_loaders.emplace_back(std::string(loader), std::string(detail)); }
+}  // namespace gate
 namespace log {
 void writef(int, const char*, const char* fmt, ...) {
     va_list a;
@@ -472,6 +483,15 @@ kiln::foreign::WaitResult kiln_wait() {
 }
 
 // The addon's last word about the copy at `mod` (waits up to `ms` for one).
+// G5b: every addon wait reports its loader to the Gate (kiln::gate::note_loader, recorded above), once per wait, as shroudlink's.
+bool loaders_noted(size_t before_loaders, size_t waits_added) {
+    const auto& l = kiln::gate::g_loaders;
+    if (l.size() != before_loaders + waits_added) return false;
+    for (size_t i = before_loaders; i < l.size(); ++i)
+        if (l[i].first != "shroudlink" || l[i].second.empty()) return false;
+    return true;
+}
+
 kiln::foreign::AddonLog addon_says(HMODULE mod, uint64_t not_before, uint32_t ms) {
     kiln::foreign::AddonLog r;
     for (uint32_t t = 0; t <= ms; t += 50) {
@@ -601,7 +621,10 @@ HMODULE load_addon(const std::filesystem::path& dll, bool expect_ready) {
     if (!m) return nullptr;
     check(is_addon(m), "Kiln recognises it as shroudlink's client addon (exports %s + %s)", kiln::foreign::kAddonExport,
           kiln::foreign::kAddonProxyExport);
+    const size_t loaders_before = kiln::gate::g_loaders.size(), waits_before = kiln::foreign::waits().size();
     const auto w = kiln_wait();
+    check(loaders_noted(loaders_before, kiln::foreign::waits().size() - waits_before),
+          "Kiln reported the addon to the Gate as a loader installed beside it (one per wait)");
     std::printf("harness: Kiln's wait ended %s after %llu ms%s%s\n", kiln::foreign::wait_end_name(w.end),
                 static_cast<unsigned long long>(w.waited_ms), w.line.empty() ? "" : ": ", w.line.c_str());
     if (expect_ready)
@@ -645,9 +668,12 @@ int run(const std::filesystem::path& dll, const std::string& mode) {
             g_item_hook = safetyhook::create_inline(g_game.dispatch, reinterpret_cast<void*>(&hk_item));
             check(static_cast<bool>(g_item_hook), "unrelated UI hook installed");
         }
+        const size_t loaders_before = kiln::gate::g_loaders.size();
         const auto at = GetTickCount64();
         kiln::foreign::wait_for_scanners(g_log_from);
         const auto elapsed = GetTickCount64() - at;
+        check(loaders_noted(loaders_before, kiln::foreign::waits().size() - before),
+              "the Gate hears of exactly the addons Kiln waited for (%zu)", kiln::foreign::waits().size() - before);
         if (mode == "unrelated") {
             check(kiln::foreign::waits().size() == before, "forwarded export is not an addon: no wait");
             check(elapsed < 1000, "unrelated proxy adds no startup delay (%llu ms)", elapsed);
