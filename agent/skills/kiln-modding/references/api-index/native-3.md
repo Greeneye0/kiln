@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.58): part 3 of 4
+# Native ABI rows (mod API 0.2.59): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
