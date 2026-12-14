@@ -44,11 +44,11 @@
 
 namespace kui::ds {
 
-inline constexpr uint16_t kSony = 0x054C;
-inline constexpr uint16_t kDualSense = 0x0CE6, kDualSenseEdge = 0x0DF2;
-inline constexpr uint16_t kPageDesktop = 0x01, kUsageGamepad = 0x05;
+inline constexpr uint16_t kSony = 0x054C;  // kiln-game-value: not a game value: Sony's USB vendor id
+inline constexpr uint16_t kDualSense = 0x0CE6, kDualSenseEdge = 0x0DF2;  // kiln-game-value: not a game value: the USB product ids of Sony's DualSense and DualSense Edge
+inline constexpr uint16_t kPageDesktop = 0x01, kUsageGamepad = 0x05;  // kiln-game-value: not a game value: USB HID usage page and usage (Generic Desktop, Gamepad)
 inline constexpr uint16_t kUsbInputLen = 64, kUsbOutputLen = 48, kBtInputLen = 78;
-inline constexpr uint8_t kUsbInputId = 0x01, kUsbOutputId = 0x02;
+inline constexpr uint8_t kUsbInputId = 0x01, kUsbOutputId = 0x02;  // kiln-game-value: not a game value: the DualSense's own USB report ids
 inline constexpr int kSlots = 4;
 inline constexpr uint16_t kTouchMaxX = 1919;      // the touchpad's X runs 0..1919 (1920 wide)
 inline constexpr uint64_t kRetryMs = 5000;        // a device whose I/O failed is not opened again before this

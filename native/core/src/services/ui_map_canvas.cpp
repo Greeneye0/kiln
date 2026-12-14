@@ -31,10 +31,13 @@ namespace kiln::uivalues {
 namespace {
 
 constexpr const char* kCanvasRow = "map.canvas";
-// kiln-game-value: MapCanvasDraw reads only +0x10 (zoom) and +0x58 (fit) of its view (map-canvas.json); Kiln's block is
-// the game's view block size (0x270, the map view's init) rounded up, all zero but zoom, size and fit.
+// kiln-game-value: not a game value: Kiln's own zeroed block for the view MapCanvasDraw reads (only zoom and fit, map-canvas.json).
+// It is larger than the game's view block (0x270, the map view's init); the fields are written at sigdb map/view.zoom,
+// map/view.size and map/view.fit, which the constants load below limits to 0x3f8 and 0x3fc so they always fit.
 constexpr size_t kCanvasView = 0x400;
-constexpr size_t kCanvasScope = 0x40;  // kiln-game-value: UiScopeOpen fills 0x28 bytes (map menu scopes sit 0x28 apart)
+// kiln-game-value: not a game value: Kiln's own zeroed buffer for the scope UiScopeOpen fills (0x28 bytes; map menu scopes sit
+// 0x28 apart), larger than that; the constants load below limits sigdb ui/scope.node to 0x30.
+constexpr size_t kCanvasScope = 0x40;
 
 struct CanvasSites {
     uintptr_t grid_gate = 0, submitted = 0, ui_global = 0, layer_pop = 0;
@@ -62,7 +65,8 @@ thread_local uint16_t t_scissor = 0, t_shader = 0;
 // r12 intact so cleanup still releases it. Never steer the ordinary map.
 void KILN_CALL on_canvas_grid(KilnRegisters* r, void*) {
     if (!r || !t_canvas_call || !t_expected_list || !r->r12) return;
-    // kiln-game-value: two 400-byte tables of 32-bit tile ids on 27234833 (map_canvas_pan_sigdb_test.py).
+    // kiln-game-value: kept: the game's two tile-id tables hold 100 entries each (400 bytes of 32-bit ids on 27234833; ui/MapCanvasGridGate
+    // names them); checked against the exe by map_canvas_pan_sigdb_test.py, reviewed in the 33.3 check fix.
     constexpr uint64_t cells = 100;
     uint32_t grid[2];
     if (!env().read(grid, r->r12, sizeof grid) || !grid[0] || !grid[1] ||
@@ -72,13 +76,15 @@ void KILN_CALL on_canvas_grid(KilnRegisters* r, void*) {
 
 // The quad routine can return without submitting (e.g. zero alpha, no shader, failed growth).
 // A new scissor index is unique in this list. Only a terrain command using it can witness this call.
-// kiln-game-value: @map/canvas.commands copies the 32-byte draw command verbatim.
+// The game's draw command, copied verbatim.
 struct CanvasCommand {
     uint16_t layer, order;
     uint32_t reserved, texture;
     uint16_t geometry[4];
     uint16_t shader, scissor, other, flags, binding, tail;
 };
+// kiln-game-value: sigdb @map/canvas.commands (its pattern holds the append's `shl rcx, 5` and the two 16-byte copies: a
+// command of another size no longer matches and map.canvas is held)
 static_assert(sizeof(CanvasCommand) == 32 && offsetof(CanvasCommand, shader) == 20 &&
               offsetof(CanvasCommand, scissor) == 22 && offsetof(CanvasCommand, binding) == 28);
 
@@ -190,7 +196,7 @@ bool canvas_lod_ready(uintptr_t draw) {
     int32_t offset = 0;
     const uintptr_t field = draw + g_cs.lod;
     if (!game_read(field, &offset) || !offset) return false;
-    constexpr size_t stride = 28;  // kiln-game-value: @map/canvas.lod advances by 0x1c
+    constexpr size_t stride = 28;  // kiln-game-value: sigdb @map/canvas.lod (its pattern holds `mov edx, 0x1c`, the row size MapCanvasDraw advances by)
     const uint64_t bytes = uint64_t{count} * stride;
     // The relative array must fit its blob's signed displacement range and avoid its own header.
     const int64_t end = int64_t{offset} + static_cast<int64_t>(bytes);
@@ -273,7 +279,7 @@ enum class CanvasDrew { drawn, not_draw_pass, not_ready, faulted };
 bool window_top(uintptr_t ctx, uintptr_t* window) {
     uintptr_t windows = 0, entry[2] = {};
     uint64_t n = 0;
-    constexpr size_t stride = 24;  // kiln-game-value: @map/canvas.window indexes (3 * count - 3) pointers
+    constexpr size_t stride = 24;  // kiln-game-value: sigdb @map/canvas.window (its pattern holds the getter's `lea rcx, [rax+rax*2]` and the 8-byte scale: 3 pointers a window)
     if (!game_read(ctx + g_cs.window_count, &n) || !n || n >= (1 << 20) || !game_read(ctx + g_cs.windows, &windows) ||
         !windows || n > (UINTPTR_MAX - windows) / stride ||
         !env().read(entry, windows + (n - 1) * stride, sizeof entry))
@@ -309,6 +315,8 @@ struct GameSlice {
     uint64_t count = 0, capacity = 0;
     uintptr_t change = 0;
 };
+// kiln-game-value: kept: the game's slice header is data, count, capacity and a change function, four 8-byte words (map-canvas.json);
+// map_canvas_pan_sigdb_test.py checks each append's count, capacity and change reads against the exe, reviewed in the 33.3 check fix
 static_assert(sizeof(GameSlice) == 32);
 
 // Coherent: storage present, count within capacity, and no element address past the top of the address space.
@@ -378,7 +386,7 @@ struct CanvasClip {
         uintptr_t indices = 0, table = 0;
         uint16_t index = 0;
         float transform[3];
-        constexpr size_t stride = 16;  // kiln-game-value: @map/canvas.transform reads xy and scale
+        constexpr size_t stride = 16;  // kiln-game-value: sigdb @map/canvas.transform (its pattern holds `add rcx, rcx` and the 8-byte scale: a 16-byte transform)
         return game_read(ctx + g_cs.transform_depth + sizeof depth, &capacity) && depth <= capacity &&
                game_read(ctx + g_cs.transform_depth - sizeof indices, &indices) && indices &&
                depth <= (UINTPTR_MAX - indices) / sizeof index &&

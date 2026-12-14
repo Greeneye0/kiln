@@ -38,7 +38,7 @@
 namespace ka::disk {
 
 // The store's extent alignment (store.cpp rebuild_content_locked): every extent starts on it, every write is a multiple of it.
-inline constexpr uint64_t kAlign = 0x4000;
+inline constexpr uint64_t kAlign = 0x4000;  // kiln-game-value: not a game value: Kiln's own container file's extent step (16 KiB, a multiple of every sector size so the unbuffered reads line up)
 // The content map's offset field is 48 bits (hooks.cpp build_merged): an offset past it cannot be advertised.
 inline constexpr uint64_t kMaxOffset = (uint64_t{1} << 48) - 1;
 // Bytes staged per write (a multiple of kAlign): a large blob is written and verified in pieces of this size.

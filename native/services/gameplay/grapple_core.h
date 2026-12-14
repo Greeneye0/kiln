@@ -20,6 +20,7 @@
 
 namespace kg::grapple {
 
+// kiln-game-value: sigdb gameplay/GrapplePullCheck (its pattern holds the predicate's switch on the type byte: 1 PullToggleEntity, 2 PullTarget; a renumbered enum no longer matches and the feature holds)
 inline constexpr uint8_t kPullTarget = 2;    // HookShotType::PullTarget (sigdb/types)
 inline constexpr uint8_t kAlwaysAccept = 1;  // HookShotType::PullToggleEntity: the predicate answers true, whatever the facts
 inline constexpr uint8_t kAlwaysReject = 0;  // HookShotType::None: the predicate answers false, whatever the facts

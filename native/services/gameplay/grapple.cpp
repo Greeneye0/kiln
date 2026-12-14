@@ -85,6 +85,7 @@ void KILN_CALL on_pull_check(KilnRegisters* r, void*) {
     if (type != grapple::kPullTarget || !g_registry.any()) return;
     const uint8_t first = static_cast<uint8_t>(r->r9);
     uint8_t flying_enemy = 0;
+    // kiln-game-value: sigdb gameplay/GrapplePullSite (its pattern holds the `mov [rsp + 0x20], al` that stores the fifth argument before the call)
     std::memcpy(&flying_enemy, reinterpret_cast<const void*>(r->rsp + 0x20), 1);
     if (first > 1 || flying_enemy > first) return;  // the second flag is the conjunction of both facts
     const bool original =

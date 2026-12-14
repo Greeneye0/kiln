@@ -570,5 +570,10 @@ public sealed unsafe class PadTouchTests : IDisposable
 
 public static class TouchWorker
 {
+    // The test asserts this frame: PadInput.OnTouchpad names its calling mod by the assembly of the frame that called it, and in
+    // a Release build the JIT makes this method's only call a tail call, which removes the frame (the caller is then the
+    // reflection invoker, in no mod, so Retire would not remove the subscription). Not optimized and not inlined, the frame
+    // stays, as the TestKit fixtures do.
+    [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
     public static IDisposable Subscribe() => PadInput.OnTouchpad(new List<PadTouch>().Add);
 }

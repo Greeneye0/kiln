@@ -645,6 +645,10 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
 
 public static class CanvasWorker
 {
+    // The test asserts this frame: Map.DrawCanvas names its calling mod by the assembly of the frame that called it, and in a
+    // Release build the JIT makes this method's last call a tail call, which removes the frame (the caller is then the
+    // reflection invoker, in no mod). Not optimized and not inlined, the frame stays, as the TestKit fixtures do.
+    [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
     public static MapCanvas Register()
     {
         var bounds = new MapWorldBounds(0, 0, 1000, 1000);

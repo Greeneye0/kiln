@@ -393,6 +393,7 @@ const KilnRenderApi kTable = {
     // 0.2.0-dev.33.3, appended without a version bump: scene surfaces (scene_surface.cpp)
     &kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status,
 };
+// kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
 static_assert(sizeof(kTable) == 352 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312,
               "kiln.render v9 with scene surfaces (0.2.0-dev.33.3): 352 bytes");
 

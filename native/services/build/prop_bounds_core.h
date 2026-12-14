@@ -118,7 +118,9 @@ struct Part {
 
 // Reason codes this core sets (the caller maps them onto the ABI's KILN_BUILD_GEO_REASON_*); the caller's own model
 // reasons pass through unchanged.
+// kiln-game-value: not a game value: Kiln's own reason codes (above the caller's model reasons), mapped by the caller onto KILN_BUILD_GEO_REASON_*
 inline constexpr uint32_t kReasonUnplaced = 0x100;  // a part with a model has no readable CurrentTransform
+// kiln-game-value: not a game value: Kiln's own reason code (see above)
 inline constexpr uint32_t kReasonBadBox = 0x101;    // a part's box or pose did not give a finite world box
 
 struct Extent {

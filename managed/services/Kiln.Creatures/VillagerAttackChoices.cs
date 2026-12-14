@@ -31,7 +31,7 @@ internal interface IVillagerAttackGame
 internal static class VillagerAttackChoices
 {
     internal const string OwnerName = "kiln:villager-attacks";
-    // kiln-game-value: not game values: how long Kiln lets the brain start its own attack after a Default answer, waits after a
+    // kiln-game-value: not a game value: how long Kiln lets the brain start its own attack after a Default answer, waits after a
     // choice that could not start, waits before it looks for the end of a chosen sequence (it starts at the next step), and
     // how often it looks at which arsenals fighting villagers use.
     internal const long NaturalMs = 1000, SkipMs = 500, MinHoldMs = 300, SyncMs = 500;

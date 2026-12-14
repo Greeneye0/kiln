@@ -1849,6 +1849,7 @@ uint32_t input_probe_xinput(bool wired) {
         PadState pad;
         WORD left, right;
     };
+    // kiln-game-value: not a game value: the size of XInput's XINPUT_CAPABILITIES (xinput.h)
     static_assert(sizeof(Caps) == 20);
     using GetCaps = DWORD(WINAPI*)(DWORD, DWORD, Caps*);
     uint32_t mask = 0;
