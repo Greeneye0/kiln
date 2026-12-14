@@ -1472,3 +1472,70 @@ async fn the_proxy_header_and_tls_share_one_deadline() {
     let audit = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
     assert!(audit.contains("\"ip\":\"203.0.113.9\"") && !audit.contains("::ffff:"), "{audit}");
 }
+
+/// Runs a proxy container (`--network host`) and removes it when dropped.
+#[cfg(target_os = "linux")]
+struct Container(String);
+
+#[cfg(target_os = "linux")]
+impl Drop for Container {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("docker").args(["rm", "-f", &self.0]).output();
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+#[cfg(target_os = "linux")]
+async fn proxy_container(image: &str, conf: &Path, mount: &str, port: u16) -> Container {
+    let name = format!("kcp-proxy-{}", proto::hex(&crate::control::scram::random::<4>().unwrap()));
+    let out = std::process::Command::new("docker")
+        .args(["run", "-d", "--rm", "--name", &name, "--network", "host", "-v", &format!("{}:{mount}:ro", conf.display()), image])
+        .output()
+        .expect("docker");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = Container(name);
+    for _ in 0..100 {
+        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+            return c;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{image} did not listen on {port}");
+}
+
+/// The PROXY protocol against real proxies (security review round 3): nginx `stream` with `proxy_protocol on` (v1)
+/// and HAProxy with `send-proxy-v2` and a TLV (`crc32c`), each in front of the port. Manual: needs Docker and the
+/// images `nginx:alpine` and `haproxy:3.0-alpine`; run with `--ignored proxy_for_real`.
+#[cfg(target_os = "linux")]
+#[ignore]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn proxy_for_real() {
+    let f = fixture_with("realproxy", None, |c| c.proxy_from = proxy::parse_list("127.0.0.1").unwrap()).await;
+    let srv = f.srv.addr.port();
+    let (p1, p2) = (free_port(), free_port());
+    let nginx = f.dir.join("nginx.conf");
+    std::fs::write(&nginx, format!("worker_processes 1;\nerror_log /dev/stderr;\nevents {{}}\nstream {{\n  server {{\n    listen 127.0.0.1:{p1};\n    proxy_pass 127.0.0.1:{srv};\n    proxy_protocol on;\n  }}\n}}\n")).unwrap();
+    let haproxy = f.dir.join("haproxy.cfg");
+    std::fs::write(&haproxy, format!("defaults\n  mode tcp\n  timeout connect 5s\n  timeout client 30s\n  timeout server 30s\nfrontend f\n  bind 127.0.0.1:{p2}\n  default_backend b\nbackend b\n  server s1 127.0.0.1:{srv} send-proxy-v2 proxy-v2-options crc32c check inter 1s\n")).unwrap();
+    let _n = proxy_container("nginx:alpine", &nginx, "/etc/nginx/nginx.conf", p1).await;
+    let _h = proxy_container("haproxy:3.0-alpine", &haproxy, "/usr/local/etc/haproxy/haproxy.cfg", p2).await;
+    // a client at 127.0.1.2 through nginx (v1), one at 127.0.2.3 through HAProxy (v2 with a TLV)
+    let via = |p: u16| SocketAddr::from(([127, 0, 0, 1], p));
+    let mut a = connect_from(via(p1), "127.0.1.2").await.expect("TLS through nginx");
+    login_on(&mut a, "owner", &f.owner_pw).await.expect("a login through nginx");
+    let mut b = connect_from(via(p2), "127.0.2.3").await.expect("TLS through HAProxy");
+    login_on(&mut b, "owner", &f.owner_pw).await.expect("a login through HAProxy");
+    // HAProxy's health checks (connect and close, from the proxy's address) come and go meanwhile
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let session = login_on(&mut b, "owner", &f.owner_pw).await.expect("again, after the checks").session;
+    assert_eq!(b.op(&session, "host.status", json!({})).await.status, 200);
+    // the proxy's own address without a header: dropped
+    assert!(connect(f.srv.addr).await.is_err());
+    let audit = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
+    assert!(audit.contains("\"ip\":\"127.0.1.2\"") && audit.contains("\"ip\":\"127.0.2.3\""), "{audit}");
+    assert!(!audit.contains("\"ip\":\"127.0.0.1\""), "{audit}");
+}
