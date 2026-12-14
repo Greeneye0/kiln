@@ -28,7 +28,9 @@ describe("channel names", () => {
 import { acceptedRestore, switchWords } from "../src/api/channel";
 
 test("switch instructions say how to install the game runtime and handle dev.28", () => {
-  expect(switchWords("to-beta").say.join(" ")).toContain("Runtime");
+  // before the restart the Runtime page has only this build's Kiln (and its tab is hidden by default): say when, not where
+  expect(switchWords("to-beta").say.join(" ")).toContain("install it when the launcher offers it after the restart");
+  expect(switchWords("to-beta").say.join(" ")).not.toContain("Runtime page");
   expect(switchWords("back", "0.2.0-dev.28").say.join(" ")).toContain("Runtime");
   expect(switchWords("back", "0.2.0-dev.29").say.join(" ")).toContain("next Play");
 });

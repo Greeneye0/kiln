@@ -79,6 +79,7 @@
     "install": "Instalar",
     "ok": "OK",
     "open": "Abrir",
+    "openRuntime": "Abrir Runtime",
     "refresh": "Recarregar",
     "remove": "Remover",
     "reset": "Redefinir",
@@ -4736,7 +4737,7 @@
       "verified": "A build foi verificada e está pronta para instalar.",
       "restartToRun": "Reinicie agora para rodá-la.",
       "restartRestore": "Reinicie agora para rodá-la; seus perfis e configurações de antes do beta voltam primeiro.",
-      "installTestKiln": "Instale o Kiln da versão de teste na página Runtime para usá-lo no seu jogo.",
+      "installTestKiln": "Depois de reiniciar, a página Jogar mostra um botão Runtime: instale ali o Kiln da versão de teste para usá-lo no seu jogo.",
       "thisIsTest": "Esta é a versão de teste {beta} de {current}.",
       "notInPlace": "{reason} A página de download tem a build; o launcher segue o canal dela a partir de agora.",
       "betaTitle": "Versão de teste {beta} de {current}. Clique para voltar à versão estável.",
@@ -5308,7 +5309,7 @@
       "worldWarning": "Um mundo que você joga com uma versão de teste pode não carregar do mesmo jeito na versão estável, e servidores e jogadores precisam rodar a mesma build para jogar juntos.",
       "toBeta": {
         "title": "Trocar para o beta?",
-        "what": "Versões de teste da próxima versão, para testar com o Discord do Kiln. O launcher instala a mais nova e reinicia. Para testar o Kiln dela no seu jogo, instale-o na página Runtime.",
+        "what": "Versões de teste da próxima versão, para testar com o Discord do Kiln. O launcher instala a mais nova e reinicia. Para testar o Kiln dela no seu jogo, instale-o quando o launcher oferecer depois de reiniciar.",
         "back": "Você pode voltar para a versão estável aqui a qualquer momento.",
         "confirm": "Trocar agora",
         "task": "Trocar para o beta"

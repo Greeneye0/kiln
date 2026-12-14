@@ -668,6 +668,10 @@ function keepLive(c: MockLiveConfig, values: Record<string, string>): string {
 let emlPatched = true;
 /** engine_mods::xhl_host's sentence when no XHL-Core is on the game's proxy/chain paths (the fake game has none). */
 const XHL_NO_HOST = "Requires XHL-Core: no recognized host was found on this game's active proxy/chain paths. Import XHL-Core separately as a Native mod and enable it, or install it using its author's instructions. Kiln never loads companion plugin DLLs itself; unknown Wine drive mappings cannot be verified here.";
+/** ?greeneyeOff: the game's GreenEye support part is turned off (kiln_manage::install::greeneye_off), and the Greeneye row
+ *  carries engine_mods::greeneye_part's prerequisite with greeneye_off_text's sentence. */
+const GREENEYE_OFF = typeof location !== "undefined" && new URLSearchParams(location.search).has("greeneyeOff");
+const GREENEYE_OFF_TEXT = "GreenEye support is turned off in Runtime: Kiln does not run Greeneye mods without it. Everything else works; turn the greeneye part on in Runtime to use them";
 
 function schemaFromValues(v: Json): Json {
   if (v && typeof v === "object" && !Array.isArray(v)) return { type: "object", properties: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, schemaFromValues(x)])) };
@@ -2340,7 +2344,8 @@ const handlers: Record<string, Handler> = {
           mods: [{ id: "better-chests", state: "no-change", detail: "autoSort is off" }] }
         : { file: `${g.path}/shroudforge/state.json`, state: "stopped", updatedAt: 1793793660, reason: "ShroudForge runtime is stopped; previous mod effects are not current", mods: [] } },
       st("set", "set.json", null),
-      st("greeneye", "greeneye.json", { mods: [{ id: "zoom-out", status: "started", generation: 1, hooks: 2 }] }),
+      { ...st("greeneye", "greeneye.json", { mods: [{ id: "zoom-out", status: "started", generation: 1, hooks: 2 }] }),
+        ...(GREENEYE_OFF ? { prerequisite: { available: false, text: GREENEYE_OFF_TEXT } } : {}) },
       { ...st("flame", "flame.json", null), ownLoader: { kind: "flame", engine: "flame", file: "kiln/chain/flame-dinput8.dll", via: "chain", folder: "mods",
         delivery: "placed", enabled: 1, copied: ["torch-range"], notCopied: [],
         text: "Flame's own loader (kiln/chain/flame-dinput8.dll) is installed: it runs the Flame mods in mods/; Kiln copied this profile's 1 Flame mod(s) into mods/ for it" } },

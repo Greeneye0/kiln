@@ -204,6 +204,7 @@
     "install": "Zainstaluj",
     "ok": "OK",
     "open": "Otwórz",
+    "openRuntime": "Otwórz Środowisko",
     "refresh": "Odśwież",
     "remove": "Usuń",
     "reset": "Resetuj",
@@ -6164,7 +6165,7 @@
       "verified": "Wersja jest zweryfikowana i gotowa do instalacji.",
       "restartToRun": "Uruchom ponownie teraz, aby jej użyć.",
       "restartRestore": "Uruchom ponownie teraz, aby jej użyć; najpierw wrócą twoje profile i ustawienia sprzed bety.",
-      "installTestKiln": "Zainstaluj Kiln z wersji testowej na stronie Środowisko, aby użyć go w grze.",
+      "installTestKiln": "Po ponownym uruchomieniu strona Graj pokaże przycisk Środowisko: zainstaluj tam Kiln z wersji testowej, aby użyć go w grze.",
       "thisIsTest": "To wersja testowa {beta} wydania {current}.",
       "notInPlace": "{reason} Strona pobierania ma tę wersję; launcher od teraz śledzi jej kanał.",
       "betaTitle": "Wersja testowa {beta} wydania {current}. Kliknij, aby wrócić do wydania.",
@@ -6853,7 +6854,7 @@
       "worldWarning": "Świat, w który grasz na wersji testowej, może nie wczytać się tak samo w wydaniu, a serwery i gracze muszą mieć tę samą wersję, by grać razem.",
       "toBeta": {
         "title": "Przełączyć na betę?",
-        "what": "Wersje testowe następnego wydania, do testowania z Discordem Kiln. Launcher instaluje najnowszą i uruchamia się ponownie. Aby przetestować jej Kiln w swojej grze, zainstaluj go na stronie Środowisko.",
+        "what": "Wersje testowe następnego wydania, do testowania z Discordem Kiln. Launcher instaluje najnowszą i uruchamia się ponownie. Aby przetestować jej Kiln w swojej grze, zainstaluj go, gdy launcher zaproponuje to po ponownym uruchomieniu.",
         "back": "W każdej chwili możesz tu wrócić do wydania.",
         "confirm": "Przełącz teraz",
         "task": "Przełącz na betę"

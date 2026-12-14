@@ -183,6 +183,7 @@
     "install": "Install",
     "ok": "OK",
     "open": "Open",
+    "openRuntime": "Open Runtime",
     "refresh": "Refresh",
     "remove": "Remove",
     "reset": "Reset",
@@ -6133,7 +6134,7 @@
       "verified": "The build is verified and ready to install.",
       "restartToRun": "Restart now to run it.",
       "restartRestore": "Restart now to run it; your profiles and settings from before the beta go back first.",
-      "installTestKiln": "Install the test build’s Kiln on the Runtime page to use it in your game.",
+      "installTestKiln": "After the restart, Play shows a Runtime button: install the test build’s Kiln there to use it in your game.",
       "thisIsTest": "This is test build {beta} of {current}.",
       "notInPlace": "{reason} The download page has the build; the launcher follows its channel from now on.",
       "betaTitle": "Test build {beta} of {current}. Click to switch back to the release.",
@@ -6796,7 +6797,7 @@
       "worldWarning": "A world you play with a test build may not load the same way on the release, and servers and players must run the same build to play together.",
       "toBeta": {
         "title": "Switch to the beta?",
-        "what": "Test builds of the next release, for testing with the Kiln Discord. The launcher installs the newest one and restarts. To test its Kiln in your game, install it on the Runtime page.",
+        "what": "Test builds of the next release, for testing with the Kiln Discord. The launcher installs the newest one and restarts. To test its Kiln in your game, install it when the launcher offers it after the restart.",
         "back": "You can switch back to the release here at any time.",
         "confirm": "Switch now",
         "task": "Switch to the beta"

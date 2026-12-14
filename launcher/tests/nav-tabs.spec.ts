@@ -1,7 +1,8 @@
 // The header's tabs in mock mode (src/shell/navTabs.ts; Settings > General > Tabs; docs/kiln/launcher/app.md "Header
 // tabs"): Catalog, Runtime, Conflicts and Community hidden until the player shows them; a switch hides or shows a tab at
 // once and is kept in settings.json `navTabs`; a hidden page still opens from its links (Play's "update ready", a deep
-// link, Settings' own list, Settings' "Kiln is not installed") and its tab shows only while it is open; Send to Kiln
+// link, Settings' own list, Settings' "Kiln is not installed", GreenEye support turned off in Logs > Engines and on the
+// mod's row) and its tab shows only while it is open; Send to Kiln
 // support still works with Community hidden; Show all and Reset to default; "Show the Community page" on (desktop or
 // Deck) shows its tab.
 import { expect, test, type Page } from "@playwright/test";
@@ -145,6 +146,28 @@ test("Settings' \"Kiln is not installed\" opens the hidden Runtime page", async 
   await expect(empty).toContainText("Install it on Runtime first.");
   await expect(tab(page, "Runtime")).toHaveCount(0);
   await empty.getByRole("button", { name: "Open Runtime" }).click();
+  await expect(page).toHaveURL(/#\/runtime$/);
+  await expect(tab(page, "Runtime")).toHaveAttribute("aria-current", "page");
+});
+
+test("GreenEye support turned off: Logs > Engines and the Greeneye mod's note open the hidden Runtime page", async ({ page }) => {
+  // the mock game's GreenEye part is off (?greeneyeOff); the loaded profile has Zoom Out, a Greeneye mod, on
+  await open(page, "/?mock=1&greeneyeOff=1#/logs");
+  await expect(tab(page, "Runtime")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Engines" }).click();
+  const engine = page.getByLabel("Engine plugins").locator('[data-engine="greeneye"]');
+  await expect(engine).toContainText("Turned off in Runtime");
+  await engine.getByRole("link", { name: "Open Runtime" }).click();
+  await expect(page).toHaveURL(/#\/runtime$/);
+  await expect(tab(page, "Runtime")).toHaveAttribute("aria-current", "page");
+
+  // Play's list: the mod's note (its tooltip says why) has the same link beside it
+  await tab(page, "Play").click();
+  await expect(tab(page, "Runtime")).toHaveCount(0);
+  const mod = page.locator(".k-hero").getByRole("list", { name: "Mods" }).locator("li:not(.found)")
+    .filter({ has: page.getByText("Zoom Out", { exact: true }) });
+  await expect(mod).toContainText("GreenEye support is turned off in Runtime");
+  await mod.getByRole("link", { name: "Open Runtime" }).click();
   await expect(page).toHaveURL(/#\/runtime$/);
   await expect(tab(page, "Runtime")).toHaveAttribute("aria-current", "page");
 });

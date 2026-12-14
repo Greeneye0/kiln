@@ -79,6 +79,7 @@
     "install": "Instalar",
     "ok": "Aceptar",
     "open": "Abrir",
+    "openRuntime": "Abrir Runtime",
     "refresh": "Recargar",
     "remove": "Quitar",
     "reset": "Restablecer",
@@ -4736,7 +4737,7 @@
       "verified": "La versión está verificada y lista para instalar.",
       "restartToRun": "Reinicia ahora para usarla.",
       "restartRestore": "Reinicia ahora para usarla; antes vuelven tus perfiles y tu configuración de antes de la beta.",
-      "installTestKiln": "Instala el Kiln de la versión de prueba en la página Runtime para usarlo en tu juego.",
+      "installTestKiln": "Tras el reinicio, la página Jugar muestra un botón Runtime: instala ahí el Kiln de la versión de prueba para usarlo en tu juego.",
       "thisIsTest": "Esta es la versión de prueba {beta} de {current}.",
       "notInPlace": "{reason} La página de descarga tiene la versión; a partir de ahora el launcher sigue su canal.",
       "betaTitle": "Versión de prueba {beta} de {current}. Haz clic para volver a la versión publicada.",
@@ -5308,7 +5309,7 @@
       "worldWarning": "Un mundo que juegues con una versión de prueba puede no cargarse igual en la versión estable, y los servidores y los jugadores deben usar la misma build para jugar juntos.",
       "toBeta": {
         "title": "¿Cambiar a la beta?",
-        "what": "Versiones de prueba de la próxima versión, para probarlas con el Discord de Kiln. El launcher instala la más reciente y se reinicia. Para probar su Kiln en tu juego, instálalo en la página Runtime.",
+        "what": "Versiones de prueba de la próxima versión, para probarlas con el Discord de Kiln. El launcher instala la más reciente y se reinicia. Para probar su Kiln en tu juego, instálalo cuando el launcher te lo ofrezca tras el reinicio.",
         "back": "Puedes volver a la versión estable aquí cuando quieras.",
         "confirm": "Cambiar ahora",
         "task": "Cambiar a la beta"

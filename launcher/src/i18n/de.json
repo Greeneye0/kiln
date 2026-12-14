@@ -79,6 +79,7 @@
     "install": "Installieren",
     "ok": "OK",
     "open": "Öffnen",
+    "openRuntime": "Runtime öffnen",
     "refresh": "Aktualisieren",
     "remove": "Entfernen",
     "reset": "Zurücksetzen",
@@ -4736,7 +4737,7 @@
       "verified": "Die Version ist geprüft und bereit zur Installation.",
       "restartToRun": "Starte jetzt neu, um sie zu nutzen.",
       "restartRestore": "Starte jetzt neu, um sie zu nutzen; deine Profile und Einstellungen von vor der Beta werden zuerst zurückgeholt.",
-      "installTestKiln": "Installiere das Kiln der Testversion auf der Seite Runtime, um es in deinem Spiel zu nutzen.",
+      "installTestKiln": "Nach dem Neustart hat die Seite Spielen eine Schaltfläche Runtime: Installiere dort das Kiln der Testversion, um es in deinem Spiel zu nutzen.",
       "thisIsTest": "Das ist Testversion {beta} von {current}.",
       "notInPlace": "{reason} Die Download-Seite hat die Version; der Launcher folgt ab jetzt ihrem Kanal.",
       "betaTitle": "Testversion {beta} von {current}. Klicke, um zur Release-Version zurückzuwechseln.",
@@ -5308,7 +5309,7 @@
       "worldWarning": "Eine Welt, die du mit einer Testversion spielst, lädt im Release vielleicht nicht genauso, und Server und Spieler müssen dieselbe Version nutzen, um zusammen zu spielen.",
       "toBeta": {
         "title": "Zur Beta wechseln?",
-        "what": "Testversionen des nächsten Releases, zum Testen mit dem Kiln-Discord. Der Launcher installiert die neueste und startet neu. Um ihr Kiln in deinem Spiel zu testen, installiere es auf der Seite Runtime.",
+        "what": "Testversionen des nächsten Releases, zum Testen mit dem Kiln-Discord. Der Launcher installiert die neueste und startet neu. Um ihr Kiln in deinem Spiel zu testen, installiere es, sobald der Launcher es dir nach dem Neustart anbietet.",
         "back": "Du kannst hier jederzeit zurück zum Release wechseln.",
         "confirm": "Jetzt wechseln",
         "task": "Zur Beta wechseln"

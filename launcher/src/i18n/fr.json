@@ -79,6 +79,7 @@
     "install": "Installer",
     "ok": "OK",
     "open": "Ouvrir",
+    "openRuntime": "Ouvrir Runtime",
     "refresh": "Actualiser",
     "remove": "Retirer",
     "reset": "Réinitialiser",
@@ -4736,7 +4737,7 @@
       "verified": "La version est vérifiée et prête à être installée.",
       "restartToRun": "Redémarrez maintenant pour l'utiliser.",
       "restartRestore": "Redémarrez maintenant pour l'utiliser ; vos profils et paramètres d'avant la bêta sont d'abord restaurés.",
-      "installTestKiln": "Installez le Kiln de la version de test sur la page Runtime pour l’utiliser dans votre jeu.",
+      "installTestKiln": "Après le redémarrage, la page Jouer affiche un bouton Runtime : installez-y le Kiln de la version de test pour l’utiliser dans votre jeu.",
       "thisIsTest": "Ceci est la version de test {beta} de {current}.",
       "notInPlace": "{reason} La page de téléchargement propose la version ; le lanceur suit désormais son canal.",
       "betaTitle": "Version de test {beta} de {current}. Cliquez pour revenir à la version publiée.",
@@ -5308,7 +5309,7 @@
       "worldWarning": "Un monde joué avec une version de test peut ne pas se charger de la même façon avec la version publiée, et les serveurs et les joueurs doivent avoir la même version pour jouer ensemble.",
       "toBeta": {
         "title": "Passer à la bêta ?",
-        "what": "Des versions de test de la prochaine version, à tester avec le Discord de Kiln. Le lanceur installe la plus récente et redémarre. Pour tester son Kiln dans votre jeu, installez-le sur la page Runtime.",
+        "what": "Des versions de test de la prochaine version, à tester avec le Discord de Kiln. Le lanceur installe la plus récente et redémarre. Pour tester son Kiln dans votre jeu, installez-le quand le lanceur vous le propose après le redémarrage.",
         "back": "Vous pouvez revenir à la version publiée ici à tout moment.",
         "confirm": "Passer maintenant",
         "task": "Passer à la bêta"
