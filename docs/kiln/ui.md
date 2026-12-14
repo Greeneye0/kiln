@@ -2816,7 +2816,7 @@ With OptiScaler's frame generation on, Kiln's overlay does not draw, and "Draw K
 `ui.overlay` "on") does not change that. The report (Nexus 301, DreamStare, 2026-12-14): with the switch on, kiln.log said
 the game's frames are presented from a queue OptiScaler added while the device was made (queue family 2, which cannot
 draw), and Kiln's drawing was off for the session. The question was whether Kiln can draw before frame generation takes
-the frame. It cannot, as Kiln's hooks and OptiScaler's stand, and no change inside this lane would make it safe. The
+the frame. It cannot, as Kiln's hooks and OptiScaler's stand, and no small change to them would make it safe. The
 reading below is OptiScaler's source (master `c8603e54`, 2026-12-13, files `OptiScaler/hooks/Vulkan_Hooks.cpp`,
 `OptiScaler/framegen/IFGFeature_Vk.cpp`, `OptiScaler/framegen/ffx/FSRFG_Vk.cpp`) and Kiln's `vk.cpp`; it was not seen
 on a PC with OptiScaler.
@@ -2871,7 +2871,10 @@ the Mods entry said "draws it anyway" where it did not):
 - With the switch on next to frame generation, kiln.log's OptiScaler line says at the start that the drawing turns off at the
   first frame whatever the switch says.
 - The launcher's Play page note for OptiScaler with frame generation set says the same, and no longer offers the switch
-  as a way to get Kiln's overlay. To get it: set `FGInput` and `FGOutput` under `[FrameGen]` in `OptiScaler.ini` to
+  as a way to get Kiln's overlay. The switch's own hint (Play page and Settings, Graphics) says it cannot draw next to
+  frame generation instead of "Kiln's windows, HUDs and Mods page show next to OptiScaler", the Graphics card's
+  step-aside line says the readout does not show with the switch on or off, and the support report's summary says the
+  overlay cannot draw there rather than "is drawn anyway" (`GameStatus.graphicsTools` `frameGen`). To get it: set `FGInput` and `FGOutput` under `[FrameGen]` in `OptiScaler.ini` to
   `auto` (frame generation off; OptiScaler's upscaling stays) and leave "Draw Kiln's overlay anyway" as it was.
 
 Host tests: `native/services/ui/tests/overlay_guard_test.cpp` (the words), `overlay_guard_host_test.cpp` (the start with
