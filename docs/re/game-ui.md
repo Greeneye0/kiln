@@ -664,7 +664,75 @@ rarity; `+0xd5ec` none, `+0xd61c` unique). The stats model `0xb1e350` (rbp+0x810
 enhancement rows (≤ 5 × 0x70 B from `+0x580`), base level `+0x7cc`; numbers from `0xe779a0` (damage = (seed × creep × level
 + seed) × dmgMod × speedMod), `0xe77a00`, `0xe77b20` with the client's BalancingTable, drawn by `StatValue 0xc2ddd0(label,
 float)` (callers in `0xb8bbd0` and `0xbfcd6b`). The server's `baseDamageUi` is not read here, so a per-instance power change
-is not shown by the detail view without a client hook.
+is not shown by the detail view without a client hook (Kiln's: "Tooltip values" below).
+
+## Tooltip values
+
+Clients 26404966..27234833 (RVAs below are client 27234833 `598f0973…`; the other builds' are in their sigdb build
+records); 0.2.0-dev.33.3, Pawz's report in #mod-dev. Static analysis **[dis]**; Kiln's use of it has native unit tests
+only, no real client was run. What `ui.tooltip.values` (`Ui.Tooltip.AddValues`, Kiln's `Items.SetPower` / `SetArmor`
+tooltip) rests on.
+
+- **The record.** `ui/ViewFill` (`0x2b2ee0`) fills an item's view: its power is `ui/DetailPower(dmgMod xmm0, speedMod xmm1,
+  level r8d, balancing r9)` (`0xe98800`, 32-bit result in eax) stored at `view + 0x28` (`ui/view.damage`, u32). The detail's
+  caller (`0xc1c330`) hands `ui/ItemDetail` (`0xc1cb80`) a copy of that record made for the call, so a write into it lasts
+  that call only: it copies the record's 0x198 bytes into its own frame (`rbp - 0x80`) and passes that, and it is
+  `ui/ItemDetail`'s only caller (no other call, jump, `lea` or pointer to it in the image; checked in review).
+- **The stats block** `0xc07f30` draws every number. The full view calls it at `0xc1db5e`, inside the window
+  `ui/DetailStatsBlockCall` (`0xc1db49`) .. `ui/DetailAfterStats` (`0xc1db63`); a compact hover popup (compact 2: a chest's or
+  another container's slot) calls it at `0xc1d821`, outside that window.
+- **The main number is an upgrade widget.** `ui/StatValueDraw` `0xc3b5f0(label {loca, compare}, value)` draws `value` alone
+  when it equals `compare`, and `compare`, an arrow, then `value` when they differ (the upgrade preview). The main damage's
+  compare is built from the record's damage: `0xd72c70` stores the per-kind entries of `0xb219a0(record, offset 0)` plus
+  the perk shares (`0xd59350`) at the stats model's `+0x14`; the stats block draws the same sum at the view's upgrade
+  offset (`+0x7d0`), so the two are equal outside an upgrade preview. Kiln until 0.2.0-dev.33.2 scaled only the drawn
+  value (inside the window above), so the widget drew "base > scaled" (Pawz: "Damage 314.6 > 2291.7"), the breakdown and
+  the perk rows (built from the record and from `ui/DetailPower`, never through that value) stayed the type's, and a
+  chest's popup, drawn outside the window, showed nothing scaled.
+- **Each kind's main number.** The stats model's kind (`+9`, set by `0xd72c70`): 1 and 2 (weapons) draw the damage through
+  `ui/StatValueDraw` (`0xc081e2`); 3 (armour, item types 0xd..0x11) draws its armour from `0xb52d30` (the armour adds,
+  no compare widget); 4 (a shield, type 0x12) draws block (`0xe98860`) and parry (`0xe98980`) through
+  `ui/StatValueDraw` (`0xb964a0`). So 0.2.0-dev.33.2's drawn-number scaling multiplied a shield's block and parry (the
+  server's `SetArmor` and `SetPower` scale neither) and never reached armour.
+- **Where the numbers come from.** A static call graph from `ui/ItemDetail` (depth 8) reaches `ui/DetailPower` only through
+  `ui/DetailStatsBuild` `0xb24d60` (the stats rows: each row's power at its level, the upgrade preview, and the perk
+  descriptions `0xb3f2b0`, which multiply a row's power by the perk's share through `0xeafd80`: the "+24.2 … 10% of base
+  damage" rows) and `0xdbc800` (through `0xb50210` → `0xb219a0`, which lays out one entry per damage kind: the damage
+  breakdown's values), and the armour add `ui/DetailArmorAdd`
+  `0xe8ee40(int32 values[9] rcx, float shares[9] rdx, level r8d, balancing r9)` (writes `rcx + 0..0x20`, adds
+  `int(round(level × creep + seed) × share)` to each; the client twin of the server's `0x915010`, docs/re/items.md section 20)
+  through the base armour function `0xe8f000` (it tail-jumps into the add), the perk rows `0xb3f2b0` and `0xb52d30`.
+  Block (`0xe98860`) and parry (`0xe98980`) have formulas of their own; critical chance and flat stats are read from the
+  perk, not computed from the power. The formulas' other callers are not reached from `ui/ItemDetail`: `0x2b2ee0` (ViewFill,
+  before the detail), `0x3bd2a0`, `0x40cff0`, `0xd51f90`, `0xb264d0`, `0x387cf0` and the wrappers `0xb308a0` / `0xb308e0`.
+- **Kiln's hooks.** At `ui/ItemDetail`'s entry the occurrence's scale is computed once (the providers); when it is not 1,
+  the record copy's damage is written scaled and put back when `ui/ItemDetail` returns; `ui/DetailPower`'s result is scaled
+  (an after hook, gate function `ui.detailPower`); `ui/DetailArmorAdd`'s added part (after − before, per value) is scaled
+  (`ui.detailArmorAdd`, before and after). Each acts only on the detail's thread and inside the innermost `ui/ItemDetail`
+  occurrence (a compare view of another item has its own scale), so other screens and gameplay code keep the game's numbers.
+  Rounding is kiln.items' (`floor(v × s + 0.5)`, clamped). Armour: the adds into one values array (the armour block
+  `0xb52d30` zeroes one, adds the base through `0xe8f000`, then each unlocked perk with `ui/DetailArmorAdd`) are one run,
+  scaled as `origin + round(added × s)` over the whole run, as kiln.items' `apply_armor` scales a piece on the server; a
+  perk row's own number (`0xb3f2b0`, fresh zeroed values) and an array the game zeroed again start a new run. The scaled
+  record and formula make the widget see equal values: one number, the game's style.
+- **sigdb.** `@ui/ViewFill.power` (a call to `ui/DetailPower` followed by the store to `ui/view.damage`, scoped to
+  `ui/ViewFill`; one match on all six clients) and `@ui/DetailArmorAdd.call` (the base armour function's tail jump, the same
+  bytes on all six; it captures `ui/armor.isSet`, ArmorSetup's isSet byte after the shares, 0x24 on all six, and
+  kiln.ui.values installs the values only when it is 4 × the nine values it scales). Resolved:
+
+  | Client | `ui/DetailPower` | `ui/DetailArmorAdd` |
+  |---|---|---|
+  | 26404966 | `0xe778c0` | `0xe6df00` |
+  | 26430625 | `0xe779a0` | `0xe6dfe0` |
+  | 27054636 | `0xe97360` | `0xe8d9a0` |
+  | 27063612 | `0xe97e40` | `0xe8e480` |
+  | 27093864 | `0xe984d0` | `0xe8eb10` |
+  | 27234833 | `0xe98800` | `0xe8ee40` |
+
+  `ui/view.damage` is `0x28` on all six. `tools/sigport/tests/test_equip_tooltips.py` checks the table and, on 27093864's
+  exe, both functions' first bytes.
+- **Not seen in a real game:** the scaled numbers in either view, a chest popup with a synced multiplier, the cost of the
+  after hook on `ui/DetailPower` (also called by gameplay code, which the hook passes through).
 
 ## Current crafting-tree lookup (dev.28; client 26430625 / server 26430253)
 

@@ -8,9 +8,11 @@
 // them again wherever the item differs (after a load, after a world restart, after a rarity change that made the game
 // compute max durability again). Server-authoritative: the pass runs on the server only.
 // The item data is synced to players near the item (Sync Nearby): a Kiln client's tooltip values provider (ui.tooltip.values)
-// shows the item's main stat number times its multiplier for an item of the player or of the open container (the items
-// whose server entity a detail view proves, kiln#249); it registers only once such a value reached the player's game. A
-// vanilla client shows the type's number.
+// gives the item's multiplier for an item of the player or of the open container (the items whose server entity a detail
+// view proves, kiln#249), and the detail view (the full view and a container's small popup) shows the power or armour
+// scaled by it where the client computes them: the main number, its breakdown and the perk rows' shares, as the server
+// scales them (docs/re/items.md section 20). It registers only once such a value reached the player's game. A vanilla
+// client shows the type's numbers.
 using System.Text.Json;
 
 namespace Kiln;
@@ -24,8 +26,8 @@ internal sealed class GearKeptData
     public int? BaseLevel { get; set; }
     public int? DurabilityMax { get; set; }
 
-    /// <summary>The multiplier a Kiln client's tooltip applies to the item's main stat number: Power for weapons and
-    /// ammunition, Armor for anything else (set on the server, where the item type is known).</summary>
+    /// <summary>The multiplier a Kiln client's tooltip applies to the item's power and armour numbers: Power for weapons
+    /// and ammunition, Armor for anything else (set on the server, where the item type is known).</summary>
     public double? Shown { get; set; }
 }
 
@@ -389,7 +391,7 @@ internal static class GearKeepRuntime
     private static string? _lastJson;
     private static float _lastFactor = 1f;
 
-    /// <summary>The factor of the item's main stat number: the kept multiplier the server synced for that item entity.</summary>
+    /// <summary>The factor of the item's power and armour numbers: the kept multiplier the server synced for that item entity.</summary>
     internal static UiTooltipScale Provide(in UiValueContext context, in UiItemView item)
     {
         if (item.ServerEntity.IsNone) return UiTooltipScale.None;

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// S7 (included by ui_values_test.cpp): native tooltip lines in the game's item detail view (ui.tooltip.lines), the stat
-// numbers' scale (ui.tooltip.values) and the tooltip probe, against a fake UI bundle and a scripted ItemDetail that
-// reaches H2 (between the stats and the description) and H1 (the scrolled content's end).
+// S7 (included by ui_values_test.cpp): native tooltip lines in the game's item detail view (ui.tooltip.lines), the power
+// and armour scale (ui.tooltip.values) and the tooltip probe, against a fake UI bundle and a scripted ItemDetail that
+// reaches H2 (between the stats and the description) and H1 (the scrolled content's end), and computes its numbers as
+// the client does: from the record's damage, the power formula and the armour add.
 
 struct alignas(16) TooltipMem {
     uint8_t app[0x100];
@@ -52,6 +53,8 @@ void prime_tooltip(bool with_h2 = true) {
     if (with_h2) fake::symbols["ui/DetailAfterStats"] = 0x140c1193eull;
     fake::symbols["ui/DetailStatsBlockCall"] = 0x140c11924ull;
     fake::symbols["ui/StatValueDraw"] = 0x140c2ddd0ull;
+    fake::symbols["ui/DetailPower"] = 0x140e98800ull;
+    fake::symbols["ui/DetailArmorAdd"] = 0x140e8ee40ull;
     fake::symbols["ui/DetailStatsModel"] = 0x140c110d5ull;
     fake::symbols["ui/DetailHeaderModel"] = 0x140c10f30ull;
     fake::symbols["ui/NativeTextLine"] = 0x140b1da10ull;
@@ -71,7 +74,8 @@ void prime_tooltip(bool with_h2 = true) {
              {"ui/tt.palCommon", 0x8},       {"ui/tt.buffPositive", 0xd648}, {"ui/tt.buffNegative", 0xd658},
              {"ui/detail.contentScope", 0x40}, {"ui/detail.scrollScope", 0x1048}, {"ui/detail.mode", 0x170},
              {"ui/detail.compact", 0xbc},    {"ui/detail.available", 0x2d}, {"ui/detail.unlocked", 0x2e},
-             {"ui/text.lastDword", 0x140},   {"ui/frame.lastByte", 0x22}})
+             {"ui/text.lastDword", 0x140},   {"ui/frame.lastByte", 0x22},   {"ui/view.damage", 0x28},
+             {"ui/armor.isSet", 0x24}})
         fake::constants[k] = v;
     g_drawn.clear();
     g_order.clear();
@@ -104,6 +108,74 @@ std::vector<float> g_stat_values;  // what the game's StatValueDraw got
 void game_stat_value(const void*, float v) { g_stat_values.push_back(v); }
 float g_stat_in = 0;
 bool g_stats_draw = false;
+
+// The numbers' sources (docs/re/game-ui.md "Tooltip values"): with g_values_game the scripted ItemDetail (any compact
+// but 4, as the stats block runs in the full view and in the chest's hover popup) reads the record's damage, calls the
+// power formula once (the upgrade preview / a perk share's base) and the armour add once (nine values from
+// g_armor_start), each through Kiln's raw hooks, and records what it got; g_values_thread makes it call the power
+// formula on another thread too (a job worker inside the same frame).
+using GamePowerFn = uint32_t (*)(float, float, uint32_t, const void*);
+using GameArmorFn = void (*)(int32_t*, const float*, uint32_t, const void*);
+uint32_t g_game_power = 0;                 // what the game's power formula returns
+int32_t g_game_armor[9] = {};              // what the game's armour add adds to each value
+int32_t g_armor_start[9] = {};             // the values before the add
+uint32_t g_show_damage = 0;                // show() puts it at the record's damage (+0x28)
+bool g_values_game = false, g_values_thread = false;
+// g_piece_adds (non-empty): the armour block's piece as the client builds it (0xb52d30), each add's first value: the base
+// armour, then each unlocked perk into the same zeroed values; then a perk row's own number (0xb3f2b0) in fresh values
+// and, in the piece's values zeroed again, the last perk's alone (the game reusing a stack array for the next row)
+std::vector<int32_t> g_piece_adds;
+bool g_values_drop_offset = false;  // game_numbers clears the resolved damage offset mid-view (the exit must not need it)
+struct SeenNumbers {
+    uint32_t damage = 0, power = 0, thread_power = 0;
+    int32_t armor[9] = {};
+    int32_t piece = 0, row = 0, reused = 0;
+};
+std::vector<SeenNumbers> g_seen;
+uint32_t game_power(float, float, uint32_t, const void*) { return g_game_power; }
+void game_armor_add(int32_t* v, const float*, uint32_t, const void*) {
+    for (int i = 0; i < 9; ++i) v[i] += g_game_armor[i];
+}
+void* raw_fn(const char* label) {
+    for (const auto& w : fake::raws)
+        if (w.label == label) return w.fn;
+    return nullptr;
+}
+uint32_t call_power() {  // the power formula as the game calls it: through Kiln's hook when there is one
+    auto fn = reinterpret_cast<GamePowerFn>(raw_fn("ui.tooltip/DetailPower"));
+    return fn ? fn(1.0f, 1.0f, 3, nullptr) : game_power(1.0f, 1.0f, 3, nullptr);
+}
+void call_armor(int32_t* v) {
+    auto fn = reinterpret_cast<GameArmorFn>(raw_fn("ui.tooltip/DetailArmorAdd"));
+    static const float shares[9] = {};
+    (fn ? fn : &game_armor_add)(v, shares, 3, nullptr);
+}
+void game_numbers(const uint8_t* rec) {
+    SeenNumbers n;
+    std::memcpy(&n.damage, rec + 0x28, 4);
+    n.power = call_power();
+    std::memcpy(n.armor, g_armor_start, sizeof n.armor);
+    call_armor(n.armor);
+    if (!g_piece_adds.empty()) {
+        int32_t keep[9];
+        std::memcpy(keep, g_game_armor, sizeof keep);
+        int32_t piece[9] = {}, row[9] = {};
+        for (int32_t a : g_piece_adds) {
+            g_game_armor[0] = a;
+            call_armor(piece);
+        }
+        n.piece = piece[0];
+        call_armor(row);  // the last perk's row
+        n.row = row[0];
+        std::memset(piece, 0, sizeof piece);
+        call_armor(piece);
+        n.reused = piece[0];
+        std::memcpy(g_game_armor, keep, sizeof keep);
+    }
+    if (g_values_thread) std::thread([&n] { n.thread_power = call_power(); }).join();
+    if (g_values_drop_offset) tt::g_view_damage.store(-1, std::memory_order_relaxed);
+    g_seen.push_back(n);
+}
 uint8_t* g_nested_tooltip_record = nullptr;
 bool g_nested_tooltip_active = false;
 void tooltip_game_detail(void* detail, uint8_t) {
@@ -125,6 +197,7 @@ void tooltip_game_detail(void* detail, uint8_t) {
     std::memcpy(&mode_ptr, rec + 0x170, sizeof mode_ptr);
     const uint32_t mode = mode_ptr ? *reinterpret_cast<const uint32_t*>(mode_ptr) : 0;
     if (compact == 4) return;
+    if (g_values_game) game_numbers(rec);
     if (mode == 0 && compact == 0) {
         if (g_stats_draw) {
             for (const auto& m : fake::mids)
@@ -167,12 +240,15 @@ bool arm_tooltip() {
             ok = true;
         }
         if (r.label == "ui.tooltip/StatValueDraw") *r.original = reinterpret_cast<void*>(&game_stat_value);
+        if (r.label == "ui.tooltip/DetailPower") *r.original = reinterpret_cast<void*>(&game_power);
+        if (r.label == "ui.tooltip/DetailArmorAdd") *r.original = reinterpret_cast<void*>(&game_armor_add);
     }
     return ok;
 }
 
 void show(uint32_t item = 0xAA) {
     fill_view_bytes(g_tm->record, 0x5000, 2, item, 1, 900, 0, 0);
+    put(g_tm->record, 0x28, g_show_damage);  // the view's damage (ViewFill's power)
     put(g_tm->record, 0x2d, uint8_t{3});  // PerkContainerNew's copy: 3 available, 1 unlocked
     put(g_tm->record, 0x2e, uint8_t{1});
     g_detail_hook(g_tm->record, 0);
@@ -207,9 +283,11 @@ void tooltip_probe_installs() {
     CHECK(on && tooltip_probe_on() && tooltip_lines_on() && tooltip_values_on() && arm_tooltip(),
           "probe: on, with native lines and values (features open)");
     CHECK(mid_at("ui.tooltip/DetailContentEnd") && mids_labelled("ui.tooltip/DetailAfterStats") == 1 &&
-              mids_labelled("ui.tooltip/DetailStatsBlockCall") == 1 && mids_labelled("ui.tooltip/DetailStatsBlockEnd") == 1 &&
-              mids_labelled("probe.DetailStatsModel") == 1 && mids_labelled("probe.DetailHeaderModel") == 1,
-          "probe: H1, H2, the stats window's two ends, H3 and H5 are hooked once each (%zu mids)", fake::mids.size());
+              mids_labelled("ui.tooltip/DetailStatsBlockCall") == 0 && mids_labelled("ui.tooltip/DetailStatsBlockEnd") == 0 &&
+              mids_labelled("probe.DetailStatsModel") == 1 && mids_labelled("probe.DetailHeaderModel") == 1 &&
+              raw_fn("ui.tooltip/DetailPower") && raw_fn("ui.tooltip/DetailArmorAdd") && !raw_fn("ui.tooltip/StatValueDraw"),
+          "probe: H1, H2, H3 and H5 are hooked once each, the values' power formula and armour add; the stats window "
+          "and its number draw are not (%zu mids)", fake::mids.size());
     CHECK(fake::logged("tooltip-probe: on (key F3") == 1, "probe: one kiln.log line says it is on and how");
     show();
     CHECK(g_drawn.empty() && fake::logged("tooltip-probe: DETAIL mode=0 compact=0 item=170 pide=900 lvl=3 rar=2 perks=3/1") == 1 &&
@@ -308,21 +386,57 @@ void tooltip_fault_turns_off() {
     CHECK(g_drawn.empty(), "fault: nothing is drawn natively afterwards (the details window keeps its lines)");
 }
 
+void values_game(uint32_t damage, uint32_t power, std::initializer_list<int32_t> start, std::initializer_list<int32_t> add) {
+    g_values_game = true;
+    g_values_thread = false;
+    g_show_damage = damage;
+    g_game_power = power;
+    std::memset(g_armor_start, 0, sizeof g_armor_start);
+    std::memset(g_game_armor, 0, sizeof g_game_armor);
+    std::copy(start.begin(), start.end(), g_armor_start);
+    std::copy(add.begin(), add.end(), g_game_armor);
+    g_seen.clear();
+}
+void values_game_off() {
+    g_values_game = g_values_thread = false;
+    g_show_damage = 0;
+    g_piece_adds.clear();
+    g_seen.clear();
+}
+uint32_t record_damage(const uint8_t* rec = nullptr) {
+    uint32_t d = 0;
+    std::memcpy(&d, (rec ? rec : g_tm->record) + 0x28, 4);
+    return d;
+}
+
 void tooltip_values_scale() {
     prime_tooltip();
     probe_start(fake::owner("kiln.ui.values"), "F3");
+    // the item details window's capture hooks the number draw (the only one that still does): what reaches the game
+    CHECK(item_detail_stats_install() && raw_fn("ui.tooltip/StatValueDraw"), "values: the capture's number draw hook");
     arm_tooltip();
+    values_game(242, 250, {40}, {3});
     g_stats_draw = true;
     g_stat_in = 21.5f;
     g_stat_values.clear();
     show();
-    CHECK(g_stat_values == (std::vector<float>{21.5f, 21.5f}), "values: scale 1 passes the game's numbers through");
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 242 && g_seen[0].power == 250 && g_seen[0].armor[0] == 43 &&
+              g_stat_values == (std::vector<float>{21.5f, 21.5f}),
+          "values: scale 1 leaves the record's damage, the power formula, the armour add and the drawn numbers alone");
     press(7);  // -> values-x2
+    g_seen.clear();
     g_stat_values.clear();
     show();
-    CHECK(g_stat_values == (std::vector<float>{43.0f, 21.5f}) && fake::logged("tooltip-probe: VALUE 21.5 -> 43") == 1,
-          "values: inside ItemDetail's stats block the number is doubled, after the block (another caller) it is not");
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 484 && g_seen[0].power == 500 && g_seen[0].armor[0] == 46 &&
+              record_damage() == 242 && fake::logged("tooltip-probe: VALUE 242 -> 484") == 1 &&
+              fake::logged("tooltip-probe: VALUE 250 -> 500") == 1,
+          "values-x2: the record's damage and the power formula are doubled and the armour add's part (3 -> 6); "
+          "the record has its damage back when ItemDetail returns");
+    CHECK(g_stat_values == (std::vector<float>{21.5f, 21.5f}),
+          "values-x2: the number the game draws is not multiplied again (it comes from the doubled sources: one number, "
+          "no 'base > scaled' arrow)");
     g_stats_draw = false;
+    values_game_off();
 }
 
 // ---- the API: providers registered for the game's tooltip, and value providers ----
@@ -458,19 +572,171 @@ void tooltip_api_values() {
     add_scale(o, 0, &wild);
     add_scale(o, 0, &b);
     add_scale(o, 0xBB, &other);
-    CHECK(tooltip_values_on() && arm_tooltip() && mids_labelled("ui.tooltip/DetailStatsBlockCall") == 1,
-          "values: the first provider installs the value sites");
-    g_stats_draw = true;
-    g_stat_in = 10.0f;
-    g_stat_values.clear();
+    CHECK(tooltip_values_on() && arm_tooltip() && raw_fn("ui.tooltip/DetailPower") && raw_fn("ui.tooltip/DetailArmorAdd") &&
+              mids_labelled("ui.tooltip/DetailStatsBlockCall") == 0 && !raw_fn("ui.tooltip/StatValueDraw"),
+          "values: the first provider installs the value sites (the power formula and the armour add, not the number draw)");
+    values_game(100, 101, {50, 50, 50}, {10, 0, 5});
     show();
-    CHECK(g_stat_values == (std::vector<float>{30.0f, 10.0f}) && b.seen == 1.5f && a.item == 0xAA && other.calls == 0,
-          "values: providers chain in order (each sees the scale so far), a refusal keeps it, another item's is skipped");
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 300 && g_seen[0].power == 303 && g_seen[0].armor[0] == 80 &&
+              g_seen[0].armor[1] == 50 && g_seen[0].armor[2] == 65 && b.seen == 1.5f && a.item == 0xAA && other.calls == 0,
+          "values: providers chain in order (each sees the scale so far: 1.5 then 3), a refusal keeps it, another item's "
+          "is skipped; the product scales the damage, the power formula and each armour value's added part");
     CHECK(fake::logged("returned a scale outside 0..1000") == 1 && refuse.calls == 1,
           "values: a scale out of range is a fault; the refusal is not");
     show();
-    CHECK(a.calls == 2, "values: once per detail occurrence");
+    CHECK(a.calls == 2 && g_seen.size() == 2 && g_seen[1].damage == 300, "values: once per detail occurrence");
+    KilnUiTooltipNativeState ns{};
+    ns.size = sizeof ns;
+    CHECK(T()->tooltip_native_state(&ns) == KILN_OK && ns.values_on == 1 && ns.scaled_values == 6,
+          "state: values on; each scaled number counted (damage, power, armour add, twice)");
+    values_game_off();
+}
+
+// What the factor reaches, and what it does not (b-power-tooltip): the record's damage, the power formula and the armour
+// add inside the occurrence of an item whose factor is not 1, in the full view and in the chest's compact hover popup;
+// not outside ItemDetail, not on another thread, not in another item's occurrence (nested or not), not the drawn number.
+void tooltip_values_reach() {
+    prime_api();
+    const KilnOwner o = fake::owner("mod:tooltip-reach");
+    ScaleScript kept, unit;
+    kept.set = 2.5f;
+    unit.set = 1.0f;
+    add_scale(o, 0xAA, &kept);
+    add_scale(o, 0xBB, &unit);
+    CHECK(tooltip_values_on() && !raw_fn("ui.tooltip/StatValueDraw") && item_detail_stats_install() &&
+              raw_fn("ui.tooltip/StatValueDraw") && arm_tooltip(),
+          "reach: values on without a hook on the number draw; the details window's capture adds that hook");
+    // Pawz's sword (kiln b-power-tooltip): CUTTING 121 + ICE 121 + three 10 % ice perks = 314.6 from the power 242
+    values_game(242, 242, {0, 0, 0, 0, 0, 0, 0, 0, 0}, {7, 0, 0, 0, 0, 0, 0, 0, 1});
+    g_values_thread = true;
+    g_stats_draw = true;
+    g_stat_in = 314.6f;
+    g_stat_values.clear();
+    show(0xAA);
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 605 && g_seen[0].power == 605,
+          "reach: the record's damage (the breakdown's and the perk rows' base) and the power formula (the perk shares' base, "
+          "the upgrade preview, the level rows) are 242 x 2.5 = 605");
+    CHECK(g_seen.size() == 1 && g_seen[0].armor[0] == 18 && g_seen[0].armor[8] == 3 && g_seen[0].armor[1] == 0,
+          "reach: the armour add's part is scaled per value with the server's rounding (7 -> 17.5 -> 18, 1 -> 2.5 -> 3)");
+    CHECK(g_seen.size() == 1 && g_seen[0].thread_power == 242,
+          "reach: the power formula on another thread (the game's own damage, a job worker) is not scaled");
+    CHECK(g_stat_values == (std::vector<float>{314.6f, 314.6f}),
+          "reach: the drawn number (inside and after the stats block) is passed as the game computed it (no second "
+          "multiplication, so the game's value equals its compare: one number, no arrow)");
+    CHECK(record_damage() == 242, "reach: the record's damage is back to 242 after ItemDetail returns");
+    g_values_thread = false;
     g_stats_draw = false;
+    CHECK(call_power() == 242 && [] {
+        int32_t v[9] = {};
+        call_armor(v);
+        return v[0] == 7;
+    }(), "reach: outside ItemDetail the power formula and the armour add are the game's");
+    // the chest's hover popup: compact view, the stats block outside the full view's stats window
+    put(g_tm->record, 0xbc, uint32_t{2});
+    g_seen.clear();
+    show(0xAA);
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 605 && g_seen[0].power == 605 && g_seen[0].armor[0] == 18 &&
+              record_damage() == 242,
+          "reach: the compact hover popup (the chest's item view) gets the same numbers");
+    put(g_tm->record, 0xbc, uint32_t{0});
+    // factor 1 and an item without a provider: nothing written, nothing changed
+    const size_t writes = fake::writes;
+    g_seen.clear();
+    show(0xBB);
+    show(0xCC);
+    CHECK(g_seen.size() == 2 && g_seen[0].damage == 242 && g_seen[0].power == 242 && g_seen[0].armor[0] == 7 &&
+              g_seen[1].damage == 242 && g_seen[1].power == 242 && fake::writes == writes,
+          "reach: factor 1 and another item keep the game's numbers and write nothing");
+    // nested: another item's detail inside the kept item's (and the other way): each has its own factor
+    alignas(16) uint8_t inner[0x200]{};
+    put(inner, 0x170, addr(&g_tm->mode));
+    fill_view_bytes(inner, 0x5000, 2, 0xCC, 1, 901, 0, 0);
+    put(inner, 0x28, uint32_t{120});
+    g_seen.clear();
+    g_nested_tooltip_record = inner;
+    show(0xAA);
+    CHECK(g_seen.size() == 2 && g_seen[0].damage == 120 && g_seen[0].power == 242 && g_seen[1].damage == 605 &&
+              g_seen[1].power == 605 && record_damage(inner) == 120 && record_damage() == 242,
+          "reach: an unscaled item's detail nested inside the kept item's stays unscaled, the outer one scaled after it");
+    fill_view_bytes(inner, 0x5000, 2, 0xAA, 1, 902, 0, 0);
+    put(inner, 0x28, uint32_t{120});
+    g_seen.clear();
+    g_nested_tooltip_record = inner;
+    show(0xCC);
+    CHECK(g_seen.size() == 2 && g_seen[0].damage == 300 && g_seen[0].power == 605 && g_seen[1].damage == 242 &&
+              g_seen[1].power == 242 && record_damage(inner) == 120,
+          "reach: the kept item's detail nested inside another's is scaled, the outer one not");
+    // an armour piece: the base and its perks into one array round once, as kiln.items rounds the piece on the server
+    // (50 + 7 + 7 = 64 x 2.5 = 160; per add it would be 125 + 18 + 18 = 161); a perk row's own number, and the same array
+    // zeroed for the next row, start afresh (7 x 2.5 = 17.5 -> 18)
+    g_piece_adds = {50, 7, 7};
+    g_seen.clear();
+    show(0xAA);
+    int32_t server[9] = {64}, zero[9] = {};
+    kitems::scale::apply_armor(server, zero, 9, 2.5f);
+    CHECK(g_seen.size() == 1 && g_seen[0].piece == 160 && server[0] == 160 && g_seen[0].row == 18 && g_seen[0].reused == 18,
+          "reach: a piece's base and perks round once as the server's (64 -> 160, not 161); a perk row and a zeroed array "
+          "start afresh (7 -> 18)");
+    g_seen.clear();
+    show(0xBB);
+    CHECK(g_seen.size() == 1 && g_seen[0].piece == 64 && g_seen[0].row == 7 && g_seen[0].reused == 7,
+          "reach: factor 1 leaves the piece and its rows alone");
+    g_piece_adds.clear();
+    // ItemDetail returns to the address its entry wrote, whatever the offset reads by then (another thread's install)
+    g_values_drop_offset = true;
+    g_seen.clear();
+    show(0xAA);
+    g_values_drop_offset = false;
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 605 && record_damage() == 242,
+          "reach: the record's damage goes back where the entry wrote it, even if the offset was cleared meanwhile");
+    tt::g_view_damage.store(0x28, std::memory_order_relaxed);
+    // a record whose write faults: the game's numbers, nothing scaled from it
+    const auto write_was = env().write;
+    env().write = +[](uintptr_t, const void*, size_t) { return false; };
+    g_seen.clear();
+    show(0xAA);
+    CHECK(g_seen.size() == 1 && g_seen[0].damage == 242 && g_seen[0].power == 242 && g_seen[0].armor[0] == 7 &&
+              record_damage() == 242 && fake::logged("writing an item detail's damage failed") == 1,
+          "reach: a record that cannot be written keeps the game's numbers in the whole view (never half scaled)");
+    env().write = write_was;
+    values_game_off();
+}
+
+// A build whose ArmorSetup is not the nine values Kiln scales (sigdb ui/armor.isSet): the values refuse, none of their
+// hooks go in, the row goes off with the reason, and the game's numbers show.
+void tooltip_values_armor_layout() {
+    prime_api();
+    fake::constants["ui/armor.isSet"] = 0x28;  // ten shares
+    ScaleScript s;
+    s.set = 2.0f;
+    add_scale(fake::owner("mod:tooltip-layout"), 0, &s);
+    KilnUiTooltipNativeState ns{};
+    ns.size = sizeof ns;
+    CHECK(!tooltip_values_on() && !raw_fn("ui.tooltip/DetailPower") && !raw_fn("ui.tooltip/DetailArmorAdd") &&
+              fake::logged("item armour is not the nine values Kiln scales") == 1 &&
+              T()->tooltip_native_state(&ns) == KILN_OK && ns.values_on == 0,
+          "layout: armour shares other than nine refuse the values (no power or armour hook, the game's numbers)");
+    fake::constants["ui/armor.isSet"] = 0x24;
+}
+
+// The rounding is kiln.items' (native/services/items/scale_logic.h): the server's power and armour for the same factor.
+void tooltip_values_rounding() {
+    bool power_same = true, armor_same = true;
+    for (float sc : {0.0f, 0.1f, 0.5f, 0.75f, 1.0f, 1.5f, 2.5f, 3.0f, 7.284f, 100.0f, 1000.0f})
+        for (uint32_t v : {0u, 1u, 2u, 3u, 7u, 121u, 242u, 314u, 999u, 65535u, 1000000u, 1073741824u}) {
+            power_same = power_same && tt::scale_power(v, sc) == static_cast<uint32_t>(kitems::scale::apply(static_cast<int32_t>(v), sc));
+            int32_t a[9], b[9], before[9];
+            int64_t added[9];
+            for (int i = 0; i < 9; ++i) {
+                before[i] = static_cast<int32_t>(i * 13) - 40;
+                added[i] = static_cast<int64_t>(v % 5000) * (i % 3);
+                b[i] = before[i] + static_cast<int32_t>(added[i]);
+            }
+            tt::scale_run(a, before, added, sc);
+            kitems::scale::apply_armor(b, before, 9, sc);
+            armor_same = armor_same && std::memcmp(a, b, sizeof a) == 0;
+        }
+    CHECK(power_same && armor_same, "rounding: power and armour scale exactly as kiln.items does on the server");
 }
 
 void tooltip_constructor_extents() {
@@ -678,6 +944,9 @@ void tooltip_tests() {
     tooltip_api_lines();
     tooltip_api_fallback();
     tooltip_api_values();
+    tooltip_values_reach();
+    tooltip_values_armor_layout();
+    tooltip_values_rounding();
     tooltip_compact_hover();
     tooltip_compact_hover_edges();
     tooltip_probe_installs();

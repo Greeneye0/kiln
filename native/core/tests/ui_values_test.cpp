@@ -44,6 +44,7 @@
 #include "../src/services/ui_native_damagenumbers.cpp"
 #include "../src/services/ui_native_enemybars.cpp"
 #include "../src/services/ui_native_playerbars.cpp"
+#include "../../services/items/scale_logic.h"  // kiln.items' rounding: the tooltip values must round as the server does
 
 // kiln.map v2 lives in ui_map.cpp (tested by test-ui-map.sh); this build leaves it out, so a retired owner's map
 // requests have nothing to end here.

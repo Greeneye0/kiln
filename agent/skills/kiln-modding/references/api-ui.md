@@ -322,8 +322,9 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   `SlotClick`) are what the slot's tooltip shows, so a `MarkWhen` rule can tell a Legendary staff from an Uncommon one
   without `Items.Read`. `SlotClick.Pointer` is the press position in `UiDraw`'s pixels.
 - **`Ui.Tooltip`** draws lines into the game's **own** item detail view (`TooltipPlace.End` or `TooltipPlace.AfterStats`; colours
-  `TooltipColor`: the rarity colours, `Positive`, `Negative`, `Muted`) and scales its stats numbers (`AddValues`, a picture on
-  this client only). Since 0.2.0-dev.32.30, compact hover popups also draw `TooltipPlace.AfterStats` lines before
+  `TooltipColor`: the rarity colours, `Positive`, `Negative`, `Muted`) and scales the item's power and armour where the view
+  computes them (`AddValues`: the main number, its breakdown by damage type and the perk rows' shares, in the full view and
+  a container's compact popup; block, parry, crit chance and flat stats stay; a picture on this client only). Since 0.2.0-dev.32.30, compact hover popups also draw `TooltipPlace.AfterStats` lines before
   `TooltipPlace.End` lines (same order as the full item detail panel). Lines also list in Kiln's Item details window, which is
   the fallback where the game's view cannot take them. 16 lines per view for all providers. Rows `ui.values.tooltip_lines`,
   `ui.tooltip.lines`, `ui.tooltip.values`. Which item a provider is shown: `AddLines` / `AddValues` (and `Ui.Values.TooltipLines`, `ItemBar` and the other bars) know

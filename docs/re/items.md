@@ -809,6 +809,16 @@ function's twin in the other exe and checks a pattern's uniqueness).
   to 0, so `0x192250` writes nothing. **So one entry's +0x24 after `0x1933b0` is exactly one item instance's power in that
   impact**: multiplying it scales that item's damage and nothing else (attributes, armour, crit and block act later in
   ApplyDamage). `items/ItemPower` is the function; `items/ItemPower.power` the captured +0x24.
+- **A weapon's perk damage shares scale with its power (answered 2026-12-14, Pawz's report in #mod-dev).** `0x192250` adds
+  each unlocked perk's `damageModifier` shares (cut, pierce, blunt, fire, ice, fog, lightning, poison) to the used weapon's
+  distribution before it multiplies (docs/re/creatures.md, `perks.damage.*`: the server's only reader of those shares), and
+  the product is `(entry0.power + entry1.power) × (summed distributions)` (docs/re/abilities.md). Kiln's scale writes
+  entry0's +0x24, so a "+N % of base damage" perk row deals the scaled power times its share, exactly like the weapon's own
+  types: **yes, the server scales the perk shares**. Not scaled: the ammunition's power (entry1, another item) and its
+  distribution (it takes no perks), wood/stone/metal/explosion (whole numbers outside the product), critical chance and
+  any flat stat of a perk (not part of the distribution). An armour piece's perks fall between `ArmorSlotBase` and
+  `ArmorSlotEnd` (below), so `SetArmor` scales them too. Rounding: the server rounds the scaled power once
+  (`floor(p × s + 0.5)`, `scale.cpp`); a piece's armour scale applies to its whole part (after − before).
 - **`baseDamageUi`.** `item_state_init` (`0x1a8fcb`) is the other caller of `0x91e9d0`; it writes `ItemState.baseDamageUi`,
   which a game client's item detail does not read (it computes damage from its own registry, docs/re/game-ui.md and the
   equipment wave's TOOLTIPS.md). P7 does not hook it.
@@ -840,9 +850,13 @@ function's twin in the other exe and checks a pattern's uniqueness).
   items (`base level 40`, `max durability 900` read back), so the fingerprint by the level as loaded found them. Not
   exercised: a hit or an armour pass with a scale (no player: no impact with a used item starts, `apply_armor` runs for
   players).
+- **What a client shows.** A vanilla client's item detail computes damage and armour from the item type, so it shows the
+  type's numbers. A Kiln client with `ui.tooltip.values` scales the power and armour where its detail view computes them
+  (docs/re/game-ui.md, "Tooltip values"): the main number, its breakdown and the perk rows' shares, in the full view and in
+  a container's small popup, by the multiplier the server synced for that item. The level and durability bar come from
+  replicated components.
 - **Not verified in a real game:** the damage of a player's swing, shot or cast with a scaled item, the armour of a scaled
-  piece in the wearer's damage taken, and what any client shows (the tooltip shows the type's numbers; the level and
-  durability bar come from replicated components).
+  piece in the wearer's damage taken, and both clients' tooltips (Kiln's tooltip scaling has native unit tests only).
 
 ## 9. Open questions
 - Players (no client in the lab): popup and PickupEvent with `0x01`, knowledge unlocks through the queue, the

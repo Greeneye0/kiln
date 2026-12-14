@@ -62,8 +62,8 @@
     }
   },
   "declared": {
-    "symbols": 2062,
-    "constants": 2170,
+    "symbols": 2066,
+    "constants": 2172,
     "features": 446
   },
   "features": {
@@ -1493,10 +1493,12 @@
     "ui/ConfirmZero": "0xb8ea96",
     "ui/CraftingMenu": "0xb80130",
     "ui/DetailAfterStats": "0xc1193e",
+    "ui/DetailArmorAdd": "0xe6dfe0",
     "ui/DetailBarDraw": "0xc1401a",
     "ui/DetailContentEnd": "0xc11fa0",
     "ui/DetailHeaderModel": "0xc10f30",
     "ui/DetailLinesAppend": "0xc1216e",
+    "ui/DetailPower": "0xe779a0",
     "ui/DetailStatsBlockCall": "0xc11924",
     "ui/DetailStatsBuild": "0xb1e350",
     "ui/DetailStatsModel": "0xc110d5",
@@ -3344,6 +3346,7 @@
     "ui/ammo.pending_item": "0x63c",
     "ui/ammo.pending_version": "0x640",
     "ui/ammo.reveal_time": "0x31b48",
+    "ui/armor.isSet": "0x24",
     "ui/balancing.rootData": "0x20",
     "ui/balancing.waterChargeAmount": "0xfc",
     "ui/bar.current": "0x4",
@@ -3668,6 +3671,7 @@
     "ui/ui.data": "0xd0",
     "ui/upload.result_bytes": "0x40",
     "ui/view.count": "0x10",
+    "ui/view.damage": "0x28",
     "ui/view.durability": "0x18",
     "ui/view.durabilityMax": "0x1c",
     "ui/view.fuel": "0x20",
@@ -6445,6 +6449,7 @@
       "date": "2026-11-19",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@ui/DetailArmorAdd.call": "static",
         "@ui/DetailCompact.fields": "static",
         "@ui/DetailMode.fields": "unresolved",
         "@ui/DetailStatsBuild.fields": "static",
@@ -6452,9 +6457,12 @@
         "@ui/TooltipPalette.fields": "static",
         "@ui/TooltipSmall.fields": "static",
         "@ui/ViewFill.detailBytes": "static",
+        "@ui/ViewFill.power": "static",
         "ui/DetailAfterStats": "static",
+        "ui/DetailArmorAdd": "static",
         "ui/DetailContentEnd": "static",
         "ui/DetailHeaderModel": "static",
+        "ui/DetailPower": "static",
         "ui/DetailStatsBlockCall": "static",
         "ui/DetailStatsBuild": "static",
         "ui/DetailStatsModel": "static",
@@ -6464,6 +6472,7 @@
         "ui/UiNodeSize": "static"
       },
       "constants": {
+        "ui/armor.isSet": "static",
         "ui/detail.available": "static",
         "ui/detail.compact": "static",
         "ui/detail.contentScope": "static",
@@ -6499,7 +6508,8 @@
         "ui/tt.palette": "static",
         "ui/tt.smallField": "static",
         "ui/tt.smallFlags": "static",
-        "ui/tt.smallSize": "static"
+        "ui/tt.smallSize": "static",
+        "ui/view.damage": "static"
       },
       "features": {
         "ui.tooltip.lines": "unresolved",

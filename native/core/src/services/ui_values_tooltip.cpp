@@ -2,9 +2,10 @@
 // gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
 // the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
 // it reaches another player); DESIGN 8.1 G15)
-// kiln.ui.values: native lines inside the game's own item detail view (capability ui.tooltip.lines), the detail's stat
-// numbers scaled (ui.tooltip.values), and the tooltip probe of the guided client session (equipment wave P8b; the
-// wave's TOOLTIPS.md and docs/re/game-ui.md "Native tooltip lines"; client checks equip.c5..equip.c9 unplayed).
+// kiln.ui.values: native lines inside the game's own item detail view (capability ui.tooltip.lines), the detail's power
+// and armour scaled (ui.tooltip.values), and the tooltip probe of the guided client session (equipment wave P8b; the
+// wave's TOOLTIPS.md and docs/re/game-ui.md "Native tooltip lines" and "Tooltip values"; client checks equip.c5..equip.c9
+// unplayed).
 //
 //   mid ui/DetailAfterStats (H2)      between the stats block and the description: the lines placed AfterStats
 //   mid ui/DetailContentEnd (H1)      the scrolled content list's end, before the game closes it: every line not yet
@@ -12,8 +13,19 @@
 //   mid ui/DetailLinesAppend          the end of ItemDetail's mainContentArea: draws undrawn lines for compact hover
 //                                     popups (compact != 0 && compact != 4 && mode == 0) that skipped H2 and H1
 //   mid ui/DetailStatsBlockCall       opens the window in which ItemDetail's stats block draws its numbers; H2 closes it
-//   raw ui/StatValueDraw (H4)         a number drawn inside that window is multiplied by the occurrence's scale
+//   raw ui/StatValueDraw (H4)         a number drawn inside that window goes to Kiln's item details window as drawn
 //   mid ui/DetailStatsModel (H3), mid ui/DetailHeaderModel (H5): the probe's logs only
+//
+// Values (ui.tooltip.values) scale where the server's Items.SetPower and Items.SetArmor act, so every number the client
+// derives from them follows and the game draws one number in its own style (scaling the drawn number instead drew the
+// game's upgrade arrow, "base > scaled", and left the breakdown and the perk rows alone):
+//   ItemDetail's entry                the record's damage (record + ui/view.damage, the power ViewFill stored) is
+//                                     multiplied by the occurrence's scale; put back when ItemDetail returns
+//   after ui/DetailPower              the client's power formula: its result is multiplied inside that occurrence (the
+//                                     breakdown's perk shares, the upgrade preview, the level rows)
+//   around ui/DetailArmorAdd          what the adds into one values array (a piece's base armour, then its perks; a perk
+//                                     row's own) added is multiplied, rounded once over them as kiln.items rounds a piece
+// Each only on the thread and inside the ItemDetail occurrence whose scale is not 1; the rounding is kiln.items'.
 //
 // Each line is built as the game builds the detail's description (TextDraw in ui_values_internal.h: the same style,
 // alignment and size mode {1, 0}, so the game's shaper wraps it at the panel's width) and drawn as a child of the
@@ -71,6 +83,9 @@ struct TtLayout {
     ViewLayout view;
 };
 TtLayout g_l;
+// ui/view.damage (the record's power) once the values' hooks are in, -1 before. Not in g_l: the lines' loader rewrites
+// g_l (another thread may add the first lines provider) while an occurrence on the UI thread reads this.
+std::atomic<int64_t> g_view_damage{-1};
 
 std::mutex g_mu;
 int g_lines_state = 0;   // 0 not tried, 1 on, -1 off
@@ -214,6 +229,9 @@ struct TooltipGfSubs {
     gf::Subscription stats_close;
     gf::Subscription stat_before;
     gf::Subscription stat_after;
+    gf::Subscription power_after;
+    gf::Subscription armor_before;
+    gf::Subscription armor_after;
     gf::Subscription probe_model;
     gf::Subscription probe_header;
 };
@@ -341,10 +359,14 @@ void KILN_CALL on_lines_append(KilnRegisters* r, void*) {
 }
 
 // ---- values ----
-thread_local DetailCopy* t_gate = nullptr;  // the occurrence whose stats block is drawing now
+thread_local DetailCopy* t_gate = nullptr;  // the occurrence whose stats block is drawing now (the details window's capture)
 using StatFn = void (*)(const void*, float);
 StatFn g_stat_next = nullptr;
 int g_stats_hooks_state = 0;
+using PowerFn = uint32_t (*)(float, float, uint32_t, const void*);
+using ArmorFn = void (*)(int32_t*, const float*, uint32_t, const void*);
+PowerFn g_power_next = nullptr;
+ArmorFn g_armor_next = nullptr;
 
 // The value providers over one occurrence, once: the product of their scales (each sees the product before it).
 float run_values(const DetailCopy& c, float s) {
@@ -421,11 +443,162 @@ float occurrence_scale(DetailCopy& c) {
     return c.scale;
 }
 
+// The server's rounding (kiln.items' scale::apply, native/services/items/scale_logic.h): the nearest whole number,
+// inside 0..2^30.
+uint32_t scale_power(uint32_t v, float s) {
+    const double r = std::floor(static_cast<double>(v) * s + 0.5);
+    if (r <= 0) return 0;
+    if (r >= 1073741824.0) return 1073741824u;
+    return static_cast<uint32_t>(r);
+}
+
+// What a piece added to each value times s, added back to the values before it: kiln.items' apply_armor (the nearest
+// whole number of the added part, inside int32).
+void scale_run(int32_t* out, const int32_t* origin, const int64_t* added, float s) {
+    for (uint32_t i = 0; i < kArmorValues; ++i) {
+        double v = static_cast<double>(origin[i]) + std::floor(static_cast<double>(added[i]) * s + 0.5);
+        if (v > 2147483647.0) v = 2147483647.0;
+        if (v < -2147483648.0) v = -2147483648.0;
+        out[i] = static_cast<int32_t>(v);
+    }
+}
+
+// The occurrence whose numbers this thread computes now, when its scale is not 1: the innermost ItemDetail on this
+// thread (another item's detail nested inside has its own). No detail on this thread (a job worker, the game's own
+// damage and armour): none.
+DetailCopy* scaling_detail() {
+    if (!g_values_on.load(std::memory_order_relaxed)) return nullptr;
+    DetailCopy* c = current_detail();
+    return c && c->ok && c->scaled && c->scale != 1.0f ? c : nullptr;
+}
+
+void note_scaled(float before, float after) {
+    g_scaled.fetch_add(1, std::memory_order_relaxed);
+    if (g_probe_on.load(std::memory_order_relaxed)) probe_value(before, after);
+}
+
+// ItemDetail's entry: the occurrence's scale (the providers once), and the record's damage times it. The record is
+// the copy ItemDetail's caller made for this call (docs/re/game-ui.md "Tooltip values"); values_exit puts it back at
+// the address written here.
+void values_enter(DetailCopy& c) {
+    const float s = occurrence_scale(c);
+    const int64_t off = g_view_damage.load(std::memory_order_acquire);
+    if (s == 1.0f || off < 0 || !c.record) return;
+    const uintptr_t at = c.record + static_cast<uintptr_t>(off);
+    uint32_t was = 0;
+    if (!game_read(at, &was) || was == 0) return;
+    const uint32_t now = scale_power(was, s);
+    if (now == was) return;
+    if (!env().write || !env().write(at, &now, sizeof now)) {
+        c.scale = 1.0f;  // the whole occurrence shows the game's numbers (the power and armour too), never half scaled
+        static std::atomic<bool> said{false};
+        if (!said.exchange(true))
+            logf(KILN_LOG_WARN, "ui.tooltip: writing an item detail's damage failed; that view shows the game's numbers");
+        return;
+    }
+    c.damage_at = at;
+    c.damage_was = was;
+    c.damage_now = now;
+    note_scaled(static_cast<float>(was), static_cast<float>(now));
+}
+
+// ItemDetail returns (also when it unwinds): the record's damage back, unless the game wrote another value meanwhile.
+void values_exit(DetailCopy& c) {
+    const uintptr_t at = c.damage_at;
+    if (!at) return;
+    c.damage_at = 0;
+    uint32_t cur = 0;
+    if (game_read(at, &cur) && cur == c.damage_now && env().write) env().write(at, &c.damage_was, sizeof c.damage_was);
+}
+
+// The power formula's result inside a scaling occurrence: true = *r changed.
+bool power_scaled(uint32_t* r) {
+    DetailCopy* c = scaling_detail();
+    if (!c) return false;
+    const uint32_t now = scale_power(*r, c->scale);
+    if (now == *r) return false;
+    note_scaled(static_cast<float>(*r), static_cast<float>(now));
+    *r = now;
+    return true;
+}
+
+uint32_t hk_power(float damage_modifier, float speed_modifier, uint32_t level, const void* balancing) {
+    uint32_t r = g_power_next(damage_modifier, speed_modifier, level, balancing);
+    power_scaled(&r);
+    return r;
+}
+
+// One armour add inside a scaling occurrence: the values before it (the add does not nest; another thread has its own).
+struct ArmorCall {
+    uintptr_t values = 0;
+    bool armed = false;
+    int32_t before[kArmorValues] = {};
+};
+thread_local ArmorCall t_armor{};
+
+void armor_before_impl(void* values) {
+    t_armor.armed = false;
+    if (!values || !scaling_detail() || !env().read ||
+        !env().read(t_armor.before, reinterpret_cast<uintptr_t>(values), sizeof t_armor.before))
+        return;
+    t_armor.values = reinterpret_cast<uintptr_t>(values);
+    t_armor.armed = true;
+}
+
+// The run an add into `values` belongs to. The armour block adds a piece's base armour and then each perk into the same
+// values, so an add that starts from what Kiln left there continues that run; any other add (a new array, or one the
+// game zeroed for the next row) starts one, so a perk row's own number is that perk's part alone.
+ArmorRun& armor_run(DetailCopy& c, uintptr_t values, const int32_t* before) {
+    bool fresh = true;  // zeroed values: the game starts a piece or a row there
+    for (uint32_t i = 0; i < kArmorValues && fresh; ++i) fresh = before[i] == 0;
+    if (!fresh)
+        for (ArmorRun& r : c.armor_runs)
+            if (r.values == values && std::memcmp(r.last, before, sizeof r.last) == 0) return r;
+    for (ArmorRun& r : c.armor_runs)
+        if (r.values == values) r = ArmorRun{};  // that array's earlier run ended
+    ArmorRun& r = c.armor_runs[c.armor_next++ % kArmorRuns];
+    r = ArmorRun{};
+    r.values = values;
+    std::memcpy(r.origin, before, sizeof r.origin);
+    return r;
+}
+
+void armor_after_impl(void* values, bool unwinding) {
+    const bool armed = t_armor.armed && t_armor.values == reinterpret_cast<uintptr_t>(values);
+    t_armor.armed = false;
+    DetailCopy* c = armed && !unwinding ? scaling_detail() : nullptr;
+    if (!c) return;
+    int32_t now[kArmorValues] = {};
+    if (!env().read || !env().read(now, t_armor.values, sizeof now)) return;
+    ArmorRun& run = armor_run(*c, t_armor.values, t_armor.before);
+    for (uint32_t i = 0; i < kArmorValues; ++i) run.added[i] += static_cast<int64_t>(now[i]) - t_armor.before[i];
+    int32_t scaled[kArmorValues];
+    scale_run(scaled, run.origin, run.added, c->scale);
+    const bool changed = std::memcmp(scaled, now, sizeof now) != 0;
+    if (changed && (!env().write || !env().write(t_armor.values, scaled, sizeof scaled))) {
+        run = ArmorRun{};  // the game's values stay; a later add there starts afresh
+        return;
+    }
+    std::memcpy(run.last, scaled, sizeof run.last);
+    if (!changed) return;
+    int64_t added = 0, after = 0;
+    for (uint32_t i = 0; i < kArmorValues; ++i) {
+        added += static_cast<int64_t>(now[i]) - t_armor.before[i];
+        after += static_cast<int64_t>(scaled[i]) - t_armor.before[i];
+    }
+    note_scaled(static_cast<float>(added), static_cast<float>(after));
+}
+
+void hk_armor(int32_t* values, const float* shares, uint32_t level, const void* balancing) {
+    armor_before_impl(values);
+    g_armor_next(values, shares, level, balancing);
+    armor_after_impl(values, false);
+}
+
 void on_stats_open_impl(bool has_info) {
     DetailCopy* c = current_detail();
     if (g_probe_on.load(std::memory_order_relaxed)) probe_site("gate", has_info);
-    t_gate = c && c->ok && (g_values_on.load(std::memory_order_acquire) || item_detail_on()) ? c : nullptr;
-    if (t_gate && g_values_on.load(std::memory_order_acquire)) occurrence_scale(*t_gate);
+    t_gate = c && c->ok && item_detail_on() ? c : nullptr;
 }
 
 void KILN_CALL on_stats_open(KilnRegisters* r, void*) { on_stats_open_impl(r && r->r15 != 0); }
@@ -444,15 +617,10 @@ struct StatCallStack {
 };
 thread_local StatCallStack t_stat_calls{};
 
+// The number as the game draws it (the values already scaled it at its source): Kiln's item details window captures it.
 void stat_before_impl(float* value) {
     DetailCopy* c = t_gate;
     const bool match = c && c == current_detail();
-    if (match && c->scale != 1.0f && std::isfinite(*value)) {
-        const float after = *value * c->scale;
-        if (g_probe_on.load(std::memory_order_relaxed)) probe_value(*value, after);
-        g_scaled.fetch_add(1, std::memory_order_relaxed);
-        *value = after;
-    }
     const bool cap = match && item_detail_on();
     if (t_stat_calls.depth >= StatCallStack::kMax) {
         ++t_stat_calls.overflow;
@@ -474,12 +642,6 @@ void stat_after_impl() {
 
 void hk_stat_value(const void* label, float value) {
     DetailCopy* c = t_gate;
-    if (c && c == current_detail() && c->scale != 1.0f && std::isfinite(value)) {
-        const float after = value * c->scale;
-        if (g_probe_on.load(std::memory_order_relaxed)) probe_value(value, after);
-        g_scaled.fetch_add(1, std::memory_order_relaxed);
-        value = after;
-    }
     if (c && c == current_detail() && item_detail_on()) item_detail_stat(*c, value, g_stat_next, label);
     else g_stat_next(label, value);
 }
@@ -605,13 +767,73 @@ bool install_stats_hooks() { // g_mu held
     return true;
 }
 
+// The values' sites: the ItemDetail link (its entry and return), the power formula and the armour add. g_mu held.
+bool install_values_hooks(std::string* why) {
+    uintptr_t power = 0, armor = 0;
+    int64_t damage = -1;
+    if (!load_view_layout(&g_l.view)) return *why = "the item view constants did not resolve", false;
+    if (!sig_symbol("ui/DetailPower", &power) || !sig_symbol("ui/DetailArmorAdd", &armor) || !cst("ui/view.damage", &damage) ||
+        damage < 0 || damage > static_cast<int64_t>(kViewBytes) - 4)
+        return *why = "the item power formula, the armour add or the item view's damage did not resolve", false;
+    // the armour add's values are ArmorSetup's shares, one int32 each: a build whose shares are not the nine Kiln scales
+    // refuses the values (power included) rather than scale part of a piece
+    if (int64_t is_set = -1; !cst("ui/armor.isSet", &is_set) || is_set != 4 * static_cast<int64_t>(kArmorValues))
+        return *why = "this build's item armour is not the nine values Kiln scales (sigdb ui/armor.isSet)", false;
+    if (!detail_hook_install()) return *why = "the item detail view could not be hooked", false;
+    g_view_damage.store(damage, std::memory_order_release);  // before the hooks: an occurrence's entry reads it
+    if (const KilnGateFunctionsApi* api = gf_api()) {
+        auto power_sub = gf::ui::detailPower::after(
+            api, 0, [](gf::ui::detailPower::AfterEvent& ev) {
+                if (ev.unwinding()) return;
+                uint32_t r = ev.result();
+                if (power_scaled(&r)) ev.set_result(r);
+            },
+            0, 0, "ui.tooltip/DetailPower");
+        // after first, then before (an after without its before does nothing)
+        auto armor_after = power_sub ? gf::ui::detailArmorAdd::after(
+                                           api, 0, [](gf::ui::detailArmorAdd::AfterEvent& ev) {
+                                               armor_after_impl(ev.values, ev.unwinding());
+                                           },
+                                           0, 0, "ui.tooltip/DetailArmorAdd")
+                                     : gf::Subscription{};
+        auto armor_before = armor_after ? gf::ui::detailArmorAdd::before(
+                                              api, 0, [](gf::ui::detailArmorAdd::BeforeEvent& ev) {
+                                                  armor_before_impl(ev.values);
+                                              },
+                                              0, 0, "ui.tooltip/DetailArmorAdd")
+                                        : gf::Subscription{};
+        if (!power_sub || !armor_after || !armor_before) {
+            armor_before.reset();
+            armor_after.reset();
+            power_sub.reset();
+            g_view_damage.store(-1, std::memory_order_release);
+            return *why = "hooking the item power formula or the armour add failed", false;
+        }
+        auto& subs = tt_gf_subs();
+        subs.power_after = std::move(power_sub);
+        subs.armor_after = std::move(armor_after);
+        subs.armor_before = std::move(armor_before);
+    } else {
+        KilnResult rc = env().hook_raw ? env().hook_raw(power, "ui.tooltip/DetailPower", 0, reinterpret_cast<void*>(&hk_power),
+                                                        reinterpret_cast<void**>(&g_power_next))
+                                       : KILN_ERR_UNAVAILABLE;
+        if (rc == KILN_OK) rc = env().hook_raw(armor, "ui.tooltip/DetailArmorAdd", 0, reinterpret_cast<void*>(&hk_armor),
+                                               reinterpret_cast<void**>(&g_armor_next));
+        if (rc != KILN_OK || !g_power_next || !g_armor_next) {
+            g_view_damage.store(-1, std::memory_order_release);
+            return *why = "hooking the item power formula or the armour add failed", false;
+        }
+    }
+    return true;
+}
+
 bool install_values_natives(Allowed allowed) {
     std::lock_guard lk(g_mu);
     if (g_values_state) return g_values_state > 0;
     std::string why;
     if (!env().layout_supported || !env().layout_supported()) why = "private UI layout is not measured for this client image";
     else if (!allowed(kValuesRow)) why = "the capability is off or held";
-    else if (!install_stats_hooks()) why = "hooking the stats block's number draw failed";
+    else install_values_hooks(&why);
     if (!why.empty()) {
         g_values_state = -1; g_values_why = why;
         logf(KILN_LOG_WARN, "ui.tooltip: no tooltip values: %s; the game's own numbers show", why.c_str());
@@ -619,7 +841,7 @@ bool install_values_natives(Allowed allowed) {
     }
     g_values_state = 1;
     g_values_on.store(true, std::memory_order_release);
-    logf(KILN_LOG_INFO, "ui.tooltip: tooltip values on (the item detail's stats block numbers)");
+    logf(KILN_LOG_INFO, "ui.tooltip: tooltip values on (the item detail's power and armour, where the client computes them)");
     return true;
 }
 
@@ -700,7 +922,7 @@ void probe_fill(DetailCopy& c) {
             push_line(c, "Kiln probe: between the stats and the description (AfterStats)", kLineAfterStats);
             push_line(c, "Kiln probe: after the last vanilla line (End)", 0);
             break;
-        case kPhValues: push_line(c, "Kiln probe: the stat numbers above show doubled", kColorPositive); break;
+        case kPhValues: push_line(c, "Kiln probe: the damage and armour above show doubled", kColorPositive); break;
         default: break;
     }
 }
@@ -897,7 +1119,10 @@ KilnResult tooltip_native_state(KilnUiTooltipNativeState* out) {
 
 void tooltip_detail_enter(DetailCopy& c) {
     if (g_probe_on.load(std::memory_order_relaxed)) tt::probe_detail(c);
+    if (g_values_on.load(std::memory_order_acquire)) tt::values_enter(c);
 }
+
+void tooltip_detail_exit(DetailCopy& c) { tt::values_exit(c); }
 
 uint32_t probe_key_of(const char* spec) {
     if (!spec || !*spec) return 0x72;  // F3
@@ -975,6 +1200,9 @@ void tooltip_reset_for_tests() {
     subs.probe_model.reset();
     subs.stat_before.reset();
     subs.stat_after.reset();
+    subs.armor_before.reset();
+    subs.armor_after.reset();
+    subs.power_after.reset();
     subs.stats_close.reset();
     subs.stats_open.reset();
     subs.lines_append.reset();
@@ -983,14 +1211,18 @@ void tooltip_reset_for_tests() {
     t_stat_calls.depth = 0;
     t_stat_calls.overflow = 0;
     t_gate = nullptr;
+    t_armor = ArmorCall{};
     std::lock_guard lk(g_mu);
     g_l = TtLayout{};
+    g_view_damage.store(-1, std::memory_order_relaxed);
     g_lines_state = g_values_state = 0;
     g_lines_on.store(false), g_values_on.store(false), g_probe_on.store(false);
     g_drawn.store(0), g_scaled.store(0);
     g_lines_why.clear(), g_values_why.clear();
     g_probe = Probe{};
     g_stat_next = nullptr;
+    g_power_next = nullptr;
+    g_armor_next = nullptr;
     g_stats_hooks_state = 0;
 }
 

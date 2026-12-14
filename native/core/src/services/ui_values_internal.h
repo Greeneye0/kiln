@@ -707,6 +707,19 @@ struct NativeLine {
     uint32_t flags = 0;
 };
 struct ItemDetailCapture;
+// ui.tooltip.values' armour (ui_values_tooltip.cpp): ui/DetailArmorAdd adds to nine int32 armour values (ArmorSetup's
+// distribution, physical .. lightning, as kiln.items' kArmorValues). The adds into one values array inside an occurrence
+// (a piece's base armour, then each perk) are one run, scaled as one part and rounded once, as kiln.items scales a piece
+// on the server.
+// kiln-game-value: sigdb ui/armor.isSet (ArmorSetup's isSet after the shares: the values install only when it is 4 x this)
+inline constexpr uint32_t kArmorValues = 9;
+inline constexpr uint32_t kArmorRuns = 4;  // values arrays tracked per occurrence (the armour block uses two at once)
+struct ArmorRun {
+    uintptr_t values = 0;               // the array (0: free)
+    int32_t origin[kArmorValues] = {};  // its values before the run's first add
+    int64_t added[kArmorValues] = {};   // what the game's adds put in since, unscaled
+    int32_t last[kArmorValues] = {};    // what Kiln left in it after the last add
+};
 struct DetailCopy {
     std::shared_ptr<ItemDetailCapture> capture;
     bool suppress_capture = false;
@@ -721,6 +734,12 @@ struct DetailCopy {
     uintptr_t nodes[kNativeLines] = {};
     bool scaled = false;  // the values scale below was computed (once per occurrence)
     float scale = 1.0f;
+    // ui.tooltip.values wrote the record's damage at ItemDetail's entry: damage_at is where (record + ui/view.damage, as
+    // resolved then; 0 = nothing written); damage_was goes back there when ItemDetail returns
+    uintptr_t damage_at = 0;
+    uint32_t damage_was = 0, damage_now = 0;
+    ArmorRun armor_runs[kArmorRuns];  // ui.tooltip.values' armour adds in this occurrence
+    uint32_t armor_next = 0;          // the run a new array takes next (round robin)
 };
 bool item_detail_on();
 bool item_detail_stats_install();
@@ -821,13 +840,16 @@ inline void end_faulted_hud_row(const HudLineDraw& d, uint8_t* row, uint8_t* obj
 bool tooltip_lines_request();
 KilnResult tooltip_native_state(KilnUiTooltipNativeState* out);
 bool tooltip_lines_on();     // native lines are drawn now
-bool tooltip_values_on();    // stat numbers are scaled now
+bool tooltip_values_on();    // the detail view's power and armour are scaled now
 bool tooltip_probe_on();
 // Starts the tooltip probe (the guided client session's build): spec = the key name ("" = the default). Installs the
 // ItemDetail link and the native sites the open features allow. Client only.
 bool probe_start(KilnOwner owner, const char* spec);
 uint32_t probe_key_of(const char* spec);  // the virtual-key code of a key name ("F1".."F24", "A".."Z"), 0 = invalid
-void tooltip_detail_enter(DetailCopy& c);  // ItemDetail entry (the probe's DETAIL line and its key)
+// ItemDetail entry: the probe's DETAIL line and its key, then the values scale of the occurrence (its record's damage
+// scaled for the occurrence when the scale is not 1). tooltip_detail_exit: ItemDetail returns (the record's damage back).
+void tooltip_detail_enter(DetailCopy& c);
+void tooltip_detail_exit(DetailCopy& c);
 void tooltip_reset_for_tests();
 
 const KilnUiValuesApi* table();
