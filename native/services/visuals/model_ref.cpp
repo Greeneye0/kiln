@@ -413,7 +413,7 @@ const KilnModelRefApi kTable = {{sizeof(KilnModelRefApi), KILN_MODEL_REF_VERSION
 KilnResult model_ref_register(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;
-    return api->register_service(owner, ks(KILN_MODEL_REF_SERVICE), &kTable);
+    return api->register_service(owner, KilnStr{KILN_MODEL_REF_SERVICE, sizeof(KILN_MODEL_REF_SERVICE) - 1}, &kTable);
 }
 
 // The row visuals.model_ref (on_ready): identity needs kiln.gamedata; boxes also need kiln.types' RenderModel layout and
