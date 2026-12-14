@@ -79,7 +79,12 @@ cat >"$T/live.json" <<EOF
 EOF
 
 echo "== cp-live lab: lab_end_to_end ($(date -u +%T))"
-KILN_CONTROL_LIVE=$T/live.json cargo test -p kiln-manage --features control-client --test control_live -- --nocapture --test-threads 1 lab_end_to_end || rc=$?
+KILN_CONTROL_LIVE=$T/live.json cargo test -p kiln-manage --features control-client --test control_live -- --nocapture --test-threads 1 lab_end_to_end 2>&1 | tee "$T/test.log" || rc=$?
+# a test that skipped itself, or a name that matched none, passes with no case run: only every case passing is a pass
+if [ "$rc" = 0 ] && ! grep -q '^CASES failed 0:' "$T/test.log"; then
+  echo "lab.sh: lab_end_to_end ran no cases" >&2
+  rc=1
+fi
 echo "== cp-live lab: units"
 cat "$CPL_UNITS/units.log" || true
 echo "== cp-live lab: done rc=$rc ($(date -u +%T))"

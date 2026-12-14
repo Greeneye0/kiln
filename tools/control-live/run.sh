@@ -50,6 +50,8 @@ version=$(basename "$bundle" .zip)
 version=${version#kiln-runtime-}
 img=$repo:$tag
 mkdir -p "$run"
+# until the full cleanup below takes over (a check that refuses the run): what this run made so far
+trap 'rm -rf "$run" ${store:+"$store" "$store-tmp"}' EXIT
 
 if [ "$engine" = podman ]; then
   command -v podman >/dev/null || { echo "run.sh: podman is not installed on this runner" >&2; exit 3; }
@@ -171,7 +173,12 @@ EOF
 
 echo "== docker_end_to_end ($engine) $(date -u +%T)"
 rc=0
-(cd "$root" && KILN_CONTROL_LIVE=$run/live.json cargo test -p kiln-manage --features control-client --test control_live -- --nocapture --test-threads 1 docker_end_to_end) || rc=$?
+(cd "$root" && KILN_CONTROL_LIVE=$run/live.json cargo test -p kiln-manage --features control-client --test control_live -- --nocapture --test-threads 1 docker_end_to_end) 2>&1 | tee "$run/test.log" || rc=$?
+# a test that skipped itself, or a name that matched none, passes with no case run: only every case passing is a pass
+if [ "$rc" = 0 ] && ! grep -q '^CASES failed 0:' "$run/test.log"; then
+  echo "run.sh: docker_end_to_end ran no cases" >&2
+  rc=1
+fi
 echo "== container health at the end: $(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$CPL_NAME" 2>/dev/null)"
 echo "== done rc=$rc $(date -u +%T)"
 exit $rc
