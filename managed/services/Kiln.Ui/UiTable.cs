@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // UiDraw's tables with column descriptions (GitHub issue 276, since 0.2.0-dev.33.2): per-column width and sizing, no resize,
 // header alignment, a table without Kiln's header row, and a helper that puts a widget at the left, centre or right of its
-// cell. All over the table calls kiln.ui always had (begin_table, table_setup_column with its flags and width, table_headers_row);
-// UiDraw.BeginTableWith; UiDraw.BeginTable(id, params string[]) is unchanged (a name of its own: a new BeginTable overload
-// would break dev.26 code that takes ui.BeginTable as a method group). Usage: docs/kiln/ui.md "Table columns".
+// cell. All over the table calls kiln.ui always had (begin_table, table_setup_column with its flags and width, table_headers_row).
+// The entry is UiDraw.BeginTableWith, a name of its own: a new BeginTable overload would break dev.26 code that takes
+// ui.BeginTable as a method group. UiDraw.BeginTable(id, params string[]) is unchanged. Usage: docs/kiln/ui.md "Table columns".
 namespace Kiln;
 
 /// <summary>How a <see cref="UiTableColumn"/> takes its width.</summary>
