@@ -64,20 +64,34 @@ if [[ $(id -u) -eq 0 ]]; then
     fi
   fi
 
+  # The account the server runs as is whatever /etc/passwd says for PUID: "kiln" when the UID is free, else the
+  # image's own account with that UID (games, nobody, ...), which keeps its name. Either way its home must be the
+  # writable $HOME: gosu sets HOME from /etc/passwd (overriding the HOME exported above), SteamCMD writes its config
+  # and logs under HOME, and a system account's home (/usr/games, /nonexistent) is not writable, so SteamCMD stopped
+  # with "Failed to install app '2278520' (Missing configuration)" or "(Missing file permissions)".
+  # A GID that already exists is used as it is (groups have no home). Only changes what differs, so restarts are no-ops.
+  account_edit() {
+    "$@" || die "Could not set up the server account for PUID=$PUID PGID=$PGID ($1 failed). The container edits /etc/passwd and /etc/group when it starts as root, so a read-only root filesystem is not supported."
+  }
+
   if ! getent group "$PGID" >/dev/null 2>&1; then
     if getent group kiln >/dev/null 2>&1; then
-      groupmod -g "$PGID" kiln
+      account_edit groupmod -g "$PGID" kiln
     else
-      groupadd -g "$PGID" kiln
+      account_edit groupadd -g "$PGID" kiln
     fi
   fi
 
-  if ! getent passwd "$PUID" >/dev/null 2>&1; then
-    if getent passwd kiln >/dev/null 2>&1; then
-      usermod -u "$PUID" -g "$PGID" -d "$HOME" kiln
-    else
-      useradd -u "$PUID" -g "$PGID" -M -d "$HOME" -s /bin/bash kiln
+  if run_account=$(getent passwd "$PUID" 2>/dev/null); then
+    IFS=: read -r run_name _ _ _ _ run_home _ <<<"$run_account"
+    if [[ $run_home != "$HOME" ]]; then
+      log "PUID $PUID is the account '$run_name'; setting its home to $HOME (was $run_home) so SteamCMD can write there"
+      account_edit usermod -d "$HOME" "$run_name"
     fi
+  elif getent passwd kiln >/dev/null 2>&1; then
+    account_edit usermod -u "$PUID" -g "$PGID" -d "$HOME" kiln
+  else
+    account_edit useradd -u "$PUID" -g "$PGID" -M -d "$HOME" -s /bin/bash kiln
   fi
 
   mkdir -p \
