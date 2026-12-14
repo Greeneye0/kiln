@@ -16,10 +16,11 @@ const nav = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
 test.describe("desktop", () => {
   test("signed out, presence off: nothing reaches the relay until the page opens, then only the public news", async ({ page }) => {
-    await open(page, "/?mock=1#/");
+    // the Community tab shown (it is hidden by default: Settings > General > Tabs)
+    await open(page, "/?mock=1&tabs=all#/");
     await expect(nav(page).getByRole("link", { name: "Community", exact: true })).toBeVisible();
     // the launcher runs, the player visits other pages: no Discord-related request
-    for (const r of ["/logs", "/settings", "/"]) { await page.goto(`/?mock=1#${r}`); await page.waitForTimeout(300); }
+    for (const r of ["/logs", "/settings", "/"]) { await page.goto(`/?mock=1&tabs=all#${r}`); await page.waitForTimeout(300); }
     await page.waitForTimeout(800);
     expect(await requests(page)).toEqual([]);
     await nav(page).getByRole("link", { name: "Community", exact: true }).click();

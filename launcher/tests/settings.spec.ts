@@ -45,7 +45,7 @@ test("six sections with a live line each; one shows at a time with its groups as
   await expect(page.locator(".k-st-foot")).toHaveText(version);
   // General's groups as links under it
   const subs = nav(page).getByRole("list", { name: "Groups of General" }).getByRole("button");
-  await expect(subs).toHaveText(["Language", "Look", "Steam Deck", "On this computer", "Tray and notifications"]);
+  await expect(subs).toHaveText(["Language", "Look", "Tabs", "Steam Deck", "On this computer", "Tray and notifications"]);
 
   // another section: its own route, its own groups, nothing of General's
   await nav(page).getByRole("link", { name: "Graphics", exact: true }).click();

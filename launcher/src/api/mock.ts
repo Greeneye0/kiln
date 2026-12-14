@@ -1556,9 +1556,13 @@ const crashes: CrashReport[] = [{ name: "2026-11-03T22-10-04Z-night-sky.txt", cr
 const assets = { root: "/home/player/.local/share/kiln", editor: { present: true, bytes: 0 }, admin: { map: false, catalog: false, bytes: 0 } };
 /** runtime_install's versions (tests: `__kilnMock.installs()`). */
 const runtimeInstalls: string[] = [];
+// `?tabs=all`: every header tab shown by the player (Settings > General > Tabs, shell/navTabs.ts); absent: no choice yet,
+// the defaults (Catalog, Runtime, Conflicts and Community hidden)
+const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("tabs") : null;
 let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, updateCheck: true, animatedFire: true,
   addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, removeReplacedVersions: false, trayOnClose: false, desktopNotifications: true,
-  mcpEnabled: false };
+  mcpEnabled: false,
+  ...(TABS_Q === "all" ? { navTabs: Object.fromEntries(["catalog", "runtime", "logs", "doctor", "conflicts", "saves", "editor", "studio", "servers", "community"].map((id) => [id, true])) } : {}) };
 // how the (Linux) launcher draws its window
 // `?render=software`: the fallback's restart; `?render=marker`: a later start, from the marker the fallback wrote
 /** `?ownFiles=uninstall.exe`: the launcher's own files an antivirus took (app_info.ownFilesMissing, inbox 92). */
@@ -1909,6 +1913,10 @@ const handlers: Record<string, Handler> = {
       else if (/^steamcmd\.(sh|exe)$/i.test(name)) next.steamcmdPath = p;
       else reject("invalid_argument", `${name} is not SteamCMD: pick steamcmd.sh or steamcmd`);
     }
+    // navTabs as the backend keeps it (commands/app.rs tab_choices): true/false values only, left out while empty
+    const tabs = Object.entries(next.navTabs ?? {}).filter(([, v]) => typeof v === "boolean");
+    if (tabs.length) next.navTabs = Object.fromEntries(tabs);
+    else delete next.navTabs;
     return (settings = next);
   },
   app_open_path: (a) => { openedPaths.push(S(a.path)); return null; },

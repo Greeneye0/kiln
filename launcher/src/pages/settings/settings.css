@@ -67,6 +67,22 @@
 .k-st-row.wide > .k-st-ctl { justify-self: stretch; }
 .k-st-row.wide > .k-st-ctl > * { flex: 1; min-width: 0; }
 .k-st-path > :first-child .k-input { min-width: 0; }
+/* (0.2.0-dev.33.1) the header's tabs: one switch each, in the header's word face; shown ones lit, hidden ones dim */
+.k-st-tabs-box { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.k-st-tabs { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 4px 0 2px; }
+.k-st-tab { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px 0 10px; cursor: pointer;
+  border-radius: var(--k-radius-s); box-shadow: inset 0 0 0 1px var(--k-line); color: var(--k-text-2);
+  font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 16px; white-space: nowrap; transition: color .15s, box-shadow .15s, background .15s; }
+.k-st-tab > svg { width: 16px; height: 16px; flex: none; }
+.k-st-tab:hover:not(:disabled) { color: var(--k-text-0); box-shadow: inset 0 0 0 1px var(--k-line-strong); }
+.k-st-tab:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.k-st-tab.on { color: var(--k-bright); background: var(--k-warm-2); box-shadow: inset 0 0 0 1px var(--k-line-strong); }
+.k-st-tab.on > svg { color: var(--k-ember-400); }
+.k-st-tab:not(.on) > span { text-decoration: line-through; text-decoration-color: var(--k-line-strong); }
+/* Play, Settings and About: shown, locked */
+.k-st-tab.fixed { cursor: default; }
+.k-st-tab.fixed > svg { color: var(--k-text-2); }
+.k-st-tab:disabled:not(.fixed) { cursor: default; opacity: .6; }
 .k-st-meta { display: flex; flex-direction: column; min-width: 0; }
 .k-st-lab { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
 .k-st-name { font-size: 17.5px; line-height: 1.25; color: var(--k-text-0); }

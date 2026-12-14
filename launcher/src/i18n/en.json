@@ -5113,6 +5113,7 @@
     },
     "groups": {
       "look": "Look",
+      "tabs": "Tabs",
       "computer": "On this computer",
       "tray": "Tray and notifications",
       "assistants": "AI assistants",
@@ -5133,6 +5134,8 @@
       "developer": "Developer"
     },
     "rows": {
+      "tabs": "Pick which pages have a tab. A hidden page still opens from its links.",
+      "tabsMore": "Catalog, Runtime, Conflicts and Community start hidden. A hidden page's tab shows while that page is open, and Community's comes back while Kiln support has a new reply for you. Launcher updates keep the tabs you chose.",
       "removeReplaced": "When an update replaces a mod, remove the old version from the Library.",
       "removeReplacedMore": "Only when no profile uses that version and it is not kept for Roll back. This update also removes older roll-back copies pushed past the number to keep. Off: old versions stay until Clean up.",
       "languageLauncher": "The launcher's own texts. Applies at once.",
@@ -5245,6 +5248,16 @@
         "testTimeout": "Time a mod test gets",
         "crashReports": "Crash reports"
       }
+    },
+    "tabs": {
+      "label": "Tabs at the top",
+      "showAll": "Show all",
+      "reset": "Reset to default",
+      "fixed": "Play, Settings and About always show: Play is the home page, and hidden tabs come back here.",
+      "fixedTitle": "{tab}: always shown",
+      "shownTitle": "{tab}: shown. Click to hide it.",
+      "hiddenTitle": "{tab}: hidden. Click to show it.",
+      "openHidden": "Open a hidden page:"
     },
     "tray": {
       "keep": "Keep running in the tray when closed",

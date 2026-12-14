@@ -234,6 +234,9 @@ export interface LauncherSettings {
   /** (0.2.0-dev.32.35) "Let AI assistants manage Kiln" (Settings > Advanced > AI assistants): the launcher's MCP server on
    *  127.0.0.1 while the launcher runs (src-tauri/src/mcp). Default off; absent: off. */
   mcpEnabled?: boolean;
+  /** (0.2.0-dev.33.1) "Tabs" (Settings > General): the header tabs the player showed (true) or hid (false), by id
+   *  (shell/navTabs.ts). Only the player's own choices; a tab without one follows the default. Absent: no choice yet. */
+  navTabs?: Record<string, boolean>;
 }
 /** The most `keepVersions` may be (kiln_manage::kept::KEEP_MAX). */
 export const KEEP_MAX = 5;
