@@ -7323,10 +7323,16 @@
     {
       "version": "0.2.0-dev.33.4",
       "status": "next",
-      "title": "Fixes for rough joins, hammer flight, hidden gear and skill sections",
-      "summary": "Server windows, button answers and NPC lines arrive after a join that lost network messages. Flying with the Construction Hammer out can fly down and fly faster again, hidden gear stays hidden on a hosted world, the \"new item\" diamond clears on every mod item, and Fake Stair Passage leaves the Creative menu. Mods get labels and node colours on the SKILLS page, skill sections that link to the game's own nodes, perk changes in a hosted game on every supported game version, and a way to give a hidden gear slot back.",
+      "title": "Fixes for a summoning crash, rough joins, hammer flight, hidden gear and skill sections",
+      "summary": "The Summoning Staff no longer crashes the game when mods add many villagers. Server windows, button answers and NPC lines arrive after a join that lost network messages. Flying with the Construction Hammer out can fly down and fly faster again, hidden gear stays hidden on a hosted world, the \"new item\" diamond clears on every mod item, and Fake Stair Passage leaves the Creative menu. Mods get labels and node colours on the SKILLS page, skill sections that link to the game's own nodes, perk changes in a hosted game on every supported game version, and a way to give a hidden gear slot back.",
       "patch": true,
       "features": [
+        {
+          "title": "No crash at the Summoning Staff with many modded villagers",
+          "text": "The game's summoning screen had room for only 16 villagers of one kind and crashed when mods added more. Kiln now lets that list grow, with no limit. Reported by requiredfield.",
+          "area": "core",
+          "gamePending": true
+        },
         {
           "title": "Server windows, buttons and NPC lines after a rough join",
           "text": "If the server's windows list, a button's answer or the NPC lines a server sets got lost while you joined, the server now sends them again until your game has them. Needs Kiln 0.2.0-dev.33.4 on both sides. Reported by sdfox945 (#284).",
