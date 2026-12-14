@@ -3471,6 +3471,10 @@
           "one": "und {count} fehlgeschlagene Anmeldung davor, nicht einzeln aufgeführt",
           "other": "und {count} fehlgeschlagene Anmeldungen davor, nicht einzeln aufgeführt"
         },
+        "auditUnlisted": {
+          "one": "und {count} weiterer abgelehnter Aufruf oder Anmeldung desselben Logins, nicht einzeln aufgeführt",
+          "other": "und {count} weitere abgelehnte Aufrufe oder Anmeldungen desselben Logins, nicht einzeln aufgeführt"
+        },
         "failed": "Der Server hat die Änderung abgelehnt"
       },
       "connection": {
@@ -3491,6 +3495,9 @@
         "wait": "Zu viele Anmeldungen aus deinem Netzwerk (fehlgeschlagen oder noch offen): Der Server bittet, {s} s bis zur nächsten zu warten.",
         "busy": "Der Server ist ausgelastet. Versuche es gleich noch einmal.",
         "uploadBroke": "Die Datei kam nicht vollständig beim Server an: Der Upload war zu langsam (unter 16 KiB pro Minute) oder brach ab. Prüfe die Verbindung dieses PCs und versuche es noch einmal.",
+        "uploadSignedOut": "Der Server hat dieses Login abgemeldet, während die Datei hochgeladen wurde (das Login wurde entfernt, sein Passwort geändert oder seine Sitzung ist abgelaufen). Der Server hat nichts davon behalten. Versuche es noch einmal und melde dich neu an, falls gefragt.",
+        "downloadCut": "Der Download hat vor dem Ende aufgehört: Die Verbindung ist abgebrochen, oder der Server hat ihn gestoppt (dieses Login wurde abgemeldet oder entfernt). Was angekommen ist, bleibt erhalten: Versuche es noch einmal, um dort weiterzumachen.",
+        "full": "Der Server ist gerade voll: zu viele Verbindungen zu ihm oder zu diesem Login von anderswo. Der Launcher hat gewartet und es erneut versucht. Versuche es in einer Minute noch einmal.",
         "conflict": "Das passt nicht zum aktuellen Stand des Servers (ein Name ist schon vergeben oder eine Änderung läuft bereits). Aktualisiere und versuche es erneut.",
         "signedOut": "Der Server hat diesen Launcher abgemeldet. Melde dich erneut an."
       }

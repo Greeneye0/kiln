@@ -1735,6 +1735,15 @@ const controlCalls: { id: string; op: string; args: Record<string, unknown> }[] 
 let controlKeyChanged = false;
 /** The keyring refuses every write (tests: `__kilnMock.control.keyringRefuses`): a password asked to be kept there stays in memory. */
 let controlKeyringRefuses = false;
+/** The port has no place for this login (`__kilnMock.control.full`): calls fail as the backend says it after waiting and
+ *  trying again (503 `busy` that closed, `detail.full`). */
+let controlFull = false;
+/** Transfers stop on the way (`__kilnMock.control.cut`): an upload's login is signed out (401 "signed out" after the
+ *  file began), a download's connection is cut (`detail.download = "cut"`). */
+let controlCut = false;
+const controlNotFull = () => {
+  if (controlFull) reject("busy", "the server is full; try again", { portCode: "busy", status: 503, full: true });
+};
 const controlPlace = (remember: unknown) => (remember && !controlKeyringRefuses ? "keyring" : "memory");
 const CONTROL_PIN = "sha256//kLnCtRlM0ckP1nAbCdEfGhIjKlMnOpQrStUvWxYz012=";
 const CONTROL_PIN_NEW = "sha256//cHaNgEdK3yZyXwVuTsRqPoNmLkJiHgFeDcBa98765=";
@@ -1770,9 +1779,14 @@ const controlFresh = (): Omit<ControlMockServer, "spec" | "secret"> => ({
   users: [{ name: "owner", role: "owner", origin: "set", created: "2026-12-01T10:00:00Z", changed: "2026-12-01T10:05:00Z" }, { name: "friend", role: "operator", origin: "set", created: "2026-12-02T10:00:00Z", changed: "2026-12-02T10:00:00Z" }],
   tokens: [{ id: "a1b2c3", name: "uptime-check", role: "viewer", created: "2026-12-05T10:00:00Z", lastUsed: "2026-12-13T09:00:00Z" }],
   audit: [
-    { at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", ok: true, code: null },
+    { at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", args: { dryRun: false }, ok: true, code: null },
     // the port writes failed sign-ins at most one a second; the next login line counts the ones left out
-    { at: "2026-12-13T09:40:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "login", ok: true, code: null, suppressed: 12 },
+    { at: "2026-12-13T09:40:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "login", args: {}, ok: true, code: null, suppressed: 12 },
+    // one caller's refusals at most one a second: a held-back line is written later with its own, older time, and
+    // counts that caller's others (`unlisted`); args come cut (strings "…", arrays "… n more", objects "…": n)
+    { at: "2026-12-13T09:35:00Z", user: "friend", role: "operator", ip: "198.51.100.7", op: "host.backup_delete", ok: false, code: "forbidden", unlisted: 7,
+      args: { name: `${"x".repeat(256)}…`, also: [...Array.from({ length: 32 }, (_, i) => `b${i}`), "… 8 more"], "…": 3 } },
+    { at: "2026-12-13T09:33:00Z", user: "friend", role: "operator", ip: "198.51.100.7", op: "host.config_put", ok: false, code: "invalid_argument", args: { bytes: 912_345 } },
   ],
 });
 const controlOf = (a: Record<string, unknown>) => controlMock.get(S(a.serverId)) ?? reject("not_found", `No control-port server '${S(a.serverId)}'.`);
@@ -3482,6 +3496,7 @@ const handlers: Record<string, Handler> = {
   control_call: (a) => {
     const c = controlOf(a);
     controlLogin(c.spec, c.secret);
+    controlNotFull();
     return controlRun(S(a.serverId), c, S(a.op), (a.args ?? {}) as Record<string, unknown>);
   },
   control_task: (a) => {
@@ -3513,6 +3528,7 @@ const handlers: Record<string, Handler> = {
     const op = S(a.op);
     const file = S(a.path).split(/[\\/]/).pop() ?? "upload";
     return startTask("control_upload_op", S(a.title), [`Sending ${file}`, op], () => controlTaskOf(id, c, op, (a.args ?? {}) as Record<string, unknown>, () => {
+      if (controlCut) reject("auth_failed", "signed out", { portCode: "auth_required", status: 401, upload: "signedOut" });
       if (op === "host.mods_add") {
         const mid = file.replace(/\.(kiln|zip|dll)$/i, "");
         c.mods.push({ unit: `kiln/mods/${mid}`, id: mid, name: mid, version: "1.0.0", kind: "kiln", enabled: true, origin: "folder", changeable: true, sha256: hex(mid), bytes: 20_000 });
@@ -3528,6 +3544,7 @@ const handlers: Record<string, Handler> = {
     controlLogin(c.spec, c.secret);
     const entries = (a.entries ?? []) as LibraryRef[];
     return startTask("control_mods_add_library", `Adding ${entries.length} mod(s) to ${id}`, entries.map((e) => `Sending ${e.id} ${e.version}`), () => entries.map((e) => controlTaskOf(id, c, "host.mods_add", { name: e.id }, () => {
+      if (controlCut) reject("auth_failed", "signed out", { portCode: "auth_required", status: 401, upload: "signedOut" });
       c.mods = c.mods.filter((m) => m.id !== e.id);
       c.mods.push({ unit: `kiln/mods/${e.id}`, id: e.id, name: e.id, version: e.version, kind: e.kind, enabled: true, origin: "folder", changeable: true, sha256: hex(e.id), bytes: 30_000 });
       return { changed: true, restart: true };
@@ -3537,7 +3554,10 @@ const handlers: Record<string, Handler> = {
     const c = controlOf(a);
     controlLogin(c.spec, c.secret);
     controlCalls.push({ id: S(a.serverId), op: "download", args: { area: a.area, path: a.path, dest: a.dest } });
-    return startTask("control_download", `Downloading ${S(a.path)}`, ["Downloading"], () => ({ path: S(a.dest), bytes: 412_000_000 }), 120);
+    return startTask("control_download", `Downloading ${S(a.path)}`, ["Downloading"], () => {
+      if (controlCut) reject("network", "the download stopped at 131072 of 412000000 bytes (the server closed the connection in the middle of an answer); what came is kept: try again to resume it", { download: "cut", at: 131_072, total: 412_000_000 });
+      return { path: S(a.dest), bytes: 412_000_000 };
+    }, 120);
   },
   control_set_password: (a) => {
     const c = controlOf(a);
@@ -4204,6 +4224,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     forgetSecret: (id: string) => { const c = controlMock.get(id); if (c) c.secret = null; },
     changeKey: (on = true) => { controlKeyChanged = on; },
     keyringRefuses: (on = true) => { controlKeyringRefuses = on; },
+    full: (on = true) => { controlFull = on; },
+    cut: (on = true) => { controlCut = on; },
     calls: () => controlCalls.map((c) => ({ ...c })),
     spec: (id: string) => controlMock.get(id)?.spec ?? null,
     host: (id: string) => { const c = controlMock.get(id); return c ? { state: c.state, held: c.held, mods: c.mods.map((m) => ({ ...m })), backups: c.backups.length, users: c.users.map((u) => u.name) } : null; },

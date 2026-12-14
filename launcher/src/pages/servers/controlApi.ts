@@ -156,17 +156,23 @@ export interface HostToken {
   lastUsed?: string | null;
 }
 
-/** One line of `host.audit` (`{entries: [...]}`, newest last) */
+/** One line of `host.audit` (`{entries: [...]}`, newest last in the file, but a line the port held back is written
+ *  later with its own older `at`: the page sorts them by time). */
 export interface HostAudit {
   at: string;
   user?: string | null;
   role?: string | null;
   ip?: string | null;
   op: string;
+  /** Without secrets or file contents, and cut by the port: strings end in "…", arrays in a "… n more" item, objects
+   *  in a "…" key with the count of the rest, levels past 8 are "…", and args over 4 KiB are only `{"bytes": n}`. */
+  args?: unknown;
   ok: boolean;
   code?: string | null;
-  /** On a login line: failed sign-ins left out before it (the port writes at most one a second). */
+  /** On a login line: failed sign-ins (of anyone) left out before it (the port writes at most one a second). */
   suppressed?: number | null;
+  /** That caller's own refused calls and sign-ins left out before this line (at most one a second, bursts of 60). */
+  unlisted?: number | null;
 }
 
 export type HostTaskState = "running" | "done" | "failed" | "held";
@@ -317,14 +323,18 @@ export function retryAfter(e: unknown): number | null {
 
 /** A failure the page can say in plain words (the i18n key under servers.control.problem and its values), else null
  *  (then the backend's own sentence is the text): an upload the port refused while it was going out (too slow or
- *  broken off), no answer, too slow, not a control port, the port's wait after failed or too many sign-ins (429), busy
- *  (503, or this launcher's own calls to the server at their limit), a clash with the server's state (409), signed
- *  out. */
+ *  broken off) or stopped because its login was signed out, a download cut on the way, no answer, too slow, not a
+ *  control port, the port's wait after failed or too many sign-ins (429), a server with no place left for this login
+ *  (503 `busy` that closes: the launcher waited and tried again first), busy (503, or this launcher's own calls to the
+ *  server at their limit), a clash with the server's state (409), signed out. */
 export function controlProblem(e: unknown): { key: string; vars?: Record<string, string | number> } | null {
-  const k = e as { code?: string; detail?: { portCode?: string; retryAfter?: number; upload?: string } } | null;
+  const k = e as { code?: string; detail?: { portCode?: string; retryAfter?: number; upload?: string; download?: string; full?: boolean } } | null;
   const wait = retryAfter(e);
   const port = k?.detail?.portCode;
   if (k?.detail?.upload === "broke") return { key: "servers.control.problem.uploadBroke" };
+  if (k?.detail?.upload === "signedOut") return { key: "servers.control.problem.uploadSignedOut" };
+  if (k?.detail?.download === "cut") return { key: "servers.control.problem.downloadCut" };
+  if (k?.detail?.full === true) return { key: "servers.control.problem.full" };
   if (wait != null || port === "rate_limited") return { key: "servers.control.problem.wait", vars: { s: Math.max(1, Math.round(wait ?? 5)) } };
   if (k?.code === "timeout") return { key: "servers.control.problem.timeout" };
   if (port === "network" || port === "closed" || (k?.code === "network" && !port)) return { key: "servers.control.problem.unreachable" };
@@ -333,6 +343,32 @@ export function controlProblem(e: unknown): { key: string; vars?: Record<string,
   if (port === "conflict") return { key: "servers.control.problem.conflict" };
   if (port === "auth_required") return { key: "servers.control.problem.signedOut" };
   return null;
+}
+
+/** The audit's lines newest first by their time (`at`): the port may write a held-back line after newer ones. Lines
+ *  with the same time, or a time that does not read, keep the file's order (later in the file is newer). */
+export function auditNewestFirst(entries: HostAudit[]): HostAudit[] {
+  const time = (a: HostAudit) => {
+    const t = Date.parse(a.at);
+    return Number.isFinite(t) ? t : -Infinity;
+  };
+  return entries.map((a, i) => ({ a, i, t: time(a) })).sort((x, y) => y.t - x.t || y.i - x.i).map((x) => x.a);
+}
+
+/** An audit line's args as one short line of text, as the port kept them (its cuts "…", "… n more", `{"bytes": n}`
+ *  show as they came), or null when there are none. Longer than `max` characters: cut here too, with "…". */
+export function auditArgsText(args: unknown, max = 160): string | null {
+  if (args == null) return null;
+  if (typeof args === "object" && !Array.isArray(args) && Object.keys(args as object).length === 0) return null;
+  let text: string;
+  try {
+    text = typeof args === "string" ? args : JSON.stringify(args);
+  } catch {
+    return null;
+  }
+  if (text == null) return null;
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
 }
 
 export type Tone = "ok" | "warn" | "idle" | "err";

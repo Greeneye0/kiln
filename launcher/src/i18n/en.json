@@ -4608,6 +4608,10 @@
           "one": "and {count} failed sign-in before it, not listed",
           "other": "and {count} failed sign-ins before it, not listed"
         },
+        "auditUnlisted": {
+          "one": "and {count} more refused call or sign-in by them, not listed",
+          "other": "and {count} more refused calls or sign-ins by them, not listed"
+        },
         "failed": "The server refused the change"
       },
       "connection": {
@@ -4628,6 +4632,9 @@
         "wait": "Too many sign-ins from your network (failed, or still under way): the server asks to wait {s} s before the next one.",
         "busy": "The server is busy. Try again in a moment.",
         "uploadBroke": "The file did not reach the server whole: the upload was too slow (under 16 KiB a minute) or broke off. Check this PC's connection and try again.",
+        "uploadSignedOut": "The server signed this login out while the file was going up (the login was removed, its password changed, or its session ran out). The server kept nothing of it. Try again, and sign in again if asked.",
+        "downloadCut": "The download stopped before the end: the connection broke, or the server stopped it (this login was signed out or removed). What arrived is kept: try again to go on from there.",
+        "full": "The server is full right now: too many connections to it, or to this login from other places. The launcher waited and tried again. Try again in a minute.",
         "conflict": "That clashes with what the server has now (a name in use, or a change already under way). Refresh and try again.",
         "signedOut": "The server signed this launcher out. Sign in again."
       }

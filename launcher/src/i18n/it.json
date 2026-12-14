@@ -4436,6 +4436,10 @@
           "one": "e {count} accesso fallito prima, non elencato",
           "other": "e {count} accessi falliti prima, non elencati"
         },
+        "auditUnlisted": {
+          "one": "e {count} altra chiamata rifiutata o accesso dello stesso login, non elencato",
+          "other": "e altre {count} chiamate rifiutate o accessi dello stesso login, non elencati"
+        },
         "failed": "Il server ha rifiutato la modifica"
       },
       "connection": {
@@ -4456,6 +4460,9 @@
         "wait": "Troppi accessi dalla tua rete (falliti o ancora in corso): il server chiede di attendere {s} s prima del prossimo.",
         "busy": "Il server è occupato. Riprova tra un momento.",
         "uploadBroke": "Il file non è arrivato intero al server: il caricamento era troppo lento (meno di 16 KiB al minuto) o si è interrotto. Controlla la connessione di questo PC e riprova.",
+        "uploadSignedOut": "Il server ha disconnesso questo login mentre il file veniva caricato (il login è stato rimosso, la sua password è cambiata o la sua sessione è scaduta). Il server non ne ha tenuto nulla. Riprova e accedi di nuovo se richiesto.",
+        "downloadCut": "Il download si è fermato prima della fine: la connessione si è interrotta, oppure il server l'ha fermato (questo login è stato disconnesso o rimosso). Quello che è arrivato resta: riprova per continuare da lì.",
+        "full": "Il server è pieno in questo momento: troppe connessioni verso di esso, o verso questo login da altri posti. Il launcher ha aspettato e riprovato. Riprova tra un minuto.",
         "conflict": "Questo è in conflitto con lo stato attuale del server (un nome già in uso o una modifica già in corso). Aggiorna e riprova.",
         "signedOut": "Il server ha disconnesso questo launcher. Accedi di nuovo."
       }

@@ -3471,6 +3471,10 @@
           "one": "e {count} login com falha antes, não listado",
           "other": "e {count} logins com falha antes, não listados"
         },
+        "auditUnlisted": {
+          "one": "e mais {count} chamada recusada ou login do mesmo usuário, não listado",
+          "other": "e mais {count} chamadas recusadas ou logins do mesmo usuário, não listados"
+        },
         "failed": "O servidor recusou a mudança"
       },
       "connection": {
@@ -3491,6 +3495,9 @@
         "wait": "Muitos logins a partir da sua rede (com falha ou ainda em andamento): o servidor pede para esperar {s} s antes do próximo.",
         "busy": "O servidor está ocupado. Tente de novo daqui a pouco.",
         "uploadBroke": "O arquivo não chegou inteiro ao servidor: o envio foi lento demais (menos de 16 KiB por minuto) ou foi interrompido. Verifique a conexão deste PC e tente de novo.",
+        "uploadSignedOut": "O servidor desconectou este login enquanto o arquivo era enviado (o login foi removido, a senha dele mudou ou a sessão expirou). O servidor não guardou nada dele. Tente de novo e entre outra vez se for pedido.",
+        "downloadCut": "O download parou antes do fim: a conexão caiu ou o servidor o interrompeu (este login foi desconectado ou removido). O que chegou fica guardado: tente de novo para continuar dali.",
+        "full": "O servidor está cheio agora: conexões demais com ele, ou com este login a partir de outros lugares. O launcher esperou e tentou de novo. Tente de novo daqui a um minuto.",
         "conflict": "Isso entra em conflito com o estado atual do servidor (um nome em uso ou uma mudança já em andamento). Atualize e tente de novo.",
         "signedOut": "O servidor desconectou este launcher. Entre de novo."
       }

@@ -264,3 +264,51 @@ test("a changed key with no kept password: the typed one signs in to the trusted
   await expect(page.getByTestId("control-status")).toContainText("Running");
   await expect(page.getByTestId("control-secret-ask")).toHaveCount(0);
 });
+
+test("the audit goes by time, counts a caller's refusals left out, and shows cut args on one line", async ({ page }) => {
+  await link(page);
+  const a = page.getByTestId("control-access");
+  await a.getByTestId("control-audit-toggle").click();
+  const list = a.getByTestId("control-audit");
+  const lines = list.locator("li");
+  await expect(lines).toHaveCount(4);
+  // the port writes a held-back line later, with its own older time: the list is newest first by time
+  await expect(lines.nth(0)).toContainText("login");
+  await expect(lines.nth(0)).toContainText("and 12 failed sign-ins before it, not listed");
+  await expect(lines.nth(0).getByTestId("control-audit-args")).toHaveCount(0);
+  await expect(lines.nth(1)).toContainText("host.backup_delete");
+  await expect(lines.nth(1)).toContainText("and 7 more refused calls or sign-ins by them, not listed");
+  await expect(lines.nth(2)).toContainText("host.config_put");
+  await expect(lines.nth(2).getByTestId("control-audit-args")).toHaveText('{"bytes":912345}');
+  await expect(lines.nth(3)).toContainText("host.update");
+  await expect(lines.nth(3).getByTestId("control-audit-args")).toHaveText('{"dryRun":false}');
+  // args the port cut come as they are: one line in the card, the whole of them on hover
+  const cut = lines.nth(1).getByTestId("control-audit-args");
+  await expect(cut).toContainText('{"name":"xxxx');
+  const title = (await cut.getAttribute("title")) ?? "";
+  expect(title).toContain('"… 8 more"');
+  expect(title).toContain('"…":3');
+  const [box, card] = [await cut.boundingBox(), await list.boundingBox()];
+  expect(box!.x + box!.width).toBeLessThanOrEqual(card!.x + card!.width + 1);
+  expect(box!.height).toBeLessThan(24);
+});
+
+test("a server with no place left is said in plain words once the launcher has tried again; Try again reads it when there is room", async ({ page }) => {
+  await link(page);
+  await mock(page, "full", true);
+  await page.getByTestId("control-refresh").click();
+  await expect(page.getByTestId("control-problem-words")).toContainText("The server is full right now");
+  await mock(page, "full", false);
+  await page.getByTestId("control-failed").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("control-status")).toContainText("Running");
+  await expect(page.getByTestId("control-failed")).toHaveCount(0);
+});
+
+test("an upload stopped because its login was signed out on the way is said in plain words", async ({ page }) => {
+  await link(page);
+  await mock(page, "cut", true);
+  await page.getByTestId("control-mods-library").click();
+  await page.getByTestId("control-library").getByRole("checkbox").first().click();
+  await page.getByTestId("control-library-add").click();
+  await expect(page.getByText("The server signed this login out while the file was going up")).toBeVisible();
+});

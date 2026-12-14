@@ -7,10 +7,10 @@
 // port's own rules), and the failures said in plain words.
 import { expect, test } from "bun:test";
 import {
-  COUNTDOWNS, LOG_LINES, MIN_PASSWORD, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, generatePassword, hostStateWord, isFull, isLocked,
+  COUNTDOWNS, LOG_LINES, MIN_PASSWORD, auditArgsText, auditNewestFirst, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, generatePassword, hostStateWord, isFull, isLocked,
   controlProblem, lastExitText, logFiles, modOrder, needsSecret, pinChangeOf, pinGroups, retryAfter, settingsChanges, splitAddress, tokenNameOk,
   userNameOk, whyKey,
-  type ControlForm, type HostMod,
+  type ControlForm, type HostAudit, type HostMod,
 } from "../src/pages/servers/controlApi";
 
 const form = (over: Partial<ControlForm> = {}): ControlForm => ({ ...blankControlForm(), host: "srv1.example.com", secret: "pw", ...over });
@@ -182,4 +182,50 @@ test("failures in plain words: no answer, too slow, not a control port, the port
   expect(key({ code: "auth_failed", message: "x", detail: { portCode: "auth_failed" } })).toBeNull();
   expect(key({ code: "permission", message: "x", detail: { portCode: "forbidden" } })).toBeNull();
   expect(key(null)).toBeNull();
+});
+
+test("in plain words after the port's round 3: no place left for the login, an upload signed out on the way, a cut download", () => {
+  const key = (e: unknown) => controlProblem(e)?.key ?? null;
+  // 503 `busy` that closed (marked `full` by the client once its waits and tries are spent): not this launcher's own limit
+  expect(key({ code: "busy", message: "the server is full; try again", detail: { portCode: "busy", status: 503, full: true } })).toBe("servers.control.problem.full");
+  expect(key({ code: "busy", message: "x", detail: { portCode: "busy", status: 503 } })).toBe("servers.control.problem.busy");
+  // 401 "signed out" after the file began: its own words, not the plain "signed out" (nothing is sent again on its own)
+  expect(key({ code: "auth_failed", message: "signed out", detail: { portCode: "auth_required", status: 401, upload: "signedOut" } })).toBe("servers.control.problem.uploadSignedOut");
+  // a download whose body ended early (the port cuts it within a second of its login going, or the line broke)
+  expect(key({ code: "network", message: "the download stopped at 5 of 9 bytes", detail: { download: "cut", at: 5, total: 9 } })).toBe("servers.control.problem.downloadCut");
+  expect(key({ code: "io", message: "the download stopped", detail: { download: "cut", portCode: "network" } })).toBe("servers.control.problem.downloadCut");
+});
+
+test("the audit is newest first by time: a line written late with an older time goes where its time is", () => {
+  const line = (at: string, op: string): HostAudit => ({ at, op, ok: true });
+  // the file's order (newest last), with a held-back line written after newer ones
+  const file = [line("2026-12-13T09:30:00Z", "a"), line("2026-12-13T09:40:00Z", "b"), line("2026-12-13T09:35:00Z", "late"), line("2026-12-13T09:41:00Z", "c")];
+  expect(auditNewestFirst(file).map((x) => x.op)).toEqual(["c", "b", "late", "a"]);
+  // the same time keeps the file's order (later is newer); a time that does not read goes last
+  const same = [line("2026-12-13T09:30:00Z", "first"), line("garbage", "?"), line("2026-12-13T09:30:00Z", "second")];
+  expect(auditNewestFirst(same).map((x) => x.op)).toEqual(["second", "first", "?"]);
+  expect(auditNewestFirst([])).toEqual([]);
+  // the input is not changed
+  expect(file.map((x) => x.op)).toEqual(["a", "b", "late", "c"]);
+});
+
+test("audit args show as the port kept them, on one line", () => {
+  expect(auditArgsText(undefined)).toBeNull();
+  expect(auditArgsText(null)).toBeNull();
+  expect(auditArgsText({})).toBeNull();
+  expect(auditArgsText({ name: "ann", role: "viewer" })).toBe('{"name":"ann","role":"viewer"}');
+  // the port's cuts come through as they are
+  expect(auditArgsText({ bytes: 912345 })).toBe('{"bytes":912345}');
+  expect(auditArgsText({ list: ["a", "… 8 more"], "…": 3 })).toBe('{"list":["a","… 8 more"],"…":3}');
+  expect(auditArgsText({ s: "abc…" })).toBe('{"s":"abc…"}');
+  // something that is not an object still shows (a string as it is)
+  expect(auditArgsText("…")).toBe("…");
+  expect(auditArgsText([1, 2])).toBe("[1,2]");
+  // long: cut here too, by characters (never inside a surrogate pair)
+  const long = auditArgsText({ name: "x".repeat(400) })!;
+  expect([...long].length).toBe(161);
+  expect(long.endsWith("…")).toBe(true);
+  const emoji = auditArgsText({ e: "🔥".repeat(200) }, 10)!;
+  expect([...emoji].length).toBe(11);
+  expect(auditArgsText({ name: "x".repeat(400) }, 4200)).toBe(JSON.stringify({ name: "x".repeat(400) }));
 });

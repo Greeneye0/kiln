@@ -15,7 +15,7 @@ import { t as tr, useT } from "../../i18n";
 import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
 import {
-  MIN_PASSWORD, PRESETS, ROLES, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
+  MIN_PASSWORD, PRESETS, ROLES, auditArgsText, auditNewestFirst, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
   generatePassword, isFull, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whyKey,
   type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostRemoved, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
 } from "./controlApi";
@@ -358,7 +358,8 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
   const users = useQuery({ queryKey: ck.users(id), queryFn: async () => (await controlCall<{ users: HostUser[] }>(id, "host.users")).users ?? [], retry: false });
   const tokens = useQuery({ queryKey: ck.tokens(id), queryFn: async () => (await controlCall<{ tokens: HostToken[] }>(id, "host.tokens")).tokens ?? [], retry: false });
   const [audit, setAudit] = useState(false);
-  const log = useQuery({ queryKey: ck.audit(id), queryFn: async () => ((await controlCall<{ entries: HostAudit[] }>(id, "host.audit", { limit: 50 })).entries ?? []).slice().reverse(), retry: false, enabled: audit });
+  // newest first by time: a line the port held back is written later with its own, older time
+  const log = useQuery({ queryKey: ck.audit(id), queryFn: async () => auditNewestFirst((await controlCall<{ entries: HostAudit[] }>(id, "host.audit", { limit: 50 })).entries ?? []), retry: false, enabled: audit });
   const [adding, setAdding] = useState<"user" | "token" | null>(null);
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState<ControlRole>("operator");
@@ -433,10 +434,17 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
       <Button size="s" variant="ghost" onClick={() => setAudit((a) => !a)} data-testid="control-audit-toggle">{audit ? t("servers.control.access.auditHide") : t("servers.control.access.auditShow")}</Button>
       {audit && (log.isLoading ? <Skeleton lines={3} /> : (
         <ul className="k-control-list k-control-audit" data-testid="control-audit">
-          {(log.data ?? []).map((a, i) => (
-            <li key={i}><Badge tone={a.ok ? "ok" : "err"}>{a.ok ? "ok" : a.code ?? "failed"}</Badge> <span className="k-mono">{a.op}</span>
-              <span className="k-hint"> {[a.user, a.ip, fmtAgo(a.at), !!a.suppressed && t("servers.control.access.auditSuppressed", { count: a.suppressed })].filter(Boolean).join(" · ")}</span></li>
-          ))}
+          {(log.data ?? []).map((a, i) => {
+            // one line here; the whole args (the port keeps at most 4 KiB) on hover
+            const args = auditArgsText(a.args);
+            return (
+              <li key={i}><Badge tone={a.ok ? "ok" : "err"}>{a.ok ? "ok" : a.code ?? "failed"}</Badge> <span className="k-mono">{a.op}</span>
+                {args && <span className="k-mono k-control-audit-args" title={auditArgsText(a.args, 4200) ?? undefined} data-testid="control-audit-args">{args}</span>}
+                <span className="k-hint"> {[a.user, a.ip, fmtAgo(a.at),
+                  !!a.suppressed && t("servers.control.access.auditSuppressed", { count: a.suppressed }),
+                  !!a.unlisted && t("servers.control.access.auditUnlisted", { count: a.unlisted })].filter(Boolean).join(" · ")}</span></li>
+            );
+          })}
         </ul>
       ))}
       {adding && (
