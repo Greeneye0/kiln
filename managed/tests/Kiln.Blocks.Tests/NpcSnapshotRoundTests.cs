@@ -107,6 +107,7 @@ public sealed partial class NpcDialogTests
         var at = new List<long> { _now };
         for (var rounds = 1; at.Count < 9; )
         {
+            Assert.True(_now - at[0] < 600_000, "no round came in ten minutes");   // a broken resend fails, it does not hang
             Sweep(100);
             var now = Rounds(9);
             if (now == rounds) continue;
