@@ -4,7 +4,7 @@
 
 Kiln's catalog of the game functions a mod may call or hook, and of the points inside them (taps) it may observe or change. Each has a stable Kiln id; Kiln finds the function on every game build, so a mod never names the game's own functions, addresses or types.
 
-- Version: 0.1.22, experimental (KILNX035)
+- Version: 0.1.23, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
@@ -311,7 +311,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `vfx.resolve` | Vfx: Resolve | client | any | service | call | `-` | - |
 | `visuals.resolveEquipmentVisuals` | Visuals: Resolve Equipment Visuals | both | jobWorker | service | observe, before, after, cancel | `visuals.equipment` | - |
 | `spawn.createEntity` | Spawn: Create Entity | both | any | service | call, observe, before, after, cancel, override | `-` | - |
-| `ui.uiScopeOpen` | Ui: Ui Scope Open | client | clientMain | service | call | `-` | - |
+| `ui.uiScopeOpen` | Ui: Ui Scope Open | client | clientMain | service | call, after | `-` | - |
 | `combat.seqAdvance` | Combat: Seq Advance | both | jobWorker | service | taps only | `-` | seqClock |
 | `combat.graphWrap` | Combat: Graph Wrap | both | jobWorker | service | taps only | `-` | graphBind |
 | `combat.regenProgram` | Combat: Regen Program | both | jobWorker | service | taps only | `combat.regen` | regenAdd |
@@ -3592,12 +3592,12 @@ Also EMF alias 'CreateEntity'.
 
 ### `ui.uiScopeOpen`
 
-Game function.
+Opens a named UI scope in place (scope: the record the game fills; name: the scope's name, its length and its hash). Kiln's skills canvas calls it (skills.canvas).
 
 - Stable id: `0x003601cd`
 - Side and thread: client, clientMain
 - Tier: service; capability: `-`
-- Stages: call
+- Stages: call, after
 - Arguments: 0 `scope`: pointer (ArgInt), 1 `name`: pointer (ArgInt)
 - Returns: nothing
 

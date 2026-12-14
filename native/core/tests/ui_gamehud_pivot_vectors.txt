@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# The HUD parts' scale pivot, one case a line, read by both halves so they cannot drift apart:
+#   native/core/tests/ui_gamehud_parts_test.cpp (auto_anchor, anchor_point, scaled_about in src/services/ui_gamehud_parts_core.h)
+#   managed/tests/Kiln.Ui.Tests/GameHudPartsTests.cs (GameHudPartsPlan.PivotPoint and Forward in managed/services/Kiln.Ui)
+# A part's rectangle in the space 0,0,space_w,space_h, scaled by s, is held still at the edge or centre of the third of the
+# space its centre is in (the centre when the space is not usable), and drawn at x', y', w', h'.
+# space_w space_h   x y w h   s   ->   ax ay   x' y' w' h'
+2084 1080   20 20 341.5 187.8   1.5   ->   0 0   20 20 512.25 281.7
+2084 1080   786.1 20 512 68   0.75   ->   0.5 0   850.1 20 384 51
+2084 1080   717.1 813.4 650 266.6   0.75   ->   0.5 1   798.35 880.05 487.5 199.95
+2084 1080   1489.2 0 595 123.1   2   ->   1 0   894.2 0 1190 246.2
+# no space measured yet, and a space too small to divide: the centre
+0 0   20 20 341.5 187.8   1.5   ->   0.5 0.5   -65.375 -26.95 512.25 281.7
+1 1080   20 20 100 100   2   ->   0.5 0.5   -30 -30 200 200
+# a centre exactly on a third is in the middle third; one unit left of it is not
+2100 1080   600 100 200 100   1.5   ->   0.5 0   550 100 300 150
+2100 1080   1300 900 200 100   0.5   ->   0.5 1   1350 950 100 50
+2100 1080   599 100 200 100   1.5   ->   0 0   599 100 300 150

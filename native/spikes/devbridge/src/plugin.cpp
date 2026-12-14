@@ -31,6 +31,7 @@
 #include "console_file.h"
 #include "folder_path.h"
 #include "game_menu.h"
+#include "hud.h"
 #include "json_out.h"
 #include "kiln_api.h"
 #include "log_ring.h"
@@ -44,6 +45,7 @@
 #include "services/kiln_players.h"
 #include "services/kiln_render.h"
 #include "services/kiln_time.h"
+#include "services/kiln_ui_gamehud.h"
 #include "services/kiln_ui.h"
 #include "shot.h"
 #include "state.h"
@@ -912,6 +914,12 @@ HWND game_main_window() {
     return s.best;
 }
 
+// kiln.ui.gamehud's table, looked up when a hud command asks (the service may come up after this plugin); NULL where Kiln has none.
+const KilnUiGameHudApi* hud_table() {
+    const void* t = g_api ? g_api->service(KilnStr{KILN_UI_GAMEHUD_SERVICE, std::strlen(KILN_UI_GAMEHUD_SERVICE)}, KILN_UI_GAMEHUD_VERSION) : nullptr;
+    return static_cast<const KilnUiGameHudApi*>(t);
+}
+
 Refusal quit_source() {
     if (g_side == KILN_SIDE_SERVER)
         return Refusal{code::kUnavailable, "the dedicated server is stopped in its own window, not through the bridge"};
@@ -1036,6 +1044,12 @@ void start_bridge() {
     src.world_running = world_running;
     src.player_exists = player_exists;
     src.quit = quit_source;
+    // hud_parts and hud_edit run on the pipe thread, as every command here does: prepare installs its taps once (briefly stopping
+    // the game's other threads, as the game-menu hooks above do) and the rest is the table's own thread-safe calls
+    if (g_side == KILN_SIDE_CLIENT) {
+        src.hud_parts = [] { return hud_parts_answer(hud_table()); };
+        src.hud_edit = [](const std::vector<KilnUiGameHudPartEdit>& edits) { return hud_edit_answer(hud_table(), edits); };
+    }
     src.load_world = g_game_menu.load_world;
     src.shot_unavailable = shot_unavailable_reason();
     src.shot_start = [b](const ShotOptions& opt, std::function<void(const ShotResult&)> done) { return b->shots.start(opt, std::move(done)); };

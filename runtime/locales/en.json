@@ -2152,5 +2152,22 @@
       "no_flight": "Character flight is not on for you here.",
       "jump_here": "Here character flight takes off by jumping: the server's Kiln is older, or one of its rules asks for jumping."
     }
+  },
+  "gamehud": {
+    "part": {
+      "vitals": "Vitals",
+      "buffs": "Buffs",
+      "hotbar": "Hotbar",
+      "compass": "Compass",
+      "shroud": "Shroud timer",
+      "quests": "Quest tracker",
+      "oxygen": "Oxygen",
+      "loot": "Loot log",
+      "boss": "Boss bar",
+      "crosshair": "Crosshair",
+      "chat": "Chat",
+      "notifications": "Notifications",
+      "multitool": "Multitool"
+    }
   }
 }

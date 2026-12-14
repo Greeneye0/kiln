@@ -55,7 +55,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Testing | `Testing` | In-server tests: [KilnTest], Assert, [ClientCheck] | [testing.md](../testing.md) | `modding/testing.md` | 16 | 92 | [Testing.md](Testing.md) (10 KB) |
 | Kiln.Time | `Time` | Time of day and weather | [api-world.md](../api-world.md) | `services/time.md` | 15 | 110 | [Time.md](Time.md) (14 KB) |
 | Kiln.Tools | `Tools` | Building tools: terrain tool actions, modes, tool materials | [api-world.md](../api-world.md) | `services/tools.md`, `services/tool-actions.md`, `services/tool-payment.md` | 5 | 20 | [Tools.md](Tools.md) (3 KB) |
-| Kiln.Ui | `Ui` | Menus, screens, HUD, key bindings, themes, item icons, tooltips, values in the game's UI | [api-ui.md](../api-ui.md) | `services/ui.md`, `modding/ui-blocks.md` | 222 | 1922 | [Ui.md](Ui.md) (map of 4 parts) |
+| Kiln.Ui | `Ui` | Menus, screens, HUD, key bindings, themes, item icons, tooltips, values in the game's UI | [api-ui.md](../api-ui.md) | `services/ui.md`, `modding/ui-blocks.md` | 225 | 1952 | [Ui.md](Ui.md) (map of 4 parts) |
 | Kiln.Vfx | `Vfx` | The game's particles, lights and screen effects | [vfx.md](../vfx.md) | `services/vfx.md`, `services/screen.md`, `modding/vfx.md` | 22 | 262 | [Vfx.md](Vfx.md) (23 KB) |
 | Kiln.Visuals | `Visuals` | Entity equipment and glider visual overrides with cross-mod priority layering, tint colours per slot and per item, local try-on preview, and automatic kiln:visuals sync | - | `services/visuals.md` | 5 | 55 | [Visuals.md](Visuals.md) (7 KB) |
 | Kiln.World | `World` | Typed ECS reads, tracked writes, teleport, nearby queries, concurrent reads | [api-world.md](../api-world.md) | `services/world.md` | 70 | 520 | [World.md](World.md) (50 KB) |

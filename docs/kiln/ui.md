@@ -3415,11 +3415,157 @@ uses the staged `Reset(p)` instead. Disposing a panel or unloading its owner rem
 pending edits. Re-register the same id after reload to pick up the applied layout.
 
 These groups cover Kiln's managed HUD lines. EMF's Lua `emf.hud` calls `hud_set` and keeps its own stacks.
-The game's own HUD stays in place. Native panel authors can use
+The game's own HUD pieces are arranged separately: see [The game's own HUD parts](#the-games-own-hud-parts).
+Native panel authors can use
 `kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/frostdev-ops/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
 Call `register_panel`, declare content with `set_visible` and unregister with `release`. Request frames through
 `kiln.render.acquire_frames` as usual. Call `read` inside the owner's `kiln.ui.subscribe_frame` callback.
 Draw ordinary content only on `KILN_OK` with `KILN_HUD_PANEL_VISIBLE` set.
+
+## The game's own HUD parts
+
+Since dev.33, a client mod can read where the game draws its own HUD pieces and hide one. The player can move,
+hide and scale them in a HUD editor. This is `Ui.GameHud`, on top of kiln-core's `kiln.ui.gamehud`
+([services/game-hud.md](services/game-hud.md#hud-parts-uigame_hud_parts-uigame_hud_scale-since-020-dev33)).
+It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hud_scale` (scale).
+
+| `GameHudPart` | The piece | Notes |
+|---|---|---|
+| `Vitals` | Health, mana and stamina | |
+| `Buffs` | Buffs and food | Inside `Vitals` |
+| `Hotbar` | The hotbar | |
+| `Compass` | The compass | |
+| `Shroud` | The shroud timer and meters | Inside `Compass` |
+| `Quests` | The quest tracker | |
+| `Oxygen` | Oxygen and the glider | |
+| `Loot` | The loot log | Probably never seen on the current build |
+| `Boss` | The boss bar | |
+| `Crosshair` | The crosshair | Its rectangle is not in screen space: no layout entry |
+| `Chat` | The chat | |
+| `Notifications` | The notifications | |
+| `Multitool` | The multitool | Probably never seen on the current build |
+
+### Read where a part is
+
+`Ui.GameHud.Parts` is a list of detached copies, one per part, in the order above. Each has `Seen`, `Drawn`, the
+game's own rectangle in UI units (`GameRect`, a pixel of a 1920x1080 screen) and the rectangle where the part is
+drawn now in display pixels (`ScreenRect`, null when Kiln cannot tell). `ScreenRect` has the player's layout applied. Use
+it to put your own panel beside the hotbar wherever the player moved it. A hidden part, or one the game is not drawing
+(`Drawn` is false), keeps the place it would have. `DisplayName` is the part's name for players in Kiln's language.
+
+```csharp
+void PlaceBesideHotbar()
+{
+    if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
+    if (!Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var hotbar) || hotbar.ScreenRect is not { } r) return;
+    var x = r.X + r.Width + 8;  // eight pixels to its right, where it is now
+    var y = r.Y;
+    Log.Info($"hotbar at {r.X:0},{r.Y:0}, my panel at {x:0},{y:0}");
+}
+```
+
+### Hide a part
+
+`Ui.GameHud.Hide(part)` hides a part for your mod and returns a handle you own. Dispose it to show the part again.
+Unloading your mod releases it too. A part is hidden while the player's layout hides it **or** any live handle does.
+An inner part (`Buffs`, `Shroud`) goes with its outer part.
+
+```csharp
+private IDisposable? _compassHidden;
+
+public override void OnLoad()
+{
+    if (Ui.GameHud.PartsAvailable) _compassHidden = Ui.GameHud.Hide(GameHudPart.Compass);
+}
+
+public override void OnUnload() => _compassHidden?.Dispose();
+```
+
+`Hide` throws `KilnUnavailableException` where `PartsAvailable` is false. It takes effect at the next UI frame once the
+hooks are in.
+
+### When Kiln hooks the HUD
+
+Kiln does not touch the game's HUD for a player who uses none of this. The hooks (one `prepare` of kiln-core) are
+installed when **any** of these holds, and not otherwise:
+
+1. the active profile has a saved layout of a part (`_hud-layout.json`, mod `@kiln`, id `game-<name>`);
+2. a HUD arrangement is open (`Hud.BeginArrangement`);
+3. a mod holds a `Ui.GameHud.Hide` handle;
+4. a mod read `Ui.GameHud.Parts` or `TryGetPart` in the last five seconds (`PartsAvailable` is a check only). Read again.
+   While it holds, the overlay also draws frames, because the pixel rectangles need the measured display.
+
+With none of them, Kiln.Ui asks for nothing: no hook, no tick work, no frames. Once installed the hooks stay in until the
+game ends, but with nothing wanted Kiln clears its edit set (every part is as the game has it) and does no more than look
+at the four conditions each UI frame; kiln-core still checks each part as the game opens it (one guarded read and a
+compare). An older kiln-core without the parts (a 24-byte table) leaves all of it inert:
+`PartsAvailable` is false and `UnavailableReason` says why.
+
+### Arrange the parts
+
+Each part that the game has opened (`Seen`) and whose rectangle lies inside the measured HUD space is an entry of
+`Hud.Panels`, next to the mods' panels. Its `ModId` is `@kiln`, its `ModName` is `"Game"`, its `Id` is `game-` and the
+part's name (`game-vitals`), and `GamePart` says which part it is (null for every other entry). Entries appear a frame or
+two after the hooks are in, so read `Hud.Panels` again.
+
+The entry's `Options` describe the game's own rectangle: `Units` is `Canvas1080` (one unit is the viewport height divided by
+1080), and the width and height are the game's. `Resizable` is true only where `ui.game_hud_scale` is on.
+
+**The layout of a game part is the difference from the game's own place.** `Defaults` and a part nobody touched are
+`OffsetX = 0`, `OffsetY = 0`, `Scale = 1`, not hidden. `OffsetX` and `OffsetY` are how far the player moved the part from
+where the game would draw it, in 1080-high canvas units. The anchor is always the top left and is not used: `SetLayout` with
+another anchor is normalised to `TopLeft` (the offsets are kept as given). So a part the game centres stays centred on any
+display (16:9 or ultrawide), and an untouched part always follows the game, also after another UI scale or a game update.
+Kiln draws nothing for an entry (`IsVisible` is false, there is no preview): the game
+draws the part.
+
+`HudArrangement` works on these entries as on any panel (`MoveTo`, `Resize`, `SetHidden`, `SetLayout`, `Reset`, `ResetAll`,
+`Apply`, `Cancel`). `Apply` saves the layouts in `_hud-layout.json`, like those of the line boxes. Each UI frame Kiln turns
+the entries' effective layouts (the saved one, or the draft while an arrangement is open, so an editor previews live) into
+one edit set for kiln-core, and calls it only when the set changed.
+
+- **A hidden part is shown while an arrangement is open**, whether the player's layout or a mod hides it, so an editor can
+  select it. It hides again when the arrangement ends.
+- **Scale.** kiln-core scales a part about the point of its rectangle nearest a screen edge: its corner, an edge's middle
+  or its centre, by the thirds of the HUD space the rectangle's centre is in. Kiln.Ui plans with the same rule, so a
+  snapshot's `Rect` and `ScreenRect` are what the game draws. The offset moves the part first, and the scale then happens
+  about the pivot at the moved place. The saved numbers (offset, scale) therefore do not depend on the display or on the
+  game's own place. `MoveTo(p, x, y)` puts the top left of the **drawn**, scaled rectangle at `x, y` (kept inside the HUD
+  space), and Kiln finds the offset that does it. Near the border between two thirds the pivot can jump
+  with a small move, and the drawn rectangle can then differ a little from the one asked for. The managed rule and the
+  native one are pinned to the same numbers by a test (`GameHudPartsTests`).
+- **Nested parts.** `Buffs` is laid out inside `Vitals` and `Shroud` inside `Compass`. The outer part's move and scale carry the
+  inner part along. The inner part's offset is relative to the game's own place inside its outer part: with no layout of its own it
+  follows the outer part. Its `GameRect` is the game's own, without the outer part's move. Its `Rect` and `ScreenRect` are the sum: first the
+  inner part's own move and scale, then the outer part's scale about the outer part's pivot, on top of the outer part's move.
+  `MoveTo` on the inner part names the screen position, and Kiln takes the outer part's scale and move out again to find
+  the inner part's own move.
+- A saved layout is a difference in UI units, so it holds on another resolution and follows a change of the game's own
+  rectangle (the part keeps the same distance from where the game puts it).
+- A profile switch or a managed reload leaves the HUD as the active profile's saved layouts describe it. When Kiln.Ui
+  stops, the edit set is cleared.
+- Kiln never sets the game's own debug outline, and offers no way to.
+
+### Seen in a game, and not verified
+
+Seen in a real game on client 27234833 (a local world at 2560x1440, with a test mod). This was before the saved layout became
+the difference from the game's own place: the layout then held the moved place itself.
+
+- The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 13 parts, and `Hud.Panels`
+  has entries for vitals, buffs, hotbar, compass, shroud, quests and chat.
+- In an arrangement, `MoveTo` put the vitals at 400, 300 pixels and the buffs (inside them) at 900, 500, and `Resize`
+  scaled the hotbar to 1.4. A picture showed each where its reported rectangle says. A compass hidden in the draft stayed
+  on screen until `Apply`, then went away.
+- `Apply` wrote `_hud-layout.json`. After a restart of the game the same layout was back without a command.
+- A `Hide` handle hid the quest tracker, and its release showed it again.
+- `ResetAll` and `Apply` put every part back and left the layout file without entries.
+
+Not verified: the layout as a difference from the game's own place, saved and loaded again (it is planned and tested
+without the game only) and on another aspect ratio or UI scale, a scaled inner part inside a scaled outer part, a part near a third boundary where the pivot changes, a
+profile switch, a managed reload, another resolution or an ultrawide display, and a controller. The managed planning
+assumes the game's clip area for the scale pivot is the whole measured HUD space, that a part inside another is positioned
+in the outer part's frame, and that the HUD space is a 1080-high canvas (otherwise there are no entries). `Loot` and
+`Multitool` are probably never seen on the current build, and `Crosshair` has no screen-space rectangle.
 
 ## Floating damage numbers
 

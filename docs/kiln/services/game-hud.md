@@ -1,4 +1,4 @@
-# The game's key-hint bar and compass: mod entries and marks (since 0.2.0-dev.32.13)
+# The game's key-hint bar, compass and HUD parts: mod entries, marks and edits (since 0.2.0-dev.32.13)
 
 Kiln.Ui, client only (namespace `Kiln`). `Ui.GameHints` puts a mod's entries in the game's own key-hint bar, the row of key
 caps and controller glyphs at the bottom of the game's menu screens. `Ui.GameCompass` draws a mod's marks on the game's own
@@ -15,9 +15,9 @@ and their [MIT licence](../../../licenses/GreeneyeGameHud-LICENSE.txt), included
 |---|---|
 | Managed | `managed/services/Kiln.Ui/GameHud.cs` (`Ui.GameHints`, `Ui.GameCompass`, `GameHint`, `GameCompassMark`, `GameCompassGlyph`, `GameCompassPlace`, `GameHudResult`) |
 | Native | kiln-core's `kiln.ui.gamehud` v1 (`native/core/abi/services/kiln_ui_gamehud.h`, `native/core/src/services/ui_native_gamehud.cpp`, rules in `ui_gamehud_core.h`). Internal: mods use Kiln.Ui |
-| sigdb | `sigdb/symbols/client.d/ui-game-hud.json`: features `ui.game_hints` and `ui.game_compass` |
-| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs` |
-| Capability | `ui.game_hints`, `ui.game_compass` |
+| sigdb | `sigdb/symbols/client.d/ui-game-hud.json`: features `ui.game_hints` and `ui.game_compass`; `ui-game-hud-parts.json`: features `ui.game_hud_parts` and `ui.game_hud_scale` |
+| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs` |
+| Capability | `ui.game_hints`, `ui.game_compass`, `ui.game_hud_parts`, `ui.game_hud_scale` |
 
 ```csharp
 // an entry on the inventory and chest screens, following the player's binding of "mymod.stack"
@@ -86,12 +86,132 @@ guards check against the record's captured size.
   (`UiGameLook.Scale`), else by min(width / 1920, height / 1080).
 - `Available` also needs Kiln's drawing (kiln.render) and the camera (`render.camera`).
 
+## HUD parts (`ui.game_hud_parts`, `ui.game_hud_scale`; since 0.2.0-dev.33)
+
+`kiln.ui.gamehud` v1 gets two more table members, `parts` and `set_part_edits`
+(`native/core/abi/services/kiln_ui_gamehud.h`), and `prepare` takes two more kinds, `KILN_UI_GAMEHUD_PARTS` and
+`KILN_UI_GAMEHUD_PART_SCALE`. The table is longer (40 bytes, was 24). Kiln.Ui binds the first two members from the 24-byte
+prefix, and the parts only when `header.size` is at least 40: with an older kiln-core `Ui.GameHud` reports itself unavailable
+and nothing else changes.
+
+Mods use it through `Ui.GameHud` (read where each part is drawn, hide one) and through `Hud.Panels` (the player's layout of
+the parts, arranged with `HudArrangement`). That is the managed side, with the demand rule that decides when Kiln hooks the
+HUD at all, the scale pivot and the nested parts: [ui.md, "The game's own HUD parts"](../ui.md#the-games-own-hud-parts).
+Kiln.Ui calls `prepare` for the two kinds only when a layout of a part is saved in the active profile, an arrangement is
+open, a mod holds a `Ui.GameHud.Hide` handle or a mod read `Ui.GameHud.Parts` in the last five seconds. It sends one edit set
+per change from the game's UI tick, clears it when nothing wants the parts any more, when the profile changes and when Kiln.Ui
+stops, and clears it once at start (a managed reload keeps kiln-core's copy).
+
+What it does: kiln-core moves, hides and scales the game's own HUD pieces. A part is the outermost named UI scope of one
+piece. The game passes the name of a scope, with its hash, every time it opens one. Kiln finds the part by that hash. The
+method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CREDITS.md)).
+
+| Id | Part | Scope |
+|---|---|---|
+| 0 `VITALS` | Health, mana and stamina | `playerStatusParent` |
+| 1 `BUFFS` | Buffs and food | `buffRow` |
+| 2 `HOTBAR` | The hotbar | `doActionbar` |
+| 3 `COMPASS` | The compass | `compassSurvivalMeterParent` |
+| 4 `SHROUD` | Shroud timer and meters | `meterParent` |
+| 5 `QUESTS` | The quest tracker | `journalInfo` |
+| 6 `OXYGEN` | Oxygen and glider | `headDiveAndGliderParent` |
+| 7 `LOOT` | The loot log | `lootLogRoot` |
+| 8 `BOSS` | The boss bar | `bossRoot` |
+| 9 `CROSSHAIR` | The crosshair | `crosshairAligner` |
+| 10 `CHAT` | Chat | `chatParent` |
+| 11 `NOTIFICATIONS` | Notifications | `notificationParent` |
+| 12 `MULTITOOL` | The multi-tool | `multiToolRoot` |
+
+The bars of health, mana and stamina alone, and EMF's lines of mod text, are not parts here.
+
+- **Edits.** `set_part_edits` takes a list of `{id, flags, dx, dy, scale}` and replaces the last list. An empty list clears
+  it. A part with no edit is left alone. `dx` and `dy` are in UI units, at most 4000 either way. `scale` is 0.5 to 2.
+  Flag `HIDDEN` hides the part. Flag `OUTLINE` makes the game draw its own debug outline around it. A call with an unknown
+  id, an id twice, a number that is not finite, a number out of range, a reserved field that is not 0 or an unknown flag
+  is refused whole and changes nothing.
+- **Units.** One UI unit is one pixel of a 1920x1080 screen. The size of the HUD's own space comes back from `parts` (1920x1080
+  until the game has opened its play-HUD scope once).
+- **`parts`** gives, for every part in id order, three flags (`SEEN`: the game opened its scope since Kiln hooked it;
+  `DRAWN`: it closed in the latest completed UI frame; `EDITED`: an edit that moves, hides or scales it is set), the
+  rectangle `x, y, w, h` and a name. The rectangle is the game's last layout of the part, one frame old, with Kiln's own move
+  and hide taken out again, and for a part inside another part (buffs in vitals, shroud in the compass) the outer part's move
+  and hide too. An outer part's scale is a transform on the layer, not a layout number, so the inner rectangle does not show
+  it and nothing is taken out. The rectangle is 0 until the part was drawn once. It is in the game's own layout units for
+  that part's node. Whether `ui/node.rect` is relative to the node's parent or absolute is not determined from the code: the
+  crosshair reported `-50, -50, 100 x 100` while the other parts report screen positions, so do not assume one space for all
+  13 parts; compare a part with its own earlier values.
+- **Move and hide.** Just before the game closes the part's scope, Kiln adds the edit to the position of the scope's layout
+  node (the game takes the position at the close). The game resets the position at the first touch of the next frame, so
+  Kiln writes once after each reset. Hide moves the part 20000 units up and to the left.
+- **Scale.** Right after the scope opens, Kiln pushes a transform on the part's drawing layer. Right after it closes, Kiln pops
+  it. The game's text stays sharp. The part scales about the point of its rectangle nearest a screen edge (the thirds of the
+  layer's clip area), or about its centre. A hidden part, or a scale of 1, pushes nothing. A pop only runs when the stack is
+  exactly one above where it was at the push. If it is not, scale turns off for the session, and moving and hiding go on.
+- **Fail safe.** The two hooks read one immutable copy of the edits: no lock, no allocation, no log line while the game draws.
+  Every read and write of the game's memory goes through the guarded copies; a failed one turns the parts off, and `prepare`
+  then answers without them and logs once. A transform pushed for a part is popped at the part's close, also when the parts
+  turned off in between. Only the close of a tracked part reads the game's memory. A part whose close Kiln did not see by the
+  end of the game's UI frame (the hooks went in between its open and its close) is dropped there; a transform pushed for it
+  can no longer be popped as pushed, so scale turns off. `prepare` installs the hooks once; asking for either kind installs
+  both, and scale is on wherever its feature resolved. `ui.game_hud_scale` can be off while `ui.game_hud_parts` is on, or
+  turn itself off, and then a scale in an edit is accepted and applied as 1.
+- **Hooks.** Through the Gate's function table: `ui.uiScopeOpen` AFTER, `ui.uiScopeClose` BEFORE and AFTER, `ui.gameUiFrame` AFTER
+  (what "a UI frame" means for `DRAWN`). They go in with the close's AFTER first, then its BEFORE, the frame's end, and the
+  open last, so that every part Kiln tracks has its close seen. The game's transform stack is called with
+  `ui.uiPushTransform` and `ui.uiPopTransform`.
+- **sigdb.** The constants come from patterns on the game's own instructions (`ui/scope.outline`, `ui/node.pos`, `ui/ctx.*`,
+  `ui/dl.*`); `ui/xform.entry_size` (16) is a fixed value that `ui_game_hud_parts_sigdb_test.py` checks against the code.
+  Both features resolve offline on all six client builds Kiln has a record of, with the same constants on each (see
+  [Builds](#builds)). `ui_game_hud_parts_sigdb_test.py` checks every build's record against its exe where the exe is at
+  hand, and the layout's static anchors on 27234833.
+
+Seen in a real game on client 27234833 (local test world, 2560x1440, driven through the debug bridge's hud_parts and hud_edit):
+
+- `prepare` with both kinds from the pipe thread turns the hooks on, and the parts are `SEEN` with their rectangles one call later;
+- move (vitals +300,+200; quests -400,+300), hide (compass), scale (hotbar 1.4, quests 0.7, the text stays sharp) and the
+  outline (chat) show on screen, and an empty edit set puts every part back;
+- the rectangle of a part that is edited itself is the same with and without its edit. A part inside another part read the outer
+  part's edit in its rectangle (buffs `320.0, 287.8` instead of `20.0, 87.8` with vitals moved; shroud `-19296, -19944`
+  instead of `704, 56` with the compass hidden); that is fixed, and a second run read `20.0, 87.8` and `704, 56` with the
+  outer parts edited (vitals moved, buffs moved inside it, the compass hidden).
+
+Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-games-own-hud-parts)):
+
+- `LOOT`, `BOSS`, `NOTIFICATIONS` and `MULTITOOL` never showed in that test (a boss, a notification and a loot line were not
+  on screen; `LOOT` and `MULTITOOL` are also not opened through `UiScopeOpen` with their hash on this build, see below);
+- a controller, and any resolution other than 2560x1440;
+- the five older client builds in a game (they resolve offline only);
+- that `lootLogRoot` and `multiToolRoot` can be told by their hash. They are not, on any of the six builds: the game opens
+  those two nodes by wrapping an existing node (`0xa43910` on 27234833) and names them afterwards (`0x11fdef0`), so their
+  hash is not passed to `UiScopeOpen` and is not in the exe. `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other
+  eleven parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
+- whether `ui/node.rect` is parent-relative for the crosshair (not determined, above);
+- the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
+- whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
+- that no other mod's hook on the same two game functions changes what Kiln sees;
+- that the clip area the scale pivot is chosen in is the whole HUD space `parts` reports, which Kiln.Ui's mirror of the rule
+  assumes (`GameHudPartsPlan.Pivot`: `ui_gamehud_parts_core.h`'s `auto_anchor` in managed code, pinned to it by a test), and
+  that an inner part is placed in its outer part's frame.
+
 ## Builds
 
 | Client | `ui.game_hints` | `ui.game_compass` |
 |---|---|---|
 | 26430625 | off: the entry's text flag is tested in a vector shift there, so `@ui/ActionHint.text` has no capture | on |
 | 27054636, 27063612 | on | on |
+
+| Client | `ui.game_hud_parts` | `ui.game_hud_scale` | `ui/UiScopeClose` | `ui/UiPushTransform` | `ui/UiPopTransform` |
+|---|---|---|---|---|---|
+| 26404966 | on | on | `0xa3ffa0` | `0x11c49d0` | `0x11c2780` |
+| 26430625 | on | on | `0xa40080` | `0x11c4aa0` | `0x11c2850` |
+| 27054636 | on | on | `0xa466d0` | `0x11f3440` | `0x11f11f0` |
+| 27063612 | on | on | `0xa46640` | `0x11f3f20` | `0x11f1cd0` |
+| 27093864 | on | on | `0xa46b90` | `0x11f34a0` | `0x11f1250` |
+| 27234833 | on | on | `0xa46e00` | `0x11f39d0` | `0x11f1780` |
+
+The HUD parts resolve offline on all six client builds, with the same constants (`ui/scope.outline` 0x20, `ui/node.pos`
+0x70, `ui/ctx.clip` 0x21d0, the transform stack at 0x21e0 / 0x4208 / 0x4210, `ui/dl.*` 0x3522c and 0x352d2). They were seen
+in a game on 27234833 only.
 
 A build where a name does not resolve keeps that feature off with the reason in kiln.log and the capability row.
 

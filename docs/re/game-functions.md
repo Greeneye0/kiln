@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.22, experimental (KILNX035)
+- Version: 0.1.23, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -485,7 +485,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `emf.pregameState` | Emf: Pregame State | client | clientMain | internal | observe, before, after, cancel | `-` | `emf/PregameState` | - |
 | `emf.characterSelected` | Emf: Character Selected | client | clientMain | internal | observe, before, after, cancel | `-` | `emf/CharacterSelected` | - |
 | `spawn.createEntity` | Spawn: Create Entity | both | any | service | call, observe, before, after, cancel, override | `-` | `spawn/CreateEntity` | - |
-| `ui.uiScopeOpen` | Ui: Ui Scope Open | client | clientMain | service | call | `-` | `ui/UiScopeOpen` | - |
+| `ui.uiScopeOpen` | Ui: Ui Scope Open | client | clientMain | service | call, after | `-` | `ui/UiScopeOpen` | - |
+| `ui.uiScopeClose` | Ui: Ui Scope Close | client | clientMain | internal | before, after | `ui.game_hud_parts` | `ui/UiScopeClose` | - |
+| `ui.uiPushTransform` | Ui: Ui Push Transform | client | clientMain | internal | call | `ui.game_hud_scale` | `ui/UiPushTransform` | - |
+| `ui.uiPopTransform` | Ui: Ui Pop Transform | client | clientMain | internal | call | `ui.game_hud_scale` | `ui/UiPopTransform` | - |
 | `world.getComponentByHash` | World: Get Component By Hash | both | jobWorker | internal | call | `-` | `world/GetComponentByHash` | - |
 | `world.getComponentByHashWrite` | World: Get Component By Hash Write | both | jobWorker | internal | call | `-` | `world/GetComponentByHashWrite` | - |
 | `core.addLogListener` | Core: Add Log Listener | both | any | internal | call, observe, before, after, cancel, override | `-` | `AddLogListener` | - |
@@ -5468,12 +5471,42 @@ Hooked on-demand by gameplay/entities.cpp (detour_typed_checked) and at startup 
 
 ### `ui.uiScopeOpen`
 
-Game function ui/UiScopeOpen.
+Opens a named UI scope in place (scope: the record the game fills; name: the scope's name, its length and its hash). Kiln's skills canvas calls it (skills.canvas); kiln.ui.gamehud sees every open of the game's own HUD scopes in an AFTER tap (ui.game_hud_parts, ui.game_hud_scale) and remembers a HUD part's scope there.
 
 - Stable id: `0x003601cd`
 - Symbol: `ui/UiScopeOpen` (client, clientMain, win64)
 - Stability: service; capability: `-`
 - Parameters: scope: opaquePtr (rcx), name: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.uiScopeClose`
+
+Ends a UI scope the game opened with ui.uiScopeOpen. kiln.ui.gamehud adds a HUD part's offset to the position of its layout node in a BEFORE tap (the game takes the position at the close) and pops the transform it pushed in an AFTER tap.
+
+- Stable id: `0x00360250`
+- Symbol: `ui/UiScopeClose` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hud_parts`
+- Parameters: scope: opaquePtr (rcx)
+- Returns: `void`
+
+### `ui.uiPushTransform`
+
+Pushes a transform (three floats: scale, translation x, translation y) on a drawing UI layer's transform stack; what the layer draws from then on is scaled and moved by it. kiln.ui.gamehud scales a HUD part with it (ui.game_hud_scale).
+
+- Stable id: `0x00360251`
+- Symbol: `ui/UiPushTransform` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hud_scale`
+- Parameters: layer: opaquePtr (rcx), xform: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.uiPopTransform`
+
+Pops the top transform off a drawing UI layer's transform stack. kiln.ui.gamehud pops the transform it pushed for a HUD part (ui.game_hud_scale).
+
+- Stable id: `0x00360252`
+- Symbol: `ui/UiPopTransform` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hud_scale`
+- Parameters: layer: opaquePtr (rcx)
 - Returns: `void`
 
 ### `world.getComponentByHash`

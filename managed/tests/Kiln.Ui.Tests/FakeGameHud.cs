@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+// kiln-core's kiln.ui.gamehud table for tests of the game's HUD parts: the 40-byte table (or the older 24-byte one), a prepare that
+// answers the ready bits a test sets, the parts a test lays out, and every set_part_edits call recorded. No game.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln;
+using Kiln.FakeUi;
+
+namespace GameHudPartsTestSuite;
+
+internal static unsafe class FakeGameHud
+{
+    public const uint Hints = 1, Compass = 2, Parts = 4, Scale = 8;
+    public static uint Ready = Parts | Scale;
+    public static readonly List<uint> PrepareKinds = [];
+    public static (uint Flags, float X, float Y, float W, float H)[] Layout = new (uint, float, float, float, float)[13];
+    public static float SpaceW = 2084, SpaceH = 1080;
+    public static int PartsCalls;
+    public static readonly List<GameHudNative.PartEdit[]> Sets = [];
+    public static GameHudNative.PartEdit[] Current = [];
+    /// <summary>set_part_edits answers INVALID_ARGUMENT (nothing kept) while this is set; Refused counts those calls.</summary>
+    public static bool Refuse;
+    public static int Refused;
+    private static bool _prepared;
+    private static GameHudNative.PartsTable* _table;
+
+    public static void Install(bool withParts = true)
+    {
+        Free();
+        _table = (GameHudNative.PartsTable*)NativeMemory.AllocZeroed((nuint)sizeof(GameHudNative.PartsTable));
+        _table->Base.Header.Size = withParts ? (uint)sizeof(GameHudNative.PartsTable) : (uint)sizeof(GameHudNative.Table);
+        _table->Base.Header.Version = 1;
+        _table->Base.Prepare = &Prepare;
+        _table->Base.SetHints = &SetHints;
+        _table->Parts = &PartsFn;
+        _table->SetPartEdits = &SetEdits;
+        FakeUiTable.Other[GameHudNative.Service] = (nint)_table;
+        FakeUiTable.Features.Add(Ui.GameHud.Capability);
+        FakeUiTable.Features.Add(Ui.GameHud.ScaleCapability);
+        GameHudNative.ResetForTests();
+    }
+
+    public static void Free()
+    {
+        Ready = Parts | Scale;
+        PrepareKinds.Clear();
+        Layout = new (uint, float, float, float, float)[13];
+        SpaceW = 2084;
+        SpaceH = 1080;
+        PartsCalls = 0;
+        Sets.Clear();
+        Current = [];
+        Refuse = false;
+        Refused = 0;
+        _prepared = false;
+        FakeUiTable.Features.Clear();
+        if (_table != null) NativeMemory.Free(_table);
+        _table = null;
+    }
+
+    /// <summary>Lays out a part: seen (and drawn) at x, y, w, h in UI units.</summary>
+    public static void See(GameHudPart part, float x, float y, float w, float h, bool drawn = true) =>
+        Layout[(int)part] = (GameHudNative.PartSeen | (drawn ? GameHudNative.PartDrawn : 0), x, y, w, h);
+
+    /// <summary>The play HUD of a 2560x1440 screen, the rectangles of kiln-core's own test (and a game test).</summary>
+    public static void SeeTheHud()
+    {
+        See(GameHudPart.Vitals, 20, 20, 341.5f, 187.8f);
+        See(GameHudPart.Buffs, 20, 87.8f, 200, 40);
+        See(GameHudPart.Hotbar, 717.1f, 813.4f, 650, 266.6f);
+        See(GameHudPart.Compass, 786.1f, 20, 512, 68);
+        See(GameHudPart.Shroud, 704, 56, 120, 30);
+        See(GameHudPart.Quests, 1489.2f, 0, 595, 123.1f);
+        See(GameHudPart.Crosshair, -50, -50, 100, 100);  // not in screen space: no entry
+    }
+
+    public static int SetCalls => Sets.Count;
+
+    /// <summary>kiln-core turned the parts off for the session (a failed read or write of the game's memory): parts and
+    /// set_part_edits answer UNAVAILABLE, and both capability rows are off.</summary>
+    public static void Fault()
+    {
+        _prepared = false;
+        FakeUiTable.Features.Remove(Ui.GameHud.Capability);
+        FakeUiTable.Features.Remove(Ui.GameHud.ScaleCapability);
+    }
+
+    /// <summary>kiln-core still holds the edits of a managed life that went away: the hooks are in, this set is applied.</summary>
+    public static void OldLife(params GameHudNative.PartEdit[] edits)
+    {
+        _prepared = true;
+        Current = edits;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Prepare(uint kinds, GameHudNative.State* state)
+    {
+        PrepareKinds.Add(kinds);
+        *state = default;
+        state->Size = (uint)sizeof(GameHudNative.State);
+        state->Ready = Ready & kinds;
+        _prepared = (Ready & kinds & Parts) != 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetHints(GameHudNative.Hint* hints, uint count) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PartsFn(GameHudNative.Part* parts, uint cap, uint* count, float* w, float* h)
+    {
+        PartsCalls++;
+        if (!_prepared) return 3;
+        for (var i = 0; i < Math.Min(cap, 13u); i++)
+        {
+            var l = Layout[i];
+            parts[i] = new GameHudNative.Part { Size = (uint)sizeof(GameHudNative.Part), Id = (uint)i, Flags = l.Flags, X = l.X, Y = l.Y, W = l.W, H = l.H };
+        }
+        *count = Math.Min(cap, 13u);
+        if (w != null) *w = SpaceW;
+        if (h != null) *h = SpaceH;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetEdits(GameHudNative.PartEdit* edits, uint count)
+    {
+        if (!_prepared) return 3;  // UNAVAILABLE: the parts are not ready
+        if (Refuse)
+        {
+            Refused++;
+            return 1;  // INVALID_ARGUMENT, nothing kept
+        }
+        var set = new GameHudNative.PartEdit[count];
+        for (var i = 0; i < count; i++) set[i] = edits[i];
+        Sets.Add(set);
+        Current = set;
+        return 0;
+    }
+}

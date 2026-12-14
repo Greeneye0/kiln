@@ -20465,7 +20465,8 @@
           "stability": "service",
           "symbol": "ui/UiScopeOpen",
           "modes": [
-            "call"
+            "call",
+            "after"
           ],
           "taps": [],
           "thread": "clientMain",

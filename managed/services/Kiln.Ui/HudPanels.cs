@@ -41,6 +41,10 @@ public sealed class HudPanel : IDisposable
     internal readonly ulong NativeOwner;
     internal readonly object Identity = new();
     internal readonly HudAnchor? Group;
+    internal GameHudPart? GamePart;
+    internal UiRect GameRect;
+    internal GameHudPartsPlan.Result? GameResult;
+    internal float UnitPixels;
     internal HudPanelOptions Options;
     internal HudPanelLayout? Saved;
     internal HudPanelGeometry Geometry;
@@ -114,6 +118,7 @@ public sealed class HudPanelSnapshot
         Layout = layout;
         Defaults = HudLayout.Default(panel.Options);
         LineGroup = panel.Group;
+        GamePart = panel.GamePart;
         Units = LineGroup == null ? panel.Options.Units : null;
         Resizable = panel.Options.Resizable;
         MinScale = panel.Options.MinScale;
@@ -157,6 +162,12 @@ public sealed class HudPanelSnapshot
     public bool IsPreview { get; }
     /// <summary>The original anchor of a shared HUD-line box, or null for a self-drawn panel.</summary>
     public HudAnchor? LineGroup { get; }
+    /// <summary>The game's own HUD part this entry arranges, or null for a mod's panel and a line box. Kiln draws nothing
+    /// for it (<see cref="IsVisible"/> is false, there is no preview): the game does, as kiln-core moves, hides and scales
+    /// it. Its <see cref="Layout"/> is the difference from the game's own place, not a screen position: offsets in
+    /// 1080-high canvas units from where the game draws the part, the anchor always top left, scale 1 and no offset when
+    /// untouched. See <see cref="Ui.GameHud"/>. Since 0.2.0-dev.33.</summary>
+    public GameHudPart? GamePart { get; }
 }
 
 /// <summary>One mod's exclusive layout preview. Edit the snapshots from <see cref="Hud.Panels"/> in your own
@@ -173,9 +184,12 @@ public sealed class HudArrangement : IDisposable
     /// <summary>Set the whole layout. The owner's scale limits apply.</summary>
     public bool SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) =>
         HudPanels.Edit(this, panel, (_, _) => layout);
-    /// <summary>Move the top left to display pixels, keeping the current anchor. Requires a measured panel.</summary>
+    /// <summary>Move the top left to display pixels, keeping the current anchor. Requires a measured panel. For a game part
+    /// (<see cref="HudPanelSnapshot.GamePart"/>) the top left is where the game draws the part: scaled, and for a part inside
+    /// another part (buffs, shroud) after the outer part's move and scale.</summary>
     public bool MoveTo(HudPanelSnapshot panel, float x, float y) =>
-        HudPanels.Edit(this, panel, (p, l) => p.Geometry.Scale > 0 ? HudLayout.MoveTo(p.Options, l, p.Viewport, x, y) : null);
+        HudPanels.Edit(this, panel, (p, l) => p.Geometry.Scale <= 0 ? null
+            : p.GamePart != null ? HudPanels.MoveGamePart(p, l, x, y) : HudLayout.MoveTo(p.Options, l, p.Viewport, x, y));
     /// <summary>Set an absolute uniform multiplier. Returns false for a fixed-size panel.</summary>
     public bool Resize(HudPanelSnapshot panel, float scale) =>
         HudPanels.Edit(this, panel, (p, l) => p.Options.Resizable ? l with { Scale = scale } : null);

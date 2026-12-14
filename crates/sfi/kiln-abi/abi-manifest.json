@@ -13185,8 +13185,37 @@
           "align": 8,
           "fields": {
             "header": 0,
+            "parts": 24,
             "prepare": 8,
-            "set_hints": 16
+            "set_hints": 16,
+            "set_part_edits": 32
+          },
+          "size": 40
+        },
+        "KilnUiGameHudPart": {
+          "align": 8,
+          "fields": {
+            "flags": 8,
+            "h": 28,
+            "id": 4,
+            "name": 32,
+            "reserved": 12,
+            "size": 0,
+            "w": 24,
+            "x": 16,
+            "y": 20
+          },
+          "size": 48
+        },
+        "KilnUiGameHudPartEdit": {
+          "align": 4,
+          "fields": {
+            "dx": 8,
+            "dy": 12,
+            "flags": 4,
+            "id": 0,
+            "reserved": 20,
+            "scale": 16
           },
           "size": 24
         },
@@ -13206,7 +13235,7 @@
           "size": 40
         }
       },
-      "sha256": "dd070535c91da453ef0fd072b4669836f92a36b91bb6352e51aa112cdb2773f7"
+      "sha256": "d98b21a982da3b286afe6ecbd72564047add4ef08a86355f8f270f9d3933bc24"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
@@ -15845,7 +15874,7 @@
     "src/services/kiln_ui_enemybars.rs": "f7f1281558fdf59bc4f7ee06ff43f503a2b718c1178795a97e6aed6b629a70de",
     "src/services/kiln_ui_entity_check.rs": "c7f7263a2fb8aed81644f038802f4134066ba78651f406e6b23a240c9561175a",
     "src/services/kiln_ui_entity_screens.rs": "b69e113d3b7d6de1fe9f7c3f68322fd15cb9e2e1a3d14338299706ebeadb66f3",
-    "src/services/kiln_ui_gamehud.rs": "5d435e603e24a9050203e28e3a87867bbd61f8fdd212a77e4071a8ad4c862a95",
+    "src/services/kiln_ui_gamehud.rs": "f2a9f235ac69f8b6c0c66f3fa61f3cbe8c01006c555f9c8c6aafa6382db140e1",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
     "src/services/kiln_ui_input.rs": "dff87c8f72da374ae7786a018db46ba8358b0b8e97b7fca73f84b7830ffb9bb5",
