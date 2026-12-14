@@ -6,7 +6,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, test } from "bun:test";
 import type { ServerStatus, Task } from "../src/api/commands";
-import { elapsed, flowPhase, isShown, markShown, retryFlow, runFlow, useServerFlows, type Flow, type FlowPhase, type StepSpec } from "../src/pages/servers/serverActions";
+import { elapsed, flowPhase, isShown, markShown, retryFlow, runFlow, useServerFlows, wantsRuntime, type Flow, type FlowPhase, type StepSpec } from "../src/pages/servers/serverActions";
 import { useToasts } from "../src/ui/Toast";
 import { sk } from "../src/pages/servers/serverApi";
 import { useTasks } from "../src/ui/TaskProgress";
@@ -209,4 +209,13 @@ test("the feature report boundary survives dismiss, replacement and other server
   expect(useServerFlows.getState().bootAfter[flow.serverId]).toBe(4000);
   store.put(flow); // a late update from an older flow cannot move the boundary backwards
   expect(useServerFlows.getState().bootAfter[flow.serverId]).toBe(4000);
+});
+
+test("(0.2.0-dev.33.1) an install without a runtime bundle points at the Runtime page: its tab may be hidden, so the error offers the way", () => {
+  // server_deploy's "Import one on the Runtime page" carries detail.page "runtime" (commands/server.rs)
+  expect(wantsRuntime({ code: "not_found", message: "No runtime bundle with a server side. Import one on the Runtime page.", detail: { page: "runtime" } })).toBe(true);
+  expect(wantsRuntime({ code: "not_found", message: "No such server." })).toBe(false);
+  expect(wantsRuntime({ code: "permission", message: "x", detail: { page: "settings" } })).toBe(false);
+  expect(wantsRuntime({ code: "internal", message: "x", detail: "runtime" })).toBe(false);
+  expect(wantsRuntime(undefined)).toBe(false);
 });

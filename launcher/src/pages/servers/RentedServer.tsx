@@ -377,7 +377,8 @@ export default function RentedServer({ id }: { id: string }) {
                   {status.kiln ? (offer.update ? t("servers.rented.kiln.update", { version: offer.version }) : t("servers.rented.kiln.repair")) : t("servers.rented.kiln.install", { version: offer.version })}
                 </Button>) : undefined}>
               {otherLoader && <p>{t("servers.rented.kiln.otherText")}</p>}
-              {!offer && <p className="k-hint">{t("servers.rented.kiln.noBundle")}</p>}
+              {!offer && <p className="k-hint">{t("servers.rented.kiln.noBundle")}{" "}
+                <Button size="s" variant="ghost" onClick={() => nav("/runtime")} data-testid="rented-runtime">{t("servers.goRuntime")}</Button></p>}
               {status.lastBoot && <p className="k-hint">{t("servers.rented.kiln.lastBoot", { when: status.lastBoot })}</p>}
             </Card>
             <Card title={t("servers.rented.mods.title")} sub={t("servers.rented.mods.sub", { count: status.mods.length })}

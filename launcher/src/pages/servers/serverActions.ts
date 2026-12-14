@@ -209,6 +209,13 @@ function follow(id: ServerId, s: number, i: number, t: Task | undefined, t0: num
   });
 }
 
+/** (0.2.0-dev.33.1) The error points at the Runtime page (`detail.page` "runtime", server_deploy without a bundle):
+ *  its tab may be hidden, so the view showing the error offers the way there. */
+export function wantsRuntime(e: KilnError | undefined): boolean {
+  const d = e?.detail;
+  return typeof d === "object" && d !== null && (d as { page?: unknown }).page === "runtime";
+}
+
 export interface RunOptions {
   /** Take over from a running flow (Stop during a start): it ends as canceled and its later events are ignored. */
   supersede?: boolean;
