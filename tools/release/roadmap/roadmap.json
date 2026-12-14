@@ -4,7 +4,7 @@
       "version": "0.2.0-dev.33",
       "date": "2026-12-13",
       "title": "Riding framework, equipment slots and creature models",
-      "summary": "Kiln provides the framework for riding, mount, controlled-creature and flight mods, and mods can add equipment slots and fit models to creatures. Player riding and flight stay off until they are checked in a real game. EMF commands join Kiln's command system, and inventory rules stay on during transfers.",
+      "summary": "Kiln provides the framework for riding, mount, controlled-creature and flight mods, and mods can add equipment slots and fit models to creatures. Player riding and flight stay off until they are checked in a real game. EMF commands join Kiln's command system, and inventory rules stay on during transfers. The launcher gains Kiln Doctor, which finds common install problems and fixes them with your OK.",
       "features": [
         {
           "title": "Riding framework",
@@ -12,6 +12,11 @@
           "area": "api",
           "gamePending": true,
           "held": "all"
+        },
+        {
+          "title": "Kiln Doctor",
+          "text": "A new Doctor page in the launcher checks your game for problems that stop mods loading, such as game data that no longer matches Steam's copy, another mod loader in the way or missing Kiln files. Fix shows what will change and asks first, most repairs can be undone, and a quick check before Play warns you before a start.",
+          "area": "launcher"
         },
         {
           "title": "Creature flight",
