@@ -14,14 +14,25 @@ use std::path::PathBuf;
 /// A pin of the right shape that no test server has.
 const OTHER_PIN: &str = "sha256//q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=";
 
-/// Kiln.Admin for these tests: a settable upstream; ops answer who called them; a topic pushes once.
+/// Kiln.Admin for these tests: a settable upstream; ops answer who called them (`slow` takes `{ms}` first, counted in
+/// `slow_started`); a topic pushes once.
 struct TestRelay {
     up: tokio::sync::watch::Sender<Option<Arc<Upstream>>>,
+    slow_started: std::sync::atomic::AtomicUsize,
 }
 
 impl TestRelay {
     fn new() -> Arc<TestRelay> {
-        Arc::new(TestRelay { up: tokio::sync::watch::channel(None).0 })
+        Arc::new(TestRelay { up: tokio::sync::watch::channel(None).0, slow_started: Default::default() })
+    }
+
+    /// Waits (at most 10 s) until `n` slow ops have begun: they hold their places in flight from then on.
+    fn wait_slow(&self, n: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.slow_started.load(std::sync::atomic::Ordering::SeqCst) < n {
+            assert!(Instant::now() < deadline, "the slow op never began");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn set_up(&self, epoch: Option<u64>) {
@@ -44,8 +55,14 @@ impl Relay for TestRelay {
         self.up.subscribe()
     }
 
-    fn call(&self, caller: Caller, op: String, _args: Map<String, Value>) -> BoxFut<'_, OpResult> {
-        Box::pin(async move { Ok(json!({"relayed": op, "user": caller.user})) })
+    fn call(&self, caller: Caller, op: String, args: Map<String, Value>) -> BoxFut<'_, OpResult> {
+        Box::pin(async move {
+            if op == "slow" {
+                self.slow_started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(args.get("ms").and_then(Value::as_u64).unwrap_or(1000))).await;
+            }
+            Ok(json!({"relayed": op, "user": caller.user}))
+        })
     }
 
     fn subscribe(&self, _caller: Caller, topic: String, _every: Option<u64>) -> BoxFut<'_, std::result::Result<Subscription, OpError>> {
@@ -180,6 +197,9 @@ fn the_probe_the_pin_and_the_login() {
     // ops on the kept connection (several, so it is reused), refusals mapped
     assert_eq!(c.op("host.status", Value::Null).unwrap()["kind"], "stub");
     assert_eq!(c.op("host.logs", json!({"file": "game"})).unwrap()["lines"], json!(["one", "two"]));
+    // the port needs the log's name (the launcher always sends it): none is 400 `invalid_argument`
+    let e = c.op("host.logs", json!({})).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::InvalidArgument, Some("invalid_argument")), "{e:?}");
     assert_eq!(c.op("host.start", json!({})).unwrap()["task"], "stub-start");
     let e = c.op("host.nope", json!({})).unwrap_err();
     assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::NotFound, Some("unknown_op")), "{e:?}");
@@ -221,6 +241,12 @@ fn fake_port(tag: &str, answer: Value, per_conn: Vec<usize>, say_close: bool) ->
 /// that connection as soon as it is accepted (before TLS), as a busy port lets an unsigned one go.
 fn fake_port_answering(tag: &str, status: u16, answer: Value, per_conn: Vec<usize>, say_close: bool)
     -> (Target, String, std::thread::JoinHandle<Vec<String>>, PathBuf) {
+    fake_port_with(tag, per_conn, say_close, move |_| (status, answer.clone()))
+}
+
+/// [`fake_port_answering`] with the `i`-th request (counted over all connections) answered `answer(i)`.
+fn fake_port_with(tag: &str, per_conn: Vec<usize>, say_close: bool, answer: impl Fn(usize) -> (u16, Value) + Send + 'static)
+    -> (Target, String, std::thread::JoinHandle<Vec<String>>, PathBuf) {
     let dir = temp(tag);
     let id = crate::control::server::tls::load_or_create(&dir, None).unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -251,6 +277,7 @@ fn fake_port_answering(tag: &str, status: u16, answer: Value, per_conn: Vec<usiz
                 if r.read_exact(&mut body).is_err() {
                     break;
                 }
+                let (status, answer) = answer(paths.len());
                 paths.push(line.split(' ').nth(1).unwrap_or_default().to_string());
                 let b = serde_json::to_vec(&answer).unwrap();
                 let w = r.get_mut();
@@ -572,7 +599,7 @@ fn peaks<const N: usize>(count: impl Fn() -> [usize; N] + Sync, work: impl FnOnc
 #[test]
 fn one_client_never_holds_more_connections_than_its_places() {
     // 24 calls at once through one signed-in client and another client of the same server: at most MAX_CONNS
-    // connections between them (the port allows a login 16 and refuses the 17th with 503 busy), MAX_FRESH of them not
+    // connections between them (the port allows a login 16 and refuses the 17th with 503 full), MAX_FRESH of them not
     // signed in yet; every call answered
     let f = fixture("places");
     let (c, c2) = (f.owner(), f.owner());
@@ -734,9 +761,9 @@ fn fake_port_each(tag: &str, answers: Vec<(u16, Value)>) -> (Target, String, std
 
 #[test]
 fn a_server_with_no_place_for_the_login_is_tried_again_after_a_wait_then_said() {
-    // 503 `busy` that closes the connection: the port had no place to sign it in (full, or the login's 16 held from
+    // 503 `full` (it closes the connection): the port had no place to sign it in (full, or the login's 16 held from
     // elsewhere) and did nothing. Tried again after each of FULL_RETRY's waits; a place then: answered
-    let full = json!({"ok": false, "code": "busy", "error": "the server is full; try again"});
+    let full = json!({"ok": false, "code": "full", "error": "the server is full; try again"});
     let ok = json!({"ok": true, "op": "x", "ms": 0, "data": 9});
     let (t, pin, seen, dir) = fake_port_each("full-then-room", vec![(503, full.clone()), (200, ok)]);
     let c = Client::new(t, &pin);
@@ -748,30 +775,43 @@ fn a_server_with_no_place_for_the_login_is_tried_again_after_a_wait_then_said() 
     assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.mods".to_string(); 2]);
     let _ = std::fs::remove_dir_all(dir);
 
-    // still full after every wait: the error says so (`full`, for the page's plain words), tried 1 + FULL_RETRY times
+    // still full after every wait: the error stands (`full`, for the page's plain words), tried 1 + FULL_RETRY times
     let (t, pin, seen, dir) = fake_port_each("full", vec![(503, full.clone()); 1 + FULL_RETRY.len()]);
     let c = Client::new(t, &pin);
     *c.session.lock().unwrap() = Some("kcs_test".into());
     let started = Instant::now();
     let e = c.op("host.mods", json!({})).unwrap_err();
     assert!(started.elapsed() >= FULL_RETRY.iter().sum::<Duration>(), "{:?}", started.elapsed());
-    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("busy")), "{e:?}");
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("full")), "{e:?}");
     assert!(full_of(&e), "{e:?}");
     drop(c);
     assert_eq!(seen.join().unwrap().len(), 1 + FULL_RETRY.len());
     let _ = std::fs::remove_dir_all(dir);
 
-    // a host op's own busy (a task under way) keeps its connection: not "full", not tried again
-    let (t, pin, seen, dir) = fake_port_answering("op-busy", 503, json!({"ok": false, "code": "busy", "error": "a task is under way"}), vec![1], false);
+    // `busy` (ops in flight, a host's task under way) keeps the connection and did nothing: sent again on that same
+    // connection after each of BUSY_RETRY's waits, then the error stands; never `full`, never a new connection
+    let busy_answer = json!({"ok": false, "code": "busy", "error": "a task is under way"});
+    let (t, pin, seen, dir) = fake_port_answering("op-busy", 503, busy_answer.clone(), vec![1 + BUSY_RETRY.len()], false);
     let c = Client::new(t, &pin);
     *c.session.lock().unwrap() = Some("kcs_test".into());
     let started = Instant::now();
     let e = c.op("host.start", json!({})).unwrap_err();
-    assert!(started.elapsed() < FULL_RETRY[0], "{:?}", started.elapsed());
-    assert_eq!(port_code(&e).as_deref(), Some("busy"));
+    assert!(started.elapsed() >= BUSY_RETRY.iter().sum::<Duration>(), "{:?}", started.elapsed());
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("busy")), "{e:?}");
     assert!(!full_of(&e), "{e:?}");
     drop(c);
-    assert_eq!(seen.join().unwrap().len(), 1);
+    assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.start".to_string(); 1 + BUSY_RETRY.len()], "all on the one connection");
+    let _ = std::fs::remove_dir_all(dir);
+    // and answered when the port has room on the next try, still on that connection
+    let ok = json!({"ok": true, "op": "host.start", "ms": 0, "data": {"task": "t1"}});
+    let (t, pin, seen, dir) = fake_port_with("busy-then-room", vec![2], false, move |i| if i == 0 { (503, busy_answer.clone()) } else { (200, ok.clone()) });
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let started = Instant::now();
+    assert_eq!(c.op("host.start", json!({})).unwrap()["task"], "t1");
+    assert!(started.elapsed() >= BUSY_RETRY[0], "{:?}", started.elapsed());
+    drop(c);
+    assert_eq!(seen.join().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(dir);
 
     // a download and an upload (before any byte of the file) are tried again the same way
@@ -789,8 +829,9 @@ fn a_server_with_no_place_for_the_login_is_tried_again_after_a_wait_then_said() 
     assert_eq!(seen.join().unwrap().len(), 4);
     let _ = std::fs::remove_dir_all(dir);
 
-    // every refusal of an upload closes (its body is not read): the port's 64 uploads waiting for an op is `busy` too,
-    // but not a lack of places: not "full", not tried again
+    // every refusal of an upload closes (its body is not read): the port's 64 uploads waiting for an op is `busy` that
+    // closes. Only `full` is a lack of places: this is not tried again (an older port's `busy` that closed for "full"
+    // is not either: no released port ever sent it)
     let (t, pin, seen, dir) = fake_port_each("uploads-waiting",
         vec![(503, json!({"ok": false, "code": "busy", "error": "64 uploads are waiting for an op already; use or let them expire first"}))]);
     let c = Client::new(t, &pin);
@@ -827,6 +868,7 @@ fn an_upload_signed_out_on_the_way_says_so_and_is_not_sent_again() {
     let _ = std::fs::remove_dir_all(dir);
     // a 401 before the file (a session that ended meanwhile) is the usual "sign in again and retry"
     assert!(session_gone(&port_error(401, None, br#"{"ok": false, "code": "auth_required", "error": "the session ended; sign in again"}"#)));
+    assert!(session_gone(&port_error(401, None, br#"{"ok": false, "code": "auth_required", "error": "signed out"}"#)));
 }
 
 #[test]
@@ -869,4 +911,122 @@ fn a_download_cut_on_the_way_says_so_and_keeps_what_came() {
     assert_eq!(std::fs::metadata(crate::util::with_suffix(&dest, ".part")).unwrap().len(), 100_000, "what came is kept");
     assert_eq!(c.fresh_conns(), 0);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_real_port_with_no_place_for_a_login_is_tried_again_then_said_full() {
+    // lane A's port with one signed-in connection per login: the owner holds it, so another client of the same login
+    // signs in (the session is good) but its requests find no place: 503 `full`, closing. Tried again on new
+    // connections after each of FULL_RETRY's waits, then `full` stands; once the place is free, the call goes through
+    let f = fixture_with("full-real", |cfg| cfg.limits.connections_per_login = 1);
+    let c = f.owner();
+    assert_eq!(c.op("host.status", json!({})).unwrap()["kind"], "stub");
+    let c2 = Client::new(f.target(), &f.pin());
+    c2.login("owner", &f.owner_pw).unwrap();
+    let started = Instant::now();
+    let e = c2.op("host.status", json!({})).unwrap_err();
+    assert!(started.elapsed() >= FULL_RETRY.iter().sum::<Duration>(), "{:?}", started.elapsed());
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("full")), "{e:?}");
+    assert!(full_of(&e) && !busy(&e), "{e:?}");
+    assert!(e.message.contains("1 connections open already"), "{e:?}");
+    // the owner's connection ends: the next try finds its place
+    drop(c);
+    assert_eq!(c2.op("host.status", json!({})).unwrap()["kind"], "stub");
+    assert_eq!(c2.fresh_conns(), 0);
+}
+
+#[test]
+fn an_op_the_real_port_answers_busy_goes_again_on_its_connection_after_a_wait() {
+    // ops in flight (control-port.md section 2.1), here one per login: a slow relayed op holds it; the next op gets
+    // 503 `busy` (the connection stays), waits and goes again; it goes through once the slow one ended, and the
+    // refusal stands when it never does. The same over the hub's WebSocket (`res{code: busy}`)
+    let f = fixture_with("busy-real", |cfg| cfg.limits.ops_per_login = 1);
+    f.relay.set_up(Some(1));
+    let c = f.owner();
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| c.op("slow", json!({"ms": 1200})));
+        f.relay.wait_slow(1);
+        let started = Instant::now();
+        assert_eq!(c.op("players", json!({})).unwrap_or_else(|e| panic!("{e:?}"))["relayed"], "players");
+        assert!(started.elapsed() >= BUSY_RETRY[0], "it waited for the slow op: {:?}", started.elapsed());
+        assert_eq!(slow.join().unwrap().unwrap()["relayed"], "slow");
+    });
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| c.op("slow", json!({"ms": 4000})));
+        f.relay.wait_slow(2);
+        let started = Instant::now();
+        let e = c.op("players", json!({})).unwrap_err();
+        assert!(started.elapsed() >= BUSY_RETRY.iter().sum::<Duration>(), "{:?}", started.elapsed());
+        assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("busy")), "{e:?}");
+        assert!(!full_of(&e), "{e:?}");
+        assert!(e.message.contains("requests in flight"), "{e:?}");
+        slow.join().unwrap().unwrap();
+    });
+    let a = AdminClient::connect_control(&c, "remote-1").unwrap();
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| c.op("slow", json!({"ms": 1200})));
+        f.relay.wait_slow(3);
+        let started = Instant::now();
+        assert_eq!(a.call("players", Map::new()).unwrap_or_else(|e| panic!("{e:?}"))["relayed"], "players");
+        assert!(started.elapsed() >= BUSY_RETRY[0], "{:?}", started.elapsed());
+        slow.join().unwrap().unwrap();
+    });
+    a.shutdown();
+}
+
+#[test]
+fn a_login_removed_while_signed_in_is_signed_out_and_cannot_sign_in_again() {
+    // the owner removes a login while its launcher is signed in: that launcher's next request finds its connection
+    // signed out. With no unsigned place left for its address the port answers 401 "signed out" and closes; either way
+    // it is `auth_required`, so the launcher signs in again once (commands/control.rs `with_client`), which the port
+    // refuses, and the page asks for the password
+    let f = fixture_with("signed-out", |cfg| cfg.limits.connections_per_ip_unauthed = 2);
+    let owner = f.owner();
+    let pw = "friend's long password";
+    let v = crate::control::scram::new_verifier(pw).unwrap();
+    owner.op("host.user_add", json!({"name": "friend", "role": "operator", "verifier": v})).unwrap();
+    let friend = Client::new(f.target(), &f.pin());
+    friend.login("friend", pw).unwrap();
+    assert_eq!(friend.op("host.status", json!({})).unwrap()["kind"], "stub");
+    // the owner's kept connection is fresh (the next op goes on it, signed in), then two connections that never sign in
+    // hold this address's unsigned places
+    owner.op("host.status", json!({})).unwrap();
+    let held: Vec<_> = (0..2).map(|_| TcpStream::connect(f.srv().addr).unwrap()).collect();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while f.srv().core.conns.unsigned() < 2 {
+        assert!(Instant::now() < deadline, "the port counts {} unsigned connections", f.srv().core.conns.unsigned());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    owner.op("host.user_remove", json!({"name": "friend"})).unwrap();
+    let e = friend.op("host.status", json!({})).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::AuthFailed, Some("auth_required")), "{e:?}");
+    assert_eq!(e.message, "signed out");
+    assert!(session_gone(&e), "the launcher signs in again once: {e:?}");
+    drop(held);
+    let e = friend.login("friend", pw).unwrap_err();
+    assert_eq!(e.code, ErrorCode::AuthFailed, "{e:?}");
+}
+
+#[test]
+fn too_many_logins_from_one_network_say_how_long_to_wait() {
+    // the port's login starts come from each site's own bucket (one here, refilled once a second): past it, 429 "too
+    // many logins from this network; wait" with the site's own wait in `Retry-After`, which the error carries for the
+    // page (`detail.retryAfter`); a kept password is not tried again over it
+    let f = fixture_with("starts", |cfg| {
+        cfg.limits.site_starts_burst = 1;
+        cfg.limits.site_starts_per_s = 1;
+        cfg.limits.login_starts_per_s = 1;
+    });
+    let c = Client::new(f.target(), &f.pin());
+    let mut conn = c.open().unwrap();
+    let (_, start) = ClientLogin::new("owner", "x").unwrap();
+    let _: LoginChallenge = c.post_on(&mut conn, path::LOGIN_START, &start, None).unwrap();
+    for e in [
+        c.post_on::<_, LoginChallenge>(&mut conn, path::LOGIN_START, &ClientLogin::new("owner", "x").unwrap().1, None).unwrap_err(),
+        c.login_kept("owner", &f.owner_pw).unwrap_err(),
+    ] {
+        assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Busy, Some("rate_limited")), "{e:?}");
+        assert!(e.message.contains("from this network"), "{e:?}");
+        assert!(e.detail.as_ref().and_then(|d| d.get("retryAfter")).and_then(Value::as_u64).is_some_and(|s| s >= 1), "{e:?}");
+    }
 }

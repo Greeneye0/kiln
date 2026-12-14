@@ -45,7 +45,7 @@ const KEEP_IDLE: Duration = Duration::from_secs(8);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(4);
 /// The connections this launcher has open to one server at once (the kept one, calls that overlap it, uploads,
 /// downloads, the WebSocket, the list's look and first contact), shared by every client of that server. The port lets
-/// one login hold 16 and refuses the 17th (503 `busy`, control-port.md section 3); half of that leaves room for the
+/// one login hold 16 and refuses the 17th (503 `full`, control-port.md section 3); half of that leaves room for the
 /// same login on another PC and for the port's lag in counting a closed one. A call past it waits for a place, at most
 /// [`IO_TIMEOUT`].
 const MAX_CONNS: usize = 8;
@@ -57,10 +57,15 @@ const MAX_FRESH: usize = 4;
 /// A connection the server closed before it answered (under load it lets connections go that have not signed in yet,
 /// control-port.md section 3) is tried again on a new one after each of these waits.
 const DROP_RETRY: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1500)];
-/// A request the port refused because it had no place to sign the connection in (503 `busy` with `Connection: close`:
+/// A request the port refused because it had no place to sign the connection in (503 `full` with `Connection: close`:
 /// the server is full, its logins that are not owners hold their 48 places, or this login holds its 16 from elsewhere)
-/// did nothing: it is tried again after each of these waits, then the error says so in plain words ([`full`]).
+/// did nothing: it is tried again on a new connection after each of these waits, then the error stands ([`full`]; the
+/// page says it in plain words, and a page's own reads keep trying with a longer wait).
 const FULL_RETRY: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+/// An op the port answered 503 `busy` without closing the connection (this login's 64 ops in flight, the 192 of the
+/// logins that are not owners, a host's task under way; on the WebSocket also the socket's 64) did nothing: it is sent
+/// again on the same connection after each of these waits, then the error stands ([`busy`]).
+pub(crate) const BUSY_RETRY: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1500)];
 
 // ------------------------------------------------------------------------------------------------- the pin
 
@@ -381,17 +386,10 @@ impl Head {
         self.get("retry-after").and_then(|v| v.trim().parse().ok())
     }
 
-    /// This answer as the port's refusal ([`port_error`] with its `Retry-After`), [`full`] when it says so.
+    /// This answer as the port's refusal ([`port_error`] with its `Retry-After`).
     fn refusal(&self, body: &[u8]) -> Error {
-        marked_full(port_error(self.status, self.retry_after(), body), self.status, self.closes())
+        port_error(self.status, self.retry_after(), body)
     }
-}
-
-/// `e` marked `full` when it is the port's "no place to sign this connection in" (503 `busy` that closes the
-/// connection: the server is full, or the login holds its 16). A host op's own `busy` (a task under way, uploads
-/// waiting) keeps the connection and is not marked: it is not tried again on its own.
-fn marked_full(e: Error, status: u16, closes: bool) -> Error {
-    if status == 503 && closes && port_code_of(&e) == Some(proto::code::BUSY) { detail_with(e, "full", true) } else { e }
 }
 
 /// The port's own code of an error (`detail.portCode`).
@@ -399,10 +397,18 @@ fn port_code_of(e: &Error) -> Option<&str> {
     e.detail.as_ref().and_then(|d| d.get("portCode")).and_then(|c| c.as_str())
 }
 
-/// The port had no place to sign the connection in ([`marked_full`]): tried again after a wait ([`FULL_RETRY`]), then
-/// said in plain words.
+/// The port had no place to sign the connection in (503 `full`, closing; control-port.md section 3): the request did
+/// nothing and is tried again on a new connection after a wait ([`FULL_RETRY`]). Only the code says it: a `busy` that
+/// closes is not `full` (an upload's 64 waiting closes, as every refusal of an upload does).
 fn full(e: &Error) -> bool {
-    e.detail.as_ref().and_then(|d| d.get("full")).and_then(|v| v.as_bool()) == Some(true)
+    port_code_of(e) == Some(proto::code::FULL)
+}
+
+/// The port's 503 `busy` (ops in flight, a host's task under way, uploads waiting): the request did nothing. An op is
+/// sent again on the same connection after a wait ([`BUSY_RETRY`]) when the connection stays open; this launcher's own
+/// limit on its connections (no status) is not the port's.
+fn busy(e: &Error) -> bool {
+    port_code_of(e) == Some(proto::code::BUSY) && e.detail.as_ref().and_then(|d| d.get("status")).and_then(|s| s.as_u64()) == Some(503)
 }
 
 /// One header line. A connection that ends before its first byte is `closed` (a kept-alive connection the server let go
@@ -557,7 +563,7 @@ fn port_error(status: u16, retry_after: Option<u64>, body: &[u8]) -> Error {
             ErrorCode::InvalidArgument
         }
         proto::code::HASH_MISMATCH => ErrorCode::HashMismatch,
-        proto::code::RATE_LIMITED | proto::code::BUSY => ErrorCode::Busy,
+        proto::code::RATE_LIMITED | proto::code::BUSY | proto::code::FULL => ErrorCode::Busy,
         proto::code::GAME_DOWN | proto::code::SHUTTING_DOWN => ErrorCode::AdminUnavailable,
         proto::code::TIMEOUT => ErrorCode::Timeout,
         proto::code::METHOD => ErrorCode::Unsupported,
@@ -824,17 +830,33 @@ impl Client {
     /// POST on the kept connection, opening a new one when there is none or the kept one was closed by the server
     /// while idle (only then, and only before any answer came: a request is never sent twice after an answer began).
     /// A new connection the server closed before it answered (under load it lets ones go that have not signed in yet)
-    /// is tried again after a short wait ([`DROP_RETRY`]).
+    /// is tried again after a short wait ([`DROP_RETRY`]), as is one it had no place to sign in ([`FULL_RETRY`]); a
+    /// `busy` that keeps the connection goes again on it ([`BUSY_RETRY`]).
     fn post<T: DeserializeOwned>(&self, p: &str, body: &serde_json::Value) -> Result<T> {
         let bearer = self.bearer()?;
         again_if_dropped(|| self.post_once(p, body, &bearer))
+    }
+
+    /// [`Client::post_on`], sent again on the same connection after each of [`BUSY_RETRY`]'s waits while the port
+    /// answers `busy` and keeps the connection open: it did nothing with the request (control-port.md section 2.1).
+    fn post_on_busy<T: DeserializeOwned>(&self, c: &mut Conn, p: &str, body: &serde_json::Value, bearer: &str) -> Result<T> {
+        let mut waits = BUSY_RETRY.iter();
+        loop {
+            match self.post_on(c, p, body, Some(bearer)) {
+                Err(e) if busy(&e) && !c.closing => match waits.next() {
+                    Some(w) => std::thread::sleep(*w),
+                    None => return Err(e),
+                },
+                r => return r,
+            }
+        }
     }
 
     fn post_once<T: DeserializeOwned>(&self, p: &str, body: &serde_json::Value, bearer: &str) -> Result<T> {
         // the kept connection is busy with another call: this one gets its own
         let Ok(mut slot) = self.conn.try_lock() else {
             let mut c = self.open()?;
-            return self.post_on(&mut c, p, body, Some(bearer));
+            return self.post_on_busy(&mut c, p, body, bearer);
         };
         for attempt in 0..2 {
             // one idle past the daemon's own wait is about to be closed by it: a fresh one instead
@@ -843,7 +865,7 @@ impl Client {
                 None => self.open()?,
             };
             let reused = c.used;
-            match self.post_on(&mut c, p, body, Some(bearer)) {
+            match self.post_on_busy(&mut c, p, body, bearer) {
                 Ok(v) => {
                     if !c.closing {
                         *slot = Some(c);
@@ -907,14 +929,12 @@ impl Client {
             c.tls().sock.set_read_timeout(Some(IO_TIMEOUT))?;
             match first {
                 Err(e) if stale(&e) => Err(e),
-                // no place to sign it in (or another refusal that closes): nothing of the file went out, so after a
-                // wait it may go again. Every refusal of an upload closes (the port does not read its body), so here
-                // `busy` may also be the port's 64 uploads waiting for an op (control-port.md section 2.1): not a lack
-                // of places, not tried again
-                Ok(h) if h.status == 503 && h.closes() => {
+                // a refusal before the file: nothing of it went out. `full` (no place to sign it in) goes again on a
+                // new connection after a wait; `busy` (this uploader's 64 uploads waiting for an op, which only an op
+                // or their expiry ends) stands. Every refusal of an upload closes (the port does not read its body)
+                Ok(h) if h.status == 503 => {
                     let body = read_body(&mut c.io, &h, 64 * 1024)?;
-                    let e = port_error(h.status, h.retry_after(), &body);
-                    Err(if e.message.contains("uploads are waiting") { e } else { marked_full(e, h.status, true) })
+                    Err(h.refusal(&body))
                 }
                 first => Ok((c, first)),
             }
@@ -988,11 +1008,12 @@ impl Client {
             let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
             let range = if have > 0 { format!("Range: bytes={have}-\r\n") } else { String::new() };
             let head = format!("GET {url} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {bearer}\r\n{range}Connection: close\r\n\r\n", self.target.authority());
-            // a connection the server let go before it answered (under load), or had no place to sign in, is opened again
+            // a connection the server let go before it answered (under load), or had no place to sign in (`full`), is
+            // opened again
             let (mut c, h) = again_if_dropped(|| {
                 let mut c = self.open()?;
                 let h = c.exchange(&head, &mut |_| Ok(()))?;
-                if h.status == 503 && h.closes() {
+                if h.status == 503 {
                     let body = read_body(&mut c.io, &h, 64 * 1024)?;
                     return Err(h.refusal(&body));
                 }
@@ -1087,11 +1108,9 @@ impl Client {
                 Err(tungstenite::HandshakeError::Interrupted(mid)) if Instant::now() < deadline => attempt = mid.handshake(),
                 Err(tungstenite::HandshakeError::Interrupted(_)) => return Err(Error::new(ErrorCode::Timeout, "the WebSocket did not open")),
                 Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resp))) => {
-                    let header = |n: &str| resp.headers().get(n).and_then(|v| v.to_str().ok()).map(str::trim);
-                    let retry = header("retry-after").and_then(|v| v.parse().ok());
-                    let closes = header("connection").is_some_and(|v| v.eq_ignore_ascii_case("close"));
-                    let status = resp.status().as_u16();
-                    return Err(marked_full(port_error(status, retry, resp.body().as_deref().unwrap_or(&[])), status, closes));
+                    // `full` (no place to sign it in) is opened again after a wait by the caller ([`again_if_dropped`])
+                    let retry = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
+                    return Err(port_error(resp.status().as_u16(), retry, resp.body().as_deref().unwrap_or(&[])));
                 }
                 Err(tungstenite::HandshakeError::Failure(e)) => return Err(Error::new(ErrorCode::Network, format!("WebSocket: {e}"))),
             }

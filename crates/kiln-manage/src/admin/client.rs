@@ -838,11 +838,19 @@ impl AdminClient {
         let budget = protocol::op_budget(op);
         match &self.inner {
             Inner::File(f) => f.bridge.call(op, args, budget + Duration::from_secs(5)),
+            // the control port's `busy` (this login's ops in flight, those of the logins that are not owners, the socket's
+            // 64) did nothing: the op goes again on the same socket after a short wait, then the refusal stands
             #[cfg(feature = "control-client")]
             Inner::Ws(w) => {
-                let op_s = op.to_string();
-                let f = w.request(move |id| Frame::Req { id, op: op_s, args }, budget + Duration::from_secs(10))?;
-                self.answer(op, f)
+                let mut waits = crate::control::client::BUSY_RETRY.iter();
+                loop {
+                    let (op_s, a) = (op.to_string(), args.clone());
+                    let f = w.request(move |id| Frame::Req { id, op: op_s, args: a }, budget + Duration::from_secs(10))?;
+                    match (&f, waits.next()) {
+                        (Frame::Res { ok: false, code: Some(KapErrorCode::Busy), .. }, Some(wait)) => std::thread::sleep(*wait),
+                        _ => return self.answer(op, f),
+                    }
+                }
             }
             Inner::Tcp(t) => {
                 let op_s = op.to_string();
