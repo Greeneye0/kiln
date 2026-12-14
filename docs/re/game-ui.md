@@ -734,6 +734,63 @@ tooltip) rests on.
 - **Not seen in a real game:** the scaled numbers in either view, a chest popup with a synced multiplier, the cost of the
   after hook on `ui/DetailPower` (also called by gameplay code, which the hook passes through).
 
+## Tooltip perk rows
+
+Clients 26404966..27234833 (RVAs below are client 27234833 `598f0973…`; the other builds' are in their sigdb build
+records); 0.2.0-dev.33.3, Pawz's report in #mod-dev (12-14): `Items.SetPerk` gives one copy other perks, the server's slots
+are right (docs/re/items.md section 28), but the game's rows still show the item type's. Static analysis **[dis]**; Kiln's
+use of it has native unit tests only, no real client was run. What `ui.tooltip.perks` (Kiln-internal: Kiln.Blocks' copy
+perks) rests on.
+
+- **The copy has no perk ids of its own on the client.** The record ItemDetail draws carries the copy's
+  `PerkContainerNew` counts only (`ui/detail.available` `+0x2d`, `ui/detail.unlocked` `+0x2e`); the five ids come from the
+  type's `ItemInfo.perkIds` (`ui/info.perkIds`: `0x658` on 26404966 / 26430625, `0x65c` since 27054636; five u32, 0 = no
+  perk: the client `PerkRegistryFind` returns null for 0 and the walks skip the slot).
+- **The rows.** `ui/DetailStatsBuild` `0xb24d60` (ItemDetail calls it at `0xc1d27c`, before the compact-4 return at
+  `0xc1d293`) builds the stats model: `rdi` is the model (`mov rdi, rcx`; its first qword is the record), `r13` the type's
+  ItemInfo (`mov r13, rax`). `0xb24fe4` copies the record's available count to the model's `+0x7b8`, the walk's bound.
+  `0xb25121` `lea r8, [r13 + 0x65c]`, `0xb25128` `mov [rbp - 0x80], r8` (`ui/DetailPerkRows`), a 4-byte nop, the loop head
+  `0xb25130`: every slot read goes through `[rbp - 0x80]` (+4 per slot); a row keeps the id at `+0x10` and the perk at
+  `+0x18`, from which the stats block draws its name, icon, value and description. The armour block `0xb52d30` (a perk's
+  armour) and the perk descriptions `0xb3f2b0` (the "+24.2 … 10% of base damage" rows) read the model's rows, so they
+  follow.
+- **The shares.** `0xdbc800` adds each slot's damage shares to its kind entries (the main number, its compare and the
+  breakdown): `r15` is the record (`mov r15, rdx`), `rdi` the ItemInfo (`mov rdi, rax`) on the first pass only
+  (`xor dil, dil` at `0xdbc9f9` for the next), `0xdbc9ba` `lea r13, [rdi + 0x65c]`, and each slot is read at `0xdbc9e2`
+  `mov ecx, [r13]; call PerkRegistryFind` (`ui/DetailPerkShares`; `r13` +4 per slot, bound the record's `+0x2d`). Callers:
+  the stats block at `0xc0814d`, the compare `0xd72d05` (from `ui/DetailStatsBuild` at `0xb24fd8`) and `0xb5037c`; a fourth,
+  `0xb823ed`, was not followed.
+- **Left the type's:** the item slot's perk pips `0xc09da0` read `ItemInfo.perkIds` themselves (not steered: a slot icon
+  is not the detail view), and every other screen.
+- **Kiln's hooks.** Both sites are mids (gate functions `ui.detailPerkRows` / `ui.detailPerkShares`, modify taps
+  `perkIds`; a mid fallback without the gate): at `ui/ItemDetail`'s entry the perks providers give the occurrence's slots
+  (Kiln.Blocks: the proven copy's overrides that resolve); in that occurrence `r8` (the rows) and `r13` (the shares' first
+  read) point at the occurrence's own five ids, the type's with the replaced slots overlaid (0 for a suppressed one). Only
+  for the walk of that occurrence's record (the rows: `[rdi]`; the shares: `r15`), on its thread, and only when the
+  pointer is exactly ItemInfo + perkIds and the record's available count is 5 or less (else the game's). No game memory is
+  written and nothing is put back: the register lives as long as the walk. The gate link keeps every open occurrence, so
+  an outer copy's walk while a nested view is open still finds its own; the mid fallback keeps the innermost only. Other
+  copies, recipes, compare views of other items, other players' gear and vanilla clients keep the type's rows.
+  `tooltip_perks_shown` tells a lines provider which slots the rows read from the copy (Kiln.Blocks drops those lines).
+- **sigdb.** `ui/DetailPerkRows`: `4D 8D 85 {ui/info.perkIds:d32} 4C 89 45 80 0F 1F 40 00` + 7, scoped to
+  `ui/DetailStatsBuild` (2048 bytes); `ui/DetailPerkShares`: `4C 8D AF {ui/info.perkIds:d32} 48 8B 05 ?? ?? ?? ?? 48 8B 88
+  D0 00 00 00 48 8B 11 48 85 D2 74 04 48 8B 52 38 48 8B 92 ?? ?? ?? ?? 41 8B 4D 00 E8` + 40; one match each on all six.
+  Their register contracts (`sites-ui-client.json`, measured with kiln-fptool on all six) and the feature's qualification
+  (perkIds `1624` / `1624` / `1628` × 4, available `45`) gate the row: an unqualified build refuses it and the lines stay.
+
+  | Client | `ui/DetailPerkRows` | `ui/DetailPerkShares` |
+  |---|---|---|
+  | 26404966 | `0xb1e638` | `0xda2c32` |
+  | 26430625 | `0xb1e718` | `0xda2d12` |
+  | 27054636 | `0xb24998` | `0xdbc1e2` |
+  | 27063612 | `0xb24968` | `0xdbc0d2` |
+  | 27093864 | `0xb24eb8` | `0xdbc762` |
+  | 27234833 | `0xb25128` | `0xdbc9e2` |
+
+  `tools/sigport/tests/test_equip_tooltips.py` checks the table and, on 27093864's exe, both sites' bytes.
+- **Not seen in a real game:** the steered rows and shares in either view, the popup, the cost of the two mids (the
+  shares' builder also runs outside the detail view, where the mid passes through), and caller `0xb823ed`.
+
 ## Current crafting-tree lookup (dev.28; client 26430625 / server 26430253)
 
 C `5d9ef2f1…`, S `f0d824be…`; dossier chapter 16a, blocks-a VERIFY claims 1–2 confirmed. [static] [refl] [data]

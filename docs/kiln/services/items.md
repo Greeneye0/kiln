@@ -1633,15 +1633,24 @@ Kiln stores the names in `InstanceData` under `kiln-gear:perk-overrides`. After 
 identify the same copy and resolve its saved perks. Editing one slot leaves pending choices in other slots intact.
 A null in the five-entry list preserves both the live slot and its saved choice.
 
-On a Kiln client, the item's ordinary enhancement rows remain. After the stats, the tooltip can add
-“This item · Perk 3 replaced by Bright Step” or “This item · Perk 3 removed”. Positions 1 through 5 match API
-indices 0 through 4. These labels describe assignments, including locked slots. `Ui.Tooltip.AddInstanceLines`
-uses synced data only when the client can identify the exact item in the local inventory or open container.
-Inherited slots, recipes, stale or unconfirmed copies and vanilla clients get no extra lines. A slot that names the perk
-the item's type already has there, or `none` where the type has no perk, gets no line either, because the game's own row
-already says it (an unreadable type keeps the line). An unresolved name shows “Unknown perk”. If the game cannot draw these lines, Kiln uses the Item details window for a confirmed copy.
-The game's own enhancement rows read the item type, so they keep showing the type's perks for a changed slot (a
-skill-buff perk such as Necromancer on a wand, 0.2.0-dev.33.2); Kiln's line is what names the copy's own perk there.
+On a Kiln client, the game's own enhancement rows show this copy's perks (0.2.0-dev.33.3, `ui.tooltip.perks`): each
+slot whose saved name resolves takes the copy's perk (its name, icon, value and description; the main damage number, its
+compare and the breakdown count it), and `none` leaves that row out. Every perk kind works, a skill-buff perk such as
+Necromancer on a wand included. This happens only for the copy the client can identify (`Ui.Tooltip.AddInstanceLines`'
+proof: the exact item in the local inventory or open container) and only in the item detail view: other copies of the
+type, recipes, compare views of other items, other players' gear, the slot's perk pips and vanilla clients keep the type's
+perks. The server's slots do not depend on it.
+
+Where the rows cannot show the copy's perk, a line after the stats names it instead: “This item · Perk 3 replaced by
+Bright Step” or “This item · Perk 3 removed” (positions 1 through 5 match API indices 0 through 4; the labels describe
+assignments, including locked slots). That is the case on a client build whose perk walks Kiln has not measured (the row
+is off: the game's rows show the type's), on a core older than 0.2.0-dev.33.3, for a name the client's catalog cannot
+resolve yet (“Unknown perk”), and for a slot past the copy's available slots, which the game does not walk. A line goes
+only when the rows really showed its slot in that view, so each change shows once: in its row or in its line.
+A slot that names the perk the item's type already has there, or `none` where the type has no perk, gets neither: the
+game's own row already says it (an unreadable type keeps the line). If the game cannot draw the lines, Kiln uses the Item
+details window for a confirmed copy.
+
 Each confirmed change also writes one `kiln.log` line on the server,
 `kiln.items: perk change on item <type>@<entity> by <mod>: slot 2 -> mymod:sharpness-t5`, with each changed slot (the
 index `Items.SetPerk` takes, 0 through 4) and the perk it now has.
