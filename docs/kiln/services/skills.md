@@ -303,8 +303,8 @@ What the issue asked that this release does not do, and what each would take:
   whichever of them link to game nodes. A native node next to a learned shadow node would never be learnable: the game's own
   check follows native link lists only ([The shadow table](#the-shadow-table-nodes-past-the-caps)). Slots left over go to
   the other mods, so a section with three bridges takes none of the 13. A tree with no `entry` node is allocated as before.
-- **Shadow nodes:** every node past that (up to 4096 nodes in all) is a shadow node; see below. A Kiln node linked only to shadow
-  nodes becomes one too: the game's own walkers would never reach it.
+- **Shadow nodes:** every node past that (up to 4096 nodes in all; past 4096 a node is refused: "the skill tree is full") is a
+  shadow node; see below. A Kiln node linked only to shadow nodes becomes one too: the game's own walkers would never reach it.
 - Without the shadow hooks (an unknown build), nodes past the caps are refused (`definitions`: `error`), and the rest
   of the tree works.
 
@@ -318,7 +318,7 @@ carried data, so a move crosses between them. Both directions keep the unlock an
 | Shadow to native | The carried entry of a node that is native in this tree goes to the game's own list once the game has set the tree up, one level at a time, through the game's rules: linked and affordable, with the points the table no longer counts. Anchors first: a node waits while a node it hangs on (by the definitions' `from` / `to`) is still on its way, whatever order the carried data lists them in. Then the carried entry goes | `... K that are native nodes in this world's tree (their levels go to the game's own list)`, `node 0x... is a native node in this tree: level N is in the character's list now` |
 | Can't be kept | Shadow to native when the game's rules refuse it: its anchor node isn't unlocked, or the points went elsewhere. The unlock is lost in this world, its points are free, and the entry goes. Plainly: a warning, never silence, with what decided it: the points, or the anchor that couldn't come back | `[W] node 0x... (level N) is a native node in this tree, and it can't be taken back: <reason>. Its unlock is lost here and its points are free again`. Reasons: `needs 1 skill point(s), 0 available ...; the character's tree here spends S of its T points on other nodes (...)`, `it hangs on 0x..., which can't be taken back either` |
 | Over budget | Unchanged: shadow nodes that cost more than the character has are reset, the native tree stays | `the tree costs N of M points with its K shadow node(s)` |
-| A native node whose unlocked path ran through a node that became shadow | Never in a mod section (kiln#286: sections are shadow all through). Otherwise only when it has another link, to a game node the character hasn't unlocked: it no longer connects in the game's check, which follows native lists only, and the game resets the whole tree, free. The ordering keeps a mod's chain together, so this takes a mod big enough to split, in that shape. Not seen; not prevented | `the game's join check rejected a character's tree (N nodes): some nodes are not linked to a root` |
+| A native node whose unlocked path ran through a node that became shadow | It no longer connects in the game's check, which follows native lists only. The login guard's repair takes it out at the join (and what hangs only on it); their points are free again and the rest of the tree stays (without the login guard the game resets the whole tree, free). Within a mod's own nodes: never in a mod section (kiln#286: sections are shadow all through), else only when the node has another link, to a game node the character hasn't unlocked; the ordering keeps a mod's chain together, so this takes a mod big enough to split, in that shape. Once, at the first join on 0.2.0-dev.33.4: a game node a character took through a section node that had a native slot ([kiln#286](#kiln286-bridges)) | `player entity N joined with a tree the game's join check would reset whole ...: ... are taken out so it passes` |
 
 ### The shadow table (nodes past the caps)
 A shadow node is in the game's tree resource. The game's NodeById finds it even when the page runs out of space.
@@ -340,8 +340,9 @@ stays valid on vanilla servers. Kiln keeps it per player and hooks the game's ow
   - SkillUiRebuild and the level check only see UnlockedSkillNodes, which never holds a shadow id;
   - the connectivity BFS (`0x9160a0`) follows only native nodes' link lists. A link that touches a shadow node is
     only in that node's own lists and in the global link list (which the screen draws). So a native node never counts a
-    learned shadow neighbour: its Reachable answer is the game's own, and a character whose native node was learned only
-    through a shadow node fails the join check (the tree resets, free). [kiln#286](#kiln286-bridges): Kiln keeps nodes
+    learned shadow neighbour: its Reachable answer is the game's own, and a native node a character holds only through a
+    shadow node would fail the join check; the login guard's repair takes that node out first (its points come back,
+    [the login guard](#saved-unlocks-of-nodes-that-are-gone-login-guard)). [kiln#286](#kiln286-bridges): Kiln keeps nodes
     out of that shape rather than answering for them.
 - inline readers that skip shadow nodes:
   - the per-class spent sums `0x922690` (one caller, 0x218780);
@@ -372,8 +373,8 @@ to a game node so it gets a slot; learn E, then S, and N is locked.
 - **Why not Kiln's Reachable for native nodes next to shadow ones (option a).** The unlock would pass, but the game's
   connectivity walk (`SkillTreeConnected`, [docs/re/progression.md](../../re/progression.md)) compares the unlocked masks with
   what a native-only walk from the roots reaches. The unlearn runs it and undoes on failure, so with such a node learned no
-  native node could be unlearned; the join check runs it and resets the whole tree, free, on failure; and Kiln's login repair
-  (`save_repair.h`), which walks native lists too, would take the node out (its points come back). Answering for the node means
+  native node could be unlearned; and at every join Kiln's login repair (`save_repair.h`), which walks native lists too, would
+  take the node out (its points come back) before the game's join check, which resets the whole tree on failure, saw it. Answering for the node means
   hooking that walk and the repair with the player's table loaded in time. That is a larger change than this lane, and not
   provable without a game run (`skills/TreeConnected` has no hook today), so Kiln keeps nodes out of that shape instead.
 - **Per-node `"shadow": true` (option b):** not added. A section is shadow all through now, so there is nothing to opt out of
@@ -381,6 +382,13 @@ to a game node so it gets a slot; learn E, then S, and N is locked.
   this change keeps out of sections. It can come with a mod that needs it.
 - **Unchanged:** a tree with no `entry` node. Past the caps the leftover nodes of a plain mod are still shadow nodes, and a native
   node of such a mod next to a shadow node waits for its own native anchor, as the table above says.
+- **Characters from 0.2.0-dev.33.3 or older.** At the first join on 0.2.0-dev.33.4 the login guard moves every section node the
+  save holds (the ones that had native slots) into the shadow table, level kept ("Native to shadow" above). A game node the
+  character took through such a node (the game's Reachable follows a native node's links both ways, so a bridge also led out of
+  the section) no longer connects: the login repair takes it out, its points are free again and the rest of the tree stays
+  (host test `tree_edit_test.cpp`, "a character from an older build"). Where other mods have nodes past the caps, the slots the
+  section gives up go to them, and those nodes move from shadow to native ("Shadow to native", or "Can't be kept" when their
+  anchor isn't unlocked). Not run in a game.
 
 Kiln.Skills (managed):
 - keeps each character's table in its carried character data (`"gameShadow"`; it goes with the character:

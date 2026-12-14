@@ -47,7 +47,8 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   client whose tree differs from the server's is refused at the join (declare `clients: "mod"` anyway). A cost raise can still
   over-budget a save: the game's free full reset.
 - **A mod section on the SKILLS page:** a node with `"entry": true` (and a `position`) needs no link and starts the mod's own region of
-  the game's canvas; it and what hangs on it are shadow nodes (paid with skill points, unlearned and reset at the Flame Altar, saved
+  the game's canvas; the whole section (every Kiln node linked to it through Kiln nodes, links to game nodes or not; dev.33.4)
+  is shadow nodes (paid with skill points, unlearned and reset at the Flame Altar, saved
   with the character). `attribute`/`amount` make a node an attribute node without `like`. Not a separate tab (not available).
 - `trees`: Kiln's own screen. Points: `{"start", "perLevel"}`, `{"share": 0.5}`, `TalentPoints.Custom`. `col`/`row` 0 to 31, levels to
   99. `requires`, `requireAll`, `pointsSpent`, `level`.
