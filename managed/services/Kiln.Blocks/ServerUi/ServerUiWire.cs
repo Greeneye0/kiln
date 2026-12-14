@@ -7,17 +7,21 @@
 //   1 HelloAck  C->S {nonce, clientKey, off, v}           a fresh X25519 public key per connection; off: the player turned
 //                                                         server windows off (for every server or this one); v: the game's
 //                                                         revision of these messages (absent before 0.2.0-dev.33.4; 2: it
-//                                                         confirms each List with a ListAck)
+//                                                         confirms each List with a ListAck and each Reply with a ReplyAck)
 //   2 List      S->C {nonce, windows: [{id, mod, title}], seq}  the windows Visible lets this player see now; seq (since
 //                                                         33.4): decimal u64, new for each new list, the same when it is sent again
 //   3 Open      C->S {nonce, window}                      window = "<mod id>/<window id>"
 //   4 Close     C->S {nonce, window}
 //   5 Page      S->C {nonce, window, revision, page, closed, notice}   revision: decimal u64, increasing per window
 //   6 Submit    C->S {nonce, id, window, revision, button, values, secrets}  id: decimal u64, strictly increasing per nonce
-//   7 Reply     S->C {nonce, id, ok, message}
+//   7 Reply     S->C {nonce, id, ok, message}             the answer to the Submit with this id; a game that says v 2 confirms
+//                                                         it with a ReplyAck, and until it does the server says it again
 //   8 Hint      S->C {nonce, window, text}                a toast; it never opens anything
 //   9 ListAck   C->S {nonce, seq}                         (since 33.4, a game that says v 2) the list it holds now; the server
 //                                                         says the same list again until it has this
+//  10 ReplyAck  C->S {nonce, id}                          (since 33.4, a game that says v 2, and only to a server whose lists carry
+//                                                         a seq) the Reply to the Submit with this id it holds now; the server
+//                                                         says the same Reply again until it has this
 // The channel's version stays "1" (kiln.net routes a channel only between peers with the same version, so a new one would
 // cut every older peer off): a field an older peer does not know is skipped when read, and a message id it never
 // registered is dropped by kiln.net unread.
@@ -44,12 +48,12 @@ internal static partial class ServerUiWire
     public const string ChannelName = "kiln:server-ui";
     public const string ChannelVersion = "1";
     public const int MaxChannelBytes = 32 * 1024;
-    public const ushort HelloId = 0, HelloAckId = 1, ListId = 2, OpenId = 3, CloseId = 4, PageId = 5, SubmitId = 6, ReplyId = 7, HintId = 8, ListAckId = 9;
+    public const ushort HelloId = 0, HelloAckId = 1, ListId = 2, OpenId = 3, CloseId = 4, PageId = 5, SubmitId = 6, ReplyId = 7, HintId = 8, ListAckId = 9, ReplyAckId = 10;
 
     /// <summary>The revision of these messages a game says in its HelloAck (<c>v</c>). 2 (since 0.2.0-dev.33.4): the game
-    /// confirms each List it takes with a ListAck, and the server says the list again until it does. A game before 33.4
-    /// says none (0).</summary>
-    public const int Revision = 2, ListAckRevision = 2;
+    /// confirms each List it takes with a ListAck and each Reply with a ReplyAck, and the server says the list (or the
+    /// reply) again until it does. A game before 33.4 says none (0).</summary>
+    public const int Revision = 2, ListAckRevision = 2, ReplyAckRevision = 2;
 
     // ---- page limits (the spec's; docs/kiln/services/server-ui.md "Limits") ----
     public const int MaxRows = 200, MaxText = 2048, MaxChecks = 16, MaxLabel = 128, MaxCheckLabel = 256, MaxDetail = 512, MaxOptions = 64;
@@ -81,6 +85,11 @@ internal static partial class ServerUiWire
     internal sealed record ListAck(
         [property: JsonPropertyName("nonce")] string? Nonce,
         [property: JsonPropertyName("seq")] string? Seq);
+
+    /// <summary>The game holds the Reply to the Submit with this id (<c>id</c> as the Submit and the Reply spell it).</summary>
+    internal sealed record ReplyAck(
+        [property: JsonPropertyName("nonce")] string? Nonce,
+        [property: JsonPropertyName("id")] string? Id);
 
     internal sealed record Open(
         [property: JsonPropertyName("nonce")] string? Nonce,

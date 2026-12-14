@@ -12,6 +12,9 @@
 //  - The HelloAck says v 2 (0.2.0-dev.33.4): a List with a seq is confirmed with a ListAck, also when the same list comes
 //    again (our confirmation was lost); an older list arriving after a newer one is dropped (kiln#284). A List that comes
 //    while off means our "off" was lost: it is said again.
+//  - A Reply is confirmed with a ReplyAck of its submit id (to a server whose lists carry a seq: one that knows the message),
+//    also when the same Reply comes again (our confirmation was lost), and takes effect once: a Reply for a submit no longer
+//    waited for changes nothing (kiln#284 review: a Reply lost on the way left "Sending…" until the window closed).
 //  - What is recorded before a send is undone when the send fails: a HelloAck that did not go out is said again at the next
 //    pump, a window whose Open did not go out closes with a notice, a submit that did not go out is no longer waited for.
 //  - A window the player picked that has no page 2 s later (its page was lost on the way) sends the same Open again,
@@ -74,6 +77,9 @@ internal sealed class ServerUiClient
     private string? _nonceHex;
     private byte[]? _nonce, _serverKey, _keyId, _clientPrivate, _clientPublic, _clientKeyId;
     private bool _acked, _sentOff, _answerAgain, _failNoted, _askNoted;
+    /// <summary>The server of this connection sent a list with a seq (Kiln 0.2.0-dev.33.4 or later): it takes a ReplyAck and
+    /// says a Reply again until it has one. An older server is sent none.</summary>
+    private bool _serverConfirms;
     private ulong _nextId = 1;
     /// <summary>The seq of the list held now (0: none, or one from a server before 0.2.0-dev.33.4, which sends none).</summary>
     private ulong _listSeq;
@@ -145,6 +151,7 @@ internal sealed class ServerUiClient
         lock (_gate)
         {
             if (m.Nonce != _nonceHex || !_acked) return;
+            if (ServerUiWire.TryParseId(m.Seq, out _)) _serverConfirms = true;
             if (_sentOff)
             {
                 _answerAgain = true;  // a list while off: our "off" never arrived. The pump says it again
@@ -220,7 +227,11 @@ internal sealed class ServerUiClient
     {
         lock (_gate)
         {
-            if (m.Nonce != _nonceHex || !ServerUiWire.TryParseId(m.Id, out var id) || !_pending.Remove(id, out var key)) return;
+            if (m.Nonce != _nonceHex || !ServerUiWire.TryParseId(m.Id, out var id)) return;
+            // confirmed until the server stops saying it: also a Reply again (our confirmation was lost) and one for a window
+            // that has closed. Each Reply is taken once, below
+            if (_serverConfirms && _acked && !_sentOff) _outbox.Enqueue(new ServerUiWire.ReplyAck(_nonceHex, m.Id));
+            if (!_pending.Remove(id, out var key)) return;  // not waited for (taken before, or the submit was never sent): nothing changes
             if (!_open.TryGetValue(key, out var shown)) return;
             shown.Waiting = _pending.ContainsValue(key);
             shown.LastOk = m.Ok;
@@ -440,7 +451,7 @@ internal sealed class ServerUiClient
                 case ServerUiWire.Close c:
                     return c.Window is not null && !_open.ContainsKey(c.Window);
                 default:
-                    return false;  // a ListAck: the server says the list again until one arrives
+                    return false;  // a ListAck or a ReplyAck: the server says it again until one arrives
             }
         }
     }
@@ -481,7 +492,7 @@ internal sealed class ServerUiClient
         while (_outbox.TryDequeue(out _)) { }
         if (_clientPrivate is not null) CryptographicOperations.ZeroMemory(_clientPrivate);
         _clientPrivate = _clientPublic = _clientKeyId = _serverKey = _keyId = _nonce = null;
-        _acked = _sentOff = _answerAgain = _failNoted = _askNoted = false;
+        _acked = _sentOff = _answerAgain = _failNoted = _askNoted = _serverConfirms = false;
         _listSeq = 0;
     }
 

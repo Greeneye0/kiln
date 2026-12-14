@@ -6,7 +6,8 @@
 // changed seal, the per-player limits, secrets and sensitive links never in a log or in clear on the wire, the player's off
 // switch, a withdrawn window, Hint's pace, the key file, ServerUiSecret's guarantees and the page rules. And kiln#284: a list
 // (or a page, or a client's message) that could not be sent or never arrived, and the mixes with a game or a server
-// before 0.2.0-dev.33.4.
+// before 0.2.0-dev.33.4. And the review's follow-up: a Reply that went out and never arrived (the window stays on
+// "Sending…"), confirmed with a ReplyAck and said again until it is.
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -33,6 +34,9 @@ public sealed class ServerUiHostTests
     private int _failLists, _lostLists, _failPages, _lostPages, _lostListAcks;  // Send said false / went out and never arrived
     private readonly List<(Peer Peer, ServerUiWire.List List)> _listsOut = [];  // every List that went out, arrived or not
     private readonly List<(Peer Peer, ServerUiWire.ListAck Ack)> _listAcksOut = [];
+    private int _lostReplies, _lostReplyAcks;  // went out and never arrived
+    private readonly List<(Peer Peer, ServerUiWire.Reply Reply)> _repliesOut = [];  // every Reply the host sent, arrived or not
+    private readonly List<(Peer Peer, ServerUiWire.ReplyAck Ack)> _replyAcksOut = [];  // every ReplyAck a game sent
 
     private sealed class Peer(string name, uint entity, ulong steam)
     {
@@ -44,6 +48,10 @@ public sealed class ServerUiHostTests
         /// <summary>A game before 0.2.0-dev.33.4 (its HelloAck has no v, it reads no seq), or this game on a server before
         /// 33.4 (which reads no v and sends no seq): on the wire both are a HelloAck without v and Lists without seq.</summary>
         public bool Old;
+        /// <summary>One end alone before 0.2.0-dev.33.4. The game: its HelloAck has no v, and it has no ListAck or ReplyAck to
+        /// send. The server: its lists have no seq, it says each Reply once, and a message 9 or 10 is dropped unread.</summary>
+        public bool OldGame, OldServer;
+        public readonly HashSet<string> RepliesSeen = [];
         /// <summary>The client's link does not take these (its Send says false).</summary>
         public Func<object, bool>? NotTaken;
         public override string ToString() => Name;
@@ -81,7 +89,7 @@ public sealed class ServerUiHostTests
             if (msg is ServerUiWire.List sent)
             {
                 _listsOut.Add((p, sent));
-                if (p.Old) msg = sent with { Seq = null };  // what an older game reads of it
+                if (p.Old || p.OldServer) msg = sent with { Seq = null };  // what an older game reads of it
                 if (_lostLists > 0)
                 {
                     _lostLists--;
@@ -92,6 +100,16 @@ public sealed class ServerUiHostTests
             {
                 _lostPages--;
                 return true;
+            }
+            if (msg is ServerUiWire.Reply sentReply)
+            {
+                _repliesOut.Add((p, sentReply));
+                if (p.OldServer && !p.RepliesSeen.Add(sentReply.Id)) return true;  // an older server says each Reply once: this is not it
+                if (_lostReplies > 0)
+                {
+                    _lostReplies--;
+                    return true;
+                }
             }
             var bytes = ServerUiWire.Encode(msg);
             _wire.Add(Encoding.UTF8.GetString(bytes));
@@ -150,15 +168,18 @@ public sealed class ServerUiHostTests
 
     // ---- helpers ------------------------------------------------------------------------------------------------------
 
-    private Peer Join(string name, uint entity, ulong steam, bool allowed = true, bool old = false)
+    private Peer Join(string name, uint entity, ulong steam, bool allowed = true, bool old = false, bool oldGame = false, bool oldServer = false)
     {
         var p = new Peer(name, entity, steam);
         p.Old = old;
+        p.OldGame = oldGame;
+        p.OldServer = oldServer;
         p.Client = new ServerUiClient { Clock = () => _now, OwnSteamId = () => steam, Allowed = () => allowed, Log = t => _log.Add((LogLevel.Info, "client: " + t)) };
         p.Client.Send = msg =>
         {
             if (p.NotTaken?.Invoke(msg) == true) return false;
-            if (p.Old && msg is ServerUiWire.HelloAck { V: > 0 } withV) msg = withV with { V = 0 };  // what an older game says
+            if ((p.Old || p.OldGame) && msg is ServerUiWire.HelloAck { V: > 0 } withV) msg = withV with { V = 0 };  // what an older game says
+            if (p.OldGame && msg is ServerUiWire.ListAck or ServerUiWire.ReplyAck) return true;  // an older game has none: nothing is sent
             var bytes = ServerUiWire.Encode(msg);
             _wire.Add(Encoding.UTF8.GetString(bytes));
             switch (msg)
@@ -167,6 +188,9 @@ public sealed class ServerUiHostTests
                 case ServerUiWire.HelloAck ack: _acks.Add(ack); _host.OnHelloAck(p, ServerUiWire.Decode<ServerUiWire.HelloAck>(bytes)); break;
                 case ServerUiWire.ListAck ack when _lostListAcks > 0: _listAcksOut.Add((p, ack)); _lostListAcks--; break;
                 case ServerUiWire.ListAck ack: _listAcksOut.Add((p, ack)); _host.OnListAck(p, ServerUiWire.Decode<ServerUiWire.ListAck>(bytes)); break;
+                case ServerUiWire.ReplyAck ack when p.OldServer: _replyAcksOut.Add((p, ack)); break;  // an older server drops message 10 unread
+                case ServerUiWire.ReplyAck ack when _lostReplyAcks > 0: _replyAcksOut.Add((p, ack)); _lostReplyAcks--; break;
+                case ServerUiWire.ReplyAck ack: _replyAcksOut.Add((p, ack)); _host.OnReplyAck(p, ServerUiWire.Decode<ServerUiWire.ReplyAck>(bytes)); break;
                 case ServerUiWire.Open: _host.OnOpen(p, ServerUiWire.Decode<ServerUiWire.Open>(bytes)); break;
                 case ServerUiWire.Close: _host.OnClose(p, ServerUiWire.Decode<ServerUiWire.Close>(bytes)); break;
                 case ServerUiWire.Submit: _host.OnSubmit(p, ServerUiWire.Decode<ServerUiWire.Submit>(bytes)); break;
@@ -291,11 +315,12 @@ public sealed class ServerUiHostTests
         Open(a);
         var rev = a.Client.Get(Key)!.Revision;
         _host.OnSubmit(a, Raw(a, 5, rev, "plain", new() { ["name"] = J("x") }));
-        _host.Drain();
+        Tick();
         Assert.Single(_submits);
         rev = a.Client.Get(Key)!.Revision;
         _host.OnSubmit(a, Raw(a, 5, rev, "plain", new() { ["name"] = J("x") }));  // the same id again
         _host.OnSubmit(a, Raw(a, 3, rev, "plain", new() { ["name"] = J("x") }));  // a smaller one
+        a.Client.Pump();
         _now += 5000;
         _host.Drain();
         Assert.Single(_submits);
@@ -347,7 +372,7 @@ public sealed class ServerUiHostTests
         {
             _now += 1000;
             _host.OnSubmit(a, Raw(a, ++id, rev, "create", values, secrets));
-            _host.Drain();
+            Tick();
         }
         var good = a.Client.Binding()!.Value;
         Try(new() { ["name"] = J("x"), ["role"] = J("admin"), ["link"] = J(true) });  // the secret is missing
@@ -384,17 +409,17 @@ public sealed class ServerUiHostTests
         ServerUiWire.Submit LastFrame() => JsonSerializer.Deserialize<ServerUiWire.Submit>(_wire.Last(w => w.Contains("\"secrets\"")))!;
         Assert.True(CreateWith(a, "pw-one"));
         var first = LastFrame();
-        _host.Drain();
+        Tick();
         _now += 1000;
         Assert.True(CreateWith(a, "pw-two"));
         var second = LastFrame();
-        _host.Drain();
+        Tick();
         Assert.Equal(2, _submits.Count);  // the genuine ones
         var rev = a.Client.Get(Key)!.Revision;
         // the first sealed value under a new id and the latest revision: its AAD names the old id and revision
         _now += 1000;
         _host.OnSubmit(a, first with { Id = "50", Revision = rev.ToString() });
-        _host.Drain();
+        Tick();
         Assert.Equal(2, _submits.Count);
         Assert.Contains("could not read the secret", LastReply(a).Message, StringComparison.OrdinalIgnoreCase);
         // a changed byte in the second one's seal
@@ -402,14 +427,14 @@ public sealed class ServerUiHostTests
         raw[40] ^= 1;
         _now += 1000;
         _host.OnSubmit(a, second with { Id = "60", Revision = rev.ToString(), Secrets = new() { ["password"] = Convert.ToBase64String(raw) } });
-        _host.Drain();
+        Tick();
         Assert.Equal(2, _submits.Count);
         Assert.Contains("could not read the secret", LastReply(a).Message, StringComparison.OrdinalIgnoreCase);
         // on another connection (another nonce, another Steam id)
         var b = Join("B", 2, 76561198000000002);
         var brev = Open(b).Revision;
         _host.OnSubmit(b, first with { Nonce = _host.NonceOf(b), Id = "1", Revision = brev.ToString() });
-        _host.Drain();
+        Tick();
         Assert.Equal(2, _submits.Count);
         Assert.False(LastReply(b).Ok);
         Assert.DoesNotContain(_log, l => l.Text.Contains("pw-one") || l.Text.Contains("pw-two"));
@@ -437,6 +462,7 @@ public sealed class ServerUiHostTests
         Assert.Contains("Too many submits", LastReply(a).Message);
         _host.Drain();
         Assert.Single(_submits);  // one running; the second waits behind it
+        a.Client.Pump();
         _now += 5000;
         _host.Drain();
         Assert.Single(_submits);
@@ -748,6 +774,15 @@ public sealed class ServerUiHostTests
         }
     }
 
+    // One server step and the game's tick after it: a game pumps every frame, so what it took goes out as a confirmation
+    // (a Reply's ReplyAck) before the server's next step. A test that only drains the host and moves the clock leaves the
+    // confirmation unsent, and the server then says the Reply again, as it should.
+    private void Tick()
+    {
+        _host.Drain();
+        foreach (var p in _peers.Values) p.Client.Pump();
+    }
+
     private List<ServerUiWire.List> ListsOut(Peer p) => [.. _listsOut.Where(x => x.Peer == p).Select(x => x.List)];
 
     private static void OffAndOn(Peer p)
@@ -1044,6 +1079,236 @@ public sealed class ServerUiHostTests
         Assert.Single(_log, l => l.Text.Contains("a page for", StringComparison.Ordinal));
     }
 
+    // ---- kiln#284 review: a Reply that went out and never arrived ----------------------------------------------------
+
+    // The window shows "Sending..." (its buttons off) from the press until the server's Reply: a Reply the game would not take
+    // for 2 s is dropped and nobody is told, so it stayed until the player closed the window and opened it again.
+
+    private List<ServerUiWire.Reply> RepliesOut(Peer p) => [.. _repliesOut.Where(x => x.Peer == p).Select(x => x.Reply)];
+    private List<ServerUiWire.ReplyAck> ReplyAcksOut(Peer p) => [.. _replyAcksOut.Where(x => x.Peer == p).Select(x => x.Ack)];
+
+    [Fact]
+    public void A_reply_that_went_out_and_never_arrived_goes_again_and_Sending_ends()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        _lostReplies = 1;
+        Assert.True(Submit(a, "plain", new() { ["name"] = "x" }));
+        Tick();  // the submit runs and its Reply is lost (the page that follows it need not be lost with it)
+        var shown = a.Client.Get(Key)!;
+        Assert.True(shown.Waiting);  // before: "Sending..." with the buttons off until the window was closed
+        Assert.Empty(Replies(a));
+        Assert.Equal(1, _host.UnconfirmedReplies(a));
+        Seconds(1);
+        Assert.True(shown.Waiting);  // the Reply goes again 2 s after it went out
+        Seconds(1);
+        Assert.False(shown.Waiting);
+        Assert.True(shown.LastOk);
+        Assert.Equal("Saved.", shown.LastReply);
+        var sent = RepliesOut(a);
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(sent[0], sent[1]);  // the same Reply, under its submit id
+        Assert.Equal(sent[0].Id, Assert.Single(ReplyAcksOut(a)).Id);
+        Assert.Equal(0, _host.UnconfirmedReplies(a));
+        Assert.Single(_log, l => l.Text.Contains("did not confirm a reply in 2 s: sent again", StringComparison.Ordinal));
+        Seconds(600);
+        Assert.Equal(2, RepliesOut(a).Count);  // confirmed: nothing more
+        Assert.Single(ReplyAcksOut(a));
+    }
+
+    [Fact]
+    public void A_refusals_reply_that_went_out_and_never_arrived_goes_again_too()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        _now += 1000;
+        _host.Refresh(_entry, null);  // revision 2
+        _host.OnSubmit(a, Raw(a, 7, 1, "plain", new() { ["name"] = J("x") }));  // refused "the page changed"
+        a.Client.Pump();
+        Assert.Contains("page changed", LastReply(a).Message);
+        Assert.Equal(0, _host.UnconfirmedReplies(a));  // it arrived and the game confirmed it
+        _lostReplies = 1;
+        _now += 1000;
+        _host.OnSubmit(a, Raw(a, 8, 1, "plain", new() { ["name"] = J("x") }));  // refused again, and this Reply is lost
+        Assert.Single(Replies(a), r => r.Id == "7");
+        Assert.DoesNotContain(Replies(a), r => r.Id == "8");
+        Assert.Equal(1, _host.UnconfirmedReplies(a));
+        Seconds(2);
+        Assert.Contains("page changed", Assert.Single(Replies(a), r => r.Id == "8").Message);
+        Assert.Equal(0, _host.UnconfirmedReplies(a));
+    }
+
+    [Fact]
+    public void A_reply_whose_confirmation_is_lost_goes_again_less_and_less_often_and_the_game_takes_it_once()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        _lostReplyAcks = int.MaxValue;  // the game takes every Reply; none of its confirmations arrives
+        Assert.True(Submit(a, "plain", new() { ["name"] = "x" }));
+        Tick();
+        var shown = a.Client.Get(Key)!;
+        Assert.False(shown.Waiting);
+        var version = shown.Version;
+        Seconds(120);
+        // at 0 s, then 2, 6, 14, 30, 60, 90 and 120 s: every 2 s at first, doubling, at most every 30 s (as the list)
+        var sent = RepliesOut(a);
+        Assert.Equal(8, sent.Count);
+        Assert.All(sent, r => Assert.Equal(sent[0], r));
+        Assert.Equal(version, shown.Version);  // the same Reply again is confirmed again, never taken twice: no second notice
+        Assert.Equal("Saved.", shown.LastReply);
+        Assert.Equal(8, ReplyAcksOut(a).Count);
+        Assert.Single(_log, l => l.Text.Contains("did not confirm a reply", StringComparison.Ordinal));  // once per connection
+        _lostReplyAcks = 0;
+        Seconds(30);
+        Assert.Equal(9, RepliesOut(a).Count);
+        Seconds(600);
+        Assert.Equal(9, RepliesOut(a).Count);
+        Assert.Equal(0, _host.UnconfirmedReplies(a));
+    }
+
+    [Fact]
+    public void A_Reply_again_is_confirmed_again_and_changes_nothing_while_another_submit_waits()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        Assert.True(Submit(a, "plain", new() { ["name"] = "x" }));
+        Tick();
+        var first = Assert.Single(Replies(a));
+        Assert.Single(ReplyAcksOut(a));
+        var shown = a.Client.Get(Key)!;
+        var slow = new TaskCompletionSource<ServerUiReply>();
+        _onSubmit = _ => new ValueTask<ServerUiReply>(slow.Task);
+        _now += 1000;
+        Assert.True(Submit(a, "plain", new() { ["name"] = "y" }));
+        Tick();
+        Assert.True(shown.Waiting);
+        Assert.Null(shown.LastReply);
+        var version = shown.Version;
+        // the first Reply again (a resend that crossed its confirmation): taken once, so the second submit still waits
+        a.Client.OnReply(first);
+        a.Client.OnReply(first);
+        a.Client.Pump();
+        Assert.True(shown.Waiting);
+        Assert.Null(shown.LastReply);
+        Assert.Equal(version, shown.Version);
+        Assert.Equal(3, ReplyAcksOut(a).Count);  // each one is confirmed again: the server stops saying it
+        // not this connection's nonce, and not an id: ignored, and nothing is confirmed
+        a.Client.OnReply(first with { Nonce = new string('0', 32) });
+        a.Client.OnReply(first with { Id = "01" });
+        a.Client.Pump();
+        Assert.Equal(3, ReplyAcksOut(a).Count);
+        Assert.Equal(version, shown.Version);
+        slow.SetResult(ServerUiReply.Done("Again."));
+        Tick();
+        Assert.False(shown.Waiting);
+        Assert.Equal("Again.", shown.LastReply);
+    }
+
+    [Fact]
+    public void A_Reply_for_a_window_that_was_closed_is_still_confirmed_so_the_server_stops_saying_it()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        var slow = new TaskCompletionSource<ServerUiReply>();
+        _onSubmit = _ => new ValueTask<ServerUiReply>(slow.Task);
+        Assert.True(Submit(a, "plain", new() { ["name"] = "x" }));
+        Tick();
+        a.Client.Close(Key);
+        a.Client.Pump();
+        _lostReplyAcks = 1;  // the first confirmation is lost as well
+        slow.SetResult(ServerUiReply.Done());
+        Tick();  // the window is closed on the server: the Reply still goes
+        Assert.Single(Replies(a));
+        Assert.Equal(1, _host.UnconfirmedReplies(a));
+        Seconds(2);
+        Assert.Equal(2, RepliesOut(a).Count);
+        Assert.Equal(2, ReplyAcksOut(a).Count);
+        Assert.Equal(0, _host.UnconfirmedReplies(a));
+        Assert.Null(a.Client.Get(Key));
+    }
+
+    // The four mixes of a game and a server before or since 0.2.0-dev.33.4. An older game says no v, so the server does not wait
+    // for a confirmation; an older server's lists have no seq, so the game sends it no message 10 (it would drop it unread) and
+    // it says each Reply once (modelled by the transport: it drops a Reply the server says a second time).
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_lost_reply_is_said_again_only_when_both_ends_are_0_2_0_dev_33_4_or_later(bool oldGame, bool oldServer)
+    {
+        var a = Join("A", 1, 76561198000000001, oldGame: oldGame, oldServer: oldServer);
+        var both = !oldGame && !oldServer;
+        Open(a);
+        _lostReplies = 1;
+        Assert.True(Submit(a, "plain", new() { ["name"] = "x" }));
+        Tick();
+        Seconds(600);
+        var shown = a.Client.Get(Key)!;
+        // an older end: today's behaviour, "Sending..." until the window is closed; and no flood
+        Assert.Equal(!both, shown.Waiting);
+        Assert.Equal(both ? 1 : 0, Replies(a).Count);
+        Assert.Equal(both ? 1 : 0, ReplyAcksOut(a).Count);
+        if (oldGame)
+        {
+            Assert.Single(RepliesOut(a));  // the server does not wait for a confirmation it will never get
+            Assert.Equal(0, _host.UnconfirmedReplies(a));
+            Assert.DoesNotContain(_log, l => l.Text.Contains("did not confirm a reply", StringComparison.Ordinal));
+        }
+        if (both) Assert.Equal(0, _host.UnconfirmedReplies(a));
+        // a Reply that is not lost works in every mix, and is confirmed only by a game and a server that both know it
+        _now += 1000;
+        Assert.True(Submit(a, "plain", new() { ["name"] = "y" }));
+        Tick();
+        Assert.Equal("Saved.", shown.LastReply);
+        Assert.True(shown.LastOk);
+        Assert.Equal(both ? 2 : 0, ReplyAcksOut(a).Count);
+        Seconds(600);
+        Assert.Equal(both ? 2 : 0, ReplyAcksOut(a).Count);
+        if (oldGame) Assert.Equal(2, RepliesOut(a).Count);  // each Reply once, as before
+    }
+
+    [Fact]
+    public void Unconfirmed_replies_are_few_the_oldest_go_first_and_only_the_game_can_confirm_them()
+    {
+        _host.MaxUnconfirmedReplies = 3;
+        _lostReplyAcks = int.MaxValue;
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        for (ulong id = 10; id < 15; id++)
+        {
+            _now += 600;
+            _host.OnSubmit(a, Raw(a, id, 999, "plain", new() { ["name"] = J("x") }));  // five refusals: "the page changed"
+        }
+        Assert.Equal(5, Replies(a).Count);
+        Assert.Equal(3, _host.UnconfirmedReplies(a));  // ids 12 to 14: a game that never confirms does not grow this
+        Seconds(2);
+        Assert.Equal(["10", "11", "12", "12", "13", "13", "14", "14"], RepliesOut(a).Select(r => r.Id).Order(StringComparer.Ordinal).ToArray());
+        var nonce = _host.NonceOf(a);
+        _host.OnReplyAck(a, new ServerUiWire.ReplyAck(new string('0', 32), "12"));  // another nonce
+        _host.OnReplyAck(a, new ServerUiWire.ReplyAck(nonce, "012"));  // not an id
+        _host.OnReplyAck(a, new ServerUiWire.ReplyAck(nonce, null));
+        _host.OnReplyAck(a, new ServerUiWire.ReplyAck(nonce, "99"));  // no Reply under it
+        Assert.Equal(3, _host.UnconfirmedReplies(a));
+        _host.OnReplyAck(a, new ServerUiWire.ReplyAck(nonce, "13"));
+        Assert.Equal(2, _host.UnconfirmedReplies(a));
+        _host.OnReplyAck(a, new ServerUiWire.ReplyAck(nonce, "13"));  // again: nothing
+        Assert.Equal(2, _host.UnconfirmedReplies(a));
+        // a game that turns server windows off, or is gone, loses them: nothing is said to it again
+        var before = RepliesOut(a).Count;
+        OffAndOn(a);
+        Assert.Equal(0, _host.UnconfirmedReplies(a));
+        Seconds(120);
+        Assert.Equal(before, RepliesOut(a).Count);
+        var b = Join("B", 2, 76561198000000002);
+        Open(b);
+        _now += 600;
+        _host.OnSubmit(b, Raw(b, 3, 999, "plain", new() { ["name"] = J("x") }));
+        Assert.Equal(1, _host.UnconfirmedReplies(b));
+        _host.Gone(b);
+        Assert.Equal(0, _host.UnconfirmedReplies(b));
+    }
+
     // ---- kiln#284: the version mixes ----------------------------------------------------------------------------------
 
     [Fact]
@@ -1114,6 +1379,13 @@ public sealed class ServerUiHostTests
         Assert.Null(ServerUiWire.Decode<ServerUiWire.List>(ServerUiWire.Encode(new OldList(nonce, []))).Seq);
         Assert.DoesNotContain("seq", Encoding.UTF8.GetString(ServerUiWire.Encode(new ServerUiWire.List(nonce, []))));
         Assert.Equal(9, ServerUiWire.ListAckId);  // after Hint (8): ids 0 to 8 are unchanged
+        Assert.Equal(10, ServerUiWire.ReplyAckId);  // after ListAck (9)
+        // a Reply is byte for byte what it was (an older game reads it as before), and it is the game that confirms it
+        Assert.Equal($"{{\"nonce\":\"{nonce}\",\"id\":\"3\",\"ok\":true,\"message\":\"Saved.\"}}",
+            Encoding.UTF8.GetString(ServerUiWire.Encode(new ServerUiWire.Reply(nonce, "3", true, "Saved."))));
+        var replyAck = ServerUiWire.Encode(new ServerUiWire.ReplyAck(nonce, "3"));
+        Assert.Equal($"{{\"nonce\":\"{nonce}\",\"id\":\"3\"}}", Encoding.UTF8.GetString(replyAck));
+        Assert.Equal(new ServerUiWire.ReplyAck(nonce, "3"), ServerUiWire.Decode<ServerUiWire.ReplyAck>(replyAck));
     }
 
     // ---- pages, keys, secrets ----------------------------------------------------------------------------------------
