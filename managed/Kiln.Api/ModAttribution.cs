@@ -26,7 +26,9 @@ namespace Kiln;
 /// config handler; <c>OnBoot</c>), so a <c>Task.Run</c>, a thread or a timer the mod started there carries it with the
 /// <see cref="ExecutionContext"/>, whatever the JIT did to the mod's frames. It is weak: a long-lived thread of Kiln's own that
 /// was started under a mod never keeps that mod's load context alive. Event handlers do not write it (their dispatch is the
-/// hottest path in Kiln): a worker started there falls back to the stack.</para>
+/// hottest path in Kiln): a worker started there falls back to the stack. A Kiln handler of its own that runs inside a mod's
+/// entry and calls one of these APIs (the game's vibration sounds as rumble) enters <c>null</c> first, or its call would be
+/// the mod's.</para>
 /// <para>A call that cannot be tied to a mod stays unattributed, as before, and is logged once per API.</para>
 /// </remarks>
 internal static class ModAttribution
