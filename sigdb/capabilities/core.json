@@ -4181,7 +4181,6 @@
           "ui/detail.available"
         ],
         "literals": [
-          "native/core/src/services/ui_values_service.cpp:800 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
           "native/core/abi/services/kiln_ui_values.h:222 5 (the perk slots an item has: ItemInfo.perkIds' five; a record whose available count is more leaves both walks the game's)"
         ]
       },
