@@ -4,5 +4,6 @@ Docker image, Compose setup, lifecycle manager, and tests for hosting a Kiln-mod
 
 - Full guide and configuration reference (single UDP `QUERY_PORT`, Kilnwarden reverse proxy settings, and external-orchestrator supervision): [`docs/kiln/docker-server.md`](../../docs/kiln/docker-server.md)
 - Quick start: copy `compose.yml` and `.env.example` (to `.env`), then run `docker compose up -d`
+- `PUID`/`PGID`: any non-zero UID/GID, also one that an account in the image already has (`games` 5:60, `nobody` 65534:65534); that account gets the writable home `/data/state/home`, which SteamCMD needs. `0` is refused
 - Build & push helpers: `./build.sh` and `./push.sh` (`push.sh` uses `scripts/oci_push.py` for `registry.frostdev.io` with 16 MiB chunked blob uploads and auto-loads `~/.config/kiln-release/registry.env`, while `--ghcr` pushes mirrors via `docker push`)
 - Run unit tests: `python3 -m unittest discover -s docker/server/tests -v`
