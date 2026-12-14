@@ -602,6 +602,22 @@ bool call_map_image(uintptr_t, const void* widget, const float* rect, uint32_t i
     const KilnGateFunctionsApi* api = gate::game_functions::table();
     return api && static_cast<bool>(gf::ui::drawImageSubUv::call(api, 0, widget, rect, id, uv0, uv1, colour));
 }
+// kiln.map v5 canvases (ui_map_canvas.cpp): the game's UI calls one canvas makes (UiScopeOpen, ClipPush, ClipPop,
+// MapCanvasDraw, UiFrameEnd), each on its own under a structured-exception guard so the caller still pops its clip and
+// closes its scope after a fault in between.
+using Game3Fn = uint64_t(__fastcall*)(uintptr_t a, uintptr_t b, uintptr_t c);
+bool call_map_canvas(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+    if (!fn) return false;
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        (void)reinterpret_cast<Game3Fn>(fn)(a, b, c);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.map: the game's UI drawing a map canvas", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
 bool call_map_layer(KilnMapLayerDrawFn fn, const KilnMapLayerFrame* f, void* user) {
     crash::Capture cap{};
     unsigned long code = 0;
@@ -917,6 +933,26 @@ void wire() {
     e.call_map_image = &call_map_image;
     e.call_map_layer = &call_map_layer;
     e.call_map_layer_release = &call_map_layer_release;
+    e.call_map_canvas = &call_map_canvas;  // kiln.map v5: map canvases
+    e.map_readable_span = [](uintptr_t start, size_t bytes) {
+        // Require one committed readable region. A pair of readable addresses can span a hole.
+        MEMORY_BASIC_INFORMATION m{};
+        constexpr DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                                   PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        if (!VirtualQuery(reinterpret_cast<const void*>(start), &m, sizeof m) || m.State != MEM_COMMIT ||
+            (m.Protect & PAGE_GUARD) || !(m.Protect & readable)) return false;
+        const uintptr_t base = reinterpret_cast<uintptr_t>(m.BaseAddress);
+        return start >= base && start - base < m.RegionSize && bytes <= m.RegionSize - (start - base);
+    };
+    // Subscribe at boot, before mods can register a menu limit. Failure disables only the v5 slots.
+    KilnHandle world_events = 0;
+    if (tick::subscribe_world(0, &map_world_event, nullptr, &world_events) == KILN_OK) {
+        e.map_world = [](uint64_t* session, bool* live) {
+            // Only the lifecycle guard and the client's published epoch are needed here.
+            // Avoid querying all three world pointers and clocks at every HUD scope.
+            return map_world_sample(tick::lifecycle(), session, live);
+        };
+    }
     e.native_image = &native_image;
     e.map_trace = &map_trace_switch;
     e.features = [] { return sigdb::features(); };

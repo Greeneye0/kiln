@@ -1,0 +1,654 @@
+// SPDX-License-Identifier: MIT
+// Map canvases (dev.33 lane atlas, Q6): Map.DrawCanvas / MapCanvas over a fake kiln.map v5 (MapCanvasNative.TableOverride,
+// its slots plain UnmanagedCallersOnly functions in FakeMapV5, shared with MapPanTests). Covers the mirrors' sizes and
+// offsets, the view to the native desc (name, flags, world, rectangle, owner), the checks, Ready and Reason from
+// canvas_info, Update, Dispose, a mod's unload, a client without kiln.map v5, a server, canvases off, and the projection
+// helpers. The drawing itself (the game's calls, clip, rectangle, passes, faults) is tested natively
+// (native/core/tests/ui_map_canvas_test.inc, map_canvas_pan_sigdb_test.py).
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln;
+using Xunit;
+
+namespace MapTests;
+
+/// <summary>A fake kiln.map v5: the canvas and pan slots (the rest of the table zero).</summary>
+internal static unsafe class FakeMapV5
+{
+    internal sealed record Made(ulong Owner, MapCanvasNative.Desc Desc, string Name);
+
+    internal static readonly List<Made> Created = new();
+    internal static readonly List<(ulong Handle, MapCanvasNative.Desc Desc, string Name)> Updates = new();
+    internal static readonly List<ulong> Destroyed = new();
+    internal static readonly Dictionary<ulong, Made> Canvases = new();
+    internal static readonly Dictionary<ulong, MapCanvasNative.Info> InfoOf = new();  // what canvas_info answers per canvas
+    internal static readonly List<(ulong Owner, MapLayersNative.Bounds Bounds)> Limits = new();
+    internal static readonly Dictionary<ulong, MapLayersNative.Bounds> LiveLimits = new();
+    internal static readonly List<ulong> Removed = new();
+    internal static int CreateRc, UpdateRc, LimitRc, RemoveRc, InfoRc;
+    internal static bool ShortInfo;
+    internal static Action? Destroying, Removing;
+    internal static uint ServiceState, PanState;
+    internal static string ServiceReason = "", PanReason = "";
+    internal static MapLayersNative.Bounds PanBounds;
+    internal static ulong Next;
+    internal static MapNative.Table* Table;
+
+    internal static void Install()
+    {
+        Created.Clear(); Updates.Clear(); Destroyed.Clear(); Canvases.Clear(); InfoOf.Clear(); Limits.Clear(); LiveLimits.Clear();
+        Removed.Clear();
+        ShortInfo = false;
+        Destroying = Removing = null;
+        CreateRc = UpdateRc = LimitRc = RemoveRc = InfoRc = MapNative.Ok;
+        ServiceState = MapCanvasNative.StateWaiting;
+        PanState = MapCanvasNative.PanIdle;
+        ServiceReason = PanReason = "";
+        PanBounds = default;
+        Next = 0;
+        Table = (MapNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MapNative.Table));
+        Table->Header.Size = (uint)sizeof(MapNative.Table);
+        Table->Header.Version = 4;
+        Table->CanvasCreate = &Create;
+        Table->CanvasUpdate = &Update;
+        Table->CanvasDestroy = &Destroy;
+        Table->CanvasInfo = &Info;
+        Table->PanLimit = &Limit;
+        Table->PanLimitRemove = &Remove;
+        Table->PanInfo = &Pan;
+        MapCanvasNative.TableOverride = Table;
+    }
+
+    internal static void Uninstall()
+    {
+        MapCanvasRuntime.ResetForTests();
+        MapPanRuntime.ResetForTests();
+        NativeMemory.Free(Table);
+        Table = null;
+    }
+
+    private static string Name(MapCanvasNative.Desc* d) =>
+        d->DisplayName.Ptr == null ? "" : System.Text.Encoding.UTF8.GetString(d->DisplayName.Ptr, (int)d->DisplayName.Len);
+
+    private static void Text(byte* to, string s)
+    {
+        var b = System.Text.Encoding.UTF8.GetBytes(s);
+        for (var k = 0; k < b.Length && k < MapNative.ReasonBytes - 1; k++) to[k] = b[k];
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Create(ulong owner, MapCanvasNative.Desc* d, ulong* outHandle)
+    {
+        if (CreateRc != MapNative.Ok) return CreateRc;
+        var m = new Made(owner, *d, Name(d));
+        Created.Add(m);
+        *outHandle = Next = unchecked(Next + 1);
+        Canvases[Next] = m;
+        return MapNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Update(ulong h, MapCanvasNative.Desc* d)
+    {
+        if (UpdateRc != MapNative.Ok) return UpdateRc;
+        if (!Canvases.ContainsKey(h)) return MapNative.NotFound;
+        Updates.Add((h, *d, Name(d)));
+        return MapNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Destroy(ulong h)
+    {
+        Destroying?.Invoke();
+        if (!Canvases.Remove(h)) return MapNative.NotFound;
+        Destroyed.Add(h);
+        return MapNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Info(ulong h, MapCanvasNative.Info* i)
+    {
+        if (InfoRc != MapNative.Ok) return InfoRc;
+        if (i->Size < 400) return MapNative.InvalidArgument;
+        if (h == 0)
+        {
+            if (ShortInfo) i->Size--;
+            i->State = ServiceState;
+            i->Canvases = (uint)Canvases.Count;
+            Text(i->Reason, ServiceReason);
+            return MapNative.Ok;
+        }
+        if (!Canvases.ContainsKey(h)) return MapNative.NotFound;
+        if (InfoOf.TryGetValue(h, out var set))
+        {
+            *i = set;
+            if (ShortInfo) i->Size--;
+        }
+        else
+        {
+            i->State = MapCanvasNative.StateWaiting;
+            i->Why = 3;
+            Text(i->Reason, "no client world is loaded");
+        }
+        return MapNative.Ok;
+    }
+
+    internal static void SetInfo(ulong h, uint state, string reason = "", float canvasW = 0, float canvasH = 0)
+    {
+        MapCanvasNative.Info i = default;
+        i.Size = 400;
+        i.State = state;
+        i.CanvasWidth = canvasW;
+        i.CanvasHeight = canvasH;
+        Text(i.Reason, reason);
+        InfoOf[h] = i;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Limit(ulong owner, MapLayersNative.Bounds* b, ulong* outHandle)
+    {
+        if (LimitRc != MapNative.Ok) return LimitRc;
+        Limits.Add((owner, *b));
+        *outHandle = Next = unchecked(Next + 1);
+        LiveLimits[Next] = *b;
+        return MapNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Remove(ulong h)
+    {
+        Removing?.Invoke();
+        if (RemoveRc != MapNative.Ok) return RemoveRc;
+        if (!LiveLimits.Remove(h)) return MapNative.NotFound;
+        Removed.Add(h);
+        return MapNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Pan(MapCanvasNative.PanInfo* i)
+    {
+        if (i->Size < 224) return MapNative.InvalidArgument;
+        if (ShortInfo) i->Size--;
+        i->State = PanState;
+        i->Limits = (uint)LiveLimits.Count;
+        i->Bounds = PanBounds;
+        if (PanState == MapCanvasNative.PanIdle && LiveLimits.Count > 0)
+        {
+            i->State = MapCanvasNative.PanActive;
+            i->Bounds = new MapLayersNative.Bounds
+            {
+                MinX = LiveLimits.Values.Max(b => b.MinX), MinZ = LiveLimits.Values.Max(b => b.MinZ),
+                MaxX = LiveLimits.Values.Min(b => b.MaxX), MaxZ = LiveLimits.Values.Min(b => b.MaxZ)
+            };
+        }
+        Text(i->Reason, PanReason);
+        return MapNative.Ok;
+    }
+}
+
+public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
+{
+    private readonly ModContext _mod;
+    private readonly ModContext? _previous;
+
+    private static readonly MapWorldBounds Around = new(1000, 2000, 3000, 3000);  // 2000 x 1000 m
+    private static readonly UiRect Corner = new(1600, 40, 280, 280);
+
+    public MapCanvasTests()
+    {
+        FakeMapV5.Install();
+        MapRuntime.IsClientOverride = () => true;
+        _mod = HostAccess.CreateContext(new ModInfo("minimap", "Minimap", "1.0.0", Path.GetTempPath()), 77, Path.GetTempPath());
+        _previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = _mod;
+    }
+
+    public new void Dispose()
+    {
+        ModContext.CurrentMod = _previous;
+        MapRuntime.IsClientOverride = null;
+        FakeMapV5.Uninstall();
+        base.Dispose();
+    }
+
+    private static void AssertNear(Vector2 expected, Vector2 actual)
+    {
+        Assert.Equal(expected.X, actual.X, 0.001f);
+        Assert.Equal(expected.Y, actual.Y, 0.001f);
+    }
+
+    private static MapCanvas Draw(string name = "Minimap", MapCanvasView? view = null) =>
+        Map.DrawCanvas(view ?? new MapCanvasView(Around, Corner, name));
+
+    [Fact]
+    public void DisplayNameAlwaysHasAFallbackEvenBeforeDrawing()
+    {
+        var v = new MapCanvasView(Around, Corner, null!);
+        Assert.False(string.IsNullOrWhiteSpace(v.DisplayName));
+        var renamed = v with { DisplayName = " " };
+        Assert.False(string.IsNullOrWhiteSpace(renamed.DisplayName));
+        var (_, _, name) = renamed;
+        Assert.Equal(renamed.DisplayName, name);
+    }
+
+    [Fact]
+    public void InvalidClipsAreRejectedEvenWithoutANativeBackend()
+    {
+        MapRuntime.IsClientOverride = () => false;
+        var v = new MapCanvasView(Around, new UiRect(0, 0, 1_000_001, 200), "Huge");
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(v));
+        var tiny = new MapWorldBounds(0, 0, double.Epsilon, double.Epsilon);
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(v with { World = tiny, Clip = Corner }));
+        Assert.Equal(0, (v with { Clip = new UiRect(float.NaN, 0, 100, 100) }).UnitsPerMetre);
+    }
+
+    [Fact]
+    public void RejectedUpdatesKeepTheLastAcceptedView()
+    {
+        var c = Draw();
+        var first = c.View;
+        var next = first with { DisplayName = "New place" };
+        FakeMapV5.UpdateRc = MapNative.InvalidArgument;
+        Assert.Throws<ArgumentException>(() => c.Update(next));
+        Assert.Same(first, c.View);
+        FakeMapV5.UpdateRc = MapNative.Internal;
+        Assert.Throws<InvalidOperationException>(() => c.Update(next));
+        Assert.Same(first, c.View);
+        FakeMapV5.UpdateRc = MapNative.Unavailable;
+        Assert.Throws<InvalidOperationException>(() => c.Update(next));
+        Assert.Same(first, c.View);
+        c.Dispose();
+        c.Update(null!);
+    }
+
+    [Fact]
+    public void TheMirrorsMatchKilnMapV5()
+    {
+        Assert.Equal(216, sizeof(MapNative.Table));
+        Assert.Equal(216, MapCanvasNative.V5Size);
+        Assert.Equal(160, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.CanvasCreate)));
+        Assert.Equal(184, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.CanvasInfo)));
+        Assert.Equal(192, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.PanLimit)));
+        Assert.Equal(208, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.PanInfo)));
+        Assert.Equal(80, sizeof(MapCanvasNative.Desc));
+        Assert.Equal(8, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.DisplayName)));
+        Assert.Equal(24, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.World)));
+        Assert.Equal(56, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.ClipX)));
+        Assert.Equal(68, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.ClipHeight)));
+        Assert.Equal(72, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.Reserved0)));
+        Assert.Equal(400, sizeof(MapCanvasNative.Info));
+        Assert.Equal(16, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.Frame)));
+        Assert.Equal(40, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.Visible)));
+        Assert.Equal(72, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.ClipX)));
+        Assert.Equal(88, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.UnitsPerMetre)));
+        Assert.Equal(100, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.CanvasWidth)));
+        Assert.Equal(108, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.Canvases)));
+        Assert.Equal(112, (int)Marshal.OffsetOf<MapCanvasNative.Info>("DisplayName"));
+        Assert.Equal(240, (int)Marshal.OffsetOf<MapCanvasNative.Info>("Reason"));
+        Assert.Equal(224, sizeof(MapCanvasNative.PanInfo));
+        Assert.Equal(16, (int)Marshal.OffsetOf<MapCanvasNative.PanInfo>(nameof(MapCanvasNative.PanInfo.Bounds)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<MapCanvasNative.PanInfo>(nameof(MapCanvasNative.PanInfo.Frames)));
+        Assert.Equal(64, (int)Marshal.OffsetOf<MapCanvasNative.PanInfo>("Reason"));
+    }
+
+    [Fact]
+    public void DrawCanvasHandsTheViewToKilnMap()
+    {
+        var c = Draw();
+        var m = Assert.Single(FakeMapV5.Created);
+        Assert.Equal(77ul, m.Owner);
+        Assert.Equal("Minimap", m.Name);
+        Assert.Equal(80u, m.Desc.Size);
+        Assert.Equal(0u, m.Desc.Flags);
+        Assert.Equal((1000d, 2000d, 3000d, 3000d), (m.Desc.World.MinX, m.Desc.World.MinZ, m.Desc.World.MaxX, m.Desc.World.MaxZ));
+        Assert.Equal((1600f, 40f, 280f, 280f), (m.Desc.ClipX, m.Desc.ClipY, m.Desc.ClipWidth, m.Desc.ClipHeight));
+        Assert.Equal((0u, 0u), (m.Desc.Reserved0, m.Desc.Reserved1));
+        Assert.Equal("Minimap", c.DisplayName);
+        Assert.Equal("Minimap", c.ToString());
+        Assert.False(c.IsDisposed);
+
+        Draw(view: new MapCanvasView(Around, Corner, "Hidden") { Visible = false });
+        Draw(view: new MapCanvasView(Around, Corner, "Everywhere") { AllScreens = true });
+        Assert.Equal(MapCanvasNative.Hidden, FakeMapV5.Created[1].Desc.Flags);
+        Assert.Equal(MapCanvasNative.AllScreens, FakeMapV5.Created[2].Desc.Flags);
+    }
+
+    [Fact]
+    public void TheViewIsChecked()
+    {
+        Assert.Throws<ArgumentNullException>(() => Map.DrawCanvas(null!));
+        Assert.Throws<ArgumentException>(() => Draw(""));
+        Assert.Throws<ArgumentException>(() => Draw("  "));
+        Assert.Throws<ArgumentException>(() => Draw("Mini\0map"));
+        Assert.Throws<ArgumentException>(() => Draw(view: new MapCanvasView(new MapWorldBounds(0, 0, 0, 10), Corner, "Empty")));
+        Assert.Throws<ArgumentException>(() => Draw(view: new MapCanvasView(new MapWorldBounds(0, 0, double.NaN, 10), Corner, "NaN")));
+        Assert.Throws<ArgumentException>(() => Draw(view: new MapCanvasView(new MapWorldBounds(0, 0, 2e7, 10), Corner, "Far")));
+        Assert.Throws<ArgumentException>(() => Draw(view: new MapCanvasView(Around, new UiRect(0, 0, 0, 10), "Flat")));
+        Assert.Throws<ArgumentException>(() => Draw(view: new MapCanvasView(Around, new UiRect(0, 0, 10, -1), "Negative")));
+        Assert.Throws<ArgumentException>(() => Draw(view: new MapCanvasView(Around, new UiRect(float.NaN, 0, 10, 10), "NaN")));
+        Assert.Empty(FakeMapV5.Created);
+        FakeMapV5.CreateRc = MapNative.InvalidArgument;
+        Assert.Throws<ArgumentException>(() => Draw());
+    }
+
+    [Fact]
+    public void ReadyAndReasonComeFromKilnMap()
+    {
+        var c = Draw();
+        Assert.False(c.Ready);
+        Assert.Equal("no client world is loaded", c.Reason);
+        Assert.Null(c.UiCanvasSize);
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn, canvasW: 2560, canvasH: 1080);
+        Assert.True(c.Ready);
+        Assert.Equal("", c.Reason);
+        Assert.Equal(new Vector2(2560, 1080), c.UiCanvasSize);
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateSkipped, "the canvas is hidden");
+        Assert.False(c.Ready);
+        Assert.Equal("the canvas is hidden", c.Reason);
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateOff, "");
+        Assert.Equal("map canvases are off", c.Reason);  // no text from kiln.map: Kiln.Map's words
+        FakeMapV5.Canvases.Remove(1);  // its native owner retired first
+        Assert.False(c.Ready);
+        Assert.Contains("no longer has the canvas", c.Reason);
+    }
+
+    [Fact]
+    public void UpdateCopiesTheNewViewAndDisposeEndsIt()
+    {
+        var c = Draw();
+        var moved = new MapCanvasView(new MapWorldBounds(5000, 5000, 5500, 5500), new UiRect(20, 20, 200, 120), "Minimap 2")
+            { AllScreens = true };
+        c.Update(moved);
+        var u = Assert.Single(FakeMapV5.Updates);
+        Assert.Equal(1ul, u.Handle);
+        Assert.Equal("Minimap 2", u.Name);
+        Assert.Equal(MapCanvasNative.AllScreens, u.Desc.Flags);
+        Assert.Equal(5000, u.Desc.World.MinX);
+        Assert.Equal(200f, u.Desc.ClipWidth);
+        Assert.Same(moved, c.View);
+        Assert.Equal("Minimap 2", c.DisplayName);
+        Assert.Throws<ArgumentException>(() => c.Update(moved with { DisplayName = "" }));
+        Assert.Throws<ArgumentNullException>(() => c.Update(null!));
+        Assert.Single(FakeMapV5.Updates);
+        FakeMapV5.UpdateRc = MapNative.InvalidArgument;
+        Assert.Throws<ArgumentException>(() => c.Update(moved));
+        FakeMapV5.UpdateRc = MapNative.Ok;
+
+        c.Dispose();
+        Assert.True(c.IsDisposed);
+        Assert.Equal(new ulong[] { 1 }, FakeMapV5.Destroyed);
+        c.Dispose();
+        Assert.Single(FakeMapV5.Destroyed);
+        c.Update(moved);
+        Assert.Single(FakeMapV5.Updates);
+        Assert.False(c.Ready);
+        Assert.Contains("disposed", c.Reason);
+    }
+
+    [Fact]
+    public void WorkerRegistrationsBelongToTheCallingModsLoadContext()
+    {
+        var load = new System.Runtime.Loader.AssemblyLoadContext("canvas-worker", isCollectible: true);
+        try
+        {
+            var assembly = load.LoadFromAssemblyPath(typeof(CanvasWorker).Assembly.Location);
+            ModContext.Remember(assembly, _mod);
+            var method = assembly.GetType(typeof(CanvasWorker).FullName!)!.GetMethod(nameof(CanvasWorker.Register))!;
+            ModContext.CurrentMod = null;
+            var canvas = Assert.IsType<MapCanvas>(method.Invoke(null, null));
+            Assert.Equal(77ul, Assert.Single(FakeMapV5.Created).Owner);
+            Assert.Equal(77ul, Assert.Single(FakeMapV5.Limits).Owner);
+            _mod.Retire();
+            Assert.True(canvas.IsDisposed);
+            Assert.Empty(FakeMapV5.LiveLimits);
+            Assert.Empty(FakeMapV5.Canvases);
+        }
+        finally
+        {
+            ModContext.CurrentMod = _mod;
+            load.Unload();
+        }
+    }
+
+    [Fact]
+    public void ConcurrentDisposeCannotReturnBeforeNativeRemoval()
+    {
+        var c = Draw();
+        var l = Assert.IsType<MapPanLimit>(Map.LimitPan(Around));
+        bool lockedCanvas = false, lockedLimit = false;
+        FakeMapV5.Destroying = () => lockedCanvas = System.Threading.Monitor.IsEntered(c.Gate);
+        FakeMapV5.Removing = () => lockedLimit = System.Threading.Monitor.IsEntered(l.Gate);
+        c.Dispose();
+        l.Dispose();
+        Assert.True(lockedCanvas && lockedLimit);
+    }
+
+    [Fact]
+    public void AModsUnloadEndsItsCanvases()
+    {
+        var a = Draw("A");
+        var b = Draw("B");
+        ModContext.CurrentMod = null;
+        var own = Draw("Unattributed");
+        Assert.Throws<InvalidOperationException>(() => Map.LimitPan(Around));
+        ModContext.CurrentMod = _mod;
+        Assert.Contains("no native owner", own.Reason);
+        _mod.Retire();
+        Assert.True(a.IsDisposed);
+        Assert.True(b.IsDisposed);
+        Assert.False(own.IsDisposed);
+        Assert.Equal(new ulong[] { 1, 2 }, FakeMapV5.Destroyed.OrderBy(x => x));
+        var late = Draw("Late");  // a mod that is unloading gets a canvas that is gone already
+        Assert.True(late.IsDisposed);
+        Assert.Equal(2, FakeMapV5.Created.Count);
+    }
+
+    [Theory]
+    [InlineData("old-core")]
+    [InlineData("server")]
+    [InlineData("off")]
+    public void WhereCanvasesCannotDrawTheyAreMadeAndSayWhy(string where)
+    {
+        if (where == "old-core") FakeMapV5.Table->Header.Size = 160;  // kiln.map v4
+        if (where == "server") MapRuntime.IsClientOverride = () => false;
+        if (where == "off")
+        {
+            FakeMapV5.ServiceState = MapCanvasNative.StateOff;
+            FakeMapV5.ServiceReason = "map.canvas is not qualified for this build";
+            FakeMapV5.CreateRc = MapNative.Unavailable;
+        }
+        Assert.False(Map.CanvasesAvailable);
+        var expected = where switch
+        {
+            "old-core" => "has no map canvases",
+            "server" => "dedicated server",
+            _ => "not qualified for this build",
+        };
+        Assert.Contains(expected, Map.CanvasesUnavailableReason);
+        var c = Draw();
+        Assert.Empty(FakeMapV5.Created);
+        Assert.False(c.IsDisposed);
+        Assert.False(c.Ready);
+        Assert.Contains(expected, c.Reason);
+        c.Update(new MapCanvasView(Around, Corner, "Still"));  // does nothing natively
+        Assert.Empty(FakeMapV5.Updates);
+        _mod.Retire();
+        Assert.True(c.IsDisposed);
+        Assert.Empty(FakeMapV5.Destroyed);
+    }
+
+    [Fact]
+    public void UnavailableCanvasesAreNotRootedUntilUnload()
+    {
+        FakeMapV5.ServiceState = MapCanvasNative.StateOff;
+        var target = DormantReference();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(target.IsAlive);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private WeakReference DormantReference() => new(Draw());
+
+    [Fact]
+    public void RegistrationChecksTheServiceEvenIfCreateWouldSucceed()
+    {
+        FakeMapV5.ServiceState = MapCanvasNative.StateOff;
+        FakeMapV5.ServiceReason = "the world tracker is off";
+        using var c = Draw();
+        FakeMapV5.ServiceState = MapCanvasNative.StateWaiting;
+        Assert.Empty(FakeMapV5.Created);
+        Assert.Contains("world tracker", c.Reason);
+    }
+
+    [Fact]
+    public void AShortReplyCannotReportSuccess()
+    {
+        using var c = Draw();
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn);
+        FakeMapV5.ShortInfo = true;
+        Assert.False(c.Ready);
+        Assert.NotEmpty(c.Reason);
+        Assert.False(Map.CanvasesAvailable);
+        Assert.False(Map.PanLimitsAvailable);
+    }
+
+    [Fact]
+    public void AContradictoryReplyCannotReportSuccess()
+    {
+        using var c = Draw();
+        FakeMapV5.InfoOf[1] = new MapCanvasNative.Info { Size = 400, State = MapCanvasNative.StateDrawn, Why = 7 };
+        Assert.False(c.Ready);
+        Assert.NotEmpty(c.Reason);
+        FakeMapV5.SetInfo(1, uint.MaxValue);
+        Assert.Contains("state", c.Reason);
+        // kiln_map.h: the reason is "" when DRAWN. A drawn reply carrying a failure is not success.
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn, "a game call faulted while drawing a canvas", 1920, 1080);
+        Assert.False(c.Ready);
+        Assert.Contains("inconsistent", c.Reason);
+        Assert.Null(c.UiCanvasSize);
+        FakeMapV5.ServiceState = MapCanvasNative.StateDrawn;
+        FakeMapV5.ServiceReason = "map canvases are off";
+        Assert.False(Map.CanvasesAvailable);
+        Assert.Contains("inconsistent", Map.CanvasesUnavailableReason);
+        // WAITING keeps its diagnostic, for the service and for a canvas
+        FakeMapV5.ServiceState = MapCanvasNative.StateWaiting;
+        FakeMapV5.ServiceReason = "waiting for the game's UI frames";
+        Assert.True(Map.CanvasesAvailable);
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateWaiting, "the play HUD is hidden or covered by another screen");
+        Assert.False(c.Ready);
+        Assert.Equal("the play HUD is hidden or covered by another screen", c.Reason);
+    }
+
+    [Theory]
+    [InlineData(float.PositiveInfinity, 1080f)]
+    [InlineData(2560f, float.PositiveInfinity)]
+    [InlineData(float.NaN, 1080f)]
+    [InlineData(2560f, float.NaN)]
+    public void TheUiCanvasSizeIsFiniteOrUnknown(float width, float height)
+    {
+        using var c = Draw();
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn, canvasW: width, canvasH: height);
+        Assert.True(c.Ready);
+        Assert.Null(c.UiCanvasSize);
+        // the size of the last draw stays known while the canvas waits
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateWaiting, "the play HUD is hidden", 3440, 1440);
+        Assert.Equal(new Vector2(3440, 1440), c.UiCanvasSize);
+    }
+
+    [Fact]
+    public void RefuseUnknownServiceStatesAndZeroHandles()
+    {
+        FakeMapV5.ServiceState = FakeMapV5.PanState = uint.MaxValue;
+        Assert.False(Map.CanvasesAvailable);
+        Assert.False(Map.PanLimitsAvailable);
+        Assert.NotEmpty(Map.CanvasesUnavailableReason);
+        Assert.NotEmpty(Map.PanLimitsUnavailableReason);
+
+        FakeMapV5.ServiceState = MapCanvasNative.StateWaiting;
+        FakeMapV5.PanState = MapCanvasNative.PanIdle;
+        FakeMapV5.Next = ulong.MaxValue;
+        using var c = Draw();
+        Assert.False(c.Ready);
+        Assert.Contains("handle", c.Reason);
+        FakeMapV5.Next = ulong.MaxValue;
+        Assert.Throws<InvalidOperationException>(() => Map.LimitPan(Around));
+    }
+
+    [Fact]
+    public void RejectShortAndIncompleteTailsBeforeCallingAnyNewSlot()
+    {
+        var t = FakeMapV5.Table;
+        t->Header.Version = 3;
+        Refused();
+        t->Header.Version = 4;
+        t->Header.Size = 215;
+        Refused();
+        t->Header.Size = 216;
+        var info = t->PanInfo;
+        t->PanInfo = null;
+        Refused();
+        t->PanInfo = info;
+        t->CanvasUpdate = null;
+        Refused();
+
+        static void Refused()
+        {
+            Assert.False(Map.CanvasesAvailable);
+            Assert.False(Map.PanLimitsAvailable);
+            using var canvas = Draw();
+            using var pan = Map.LimitPan(Around);
+            Assert.False(canvas.Ready);
+            Assert.NotEmpty(canvas.Reason);
+            Assert.Empty(FakeMapV5.Created);
+            Assert.Empty(FakeMapV5.Limits);
+        }
+    }
+
+    [Fact]
+    public void CanvasesAvailableFollowsTheService()
+    {
+        Assert.True(Map.CanvasesAvailable);
+        Assert.Equal("", Map.CanvasesUnavailableReason);
+        FakeMapV5.InfoRc = MapNative.Internal;
+        Assert.False(Map.CanvasesAvailable);
+        Assert.Contains("answered 7", Map.CanvasesUnavailableReason);
+        FakeMapV5.InfoRc = MapNative.Ok;
+        MapCanvasNative.TableOverride = null;  // no kiln-core at all (the real lookup finds none in the test host)
+        Assert.False(Map.CanvasesAvailable);
+        MapCanvasNative.TableOverride = FakeMapV5.Table;
+    }
+
+    [Fact]
+    public void TheViewProjectsTheWayKilnMapDrawsIt()
+    {
+        // 2000 x 1000 m into 280 x 280 units: 0.14 units a metre (the width fits), 2000 x 2000 m shown, centred
+        var v = new MapCanvasView(Around, Corner, "Minimap");
+        Assert.Equal(0.14, v.UnitsPerMetre, 9);
+        var vis = v.VisibleWorld;
+        Assert.Equal((1000d, 1500d, 3000d, 3500d), (Math.Round(vis.MinX, 6), Math.Round(vis.MinZ, 6), Math.Round(vis.MaxX, 6),
+            Math.Round(vis.MaxZ, 6)));
+        AssertNear(new Vector2(1740, 180), v.ToUi(2000, 2500));  // the centre: the rectangle's centre
+        AssertNear(new Vector2(1600, 320), v.ToUi(new WorldPosition(1000, 50, 1500)));  // south-west corner: bottom left
+        AssertNear(new Vector2(1880, 40), v.ToUi(3000, 3500));  // north-east corner: top right
+        // a tall narrow rectangle: the width fits, more world north and south
+        var tall = new MapCanvasView(Around, new UiRect(0, 0, 100, 400), "Tall");
+        Assert.Equal(0.05, tall.UnitsPerMetre, 9);
+        Assert.Equal(1000, Math.Round(tall.VisibleWorld.MinX, 6));
+        Assert.Equal(-1500, Math.Round(tall.VisibleWorld.MinZ, 6));
+        Assert.Equal(6500, Math.Round(tall.VisibleWorld.MaxZ, 6));
+        Assert.Equal(0, new MapCanvasView(new MapWorldBounds(0, 0, 0, 0), Corner, "Bad").UnitsPerMetre);
+    }
+}
+
+public static class CanvasWorker
+{
+    public static MapCanvas Register()
+    {
+        var bounds = new MapWorldBounds(0, 0, 1000, 1000);
+        Map.LimitPan(bounds);
+        return Map.DrawCanvas(new MapCanvasView(bounds, new UiRect(0, 0, 200, 200), "Region"));
+    }
+}

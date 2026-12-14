@@ -5,6 +5,28 @@
   "anchors": {
     "managed/services/Kiln.Map/MapCapabilities.cs:15": "public const string Clicks",
     "managed/services/Kiln.Map/MapCapabilities.cs:16": "public const string Menu",
-    "managed/services/Kiln.Map/MapCapabilities.cs:17": "public const string Actions"
+    "managed/services/Kiln.Map/MapCapabilities.cs:17": "public const string Actions",
+    "native/core/src/services/ui_map_canvas.cpp:61-69": "void KILN_CALL on_canvas_grid",
+    "native/core/src/services/ui_map_canvas.cpp:83-95": "void KILN_CALL on_terrain_submitted",
+    "native/core/src/services/ui_map_canvas.cpp:183-202": "bool canvas_lod_ready",
+    "native/core/src/services/ui_map_canvas.cpp:458-486": "bool restore() const",
+    "native/core/src/services/ui_map_canvas.cpp:491-575": "CanvasDrew canvas_draw_one",
+    "native/core/src/services/ui_map_canvas.cpp:535": "if (!env().write || !env().write(rect_at, it",
+    "native/core/src/services/ui_map_canvas.cpp:577-659": "void on_canvas_close_impl",
+    "native/core/src/services/ui_map_canvas.cpp:714-775": "void map_canvas_plan",
+    "native/core/src/services/ui_map_canvas.cpp:780": "? env().hook_mid(g_cs",
+    "native/core/src/services/ui_map_canvas.cpp:783": "rc = env().hook_mid(g_cs.grid_gate",
+    "native/core/src/services/ui_map_canvas.cpp:784": "if (rc == KILN_OK) rc",
+    "native/core/src/services/ui_map_pan.cpp:91-148": "void on_pan_merge_impl",
+    "native/core/src/services/ui_map_pan.cpp:129-134": "wrote = env().write &&",
+    "native/core/src/services/ui_map_pan.cpp:162-184": "void KILN_CALL map_world_event",
+    "native/core/src/services/ui_map_pan.cpp:188-218": "void map_pan_plan() {",
+    "native/core/src/services/ui_map_pan.cpp:224": "env().hook_mid ? env",
+    "native/core/tests/map_canvas_pan_sigdb_test.py:170": "# 2. canvases",
+    "native/core/tests/map_canvas_pan_sigdb_test.py:466": "# 3. pan limits",
+    "native/core/tests/ui_map_canvas_test.inc:613": "void draws() {",
+    "native/core/tests/ui_map_canvas_test.inc:897": "void pan() {",
+    "sigdb/symbols/client.d/map-canvas.json:182": "\"map.canvas\": {",
+    "sigdb/symbols/client.d/map-pan.json:51": "\"map.pan_bounds\": {"
   }
 }

@@ -18,7 +18,8 @@
 #endif
 
 KILN_TEST_ASSERT(KILN_MAP_VERSION == 4u && KILN_MAP_V4_SIZE == 160u && KILN_MAP_LAYER_NAME == 128u, "kiln.map v4");
-KILN_TEST_ASSERT(sizeof(KilnMapApi) == KILN_MAP_V4_SIZE && KILN_TEST_ALIGNOF(KilnMapApi) == 8, "KilnMapApi");
+KILN_TEST_ASSERT(offsetof(KilnMapApi, canvas_create) == KILN_MAP_V4_SIZE && KILN_TEST_ALIGNOF(KilnMapApi) == 8,
+                 "KilnMapApi: the v4 table ends at 160 bytes, the v5 tail follows");
 KILN_TEST_ASSERT(offsetof(KilnMapApi, view) == 8 && offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24,
                  "KilnMapApi v1/v2");
 KILN_TEST_ASSERT(offsetof(KilnMapApi, fog) == 32 && offsetof(KilnMapApi, zoom_steps) == 64 &&
@@ -91,3 +92,28 @@ void kiln_test_map_layer_slots(KilnMapApi* api) {
     api->layer_create = &t_create;
     api->layer_supply = &t_supply;
 }
+
+/* kiln.map v5's tail (dev.33, lane atlas): map canvases and pan limits. The version stays 4; callers check header.size. */
+KILN_TEST_ASSERT(KILN_MAP_V5_SIZE == 216u && sizeof(KilnMapApi) == KILN_MAP_V5_SIZE, "kiln.map v5 table");
+KILN_TEST_ASSERT(offsetof(KilnMapApi, canvas_create) == 160 && offsetof(KilnMapApi, canvas_update) == 168 &&
+                 offsetof(KilnMapApi, canvas_destroy) == 176 && offsetof(KilnMapApi, canvas_info) == 184 &&
+                 offsetof(KilnMapApi, pan_limit) == 192 && offsetof(KilnMapApi, pan_limit_remove) == 200 &&
+                 offsetof(KilnMapApi, pan_info) == 208, "KilnMapApi v5 slots");
+KILN_TEST_ASSERT(sizeof(KilnMapCanvasDesc) == 80 && KILN_TEST_ALIGNOF(KilnMapCanvasDesc) == 8 &&
+                 offsetof(KilnMapCanvasDesc, flags) == 4 && offsetof(KilnMapCanvasDesc, display_name) == 8 &&
+                 offsetof(KilnMapCanvasDesc, world) == 24 && offsetof(KilnMapCanvasDesc, clip_x) == 56 &&
+                 offsetof(KilnMapCanvasDesc, clip_y) == 60 && offsetof(KilnMapCanvasDesc, clip_width) == 64 &&
+                 offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, reserved) == 72,
+                 "KilnMapCanvasDesc");
+KILN_TEST_ASSERT(sizeof(KilnMapCanvasInfo) == 400 && offsetof(KilnMapCanvasInfo, why) == 8 &&
+                 offsetof(KilnMapCanvasInfo, frame) == 16 && offsetof(KilnMapCanvasInfo, session) == 24 &&
+                 offsetof(KilnMapCanvasInfo, draws) == 32 && offsetof(KilnMapCanvasInfo, visible) == 40 &&
+                 offsetof(KilnMapCanvasInfo, clip_x) == 72 && offsetof(KilnMapCanvasInfo, units_per_metre) == 88 &&
+                 offsetof(KilnMapCanvasInfo, world_width) == 92 && offsetof(KilnMapCanvasInfo, canvas_width) == 100 &&
+                 offsetof(KilnMapCanvasInfo, canvases) == 108 && offsetof(KilnMapCanvasInfo, display_name) == 112 &&
+                 offsetof(KilnMapCanvasInfo, reason) == 240, "KilnMapCanvasInfo");
+KILN_TEST_ASSERT(sizeof(KilnMapPanInfo) == 224 && offsetof(KilnMapPanInfo, limits) == 8 &&
+                 offsetof(KilnMapPanInfo, bounds) == 16 && offsetof(KilnMapPanInfo, frames) == 48 &&
+                 offsetof(KilnMapPanInfo, moves) == 56 && offsetof(KilnMapPanInfo, reason) == 64, "KilnMapPanInfo");
+KILN_TEST_ASSERT(KILN_MAP_CANVAS_HIDDEN == 1u && KILN_MAP_CANVAS_ALL_SCREENS == 2u && KILN_MAP_CANVAS_DRAWN == 2u &&
+                 KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS == 9u && KILN_MAP_PAN_ACTIVE == 2u, "kiln.map v5 values");

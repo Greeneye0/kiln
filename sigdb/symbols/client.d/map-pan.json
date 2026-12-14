@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.map v5 pan limits (dev.33 lane atlas, Q7): the world map's view update (ui/MapViewUpdate, view block in rsi for the whole body) after the game's own clamp and any zoom glide, before the view's pan (map/view.pan) and visible rectangle are computed from the centre: Kiln's mid there (ui/MapViewUpdateMerge) keeps the shown middle of the map (centre - pivot / zoom, map metres with y down) inside the bounds the mods set, moving the centre (map/view.centre) and the drag base (map/view.base) by the same amount so the next frame starts from the kept place. The update is shared with other pan-and-zoom views (the skill tree and more); Kiln acts only when the frame's return address ([rsp + map/pan.frame + 0x40]: 8 pushes) is the map menu's call (ui/MapMenuViewUpdateReturn), the one menu that draws the M map and the in-game menu's map tab. Client 27234833 (598f0973) only; static analysis only, nothing of it run. Evidence: dev33/out/api-atlas/NOTES.md (Q7 RE); proofs: native/core/tests/map_canvas_pan_sigdb_test.py.",
+  "symbols": {
+    "ui/MapViewUpdate": {
+      "comment": "void MapViewUpdate(view*) (27234833 0xdaeee0): mov rax, rsp; 8 pushes; lea rbp; sub rsp, map/pan.frame; rsi = view.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 88 48 81 EC {map/pan.frame:d32} 48 8B 51 08 48 8B F1"
+        }
+      ]
+    },
+    "ui/MapViewUpdateMerge": {
+      "comment": "Where the clamp, the zoom glide and the plain path join (27234833 0xdaf6c7), before pan = zoom * centre: movss xmm3, [rsi + zoom]; movss xmm1, [rsi + map/view.frame]; movaps; mulss xmm4, [rsi + map/view.centre] (21 bytes, no branch inside, nothing rip-relative).",
+      "find": [
+        {
+          "pattern": "F2 0F 11 46 {map/view.centre:d8} EB 03 45 32 F6 F3 0F 10 5E 10 F3 0F 10 8E {map/view.frame:d32} 0F 28 E3 F3 0F 59 66 {map/view.centre:d8} 0F 28 C1 48 8B 0D ?? ?? ?? ?? F3 0F 59 5E 24 44 08 B6 ?? ?? ?? ?? F3 0F 10 96 ?? ?? ?? ?? F3 0F 10 3D ?? ?? ?? ?? F3 0F 11 A6 D0 01 00 00 F3 0F 5C A6 {map/view.pivot:d32}",
+          "offset": 10,
+          "scope": {"symbol": "ui/MapViewUpdate", "size": 2816}
+        }
+      ]
+    },
+    "@map/pan.inertia": {
+      "comment": "The glide after a drag (27234833 0xdaf492) writes the centre and the drag base together: movsd [rsi + map/view.centre], xmm2; movsd [rsi + map/view.base], xmm2; then reads the pivot.",
+      "find": [
+        {
+          "pattern": "F3 0F 10 D3 0F C6 D2 E1 F2 0F 11 56 {map/view.centre:d8} F2 0F 11 56 {map/view.base:d8} F3 0F 10 96 {map/view.pivot:d32}",
+          "scope": {"symbol": "ui/MapViewUpdate", "size": 2816}
+        }
+      ]
+    },
+    "ui/MapMenuViewUpdateReturn": {
+      "comment": "The map menu's call of MapViewUpdate and its return address (27234833 call 0xc3bf23, return 0xc3bf28): mov rcx, rsi; call; mov dl, 0x87 (the sub-layer the menu pushes next).",
+      "find": [
+        {
+          "pattern": "48 8B CE E8 {ui/MapViewUpdate:rel32} B2 87 48 8D 8D ?? ?? ?? ?? E8",
+          "offset": 8
+        }
+      ]
+    }
+  },
+  "constants": {
+    "map/pan.frame": {"min_votes": 1},
+    "map/view.centre": {"min_votes": 3},
+    "map/view.base": {"min_votes": 1},
+    "map/view.frame": {"min_votes": 1},
+    "map/view.pivot": {"min_votes": 2}
+  },
+  "features": {
+    "map.pan_bounds": {
+      "symbols": [
+        "ui/MapViewUpdate",
+        "ui/MapViewUpdateMerge",
+        "@map/pan.inertia",
+        "ui/MapMenuViewUpdateReturn"
+      ],
+      "constants": [
+        "map/pan.frame",
+        "map/view.zoom",
+        "map/view.size",
+        "map/view.centre",
+        "map/view.base",
+        "map/view.frame",
+        "map/view.pivot"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/pan.frame": 312,
+              "map/view.zoom": 16,
+              "map/view.size": 56,
+              "map/view.centre": 32,
+              "map/view.base": 48,
+              "map/view.frame": 448,
+              "map/view.pivot": 392
+            }
+          }
+        ]
+      }
+    }
+  }
+}

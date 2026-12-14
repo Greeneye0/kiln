@@ -347,6 +347,7 @@ MapCollect* map_draw_begin_impl(uintptr_t scope, uintptr_t v) {
 }
 
 void map_draw_before_gf(void* scope, const void* view) {
+    if (map_in_canvas_call()) return;  // v5: Kiln's own call for a canvas is not the game's map (nothing pushed: after skips too)
     MapCollect* first = map_draw_begin_impl(reinterpret_cast<uintptr_t>(scope), reinterpret_cast<uintptr_t>(view));
     if (t_map_draw_stack.depth >= MapDrawStack::kMax) {
         ++t_map_draw_stack.overflow;
@@ -356,6 +357,7 @@ void map_draw_before_gf(void* scope, const void* view) {
 }
 
 void map_draw_after_gf(void* scope, const void* view) {
+    if (map_in_canvas_call()) return;  // v5: a canvas (see map_draw_before_gf)
     if (t_map_draw_stack.overflow > 0) {
         --t_map_draw_stack.overflow;
         return;
@@ -367,6 +369,10 @@ void map_draw_after_gf(void* scope, const void* view) {
 }
 
 void hk_map_draw(void* scope, const void* view) {
+    if (map_in_canvas_call()) {  // v5: Kiln's own call for a canvas: only the game's draw
+        g_map_draw_next(scope, view);
+        return;
+    }
     MapCollect* first = map_draw_begin_impl(reinterpret_cast<uintptr_t>(scope), reinterpret_cast<uintptr_t>(view));
     g_map_draw_next(scope, view);
     // v2 (map-178-center): after the game drew the map, still inside MapCanvas: the zoom step, a CENTER
@@ -1347,6 +1353,7 @@ __declspec(noinline)
 #endif
 void map_frame_finish(MapCollect* c, uintptr_t sys10) {
     map_native_frame_end();
+    map_canvas_frame_end(false);
     if (!c) return;
     const MapCollect snap = *c;
     if (snap.trace) trace_frame_end(snap);
@@ -1385,6 +1392,7 @@ void map_frame_abort() {
     if (!t_map_frames.leave(map_frame_sp())) return;
     t_map = nullptr;
     map_native_frame_end();
+    map_canvas_frame_end(true);
 }
 
 void hk_map_frame(void* sys10, void* p2) {
@@ -1474,6 +1482,8 @@ bool plan_map() {
     plan_control();
     map_native_plan();  // v3: the explored map and the zoom steps (ui_map_native.cpp)
     map_layers_plan(l.clip);  // v4: map layers (ui_map_layers.cpp)
+    map_canvas_plan();        // v5: map canvases (ui_map_canvas.cpp)
+    map_pan_plan();           // v5: pan limits (ui_map_pan.cpp)
     return true;
 }
 
@@ -1607,6 +1617,8 @@ bool install_map(uint32_t list) {
     hook_control();
     map_native_hook();  // v3: the link on the game's discover (map.fog.reveal)
     map_layers_hook(g_ml.clip);  // v4: map layers draw from the MapCanvasDraw link from now on
+    map_canvas_hook();           // v5: canvases draw on the play HUD's close (they need this frame link's collector)
+    map_pan_hook();              // v5: pan limits act in the map view update
     return true;
 }
 
@@ -1825,8 +1837,11 @@ const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view,
                                &map_invalidate_markers, &map_cursor, &map_fog_extent,
                                // v4: map layers (ui_map_layers.cpp)
                                &map_layer_create, &map_layer_update, &map_layer_destroy, &map_layer_draw_tile,
-                               &map_layer_supply, &map_layer_release_tile, &map_layer_clear, &map_layer_info};
-static_assert(sizeof(KilnMapApi) == KILN_MAP_V4_SIZE, "every v4 slot is filled above");
+                               &map_layer_supply, &map_layer_release_tile, &map_layer_clear, &map_layer_info,
+                               // v5: map canvases (ui_map_canvas.cpp) and pan limits (ui_map_pan.cpp)
+                               &map_canvas_create, &map_canvas_update, &map_canvas_destroy, &map_canvas_info,
+                               &map_pan_limit, &map_pan_limit_remove, &map_pan_info};
+static_assert(sizeof(KilnMapApi) == KILN_MAP_V5_SIZE, "every v5 slot is filled above");
 
 }  // namespace
 
@@ -1834,11 +1849,14 @@ const KilnMapApi* map_table() { return &g_map_api; }
 bool map_native_ensure() { return map_ensure(); }
 bool map_installed() { return g_inst.load(std::memory_order_acquire) == 2; }
 bool map_refused() { return g_inst.load(std::memory_order_acquire) == -1; }
+uintptr_t map_frame_sys10() { return t_map && t_map_frames.depth == 1 ? t_map->sys10 : 0; }
 uint32_t map_zoom_room() { return g_ctl.zoom.load() ? g_ctl.zl.max_steps : 0; }
 
 void map_owner_retired(KilnOwner owner) {
     map_native_owner_retired(owner);  // v3: its reveals, discovery range and zoom steps
     map_layers_owner_retired(owner);  // v4: its layers end (their release runs once their last callback returned)
+    map_canvas_owner_retired(owner);  // v5: its canvases are gone from the next UI frame
+    map_pan_owner_retired(owner);     // v5: its pan limits end
     std::lock_guard lk(ctl_mu());
     for (Req& q : g_reqs)
         if (q.owner == owner) q.ended = true;  // without a call
@@ -1866,6 +1884,8 @@ void map_reset_for_tests() {
     reset_for_tests();
     map_native_reset_for_tests();
     map_layers_reset_for_tests();
+    map_canvas_reset_for_tests();
+    map_pan_reset_for_tests();
     g_ml = MapLayout{};
     g_map_frame_next = nullptr;
     g_map_draw_next = nullptr;

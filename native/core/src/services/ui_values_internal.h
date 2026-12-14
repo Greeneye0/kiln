@@ -260,6 +260,13 @@ struct Env {
                                 KilnUiDamageNumberEdit* edit, void* user) = nullptr;
     // kiln.ui.enemybars v1: calls the game's ComputeWidgetAlpha(entry) under SEH (false = faulted).
     bool (*call_enemy_bar_alpha)(uintptr_t fn, uintptr_t entry, float* out_alpha) = nullptr;
+    // kiln.map v5 canvases (ui_map_canvas.cpp, dev.33 lane atlas): the game's fn(a, b, c) (UiScopeOpen, ClipPush,
+    // ClipPop, MapCanvasDraw, UiFrameEnd; unused arguments 0) under a structured-exception guard; false = it faulted.
+    bool (*call_map_canvas)(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) = nullptr;
+    // Client worlds since boot and whether one exists now. A host's server world can outlive its client.
+    bool (*map_world)(uint64_t* session, bool* live) = nullptr;
+    // Verify a large map detail table without walking or allocating a buffer for its contents.
+    bool (*map_readable_span)(uintptr_t start, size_t bytes) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
@@ -341,6 +348,29 @@ KilnResult KILN_CALL map_fog_reveal(KilnOwner owner, const KilnMapReveal* req, K
                                     uint64_t* id);
 KilnResult KILN_CALL map_fog_range(KilnOwner owner, float scale);
 KilnResult KILN_CALL map_zoom_steps(KilnOwner owner, const float* scales, uint32_t count);
+// kiln.map v5 (ui_map_canvas.cpp, ui_map_pan.cpp; dev.33 lane atlas): map canvases and pan limits. ui_map.cpp calls the
+// plans from plan_map, the hooks from install_map and the retire/reset from its own; the slots fill the v5 tail.
+void map_canvas_plan();             // plan_map: map.canvas' sites and values (inst_mu; nothing patched)
+void map_canvas_hook();             // install_map: the mid on the play HUD's root close
+void map_canvas_frame_end(bool aborted);  // account for frames that skip PlayStateUi or its HUD path
+void map_canvas_owner_retired(KilnOwner owner);
+void KILN_CALL map_world_event(const KilnWorldEvent* event, void*);
+bool map_world_sample(bool lifecycle, uint64_t* session, bool* live);
+void map_canvas_reset_for_tests();
+void map_pan_plan();                // plan_map: map.pan_bounds' sites and values
+void map_pan_hook();                // install_map: the mid in the map view update
+void map_pan_owner_retired(KilnOwner owner);
+void map_pan_reset_for_tests();
+uintptr_t map_frame_sys10();        // ui_map.cpp: this UI frame's system while its frame link collects one; 0 outside
+bool map_in_canvas_call();          // Kiln's own MapCanvasDraw call (a canvas) runs on this thread: the map's links skip it
+void map_set_canvas_call(bool on);  // ui_map_canvas.cpp, around that call
+KilnResult KILN_CALL map_canvas_create(KilnOwner owner, const KilnMapCanvasDesc* desc, KilnHandle* out);
+KilnResult KILN_CALL map_canvas_update(KilnHandle canvas, const KilnMapCanvasDesc* desc);
+KilnResult KILN_CALL map_canvas_destroy(KilnHandle canvas);
+KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out);
+KilnResult KILN_CALL map_pan_limit(KilnOwner owner, const KilnMapWorldBounds* bounds, KilnHandle* out);
+KilnResult KILN_CALL map_pan_limit_remove(KilnHandle limit);
+KilnResult KILN_CALL map_pan_info(KilnMapPanInfo* out);
 const KilnUiHudLineApi* hudline_table();
 void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
 void hudline_reset_for_tests();

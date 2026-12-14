@@ -18,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../services/Kiln.Map/Kiln.Map.csproj" />
+    <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" />
     <ProjectReference Include="../../services/Kiln.Ui/Kiln.Ui.csproj" />
     <ProjectReference Include="../../services/Kiln.Markers/Kiln.Markers.csproj" />

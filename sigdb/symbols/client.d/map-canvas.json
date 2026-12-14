@@ -1,0 +1,310 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.map v5 canvases (dev.33 lane atlas, Q6): the game's own world-map drawing (ui/MapCanvasDraw, map.view's) called by Kiln into a rectangle a mod names on the play HUD. Kiln's mid sits on the close of the HUD visibility scope in PlayStateUi (ui/PlayHudClose: after the HUD screen, the loot log and every HUD widget, before UiFrameEnd closes the frame), so a canvas is a child of that frame and draws over the HUD. Per canvas: UiScopeOpen with a Kiln node name, the node's laid-out rectangle (ui/node.rect) set to the projected world for the call and put back after, the game's UI scissor pushed (ui/ClipPush on the UI context, its depth ui/ctx.clip_depth checked to come back) and popped (ui/ClipPop), MapCanvasDraw with a Kiln view block (map/view.zoom: UI units per metre, map/view.size: the world, map/view.fit: map/FitBase / the shorter side, as the game's view init sets it), then UiFrameEnd. Before the call Kiln checks the active window, clip and scissor stacks, terrain and fog bindings and the following frame pointers: [menu/UiFrameCtx] + map/canvas.frame_play and + map/canvas.frame_draw, the play data (+ map/canvas.play_data) and its map material block (+ map/canvas.material). Client 27234833 (598f0973) only; static analysis only, nothing of it run. Evidence: dev33/out/api-atlas/NOTES.md (Q6 RE); proofs: native/core/tests/map_canvas_pan_sigdb_test.py.",
+  "symbols": {
+    "@map/canvas.hud": {
+      "comment": "PlayStateUi tests bit 0x1000 of play+0xb0 and sets the HUD visibility animation target to the inverse, before opening the scope closed at PlayHudClose.",
+      "find": [
+        {
+          "pattern": "41 8B B6 {map/canvas.hud_flags:d32} 4C 8D 0D ?? ?? ?? ?? 48 8B 4D C8 48 BA 69 0D 7F 10 DF 19 32 FC 41 B8 18 00 00 00 C7 44 24 20 01 00 00 00 81 E6 {map/canvas.hide_hud:d32} E8",
+          "scope": {"symbol": "ui/PlayStateUi", "size": 4096}
+        }
+      ]
+    },
+    "@map/canvas.scissors": {
+      "comment": "ClipPush calls the draw list's scissor push at 0x11f3590. A successful append uses the low 16 bits of the rectangle count minus one. Failed growth can still push a fallback index.",
+      "find": [
+        {
+          "pattern": "0F B7 9E {map/canvas.scissor_count:d32} 66 FF CB 48 8B 56 58 4C 8D 46 60 48 FF C2"
+        }
+      ]
+    },
+    "ui/MapCanvasGridGate": {
+      "comment": "MapCanvasDraw on 27234833 tests the acquired grid pointer in r12. Its JE at 0xd9686e leads to the resource cleanup at 0xd9782b. Only in Kiln's draw, set ZF for a missing extent or a grid too large for either 100-entry tile array. Preserve the pointer for release.",
+      "find": [
+        {
+          "pattern": "66 49 0F 7E C4 4D 85 E4 0F 84 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 4C 8D 45 B0",
+          "offset": 8,
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 2048}
+        }
+      ]
+    },
+    "@map/canvas.quad_call": {
+      "comment": "The terrain quad immediately before MapFogLayer scopes the command append pattern.",
+      "find": [
+        {
+          "pattern": "48 8B CB C7 44 24 54 00 00 80 3F 4C 8B 4C 24 50 E8 {ui/MapTerrainQuad:rel32} 48 8D 8D 10 17 00 00",
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 4864}
+        }
+      ]
+    },
+    "@map/canvas.commands": {
+      "comment": "The terrain quad appends a 32-byte command copied in two halves. Resolve from the append rather than the fallible return from the quad call.",
+      "find": [
+        {
+          "pattern": "48 8B 4B {map/canvas.command_count:d8} 48 8B 43 {map/canvas.commands:d8} 0F 10 83 {map/canvas.active_command:d32} 48 C1 E1 05 0F 11 04 01 0F 10 8B 24 52 03 00 0F 11 4C 01 10 48 FF 43 20",
+          "scope": {"symbol": "ui/MapTerrainQuad", "size": 640}
+        }
+      ]
+    },
+    "@map/canvas.layers": {
+      "comment": "SubLayerPop's tail target on 27234833 restores the previous layer from the stack to the context and active draw command. See map_canvas_pan_sigdb_test.py.",
+      "find": [
+        {
+          "pattern": "48 8B 51 {map/canvas.layer_depth:d8} 48 8B 41 18 44 0F B7 44 50 FE 48 FF 49 20 83 79 08 04 66 44 89 81 {map/canvas.layer:d32} 75 20 48 8B 81 E0 6C 00 00 66 44 39 80 14 52 03 00"
+        }
+      ]
+    },
+    "@map/canvas.window": {
+      "comment": "MapCanvasDraw calls this window getter before it clips to the window node. An empty stack would dereference null. Its last 24-byte entry points to the window.",
+      "find": [
+        {
+          "pattern": "48 83 B9 {map/canvas.window_count:d32} 00 48 8B D1 75 07 33 C0 48 8B 40 50 C3 48 8B 81 98 46 00 00 48 8D 0C 40 48 8B 82 {map/canvas.windows:d32} 48 8B 44 C8 E8 48 8B 40 {map/canvas.window_node:d8} C3"
+        }
+      ]
+    },
+    "@map/canvas.fog": {
+      "comment": "The fog material pointer gates the fog draw.",
+      "find": [
+        {
+          "pattern": "48 83 7F {map/canvas.fog:d8} 00 0F 84 ?? ?? ?? ?? B2 82 48 8D 8D 20 17 00 00 E8 ?? ?? ?? ?? 0F B7 57 10 48 8B CB E8"
+        }
+      ]
+    },
+    "ui/PlayHudClose": {
+      "comment": "PlayStateUi at 0xc71c39 on 27234833, just before the HUD visibility scope closes. Only the HUD path reaches this 7-byte lea. The two full-screen branches bypass it and rejoin at the root close 0xc71c53.",
+      "find": [
+        {
+          "pattern": "48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? EB 05 E8 ?? ?? ?? ?? 48 8D 4D C0 E8 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8",
+          "offset": 0,
+          "scope": {"symbol": "ui/PlayStateUi", "size": 4096}
+        }
+      ]
+    },
+    "ui/ClipPush": {
+      "comment": "ClipPush(ctx, const float rect[4], bool intersect) (27234833 0x11f2960): transforms the rectangle by the context's transform stack, intersects it with the top of the context's clip stack, pushes it and, in a draw pass (ctx kind 4), the draw list's scissor. ScrollLayoutBegin calls it with [[ui/UiGlobal] + 0x18], a node rectangle and 1.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 57 48 83 EC 60 0F 29 74 24 50 48 8B F9 48 8B 89 {map/canvas.transform_depth:d32} 0F 57 E4 0F 29 7C 24 40 44 0F 29 44 24 30 48 85 C9 75"
+        }
+      ]
+    },
+    "@map/canvas.transform": {
+      "comment": "ClipPush and ClipPop's tail target read the top 16-bit index and three floats in a 16-byte transform. Both arrays store data, count and capacity (27234833 0x11f3aa1).",
+      "find": [
+        {
+          "pattern": "48 8B 87 08 42 00 00 0F B7 4C 48 FE 48 8B 87 {map/canvas.transforms:d32} 48 03 C9 F2 0F 10 0C C8 F3 0F 10 74 C8 08",
+          "scope": {"symbol": "ui/ClipPush", "size": 256}
+        }
+      ]
+    },
+    "ui/ClipPop": {
+      "comment": "ClipPop(ctx) (27234833 0x11f1540): dec [ctx + ui/ctx.clip_depth]; in a draw pass (ctx kind 4) the draw list's scissor index too. No underflow check: Kiln pairs every push with one pop and checks the depth came back.",
+      "find": [
+        {
+          "pattern": "CC 48 FF 89 {ui/ctx.clip_depth:d32} 83 79 08 04 75 ?? 4C 8B 81 E0 6C 00 00 49 FF 48 {map/canvas.scissor_depth:d8} 49 8B 50 58 49 8B 40 50 0F B7 54 50 FE",
+          "offset": 1
+        }
+      ]
+    },
+    "@map/canvas.world": {
+      "comment": "The map menu's own readiness test (27234833 0xc3b9c3): [menu/UiFrameCtx] + map/canvas.frame_play, its target, + map/canvas.play_data = the play data; the world's size (2 floats, metres) at + map/canvas.world_size.",
+      "find": [
+        {
+          "pattern": "48 8B 05 ?? ?? ?? ?? 48 8B F1 48 8B 90 {map/canvas.frame_play:d32} 48 8B 02 48 85 C0 75 04 33 DB EB 04 48 8B 58 {map/canvas.play_data:d8} F3 0F 10 8B {map/canvas.world_size:d32}"
+        }
+      ]
+    },
+    "@map/canvas.reads": {
+      "comment": "MapCanvasDraw's reads of the view block and the frame context (27234833 0xd96422): zoom (+0x10) / fit (map/view.fit), then [menu/UiFrameCtx] + map/canvas.frame_draw followed without a test.",
+      "find": [
+        {
+          "pattern": "F3 0F 10 67 10 41 B8 01 00 00 00 66 0F 6F 05 ?? ?? ?? ?? 0F 57 FF F3 0F 5E 67 {map/view.fit:d8} 48 8B 3D ?? ?? ?? ?? 44 0F 10 30 33 C0 C7 45 48 00 00 80 3F F3 44 0F 10 2D ?? ?? ?? ?? 0F 57 DB 0F 11 45 38 C7 45 4C CD CC 4C 3E 4C 8B 97 {map/canvas.frame_draw:d32}",
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 512}
+        }
+      ]
+    },
+    "@map/canvas.lod": {
+      "comment": "MapCanvasDraw at 0xd9647d reads the count, then a signed offset relative to its field for two or more 28-byte rows. Zero offset still takes the low-address reads at 0xd964ac.",
+      "find": [
+        {
+          "pattern": "45 8B 9A {map/canvas.lod_count:d32} 48 89 44 24 40 89 44 24 48 0F 11 44 24 30 4D 3B D8 0F 86 ?? ?? ?? ?? 4D 63 8A {map/canvas.lod:d32} BA 1C 00 00 00 45 85 C9 75 14 8B 42 FC",
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 512}
+        }
+      ]
+    },
+    "@map/canvas.material": {
+      "comment": "MapCanvasDraw's map material block (27234833 0xd96e1b): the play data + map/canvas.material, followed without a test.",
+      "find": [
+        {
+          "pattern": "48 8B 7C 24 50 48 8B F0 48 8B BF {map/canvas.material:d32} 45 84 ED 0F 84 ?? ?? ?? ?? 48 83 7F {map/canvas.terrain:d8} 00 0F 84 ?? ?? ?? ?? B2 80"
+        }
+      ]
+    },
+    "@map/view.fit_init": {
+      "comment": "The map view's init (27234833 0xd6de73): fit = [map/FitBase] / min(size.x, size.z), 1 when that is 0 or less, stored at map/view.fit.",
+      "find": [
+        {
+          "pattern": "F3 0F 10 4B 38 F3 0F 5D 4B 3C 0F 2F C8 76 0E F3 0F 10 05 {map/FitBase:rel32} F3 0F 5E C1 EB 08 F3 0F 10 05 ?? ?? ?? ?? F3 0F 11 43 {map/view.fit:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "map/canvas.commands": {"min_votes": 1},
+    "map/canvas.command_count": {"min_votes": 1},
+    "map/canvas.active_command": {"min_votes": 1},
+    "map/canvas.layer_depth": {"min_votes": 1},
+    "map/canvas.layer": {"min_votes": 1},
+    "map/canvas.windows": {"min_votes": 1},
+    "map/canvas.window_count": {"min_votes": 1},
+    "map/canvas.window_node": {"min_votes": 1},
+    "map/canvas.terrain": {"min_votes": 1},
+    "map/canvas.fog": {"min_votes": 1},
+    "map/canvas.scissor_depth": {"min_votes": 1},
+    "map/canvas.transform_depth": {"min_votes": 1},
+    "map/canvas.transforms": {"min_votes": 1},
+    "map/canvas.scissor_count": {"min_votes": 1},
+    "map/canvas.hud_flags": {"min_votes": 1},
+    "map/canvas.hide_hud": {"min_votes": 1},
+    "ui/ctx.clip_depth": {"min_votes": 1},
+    "map/canvas.frame_play": {"min_votes": 1},
+    "map/canvas.frame_draw": {"min_votes": 1},
+    "map/canvas.play_data": {"min_votes": 1},
+    "map/canvas.world_size": {"min_votes": 1},
+    "map/canvas.material": {"min_votes": 1},
+    "map/canvas.lod": {"min_votes": 1},
+    "map/canvas.lod_count": {"min_votes": 1},
+    "map/view.fit": {"min_votes": 2}
+  },
+  "features": {
+    "map.canvas": {
+      "symbols": [
+        "ui/PlayStateUi",
+        "ui/PlayHudClose",
+        "ui/MapCanvasGridGate",
+        "ui/MapFogLayer",
+        "ui/UiScopeOpen",
+        "ui/UiFrameEnd",
+        "ui/MapCanvasDraw",
+        "ui/ClipPush",
+        "ui/ClipPop",
+        "menu/UiFrameCtx",
+        "map/FitBase",
+        "@map/canvas.hud",
+        "@map/canvas.quad_call",
+        "ui/MapTerrainQuad",
+        "@map/canvas.commands",
+        "@map/canvas.layers",
+        "ui/UiGlobal",
+        "ui/SubLayerPop",
+        "@map/canvas.window",
+        "@map/canvas.scissors",
+        "@map/canvas.transform",
+        "@map/canvas.fog",
+        "@map/canvas.world",
+        "@map/canvas.reads",
+        "@map/canvas.material",
+        "@map/canvas.lod",
+        "@map/view.fit_init"
+      ],
+      "constants": [
+        "map/canvas.hud_flags",
+        "map/canvas.hide_hud",
+        "map/canvas.scissor_depth",
+        "map/canvas.transform_depth",
+        "map/canvas.transforms",
+        "map/canvas.scissor_count",
+        "map/canvas.commands",
+        "map/canvas.command_count",
+        "map/layer.terrain",
+        "map/canvas.active_command",
+        "map/canvas.layer_depth",
+        "map/canvas.layer",
+        "ui/owner.ctx",
+        "map/canvas.windows",
+        "map/canvas.window_count",
+        "map/canvas.window_node",
+        "map/canvas.terrain",
+        "map/canvas.fog",
+        "ui/scope.node",
+        "ui/node.rect",
+        "ui/ctx.kind",
+        "ui/ctx.kind_draw",
+        "ui/ctx.draw_list",
+        "ui/ctx.clip_depth",
+        "map/view.zoom",
+        "map/view.size",
+        "map/view.fit",
+        "map/canvas.frame_play",
+        "map/canvas.frame_draw",
+        "map/canvas.play_data",
+        "map/canvas.world_size",
+        "map/canvas.material",
+        "map/canvas.lod",
+        "map/canvas.lod_count",
+        "ui/sys.data",
+        "ui/state.ui_state",
+        "ui/state.play",
+        "ui/play.hud_screen",
+        "ui/sys.frame_arg",
+        "ui/sys.canvas_w",
+        "ui/sys.canvas_h"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/canvas.hud_flags": 176,
+              "map/canvas.hide_hud": 4096,
+              "map/canvas.scissor_depth": 88,
+              "map/canvas.transform_depth": 16912,
+              "map/canvas.transforms": 8672,
+              "map/canvas.scissor_count": 200984,
+              "map/canvas.commands": 24,
+              "map/canvas.command_count": 32,
+              "map/layer.terrain": 128,
+              "map/canvas.active_command": 217620,
+              "map/canvas.layer_depth": 32,
+              "map/canvas.layer": 27880,
+              "ui/owner.ctx": 24,
+              "map/canvas.windows": 18064,
+              "map/canvas.window_count": 18072,
+              "map/canvas.window_node": 80,
+              "map/canvas.terrain": 8,
+              "map/canvas.fog": 24,
+              "ui/scope.node": 8,
+              "ui/node.rect": 276,
+              "ui/ctx.kind": 8,
+              "ui/ctx.kind_draw": 4,
+              "ui/ctx.draw_list": 27872,
+              "ui/ctx.clip_depth": 432,
+              "map/view.zoom": 16,
+              "map/view.size": 56,
+              "map/view.fit": 88,
+              "map/canvas.frame_play": 208,
+              "map/canvas.frame_draw": 200,
+              "map/canvas.play_data": 56,
+              "map/canvas.world_size": 3612576,
+              "map/canvas.material": 3612608,
+              "map/canvas.lod": 62784,
+              "map/canvas.lod_count": 62788,
+              "ui/sys.data": 72,
+              "ui/state.ui_state": 12,
+              "ui/state.play": 56,
+              "ui/play.hud_screen": 7384,
+              "ui/sys.frame_arg": 16,
+              "ui/sys.canvas_w": 48,
+              "ui/sys.canvas_h": 52
+            }
+          }
+        ]
+      }
+    }
+  }
+}

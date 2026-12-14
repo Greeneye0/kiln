@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: MIT
+// Map canvases (dev.33 lane atlas, Q6): the game's own world map, drawn by the game's own map renderer into a rectangle
+// of the in-game HUD a mod names (a minimap, say), north up. The producer needs no mod draw callback.
+// Wraps kiln.map v5 (native/core/abi/services/kiln_map.h; MapCanvasNative). The public contract
+// is docs/kiln/services/map-views-and-pan.md.
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
+namespace Kiln;
+
+public static partial class Map
+{
+    /// <summary>Map canvases draw on this client and game version (capability <c>map.canvas</c>). False on a dedicated
+    /// server, with a kiln-core without kiln.map v5, and where this game build's HUD and map are not measured.
+    /// <see cref="CanvasesUnavailableReason"/> says why. Since 33.x.</summary>
+    [AnyThread]
+    public static bool CanvasesAvailable => MapCanvasRuntime.Available(out _);
+
+    /// <summary>Why <see cref="CanvasesAvailable"/> is false, in plain words; "" when it is true. Since 33.x.</summary>
+    [AnyThread]
+    public static string CanvasesUnavailableReason => MapCanvasRuntime.Available(out var why) ? "" : why;
+
+    /// <summary>Shows a part of the game's world map in a rectangle of the HUD, owned by the calling mod: from the next UI
+    /// frame of the in-game HUD on, the game's map renderer draws <see cref="MapCanvasView.World"/> into
+    /// <see cref="MapCanvasView.Clip"/> (terrain and the explored-map fog as the game's map shows them; not its marker
+    /// icons, the player's arrow or map layers: draw your own on top, <see cref="MapCanvasView.ToUi(double, double)"/>). The canvas
+    /// exists while no world is loaded and while a game screen covers the HUD; it draws again on its own. Where canvases
+    /// can never draw here (a dedicated server, an older kiln-core, a game build that is not measured) it is still made and
+    /// never draws (<see cref="MapCanvas.Reason"/>). Removed when the mod unloads or with
+    /// <see cref="MapCanvas.Dispose"/>. Since 33.x.</summary>
+    /// <param name="view">The world to show, the rectangle and the canvas's name.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">An empty display name (or one with a NUL character), world bounds that are empty,
+    /// not finite or beyond 10 000 km, or an invalid rectangle or scale.</exception>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static MapCanvas DrawCanvas(MapCanvasView view) =>
+        MapCanvasRuntime.Draw(view, ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly()));
+}
+
+/// <summary>What a map canvas shows and where (<see cref="Map.DrawCanvas"/>, <see cref="MapCanvas.Update"/>). The world
+/// is drawn whole and centred at one scale, north up: the rectangle's shorter side (for the world's shape) fits it, the
+/// other side shows more world. Since 33.x.</summary>
+/// <param name="World">The world to show, metres (x east, z north; finite, with an area).</param>
+/// <param name="Clip">Where on the HUD: top-left corner and size in the game's UI units (the space the game lays its HUD
+/// out in: 1920 x 1080 on a 16:9 window, wider or taller on other shapes, <see cref="MapCanvas.UiCanvasSize"/>). Finite,
+/// wider and higher than 0, with each component within ±1,000,000. The map is cut at its edges.</param>
+/// <param name="DisplayName">The canvas's name for players and logs, e.g. "Minimap". Never null or empty.</param>
+public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string DisplayName)
+{
+    private readonly string? _displayName = DisplayName;
+    internal bool HasDisplayName => !string.IsNullOrWhiteSpace(_displayName);
+
+    /// <summary>The name for players and logs. An unnamed view displays as "Map canvas" until given a name.</summary>
+    public string DisplayName
+    {
+        get => string.IsNullOrWhiteSpace(_displayName) ? "Map canvas" : _displayName;
+        init => _displayName = value;
+    }
+
+    /// <summary>Drawn (the default) or kept but not drawn.</summary>
+    public bool Visible { get; init; } = true;
+
+    /// <summary>Also drawn while a game screen is open over the HUD (inventory, map, menus). Off by default: the canvas
+    /// shows on the plain in-game HUD only. Hidden HUD and full-screen paths always suppress it.</summary>
+    public bool AllScreens { get; init; }
+
+    /// <summary>UI units per world metre the canvas draws at: the smaller of the rectangle's width over the world's width
+    /// and its height over the world's depth (0 for a view that is not valid).</summary>
+    public double UnitsPerMetre
+    {
+        get
+        {
+            if (!MapCanvasNative.BoundsOk(World) || !(Math.Abs(Clip.X) <= 1e6f && Math.Abs(Clip.Y) <= 1e6f &&
+                Clip.Width is > 0 and <= 1e6f && Clip.Height is > 0 and <= 1e6f)) return 0;
+            var scale = Math.Min(Clip.Width / World.Width, Clip.Height / World.Depth);
+            return (float)scale > 0 && float.IsFinite((float)scale) ? scale : 0;
+        }
+    }
+
+    /// <summary>The world the rectangle shows: <see cref="World"/>, widened about its centre on the axis where the
+    /// rectangle is the longer one for it.</summary>
+    public MapWorldBounds VisibleWorld
+    {
+        get
+        {
+            var s = UnitsPerMetre;
+            if (!(s > 0)) return World;
+            double cx = (World.MinX + World.MaxX) / 2, cz = (World.MinZ + World.MaxZ) / 2;
+            double hx = Clip.Width / s / 2, hz = Clip.Height / s / 2;
+            return new MapWorldBounds(cx - hx, cz - hz, cx + hx, cz + hz);
+        }
+    }
+
+    /// <summary>Where the world point (<paramref name="x"/>, <paramref name="z"/>) shows on the HUD, in UI units (north
+    /// up: a larger z is higher, a smaller y). Points outside <see cref="VisibleWorld"/> land outside
+    /// <see cref="Clip"/>.</summary>
+    /// <param name="x">Metres east.</param>
+    /// <param name="z">Metres north.</param>
+    public Vector2 ToUi(double x, double z)
+    {
+        var s = UnitsPerMetre;
+        double cx = (World.MinX + World.MaxX) / 2, cz = (World.MinZ + World.MaxZ) / 2;
+        return new Vector2((float)(Clip.X + Clip.Width / 2 + (x - cx) * s), (float)(Clip.Y + Clip.Height / 2 + (cz - z) * s));
+    }
+
+    /// <summary>Where a world position shows on the HUD, in UI units (its height is ignored).</summary>
+    /// <param name="position">The world position to project.</param>
+    public Vector2 ToUi(WorldPosition position) => ToUi(position.X, position.Z);
+}
+
+/// <summary>A mod's map canvas (<see cref="Map.DrawCanvas"/>): the game's world map drawn into a rectangle of the HUD.
+/// Every member works on any thread. Since 33.x.</summary>
+public sealed class MapCanvas : IDisposable
+{
+    internal readonly object Gate = new();
+    private volatile MapCanvasView _view;
+    private volatile bool _disposed;
+
+    internal MapCanvas(ModContext? mod, MapCanvasView view)
+    {
+        Mod = mod;
+        _view = view;
+    }
+
+    internal ModContext? Mod { get; }
+    internal ulong Handle { get; set; }   // kiln.map's handle, 0 when there is none (any more)
+    internal string? Dormant { get; set; }  // why it was never made natively ("" or null: see MapCanvasRuntime.StateOf)
+
+    /// <summary>The view as set last (<see cref="Map.DrawCanvas"/>, <see cref="Update"/>).</summary>
+    [AnyThread]
+    public MapCanvasView View => _view;
+
+    /// <summary>The canvas's name for players and logs (the view's). Never null or empty.</summary>
+    [AnyThread]
+    public string DisplayName => _view.DisplayName;
+
+    /// <summary>The game submitted terrain for this canvas in the last UI frame. Individual tiles may still be
+    /// streaming. False while no world is loaded, while a game
+    /// screen covers the HUD (unless <see cref="MapCanvasView.AllScreens"/>), while it is hidden or outside the screen, the
+    /// game's map is not ready yet, or canvases do not draw here: <see cref="Reason"/> says why.</summary>
+    [AnyThread]
+    public bool Ready => MapCanvasRuntime.StateOf(this, out _) is { State: MapCanvasNative.StateDrawn };
+
+    /// <summary>Why <see cref="Ready"/> is false, in plain words; "" when it is true.</summary>
+    [AnyThread]
+    public string Reason
+    {
+        get
+        {
+            MapCanvasRuntime.StateOf(this, out var why);
+            return why;
+        }
+    }
+
+    /// <summary>The size of the game's UI canvas in UI units at the canvas's last draw (the space
+    /// <see cref="MapCanvasView.Clip"/> is in: 1920 x 1080 on a 16:9 window), or null before it was drawn. For keeping a
+    /// canvas in a corner when the window's shape changes.</summary>
+    [AnyThread]
+    public Vector2? UiCanvasSize => MapCanvasRuntime.UiCanvasSizeOf(this);
+
+    /// <summary>The canvas is gone: disposed, or its mod unloaded. It never draws again and every call on it does
+    /// nothing.</summary>
+    [AnyThread]
+    public bool IsDisposed => _disposed || Mod is { Alive: false };
+
+    /// <summary>Shows another part of the world, moves the rectangle or renames the canvas, from the next UI frame on
+    /// (for example each frame, to follow the player). Does nothing once disposed.</summary>
+    /// <param name="view">The new view.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">As <see cref="Map.DrawCanvas"/>.</exception>
+    /// <exception cref="InvalidOperationException">The native service refused an update to an existing canvas.
+    /// <see cref="View"/> still describes the last accepted view.</exception>
+    [AnyThread]
+    public void Update(MapCanvasView view)
+    {
+        lock (Gate)
+        {
+            if (IsDisposed) return;
+            MapCanvasRuntime.Check(view, nameof(view));
+            MapCanvasRuntime.Update(this, view);
+            _view = view;
+        }
+    }
+
+    /// <summary>Removes the canvas: no UI frame that starts after this returns draws it. Calling it again does
+    /// nothing.</summary>
+    [AnyThread]
+    public void Dispose() => MapCanvasRuntime.Dispose(this);
+
+    /// <summary>The display name.</summary>
+    public override string ToString() => DisplayName;
+
+    internal bool MarkGone()
+    {
+        lock (Gate)
+        {
+            if (_disposed) return false;
+            _disposed = true;
+            return true;
+        }
+    }
+}
