@@ -14,7 +14,7 @@ import type {
 import { confirm } from "../../admin/ui";
 import { runTask, toast } from "../../ui";
 import { t } from "../../i18n";
-import { runFlow, type FlowSpec, type StepSpec } from "./serverActions";
+import { flowRunning, runFlow, type FlowSpec, type StepSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { askFirst, type MatchApply } from "./ServerModsPanes";
@@ -25,7 +25,19 @@ export interface ModsServer { id: string; name: string; qc: QueryClient; running
 
 /** (0.2.0-dev.33.2) Runs a Mods page change as server `id`'s one change under way (serverModsModel.ts oneAtATime); a
  *  second one meanwhile says to wait instead of doing nothing. */
-export const actOn = <T,>(id: string, f: () => Promise<T>) => oneAtATime(id, f, () => toast.info(t("admin.world.reset.busy")));
+export const actOn = <T,>(id: string, f: () => Promise<T>) => oneAtATime(id, f, busyNote);
+const busyNote = () => toast.info(t("admin.world.reset.busy"));
+
+/** (0.2.0-dev.33.2) Runs a stop, change and start flow for the server. While another flow of it runs (a start, a stop, a
+ *  restart or an update started from any page) runFlow refuses without a word, so the player is told to wait instead:
+ *  a change is never dropped silently. Also asked before the stop's yes (`flowBusy`), so nothing is asked in vain. */
+async function changeNow(s: ModsServer, spec: FlowSpec): Promise<boolean> {
+  if (flowBusy(s)) return false;
+  const ok = await runFlow(s.qc, s.id, spec);
+  refresh(s);
+  return ok;
+}
+const flowBusy = (s: ModsServer) => { const on = flowRunning(s.id); if (on) busyNote(); return on; };
 
 const refresh = (s: ModsServer) => { s.qc.invalidateQueries({ queryKey: sk.mods(s.id) }); void invalidateAdmin(s.qc, s.id, ["mods"]); };
 const code = (e: unknown) => (e as { code?: string } | null)?.code;
@@ -45,12 +57,17 @@ async function asked(s: ModsServer, what: "add" | "remove", ask: ModsAsk, others
   return askFirst({ what, server: s.name, ask, others });
 }
 
-/** Puts Library entries on the server: the check, the ask, then the copy (a flow when the server must stop). `onServer`:
- *  the server's mods as the page lists them (0.2.0-dev.33.2: an update of a copy that changes characters asks too). */
+/** Puts Library entries on the server: the check, the ask, then the copy (a flow when the server must stop).
+ *  (0.2.0-dev.33.2) An update of a copy that changes characters asks too (withReplaced), read against the server's mods
+ *  as they are now, not as the page last listed them (it may not have yet: an Update of a row the running Kiln reports
+ *  before the folder's list is read); `onServer`, the page's list, only when that read fails. */
 export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null): Promise<boolean> {
   if (!refs.length) return false;
   let items: ServerAddItem[];
-  try { items = withReplaced(await api.serverModsCheck(s.id, refs), onServer); } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
+  try {
+    const [checked, now] = await Promise.all([api.serverModsCheck(s.id, refs), api.serverMods(s.id).catch(() => null)]);
+    items = withReplaced(checked, now ?? onServer);
+  } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
   const refused = items.filter((i) => i.action === "refused");
   let go = items.filter((i) => i.action === "new" || i.action === "update");
   if (refused.length) toast.info(t("servers.mods.cantGo", { server: s.name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
@@ -69,10 +86,9 @@ export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: 
   if (s.running && go.some((i) => i.live === "stop")) {
     // a stop disconnects the players: asked first, as the drop's dialog does
     const names = go.filter((i) => i.live === "stop").map((i) => i.name).join(", ");
+    if (flowBusy(s)) return false;
     if (!(await confirm({ title: t("servers.addMods.stopTitle"), body: t("servers.addMods.stopText", { names }), ok: t("servers.addMods.stopInstall") }))) return false;
-    const ok = await runFlow(s.qc, s.id, changeFlow(s, { add: entries, addOptions: options }));
-    refresh(s);
-    return ok;
+    return changeNow(s, changeFlow(s, { add: entries, addOptions: options }));
   }
   return addNow(s, go, entries, options, true);
 }
@@ -135,7 +151,7 @@ async function removeNow(s: ModsServer, mods: ServerMod[], opts: ServerRemoveOpt
     }
     if (code(e) === "game_running") {
       toast.info(t("servers.mods.stopFirst"), (e as { message?: string }).message ?? "", {
-        ms: 0, actions: [{ label: t("servers.mods.flow.stopRemove"), onClick: () => void runFlow(s.qc, s.id, changeFlow(s, { remove: targets, removeOptions: opts })).then(() => refresh(s)) }],
+        ms: 0, actions: [{ label: t("servers.mods.flow.stopRemove"), onClick: () => void changeNow(s, changeFlow(s, { remove: targets, removeOptions: opts })) }],
       });
       return false;
     }
@@ -211,10 +227,9 @@ export async function applyMatch(s: ModsServer, choice: MatchApply): Promise<boo
   const addOptions: ServerAddOptions = { replaceByHand: choice.addItems.some((i) => i.byHand), changesCharacters: choice.addItems.some((i) => !!i.effects?.changesCharacters) };
   const stopFor = s.running ? choice.addItems.filter((i) => i.live === "stop") : [];
   if (stopFor.length) {
+    if (flowBusy(s)) return false;
     if (!(await askStop(`${stopFor.map((i) => i.name).join(", ")}: ${t("servers.addMods.itemStop")}`))) return false;
-    const ok = await runFlow(s.qc, s.id, changeFlow(s, { remove: choice.remove, removeOptions, add: choice.add, addOptions }));
-    refresh(s);
-    return ok;
+    return changeNow(s, changeFlow(s, { remove: choice.remove, removeOptions, add: choice.add, addOptions }));
   }
   if (choice.remove.length) {
     try {
@@ -223,10 +238,8 @@ export async function applyMatch(s: ModsServer, choice: MatchApply): Promise<boo
     } catch (e) {
       if (code(e) === "game_running") {
         // a native or engine mod (or one Kiln.Admin can't unload) needs the server stopped: asked first
-        if (!(await askStop((e as { message?: string }).message ?? ""))) { refresh(s); return false; }
-        const ok = await runFlow(s.qc, s.id, changeFlow(s, { remove: choice.remove, removeOptions, add: choice.add, addOptions }));
-        refresh(s);
-        return ok;
+        if (flowBusy(s) || !(await askStop((e as { message?: string }).message ?? ""))) { refresh(s); return false; }
+        return changeNow(s, changeFlow(s, { remove: choice.remove, removeOptions, add: choice.add, addOptions }));
       }
       toast.error(e, t("servers.mods.removeFailed"));
       refresh(s);

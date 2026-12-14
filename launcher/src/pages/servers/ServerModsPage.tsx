@@ -296,7 +296,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     <Button size="s" disabled={remote || !api.isTauri()} title={remote ? t("servers.addMods.remoteTitle") : api.isTauri() ? t("servers.addMods.addHint") : t("ui.dropZone.needsDesktop")}
       onClick={() => void pickMods(take)}>{t("servers.addMods.add")}</Button>
   );
-  const matchButton = <Button size="s" disabled={!canWrite} onClick={() => setMatching(true)} data-testid="match-profile">{t("servers.mods.match.button")}</Button>;
+  // (0.2.0-dev.33.2) not before the server's mods are read: the plan's updates are told against them (MatchDialog onServer)
+  const matchButton = <Button size="s" disabled={!canWrite || !disk.data} onClick={() => setMatching(true)} data-testid="match-profile">{t("servers.mods.match.button")}</Button>;
   return (
     <div ref={drop.ref} className="k-srv-drop" data-drop {...drop.props}>
     <Page fill>

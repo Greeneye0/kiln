@@ -489,9 +489,10 @@ export type MatchApply = ReturnType<typeof matchChoice>;
  *  changes characters when it would go on), with the warnings as rows. Apply hands the ticked rows to `onApply`. */
 export function MatchDialog({ id, server, onServer, onApply, onClose }: {
   id: string; server: string;
-  /** (0.2.0-dev.33.2) The server's mods as the page lists them: an update of a copy that changes characters when players
-   *  join is marked and starts unticked as an add of one is, also when the new version no longer says so (withReplaced). */
-  onServer?: ServerMod[] | null;
+  /** (0.2.0-dev.33.2) The server's mods as the page lists them (undefined: not read yet): an update of a copy that
+   *  changes characters when players join is marked and starts unticked as an add of one is, also when the new version no
+   *  longer says so (withReplaced). The plan waits for them. */
+  onServer: ServerMod[] | undefined;
   onApply: (plan: MatchPlan, choice: MatchApply) => Promise<boolean>; onClose: () => void;
 }) {
   const t = useT();
@@ -500,10 +501,12 @@ export function MatchDialog({ id, server, onServer, onApply, onClose }: {
   const plan = useQuery({ queryKey: ["server_mods_match", id, profile?.id], queryFn: () => api.serverModsMatch(id, profile!.id), enabled: !!profile, retry: false, staleTime: 0, gcTime: 0 });
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  // the server's mods when the dialog opened (the page reads them again every few seconds; a change since is asked
-  // about by the backend)
-  const [mods] = useState(onServer);
-  const p = useMemo(() => (plan.data ? { ...plan.data, add: withReplaced(plan.data.add, mods) } : undefined), [plan.data, mods]);
+  // the server's mods when the dialog opened, or when they first came if the page had not read them yet (it reads them
+  // again every few seconds; a change since is asked about by the backend). No plan without them: an update that
+  // replaces a copy changing characters could not be told, and would start ticked.
+  const [mods, setMods] = useState(onServer);
+  useEffect(() => { if (!mods && onServer) setMods(onServer); }, [mods, onServer]);
+  const p = useMemo(() => (plan.data && mods ? { ...plan.data, add: withReplaced(plan.data.add, mods) } : undefined), [plan.data, mods]);
   useEffect(() => { if (p) setTicked(matchDefaults(p)); }, [p]);
   const tick = (k: string, on: boolean) => { const next = new Set(ticked); if (on) next.add(k); else next.delete(k); setTicked(next); };
   const choice = p ? matchChoice(p, ticked) : null;
@@ -540,7 +543,7 @@ export function MatchDialog({ id, server, onServer, onApply, onClose }: {
             </div>
           )}
         </div>
-      ) : plan.isLoading ? <><span className="k-hint" role="status">{t("servers.mods.match.reading")}</span><Skeleton lines={4} /></>
+      ) : plan.isLoading || (plan.data && !p) ? <><span className="k-hint" role="status">{t("servers.mods.match.reading")}</span><Skeleton lines={4} /></>
         : plan.error ? <Banner tone="err" title={t("servers.mods.match.failed")}>{errorText(plan.error)}</Banner>
         : p ? <MatchPreview plan={p} ticked={ticked} tick={tick} /> : null}
     </Modal>

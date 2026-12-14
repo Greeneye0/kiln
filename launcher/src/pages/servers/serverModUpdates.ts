@@ -17,8 +17,8 @@
 // Pure, for the unit tests (unit/server-mod-updates.test.ts); the marks are ServerModsPanes.tsx's ServerUpdateMark and
 // ServerUpdateLine, used by ServerModsPage.tsx (a server on this PC, or its folder on another PC through a shared path)
 // and RentedServer.tsx (a rented server: the update is one plan). A server kind whose files the launcher can't write
-// (`updateBlock`) shows the marks with what to do instead. Seam for the control-port kind (0.2.0-dev.33.2, its own
-// page): render the same marks from its mod list and give them its own Update.
+// (`updateBlock`) shows the marks with what to do instead. Another server kind with its own page renders the same marks
+// from its mod list and gives them its own Update.
 import type { LibraryEntry, LibraryVersion, ModKind, ServerInstance, ServerMod } from "../../api/commands";
 import { compareVersions, hasUpdate, offeredFor, type CheckReport, type ModUpdateStatus } from "../../api/updates";
 import { defaultVersion } from "../../shell/mods";

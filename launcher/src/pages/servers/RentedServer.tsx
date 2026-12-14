@@ -274,6 +274,20 @@ function RentedServerPage({ id }: { id: string }) {
     const mark = entry && !isAdmin(m) && !m.folderConflict ? serverModUpdate(m, entry, updates.data) : null;
     return mark && entry ? { mark, entry } : null;
   };
+  /** (0.2.0-dev.33.2) A dropped plan's mods onto the server, one change at a time per server as a Library add is. An
+   *  update of a copy that changes characters when players join asks first, also when the dropped version no longer
+   *  says so (withReplaced; the backend's plan asks only about the new version); the rest is the plan's own asks. */
+  const dropOn = async (items: ServerAddItem[]) => {
+    let go = withReplaced(items, mods).filter((i) => i.action === "new" || i.action === "update");
+    const chars = go.filter((i) => !!i.effects?.changesCharacters);
+    if (!chars.length) { await ask({ kind: "add", entries: go.map((i) => i.entry) }); return; }
+    const asks = addAsk(chars);
+    const a = await askFirst({ what: "add", server: name, ask: asks, others: go.length - chars.length });
+    if (!a) return;
+    if (a === "keep") go = go.filter((i) => !i.effects?.changesCharacters);
+    if (!go.length) return;
+    await ask({ kind: "change", add: go.map((i) => i.entry), remove: [], replaceByHand: asks.byHand.length > 0, changesCharacters: a === "yes" });
+  };
   const remotePath = (m: ServerMod) => `${(spec?.dir ?? "").replace(/\/+$/, "")}/${modPath(m)}`;
   /** Library rows onto the server: the check (what each does), the asks, then one plan. One at a time per server: a
    *  second Update or Add meanwhile says to wait (serverModsFlows.ts actOn; the marks and buttons are off meanwhile). */
@@ -485,9 +499,9 @@ function RentedServerPage({ id }: { id: string }) {
       </div>
       {plan && <PlanReview plan={plan} busy={writing} onWrite={() => void write()} onCancel={() => void cancel()} />}
       {drop && <DropReview plan={drop} onCancel={() => setDrop(null)} onNext={() => {
-        const entries = drop.items.filter((i) => i.action === "new" || i.action === "update").map((i) => i.entry);
+        const items = drop.items;
         setDrop(null);
-        void ask({ kind: "add", entries });
+        void actOn(id, () => dropOn(items));
       }} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
       {matching && <MatchDialog id={id} server={name} onServer={mods} onClose={() => setMatching(false)} onApply={async (_, c) => ask({

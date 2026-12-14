@@ -18,13 +18,13 @@ import type { PackExtra, PackSkip, ServerAddItem, ServerAddOptions, ServerAddPla
 import { qk, useActiveProfile, useGame, useProfiles } from "../../api/hooks";
 import { Banner, Button, Modal, Skeleton, Toggle, errorText, pickPaths, runTask, toast } from "../../ui";
 import { t as tr, useT } from "../../i18n";
-import { runFlow, type FlowSpec } from "./serverActions";
+import { flowRunning, runFlow, type FlowSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { entryKey, installEntries, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers, type ProfileOffer } from "./serverAddMods";
 import { SERVER_MOD_FILE_FILTERS } from "../../shell/modFiles";
 import { ModIcon } from "../../shell/modIcons";
-import { addAsk, askEmpty, joinHint, joinText, joinTitle } from "./serverModsModel";
+import { addAsk, askEmpty, joinHint, joinText, joinTitle, withReplaced } from "./serverModsModel";
 
 const modalOpen = () => typeof document !== "undefined" && !!document.querySelector('[role="dialog"][aria-modal="true"]');
 
@@ -237,8 +237,11 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
 
   useEffect(() => {
     let live = true;
-    runTask<ServerAddPlan>(() => api.serverModsPlan(id, paths), { quiet: true }).then((p) => {
+    // (0.2.0-dev.33.2) an update of a copy that changes characters when players join says so and asks, as an add of one
+    // does, also when the dropped version no longer says so (withReplaced, against the server's mods as they are now)
+    Promise.all([runTask<ServerAddPlan>(() => api.serverModsPlan(id, paths), { quiet: true }), api.serverMods(id).catch(() => null)]).then(([p, mods]) => {
       if (!live) return;
+      p = { ...p, items: withReplaced(p.items, mods) };
       setPlan(p);
       setChosen(new Set(profileOffers(p).filter(offerDefault).map((o) => entryKey(o.entry))));
       qc.invalidateQueries({ queryKey: ["library_list"] });
@@ -275,7 +278,9 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
     const list = picks;
     if (!entries.length) { onClose(); await toProfile(list); return; }
     if (need === "stop") {
-      // a stop, the install and a start, as one flow the server's head and activity show
+      // a stop, the install and a start, as one flow the server's head and activity show (while another flow of the
+      // server runs, runFlow would refuse without a word: the player is told to wait, and the dialog stays)
+      if (flowRunning(id)) { toast.info(tr("admin.world.reset.busy")); return; }
       onClose();
       const ok = await runFlow(qc, id, modsFlow(id, name, entries, options));
       refresh();
