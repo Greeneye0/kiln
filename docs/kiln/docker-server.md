@@ -22,7 +22,7 @@ docker compose logs -f
 
 On first start, the container:
 
-1. Drops root privileges to `PUID:PGID` (default `1000:1000`) via `gosu`.
+1. Drops root privileges to `PUID:PGID` (default `1000:1000`) via `gosu`. Any non-zero UID/GID works, also one that already belongs to an account in the image (such as `games` `5:60` or `nobody` `65534:65534`): the account with that UID gets the writable home `/data/state/home` (`gosu` sets `HOME` from `/etc/passwd`, and SteamCMD writes under `HOME`), and a free UID becomes a `kiln` account. `0` is refused. Images before Kiln 0.2.0-dev.33.1 left such an account's home as it was (`/usr/games`), so SteamCMD stopped with `Failed to install app '2278520' (Missing configuration)` or `(Missing file permissions)`. The container edits `/etc/passwd` when it starts as root, so a read-only root filesystem is not supported.
 2. Checks Kiln's release feed and build packs, then installs Enshrouded (`2278520`) via SteamCMD into `/data/server`.
 3. Deploys Kiln into `/data/server`, initializes the headless Wine prefix in `/data/prefix`, and runs `kilnctl preflight`.
 4. Syncs `/data/config`, `/data/mods`, any configured modpack, and optional Kilnwarden.
@@ -109,7 +109,7 @@ Kilnwarden enforces strict proxy and `Host` checks in `kiln/data/kilnwarden/sett
 - **`KILNWARDEN_REVERSE_PROXY`** (default `false`; writes `reverseProxy.enabled`):
   - Allows `KILNWARDEN_TLS_MODE=off` on a non-loopback `KILNWARDEN_BIND` (such as `0.0.0.0`, which Docker networking requires). Without `KILNWARDEN_REVERSE_PROXY=true`, `KILNWARDEN_TLS_MODE=off` on a non-loopback bind falls back to listening on `127.0.0.1` only inside the container.
   - Enables trusting `X-Forwarded-For`, `X-Forwarded-Proto`, and optional `X-Forwarded-Host` headers, **only** when the TCP peer IP matches `KILNWARDEN_TRUSTED_PROXIES`. When disabled or when the TCP peer is not trusted, `X-Forwarded-*` headers are ignored; plain HTTP connections from non-loopback peers are rejected with HTTP `403` (`plain HTTP requires a trusted reverse proxy`).
-  - **Fail-closed header rules:** whenever a trusted proxy connects over plain HTTP from a non-loopback address or forwards any `X-Forwarded-*` header, it must send at most one header of each name (duplicate headers return HTTP `400` `ambiguous proxy headers`), one valid `X-Forwarded-For` IP list (comma-separated IPv4/IPv6 addresses, no `%` zone IDs, max 32 addresses and 1024 chars), and `X-Forwarded-Proto: https` (plain `http` or missing headers return HTTP `400`). Kilnwarden walks `X-Forwarded-For` right-to-left and takes the rightmost address not listed in `KILNWARDEN_TRUSTED_PROXIES` as the real client IP (used for rate limits, audit logs, and `ipAllowlist`). `X-Forwarded-Host` is optional; if omitted, Kilnwarden uses the forwarded `Host` header.
+  - **Fail-closed header rules:** whenever a trusted proxy connects over plain HTTP from a non-loopback address or forwards any `X-Forwarded-*` header, it must send at most one header of each name (duplicate headers return HTTP `400` `ambiguous proxy headers`), one valid `X-Forwarded-For` IP list (comma-separated IPv4/IPv6 addresses, no `%` zone IDs, max 32 addresses and 1024 chars), and `X-Forwarded-Proto: https` (plain `http` or missing headers return HTTP `400`; on a WebSocket upgrade Kilnwarden 0.3.3 and later also take `wss` as `https`, and refuse `ws` like `http`). Kilnwarden walks `X-Forwarded-For` right-to-left and takes the rightmost address not listed in `KILNWARDEN_TRUSTED_PROXIES` as the real client IP (used for rate limits, audit logs, and `ipAllowlist`). `X-Forwarded-Host` is optional; if omitted, Kilnwarden uses the forwarded `Host` header.
   - On hosted-access relay streams (`*.kiln.nexus`), Kilnwarden never trusts `X-Forwarded-*` headers even from a listed proxy IP.
 - **`KILNWARDEN_TRUSTED_PROXIES`** (default `127.0.0.1,::1`; writes `reverseProxy.trustedProxies`):
   - **Comma-separated** list (`,`, whitespace trimmed; not semicolon-separated). Applied by the container **only when `KILNWARDEN_REVERSE_PROXY` is set** (non-empty), and **replaces** the full `reverseProxy.trustedProxies` list in `settings.json` (include `127.0.0.1,::1` if you also want loopback trusted).
@@ -190,7 +190,7 @@ If Nginx is directly internet-facing with no trusted proxy in front of it, you c
 
 ##### Traefik (Docker Compose labels)
 
-With Traefik on the same Docker network terminating TLS on `websecure` (port 443), Traefik automatically sets `X-Forwarded-For`, `X-Forwarded-Proto: https`, `X-Forwarded-Host`, and WebSocket headers:
+With Traefik on the same Docker network terminating TLS on `websecure` (port 443), Traefik automatically sets `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, and WebSocket headers. On WebSocket upgrades (the live console) it sends `X-Forwarded-Proto: wss`, which Kilnwarden 0.3.3 and later accept as is:
 
 ```yaml
 services:
@@ -202,6 +202,13 @@ services:
       - "traefik.http.routers.kilnwarden.entrypoints=websecure"
       - "traefik.http.routers.kilnwarden.tls=true"
       - "traefik.http.services.kilnwarden.loadbalancer.server.port=8080"
+```
+
+With Kilnwarden 0.3.2 or older the live console fails with HTTP `400` `invalid proxy scheme`; update Kilnwarden or add a middleware that forces `https`:
+
+```yaml
+      - "traefik.http.routers.kilnwarden.middlewares=kilnwarden-proto"
+      - "traefik.http.middlewares.kilnwarden-proto.headers.customrequestheaders.X-Forwarded-Proto=https"
 ```
 
 ## Atomic backups and restore
@@ -280,7 +287,7 @@ Run multiple independent modded servers on the same host by copying the Compose 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PUID`, `PGID`, `TZ` | `1000`, `1000`, `UTC` | Non-root UID/GID inside container and timezone |
+| `PUID`, `PGID`, `TZ` | `1000`, `1000`, `UTC` | Non-root UID/GID inside container (any non-zero ID, also one an account in the image already has) and timezone |
 | `DATA_DIR` | `/data` | Base mount path (`SERVER_DIR`, `MODS_DIR`, `CONFIG_DIR`, `BACKUP_DIR`, `PREFIX_DIR`, `STATE_DIR`) |
 | `KILN_INSTANCE_NAME` | `enshrouded` | `kilnctl` instance name |
 | `KILN_CHANNEL`, `KILN_VERSION` | `dev`, `latest` | Kiln release channel (`dev`/`beta`) and pinned version or `latest` |

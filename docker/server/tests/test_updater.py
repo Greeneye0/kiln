@@ -519,6 +519,51 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue(save_file.is_file())
             self.assertEqual(save_file.read_bytes(), b"keep-me")
 
+    def test_steamcmd_missing_configuration_loads_app_info_and_retries_once(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            srv = root / "server"
+            srv.mkdir()
+            calls = root / "calls.txt"
+            fake_sc = root / "steamcmd.sh"
+            # fails app_update with "Missing configuration" unless app_info_update ran first in the same session
+            fake_sc.write_text(
+                "#!/bin/sh\n"
+                f"echo \"$*\" >> {json.dumps(str(calls))}\n"
+                "case \" $* \" in\n"
+                "  *' +app_info_update 1 '*) ;;\n"
+                "  *) echo \"ERROR! Failed to install app '2278520' (Missing configuration)\"; exit 8 ;;\n"
+                "esac\n"
+                f"printf 'MZ' > {json.dumps(str(srv / 'enshrouded_server.exe'))}\n"
+                "echo \"Success! App '2278520' fully installed.\"\n"
+                "exit 0\n"
+            )
+            fake_sc.chmod(0o755)
+            updater.run_steamcmd_app_update(srv, steamcmd_bin=str(fake_sc))
+            runs = calls.read_text().splitlines()
+            self.assertEqual(len(runs), 2)
+            self.assertNotIn("+app_info_update", runs[0])
+            self.assertIn("+login anonymous +app_info_update 1 +app_update 2278520 validate +quit", runs[1])
+            self.assertTrue((srv / "enshrouded_server.exe").is_file())
+
+    def test_steamcmd_missing_configuration_retries_only_once(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            srv = root / "server"
+            srv.mkdir()
+            calls = root / "calls.txt"
+            fake_sc = root / "steamcmd.sh"
+            fake_sc.write_text(
+                "#!/bin/sh\n"
+                f"echo run >> {json.dumps(str(calls))}\n"
+                "echo \"ERROR! Failed to install app '2278520' (Missing configuration)\"\n"
+                "exit 8\n"
+            )
+            fake_sc.chmod(0o755)
+            with self.assertRaisesRegex(RuntimeError, "Missing configuration"):
+                updater.run_steamcmd_app_update(srv, steamcmd_bin=str(fake_sc))
+            self.assertEqual(len(calls.read_text().splitlines()), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

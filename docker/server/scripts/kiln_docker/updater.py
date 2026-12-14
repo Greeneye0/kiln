@@ -658,13 +658,14 @@ def deploy_server_pack_fallback(server_dir: Path, zip_path: Path, policy: str = 
 
 
 def _run_steamcmd_app_update_once(
-    server_dir: Path, steamcmd_bin: str = "/opt/steamcmd/steamcmd.sh"
+    server_dir: Path, steamcmd_bin: str = "/opt/steamcmd/steamcmd.sh", refresh_app_info: bool = False
 ) -> tuple[bool, int, str | None]:
     cmd = [
         steamcmd_bin,
         "+@sSteamCmdForcePlatformType", "windows",
         "+force_install_dir", str(server_dir),
         "+login", "anonymous",
+        *(["+app_info_update", "1"] if refresh_app_info else []),
         "+app_update", "2278520", "validate",
         "+quit",
     ]
@@ -693,6 +694,12 @@ def _run_steamcmd_app_update_once(
 
 def run_steamcmd_app_update(server_dir: Path, steamcmd_bin: str = "/opt/steamcmd/steamcmd.sh") -> None:
     saw_success, rc, last_err = _run_steamcmd_app_update_once(server_dir, steamcmd_bin)
+    if not saw_success and last_err and "Missing configuration" in last_err:
+        # A cold SteamCMD (its first run in a new container, which updates SteamCMD itself) sometimes stops with
+        # "Failed to install app '2278520' (Missing configuration)", even with app_info_update before app_update in
+        # the same session. The next run gets past it; it loads the app info first too.
+        log_warn("SteamCMD stopped with 'Missing configuration' (usually its first run); retrying once...")
+        saw_success, rc, last_err = _run_steamcmd_app_update_once(server_dir, steamcmd_bin, refresh_app_info=True)
     if not saw_success and last_err and "0x6" in last_err:
         steamapps = server_dir / "steamapps"
         acf = steamapps / "appmanifest_2278520.acf"
