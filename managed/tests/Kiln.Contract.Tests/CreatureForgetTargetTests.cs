@@ -101,8 +101,11 @@ public sealed unsafe class CreatureForgetTargetTests : FakeTableTest
     {
         // a table that ends before target_forget (the 0.2.0-dev.33 length): the entry is not there
         Swap(typeof(CreaturesNative), "_t", Box((CreaturesNative.Table*)Install((uint)sizeof(VillagerPostNative.Table))));
-        var e = Assert.Throws<NotSupportedException>(() => Creatures.Of(Fighter).ForgetTarget(Deer));
+        // KilnUnavailableException (a NotSupportedException, as documented) naming kiln.creatures, as its other older-table refusals do
+        var e = Assert.Throws<KilnUnavailableException>(() => Creatures.Of(Fighter).ForgetTarget(Deer));
+        Assert.Equal("kiln.creatures", e.Capability);
         Assert.Contains("older", e.Message);
+        Assert.Contains("0.2.0-dev.33.2", e.Message);
         Assert.Empty(Calls);
     }
 }
