@@ -112,7 +112,7 @@ impl MockAdmin {
         }
         frames.lock().unwrap().push(auth);
         handshakes.fetch_add(1, Ordering::SeqCst);
-        send(json!({"t": "ready", "mac": kap::mac(&token, kap::READY_LABEL, &nonce, &cnonce), "ops": OPS, "topics": ["state", "log", "chat"], "limits": {}, "restart": {"supported": "supported", "via": "kilnctl", "code": 75}})).await;
+        send(json!({"t": "ready", "mac": kap::mac(&token, kap::READY_LABEL, &nonce, &cnonce), "ops": OPS, "topics": ["state", "log", "chat", "slowsub", "nosub"], "limits": {}, "restart": {"supported": "supported", "via": "kilnctl", "code": 75}})).await;
         let mut held: Vec<u64> = Vec::new();
         loop {
             tokio::select! {
@@ -133,6 +133,15 @@ impl MockAdmin {
                         (Some("req"), Some("kap_strange")) => send(json!({"t": "res", "id": id, "ok": false, "code": "weird_new_code", "error": "odd"})).await,
                         (Some("req"), Some("players")) => send(json!({"t": "res", "id": id, "ok": false, "code": "not_found", "error": "no such player"})).await,
                         (Some("req"), _) => send(json!({"t": "res", "id": id, "ok": true, "data": {"args": f["args"].clone(), "op": f["op"].clone()}})).await,
+                        // `slowsub`'s sub is answered after 300 ms; `nosub`'s is refused
+                        (Some("sub"), _) if f["topic"] == "slowsub" => {
+                            let send2 = send.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_millis(300)).await;
+                                send2(json!({"t": "res", "id": id, "ok": true, "data": {}})).await;
+                            });
+                        }
+                        (Some("sub"), _) if f["topic"] == "nosub" => send(json!({"t": "res", "id": id, "ok": false, "code": "refused", "error": "not now"})).await,
                         (Some("sub") | Some("unsub"), _) => send(json!({"t": "res", "id": id, "ok": true, "data": {}})).await,
                         _ => {}
                     }
@@ -455,5 +464,97 @@ async fn the_queue_holds_its_places_and_a_dropped_wait_gives_its_place_back() {
         assert_eq!(c.await.unwrap().unwrap()["released"], true);
     }
     assert_eq!(relay.waiting(), 0);
+    relay.close();
+}
+
+async fn until(what: &str, mut cond: impl FnMut() -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !cond() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting: {what}"));
+}
+
+/// A request already sent keeps its place upstream when its caller goes away (a REST client that closed its
+/// connection): Kiln.Admin still counts it in flight, so the relay must not send a 65th. The place comes back when
+/// Kiln.Admin answers, or when the game goes down.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_whose_caller_went_away_keeps_its_place_until_answered() {
+    let m = MockAdmin::start("gone").await;
+    let relay = KapRelay::spawn(RelayConfig { inflight: 2, waiting: 256, ..quick() }, m.locate());
+    wait_up(&relay, None).await;
+    let hang = |i: usize| {
+        let r = relay.clone();
+        tokio::spawn(async move { r.call(caller(&format!("u{i}"), Role::Operator), "hang".into(), Map::new()).await })
+    };
+    let hangs = |m: &MockAdmin| m.reqs().iter().filter(|f| f["op"] == "hang").count();
+    let (a, b) = (hang(0), hang(1));
+    until("two requests upstream", || hangs(&m) == 2).await;
+    assert_eq!(relay.in_flight(), 2);
+    for c in [a, b] {
+        c.abort();
+        let _ = c.await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(relay.in_flight(), 2, "both are still in flight upstream");
+    // a new request waits for a place instead of going upstream as the third
+    let r = relay.clone();
+    let echo = tokio::spawn(async move { r.call(caller("own", Role::Owner), "echo".into(), args(json!({"x": 7}))).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!echo.is_finished(), "it waits");
+    assert_eq!(relay.waiting(), 1);
+    assert_eq!(m.reqs().iter().filter(|f| f["op"] == "echo").count(), 0, "never more upstream than Kiln.Admin takes");
+    // Kiln.Admin answers the two nobody waits for: their places come back, the waiting one goes
+    let _ = m.ctl.send(Ctl::Release);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), echo).await.unwrap().unwrap().unwrap()["args"]["x"], 7);
+    until("every place back", || relay.in_flight() == 0 && relay.waiting() == 0).await;
+    // a request nobody waits for gives its place back when the game goes down too
+    let c = hang(2);
+    until("one more upstream", || hangs(&m) == 3).await;
+    c.abort();
+    let _ = c.await;
+    assert_eq!(relay.in_flight(), 1);
+    m.down("shutdown");
+    wait_down(&relay).await;
+    until("the place back with the connection's end", || relay.in_flight() == 0).await;
+    // the relay refuses a wait Kiln.Admin would keep in flight past the relay's budget, before it goes anywhere
+    m.up();
+    wait_up(&relay, None).await;
+    let e = relay.call(caller("own", Role::Owner), "echo".into(), args(json!({"timeoutMs": 1e12}))).await.unwrap_err();
+    assert_eq!(e.code, code::INVALID_ARGUMENT);
+    assert_eq!(m.reqs().iter().filter(|f| f["args"]["timeoutMs"].is_number()).count(), 0);
+    relay.close();
+}
+
+/// A subscriber that goes away while its `sub` is on its way upstream, and a `sub` Kiln.Admin refuses, leave nothing
+/// behind: no topic entry, and no upstream subscription nobody counts (the relay says `unsub`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_subscriber_gone_mid_sub_leaves_nothing_behind() {
+    let m = MockAdmin::start("subgone").await;
+    let relay = KapRelay::spawn(quick(), m.locate());
+    wait_up(&relay, None).await;
+    let count = |m: &MockAdmin, t: &str, topic: &str| m.frames.lock().unwrap().iter().filter(|f| f["t"] == t && f["topic"] == topic).count();
+    let r = relay.clone();
+    let s = tokio::spawn(async move { r.subscribe(caller("a", Role::Owner), "slowsub".into(), None).await.map(|_| ()) });
+    until("the sub upstream", || count(&m, "sub", "slowsub") == 1).await;
+    s.abort();
+    let _ = s.await;
+    // Kiln.Admin answers the sub after the caller left: the relay unsubscribes, nobody is subscribed
+    until("the unsub upstream", || count(&m, "unsub", "slowsub") == 1).await;
+    until("no topic left", || relay.topics().is_empty()).await;
+    // a new subscriber subscribes again and gets the pushes
+    let mut sub = relay.subscribe(caller("b", Role::Owner), "slowsub".into(), None).await.unwrap();
+    assert_eq!(relay.topics(), vec![("slowsub".to_string(), 1, true)]);
+    let _ = m.ctl.send(Ctl::Push("slowsub".into(), json!({"n": 1})));
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), sub.rx.recv()).await.unwrap().unwrap()["n"], 1);
+    drop(sub);
+    until("the last one unsubscribes", || count(&m, "unsub", "slowsub") == 2).await;
+    // a refused sub answers the error and keeps no entry
+    let e = relay.subscribe(caller("c", Role::Owner), "nosub".into(), None).await.err().unwrap();
+    assert_eq!(e.code, code::REFUSED);
+    until("no topic left after a refusal", || relay.topics().is_empty()).await;
+    assert_eq!(count(&m, "unsub", "nosub"), 0, "nothing to unsubscribe");
     relay.close();
 }

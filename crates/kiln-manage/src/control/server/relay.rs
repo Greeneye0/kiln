@@ -12,14 +12,20 @@
 //!   goes back to the caller that sent it, whatever the order the answers come in. At most [`RelayConfig::inflight`]
 //!   requests are upstream at once (Kiln.Admin's 64 per connection) and [`RelayConfig::waiting`] wait for a place
 //!   (fairly, in order); past that the request answers `busy` at once. A caller that goes away while it waits (a
-//!   closed connection drops its request) gives its place back. The core caps one login at 64 ops in flight and the
-//!   logins that are not owners at 192 together, so with 64 + 256 = 320 places an owner always finds room
+//!   closed connection drops its request) gives its place back. A request already sent keeps its place upstream until
+//!   Kiln.Admin answers it (or the connection ends), also when its caller went away: Kiln.Admin counts it in flight
+//!   until then, and a 65th would be answered `busy`. The core caps one login at 64 ops in flight and the logins that
+//!   are not owners at 192 together, so with 64 + 256 = 320 places an owner always finds room
 //!   ([`RelayConfig::check_room`]: never fewer than [`MIN_QUEUE`]). A request still unanswered when the game stops
 //!   answers `shutting_down`.
+//! - **Budgets.** The relay waits for an answer as long as Kiln.Admin's own budget for the request (its op's, the waits
+//!   the request names) plus [`RelayConfig::slack`], so Kiln.Admin answers `timeout` first; a `timeoutMs` past
+//!   [`MAX_WAIT_MS`] is refused.
 //! - **Subscriptions** are counted per topic: the first subscriber sends `sub` upstream, the last one's going sends
-//!   `unsub`. Pushes fan out to every subscriber's queue (256 pushes; a full queue loses pushes, as a slow KAP client
-//!   does); a new subscriber of a topic already subscribed gets its latest push at once. `everyMs` is not passed on:
-//!   the subscription is shared, and KAP/1's `sub` has no rate.
+//!   `unsub` (also a subscriber that went away while its `sub` was on its way). Pushes fan out to every subscriber's
+//!   queue (256 pushes; a full queue loses pushes, as a slow KAP client does); a new subscriber of a topic already
+//!   subscribed gets its latest push at once. `everyMs` is not passed on: the subscription is shared, and KAP/1's
+//!   `sub` has no rate.
 //! - **Attribution.** Whatever the client sent, the relay sets `by` = `<user> (control port)` on the ops that take
 //!   one ([`BY_OPS`]) and on any other op whose request names a `by`, and `source` = `control:<user>` with `level`
 //!   capped by role on the console ops ([`SOURCE_OPS`]): an owner up to `console`, an operator up to `admin` (the
@@ -41,7 +47,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{Semaphore, mpsc, oneshot, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 
 /// Kiln.Admin's ops that take `by` (who asked; `Ops.By` in Kiln.Admin): the relay sets it to `<user> (control port)`.
 /// A `by` a client sends with any other op is replaced too, so an op that learns to read one later cannot be told a
@@ -63,6 +69,12 @@ pub const SUB_QUEUE: usize = 256;
 /// Topics whose pushes are whole states: a new subscriber of one already subscribed gets the latest at once, as a new
 /// KAP subscriber of `state` does. Others (`log`: new lines) start with the next push.
 pub const REPLAY_TOPICS: &[&str] = &["state", "metrics"];
+/// The longest wait a request may name (`timeoutMs`) through the port: 10 minutes. Kiln.Admin takes any, and counts the
+/// request in flight that long; past this the relay refuses it, so its own budget always covers Kiln.Admin's.
+pub const MAX_WAIT_MS: f64 = 600_000.0;
+/// `bases_place_altar`'s wait when the request names none (Kiln.Admin's `AltarPlaceRequest.DefaultTimeoutMs`): its
+/// budget holds three of them.
+pub const ALTAR_DEFAULT_WAIT_MS: u64 = 10_000;
 
 /// Where Kiln.Admin's folder is (`<data root>/kiln-admin`): asked again before every connection, because a server
 /// booted with a profile's data folder moves it.
@@ -175,6 +187,19 @@ impl KapRelay {
         self.inner.waiting.load(Ordering::SeqCst)
     }
 
+    /// Requests upstream now: places taken among [`RelayConfig::inflight`], also by requests whose caller went away.
+    pub fn in_flight(&self) -> usize {
+        self.inner.cfg.inflight.max(1).saturating_sub(self.inner.slots.available_permits())
+    }
+
+    /// The topics held on the current connection: `(topic, subscribers, subscribed upstream)`, sorted.
+    pub fn topics(&self) -> Vec<(String, usize, bool)> {
+        let Some(s) = self.inner.current() else { return Vec::new() };
+        let mut v: Vec<_> = s.topics.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, t)| (k.clone(), t.subs.len(), t.upstream)).collect();
+        v.sort();
+        v
+    }
+
     pub fn config(&self) -> &RelayConfig {
         &self.inner.cfg
     }
@@ -224,6 +249,15 @@ struct Topic {
     last: Option<Value>,
 }
 
+/// A request upstream: where its answer goes, and its place among the [`RelayConfig::inflight`] (a `req`'s; `sub` and
+/// `unsub` take none, Kiln.Admin does not count them). The place is given back when the entry goes: Kiln.Admin
+/// answered, the relay stopped waiting at its budget, or the connection ended. Not when the caller goes away: the
+/// request is still in flight upstream.
+struct Waiter {
+    tx: oneshot::Sender<Value>,
+    _place: Option<OwnedSemaphorePermit>,
+}
+
 struct Session {
     epoch: u64,
     upstream: Arc<Upstream>,
@@ -231,10 +265,11 @@ struct Session {
     out: mpsc::UnboundedSender<Vec<u8>>,
     max_client_frame: usize,
     next_id: AtomicU64,
-    waiters: Mutex<HashMap<u64, oneshot::Sender<Value>>>,
+    waiters: Mutex<HashMap<u64, Waiter>>,
     topics: Mutex<HashMap<String, Topic>>,
-    /// Serializes `sub`/`unsub` upstream, so a topic's count and its upstream subscription agree.
-    sub_lock: tokio::sync::Mutex<()>,
+    /// Serializes `sub`/`unsub` upstream, so a topic's count and its upstream subscription agree. Held across the
+    /// upstream `sub` by a task of its own, so a subscriber that goes away meanwhile cannot leave it half done.
+    sub_lock: Arc<tokio::sync::Mutex<()>>,
     next_sub: AtomicU64,
     closed: AtomicBool,
     ended: watch::Sender<bool>,
@@ -275,8 +310,9 @@ impl Session {
         }
     }
 
-    /// Sends a request-like frame (`req`, `sub`, `unsub`) with a fresh id and waits for its answer.
-    async fn request(&self, mut frame: Value, budget: Duration) -> std::result::Result<Value, OpError> {
+    /// Sends a request-like frame (`req`, `sub`, `unsub`) with a fresh id and waits for its answer. `place`: the
+    /// request's place upstream, kept with its entry (see [`Waiter`]).
+    async fn request(&self, mut frame: Value, budget: Duration, place: Option<OwnedSemaphorePermit>) -> std::result::Result<Value, OpError> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         frame["id"] = json!(id);
         let Some(bytes) = encode(&frame) else {
@@ -287,7 +323,7 @@ impl Session {
             return Err(OpError::new(code::TOO_LARGE, format!("the request is over Kiln.Admin's {} bytes", self.max_client_frame)));
         }
         let (tx, rx) = oneshot::channel();
-        self.waiters.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
+        self.waiters.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Waiter { tx, _place: place });
         if self.is_closed() || self.out.send(bytes).is_err() {
             self.waiters.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             return Err(stopping());
@@ -497,7 +533,7 @@ async fn run_session(inner: &Arc<Inner>, tcp: TcpStream, hs: Handshake) {
         next_id: AtomicU64::new(1),
         waiters: Mutex::new(HashMap::new()),
         topics: Mutex::new(HashMap::new()),
-        sub_lock: tokio::sync::Mutex::new(()),
+        sub_lock: Arc::new(tokio::sync::Mutex::new(())),
         next_sub: AtomicU64::new(1),
         closed: AtomicBool::new(false),
         ended: watch::channel(false).0,
@@ -568,7 +604,7 @@ async fn run_session(inner: &Arc<Inner>, tcp: TcpStream, hs: Handshake) {
                         if let Some(id) = f["id"].as_u64() {
                             let w = session.waiters.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                             if let Some(w) = w {
-                                let _ = w.send(f);
+                                let _ = w.tx.send(f);
                             }
                         }
                     }
@@ -590,7 +626,7 @@ async fn run_session(inner: &Arc<Inner>, tcp: TcpStream, hs: Handshake) {
                         if let Some(id) = f["id"].as_u64() {
                             let w = session.waiters.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                             if let Some(w) = w {
-                                let _ = w.send(json!({"t": "res", "id": id, "ok": false, "code": code::OP_FAILED, "error": format!("Kiln.Admin: {c}")}));
+                                let _ = w.tx.send(json!({"t": "res", "id": id, "ok": false, "code": code::OP_FAILED, "error": format!("Kiln.Admin: {c}")}));
                             }
                             if c == "bad_frame" {
                                 continue;
@@ -702,11 +738,28 @@ pub fn attribute(caller: &Caller, op: &str, args: &mut Map<String, Value>) -> st
     Ok(())
 }
 
-/// The budget of one relayed op: Kiln.Admin's own, plus the request's `timeoutMs` (three times: `bases_place_altar`
-/// waits up to that many times it), plus [`RelayConfig::slack`].
-fn budget(op: &str, args: &Map<String, Value>, slack: Duration) -> Duration {
-    let extra = args.get("timeoutMs").and_then(Value::as_u64).map(|ms| Duration::from_millis(ms.min(600_000) * 3)).unwrap_or_default();
-    protocol::op_budget(op) + extra + slack
+/// A request's `timeoutMs` as Kiln.Admin reads it (`TcpAdmin.WaitMs`: any JSON number above 0, whole milliseconds
+/// rounded up; others add nothing, the op refuses them). Past [`MAX_WAIT_MS`] the relay refuses it: Kiln.Admin would
+/// keep the request in flight that long, beyond the relay's budget.
+fn wait_ms(args: &Map<String, Value>) -> std::result::Result<Option<u64>, OpError> {
+    match args.get("timeoutMs").and_then(Value::as_f64) {
+        Some(ms) if ms > MAX_WAIT_MS => Err(OpError::new(code::INVALID_ARGUMENT, format!("timeoutMs is at most {MAX_WAIT_MS} through the control port"))),
+        Some(ms) if ms > 0.0 => Ok(Some(ms.ceil() as u64)),
+        _ => Ok(None),
+    }
+}
+
+/// The budget of one relayed op: Kiln.Admin's own (`TcpAdmin.BudgetMs`: its op's, plus the request's `timeoutMs`;
+/// three times for `bases_place_altar`, whose three waits are 10 s each when it names none), with every op's
+/// `timeoutMs` counted three times, plus [`RelayConfig::slack`]: never shorter than Kiln.Admin's, which answers
+/// `timeout` itself.
+fn budget(op: &str, wait: Option<u64>, slack: Duration) -> Duration {
+    let wait = match (op, wait) {
+        (_, Some(ms)) => ms,
+        ("bases_place_altar", None) => ALTAR_DEFAULT_WAIT_MS,
+        _ => 0,
+    };
+    protocol::op_budget(op) + Duration::from_millis(wait.saturating_mul(3)) + slack
 }
 
 /// Kiln.Admin's error codes the port passes on as they are; others become `op_failed` (with `detail.kapCode`).
@@ -753,6 +806,7 @@ impl Relay for KapRelay {
                 return Err(OpError::new(code::UNKNOWN_OP, format!("unknown op {op}")));
             }
             attribute(&caller, &op, &mut args)?;
+            let wait = wait_ms(&args)?;
             // a place upstream: in order, at most `waiting` waiting
             if inner.waiting.fetch_add(1, Ordering::SeqCst) >= inner.cfg.waiting {
                 inner.waiting.fetch_sub(1, Ordering::SeqCst);
@@ -764,12 +818,13 @@ impl Relay for KapRelay {
                 _ = session.closed_signal() => None,
             };
             drop(place);
-            let Some(_permit) = permit else { return Err(stopping()) };
+            let Some(permit) = permit else { return Err(stopping()) };
             if session.is_closed() {
                 return Err(stopping());
             }
-            let budget = budget(&op, &args, inner.cfg.slack);
-            let res = session.request(json!({"t": "req", "op": op, "args": args}), budget).await?;
+            let budget = budget(&op, wait, inner.cfg.slack);
+            // the place goes with the request's entry: given back when Kiln.Admin answers, not when this caller goes
+            let res = session.request(json!({"t": "req", "op": op, "args": args}), budget, Some(permit)).await?;
             result_of(res)
         })
     }
@@ -787,7 +842,10 @@ impl Relay for KapRelay {
             if !session.upstream.topics.contains(&topic) {
                 return Err(OpError::new(code::UNKNOWN_TOPIC, format!("no topic {topic:?}")));
             }
-            let _g = session.sub_lock.lock().await;
+            let lock = session.sub_lock.clone().lock_owned().await;
+            if session.is_closed() {
+                return Err(stopping());
+            }
             let (tx, rx) = mpsc::channel(SUB_QUEUE);
             let sub_id = session.next_sub.fetch_add(1, Ordering::SeqCst);
             let need_upstream = {
@@ -799,27 +857,30 @@ impl Relay for KapRelay {
                 t.subs.push((sub_id, tx));
                 !t.upstream
             };
+            // from here the guard gives the place back on every way out: a refused `sub`, or a caller that goes away
+            // while it waits (its drop sends `unsub` once the topic has no subscriber left)
+            let guard = SubGuard { session: Arc::downgrade(&session), topic: topic.clone(), sub_id };
             if need_upstream {
-                let r = session.request(json!({"t": "sub", "topic": topic}), Duration::from_secs(10)).await.and_then(|res| result_of(res).map(|_| ()));
-                let mut topics = session.topics.lock().unwrap_or_else(|e| e.into_inner());
-                match r {
-                    Ok(()) => {
-                        if let Some(t) = topics.get_mut(&topic) {
-                            t.upstream = true;
-                        }
+                // the upstream `sub` and its bookkeeping run to their end in a task of their own, with the lock: a
+                // caller dropped meanwhile cannot leave the topic subscribed upstream with nobody counting it
+                let (s, t) = (session.clone(), topic.clone());
+                let r = tokio::spawn(async move {
+                    let _lock = lock;
+                    let r = s.request(json!({"t": "sub", "topic": t}), Duration::from_secs(10), None).await.and_then(|res| result_of(res).map(|_| ()));
+                    if r.is_ok()
+                        && let Some(top) = s.topics.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&t)
+                    {
+                        top.upstream = true;
                     }
-                    Err(e) => {
-                        if let Some(t) = topics.get_mut(&topic) {
-                            t.subs.retain(|(id, _)| *id != sub_id);
-                            if t.subs.is_empty() {
-                                topics.remove(&topic);
-                            }
-                        }
-                        return Err(e);
-                    }
-                }
+                    r
+                })
+                .await
+                .unwrap_or_else(|_| Err(OpError::new(code::INTERNAL, "the subscription stopped unexpectedly")));
+                r?;
+            } else {
+                drop(lock);
             }
-            Ok(Subscription { rx, guard: Some(Box::new(SubGuard { session: Arc::downgrade(&session), topic, sub_id })) })
+            Ok(Subscription { rx, guard: Some(Box::new(guard)) })
         })
     }
 }
@@ -864,7 +925,7 @@ impl Drop for SubGuard {
                 }
             };
             if still {
-                let _ = s.request(json!({"t": "unsub", "topic": topic}), Duration::from_secs(10)).await;
+                let _ = s.request(json!({"t": "unsub", "topic": topic}), Duration::from_secs(10), None).await;
             }
         });
     }
@@ -972,11 +1033,77 @@ mod tests {
         assert_eq!(c.inflight + c.waiting, 500);
     }
 
+    /// A session with no connection behind it: frames go to `out`, nothing answers.
+    fn bare_session() -> (Arc<Session>, mpsc::UnboundedReceiver<Vec<u8>>) {
+        let (out, rx) = mpsc::unbounded_channel();
+        let upstream = Arc::new(Upstream { epoch: 1, kiln: None, admin: None, server: Default::default(), ops: vec![], topics: vec![], restart: None });
+        let s = Session {
+            epoch: 1,
+            upstream,
+            out,
+            max_client_frame: 1 << 20,
+            next_id: AtomicU64::new(1),
+            waiters: Mutex::new(HashMap::new()),
+            topics: Mutex::new(HashMap::new()),
+            sub_lock: Arc::new(tokio::sync::Mutex::new(())),
+            next_sub: AtomicU64::new(1),
+            closed: AtomicBool::new(false),
+            ended: watch::channel(false).0,
+        };
+        (Arc::new(s), rx)
+    }
+
+    /// A request's place upstream goes back when the relay stops waiting at its budget, when the frame cannot be sent
+    /// (too large, or the connection closing), and when its waiter is dropped with the session.
+    #[tokio::test]
+    async fn a_place_goes_back_on_every_way_out() {
+        let slots = Arc::new(Semaphore::new(2));
+        let (s, mut sent) = bare_session();
+        // the relay's own budget ends: the entry and its place go
+        let e = s.request(json!({"t": "req", "op": "hang"}), Duration::from_millis(50), Some(slots.clone().try_acquire_owned().unwrap())).await.unwrap_err();
+        assert_eq!(e.code, code::TIMEOUT);
+        assert!(sent.try_recv().is_ok(), "it was sent");
+        assert_eq!(slots.available_permits(), 2);
+        assert!(s.waiters.lock().unwrap().is_empty());
+        // over Kiln.Admin's frame limit: not sent, place back
+        let big = "x".repeat(2 << 20);
+        let e = s.request(json!({"t": "req", "op": "echo", "args": {"x": big}}), Duration::from_secs(5), Some(slots.clone().try_acquire_owned().unwrap())).await.unwrap_err();
+        assert_eq!(e.code, code::TOO_LARGE);
+        assert_eq!(slots.available_permits(), 2);
+        // a caller gone mid-request: the place stays with the entry until the answer (or the session) ends it
+        let fut = s.request(json!({"t": "req", "op": "hang"}), Duration::from_secs(60), Some(slots.clone().try_acquire_owned().unwrap()));
+        let _ = tokio::time::timeout(Duration::from_millis(20), fut).await;
+        assert_eq!(slots.available_permits(), 1);
+        let id = s.waiters.lock().unwrap().keys().copied().next().unwrap();
+        let w = s.waiters.lock().unwrap().remove(&id).unwrap();
+        let _ = w.tx.send(json!({"t": "res", "id": id, "ok": true}));
+        drop(w);
+        assert_eq!(slots.available_permits(), 2, "answered: back");
+        // the connection closing: not sent, place back
+        s.closed.store(true, Ordering::SeqCst);
+        let e = s.request(json!({"t": "req", "op": "ping"}), Duration::from_secs(5), Some(slots.clone().try_acquire_owned().unwrap())).await.unwrap_err();
+        assert_eq!(e.code, stopping().code);
+        assert_eq!(slots.available_permits(), 2);
+    }
+
     #[test]
-    fn budgets() {
+    fn budgets_cover_kiln_admins() {
         let s = Duration::from_secs(15);
-        assert_eq!(budget("ping", &Map::new(), s), Duration::from_secs(45));
-        let a: Map<String, Value> = serde_json::from_value(json!({"timeoutMs": 10000})).unwrap();
-        assert_eq!(budget("world_ground", &a, s), Duration::from_secs(30 + 30 + 15));
+        let wait = |v: Value| wait_ms(&serde_json::from_value(v).unwrap());
+        assert_eq!(budget("ping", wait(json!({})).unwrap(), s), Duration::from_secs(45));
+        assert_eq!(budget("world_ground", wait(json!({"timeoutMs": 10000})).unwrap(), s), Duration::from_secs(30 + 30 + 15));
+        // bases_place_altar without a timeoutMs waits three times 10 s in Kiln.Admin (60 s in all): the relay longer
+        assert_eq!(budget("bases_place_altar", wait(json!({})).unwrap(), s), Duration::from_secs(30 + 30 + 15));
+        // any JSON number counts, rounded up, as Kiln.Admin reads it; what it refuses adds nothing
+        assert_eq!(wait(json!({"timeoutMs": 2500.2})).unwrap(), Some(2501));
+        for none in [json!({"timeoutMs": 0}), json!({"timeoutMs": -5}), json!({"timeoutMs": "100"}), json!({"timeoutMs": null})] {
+            assert_eq!(wait(none.clone()).unwrap(), None, "{none}");
+        }
+        assert_eq!(wait(json!({"timeoutMs": 600000})).unwrap(), Some(600_000));
+        // past 10 minutes (also as a float Kiln.Admin would take) it is refused: Kiln.Admin would count it in flight
+        // longer than the relay waits
+        for long in [json!({"timeoutMs": 600001}), json!({"timeoutMs": 1e12}), json!({"timeoutMs": u64::MAX})] {
+            assert_eq!(wait(long.clone()).unwrap_err().code, code::INVALID_ARGUMENT, "{long}");
+        }
     }
 }
