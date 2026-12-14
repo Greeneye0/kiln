@@ -129,8 +129,9 @@ pub fn last_proton_start(install: &GameInstall) -> (Option<LastStart>, Option<st
     }
     // Proton updates version before the game can load dinput8 (#280). Accept a current log
     // immediately, but allow PROTON_START_PENDING before treating missing logs as a failure.
-    // Until then the selected runner decides routine advice.
-    if start.elapsed().unwrap_or_default() < PROTON_START_PENDING {
+    // Until then the selected runner decides routine advice. A version time in the future (a clock set back, or
+    // another machine's clock on a shared disk) counts by its distance, so it does not stay pending until then.
+    if start.elapsed().unwrap_or_else(|e| e.duration()) < PROTON_START_PENDING {
         return (None, Some(start));
     }
     let proxy = file_named(&install.path, "dinput8.dll").and_then(|f| mtime(&install.path.join(f)));

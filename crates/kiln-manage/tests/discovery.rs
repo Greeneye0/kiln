@@ -455,6 +455,9 @@ fn delayed_proton_proxy_does_not_trigger_steam_advice() {
     let missed = info();
     assert_eq!(missed.last_start, Some(LastStart::NotLoaded));
     assert_eq!(missed.advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));
+    // a prefix time an hour ahead of this clock is not a start in progress for the next hour
+    set_mtime(&version, SystemTime::now() + Duration::from_secs(3600));
+    assert_eq!(info().last_start, Some(LastStart::NotLoaded));
     fs::remove_dir_all(f.home).unwrap();
 }
 
