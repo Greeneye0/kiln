@@ -112,7 +112,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.read_input` @208 `0.2.58`
 - kiln_playerstate.h `KilnPlayerStateApi.gear_visibility` @216 `0.2.58` — Per-slot gear visibility read and tracked write (PlayerState.playerStateMask Hide* bits). gear_visibility...
 - kiln_playerstate.h `KilnPlayerStateApi.set_gear_visibility` @224 `0.2.58`
-- kiln_playerstate.h `KilnPlayerStateApi.release_gear_visibility` @232 `upcoming` — since 0.2.0-dev.33.4: check header.size ---- release_gear_visibility: server world thread (Pre/Post) only.
+- kiln_playerstate.h `KilnPlayerStateApi.release_gear_visibility` @232 `0.2.62` — since 0.2.0-dev.33.4: check header.size ---- release_gear_visibility: server world thread (Pre/Post) only.
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 64 bytes
@@ -371,7 +371,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.nodes` @16 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.glide` @24 `0.2.42`
 - kiln_skills_canvas.h `KilnSkillsCanvasApi.cancel` @32 `0.2.42`
-- kiln_skills_canvas.h `KilnSkillsCanvasApi.labels` @40 `upcoming` — v2 (0.2.0-dev.33.4)
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.labels` @40 `0.2.62` — v2 (0.2.0-dev.33.4)
 
 ## services/kiln_skills_client.h — service `kiln.skills.client`
 ### KilnSkillsClientApi — 32 bytes

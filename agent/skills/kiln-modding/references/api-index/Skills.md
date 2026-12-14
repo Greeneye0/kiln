@@ -87,7 +87,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Amount { get; init; } -> double?` `0.2.56` — The amount of the node's effect (its `0x0a0c87e7` config: +n of `GameNodeDefinition.Attribute`, a passive's share).
 - `Attribute { get; init; } -> Guid?` `0.2.56` — The attribute the node raises, by the attribute's GUID (kiln#236).
 - `Class { get; init; } -> string?` — "Warrior", "Mage", "Ranger" or "Neutral" (default: the like node's).
-- `Color { get; init; } -> Color?` `upcoming` — The node's colour on the SKILLS page (kiln#283, row `SkillTreeCanvas.NodeColorsCapability`): its glow, idle and lit...
+- `Color { get; init; } -> Color?` `0.2.62` — The node's colour on the SKILLS page (kiln#283, row `SkillTreeCanvas.NodeColorsCapability`): its glow, idle and lit...
 - `Configs { get; init; } -> IReadOnlyDictionary<uint, double>?` — Number configs of the like node to change: config id (0x...) -> value.
 - `Cost { get; init; } -> int` — Skill points (per level for nodes with levels).
 - `Entry { get; init; } -> bool` `0.2.56` — A mod section's start (kiln#236): it needs no link, and a player can take it as one next to a root of the game's tree.
@@ -117,7 +117,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Amount { get; set; } -> double?` — The amount of the node's effect (its `0x0a0c87e7` config: an attribute node's +n, a passive's share).
 - `Attribute { get; set; } -> Guid?` — The attribute the node raises, by the attribute's GUID (its AttributeReference; e.g. Intelligence...
 - `Class { get; set; } -> string?` — "Warrior", "Mage", "Ranger" or "Neutral": the node's colour on the SKILLS page.
-- `Color { get; set; } -> Color?` `upcoming` — The node's colour on the SKILLS page (kiln#283, row `SkillTreeCanvas.NodeColorsCapability`): its glow, idle and lit...
+- `Color { get; set; } -> Color?` `0.2.62` — The node's colour on the SKILLS page (kiln#283, row `SkillTreeCanvas.NodeColorsCapability`): its glow, idle and lit...
 - `Configs { get; set; } -> IReadOnlyDictionary<uint, double>?` — Number configs of the node's effect (or of `GameNodeEdit.Like`'s) to change: config id (0x...) -> value.
 - `Cost { get; set; } -> int?` — Skill points (per level for a node with levels), 0..65535.
 - `Hidden { get; set; } -> bool?` — True: the node leaves the tree (the SKILLS page no longer draws it, its links go, the nodes after it move up one index).
@@ -272,15 +272,15 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `static Highlight(uint nodeId, SkillTreeHighlightStyle? style = null) -> SkillTreeCanvasResult` — Highlights one node of the open page for the calling mod.
 - `static Highlights { get; } -> IReadOnlyList<SkillTreeHighlight>` — The calling mod's active highlights.
 - `static IsOpen { get; } -> bool` — The game's skill-tree page is open now (it drew in the last quarter second).
-- `static Labels { get; } -> IReadOnlyList<SkillTreeCanvasLabel>` `upcoming` — The page's spec labels as it draws them (Survivor, Beastmaster, ..., Athlete and the mods' own): the game's labels...
-- `const LabelsCapability = "skills.labels" -> string` `upcoming` — The capability row of `SkillTreeCanvas.Labels` and of the labels mods define (`"gameTree": {"labels"}`): the page's...
-- `const NodeColorsCapability = "skills.node_colors" -> string` `upcoming` — The capability row of a node's `"color"` (`GameNodeDefinition.Color`, `GameNodeEdit.Color`): the page draws a node's...
+- `static Labels { get; } -> IReadOnlyList<SkillTreeCanvasLabel>` `0.2.62` — The page's spec labels as it draws them (Survivor, Beastmaster, ..., Athlete and the mods' own): the game's labels...
+- `const LabelsCapability = "skills.labels" -> string` `0.2.62` — The capability row of `SkillTreeCanvas.Labels` and of the labels mods define (`"gameTree": {"labels"}`): the page's...
+- `const NodeColorsCapability = "skills.node_colors" -> string` `0.2.62` — The capability row of a node's `"color"` (`GameNodeDefinition.Color`, `GameNodeEdit.Color`): the page draws a node's...
 - `static Nodes { get; } -> IReadOnlyList<SkillTreeCanvasNode>` — The nodes the open page shows, with their places on the screen; empty when the page is not open.
 - `static PanBy(Vector2 pixels) -> SkillTreeCanvasResult` — Moves the open page's view by client pixels (positive X shows more of the right, positive Y more of the bottom)...
 - `static Unhighlight(SkillTreeHighlight highlight) -> void` — Removes a highlight (the same as `SkillTreeHighlight.Remove`).
 - `static View { get; } -> SkillTreeView?` — The page's view of its last draw, or null when the page is not open (or not drawn since the first read).
 
-## SkillTreeCanvasLabel `upcoming` — A spec label of the game's skill-tree page (Survivor, Ranger, Wizard, ...: the class names around the tree) as the page draws it (`SkillTreeCanvas.Labels`).
+## SkillTreeCanvasLabel `0.2.62` — A spec label of the game's skill-tree page (Survivor, Ranger, Wizard, ...: the class names around the tree) as the page draws it (`SkillTreeCanvas.Labels`).
 - `SkillTreeCanvasLabel()`
 - `SkillTreeCanvasLabel(uint TagId, uint GameTagId, Guid Label, Vector2 Position, int Direction, float Distance, Color Color, float Intensity, bool Primary, SkillTreeLabelSource Source, string? Mod)`
 - `Color { get; init; } -> Color` — The colour it is drawn in (the alpha as the game's data has it).
@@ -338,7 +338,7 @@ enum: Ring, Disc, Square
 - `Size { get; init; } -> float` — Its size as a factor of Kiln's node size (1: a little larger than a node at the page's zoom).
 - `Thickness { get; init; } -> float` — The line's width of a ring or square, in client pixels at the game's UI scale 1.
 
-## SkillTreeLabelSource `upcoming` — Where a `SkillTreeCanvasLabel` comes from.
+## SkillTreeLabelSource `0.2.62` — Where a `SkillTreeCanvasLabel` comes from.
 enum: Game, ChangedByMod, Mod
 
 ## SkillTreeView `0.2.42` — The game's skill-tree page's view as one frame showed it (`SkillTreeCanvas.View`).
