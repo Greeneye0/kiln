@@ -1,1 +1,12 @@
 #nullable enable
+const Kiln.CreatureAttachments.ListCapability = "visuals.creature_attachments" -> string!
+Kiln.CreatureAttachment
+Kiln.CreatureAttachment.DisplayName.get -> string!
+Kiln.CreatureAttachment.Model.get -> Kiln.GameModelRef
+Kiln.CreatureAttachment.Parent.get -> Kiln.EntityRef
+Kiln.CreatureAttachment.Point.get -> string!
+Kiln.CreatureAttachments
+override Kiln.CreatureAttachment.ToString() -> string!
+static Kiln.CreatureAttachments.DisplayName.get -> string!
+static Kiln.CreatureAttachments.List(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!
+static Kiln.CreatureAttachments.TryList(Kiln.EntityRef creature, out System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>! attachments, out string! reason) -> bool

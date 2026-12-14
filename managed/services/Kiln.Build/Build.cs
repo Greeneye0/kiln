@@ -74,8 +74,14 @@ public static partial class Build
             ServiceCaps.LowerFeatures(Caps.Service, Caps.Features);
             // kiln.build's own row (no sigdb row to lower): declared, so its absence reads as the service's feature
             ServiceCaps.Lower(Caps.PropScale, CapabilityReason.ServiceMissing, "kiln.build is not running");
+            foreach (var name in GeometryCaps.All) ServiceCaps.Lower(name, CapabilityReason.ServiceMissing, "kiln.build is not running");
             return;
         }
+        if (PropGeometryNative.Of(T) == null)  // 33.x: kiln.build reports these rows itself; an older table cannot
+            foreach (var name in GeometryCaps.All)
+                ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than prop extents (33.x)");
+        else
+            foreach (var name in GeometryCaps.All) ServiceCaps.TakeBackOff(name);
         if (T->Header.Size < 184)
             foreach (var name in Caps.Features.AsSpan(5))
                 ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.build is older than the block API");

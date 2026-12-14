@@ -314,6 +314,9 @@
       "3": { "wrap": "method", "stubs": ["ItemId chestItem"] },
       "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId hoodItem"] },
       "5": { "wrap": "file" }
+    } },
+    "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
+      "1": { "wrap": "file" }
     } }
   }
 }

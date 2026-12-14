@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Capability registry wiring for Kiln.Visuals: visuals.equipment, visuals.glider, visuals.sync and visuals.colors (native
-// kiln.visuals reports visuals.colors itself; this side lowers it when the service is missing or older than v2).
+// kiln.visuals reports visuals.colors itself; this side lowers it when the service is missing or older than v2), and since
+// 33.x visuals.creature_attachments (native reports it; this side lowers it when
+// kiln.visuals is missing or older than its attachment members).
 namespace Kiln;
 
 internal static unsafe class VisualsCaps
@@ -38,12 +40,18 @@ internal static unsafe class VisualsCaps
         var here = VisualsNative.T != null;
         if (!here)
         {
-            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors);
+            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, CreatureAttachments.ListCapability);
         }
         else if (VisualsNative.T2 == null)
         {
             ServiceCaps.LowerOff(Colors, CapabilityReason.ServiceOlder, "kiln.visuals is older than v2: no colour overrides");
         }
+        if (here && VisualsNative.TAttach == null && CreatureAttachments.OfflineList == null)
+        {
+            const string older = "kiln.visuals is older than creature attachments (33.x)";
+            ServiceCaps.LowerOff(CreatureAttachments.ListCapability, CapabilityReason.ServiceOlder, older);
+        }
+        else if (here) ServiceCaps.TakeBackOff(CreatureAttachments.ListCapability);
         if (here && VisualsNative.TryStatus(out var st))
         {
             var detail = VisualsNative.DetailText(in st);

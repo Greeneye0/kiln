@@ -22,7 +22,10 @@
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
 
+#include "creature_attachments.h"
+#include "model_ref.h"
 #include "seh.h"
+#include "services/kiln_model_ref.h"
 #include "visuals_core.h"
 
 namespace {
@@ -782,6 +785,7 @@ const KilnVisualsApi kVisualsTable = {
     &api_set_ex,
     &api_set_batch_ex,
     &api_get_effective_ex,
+    &kav::creature_attachments,  // 33.x (api-geometry): creature_attachments.cpp
 };
 
 void KILN_CALL on_unload(void*) {
@@ -799,11 +803,15 @@ void KILN_CALL on_unload(void*) {
     g_layout.entity_visuals_valid = false;
     g_prog_slots = ProgSlots{};
     g_entity_tracker.reset();
+    kmr::model_ref_unload();
+    kav::attachments_unload();
     kiln::retire::shut_down();
 }
 
 void KILN_CALL on_ready(void*) {
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    kmr::model_ref_report(g_caps);
+    kav::attachments_ready(g_caps);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
 
@@ -1077,7 +1085,7 @@ void KILN_CALL on_ready(void*) {
 } // namespace
 
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1086,6 +1094,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     g_api = api;
     g_owner = owner;
+    kav::attachments_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");
@@ -1098,5 +1107,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "visuals: kiln.hooks owner-retire listener unavailable; explicit clear_owner still works");
     }
 
-    return api->register_service(owner, KilnStr{KILN_VISUALS_SERVICE, sizeof(KILN_VISUALS_SERVICE) - 1}, &kVisualsTable);
+    const KilnResult rc = api->register_service(owner, KilnStr{KILN_VISUALS_SERVICE, sizeof(KILN_VISUALS_SERVICE) - 1}, &kVisualsTable);
+    if (rc != KILN_OK) return rc;
+    // kiln.internal.model_ref (33.x, api-geometry): the typed model resolver lives next to kiln.visuals; its absence
+    // leaves the visual overrides above working.
+    if (kmr::model_ref_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.model_ref could not be registered; model references resolve nowhere");
+    return KILN_OK;
 }

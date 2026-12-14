@@ -11,13 +11,21 @@
 #include <map>
 #include <unordered_map>
 
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #include "game_functions/content.g.h"
 #include "game_functions/spawn.g.h"
 #include "game_functions/world.g.h"
+#endif
+#include "../visuals/model_ref_core.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include "internal.h"
+#include "prop_bounds.h"
+#include "prop_bounds_core.h"
 #include "prop_scale.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_items.h"
+#include "services/kiln_model_ref.h"
+#include "services/kiln_queries.h"
 
 namespace kb {
 namespace {
@@ -25,6 +33,7 @@ namespace {
 constexpr uint32_t kCurrentTransform = 0x027ac564u, kUsedItem = 0x0b02361du, kDisableLoot = 0x72462ce1u,
                    kBaseId = 0x4927f4e2u;
 
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #pragma pack(push, 1)
 struct WorldTransform {
     int64_t pos[3];
@@ -98,31 +107,53 @@ void build_template_map() {
     KB_I("props: %u of %u items place a template", mapped, n);
 }
 
-bool fill_info(KilnEntity e, KilnBuildPropInfo* out) {
+#endif
+
+struct RootPose {
+    KilnTransform transform{};
+    bool placed = false;
+};
+
+bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* captured = nullptr,
+               bool* classified = nullptr, bool* save_known = nullptr, RootPose* pose = nullptr,
+               const uint32_t* placed_item = nullptr) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
     out->entity = e;
     KilnEntitySnapshot snap{};
     snap.size = sizeof snap;
-    if (!g_spawn || g_spawn->entity_info(e, &snap) != KILN_OK) return false;
+    if (captured) snap = *captured;
+    else if (!g_spawn || g_spawn->entity_info(e, &snap) != KILN_OK) return false;
     if (snap.has_template) out->template_guid = snap.template_guid;
     out->position = snap.position;
     std::memcpy(out->rotation, snap.rotation, sizeof out->rotation);
     out->scale[0] = out->scale[1] = out->scale[2] = 1.f;
+    bool readable = true;
     if (g_world) {
         KilnTransform t{};
-        if (g_world->transform(e, &t) == KILN_OK) std::memcpy(out->scale, t.scale, sizeof out->scale);
-        uint32_t sz = 0;
-        if (const void* u = g_world->component(e, kUsedItem, &sz); u && sz >= 4) {
-            seh_copy(&out->item_id, u, 4);
-            if (out->item_id) out->flags |= KILN_BUILD_PROP_PLACED;
+        if (g_world->transform(e, &t) == KILN_OK) {
+            std::memcpy(out->scale, t.scale, sizeof out->scale);
+            if (pose) {
+                *pose = {t, true};
+                out->position = t.position;
+                std::memcpy(out->rotation, t.rotation, sizeof out->rotation);
+            }
         }
+        uint32_t sz = 0;
+        if (placed_item) out->item_id = *placed_item;
+        else if (const void* u = g_world->component(e, kUsedItem, &sz); u && sz >= 4)
+            readable = seh_copy(&out->item_id, u, 4);
+        if (out->item_id) out->flags |= KILN_BUILD_PROP_PLACED;
         if (g_world->component(e, kBaseId, &sz)) out->flags |= KILN_BUILD_PROP_ALTAR;
     }
     KilnTemplateInfo ti{};
     ti.size = sizeof ti;
+    if (classified) *classified = false;
+    if (save_known) *save_known = false;
     if (snap.has_template && g_spawn->template_get(&snap.template_guid, &ti) == KILN_OK) {
+        if (classified) *classified = readable;
+        if (save_known) *save_known = (ti.flags & KILN_TEMPLATE_FLAG_KNOWN) != 0;
         out->kind = ti.kind;
         std::memcpy(out->name, ti.name, sizeof out->name);
         out->name[sizeof out->name - 1] = 0;
@@ -134,6 +165,7 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out) {
 
 }  // namespace
 
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
 void props_resolve() {
     namespace gf = kiln::gate::functions;
     g_items = static_cast<const KilnItemsApi*>(g_api->service(kstr(KILN_ITEMS_SERVICE), 1));
@@ -145,6 +177,7 @@ void props_resolve() {
 
 // The kiln.caps row build.prop_scale: on_ready, then every Pre until decided (cheap once decided).
 void props_scale_caps() {
+    props_geometry_caps();  // 33.x: the prop extent rows, decided on their own
     if (g_scale_row == ScaleRow::Decided) return;
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
@@ -376,6 +409,498 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
     }
     if (count) *count = hits;
     return out && hits > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+#endif
+
+// ---- prop extents (33.x, api-geometry; kiln_build.h "Prop extents", prop_bounds_core.h) --------------------------------
+// One walk over the loaded entities of the server world (kiln.spawn find, anywhere) per call: each entity's parent and
+// template (entity_info), its pose (kiln.world transform: CurrentTransform in metres, the world frame for parts too),
+// its Hide.isHidden (kiln.types) and its template's model box (kiln.internal.model_ref, a TEMPLATE reference: the
+// template's ModelResource.model and the resident cooked keen::RenderModel.boundingBox). Never prefiltered by origin.
+namespace {
+
+struct HideView {
+    bool ok = false;
+    uint32_t hash = 0;
+    uint64_t off = 0;
+};
+HideView g_hide;
+// Both reads run on the server tick thread. Only the capability publication state is shared with on_ready.
+std::mutex g_geo_mu;
+uint64_t g_geo_session = 0;
+uint32_t g_geo_state = UINT32_MAX;
+
+bool hide_view() {
+    if (g_hide.ok) return true;
+    const KilnTypesApi* t = kiln::game_enum::types(g_api);
+    uint64_t off = 0;
+    uint32_t sz = 0;
+    if (!t || !kiln::game_enum::field(t, "keen::ecs::Hide", "isHidden", &off, &sz) || sz < 1) return false;
+    g_hide = {true, ecs_hash("Hide"), off};
+    return true;
+}
+
+kpb::Hidden hidden_of(KilnEntity e) {
+    if (!hide_view()) return kpb::Hidden::Unknown;
+    uint32_t csz = 0;
+    const void* c = g_world ? g_world->component(e, g_hide.hash, &csz) : nullptr;
+    if (!c) return kpb::Hidden::No;  // no Hide component: the game's hide flag cannot hide it
+    uint8_t v = 0;
+    if (g_hide.off >= csz || !seh_copy(&v, static_cast<const uint8_t*>(c) + g_hide.off, 1)) return kpb::Hidden::Unknown;
+    return v ? kpb::Hidden::Yes : kpb::Hidden::No;
+}
+
+const KilnModelRefApi* model_ref_api() {
+    const auto* m = static_cast<const KilnModelRefApi*>(g_api->service(kstr(KILN_MODEL_REF_SERVICE), KILN_MODEL_REF_VERSION));
+    return m && m->header.size >= sizeof(KilnModelRefApi) && m->resolve ? m : nullptr;
+}
+
+const KilnWorldLifetimeInternalApi* lifetime_api() {
+    const auto* l = static_cast<const KilnWorldLifetimeInternalApi*>(
+        g_api->service(kstr(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION));
+    return l && l->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
+                   l->header.size >= sizeof(KilnWorldLifetimeInternalApi) && l->current && l->same &&
+                   l->ready && l->ready(nullptr, 0) == KILN_OK
+               ? l
+               : nullptr;
+}
+
+uint32_t geo_reason(uint32_t model_reason) {
+    switch (model_reason) {
+    case KILN_MODEL_REASON_NO_MODEL_DATA: return KILN_BUILD_GEO_REASON_NO_MODEL_DATA;
+    case KILN_MODEL_REASON_LAYOUT: return KILN_BUILD_GEO_REASON_LAYOUT;
+    case KILN_MODEL_REASON_MODEL_MISSING:
+    case KILN_MODEL_REASON_NOT_FOUND: return KILN_BUILD_GEO_REASON_MODEL_MISSING;
+    default: return KILN_BUILD_GEO_REASON_NOT_READY;
+    }
+}
+
+// One loaded entity, as read once per call.
+struct Row {
+    KilnEntitySnapshot snap{};
+    uint32_t incarnation = 0;
+    bool readable = true;
+    bool link = false;  // a helper record without template or pose: no box of its own, but it joins its parts to its prop
+
+    // Unenrolled entities still support a synchronous snapshot. A busy ledger cannot verify one.
+    void capture(const KilnWorldLifetimeInternalApi* life, KilnEntity e) {
+        if (!life) return;
+        const auto rc = life->current(e, &incarnation);
+        readable = (rc == KILN_OK && incarnation) || (rc == KILN_ERR_NOT_FOUND && !incarnation);
+    }
+
+    bool unchanged(const KilnWorldLifetimeInternalApi* life, KilnEntity e) const {
+        if (!life) return true;
+        if (!readable) return false;
+        if (incarnation) return life->same(e, incarnation) == 1;
+        uint32_t now = 0;
+        return life->current(e, &now) == KILN_ERR_NOT_FOUND;
+    }
+};
+
+struct Scan {
+    const KilnWorldLifetimeInternalApi* life = lifetime_api();
+    std::unordered_map<KilnEntity, Row> rows;
+    std::unordered_map<KilnEntity, std::vector<KilnEntity>> children;
+    // Only immutable local model facts, scoped to this synchronous call. Pose and Hide remain per entity.
+    std::map<std::array<uint8_t, 16>, kpb::Part> models;
+    bool unreadable = false, incomplete = false;
+    std::vector<KilnEntity> order;  // ascending id
+};
+
+KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const Row* known = nullptr) {
+    // Size the first call from the world map. Growth still retries.
+    const auto hint = g_world->entity_count ? g_world->entity_count() : 0u;
+    std::vector<KilnEntity> ids(std::clamp(hint, 8192u, 1u << 20));
+    size_t n = 0;
+    const KilnVec3 zero{0, 0, 0};
+    KilnResult rc = g_spawn->find(nullptr, KilnStr{"", 0}, zero, 0, ids.data(), ids.size(), &n);
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL || (rc == KILN_OK && n > ids.size())) {
+        // The spawn scanner rejects maps over 2^26 slots. A retry must grow and fit its source.
+        if (n <= ids.size() || n > (size_t{1} << 26)) return KILN_ERR_UNAVAILABLE;
+        ids.resize(n);
+        rc = g_spawn->find(nullptr, KilnStr{"", 0}, zero, 0, ids.data(), ids.size(), &n);
+    }
+    if (rc != KILN_OK) return rc;
+    if (n > ids.size()) return KILN_ERR_UNAVAILABLE;
+    // spawn skips an occupied bucket with a null record. Even a successful walk can be short.
+    if (n < hint) out->unreadable = out->incomplete = true;
+    ids.resize(n);
+    if (!std::is_sorted(ids.begin(), ids.end())) std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    out->rows.reserve(ids.size());
+    out->order.reserve(ids.size());
+    for (KilnEntity e : ids) {
+        if (!e) {
+            out->unreadable = out->incomplete = true;
+            continue;
+        }
+        Row r{};
+        r.snap.size = sizeof r.snap;
+        if (known && e == root) r = *known;
+        else {
+            r.capture(out->life, e);
+            const auto info = g_spawn->entity_info(e, &r.snap);
+            if (info != KILN_OK) {
+                // i_entity_info also returns NOT_FOUND for helpers with neither a template nor a pose.
+                // An unplaced helper cannot have its own box. Its descendants still need a complete chain.
+                uint32_t size = 0;
+                const bool helper = info == KILN_ERR_NOT_FOUND && !g_world->component(e, kCurrentTransform, &size) &&
+                                    !g_world->component(e, kUsedItem, &size);
+                if (!helper) out->unreadable = out->incomplete = true;
+                // kiln.spawn still names the helper record's parent. Keep it as a box-less link so posed parts below
+                // it are measured with their prop. A helper without a parent leaves its parts unaccounted for.
+                if (!helper || !r.snap.parent) continue;
+                r.snap.has_template = 0;
+                r.link = true;
+            }
+        }
+        out->rows.emplace(e, r);
+        out->order.push_back(e);
+        if (r.snap.parent) out->children[r.snap.parent].push_back(e);
+    }
+    // Assign all descendants reachable from a root. A missing parent or a cycle leaves rows unaccounted for.
+    std::vector<KilnEntity> reached;
+    reached.reserve(ids.size());
+    for (const auto& [e, row] : out->rows)
+        if (!row.snap.parent) reached.push_back(e);
+    for (size_t i = 0; i < reached.size(); ++i) {
+        const auto it = out->children.find(reached[i]);
+        if (it != out->children.end()) reached.insert(reached.end(), it->second.begin(), it->second.end());
+    }
+    if (reached.size() != out->rows.size()) out->incomplete = true;
+    return KILN_OK;
+}
+
+// Each entity has at most one parent. The only possible repeat below a given root is the root itself.
+bool parts_of(const Scan& scan, KilnEntity root, std::vector<KilnEntity>* out) {
+    out->clear();
+    out->push_back(root);
+    for (size_t i = 0; i < out->size(); ++i) {
+        const auto it = scan.children.find((*out)[i]);
+        if (it == scan.children.end()) continue;
+        for (KilnEntity c : it->second) {
+            if (c == root) return false;
+            out->push_back(c);
+        }
+    }
+    return true;
+}
+
+void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::Part* part) {
+    if (!snap.has_template) {
+        part->model_reason = KILN_BUILD_GEO_REASON_MODEL_MISSING;
+        return;
+    }
+    if (!mr) {
+        part->model = kpb::PartModel::Unknown;
+        part->model_reason = KILN_BUILD_GEO_REASON_RESOLVER;
+        return;
+    }
+    KilnModelRef ref{};
+    ref.size = sizeof ref;
+    ref.kind = KILN_MODEL_REF_TEMPLATE;
+    std::memcpy(ref.template_guid, snap.template_guid.b, 16);
+    KilnModelDescriptor d{};
+    d.size = sizeof d;
+    const KilnResult rc = mr->resolve(&ref, &d);
+    if (rc != KILN_OK) {
+        part->model = kpb::PartModel::Unknown;
+        part->model_reason = rc == KILN_ERR_NOT_FOUND ? KILN_BUILD_GEO_REASON_MODEL_MISSING : KILN_BUILD_GEO_REASON_NOT_READY;
+        return;
+    }
+    if (!kmr::template_evidence(d, snap.template_guid.b)) {
+        part->model_reason = geo_reason(d.reason);
+        return;
+    }
+    if (d.flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE)) {
+        part->model = kpb::PartModel::None;
+        return;
+    }
+    part->model = kpb::PartModel::Bounds;
+    std::memcpy(part->lmin, d.local_min, sizeof part->lmin);
+    std::memcpy(part->lmax, d.local_max, sizeof part->lmax);
+    part->geometry_known = true;
+    part->geometry = (d.flags & KILN_MODEL_HAS_GEOMETRY) != 0;
+}
+
+kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const Row& row,
+                    const RootPose* root) {
+    kpb::Part p{};
+    if (row.link) {
+        p.model = kpb::PartModel::None;  // no template and no pose: nothing of its own is drawn
+        return p;
+    }
+    if (row.snap.has_template) {
+        std::array<uint8_t, 16> key{};
+        std::memcpy(key.data(), row.snap.template_guid.b, key.size());
+        auto [it, added] = scan.models.try_emplace(key);
+        if (added) part_model(mr, row.snap, &it->second);
+        p = it->second;
+    } else {
+        part_model(mr, row.snap, &p);
+    }
+    if (p.model != kpb::PartModel::Bounds) return p;
+    KilnTransform t{};
+    if (root) t = root->transform;
+    if (root ? root->placed : g_world->transform(e, &t) == KILN_OK) {
+        p.placed = true;
+        p.pose.pos[0] = t.position.x, p.pose.pos[1] = t.position.y, p.pose.pos[2] = t.position.z;
+        std::memcpy(p.pose.rot, t.rotation, sizeof p.pose.rot);
+        std::memcpy(p.pose.scale, t.scale, sizeof p.pose.scale);
+    }
+    p.hidden = hidden_of(e);
+    return p;
+}
+
+uint32_t core_reason(uint32_t r) {
+    if (r == kpb::kReasonUnplaced) return KILN_BUILD_GEO_REASON_UNPLACED;
+    if (r == kpb::kReasonBadBox) return KILN_BUILD_GEO_REASON_BAD_POSE;
+    return r ? r : uint32_t{KILN_BUILD_GEO_REASON_NOT_READY};
+}
+
+// Measures one prop (root and its loaded parts) into out (out->prop already filled). Returns the model extent.
+kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, KilnEntity root, const RootPose& pose,
+                         KilnBuildPropGeometry* out) {
+    std::vector<KilnEntity> ids;
+    bool whole = parts_of(scan, root, &ids);
+    std::vector<kpb::Part> parts;
+    parts.reserve(ids.size());
+    for (KilnEntity e : ids) {
+        const auto it = scan.rows.find(e);
+        if (it != scan.rows.end()) parts.push_back(read_part(scan, mr, e, it->second, e == root ? &pose : nullptr));
+    }
+    // Check after the last read. A child lookup may also have replaced an earlier part.
+    if (scan.life)
+        for (KilnEntity e : ids)
+            if (!scan.rows.at(e).unchanged(scan.life, e)) whole = false;
+    kpb::Geometry g = kpb::measure(parts.data(), parts.size());
+    if (!whole) g.model = kpb::Extent{false, false, {}, KILN_BUILD_GEO_REASON_PARTS};
+    out->parts = g.parts;
+    if (g.model.known) {
+        if (g.model.any) {
+            out->flags |= KILN_BUILD_GEO_MODEL;
+            for (int a = 0; a < 3; ++a) out->model_min[a] = g.model.box.min[a], out->model_max[a] = g.model.box.max[a];
+        } else {
+            out->flags |= KILN_BUILD_GEO_MODEL_NONE;
+        }
+    } else {
+        out->model_reason = whole ? core_reason(g.model.reason) : uint32_t{KILN_BUILD_GEO_REASON_PARTS};
+    }
+    if (whole && g.model.known && g.visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (g.visible.visible ? uint32_t{KILN_BUILD_GEO_VISIBLE} : 0u);
+    if (whole) out->incarnation = scan.rows.at(root).incarnation;
+    return g.model;
+}
+
+bool candidate_kind(const KilnBuildPropInfo& info, uint32_t filter) {
+    if (info.kind == KILN_TEMPLATE_CREATURE || info.kind == KILN_TEMPLATE_NPC) return false;
+    if (!(filter & KILN_BUILD_PROPS_ALL) && info.kind == KILN_TEMPLATE_PICKUP) return false;
+    if ((filter & KILN_BUILD_PROPS_PLACED) && !(info.flags & KILN_BUILD_PROP_PLACED)) return false;
+    return true;
+}
+
+void geometry_init(KilnBuildPropGeometry* out, KilnEntity e) {
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    out->prop.size = sizeof out->prop;
+    out->prop.entity = e;
+}
+
+// Check the actual query. A clipped or padded box cannot prove coverage of the requested cells.
+const KilnQueriesApi* coverage_api() {
+    const auto* q = static_cast<const KilnQueriesApi*>(g_api->service(kstr(KILN_QUERIES_SERVICE), KILN_QUERIES_VERSION));
+    return q && q->header.size >= offsetof(KilnQueriesApi, coverage) + sizeof q->coverage && q->coverage &&
+           g_api->feature && g_api->feature(kstr("qualified/queries.collider_residency")) ? q : nullptr;
+}
+
+uint32_t coverage_of(const KilnVec3& lo, const KilnVec3& hi) {
+    const auto* q = coverage_api();
+    KilnQueryCoverage c{};
+    c.size = sizeof c;
+    if (!q || q->coverage(0, &lo, &hi, &c) != KILN_OK) return KILN_BUILD_OVERLAP_UNPROVED;
+    if (c.size < sizeof c || c.cells > KILN_QUERY_COVERAGE_MAX_CELLS) return KILN_BUILD_OVERLAP_UNPROVED;
+    if (c.resident == 1 && c.cells && !c.reason.len) return 0;
+    const std::string_view why = sv(c.reason);
+    return why == "NotResident" ? KILN_BUILD_OVERLAP_UNLOADED : KILN_BUILD_OVERLAP_UNPROVED;
+}
+
+bool readers_ready() {
+    return F.read && g_api && g_api->feature && g_api->feature(kstr("world.entities")) &&
+           g_spawn && g_spawn->header.size >= offsetof(KilnSpawnApi, world_state) + sizeof g_spawn->world_state &&
+           g_spawn->find && g_spawn->entity_info && g_spawn->template_get &&
+           g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof g_world->game_world_session &&
+           g_world->game_world_session && g_world->server_world && g_world->transform && g_world->component && g_world->in_program;
+}
+
+// Session numbers also advance on stop. The component reader must be bound to the running server world.
+bool current_world(uint64_t session) {
+    return session && world_running() && g_world->server_world() == server_world() &&
+           session == g_world->game_world_session(KILN_WORLD_SERVER);
+}
+
+KilnResult start_geometry(uint64_t* session) {
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!readers_ready()) return KILN_ERR_UNAVAILABLE;
+    if (g_world->in_program()) return KILN_ERR_WRONG_THREAD;
+    *session = g_world->game_world_session(KILN_WORLD_SERVER);
+    return current_world(*session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
+uint32_t model_readiness(const KilnModelRefApi* mr) {
+    if (g_api->size < offsetof(KilnApi, side) + sizeof g_api->side || !g_api->side ||
+        g_api->side() != KILN_SIDE_CLIENT) return KILN_BUILD_GEO_REASON_NO_MODEL_DATA;
+    if (!mr || !mr->status) return KILN_BUILD_GEO_REASON_RESOLVER;
+    KilnModelRefStatus st{};
+    st.size = sizeof st;
+    if (mr->status(&st) != KILN_OK) return KILN_BUILD_GEO_REASON_NOT_READY;
+    return st.layout_ok == 1 ? KILN_BUILD_GEO_REASON_NONE : KILN_BUILD_GEO_REASON_LAYOUT;
+}
+
+}  // namespace
+
+KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
+    if (!out || out->size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;
+    geometry_init(out, e);
+    uint64_t session = 0;
+    if (const auto rc = start_geometry(&session); rc != KILN_OK) return rc;
+    if (e <= 1023) return KILN_ERR_INVALID_ARGUMENT;  // no id, or a player
+    bool classified = false;
+    Scan scan;
+    Row known{};
+    known.capture(scan.life, e);
+    auto& snapshot = known.snap;
+    snapshot.size = sizeof snapshot;
+    if (const auto rc = g_spawn->entity_info(e, &snapshot); rc != KILN_OK) return rc;
+    RootPose pose;
+    if (!fill_info(e, &out->prop, &snapshot, &classified, nullptr, &pose)) return KILN_ERR_UNAVAILABLE;
+    out->prop.size = sizeof out->prop;
+    if (out->prop.kind == KILN_TEMPLATE_CREATURE || out->prop.kind == KILN_TEMPLATE_NPC) return KILN_ERR_INVALID_ARGUMENT;
+    const auto* mr = model_ref_api();
+    out->model_reason = model_readiness(mr);
+    if (!classified && !out->model_reason) out->model_reason = KILN_BUILD_GEO_REASON_MODEL_MISSING;
+    if (out->model_reason) return current_world(session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (const KilnResult rc = scan_loaded(&scan, e, &known); rc != KILN_OK) return rc;
+    if (!scan.rows.count(e)) return scan.incomplete ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
+    if (scan.unreadable || (snapshot.parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
+    else measure_into(scan, mr, e, pose, out);
+    if (!current_world(session)) return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
+}
+
+KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t capacity,
+                             KilnBuildOverlapResult* result) {
+    if (!q || !result || q->size < sizeof *q || result->size < sizeof *result || q->reserved ||
+        q->extent != KILN_BUILD_EXTENT_MODEL || (capacity && !out) ||
+        (q->filter & ~(KILN_BUILD_PROPS_PLACED | KILN_BUILD_PROPS_SAVED | KILN_BUILD_PROPS_ALL)))
+        return KILN_ERR_INVALID_ARGUMENT;
+    for (size_t i = 0; i < capacity; ++i)
+        if (out[i].size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;
+    const double qmin[3] = {q->min.x, q->min.y, q->min.z}, qmax[3] = {q->max.x, q->max.y, q->max.z};
+    if (!kpb::valid_query(qmin, qmax)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t rsize = result->size;
+    std::memset(result, 0, sizeof *result);
+    result->size = rsize;
+    uint64_t session = 0;
+    if (const auto rc = start_geometry(&session); rc != KILN_OK) return rc;
+    const auto* mr = model_ref_api();
+    if (model_readiness(mr)) {
+        result->incomplete = KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+        return KILN_OK;
+    }
+    Scan scan;
+    if (const KilnResult rc = scan_loaded(&scan); rc != KILN_OK) return rc;
+    uint32_t incomplete = coverage_of(q->min, q->max);
+    if (scan.incomplete) incomplete |= KILN_BUILD_OVERLAP_PARTS;
+    kpb::Seen seen;
+    uint32_t hits = 0;
+    for (KilnEntity e : scan.order) {
+        if (e >= 1 && e <= 1023) continue;
+        const Row& row = scan.rows.at(e);
+        if (row.snap.parent) continue;
+        KilnBuildPropGeometry g{};
+        g.size = sizeof g;
+        geometry_init(&g, e);
+        uint32_t item = 0;
+        const bool placed_only = (q->filter & KILN_BUILD_PROPS_PLACED) != 0;
+        if (placed_only) {
+            uint32_t size = 0;
+            const void* used = g_world->component(e, kUsedItem, &size);
+            if (!used) continue;
+            if (size < sizeof item || !seh_copy(&item, used, sizeof item)) {
+                incomplete |= KILN_BUILD_OVERLAP_PARTS;
+                continue;
+            }
+        }
+        bool classified = false, save_known = false;
+        RootPose pose;
+        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known, &pose, placed_only ? &item : nullptr) ||
+            !classified) {
+            incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+            continue;
+        }
+        g.prop.size = sizeof g.prop;
+        if (!candidate_kind(g.prop, q->filter)) continue;
+        if (q->filter & KILN_BUILD_PROPS_SAVED) {
+            if (!save_known) incomplete |= KILN_BUILD_OVERLAP_FILTER;
+            if (!(g.prop.flags & KILN_BUILD_PROP_SAVED)) continue;
+        }
+        ++result->scanned;
+        const kpb::Extent model = measure_into(scan, mr, e, pose, &g);
+        if (!seen.insert(e, g.incarnation)) continue;
+        const kpb::Decision d = kpb::decide(model, qmin, qmax);
+        if (d.undecided) {
+            ++result->undecided;
+            incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
+            if (g.model_reason == KILN_BUILD_GEO_REASON_PARTS) incomplete |= KILN_BUILD_OVERLAP_PARTS;
+            continue;
+        }
+        if (!d.match_model) continue;
+        g.flags |= KILN_BUILD_GEO_MATCH_MODEL;
+        if (hits < capacity) {
+            g.size = out[hits].size;
+            out[hits] = g;
+        }
+        ++hits;
+    }
+    if (!current_world(session)) return KILN_ERR_UNAVAILABLE;
+    result->count = hits;
+    result->incomplete = incomplete;
+    result->complete = incomplete == 0;
+    return hits > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+// Refresh on a session or readiness change, including a return to a hosted world after joining.
+void props_geometry_caps() {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof caps->report || !caps->report) return;
+    const bool readers = readers_ready();
+    const uint64_t session = readers ? g_world->game_world_session(KILN_WORLD_SERVER) : 0;
+    const bool running = readers && current_world(session);
+    const uint32_t why = model_readiness(model_ref_api());
+    const bool residency = coverage_api() != nullptr;
+    const uint32_t state = why | (readers << 8) | (running << 9) | (residency << 10);
+    {
+        std::lock_guard lock(g_geo_mu);
+        if (state == g_geo_state && session == g_geo_session) return;
+        g_geo_session = session;
+        g_geo_state = state;
+    }
+    auto both = [&](uint32_t availability, uint32_t reason, const char* detail) {
+        caps->report(g_owner, kstr("build.prop_model_bounds"), availability, reason, kstr(detail));
+        caps->report(g_owner, kstr("build.props_overlap"), availability, reason, kstr(detail));
+    };
+    if (!readers || why == KILN_BUILD_GEO_REASON_RESOLVER)
+        return both(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "prop reads or model resolver unavailable");
+    if (why == KILN_BUILD_GEO_REASON_NO_MODEL_DATA)
+        return both(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "no RenderModel resources on a dedicated server");
+    if (!running) return both(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for a running server world");
+    if (why) return both(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, "no readable RenderModel layout");
+    caps->report(g_owner, kstr("build.prop_model_bounds"), KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, kstr(""));
+    caps->report(g_owner, kstr("build.props_overlap"), residency ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                 residency ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING,
+                 kstr(residency ? "" : "no qualified kiln.queries coverage for this build"));
 }
 
 }  // namespace kb

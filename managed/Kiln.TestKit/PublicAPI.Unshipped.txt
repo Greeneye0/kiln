@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.TestKit.KilnHarness.SetCreatureAttachments(Kiln.EntityRef creature, ulong session, params (Kiln.EntityRef Child, string! Point, string! TemplateName)[]! attachments) -> void
+Kiln.TestKit.KilnHarness.SetPropBounds(System.Collections.Generic.IReadOnlyList<Kiln.PropGeometry!>! props, bool resident = true) -> void

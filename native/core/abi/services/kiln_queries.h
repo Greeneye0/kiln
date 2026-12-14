@@ -353,8 +353,24 @@ typedef struct KilnQueryShroudResult { /* 104 bytes */
     float weights[KILN_QUERY_SHROUD_WEIGHTS];
 } KilnQueryShroudResult;
 
+/* ---- streaming cell coverage (since 33.x, api-geometry) ---------------------------------------------------------
+ * coverage: whether every scene (256 m) and terrain (128 m) streaming cell a box touches is loaded in the server world
+ * now (queries.collider_residency's reading, one probe per terrain cell). Its answer is about cells, never about what
+ * is in them. A caller that needs "nothing is there" across a region asks this beside its own query.
+ */
+typedef struct KilnQueryCoverage { /* 32 bytes */
+    uint32_t size;     /* set by the caller: sizeof(KilnQueryCoverage) */
+    uint32_t resident; /* 1: every cell of the box is loaded on this step */
+    uint32_t cells;    /* terrain cells probed (up to the first one that is not resident) */
+    uint32_t reserved;
+    KilnStr reason;    /* empty when resident: "NotResident" (a cell is not proven loaded), "ResidencyUnverified" (no
+                          qualified reading on this build), "OutOfGrid", "RealmUnavailable", "WorldNotReady",
+                          "WorldChanged", "TooLarge" (more than KILN_QUERY_COVERAGE_MAX_CELLS) */
+} KilnQueryCoverage;
+#define KILN_QUERY_COVERAGE_MAX_CELLS 6400u /* 80 x 80 terrain cells in the entire overworld */
+
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 192 (176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 200 (192 before 33.x, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -468,6 +484,13 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* placement_volume_by)(KilnOwner owner, uint32_t realm, const KilnQueryEntityRequest* box,
                                                const KilnEntity* excluded, uint32_t count, uint32_t checks,
                                                KilnQueryEntityResult* result);
+
+    /* ---- since 33.x at offset 192 (check header.size; api-geometry). ---- */
+
+    /* Tick thread, between steps (as ray_voxels). The closed box [min, max] in metres (finite, min <= max). KILN_OK with
+     * resident = 1, or resident = 0 and reason. KILN_ERR_INVALID_ARGUMENT: NULL, short, not finite or inverted.
+     * KILN_ERR_WRONG_THREAD: not the tick thread; reason "InsideProgram" inside a Kiln world program's update. */
+    KilnResult(KILN_CALL* coverage)(uint32_t realm, const KilnVec3* min, const KilnVec3* max, KilnQueryCoverage* out);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

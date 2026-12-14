@@ -1020,6 +1020,40 @@ static void test_placement_voxel_coverage_with_unknown_collider_residency() {
     lose_residency = false;
 }
 
+// 33.x (api-geometry): coverage probes every terrain cell on one step and never reports resident on a missing reading;
+static void test_cell_coverage() {
+    service_start(kRayMinLengthBits);
+    ++service_step;
+    service_world.in_program = [] { return world_in_program; };
+    KilnQueryCoverage c{};
+    c.size = sizeof c;
+    auto why = [&] { return std::string(c.reason.ptr, c.reason.len); };
+    const KilnVec3 lo{100, 10, 100}, hi{300, 20, 140};  // terrain cells x 0..2, z 0..1: six probes
+    CHECK(t_coverage(0, &hi, &lo, &c) == KILN_ERR_INVALID_ARGUMENT);
+    const KilnVec3 bad{NAN, 0, 0};
+    CHECK(t_coverage(0, &bad, &hi, &c) == KILN_ERR_INVALID_ARGUMENT);
+    collider_resident = false;
+    CHECK(t_coverage(0, &lo, &hi, &c) == KILN_OK && !c.resident && why() == "NotResident" && c.cells == 0);
+    collider_resident = true;
+    CHECK(t_coverage(0, &lo, &hi, &c) == KILN_OK && c.resident && c.cells == 6 && why().empty());
+    CHECK(t_coverage(1, &lo, &hi, &c) == KILN_OK && !c.resident && why() == "RealmUnavailable");
+    const KilnVec3 out_lo{-1, 0, 0};
+    CHECK(t_coverage(0, &out_lo, &hi, &c) == KILN_OK && !c.resident && why() == "OutOfGrid");
+    service_feature_off = "qualified/queries.collider_residency";
+    CHECK(t_coverage(0, &lo, &hi, &c) == KILN_OK && !c.resident && why() == "ResidencyUnverified");
+    service_feature_off.clear();
+    lose_residency = true;  // the second probe is not resident
+    CHECK(t_coverage(0, &lo, &hi, &c) == KILN_OK && !c.resident && why() == "NotResident" && c.cells == 1);
+    lose_residency = false;
+    collider_resident = true;
+    world_in_program = true;
+    CHECK(t_coverage(0, &lo, &hi, &c) == KILN_ERR_WRONG_THREAD && why() == "InsideProgram");
+    world_in_program = false;
+
+    collider_resident = false;  // the fixture's default for the tests after this one
+    lose_residency = false;
+}
+
 // ---- paths -----------------------------------------------------------------------------------------------------------
 
 static std::vector<RawPoint> route(std::initializer_list<std::array<float, 3>> pts, uint8_t move = 0) {
@@ -1135,7 +1169,9 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 192 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184);
+          sizeof(KilnQueriesApi) == 200 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
+          offsetof(KilnQueriesApi, coverage) == 192);
+    CHECK(kTable.coverage == &t_coverage);
     // appended in 0.2.47: extended paths followed by directional doors
     CHECK(kTable.header.size == sizeof(KilnQueriesApi) && kTable.header.version == KILN_QUERIES_VERSION);
     CHECK(kTable.path_submit_ex == &kq::t_path_submit_ex && kTable.path_poll_ex == &kq::t_path_poll_ex);
@@ -1829,6 +1865,7 @@ int main() {
     test_placement_origins();
     test_placement_origin_batch();
     test_placement_volume_budget();
+    test_cell_coverage();
     test_placement_exclusions_lifetime();
     test_placement_voxel_coverage_with_unknown_collider_residency();
     test_path_classify();

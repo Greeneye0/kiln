@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "internal.h"
+#include "prop_bounds.h"
 #include "game_functions/build.g.h"
 #include "game_functions/content.g.h"
 #include "services/kiln_caps.h"
@@ -366,6 +367,14 @@ KilnResult KILN_CALL t_props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, K
 KilnResult KILN_CALL t_prop_info(KilnEntity e, KilnBuildPropInfo* out) {
     return guarded("prop_info", [&] { return prop_info(e, out); });
 }
+// since 33.x (api-geometry): prop extents (props.cpp, prop_bounds.h)
+KilnResult KILN_CALL t_prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
+    return guarded("prop_geometry", [&] { return prop_geometry(e, out); });
+}
+KilnResult KILN_CALL t_props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t cap,
+                                         KilnBuildOverlapResult* r) {
+    return guarded("props_overlapping", [&] { return props_overlapping(q, out, cap, r); });
+}
 KilnResult KILN_CALL t_bases(KilnBuildBase* out, size_t cap, size_t* count) {
     return guarded("bases", [&] { return bases_list(out, cap, count); });
 }
@@ -561,6 +570,8 @@ const KilnBuildApi kTable = {
     &t_zone_query,
     &t_write_blocks,
     &t_kept_chunks,
+    &t_prop_geometry,
+    &t_props_overlapping,
 };
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {

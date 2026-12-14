@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// ABI mirror of native/core/abi/services/kiln_visuals.h (v1 table, v2 tail: colours) and conversion helpers between managed
-// and native overrides.
+// ABI mirror of native/core/abi/services/kiln_visuals.h (v1 table, v2 tail: colours, 33.x tail: creature attachments) and
+// conversion helpers between managed and native overrides.
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -102,6 +102,83 @@ internal static unsafe class VisualsNative
         public delegate* unmanaged[Cdecl]<ulong, OverrideEntry*, ColorsData*, uint, int> SetBatchEx;
         public delegate* unmanaged[Cdecl]<uint, uint, OverrideEntry*, ColorsData*, int> GetEffectiveEx;
     }
+
+    // ---- since 33.x (api-geometry): creature attachments (KilnVisualsAttachment*, kiln_visuals.h) ----
+    public const uint AttachRigid = 1u << 2;
+    public const uint AttachServerSlot = 1u << 4;
+
+    public const uint AttachOk = 0;
+    public const uint AttachNoWorld = 1;
+    public const uint AttachIncarnation = 2;
+    public const uint AttachLayout = 3;
+    public const uint AttachServices = 4;
+    public const uint AttachNotFound = 5;
+    public const uint AttachNotACreature = 6;
+    public const uint AttachModel = 8;
+
+    /// <summary>KilnVisualsAttachment (232 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AttachmentData
+    {
+        public uint Size;
+        public uint Child;
+        public uint Incarnation;
+        public uint Parent;
+        public uint ParentIncarnation;
+        public uint Slot;
+        public uint Flags;
+        public uint Reserved;
+        public ulong Session;
+        public fixed byte TemplateGuid[16];
+        public fixed byte ModelGuid[16];
+        public fixed byte Point[32];
+        public fixed byte TemplateName[128];
+    }
+
+    /// <summary>KilnVisualsAttachmentList (24 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AttachmentList
+    {
+        public uint Size;
+        public uint Ok;
+        public uint Reason;
+        public uint Total;
+        public uint Skipped;
+        public uint Reserved;
+    }
+
+    /// <summary>The table with its 33.x tail (the header's version stays 2; read through <see cref="TAttach"/>, which checks
+    /// the header's size).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableAttach
+    {
+        public TableV2 V2;
+        public delegate* unmanaged[Cdecl]<uint, AttachmentData*, uint, AttachmentList*, int> CreatureAttachments;
+    }
+
+    /// <summary>The table with creature attachments, or null when kiln.visuals is missing or older (before 33.x).</summary>
+    public static TableAttach* TAttach
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableAttach) &&
+                   ((TableAttach*)t)->CreatureAttachments != null ? (TableAttach*)t : null;
+        }
+    }
+
+    /// <summary>A KilnVisualsAttachmentList reason as words.</summary>
+    public static string AttachReasonText(uint reason) => reason switch
+    {
+        AttachNoWorld => "no server world runs in this process (a joined client or the menu): the server lists attachments",
+        AttachIncarnation => "the entity incarnation ledger does not cover the server world now (world.entity_incarnation)",
+        AttachLayout => "this game build lacks the slot layout or slot catalog",
+        AttachServices => "kiln.spawn, kiln.world or kiln.internal.model_ref is missing",
+        AttachNotFound => "the creature is not loaded (or ended while it was read)",
+        AttachNotACreature => "not a creature or NPC (players, props and other entities have no creature attachments)",
+        AttachModel => "a child's model could not be told now (the model resolver is not ready)",
+        _ => $"kiln.visuals answered reason {reason}",
+    };
 
     private static Table* _table;
     private static bool _looked;

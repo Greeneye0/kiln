@@ -23,13 +23,13 @@
             "visuals/ResolveEquipmentVisuals",
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals.cpp:654"
+          "at": "native/services/visuals/visuals.cpp:657"
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1101",
-        "native/core/abi/services/kiln_visuals.h:27",
-        "native/services/visuals/visuals.cpp:1083",
+        "native/services/visuals/visuals.cpp:1110",
+        "native/core/abi/services/kiln_visuals.h:29",
+        "native/services/visuals/visuals.cpp:1091",
         "managed/services/Kiln.Visuals/VisualsNative.cs:10"
       ],
       "confidence": "checked",
@@ -52,7 +52,7 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:654"
+          "at": "native/services/visuals/visuals.cpp:657"
         }
       ],
       "writes": [
@@ -90,9 +90,9 @@
         "Visuals.ClearAllLocalPreview"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:593",
+        "native/services/visuals/visuals.cpp:596",
         "native/services/visuals/visuals_core.cpp:777",
-        "native/services/visuals/visuals.cpp:498",
+        "native/services/visuals/visuals.cpp:501",
         "native/services/visuals/visuals_core.cpp:777",
         "native/services/visuals/visuals_core.cpp:964",
         "managed/services/Kiln.Visuals/Visuals.cs:38"
@@ -117,7 +117,7 @@
         {
           "symbol": "visuals/ResolveSpawnEntityMid",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:681"
+          "at": "native/services/visuals/visuals.cpp:684"
         }
       ],
       "writes": [
@@ -134,7 +134,7 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:618",
+        "native/services/visuals/visuals.cpp:621",
         "native/services/visuals/visuals_core.cpp:838",
         "native/services/visuals/visuals_core.cpp:838",
         "managed/services/Kiln.Visuals/Visuals.cs:41"
@@ -169,7 +169,7 @@
         "Visuals.ClearAll"
       ],
       "evidence": [
-        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:11",
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:13",
         "managed/services/Kiln.Visuals/VisualsWire.cs:23",
         "managed/services/Kiln.Visuals/VisualsRuntime.cs:361"
       ],
@@ -193,7 +193,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:642"
+          "at": "native/services/visuals/visuals.cpp:645"
         }
       ],
       "writes": [
@@ -229,13 +229,140 @@
         "Visuals.SetItemColors"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:211",
-        "native/services/visuals/visuals.cpp:605",
+        "native/services/visuals/visuals.cpp:214",
+        "native/services/visuals/visuals.cpp:608",
         "native/services/visuals/visuals_core.cpp:150",
         "native/services/visuals/visuals_core.cpp:792"
       ],
       "confidence": "checked",
       "note": "AFTER subscription on preview.appearancePrefix (kiln.gate.functions), subscribed and removed together with the visuals.equipment subscriber: after the real function wrote the 24 appearance records, writes the winning override's colours into the records of the slots ResolveEquipmentVisuals' AFTER just coloured on this thread (same array, same item and dye pointers, record draws a model); nothing on unwind or cancel. The geometry is sigdb's (guards @preview/AppearancePrefix.colors and @preview/Update.colors, static proof on five client builds); off, the preview shows the dye as before."
+    },
+    "kiln.internal.model_ref": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "visuals.model_ref"
+        ]
+      },
+      "api": [
+        "KilnModelRefApi.resolve",
+        "KilnModelRefApi.generation",
+        "KilnModelRefApi.status"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_model_ref.h:127",
+        "native/services/visuals/model_ref.cpp:409",
+        "native/services/visuals/visuals.cpp:1114"
+      ],
+      "confidence": "checked",
+      "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
+    },
+    "visuals.model_ref": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata",
+          "kiln.assets",
+          "kiln.types"
+        ],
+        "layouts": [
+          "keen::RenderModel@size",
+          "keen::RenderModelMesh@size",
+          "keen::RenderModelLod@size",
+          "keen::AxisAlignedBox@size",
+          "keen::Vector3@size",
+          "keen::float3.x",
+          "keen::float3.y",
+          "keen::float3.z",
+          "keen::RenderModel.boundingBox",
+          "keen::RenderModel.meshes",
+          "keen::RenderModel.lods",
+          "keen::RenderModel.materials",
+          "keen::RenderModel.hierarchy",
+          "keen::RenderModelMesh.indexCount",
+          "keen::RenderModelMesh.vertexCount",
+          "keen::RenderModelMesh.materialIndex",
+          "keen::RenderModelLod.meshOffset",
+          "keen::RenderModelLod.meshCount",
+          "keen::AxisAlignedBox.min",
+          "keen::AxisAlignedBox.max",
+          "keen::RenderModelMaterial@size"
+        ]
+      },
+      "api": [
+        "GameModelRef",
+        "KilnModelRefApi.resolve"
+      ],
+      "evidence": [
+        "native/services/visuals/model_ref.cpp:84",
+        "native/services/visuals/model_ref.cpp:164",
+        "native/services/visuals/model_ref.cpp:272",
+        "native/services/visuals/model_ref.cpp:342",
+        "native/services/visuals/model_ref.cpp:209",
+        "native/services/visuals/model_ref.cpp:255",
+        "native/services/visuals/model_ref.cpp:421",
+        "native/services/visuals/model_ref_core.h:68",
+        "native/services/visuals/model_ref_core.h:139",
+        "native/services/visuals/visuals.cpp:813"
+      ],
+      "confidence": "checked",
+      "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
+    },
+    "visuals.creature_attachments": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.spawn",
+          "kiln.world",
+          "world.entities",
+          "world.find",
+          "kiln.types",
+          "visuals.model_ref",
+          "world.entity_incarnation"
+        ],
+        "layouts": [
+          "keen::ecs::SlotAttachmentBase.attachmentSlot",
+          "keen::AttachmentSlot@size",
+          "keen::ecs::SlotAttachmentBase.attachedToEntityId"
+        ]
+      },
+      "api": [
+        "CreatureAttachments.List",
+        "CreatureAttachments.TryList",
+        "CreatureAttachment",
+        "KilnVisualsApi.creature_attachments"
+      ],
+      "evidence": [
+        "native/services/visuals/creature_attachments.cpp:231",
+        "native/services/visuals/creature_attachments.cpp:72",
+        "native/services/visuals/creature_attachments.cpp:161",
+        "native/services/visuals/creature_attachments.cpp:209",
+        "native/services/visuals/creature_attachments.cpp:357",
+        "native/services/visuals/creature_attachments_core.h:43",
+        "native/services/visuals/visuals.cpp:788",
+        "docs/re/models.md:226",
+        "docs/re/npc-internals.md:111"
+      ],
+      "confidence": "checked",
+      "note": "Hosted server tick. Both slot types require a complete find_bounded walk through the 680-byte kiln.world v4 table. Check the parent, slot target, noncombat components, model geometry and absence of a skeleton before returning a child bound to its incarnation and session. Dedicated servers lack the necessary model data. Read only."
     }
   }
 }

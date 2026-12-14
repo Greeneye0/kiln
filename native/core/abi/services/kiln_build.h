@@ -422,6 +422,77 @@ typedef struct KilnBuildBlockResult {
     double milliseconds;     /* time inside the engine's writer */
 } KilnBuildBlockResult;
 
+/* ---- Prop extents (since 33.x, api-geometry; capabilities build.prop_model_bounds,
+ * build.props_overlap). A prop is a top-level entity with all loaded entities whose parent chain reaches it (its parts).
+ * Its model extent is the closed world box (metres, +Y up) enclosing every part's model box: the eight corners of
+ * keen::RenderModel.boundingBox (kiln.internal.model_ref) moved by that part's own CurrentTransform (scale per axis, then
+ * rotation, then position). Unknown is never empty: a part whose model or placement is not
+ * known leaves the extent unknown (flags without KILN_BUILD_GEO_MODEL, model_reason says why); a prop known to draw no
+ * model has KILN_BUILD_GEO_MODEL_NONE instead. ---- */
+enum {
+    KILN_BUILD_EXTENT_MODEL = 1u,     /* the parts' model boxes */
+};
+
+/* KilnBuildPropGeometry.flags */
+enum {
+    KILN_BUILD_GEO_MODEL = 1u << 0,          /* model_min/max: the complete model extent */
+    KILN_BUILD_GEO_VISIBLE_KNOWN = 1u << 2,  /* KILN_BUILD_GEO_VISIBLE is known */
+    KILN_BUILD_GEO_VISIBLE = 1u << 3,        /* some part draws known geometry and is known not hidden (Hide.isHidden) */
+    KILN_BUILD_GEO_MATCH_MODEL = 1u << 4,    /* props_overlapping: the model extent meets the box */
+    KILN_BUILD_GEO_MODEL_NONE = 1u << 6,     /* known: no part has a model (no extent, not unknown) */
+};
+
+/* KilnBuildPropGeometry.model_reason (0 when that extent is known) */
+enum {
+    KILN_BUILD_GEO_REASON_NONE = 0,
+    KILN_BUILD_GEO_REASON_NO_MODEL_DATA = 1, /* this process has no RenderModel resources (a dedicated server) */
+    KILN_BUILD_GEO_REASON_LAYOUT = 2,        /* kiln.types lacks the RenderModel layout, or the bytes disagree */
+    KILN_BUILD_GEO_REASON_NOT_READY = 3,     /* kiln.gamedata / kiln.assets / kiln.types not ready yet */
+    KILN_BUILD_GEO_REASON_MODEL_MISSING = 4, /* a part names a model that is no resident RenderModel here */
+    KILN_BUILD_GEO_REASON_UNPLACED = 5,      /* a part with a model has no readable CurrentTransform */
+    KILN_BUILD_GEO_REASON_RESOLVER = 6,      /* kiln.internal.model_ref is not loaded (kiln.visuals) */
+    KILN_BUILD_GEO_REASON_BAD_POSE = 7,      /* a part's transform or box is not finite */
+    KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part changed incarnation or its parent chain could not be followed */
+    KILN_BUILD_GEO_REASON_UNQUALIFIED = 9,   /* no qualified reading of this extent on this build */
+};
+
+typedef struct KilnBuildPropGeometry {
+    uint32_t size;               /* in: sizeof(KilnBuildPropGeometry) = 288 */
+    uint32_t flags;              /* KILN_BUILD_GEO_* */
+    KilnBuildPropInfo prop;      /* as prop_info; prop.size is set to sizeof(KilnBuildPropInfo) */
+    double model_min[3], model_max[3];
+    uint32_t model_reason;       /* KILN_BUILD_GEO_REASON_* */
+    uint32_t parts;              /* the entity and its loaded descendants that were measured */
+    uint32_t incarnation;        /* the entity's server-storage incarnation (world.entity_incarnation), 0 = unknown */
+} KilnBuildPropGeometry;
+
+typedef struct KilnBuildOverlapQuery {
+    uint32_t size;      /* sizeof(KilnBuildOverlapQuery) = 64 */
+    uint32_t extent;    /* KILN_BUILD_EXTENT_* */
+    uint32_t filter;    /* KILN_BUILD_PROPS_* (as props_in_box) */
+    uint32_t reserved;  /* 0 */
+    KilnVec3 min, max;  /* the closed box, metres; min <= max on every axis (a point is allowed) */
+} KilnBuildOverlapQuery;
+
+/* KilnBuildOverlapResult.incomplete: why complete is 0 (any number of bits) */
+enum {
+    KILN_BUILD_OVERLAP_MODEL_UNKNOWN = 1u << 0,    /* some candidate's model extent is unknown */
+    KILN_BUILD_OVERLAP_UNLOADED = 1u << 2,         /* a scene or terrain cell of the box is not loaded now */
+    KILN_BUILD_OVERLAP_UNPROVED = 1u << 3,         /* residency could not be checked (queries.collider_residency off,
+                                                      kiln.queries missing, out of the world grid or not between steps) */
+    KILN_BUILD_OVERLAP_FILTER = 1u << 5,           /* a candidate's save flags could not be checked */
+    KILN_BUILD_OVERLAP_PARTS = 1u << 4,            /* an entity's parent chain could not be followed */
+};
+
+typedef struct KilnBuildOverlapResult {
+    uint32_t size;       /* in: sizeof(KilnBuildOverlapResult) = 24 */
+    uint32_t complete;   /* 1: all loaded candidates decided and the requested cells resident, never proof of clearance */
+    uint32_t incomplete; /* KILN_BUILD_OVERLAP_* (0 when complete) */
+    uint32_t scanned;    /* top-level candidates examined */
+    uint32_t count;      /* matches; more than capacity = KILN_ERR_BUFFER_TOO_SMALL (ask again with count) */
+    uint32_t undecided;  /* candidates whose requested extents could neither match nor be ruled out */
+} KilnBuildOverlapResult;
+
 /* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
  * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
  * reflected item/rate, with fractional volume per owner and server session (legacy calls use the service owner).
@@ -528,6 +599,19 @@ typedef struct KilnBuildApi {
      * KILN_ERR_WRONG_THREAD, KILN_ERR_UNAVAILABLE (as keep: the save regions are not hooked or no server world runs).
      * The store holds coordinates only: no owner and no "temporary" mark (a transient edit keeps nothing). ---- */
     KilnResult(KILN_CALL* kept_chunks)(KilnBuildKeptChunk* out, size_t capacity, size_t* count);
+    /* ---- since 0.2.0-dev.33.3 at offset 248 (check header.size; api-geometry): prop extents ("Prop extents" above). Tick
+     * thread (the server world's step, a host's too). The loaded-entity walk can repeat if the buffer fills.
+     * prop_geometry: one entity and its loaded descendants. KILN_ERR_NOT_FOUND: no such entity;
+     * KILN_ERR_INVALID_ARGUMENT: a short record, id 0, a player id (1-1023) or a creature/NPC (not a prop);
+     * KILN_ERR_UNAVAILABLE: props are off or no server world runs. KILN_OK: what is known (flags, model_reason).
+     * props_overlapping: the props of `filter` (as props_in_box, never prefiltered by their origin) whose requested
+     * extent meets the closed box, ascending entity id; up to capacity written, result->count all matches, each
+     * match's KILN_BUILD_GEO_MATCH_* bits set. Known matches are reported even when other candidates stay undecided;
+     * result->complete says whether the list is all of them. KILN_ERR_BUFFER_TOO_SMALL: count > capacity (the first
+     * capacity are written). ---- */
+    KilnResult(KILN_CALL* prop_geometry)(KilnEntity entity, KilnBuildPropGeometry* out);
+    KilnResult(KILN_CALL* props_overlapping)(const KilnBuildOverlapQuery* query, KilnBuildPropGeometry* out,
+                                             size_t capacity, KilnBuildOverlapResult* result);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -544,10 +628,19 @@ static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBu
               "grid_for_session stays at 152 (the table was 184 bytes, x64, before the owner members)");
 static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && offsetof(KilnBuildApi, zone_query) == 224,
               "the owner members (0.2.0-dev.32) append at 184; zone_query (0.2.0-dev.32.17) at 224");
-static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && offsetof(KilnBuildApi, kept_chunks) == 240 &&
-                  sizeof(KilnBuildApi) == 248,
-              "write_blocks (0.2.0-dev.32.18) appends at 232; kept_chunks (0.2.0-dev.33.2) at 240 (table 248 bytes, x64)");
+static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && offsetof(KilnBuildApi, kept_chunks) == 240,
+              "write_blocks (0.2.0-dev.32.18) appends at 232; kept_chunks (0.2.0-dev.33.2) at 240");
+static_assert(offsetof(KilnBuildApi, prop_geometry) == 248 && offsetof(KilnBuildApi, props_overlapping) == 256 &&
+                  sizeof(KilnBuildApi) == 264,
+              "prop_geometry, props_overlapping (0.2.0-dev.33.3) append at 248 (table 264 bytes, x64)");
 static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
+static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, prop) == 8 &&
+                  offsetof(KilnBuildPropGeometry, model_min) == 224 &&
+                  offsetof(KilnBuildPropGeometry, model_reason) == 272 && offsetof(KilnBuildPropGeometry, incarnation) == 280,
+              "KilnBuildPropGeometry layout (x64)");
+static_assert(sizeof(KilnBuildOverlapQuery) == 64 && offsetof(KilnBuildOverlapQuery, min) == 16 &&
+                  sizeof(KilnBuildOverlapResult) == 24,
+              "KilnBuildOverlapQuery / KilnBuildOverlapResult layout (x64)");
 static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite, origins) == 16 &&
                   offsetof(KilnBuildBlockWrite, after) == 56 && offsetof(KilnBuildBlockWrite, actor) == 64 &&
                   offsetof(KilnBuildBlockWrite, origin_mod) == 72 && sizeof(KilnBuildBlockResult) == 48 &&
@@ -566,9 +659,14 @@ static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id)
 #else
 _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184 &&
                    offsetof(KilnBuildApi, zone_query) == 224 && offsetof(KilnBuildApi, write_blocks) == 232 &&
-                   offsetof(KilnBuildApi, kept_chunks) == 240 && sizeof(KilnBuildApi) == 248,
-               "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232; kept_chunks at 240 (table 248 bytes, x64)");
+                   offsetof(KilnBuildApi, kept_chunks) == 240 && offsetof(KilnBuildApi, prop_geometry) == 248 &&
+                   sizeof(KilnBuildApi) == 264,
+               "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232; "
+               "kept_chunks at 240; prop_geometry, props_overlapping at 248 (table 264 bytes, x64)");
 _Static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
+_Static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, model_min) == 224 &&
+                   sizeof(KilnBuildOverlapQuery) == 64 && sizeof(KilnBuildOverlapResult) == 24,
+               "prop extent records (x64)");
 _Static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite, origin_mod) == 72 &&
                    sizeof(KilnBuildBlockResult) == 48 && offsetof(KilnBuildBlockResult, milliseconds) == 40,
                "KilnBuildBlockWrite / KilnBuildBlockResult layout (x64)");

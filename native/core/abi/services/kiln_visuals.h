@@ -3,6 +3,8 @@
  * registry and hooks for armor/shield/mainhand transmog, mask recomputation, and glider spawn template substitution.
  * v2 (since 0.2.0-dev.32.35): custom tint colours (KilnVisualColors, set_ex / set_batch_ex / get_effective_ex at the
  * table's tail), KILN_VISUAL_KEEP (keep the worn item, change only its dye or colours) and KILN_VISUAL_FLAG_BASE_LAYER.
+ * Since 33.x (version still 2; check header.size): creature_attachments lists a creature's rigid
+ * attachment children (weapons, lanterns) for Kiln.Visuals' CreatureAttachments.
  *
  * Results:
  *   KILN_OK                    request applied or queried successfully.
@@ -95,6 +97,54 @@ typedef struct KilnVisualsStatus {
     char     detail[128];
 } KilnVisualsStatus;
 
+/* ---- since 33.x (api-geometry): creature attachments ---- */
+/* KilnVisualsAttachment.flags */
+enum KilnVisualsAttachmentFlags {
+    KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
+    KILN_VISUALS_ATTACH_SERVER_SLOT   = 1u << 4  /* the slot came from ServerSlotAttachment (else SlotAttachment) */
+};
+
+/* KilnVisualsAttachmentList.reason */
+enum KilnVisualsAttachmentReason {
+    KILN_VISUALS_ATTACH_OK             = 0,
+    KILN_VISUALS_ATTACH_NO_WORLD       = 1, /* no server world runs in this process (a joined client, the menu) */
+    KILN_VISUALS_ATTACH_INCARNATION    = 2, /* kiln.internal.world.lifetime does not cover the server world now */
+    KILN_VISUALS_ATTACH_LAYOUT         = 3, /* kiln.types lacks the slot layout or catalog needed to read attachments */
+    KILN_VISUALS_ATTACH_SERVICES       = 4, /* kiln.spawn, kiln.world or kiln.internal.model_ref is missing */
+    KILN_VISUALS_ATTACH_NOT_FOUND      = 5, /* the creature is not loaded */
+    KILN_VISUALS_ATTACH_NOT_A_CREATURE = 6, /* a player, prop or other entity: only creature and NPC templates list */
+    KILN_VISUALS_ATTACH_MODEL          = 8  /* a child's model could not be told now (kiln.internal.model_ref not ready) */
+};
+
+/* One rigid visual attachment: a direct child of a creature (its engine record's parent) with a template whose
+ * ModelResource names a model, a slot from ServerSlotAttachment or SlotAttachment, and neither CombatFlags nor
+ * DamageSusceptibility (hit zones and weak spots). Children without a model (VFX links, helpers) and children whose
+ * model has a skeleton (skinned parts) are not listed. Fixed layout. */
+typedef struct KilnVisualsAttachment {
+    uint32_t size;               /* sizeof(KilnVisualsAttachment) = 232 */
+    uint32_t child;              /* the child's EntityId in the server world */
+    uint32_t incarnation;        /* its kiln.internal.world.lifetime incarnation (nonzero) */
+    uint32_t parent;             /* the creature */
+    uint32_t parent_incarnation; /* the creature's incarnation (nonzero) */
+    uint32_t slot;               /* keen::AttachmentSlot value */
+    uint32_t flags;              /* KILN_VISUALS_ATTACH_* flags */
+    uint32_t reserved;           /* 0 */
+    uint64_t session;            /* kiln.world game_world_session(KILN_WORLD_SERVER) when listed */
+    uint8_t  template_guid[16];  /* the child's template (game byte order) */
+    uint8_t  model_guid[16];     /* the keen::RenderModel its ModelResource names */
+    char     point[32];          /* the slot's keen::AttachmentSlot name ("HandR"), NUL-terminated */
+    char     template_name[128]; /* the child's template name, NUL-terminated ("" when kiln.spawn has none) */
+} KilnVisualsAttachment;
+
+typedef struct KilnVisualsAttachmentList {
+    uint32_t size;     /* sizeof(KilnVisualsAttachmentList) = 24 */
+    uint32_t ok;       /* 1: a valid list (total may be 0); 0: no list, see reason */
+    uint32_t reason;   /* KILN_VISUALS_ATTACH_* when ok == 0 */
+    uint32_t total;    /* rigid attachments found; only min(total, capacity) rows were written */
+    uint32_t skipped;  /* slotted children excluded by the attachment filters */
+    uint32_t reserved; /* 0 */
+} KilnVisualsAttachmentList;
+
 typedef struct KilnVisualsApi {
     KilnServiceHeader header; /* { sizeof(KilnVisualsApi), KILN_VISUALS_VERSION } */
     KilnResult (KILN_CALL* set)(KilnOwner owner, const KilnVisualOverride* entry);
@@ -117,6 +167,15 @@ typedef struct KilnVisualsApi {
                                          uint32_t count);
     KilnResult (KILN_CALL* get_effective_ex)(uint32_t entity_id, uint32_t slot, KilnVisualOverride* out,
                                              KilnVisualColors* out_colors);
+
+    /* ---- since 33.x (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +
+     * sizeof(void*)): a creature's rigid attachment children, see KilnVisualsAttachment ----
+     * creature_attachments: the server world's direct children of `creature` that are rigid visual attachments, ascending
+     *   child id. Tick thread (KILN_ERR_WRONG_THREAD otherwise). KILN_ERR_INVALID_ARGUMENT: a bad size, result NULL, or
+     *   out NULL with capacity > 0. Otherwise KILN_OK and *result says whether the list is valid (ok 1, possibly empty)
+     *   or why there is none (ok 0, reason KILN_VISUALS_ATTACH_*); the first min(total, capacity) rows are written. */
+    KilnResult (KILN_CALL* creature_attachments)(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
+                                                 KilnVisualsAttachmentList* result);
 } KilnVisualsApi;
 
 #ifdef __cplusplus
@@ -125,7 +184,12 @@ static_assert(sizeof(KilnVisualsStatus) == 148, "KilnVisualsStatus ABI v1 size m
 static_assert(sizeof(KilnVisualColors) == 16, "KilnVisualColors ABI v2 size mismatch");
 static_assert(offsetof(KilnVisualsApi, status) == 56, "KilnVisualsApi v1 tail (status) moved");
 static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "KilnVisualsApi v2 set_ex after the v1 table");
-static_assert(sizeof(KilnVisualsApi) == 88, "KilnVisualsApi ABI v2 size mismatch");
+static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 33.x tail after the v2 table");
+static_assert(sizeof(KilnVisualsApi) == 96, "KilnVisualsApi size mismatch");
+static_assert(sizeof(KilnVisualsAttachment) == 232 && offsetof(KilnVisualsAttachment, session) == 32 &&
+                  offsetof(KilnVisualsAttachment, point) == 72 && offsetof(KilnVisualsAttachment, template_name) == 104,
+              "KilnVisualsAttachment layout (x64)");
+static_assert(sizeof(KilnVisualsAttachmentList) == 24, "KilnVisualsAttachmentList layout");
 }
 #endif
 #endif /* KILN_VISUALS_H */

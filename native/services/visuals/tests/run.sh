@@ -16,6 +16,32 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
 
 "$cc" -std=c11 -Wall -Wextra -Werror -pedantic -I"$abi" "$here/abi_test.c" -o "$out/abi-test"
 "$out/abi-test"
+"$cc" -std=c11 -Wall -Wextra -Werror -pedantic -I"$abi" "$here/model_ref_abi_test.c" -o "$out/model-ref-abi-test"
+"$out/model-ref-abi-test"
+
+# GameModelRef's native contract (kiln.internal.model_ref): RenderModel reads, refusals and the descriptor cache
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/model_ref_test.cpp" -o "$out/model-ref-asan"
+"$out/model-ref-asan"
+
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/model_ref_runtime_test.cpp" -o "$out/model-ref-runtime"
+"$out/model-ref-runtime"
+
+# Discover the layout from the repository's reflection fixture, including Vector3 padding.
+"$cxx" -std=c++20 -O0 -Wall -Wextra -Werror -I"$abi" -I"$here/../../../third_party" \
+    "$here/model_ref_layout_test.cpp" -o "$out/model-ref-layout"
+for mode in padded packed swapped; do
+    "$out/model-ref-layout" "$here/../../../../tools/modelcook/tests/fixtures/types-rendermodel.json" "$mode"
+done
+
+# Creature attachments (creature_attachments_core.h): fixtures, the typed slot catalog and the component hashes
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/creature_attachments_test.cpp" -o "$out/creature-attachments-asan"
+"$out/creature-attachments-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/creature_attachments_runtime_test.cpp" -o "$out/attachment-runtime"
+"$out/attachment-runtime"
 
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-asan"
@@ -25,4 +51,4 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-tsan"
 "$out/visuals-core-tsan" --threads-only
 
-echo "visuals-tests: PASS (C11 ABI + ASan/UBSan + TSan)"
+echo "visuals-tests: PASS (C11 ABI + model refs + attachments + ASan/UBSan + TSan)"

@@ -29,7 +29,7 @@ public sealed unsafe class VisualsAbiTests
         Assert.Contains("sizeof(KilnVisualColors) == 16", header);
         Assert.Contains("offsetof(KilnVisualsApi, status) == 56", header);
         Assert.Contains("offsetof(KilnVisualsApi, set_ex) == 64", header);
-        Assert.Contains("sizeof(KilnVisualsApi) == 88", header);
+        Assert.Contains("sizeof(KilnVisualsApi) == 96", header);  // 33.x: creature attachments at the tail (VisualAttachment tests)
 
         Assert.Equal(32, sizeof(VisualsNative.OverrideEntry));
         Assert.Equal(148, sizeof(VisualsNative.StatusData));
