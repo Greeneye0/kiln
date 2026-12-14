@@ -193,6 +193,60 @@ int main() {
     CHECK(capability_row(true, true, true, true, true, "", true, KILN_WORLD_WRITES_OVER_LIMIT, "full").state == KILN_CAP_UNAVAILABLE);
     CHECK(capability_row(true, true, true, true, true, "", true, KILN_WORLD_WRITES_READY, "").state == KILN_CAP_AVAILABLE);
 
+    // 9. The hold on the player's own Hide settings (PlayerInput.fromClientSettings.flags, PlayerSettingFlags 6..10).
+    static_assert(KILN_GEAR_FLAG_HELD == (1u << 6) && KILN_GEAR_FLAG_HELD > KILN_GEAR_FLAG_READ);
+    SettingsLayout sl{};
+    // Server 27235125: PlayerInput 1480 B, fromClientSettings at 1460 (16 B), flags at +4 (2 B), Hide* bits 6..10.
+    CHECK(validate_settings_layout(1480, 1460, 16, 4, 2, {6, 7, 8, 9, 10}, &sl, &why));
+    CHECK(sl.valid && sl.input_size == 1480 && sl.flags_offset == 1464 && why.empty());
+    SettingsLayout sbad{};
+    CHECK(!validate_settings_layout(0, 1460, 16, 4, 2, {6, 7, 8, 9, 10}, &sbad, &why) && !sbad.valid && !why.empty());
+    CHECK(!validate_settings_layout(1480, 1472, 16, 4, 2, {6, 7, 8, 9, 10}, &sbad, &why) && !sbad.valid);   // settings run past PlayerInput
+    CHECK(!validate_settings_layout(1480, 1460, 0, 4, 2, {6, 7, 8, 9, 10}, &sbad, &why) && !sbad.valid);    // no settings struct
+    CHECK(!validate_settings_layout(1480, 1460, 16, 4, 4, {6, 7, 8, 9, 10}, &sbad, &why) && !sbad.valid);   // flags is not 16 bits
+    CHECK(!validate_settings_layout(1480, 1460, 16, 15, 2, {6, 7, 8, 9, 10}, &sbad, &why) && !sbad.valid);  // flags run past the struct
+    CHECK(!validate_settings_layout(1480, 1460, 16, 4, 2, {-1, 7, 8, 9, 10}, &sbad, &why) && !sbad.valid);  // a name is missing
+    CHECK(!validate_settings_layout(1480, 1460, 16, 4, 2, {6, 7, 16, 9, 10}, &sbad, &why) && !sbad.valid);  // outside 16 bits
+    CHECK(!validate_settings_layout(1480, 1460, 16, 4, 2, {6, 7, 8, 7, 10}, &sbad, &why) && !sbad.valid);   // two share a bit
+
+    // Every other setting bit stays as the client sent it: a client with sticky aim, auto loot and quick updraft on.
+    const uint16_t client = static_cast<uint16_t>((1u << 0) | (1u << 5) | (1u << 11) | (1u << 12) | (1u << 13) | (1u << 14));
+    CHECK(extract_settings_hidden(sl, client) == 0u);
+    uint16_t raw = client;
+    SettingsHold hold{};
+    const KilnPlayerInputSession live{10, 500, 1, 0x40, 0x9001, 0};
+    merge_hold(hold, live, KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES, KILN_GEAR_SLOT_HELMET);
+    CHECK(hold.mask == (KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES) && hold.hidden == KILN_GEAR_SLOT_HELMET);
+    CHECK(hold_apply(sl, hold, &raw));
+    CHECK((raw & ~((1u << 6) | (1u << 10))) == client);                  // nothing but the held bits moved
+    CHECK(extract_settings_hidden(sl, raw) == KILN_GEAR_SLOT_HELMET);    // helmet hidden, gloves shown
+    CHECK(!hold_apply(sl, hold, &raw));                                   // held already: nothing to write
+    // The client now has gloves hidden and helmet shown in its own menu: the hold still wins, for those two slots only.
+    raw = static_cast<uint16_t>(client | (1u << 10) | (1u << 8));
+    CHECK(hold_apply(sl, hold, &raw));
+    CHECK(extract_settings_hidden(sl, raw) == (KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_LOWER_BODY));
+    // A later request replaces its slot's earlier one and adds to the rest; a hold of another connection is replaced.
+    merge_hold(hold, live, KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_FEET, KILN_GEAR_SLOT_FEET);
+    CHECK(hold.mask == (KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES | KILN_GEAR_SLOT_FEET));
+    CHECK(hold.hidden == KILN_GEAR_SLOT_FEET);
+    const KilnPlayerInputSession other{10, 800, 1, 0x80, 0x9002, 0};
+    merge_hold(hold, other, KILN_GEAR_SLOT_UPPER_BODY, KILN_GEAR_SLOT_UPPER_BODY);
+    CHECK(hold.mask == KILN_GEAR_SLOT_UPPER_BODY && hold.hidden == KILN_GEAR_SLOT_UPPER_BODY && same_session(hold.session, other));
+    // Nothing held, a build without the layout, or no word: nothing is written.
+    uint16_t untouched = 0x5A5A;
+    CHECK(!hold_apply(sl, SettingsHold{}, &untouched) && untouched == 0x5A5A);
+    CHECK(!hold_apply(SettingsLayout{}, hold, &untouched) && untouched == 0x5A5A);
+    CHECK(!hold_apply(sl, hold, nullptr));
+    CHECK(hold_empty(SettingsHold{}) && !hold_empty(hold));
+    // A renumbered build still maps by name (kiln.types), and keeps the other bits.
+    SettingsLayout moved_sl{};
+    CHECK(validate_settings_layout(1500, 1480, 16, 6, 2, {15, 0, 3, 9, 4}, &moved_sl, &why) && moved_sl.flags_offset == 1486);
+    uint16_t m = 0;
+    SettingsHold all{};
+    merge_hold(all, live, KILN_GEAR_SLOT_ALL, KILN_GEAR_SLOT_ALL);
+    CHECK(hold_apply(moved_sl, all, &m) && m == ((1u << 15) | 1u | (1u << 3) | (1u << 9) | (1u << 4)));
+    CHECK(extract_settings_hidden(moved_sl, m) == KILN_GEAR_SLOT_ALL);
+
     std::printf("gear_visibility_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

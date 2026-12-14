@@ -9,6 +9,12 @@ without reading any game executable:
      other PlayerFlags bit.
   3. keen::ecs::PlayerInput.fromClientSettings.flags resolves to Bitmask16<keen::ecs::PlayerSettingFlags> with the
      same five Hide* names (records the live-client verification dependency with player_control).
+  3b. The hold on the player's own Hide settings (0.2.0-dev.33.4) finds PlayerInput.fromClientSettings.flags by name: the
+     settings struct lies inside PlayerInput, flags is a 2-byte mask inside it, and the five PlayerSettingFlags Hide*
+     bits are distinct and below 16 (the layout kiln.players resolves at runtime, validate_settings_layout).
+  3c. `player_control_not_predicted` reads PlayerInput and writes PlayerState on every pinned dump. That program is what
+     copies the five settings bits into PlayerState every step (server 27235125: calls 0xe0350 at 0xd17d1; docs/re/player-state.md,
+     "Hide settings"), which is why a PlayerState write alone is undone for a player with a client.
   4. On every pinned program dump, PlayerState has server-side writers (!(flags & 1)) and client-world readers
      (flags & 1), including render_equipment_models_ag2 and local_player_ui_render_setup, satisfying the engine's
      FinalizePrograms replication condition (usage & 0x11 == 0x11), while equipment_visuals reads PlayerState and
@@ -104,6 +110,13 @@ class GearVisibilitySigdbTest(unittest.TestCase):
 
                 self.assertIn(psf_vals[name], range(16), path)
                 self.assertEqual(list(psf_vals.values()).count(psf_vals[name]), 1, path)
+            # The hold's layout (gear_visibility_logic.h validate_settings_layout): all of it lies inside PlayerInput, and the
+            # five settings bits are distinct. The bit numbers differ from PlayerFlags' (6..10 against 20..24 on every pinned build): Kiln maps them by name.
+            self.assertGreater(pi["size"], 0, path)
+            self.assertGreater(cps["size"], 0, path)
+            self.assertEqual(sm_ty["size"], 2, path)
+            self.assertLessEqual(fcs_fields[0]["offset"] + flag_fields[0]["offset"] + sm_ty["size"], pi["size"], path)
+            self.assertEqual(len({psf_vals[name] for name in HIDE_NAMES}), 5, path)
 
         programs = glob.glob(os.path.join(REPO, "sigdb", "programs", "*", "*.json"))
         self.assertEqual(checked, {(os.path.basename(os.path.dirname(p)), os.path.basename(p)[:-5]) for p in programs})
@@ -152,6 +165,11 @@ class GearVisibilitySigdbTest(unittest.TestCase):
             ev = by_name["equipment_visuals"]
             self.assertIn("PlayerState", ev["lists"].get("read", []), path)
             self.assertIn("Equipment", ev["lists"].get("write", []), path)
+
+            # The game's per-step copy of the player's own Hide settings (PlayerInput) into PlayerState.
+            copy = by_name["player_control_not_predicted"]
+            self.assertIn("PlayerInput", copy["lists"].get("read", []) + copy["lists"].get("read_opt", []), path)
+            self.assertIn("PlayerState", copy["lists"].get("write", []), path)
 
             # Optional read access does not require PlayerState on every rendered entity.
             rem = by_name["render_equipment_models_ag2"]

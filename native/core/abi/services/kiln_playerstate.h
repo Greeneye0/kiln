@@ -202,6 +202,10 @@ enum {
     KILN_GEAR_FLAG_CHECKED    = 1u << 3, /* selected flags were read after a later game update */
     KILN_GEAR_FLAG_KEPT       = 1u << 4, /* with CHECKED: all requested flags matched at readback */
     KILN_GEAR_FLAG_READ       = 1u << 5, /* before_hidden and after_hidden are valid */
+    KILN_GEAR_FLAG_HELD       = 1u << 6, /* since 0.2.0-dev.33.4: Kiln also holds the requested slots in the server's copy of
+                                            the player's own client settings (PlayerInput.fromClientSettings) from every step's
+                                            input copy on, so the game's per-step copy back into PlayerState keeps the request.
+                                            Clear: this build cannot hold it, and a joined client's own Hide settings win */
 };
 
 typedef struct KilnPlayerGearVisibility {

@@ -157,6 +157,104 @@ inline bool same_session(const KilnPlayerInputSession& a, const KilnPlayerInputS
            a.peer == b.peer;
 }
 
+// ---- The player's own Hide settings: where the game takes the flags from, and the hold on them ----
+// The game's `player_control_not_predicted` calls, for every ready player and every step, a helper that sets each
+// PlayerState.playerStateMask Hide* bit (PlayerFlags 20..24) to the matching bit of PlayerInput.fromClientSettings.flags
+// (keen::ecs::PlayerSettingFlags 6..10), the Hide settings the player's client sends with its input. A write to PlayerState
+// alone is therefore undone in the next step. Kiln keeps the requested slots in PlayerInput's copy instead, right after the
+// game's input copy and before any program (docs/re/player-state.md, "Hide settings").
+
+// Runtime-resolved layout of keen::ecs::PlayerInput.fromClientSettings.flags and the five PlayerSettingFlags Hide* bits.
+struct SettingsLayout {
+    bool valid = false;
+    uint32_t input_size = 0;      // sizeof(keen::ecs::PlayerInput) on this build
+    uint64_t flags_offset = 0;    // offset of fromClientSettings.flags (a 16-bit mask) inside PlayerInput
+    std::array<uint8_t, kGearSlotCount> bits{};  // reflected bit index (0..15) for each kGearSlots entry
+};
+
+// Validates a candidate settings layout from kiln.types (or a test fixture). Fails closed on any mismatch.
+// `settings_offset`/`settings_size`: PlayerInput.fromClientSettings; `flags_offset`/`flags_size`: flags inside it.
+inline bool validate_settings_layout(uint32_t input_size, uint64_t settings_offset, uint32_t settings_size,
+                                     uint64_t flags_offset, uint32_t flags_size,
+                                     const std::array<int64_t, kGearSlotCount>& raw_bits, SettingsLayout* out,
+                                     std::string* why) {
+    if (out) *out = {};
+    if (why) why->clear();
+    auto fail = [&](const char* text) {
+        if (why) *why = text;
+        return false;
+    };
+    if (input_size == 0) return fail("keen::ecs::PlayerInput is missing from the game's reflection");
+    if (settings_size == 0 || settings_offset > input_size || settings_size > input_size - settings_offset)
+        return fail("keen::ecs::PlayerInput.fromClientSettings is missing or lies outside PlayerInput");
+    if (flags_size != sizeof(uint16_t) || flags_offset > settings_size || flags_size > settings_size - flags_offset)
+        return fail("keen::ecs::ClientPlayerSettings.flags is missing or is not 2 bytes");
+    SettingsLayout l{};
+    l.input_size = input_size;
+    l.flags_offset = settings_offset + flags_offset;
+    uint32_t used = 0;
+    for (size_t i = 0; i < kGearSlotCount; ++i) {
+        const int64_t b = raw_bits[i];
+        if (b < 0 || b >= 16) return fail("a keen::ecs::PlayerSettingFlags Hide* flag is missing or outside a 16-bit mask");
+        const uint32_t bit_mask = uint32_t{1} << static_cast<uint32_t>(b);
+        if ((used & bit_mask) != 0) return fail("two keen::ecs::PlayerSettingFlags Hide* flags share a bit");
+        used |= bit_mask;
+        l.bits[i] = static_cast<uint8_t>(b);
+    }
+    l.valid = true;
+    if (out) *out = l;
+    return true;
+}
+
+// The KILN_GEAR_SLOT_* hidden mask a raw PlayerInput.fromClientSettings.flags word asks for.
+inline uint32_t extract_settings_hidden(const SettingsLayout& layout, uint16_t raw) {
+    if (!layout.valid) return 0;
+    uint32_t hidden = 0;
+    for (size_t i = 0; i < kGearSlotCount; ++i) {
+        if ((raw & (uint32_t{1} << layout.bits[i])) != 0) hidden |= kGearSlots[i].abi_bit;
+    }
+    return hidden;
+}
+
+// Sets ONLY the selected slots of a raw settings word to `hidden`; every other setting bit stays as the client sent it.
+inline uint16_t apply_settings_hidden(const SettingsLayout& layout, uint16_t raw, uint32_t slot_mask, uint32_t hidden) {
+    if (!layout.valid) return raw;
+    uint32_t word = raw;
+    for (size_t i = 0; i < kGearSlotCount; ++i) {
+        const uint32_t abi = kGearSlots[i].abi_bit;
+        if ((slot_mask & abi) == 0) continue;
+        const uint32_t game_bit = uint32_t{1} << layout.bits[i];
+        word = (hidden & abi) != 0 ? (word | game_bit) : (word & ~game_bit);
+    }
+    return static_cast<uint16_t>(word);
+}
+
+// What Kiln holds for one player's connection: the slots (mask) and the state each is held in (hidden, within mask).
+struct SettingsHold {
+    KilnPlayerInputSession session{};
+    uint32_t mask = 0;
+    uint32_t hidden = 0;
+};
+
+inline bool hold_empty(const SettingsHold& h) { return h.mask == 0; }
+
+// Adds a request to a hold. A hold of another connection (the player left, the slot changed hands) is replaced, not
+// merged; a later request for a slot replaces that slot's earlier one.
+inline void merge_hold(SettingsHold& h, const KilnPlayerInputSession& live, uint32_t slot_mask, uint32_t hidden) {
+    if (!same_session(h.session, live)) h = SettingsHold{live, 0, 0};
+    h.mask |= slot_mask;
+    h.hidden = (h.hidden & ~slot_mask) | (hidden & slot_mask);
+}
+
+// Applies a hold to one raw settings word. Returns true and updates *raw when a held slot differed.
+inline bool hold_apply(const SettingsLayout& layout, const SettingsHold& h, uint16_t* raw) {
+    if (!layout.valid || !raw || h.mask == 0) return false;
+    const uint16_t next = apply_settings_hidden(layout, *raw, h.mask, h.hidden);
+    if (next == *raw) return false;
+    *raw = next;
+    return true;
+}
+
 // Per-bit verification: compares ONLY the slots named in `slot_mask` against `requested_hidden`,
 // ignoring unrelated PlayerState fields and gameplay bits that game programs legitimately update each step.
 inline bool verify_kept_bits(const GearLayout& layout, uint32_t live_raw_mask,

@@ -3,9 +3,13 @@
 // Per-slot gear visibility (Helmet, UpperBody, LowerBody, Feet, Gloves): reads and tracked-writes the five
 // Hide* bits of keen::ecs::PlayerState.playerStateMask through kiln.world's tracked-write program.
 // Tracking metadata describes the component. Only the requested flags are checked at server readback.
+// The game copies the player's own Hide settings (PlayerInput.fromClientSettings.flags, sent by the client) into those
+// bits every step, so a write alone is undone at once for a player with a client. Since 0.2.0-dev.33.4 the slots of a
+// write are also held in the server's copy of those settings (hold_point, after the game's input copy).
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -30,6 +34,11 @@ constexpr std::string_view kPlayerStateType = "keen::ecs::PlayerState";
 constexpr std::string_view kPlayerFlagsType = "keen::ecs::PlayerFlags";
 constexpr std::string_view kMaskField = "playerStateMask";
 constexpr std::string_view kComponentName = "PlayerState";
+constexpr std::string_view kPlayerInputType = "keen::ecs::PlayerInput";
+constexpr std::string_view kClientSettingsType = "keen::ecs::ClientPlayerSettings";
+constexpr std::string_view kSettingFlagsType = "keen::ecs::PlayerSettingFlags";
+constexpr std::string_view kSettingsField = "fromClientSettings";
+constexpr std::string_view kSettingsFlagsField = "flags";
 constexpr std::string_view kCapabilityRow = "players.gear_visibility";
 constexpr uint64_t kCapRefreshEverySteps = 25;
 
@@ -53,6 +62,13 @@ uint64_t g_world_session = 0;
 std::array<KilnPlayerInputSession, KILN_PLAYERS_MAX_SLOTS> g_sessions{};
 uint64_t g_pre = 0;
 
+// The hold (see the header comment): PlayerInput.fromClientSettings.flags' layout, and per player slot what is held.
+SettingsLayout g_settings{};
+std::string g_settings_why;
+bool g_hold_point = false;  // playerstate.cpp subscribed the point after the game's input copy (set_hold_point)
+std::array<SettingsHold, KILN_PLAYERS_MAX_SLOTS> g_holds{};
+std::atomic<bool> g_holds_active{false};  // any hold set: the hook costs one load while none is
+
 struct PendingJob {
     uint64_t id = 0;
     KilnOwner caller_owner = 0;
@@ -73,6 +89,7 @@ struct PendingJob {
     bool awaiting_check = false;
     uint32_t tracking_flags = 0;
     uint32_t steps = 0;
+    bool held = false;  // the slots were also set in the hold on the player's own Hide settings
 };
 
 uint64_t g_next_job_id = 0;
@@ -100,6 +117,26 @@ bool players_records_api_present() {
     return g_players &&
            g_players->header.size >= offsetof(KilnPlayersApi, raw_slot) + sizeof(g_players->raw_slot) &&
            g_players->raw_slot && g_players->get && g_api && g_api->feature(kstr("players.records"));
+}
+
+// Resolves PlayerInput.fromClientSettings.flags and the five PlayerSettingFlags.Hide* bits by name via kiln.types.
+// A build without them keeps the writes as they were: no hold, and the result says so (no HELD flag).
+void resolve_settings_locked(const KilnTypesApi* t) {
+    g_settings = {};
+    g_settings_why.clear();
+    uint64_t settings_off = 0, flags_off = 0;
+    uint32_t settings_size = 0, flags_size = 0;
+    const uint32_t input_size = game_enum::type_size(t, kPlayerInputType);
+    if (!game_enum::field(t, kPlayerInputType, kSettingsField, &settings_off, &settings_size) ||
+        !game_enum::field(t, kClientSettingsType, kSettingsFlagsField, &flags_off, &flags_size)) {
+        g_settings_why = "keen::ecs::PlayerInput.fromClientSettings.flags is missing from the game's reflection";
+        return;
+    }
+    std::array<int64_t, kGearSlotCount> bits{};
+    for (size_t i = 0; i < kGearSlots.size(); ++i) bits[i] = game_enum::value(t, kSettingFlagsType, kGearSlots[i].flag_name);
+    SettingsLayout resolved{};
+    if (validate_settings_layout(input_size, settings_off, settings_size, flags_off, flags_size, bits, &resolved, &g_settings_why))
+        g_settings = resolved;
 }
 
 // Resolves PlayerState.playerStateMask and all five PlayerFlags.Hide* bits by name via kiln.types.
@@ -192,6 +229,7 @@ void resolve_layout_locked(bool* has_types_service, bool* types_populated) {
         if (has_program_check() && g_world->component_hash) g_component_hash = g_world->component_hash(kstr(kComponentName));
     }
     if (!g_layout.valid) g_layout_why = std::move(why);
+    resolve_settings_locked(t);
     g_layout_settled = true;
 }
 
@@ -328,6 +366,8 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
         g_server_world = event->event == KILN_WORLD_STARTED ? event->world : 0;
         g_world_session = event->event == KILN_WORLD_STARTED ? event->session : 0;
         g_sessions = {};
+        g_holds = {};  // a hold belongs to one world's connection
+        g_holds_active.store(false);
     }
     report_capability();
 }
@@ -430,6 +470,7 @@ void KILN_CALL on_world_result(const KilnWorldWriteResult* wr, void* user) {
     out.requested = job->requested & job->mask;
     out.status = wr ? map_write_status(wr->status, job->stale_session, job->out_of_range) : static_cast<uint32_t>(KILN_GEAR_WRITE_DROPPED);
     out.flags = wr ? map_tracking_flags(wr->flags) : 0u;
+    if (job->held) out.flags |= KILN_GEAR_FLAG_HELD;
     out.steps = wr ? wr->steps : 0u;
 
     if (layout.valid && wr && wr->before && wr->after && wr->offset == 0 &&
@@ -571,9 +612,19 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
 
     auto job = std::make_unique<PendingJob>();
     uint64_t job_id = 0;
+    SettingsHold hold_before{};
     {
         std::lock_guard lock(g_mutex);
         if (g_world_session != world_session) return KILN_ERR_UNAVAILABLE;
+        // The tracked write below sets PlayerState once; the game puts the player's own Hide settings back every step.
+        // Holding the slots in the server's copy of those settings (hold_point) is what makes the write last.
+        if (g_settings.valid && g_hold_point) {
+            SettingsHold& hold = g_holds[entity - 1];
+            hold_before = hold;
+            merge_hold(hold, live, mask, hidden & mask);
+            g_holds_active.store(true);
+            job->held = true;
+        }
         job_id = ++g_next_job_id;
         job->id = job_id;
         job->caller_owner = owner;
@@ -601,11 +652,67 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
     const KilnResult rc = g_world->write_submit(g_owner, &req, &world_ticket);
     if (rc != KILN_OK) {
         std::lock_guard lock(g_mutex);
+        const auto it = g_pending.find(job_id);
+        if (it != g_pending.end() && it->second->held && same_session(g_holds[entity - 1].session, live))
+            g_holds[entity - 1] = hold_before;  // the request never ran: nothing of it stays held
         g_pending.erase(job_id);
         return rc;
     }
     if (ticket) *ticket = world_ticket;
     return KILN_OK;
+}
+
+void set_hold_point(bool available) {
+    std::lock_guard lock(g_mutex);
+    g_hold_point = available;
+}
+
+bool holds_active() { return g_holds_active.load(std::memory_order_relaxed); }
+
+namespace {
+// Sets the held slots in one player's PlayerInput.fromClientSettings.flags; false if the memory could not be written.
+bool patch_settings_guarded(uint8_t* flags, const SettingsLayout& layout, const SettingsHold& hold) {
+    __try {
+        uint16_t raw = 0;
+        std::memcpy(&raw, flags, sizeof raw);
+        if (hold_apply(layout, hold, &raw)) std::memcpy(flags, &raw, sizeof raw);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+}  // namespace
+
+// The server world's thread, in DeliverEvents: after the game copied the clients' input into PlayerInput and before any
+// program (the point playerstate.cpp holds client actions at). Puts every held slot back in each player's copy of the
+// Hide settings, so the game's own copy into PlayerState (player_control_not_predicted) keeps what was asked.
+void hold_point(uintptr_t world) {
+    if (!holds_active() || !g_api) return;
+    std::lock_guard lock(g_mutex);
+    if (!g_settings.valid || !g_hold_point || !world || world != g_server_world || !g_world_session) return;
+    bool any = false;
+    for (uint32_t slot = 0; slot < g_holds.size(); ++slot) {
+        SettingsHold& hold = g_holds[slot];
+        if (hold_empty(hold)) continue;
+        const KilnEntity entity = slot + 1;
+        KilnPlayerInputSession live{};
+        if (query_live_session(entity, g_world_session, &live) != KILN_OK || !same_session(hold.session, live)) {
+            hold = {};  // the player left or the slot changed hands: nothing of it carries to the next one
+            continue;
+        }
+        uint64_t size = 0;
+        uint8_t* input = playerstate::player_input_bytes(world, entity, &size);
+        if (!input || size != g_settings.input_size) {
+            any = true;  // not there this step (the entity is still joining): try again next step
+            continue;
+        }
+        if (!patch_settings_guarded(input + g_settings.flags_offset, g_settings, hold)) {
+            hold = {};
+            continue;
+        }
+        any = true;
+    }
+    g_holds_active.store(any);
 }
 
 }  // namespace kiln::playerstate::gear
