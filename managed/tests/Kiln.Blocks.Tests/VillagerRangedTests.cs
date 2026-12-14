@@ -67,6 +67,24 @@ public sealed class VillagerRangedTests : IDisposable
     }
 
     [Fact]
+    public void FromTemplateIsNullForAClassItDoesNotKnowOrAPathTheDataRefuses()
+    {
+        VillagerRanged.TemplateName = _ => null;
+        // a class value outside the game's three is not copied as Mage (or Melee)
+        VillagerRanged.Field = (_, path) => path == VillagerRanged.ClassPath
+            ? new ContentValue(ContentValueType.Int, 7, 0, Guid.Empty, null)
+            : new ContentValue(ContentValueType.Float, 0, 10, Guid.Empty, null);
+        Assert.Null(VillagerFightRange.FromTemplate("Enemy_Future_Summoner"));
+        VillagerRanged.Field = (_, path) => path == VillagerRanged.ClassPath
+            ? new ContentValue(ContentValueType.Int, -1, 0, Guid.Empty, null)
+            : new ContentValue(ContentValueType.Float, 0, 10, Guid.Empty, null);
+        Assert.Null(VillagerFightRange.FromTemplate("Enemy_Future_Summoner"));
+        // kiln.gamedata refuses the path for this template (no Enemy01BehaviorState): no brain, null, not a throw
+        VillagerRanged.Field = (template, _) => throw new ArgumentException($"{template}.Enemy01BehaviorState.enemyClass: invalid argument");
+        Assert.Null(VillagerFightRange.FromTemplate("Prop_Chest_Wood"));
+    }
+
+    [Fact]
     public void WithoutAnAttackBandTheStylesOwnArsenalStays()
     {
         var writes = 0;

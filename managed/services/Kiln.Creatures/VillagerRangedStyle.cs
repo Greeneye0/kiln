@@ -91,7 +91,8 @@ public sealed record VillagerFightRange
 
     /// <summary>The class and band a game enemy's template has (<c>Enemy01BehaviorState.enemyClass</c> and
     /// <c>combatSetup.preferedDistance*</c>, as kiln.gamedata reads them now), named after the template; null when no
-    /// template has that name or it has no enemy brain. Tick thread; needs kiln.gamedata.</summary>
+    /// template has that name, it has no enemy brain, or its class is not Melee, Ranger or Mage. Tick thread; needs
+    /// kiln.gamedata.</summary>
     /// <param name="template">The template's name, such as <c>Enemy_Scavenger_Ranger_Crossbow02</c>.</param>
     /// <exception cref="ArgumentException">No name.</exception>
     [TickThreadOnly]

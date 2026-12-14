@@ -121,12 +121,26 @@ internal static class VillagerRanged
 
     internal static Func<string, string?> TemplateName = static template => Content.Templates.Get(template)?.DisplayName;
 
-    /// <summary><see cref="VillagerFightRange.FromTemplate"/>: null for a template without the brain's fields.</summary>
+    /// <summary><see cref="VillagerFightRange.FromTemplate"/>: null for a template without the brain's fields (kiln.gamedata
+    /// refuses the path: no such component or field) or with a class this API does not know.</summary>
     internal static VillagerFightRange? Read(string template)
+    {
+        try
+        {
+            return ReadFields(template);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static VillagerFightRange? ReadFields(string template)
     {
         if (Field(template, ClassPath) is not { } cls) return null;
         double N(string path) => Field(template, path)?.AsDouble ?? 0;
-        var c = (VillagerFightClass)Math.Clamp(cls.Integer, 0, 2);
+        if (cls.Integer is < 0 or > 2) return null;  // not one of keen::enemy01::EnemyClass' three: not his to copy
+        var c = (VillagerFightClass)cls.Integer;
         static double Fit(double v) => double.IsFinite(v) ? Math.Clamp(v, 0, MaxFloat) : 0;
         return new VillagerFightRange
         {
