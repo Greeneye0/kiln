@@ -2,8 +2,9 @@
 //! in memory only, by the SHA-256 of its bearer: a daemon restart signs everyone out. It ends after 30 minutes idle or
 //! 12 hours, and at logout; a user has at most 32 (the oldest goes first). A login in flight (between `start` and
 //! `finish`) lives 30 s, is used once and only on the TLS connection that started it; at most 200 wait at a time, 8
-//! from one address and 16 from one IPv6 /48 (when 200 wait, a newcomer takes the place of the oldest login of the
-//! site that holds the most, if that is more than its own site holds).
+//! from one address and 16 from one site, an IPv4 /24 or an IPv6 /48 (when 200 wait, a newcomer takes the place of
+//! the oldest login of the busiest address in the site that holds the most, if that is more than its own site holds;
+//! inside its own site, of an address holding more than its own).
 
 use super::limits::{IpKey, LimitsConfig, lock};
 use crate::control::auth_store::b64url;
@@ -21,7 +22,7 @@ use std::time::{Duration, Instant};
 pub enum PendingFull {
     /// 200 wait in all.
     All,
-    /// This address has 8 waiting (or its IPv6 /48 16); the oldest ends in this long.
+    /// This address has 8 waiting (or its site 16); the oldest ends in this long.
     Address(Duration),
 }
 
@@ -160,8 +161,8 @@ impl PendingLogins {
         PendingLogins { cfg, map: Mutex::new(HashMap::new()) }
     }
 
-    /// `Some(wait)` when `ip`'s address already has its 8 logins waiting, or its IPv6 /48 its 16 (checked before the
-    /// global start rate is spent, so one address, or one line rotating /64s, cannot take it all).
+    /// `Some(wait)` when `ip`'s address already has its 8 logins waiting, or its site its 16 (checked before the global
+    /// start rate is spent, so one address, or one network rotating its addresses, cannot take it all).
     pub fn address_full(&self, ip: IpAddr, now: Instant) -> Option<Duration> {
         let map = lock(&self.map);
         self.address_wait(&map, ip, now)
@@ -183,9 +184,10 @@ impl PendingLogins {
         a.max(s)
     }
 
-    /// Keeps a login; `Err` when its address (or IPv6 /48) has its logins waiting, or 200 wait (after dropping the
-    /// expired ones) and no site holds more of them than this one's. When 200 wait, the oldest of the site holding
-    /// the most goes, so a few addresses cannot keep everyone else's logins out.
+    /// Keeps a login; `Err` when its address (or site) has its logins waiting, or 200 wait (after dropping the expired
+    /// ones) and nobody holds more of them than this one's site (or, inside it, this one's address). When 200 wait,
+    /// the oldest of the busiest address in the site holding the most goes, so a few networks cannot keep everyone
+    /// else's logins out.
     pub fn insert(&self, p: Pending, now: Instant) -> Result<std::result::Result<String, PendingFull>> {
         let mut map = lock(&self.map);
         let ttl = self.cfg.pending_ttl;
@@ -196,16 +198,31 @@ impl PendingLogins {
             map.retain(|_, p| now.saturating_duration_since(p.created) < ttl);
         }
         if map.len() >= self.cfg.pending_max {
-            let mut per_site: HashMap<IpKey, (usize, Instant, &str)> = HashMap::new();
-            for (sid, q) in map.iter() {
-                let e = per_site.entry(IpKey::site(q.ip)).or_insert((0, q.created, sid.as_str()));
+            let (addr, site) = (IpKey::of(p.ip), IpKey::site(p.ip));
+            // per site: (logins waiting, the oldest's start)
+            let mut per_site: HashMap<IpKey, (usize, Instant)> = HashMap::new();
+            for q in map.values() {
+                let e = per_site.entry(IpKey::site(q.ip)).or_insert((0, q.created));
+                e.0 += 1;
+                e.1 = e.1.min(q.created);
+            }
+            let mine = per_site.get(&site).map_or(0, |e| e.0);
+            let top = per_site.iter().max_by_key(|(_, e)| (e.0, std::cmp::Reverse(e.1))).map(|(k, e)| (*k, e.0));
+            // another site holding more gives way; else, inside this one's own site, an address holding more than its
+            let (victim_site, floor) = match top {
+                Some((k, n)) if k != site && n > mine => (k, 0),
+                _ => (site, map.values().filter(|q| IpKey::of(q.ip) == addr).count()),
+            };
+            // per address in that site: (logins waiting, the oldest's start, its sid)
+            let mut per_addr: HashMap<IpKey, (usize, Instant, &str)> = HashMap::new();
+            for (sid, q) in map.iter().filter(|(_, q)| IpKey::site(q.ip) == victim_site) {
+                let e = per_addr.entry(IpKey::of(q.ip)).or_insert((0, q.created, sid.as_str()));
                 e.0 += 1;
                 if q.created < e.1 {
                     (e.1, e.2) = (q.created, sid.as_str());
                 }
             }
-            let mine = per_site.get(&IpKey::site(p.ip)).map_or(0, |e| e.0);
-            let victim = per_site.values().max_by_key(|e| (e.0, std::cmp::Reverse(e.1))).filter(|e| e.0 > mine).map(|e| e.2.to_string());
+            let victim = per_addr.values().max_by_key(|e| (e.0, std::cmp::Reverse(e.1))).filter(|e| e.0 > floor).map(|e| e.2.to_string());
             match victim {
                 // its `finish` fails as a `sid` that expired would
                 Some(sid) => {
@@ -367,5 +384,32 @@ mod tests {
         let newcomer = p.insert(mk("203.0.113.9", t), t).unwrap().expect("the busiest site gives way");
         assert!(p.take(&busy[0], t).is_none(), "its oldest went");
         assert!(p.take(&other, t).is_some() && p.take(&newcomer, t).is_some() && p.take(&busy[2], t).is_some());
+    }
+
+    /// Security review round 3: an IPv4 /24 is one site. Spread one login per address over a rented block, it gives
+    /// way first and never takes the place of a login from another network; inside one network, an address holding
+    /// more gives way to one holding less.
+    #[test]
+    fn a_rented_block_cannot_evict_logins_elsewhere() {
+        let cfg = LimitsConfig { pending_max: 8, ..Default::default() };
+        let p = PendingLogins::new(cfg);
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let owner = p.insert(mk("203.0.113.50", at(0)), at(0)).unwrap().unwrap();
+        for i in 1..=7u64 {
+            p.insert(mk(&format!("192.0.2.{i}"), at(i)), at(i)).unwrap().unwrap();
+        }
+        // the block's fresh addresses: each took the oldest login anywhere before (the owner's first)
+        for i in 8..=200u64 {
+            let _ = p.insert(mk(&format!("192.0.2.{i}"), at(i)), at(i)).unwrap();
+        }
+        assert!(p.take(&owner, at(300)).is_some(), "the owner's login stays");
+        // inside one network: the address holding the most gives way to one holding less
+        let p = PendingLogins::new(LimitsConfig { pending_max: 3, ..Default::default() });
+        let busy: Vec<String> = (0..2u64).map(|i| p.insert(mk("198.51.100.1", at(i)), at(i)).unwrap().unwrap()).collect();
+        let me = p.insert(mk("198.51.100.2", at(5)), at(5)).unwrap().unwrap();
+        let me2 = p.insert(mk("198.51.100.2", at(6)), at(6)).unwrap().expect("198.51.100.1 holds more");
+        assert!(p.take(&busy[0], at(7)).is_none() && p.take(&busy[1], at(7)).is_some());
+        assert!(p.take(&me, at(7)).is_some() && p.take(&me2, at(7)).is_some());
     }
 }

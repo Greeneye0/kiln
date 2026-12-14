@@ -288,19 +288,21 @@ pub(crate) fn authenticate(core: &Core, conn: &ConnInfo, headers: &HeaderMap) ->
     } else {
         return Err(HttpError::new(code::AUTH_REQUIRED, "sign in first (Authorization: Bearer)"));
     };
-    sign_in(core, conn, &caller.principal())?;
+    sign_in(core, conn, &caller.principal(), caller.role == proto::Role::Owner)?;
     Ok(caller)
 }
 
 /// Signs the connection in for `principal` (its first signed request does): one login or token holds at most
-/// [`super::limits::LimitsConfig::connections_per_login`] connections.
-fn sign_in(core: &Core, conn: &ConnInfo, principal: &str) -> Result<(), HttpError> {
-    match conn.guard.signed_in(principal) {
+/// [`super::limits::LimitsConfig::connections_per_login`] connections, and those that are not owners leave owners
+/// [`super::limits::LimitsConfig::owner_reserved`].
+fn sign_in(core: &Core, conn: &ConnInfo, principal: &str, owner: bool) -> Result<(), HttpError> {
+    match conn.guard.signed_in(principal, owner) {
         Ok(()) => Ok(()),
         Err(SignInRefused::LoginFull) => {
             let n = core.cfg.limits.connections_per_login;
             Err(HttpError::new(code::BUSY, format!("this login has {n} connections open already; close one")).closing())
         }
+        Err(SignInRefused::OthersFull) => Err(HttpError::new(code::BUSY, "the server is full; try again").closing()),
         Err(SignInRefused::Evicted) => Err(HttpError::new(code::BUSY, "the server is full; try again").closing()),
     }
 }
@@ -408,10 +410,13 @@ pub(crate) fn login_finish(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) 
         _ => return Err(fail(&p.user, true)),
     };
     core.backoff.success(ip, &p.user);
+    // a login that succeeds spends none of the shared start rate: logins of one's own in a loop, from however many
+    // sites, cannot keep everyone else's out (its site's own rate still counts it)
+    core.starts.give_back();
     let (bearer, _, s) = core.sessions.create(&p.user, role, now).map_err(|e| HttpError::new(code::INTERNAL, e.message))?;
     // the session is good either way; a login at its connection cap leaves this connection unsigned (its next request
     // with the session gets 503 `busy`)
-    let _ = conn.guard.signed_in(&p.user);
+    let _ = conn.guard.signed_in(&p.user, role == proto::Role::Owner);
     core.audit.login(ip, &p.user, Some(role), true, None);
     let sig = scram::server_signature(&p.server_key, &am);
     let ok = LoginOk { session: bearer, server_signature: proto::hex(&sig), role, user: p.user, expires_at: crate::util::rfc3339(s.expires_unix) };
