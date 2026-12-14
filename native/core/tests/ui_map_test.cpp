@@ -548,6 +548,10 @@ namespace hov {
 constexpr uintptr_t kSite = 0x9000;
 alignas(16) uint8_t screen[0x40];
 alignas(16) uint8_t entry[0x40];
+// kiln#282: a mod's minimap runs the game's MapCanvas itself after the menu's close decision (its own screen and entry)
+alignas(16) uint8_t mini_screen[0x40];
+alignas(16) uint8_t mini_entry[0x40];
+bool late_minimap = false;
 bool hit_test = true;  // the map's hover-card read runs in the frame (its mid fires)
 bool retire_after_hover = false;  // screen/entry memory is no longer valid after the game's hover-card use
 bool change_world_after_hover = false;
@@ -575,6 +579,7 @@ void hover_on(double x, double y, double z, uint32_t type = 0x5a1c0de1, uint32_t
 void inner(void*, void*) {
     ++fake::frame_calls;
     if (!g_draw_map) return;
+    ctl::read_map_tab();  // the HUD menu on the map's tab: the M map's draw follows
     if (DrawHook d = draw_hook()) d(g_game->scope_scaled, g_game->view);
     if (KilnMidFn m = ctl::mid_at(kSite); m && hit_test) {
         KilnRegisters r{};
@@ -585,6 +590,18 @@ void inner(void*, void*) {
         if (retire_after_hover) {
             fake::unreadable.insert(reinterpret_cast<uintptr_t>(screen) + 0x28);
             fake::unreadable.insert(reinterpret_cast<uintptr_t>(entry));
+        }
+    }
+    if (late_minimap) {
+        if (KilnMidFn m = ctl::mid_at(0x4000)) {  // the menu's close decision
+            KilnRegisters r{};
+            m(&r, nullptr);
+        }
+        ctl::g_minimap.draw();
+        if (KilnMidFn m = ctl::mid_at(kSite)) {
+            KilnRegisters r{};
+            r.rcx = reinterpret_cast<uintptr_t>(mini_screen);
+            m(&r, nullptr);
         }
     }
 }
@@ -610,6 +627,7 @@ void reset() {
     hit_test = true;
     retire_after_hover = false;
     change_world_after_hover = false;
+    late_minimap = false;
     g_draw_map = true;
     std::memset(screen, 0, sizeof screen);
     std::memset(entry, 0, sizeof entry);
@@ -635,6 +653,24 @@ void reads_the_tooltip_entry() {
           "the entry's position: 32.32 fixed point to metres, x, y (height), z as the game keeps them");
     CHECK(v.hover_type == 0x5a1c0de1 && v.hover_marker == 0xfeedbeef && v.hover_name == 0x7155 && v.hover_reserved == 0,
           "the entry's type, marker id and name's loca tag");
+
+    // kiln#282: a minimap runs MapCanvas after the menu's close decision, its cursor on another marker: the map's hover
+    std::memset(mini_entry, 0, sizeof mini_entry);
+    put(mini_entry, 8, uint32_t{0x111});
+    put(mini_entry, 0x10, fixed(10));
+    put(mini_entry, 0x18, fixed(1));
+    put(mini_entry, 0x20, fixed(20));
+    put(mini_entry, 0x30, uint32_t{0x222});
+    put(mini_entry, 0x38, uint32_t{0x333});
+    std::memset(mini_screen, 0, sizeof mini_screen);
+    put(mini_screen, 0x28, reinterpret_cast<uintptr_t>(mini_entry));
+    late_minimap = true;
+    frame(g);
+    late_minimap = false;
+    v = view();
+    CHECK((v.flags & KILN_MAP_VIEW_HOVER) && v.hover_x == 3215.5 && v.hover_type == 0x5a1c0de1 &&
+              v.hover_marker == 0xfeedbeef && v.map_x == -400,
+          "a minimap's MapCanvas after the menu's close decision: the hover and the view stay the map screen's");
 
     // a v1 caller (128 bytes) gets v1: no hover flag, its tail untouched
     struct V1 {

@@ -423,8 +423,10 @@ void inner(void*, void*) {
     }
     for (bool drawing : g_passes) {
         g_ui.wire(drawing);
-        if (g_map)
+        if (g_map) {
+            ctl::read_map_tab();  // the HUD menu on the map's tab: the M map's draw follows
             if (DrawHook d = draw_hook()) d(g_game->scope_scaled, g_game->view);
+        }
         if (KilnMidFn m = ctl::mid_at(kClose)) {
             KilnRegisters r{};
             m(&r, nullptr);
