@@ -85,6 +85,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [tool-payment.md](tool-payment.md) | Terrain-tool placement: pool-item costs, normal building supplies and exact native undo refunds (since 0.2.0-dev.30.5) |
 | [tools.md](tools.md) | Building tools: typed tool/brush/pool blocks, owned material observations and presentation qualification limits (since 0.2.0-dev.30.5) |
 | [types.md](types.md) | kiln.types: the game's types, systems, events and components by name |
+| [ui-layout-and-client-views.md](ui-layout-and-client-views.md) | Kiln.Ui (0.2.0-dev.33.3): remembered window corners and the saved placement before showing, the hardened title state behind `UiWindow.Title` / `TitleNote`; the joined client's views and recipe-list marks (not in this version) |
 | [ui.md](ui.md) | kiln.ui, native side: window size constraints, the main menu's footer line, overlay images, looks and fonts, drag and drop, docking, popup panels and slot subscriptions (the managed guide is [../ui.md](../ui.md)) |
 | [vfx-cook.md](vfx-cook.md) | VFX blocks: the builder |
 | [vfx.md](vfx.md) | kiln.vfx / Kiln.Vfx: play any VFX from code |

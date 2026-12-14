@@ -109,6 +109,7 @@ public sealed class HarnessUiPlacement
         }
         var o = window.Options;
         var vp = Viewport;
+        if (window.Placer.WaitForViewport(vp, o)) return null;
         var plan = window.Placer.PlanWindow(vp, o);
         var content = (ContentSize.Width * vp.SafeScale, ContentSize.Height * vp.SafeScale);
         Draw(w, window.Placer, vp, plan, content, autoFit: o.AutoResize);
@@ -168,8 +169,9 @@ public sealed class HarnessUiPlacement
         {
             foreach (var window in dock.Order)
             {
+                if (window.Placer.WaitForViewport(vp, window.Options)) continue;
                 var w = _windows.GetOrCreateValue(window);
-                var plan = dock.Place(window, window.Placer.PlanWindow(vp, window.Options));
+                var plan = dock.Place(window, window.Placer.PlanWindow(vp, window.Options, w.Drag != null || w.Player != null));
                 var content = (ContentSize.Width * vp.SafeScale, ContentSize.Height * vp.SafeScale);
                 var start = w.Drag is { } d ? DragStart(w, d, content) : ((float, float)?)null;
                 var rect = Draw(w, window.Placer, vp, plan, content, window.Options.AutoResize, start, dock.KeepsPosition(window));
@@ -225,7 +227,9 @@ public sealed class HarnessUiPlacement
         if (placer.Id is not { } id || UiPlacements.Get(placer.Mod, placer.IsWindow, id) is not { } e) return null;
         var vp = Viewport;
         float w = e.Width * vp.SafeScale, h = e.Height * vp.SafeScale;
-        return UiPlacement.FromPixels(vp, e.X * vp.Width - w / 2, e.Y * vp.Height - h / 2, w, h);
+        // Use the same pivot conversion as the next frame, including a mod returning to the default centre.
+        var (x, y, px, py) = UiPlacer.AnchorOf(e, placer.RememberPivot, vp);
+        return UiPlacement.FromPixels(vp, x * vp.Width - px * w, y * vp.Height - py * h, w, h);
     }
 
     private (float, float, float, float) Pixels(float x, float y, float width, float height)

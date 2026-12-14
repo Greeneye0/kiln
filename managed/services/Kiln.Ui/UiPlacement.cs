@@ -11,8 +11,8 @@
 // its own minimum size and any size constraints on top (CalcWindowSizeAfterConstraint in Begin).
 //
 // Precedence per frame: an explicit MoveTo / Resize (Always, that frame only), then the remembered placement, then the
-// options (screens: whenever the screen appears; windows: their FirstUseEver options). Managed only: kiln.ui's
-// set_next_window_pos / set_next_window_size / window_rect slots are all it needs.
+// options (screens on appearance, windows on first use). Pivot placement also reads kiln.ui's optional window_state
+// to skip hidden measurement frames and yield to a player drag or resize.
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -60,6 +60,41 @@ public readonly record struct UiPlacement
     }
 }
 
+/// <summary>
+/// What Kiln keeps for a window that remembers its placement (<see cref="UiWindow.RememberedPlacement"/>, since 33.x): the
+/// window's point (<see cref="PivotX"/>, <see cref="PivotY"/>) at (<see cref="X"/>, <see cref="Y"/>). Positions are fractions of
+/// the viewport (0 = the left or top edge, 1 = the right or bottom edge), the pivot fractions of the window (0.5, 0.5 = its
+/// centre, as every placement an older Kiln remembered; 0, 0 = its top left corner, <see cref="UiWindowOptions.RememberPivot"/>),
+/// the size pixels at UI scale 1. Read from ui-placement.json, not from a drawn frame: it needs no viewport and is there before
+/// the window's first frame, also for a window made with <see cref="UiWindowOptions.StartOpen"/> false.
+/// </summary>
+/// <param name="X">The pivot point, as a fraction of the viewport's width.</param>
+/// <param name="Y">The pivot point, as a fraction of the viewport's height.</param>
+/// <param name="PivotX">The remembered point of the window, as a fraction of its width (0.5 = the centre).</param>
+/// <param name="PivotY">The remembered point of the window, as a fraction of its height (0.5 = the centre).</param>
+/// <param name="Width">The width it had, in pixels at UI scale 1 (an <see cref="UiWindowOptions.AutoResize"/> window is not
+/// given it back: it follows its contents).</param>
+/// <param name="Height">The height it had, in pixels at UI scale 1.</param>
+/// <remarks>Hand it to <see cref="UiWindow.MoveTo"/> (<c>MoveTo(p.X, p.Y, p.PivotX, p.PivotY)</c>) to put another window
+/// there. Since 33.x.</remarks>
+public sealed record SavedWindowPlacement(float X, float Y, float PivotX, float PivotY, float Width, float Height)
+{
+    /// <summary>A short description for logs and tooltips, never null or empty ("Saved placement: centre at 50%, 40%, 640 x 480").</summary>
+    public string DisplayName =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"Saved placement: {PointName(PivotX, PivotY)} at {X * 100:0.#}%, {Y * 100:0.#}%, {Width:0.#} x {Height:0.#}");
+
+    private static string PointName(float px, float py) => (px, py) switch
+    {
+        (0.5f, 0.5f) => "centre",
+        (0f, 0f) => "top left corner",
+        (1f, 0f) => "top right corner",
+        (0f, 1f) => "bottom left corner",
+        (1f, 1f) => "bottom right corner",
+        _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"point {px:0.##}, {py:0.##}"),
+    };
+}
+
 /// <summary>The overlay's display this frame: pixels and the UI scale.</summary>
 internal readonly record struct UiViewport(float Width, float Height, float Scale)
 {
@@ -101,22 +136,32 @@ internal sealed class UiPlacer
     private bool _appearing = true;
     // render thread only: the rect drawn last, in pixels
     private (float X, float Y, float W, float H)? _last;
+    // Begin may accept content on a hidden measurement frame. Wait for a visible outer rect before clamping.
+    private enum ClampPhase { None, Measuring, Ready }
+    private ClampPhase _clamp;
+    internal bool ClampReady => _clamp == ClampPhase.Ready;
+    private const uint WindowHidden = 8; // KILN_UI_WINDOW_STATE_HIDDEN in kiln_ui.h
 
     /// <summary>The owning mod's id (Kiln's own: "kiln").</summary>
     public string Mod { get; }
     /// <summary>The remembered placement's id; null when the screen or window does not remember.</summary>
     public string? Id { get; }
     public bool IsWindow { get; }
+    /// <summary>The window's point that is remembered and restored (<see cref="UiWindowOptions.RememberPivot"/>); null: the
+    /// centre, as before 33.x.</summary>
+    public (float X, float Y)? RememberPivot { get; }
 
-    private UiPlacer(string mod, string? id, bool window)
+    private UiPlacer(string mod, string? id, bool window, (float X, float Y)? pivot)
     {
         Mod = mod;
         Id = id;
         IsWindow = window;
+        RememberPivot = pivot;
         if (id != null) UiPlacements.EnsureLoaded();  // on the creating thread, never the render thread's first frame
     }
 
-    public static UiPlacer For(ModContext? owner, bool remember, string? placementId, Func<string> title, bool window)
+    public static UiPlacer For(ModContext? owner, bool remember, string? placementId, Func<string> title, bool window,
+        (float X, float Y)? rememberPivot = null)
     {
         string? id = null;
         if (remember)
@@ -125,7 +170,29 @@ internal sealed class UiPlacer
             if (string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("RememberPlacement needs a PlacementId or a title to remember the placement under", nameof(placementId));
         }
-        return new UiPlacer(owner?.Info.Id ?? "kiln", id, window);
+        return new UiPlacer(owner?.Info.Id ?? "kiln", id, window, rememberPivot);
+    }
+
+    /// <summary>A pivot option is two fractions of the window, 0 to 1 each (<see cref="UiWindowOptions.FirstUsePivot"/>,
+    /// <see cref="UiWindowOptions.RememberPivot"/>).</summary>
+    public static void CheckPivot((float X, float Y)? pivot, string name)
+    {
+        if (pivot is not { } p) return;
+        if (!(p.X is >= 0 and <= 1) || !(p.Y is >= 0 and <= 1))
+            throw new ArgumentOutOfRangeException(name, pivot, "two fractions of the window, 0 (left, top) to 1 (right, bottom)");
+    }
+
+    /// <summary>What ui-placement.json holds for this window now (any thread; under the store's lock, no viewport needed):
+    /// the remembered point and its pivot, the size at UI scale 1. Null when it does not remember or nothing is remembered.</summary>
+    public SavedWindowPlacement? Saved
+    {
+        get
+        {
+            if (Id is not { } id || UiPlacements.Get(Mod, IsWindow, id) is not { } e) return null;
+            return e.Anchor is { } a
+                ? new SavedWindowPlacement(a.X, a.Y, a.PivotX, a.PivotY, e.Width, e.Height)
+                : new SavedWindowPlacement(e.X, e.Y, 0.5f, 0.5f, e.Width, e.Height);
+        }
     }
 
     public UiPlacement? Placement
@@ -224,34 +291,101 @@ internal sealed class UiPlacer
         return Explicit(plan, vp, move, size, appearing, effective);
     }
 
+    // Beginning at 0 x 0 would spend FirstUseEver / Appearing and any queued calls without placing the pivot.
+    internal bool WaitForViewport(in UiViewport vp, UiWindowOptions o) =>
+        !vp.Valid && (Id != null && RememberPivot != null || o.Position != null && o.FirstUsePivot != null);
+
     /// <summary>A window's frame: its FirstUseEver options as before, the remembered placement whenever it appears, the
     /// waiting calls over both.</summary>
-    public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o)
+    public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
         var (move, size, appearing) = Take();
         var s = vp.Scale;
         var plan = default(UiPlan);
+        // a pending clamp waits for a frame that knows the size (a new appearance decides again)
+        if (appearing) _clamp = ClampPhase.None;
         if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s, UiPlan.FirstUseEver);
-        if (o.Position is { } p) plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, UiPlan.FirstUseEver);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
-        if (Remembered is { } r)
+        var remembered = Remembered;
+        if (remembered is { } saved && !o.AutoResize)
         {
-            if (!o.AutoResize)
-            {
-                var (w, h) = ClampSize(vp, r.Width * s, r.Height * s);
-                plan = plan.WithSize(w, h, UiPlan.Appearing);
-                known = (w, h);
-            }
-            var (x, y) = ClampAnchor(vp, r.X * vp.Width, r.Y * vp.Height, 0.5f, 0.5f, known);
-            plan = plan.WithPos(x, y, UiPlan.Appearing);
+            known = ClampSize(vp, saved.Width * s, saved.Height * s);
+            plan = plan.WithSize(known.Value.W, known.Value.H, UiPlan.Appearing);
         }
         if (size is { } z)
         {
-            var (w, h) = ClampSize(vp, z.W * s, z.H * s);
-            plan = plan.WithSize(w, h, UiPlan.Always);
+            known = ClampSize(vp, z.W * s, z.H * s);
+            plan = plan.WithSize(known.Value.W, known.Value.H, UiPlan.Always);
         }
-        (float, float)? effective = size is not null ? (plan.W, plan.H) : !appearing && _last is { } last ? (last.W, last.H) : known;
+
+        // A previous content size can be wrong in either direction. Place the requested point first and
+        // use the actual outer rect for the one-time correction, even on a reopen or after a scale change.
+        var firstPivot = remembered is null && o.Position != null && o.FirstUsePivot != null;
+        var pivotPlacement = remembered != null && RememberPivot != null || firstPivot;
+        if (pivotPlacement && o.AutoResize && size is null) known = null;
+        if (appearing && pivotPlacement && (remembered != null || Id != null || _last is null))
+            _clamp = ClampPhase.Measuring;
+
+        if (remembered is { } r)
+        {
+            var (ax, ay, px, py) = AnchorOf(r, RememberPivot, vp);
+            var x = ax * vp.Width;
+            var y = ay * vp.Height;
+            if (RememberPivot != null)
+            {
+                x = RestorePixel(x, vp.Width);
+                y = RestorePixel(y, vp.Height);
+            }
+            (x, y) = ClampAnchor(vp, x, y, px, py, known);
+            plan = plan.WithPos(x, y, UiPlan.Appearing, px, py);
+        }
+        else if (o.Position is { } p)
+        {
+            if (o.FirstUsePivot is { } fp)
+            {
+                // Remembering windows use their mod and placement ID, independent of ImGui's creation-order settings.
+                var (x, y) = ClampAnchor(vp, p.X * vp.Width, p.Y * vp.Height, fp.X, fp.Y, known);
+                plan = plan.WithPos(x, y, Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing, fp.X, fp.Y);
+            }
+            else plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, UiPlan.FirstUseEver);
+        }
+        var effective = size is null && !appearing && _last is { } last ? (last.W, last.H) : known;
+        if (ClampReady && _last is { } drawn && vp.Valid)
+        {
+            // the first frame after a pivot placement whose size was a guess: ImGui has the real size now. Moved back inside
+            // the viewport once (never again while it stays open: the player may drag it where they like); a MoveTo or
+            // Resize of the mod's own in this frame wins
+            _clamp = ClampPhase.None;
+            var (cx, cy) = ClampAnchor(vp, drawn.X, drawn.Y, 0, 0, (drawn.W, drawn.H));
+            if (!playerPlacing && move is null && size is null && (MathF.Abs(cx - drawn.X) >= 0.5f || MathF.Abs(cy - drawn.Y) >= 0.5f))
+                plan = plan.WithPos(cx, cy, UiPlan.Always, 0, 0);
+        }
         return Explicit(plan, vp, move, size, appearing, effective);
+    }
+
+    // ImGui truncates positions. Undo the file's six-decimal rounding error at pixel boundaries, e.g.
+    // 100 / 1920 saved as 0.052083 otherwise comes back at 99.99936 and lands on pixel 99.
+    private static float RestorePixel(float pixel, float extent)
+    {
+        var nearest = MathF.Round(pixel);
+        return MathF.Abs(pixel - nearest) <= extent * 0.000001f ? nearest : pixel;
+    }
+
+    /// <summary>Where to put a remembered window: the point <paramref name="pivot"/> of it (null: the centre, as before 33.x) at
+    /// a fraction of the viewport. An entry kept for another point (the centre an older Kiln wrote, or another pivot) is
+    /// converted through its size at UI scale 1 on a valid viewport; without one, the centre.</summary>
+    internal static (float X, float Y, float Px, float Py) AnchorOf(UiPlacements.Entry r, (float X, float Y)? pivot, in UiViewport vp)
+    {
+        if (pivot is not { } q) return (r.X, r.Y, 0.5f, 0.5f);
+        if (r.Anchor is { } a && a.PivotX == q.X && a.PivotY == q.Y) return (a.X, a.Y, q.X, q.Y);
+        if (!vp.Valid) return (r.X, r.Y, 0.5f, 0.5f);
+        var s = vp.SafeScale;
+        float w = r.Width * s, h = r.Height * s;
+        // the window's top left corner in pixels from what is known, then the asked point of it
+        var (left, top) = r.Anchor is { } b
+            ? (b.X * vp.Width - b.PivotX * w, b.Y * vp.Height - b.PivotY * h)
+            : (r.X * vp.Width - w / 2, r.Y * vp.Height - h / 2);
+        return ((left + q.X * w) / vp.Width, (top + q.Y * h) / vp.Height, q.X, q.Y);
     }
 
     // The calls a mod made since the last frame, over the plan: a move places its pivot point (the whole window kept inside
@@ -280,22 +414,44 @@ internal sealed class UiPlacer
     public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false)
     {
         if (!visible || !vp.Valid || !(w > 0 && h > 0) || !float.IsFinite(x + y + w + h)) return;
+        if (_clamp == ClampPhase.Measuring || (_last is null && RememberPivot != null))
+        {
+            // Current root, before the mod's body opens any children. Older UIs have no hidden bit.
+            if (UiNative.ReadWindowState("") is { } state && (state.Flags & WindowHidden) != 0) return;
+            if (_clamp == ClampPhase.Measuring) _clamp = ClampPhase.Ready;
+        }
         _last = (x, y, w, h);
         var p = UiPlacement.FromPixels(vp, x, y, w, h);
         lock (_lock) _placement = p;
         if (Id is not { } id) return;
         var s = vp.SafeScale;
         var old = UiPlacements.Get(Mod, IsWindow, id);
+        // the remembered point of the window (RememberPivot, 33.x): its pivot where it was drawn; the centre is written too
+        (float X, float Y, float PivotX, float PivotY)? anchor = RememberPivot is { } q
+            ? ((x + q.X * w) / vp.Width, (y + q.Y * h) / vp.Height, q.X, q.Y)
+            : null;
         if (keepPosition)
         {
             if (old is not { } kept) return;
             p = p with { X = kept.X, Y = kept.Y };
+            anchor = kept.Anchor;
         }
         if (old is { } o &&
             MathF.Abs(o.X - p.X) * vp.Width < 0.5f && MathF.Abs(o.Y - p.Y) * vp.Height < 0.5f &&
-            MathF.Abs(o.Width - p.Width) * s < 0.5f && MathF.Abs(o.Height - p.Height) * s < 0.5f) return;
-        UiPlacements.Put(Mod, IsWindow, id, new UiPlacements.Entry(p.X, p.Y, p.Width, p.Height));
+            MathF.Abs(o.Width - p.Width) * s < 0.5f && MathF.Abs(o.Height - p.Height) * s < 0.5f &&
+            SameAnchor(o.Anchor, anchor, vp)) return;
+        UiPlacements.Put(Mod, IsWindow, id, new UiPlacements.Entry(p.X, p.Y, p.Width, p.Height) { Anchor = anchor });
     }
+
+    // the same remembered point within half a pixel (and the same pivot), or neither has one
+    private static bool SameAnchor((float X, float Y, float PivotX, float PivotY)? a, (float X, float Y, float PivotX, float PivotY)? b, in UiViewport vp) =>
+        (a, b) switch
+        {
+            (null, null) => true,
+            ({ } m, { } n) => m.PivotX == n.PivotX && m.PivotY == n.PivotY &&
+                              MathF.Abs(m.X - n.X) * vp.Width < 0.5f && MathF.Abs(m.Y - n.Y) * vp.Height < 0.5f,
+            _ => false,
+        };
 
     internal static (float W, float H) ClampSize(in UiViewport vp, float w, float h) =>
         (vp.Valid ? MathF.Min(w, vp.Width) : w, vp.Valid ? MathF.Min(h, vp.Height) : h);
@@ -325,8 +481,15 @@ internal static class UiPlacements
     /// <summary>The file's format ("version"); a file with a higher one is a newer Kiln's (the player went back).</summary>
     internal const int FormatVersion = 1;
 
-    /// <summary>One remembered placement: the centre as fractions of the viewport, the size in pixels at UI scale 1.</summary>
-    internal readonly record struct Entry(float X, float Y, float Width, float Height);
+    /// <summary>One remembered placement: the centre as fractions of the viewport, the size in pixels at UI scale 1, and
+    /// (since 33.x, <see cref="UiWindowOptions.RememberPivot"/>) the remembered point of the window: its pivot (fractions of
+    /// the window) at a position (fractions of the viewport). The centre is always written too, so a Kiln that does not know
+    /// the anchor still reads the same place.</summary>
+    internal readonly record struct Entry(float X, float Y, float Width, float Height)
+    {
+        /// <summary>The window's point (<c>PivotX</c>, <c>PivotY</c>) at (<c>X</c>, <c>Y</c>); null: only the centre is known.</summary>
+        public (float X, float Y, float PivotX, float PivotY)? Anchor { get; init; }
+    }
 
     private static readonly object Lock = new();
     private static readonly object WriteLock = new();
@@ -513,7 +676,13 @@ internal static class UiPlacements
         }
         if (Num(v, "x") is not { } x || Num(v, "y") is not { } y || Num(v, "width") is not { } w || Num(v, "height") is not { } h) return null;
         if (!(w > 0 && h > 0)) return null;
-        return new Entry(x, y, w, h);
+        // the optional anchor (33.x): a bad one is dropped, the centre still places the window
+        (float, float, float, float)? anchor = null;
+        if (v.TryGetProperty("anchor", out var a) && a.ValueKind == JsonValueKind.Object &&
+            Num(a, "x") is { } ax && Num(a, "y") is { } ay && Num(a, "pivotX") is { } px && Num(a, "pivotY") is { } py &&
+            px is >= 0 and <= 1 && py is >= 0 and <= 1)
+            anchor = (ax, ay, px, py);
+        return new Entry(x, y, w, h) { Anchor = anchor };
     }
 
     private static void Corrupt(string path, string why)
@@ -541,13 +710,24 @@ internal static class UiPlacements
                 {
                     var ids = new JsonObject();
                     foreach (var (k, e) in g.Where(e => e.Key.Window == window).OrderBy(e => e.Key.Id, StringComparer.Ordinal))
-                        ids[k.Id] = new JsonObject
+                    {
+                        var o = new JsonObject
                         {
                             ["x"] = Math.Round((double)e.X, 6),
                             ["y"] = Math.Round((double)e.Y, 6),
                             ["width"] = Math.Round((double)e.Width, 1),
                             ["height"] = Math.Round((double)e.Height, 1),
                         };
+                        if (e.Anchor is { } a)
+                            o["anchor"] = new JsonObject
+                            {
+                                ["x"] = Math.Round((double)a.X, 6),
+                                ["y"] = Math.Round((double)a.Y, 6),
+                                ["pivotX"] = a.PivotX,
+                                ["pivotY"] = a.PivotY,
+                            };
+                        ids[k.Id] = o;
+                    }
                     if (ids.Count > 0) m[kind] = ids;
                 }
                 mods[g.Key] = m;
@@ -555,7 +735,8 @@ internal static class UiPlacements
             var root = new JsonObject
             {
                 ["comment"] = "Kiln: where the player left mods' screens and windows that remember their placement (RememberPlacement). " +
-                              "x, y: the centre as a fraction of the screen; width, height: pixels at UI scale 1. Delete an entry, or the file, to forget it.",
+                              "x, y: the centre as a fraction of the screen; width, height: pixels at UI scale 1; anchor (optional): the point " +
+                              "pivotX, pivotY of the window (fractions of it) at x, y. Delete an entry, or the file, to forget it.",
                 ["version"] = FormatVersion,
                 ["mods"] = mods,
             };

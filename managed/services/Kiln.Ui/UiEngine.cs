@@ -461,6 +461,7 @@ internal static unsafe partial class UiEngine
         HudPanels.Retire(mod);
         lock (Lock)
         {
+            foreach (var w in _windows.Where(w => ReferenceEquals(w.Owner, mod))) w.Disposed = true;
             _windows = _windows.Where(w => !ReferenceEquals(w.Owner, mod)).ToArray();
             _hud = _hud.Where(h => !ReferenceEquals(h.Owner, mod)).ToArray();
             HudPanels.SyncLines(_hud);
@@ -818,9 +819,16 @@ internal static unsafe partial class UiEngine
 #pragma warning restore KILNX033
         ui.PushWindowLook(o.Theme, o.Style, w.Owner, classic);  // the player's look unless the mod chose its own (first: Ui.Scale is the look's)
         var vp = UiViewport.Of(ui);
+        if (w.Placer.WaitForViewport(vp, o))
+        {
+            ui.RestoreLooks(looks);
+            return;
+        }
         // the options on first use (FirstUseEver), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs),
         // then its dock: placed beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
-        var plan = w.Placer.PlanWindow(vp, o);
+        // NewFrame has already applied the player's drag. A pending correction must yield to it or a held grip.
+        var playerPlacing = w.Placer.ClampReady && UiDocking.Live(w) is { Moving: true } or { Resizing: true };
+        var plan = w.Placer.PlanWindow(vp, o, playerPlacing);
         if (dock != null) plan = dock.Place(w, plan);
         plan.Apply(ui);
         var chrome = UiWindowChrome.Wears(o.Theme, o.Style, w.Owner, classic);  // the game look's frame and title row (UiWindowChrome.cs)
@@ -831,13 +839,14 @@ internal static unsafe partial class UiEngine
         if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
         var open = true;
         bool shown;
+        var titles = w.Titles;  // one title for the whole frame (UiWindow.Title / TitleNote may change it on any thread)
         if (chrome)
         {
-            shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
-                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed, UiWindowChrome.MarkOf(w), w.TitleNote);
+            shown = UiWindowChrome.Begin(titles.Key, UiWindowChrome.Caption(titles.Title), flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
+                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed, UiWindowChrome.MarkOf(w), titles.Note);
             if (closed) open = false;
         }
-        else shown = ui.BeginWindow(w.Key, ref open, flags);
+        else shown = ui.BeginWindow(titles.Key, ref open, flags);
         var (rx, ry, rw, rh) = ui.WindowRect;
         w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false);
         dock?.Drawn(w, rx, ry, rw, rh);
@@ -849,7 +858,7 @@ internal static unsafe partial class UiEngine
             UiWindowChrome.ContentScale = w.ContentScale;  // Ui.Scale, the widgets' units and styled text inside: this window's, and only inside
             try
             {
-                if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{w.Title}'") && Fault(w, w.Owner, $"window '{w.Title}'"))
+                if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{titles.Title}'") && Fault(w, w.Owner, $"window '{titles.Title}'"))
                     w.SetOpenFromUi(false);
             }
             finally

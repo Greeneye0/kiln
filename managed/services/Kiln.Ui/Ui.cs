@@ -167,7 +167,7 @@ public sealed unsafe partial class UiDraw
     /// <see cref="BeginTableWith(string, UiTableColumn[])"/> (since 0.2.0-dev.33.2).</summary>
     public bool BeginTable(string id, params string[] columns)
     {
-        if (columns.Length == 0) return false;
+        if (columns is null || columns.Length == 0) return false;
         // resizable columns, row backgrounds, lines between rows (as since the table came)
         if (T->BeginTable(Utf8.Of(id), columns.Length, ImGuiFlags.TableResizable | ImGuiFlags.TableRowBg | ImGuiFlags.TableBordersInnerH) == 0) return false;
         foreach (var c in columns) T->TableSetupColumn(Utf8.Of(c), 0, 0);
@@ -186,11 +186,13 @@ public sealed unsafe partial class UiDraw
         }
     }
 
-    /// <summary>Starts a new table row (after <see cref="BeginTable"/>).</summary>
+    /// <summary>Starts a new table row (after <see cref="BeginTable(string, string[])"/> or
+    /// <see cref="BeginTable(string, bool, UiTableColumn[])"/>).</summary>
     public void NextRow() => T->TableNextRow();
     /// <summary>Moves to the next cell of the row; false when that column is not visible.</summary>
     public bool NextColumn() => T->TableNextColumn() != 0;
-    /// <summary>Ends a table that <see cref="BeginTable"/> returned true for.</summary>
+    /// <summary>Ends a table that <see cref="BeginTable(string, string[])"/> or <see cref="BeginTable(string, bool, UiTableColumn[])"/>
+    /// returned true for.</summary>
     public void EndTable() => T->EndTable();
 
     /// <summary>Starts a tab bar; true when it is shown (then add tabs with <see cref="BeginTab"/> and end it with <see cref="EndTabBar"/>).</summary>
@@ -626,6 +628,9 @@ public enum ToastKind
 /// <summary>Options of a Kiln window.</summary>
 public sealed record UiWindowOptions
 {
+    /// <summary>A description for settings and logs, available before the window has a title. Never blank.</summary>
+    public string DisplayName => AutoResize ? "Auto-sized window" : "Window";
+
     /// <summary>While open, Kiln takes mouse and keyboard from the game (a screen). False: an overlay panel the player
     /// only looks at (no input).</summary>
     public bool Interactive { get; init; } = true;
@@ -639,7 +644,7 @@ public sealed record UiWindowOptions
     /// <summary>Initial size in pixels at scale 1 (0 = fit the contents).</summary>
     public float Height { get; init; }
 
-    /// <summary>Initial position as a fraction of the screen (0..1), the window's centre placed there; null = ImGui's default.</summary>
+    /// <summary>Initial position as a fraction of the screen (0..1), placing its <see cref="FirstUsePivot"/> (default centre). Null uses ImGui's default.</summary>
     public (float X, float Y)? Position { get; init; }
 
     /// <summary>The window grows and shrinks with its contents. Default false.</summary>
@@ -670,6 +675,31 @@ public sealed record UiWindowOptions
     /// when it was created.</summary>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     public string? PlacementId { get; init; }
+
+    /// <summary>The point of the window that <see cref="Position"/> places, as fractions of the window (0, 0 = its top left
+    /// corner, 1, 1 = its bottom right corner). Null keeps ImGui's first-use behaviour and places the centre.
+    /// With an explicit pivot and <see cref="RememberPlacement"/>, first use belongs to your mod and its
+    /// <see cref="PlacementId"/>. Position and this pivot apply on appearance until Kiln saves a placement.
+    /// Pivot placement waits for a valid viewport. Kiln checks the bounds once it knows the visible window's size.
+    /// Ignored without <see cref="Position"/>. Precedence:
+    /// <see cref="UiWindow.MoveTo"/> / <see cref="UiWindow.Resize"/>, then the remembered placement, then
+    /// <see cref="Position"/> with this pivot, then ImGui's default.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown by <see cref="Ui.Window"/> for a pivot outside 0..1 (or not a
+    /// number).</exception>
+    /// <remarks>Since 33.x. Client only.</remarks>
+    public (float X, float Y)? FirstUsePivot { get; init; }
+
+    /// <summary>The point of the window that Kiln remembers and puts back (with <see cref="RememberPlacement"/>), as fractions
+    /// of the window; null = its centre, as every placement remembered before. (0, 0) keeps the top left corner where the player
+    /// left it, so a window that grows and shrinks with its contents (<see cref="AutoResize"/>) grows down and right from there
+    /// instead of drifting. A placement remembered for another point (the centre an older Kiln kept) is converted through the
+    /// size it was remembered at the first time the window is placed on a valid viewport, then kept for this point. The
+    /// centre is always kept as well, so an older Kiln reads the same place. Ignored without
+    /// <see cref="RememberPlacement"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown by <see cref="Ui.Window"/> for a pivot outside 0..1 (or not a
+    /// number).</exception>
+    /// <remarks>Since 33.x. Client only.</remarks>
+    public (float X, float Y)? RememberPivot { get; init; }
 
     /// <summary>Other windows, also other mods' ones, may dock to this one (<see cref="UiWindow.DockTo"/>): only a window
     /// that accepts docks is found by <see cref="Ui.FindWindow"/> (under your mod's id and its <see cref="PlacementId"/>,
@@ -741,14 +771,17 @@ public sealed partial class UiWindow : IDisposable
 
     internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
     {
+        UiPlacer.CheckPivot(options.FirstUsePivot, nameof(UiWindowOptions.FirstUsePivot));
+        UiPlacer.CheckPivot(options.RememberPivot, nameof(UiWindowOptions.RememberPivot));
         Draw = draw;
         Options = options;
         Owner = owner;
         _id = $"###kiln.w{Interlocked.Increment(ref _ids)}";
-        _shown = new ShownTitle(title, null, title + _id);
+        _shown = new ShownTitle(title, null, _id);
         _contentScale = options.ContentScale;
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
-        Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true);
+        Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
+            options.RememberPlacement ? options.RememberPivot : null);
         DockKey = options.PlacementId ?? title;
 #pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
@@ -761,8 +794,7 @@ public sealed partial class UiWindow : IDisposable
 
     // The title, its note and the ImGui name made from them, swapped as one so the render thread never reads a title with the
     // name of another.
-    private sealed record ShownTitle(string Title, string? Note, string Key);
-    private volatile ShownTitle _shown;
+    private ShownTitle _shown;
 
     /// <summary>The window's title. Setting it changes the title from the next frame the window is drawn; the window keeps its
     /// placement id (<see cref="UiWindowOptions.PlacementId"/>, else the title it was created with), its remembered place and
@@ -773,12 +805,18 @@ public sealed partial class UiWindow : IDisposable
     [AnyThread]
     public string Title
     {
-        get => _shown.Title;
+        get => Volatile.Read(ref _shown).Title;
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            var was = _shown;
-            if (was.Title != value) _shown = Shown(value, was.Note);
+            if (Disposed) return;
+            ShownTitle was, next;
+            do
+            {
+                was = Volatile.Read(ref _shown);
+                if (string.Equals(was.Title, value, StringComparison.Ordinal)) return;
+                next = new ShownTitle(value, was.Note, _id);
+            } while (Interlocked.CompareExchange(ref _shown, next, was) != was);  // a note set at the same time is kept
         }
     }
 
@@ -789,12 +827,18 @@ public sealed partial class UiWindow : IDisposable
     [AnyThread]
     public string? TitleNote
     {
-        get => _shown.Note;
+        get => Volatile.Read(ref _shown).Note;
         set
         {
             if (string.IsNullOrEmpty(value)) value = null;
-            var was = _shown;
-            if (was.Note != value) _shown = Shown(was.Title, value);
+            if (Disposed) return;
+            ShownTitle was, next;
+            do
+            {
+                was = Volatile.Read(ref _shown);
+                if (string.Equals(was.Note, value, StringComparison.Ordinal)) return;
+                next = new ShownTitle(was.Title, value, _id);
+            } while (Interlocked.CompareExchange(ref _shown, next, was) != was);  // a title set at the same time is kept
         }
     }
 
@@ -821,20 +865,70 @@ public sealed partial class UiWindow : IDisposable
         if (!float.IsFinite(value) || !(value > 0)) throw new ArgumentOutOfRangeException(nameof(value), value, "A content scale is a finite number above 0.");
     }
 
-    private ShownTitle Shown(string title, string? note) =>
-        new(title, note, (note is null ? title : title + " · " + note) + _id);
+    /// <summary>What Kiln remembers for this window (<see cref="UiWindowOptions.RememberPlacement"/>), read from Kiln's store
+    /// now, before the window's first frame too (a window made with <see cref="UiWindowOptions.StartOpen"/> false, or not shown
+    /// yet). Needs no viewport. Null when the window does not remember its placement, nothing is remembered yet, or the window
+    /// was removed. A placement an older Kiln remembered reads as its centre (pivot 0.5, 0.5). Any thread.</summary>
+    /// <remarks>Since 0.2.0-dev.33.3. Client only.</remarks>
+    [ClientOnly, AnyThread]
+    public SavedWindowPlacement? RememberedPlacement => Disposed ? null : Placer.Saved;
+
+    /// <summary>The visible title without its note or hidden ID. Falls back to "Window" when the title has no visible text.</summary>
+    [AnyThread]
+    public string DisplayName => UiWindowChrome.Caption(Title) is { Length: > 0 } name ? name : "Window";
+
+    /// <summary>One frame's title: the title, the note, the caption a title bar shows and the ImGui name made from them. The
+    /// render thread reads it once per frame (<see cref="Titles"/>) and uses its parts.</summary>
+    internal sealed class ShownTitle
+    {
+        public ShownTitle(string title, string? note, string id)
+        {
+            Title = title;
+            Note = note;
+            // Begin takes a C string: keep the public values verbatim, but never let an embedded NUL cut off the window's id.
+            var label = title.Replace('\0', '\uFFFD');
+            Caption = UiWindowChrome.Caption(label);
+            if (note is not null)
+            {
+                // the note is text, never an id: "##" in it reads "# #", so ImGui neither hides the rest nor takes an id from it
+                var suffix = note.Replace('\0', '\uFFFD');
+                if (suffix.Contains("##", StringComparison.Ordinal))
+                {
+                    var text = new StringBuilder();
+                    foreach (var c in suffix)
+                    {
+                        if (c == '#' && text.Length > 0 && text[^1] == '#') text.Append(' ');
+                        text.Append(c);
+                    }
+                    suffix = text.ToString();
+                }
+                Caption += " · " + suffix;
+                label = Caption;
+            }
+            // ImHashStr consumes every "###" triple as a unit: a trailing '#' would eat part of the window's own delimiter.
+            Key = label.EndsWith('#') ? label + " " + id : label + id;
+        }
+
+        public string Title { get; }
+        public string? Note { get; }
+        /// <summary>The visible title (without a "##" part), then " · " and the note when there is one.</summary>
+        public string Caption { get; }
+        public string Key { get; }
+    }
 
     /// <summary>The options the window was created with.</summary>
     public UiWindowOptions Options { get; }
     internal Action<UiDraw> Draw { get; }
     internal ModContext? Owner { get; }
     /// <summary>The ImGui name of the window: the title (and its note) and the id that keeps its place and size.</summary>
-    internal string Key => _shown.Key;
+    internal string Key => Volatile.Read(ref _shown).Key;
+    /// <summary>One consistent title for a frame (render thread: read it once, then use its parts).</summary>
+    internal ShownTitle Titles => Volatile.Read(ref _shown);
 
     /// <summary>Kiln's own windows: a new title in the language Kiln's UI shows (KilnText.Changed); the ImGui id stays, so
     /// the window keeps its place and size. Any thread.</summary>
     internal void Retitle(string title) => Title = title;
-    internal bool Disposed;
+    internal volatile bool Disposed;
     private volatile bool _open;
 
     /// <summary>Shown right now. Setting it opens or closes the window (any thread).</summary>

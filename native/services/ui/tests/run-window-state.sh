@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # kiln.ui's window_state slot and the Dear ImGui behaviour Kiln.Ui's window docking relies on (GitHub issue 149):
 # window_state_test.cpp on a headless ImGui context, ASan/UBSan.
+# window_placement_test.cpp checks the hidden first frame of a content-sized window.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
@@ -15,3 +16,6 @@ done
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$imgui" \
     "$here/window_state_test.cpp" "${objs[@]}" -o "$out/window_state_test"
 "$out/window_state_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$imgui" \
+    "$here/window_placement_test.cpp" "${objs[@]}" -o "$out/window_placement_test"
+"$out/window_placement_test"
