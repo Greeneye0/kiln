@@ -772,13 +772,16 @@ stays the only writer of its manifest.
 
 | Change | `folder` (writable) | `server` | `modpack`, `kilnwarden`, `kiln` |
 |---|---|---|---|
-| add or replace | written to `/data/mods/<name>` (temp name, rename; a replaced source moves to `.kiln-removed/` first), then the sync copies it | A new unit always goes to `/data/mods`. As built, an add is always the manager's `put`; the in-place replace of a `server` unit is not done yet. | refused, with why |
+| add or replace | written to `/data/mods/<name>` (temp name, rename; a replaced source moves to `.kiln-removed/` first), then the sync copies it | A new unit always goes to `/data/mods`. A `server` unit with the same destination is replaced in place (the manager refuses the `put` with `why: server`, and the daemon adds it with kiln-manage's local server code). | refused, with why |
 | remove | source → `/data/mods/.kiln-removed/<stamp>/<name>`, then the sync removes the copy | kiln-manage's remove (into the server's mod backups, as the launcher does locally) | refused |
 | off / on | source ↔ `/data/mods/.kiln-disabled/<kind path>/<name>`, then sync | Kiln's own `kiln/disabled/` | refused |
 | put back | `.kiln-removed/` → `/data/mods`, then sync | from the mod backups | — |
 
 As built (lane B):
-- A switched-off `folder` unit is listed as `.kiln-disabled/<srcRel>`. Turning it on sends that path to the manager.
+- A switched-off `folder` unit is listed as `.kiln-disabled/<srcRel>`. Turning it on sends that path to the manager
+  (`enable {src}`). Its own name works too: `mods_owner` answers `disabled: true`, and the daemon sends `enable {dest}`.
+- A `remove` whose source was already gone answers `ok: true, changed: false`. That is a success: the sync removed
+  the copy.
 - `host.mods_removed` lists the manager's `.kiln-removed/<stamp>/<srcRel>` entries next to the `server` units' mod
   backups. A name with a `/` goes back through the manager, any other through kiln-manage's undo.
 - The mod backups of `server` units live in `/data/state/kiln-data` (kiln-manage's data root for the daemon), not in
@@ -791,7 +794,8 @@ As built (lane B):
   - `exists` → `conflict`;
   - `disk-full` → `disk_full` (with `need`, `free`);
   - `busy` → `busy`;
-  - any other `why` → `refused`, with the `why`.
+  - `io-error` → `op_failed`;
+  - any other `why` (`host-folder-read-only`, `modpack`, `kilnwarden`, `kiln`, `server`) → `refused`, with the `why`.
 
   A manager without the new commands answers `op_failed` with `detail.why: "manager-too-old"`.
 

@@ -126,27 +126,26 @@ impl Docker {
         crate::paths::DataDirs::at(self.paths.kiln_data())
     }
 
-    async fn owner_of_mod(&self, unit: &str) -> std::result::Result<(String, bool, Option<String>), OpError> {
+    /// `mods_owner {dest}`: the unit's origin, whether it can be changed (the socket's `writable`), why not, and
+    /// whether it is a `folder` unit switched off (its source in `.kiln-disabled`, no copy in the server).
+    async fn owner_of_mod(&self, unit: &str) -> std::result::Result<Owner, OpError> {
         let a = self.manager(json!({"cmd": "mods_owner", "dest": unit}), QUICK).await?;
         let origin = a["origin"].as_str().unwrap_or("server").to_string();
-        let writable = a["writable"].as_bool().unwrap_or(origin == "server");
+        let changeable = a["writable"].as_bool().unwrap_or(origin == "server");
         let why = a["why"].as_str().map(str::to_string);
-        Ok((origin, writable, why))
+        Ok(Owner { disabled: a["disabled"].as_bool().unwrap_or(false), origin, changeable, why })
     }
 
+    /// One `mods_change`. `ok: true` is a success also with `changed: false` (a source already gone: the sync removed
+    /// its copy); refusals are `ok: false` with a `why` ([`answer`]).
     async fn change(&self, req: Value) -> OpResult {
-        let a = self.manager(req, LONG).await?;
-        if a["changed"].as_bool() == Some(false) {
-            let why = a["why"].as_str().unwrap_or("not-changed").to_string();
-            return Err(OpError::new(code::REFUSED, format!("the change was refused ({why})")).with_detail(json!({"why": why})));
-        }
-        Ok(a)
+        self.manager(req, LONG).await
     }
 }
 
 /// A manager answer as an op result. A refusal is `{ok: false, error, why, detail?}` (lane C's `why` codes: `invalid`,
-/// `not-found`, `exists`, `disk-full`, `busy`, and the owners that refuse a change: `host-folder-read-only`,
-/// `modpack`, `kilnwarden`, `kiln`).
+/// `not-found`, `exists`, `disk-full`, `busy`, `io-error`, and the owners that refuse a change: `host-folder-read-only`,
+/// `modpack`, `kilnwarden`, `kiln`, `server`).
 pub fn answer(cmd: &str, a: Value) -> OpResult {
     if a["ok"].as_bool() == Some(true) {
         return Ok(a);
@@ -162,6 +161,7 @@ pub fn answer(cmd: &str, a: Value) -> OpResult {
         Some("exists") => code::CONFLICT,
         Some("disk-full") => code::DISK_FULL,
         Some("busy") => code::BUSY,
+        Some("io-error") => code::OP_FAILED,
         Some(_) => code::REFUSED,
         None => match a["code"].as_str() {
             Some(c @ (code::REFUSED | code::NOT_FOUND | code::CONFLICT | code::BUSY | code::INVALID_ARGUMENT | code::DISK_FULL | code::TIMEOUT)) => c,
@@ -209,6 +209,14 @@ pub fn sources_in(dir: &Path) -> Vec<String> {
         }
     }
     out
+}
+
+/// A unit's owner, from `mods_owner`.
+struct Owner {
+    origin: String,
+    changeable: bool,
+    why: Option<String>,
+    disabled: bool,
 }
 
 /// The prefix of a switched-off `folder` unit in `host.mods` (it has no copy in the server folder):
@@ -581,7 +589,7 @@ impl Backend for Docker {
             for m in &list {
                 let unit = local::unit_of(m);
                 let (origin, changeable, why) = match self.owner_of_mod(&unit).await {
-                    Ok(o) => o,
+                    Ok(o) => (o.origin, o.changeable, o.why),
                     Err(e) if e.detail.as_ref().is_some_and(|d| d["why"] == "manager-too-old") => ("server".into(), true, None),
                     Err(_) => ("unknown".into(), false, Some("manager-unavailable".into())),
                 };
@@ -608,21 +616,38 @@ impl Backend for Docker {
         })
     }
 
-    fn mods_add(&self, _ctx: OpCtx, upload: UploadFile, name: String, _consent: local::Consent, by: String) -> BoxFut<'_, OpResult> {
+    fn mods_add(&self, _ctx: OpCtx, upload: UploadFile, name: String, consent: local::Consent, by: String) -> BoxFut<'_, OpResult> {
         Box::pin(async move {
-            // the manager moves the upload into /data/mods (or refuses); the file is deleted after its answer otherwise
+            // the manager copies the upload into /data/mods (or refuses); the upload is ours, deleted after its answer
             let r = self.change(json!({"cmd": "mods_change", "action": "put", "upload": upload.path, "name": name, "by": by})).await;
-            drop(upload);
-            r.map(|mut a| {
-                a["nextStart"] = json!(true);
-                a
-            })
+            match r {
+                // the unit is one placed in the server folder (origin `server`): replaced there, with the launcher's
+                // local add (the old one goes to the server's mod backups); the manager never changes those
+                Err(e) if e.detail.as_ref().is_some_and(|d| d["why"] == "server") => {
+                    let dirs = self.data_dirs();
+                    let si = self.instance.clone();
+                    blocking(move || {
+                        let (dir, named) = local::named_upload(&upload, &name)?;
+                        let r = local::add_path(&dirs, &si, &named, consent);
+                        let _ = std::fs::remove_dir_all(&dir);
+                        r
+                    })
+                    .await?
+                }
+                r => {
+                    drop(upload);
+                    r.map(|mut a| {
+                        a["nextStart"] = json!(true);
+                        a
+                    })
+                }
+            }
         })
     }
 
     fn mods_remove(&self, unit: String, consent: local::Consent, by: String) -> BoxFut<'_, OpResult> {
         Box::pin(async move {
-            let (origin, changeable, why) = self.owner_of_mod(&unit).await?;
+            let Owner { origin, changeable, why, .. } = self.owner_of_mod(&unit).await?;
             match origin.as_str() {
                 "folder" if changeable => self.change(json!({"cmd": "mods_change", "action": "remove", "dest": unit, "by": by})).await,
                 "server" => {
@@ -645,15 +670,13 @@ impl Backend for Docker {
                 }
                 return self.change(json!({"cmd": "mods_change", "action": "enable", "src": src, "by": by})).await;
             }
-            let (origin, changeable, why) = self.owner_of_mod(&unit).await?;
+            let Owner { origin, changeable, why, disabled } = self.owner_of_mod(&unit).await?;
             match origin.as_str() {
-                "folder" if changeable => {
-                    if on {
-                        // listed from the server folder: it is on already
-                        return Ok(json!({"unit": unit, "enabled": true, "changed": false}));
-                    }
-                    self.change(json!({"cmd": "mods_change", "action": "disable", "dest": unit, "by": by})).await
-                }
+                "folder" if changeable => match (on, disabled) {
+                    (true, true) => self.change(json!({"cmd": "mods_change", "action": "enable", "dest": unit, "by": by})).await,
+                    (false, false) => self.change(json!({"cmd": "mods_change", "action": "disable", "dest": unit, "by": by})).await,
+                    _ => Ok(json!({"unit": unit, "enabled": on, "changed": false})),
+                },
                 "server" => {
                     let inst = self.instance.clone();
                     blocking(move || local::set_enabled(&inst, &unit, on, consent)).await?

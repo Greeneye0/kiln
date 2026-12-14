@@ -77,6 +77,11 @@ async fn docker_fixture(tag: &str) -> HostFixture {
                     "settings_locks" => json!({"ok": true, "mode": "merge", "locked": ["name"]}),
                     "config_owner" if req["file"] == "kiln/config/sub/deep.json" => json!({"ok": true, "origin": "config", "src": "/data/config/deep.json", "srcRel": "deep.json", "writable": false, "why": "host-folder-read-only"}),
                     "config_owner" => json!({"ok": true, "origin": "server", "writable": true}),
+                    // lane C: a put over a unit placed in the server folder by hand is the daemon's to do
+                    "mods_change" if req["action"] == "put" && req["name"] == "by-hand.dll" => {
+                        json!({"ok": false, "why": "server", "dest": "by-hand.dll", "error": "by-hand.dll is in the server folder"})
+                    }
+                    "mods_change" => json!({"ok": true, "changed": true, "synced": true}),
                     _ => json!({"ok": true}),
                 };
                 let mut out = serde_json::to_vec(&a).unwrap();
@@ -92,6 +97,20 @@ async fn docker_fixture(tag: &str) -> HostFixture {
     let init = init_state(&cfg, None).unwrap();
     let srv = Server::bind(cfg, host, None).await.unwrap().spawn();
     HostFixture { dir, srv, owner_pw: init.generated_password.unwrap(), seen, paths, _manager: manager }
+}
+
+/// The task an op answered (`{task}`), once it is no longer running (at most 10 s).
+async fn task_end(c: &mut Client, bearer: &str, started: &Value) -> Value {
+    let id = started["task"].as_str().unwrap_or_else(|| panic!("no task: {started:?}")).to_string();
+    let mut t = Value::Null;
+    for _ in 0..200 {
+        t = c.op(bearer, "host.task_get", json!({"id": id})).await.json()["data"].clone();
+        if t["state"] != "running" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    t
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -179,4 +198,27 @@ async fn docker_host_through_the_port() {
     let junk = b"not an archive".to_vec();
     let up = c.send("PUT", proto::path::UPLOAD, &[("Authorization", format!("Bearer {owner}")), ("Kiln-Sha256", crate::hash::sha256_hex(&junk))], &junk).await.json();
     assert_eq!(c.op(&owner, "host.backup_import", json!({"upload": up["upload"]})).await.status, 400);
+
+    // mods_add: the manager gets the staged upload's absolute path, and the staged file is gone after its answer
+    let bytes = b"a mod".to_vec();
+    let up = c.send("PUT", proto::path::UPLOAD, &[("Authorization", format!("Bearer {owner}")), ("Kiln-Sha256", crate::hash::sha256_hex(&bytes))], &bytes).await.json();
+    assert_eq!(c.op(&owner, "host.mods_add", json!({"upload": up["upload"], "name": "../x.kiln"})).await.status, 400);
+    let up = c.send("PUT", proto::path::UPLOAD, &[("Authorization", format!("Bearer {owner}")), ("Kiln-Sha256", crate::hash::sha256_hex(&bytes))], &bytes).await.json();
+    let t = c.op(&owner, "host.mods_add", json!({"upload": up["upload"], "name": "new.kiln"})).await.json()["data"].clone();
+    let t = task_end(&mut c, &viewer, &t).await;
+    assert_eq!(t["state"], "done", "{t:?}");
+    let put = f.seen.lock().unwrap().iter().rfind(|r| r["action"] == "put").cloned().unwrap();
+    assert_eq!((put["name"].as_str(), put["by"].as_str()), (Some("new.kiln"), Some("owner (control port)")));
+    let staged = PathBuf::from(put["upload"].as_str().unwrap());
+    assert!(staged.is_absolute() && !staged.exists(), "{staged:?}");
+    // a `server` refusal: replaced in place by the daemon's local add, never answered as the manager's refusal
+    let up = c.send("PUT", proto::path::UPLOAD, &[("Authorization", format!("Bearer {owner}")), ("Kiln-Sha256", crate::hash::sha256_hex(&bytes))], &bytes).await.json();
+    let t = c.op(&owner, "host.mods_add", json!({"upload": up["upload"], "name": "by-hand.dll"})).await.json()["data"].clone();
+    let t = task_end(&mut c, &viewer, &t).await;
+    assert_ne!(t["state"], "running");
+    assert_ne!(t["error"]["detail"]["why"], "server", "{t:?}");
+    let puts = f.seen.lock().unwrap().iter().filter(|r| r["action"] == "put" && r["name"] == "by-hand.dll").count();
+    assert_eq!(puts, 1, "the manager was asked once");
+    let left: Vec<_> = std::fs::read_dir(staged.parent().unwrap()).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(left.is_empty(), "staged uploads and .add folders are gone: {left:?}");
 }

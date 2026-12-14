@@ -61,7 +61,7 @@ fn answers_and_codes() {
     // lane C's refusals: {ok: false, why, error, detail?}
     let e = answer("mods_change", json!({"ok": false, "why": "disk-full", "error": "no room", "detail": {"need": 5, "free": 1}})).unwrap_err();
     assert_eq!((e.code.as_str(), e.detail.as_ref().unwrap()["need"].as_u64()), (code::DISK_FULL, Some(5)));
-    for (why, c) in [("invalid", code::INVALID_ARGUMENT), ("not-found", code::NOT_FOUND), ("exists", code::CONFLICT), ("busy", code::BUSY), ("kilnwarden", code::REFUSED), ("host-folder-read-only", code::REFUSED)] {
+    for (why, c) in [("invalid", code::INVALID_ARGUMENT), ("not-found", code::NOT_FOUND), ("exists", code::CONFLICT), ("busy", code::BUSY), ("kilnwarden", code::REFUSED), ("host-folder-read-only", code::REFUSED), ("server", code::REFUSED), ("io-error", code::OP_FAILED)] {
         let e = answer("mods_change", json!({"ok": false, "why": why, "error": "x"})).unwrap_err();
         assert_eq!((e.code.as_str(), e.detail.unwrap()["why"].as_str()), (c, Some(why)));
     }
@@ -179,6 +179,10 @@ async fn mods_go_to_their_owner() {
         (Some("mods_owner"), Some("kiln/mods/from-folder")) => json!({"ok": true, "origin": "folder", "src": "from-folder", "writable": true}),
         (Some("mods_owner"), Some("kiln/mods/read-only")) => json!({"ok": true, "origin": "folder", "src": "read-only", "writable": false, "why": "host-folder-read-only"}),
         (Some("mods_owner"), Some("kiln/mods/in-a-pack")) => json!({"ok": true, "origin": "modpack", "writable": false}),
+        (Some("mods_owner"), Some("kiln/mods/switched-off")) => json!({"ok": true, "origin": "folder", "srcRel": "switched-off", "writable": true, "exists": false, "disabled": true}),
+        (Some("mods_owner"), Some("kiln/mods/gone")) => json!({"ok": true, "origin": "folder", "srcRel": "gone", "writable": true}),
+        // a source already gone: nothing moved, the sync removed the copy; a success
+        (Some("mods_change"), Some("kiln/mods/gone")) => json!({"ok": true, "changed": false, "synced": true}),
         (Some("mods_change"), _) => json!({"ok": true, "changed": true, "synced": true}),
         (Some("settings_locks"), _) => json!({"ok": true, "mode": "merge", "locked": ["name", "gameSettings.playerHealthFactor"]}),
         (Some("config_owner"), _) if req["file"] == "kiln/config/network.json" => json!({"ok": true, "origin": "config", "src": "/data/config/network.json", "srcRel": "network.json", "writable": true}),
@@ -192,6 +196,11 @@ async fn mods_go_to_their_owner() {
     let e = b.mods_set_enabled("kiln/mods/in-a-pack".into(), true, c, "ann (control port)".into()).await.unwrap_err();
     assert_eq!(e.detail.as_ref().unwrap()["why"], "modpack");
     b.mods_put_back("20261214T000000Z/from-folder".into(), "ann (control port)".into()).await.unwrap();
+    // lane C: a switched-off folder unit comes back on by its own name
+    b.mods_set_enabled("kiln/mods/switched-off".into(), true, c, "ann (control port)".into()).await.unwrap();
+    let r = b.mods_set_enabled("kiln/mods/switched-off".into(), false, c, "ann (control port)".into()).await.unwrap();
+    assert_eq!(r["changed"], false, "off already: nothing asked");
+    b.mods_remove("kiln/mods/gone".into(), c, "ann (control port)".into()).await.unwrap();
     let (mode, locked) = b.settings_locks().await.unwrap();
     assert_eq!((mode.as_str(), locked.len()), ("merge", 2));
     assert!(b.settings_sources("merge").is_empty());
@@ -202,7 +211,9 @@ async fn mods_go_to_their_owner() {
     assert_eq!(s[0], json!({"cmd": "mods_change", "action": "remove", "dest": "kiln/mods/from-folder", "by": "ann (control port)"}));
     assert_eq!(s[1]["action"], "disable");
     assert_eq!(s[2], json!({"cmd": "mods_change", "action": "put_back", "name": "20261214T000000Z/from-folder", "by": "ann (control port)"}));
-    assert_eq!(s.len(), 3, "nothing was asked of the manager for the refused units");
+    assert_eq!(s[3], json!({"cmd": "mods_change", "action": "enable", "dest": "kiln/mods/switched-off", "by": "ann (control port)"}));
+    assert_eq!(s[4]["dest"], "kiln/mods/gone");
+    assert_eq!(s.len(), 5, "nothing was asked of the manager for the refused units");
     let _ = std::fs::remove_dir_all(&d);
 }
 
