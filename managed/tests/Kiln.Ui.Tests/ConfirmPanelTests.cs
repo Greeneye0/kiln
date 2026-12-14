@@ -240,7 +240,11 @@ public sealed class ConfirmPanelTests : IDisposable
                 for (var i = 0; i < 25; i++)
                 {
                     var (r, a) = Req();
-                    var taken = ConfirmPanel.TryPresent(r);
+                    // The shell closes at once on a quiet machine; on a busy one the closing thread comes late, and the askers fill
+                    // MaxWaiting (64) first: the 65th is refused (nothing of it stays here), as the other presenter's is.
+                    bool taken;
+                    try { taken = ConfirmPanel.TryPresent(r); }
+                    catch (InvalidOperationException e) when (e.Message.Contains("questions wait already", StringComparison.Ordinal)) { taken = false; }
                     lock (made) made.Add((r, a, taken));
                 }
             }, TestContext.Current.CancellationToken)).ToArray();

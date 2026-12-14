@@ -6,6 +6,8 @@
 using System.Reflection;
 using Xunit;
 
+#pragma warning disable KILNX033 // UiWidgets and UiLetterBoard, experimental, reset between the tests
+
 namespace Kiln.TestIsolationTests;
 
 [Collection(FakeUi.UiSerial.Name)]
@@ -51,6 +53,25 @@ public sealed unsafe class TestIsolationTests : IDisposable
         Backend.Current = _previous;
         Assert.True(UiNative.T == null);
         Assert.True(UiNative.T3 == null);
+    }
+
+    // The Back a game-look widget took is kept by overlay frame number (UiWidgets.HeldBack), and every test's own UiDraw counts
+    // from frame 0 again (MouseBackTests and the shell's tests from fixed numbers): a press an earlier test left noted for the
+    // frame the next one draws first held that test's Escape (PanelFocusTests.TheFocusedPanelTakesTheWindowFocusAndEscapeGivesItBack
+    // kept its focus, MouseBackTests.Mouse4_respects_pageHolds_pageHeld_and_UiWidgets_HeldBack read a Back nobody pressed), in
+    // a full run only, by whichever order the runner took.
+    [Fact]
+    public void TheBackAWidgetTookInOneTestIsNotHeldInTheNext()
+    {
+        UiWidgets.Note(0, WidgetsNative.Cancelled);
+        Assert.True(UiWidgets.HeldBack(0));  // what a widget's cancelled press leaves for its own frame
+        TestIsolation.Between();
+        Assert.False(UiWidgets.HeldBack(0));  // the next test's fresh UiDraw draws frame 0 again: its Escape is its own
+        UiWidgets.Note(2000, WidgetsNative.Active);
+        Assert.True(UiWidgets.HeldBack(2001));  // an Active widget holds the next frame's Back
+        TestIsolation.Between();
+        Assert.False(UiWidgets.HeldBack(2001));
+        Assert.False(UiWidgets.HeldBack(2000));
     }
 
     // ItemIcons loads on a worker thread of its own that lives as long as the process once any test drew an item icon without

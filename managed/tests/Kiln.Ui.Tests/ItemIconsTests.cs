@@ -458,9 +458,16 @@ public sealed class ItemIconsTests : IDisposable
     {
         ItemIcons.Handle(Id(Logs), 64, out _, out _);
         ItemIcons.Handle(Id(Logs), 64, out _, out _);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 1_000; i++) ItemIcons.Handle(Id(Logs), 64, out _, out _);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        // a draw that allocates does so in every round; the runtime's own one-off work on this thread (a recompile of a hot
+        // method, a type's first use) lands in one round only: 1 run in 88 read 5136 bytes over a single round of draws
+        var fewest = long.MaxValue;
+        for (var round = 0; round < 5 && fewest != 0; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1_000; i++) ItemIcons.Handle(Id(Logs), 64, out _, out _);
+            fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, fewest);
         var t = new IconTable<int>(maxEntries: 3, maxBytes: 1000);
         t.Add(1, now: 0).Loading = false;
         Assert.Null(t.Trim(usedBefore: 10));                                 // within the limits: nothing made

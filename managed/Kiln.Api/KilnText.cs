@@ -116,7 +116,7 @@ internal static class KilnText
         if (_glyphs == ready) return;
         _glyphs = ready;
         var st = _state;
-        if (st is null || st.Gated != (!ready && NeedsGlyphs(st.Language))) Rebuild(st?.Setting ?? Auto, st?.GameRaw, force: false);
+        if (st is null || st.Gated != (!ready && NeedsGlyphs(st.Language))) Rebuild(null, null, force: false);
     }
 
     /// <summary>The player's setting (kiln.json <c>ui.language</c>): <see cref="Auto"/> (also for null, empty or blank) or a
@@ -135,7 +135,7 @@ internal static class KilnText
         if (st is not null && st.Setting != Auto) return;
         var game = gameLanguage ?? GameLanguageSource.Current();
         if (st is not null && string.Equals(st.GameRaw, game, StringComparison.Ordinal)) return;
-        Rebuild(st?.Setting ?? Auto, game, force: false);
+        Rebuild(null, game, force: false);
     }
 
     /// <summary>The files are read again at the next language change (Kiln.Ui, when the player changes the setting: a
@@ -157,8 +157,7 @@ internal static class KilnText
             _files = null;
             Reported.Clear();
         }
-        var st = _state;
-        Rebuild(st?.Setting ?? Auto, st?.GameRaw, force: true);
+        Rebuild(null, null, force: true);
     }
 
     /// <summary>The text of <paramref name="key"/> (no placeholders filled). A key no file has is the key itself, logged
@@ -305,14 +304,20 @@ internal static class KilnText
         return d;
     }
 
-    private static State Current() => _state ?? Rebuild(Auto, null, force: false);
+    private static State Current() => _state ?? Rebuild(null, null, force: false);
 
-    private static State Rebuild(string setting, string? gameRaw, bool force)
+    // <paramref name="setting"/> null: the one in use (auto before any), read under the lock. A caller never passes the setting
+    // (or the game's language) it read before it waited for the lock: a Configure that came in between would be undone. A
+    // thread that read the empty table (the first read, on a pool thread) and then waited for the lock did exactly that: a
+    // unit test's language was gone mid-test (the mod list's worker of an earlier test), and the player's kiln.json language
+    // could be at start, while the first Configure built its table.
+    private static State Rebuild(string? setting, string? gameRaw, bool force)
     {
         State made;
         lock (Gate)
         {
             var old = _state;
+            setting ??= old?.Setting ?? Auto;
             gameRaw ??= old?.GameRaw ?? SafeGame();
             var language = ModLocale.Normalize(setting == Auto ? gameRaw : setting);
             var gated = !_glyphs && NeedsGlyphs(language);
