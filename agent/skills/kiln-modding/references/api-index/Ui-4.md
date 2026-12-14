@@ -183,7 +183,7 @@ enum: Kiln, Game, Player `0.2.8`
 ## UiStyleVar — A spacing or rounding of the current look (`UiDraw.PushVar`); pixels (multiply by `UiDraw.Scale`), the `Align` ones 0..1.
 enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding, FrameBorderSize, ChildRounding, ChildBorderSize, SelectableTextAlign, ButtonTextAlign, ScrollbarSize, WindowBorderSize
 
-## UiTableColumn `upcoming` — A column of a table (`UiDraw.BeginTable`).
+## UiTableColumn `upcoming` — A column of a table (`UiDraw.BeginTableWith`).
 - `UiTableColumn(string Name, float Width = 0, UiColumnSizing Sizing = UiColumnSizing.Stretch, TextAlign HeaderAlign = TextAlign.Left, bool NoResize = false)`
 - `HeaderAlign { get; init; } -> TextAlign` — Where the header sits in its column: left (the default), centre or right.
 - `Name { get; init; } -> string` — The header text; ImGui's "##" id rule applies (the text after "##" is not shown).
@@ -191,7 +191,7 @@ enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding,
 - `Sizing { get; init; } -> UiColumnSizing` — How the column takes its width: `UiColumnSizing.Stretch` (the default) or `UiColumnSizing.Fixed`.
 - `Width { get; init; } -> float` — Fixed: the width in UI units (pixels at UI scale 1, times `UiDraw.Scale`), 0 = fits its header and cells.
 
-## UiTableOptions `upcoming` — How `UiDraw.BeginTable` draws a table.
+## UiTableOptions `upcoming` — How `UiDraw.BeginTableWith` draws a table.
 - `HeaderRow { get; init; } -> bool` — Kiln draws the header row from the columns' names (the default).
 
 ## UiText — A text in several languages: Kiln shows the one for the game's text language (exact key like "pt-br", then the primary language "pt", then "en", then "*").

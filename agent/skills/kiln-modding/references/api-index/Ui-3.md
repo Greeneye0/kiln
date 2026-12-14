@@ -265,9 +265,9 @@ enum: Stretch, Fixed
 - `BeginControlledTab(string label, bool select) -> bool` `0.2.17` — A tab of a tab bar (`UiDraw.BeginTabBar`) that code can select: with `select` it becomes the selected tab (from this...
 - `BeginTab(string label) -> bool` — A tab of the tab bar; true while it is the selected one (then draw its contents and call `UiDraw.EndTab`).
 - `BeginTabBar(string id) -> bool` — Starts a tab bar; true when it is shown (then add tabs with `UiDraw.BeginTab` and end it with `UiDraw.EndTabBar`).
-- `BeginTable(string id, UiTableOptions? options, params UiTableColumn[] columns) -> bool` `upcoming` — `UiDraw.BeginTable` with `options` (null: the defaults), for a table without Kiln's header row...
-- `BeginTable(string id, params UiTableColumn[] columns) -> bool` `upcoming` — A table with described columns; returns false when hidden (then skip the rows).
 - `BeginTable(string id, params string[] columns) -> bool` — A table; returns false when hidden (then skip the rows).
+- `BeginTableWith(string id, UiTableOptions? options, params UiTableColumn[] columns) -> bool` `upcoming` — `UiDraw.BeginTableWith` with `options` (null: the defaults), for a table without Kiln's header row...
+- `BeginTableWith(string id, params UiTableColumn[] columns) -> bool` `upcoming` — A table with described columns; returns false when hidden (then skip the rows).
 - `Button(string label, float width = 0, float height = 0) -> bool` — A button; true on the frame it is clicked.
 - `ButtonHeld(UiMouseButton button = UiMouseButton.Left) -> bool` `0.2.13` — `button` is held down now (pressed in an earlier frame or this one, not yet released), wherever the pointer is.
 - `Capturing { get; } -> bool` — Kiln captures mouse and keyboard right now.
