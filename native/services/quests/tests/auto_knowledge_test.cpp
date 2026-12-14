@@ -448,10 +448,12 @@ void recorded_items_one_pass() {
     // the per-mod build's own compile leaves them to its last layer
     const auto per_mod = compile_pack({items_mod("lantern", {0x00be2000})}, backend.game, false);
     CHECK(!per_mod.any && per_mod.knowledge.empty() && per_mod.res_items.empty());
-    // the layer input: recorded items are objects' input and rows' input (a tracked item's row once)
-    const ModInput layer = auto_layer_input({both, items_mod("lantern", {7})});
-    CHECK(layer.auto_item_sets.size() == 2 && layer.auto_item_sets.front().second == (std::vector<uint32_t>{0x00be2100, 0x00be2101}));
-    CHECK(layer.auto_items.size() == 2 && layer.auto_items.front().second == (std::vector<uint32_t>{0x00be2100, 0x00be2100, 0x00be2101}));
+    // the layer input: recorded items are objects' input and rows' input (a tracked item's row once); the rows' input lists every
+    // mod's tracked items before any recorded one
+    const ModInput layer = auto_layer_input({items_mod("lantern", {7}), both});
+    CHECK(layer.auto_item_sets.size() == 2 && layer.auto_item_sets.back().second == (std::vector<uint32_t>{0x00be2100, 0x00be2101}));
+    CHECK(layer.auto_items == (std::vector<std::pair<std::string, std::vector<uint32_t>>>{
+                                  {"tracker", {0x00be2100}}, {"lantern", {7}}, {"tracker", {0x00be2100, 0x00be2101}}}));
     // without the game's ItemKnowledgeResource: the objects as before, the rows a warning
     Store bare;
     const auto without = compile_pack({items_mod("lantern", {0x00be2000})}, bare.backend().game);
@@ -578,6 +580,20 @@ void recorded_items_cap() {
     // the table does not read: a warning for the items, none for the rest
     const auto unread = auto_item_knowledge(nullptr, 0, {{"m", {7}}}, {}, &warnings);
     CHECK(unread.empty() && !warnings.empty() && warnings.back().find("the mods' items keep the backpack's") != std::string::npos);
+    // two rows left under the client's cap: a later mod's tracked item keeps the row it had before the recorded items came, and
+    // an earlier mod's untracked items take what is left (load order among them)
+    Store near;
+    near.items_original = items_of(kItemRowCap - 2);
+    const auto rows_cap = compile_pack({items_mod("a-many", {0x00be5000, 0x00be5001, 0x00be5002}), tracker_mod("b-tracked", {{0x00be5100, ""}})},
+                                       near.backend().game);
+    CHECK(rows_cap.ok && rows_cap.errors.empty());
+    CHECK(common_row(rows_cap.res_items, 0x00be5100) && common_row(rows_cap.res_items, 0x00be5000));
+    CHECK(!item_knowledge_find(rows_cap.res_items.data(), rows_cap.res_items.size(), 0x00be5001) &&
+          !item_knowledge_find(rows_cap.res_items.data(), rows_cap.res_items.size(), 0x00be5002));
+    CHECK(rows_cap.manifest["autoItemKnowledge"] == (ojson{{"rows", 2}, {"mods", {{"a-many", 1}, {"b-tracked", 1}}}}));
+    told = 0;
+    for (const auto& w : rows_cap.warnings) told += w.find("2 item(s) keep the backpack's") != std::string::npos && w.find("left out: a-many (2)") != std::string::npos;
+    CHECK(told == 1);
 }
 }  // namespace
 

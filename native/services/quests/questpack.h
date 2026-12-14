@@ -145,7 +145,8 @@ std::vector<KnowledgeDef> auto_recipe_knowledge(const uint8_t* res, size_t len,
                                                 const std::vector<std::pair<std::string, std::vector<uint32_t>>>& sets,
                                                 const std::set<uint32_t>& taken, std::vector<std::string>* warnings,
                                                 std::map<std::string, size_t>* added = nullptr, size_t more_player = 0);
-// The layer input for `mods`' recipes and tracked items (auto_layer; empty auto_sets / auto_items when no mod has any).
+// The layer input for `mods`' recipes and items (auto_layer; empty auto_sets / auto_item_sets / auto_items when no mod has any).
+// auto_items lists every mod's tracked items first, then every mod's recorded ones (the rows' cap keeps the tracked).
 ModInput auto_layer_input(const std::vector<ModInput>& mods);
 
 // ---- items' knowledge objects and ItemKnowledge rows (since 0.2.0-dev.32.36, kiln#254; docs/re/content.md 8.4b) -------

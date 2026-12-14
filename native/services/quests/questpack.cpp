@@ -995,11 +995,13 @@ ModInput auto_layer_input(const std::vector<ModInput>& mods) {
         if (m.auto_layer) continue;
         if (!m.recipes.empty()) layer.auto_sets.emplace_back(m.id, m.recipes);
         if (!m.items.empty()) layer.auto_item_sets.emplace_back(m.id, m.items);
-        // the rows: the items the mod tracks, then the ones kiln.content recorded (auto_item_rows skips a repeat)
-        std::vector<uint32_t> items = tracked_items(m);
-        items.insert(items.end(), m.items.begin(), m.items.end());
-        if (!items.empty()) layer.auto_items.emplace_back(m.id, std::move(items));
+        // the rows: first every mod's tracked items (each had its row before 0.2.0-dev.33.4) ...
+        if (std::vector<uint32_t> items = tracked_items(m); !items.empty()) layer.auto_items.emplace_back(m.id, std::move(items));
     }
+    // ... then the items kiln.content recorded, so a mod's many untracked items never take a tracked item's place under the
+    // client's 5,000-row cap (the game's 4,607 rows leave about 393). auto_item_rows skips a repeat.
+    for (const ModInput& m : mods)
+        if (!m.auto_layer && !m.items.empty()) layer.auto_items.emplace_back(m.id, m.items);
     return layer;
 }
 
@@ -1044,8 +1046,10 @@ void auto_item_rows(const GameData& game, const uint8_t* knowledge, size_t klen,
             if (!id || !seen.insert(id).second || !knowledge || !knowledge_find(knowledge, klen, true, id)) continue;
             if (item_knowledge_find(p, n, id)) continue;  // a row already (the game's, or another writer's): as it is
             if (uint64_t{rows} + ids.size() >= kItemRowCap) {
-                if (left.empty() || left.back().first != mod) left.emplace_back(mod, 0);
-                ++left.back().second;
+                // a mod can come twice (its tracked items, then its recorded ones): one count each
+                auto at = std::find_if(left.begin(), left.end(), [&](const auto& l) { return l.first == mod; });
+                if (at == left.end()) at = left.emplace(left.end(), mod, 0);
+                ++at->second;
                 ++left_total;
                 continue;
             }
