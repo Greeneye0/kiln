@@ -214,6 +214,66 @@ test("(review 2) Match a profile: an update of a copy that changes characters st
   await expect(hearth.locator('[data-warn="characters"]')).toContainText("It gives every joining character the host's hearth.");
 });
 
+test("(review 3) a dropped newer version of a copy that changes characters says so before Install, as the Update does", async ({ page }) => {
+  await open(page, "/servers");
+  await seedHearth(page);
+  await go(page, "/servers/lab/mods");
+  await expect(serverRow(page, "hearth-bond")).toBeVisible();
+  // the dropped 1.1.0's manifest no longer says it changes characters; the copy it replaces does
+  const dt = await page.evaluateHandle(() => { const d = new DataTransfer(); d.items.add(new File(["x"], "hearth-bond-1.1.0.zip")); return d; });
+  const table = page.getByRole("table", { name: "Server mods" });
+  await table.dispatchEvent("dragover", { dataTransfer: dt });
+  await table.dispatchEvent("drop", { dataTransfer: dt });
+  const dialog = page.getByRole("dialog", { name: "Add mods to Lab server" });
+  const row = dialog.getByRole("list", { name: "What goes where" }).locator("li").filter({ hasText: "Hearth Bond" });
+  await expect(row).toContainText("Update", { timeout: 8000 });
+  await expect(row.locator('[data-warn="characters"]')).toContainText("It gives every joining character the host's hearth.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(serverRow(page, "hearth-bond")).toContainText("1.0.0");
+});
+
+/** Links a rented server (SFTP, the mock's) and opens its page; gives its id. */
+async function linkRented(page: Page): Promise<string> {
+  await page.getByTestId("rented-open").click();
+  const d = page.getByRole("dialog", { name: "Link a rented server" });
+  await d.getByTestId("rented-name").fill("GTX Ember");
+  await d.getByTestId("rented-protocol").selectOption("sftp");
+  await d.getByTestId("rented-host").fill("203.0.113.7");
+  await d.getByTestId("rented-user").fill("u123");
+  await d.getByTestId("rented-password").fill("hunter2");
+  await d.getByTestId("rented-link").click();
+  await d.getByTestId("rented-trust").click();
+  await d.getByTestId("rented-link").click();
+  await expect(page.getByTestId("rented-server")).toBeVisible();
+  return page.evaluate(() => decodeURIComponent(location.hash.replace(/^#\/servers\//, "").split(/[/?]/)[0]));
+}
+
+test("(review 3) a rented server: a dropped version of a copy that changes characters asks before the plan", async ({ page }) => {
+  await open(page, "/servers");
+  const id = await linkRented(page);
+  await mocks(page, ({ m }) => {
+    const sid = decodeURIComponent(location.hash.replace(/^#\/servers\//, "").split(/[/?]/)[0]);
+    m.rentedMod(sid, { id: "hearth-bond", version: "1.0.0", folder: "hearth-bond", enabled: true, clients: null, state: null, kind: "kiln", source: null,
+      effects: { changesCharacters: "It gives every joining character the host's hearth." } });
+  });
+  // the page reads the server again when it opens
+  await go(page, "/servers");
+  await go(page, `/servers/${encodeURIComponent(id)}`);
+  await expect(page.locator("li[data-folder=hearth-bond]")).toBeVisible({ timeout: 8000 });
+  const dt = await page.evaluateHandle(() => { const x = new DataTransfer(); x.items.add(new File(["x"], "hearth-bond.zip")); return x; });
+  await page.getByTestId("rented-dropzone").dispatchEvent("dragover", { dataTransfer: dt });
+  await page.getByTestId("rented-dropzone").dispatchEvent("drop", { dataTransfer: dt });
+  await expect(page.getByTestId("rented-drop").locator("li").filter({ hasText: "hearth-bond" })).toContainText("kiln/mods/hearth-bond");
+  await page.getByTestId("rented-drop-next").click();
+  const ask = page.getByTestId("mods-ask");
+  await expect(ask).toContainText("It gives every joining character the host's hearth.");
+  // No plans nothing
+  const plans = (await mocks(page, ({ m }) => m.calls())).filter((c) => c === "rented_plan").length;
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("rented-plan")).toHaveCount(0);
+  expect((await mocks(page, ({ m }) => m.calls())).filter((c) => c === "rented_plan").length).toBe(plans);
+});
+
 test("a rented server's Mods card shows the same marks, and Update plans the change", async ({ page }) => {
   await open(page, "/servers");
   await page.getByTestId("rented-open").click();
