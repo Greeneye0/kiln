@@ -1193,7 +1193,9 @@ public sealed unsafe class WindowChromeTests : IDisposable
             // a hot reload is a new ModContext: a changed icon is read again and shows
             var reloaded = HostAccess.CreateContext(new ModInfo("time-and-weather", "time-and-weather", "1.0.1", mod.Info.Directory), 0, mod.Info.Directory);
             reloaded.BuiltForApi = mod.BuiltForApi;
-            File.WriteAllBytes(Path.Combine(mod.Info.Directory, ModIcons.Convention), Kiln.ModIconsTests.ModIconsTests.Png(128, 128));
+            // a different length too: ModIcons knows a changed file by (length, last write time), and two writes inside the file
+            // system's time step (a few ms on a fast runner) with header-only PNGs of one length would read as unchanged
+            File.WriteAllBytes(Path.Combine(mod.Info.Directory, ModIcons.Convention), Kiln.ModIconsTests.ModIconsTests.Png(128, 128, pad: 96));
             var again = MarkOfWindow(new UiWindowOptions(), reloaded);
             Assert.NotEqual(0ul, again);
             Assert.NotEqual(first, again);
