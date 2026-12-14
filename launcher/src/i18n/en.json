@@ -4585,6 +4585,8 @@
         "tokenNameHint": "What the token is for, such as uptime-check.",
         "tokenNameBad": "1 to 64 characters.",
         "tokenTaken": "A token with this name exists already: pick another name.",
+        "usersFull": "This server has 256 logins already, the most it keeps. Remove one first.",
+        "tokensFull": "This server has 256 tokens already, the most it keeps. Remove one first.",
         "readFailed": "Could not read the logins and tokens",
         "role": "Role",
         "roleWhat": {
@@ -4602,6 +4604,10 @@
         "removeTokenText": "Scripts that use it stop working.",
         "auditShow": "Show recent changes",
         "auditHide": "Hide recent changes",
+        "auditSuppressed": {
+          "one": "and {count} failed sign-in before it, not listed",
+          "other": "and {count} failed sign-ins before it, not listed"
+        },
         "failed": "The server refused the change"
       },
       "connection": {
@@ -4619,8 +4625,9 @@
         "unreachable": "The server does not answer. Check that it is on and that its control port is open to this PC.",
         "timeout": "The server took too long to answer. Try again in a moment.",
         "notPort": "Something answers at that address, but it is not a Kiln control port. Check the address and the port.",
-        "wait": "Too many sign-ins from this PC (failed, or still under way): the server asks to wait {s} s before the next one.",
+        "wait": "Too many sign-ins from your network (failed, or still under way): the server asks to wait {s} s before the next one.",
         "busy": "The server is busy. Try again in a moment.",
+        "uploadBroke": "The file did not reach the server whole: the upload was too slow (under 16 KiB a minute) or broke off. Check this PC's connection and try again.",
         "conflict": "That clashes with what the server has now (a name in use, or a change already under way). Refresh and try again.",
         "signedOut": "The server signed this launcher out. Sign in again."
       }

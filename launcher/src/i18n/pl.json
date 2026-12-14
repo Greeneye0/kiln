@@ -4462,6 +4462,8 @@
         "tokenNameHint": "Do czego służy token, na przykład uptime-check.",
         "tokenNameBad": "Od 1 do 64 znaków.",
         "tokenTaken": "Token o tej nazwie już istnieje: wybierz inną nazwę.",
+        "usersFull": "Ten serwer ma już 256 loginów, tyle ile może przechować. Najpierw usuń jeden.",
+        "tokensFull": "Ten serwer ma już 256 tokenów, tyle ile może przechować. Najpierw usuń jeden.",
         "readFailed": "Nie udało się odczytać loginów i tokenów",
         "role": "Rola",
         "roleWhat": {
@@ -4479,6 +4481,12 @@
         "removeTokenText": "Skrypty, które go używają, przestaną działać.",
         "auditShow": "Pokaż ostatnie zmiany",
         "auditHide": "Ukryj ostatnie zmiany",
+        "auditSuppressed": {
+          "one": "i {count} nieudane logowanie wcześniej, niewymienione",
+          "few": "i {count} nieudane logowania wcześniej, niewymienione",
+          "many": "i {count} nieudanych logowań wcześniej, niewymienionych",
+          "other": "i {count} nieudanego logowania wcześniej, niewymienionego"
+        },
         "failed": "Serwer odrzucił zmianę"
       },
       "connection": {
@@ -4496,8 +4504,9 @@
         "unreachable": "Serwer nie odpowiada. Sprawdź, czy jest włączony i czy jego port sterowania jest otwarty dla tego komputera.",
         "timeout": "Serwer odpowiadał zbyt długo. Spróbuj ponownie za chwilę.",
         "notPort": "Pod tym adresem coś odpowiada, ale to nie jest port sterowania Kiln. Sprawdź adres i port.",
-        "wait": "Zbyt wiele logowań z tego komputera (nieudanych lub jeszcze trwających): serwer prosi, by przed kolejnym odczekać {s} s.",
+        "wait": "Zbyt wiele logowań z Twojej sieci (nieudanych lub jeszcze trwających): serwer prosi, by przed kolejnym odczekać {s} s.",
         "busy": "Serwer jest zajęty. Spróbuj ponownie za chwilę.",
+        "uploadBroke": "Plik nie dotarł do serwera w całości: wysyłanie było zbyt wolne (poniżej 16 KiB na minutę) albo się przerwało. Sprawdź połączenie tego komputera i spróbuj ponownie.",
         "conflict": "To koliduje z obecnym stanem serwera (nazwa jest zajęta albo zmiana już trwa). Odśwież i spróbuj ponownie.",
         "signedOut": "Serwer wylogował ten launcher. Zaloguj się ponownie."
       }

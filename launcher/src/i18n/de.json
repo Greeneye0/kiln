@@ -3448,6 +3448,8 @@
         "tokenNameHint": "Wofür der Token ist, zum Beispiel uptime-check.",
         "tokenNameBad": "1 bis 64 Zeichen.",
         "tokenTaken": "Es gibt schon einen Token mit diesem Namen: Wähle einen anderen.",
+        "usersFull": "Dieser Server hat schon 256 Logins, mehr behält er nicht. Entferne zuerst eines.",
+        "tokensFull": "Dieser Server hat schon 256 Tokens, mehr behält er nicht. Entferne zuerst einen.",
         "readFailed": "Logins und Tokens konnten nicht gelesen werden",
         "role": "Rolle",
         "roleWhat": {
@@ -3465,6 +3467,10 @@
         "removeTokenText": "Skripte, die es nutzen, funktionieren nicht mehr.",
         "auditShow": "Letzte Änderungen zeigen",
         "auditHide": "Letzte Änderungen ausblenden",
+        "auditSuppressed": {
+          "one": "und {count} fehlgeschlagene Anmeldung davor, nicht einzeln aufgeführt",
+          "other": "und {count} fehlgeschlagene Anmeldungen davor, nicht einzeln aufgeführt"
+        },
         "failed": "Der Server hat die Änderung abgelehnt"
       },
       "connection": {
@@ -3482,8 +3488,9 @@
         "unreachable": "Der Server antwortet nicht. Prüfe, ob er läuft und ob sein Steuerport für diesen PC offen ist.",
         "timeout": "Der Server hat zu lange für die Antwort gebraucht. Versuche es gleich noch einmal.",
         "notPort": "Unter dieser Adresse antwortet etwas, aber kein Kiln-Steuerport. Prüfe Adresse und Port.",
-        "wait": "Zu viele Anmeldungen von diesem PC (fehlgeschlagen oder noch offen): Der Server bittet, {s} s bis zur nächsten zu warten.",
+        "wait": "Zu viele Anmeldungen aus deinem Netzwerk (fehlgeschlagen oder noch offen): Der Server bittet, {s} s bis zur nächsten zu warten.",
         "busy": "Der Server ist ausgelastet. Versuche es gleich noch einmal.",
+        "uploadBroke": "Die Datei kam nicht vollständig beim Server an: Der Upload war zu langsam (unter 16 KiB pro Minute) oder brach ab. Prüfe die Verbindung dieses PCs und versuche es noch einmal.",
         "conflict": "Das passt nicht zum aktuellen Stand des Servers (ein Name ist schon vergeben oder eine Änderung läuft bereits). Aktualisiere und versuche es erneut.",
         "signedOut": "Der Server hat diesen Launcher abgemeldet. Melde dich erneut an."
       }

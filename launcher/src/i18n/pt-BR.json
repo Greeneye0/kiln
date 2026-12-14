@@ -3448,6 +3448,8 @@
         "tokenNameHint": "Para que serve o token, por exemplo uptime-check.",
         "tokenNameBad": "De 1 a 64 caracteres.",
         "tokenTaken": "Já existe um token com esse nome: escolha outro.",
+        "usersFull": "Este servidor já tem 256 logins, o máximo que ele guarda. Remova um primeiro.",
+        "tokensFull": "Este servidor já tem 256 tokens, o máximo que ele guarda. Remova um primeiro.",
         "readFailed": "Não foi possível ler os logins e os tokens",
         "role": "Função",
         "roleWhat": {
@@ -3465,6 +3467,10 @@
         "removeTokenText": "Scripts que o usam param de funcionar.",
         "auditShow": "Mostrar mudanças recentes",
         "auditHide": "Ocultar mudanças recentes",
+        "auditSuppressed": {
+          "one": "e {count} login com falha antes, não listado",
+          "other": "e {count} logins com falha antes, não listados"
+        },
         "failed": "O servidor recusou a mudança"
       },
       "connection": {
@@ -3482,8 +3488,9 @@
         "unreachable": "O servidor não responde. Verifique se ele está ligado e se a porta de controle está aberta para este PC.",
         "timeout": "O servidor demorou demais para responder. Tente de novo daqui a pouco.",
         "notPort": "Algo responde nesse endereço, mas não é uma porta de controle do Kiln. Verifique o endereço e a porta.",
-        "wait": "Muitos logins a partir deste PC (com falha ou ainda em andamento): o servidor pede para esperar {s} s antes do próximo.",
+        "wait": "Muitos logins a partir da sua rede (com falha ou ainda em andamento): o servidor pede para esperar {s} s antes do próximo.",
         "busy": "O servidor está ocupado. Tente de novo daqui a pouco.",
+        "uploadBroke": "O arquivo não chegou inteiro ao servidor: o envio foi lento demais (menos de 16 KiB por minuto) ou foi interrompido. Verifique a conexão deste PC e tente de novo.",
         "conflict": "Isso entra em conflito com o estado atual do servidor (um nome em uso ou uma mudança já em andamento). Atualize e tente de novo.",
         "signedOut": "O servidor desconectou este launcher. Entre de novo."
       }

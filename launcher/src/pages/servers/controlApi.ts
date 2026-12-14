@@ -159,6 +159,8 @@ export interface HostAudit {
   op: string;
   ok: boolean;
   code?: string | null;
+  /** On a login line: failed sign-ins left out before it (the port writes at most one a second). */
+  suppressed?: number | null;
 }
 
 export type HostTaskState = "running" | "done" | "failed" | "held";
@@ -288,6 +290,12 @@ export function pinChangeOf(e: unknown): { pin: string; was: string | null } | n
   return k?.code === "consent_required" && typeof k.detail?.pin === "string" ? { pin: k.detail.pin, was: k.detail.was ?? null } : null;
 }
 
+/** The port's refusal past its 256 logins or 256 tokens (`refused`, 409). */
+export function isFull(e: unknown): boolean {
+  const k = e as { code?: string; detail?: { portCode?: string; status?: number } } | null;
+  return k?.detail?.portCode === "refused" && k.detail.status === 409;
+}
+
 /** A command that needs the password the launcher does not keep. */
 export function needsSecret(e: unknown): boolean {
   const k = e as { code?: string; detail?: { needSecret?: boolean } } | null;
@@ -301,12 +309,15 @@ export function retryAfter(e: unknown): number | null {
 }
 
 /** A failure the page can say in plain words (the i18n key under servers.control.problem and its values), else null
- *  (then the backend's own sentence is the text): no answer, too slow, not a control port, the port's wait after
- *  failed or too many pending sign-ins (429), busy (503), a clash with the server's state (409), signed out. */
+ *  (then the backend's own sentence is the text): an upload the port refused while it was going out (too slow or
+ *  broken off), no answer, too slow, not a control port, the port's wait after failed or too many sign-ins (429), busy
+ *  (503, or this launcher's own calls to the server at their limit), a clash with the server's state (409), signed
+ *  out. */
 export function controlProblem(e: unknown): { key: string; vars?: Record<string, string | number> } | null {
-  const k = e as { code?: string; detail?: { portCode?: string; retryAfter?: number } } | null;
+  const k = e as { code?: string; detail?: { portCode?: string; retryAfter?: number; upload?: string } } | null;
   const wait = retryAfter(e);
   const port = k?.detail?.portCode;
+  if (k?.detail?.upload === "broke") return { key: "servers.control.problem.uploadBroke" };
   if (wait != null || port === "rate_limited") return { key: "servers.control.problem.wait", vars: { s: Math.max(1, Math.round(wait ?? 5)) } };
   if (k?.code === "timeout") return { key: "servers.control.problem.timeout" };
   if (port === "network" || port === "closed" || (k?.code === "network" && !port)) return { key: "servers.control.problem.unreachable" };

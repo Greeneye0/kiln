@@ -16,7 +16,7 @@ import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
 import {
   MIN_PASSWORD, PRESETS, ROLES, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
-  generatePassword, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whyKey,
+  generatePassword, isFull, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whyKey,
   type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostRemoved, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
 } from "./controlApi";
 
@@ -378,9 +378,11 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
         qc.invalidateQueries({ queryKey: ck.tokens(id) });
       }
     } catch (e) {
-      // a token's name is its own (the port answers 409 for one in use)
-      const taken = adding === "token" && toKilnError(e).code === "conflict";
-      toast.error(taken ? { ...toKilnError(e), message: t("servers.control.access.tokenTaken") } : controlFailure(e), t("servers.control.access.failed"));
+      // a token's name is its own (the port answers 409 for one in use); a server keeps 256 logins and 256 tokens
+      const k = toKilnError(e);
+      const said = isFull(k) ? t(adding === "token" ? "servers.control.access.tokensFull" : "servers.control.access.usersFull")
+        : adding === "token" && k.code === "conflict" ? t("servers.control.access.tokenTaken") : null;
+      toast.error(said ? { ...k, message: said } : controlFailure(e), t("servers.control.access.failed"));
     } finally { setBusy(false); }
   };
   const drop = async (op: string, args: Record<string, unknown>, key: readonly unknown[]) => {
@@ -428,7 +430,7 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
         <ul className="k-control-list k-control-audit" data-testid="control-audit">
           {(log.data ?? []).map((a, i) => (
             <li key={i}><Badge tone={a.ok ? "ok" : "err"}>{a.ok ? "ok" : a.code ?? "failed"}</Badge> <span className="k-mono">{a.op}</span>
-              <span className="k-hint"> {[a.user, a.ip, fmtAgo(a.at)].filter(Boolean).join(" · ")}</span></li>
+              <span className="k-hint"> {[a.user, a.ip, fmtAgo(a.at), !!a.suppressed && t("servers.control.access.auditSuppressed", { count: a.suppressed })].filter(Boolean).join(" · ")}</span></li>
           ))}
         </ul>
       ))}

@@ -165,6 +165,10 @@ test("the owner adds a login with a picked role and a made password, and a token
   await again.getByTestId("control-add-save").click();
   await expect(page.getByText("A token with this name exists already")).toBeVisible();
   await expect(again.getByTestId("control-token-value")).toHaveCount(0);
+  await again.getByRole("button", { name: "Cancel", exact: true }).click();
+  // the audit: a login line counts the failed sign-ins the port left out before it
+  await a.getByTestId("control-audit-toggle").click();
+  await expect(a.getByTestId("control-audit")).toContainText("and 12 failed sign-ins before it, not listed");
 });
 
 test("a viewer sees the state and logs, and nothing to change", async ({ page }) => {

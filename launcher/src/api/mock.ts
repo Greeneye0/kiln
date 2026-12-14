@@ -1766,7 +1766,11 @@ const controlFresh = (): Omit<ControlMockServer, "spec" | "secret"> => ({
   locked: ["queryPort", "name"],
   users: [{ name: "owner", role: "owner", origin: "set", created: "2026-12-01T10:00:00Z", changed: "2026-12-01T10:05:00Z" }, { name: "friend", role: "operator", origin: "set", created: "2026-12-02T10:00:00Z", changed: "2026-12-02T10:00:00Z" }],
   tokens: [{ id: "a1b2c3", name: "uptime-check", role: "viewer", created: "2026-12-05T10:00:00Z", lastUsed: "2026-12-13T09:00:00Z" }],
-  audit: [{ at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", ok: true, code: null }],
+  audit: [
+    { at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", ok: true, code: null },
+    // the port writes failed sign-ins at most one a second; the next login line counts the ones left out
+    { at: "2026-12-13T09:40:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "login", ok: true, code: null, suppressed: 12 },
+  ],
 });
 const controlOf = (a: Record<string, unknown>) => controlMock.get(S(a.serverId)) ?? reject("not_found", `No control-port server '${S(a.serverId)}'.`);
 const controlStatusOf = (c: ControlMockServer) => {

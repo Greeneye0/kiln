@@ -3448,6 +3448,8 @@
         "tokenNameHint": "À quoi sert le jeton, par exemple uptime-check.",
         "tokenNameBad": "1 à 64 caractères.",
         "tokenTaken": "Un jeton porte déjà ce nom : choisissez-en un autre.",
+        "usersFull": "Ce serveur a déjà 256 identifiants, le maximum qu'il garde. Retirez-en un d'abord.",
+        "tokensFull": "Ce serveur a déjà 256 jetons, le maximum qu'il garde. Retirez-en un d'abord.",
         "readFailed": "Impossible de lire les identifiants et les jetons",
         "role": "Rôle",
         "roleWhat": {
@@ -3465,6 +3467,10 @@
         "removeTokenText": "Les scripts qui l'utilisent cessent de fonctionner.",
         "auditShow": "Afficher les changements récents",
         "auditHide": "Masquer les changements récents",
+        "auditSuppressed": {
+          "one": "et {count} connexion échouée avant, non listée",
+          "other": "et {count} connexions échouées avant, non listées"
+        },
         "failed": "Le serveur a refusé le changement"
       },
       "connection": {
@@ -3482,8 +3488,9 @@
         "unreachable": "Le serveur ne répond pas. Vérifiez qu'il est allumé et que son port de contrôle est ouvert à ce PC.",
         "timeout": "Le serveur a mis trop de temps à répondre. Réessayez dans un instant.",
         "notPort": "Quelque chose répond à cette adresse, mais ce n'est pas un port de contrôle Kiln. Vérifiez l'adresse et le port.",
-        "wait": "Trop de connexions depuis ce PC (échouées ou encore en cours) : le serveur demande d'attendre {s} s avant la suivante.",
+        "wait": "Trop de connexions depuis votre réseau (échouées ou encore en cours) : le serveur demande d'attendre {s} s avant la suivante.",
         "busy": "Le serveur est occupé. Réessayez dans un instant.",
+        "uploadBroke": "Le fichier n'est pas arrivé entier sur le serveur : l'envoi était trop lent (moins de 16 Kio par minute) ou s'est interrompu. Vérifiez la connexion de ce PC et réessayez.",
         "conflict": "Cela entre en conflit avec l'état actuel du serveur (un nom déjà pris, ou un changement déjà en cours). Actualisez et réessayez.",
         "signedOut": "Le serveur a déconnecté ce launcher. Reconnectez-vous."
       }

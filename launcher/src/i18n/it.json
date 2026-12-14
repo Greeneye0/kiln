@@ -4413,6 +4413,8 @@
         "tokenNameHint": "A cosa serve il token, ad esempio uptime-check.",
         "tokenNameBad": "Da 1 a 64 caratteri.",
         "tokenTaken": "Esiste già un token con questo nome: scegline un altro.",
+        "usersFull": "Questo server ha già 256 accessi, il massimo che conserva. Rimuovine prima uno.",
+        "tokensFull": "Questo server ha già 256 token, il massimo che conserva. Rimuovine prima uno.",
         "readFailed": "Impossibile leggere login e token",
         "role": "Ruolo",
         "roleWhat": {
@@ -4430,6 +4432,10 @@
         "removeTokenText": "Gli script che lo usano smettono di funzionare.",
         "auditShow": "Mostra le modifiche recenti",
         "auditHide": "Nascondi le modifiche recenti",
+        "auditSuppressed": {
+          "one": "e {count} accesso fallito prima, non elencato",
+          "other": "e {count} accessi falliti prima, non elencati"
+        },
         "failed": "Il server ha rifiutato la modifica"
       },
       "connection": {
@@ -4447,8 +4453,9 @@
         "unreachable": "Il server non risponde. Controlla che sia acceso e che la sua porta di controllo sia aperta per questo PC.",
         "timeout": "Il server ha impiegato troppo a rispondere. Riprova tra un momento.",
         "notPort": "A quell'indirizzo risponde qualcosa, ma non è una porta di controllo di Kiln. Controlla indirizzo e porta.",
-        "wait": "Troppi accessi da questo PC (falliti o ancora in corso): il server chiede di attendere {s} s prima del prossimo.",
+        "wait": "Troppi accessi dalla tua rete (falliti o ancora in corso): il server chiede di attendere {s} s prima del prossimo.",
         "busy": "Il server è occupato. Riprova tra un momento.",
+        "uploadBroke": "Il file non è arrivato intero al server: il caricamento era troppo lento (meno di 16 KiB al minuto) o si è interrotto. Controlla la connessione di questo PC e riprova.",
         "conflict": "Questo è in conflitto con lo stato attuale del server (un nome già in uso o una modifica già in corso). Aggiorna e riprova.",
         "signedOut": "Il server ha disconnesso questo launcher. Accedi di nuovo."
       }

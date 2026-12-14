@@ -7,7 +7,7 @@
 // port's own rules), and the failures said in plain words.
 import { expect, test } from "bun:test";
 import {
-  COUNTDOWNS, LOG_LINES, MIN_PASSWORD, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, generatePassword, hostStateWord, isLocked,
+  COUNTDOWNS, LOG_LINES, MIN_PASSWORD, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, generatePassword, hostStateWord, isFull, isLocked,
   controlProblem, lastExitText, logFiles, modOrder, needsSecret, pinChangeOf, pinGroups, retryAfter, settingsChanges, splitAddress, tokenNameOk,
   userNameOk, whyKey,
   type ControlForm, type HostMod,
@@ -169,6 +169,15 @@ test("failures in plain words: no answer, too slow, not a control port, the port
   expect(key({ code: "busy", message: "x", detail: { portCode: "busy", status: 503 } })).toBe("servers.control.problem.busy");
   expect(key({ code: "conflict", message: "x", detail: { portCode: "conflict", status: 409 } })).toBe("servers.control.problem.conflict");
   expect(key({ code: "auth_failed", message: "x", detail: { portCode: "auth_required" } })).toBe("servers.control.problem.signedOut");
+  // this launcher's own calls to one server at their limit: busy too
+  expect(key({ code: "busy", message: "x", detail: { portCode: "busy" } })).toBe("servers.control.problem.busy");
+  // an upload refused while it went out (under 16 KiB a minute, or broken off): said as such, not as a bad request
+  expect(key({ code: "invalid_argument", message: "the upload is too slow", detail: { portCode: "bad_request", status: 400, upload: "broke" } })).toBe("servers.control.problem.uploadBroke");
+  expect(key({ code: "invalid_argument", message: "x", detail: { portCode: "bad_request", status: 400 } })).toBeNull();
+  // past 256 logins or tokens: the port's 409 `refused` (a name in use is `conflict`)
+  expect(isFull({ code: "refused", message: "x", detail: { portCode: "refused", status: 409 } })).toBe(true);
+  expect(isFull({ code: "conflict", message: "x", detail: { portCode: "conflict", status: 409 } })).toBe(false);
+  expect(isFull({ code: "refused", message: "x", detail: { portCode: "disk_full", status: 507 } })).toBe(false);
   // the rest keep the backend's own sentence
   expect(key({ code: "auth_failed", message: "x", detail: { portCode: "auth_failed" } })).toBeNull();
   expect(key({ code: "permission", message: "x", detail: { portCode: "forbidden" } })).toBeNull();
