@@ -276,7 +276,7 @@ enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Borde
 - `Reason { get; init; } -> string?` — Why it refused; null when `UiTooltipScale.Ok`.
 - `static Refuse(string reason) -> UiTooltipScale` — Refuse, saying why (for the log).
 
-## UiTooltipValuesProvider `0.2.12` — A provider of a factor for the stat numbers of the game's item detail view (the main damage, armour or block number and the other values its stats block draws), on...
+## UiTooltipValuesProvider `0.2.12` — A provider of a factor for the power and armour numbers of the game's item detail view (see `Tooltip.AddValues`), on this client only.
 - `Invoke(in UiValueContext context, in UiItemView item) -> UiTooltipScale`
 
 ## UiValueChangedEvent `0.2.3` — A value shown by the game's UI changed (also a game value changing while every provider passes).

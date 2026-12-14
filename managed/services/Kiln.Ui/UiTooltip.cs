@@ -100,8 +100,8 @@ public sealed record UiTooltipScale(bool Ok, string? Reason, float Factor) : IKi
     public static UiTooltipScale Refuse(string reason) => new(false, reason, 1f);
 }
 
-/// <summary>A provider of a factor for the stat numbers of the game's item detail view (the main damage, armour or block
-/// number and the other values its stats block draws), on this client only. Same rules as
+/// <summary>A provider of a factor for the power and armour numbers of the game's item detail view (see
+/// <see cref="Ui.Tooltip.AddValues(ItemId, UiTooltipValuesProvider)"/>), on this client only. Same rules as
 /// <see cref="UiTooltipLinesProvider"/>, including <see cref="UiItemView.ServerEntity"/>: only a provider added with
 /// <see cref="Ui.Tooltip.AddInstanceValues(ItemId, UiTooltipValuesProvider)"/> is given it.</summary>
 [ClientMainThread]
@@ -136,9 +136,12 @@ public static partial class Ui
         public static UiValueRegistration AddLines(UiTooltipLinesProvider provider, TooltipPlace place = TooltipPlace.End) =>
             UiTooltipNative.RegisterLines(default, provider, place);
 
-        /// <summary>Multiplies the stat numbers the game's item detail view draws for <paramref name="item"/> (default: every
-        /// item) by the provider's factor, on this client only (a picture: the server's values are not changed). The
-        /// numbers of the enhancement rows are not scaled in this version. The provider knows the item's type, not which
+        /// <summary>Multiplies the power and armour of <paramref name="item"/> (default: every item) by the provider's factor
+        /// where the game's item detail view computes them, on this client only (a picture: the server's values are not
+        /// changed). That is the main damage or armour number (one number, in the game's own style), its breakdown by
+        /// damage type and the damage and armour shares of the perk and enhancement rows, in the full view and in the
+        /// small popup of a chest or other container alike. Block, parry, critical chance and flat stat numbers stay the
+        /// game's. The one factor scales both the power and the armour. The provider knows the item's type, not which
         /// exact item it is: <see cref="UiItemView.ServerEntity"/> is always <see cref="EntityId.None"/> here (see
         /// <see cref="AddInstanceValues(ItemId, UiTooltipValuesProvider)"/>).</summary>
         [ClientOnly, AnyThread, RequiresCapability(ValuesCapability)]

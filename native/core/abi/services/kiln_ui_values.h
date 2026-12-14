@@ -205,8 +205,10 @@ enum KilnUiNativeBarFlags { KUI_BAR_SERVER_ENTITY = 1 };
 
 /* A tooltip value provider (ui.tooltip.values, 0.2.0-dev.29.19): *scale comes in as the product of the earlier
  * providers' scales (1 for the first) and may be set to any finite value in [0, 1000]. The game's item detail view
- * then draws its stat numbers (the main damage, armour or block number and the other values its stats block draws)
- * multiplied by the final scale, on this client only. KILN_OK commits *scale; any other result keeps the scale before
+ * then computes the item's power and armour multiplied by the final scale (the main number, drawn once in the game's
+ * style, its breakdown by damage type and the perk rows' damage and armour shares; block, parry, crit chance and flat
+ * stats stay the game's), in the full view and a container's compact popup, on this client only (docs/re/game-ui.md
+ * "Tooltip values"). KILN_OK commits *scale; any other result keeps the scale before
  * this provider (a refusal, not a fault); a value out of range is an invalid edit (a fault). */
 typedef KilnResult(KILN_CALL* KilnUiScaleFn)(const KilnUiProviderContext*, const KilnUiItemView*, float* scale,
                                              void* user);
