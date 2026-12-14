@@ -81,7 +81,7 @@ clear the family.
 
 A press written for one sample has no `_Hold`: the game's heavy attack comes from holding, so one-sample presses are
 light attacks. The list may grow (append only). `Sneak`'s and `Sprint`'s bits are named, not numbered: `PlayerInputType` bits 55
-and 53 on 27054636 and older, 56 and 54 from server 27054986 (kiln.types resolves them). Kiln.Rules' flight keys press `Jump`
+and 53 on client 26430625 and older, 56 and 54 from client 27054636 (server 27054986) on (kiln.types resolves them). Kiln.Rules' flight keys press `Jump`
 and `Sneak` as Kiln's own subscriber (no mod owner; [rules.md](rules.md) "Take-off: Jump or the flight key"), and, with a build
 tool out, `Sneak` and `Sprint` from Kiln's own sink and fast keys (rules.md "Sinking and flying fast with a build tool out").
 
