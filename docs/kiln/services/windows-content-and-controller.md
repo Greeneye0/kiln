@@ -48,8 +48,9 @@ A hosted world is a game client: it gets the disk container like any other clien
 
 The default stays `"auto"`. `"disk"` becomes the default only after a real Windows 11 client shows the ring reading the
 file with and without mod content (`kIoRingDiskByDefault` in `ioring_gate.h`). Existing settings keep their meaning:
-nothing is migrated or rewritten. A player who set `"off"` to avoid the stretched textures some bases showed under the
-fallback queue can try `"disk"`, which keeps the game's own ring.
+nothing is migrated or rewritten. A player who set `"off"` can try `"disk"`, which keeps the game's own ring. Neither
+setting is a fix for blocks or terrain that draw with wrong, stretched or repeated textures: a report kept the ring and
+still drew them wrong, and their cause is open.
 
 ### Publication, refusal and ownership
 
