@@ -15,7 +15,11 @@ if [[ -n ${SHROUDLINK_ADDON:-} ]]; then [[ -f $SHROUDLINK_ADDON ]]; fi
 export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-2}
 out=$KILN_OUT/addon-wine
 mkdir -p "$out"
-"$repo/native/build.sh" ui-addon-harness ui-addon-inert ui-addon-forwarded >/dev/null
+# the build's output only when it fails: ninja prints the compiler's and linker's errors (an undefined symbol) there
+if ! build_log=$("$repo/native/build.sh" ui-addon-harness ui-addon-inert ui-addon-forwarded 2>&1); then
+    printf '%s\n' "$build_log" >&2
+    exit 1
+fi
 # A fresh directory for every run: old addon logs, core DLLs and addon-created state cannot affect another test.
 run=$(mktemp -d "$out/run-XXXXXX")
 mkdir "$run/input"
