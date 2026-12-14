@@ -1559,7 +1559,7 @@ int64_t g_perkreg_map = 0;      // gamedata/perkreg.map: the id map's offset in 
 constexpr uint64_t kPerkMapMaxSlots = 1ull << 24;  // map_view's own bound on a map's capacity
 // The header's three array allocators (the create sets each to its allocator argument; the destroy frees the bits through
 // the one at +0x18 and the keys and values through +0x20 and +0x38: literal bytes of sigdb's @gamedata/PerkMapDestroy.body).
-constexpr uintptr_t kMapAllocBits = 0x18, kMapAllocKeys = 0x20, kMapAllocValues = 0x38;
+constexpr uintptr_t kMapAllocBits = 0x18, kMapAllocKeys = 0x20, kMapAllocValues = 0x38;  // kiln-game-value: sigdb @gamedata/PerkMapDestroy.body
 
 // The game's create on a header of Kiln's: true when it made the arrays. Tests replace it (no game there).
 bool call_perk_map_create(uintptr_t header, uintptr_t allocator, uint64_t count) {
