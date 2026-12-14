@@ -12,10 +12,11 @@
 //! ```
 //!
 //! An entry matches a report ([`best`]) when every part of its `match` that is given holds: one of its finding ids is
-//! among the report's findings (all of them with `all`), one of its words is in a finding's text, the system is one of
-//! `os` (a Steam Deck counts as `deck` and `linux`), Kiln's version is in the `kiln` range (the manifests' range
-//! syntax), and `until` (a date) has not passed. An entry that names neither findings nor words never matches: the list
-//! cannot put a fix in front of every report. The first matching entry in the list's order wins.
+//! among the report's findings (all of them with `all`), one of its words is in the text of one of those findings (any
+//! one of them, with `all` too; an entry that names no findings reads every finding's text), the system is one of `os`
+//! (a Steam Deck counts as `deck` and `linux`), Kiln's version is in the `kiln` range (the manifests' range syntax), and
+//! `until` (a date) has not passed. An entry that names neither findings nor words never matches: the list cannot put a
+//! fix in front of every report. The first matching entry in the list's order wins.
 
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +43,8 @@ pub struct Match {
     pub findings: Vec<String>,
     #[serde(default)]
     pub all: bool,
-    /// Words that must appear in a finding's text (case-insensitive); any one is enough. A single string is one word.
+    /// Words that must appear in the text of one of the `findings` the report has (any one of them, with `all` too), or
+    /// of any finding when `findings` is empty (case-insensitive); any one word is enough. A single string is one word.
     #[serde(default, deserialize_with = "one_or_many")]
     pub text: Vec<String>,
     /// `windows`, `linux`, `deck`; empty: every system.
@@ -206,7 +208,10 @@ impl KnownIssue {
             }
         }
         if !m.text.is_empty() {
-            let texts: Vec<String> = r.findings.iter().map(|f| f.text.to_lowercase()).collect();
+            // only the named findings' text (with `all` too, any one of them): another finding's words are not this
+            // entry's (KR-KQS8: an EML note's "ShroudForge" put the ShroudForge fix on an Ultimate ASI Loader report)
+            let named = |f: &&crate::report::Finding| m.findings.is_empty() || m.findings.contains(&f.id);
+            let texts: Vec<String> = r.findings.iter().filter(named).map(|f| f.text.to_lowercase()).collect();
             if !m.text.iter().any(|w| { let w = w.trim().to_lowercase(); !w.is_empty() && texts.iter().any(|t| t.contains(&w)) }) {
                 return false;
             }
@@ -269,9 +274,67 @@ mod tests {
         // all: one of the two findings is not enough
         let r = report(&[("mod-failed", "night-sky failed")], false);
         assert!(best(&l, &r, NOW).is_none());
-        // the word must be in a finding's text
+        // the word must be in a named finding's text
         let r = report(&[("mod-failed", "big-stacks failed"), ("crash", "x")], false);
         assert!(best(&l, &r, NOW).is_none());
+    }
+
+    /// Support report KR-KQS8: the proxy-not-kiln finding said Ultimate ASI Loader, and a separate EML note said
+    /// ShroudForge. The ShroudForge entry's words were found in the note, so the player was shown the ShroudForge fix.
+    /// An entry's words count only in the findings it names.
+    #[test]
+    fn an_entrys_words_count_only_in_the_findings_it_names() {
+        let l = list(r#"{ "issues": [
+            { "id": "sf-over-kiln", "title": "ShroudForge replaced Kiln", "fix": "x", "match": { "findings": ["proxy-not-kiln"], "text": "ShroudForge" } },
+            { "id": "ual-over-kiln", "title": "Ultimate ASI Loader replaced Kiln", "fix": "x", "match": { "findings": ["proxy-not-kiln"], "text": "Ultimate ASI Loader" } }
+        ] }"#);
+        let eml = ("eml-under-shroudforge", "kiln-eml handed your 2 EML packs to Kiln's ShroudForge at the last start: a, b");
+        let proxy = |name: &str| format!("Kiln is installed, but dinput8.dll is now {name}, 412 KB: another mod's installer replaced Kiln's. \
+            Reinstall Kiln on the launcher's Runtime page; it keeps the other DLL and loads it after Kiln.");
+        let ual = proxy("Ultimate ASI Loader 9.6.0");
+        let r = report(&[("proxy-not-kiln", ual.as_str()), eml], false);
+        assert!(!l.issues[0].matches(&r, NOW), "ShroudForge is only in the EML note, not in the proxy-not-kiln finding");
+        assert_eq!(best(&l, &r, NOW).map(|i| i.id.as_str()), Some("ual-over-kiln"));
+        // the real ShroudForge wording still meets it, with the EML note there or not
+        let sf = proxy("ShroudForge 1.4.2");
+        assert_eq!(best(&l, &report(&[("proxy-not-kiln", sf.as_str()), eml], false), NOW).map(|i| i.id.as_str()), Some("sf-over-kiln"));
+        assert_eq!(best(&l, &report(&[("proxy-not-kiln", sf.as_str())], false), NOW).map(|i| i.id.as_str()), Some("sf-over-kiln"));
+        let not_installed = "Kiln is not installed: dinput8.dll is ShroudForge 1.4.2, 3.1 MB, not Kiln. Install Kiln on the launcher's Runtime page; it keeps that DLL and loads it after Kiln.";
+        assert_eq!(best(&l, &report(&[("proxy-not-kiln", not_installed)], false), NOW).map(|i| i.id.as_str()), Some("sf-over-kiln"));
+        // with `all`, the words may be in any of the named findings, never in one it doesn't name
+        let l = list(LIST);
+        let r = report(&[("mod-failed", "big-stacks failed"), ("crash", "Kiln wrote a crash report after night-sky")], false);
+        assert_eq!(best(&l, &r, NOW).map(|i| i.id.as_str()), Some("night-sky-weather-plus"), "the second named finding has the words");
+        let r = report(&[("mod-failed", "big-stacks failed"), ("crash", "x"), ("mod-loaded", "night-sky 0.3.1 loaded")], false);
+        assert!(best(&l, &r, NOW).is_none(), "night-sky is only in a finding the entry does not name");
+        // an entry that names no findings still reads every finding's text
+        let l = list(r#"{ "issues": [ { "id": "kiln-menu-steam-screenshot", "title": "x", "fix": "x", "match": { "text": "steam screenshot" } } ] }"#);
+        let r = report(&[("not-loaded", "x"), ("mod-conflict", "The Kiln menu key is also the Steam screenshot key")], false);
+        assert_eq!(best(&l, &r, NOW).map(|i| i.id.as_str()), Some("kiln-menu-steam-screenshot"));
+    }
+
+    /// The live list's entries that name findings and words (frostdev.io/kiln/known-issues.json, 14 December 2026, their
+    /// `match` as it is) still meet the reports they are for: their words are in the finding they name (report.rs's
+    /// wording), and an EML note's "ShroudForge" no longer makes an Ultimate ASI Loader report a ShroudForge one.
+    #[test]
+    fn the_live_lists_worded_entries_still_meet_their_reports() {
+        let l = list(r#"{ "issues": [
+            { "id": "sf-over-kiln", "title": "x", "fix": "x", "match": { "findings": ["proxy-not-kiln"], "text": "dinput8.dll is now ShroudForge" } },
+            { "id": "sf-instead-of-kiln", "title": "x", "fix": "x", "match": { "findings": ["proxy-not-kiln"], "text": "dinput8.dll is ShroudForge" } },
+            { "id": "ual-over-kiln", "title": "x", "fix": "x", "match": { "findings": ["proxy-not-kiln"], "text": "Ultimate ASI Loader" } },
+            { "id": "sf-unlimited-flight-old", "title": "x", "fix": "x", "match": { "findings": ["sf-mod-bundled-newer"], "text": "sf-unlimited-flight" } }
+        ] }"#);
+        let eml = ("eml-under-shroudforge", "kiln-eml handed your 2 EML packs to Kiln's ShroudForge at the last start: a, b");
+        let at = |f: &[(&str, &str)]| best(&l, &report(f, false), NOW).map(|i| i.id.clone());
+        let now = |name: &str| format!("Kiln is installed, but dinput8.dll is now {name}, 412 KB: another mod's installer replaced Kiln's.");
+        let is = |name: &str| format!("Kiln is not installed: dinput8.dll is {name}, 412 KB, not Kiln.");
+        assert_eq!(at(&[("proxy-not-kiln", now("ShroudForge 1.4.2").as_str()), eml]).as_deref(), Some("sf-over-kiln"));
+        assert_eq!(at(&[("proxy-not-kiln", is("ShroudForge 1.4.2").as_str()), eml]).as_deref(), Some("sf-instead-of-kiln"));
+        assert_eq!(at(&[("proxy-not-kiln", now("Ultimate ASI Loader 9.6.0").as_str()), eml]).as_deref(), Some("ual-over-kiln"));
+        assert_eq!(at(&[("proxy-not-kiln", is("Ultimate ASI Loader").as_str()), eml]).as_deref(), Some("ual-over-kiln"));
+        assert_eq!(at(&[("sf-mod-bundled-newer", "sf-unlimited-flight 1.2.0 is older than the 1.3.0 Kiln brings.")]).as_deref(), Some("sf-unlimited-flight-old"));
+        // another bundled mod's note is not Unlimited Flight's, whatever else names it
+        assert_eq!(at(&[("sf-mod-bundled-newer", "sf-fast-travel 1.0.0 is older than the 1.1.0 Kiln brings."), ("mod-loaded", "sf-unlimited-flight 1.3.0")]), None);
     }
 
     #[test]
