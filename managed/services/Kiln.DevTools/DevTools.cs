@@ -172,8 +172,8 @@ public static partial class KilnDevTools
 
     private static void CreateWindows(LiteralNode root)
     {
-        _systems = Ui.Window(KilnText.T("dev.systems.title"), DrawSystems, new UiWindowOptions { Width = 560, Height = 520, StartOpen = false });
-        _types = Ui.Window(KilnText.T("dev.types.title"), DrawTypes, new UiWindowOptions { Width = 720, Height = 560, StartOpen = false });
+        _systems = Ui.Window(KilnText.T("dev.systems.title"), DrawSystems, new UiWindowOptions { Width = 560, Height = 520, StartOpen = false, PlacementId = "dev.systems" });
+        _types = Ui.Window(KilnText.T("dev.types.title"), DrawTypes, new UiWindowOptions { Width = 720, Height = 560, StartOpen = false, PlacementId = "dev.types" });
         _systems.NoBackdrop = _types.NoBackdrop = true;  // developer tools: the world they inspect stays sharp
         var sysKey = KeyBindings.Register("kiln.devtools.systems", "None", () => _systems.Toggle(), KilnText.T("dev.window_key", ("window", KilnText.T("dev.systems.title"))));
         var typesKey = KeyBindings.Register("kiln.devtools.types", "None", () => _types.Toggle(), KilnText.T("dev.window_key", ("window", KilnText.T("dev.types.title"))));

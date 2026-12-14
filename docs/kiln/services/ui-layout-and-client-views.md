@@ -47,8 +47,43 @@ centre and drop the anchor.
 **Measuring.** `UiDraw.WindowRect` measures the window being drawn. Inside `UiKit.BeginBody` (a scrolling child) it
 measures that child, not the window: read it before `BeginBody` when you need the window's own rectangle.
 
-Not built: per-mod placement rules (a mod's own policy is its own), moving every window's saved id at once, a top-left
-default for windows that do not ask for it.
+Not built: per-mod placement rules (a mod's own policy is its own), a top-left default for windows that do not ask for it.
+
+## Window ids
+
+Since 0.2.0-dev.33.4 (the Busy Hands 0.2.19 lane found it; nobody had seen it in the game).
+
+ImGui keeps a window's place and size in `kiln/data/kiln.ui/imgui.ini` under the id after `###` in the window's name, and
+skips a window's first-use `Position`, `Width` and `Height` when that file already holds the id. Kiln made the id
+`###kiln.w<N>` from a counter of the windows created in this game start, so `N` meant another window as soon as the
+mods loaded in another order, or one was added or removed: a window could open where a different window had been, at
+that window's size. The id is now built from what the window is, never from when it was made:
+
+`###kiln.w.<mod id>.<name>-<hash>` with an optional `~2`, `~3` at the end:
+
+| Part | What |
+|---|---|
+| mod id | the owning mod's id; `kiln` for Kiln's own windows |
+| name | the window's key: `UiWindowOptions.PlacementId`, else the title it was created with (a title with its own `###id` is keyed by that id, so a translated title is one key). Cut to letters, digits and `-_.` for readability |
+| hash | 12 hex digits of FNV-1a over the exact mod id and key: two keys that read the same after the cut ("Orders!", "Orders?") stay apart, and a long key or one with `#`, `]`, a line break or a NUL never reaches the file or ImGui's id syntax |
+| `~n` | the window is the nth live window of that mod with that key. Two windows of one mod with the same name still get different ids: the first made has none, the next `~2`. A window that is removed (or whose mod unloads) gives its id back, so a window made again takes the same id as before |
+
+Consequences:
+
+- A window's saved place and size no longer depend on other mods: the same window gets the same id in every game start,
+  also when mods are added, removed or loaded in another order.
+- A window that sets `PlacementId` keeps its id when it changes its title before it is made (a language, a count in it).
+  Kiln's own windows with a translated title (the item details window, the developer tools, the block windows of
+  `kiln.blocks`) set one for that reason.
+- Two windows of one mod with the same name get `~n` in the order the mod makes them: keep that order, or give them
+  different names (`PlacementId`).
+- **Old entries.** A game start before 0.2.0-dev.33.4 left entries such as `[Window][Orders###kiln.w3]` in imgui.ini. They
+  cannot be moved to the new ids (the number never said which window it was). Nothing uses them any more; they stay in
+  the file as three lines each, harmless. A window without `RememberPlacement` opens at its `Position` / `Width` / `Height`
+  once more, then ImGui saves where the player leaves it under the new id. A window with `RememberPlacement` is not
+  touched: its place is in `ui-placement.json`, keyed by mod and `PlacementId`, as before.
+- Screens (`Ui.Screen`) are not changed: they ask ImGui for their place and size every time they appear (`Appearing`),
+  which imgui.ini never overrides.
 
 ## Titles
 
@@ -57,8 +92,9 @@ Since 0.2.0-dev.33.3 they behave as follows as well:
 
 - Title and note are published together as one value with a compare-and-swap: the frame being drawn shows either the old
   pair or the new one, never half of each, and a title and a note set at the same time from two threads both stay.
-- The window's ImGui ID is `###kiln.wN`, made once when the window is made: a new title or note never changes it. An
-  embedded NUL in either is drawn as U+FFFD (it would cut the ID off the C string), a trailing `#` gets a space before
+- The window's ImGui ID is made once when the window is made: a new title or note never changes it. Until
+  0.2.0-dev.33.3 it was a creation counter (`###kiln.wN`); from 0.2.0-dev.33.4 it comes from the window's owner and
+  name ([Window ids](#window-ids)). An embedded NUL in either is drawn as U+FFFD (it would cut the ID off the C string), a trailing `#` gets a space before
   the ID (ImGui's hash reads `###` triples), and a `##` in the note is shown as `# #` (never hidden, never an ID).
 - With a note, the classic title bar reads the visible title (without its `##` part), ` · ` and the note.
 - A disposed window keeps what is set, as in 0.2.0-dev.33.2; nothing is drawn for it.

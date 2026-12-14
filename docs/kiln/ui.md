@@ -249,7 +249,7 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
 | `UiScreen.Resize(width, height)`, `UiWindow.Resize(...)` | sets the size, once; a resize alone keeps the top left corner |
 | `UiScreen.Placement`, `UiWindow.Placement` | a `UiPlacement` (`X`, `Y` = the centre, `Width`, `Height`, `Left`, `Top`, `Right`, `Bottom`): where it was drawn last; null before its first frame (always for a `FullScreen` screen), kept while it is closed |
 | `UiScreenOptions.RememberPlacement`, `UiWindowOptions.RememberPlacement` | Kiln keeps where the player left it, across opens and game starts |
-| `UiScreenOptions.PlacementId`, `UiWindowOptions.PlacementId` | the id it is remembered under, unique among your mod's screens (or windows); null = the title (a screen's in English) |
+| `UiScreenOptions.PlacementId`, `UiWindowOptions.PlacementId` | the id it is remembered under, unique among your mod's screens (or windows); null = the title (a screen's in English). A window's `PlacementId` (else its title when made) also names it to ImGui since 0.2.0-dev.33.4, so its saved place and size are the same in every game start whatever other mods loaded ([window ids](services/ui-layout-and-client-views.md#window-ids)) |
 
 - **Once, on the next frame.** `MoveTo` and `Resize` are applied on the next frame the screen or window is drawn, with
   ImGui's `Always` condition for that frame only; after it the player can drag and resize it again. Any thread. A later
