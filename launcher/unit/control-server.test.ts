@@ -201,8 +201,9 @@ test("in plain words after the port's round 3: no place left for the login, an u
 });
 
 test("a full server after the port's round 4: only the code says it; a page's reads ask again with longer waits, in plain words", () => {
-  const full = { code: "busy", message: "the server is full; try again", detail: { portCode: "full", status: 503 } };
-  const busy = { code: "busy", message: "this login has 64 requests in flight", detail: { portCode: "busy", status: 503 } };
+  // the backend's errors as react-query hands them to `retry` (typed Error there)
+  const full = { name: "KilnError", code: "busy", message: "the server is full; try again", detail: { portCode: "full", status: 503 } };
+  const busy = { name: "KilnError", code: "busy", message: "this login has 64 requests in flight", detail: { portCode: "busy", status: 503 } };
   expect(serverFull(full)).toBe(true);
   // `busy` (ops in flight, uploads waiting, a task under way) is not full, closing or not; nor is the older detail.full
   expect(serverFull(busy)).toBe(false);
@@ -211,7 +212,7 @@ test("a full server after the port's round 4: only the code says it; a page's re
   // a read asks a full server again as long as the page is open, and nothing else again
   expect([0, 1, 5, 50].every((n) => whenFull.retry(n, full))).toBe(true);
   expect(whenFull.retry(0, busy)).toBe(false);
-  expect(whenFull.retry(0, { code: "network", message: "x", detail: { portCode: "network" } })).toBe(false);
+  expect(whenFull.retry(0, { code: "network", message: "x", detail: { portCode: "network" } } as unknown as Error)).toBe(false);
   // after 2 s, 5 s, 10 s, 20 s, then every 30 s (the backend already waited 1 s and 3 s)
   expect([0, 1, 2, 3, 4, 5, 9].map((n) => whenFull.retryDelay(n))).toEqual([2000, 5000, 10_000, 20_000, 30_000, 30_000, 30_000]);
   expect(FULL_RETRY_S[0]).toBeGreaterThanOrEqual(2);

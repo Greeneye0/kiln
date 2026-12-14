@@ -336,7 +336,8 @@ export const FULL_RETRY_S = [2, 5, 10, 20, 30] as const;
 /** The query options of a page's read: a full server is asked again after FULL_RETRY_S's waits, anything else is not
  *  (the page says it, and Try again reads it). */
 export const whenFull = {
-  retry: (_n: number, e: unknown) => serverFull(e),
+  // `Error` (react-query's default error type), so a query's `error` keeps that type
+  retry: (_n: number, e: Error) => serverFull(e),
   retryDelay: (n: number) => FULL_RETRY_S[Math.min(n, FULL_RETRY_S.length - 1)] * 1000,
 };
 
