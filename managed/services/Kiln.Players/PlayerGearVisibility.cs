@@ -120,7 +120,8 @@ public readonly record struct PlayerGearVisibility(PlayerGearSlots Known, Player
 /// <param name="Kept">Whether all requested flags still matched at server readback after another game update.
 /// Null if a check was unavailable. A player's game client sends its own Hide settings with every input and the game
 /// copies them into these flags each step; since 0.2.0-dev.33.4 Kiln holds the requested slots in the server's copy of
-/// those settings, so a write lasts on a real player too. This does not establish what a client rendered.</param>
+/// those settings, so a write lasts on a real player too, until <see cref="PlayerStates.ReleaseGear(EntityId, PlayerGearSlots)"/>
+/// hands the slots back. This does not establish what a client rendered.</param>
 /// <param name="SaveTracked">Whether the engine's write-tracking bit marks <c>PlayerState</c> for saves on this build; null when unknown.</param>
 /// <param name="ReplicationTracked">Whether the engine's write-tracking bit marks <c>PlayerState</c> for replication on this build; null when unknown.</param>
 /// <param name="Persisted">True when all requested slots were recorded in the current world's in-memory
@@ -267,6 +268,41 @@ public static unsafe partial class PlayerStates
     [RequiresCapability(GearVisibilityCapability)]
     public static Task<PlayerGearVisibilityResult> SetGearVisibility(PlayerRef player, PlayerGearSlots slots, PlayerGearSlots hidden) =>
         PlayerGearVisibilityRuntime.SetByRef(player, slots, hidden, "PlayerStates.SetGearVisibility");
+
+    /// <summary>Hands gear slots back to the player (since 0.2.0-dev.33.4). A write with
+    /// <see cref="SetGearVisibility(EntityId, PlayerGearSlots, PlayerGearSlots)"/> holds its slots against the player's own
+    /// Hide settings and is restored each time the character joins; this ends both for <paramref name="slots"/>. From the
+    /// next step the player's own Hide settings decide those slots again, and Kiln no longer restores them on join. A slot
+    /// that was never written is fine. Nothing is written now.</summary>
+    /// <param name="player">An in-game player entity (1 to 1023) on the server world.</param>
+    /// <param name="slots">One or more gear slots to hand back.</param>
+    /// <returns>True when the slots are handed back for this session and the character's saved choice no longer names
+    /// them. False when the player is not in game, or the saved choice could not be changed (kiln.log says why; the slots
+    /// are still handed back for this session).</returns>
+    /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slots"/> is empty or contains unknown bits.</exception>
+    /// <exception cref="KilnUnavailableException"><c>players.gear_visibility</c> is off here.</exception>
+    /// <exception cref="InvalidOperationException">Called off the server tick thread, inside a program wrap, or with no running server world.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(GearVisibilityCapability)]
+    public static bool ReleaseGear(EntityId player, PlayerGearSlots slots) =>
+        PlayerGearVisibilityRuntime.ReleaseByEntity(player, slots, "PlayerStates.ReleaseGear");
+
+    /// <summary>Session-pinned overload of <see cref="ReleaseGear(EntityId, PlayerGearSlots)"/>: returns false when that
+    /// session ended or the entity slot changed hands (since 0.2.0-dev.33.4).</summary>
+    /// <param name="player">A live player snapshot.</param>
+    /// <param name="slots">One or more gear slots to hand back.</param>
+    /// <returns>See <see cref="ReleaseGear(EntityId, PlayerGearSlots)"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="player"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slots"/> is empty or contains unknown bits.</exception>
+    /// <exception cref="KilnUnavailableException"><c>players.gear_visibility</c> is off here.</exception>
+    /// <exception cref="InvalidOperationException">Called off the server tick thread, inside a program wrap, or with no running server world.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(GearVisibilityCapability)]
+    public static bool ReleaseGear(Player player, PlayerGearSlots slots) =>
+        PlayerGearVisibilityRuntime.ReleaseByPlayer(player, slots, "PlayerStates.ReleaseGear");
 }
 
 public sealed partial record Player
@@ -327,6 +363,19 @@ public sealed partial record Player
     [RequiresCapability(PlayerStates.GearVisibilityCapability)]
     public Task<PlayerGearVisibilityResult> ShowGear(PlayerGearSlots slots) =>
         PlayerGearVisibilityRuntime.SetByPlayer(this, slots, PlayerGearSlots.None, "Player.ShowGear");
+
+    /// <summary>Hands gear slots back to this player's own Hide settings and stops restoring them on join (see
+    /// <see cref="PlayerStates.ReleaseGear(Player, PlayerGearSlots)"/>; since 0.2.0-dev.33.4).</summary>
+    /// <param name="slots">One or more gear slots to hand back.</param>
+    /// <returns>See <see cref="PlayerStates.ReleaseGear(EntityId, PlayerGearSlots)"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slots"/> is empty or contains unknown bits.</exception>
+    /// <exception cref="KilnUnavailableException"><c>players.gear_visibility</c> is off here.</exception>
+    /// <exception cref="InvalidOperationException">Called off the server tick thread, inside a program wrap, or with no running server world.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(PlayerStates.GearVisibilityCapability)]
+    public bool ReleaseGear(PlayerGearSlots slots) =>
+        PlayerGearVisibilityRuntime.ReleaseByPlayer(this, slots, "Player.ReleaseGear");
 }
 
 internal static unsafe class PlayerGearVisibilityRuntime
@@ -363,6 +412,14 @@ internal static unsafe class PlayerGearVisibilityRuntime
             delegate* unmanaged[Cdecl]<NativeWriteResult*, void*, void>, void*, ulong*, int> SetGearVisibility;
     }
 
+    // Appended in 0.2.0-dev.33.4 (KilnPlayerStateApi.release_gear_visibility); read only when header.size covers it.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeGearReleaseTable
+    {
+        public NativeGearTable Gear;
+        public delegate* unmanaged[Cdecl]<ulong, uint, PlayerStates.Native.InputSessionData*, uint, int> ReleaseGearVisibility;
+    }
+
     internal readonly record struct RawWriteOutcome(
         EntityId Entity, PlayerGearSlots Slots, PlayerGearSlots RequestedHidden,
         PlayerGearSlots? BeforeHidden, PlayerGearSlots? AfterHidden,
@@ -377,6 +434,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
         string? UnavailableReason { get; }
         PlayerGearVisibility? Read(EntityId entity);
         int Submit(ulong owner, EntityId entity, PlayerGearSlots slots, PlayerGearSlots hidden, long id);
+        int Release(ulong owner, EntityId entity, PlayerGearSlots slots);
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -469,6 +527,18 @@ internal static unsafe class PlayerGearVisibilityRuntime
             // The native service captures the live record at submission. Do not depend on the optional input hook.
             ulong ticket = 0;
             return t->SetGearVisibility(owner, entity.Value, null, (uint)slots, (uint)hidden, &OnNativeResult, (void*)id, &ticket);
+        }
+
+        public int Release(ulong owner, EntityId entity, PlayerGearSlots slots)
+        {
+            var t = Table;
+            if (t == null) return PlayerStates.Native.Unavailable;
+            // A kiln-players.dll from before 0.2.0-dev.33.4 holds no slots: there is nothing to hand back.
+            if (t->Base.Header.Size < (uint)sizeof(NativeGearReleaseTable)) return PlayerStates.Native.Ok;
+            var r = (NativeGearReleaseTable*)t;
+            return r->ReleaseGearVisibility == null
+                ? PlayerStates.Native.Ok
+                : r->ReleaseGearVisibility(owner, entity.Value, null, (uint)slots);
         }
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -783,6 +853,80 @@ internal static unsafe class PlayerGearVisibilityRuntime
         };
     }
 
+    internal static bool ReleaseByEntity(EntityId entity, PlayerGearSlots slots, string api)
+    {
+        if (!entity.IsPlayer)
+            throw new ArgumentException($"{api}: {entity} is not a player entity (1 to 1023)", nameof(entity));
+        CheckRequiredMask(slots, nameof(slots));
+        RequireServerWrite(api);
+        return FindLivePlayer(entity) is { } live && ReleaseForLive(live, slots, api);
+    }
+
+    internal static bool ReleaseByPlayer(Player player, PlayerGearSlots slots, string api)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        CheckRequiredMask(slots, nameof(slots));
+        RequireServerWrite(api);
+        if (!player.InGame || !player.Entity.IsPlayer) return false;
+        return FindLivePlayer(player.Entity) is { } live && SamePlayerSession(live, player) && ReleaseForLive(live, slots, api);
+    }
+
+    private static bool ReleaseForLive(Player live, PlayerGearSlots slots, string api)
+    {
+        var rc = CurrentBackend.Release(Services.CallerOwner, live.Entity, slots);
+        switch (rc)
+        {
+            case PlayerStates.Native.Ok: break;
+            case PlayerStates.Native.WrongThread:
+                throw new InvalidOperationException($"{api} must run on the server world's tick thread, outside a program");
+            case PlayerStates.Native.Unavailable:
+                throw PlayersCaps.Off(PlayerStates.GearVisibilityCapability, $"{api}: {CurrentBackend.UnavailableReason ?? "unavailable"}");
+            default: return false; // NotFound: that session ended
+        }
+        var state = SessionOf(KeyOf(live));
+        lock (Gate)
+        {
+            state.Handled |= slots;   // no join replay of these slots in this session
+            state.Applied &= ~slots;  // staging no longer saves them from the live flags
+            state.Retried &= ~slots;
+            foreach (var p in state.Pending.Values) p.Remaining &= ~slots; // a request still in flight no longer saves them
+        }
+        return ForgetPersisted(state, slots, api);
+    }
+
+    // Takes the slots out of the character's saved choice, so the next join does not restore them.
+    private static bool ForgetPersisted(SessionState state, PlayerGearSlots slots, string api)
+    {
+        var key = state.Key;
+        if (!key.Stable) return true; // a player without a known character has no saved choice
+        if (ReadyStore() is not { } store)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Players: {api}: character data is not ready; the saved gear choice still names {FormatSlots(slots)}");
+            return false;
+        }
+        try
+        {
+            var json = store.Get(PersistService, key.Account, key.Character);
+            if (json is null) return true;
+            if (Parse(json) is not { } prev)
+            {
+                Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Players: {api}: the saved gear choice is in an unknown form and was kept");
+                return false; // preserve unknown versions and malformed data
+            }
+            var specified = prev.Specified & ~(uint)slots;
+            if (specified == prev.Specified) return true;
+            if (store.Set(PersistService, key.Account, key.Character, Serialize(new PersistedRecord(1, specified, prev.Hidden & specified))))
+                return true;
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Players: {api}: the saved gear choice could not be changed");
+            return false;
+        }
+        catch (Exception e)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Players: {api}: the saved gear choice could not be changed: {e.Message}");
+            return false;
+        }
+    }
+
     private static PendingWrite? ForgetPending(long id)
     {
         lock (Gate)
@@ -870,7 +1014,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
                     if (recorded) state.Applied |= confirmed;
                     persisted = recorded && confirmed == p.Slots;
                 }
-                reason = remaining != p.Slots ? "a newer gear request superseded one or more slots"
+                reason = remaining != p.Slots ? "a newer gear request or ReleaseGear superseded one or more slots"
                     : outcome.Kept switch
                     {
                         false when !outcome.Held => NotHeldReason,

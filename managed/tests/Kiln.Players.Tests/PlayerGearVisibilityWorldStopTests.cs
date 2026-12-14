@@ -60,6 +60,7 @@ public sealed class PlayerGearVisibilityWorldStopTests : IDisposable
             LiveHidden = (LiveHidden & ~slots) | (hidden & slots);
             return PlayerStates.Native.Ok;
         }
+        public int Release(ulong owner, EntityId entity, PlayerGearSlots slots) => PlayerStates.Native.Ok;
     }
 
     private readonly IKilnBackend _savedBackend = Backend.Current;

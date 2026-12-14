@@ -62,6 +62,9 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         public string? ForceReason { get; set; }
         public int SubmitReturnCode { get; set; } = PlayerStates.Native.Ok;
         public int SubmitCalls { get; private set; }
+        public int ReleaseReturnCode { get; set; } = PlayerStates.Native.Ok;
+        public PlayerGearSlots Released { get; private set; }
+        public int ReleaseCalls { get; private set; }
         public readonly List<Action> Deferred = [];
 
         public static uint HideMaskToRaw(PlayerGearSlots slots) => ((uint)slots & 0x1Fu) << 20;
@@ -119,6 +122,15 @@ public sealed class PlayerGearVisibilityTests : IDisposable
             }
             if (DeferDelivery) Deferred.Add(Deliver);
             else Deliver();
+            return PlayerStates.Native.Ok;
+        }
+
+        public int Release(ulong owner, EntityId entity, PlayerGearSlots slots)
+        {
+            ReleaseCalls++;
+            if (ForwardTo is not null) return ForwardTo.Release(owner, entity, slots);
+            if (ReleaseReturnCode != PlayerStates.Native.Ok) return ReleaseReturnCode;
+            Released |= slots;
             return PlayerStates.Native.Ok;
         }
 
@@ -741,6 +753,17 @@ public sealed class PlayerGearVisibilityTests : IDisposable
     private static uint s_nativeRawMask;
     private static int s_nativeWriteCalls;
     private static ulong s_lastOwner;
+    private static int s_nativeReleaseCalls;
+    private static uint s_lastReleaseMask;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int FakeNativeRelease(ulong owner, uint entity, PlayerStates.Native.InputSessionData* session, uint mask)
+    {
+        s_nativeReleaseCalls++;
+        s_lastOwner = owner;
+        s_lastReleaseMask = mask;
+        return entity == 1 ? PlayerStates.Native.Ok : PlayerStates.Native.NotFound;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe int FakeNativeRead(uint entity, PlayerGearVisibilityRuntime.NativeVisibility* out_)
@@ -885,6 +908,159 @@ public sealed class PlayerGearVisibilityTests : IDisposable
     }
 
     [Fact]
+    public unsafe void Native_release_reaches_a_newer_table_and_an_older_table_holds_nothing_to_hand_back()
+    {
+        Assert.Equal(sizeof(PlayerGearVisibilityRuntime.NativeGearTable) + sizeof(nint),
+            sizeof(PlayerGearVisibilityRuntime.NativeGearReleaseTable));
+        var table = (PlayerGearVisibilityRuntime.NativeGearReleaseTable*)NativeMemory.AllocZeroed(
+            (nuint)sizeof(PlayerGearVisibilityRuntime.NativeGearReleaseTable));
+        try
+        {
+            table->Gear.Base.Header = new ServiceHeader { Size = (uint)sizeof(PlayerGearVisibilityRuntime.NativeGearReleaseTable), Version = 1 };
+            table->Gear.Base.GetStatus = &PlayerStateTestTable.GetStatus;
+            table->Gear.GearVisibility = &FakeNativeRead;
+            table->Gear.SetGearVisibility = &FakeNativeWrite;
+            table->ReleaseGearVisibility = &FakeNativeRelease;
+            _tick.Tables["kiln.playerstate"] = (nint)table;
+            PlayerStateTestTable.ResetCaches();
+            var native = PlayerGearVisibilityRuntime.CurrentBackend;
+            s_nativeReleaseCalls = 0;
+
+            Assert.Equal(PlayerStates.Native.Ok, native.Release(5, new EntityId(1), PlayerGearSlots.Helmet | PlayerGearSlots.Feet));
+            Assert.Equal(1, s_nativeReleaseCalls);
+            Assert.Equal(5UL, s_lastOwner);
+            Assert.Equal((uint)(PlayerGearSlots.Helmet | PlayerGearSlots.Feet), s_lastReleaseMask);
+            Assert.Equal(PlayerStates.Native.NotFound, native.Release(5, new EntityId(2), PlayerGearSlots.Helmet));
+
+            // A 0.2.0-dev.33.4-before table (no release_gear_visibility) held nothing: OK, and nothing past its end is read.
+            table->Gear.Base.Header.Size = (uint)sizeof(PlayerGearVisibilityRuntime.NativeGearTable);
+            PlayerStateTestTable.ResetCaches();
+            native = PlayerGearVisibilityRuntime.CurrentBackend;
+            Assert.True(native.TablePresent);
+            Assert.Equal(PlayerStates.Native.Ok, native.Release(5, new EntityId(1), PlayerGearSlots.Helmet));
+            Assert.Equal(2, s_nativeReleaseCalls);
+        }
+        finally
+        {
+            _tick.Tables.Remove("kiln.playerstate");
+            PlayerStateTestTable.ResetCaches();
+            NativeMemory.Free(table);
+        }
+    }
+
+    [Fact]
+    public async Task ReleaseGear_hands_slots_back_and_the_next_join_does_not_restore_them()
+    {
+        var charId = Guid.NewGuid();
+        var p = AddPlayer(1, 0x101, charId, handle: 0x40, joinedStep: 10, rawMask: 0u);
+        var hid = await p.HideGear(PlayerGearSlots.Helmet | PlayerGearSlots.Gloves);
+        Assert.True(hid.Persisted);
+
+        Assert.True(p.ReleaseGear(PlayerGearSlots.Helmet));
+        Assert.Equal(PlayerGearSlots.Helmet, _gear.Released);
+        var saved = PlayerGearVisibilityRuntime.Parse(_store.Get(PlayerGearVisibilityRuntime.PersistService, 0x101, charId));
+        Assert.Equal((uint)PlayerGearSlots.Gloves, saved!.Specified);
+        Assert.Equal((uint)PlayerGearSlots.Gloves, saved.Hidden);
+
+        // The player's own menu shows the helmet again; staging does not save the handed-back slot.
+        _gear.RawMasks[1] = FakeGearBackend.HideMaskToRaw(PlayerGearSlots.Gloves);
+        PlayerGearVisibilityRuntime.OnStaging();
+        _gear.RawMasks[1] = FakeGearBackend.HideMaskToRaw(PlayerGearSlots.Helmet | PlayerGearSlots.Gloves);
+        PlayerGearVisibilityRuntime.OnStaging();
+        saved = PlayerGearVisibilityRuntime.Parse(_store.Get(PlayerGearVisibilityRuntime.PersistService, 0x101, charId));
+        Assert.Equal((uint)PlayerGearSlots.Gloves, saved!.Specified);
+
+        // Next join: only the slot still chosen is restored.
+        PlayerGearVisibilityRuntime.OnWorldChanged();
+        _roster.ByEntity.Clear();
+        _gear.RawMasks.Clear();
+        var back = AddPlayer(3, 0x101, charId, handle: 0x80, joinedStep: 90, rawMask: 0u);
+        var calls = _gear.SubmitCalls;
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(calls + 1, _gear.SubmitCalls);
+        Assert.Equal(PlayerGearSlots.Gloves, back.GearVisibility!.Value.Hidden);
+
+        // Handing everything back: nothing is restored any more, and a slot never written is fine.
+        Assert.True(PlayerStates.ReleaseGear(back.Entity, PlayerGearSlots.All));
+        saved = PlayerGearVisibilityRuntime.Parse(_store.Get(PlayerGearVisibilityRuntime.PersistService, 0x101, charId));
+        Assert.Equal(0u, saved!.Specified);
+        Assert.Equal(0u, saved.Hidden);
+        PlayerGearVisibilityRuntime.OnWorldChanged();
+        _roster.ByEntity.Clear();
+        _gear.RawMasks.Clear();
+        AddPlayer(2, 0x101, charId, handle: 0x81, joinedStep: 120, rawMask: 0u);
+        calls = _gear.SubmitCalls;
+        PlayerGearVisibilityRuntime.ReplayPendingJoins();
+        Assert.Equal(calls, _gear.SubmitCalls);
+    }
+
+    [Fact]
+    public async Task ReleaseGear_during_an_inflight_write_keeps_that_write_from_saving_the_slot()
+    {
+        var charId = Guid.NewGuid();
+        var p = AddPlayer(1, 0x202, charId, handle: 0x40, joinedStep: 10, rawMask: 0u);
+        _gear.DeferDelivery = true;
+        var pending = p.HideGear(PlayerGearSlots.Feet | PlayerGearSlots.Gloves);
+        Assert.True(PlayerStates.ReleaseGear(p, PlayerGearSlots.Feet));
+        _gear.Flush();
+        var done = await pending;
+        Assert.Equal(PlayerGearVisibilityStatus.Written, done.Status);
+        Assert.False(done.Ok);  // it says so: a slot was handed back before its result came
+        Assert.Contains("ReleaseGear", done.Reason);
+        Assert.False(done.Persisted);
+        var saved = PlayerGearVisibilityRuntime.Parse(_store.Get(PlayerGearVisibilityRuntime.PersistService, 0x202, charId));
+        Assert.Equal((uint)PlayerGearSlots.Gloves, saved!.Specified);
+    }
+
+    [Fact]
+    public void ReleaseGear_refuses_stale_sessions_and_keeps_a_saved_choice_it_cannot_read()
+    {
+        var charId = Guid.NewGuid();
+        var p = AddPlayer(1, 0x303, charId, handle: 0x40, joinedStep: 10);
+
+        Assert.Throws<ArgumentException>(() => PlayerStates.ReleaseGear(EntityId.None, PlayerGearSlots.Helmet));
+        Assert.Throws<ArgumentNullException>(() => PlayerStates.ReleaseGear((Player)null!, PlayerGearSlots.Helmet));
+        Assert.Throws<ArgumentOutOfRangeException>(() => p.ReleaseGear(PlayerGearSlots.None));
+        Assert.Throws<ArgumentOutOfRangeException>(() => p.ReleaseGear((PlayerGearSlots)(1u << 5)));
+        _tick.TickThread = false;
+        Assert.Throws<InvalidOperationException>(() => p.ReleaseGear(PlayerGearSlots.Helmet));
+        _tick.TickThread = true;
+        _gear.CapabilityAvailable = false;
+        Assert.Equal(PlayerStates.GearVisibilityCapability,
+            Assert.Throws<KilnUnavailableException>(() => p.ReleaseGear(PlayerGearSlots.Helmet)).Capability);
+        _gear.CapabilityAvailable = true;
+        _gear.ServerWorldLive = false;
+        Assert.Throws<InvalidOperationException>(() => p.ReleaseGear(PlayerGearSlots.Helmet));
+        _gear.ServerWorldLive = true;
+        _gear.ReleaseReturnCode = PlayerStates.Native.WrongThread;
+        Assert.Throws<InvalidOperationException>(() => p.ReleaseGear(PlayerGearSlots.Helmet));
+        _gear.ReleaseReturnCode = PlayerStates.Native.Unavailable;
+        Assert.Throws<KilnUnavailableException>(() => p.ReleaseGear(PlayerGearSlots.Helmet));
+        _gear.ReleaseReturnCode = PlayerStates.Native.NotFound;
+        Assert.False(p.ReleaseGear(PlayerGearSlots.Helmet));
+        _gear.ReleaseReturnCode = PlayerStates.Native.Ok;
+        Assert.Equal(0, _store.Writes);
+
+        // A saved choice in an unknown form is kept; the slots are still handed back for this session.
+        const string unknown = "{\"v\":2,\"specified\":1,\"hidden\":1}";
+        _store.Data[(PlayerGearVisibilityRuntime.PersistService, 0x303, charId)] = unknown;
+        Assert.False(p.ReleaseGear(PlayerGearSlots.Helmet));
+        Assert.Equal(PlayerGearSlots.Helmet, _gear.Released);
+        Assert.Equal(unknown, _store.Get(PlayerGearVisibilityRuntime.PersistService, 0x303, charId));
+        _store.Ready = false;
+        Assert.False(p.ReleaseGear(PlayerGearSlots.Helmet));
+        _store.Ready = true;
+
+        // A snapshot of a session that ended, or not in game: false, and nothing is handed back.
+        var calls = _gear.ReleaseCalls;
+        var replaced = AddPlayer(1, 0x404, Guid.NewGuid(), handle: 0x80, joinedStep: 50);
+        Assert.False(p.ReleaseGear(PlayerGearSlots.Helmet));
+        Assert.False(PlayerStates.ReleaseGear(new EntityId(7), PlayerGearSlots.Helmet));
+        Assert.Equal(calls, _gear.ReleaseCalls);
+        Assert.True(replaced.ReleaseGear(PlayerGearSlots.Helmet));
+    }
+
+    [Fact]
     public async Task Person_only_PlayerRef_does_not_write_wrong_character_on_same_account()
     {
         var charA = Guid.NewGuid();
@@ -922,6 +1098,11 @@ public sealed class PlayerGearVisibilityTests : IDisposable
             .Concat(typeof(Player).GetMethods().Where(m => m.Name is nameof(Player.SetGearVisibility) or nameof(Player.HideGear) or nameof(Player.ShowGear)))
             .ToArray();
         Assert.Equal(10, writeMethods.Length);
+        var releaseMethods = typeof(PlayerStates).GetMethods().Where(m => m.Name == nameof(PlayerStates.ReleaseGear))
+            .Concat(typeof(Player).GetMethods().Where(m => m.Name == nameof(Player.ReleaseGear)))
+            .ToArray();
+        Assert.Equal(3, releaseMethods.Length);
+        writeMethods = [.. writeMethods, .. releaseMethods];
         foreach (var m in writeMethods)
         {
             Assert.NotNull(m.GetCustomAttributes(typeof(ServerOnlyAttribute), false).SingleOrDefault());

@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.Player.ReleaseGear(Kiln.PlayerGearSlots slots) -> bool
 Kiln.RespawnAltar
 Kiln.RespawnAltar.<Clone>$() -> Kiln.RespawnAltar!
 Kiln.RespawnAltar.Altar.get -> Kiln.EntityId
@@ -32,6 +33,8 @@ override Kiln.RespawnAltar.ToString() -> string!
 override Kiln.RespawnChoiceResult.Equals(object? obj) -> bool
 override Kiln.RespawnChoiceResult.GetHashCode() -> int
 override Kiln.RespawnChoiceResult.ToString() -> string!
+static Kiln.PlayerStates.ReleaseGear(Kiln.EntityId player, Kiln.PlayerGearSlots slots) -> bool
+static Kiln.PlayerStates.ReleaseGear(Kiln.Player! player, Kiln.PlayerGearSlots slots) -> bool
 static Kiln.Players.PreferredRespawnAltar() -> Kiln.RespawnAltar?
 static Kiln.Players.SetRespawnAltar(Kiln.EntityId player, Kiln.EntityId altar) -> System.Threading.Tasks.Task<Kiln.RespawnChoiceResult!>!
 static Kiln.RespawnAltar.operator !=(Kiln.RespawnAltar? left, Kiln.RespawnAltar? right) -> bool
