@@ -2064,6 +2064,7 @@ managed	Kiln.Abilities	static Kiln.Abilities.GrantBuffWith(Kiln.EntityId target,
 managed	Kiln.Abilities	static Kiln.Abilities.GrantImmunity(Kiln.EntityId target, Kiln.BuffId buff) -> Kiln.BuffImmunity!	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Abilities	static Kiln.Abilities.GrantImmunityForAll(Kiln.BuffId buff) -> Kiln.BuffImmunity!	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Abilities	static Kiln.Abilities.GrantsOf(Kiln.EntityId target) -> System.Collections.Generic.IReadOnlyList<Kiln.BuffGrant!>!	0.2.0-dev.31.35	0.2.32
+managed	Kiln.Abilities	static Kiln.Abilities.HarvestSequenceOf(Kiln.ItemId item) -> System.Guid?	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Abilities	static Kiln.Abilities.HashOf(string! name) -> uint	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Abilities	static Kiln.Abilities.HoldPrograms(params uint[]! programIds) -> System.IDisposable!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Abilities	static Kiln.Abilities.IdOf(System.Guid guid) -> uint	<=0.2.0-dev.26	<=0.2.1
@@ -14467,7 +14468,9 @@ managed	Kiln.Blocks	static Kiln.Factions.Fights(Kiln.Faction a, Kiln.Faction b) 
 managed	Kiln.Blocks	static Kiln.Factions.Friends(Kiln.Faction a, Kiln.Faction b) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.Factions.Get(Kiln.Faction a, Kiln.Faction b) -> Kiln.Relation	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.Factions.Relate(Kiln.Faction a, Kiln.Faction b, Kiln.Relation relation, bool mutual = true) -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	static Kiln.Factions.RelatePair(Kiln.EntityId who, Kiln.EntityId other, Kiln.Relation relation, double seconds = 0) -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Blocks	static Kiln.Factions.Reset() -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	static Kiln.Factions.ResetPairs(Kiln.EntityId who) -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Blocks	static Kiln.Factions.Status.get -> Kiln.FactionStatus?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.Factions.TryBetween(Kiln.EntityId a, Kiln.EntityId b) -> (bool Fights, bool Friends)?	0.2.0-dev.31.35	0.2.32
 managed	Kiln.Blocks	static Kiln.FillInput.operator !=(Kiln.FillInput left, Kiln.FillInput right) -> bool	0.2.0-dev.29.14	0.2.6
@@ -16241,6 +16244,20 @@ managed	Kiln.Build	Kiln.JournalInfo.PropsPlaced.get -> int	<=0.2.0-dev.26	<=0.2.
 managed	Kiln.Build	Kiln.JournalInfo.PropsPlaced.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.JournalInfo.PropsRemoved.get -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.JournalInfo.PropsRemoved.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	Kiln.KeptChunk	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.Bounds.get -> Kiln.CellBox	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.Deconstruct(out int X, out int Y, out int Z, out bool? SavedByBase) -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.Equals(Kiln.KeptChunk other) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.KeptChunk() -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.KeptChunk(int X, int Y, int Z, bool? SavedByBase) -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.SavedByBase.get -> bool?	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.SavedByBase.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.X.get -> int	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.X.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.Y.get -> int	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.Y.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.Z.get -> int	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	Kiln.KeptChunk.Z.init -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Build	Kiln.PackStructure	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.PackStructure.At.get -> Kiln.WorldPosition?	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	Kiln.PackStructure.ClearProps.get -> bool	0.2.0-dev.32.16	0.2.44
@@ -16666,6 +16683,7 @@ managed	Kiln.Build	Kiln.WaterResult.Reason.get -> string!	0.2.0-dev.32.17	0.2.45
 managed	Kiln.Build	Kiln.WaterResult.Reason.init -> void	0.2.0-dev.32.17	0.2.45
 managed	Kiln.Build	Kiln.WaterResult.WaterResult(bool Ok, string! Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId) -> void	0.2.0-dev.32.17	0.2.45
 managed	Kiln.Build	const Kiln.Build.PlacementCapability = "build.placement" -> string!	0.2.0-dev.32.17	0.2.45
+managed	Kiln.Build	const Kiln.KeptChunk.Cells = 32 -> int	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Build	const Kiln.Schematic.FormatVersion = 1 -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	const Kiln.Water.UnitsPerCell = 256 -> int	0.2.0-dev.32.17	0.2.45
 managed	Kiln.Build	override Kiln.AltarSize.Equals(object? obj) -> bool	0.2.0-dev.31	0.2.17
@@ -16716,6 +16734,7 @@ managed	Kiln.Build	override Kiln.CellPos.ToString() -> string!	<=0.2.0-dev.26	<=
 managed	Kiln.Build	override Kiln.JournalInfo.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.JournalInfo.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.JournalInfo.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	override Kiln.KeptChunk.GetHashCode() -> int	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Build	override Kiln.PasteResult.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.PasteResult.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	override Kiln.PasteResult.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -16798,6 +16817,7 @@ managed	Kiln.Build	static Kiln.Build.JobSettings.get -> Kiln.BuildJobSettings!	0
 managed	Kiln.Build	static Kiln.Build.JobsAvailable.get -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	static Kiln.Build.JournalOwner(Kiln.BuildOptions? options = null) -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.Keep(Kiln.CellBox box) -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.Build.KeptChunks() -> System.Collections.Generic.IReadOnlyList<Kiln.KeptChunk>!	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Build	static Kiln.Build.Load(Kiln.CellBox box, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.MaterialOf(uint itemId) -> byte	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.Build.Paint(Kiln.BuildShape shape, byte material, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!	<=0.2.0-dev.26	<=0.2.1
@@ -16878,6 +16898,8 @@ managed	Kiln.Build	static Kiln.CellPos.operator -(Kiln.CellPos a, Kiln.CellPos b
 managed	Kiln.Build	static Kiln.CellPos.operator ==(Kiln.CellPos left, Kiln.CellPos right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.JournalInfo.operator !=(Kiln.JournalInfo? left, Kiln.JournalInfo? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.JournalInfo.operator ==(Kiln.JournalInfo? left, Kiln.JournalInfo? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	static Kiln.KeptChunk.operator !=(Kiln.KeptChunk left, Kiln.KeptChunk right) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	static Kiln.KeptChunk.operator ==(Kiln.KeptChunk left, Kiln.KeptChunk right) -> bool	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Build	static Kiln.PasteResult.operator !=(Kiln.PasteResult? left, Kiln.PasteResult? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.PasteResult.operator ==(Kiln.PasteResult? left, Kiln.PasteResult? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	static Kiln.PlaceOnceResult.operator !=(Kiln.PlaceOnceResult? left, Kiln.PlaceOnceResult? right) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -16924,6 +16946,8 @@ managed	Kiln.Build	~override Kiln.BuildSurfaceFace.Equals(object obj) -> bool	0.
 managed	Kiln.Build	~override Kiln.BuildSurfaceFace.ToString() -> string	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Build	~override Kiln.CellBox.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	~override Kiln.CellPos.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Build	~override Kiln.KeptChunk.Equals(object obj) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Build	~override Kiln.KeptChunk.ToString() -> string	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Build	~override Kiln.Voxel.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Camera	Kiln.Camera	0.2.0-dev.31	0.2.17
 managed	Kiln.Camera	Kiln.CameraBlend	0.2.0-dev.31	0.2.17
@@ -21068,6 +21092,7 @@ managed	Kiln.Creatures	Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures 
 managed	Kiln.Creatures	Kiln.CreatureRef.FeatureAccess.Enabled.get -> Kiln.EnemyFeatures	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.CreatureRef.FeatureAccess.Reset() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.CreatureRef.Features.get -> Kiln.CreatureRef.FeatureAccess!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Creatures	Kiln.CreatureRef.ForgetTarget(Kiln.EntityId target) -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Creatures	Kiln.CreatureRef.Home.get -> Kiln.WorldPosition	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.CreatureRef.Home.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.CreatureRef.Inspect() -> Kiln.CreatureInfo?	<=0.2.0-dev.26	<=0.2.1
@@ -21808,6 +21833,13 @@ managed	Kiln.Creatures	Kiln.VillagerStateEvent.Entity.get -> Kiln.EntityId	<=0.2
 managed	Kiln.Creatures	Kiln.VillagerStateEvent.From.get -> Kiln.VillagerState	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.VillagerStateEvent.NpcId.get -> uint	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.VillagerStateEvent.To.get -> Kiln.VillagerState	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Creatures	Kiln.VillagerTargetChangedEvent	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Creatures	Kiln.VillagerTargetChangedEvent.Acquired.get -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Creatures	Kiln.VillagerTargetChangedEvent.Lost.get -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Creatures	Kiln.VillagerTargetChangedEvent.Owner.get -> Kiln.ModInfo?	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Creatures	Kiln.VillagerTargetChangedEvent.Previous.get -> Kiln.EntityId	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Creatures	Kiln.VillagerTargetChangedEvent.Target.get -> Kiln.EntityId	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Creatures	Kiln.VillagerTargetChangedEvent.Villager.get -> Kiln.Villager!	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Creatures	Kiln.Villagers	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	[KILNX001]Kiln.CreatureRef.ForceReady(bool on = true) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	abstract Kiln.VillagerFightOrder.<Clone>$() -> Kiln.VillagerFightOrder!	0.2.0-dev.31.33	0.2.30
@@ -21912,6 +21944,7 @@ managed	Kiln.Creatures	override Kiln.VillagerRanges.GetHashCode() -> int	0.2.0-d
 managed	Kiln.Creatures	override Kiln.VillagerRanges.ToString() -> string!	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	override Kiln.VillagerRecoveredEvent.ToString() -> string!	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	override Kiln.VillagerStateEvent.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Creatures	override Kiln.VillagerTargetChangedEvent.ToString() -> string!	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Creatures	override sealed Kiln.VillagerFightOrder.Attack.Equals(Kiln.VillagerFightOrder? other) -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	override sealed Kiln.VillagerFightOrder.Escort.Equals(Kiln.VillagerFightOrder? other) -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	override sealed Kiln.VillagerFightOrder.Hold.Equals(Kiln.VillagerFightOrder? other) -> bool	0.2.0-dev.31.33	0.2.30
@@ -22029,6 +22062,7 @@ managed	Kiln.Creatures	static Kiln.RulesStatus.operator !=(Kiln.RulesStatus? lef
 managed	Kiln.Creatures	static Kiln.RulesStatus.operator ==(Kiln.RulesStatus? left, Kiln.RulesStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	static Kiln.VillagerCombat.Available.get -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	static Kiln.VillagerCombat.CanFight(Kiln.Villager! villager) -> bool	0.2.0-dev.31.33	0.2.30
+managed	Kiln.Creatures	static Kiln.VillagerCombat.ClearTarget(Kiln.Villager! villager) -> Kiln.VillagerCombatResult!	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Creatures	static Kiln.VillagerCombat.Fight(Kiln.Villager! villager, Kiln.VillagerFightOrder! order, Kiln.VillagerFightOptions? options = null) -> Kiln.VillagerCombatResult!	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	static Kiln.VillagerCombat.Fighting.get -> System.Collections.Generic.IReadOnlyList<Kiln.VillagerCombatSnapshot!>!	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	static Kiln.VillagerCombat.Get(Kiln.Villager! villager) -> Kiln.VillagerCombatSnapshot?	0.2.0-dev.31.33	0.2.30
@@ -31019,6 +31053,8 @@ managed	Kiln.Players	Kiln.RespawnPoint.SpawnPoint.get -> Kiln.EntityId	0.2.0-dev
 managed	Kiln.Players	Kiln.RespawnPoint.SpawnPoint.init -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Players	Kiln.SkillBuildCheck	0.2.0-dev.32.11	0.2.39
 managed	Kiln.Players	Kiln.SkillBuildCheck.<Clone>$() -> Kiln.SkillBuildCheck!	0.2.0-dev.32.11	0.2.39
+managed	Kiln.Players	Kiln.SkillBuildCheck.AssumedReset.get -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Players	Kiln.SkillBuildCheck.AssumedReset.init -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Players	Kiln.SkillBuildCheck.CurrentLevel.get -> int	0.2.0-dev.32.11	0.2.39
 managed	Kiln.Players	Kiln.SkillBuildCheck.CurrentLevel.init -> void	0.2.0-dev.32.11	0.2.39
 managed	Kiln.Players	Kiln.SkillBuildCheck.Deconstruct(out Kiln.EntityId Player, out Kiln.SkillBuildProblem Problem, out uint Node, out int Level, out int CurrentLevel, out int MaxLevel, out int PointsNeeded, out int PointsHave, out System.Collections.Generic.IReadOnlyList<uint>! Order, out string! Reason) -> void	0.2.0-dev.32.11	0.2.39
@@ -31471,6 +31507,7 @@ managed	Kiln.Players	static Kiln.PlayersStatus.operator ==(Kiln.PlayersStatus? l
 managed	Kiln.Players	static Kiln.Progression.AddExperience(Kiln.EntityId entity, uint amount, Kiln.ExperienceSource source = Kiln.ExperienceSource.None, bool sendEvent = true) -> System.Threading.Tasks.Task<Kiln.ProgressionResult!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Players	static Kiln.Progression.Available.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Players	static Kiln.Progression.CheckBuild(Kiln.EntityId player, System.Collections.Generic.IReadOnlyList<Kiln.SkillBuildNode>! build) -> Kiln.SkillBuildCheck!	0.2.0-dev.32.11	0.2.39
+managed	Kiln.Players	static Kiln.Progression.CheckBuildAfterReset(Kiln.EntityId player, System.Collections.Generic.IReadOnlyList<Kiln.SkillBuildNode>! build) -> Kiln.SkillBuildCheck!	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Players	static Kiln.Progression.Diagnostics.AttrProbe.operator !=(Kiln.Progression.Diagnostics.AttrProbe left, Kiln.Progression.Diagnostics.AttrProbe right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Players	static Kiln.Progression.Diagnostics.AttrProbe.operator ==(Kiln.Progression.Diagnostics.AttrProbe left, Kiln.Progression.Diagnostics.AttrProbe right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Players	static Kiln.Progression.Diagnostics.ExperienceForLevel(int level) -> (uint Needed, int Cap)	<=0.2.0-dev.26	<=0.2.1
@@ -45975,6 +46012,9 @@ managed	Kiln.Ui	Kiln.UiColorSlot.TextSelectedBg = 27 -> Kiln.UiColorSlot	0.2.0-d
 managed	Kiln.Ui	Kiln.UiColorSlot.TitleBg = 20 -> Kiln.UiColorSlot	0.2.0-dev.29.16	0.2.8
 managed	Kiln.Ui	Kiln.UiColorSlot.TitleBgActive = 21 -> Kiln.UiColorSlot	0.2.0-dev.29.16	0.2.8
 managed	Kiln.Ui	Kiln.UiColorSlot.WindowBg = 2 -> Kiln.UiColorSlot	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiColumnSizing	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiColumnSizing.Fixed = 1 -> Kiln.UiColumnSizing	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiColumnSizing.Stretch = 0 -> Kiln.UiColumnSizing	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	Kiln.UiCursor	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiCursor.AvailHeight.get -> float	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiCursor.AvailHeight.init -> void	<=0.2.0-dev.26	<=0.2.1
@@ -46021,9 +46061,12 @@ managed	Kiln.Ui	Kiln.UiDraw.BeginControlledTab(string! label, bool select) -> bo
 managed	Kiln.Ui	Kiln.UiDraw.BeginTab(string! label) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.BeginTabBar(string! id) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.BeginTable(string! id, params string![]! columns) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiDraw.BeginTableWith(string! id, Kiln.UiTableOptions? options, params Kiln.UiTableColumn![]! columns) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiDraw.BeginTableWith(string! id, params Kiln.UiTableColumn![]! columns) -> bool	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	Kiln.UiDraw.Button(string! label, float width = 0, float height = 0) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.ButtonHeld(Kiln.UiMouseButton button = Kiln.UiMouseButton.Left) -> bool	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Ui	Kiln.UiDraw.Capturing.get -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiDraw.CellAlign(Kiln.TextAlign align, float width) -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	Kiln.UiDraw.CharacterPreview(Kiln.UiCharacterPreview! preview, float width = 0, float height = 0) -> void	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	Kiln.UiDraw.Checkbox(string! label, ref bool value) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.CloseScreen() -> void	<=0.2.0-dev.26	<=0.2.1
@@ -46502,6 +46545,27 @@ managed	Kiln.Ui	Kiln.UiStyleVar.ScrollbarSize = 10 -> Kiln.UiStyleVar	<=0.2.0-de
 managed	Kiln.Ui	Kiln.UiStyleVar.SelectableTextAlign = 8 -> Kiln.UiStyleVar	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiStyleVar.WindowBorderSize = 11 -> Kiln.UiStyleVar	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiStyleVar.WindowPadding = 0 -> Kiln.UiStyleVar	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiTableColumn	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.<Clone>$() -> Kiln.UiTableColumn!	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Deconstruct(out string! Name, out float Width, out Kiln.UiColumnSizing Sizing, out Kiln.TextAlign HeaderAlign, out bool NoResize) -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Equals(Kiln.UiTableColumn? other) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.HeaderAlign.get -> Kiln.TextAlign	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.HeaderAlign.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Name.get -> string!	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Name.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.NoResize.get -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.NoResize.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Sizing.get -> Kiln.UiColumnSizing	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Sizing.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.UiTableColumn(string! Name, float Width = 0, Kiln.UiColumnSizing Sizing = Kiln.UiColumnSizing.Stretch, Kiln.TextAlign HeaderAlign = Kiln.TextAlign.Left, bool NoResize = false) -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Width.get -> float	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableColumn.Width.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableOptions	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableOptions.<Clone>$() -> Kiln.UiTableOptions!	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableOptions.Equals(Kiln.UiTableOptions? other) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableOptions.HeaderRow.get -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableOptions.HeaderRow.init -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiTableOptions.UiTableOptions() -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	Kiln.UiText	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiText.For(string! languageKey) -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiText.Languages.get -> System.Collections.Generic.IReadOnlyCollection<string!>!	<=0.2.0-dev.26	<=0.2.1
@@ -46714,6 +46778,8 @@ managed	Kiln.Ui	Kiln.UiWheelOptions.Title.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWheelOptions.Title.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWheelOptions.UiWheelOptions() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindow	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiWindow.ContentScale.get -> float	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiWindow.ContentScale.set -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	Kiln.UiWindow.Dispose() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindow.DockChanged -> System.Action<Kiln.UiDockChange>?	0.2.0-dev.31.16	0.2.23
 managed	Kiln.Ui	Kiln.UiWindow.DockTo(Kiln.UiWindowHandle! target, Kiln.DockSide side, float offset = 0) -> void	0.2.0-dev.31.16	0.2.23
@@ -46727,6 +46793,9 @@ managed	Kiln.Ui	Kiln.UiWindow.Placement.get -> Kiln.UiPlacement?	0.2.0-dev.31.11
 managed	Kiln.Ui	Kiln.UiWindow.Resize(float width, float height) -> void	0.2.0-dev.31.11	0.2.20
 managed	Kiln.Ui	Kiln.UiWindow.Show() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindow.Title.get -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiWindow.Title.set -> void	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiWindow.TitleNote.get -> string?	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiWindow.TitleNote.set -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	Kiln.UiWindow.Toggle() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindow.Undock() -> void	0.2.0-dev.31.16	0.2.23
 managed	Kiln.Ui	Kiln.UiWindowFlags	<=0.2.0-dev.26	<=0.2.1
@@ -46750,6 +46819,8 @@ managed	Kiln.Ui	Kiln.UiWindowOptions.AutoResize.get -> bool	<=0.2.0-dev.26	<=0.2
 managed	Kiln.Ui	Kiln.UiWindowOptions.AutoResize.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.BackgroundAlpha.get -> float?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.BackgroundAlpha.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiWindowOptions.ContentScale.get -> float	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	Kiln.UiWindowOptions.ContentScale.init -> void	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	Kiln.UiWindowOptions.Equals(Kiln.UiWindowOptions? other) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.Height.get -> float	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiWindowOptions.Height.init -> void	<=0.2.0-dev.26	<=0.2.1
@@ -48007,6 +48078,12 @@ managed	Kiln.Ui	override Kiln.UiScreenOptions.Equals(object? obj) -> bool	<=0.2.
 managed	Kiln.Ui	override Kiln.UiScreenOptions.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	override Kiln.UiScreenOptions.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	override Kiln.UiStatus.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	override Kiln.UiTableColumn.Equals(object? obj) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	override Kiln.UiTableColumn.GetHashCode() -> int	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	override Kiln.UiTableColumn.ToString() -> string!	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	override Kiln.UiTableOptions.Equals(object? obj) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	override Kiln.UiTableOptions.GetHashCode() -> int	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	override Kiln.UiTableOptions.ToString() -> string!	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	override Kiln.UiText.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	override Kiln.UiThemeSpec.Equals(object? obj) -> bool	0.2.0-dev.29.16	0.2.8
 managed	Kiln.Ui	override Kiln.UiThemeSpec.GetHashCode() -> int	0.2.0-dev.29.16	0.2.8
@@ -48371,6 +48448,10 @@ managed	Kiln.Ui	static Kiln.UiScreenOptions.operator !=(Kiln.UiScreenOptions? le
 managed	Kiln.Ui	static Kiln.UiScreenOptions.operator ==(Kiln.UiScreenOptions? left, Kiln.UiScreenOptions? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.UiStatus.operator !=(Kiln.UiStatus left, Kiln.UiStatus right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.UiStatus.operator ==(Kiln.UiStatus left, Kiln.UiStatus right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static Kiln.UiTableColumn.operator !=(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	static Kiln.UiTableColumn.operator ==(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	static Kiln.UiTableOptions.operator !=(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool	0.2.0-dev.33.2	0.2.60
+managed	Kiln.Ui	static Kiln.UiTableOptions.operator ==(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool	0.2.0-dev.33.2	0.2.60
 managed	Kiln.Ui	static Kiln.UiText.Of(params (string! Language, string! Text)[]! texts) -> Kiln.UiText!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.UiText.implicit operator Kiln.UiText!(string! text) -> Kiln.UiText!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.UiThemeSpec.operator !=(Kiln.UiThemeSpec? left, Kiln.UiThemeSpec? right) -> bool	0.2.0-dev.29.16	0.2.8
@@ -50250,6 +50331,7 @@ native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:grid_for_session
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:item_material	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:item_template	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:keep	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:kept_chunks	0.2.0-dev.33.2	0.2.60
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:prop_info	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:prop_place	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:prop_place_by	0.2.0-dev.32	0.2.33
@@ -50510,6 +50592,7 @@ native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:set	
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:set_listener	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:set_ready	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:status	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:target_forget	0.2.0-dev.33.2	0.2.60
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:target_prefer	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:template_at	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:template_count	<=0.2.0-dev.10	<=0.2.0

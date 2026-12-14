@@ -559,6 +559,20 @@ Kiln.JournalInfo.PropsPlaced.get -> int
 Kiln.JournalInfo.PropsPlaced.init -> void
 Kiln.JournalInfo.PropsRemoved.get -> int
 Kiln.JournalInfo.PropsRemoved.init -> void
+Kiln.KeptChunk
+Kiln.KeptChunk.Bounds.get -> Kiln.CellBox
+Kiln.KeptChunk.Deconstruct(out int X, out int Y, out int Z, out bool? SavedByBase) -> void
+Kiln.KeptChunk.Equals(Kiln.KeptChunk other) -> bool
+Kiln.KeptChunk.KeptChunk() -> void
+Kiln.KeptChunk.KeptChunk(int X, int Y, int Z, bool? SavedByBase) -> void
+Kiln.KeptChunk.SavedByBase.get -> bool?
+Kiln.KeptChunk.SavedByBase.init -> void
+Kiln.KeptChunk.X.get -> int
+Kiln.KeptChunk.X.init -> void
+Kiln.KeptChunk.Y.get -> int
+Kiln.KeptChunk.Y.init -> void
+Kiln.KeptChunk.Z.get -> int
+Kiln.KeptChunk.Z.init -> void
 Kiln.PackStructure
 Kiln.PackStructure.At.get -> Kiln.WorldPosition?
 Kiln.PackStructure.ClearProps.get -> bool
@@ -984,6 +998,7 @@ Kiln.WaterResult.Reason.get -> string!
 Kiln.WaterResult.Reason.init -> void
 Kiln.WaterResult.WaterResult(bool Ok, string! Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId) -> void
 const Kiln.Build.PlacementCapability = "build.placement" -> string!
+const Kiln.KeptChunk.Cells = 32 -> int
 const Kiln.Schematic.FormatVersion = 1 -> int
 const Kiln.Water.UnitsPerCell = 256 -> int
 override Kiln.AltarSize.Equals(object? obj) -> bool
@@ -1034,6 +1049,7 @@ override Kiln.CellPos.ToString() -> string!
 override Kiln.JournalInfo.Equals(object? obj) -> bool
 override Kiln.JournalInfo.GetHashCode() -> int
 override Kiln.JournalInfo.ToString() -> string!
+override Kiln.KeptChunk.GetHashCode() -> int
 override Kiln.PasteResult.Equals(object? obj) -> bool
 override Kiln.PasteResult.GetHashCode() -> int
 override Kiln.PasteResult.ToString() -> string!
@@ -1116,6 +1132,7 @@ static Kiln.Build.JobSettings.get -> Kiln.BuildJobSettings!
 static Kiln.Build.JobsAvailable.get -> bool
 static Kiln.Build.JournalOwner(Kiln.BuildOptions? options = null) -> string!
 static Kiln.Build.Keep(Kiln.CellBox box) -> void
+static Kiln.Build.KeptChunks() -> System.Collections.Generic.IReadOnlyList<Kiln.KeptChunk>!
 static Kiln.Build.Load(Kiln.CellBox box, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
 static Kiln.Build.MaterialOf(uint itemId) -> byte
 static Kiln.Build.Paint(Kiln.BuildShape shape, byte material, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!
@@ -1196,6 +1213,8 @@ static Kiln.CellPos.operator -(Kiln.CellPos a, Kiln.CellPos b) -> Kiln.CellPos
 static Kiln.CellPos.operator ==(Kiln.CellPos left, Kiln.CellPos right) -> bool
 static Kiln.JournalInfo.operator !=(Kiln.JournalInfo? left, Kiln.JournalInfo? right) -> bool
 static Kiln.JournalInfo.operator ==(Kiln.JournalInfo? left, Kiln.JournalInfo? right) -> bool
+static Kiln.KeptChunk.operator !=(Kiln.KeptChunk left, Kiln.KeptChunk right) -> bool
+static Kiln.KeptChunk.operator ==(Kiln.KeptChunk left, Kiln.KeptChunk right) -> bool
 static Kiln.PasteResult.operator !=(Kiln.PasteResult? left, Kiln.PasteResult? right) -> bool
 static Kiln.PasteResult.operator ==(Kiln.PasteResult? left, Kiln.PasteResult? right) -> bool
 static Kiln.PlaceOnceResult.operator !=(Kiln.PlaceOnceResult? left, Kiln.PlaceOnceResult? right) -> bool
@@ -1242,4 +1261,6 @@ static Kiln.WaterResult.operator ==(Kiln.WaterResult? left, Kiln.WaterResult? ri
 ~override Kiln.BuildSurfaceFace.ToString() -> string
 ~override Kiln.CellBox.Equals(object obj) -> bool
 ~override Kiln.CellPos.Equals(object obj) -> bool
+~override Kiln.KeptChunk.Equals(object obj) -> bool
+~override Kiln.KeptChunk.ToString() -> string
 ~override Kiln.Voxel.Equals(object obj) -> bool

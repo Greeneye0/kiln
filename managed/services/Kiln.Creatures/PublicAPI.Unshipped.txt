@@ -1,11 +1,1 @@
 #nullable enable
-Kiln.CreatureRef.ForgetTarget(Kiln.EntityId target) -> void
-Kiln.VillagerTargetChangedEvent
-Kiln.VillagerTargetChangedEvent.Acquired.get -> bool
-Kiln.VillagerTargetChangedEvent.Lost.get -> bool
-Kiln.VillagerTargetChangedEvent.Owner.get -> Kiln.ModInfo?
-Kiln.VillagerTargetChangedEvent.Previous.get -> Kiln.EntityId
-Kiln.VillagerTargetChangedEvent.Target.get -> Kiln.EntityId
-Kiln.VillagerTargetChangedEvent.Villager.get -> Kiln.Villager!
-override Kiln.VillagerTargetChangedEvent.ToString() -> string!
-static Kiln.VillagerCombat.ClearTarget(Kiln.Villager! villager) -> Kiln.VillagerCombatResult!

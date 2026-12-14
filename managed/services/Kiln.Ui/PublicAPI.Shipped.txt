@@ -1508,6 +1508,9 @@ Kiln.UiColorSlot.TextSelectedBg = 27 -> Kiln.UiColorSlot
 Kiln.UiColorSlot.TitleBg = 20 -> Kiln.UiColorSlot
 Kiln.UiColorSlot.TitleBgActive = 21 -> Kiln.UiColorSlot
 Kiln.UiColorSlot.WindowBg = 2 -> Kiln.UiColorSlot
+Kiln.UiColumnSizing
+Kiln.UiColumnSizing.Fixed = 1 -> Kiln.UiColumnSizing
+Kiln.UiColumnSizing.Stretch = 0 -> Kiln.UiColumnSizing
 Kiln.UiCursor
 Kiln.UiCursor.AvailHeight.get -> float
 Kiln.UiCursor.AvailHeight.init -> void
@@ -1554,9 +1557,12 @@ Kiln.UiDraw.BeginControlledTab(string! label, bool select) -> bool
 Kiln.UiDraw.BeginTab(string! label) -> bool
 Kiln.UiDraw.BeginTabBar(string! id) -> bool
 Kiln.UiDraw.BeginTable(string! id, params string![]! columns) -> bool
+Kiln.UiDraw.BeginTableWith(string! id, Kiln.UiTableOptions? options, params Kiln.UiTableColumn![]! columns) -> bool
+Kiln.UiDraw.BeginTableWith(string! id, params Kiln.UiTableColumn![]! columns) -> bool
 Kiln.UiDraw.Button(string! label, float width = 0, float height = 0) -> bool
 Kiln.UiDraw.ButtonHeld(Kiln.UiMouseButton button = Kiln.UiMouseButton.Left) -> bool
 Kiln.UiDraw.Capturing.get -> bool
+Kiln.UiDraw.CellAlign(Kiln.TextAlign align, float width) -> void
 Kiln.UiDraw.CharacterPreview(Kiln.UiCharacterPreview! preview, float width = 0, float height = 0) -> void
 Kiln.UiDraw.Checkbox(string! label, ref bool value) -> bool
 Kiln.UiDraw.CloseScreen() -> void
@@ -2035,6 +2041,27 @@ Kiln.UiStyleVar.ScrollbarSize = 10 -> Kiln.UiStyleVar
 Kiln.UiStyleVar.SelectableTextAlign = 8 -> Kiln.UiStyleVar
 Kiln.UiStyleVar.WindowBorderSize = 11 -> Kiln.UiStyleVar
 Kiln.UiStyleVar.WindowPadding = 0 -> Kiln.UiStyleVar
+Kiln.UiTableColumn
+Kiln.UiTableColumn.<Clone>$() -> Kiln.UiTableColumn!
+Kiln.UiTableColumn.Deconstruct(out string! Name, out float Width, out Kiln.UiColumnSizing Sizing, out Kiln.TextAlign HeaderAlign, out bool NoResize) -> void
+Kiln.UiTableColumn.Equals(Kiln.UiTableColumn? other) -> bool
+Kiln.UiTableColumn.HeaderAlign.get -> Kiln.TextAlign
+Kiln.UiTableColumn.HeaderAlign.init -> void
+Kiln.UiTableColumn.Name.get -> string!
+Kiln.UiTableColumn.Name.init -> void
+Kiln.UiTableColumn.NoResize.get -> bool
+Kiln.UiTableColumn.NoResize.init -> void
+Kiln.UiTableColumn.Sizing.get -> Kiln.UiColumnSizing
+Kiln.UiTableColumn.Sizing.init -> void
+Kiln.UiTableColumn.UiTableColumn(string! Name, float Width = 0, Kiln.UiColumnSizing Sizing = Kiln.UiColumnSizing.Stretch, Kiln.TextAlign HeaderAlign = Kiln.TextAlign.Left, bool NoResize = false) -> void
+Kiln.UiTableColumn.Width.get -> float
+Kiln.UiTableColumn.Width.init -> void
+Kiln.UiTableOptions
+Kiln.UiTableOptions.<Clone>$() -> Kiln.UiTableOptions!
+Kiln.UiTableOptions.Equals(Kiln.UiTableOptions? other) -> bool
+Kiln.UiTableOptions.HeaderRow.get -> bool
+Kiln.UiTableOptions.HeaderRow.init -> void
+Kiln.UiTableOptions.UiTableOptions() -> void
 Kiln.UiText
 Kiln.UiText.For(string! languageKey) -> string!
 Kiln.UiText.Languages.get -> System.Collections.Generic.IReadOnlyCollection<string!>!
@@ -2247,6 +2274,8 @@ Kiln.UiWheelOptions.Title.get -> string?
 Kiln.UiWheelOptions.Title.init -> void
 Kiln.UiWheelOptions.UiWheelOptions() -> void
 Kiln.UiWindow
+Kiln.UiWindow.ContentScale.get -> float
+Kiln.UiWindow.ContentScale.set -> void
 Kiln.UiWindow.Dispose() -> void
 Kiln.UiWindow.DockChanged -> System.Action<Kiln.UiDockChange>?
 Kiln.UiWindow.DockTo(Kiln.UiWindowHandle! target, Kiln.DockSide side, float offset = 0) -> void
@@ -2260,6 +2289,9 @@ Kiln.UiWindow.Placement.get -> Kiln.UiPlacement?
 Kiln.UiWindow.Resize(float width, float height) -> void
 Kiln.UiWindow.Show() -> void
 Kiln.UiWindow.Title.get -> string!
+Kiln.UiWindow.Title.set -> void
+Kiln.UiWindow.TitleNote.get -> string?
+Kiln.UiWindow.TitleNote.set -> void
 Kiln.UiWindow.Toggle() -> void
 Kiln.UiWindow.Undock() -> void
 Kiln.UiWindowFlags
@@ -2283,6 +2315,8 @@ Kiln.UiWindowOptions.AutoResize.get -> bool
 Kiln.UiWindowOptions.AutoResize.init -> void
 Kiln.UiWindowOptions.BackgroundAlpha.get -> float?
 Kiln.UiWindowOptions.BackgroundAlpha.init -> void
+Kiln.UiWindowOptions.ContentScale.get -> float
+Kiln.UiWindowOptions.ContentScale.init -> void
 Kiln.UiWindowOptions.Equals(Kiln.UiWindowOptions? other) -> bool
 Kiln.UiWindowOptions.Height.get -> float
 Kiln.UiWindowOptions.Height.init -> void
@@ -3540,6 +3574,12 @@ override Kiln.UiScreenOptions.Equals(object? obj) -> bool
 override Kiln.UiScreenOptions.GetHashCode() -> int
 override Kiln.UiScreenOptions.ToString() -> string!
 override Kiln.UiStatus.GetHashCode() -> int
+override Kiln.UiTableColumn.Equals(object? obj) -> bool
+override Kiln.UiTableColumn.GetHashCode() -> int
+override Kiln.UiTableColumn.ToString() -> string!
+override Kiln.UiTableOptions.Equals(object? obj) -> bool
+override Kiln.UiTableOptions.GetHashCode() -> int
+override Kiln.UiTableOptions.ToString() -> string!
 override Kiln.UiText.ToString() -> string!
 override Kiln.UiThemeSpec.Equals(object? obj) -> bool
 override Kiln.UiThemeSpec.GetHashCode() -> int
@@ -3904,6 +3944,10 @@ static Kiln.UiScreenOptions.operator !=(Kiln.UiScreenOptions? left, Kiln.UiScree
 static Kiln.UiScreenOptions.operator ==(Kiln.UiScreenOptions? left, Kiln.UiScreenOptions? right) -> bool
 static Kiln.UiStatus.operator !=(Kiln.UiStatus left, Kiln.UiStatus right) -> bool
 static Kiln.UiStatus.operator ==(Kiln.UiStatus left, Kiln.UiStatus right) -> bool
+static Kiln.UiTableColumn.operator !=(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool
+static Kiln.UiTableColumn.operator ==(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool
+static Kiln.UiTableOptions.operator !=(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool
+static Kiln.UiTableOptions.operator ==(Kiln.UiTableOptions? left, Kiln.UiTableOptions? right) -> bool
 static Kiln.UiText.Of(params (string! Language, string! Text)[]! texts) -> Kiln.UiText!
 static Kiln.UiText.implicit operator Kiln.UiText!(string! text) -> Kiln.UiText!
 static Kiln.UiThemeSpec.operator !=(Kiln.UiThemeSpec? left, Kiln.UiThemeSpec? right) -> bool

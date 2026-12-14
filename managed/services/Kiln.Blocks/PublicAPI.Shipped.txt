@@ -8505,7 +8505,9 @@ static Kiln.Factions.Fights(Kiln.Faction a, Kiln.Faction b) -> bool
 static Kiln.Factions.Friends(Kiln.Faction a, Kiln.Faction b) -> bool
 static Kiln.Factions.Get(Kiln.Faction a, Kiln.Faction b) -> Kiln.Relation
 static Kiln.Factions.Relate(Kiln.Faction a, Kiln.Faction b, Kiln.Relation relation, bool mutual = true) -> void
+static Kiln.Factions.RelatePair(Kiln.EntityId who, Kiln.EntityId other, Kiln.Relation relation, double seconds = 0) -> void
 static Kiln.Factions.Reset() -> void
+static Kiln.Factions.ResetPairs(Kiln.EntityId who) -> void
 static Kiln.Factions.Status.get -> Kiln.FactionStatus?
 static Kiln.Factions.TryBetween(Kiln.EntityId a, Kiln.EntityId b) -> (bool Fights, bool Friends)?
 static Kiln.FillInput.operator !=(Kiln.FillInput left, Kiln.FillInput right) -> bool

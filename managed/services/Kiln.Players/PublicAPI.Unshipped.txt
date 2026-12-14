@@ -1,4 +1,1 @@
 #nullable enable
-Kiln.SkillBuildCheck.AssumedReset.get -> bool
-Kiln.SkillBuildCheck.AssumedReset.init -> void
-static Kiln.Progression.CheckBuildAfterReset(Kiln.EntityId player, System.Collections.Generic.IReadOnlyList<Kiln.SkillBuildNode>! build) -> Kiln.SkillBuildCheck!

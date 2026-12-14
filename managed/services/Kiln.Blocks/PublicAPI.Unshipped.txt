@@ -1,3 +1,1 @@
 #nullable enable
-static Kiln.Factions.RelatePair(Kiln.EntityId who, Kiln.EntityId other, Kiln.Relation relation, double seconds = 0) -> void
-static Kiln.Factions.ResetPairs(Kiln.EntityId who) -> void

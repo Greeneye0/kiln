@@ -473,6 +473,7 @@ Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures f) -> void
 Kiln.CreatureRef.FeatureAccess.Enabled.get -> Kiln.EnemyFeatures
 Kiln.CreatureRef.FeatureAccess.Reset() -> void
 Kiln.CreatureRef.Features.get -> Kiln.CreatureRef.FeatureAccess!
+Kiln.CreatureRef.ForgetTarget(Kiln.EntityId target) -> void
 Kiln.CreatureRef.Home.get -> Kiln.WorldPosition
 Kiln.CreatureRef.Home.set -> void
 Kiln.CreatureRef.Inspect() -> Kiln.CreatureInfo?
@@ -1213,6 +1214,13 @@ Kiln.VillagerStateEvent.Entity.get -> Kiln.EntityId
 Kiln.VillagerStateEvent.From.get -> Kiln.VillagerState
 Kiln.VillagerStateEvent.NpcId.get -> uint
 Kiln.VillagerStateEvent.To.get -> Kiln.VillagerState
+Kiln.VillagerTargetChangedEvent
+Kiln.VillagerTargetChangedEvent.Acquired.get -> bool
+Kiln.VillagerTargetChangedEvent.Lost.get -> bool
+Kiln.VillagerTargetChangedEvent.Owner.get -> Kiln.ModInfo?
+Kiln.VillagerTargetChangedEvent.Previous.get -> Kiln.EntityId
+Kiln.VillagerTargetChangedEvent.Target.get -> Kiln.EntityId
+Kiln.VillagerTargetChangedEvent.Villager.get -> Kiln.Villager!
 Kiln.Villagers
 [KILNX001]Kiln.CreatureRef.ForceReady(bool on = true) -> void
 abstract Kiln.VillagerFightOrder.<Clone>$() -> Kiln.VillagerFightOrder!
@@ -1317,6 +1325,7 @@ override Kiln.VillagerRanges.GetHashCode() -> int
 override Kiln.VillagerRanges.ToString() -> string!
 override Kiln.VillagerRecoveredEvent.ToString() -> string!
 override Kiln.VillagerStateEvent.ToString() -> string!
+override Kiln.VillagerTargetChangedEvent.ToString() -> string!
 override sealed Kiln.VillagerFightOrder.Attack.Equals(Kiln.VillagerFightOrder? other) -> bool
 override sealed Kiln.VillagerFightOrder.Escort.Equals(Kiln.VillagerFightOrder? other) -> bool
 override sealed Kiln.VillagerFightOrder.Hold.Equals(Kiln.VillagerFightOrder? other) -> bool
@@ -1434,6 +1443,7 @@ static Kiln.RulesStatus.operator !=(Kiln.RulesStatus? left, Kiln.RulesStatus? ri
 static Kiln.RulesStatus.operator ==(Kiln.RulesStatus? left, Kiln.RulesStatus? right) -> bool
 static Kiln.VillagerCombat.Available.get -> bool
 static Kiln.VillagerCombat.CanFight(Kiln.Villager! villager) -> bool
+static Kiln.VillagerCombat.ClearTarget(Kiln.Villager! villager) -> Kiln.VillagerCombatResult!
 static Kiln.VillagerCombat.Fight(Kiln.Villager! villager, Kiln.VillagerFightOrder! order, Kiln.VillagerFightOptions? options = null) -> Kiln.VillagerCombatResult!
 static Kiln.VillagerCombat.Fighting.get -> System.Collections.Generic.IReadOnlyList<Kiln.VillagerCombatSnapshot!>!
 static Kiln.VillagerCombat.Get(Kiln.Villager! villager) -> Kiln.VillagerCombatSnapshot?

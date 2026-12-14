@@ -2064,6 +2064,7 @@ static Kiln.Abilities.GrantBuffWith(Kiln.EntityId target, uint buffId, System.Ti
 static Kiln.Abilities.GrantImmunity(Kiln.EntityId target, Kiln.BuffId buff) -> Kiln.BuffImmunity!
 static Kiln.Abilities.GrantImmunityForAll(Kiln.BuffId buff) -> Kiln.BuffImmunity!
 static Kiln.Abilities.GrantsOf(Kiln.EntityId target) -> System.Collections.Generic.IReadOnlyList<Kiln.BuffGrant!>!
+static Kiln.Abilities.HarvestSequenceOf(Kiln.ItemId item) -> System.Guid?
 static Kiln.Abilities.HashOf(string! name) -> uint
 static Kiln.Abilities.HoldPrograms(params uint[]! programIds) -> System.IDisposable!
 static Kiln.Abilities.IdOf(System.Guid guid) -> uint

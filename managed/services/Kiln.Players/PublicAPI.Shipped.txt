@@ -1517,6 +1517,8 @@ Kiln.RespawnPoint.SpawnPoint.get -> Kiln.EntityId
 Kiln.RespawnPoint.SpawnPoint.init -> void
 Kiln.SkillBuildCheck
 Kiln.SkillBuildCheck.<Clone>$() -> Kiln.SkillBuildCheck!
+Kiln.SkillBuildCheck.AssumedReset.get -> bool
+Kiln.SkillBuildCheck.AssumedReset.init -> void
 Kiln.SkillBuildCheck.CurrentLevel.get -> int
 Kiln.SkillBuildCheck.CurrentLevel.init -> void
 Kiln.SkillBuildCheck.Deconstruct(out Kiln.EntityId Player, out Kiln.SkillBuildProblem Problem, out uint Node, out int Level, out int CurrentLevel, out int MaxLevel, out int PointsNeeded, out int PointsHave, out System.Collections.Generic.IReadOnlyList<uint>! Order, out string! Reason) -> void
@@ -1969,6 +1971,7 @@ static Kiln.PlayersStatus.operator ==(Kiln.PlayersStatus? left, Kiln.PlayersStat
 static Kiln.Progression.AddExperience(Kiln.EntityId entity, uint amount, Kiln.ExperienceSource source = Kiln.ExperienceSource.None, bool sendEvent = true) -> System.Threading.Tasks.Task<Kiln.ProgressionResult!>!
 static Kiln.Progression.Available.get -> bool
 static Kiln.Progression.CheckBuild(Kiln.EntityId player, System.Collections.Generic.IReadOnlyList<Kiln.SkillBuildNode>! build) -> Kiln.SkillBuildCheck!
+static Kiln.Progression.CheckBuildAfterReset(Kiln.EntityId player, System.Collections.Generic.IReadOnlyList<Kiln.SkillBuildNode>! build) -> Kiln.SkillBuildCheck!
 static Kiln.Progression.Diagnostics.AttrProbe.operator !=(Kiln.Progression.Diagnostics.AttrProbe left, Kiln.Progression.Diagnostics.AttrProbe right) -> bool
 static Kiln.Progression.Diagnostics.AttrProbe.operator ==(Kiln.Progression.Diagnostics.AttrProbe left, Kiln.Progression.Diagnostics.AttrProbe right) -> bool
 static Kiln.Progression.Diagnostics.ExperienceForLevel(int level) -> (uint Needed, int Cap)
