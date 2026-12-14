@@ -821,6 +821,7 @@ enum: NoGround, InsideGround, NoPath
 - `static Available { get; } -> bool` — True when kiln.creatures can send the game's NpcCommandEvent on this build.
 - `static CanHold { get; } -> bool` `0.2.30` — Kiln can hold villagers here (`Villagers.HoldCapability`): a server world runs with kiln.routines' holds.
 - `static CanSetHome { get; } -> bool` `0.2.30` — Kiln can set a villager's home here (`Villagers.HomeCapability`).
+- `static DisplayName(this VillagerFightClass fightClass) -> string` `upcoming` — The class as the game's enemy data names it ("Melee", "Ranger", "Mage"), or "Unknown" for an unrecognized value.
 - `static DisplayName(this VillagerWalkState state) -> string` `upcoming` — The walk state in words, or "Unknown" for an unrecognized value.
 - `static Find(Guid template) -> Villager?` — The world's villager of a template (the game keeps one per NpcId); null when it has none.
 - `const HoldCapability = "villagers.hold" -> string` `0.2.30` — The capability of `Villager.HoldAt`: kiln.routines holds villagers on this build (it needs `routines.decisions`).

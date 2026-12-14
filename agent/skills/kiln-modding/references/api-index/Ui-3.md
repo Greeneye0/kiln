@@ -359,7 +359,7 @@ enum: Stretch, Fixed
 - `EndChild() -> void` — Ends a child region begun with `BeginChild`; call it whether or not the region was shown.
 - `EndTab() -> void` — Ends a tab that `UiDraw.BeginTab` returned true for.
 - `EndTabBar() -> void` — Ends a tab bar that `UiDraw.BeginTabBar` returned true for.
-- `EndTable() -> void` — Ends a table that `UiDraw.BeginTable` or `BeginTable` returned true for.
+- `EndTable() -> void` — Ends a table that `UiDraw.BeginTable` or `UiDraw.BeginTableWith` returned true for.
 - `FocusKeyboardHere(int offset = 0) -> void` — The keyboard goes to the next widget (a text field: type into it at once).
 - `Font(UiFont font) -> UiDraw.FontChoice` — Text drawn inside the scope uses `font` at the current size: `using (ui.Font(UiFont.GameBold)) ui.Text("MODS");`.
 - `FontSize(float size) -> UiDraw.FontScope` — Text drawn inside the scope uses `size` pixels at UI scale 1 (the scale applies on top)...
@@ -392,7 +392,7 @@ enum: Stretch, Fixed
 - `ModFont(UiFontFile font) -> UiDraw.FontChoice` `0.2.8` — Text drawn inside the scope uses a mod's font at the current size.
 - `NextColumn() -> bool` — Moves to the next cell of the row; false when that column is not visible.
 - `NextItemWidth(float width) -> void` — The width of the next widget (pixels; negative = the rest of the line minus that much).
-- `NextRow() -> void` — Starts a new table row (after `UiDraw.BeginTable` or `BeginTable`).
+- `NextRow() -> void` — Starts a new table row (after `UiDraw.BeginTable` or `UiDraw.BeginTableWith`).
 - `Palette { get; } -> UiPalette` `0.2.8` — The colours of the look in use here (the player's outside any `UiDraw.Look`): draw your own shapes and text to match it.
 - `Pointer { get; } -> Vector2?` `0.2.13` — The pointer (the mouse cursor) now, in the overlay's pixels: the space `UiDraw.DrawRect`, `UiDraw.DrawText`...
 - `Progress(float fraction, string? overlay = null, float width = -1, float height = 0) -> void` — A progress bar for `fraction` (0 to 1, clamped) with optional text over it.
