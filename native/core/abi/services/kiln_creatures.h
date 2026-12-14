@@ -585,7 +585,8 @@ typedef struct KilnCreaturesApi {
      *   fight goes on (the game's own ReturnHome follows it, to his home zone). A ReturnHome to the same point is left
      *   alone (used up). Invalid, Start and any other state: it waits.
      * - Writes what the walk reads of ReturnHome's enter and of the game's state change (SetState): homeZonePosition =
-     *   movementTarget = *post, movementTargetIsValid 1, returnHomeStartTime 0 (no start delay), the state ReturnHome; the
+     *   movementTarget = *post, movementTargetIsValid 1, returnHomeStartTime the world's ECS time at that step's Pre (no
+     *   start delay; before 0.2.0-dev.33.2: 0), the state ReturnHome; the
      *   DynamicPathWalker's state Unknown (no stale TargetReached) and its walk request reset (no target,
      *   lookAtMovementTarget 1, queryPriority 1, keepDistance, maxIterations, the query options, checks and leash 0).
      *   Not written: the state's change time, targetCounter, executedStates, the walk's start point and time, the
@@ -598,8 +599,9 @@ typedef struct KilnCreaturesApi {
      *   Move feature, or with a guard order (guardEntityId), the game never walks him home, and this still does.
      * - The walk is the game's: ReturnHome's path walker on the navigation grid (kept near players) to the end of the path,
      *   then Idle. A hostile turns it into a fight (TargetSelected). A walk the grid cannot finish (Stuck,
-     *   TargetNotReachable) ends at once in Idle: the game's 0.5 s give-up counts from returnHomeStartTime 0 (a creature
-     *   with the UseTaunt feature taunts and tries again after a delay instead).
+     *   TargetNotReachable) ends in Idle once the walker has answered so 0.5 s after returnHomeStartTime, as the game's
+     *   own walk home (server 41bef0566 0x13b96a; a creature with the UseTaunt feature taunts and tries again after a
+     *   delay instead). Before 0.2.0-dev.33.2 the start time was 0, so the walker's first such answer ended it at once.
      * - post == NULL drops `owner`'s pending request (another owner's stays) and ends any ReturnHome toward his home zone
      *   at once, the game's own after a fight too, whoever started it: Idle, movementTargetIsValid 0 and a zero walker
      *   target, as ReturnHome's exit leaves it. OK when there is none, or the entity is gone or no body.

@@ -72,10 +72,13 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
   game keeps near players. The walk ends within 1.5 m of the end of the path (the post's radius). No teleport.
 - **At the post** means within 2 m across and 3 m up or down. Away from it with no target, Kiln starts the walk again 3 s
   later. A walk still under way to the same post is left alone. A walk that brought him less than 1 m nearer doubles the
-  wait, up to 24 s: a post the grid cannot reach (in the air, behind walls) costs a path query per wait, and he gives up
-  each walk at once (no Stuck retries: villager bodies lack the game's `UseTaunt` feature). Where there is no grid yet (no
-  player near), the walk may instead wait for the grid's query in `ReturnHome` (not seen in a game). At the post he
-  stands in his brain's `Idle`.
+  wait, up to 24 s: a post the grid cannot reach (in the air, behind walls) costs a path query per wait. The game's walk
+  gives up 0.5 s after the path walker first answers `Stuck` or `TargetNotReachable`, as its own walk home does (no Stuck
+  retries: villager bodies lack the game's `UseTaunt` feature). Before 0.2.0-dev.33.2 Kiln started the walk with a start
+  time of 0, so the walker's first such answer ended it at once and he could stand still, his brain going `Idle` ->
+  `ReturnHome` -> `Idle` on each try (a report with a target 16-20 m away). Where there is no grid yet (no player near),
+  the walk may instead wait for the grid's query in `ReturnHome` (not seen in a game). At the post he stands in his
+  brain's `Idle`.
 - **Fights first.** With a target he fights where the fight takes him; a hostile that comes near while he walks there
   turns the walk into a fight (the game's `ReturnHome` to `Combat`). When the fight ends, the game's own `ReturnHome`
   walks him back.
@@ -278,7 +281,10 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   post](#walking-to-the-post)). On the brain's next update, in the villager brain gate's `Before` stage on `enemy01`
   (or in Pre while that stage is not active), from `Idle` or `WaitAtHome`, or from a `ReturnHome` toward another point, it
   writes what `ReturnHome`'s enter writes that the walk reads: `homeZonePosition` and `movementTarget` the post,
-  `movementTargetIsValid` 1 and `returnHomeStartTime` 0 (no start delay). Then it writes the state `ReturnHome` and
+  `movementTargetIsValid` 1 and `returnHomeStartTime` the world's ECS time at that step's Pre (no start delay; the
+  update's 0.5 s give-up on a `Stuck` or `TargetNotReachable` walker counts from it, `0x13b94b`-`0x13b970`; the enter
+  sets now plus a start delay, `0x13bb3e`-`0x13bb94`; before 0.2.0-dev.33.2 Kiln wrote 0, which ended the walk at the
+  walker's first such answer). Then it writes the state `ReturnHome` and
   leaves the path walker as the game's state change does: its state `Unknown` (the walk's first move request waits for
   `path_walking`'s grid query instead of reading a stale `TargetReached` and ending at once) and its walk request reset
   (no target, `lookAtMovementTarget` 1, `queryPriority` 1, and 0 for `keepDistance`, `pathQueryCheck`, `maxIterations`,
