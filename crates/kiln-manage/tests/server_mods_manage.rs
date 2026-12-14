@@ -490,6 +490,66 @@ fn a_mod_that_declares_join_effects_asks_in_its_own_words_before_it_goes_in_or_c
     manage::switch(&inst, "night-owl", true, SwitchOptions::default()).unwrap();
 }
 
+/// (0.2.0-dev.33.2) An update whose new version no longer declares `joinEffects` replaces a copy that does: it asks with
+/// that copy's words on every way a version goes on (the check and the add, a dropped file's plan, a sync as a Crucible
+/// pack or the MCP's server_mods_sync does it, Match a profile's plan), read from the server's files whatever list the
+/// caller had. Nothing changes before the yes; an update of a copy that says nothing asks nothing.
+#[test]
+fn an_update_that_drops_join_effects_asks_with_the_words_of_the_copy_it_replaces() {
+    let t = tmp("replaced-join");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    let hearth = |version: &str, join: &str| {
+        let d = kiln_mod(&t.0, "hearth-bond", version, "server");
+        put(&d, "kiln.mod.json", format!(r#"{{ "id": "hearth-bond", "name": "Hearth Bond", "version": "{version}", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "server", "clients": "none"{join} }}"#).as_bytes());
+        d
+    };
+    let old = hearth("1.0.0", r#", "joinEffects": { "changes": ["characters"], "description": { "en": "Gives every joining character the host's hearth.", "de": "Gibt jedem Charakter den Herd." } }"#);
+    let v1 = import(&dirs, &inst, &[old]);
+    add::add_with(&dirs, &inst, &v1, AddOptions { changes_characters: true, ..Default::default() }, &mut NoProgress).unwrap();
+    let plain = kiln_mod(&t.0, "night-owl", "1.0.0", "server");
+    let owl = import(&dirs, &inst, &[plain]);
+    add::add(&dirs, &inst, &owl, &mut NoProgress).unwrap();
+    let on_server = |id: &str| control::mods(&inst).unwrap().into_iter().find(|m| m.id == id).and_then(|m| m.version);
+
+    // a dropped 1.1.0 whose manifest says nothing: its plan's row carries the copy's words
+    let drop = add::plan_paths(&dirs, &inst, &[hearth("1.1.0", "")], &mut NoProgress).unwrap();
+    let item = &drop.items[0];
+    assert_eq!((item.action, item.effects.changes_characters.as_deref()), (AddAction::Update, Some("Gives every joining character the host's hearth.")), "{item:#?}");
+    assert_eq!(item.effects.changes_characters_in.get("de").map(String::as_str), Some("Gibt jedem Charakter den Herd."));
+    assert!(!item.effects.changes_world_only);
+    let v2 = vec![item.entry.clone()];
+    assert_eq!(add::plan_refs(&dirs, &server, &v2, false).unwrap()[0].effects.changes_characters, item.effects.changes_characters);
+
+    // the add asks; so does a sync of the server's whole set (a Crucible pack put on the server, the MCP's server_mods_sync)
+    let e = add::add(&dirs, &inst, &v2, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::ConsentRequired, "{e:?}");
+    let asked = &e.detail.as_ref().unwrap()["changesCharacters"];
+    assert_eq!((asked[0]["id"].as_str(), asked[0]["what"].as_str()), (Some("hearth-bond"), Some("Gives every joining character the host's hearth.")), "{asked}");
+    assert!(e.message.contains("Hearth Bond changes characters when players join"), "{}", e.message);
+    let all = [v2.clone(), owl.clone()].concat();
+    let e = manage::exact(&dirs, &inst, &all, &manage::ExactOptions::default(), &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::ConsentRequired, "{e:?}");
+    assert_eq!(e.detail.as_ref().unwrap()["changesCharacters"][0]["id"], "hearth-bond");
+    assert_eq!(on_server("hearth-bond").as_deref(), Some("1.0.0"), "nothing changed before the yes");
+
+    // Match a profile's plan: the update carries the words (its preview row starts unticked)
+    let mut p = profile::create(&dirs, "Hearth", None).unwrap();
+    p.mods.kiln = all.iter().map(|r| ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: true }).collect();
+    let p = profile::save(&dirs, &p).unwrap();
+    let plan = manage::match_plan(&dirs, &inst, &p.id).unwrap();
+    assert!(plan.add.iter().any(|i| i.entry.id == "hearth-bond" && i.effects.changes_characters.as_deref() == Some("Gives every joining character the host's hearth.")), "{plan:#?}");
+
+    // on the yes it goes in; then the server's copy says nothing, and an update of it asks nothing
+    add::add_with(&dirs, &inst, &v2, AddOptions { changes_characters: true, ..Default::default() }, &mut NoProgress).unwrap();
+    assert_eq!(on_server("hearth-bond").as_deref(), Some("1.1.0"));
+    let v3 = import(&dirs, &inst, &[hearth("1.2.0", "")]);
+    assert!(add::plan_refs(&dirs, &server, &v3, false).unwrap()[0].effects.is_empty());
+    add::add(&dirs, &inst, &v3, &mut NoProgress).unwrap();
+    assert_eq!(on_server("hearth-bond").as_deref(), Some("1.2.0"));
+}
+
 /// A removal that stops part way (a mod folder that can't move) keeps the record of what went into its backup, so Undo
 /// puts back the staged update it took off the server.
 #[cfg(unix)]

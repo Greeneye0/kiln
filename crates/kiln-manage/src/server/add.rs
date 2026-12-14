@@ -97,7 +97,8 @@ pub struct ServerAddItem {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also_replaces: Vec<String>,
     /// (0.2.0-dev.32.25) What it does to players' characters (super::effects): one that changes characters when players
-    /// join goes in only on the player's yes ([`AddOptions::changes_characters`]).
+    /// join goes in only on the player's yes ([`AddOptions::changes_characters`]). (0.2.0-dev.33.2) An update also carries
+    /// the words of a copy it replaces that changes them when the new version no longer says so ([`with_replaced`]).
     #[serde(default, skip_serializing_if = "super::effects::ModEffects::is_empty")]
     pub effects: super::effects::ModEffects,
 }
@@ -398,6 +399,7 @@ pub fn plan_report(dirs: &DataDirs, server: &Path, report: &ImportReport, runnin
         let (chosen, rec) = best(RunSide::Server);
         let mut item = plan_one(server, &copies, chosen, rec, running)?;
         item.effects = super::effects::of_entry(dirs, chosen);
+        with_replaced(server, &mut item);
         if item.client_only || item.clients == Some(Clients::Mod) {
             let (game, game_rec) = best(RunSide::Client);
             if game_rec.side != Some(Side::Server) {
@@ -419,8 +421,29 @@ pub fn plan_refs(dirs: &DataDirs, server: &Path, refs: &[LibraryRef], running: b
     refs.iter().map(|r| {
         let mut item = plan_one(server, &copies, r, &library::record(dirs, r)?, running)?;
         item.effects = super::effects::of_entry(dirs, r);
+        with_replaced(server, &mut item);
         Ok(item)
     }).collect()
+}
+
+/// (0.2.0-dev.33.2) An update whose new version no longer says it changes characters or the world when players join
+/// takes the words of a copy it replaces that does (`to`, `also_replaces`, read from the server's files now): the owner's
+/// rule asks before adding or changing such a mod on a server, and an update that drops the mod's `joinEffects` still
+/// changes that mod there. So [`checked_with`], [`super::manage::exact`] and the plans (a drop, Match a profile) ask it
+/// whatever list the caller had: the Mods page, a Crucible pack put on a server, the launcher's MCP tools. The launcher's
+/// pages do the same from the server's list (serverModsModel.ts `withReplaced`).
+pub(super) fn with_replaced(server: &Path, item: &mut ServerAddItem) {
+    if item.action != AddAction::Update || item.effects.changes_characters.is_some() {
+        return;
+    }
+    let at = |rel: &String| rel.split('/').fold(server.to_path_buf(), |p, c| p.join(c));
+    let old = item.to.iter().chain(&item.also_replaces).map(at).filter(|p| p.exists())
+        .map(|p| super::effects::of(item.entry.kind, &item.entry.id, &p)).find(|fx| fx.changes_characters.is_some());
+    if let Some(old) = old {
+        item.effects.changes_characters = old.changes_characters;
+        item.effects.changes_characters_in = old.changes_characters_in;
+        item.effects.changes_world_only = old.changes_world_only;
+    }
 }
 
 /// `kiln/mods/night-owl` for a place in the server folder.

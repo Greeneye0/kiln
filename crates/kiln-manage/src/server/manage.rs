@@ -1066,6 +1066,7 @@ pub fn match_plan(dirs: &DataDirs, instance: &ServerInstance, profile_id: &str) 
         };
         let mut item = super::add::plan_one(&server, &copies, r, &rec, running)?;
         item.effects = super::effects::of_entry(dirs, r);
+        super::add::with_replaced(&server, &mut item);
         match item.action {
             AddAction::Refused if item.client_only => plan.not_needed.push(item),
             AddAction::Refused => plan.refused.push(item),

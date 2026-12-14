@@ -3761,7 +3761,7 @@ function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
   }
   if (item.side === "client") return { ...item, clientOnly: true, profileEntry: ref, reason: "Made for the game client only: a dedicated server does not run it." };
   const to = `${root}/${ref.id}`;
-  const cur = (serverModsMockHooks.list() as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null }[])
+  const cur = (serverModsMockHooks.list() as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null; effects?: ServerAddItem["effects"] }[])
     .find((m) => m.folder === ref.id && (m.kind ?? "kiln") === ref.kind);
   // (dev.32.25) a copy put there by hand is replaced on the player's yes (it goes into the launcher's backups)
   const byHand = !!cur && !cur.source;
@@ -3769,7 +3769,11 @@ function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
   const staysOff = !!cur && !cur.enabled;
   const engine = !["kiln", "native", "plugin", "emf"].includes(ref.kind);
   const live: ServerAddItem["live"] = !running || action === "same" ? null : engine ? "stop" : staysOff ? null : ref.kind === "kiln" ? "hot" : action === "new" ? "restart" : "stop";
-  const effects = MOCK_EFFECTS[ref.id];
+  // (0.2.0-dev.33.2) as kiln_manage::server::add::with_replaced: an update whose new version says nothing of join-time
+  // changes takes the words of the copy it replaces that does
+  const own = MOCK_EFFECTS[ref.id];
+  const old = action === "update" && !own?.changesCharacters && cur?.effects?.changesCharacters ? cur.effects : null;
+  const effects = old ? { ...own, changesCharacters: old.changesCharacters, changesCharactersIn: old.changesCharactersIn, changesWorldOnly: old.changesWorldOnly } : own;
   return { ...item, to, action, replaces: action === "update" ? cur!.version : null, staysOff, live, profileEntry: item.clients === "mod" ? ref : null,
     ...(byHand ? { byHand } : {}), ...(effects ? { effects } : {}) };
 }
