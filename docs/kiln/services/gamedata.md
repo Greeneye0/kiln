@@ -309,6 +309,29 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   as a new resource and inserts it into each world's PerkRegistry id map (the map the game's PerkRegistryFind reads):
   kiln.log "perk Kiln_Sample_FrostbiteEdge (…, id 0x4b76be40, clone of Perk_OnDamage_Dealt_Debuff_Poisoned_T2)
   registered in the server world's perk registry (366 perks)".
+- **Perk room** (since 0.2.0-dev.33): no fixed room. The game makes each world's perk list for its own perks with half
+  of it free at most (372 perks on Patch #2: room for 512, so 140 for every mod together) and never grows it. Kiln grows
+  it when a perk clone needs more: at Kiln's step of that world (`Pre`, when none of the world's programs runs) it has the
+  game build a list at least twice as big with the game's own memory, copies every entry in, checks that the game finds
+  each one, and swaps it in (kiln.log "the server world's perk list grew from 1024 to 2048 slots: room for 1024 perks,
+  512 now (372 of the game's own) …"). A perk defined at another moment (a mod's `OnLoad`, the content sync) waits for
+  that step: state `waiting` with the reason "… it grows at the world's next step", then `registered`. The server and
+  every Kiln client grow their own lists, so a client that holds more perks (its own mods, the server's placeholders)
+  no longer runs out first. A player whose Kiln cannot grow its list (a Kiln before 0.2.0-dev.33.3, a game build Kiln
+  cannot verify) still has the game's room only and is refused at the join with the reason; so on the server a perk
+  registered past the game's own room carries a warning in its definition (`Warnings`: "past the game's own perk room
+  (512 perks): a player whose Kiln cannot make the perk list bigger … is refused at the join"), and kiln.log says it
+  once per world ("the server world now holds more perks than the game's own room (512) …"). On a game build whose list Kiln cannot verify (capability row `gamedata.perk_room`
+  unavailable) a perk past the game's room is refused, state `error`: "the game's perk list is full (512 of 512: 372 of
+  the game's own, the rest added by mods and kept for mods that are gone); Kiln cannot make the game's perk list bigger
+  on this game build (…)". The status (`clones.perkRoom`: per world its slots, room, used, the game's own slots and
+  how often it grew) shows the room; there is no budget call for perks (the list grows; `Content.Buffs.GetBudget()` is
+  for Kiln's fixed buff room).
+- **A refused perk, from a mod**: `Content.Perks.Define(...)` throws `ArgumentException` with the reason when the
+  definition is refused at once (a world runs); a definition made before the world (`OnLoad`, a block, a data pack)
+  registers at world load, and its outcome is `Content.GameDataDefinitions()`: the definition with the GUID (a block
+  handle's `Guid`) has `State` (`registered`, `waiting`, `error`) and `Error` (why); kiln.log has a warning per refused
+  perk.
 - **A perk clone runs its base's program.** Read that program before choosing a base: `python3 tools/impact/impact.py dis <its impact GUID>`.
   The only on-hit program in the game (`4abf7534-…`, the seven `Perk_OnDamage_Dealt_Debuff_Poisoned_T*`) checks the weapon category
   and lets **daggers** through, so a clone of it on a sword never fires; it does read `BuffType` and `ChanceValue` from the clone.
@@ -399,6 +422,12 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   loaded are kept as placeholders (saved references stay): buffs gamedata-clones:Kiln_Test_Frostbite (0x9887fff3), …".
   When the mod comes back its definition takes the GUID over ("… is back (pack gamedata-clones): it takes its GUID …
   back from the placeholder"; at the next start no placeholder is made).
+  **The rule** (0.2.0-dev.33): a placeholder stays as long as the world's record has the clone. Items, characters and
+  the world may still name its id, and a player who is offline carries their character with them, so the server cannot
+  prove a clone is no longer used; dropping it would turn those references into unknown ids. What a placeholder costs:
+  a perk placeholder takes no room from mods (the perk list grows), a buff placeholder holds a record of the buff room.
+  kiln.log at world load says how many are kept and why: "67 perk / buff clone(s) of mods that are not loaded are kept
+  as placeholders (67 perk(s), 0 buff(s)): items, characters and the world may still name them …".
 - **Clients**: the content sync sends the definitions as the sections' `"add"` lists (texts included) and Kiln clients
   register them in their own world before the values; item references kiln.gamedata changed (perk slots) travel in
   an `"itemdata"` section (kiln.gamedata's item paths: the slot's id goes with it). A clone of this game's own mod is
