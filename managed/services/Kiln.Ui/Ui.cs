@@ -628,7 +628,8 @@ public enum ToastKind
 /// <summary>Options of a Kiln window.</summary>
 public sealed record UiWindowOptions
 {
-    /// <summary>A description for settings and logs, available before the window has a title. Never blank.</summary>
+    /// <summary>A description for settings and logs, available before the window has a title. Never blank. Since
+    /// 0.2.0-dev.33.3.</summary>
     public string DisplayName => AutoResize ? "Auto-sized window" : "Window";
 
     /// <summary>While open, Kiln takes mouse and keyboard from the game (a screen). False: an overlay panel the player
@@ -871,7 +872,8 @@ public sealed partial class UiWindow : IDisposable
     [ClientOnly, AnyThread]
     public SavedWindowPlacement? RememberedPlacement => Disposed ? null : Placer.Saved;
 
-    /// <summary>The visible title without its note or hidden ID. Falls back to "Window" when the title has no visible text.</summary>
+    /// <summary>The visible title without its note or hidden ID. Falls back to "Window" when the title has no visible text.
+    /// Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public string DisplayName => UiWindowChrome.Caption(Title) is { Length: > 0 } name ? name : "Window";
 

@@ -100,7 +100,7 @@ public sealed record RegistryTexts
 
     /// <summary>A nonempty label for this edit, available on either side. Uses an English name, a wildcard name,
     /// then the first nonblank translation. A description-only or empty edit gets a generic label. This reads
-    /// only the supplied texts, so it also works before the game loads its language table.</summary>
+    /// only the supplied texts, so it also works before the game loads its language table. Since 0.2.0-dev.33.3.</summary>
     public string DisplayName
     {
         get
