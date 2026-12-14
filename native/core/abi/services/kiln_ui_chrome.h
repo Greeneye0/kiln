@@ -55,7 +55,8 @@ typedef struct KilnUiChromeWindow {
     KilnHandle mark;        /* a kiln.ui image for the title row's mark; 0: Kiln's own mark */
     uint32_t window_flags;  /* ImGuiWindowFlags as kiln.ui's begin takes them (no title bar and no collapse are added) */
     float panel_alpha;      /* the reading surface's opacity, 0..1 (0 or not finite: 1, solid) */
-    uint32_t reserved[4];
+    KilnStr note;           /* since 0.2.0-dev.33.2 (was reserved: an older caller leaves it empty): a muted suffix after the caption, in the
+                               caption's style and the muted token; empty: none. Only with the title row; cut with the caption */
 } KilnUiChromeWindow;       /* 56 bytes */
 
 /* Notice tones (KilnUiChromeToast.tone): Kiln.ToastKind's values */

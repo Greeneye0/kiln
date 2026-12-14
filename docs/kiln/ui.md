@@ -308,6 +308,91 @@ without a game, not yet seen in a running game. In the test kit: `KilnHarness.Ui
 ([unit tests](modding/unit-tests.md#ui-placement)). For two windows that stay together, use
 [docking](#docking-windows-since-020-dev3116-mod-api-0223) instead: no messages, no lag.
 
+### Changing a window's title (since 0.2.0-dev.33.2)
+A window can show a state in its title ("Perennial Crops - Restart Needed to Apply Some Changes" while a change waits for
+the next game start; GitHub issue 270, thanks Fuzen777) without becoming a new window: `UiWindow.Title` has a setter
+since 0.2.0-dev.33.2 (read-only before), any thread, applied the next frame the window is drawn.
+
+| Member | What it does |
+|---|---|
+| `UiWindow.Title` (get, set) | the title; a null title throws `ArgumentNullException` |
+| `UiWindow.TitleNote` (get, set) | a muted suffix after the title, drawn by Kiln: in the game's look, in the title row after the caption in its style and the muted colour; in another look the title bar reads "Title · note". Null or empty (the default): none |
+
+The window keeps what it had: its placement id (`UiWindowOptions.PlacementId`, else the title it was made with, so a retitled
+window still finds its remembered place and size), its dock (`Ui.FindWindow` also looks under that id) and its open state.
+Kiln's own windows change theirs the same way when the language changes.
+```csharp
+_window = Ui.Window("Perennial Crops", Draw, new UiWindowOptions { RememberPlacement = true });
+// ... when a change waits for the next game start:
+_window.TitleNote = "restart needed";   // "PERENNIAL CROPS  RESTART NEEDED" in the title row, the note muted
+// ... and when it is applied:
+_window.TitleNote = null;
+_window.Title = "Perennial Crops 2";    // a new title, the same window, the same place
+```
+
+### Table columns (since 0.2.0-dev.33.2)
+`ui.BeginTable(id, "Item", "Count")` makes every column the same share of the width with ImGui's own left-aligned header
+row. With column descriptions since 0.2.0-dev.33.2 (GitHub issue 276, thanks Fuzen777: Streamlined Logistics' Categories tab
+has two check box columns, a name and three numbers) each column says how wide it is and where its header sits:
+
+| Member | What it does |
+|---|---|
+| `ui.BeginTable(id, params UiTableColumn[] columns)` | a table of described columns; Kiln draws the header row |
+| `ui.BeginTable(id, UiTableOptions? options, params UiTableColumn[] columns)` | the same with options: `UiTableOptions.HeaderRow = false` leaves out Kiln's header row, for a table whose first row you draw yourself (`NextRow`, `NextColumn`) |
+| `new UiTableColumn(Name, Width = 0, Sizing = UiColumnSizing.Stretch, HeaderAlign = TextAlign.Left, NoResize = false)` | one column. `Fixed`: `Width` UI units wide (times `ui.Scale`; 0 = fits its header and cells). `Stretch`: `Width` is a weight against the other stretching columns (0 = 1). `HeaderAlign`: left, centre or right. `NoResize`: the player cannot drag its edge |
+| `ui.CellAlign(TextAlign align, float width)` | moves the cursor so the next widget, `width` pixels wide, sits at the left, centre or right of its cell |
+
+`BeginTable(id, params string[])` is unchanged. A header that is not left (centre or right) has the header row drawn by
+Kiln as plain cells without ImGui's header background; with every header left it is ImGui's own row, as before.
+```csharp
+if (ui.BeginTable("cats",
+        new UiTableColumn("Shown", 56, UiColumnSizing.Fixed, TextAlign.Center, NoResize: true),
+        new UiTableColumn("Name"),                                   // takes what the others leave
+        new UiTableColumn("Cost", 90, UiColumnSizing.Fixed, TextAlign.Right)))
+{
+    foreach (var c in _cats)
+    {
+        ui.NextRow();
+        ui.NextColumn();
+        ui.CellAlign(TextAlign.Center, ui.Cursor.FontSize + 8);     // a check box, about a line high, in the middle
+        ui.Checkbox("##shown" + c.Id, ref c.Shown);
+        ui.NextColumn();
+        ui.Text(c.Name);
+        ui.NextColumn();
+        var cost = c.Cost.ToString();
+        ui.CellAlign(TextAlign.Right, ui.MeasureText(cost).Width);
+        ui.Text(cost);
+    }
+    ui.EndTable();
+}
+```
+
+### Content scale (since 0.2.0-dev.33.2)
+A window can lay itself out smaller or larger than the player's UI scale, so a whole card shrinks on a small screen at a
+high UI scale (a Kiln Shaper ask): `UiWindowOptions.ContentScale` (default 1, as before) and `UiWindow.ContentScale`
+(read and set, any thread, from the next frame). Inside that window's draw callback, and only there, four things follow
+the player's scale times it, always the same product:
+
+| What | Inside the window |
+|---|---|
+| `ui.Scale` | the look's scale times `ContentScale` (what you lay out with: `units * ui.Scale`, an image drawn at 0 size, a character preview) |
+| `UiKit.Scale` | a kit begun there (`kit.Begin(ui)`) starts from `ui.Scale`: `kit.U(units)` and every kit panel and row follow |
+| the unit sizes of Kiln's game-look widgets | `UiWidgetOptions.Width` and an icon's size in units are pixels at that scale |
+| `ui.StyledText` and `ui.MeasureStyledText` | a given size, or the style's own, is that much larger or smaller (the type of a kit page too) |
+
+It is put back after the window's draw: outside the callback, in another window and in the next frame nothing changes, and 1
+changes nothing anywhere. A value that breaks drawing (not a finite number above 0) throws `ArgumentOutOfRangeException`;
+every other value is yours (mechanism, not policy). It scales what you lay out with `Scale`: Dear ImGui's own font and
+paddings (`ui.Text`, `ui.Button`), the inside of Kiln's native widgets and the window's frame and title row keep the
+player's UI scale, so a window that scales is best laid out with `UiKit`, `StyledText` and `ui.Scale`, as the game-look
+guide does ([modding/game-look-ui.md](modding/game-look-ui.md)).
+```csharp
+var card = Ui.Window("Shaper", Draw, new UiWindowOptions { ContentScale = 0.8f });  // 20 % smaller from its first frame
+// later, when the player picks the compact card in the mod's settings (applied on the next frame):
+card.ContentScale = compact ? 0.7f : 0.8f;
+// inside Draw: kit.U(48) and 48 * ui.Scale are both 48 units at the player's scale times that
+```
+
 ### Docking windows (since 0.2.0-dev.31.16, mod API 0.2.23)
 A window can dock to another window, also one of another mod, and Kiln keeps the two together in every frame, on the
 render thread (GitHub issue 149, thanks Fuzen777: what Grimoire and Better Spells did with messages, frame counting and

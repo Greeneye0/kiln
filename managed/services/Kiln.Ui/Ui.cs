@@ -33,8 +33,9 @@ public sealed unsafe partial class UiDraw
 
     /// <summary>UI scale: pixels per unit of the look in effect here; multiply your own pixel sizes by it. Inside a window in
     /// the game's look it follows the game's own UI scale (since 0.2.0-dev.32.2, unless the player turned "Match the game's
-    /// UI scale" off), elsewhere the display's DPI; the player's Kiln size applies to both.</summary>
-    public float Scale => UiWindowChrome.ScaleHere(Frame.DpiScale);
+    /// UI scale" off), elsewhere the display's DPI; the player's Kiln size applies to both. Inside a window with a
+    /// <see cref="UiWindowOptions.ContentScale"/> it is multiplied by it (since 0.2.0-dev.33.2).</summary>
+    public float Scale => UiWindowChrome.ScaleHere(Frame.DpiScale) * UiWindowChrome.ContentScale;
 
     /// <summary>Seconds since the previous overlay frame.</summary>
     public float DeltaSeconds => Frame.DeltaSeconds;
@@ -161,7 +162,10 @@ public sealed unsafe partial class UiDraw
     public void Progress(float fraction, string? overlay = null, float width = -1, float height = 0) =>
         T->ProgressBar(Math.Clamp(fraction, 0, 1), width, height, Utf8.Of(overlay ?? ""));
 
-    /// <summary>A table; returns false when hidden (then skip the rows). Pair with <see cref="EndTable"/> only when true.</summary>
+    /// <summary>A table; returns false when hidden (then skip the rows). Pair with <see cref="EndTable"/> only when true. Every column
+    /// stretches by the same share and the header row is ImGui's; for widths, resizing and header alignment per column see
+    /// <see cref="BeginTable(string, UiTableColumn[])"/> (since 0.2.0-dev.33.2).</summary>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]  // BeginTable("t") and BeginTable("t", null) stay this one
     public bool BeginTable(string id, params string[] columns)
     {
         if (columns.Length == 0) return false;
@@ -707,6 +711,28 @@ public sealed record UiWindowOptions
     /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
+
+    private float _contentScale = 1;
+
+    /// <summary>A multiplier on the scale of what the window's callback lays out and draws, on top of the player's UI scale:
+    /// inside this window <see cref="UiDraw.Scale"/>, <see cref="UiKit.Scale"/> (of a kit begun there), the unit sizes of Kiln's
+    /// game-look widgets (<c>UiWidgetOptions.Width</c>) and the sizes of <see cref="UiDraw.StyledText"/> and
+    /// <see cref="UiDraw.MeasureStyledText"/> are that much larger (above 1) or smaller (below 1), so a card that lays out in
+    /// <c>units * ui.Scale</c> shrinks as a whole on a small screen at a high UI scale. 1 (the default): as before. Outside the
+    /// callback nothing changes; it is put back after the window's draw. Mechanism, not policy: any finite number above 0. It
+    /// scales what you lay out with <c>Scale</c>; Dear ImGui's own font and paddings, the inside of Kiln's native widgets and the
+    /// window's frame and title row keep the player's UI scale. <see cref="UiWindow.ContentScale"/> changes it later.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A value that is not a finite number above 0.</exception>
+    /// <remarks>Since 0.2.0-dev.33.2.</remarks>
+    public float ContentScale
+    {
+        get => _contentScale;
+        init
+        {
+            UiWindow.CheckContentScale(value);
+            _contentScale = value;
+        }
+    }
 }
 
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
@@ -716,12 +742,12 @@ public sealed partial class UiWindow : IDisposable
 
     internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
     {
-        Title = title;
         Draw = draw;
         Options = options;
         Owner = owner;
         _id = $"###kiln.w{Interlocked.Increment(ref _ids)}";
-        Key = title + _id;
+        _shown = new ShownTitle(title, null, title + _id);
+        _contentScale = options.ContentScale;
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true);
         DockKey = options.PlacementId ?? title;
@@ -734,21 +760,81 @@ public sealed partial class UiWindow : IDisposable
     private readonly string _id;
     internal UiPlacer Placer { get; }
 
-    /// <summary>The window's title.</summary>
-    public string Title { get; private set; }
+    // The title, its note and the ImGui name made from them, swapped as one so the render thread never reads a title with the
+    // name of another.
+    private sealed record ShownTitle(string Title, string? Note, string Key);
+    private volatile ShownTitle _shown;
+
+    /// <summary>The window's title. Setting it changes the title from the next frame the window is drawn; the window keeps its
+    /// placement id (<see cref="UiWindowOptions.PlacementId"/>, else the title it was created with), its remembered place and
+    /// size, its dock and its open state, so a title that shows a status ("Perennial Crops - Restart Needed") does not make a
+    /// new window. Any thread.</summary>
+    /// <exception cref="ArgumentNullException">A null title.</exception>
+    /// <remarks>Since 0.2.0-dev.33.2 (GitHub issue 270); read-only before.</remarks>
+    [AnyThread]
+    public string Title
+    {
+        get => _shown.Title;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            var was = _shown;
+            if (was.Title != value) _shown = Shown(value, was.Note);
+        }
+    }
+
+    /// <summary>A muted suffix after the title, for a state the title should not carry itself ("Restart needed"): in the
+    /// game's look, in the title row after the caption in its style and the muted colour; in another look, the title bar reads
+    /// "Title · note". Null or empty (the default): none. Applies from the next frame, any thread.</summary>
+    /// <remarks>Since 0.2.0-dev.33.2 (GitHub issue 270).</remarks>
+    [AnyThread]
+    public string? TitleNote
+    {
+        get => _shown.Note;
+        set
+        {
+            if (string.IsNullOrEmpty(value)) value = null;
+            var was = _shown;
+            if (was.Note != value) _shown = Shown(was.Title, value);
+        }
+    }
+
+    private float _contentScale = 1;
+
+    /// <summary>The window's <see cref="UiWindowOptions.ContentScale"/> now: the multiplier on <see cref="UiDraw.Scale"/> and
+    /// what follows it inside the window's callback. Starts as the option; set it to change the window's content scale from the
+    /// next frame it is drawn (a window on a small screen, a player's choice). Any thread.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A value that is not a finite number above 0.</exception>
+    /// <remarks>Since 0.2.0-dev.33.2.</remarks>
+    [AnyThread]
+    public float ContentScale
+    {
+        get => Volatile.Read(ref _contentScale);
+        set
+        {
+            CheckContentScale(value);
+            Volatile.Write(ref _contentScale, value);
+        }
+    }
+
+    internal static void CheckContentScale(float value)
+    {
+        if (!float.IsFinite(value) || !(value > 0)) throw new ArgumentOutOfRangeException(nameof(value), value, "A content scale is a finite number above 0.");
+    }
+
+    private ShownTitle Shown(string title, string? note) =>
+        new(title, note, (note is null ? title : title + " · " + note) + _id);
+
     /// <summary>The options the window was created with.</summary>
     public UiWindowOptions Options { get; }
     internal Action<UiDraw> Draw { get; }
     internal ModContext? Owner { get; }
-    internal string Key { get; private set; }
+    /// <summary>The ImGui name of the window: the title (and its note) and the id that keeps its place and size.</summary>
+    internal string Key => _shown.Key;
 
     /// <summary>Kiln's own windows: a new title in the language Kiln's UI shows (KilnText.Changed); the ImGui id stays, so
     /// the window keeps its place and size. Any thread.</summary>
-    internal void Retitle(string title)
-    {
-        Title = title;
-        Key = title + _id;
-    }
+    internal void Retitle(string title) => Title = title;
     internal bool Disposed;
     private volatile bool _open;
 

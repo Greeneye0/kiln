@@ -70,16 +70,16 @@
       "1": { "wrap": "file" }
     } },
     "docs/kiln/ui.md": { "cover": "listed", "fences": {
-      "15": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
-      "28": { "wrap": "method" },
-      "29": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "33": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "34": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "35": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "36": { "wrap": "file" },
-      "37": { "wrap": "file" },
-      "38": { "wrap": "members" },
-      "39": { "wrap": "members" }
+      "18": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
+      "31": { "wrap": "method" },
+      "32": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "36": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "37": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "38": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
+      "39": { "wrap": "file" },
+      "40": { "wrap": "file" },
+      "41": { "wrap": "members" },
+      "42": { "wrap": "members" }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },

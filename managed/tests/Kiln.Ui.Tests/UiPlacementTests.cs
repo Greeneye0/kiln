@@ -449,6 +449,42 @@ public sealed unsafe class UiPlacementTests : IDisposable
         Assert.Equal(Appearing, pos!.Value.Cond);
     }
 
+    /// <summary>(0.2.0-dev.33.2, issue 270) A window that shows a status in its title keeps its placement id (the title it was
+    /// made with, or <see cref="UiWindowOptions.PlacementId"/>), its remembered place and size and its dock key.</summary>
+    [Fact]
+    public void A_retitled_window_keeps_its_placement_id_remembered_geometry_and_dock_key()
+    {
+        Write("""{"mods": {"grimoire": {"windows": {"Spell list": {"x": 0.25, "y": 0.5, "width": 300, "height": 200}}}}}""");
+        var w = Window(new UiWindowOptions { Width = 400, Height = 300, RememberPlacement = true });
+        Assert.Equal("Spell list", w.DockKey);
+        FrameWindow(w);
+        w.Title = "Spell list - Restart Needed";
+        w.TitleNote = "restart";
+        Assert.Equal("Spell list - Restart Needed", w.Title);
+        Assert.Equal("Spell list", w.DockKey);
+        // appears again after a hide: the remembered place and size of "Spell list" apply, not the options
+        w.Hide();
+        w.Show();
+        var (pos, size) = FrameWindow(w);
+        Assert.Equal((300f, 200f, Appearing), size);
+        Assert.Equal((480f, 540f, Appearing, 0.5f, 0.5f), pos);
+        // the player moves it: it is saved under the id it had, no entry for the new title
+        _rect = (100, 100, 360, 240);
+        FrameWindow(w);
+        UiPlacements.Flush();
+        var windows = JsonNode.Parse(File.ReadAllText(PlacementFile))!["mods"]!["grimoire"]!["windows"]!.AsObject();
+        Assert.Equal(["Spell list"], windows.Select(p => p.Key));
+        // with a PlacementId: that id, whatever the title does
+        var named = Window(new UiWindowOptions { RememberPlacement = true, PlacementId = "crops" }, "Perennial Crops");
+        named.Title = "Perennial Crops - Restart Needed";
+        FrameWindow(named);
+        UiPlacements.Flush();
+        windows = JsonNode.Parse(File.ReadAllText(PlacementFile))!["mods"]!["grimoire"]!["windows"]!.AsObject();
+        Assert.NotNull(windows["crops"]);
+        Assert.Null(windows["Perennial Crops - Restart Needed"]);
+        Assert.Equal("crops", named.DockKey);
+    }
+
     [Fact]
     public void Screens_and_windows_of_a_mod_are_kept_apart_and_so_are_mods()
     {

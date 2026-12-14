@@ -834,7 +834,7 @@ internal static unsafe partial class UiEngine
         if (chrome)
         {
             shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
-                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed, UiWindowChrome.MarkOf(w));
+                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed, UiWindowChrome.MarkOf(w), w.TitleNote);
             if (closed) open = false;
         }
         else shown = ui.BeginWindow(w.Key, ref open, flags);
@@ -845,8 +845,17 @@ internal static unsafe partial class UiEngine
         {
             var inner = ui.LookDepth;
             ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
-            if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{w.Title}'") && Fault(w, w.Owner, $"window '{w.Title}'"))
-                w.SetOpenFromUi(false);
+            var contentWas = UiWindowChrome.ContentScale;
+            UiWindowChrome.ContentScale = w.ContentScale;  // Ui.Scale, the widgets' units and styled text inside: this window's, and only inside
+            try
+            {
+                if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{w.Title}'") && Fault(w, w.Owner, $"window '{w.Title}'"))
+                    w.SetOpenFromUi(false);
+            }
+            finally
+            {
+                UiWindowChrome.ContentScale = contentWas;
+            }
             ui.ClassicHere = false;
             ui.RestoreLooks(inner);  // a look the callback left on goes before the window ends
         }

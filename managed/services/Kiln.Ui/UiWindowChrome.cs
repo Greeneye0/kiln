@@ -46,7 +46,8 @@ internal static unsafe class ChromeNative
         public ulong Mark;
         public uint WindowFlags;
         public float PanelAlpha;
-        public fixed uint Reserved[4];
+        /// <summary>Since 0.2.0-dev.33.2 (was the reserved words): a muted suffix after the caption; empty: none.</summary>
+        public NativeStr Note;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -215,9 +216,9 @@ internal static unsafe class UiWindowChrome
 
     /// <summary>Begins a framed window (after its look was pushed and its placement applied). <paramref name="mark"/>: the kiln.ui
     /// image in the title row's mark (0: Kiln's own; <see cref="UiTitleMark"/>). <paramref name="closed"/>: the close button was
-    /// pressed.</summary>
+    /// pressed. <paramref name="note"/>: the muted suffix after the caption (<see cref="UiWindow.TitleNote"/>).</summary>
     internal static bool Begin(string key, string caption, uint imguiFlags, bool titleRow, bool closeButton, float panelAlpha,
-        out bool closed, ulong mark = 0)
+        out bool closed, ulong mark = 0, string? note = null)
     {
         closed = false;
         var t = ChromeNative.T;
@@ -230,6 +231,7 @@ internal static unsafe class UiWindowChrome
             Mark = mark,
             WindowFlags = imguiFlags,
             PanelAlpha = panelAlpha,
+            Note = titleRow && !string.IsNullOrEmpty(note) ? Utf8.Of(note) : default,  // an older kiln.ui.chrome leaves these bytes alone
         };
         var name = Utf8.Of(IdOnly(key));
         OpenScales.Add(t->ScaleHere != null ? t->ScaleHere() : 0);  // the look around it, as kiln.ui.chrome reads it at its begin
@@ -258,7 +260,12 @@ internal static unsafe class UiWindowChrome
     /// the game look's (<see cref="UiGameLook.Scale"/>). A page that lays out in pixels at another scale (Ui.Scale in a window
     /// of Kiln's ember look) turns its sizes into widget units with this one (kiln.ui's own rule, window_skin.h
     /// unit_in_window; since 0.2.0-dev.32.17). Render thread.</summary>
-    internal static float WidgetScale => UnitInWindow(UiGameLook.Scale.Scale, OpenScales.Count > 0 ? OpenScales[^1] : 0);
+    internal static float WidgetScale => UnitInWindow(UiGameLook.Scale.Scale, OpenScales.Count > 0 ? OpenScales[^1] : 0) * ContentScale;
+
+    /// <summary>The <see cref="UiWindow.ContentScale"/> of the window whose callback draws now (1: none, as everywhere else).
+    /// <see cref="UiDraw.Scale"/>, <see cref="WidgetScale"/> and the sizes of styled text follow it; UiKit starts from Ui.Scale.
+    /// Set around a mod window's callback and put back after it. Render thread.</summary>
+    internal static float ContentScale = 1;
 
     /// <summary>window_skin.h unit_in_window: the game's <paramref name="unit"/> where <paramref name="window"/> (a framed
     /// window's scale, 0: none) is it within 0.1 % (the default: bit for bit), else the window's.</summary>
@@ -283,6 +290,7 @@ internal static unsafe class UiWindowChrome
     internal static void Frame()
     {
         OpenScales.Clear();
+        ContentScale = 1;  // a frame never starts inside a window's callback
         var t = ChromeNative.T;
         if (t == null) return;
         Start();
@@ -330,6 +338,7 @@ internal static unsafe class UiWindowChrome
         LookOverride = null;
         MatchOverride = null;
         OpenScales.Clear();
+        ContentScale = 1;
         ChromeNative.ResetForTests();
     }
 }

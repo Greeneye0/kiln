@@ -28,6 +28,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
     private static readonly List<(ulong Icon, string Value)> HudParts = [];
     private static readonly List<(string Name, string Caption, uint Flags, uint WindowFlags, float Alpha)> Begun = [];
     private static readonly List<ulong> Marks = [];
+    private static readonly List<string> Notes = [];
+    private static readonly List<string> ImGuiTitles = [];
     private static ulong _nextImage = 700;
     private static uint _beginResult;
     private static int _ends;
@@ -46,6 +48,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
     private static byte KilnBegin(NativeStr title, byte* open, uint flags)
     {
         ImGuiBegun.Add(flags);
+        ImGuiTitles.Add(title.ToString());
         return 1;
     }
 
@@ -72,6 +75,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
     private static uint Begin(NativeStr name, ChromeNative.Window* w)
     {
         Begun.Add((name.ToString(), w->Caption.ToString(), w->Flags, w->WindowFlags, w->PanelAlpha));
+        Notes.Add(w->Note.ToString());
         Marks.Add(w->Mark);
         return _beginResult;
     }
@@ -134,6 +138,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
         HudParts.Clear();
         Begun.Clear();
         Marks.Clear();
+        Notes.Clear();
+        ImGuiTitles.Clear();
         ModIcons.ResetForTests();
         Classic.Clear();
         Styles.Clear();
@@ -180,6 +186,76 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Matches(@"KILN_UI_TOAST_DISMISS = 1u,", header);
         Assert.Matches(@"KILN_UI_TOAST_CLICKED = 0x10000u,", header);
         Assert.Equal((1u, 0x10000u), (ChromeNative.ToastDismiss, ChromeNative.ToastClicked));
+    }
+
+    /// <summary>(0.2.0-dev.33.2, issue 270) A window's title changes from the next frame and its muted note is handed to
+    /// kiln.ui.chrome beside the caption (null or empty: none); the ImGui id, which holds the window's place and size, stays.
+    /// Where the window does not wear the frame the title bar reads "title · note".</summary>
+    [Fact]
+    public void A_window_s_title_and_note_change_on_the_next_frame_and_the_note_reaches_the_frame()
+    {
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var ui = UiEngine.DrawContext;
+        ui.Frame = new UiNative.Frame { DpiScale = 1, Number = 41 };
+        var w = UiEngine.AddWindow(new UiWindow("Perennial Crops", _ => { }, new UiWindowOptions(), Mod("crops", new Version(0, 2, 56))));
+        try
+        {
+            Assert.Equal("Perennial Crops", w.Title);
+            Assert.Null(w.TitleNote);
+            UiEngine.DrawWindow(ui, w);
+            w.Title = "Perennial Crops - Restart Needed";
+            w.TitleNote = "restart needed";
+            Assert.Single(Begun);  // nothing drawn yet: it applies on the next frame
+            UiEngine.DrawWindow(ui, w);
+            w.TitleNote = "";  // empty clears it
+            Assert.Null(w.TitleNote);
+            UiEngine.DrawWindow(ui, w);
+            w.TitleNote = "again";
+            w.TitleNote = null;
+            UiEngine.DrawWindow(ui, w);
+
+            Assert.Equal(["Perennial Crops", "Perennial Crops - Restart Needed", "Perennial Crops - Restart Needed", "Perennial Crops - Restart Needed"],
+                Begun.Select(b => b.Caption));
+            Assert.Equal(["", "restart needed", "", ""], Notes);
+            // one ImGui id for all of them: the window keeps its place and size
+            Assert.Single(Begun.Select(b => UiWindowChrome.IdOnly(b.Name)).Distinct());
+            Assert.Throws<ArgumentNullException>(() => w.Title = null!);
+            Assert.Equal("Perennial Crops - Restart Needed", w.Title);
+        }
+        finally
+        {
+            w.Dispose();
+        }
+        // the classic look has ImGui's own title bar: the note follows the title there, the ImGui id stays
+        FakeUiTable.Table->Base.Base.Base.Begin = &KilnBegin;
+        var classic = UiEngine.AddWindow(new UiWindow("Fixed", _ => { }, new UiWindowOptions { ClassicLook = true }, Mod("crops", new Version(0, 2, 56))));
+        try
+        {
+            UiEngine.DrawWindow(ui, classic);
+            classic.TitleNote = "restart needed";
+            UiEngine.DrawWindow(ui, classic);
+            classic.Title = "Fixed 2";
+            UiEngine.DrawWindow(ui, classic);
+            Assert.Equal(3, ImGuiTitles.Count);
+            Assert.StartsWith("Fixed###kiln.w", ImGuiTitles[0]);
+            Assert.StartsWith("Fixed · restart needed###kiln.w", ImGuiTitles[1]);
+            Assert.StartsWith("Fixed 2 · restart needed###kiln.w", ImGuiTitles[2]);
+            Assert.Single(ImGuiTitles.Select(t => t[t.IndexOf("###", StringComparison.Ordinal)..]).Distinct());
+        }
+        finally
+        {
+            classic.Dispose();
+        }
+    }
+
+    /// <summary>The note's word in the layout: the frame's window record has room for it where the reserved words were.</summary>
+    [Fact]
+    public void The_window_record_carries_the_note_where_the_reserved_words_were()
+    {
+        Assert.Equal(40, (int)Marshal.OffsetOf<ChromeNative.Window>(nameof(ChromeNative.Window.Note)));
+        var header = File.ReadAllText(Path.Combine(RepoRoot(), "native", "core", "abi", "services", "kiln_ui_chrome.h"));
+        Assert.Matches(@"KilnStr note;", header);
+        Assert.DoesNotMatch(@"uint32_t reserved\[4\];\s*\} KilnUiChromeWindow;", header);
     }
 
     private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string source = "")

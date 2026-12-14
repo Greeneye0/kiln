@@ -161,6 +161,15 @@ struct Chrome {
     float min_width = 0;     // the title row fits: the window is at least this wide
 };
 
+// The title row's text: the caption, and (since 0.2.0-dev.33.2) a muted note after it with the mark's gap between them; one
+// width in units for chrome()'s caption_w. A note without a caption starts where the caption would (no gap). Nonsense widths
+// count as 0.
+inline float caption_span(float caption_w, float note_w) {
+    const float c = std::isfinite(caption_w) && caption_w > 0 ? caption_w : 0.0f;
+    const float n = std::isfinite(note_w) && note_w > 0 ? note_w : 0.0f;
+    return n > 0 ? c + (c > 0 ? units::kMarkGap : 0.0f) + n : c;
+}
+
 inline Chrome chrome(float window_w, float caption_w, bool title_row, bool close) {
     using namespace units;
     Chrome c;

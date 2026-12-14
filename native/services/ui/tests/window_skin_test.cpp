@@ -52,6 +52,16 @@ static void window_frame() {
     CHECK(near(skin::chrome(500, -5, true, true).min_width, 40 + 26 + 11 + 20 + 34 + 40));
 }
 
+static void caption_with_note() {
+    // 0.2.0-dev.33.2: a muted note after the caption, the mark's gap between them, one width for the minimum
+    CHECK(near(skin::caption_span(120, 0), 120));                // no note: the caption alone, as before
+    CHECK(near(skin::caption_span(120, 60), 120 + 11 + 60));
+    CHECK(near(skin::caption_span(0, 60), 60));                  // a note without a caption starts where the caption would
+    CHECK(near(skin::caption_span(-5, NAN), 0) && near(skin::caption_span(120, NAN), 120) && near(skin::caption_span(NAN, 60), 60));
+    CHECK(near(skin::chrome(830, skin::caption_span(120, 60), true, true).min_width, 40 + 26 + 11 + 120 + 11 + 60 + 20 + 34 + 40));
+    CHECK(near(skin::chrome(830, skin::caption_span(120, 0), true, true).min_width, skin::chrome(830, 120, true, true).min_width));
+}
+
 static void scale_switch() {
     CHECK(near(skin::look_scale(true, 1.0f, 2.0f), 2.0f));    // 4K, 100 % DPI: the game's scale
     CHECK(near(skin::look_scale(false, 1.0f, 2.0f), 1.0f));   // the player keeps the DPI rule
@@ -496,6 +506,7 @@ static void dismiss() {
 
 int main() {
     window_frame();
+    caption_with_note();
     scale_switch();
     timing();
     stagger();
