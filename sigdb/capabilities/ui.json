@@ -1079,14 +1079,14 @@
         {
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
-          "at": "native/services/ui/render.cpp:419"
+          "at": "native/services/ui/render.cpp:420"
         }
       ],
       "api": [
         "Render.WorldToScreen"
       ],
       "evidence": [
-        "native/services/ui/render.cpp:406-421"
+        "native/services/ui/render.cpp:407-422"
       ],
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
@@ -2458,7 +2458,7 @@
         "kiln_render.h texture_create"
       ],
       "evidence": [
-        "native/services/ui/render_texture.cpp:538",
+        "native/services/ui/render_texture.cpp:539",
         "managed/services/Kiln.Ui/UiCapabilities.cs:241"
       ],
       "confidence": "checked",
@@ -2899,14 +2899,14 @@
       "evidence": [
         "native/services/ui/dualsense.h:75-81",
         "native/services/ui/dualsense.h:93-101",
-        "native/services/ui/dualsense.cpp:252-265",
-        "native/services/ui/dualsense.cpp:273-289",
+        "native/services/ui/dualsense.cpp:253-266",
+        "native/services/ui/dualsense.cpp:274-290",
         "native/services/ui/rumble.cpp:181-183",
-        "native/services/ui/dualsense.cpp:335-368",
+        "native/services/ui/dualsense.cpp:336-369",
         "native/services/ui/dualsense.h:599-605",
         "native/services/ui/dualsense.h:438-446",
-        "native/services/ui/dualsense.cpp:377-381",
-        "native/services/ui/dualsense.cpp:420-423"
+        "native/services/ui/dualsense.cpp:378-382",
+        "native/services/ui/dualsense.cpp:421-424"
       ],
       "confidence": "checked",
       "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
@@ -2934,8 +2934,8 @@
         "native/services/ui/dualsense.h:120-134",
         "native/services/ui/dualsense.h:255-296",
         "native/services/ui/dualsense.h:299-332",
-        "native/services/ui/dualsense.cpp:539-554",
-        "native/services/ui/dualsense.cpp:555-593",
+        "native/services/ui/dualsense.cpp:540-555",
+        "native/services/ui/dualsense.cpp:556-594",
         "managed/services/Kiln.Ui/PadTouch.cs:351-389"
       ],
       "confidence": "checked",
@@ -3126,7 +3126,7 @@
       "evidence": [
         "sigdb/symbols/client.d/scene-capture.json:32",
         "native/services/ui/faces_depth.cpp:433",
-        "native/services/ui/render_texture.cpp:1020",
+        "native/services/ui/render_texture.cpp:1021",
         "native/services/ui/tests/scene_capture_sigdb_test.py:104"
       ],
       "confidence": "checked",

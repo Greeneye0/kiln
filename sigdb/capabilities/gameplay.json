@@ -630,7 +630,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:126"
+          "at": "native/services/gameplay/grapple.cpp:127"
         }
       ],
       "writes": [
@@ -644,7 +644,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:107"
+          "at": "native/services/gameplay/grapple.cpp:108"
         }
       ],
       "api": [
@@ -678,7 +678,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Gameplay/GrappleTargets.cs:300",
-        "native/services/gameplay/grapple.cpp:99"
+        "native/services/gameplay/grapple.cpp:100"
       ],
       "confidence": "checked",
       "note": "FlyingEnemy = (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
@@ -695,7 +695,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:126"
+          "at": "native/services/gameplay/grapple.cpp:127"
         }
       ],
       "writes": [
@@ -709,7 +709,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:107"
+          "at": "native/services/gameplay/grapple.cpp:108"
         }
       ],
       "api": [
@@ -1591,7 +1591,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:126"
+          "at": "native/services/gameplay/grapple.cpp:127"
         }
       ],
       "writes": [
@@ -1603,14 +1603,14 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:107"
+          "at": "native/services/gameplay/grapple.cpp:108"
         }
       ],
       "api": [
         "Kiln.GrappleTargets"
       ],
       "evidence": [
-        "native/services/gameplay/grapple.cpp:188-222",
+        "native/services/gameplay/grapple.cpp:189-223",
         "native/core/abi/services/kiln_grapple.h:80-91"
       ],
       "confidence": "checked",

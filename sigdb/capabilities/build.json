@@ -1292,7 +1292,7 @@
         "native/services/build/props.cpp:763",
         "native/services/build/props.cpp:875",
         "native/services/build/prop_bounds_core.h:49",
-        "native/services/build/prop_bounds_core.h:146"
+        "native/services/build/prop_bounds_core.h:148"
       ],
       "confidence": "checked",
       "note": "A hosted server step transforms the eight corners of every loaded part's model box by its CurrentTransform. Hide affects visibility only. When the incarnation ledger is available, the reader checks each measured part for replacement. A dedicated server lacks RenderModel resources and reports unknown."
@@ -1322,7 +1322,7 @@
         "native/services/build/props.cpp:792",
         "native/services/build/props.cpp:718",
         "native/services/build/props.cpp:852",
-        "native/services/build/prop_bounds_core.h:201"
+        "native/services/build/prop_bounds_core.h:203"
       ],
       "confidence": "checked",
       "note": "Compares the model bounds of loaded top-level props, including origins outside the query. Known hits remain in entity order. Complete requires an intact scan, known extents and resident query cells in one running session. It cannot establish collision clearance."
