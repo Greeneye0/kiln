@@ -465,4 +465,53 @@ public sealed class PerkTooltipTests
         _tooltip.Tick(_sync.All, Lines, Qualified);
         Assert.Equal((1, 1), (lineRemovals, perkRemovals));
     }
+
+    [Fact]
+    public void Without_the_lines_the_rows_still_show_the_copy_and_without_both_the_snapshots_go()
+    {
+        int lineAttempts = 0, perkAttempts = 0, perkRemovals = 0, lineInstalls = 0;
+        UiTooltipPerksProvider? rows = null;
+        UiValueRegistration LinesOff(UiTooltipLinesProvider fn, TooltipPlace place)
+        {
+            ++lineAttempts;
+            throw new KilnUnavailableException("ui.values.tooltip_lines", "no Kiln window yet");
+        }
+        UiValueRegistration Lines(UiTooltipLinesProvider fn, TooltipPlace place) => new(true, null, (ulong)++lineInstalls, _ => { });
+        UiValueRegistration Unqualified(UiTooltipPerksProvider fn)
+        {
+            ++perkAttempts;
+            throw new KilnUnavailableException("ui.tooltip.perks", "the item detail's perk walks are not measured on this client build");
+        }
+        UiValueRegistration Qualified(UiTooltipPerksProvider fn)
+        {
+            ++perkAttempts;
+            rows = fn;
+            return new(true, null, 50, _ => ++perkRemovals);
+        }
+
+        // neither can be bound: the snapshots go (nothing is shown, as before the rows existed)
+        Receive(101, Data("game:health", null, null, null, null));
+        _tooltip.Tick(_sync.All, LinesOff, Unqualified);
+        Assert.Equal((1, 1), (lineAttempts, perkAttempts));
+        Assert.Equal(0u, Rows(View(101)).Mask);
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+
+        // no lines, but the rows: they show the copy's perk
+        _tooltip.Invalidate();
+        _tooltip.Tick(_sync.All, LinesOff, Qualified);
+        Assert.Equal((2, 2), (lineAttempts, perkAttempts));
+        Assert.NotNull(rows);
+        uint mask = 0;
+        var perks = new uint[Items.MaxEnhancements];
+        Assert.True(rows(View(101), ref mask, perks));
+        Assert.Equal((0b1u, Health), (mask, perks[0]));
+
+        // a later change asks for the lines again and keeps the rows' registration
+        _tooltip.Invalidate();
+        _tooltip.Tick(_sync.All, Lines, Qualified);
+        Assert.Equal((2, 1, 2), (lineAttempts, lineInstalls, perkAttempts));
+        _shown = 0b1;
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+        Assert.Equal(0, perkRemovals);
+    }
 }

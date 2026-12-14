@@ -1639,7 +1639,8 @@ compare and the breakdown count it), and `none` leaves that row out. Every perk 
 Necromancer on a wand included. This happens only for the copy the client can identify (`Ui.Tooltip.AddInstanceLines`'
 proof: the exact item in the local inventory or open container) and only in the item detail view: other copies of the
 type, recipes, compare views of other items, other players' gear, the slot's perk pips and vanilla clients keep the type's
-perks. The server's slots do not depend on it.
+perks. The server's slots do not depend on it, and the rows do not need Kiln's lines: where the lines cannot be shown
+at all, the rows still show the copy's perks.
 
 Where the rows cannot show the copy's perk, a line after the stats names it instead: “This item · Perk 3 replaced by
 Bright Step” or “This item · Perk 3 removed” (positions 1 through 5 match API indices 0 through 4; the labels describe

@@ -156,27 +156,41 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
         }
     }
 
-    /// <summary>Use only instance providers. A type-only provider has no proof of which copy is shown. The perks provider is
-    /// optional: where its row is off (an unqualified build, an older core) the lines say what differs.</summary>
+    /// <summary>Use only instance providers. A type-only provider has no proof of which copy is shown. Each provider is
+    /// optional for the other: where the perks row is off (an unqualified build, an older core) the lines say what differs,
+    /// and where the lines cannot be bound (no Kiln window yet) the rows still show the copy's perks. Only when neither can
+    /// be bound does the lines' <see cref="KilnUnavailableException"/> reach <see cref="Tick"/>, which lets the snapshots
+    /// go.</summary>
     internal void Register(Func<UiTooltipLinesProvider, TooltipPlace, UiValueRegistration> register,
         Func<UiTooltipPerksProvider, UiValueRegistration>? registerPerks = null)
     {
         if (_entries.Count == 0) return;
+        KilnUnavailableException? linesOff = null;
         if (_registration is null)
         {
-            var result = register(Provide, TooltipPlace.AfterStats);
-            if (result.Ok) _registration = result;
+            try
+            {
+                var result = register(Provide, TooltipPlace.AfterStats);
+                if (result.Ok) _registration = result;
+            }
+            catch (KilnUnavailableException e)
+            {
+                linesOff = e; // the rows may still work: try them first; a later change asks for the lines again
+            }
         }
-        if (registerPerks is null || _perks is not null) return;
-        try
+        if (registerPerks is not null && _perks is null)
         {
-            var result = registerPerks(ProvidePerks);
-            if (result.Ok) _perks = result;
+            try
+            {
+                var result = registerPerks(ProvidePerks);
+                if (result.Ok) _perks = result;
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+            {
+                // the game's rows stay the type's; a later screen, content or sync change asks again
+            }
         }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
-        {
-            // the game's rows stay the type's; a later screen, content or sync change asks again
-        }
+        if (linesOff is not null && _perks is null) throw linesOff;
     }
 
     /// <summary>Read only the keeper's typed value and verify both copies of the item type. Never
