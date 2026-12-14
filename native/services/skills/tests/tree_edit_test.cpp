@@ -164,6 +164,7 @@ std::vector<Def> section_of(size_t n, const std::map<size_t, uint32_t>& bridges,
         d.owner_id = mod;
         d.node.guid[0] = static_cast<uint8_t>(i + 1);
         d.node.guid[1] = static_cast<uint8_t>(mod.size());
+        d.node.guid[2] = static_cast<uint8_t>((i + 1) >> 8);  // 0 below 255 nodes: the ids of small sections stay as they were
         d.node.id = fnv1a(d.node.guid, 16);
         d.node.name = mod + "_" + std::to_string(i);
         d.node.entry = i == 0;
@@ -399,7 +400,7 @@ int main() {
     {
         // cykel-far's repro: entry E (shadow), S from E, N from S, and N linked from a game node (a bridge) so it could get a native slot.
         // The game's Reachable and join check follow native lists only, so a native N next to the learned shadow S is never learnable
-        // (and a character that learned it would fail the join check). A section is entirely shadow, bridges or not.
+        // (and a character that learned it would lose it at the next join). A section is entirely shadow, bridges or not.
         Def se = node(R"({"guid": "5a1c0e11-6b2d-4c3e-8f40-0a1b2c3d4e51", "name": "cf_start", "entry": true, "position": [9000, 4000], "cost": 1})", "cykel");
         Def ss = node(R"({"guid": "5a1c0e11-6b2d-4c3e-8f40-0a1b2c3d4e52", "name": "cf_mid", "from": ["cf_start"], "cost": 1})", "cykel");
         Def sn = node(R"({"guid": "5a1c0e11-6b2d-4c3e-8f40-0a1b2c3d4e53", "name": "cf_far", "from": ["cf_mid", "0x40"], "cost": 1})", "cykel");
@@ -443,6 +444,54 @@ int main() {
         const Built mix = build(v.data(), v.size(), both, false, true, true);
         check(se.shadow && ss.shadow && sn.shadow && !pa.shadow && !pb.shadow && !pc.shadow && mix.shadow_nodes == 3 && mix.graph.size() == 10,
               "a section and a plain mod in one world: the section is shadow, the plain mod native");
+    }
+
+    std::puts("== kiln#286: a character from an older build (section nodes learned in native slots)");
+    {
+        // Before 0.2.0-dev.33.4 a section node linked to a game node took a native slot: here ol_mid (from the entry and A) and ol_far
+        // (from ol_mid and C), laid out as a build without the shadow table still lays them out. A character took A, ol_mid, ol_far
+        // and then C through ol_far (the game's Reachable follows a native node's links both ways), never B.
+        Def oe = node(R"({"guid": "8d4f3b44-9e5a-4f6b-9c73-3d4e5f6a7b81", "name": "ol_start", "entry": true, "position": [9000, 4000], "cost": 1})", "older");
+        Def om = node(R"({"guid": "8d4f3b44-9e5a-4f6b-9c73-3d4e5f6a7b82", "name": "ol_mid", "from": ["ol_start", "0x20"], "cost": 1})", "older");
+        Def of = node(R"({"guid": "8d4f3b44-9e5a-4f6b-9c73-3d4e5f6a7b83", "name": "ol_far", "from": ["ol_mid", "0x40"], "cost": 1})", "older");
+        std::vector<Def*> defs = {&oe, &om, &of};
+        const Built old = build(v.data(), v.size(), defs, false, true, false);
+        check(!om.shadow && !of.shadow && om.state == kInTree && of.state == kInTree && old.graph.size() == 9,
+              "the older layout: both bridged nodes in native slots");
+        uint32_t ids[5] = {A, om.node.id, of.node.id, C, 0};
+        uint8_t lv[5] = {1 << 5, 1 << 5, 1 << 5, 1 << 5, 0};
+        check(repair::plan(repair::make_graph(old.graph), ids, lv, 5).empty(), "the character's tree passed the join check there");
+        // this build: the login guard moves every id that is a shadow node of the tree into the table (level kept; shadow::migrate)...
+        const Built now = build(v.data(), v.size(), defs, false, true, true);
+        std::set<uint32_t> table;
+        for (const ShadowNode& x : now.shadow) table.insert(x.id);
+        check(table.count(oe.node.id) && table.count(om.node.id) && table.count(of.node.id) && now.graph.size() == 7,
+              "now the whole section is shadow nodes: ol_mid and ol_far move from the save into the table at the join");
+        // ...and the login repair judges what is left before the game's check: C was reached only through ol_far, so it is taken out
+        // (its point is free again) and A stays. The game's check passes: no reset of the whole tree.
+        uint32_t rest[5] = {A, 0, 0, C, 0};
+        const repair::Plan p = repair::plan(repair::make_graph(now.graph), rest, lv, 5);
+        check(p.strip.size() == 1 && p.strip[0] == 3 && p.levels.empty(),
+              "a game node learned only through a section node is taken out at the join (points back); the rest stays");
+        uint32_t with_b[5] = {A, 0, 0, C, B};
+        uint8_t lv_b[5] = {1 << 5, 0, 0, 1 << 5, 1 << 5};
+        check(repair::plan(repair::make_graph(now.graph), with_b, lv_b, 5).empty(), "with B learned, C keeps its own path: nothing goes");
+    }
+
+    std::puts("== kiln#286: a full shadow table refuses with its own reason");
+    {
+        const std::vector<uint8_t> game = bare_game(243);
+        std::vector<Def> huge = section_of(kMaxNodes - 243 + 2, {}, "huge");
+        std::vector<Def*> defs;
+        for (Def& d : huge) defs.push_back(&d);
+        const Built b = build(game.data(), game.size(), defs, false, true, true);
+        size_t refused = 0;
+        bool reason = true;
+        for (const Def& d : huge)
+            if (d.state == kError) ++refused, reason &= d.error.find("4096 nodes in all") != std::string::npos && d.error.find("is off") == std::string::npos;
+        check(b.nodes == kMaxNodes && b.shadow_nodes == kMaxNodes - 243 && refused == 2,
+              "243 game nodes + 3855 section nodes: 3853 shadow nodes fill the 4096, 2 are refused");
+        check(reason, "the refusal says the tree is full, not that the shadow table is off");
     }
 
     std::puts("== kiln#286: cykel-far's tree (243 game nodes + a 22-node section with 3 bridges)");

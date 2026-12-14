@@ -683,7 +683,7 @@
           "literals": [
             "native/services/skills/tree.cpp:6 SkillTreeResource nodes +0 / links +8; SkillTreeNode 140 B, SkillTreeNodeLink 16 B",
             "native/services/skills/tree.cpp:7 node sub-arrays uiValues +0x5c, simple +0x64, scaled +0x6c, incomingLinks +0x74, outgoingLinks +0x7c",
-            "native/services/skills/tree.cpp:1243 ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
+            "native/services/skills/tree.cpp:1245 ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
             "native/services/skills/skills.cpp:672 asset type hash 0xe4b6994f"
           ],
           "at": "native/services/skills/skills.cpp:841-879"

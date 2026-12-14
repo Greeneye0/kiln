@@ -820,8 +820,8 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     // section's start) is always a shadow node, and so is what hangs only on it; a hidden game node anchors nothing.
     // kiln#286: with the hooks on, a mod section is shadow nodes ALL THROUGH, links to game nodes ("bridges") or not. The entry is
     // a shadow node, and a native node next to a learned shadow one can't be learned (the game's Reachable follows native lists
-    // only, and a link that touches a shadow node is only in the shadow node's own lists), nor could a character that did learn it
-    // pass the join check (its connectivity walk is native-only too). A shadow node answers for its links to game nodes itself.
+    // only, and a link that touches a shadow node is only in the shadow node's own lists), nor kept by a character that did learn
+    // it (the login repair and the game's join check walk native lists too). A shadow node answers for its links to game nodes itself.
     std::map<std::string, size_t> mod_size;
     std::vector<Def*> order;
     for (Def* d : live)
@@ -907,7 +907,9 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             shadow.push_back(d);
         } else {
             d->state = kError;
-            d->error = entry_part.count(d->node.id)
+            d->error = shadow_ok  // the table is on and full: every message below is about a build without it
+                ? "the skill tree is full: " + std::to_string(kMaxNodes) + " nodes in all, the game's and the shadow nodes. Use a Kiln tree (Kiln.Skills)"
+                : entry_part.count(d->node.id)
                 ? (d->node.entry ? std::string("an entry node (a mod section's start) is a shadow node, and the shadow table is off on this build")
                                  : std::string("it hangs only on an entry node (a mod section), whose nodes are shadow nodes, and the shadow table is off on this build"))
                 : base + native.size() >= 256
