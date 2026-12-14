@@ -25,6 +25,7 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.GrantImmunity(Kiln.EntityId,Kiln.BuffId)", // Abilities.GrantImmunity(EntityId, BuffId): Game.AssertTickThread
         "M:Kiln.Abilities.GrantImmunityForAll(Kiln.BuffId)", // Abilities.GrantImmunityForAll(BuffId): Game.AssertTickThread
         "M:Kiln.Abilities.GrantsOf(Kiln.EntityId)", // Abilities.GrantsOf(EntityId): Game.AssertTickThread
+        "M:Kiln.Abilities.HarvestSequenceOf(Kiln.ItemId)", // Abilities.HarvestSequenceOf(ItemId): Game.AssertTickThread
         "M:Kiln.Abilities.Impacts.AutoRelease(System.Guid,System.TimeSpan)", // Abilities.Impacts.AutoRelease(Guid, TimeSpan): via Abilities.Impacts.Track(Guid, ImpactTrackOptions?)
         "M:Kiln.Abilities.Impacts.Get(System.UInt32)", // Abilities.Impacts.Get(uint): Game.AssertTickThread
         "M:Kiln.Abilities.Impacts.Live", // Abilities.Impacts.Live(): via Abilities.Impacts.List(uint, Guid)
@@ -481,8 +482,10 @@ internal static partial class KilnApis
         "M:Kiln.ExtraEquipmentSlot.Equipped(Kiln.EntityId)", // ExtraEquipmentSlot.Equipped(EntityId): via ExtraEquipmentSlot.Cell(EntityId)
         "M:Kiln.ExtraEquipmentSlot.Unequip(Kiln.EntityId)", // ExtraEquipmentSlot.Unequip(EntityId): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
         "M:Kiln.Factions.Between(Kiln.EntityId,Kiln.EntityId)", // Factions.Between(EntityId, EntityId): via Factions.RequireTick(string)
+        "M:Kiln.Factions.Relate(Kiln.EntityId,Kiln.EntityId,Kiln.Relation,System.Double)", // Factions.Relate(EntityId, EntityId, Relation, double): via Factions.RequireTick(string)
         "M:Kiln.Factions.Relate(Kiln.Faction,Kiln.Faction,Kiln.Relation,System.Boolean)", // Factions.Relate(Faction, Faction, Relation, bool): via Factions.Set(Faction, Faction, Relation)
         "M:Kiln.Factions.Reset", // Factions.Reset(): via Factions.RequireTick(string)
+        "M:Kiln.Factions.Reset(Kiln.EntityId)", // Factions.Reset(EntityId): via Factions.RequireTick(string)
         "M:Kiln.Factions.TryBetween(Kiln.EntityId,Kiln.EntityId)", // Factions.TryBetween(EntityId, EntityId): via Factions.RequireTick(string)
         "M:Kiln.FieldAccess.Get``1(Kiln.ContentEntry,Kiln.Field{``0})", // FieldAccess.Get<T>(ContentEntry, Field<T>): via FieldAccess.ReadContent<T>(ContentEntry, string, bool)
         "M:Kiln.FieldAccess.Get``1(Kiln.ContentEntry,Kiln.ReadOnlyField{``0})", // FieldAccess.Get<T>(ContentEntry, ReadOnlyField<T>): via FieldAccess.ReadContent<T>(ContentEntry, string, bool)
