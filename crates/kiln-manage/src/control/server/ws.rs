@@ -19,7 +19,7 @@ use hyper::{Request, Response, StatusCode};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
 use tokio_tungstenite::WebSocketStream;
@@ -28,6 +28,9 @@ use tokio_tungstenite::tungstenite::{Message, protocol::frame::coding::CloseCode
 
 /// A slow client loses pushes past this many bytes queued (as in KAP).
 pub const PUSH_QUEUE_BYTES: usize = 4 * 1024 * 1024;
+/// Answers (`res`, `pong`, errors) queued for a client that does not read: past this the socket closes (1008), so a
+/// client that sends and never reads cannot grow the daemon's memory.
+pub const REPLY_QUEUE_BYTES: usize = 16 * 1024 * 1024;
 /// `host.state` is pushed on every change and at least this often.
 pub const STATE_EVERY: Duration = Duration::from_secs(5);
 
@@ -61,21 +64,42 @@ pub(crate) fn upgrade(core: Arc<Core>, conn: Arc<ConnInfo>, caller: Caller, req:
     Ok(r)
 }
 
-/// An outgoing message; pushes count against [`PUSH_QUEUE_BYTES`].
+/// An outgoing message and the bytes it holds in its queue (pushes: [`PUSH_QUEUE_BYTES`]; the rest:
+/// [`REPLY_QUEUE_BYTES`]).
 struct Out {
     msg: Message,
-    push_bytes: usize,
+    bytes: usize,
+    push: bool,
 }
 
 #[derive(Clone)]
 struct Tx {
     tx: mpsc::UnboundedSender<Out>,
     queued: Arc<AtomicUsize>,
+    replies: Arc<AtomicUsize>,
+    /// The client stopped reading its answers: the socket closes.
+    overflow: Arc<AtomicBool>,
 }
 
 impl Tx {
+    fn new(tx: mpsc::UnboundedSender<Out>) -> Tx {
+        Tx { tx, queued: Arc::new(AtomicUsize::new(0)), replies: Arc::new(AtomicUsize::new(0)), overflow: Arc::new(AtomicBool::new(false)) }
+    }
+
+    /// An answer; refused (and the socket marked for closing) past [`REPLY_QUEUE_BYTES`] unread.
     fn frame(&self, v: Value) -> bool {
-        self.tx.send(Out { msg: Message::text(v.to_string()), push_bytes: 0 }).is_ok()
+        let text = v.to_string();
+        let n = text.len();
+        if self.replies.fetch_add(n, Ordering::Relaxed) + n > REPLY_QUEUE_BYTES {
+            self.replies.fetch_sub(n, Ordering::Relaxed);
+            self.overflow.store(true, Ordering::Relaxed);
+            return false;
+        }
+        if self.tx.send(Out { msg: Message::text(text), bytes: n, push: false }).is_err() {
+            self.replies.fetch_sub(n, Ordering::Relaxed);
+            return false;
+        }
+        true
     }
 
     /// A push; dropped when the client is too slow.
@@ -86,13 +110,17 @@ impl Tx {
             return;
         }
         self.queued.fetch_add(n, Ordering::Relaxed);
-        if self.tx.send(Out { msg: Message::text(text), push_bytes: n }).is_err() {
+        if self.tx.send(Out { msg: Message::text(text), bytes: n, push: true }).is_err() {
             self.queued.fetch_sub(n, Ordering::Relaxed);
         }
     }
 
+    fn overflowed(&self) -> bool {
+        self.overflow.load(Ordering::Relaxed)
+    }
+
     fn close(&self, code: u16, reason: &str) {
-        let _ = self.tx.send(Out { msg: Message::Close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.to_string().into() })), push_bytes: 0 });
+        let _ = self.tx.send(Out { msg: Message::Close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.to_string().into() })), bytes: 0, push: false });
     }
 }
 
@@ -139,12 +167,14 @@ where
     let _conn = conn; // the connection's limit place is held while the socket is open
     let (mut sink, mut stream) = ws.split();
     let (txc, mut rxc) = mpsc::unbounded_channel::<Out>();
-    let tx = Tx { tx: txc, queued: Arc::new(AtomicUsize::new(0)) };
-    let queued = tx.queued.clone();
-    let writer = tokio::spawn(async move {
+    let tx = Tx::new(txc);
+    let (queued, replies) = (tx.queued.clone(), tx.replies.clone());
+    let mut writer = tokio::spawn(async move {
         while let Some(out) = rxc.recv().await {
-            if out.push_bytes > 0 {
-                queued.fetch_sub(out.push_bytes, Ordering::Relaxed);
+            if out.push {
+                queued.fetch_sub(out.bytes, Ordering::Relaxed);
+            } else {
+                replies.fetch_sub(out.bytes, Ordering::Relaxed);
             }
             let closing = matches!(out.msg, Message::Close(_));
             if sink.send(out.msg).await.is_err() || closing {
@@ -192,11 +222,18 @@ where
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 };
                 last_rx = Instant::now();
-                if let Cred::Session(k) = &caller.cred {
-                    if !core.sessions.touch(k, last_rx) {
-                        tx.close(proto::CLOSE_NOT_SIGNED_IN, "the session ended");
-                        break;
-                    }
+                let alive = match &caller.cred {
+                    Cred::Session(k) => core.sessions.touch(k, last_rx),
+                    // a removed token stops at its next frame, not at the next check
+                    Cred::Token(_) => core.cred_alive(&caller.cred),
+                };
+                if !alive {
+                    tx.close(proto::CLOSE_NOT_SIGNED_IN, "signed out");
+                    break;
+                }
+                if tx.overflowed() {
+                    tx.close(1008, "answers are not being read");
+                    break;
                 }
                 // as in KAP: a payload that is not a JSON object is fatal, an unknown `t` is not
                 let Ok(Value::Object(f)) = serde_json::from_str::<Value>(&text) else {
@@ -211,6 +248,10 @@ where
                             tx.frame(json!({"t": "error", "code": "bad_frame", "message": "req needs id and op", "id": id}));
                             continue;
                         };
+                        if op.is_empty() || op.len() > super::MAX_OP_NAME {
+                            tx.frame(json!({"t": "error", "code": "bad_frame", "message": "no such op", "id": id}));
+                            continue;
+                        }
                         let op = op.to_string();
                         let args = match f.get("args") {
                             Some(Value::Object(m)) => m.clone(),
@@ -242,6 +283,10 @@ where
                             continue;
                         };
                         let every = f.get("everyMs").or_else(|| f.get("every_ms")).and_then(Value::as_u64);
+                        if topic.len() > super::MAX_OP_NAME {
+                            tx.frame(json!({"t": "error", "code": "bad_frame", "message": "no such topic", "id": id}));
+                            continue;
+                        }
                         let topic = topic.to_string();
                         if subs.get(&topic).is_some_and(|h| !h.is_finished()) {
                             tx.frame(res_ok(id, "sub", 0, json!({"topic": topic})));
@@ -264,11 +309,13 @@ where
                             h.abort();
                         }
                         if let Some(id) = id {
-                            tx.frame(res_ok(id, "unsub", 0, json!({"topic": topic})));
+                            tx.frame(res_ok(id, "unsub", 0, json!({"topic": if topic.len() > super::MAX_OP_NAME { "" } else { topic.as_str() }})));
                         }
                     }
                     Some("ping") => {
-                        tx.frame(json!({"t": "pong", "id": id.unwrap_or(0), "ts": f.get("ts").cloned().unwrap_or(Value::Null)}));
+                        // `ts` is a number in KAP; nothing else is echoed
+                        let ts = f.get("ts").filter(|v| v.is_number()).cloned().unwrap_or(Value::Null);
+                        tx.frame(json!({"t": "pong", "id": id.unwrap_or(0), "ts": ts}));
                     }
                     Some("bye") => break,
                     Some("pong") => {}
@@ -306,6 +353,10 @@ where
                     continue;
                 }
                 next_check = now + Duration::from_secs(limits.ping_s);
+                if tx.overflowed() {
+                    tx.close(1008, "answers are not being read");
+                    break;
+                }
                 if !core.cred_alive(&caller.cred) {
                     tx.close(proto::CLOSE_NOT_SIGNED_IN, "signed out");
                     break;
@@ -325,7 +376,10 @@ where
         h.abort();
     }
     drop(tx);
-    let _ = tokio::time::timeout(Duration::from_secs(5), writer).await;
+    // a client that does not read would hold the writer (and the connection) for good: 5 s, then it goes
+    if tokio::time::timeout(Duration::from_secs(5), &mut writer).await.is_err() {
+        writer.abort();
+    }
 }
 
 /// Where a topic's pushes come from.
@@ -390,4 +444,30 @@ fn forward(topic: String, source: Source, tx: Tx) -> tokio::task::JoinHandle<()>
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A client that sends and never reads: its answers stop at 16 MiB queued and the socket is marked for closing;
+    /// pushes stop at 4 MiB on their own.
+    #[test]
+    fn answers_and_pushes_are_bounded() {
+        let (txc, _rx) = mpsc::unbounded_channel::<Out>();
+        let tx = Tx::new(txc);
+        let big = json!({"t": "res", "data": "x".repeat(1024 * 1024)});
+        let mut sent = 0;
+        while tx.frame(big.clone()) {
+            sent += 1;
+            assert!(sent <= 16, "more than 16 MiB queued");
+        }
+        assert_eq!(sent, 15);
+        assert!(tx.overflowed());
+        for _ in 0..10 {
+            tx.push(big.clone());
+        }
+        assert!(tx.queued.load(Ordering::Relaxed) <= PUSH_QUEUE_BYTES);
+        assert!(tx.replies.load(Ordering::Relaxed) <= REPLY_QUEUE_BYTES);
+    }
 }
