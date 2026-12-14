@@ -105,6 +105,29 @@ public enum TerrainRefusal
     /// <summary>The game did not run it (an error, or the world went away). <see cref="TerrainDamageResult.Reason"/>
     /// says what happened.</summary>
     Failed,
+    /// <summary>An explicit choice this game cannot honour on the blast's path (since 33.x): <see cref="ExplosionSpec.Blockable"/>
+    /// set where the path's guard input is not verified (capability rows <see cref="Explosions.GuardExactCapability"/> and
+    /// <see cref="Explosions.GuardCarrierCapability"/>). Nothing ran: no hit, no look, no crater.
+    /// <see cref="ExplosionResult.Reason"/> says why. Leave the choice unset to get the path's own behaviour.</summary>
+    Unsupported,
+}
+
+/// <summary>Names of <see cref="TerrainRefusal"/> for players (since 33.x).</summary>
+public static class TerrainRefusals
+{
+    /// <summary>The refusal's name for players, in English, never null or empty ("Kiln zone", "Not supported").</summary>
+    [AnyThread]
+    public static string DisplayName(this TerrainRefusal refusal) => refusal switch
+    {
+        TerrainRefusal.None => "Not refused",
+        TerrainRefusal.KilnZone => "Kiln zone",
+        TerrainRefusal.GamePermission => "Game permission",
+        TerrainRefusal.NotLoaded => "Ground not loaded",
+        TerrainRefusal.Budget => "Too many waiting",
+        TerrainRefusal.Failed => "Failed",
+        TerrainRefusal.Unsupported => "Not supported",
+        _ => $"Refusal {(int)refusal}",
+    };
 }
 
 /// <summary>How hard a terrain blast hits each hardness of material: the damage it deals to one cell of that hardness
@@ -183,7 +206,8 @@ public sealed record TerrainDamageOptions
     /// <summary>Who the blast is for. A player: the game checks that player's terraforming permission and their right
     /// to build in a base the sphere touches, and Kiln's zones allow it where they allow that player. None (or an
     /// entity that is no player): an unowned blast, which the game lets dig anywhere, bases included, and which no
-    /// Kiln zone allows.</summary>
+    /// Kiln zone allows. Work that waits requires the same verified owner when it resumes (an entity without a spawn
+    /// stamp: that it still exists, as <see cref="EntityRef.IsAlive"/>).</summary>
     public EntityId Owner { get; init; }
 
     /// <summary>What the blast does. Default <see cref="TerrainEdit.Remove"/>.</summary>
@@ -261,7 +285,10 @@ public sealed record ExplosionSpec
     public DamageSetup Damage { get; init; } = DefaultDamage;
 
     /// <summary>Who caused it: kill credit, the friends it spares, and (for the crater) the base permissions it obeys.
-    /// None: an unowned blast, as a barrel's.</summary>
+    /// None: an unowned blast, as a barrel's. After a wait a blast or crater with an owner requires the same
+    /// verified entity or player session: an owner that left or whose stamp changed fails the pending operation. An
+    /// entity without a spawn stamp (one loaded from the save that Kiln did not spawn) is only checked to still exist,
+    /// as <see cref="EntityRef.IsAlive"/>.</summary>
     public EntityId Owner { get; init; }
 
     /// <summary>Whom it hits. Default <see cref="ExplosionTargets.NotFriends"/>.</summary>
@@ -306,6 +333,19 @@ public sealed record ExplosionSpec
 
     /// <summary>Lets <see cref="Radius"/> (and the crater's) go up to <see cref="Explosions.LargeRadiusLimit"/>.</summary>
     public bool AllowLargeRadius { get; init; }
+
+    /// <summary>Whether a guarding target can block the hits (since 33.x). <c>null</c>, the default, keeps each path as
+    /// it was: an <see cref="ExplosionPath.Exact"/> blast can be blocked (a guarding target loses stamina, not health),
+    /// a <see cref="ExplosionPath.Carrier"/> blast cannot (as the game's own bombs and spells). <c>false</c>: a guarding
+    /// target takes the hit like anyone else. <c>true</c>: a guarding target may block it, also on the carrier path.
+    /// The value goes to the game's own <c>canBeBlocked</c> input of each hit of this blast only; nothing else changes
+    /// (radius, filters, owner, damage, crater). Where the path cannot pass it (<see cref="Explosions.GuardExactCapability"/>,
+    /// <see cref="Explosions.GuardCarrierCapability"/>), Explode refuses the blast before anything happens
+    /// (<see cref="TerrainRefusal.Unsupported"/>); it never switches path or radius for it.</summary>
+    public bool? Blockable { get; init; }
+
+    /// <summary>A name for players and logs, never null or empty: the look and the radius ("TNT blast, 2.5 m").</summary>
+    public string DisplayName => $"{Look.DisplayName()}, {Radius.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} m";
 }
 
 /// <summary>What <see cref="Explosions.Explode"/> did.</summary>
@@ -324,8 +364,14 @@ public sealed record ExplosionResult(bool Exploded, ExplosionPath Path)
     /// <see cref="ExplosionLook.None"/>.</summary>
     public string Carrier { get; init; } = "";
 
-    /// <summary>The look's name for players (<see cref="ExplosionLooks.DisplayName"/>), never null.</summary>
-    public string DisplayName { get; init; } = "";
+    private readonly string _displayName = "Explosion";
+
+    /// <summary>The look's name for players (<see cref="ExplosionLooks.DisplayName"/>), or <c>Explosion</c> when unspecified.</summary>
+    public string DisplayName
+    {
+        get => _displayName;
+        init => _displayName = string.IsNullOrWhiteSpace(value) ? "Explosion" : value;
+    }
 
     /// <summary>The radius the blast hits within, in metres.</summary>
     public float HitRadius { get; init; }
@@ -333,8 +379,9 @@ public sealed record ExplosionResult(bool Exploded, ExplosionPath Path)
     /// <summary>The crater's result, or null when none was asked for.</summary>
     public TerrainDamageResult? Terrain { get; init; }
 
-    /// <summary>Why it did not start (<see cref="TerrainRefusal.Budget"/>, <see cref="TerrainRefusal.Failed"/>), else
-    /// <see cref="TerrainRefusal.None"/>.</summary>
+    /// <summary>Why it did not start. An unavailable explicit guard choice returns <see cref="TerrainRefusal.Unsupported"/>.
+    /// Other failures return <see cref="TerrainRefusal.Budget"/> or <see cref="TerrainRefusal.Failed"/>.
+    /// A started blast returns <see cref="TerrainRefusal.None"/>.</summary>
     public TerrainRefusal Refusal { get; init; }
 
     /// <summary>What happened, in plain words, never null.</summary>

@@ -1,0 +1,105 @@
+.kimp 1
+; Kiln's exact-radius explosion (Explosions.Explode with ExplosionSpec.ExactRadius, since 0.2.0-dev.32.37). One step: every
+; entity within $Radius::value of the impact (the game's own range query, forEachEntityWithFactionInRange, every faction),
+; but a creature's parts (below), takes one hit through the game's applyDamage from the root (Explode's Owner, else the
+; impact itself), and, when the hit lands and a debuff is set, the debuff (applyBuff). No falloff and no line of sight, as
+; the game's own explosions. Then it lingers a second and ends. Explosions.Explode runs it with Abilities.RunProgram at the
+; blast's centre, Root = the owner, and sets every variable below by name (ExplosionCore.ProgramConfigs). The look (a
+; vanilla Explosion_* template that never reaches its own hits) and the crater (Base_Terraform_Explosion) are separate
+; impacts.
+; A creature's parts (the Vukah's head weak spot, a VFX link, the hookshot anchor) are entities of their own, children of
+; the creature, and the query finds them too. The game keeps one hit per root target and impact (impact_hit_conclusion:
+; the larger, the first at a tie), so a part hit before its creature took the creature's hit and lost it: a part without
+; health of its own is skipped, and its creature takes the one hit (0.2.0-dev.32.37, explosion-fresh).
+; Only explicit Blockable choices use this program. Its sole extra variable feeds applyDamage argument 19.
+; Its GUID is fixed forever: ExplosionCore.GuardProgram. Assemble (no game files needed):
+;   python3 tools/impact/impact.py asm explosion_guard.kimp -o explosion_guard.bin
+program 6b696c6e-6578-706c-8000-000000000002
+stack 256
+streams none
+
+; the game writes a used item's power into a program's first impact.DamageSetup variable (docs/re/abilities.md, "Facts for
+; programs Kiln generates"): this one takes it, so Damage1 stays what Kiln set
+var $power                      impact.DamageSetup
+var $Damage1::value             impact.DamageSetup = {explosionDamage: 150, magicalFireDamage: 40}
+var $Radius::value              float32 = 2.5
+var $Factions::value            FactionMask = hex:ffff
+var $HasOwner::value            bool
+var $SkipFriends::value         bool = true                ; with an owner: only the owner's enemies (the game's isEnemy)
+var $HitsOwner::value           bool
+var $HasDebuff::value           bool
+var $DebuffType::value          BuffTypeReference
+var $DebuffDuration::value      Time = 12s
+var $PushBackStrength::value    impact.PushBackForce = Small
+var $hitReactionType::value     impact.HitReactionType = Medium
+var $NoiseRange::value          float32 = 35.0
+var $AttackMod::value           float32 = 1.0
+var $AttackCategory::value      impact.AttackCategoryMask = [Ranged, AoE]
+var $HitDirection::value        impact.MajorDirection
+var $HitNormal::value           float3 = (0, 1, 0)
+var $Linger::value              Time = 1s
+var $root                       ecs.EntityId
+var $self                       ecs.EntityId
+var $origin                     WorldTransform
+var $index                      uint32
+var $target                     ecs.EntityId
+var $targetPos                  float3
+var $blocked                    bool
+var $parent                     ecs.EntityId
+var $none                       ecs.EntityId               ; never written: no entity
+var $health                     sint32
+var $healthAttr                 AttributeReference = 61f22138-a061-4b3f-a15e-35953e731112   ; Health
+var $CanBeBlocked::value        bool = true
+
+code:
+        ecall getRoot($root)
+        pop
+        ecall getSelf($self)
+        pop
+        ecall getTransform($origin, _, $self)
+        pop
+        iconst0
+        gstore $index
+next:   ecall forEachEntityWithFactionInRange($target, _, $index, $Factions::value, $origin, $Radius::value) site area
+        brf done
+        ecall getEntityParent($parent, $target)
+        pop
+        ecall isSameEntity($parent, $none)
+        brt whole                   ; no parent: a creature, a player, a prop
+        iconst0
+        gstore $health
+        ecall fetchOptionalAttribute($health, $healthAttr, $target)
+        pop
+        gload $health
+        brf next                    ; a part without health of its own: its creature takes the hit
+whole:  gload $HitsOwner::value
+        brt owner
+        ecall isSameEntity($target, $root)
+        brt next                    ; the owner itself
+owner:  gload $HasOwner::value
+        brf hit
+        gload $SkipFriends::value
+        brf hit
+        ecall isEnemy($root, $target)
+        brf next                    ; not an enemy of the owner
+hit:    ecall getTransform(_, $targetPos, $target)
+        pop
+        ecall applyDamage($blocked, $root, $target, $targetPos, $HitNormal::value, $HitDirection::value, $AttackMod::value, _, $NoiseRange::value, _, _, _, $PushBackStrength::value, $hitReactionType::value, $Damage1::value, $AttackCategory::value, _, _, _, $CanBeBlocked::value, _, _, _, _, _)
+        brf next                    ; the hit did not land: no debuff
+        gload $HasDebuff::value
+        brf next
+        ecall applyBuff($DebuffType::value, $target, _, _, $DebuffDuration::value)
+        pop
+        br next
+done:   gload $Linger::value        ; end = now + linger, kept on the stack
+        ltime
+        iadd
+wait:   dup
+        ltime
+        ileq
+        brt end
+        rvm
+        br wait
+end:    pop
+        dself
+        halt

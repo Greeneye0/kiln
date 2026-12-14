@@ -52,6 +52,7 @@ internal static class ServiceNames
         "kiln.flame",
         "kiln.gamedata",
         "kiln.gameplay",
+        "kiln.gameplay.grapple",
         "kiln.gameplay.hammer",
         "kiln.gameplay.protect",
         "kiln.gate",

@@ -10,8 +10,81 @@ namespace Kiln.AbilitiesTests;
 
 public sealed class ExplosionTests
 {
-    private sealed class FakeWorld : IExplosionWorld
+    [Fact]
+    public void TerrainObservationFailureDoesNotDisableFutureWorlds()
     {
+        long session = 1;
+        var attempts = 0;
+        var tracker = new TerrainAnswerTracker(() => session, () => ++attempts > 1);
+        Assert.True(tracker.Arm());  // unobserved, do not delay
+        Assert.True(tracker.Wait(new EntityId(50), TimeSpan.FromSeconds(10)).IsCompletedSuccessfully);
+        session++;
+        Assert.False(tracker.Arm());
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task TerrainInterestAndRepliesCannotCrossHostedWorlds()
+    {
+        long session = 1;
+        var tracker = new TerrainAnswerTracker(() => session, () => true);
+        Assert.False(tracker.Arm());
+        tracker.NoteInterest(true);
+        Assert.True(tracker.Arm());
+        var impact = new EntityId(50);
+        var old = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        session++;
+        Assert.False(tracker.Wants);
+        Assert.False(tracker.Arm());
+        tracker.NoteInterest(true);
+        var current = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        tracker.Deliver(impact, 0, 1);
+        Assert.Equal(new TerrainAnswer(0, 1), await current);
+        Assert.False(old.IsCompleted);
+        tracker.Tick();
+        Assert.True(old.IsCompleted);
+        Assert.Null(await old);
+    }
+
+    [Fact]
+    public async Task ReusedImpactNeverOrphansAWaiterOrAttributesAnAmbiguousAnswer()
+    {
+        var tracker = new TerrainAnswerTracker(() => 1, () => true);
+        var impact = new EntityId(50);
+        var first = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        var second = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        tracker.Deliver(impact, 0, 1);
+        Assert.True(first.IsCompleted && second.IsCompleted);
+        Assert.Null(await first);
+        Assert.Null(await second);
+    }
+
+    [Fact]
+    public async Task RetiringOneModReleasesOnlyItsTerrainConfirmations()
+    {
+        var tracker = new TerrainAnswerTracker(() => 1, () => true);
+        var owner = new object();
+        var other = new object();
+        var timeout = TimeSpan.FromSeconds(10);
+        var first = tracker.Wait(new EntityId(50), timeout, owner);
+        var second = tracker.Wait(new EntityId(51), timeout, other);
+        tracker.Forget(owner);
+        Assert.True(first.IsCompleted);
+        Assert.Null(await first);
+        Assert.False(second.IsCompleted);
+        var replacement = tracker.Wait(new EntityId(50), timeout, other);
+        tracker.Deliver(new EntityId(50), 0, 1);
+        tracker.Deliver(new EntityId(51), 0, 1);
+        Assert.Null(await replacement);
+        Assert.Equal(new TerrainAnswer(0, 1), await second);
+    }
+
+    internal sealed class FakeWorld : IExplosionWorld
+    {
+        public long Session { get; set; } = 1;
+        public ulong Serial = 10;
+        public ulong OwnerSerial(EntityId owner) => Serial;
+        public Task<bool?>? Loading;
         public ulong StepNow = 100;
         public string? Off;
         public readonly List<TaskCompletionSource> Ticks = [];
@@ -57,7 +130,19 @@ public sealed class ExplosionTests
         }
 
         public Guid? Template(string name) => Templates.TryGetValue(name, out var g) ? g : null;
-        public string? EnsureProgram() => ProgramMissing;
+        public int Registrations;
+        public string? EnsureProgram(bool guarded) { Registrations++; return ProgramMissing; }
+
+        // ExplosionSpec.Blockable (33.x): why the path's guard input is missing (null: there)
+        public string? GuardExactMissing, GuardCarrierMissing, LookMissing;
+        public readonly List<(ExplosionPath Path, string? Carrier)> GuardAsks = [];
+
+        public string? GuardInput(ExplosionPath path, Guid? template, bool crater = false)
+        {
+            GuardAsks.Add((path, template is null ? null : Templates.Single(t => t.Value == template).Key));
+            Log.Add("guard");
+            return path == ExplosionPath.Exact ? GuardExactMissing ?? (template is null ? null : LookMissing) : GuardCarrierMissing;
+        }
 
         public (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs)
         {
@@ -97,7 +182,7 @@ public sealed class ExplosionTests
         {
             Loads.Add((center, radius));
             Log.Add("load");
-            return Task.FromResult(Loaded);
+            return Loading ?? Task.FromResult(Loaded);
         }
 
         public string? Keep(WorldPosition center, double radius)
@@ -115,11 +200,119 @@ public sealed class ExplosionTests
             return was;
         }
 
-        Task<TerrainAnswer?> IExplosionWorld.Answer(EntityId impact, TimeSpan timeout)
+        Task<TerrainAnswer?> IExplosionWorld.Answer(object owner, EntityId impact, TimeSpan timeout)
         {
             Log.Add("answer");
             return Task.FromResult(Answer);
         }
+    }
+
+    [Theory]
+    [InlineData(null, 0UL)]
+    [InlineData(false, 20UL)]
+    [InlineData(true, 20UL)]
+    public async Task AQueuedBlastCannotUseTheNextOccupantOfAPlayerSlot(bool? choice, ulong next)
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.ExplosionsPerTick; ++i)
+            await core.Explode("mod", At, new ExplosionSpec());
+        var queued = core.Explode("mod", At, new ExplosionSpec { ExactRadius = true, Blockable = choice, Owner = new EntityId(7) });
+        _w.Serial = next;
+        _w.Advance();
+        Assert.Equal(TerrainRefusal.Failed, (await queued).Refusal);
+        Assert.Empty(_w.Programs);
+        Assert.Equal(Explosions.ExplosionsPerTick, _w.Impacts.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACraterCannotBorrowANewPlayersPermissionsDuringAWait(bool loading)
+    {
+        var core = Core();
+        var loaded = new TaskCompletionSource<bool?>();
+        if (loading) _w.Loading = loaded.Task;
+        else _w.AnswersOn = false;
+        var spec = new ExplosionSpec { Blockable = true, Terrain = new TerrainBlast(1, TerrainStrength.Tnt), Owner = new EntityId(7) };
+        var pending = core.Explode("mod", At, spec);
+        Assert.Single(_w.Impacts);
+        _w.Serial++;
+        if (loading) loaded.SetResult(true);
+        else _w.Advance();
+        var result = await pending;
+        Assert.True(result.Exploded);
+        Assert.Equal(TerrainRefusal.Failed, result.Terrain!.Refusal);
+        Assert.Single(_w.Impacts);
+        Assert.Empty(_w.Kept);
+    }
+
+    private sealed class OwnerSerials : IEntitySerialSource
+    {
+        public readonly Dictionary<uint, ulong> Live = [];
+        public bool TryGetSerial(EntityId entity, out ulong serial) => Live.TryGetValue(entity.Value, out serial);
+    }
+
+    // An entity loaded from the save that Kiln did not spawn exists without a spawn stamp (EntityRef serial 0). Waiting
+    // must check that it still exists, as EntityRef.IsAlive does, not refuse every queued, loading or arming blast it owns.
+    [Fact]
+    public void AnOwnerWithoutASpawnStampIsCheckedForExistenceAfterAWait()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        var old = IdentitySources.Entities;
+        var serials = new OwnerSerials();
+        IdentitySources.Entities = serials;
+        try
+        {
+            var world = ExplosionWorld.Instance;
+            var owner = new EntityId(0x9000);
+            serials.Live[owner.Value] = 0;
+            var unstamped = kiln.Run(() => world.OwnerSerial(owner));
+            Assert.NotEqual(0UL, unstamped);
+            Assert.Equal(unstamped, kiln.Run(() => world.OwnerSerial(owner)));
+            serials.Live[owner.Value] = IdentitySources.Stamp(EntitySourceOrder.Spawn, 77);  // the id now holds a stamped spawn
+            Assert.NotEqual(unstamped, kiln.Run(() => world.OwnerSerial(owner)));
+            serials.Live.Remove(owner.Value);
+            Assert.Equal(0UL, kiln.Run(() => world.OwnerSerial(owner)));
+        }
+        finally
+        {
+            IdentitySources.Entities = old;
+        }
+    }
+
+    [Theory]
+    [InlineData(ExplosionCore.Unstamped, true)]
+    [InlineData(0UL, false)]
+    public async Task AnUnstampedOwnerKeepsItsQueuedBlastAndArmedCrater(ulong serial, bool runs)
+    {
+        var core = Core();
+        _w.Serial = serial;
+        for (var i = 0; i < Explosions.ExplosionsPerTick; ++i)
+            await core.Explode("mod", At, new ExplosionSpec());
+        var queued = core.Explode("mod", At, new ExplosionSpec { ExactRadius = true, Owner = new EntityId(0x9000) });
+        _w.Advance();
+        Assert.Equal(runs, (await queued).Exploded);
+        _w.AnswersOn = false;
+        var crater = core.Damage("other", At, 1, TerrainStrength.Tnt, new TerrainDamageOptions { Owner = new EntityId(0x9000) });
+        _w.Advance();
+        Assert.Equal(runs, (await crater).Ran);
+    }
+
+    [Theory]
+    [InlineData(10UL, true)]
+    [InlineData(11UL, false)]
+    [InlineData(0UL, false)]
+    public async Task AQueuedTerrainBlastChecksTheOwnerBeforeAskingZones(ulong next, bool same)
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.TerrainBlastsPerTick; ++i)
+            await core.Damage("mod", At, 1, TerrainStrength.Tnt, new TerrainDamageOptions());
+        _w.ZoneAsks.Clear();
+        var pending = core.Damage("mod", At, 1, TerrainStrength.Tnt, new TerrainDamageOptions { Owner = new EntityId(7) });
+        _w.Serial = next;
+        _w.Advance();
+        Assert.Equal(same, (await pending).Ran);
+        Assert.Equal(same ? 1 : 0, _w.ZoneAsks.Count);
     }
 
     private static readonly WorldPosition At = new(100, 50, -20);
@@ -385,7 +578,8 @@ public sealed class ExplosionTests
         var flood = new List<Task<TerrainDamageResult>>();
         for (var i = 0; i < Explosions.TerrainBlastsPerTick + Explosions.QueueLimit + 1; i++)
             flood.Add(core.Damage("greedy", At, 1f, TerrainStrength.Tnt, new TerrainDamageOptions()));
-        Assert.Equal(TerrainRefusal.Budget, Assert.Single(flood, t => t.IsCompleted && !t.Result.Ran).Result.Refusal);
+        var completed = await Task.WhenAll(flood.Where(t => t.IsCompleted));
+        Assert.Equal(TerrainRefusal.Budget, Assert.Single(completed, r => !r.Ran).Refusal);
         // the other mod's blast starts in this very step
         var other = core.Damage("polite", At, 1f, TerrainStrength.Tnt, new TerrainDamageOptions());
         Assert.True(other.IsCompleted);
@@ -540,9 +734,8 @@ public sealed class ExplosionTests
         var tasks = new List<Task<ExplosionResult>>();
         for (var i = 0; i < Explosions.ExplosionsPerTick + Explosions.QueueLimit + 1; i++)
             tasks.Add(core.Explode("mod", At, new ExplosionSpec { Look = ExplosionLook.Fireball }));
-        var refused = tasks.Where(t => t.IsCompleted && !t.Result.Exploded).ToArray();
-        Assert.Single(refused);
-        Assert.Equal(TerrainRefusal.Budget, refused[0].Result.Refusal);
+        var completed = await Task.WhenAll(tasks.Where(t => t.IsCompleted));
+        Assert.Equal(TerrainRefusal.Budget, Assert.Single(completed, r => !r.Exploded).Refusal);
     }
 
     // ------------------------------------------------------------------------------------ terrain -------------------

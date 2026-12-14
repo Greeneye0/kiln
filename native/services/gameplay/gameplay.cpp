@@ -718,5 +718,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_GAMEPLAY_SERVICE, sizeof(KILN_GAMEPLAY_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK && protect_register(owner) != KILN_OK) KG_W("kiln.gameplay.protect could not be published");
     if (rc == KILN_OK && hammer_register(owner) != KILN_OK) KG_W("kiln.gameplay.hammer could not be published");
+    if (rc == KILN_OK && grapple_register(owner) != KILN_OK) KG_W("kiln.gameplay.grapple could not be published");
     return rc;
 }

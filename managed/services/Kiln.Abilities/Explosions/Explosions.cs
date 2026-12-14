@@ -40,6 +40,17 @@ public static class Explosions
     /// (<see cref="TerrainRefusal.Budget"/>).</summary>
     public const int QueueLimit = 256;
 
+    /// <summary>The capability row of <see cref="ExplosionSpec.Blockable"/> on the <see cref="ExplosionPath.Exact"/> path
+    /// (since 33.x): <c>abilities.explosion_guard.exact</c>. Available on a server world where Kiln's explosion program can
+    /// pass the choice to the game's guard input; pending until a server world is up; unavailable on a joined client. An
+    /// unset <see cref="ExplosionSpec.Blockable"/> never needs it.</summary>
+    public const string GuardExactCapability = "abilities.explosion_guard.exact";
+
+    /// <summary>The capability row of <see cref="ExplosionSpec.Blockable"/> on the <see cref="ExplosionPath.Carrier"/> path
+    /// (since 33.x): <c>abilities.explosion_guard.carrier</c>. Available on a server world whose game explosion program
+    /// takes a per-blast <c>CanBeBlocked</c> value; decided apart from <see cref="GuardExactCapability"/>.</summary>
+    public const string GuardCarrierCapability = "abilities.explosion_guard.carrier";
+
     /// <summary>For tests: the world behind the calls. Null = the game (<see cref="ExplosionWorld"/>).</summary>
     internal static IExplosionWorld? WorldOverride;
 
@@ -126,6 +137,7 @@ internal sealed class ExplosionWorld : IExplosionWorld
                 mod.Retiring += () =>
                 {
                     Explosions.Core.Budget.Forget(mod);
+                    TerrainAnswers.Forget(mod);
                     lock (Watched) Watched.Remove(mod);
                 };
         return mod;
@@ -146,6 +158,19 @@ internal sealed class ExplosionWorld : IExplosionWorld
         return null;
     }
 
+    public long Session => ServerWorldLinks.Here ? Lifecycle.ServerSession : -1;
+    public ulong OwnerSerial(EntityId owner)
+    {
+        try
+        {
+            // Players always carry a session stamp. An entity loaded from the save that Kiln did not spawn has none: it
+            // can only be checked for existence, as EntityRef.IsAlive does. A stamped spawn that reuses its id differs.
+            var now = EntityRef.Of(owner);
+            return now.IsNone ? 0 : now.Serial != 0 ? now.Serial : ExplosionCore.Unstamped;
+        }
+        catch (NotSupportedException) { return 0; }
+    }
+
     public ulong Step => ServiceTick.Step;
 
     public Task NextTick()
@@ -158,7 +183,36 @@ internal sealed class ExplosionWorld : IExplosionWorld
 
     public Guid? Template(string name) => Spawn.Lookup(name)?.Id;
 
-    public string? EnsureProgram() => ExplosionProgram.Ensure();
+    public string? EnsureProgram(bool guarded) => (guarded ? ExplosionProgram.Guarded : ExplosionProgram.Default).Ensure();
+
+    /// <summary>kiln.abilities' native table is here.</summary>
+    internal static unsafe bool NativeHere => AbilitiesNative.T != null;
+
+    /// <summary>The argument count of the game's applyDamage in the server world's native registry; null when it is not
+    /// there (or kiln.abilities is not loaded). Tick thread.</summary>
+    internal static int? ApplyDamageArgc()
+    {
+        foreach (var n in Abilities.Natives.All)
+            if (n.Hash == ExplosionCore.ApplyDamageHash && n.Kind is ImpactNativeKind.Vanilla or ImpactNativeKind.Wrapped) return n.Argc;
+        return null;
+    }
+
+    public string? GuardInput(ExplosionPath path, Guid? template, bool crater = false)
+    {
+        // RunImpact registers overrides *after* spawning. A missing instance hook would leave a live, unconfigured
+        // blast. Check the same live dependencies as the rows, even before their first periodic refresh.
+        var basis = AbilitiesCaps.BuffsNow();
+        if (basis.State != CapabilityState.Available) return basis.Text;
+        if (!ServerWorldLinks.Here) return "the server world is not stepping here";
+        if (ExplosionGuard.Native(ApplyDamageArgc()) is { } native) return native;
+        if (path == ExplosionPath.Exact)
+        {
+            if (ExplosionGuard.ExactInput(verifyBytes: true) is { } why) return why;
+            // RunImpact silently ignores an unresolvable WaitTime. A visual carrier could then hit and dig.
+            return template is null ? null : ExplosionGuard.CarrierInput(template, visual: true, crater);
+        }
+        return template is null ? "no carrier template" : ExplosionGuard.CarrierInput(template, crater: crater);
+    }
 
     public (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs) =>
         Started(Abilities.RunImpact(template, at, new ImpactOptions { Root = root, Configs = configs, Tag = "explosions" }));
@@ -225,22 +279,42 @@ internal sealed class ExplosionWorld : IExplosionWorld
 
     public bool ArmAnswers() => TerrainAnswers.Arm();
 
-    public Task<TerrainAnswer?> Answer(EntityId impact, TimeSpan timeout) => TerrainAnswers.Wait(impact, timeout);
+    public Task<TerrainAnswer?> Answer(object owner, EntityId impact, TimeSpan timeout) => TerrainAnswers.Wait(owner, impact, timeout);
 }
 
-/// <summary>Kiln's exact-radius program in the running world's ImpactRegistry (programs/explosion_area.kimp).</summary>
-internal static class ExplosionProgram
+/// <summary>One exact-radius program. The default and explicit paths have independent registry entries.</summary>
+internal sealed class ExplosionProgram(Guid program, string resourceName)
 {
-    private static byte[]? _blob;
-    private static string? _refused;
+    internal static readonly ExplosionProgram Default = new(ExplosionCore.Program, "explosion_area");
+    internal static readonly ExplosionProgram Guarded = new(ExplosionCore.GuardProgram, "explosion_guard");
+    private byte[]? _blob;
+    private long _verifiedSession = long.MinValue;
 
-    internal static byte[] Blob
+    // FromKiln includes mod-supplied programs. Native add_program compares the original bytes
+    // on duplicate registration and rejects a different body, even with a matching GUID and layout.
+    internal string? VerifyBytes()
+    {
+        if (_verifiedSession == Lifecycle.ServerSession) return null;
+        try
+        {
+            Abilities.Programs.RegisterCore(Blob, out var waiting);
+            if (waiting) return "the exact explosion program is waiting for the registry";
+            _verifiedSession = Lifecycle.ServerSession;
+            return null;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            return e.Message;
+        }
+    }
+
+    internal byte[] Blob
     {
         get
         {
             if (_blob is { } b) return b;
-            using var s = typeof(ExplosionProgram).Assembly.GetManifestResourceStream("Kiln.Explosions.explosion_area.bin")
-                          ?? throw new InvalidOperationException("Kiln.Abilities has no explosion_area.bin");
+            using var s = typeof(ExplosionProgram).Assembly.GetManifestResourceStream($"Kiln.Explosions.{resourceName}.bin")
+                          ?? throw new InvalidOperationException($"Kiln.Abilities has no {resourceName}.bin");
             using var m = new MemoryStream();
             s.CopyTo(m);
             return _blob = m.ToArray();
@@ -248,21 +322,20 @@ internal static class ExplosionProgram
     }
 
     /// <summary>Null when the program is in this world's registry with the variables Explode sets, else why not.</summary>
-    internal static string? Ensure()
+    internal string? Ensure()
     {
-        if (_refused is { } r) return $"Kiln's explosion program was refused: {r}";
-        var id = Abilities.Programs.IdOf(ExplosionCore.Program);
+        var id = Abilities.Programs.IdOf(program);
         try
         {
-            Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, static () =>
+            Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, () =>
             {
                 Abilities.Programs.RegisterCore(Blob, out var waiting);
+                if (!waiting) _verifiedSession = Lifecycle.ServerSession;
                 return waiting;
             }, "Explosions.Explode");
         }
         catch (ArgumentException e)
         {
-            _refused = e.Message;
             return $"Kiln's explosion program was refused: {e.Message}";
         }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
@@ -283,72 +356,23 @@ internal static class TerrainAnswers
     /// <summary>FNV-1a-32 of "Terraforming": the native's hash, as programs name it.</summary>
     internal static readonly uint Hash = AbilitiesNative.Fnv("Terraforming");
 
-    private sealed class Waiter(DateTime until)
-    {
-        public readonly DateTime Until = until;
-        public readonly TaskCompletionSource<TerrainAnswer?> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    }
-
-    private static readonly Dictionary<uint, Waiter> Waiting = [];
-    private static List<TaskCompletionSource> _ticks = [];
+    private static readonly TerrainAnswerTracker Tracker = new(
+        () => Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle ? -1 : Lifecycle.ServerSession, Observe);
+    private static readonly List<TaskCompletionSource> Ticks = [];
     private static IDisposable? _tick;
-    private static long _observedSession = long.MinValue;
-    private static bool _observeFailed;
-    // kiln.abilities records native calls only in a step whose interest (the listener's answer in the Pre before it)
-    // asked for them: a blast started after this step's Pre would run unseen. So Arm keeps the interest on for a while
-    // after the last blast, and a blast waits one step when it is not on yet.
-    private static readonly TimeSpan KeepArmed = TimeSpan.FromSeconds(10);
-    private static DateTime _keepUntil;
-    private static volatile bool _interestOn;
-    private static volatile bool _wants;
 
-    /// <summary>True while a blast waits for its answer or blasts were made lately: Dispatch asks kiln.abilities for
-    /// native events then.</summary>
-    internal static bool Wants => _wants;
+    internal static bool Wants => Tracker.Wants;
+    internal static void NoteInterest(bool nativeOn) => Tracker.NoteInterest(nativeOn);
+    internal static bool Arm() => Tracker.Arm();
+    internal static void Deliver(EntityId self, byte error, byte value) => Tracker.Deliver(self, error, value);
 
-    /// <summary>Dispatch: whether the interest it just gave kiln.abilities has native events on (for anyone).</summary>
-    internal static void NoteInterest(bool nativeOn)
+    internal static void Forget(ModContext mod) => Tracker.Forget(mod);
+
+    internal static Task<TerrainAnswer?> Wait(object owner, EntityId impact, TimeSpan timeout)
     {
-        _interestOn = nativeOn;
-        if (_wants)
-            lock (Waiting) _wants = Waiting.Count != 0 || DateTime.UtcNow < _keepUntil;
-    }
-
-    /// <summary>Keeps native events on for the next blasts. True when they are on in the coming step already; false: wait
-    /// a step before the blast, or its call goes unseen.</summary>
-    internal static bool Arm()
-    {
-        if (!Observe()) return true;  // no answers to see: nothing to wait for
-        lock (Waiting)
-        {
-            _keepUntil = DateTime.UtcNow + KeepArmed;
-            _wants = true;
-        }
-        return _interestOn;
-    }
-
-    internal static Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout)
-    {
-        if (!Observe()) return Task.FromResult<TerrainAnswer?>(null);
-        var w = new Waiter(DateTime.UtcNow + timeout);
-        lock (Waiting)
-        {
-            Waiting[impact.Value] = w;
-            _wants = true;
-        }
-        EnsureTick();
-        return w.Done.Task;
-    }
-
-    /// <summary>Dispatch: a terraforming call of <paramref name="self"/> answered.</summary>
-    internal static void Deliver(EntityId self, byte error, byte value)
-    {
-        Waiter? w;
-        lock (Waiting)
-        {
-            if (!Waiting.Remove(self.Value, out w)) return;
-        }
-        w.Done.TrySetResult(new TerrainAnswer(error, value));
+        var answer = Tracker.Wait(impact, timeout, owner);
+        if (!answer.IsCompleted) EnsureTick();
+        return answer;
     }
 
     /// <summary>Completes at Kiln's next service tick (code with no mod context).</summary>
@@ -356,24 +380,20 @@ internal static class TerrainAnswers
     {
         // completed inline by Tick on the tick thread: the waiter goes on there, never on a pool thread
         var t = new TaskCompletionSource();
-        lock (Waiting) _ticks.Add(t);
+        lock (Ticks) Ticks.Add(t);
         EnsureTick();
         return t.Task;
     }
 
     private static bool Observe()
     {
-        if (_observeFailed) return false;
-        if (_observedSession == Lifecycle.ServerSession) return true;
         try
         {
             Abilities.Natives.Observe("0x" + Hash.ToString("x8"));
-            _observedSession = Lifecycle.ServerSession;
             return true;
         }
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
         {
-            _observeFailed = true;
             ModLog.Warn($"explosions: the game's terraforming answers are not observed ({e.Message}); terrain blasts report Confirmed false");
             return false;
         }
@@ -381,27 +401,150 @@ internal static class TerrainAnswers
 
     private static void EnsureTick()
     {
-        lock (Waiting)
+        lock (Ticks)
             _tick ??= ServiceTick.Add("kiln explosions", static (in TickInfo _) => Tick());
     }
 
     private static void Tick()
     {
-        List<TaskCompletionSource> ticks;
+        TaskCompletionSource[] ticks;
+        lock (Ticks)
+        {
+            ticks = Ticks.ToArray();
+            Ticks.Clear();
+        }
+        foreach (var t in ticks) t.TrySetResult();
+        Tracker.Tick();
+    }
+}
+
+/// <summary>The terrain observation and pending answers for the current server world.</summary>
+internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observe)
+{
+    private sealed class Waiter(DateTime until, object? owner)
+    {
+        public object? Owner = owner;
+        public readonly DateTime Until = until;
+        public readonly TaskCompletionSource<TerrainAnswer?> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private readonly Dictionary<(long Session, uint Entity), Waiter> Waiting = [];
+    private long _observedSession = long.MinValue;
+    private bool _observed;
+    // kiln.abilities records native calls only in a step whose interest (the listener's answer in the Pre before it)
+    // asked for them: a blast started after this step's Pre would run unseen. So Arm keeps the interest on for a while
+    // after the last blast, and a blast waits one step when it is not on yet.
+    private static readonly TimeSpan KeepArmed = TimeSpan.FromSeconds(10);
+    private DateTime _keepUntil;
+    private long _armedSession = -1;
+    private long _wantedSession = -1;
+
+    /// <summary>True while a blast waits for its answer or blasts were made lately: Dispatch asks kiln.abilities for
+    /// native events then.</summary>
+    internal bool Wants
+    {
+        get
+        {
+            var wanted = Volatile.Read(ref _wantedSession);
+            return wanted >= 0 && wanted == session();
+        }
+    }
+
+    /// <summary>Dispatch: whether the interest it just gave kiln.abilities has native events on (for anyone).</summary>
+    internal void NoteInterest(bool nativeOn)
+    {
+        var current = session();
+        Volatile.Write(ref _armedSession, nativeOn ? current : -1);
+        if (!Wants) return;
+        lock (Waiting)
+            if (DateTime.UtcNow >= _keepUntil && !Waiting.Keys.Any(k => k.Session == current))
+                Volatile.Write(ref _wantedSession, -1);
+    }
+
+    /// <summary>Keeps native events on for the next blasts. True when they are on in the coming step already; false: wait
+    /// a step before the blast, or its call goes unseen.</summary>
+    internal bool Arm()
+    {
+        if (!Observe()) return true;  // no answers to see: nothing to wait for
+        lock (Waiting)
+        {
+            _keepUntil = DateTime.UtcNow + KeepArmed;
+            Volatile.Write(ref _wantedSession, session());
+        }
+        return Volatile.Read(ref _armedSession) == session();
+    }
+
+    internal Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout, object? owner = null)
+    {
+        if (!Observe()) return Task.FromResult<TerrainAnswer?>(null);
+        var w = new Waiter(DateTime.UtcNow + timeout, owner);
+        lock (Waiting)
+        {
+            var key = (Session: session(), Entity: impact.Value);
+            if (Waiting.TryGetValue(key, out var earlier))
+            {
+                // An answer carries no incarnation. Resolve both as unconfirmed and keep the
+                // ambiguous key until timeout, so a third caller cannot receive either reply.
+                w.Owner = null;
+                earlier.Done.TrySetResult(null);
+                w.Done.TrySetResult(null);
+            }
+            Waiting[key] = w;
+            Volatile.Write(ref _wantedSession, key.Session);
+        }
+        return w.Done.Task;
+    }
+
+    internal void Forget(object owner)
+    {
+        lock (Waiting)
+            foreach (var waiter in Waiting.Values)
+                if (ReferenceEquals(waiter.Owner, owner))
+                {
+                    // Drop the mod and its continuation. Keep only a completed entry until
+                    // timeout so a late answer cannot be credited to a replacement mod.
+                    waiter.Owner = null;
+                    waiter.Done.TrySetResult(null);
+                }
+    }
+
+    /// <summary>Dispatch: a terraforming call of <paramref name="self"/> answered.</summary>
+    internal void Deliver(EntityId self, byte error, byte value)
+    {
+        Waiter? w;
+        lock (Waiting)
+        {
+            var key = (session(), self.Value);
+            if (!Waiting.TryGetValue(key, out w) || w.Done.Task.IsCompleted) return;
+            Waiting.Remove(key);
+        }
+        w.Done.TrySetResult(new TerrainAnswer(error, value));
+    }
+
+    private bool Observe()
+    {
+        var current = session();
+        if (current < 0) return false;
+        if (_observedSession == current) return _observed;
+        _observed = observe();
+        _observedSession = current;
+        return _observed;
+    }
+
+    internal void Tick()
+    {
         List<Waiter> late = [];
         lock (Waiting)
         {
-            ticks = _ticks;
-            _ticks = [];
             var now = DateTime.UtcNow;
+            if (Waiting.Count == 0) return;
             foreach (var (k, w) in Waiting.ToArray())
-                if (w.Until <= now)
+                if (k.Session != session() || w.Until <= now)
                 {
                     Waiting.Remove(k);
                     late.Add(w);
                 }
         }
-        foreach (var t in ticks) t.TrySetResult();
         foreach (var w in late) w.Done.TrySetResult(null);
     }
 }

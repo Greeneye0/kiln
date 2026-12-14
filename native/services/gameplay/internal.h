@@ -183,6 +183,7 @@ void protect_post();      // free snapshots no worker can read any more
 void protect_world_reset();
 KilnResult protect_register(KilnOwner owner);
 KilnResult hammer_register(KilnOwner owner);  // hammer.cpp: kiln.gameplay.hammer (since 0.2.0-dev.32.16)
+KilnResult grapple_register(KilnOwner owner);  // grapple.cpp: kiln.gameplay.grapple (33.x)
 
 // ---- held client actions (protect.cpp; kiln_gameplay_protect.h "Held client actions", since 0.2.0-dev.32.18) ----
 // held_input / held_decide's indices: the client actions judged from Kiln.Players' held copy.

@@ -1,0 +1,73 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.gameplay.grapple (33.x; docs/kiln/services/blast-and-grapple.md, 'Grapple eligibility' and 'Grapple selector evidence'): a mod's say in the Grounding Hook's pull-target eligibility. The game's ECS program player_update_hookshot_targeting (server: the authority; client: the local player's prediction, on a host both worlds) picks the hook target per player in gameplay/GrappleSelect: it collects the entities in a box, then for every candidate anchor (a HookShotAnchor entity) finds its root actor and asks one predicate, gameplay/GrapplePullCheck(rcx = the skill tree, rdx = the player's skills, r8b = the anchor's hookShotType, r9b = the root has the first other_tpl, [rsp+0x20] = the root has both other_tpl), before range, line of sight and the offer write. Kiln's mid link is that call (gameplay/GrapplePullSite); for a PullTarget anchor only it may change r8b, the predicate's type input, so the predicate answers the subscriber's decision. The same bytes on server 27235125 and client 27234833 (the client exe hosts the server world: this file is shared); native/services/gameplay/tests/grapple_sigdb_test.py checks the sites, the registers they rely on and the predicate's table on every exe it is given.",
+  "symbols": {
+    "gameplay/GrappleSelect": {
+      "comment": "the hook target selector of player_update_hookshot_targeting (server 0xb07d0, client 0x2c68d0 on 27235125 / 27234833): rcx = the result, r8 = the program context (kept in its home slot, [rbp + gameplay/grapple.ctx]), r9 = the iterator. rbp = entry rsp - 0x878 for the whole body.",
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 40 18 48 89 50 10 48 89 48 08 55 53 41 54 41 56 41 57 48 8D A8 88 F7 FF FF 48 81 EC 50 09 00 00"
+        }
+      ]
+    },
+    "gameplay/GrapplePullCheck": {
+      "comment": "the eligibility predicate (server 0x17acb0, client 0x3dbe30): a switch on r8b, the anchor's hookShotType: 1 PullToggleEntity, 4 SwingSelf and 5 Auto answer true; 2 PullTarget asks a skill (one skill when [rsp+0x28] at entry, the root is a flying enemy, another otherwise); 3 PullSelf answers true when r9b is 0, else asks a skill; any other type answers false. The skill checks are tail jumps.",
+      "find": [
+        {
+          "pattern": "45 0F B6 D0 41 83 EA 01 74 4E 41 83 EA 01 74 28 41 83 EA 01 74 0F 41 83 EA 01 74 3C 41 83 FA 01 74 36 32 C0 C3 45 84 C9 74 2E 4C 8B C1 8B 0D ?? ?? ?? ?? E9 ?? ?? ?? ?? 80 7C 24 28 00 4C 8B C1 74 0B 8B 0D ?? ?? ?? ?? E9 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? E9 ?? ?? ?? ?? B0 01 C3"
+        }
+      ]
+    },
+    "gameplay/GrapplePullSite": {
+      "comment": "the selector's call of gameplay/GrapplePullCheck for one candidate (server 0xb0cbe, client 0x2c6dbe): the args are loaded right before it (rsi = the anchor's HookShotAnchor, its byte 0 the type; r9b and [rsp+0x20] from the two other_tpl reads of the root just before), and `test al, al; je <next candidate>` follows. Kiln's mid link sits on the call (5 bytes, relocated by kiln.hooks).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/GrappleSelect",
+            "size": 5120
+          },
+          "pattern": "48 85 F6 41 0F 95 C1 48 85 F6 74 09 48 85 C0 74 04 B0 01 EB 02 32 C0 48 8B 75 00 49 8B 56 30 49 8B 8E E0 00 00 00 88 44 24 20 44 0F B6 06 E8 {gameplay/GrapplePullCheck:rel32} 84 C0 0F 84",
+          "offset": 46
+        }
+      ]
+    },
+    "@gameplay/GrappleSelect.ids": {
+      "comment": "the candidate loop's ids: edi = the candidate anchor's entity id (mov edi, [rsi + rbx*8]); r13d = its root's id, or the anchor's own when it has none (mov r13d, eax; test eax, eax; jne; mov r13d, [rsi + rbx*8]); then the root's lookup takes the program context from its home slot (mov rcx, [rbp + gameplay/grapple.ctx]). The sigdb test checks that nothing writes edi, r13 or rbp between these and the site.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/GrappleSelect",
+            "size": 1280
+          },
+          "pattern": "48 8B B5 68 03 00 00 48 03 DB 49 8B CC 8B 3C DE 8B D7 E8"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/GrappleSelect",
+            "size": 2048
+          },
+          "pattern": "49 8B CD E8 ?? ?? ?? ?? 44 8B E8 85 C0 75 04 44 8B 2C DE 48 8B 8D {gameplay/grapple.ctx:d32} 41 8B D5 E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "gameplay/grapple.ctx": {
+      "comment": "the rbp offset of gameplay/GrappleSelect's program context (its r8 home slot: 0x890 = 0x878 + 0x18 on 27235125 / 27234833). world.currentEntityId of that context is the player the selector runs for."
+    }
+  },
+  "features": {
+    "gameplay.grapple_pull_check": {
+      "symbols": [
+        "gameplay/GrappleSelect",
+        "gameplay/GrapplePullCheck",
+        "gameplay/GrapplePullSite",
+        "@gameplay/GrappleSelect.ids"
+      ],
+      "constants": [
+        "gameplay/grapple.ctx"
+      ]
+    }
+  }
+}

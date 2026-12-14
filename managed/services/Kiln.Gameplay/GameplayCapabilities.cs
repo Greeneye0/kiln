@@ -128,5 +128,6 @@ internal static class GameplayStartup
         ProtectHolds.Start();
         MissingItemsGate.Start();  // null-item: what a client that shows an item it lacks may do with it
         RideSeats.RegisterOperatorCommand();
+        GrappleTargets.Start();  // gameplay.grapple_* rows and the kiln:grapple handshake (33.x)
     }
 }

@@ -609,6 +609,121 @@
       "confidence": "checked",
       "note": "Static alias of the entity hook group (available while resolved, unavailable when the group is refused); managed reports it only with an old native table."
     },
+    "gameplay.grapple_eligibility": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Gameplay",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "gameplay.grapple_pull_check"
+        ],
+        "capabilities": [
+          "kiln.client",
+          "kiln.gameplay.grapple"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gameplay/GrapplePullSite",
+          "mode": "steer",
+          "at": "native/services/gameplay/grapple.cpp:125"
+        }
+      ],
+      "writes": [
+        {
+          "what": "for a pull-target anchor (hookShotType 2) only, while a decider is set: r8b, the predicate gameplay/GrapplePullCheck's type input at its call in gameplay/GrappleSelect's candidate loop, becomes 1 (the type the predicate always accepts) when the deciders accept the candidate and 0 (always refused) when they reject it; unchanged otherwise. The predicate's own answer for the original inputs is computed first (it is pure) as the candidate's Original",
+          "via": [
+            "gameplay/GrapplePullSite",
+            "gameplay/GrapplePullCheck",
+            "gameplay/GrappleSelect"
+          ],
+          "constants": [
+            "gameplay/grapple.ctx"
+          ],
+          "at": "native/services/gameplay/grapple.cpp:106"
+        }
+      ],
+      "api": [
+        "Kiln.GrappleTargets.Subscribe",
+        "Kiln.GrappleTargets.Readiness",
+        "Kiln.GrappleTargets.Available"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs:268-309",
+        "managed/services/Kiln.Gameplay/GrappleNet.cs:230-278",
+        "managed/services/Kiln.Gameplay/GrappleNative.cs:118-137"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x: reported by Kiln.Gameplay (available: kiln.client present and kiln.gameplay.grapple ready or linked; unavailable: symbol-missing, faulted when the link could not go in, service-older without the table). A subscriber is asked only where the peer matches its registration (channel kiln:grapple v1): the authority verifies each remote connection against the live kiln.players slot before acknowledging the declaration and checks the session each step. The host acknowledges its own player locally. A joined client waits for a matching reply"
+    },
+    "gameplay.grapple_flying_enemy": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Gameplay",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "gameplay.grapple_eligibility"
+        ]
+      },
+      "api": [
+        "Kiln.GrappleCandidate.FlyingEnemy"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs:300",
+        "native/services/gameplay/grapple.cpp:98"
+      ],
+      "confidence": "checked",
+      "note": "FlyingEnemy = (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
+    },
+    "gameplay.grapple_pull_check": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "gameplay/GrapplePullSite",
+          "mode": "steer",
+          "at": "native/services/gameplay/grapple.cpp:125"
+        }
+      ],
+      "writes": [
+        {
+          "what": "for a pull-target anchor (hookShotType 2) only, while a decider is set: r8b, the predicate gameplay/GrapplePullCheck's type input at its call in gameplay/GrappleSelect's candidate loop, becomes 1 (the type the predicate always accepts) when the deciders accept the candidate and 0 (always refused) when they reject it; unchanged otherwise. The predicate's own answer for the original inputs is computed first (it is pure) as the candidate's Original",
+          "via": [
+            "gameplay/GrapplePullSite",
+            "gameplay/GrapplePullCheck",
+            "gameplay/GrappleSelect"
+          ],
+          "constants": [
+            "gameplay/grapple.ctx"
+          ],
+          "at": "native/services/gameplay/grapple.cpp:106"
+        }
+      ],
+      "api": [
+        "GrappleTargets.Subscribe",
+        "GrappleTargets.Available"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/grapple.json:6-61",
+        "native/services/gameplay/tests/grapple_sigdb_test.py:118-217",
+        "native/services/gameplay/grapple.cpp:82-107"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x. The selector of player_update_hookshot_targeting (server 0xb07d0 / client 0x2c68d0 on 27235125 / 27234833, the same bytes: server.d is shared); grapple_sigdb_test.py checks the sites, that nothing writes edi, r13 or rbp between the ids and the site, the context slot, and the predicate's answers for every type and fact on both exes"
+    },
     "gameplay.hammer_material": {
       "kind": "service-row",
       "sides": [
@@ -1454,6 +1569,52 @@
       ],
       "confidence": "checked",
       "note": "The table lets every caller in: subscribe (cancels steer the hooks and the pending-event walk), zones, inject, watch (teleports), component_change, spawn_replace. The sigdb features it serves (gameplay.build, .craft, .terraform, ...) are not inputs: the table registers when any of them resolves, and gameplay.terraform (rules.json) names kiln.gameplay as its input. inject also calls gameplay/JobProgramId and gameplay/JobEventBuffer, which have no symbol entry in sigdb. Highest class: compiled-in record offsets on the intercept, teleport, inject and terraform write paths. Since 0.2.0-dev.32.16 event_layout.h resolves each pending-event payload independently. A missing payload field never changes the service-wide intercept/emit feature; only its own operation refuses. Timestamp is emitter-only, and only for an event that derives from GameEvent."
+    },
+    "kiln.gameplay.grapple": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay.grapple",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "gameplay.grapple_pull_check"
+        ],
+        "capabilities": [
+          "kiln.gate.functions",
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gameplay/GrapplePullSite",
+          "mode": "steer",
+          "at": "native/services/gameplay/grapple.cpp:125"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the pull-target check's type input for one candidate (see gameplay.grapple_pull_check)",
+          "via": [
+            "gameplay/GrapplePullSite"
+          ],
+          "constants": [
+            "gameplay/grapple.ctx"
+          ],
+          "at": "native/services/gameplay/grapple.cpp:106"
+        }
+      ],
+      "api": [
+        "Kiln.GrappleTargets"
+      ],
+      "evidence": [
+        "native/services/gameplay/grapple.cpp:187-221",
+        "native/core/abi/services/kiln_grapple.h:80-91"
+      ],
+      "confidence": "checked",
+      "note": "since 33.x; three members (set_decider, clear, status); the first decider installs the link (kiln.hooks checked mid). The registry holds an ordered list and removes a faulting native decider"
     },
     "kiln.gameplay.hammer": {
       "kind": "service",
