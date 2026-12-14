@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.25, experimental (KILNX035)
+- Version: 0.1.26, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -594,6 +594,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.jumpTypeChooser` | Players: Jump Type Chooser | both | jobWorker | internal | taps only | `players.jump_type` | `players/JumpTypeChooser` | jumpTypeChosen |
 | `quests.knowledgeInputPush` | Quests: Knowledge Input Push | both | jobWorker | internal | taps only | `quests.client_input` | `quests/KnowledgeInputPush` | inputPush |
 | `quests.dialogLineFound` | Quests: Dialog Line Found | both | jobWorker | internal | taps only | `quests.dialogue` | `quests/DialogLineFound` | lineFound |
+| `quests.npcSummonListGrow` | Quests: Npc Summon List Grow | client | clientMain | internal | before | `quests.npc_summon_room` | `quests/NpcSummonListGrow` | - |
 | `tools.brushQueryFrame` | Tools: Brush Query Frame | client | clientMain | internal | taps only | `tools.brush_families` | `tools/BrushQueryFrame` | queryFrame |
 | `visuals.resolveSpawnEntity` | Visuals: Resolve Spawn Entity | both | jobWorker | internal | taps only | `visuals.glider` | `visuals/ResolveSpawnEntity` | resolveMid |
 | `items.getItemVolume` | Get Item Volume | both | any | advanced | call, observe, before, after, cancel, override | `items.volume` | `items/GetItemVolume` | - |
@@ -6988,6 +6989,16 @@ unlock_knowledge_from_dialog_option_input (server.d/quests.json, server.d/sites-
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `lineFound` | `quests/DialogLineFound` | modify | no | `quests.dialogue` | dialogOption:opaquePtr (rax), selectAction:constOpaquePtr (rsi), programCtx:opaquePtr (r14) | dialogOption:opaquePtr (rax) |
+
+### `quests.npcSummonListGrow`
+
+Changes the capacity of one of the summoning menu's lists of villagers (a list of 72-byte entries with room for 16 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/quests/summon_room.cpp), so the game grows the list itself.
+
+- Stable id: `0x0036025d`
+- Symbol: `quests/NpcSummonListGrow` (client, clientMain, win64)
+- Stability: internal; capability: `quests.npc_summon_room`
+- Parameters: list: opaquePtr (rcx), newCapacity: u64 (rdx), canFail: u8 (r8b)
+- Returns: `u8`
 
 ### `tools.brushQueryFrame`
 

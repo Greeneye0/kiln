@@ -2896,6 +2896,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     install_hooks();
     start_stop_main();    // the state file of a start an earlier stop ended moves aside
     roster_main();        // before the build can ask for the roster's maximum
+    summon_room_main();   // before the build can add roster NPCs (summon_room_wanted)
     native_pack_install();
     std::string dir = api_path(KILN_PATH_CONFIG);
     if (dir.empty()) {

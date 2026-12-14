@@ -1,0 +1,66 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "b335 (0.2.0-dev.33.4, requiredfield's crash): the game's summoning menu (HudScreen NpcSummonerMenu, the Summoning Staff's screen). Each frame its function (client 27234833 0xc4ce60, a .pdata chain) makes six lists of 72-byte entries on its stack, three per mode, the villagers' list of each for the NPCs with no workshop: BaseDynamicArray<Entry72> with room for 16 entries inline and NO allocator (data +0, count +8, capacity +0x10, grow callback +0x18, allocator +0x20, inline entries +0x28; the frame's init 0xc4d283 sets capacity 16 and allocator 0). The fill (0xd38470) pushes one entry per unlocked roster NPC that has a summon tool, with the list's push (0xd85fd0): at the 17th entry the push calls the list's grow callback (the policy 0xb36280: capacity doubles) and that calls the one function that changes these lists' capacity, quests/NpcSummonListGrow (the 72-byte BaseDynamicArray<T, 16> change of capacity, 0xda0a60): past the inline room it takes the list's allocator word (the allocator's address with bit 0 set, vtbl+8 allocates, vtbl+0x10 frees), and a list that has none stops the game with the fatal 'No allocator set in BaseDynamicArray' (0xda0bea, then a deliberate fault). The game's own 35 NPCs always fit (at most 17 have no workshop and the player has not recruited all of them); a mod's roster NPCs with a summon tool do not. Kiln gives such a list its own allocator just before the grow (kiln.knowledge, native/services/quests/summon_room.cpp, summon_room_core.h): no count limit. NpcSummonListGrow has 7 callers on 27234833: the policy (jmp 0xb362be) and the six lists' release at the frame's end (0xc4f05c..0xc4f0f7: capacity 0). docs/re/npc-roster.md 'The summoning menu'. Own feature and anchor: a missing or changed function turns off only quests.npc_summon_room (the game then stops at a 17th villager as it always did). Offsets and the inline room are captured from the function's own code; kiln.knowledge requires them to be the layout it was written for.",
+  "symbols": {
+    "@quests/NpcSummonListGrow.release": {
+      "comment": "The summoning menu's frame function releases its six lists at its end (client 27234833 0xc4f05c..0xc4f0f7, inside the .pdata chain of 0xc4ce60): per list `lea rcx,[rbp+list]; call ChangeCapacity(list, 0, 0)` then the list's callback and allocator words zeroed. The six frame offsets (0x14c0, 0x1970, 0x1e20, 0xb60, 0x1010, 0x6b0) are the six lists' headers (the frame's init 0xc4d283 sets each to capacity 16, no allocator). All six calls name one function: quests/NpcSummonListGrow, the one that changes these lists' capacity. Four copies of the function's bytes exist in the exe (0x3043e0, 0xda0890, 0xda0a60, 0x10ed430: one per 72-byte BaseDynamicArray<T, 16>), so the function is named from its callers here, not from its own bytes.",
+      "find": [
+        {
+          "pattern": "48 8D 8D C0 14 00 00 E8 {quests/NpcSummonListGrow:rel32} 45 33 C0 48 89 BD E0 14 00 00 33 D2 48 89 BD D8 14 00 00 48 8D 8D 70 19 00 00 E8 {quests/NpcSummonListGrow:rel32} 45 33 C0 48 89 BD 90 19 00 00 33 D2 48 89 BD 88 19 00 00 48 8D 8D 20 1E 00 00 E8 {quests/NpcSummonListGrow:rel32} 45 33 C0 48 89 BD 40 1E 00 00 33 D2 48 89 BD 38 1E 00 00 48 8D 8D 60 0B 00 00 E8 {quests/NpcSummonListGrow:rel32} 45 33 C0 48 89 BD 80 0B 00 00 33 D2 48 89 BD 78 0B 00 00 48 8D 8D 10 10 00 00 E8 {quests/NpcSummonListGrow:rel32} 45 33 C0 48 89 BD 30 10 00 00 33 D2 48 89 BD 28 10 00 00 48 8D 8D B0 06 00 00 E8 {quests/NpcSummonListGrow:rel32}"
+        }
+      ]
+    },
+    "@quests/NpcSummonListGrow.body": {
+      "comment": "The grow's own code (27234833 0xda0a60): the list's capacity (+quests/npcsumlist.cap), the allocator word's bit 0 test and its address (+quests/npcsumlist.alloc) with the array's inline room as the threshold (16: quests/npcsumlist.room and room8 agree), the inline path (the entries stay in the list's own buffer at +quests/npcsumlist.buf), then the allocation of newCapacity * 72 bytes through the allocator and the size's 16-byte alignment. Pins the offsets Kiln's allocator word and its inline-room rule were written for.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "quests/NpcSummonListGrow",
+            "size": 400
+          },
+          "pattern": "40 56 57 41 57 48 83 EC 30 4C 8B 79 {quests/npcsumlist.cap:d8} 48 8B F2 48 8B F9 49 3B D7 75 0B B0 01 48 83 C4 30 41 5F 5F 5E C3 48 89 6C 24 28 4C 89 74 24 20 4D 85 FF 74 09 F6 41 {quests/npcsumlist.alloc:d8} 01 49 8B D7 74 05 BA {quests/npcsumlist.room:d32} 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 83 FF {quests/npcsumlist.room8:d8} 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 {quests/npcsumlist.cap:d8} 48 8D 41 {quests/npcsumlist.buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ?? 48 85 F6 75 04 33 DB EB 75 48 3B F2 77 06 48 8D 59 {quests/npcsumlist.buf:d8} EB 6A 48 8B 41 {quests/npcsumlist.alloc:d8} 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 39 A8 01 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 2A 48 8D 14 F6 48 C1 E2 03 45 84 C0 41 B8 10 00 00 00 74 1E"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "quests/npcsumlist.cap": {
+      "min_votes": 2,
+      "comment": "The summoning menu's list header: the capacity (u64 at +0x10). Captures: NpcSummonListGrow (2: the read of the old capacity, the store of the new)."
+    },
+    "quests/npcsumlist.alloc": {
+      "min_votes": 2,
+      "comment": "The list header's allocator word (+0x20): the allocator's address, bit 0 set when the array may grow through it. Captures: NpcSummonListGrow (2: the bit test, the read for the allocation)."
+    },
+    "quests/npcsumlist.room": {
+      "min_votes": 1,
+      "comment": "The entries a list holds inline (16): the threshold the grow uses when the array has an allocator. Capture: NpcSummonListGrow (mov edx, imm32)."
+    },
+    "quests/npcsumlist.room8": {
+      "min_votes": 1,
+      "comment": "The same inline room as the grow's old-capacity compare reads it (cmp r15, imm8); kiln.knowledge requires it to equal quests/npcsumlist.room."
+    },
+    "quests/npcsumlist.buf": {
+      "min_votes": 2,
+      "comment": "The list header's inline entries (+0x28), after the allocator word. Captures: NpcSummonListGrow (2: the inline path, the copy path)."
+    }
+  },
+  "features": {
+    "quests.npc_summon_room": {
+      "symbols": [
+        "@quests/NpcSummonListGrow.release",
+        "quests/NpcSummonListGrow",
+        "@quests/NpcSummonListGrow.body"
+      ],
+      "constants": [
+        "quests/npcsumlist.cap",
+        "quests/npcsumlist.alloc",
+        "quests/npcsumlist.room",
+        "quests/npcsumlist.room8",
+        "quests/npcsumlist.buf"
+      ],
+      "comment": "The summoning menu's lists of villagers can hold more than 16 entries: a list that must grow and has no allocator gets Kiln's (b335). Needs kiln.gate.functions."
+    }
+  }
+}

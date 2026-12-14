@@ -613,6 +613,7 @@ void roster_built(std::vector<uint32_t> boot_ids, std::vector<uint32_t> kiln_ids
     g_owners.boot_ids = std::move(boot_ids);
     g_owners.kiln_ids = std::move(kiln_ids);
     g_owners.known = true;
+    if (!g_owners.kiln_ids.empty()) summon_room_wanted();  // a mod's roster NPCs: the summoning menu's lists may need to grow
 }
 
 uint32_t roster_limit() { return g_limit.max(); }
