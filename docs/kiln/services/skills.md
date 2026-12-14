@@ -664,7 +664,7 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
     if (check.Problem == SkillBuildProblem.NeedsReset)
     {
         // since 0.2.0-dev.33.2: is the build valid on the empty tree a reset leaves? Ask before the player pays or resets
-        var afterReset = Progression.CheckBuild(player, build, assumeReset: true);
+        var afterReset = Progression.CheckBuildAfterReset(player, build);
         if (!afterReset.Ok) return afterReset.Reason;
         if (!paid)
         {
@@ -694,8 +694,8 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
 }
 ```
 
-- `CheckBuild(player, build, assumeReset: true)` answers "valid after a reset" without the reset, from the same game
-  rules (see [Checking a build against an empty tree](progression.md#checking-a-build-against-an-empty-tree-assumereset)):
+- `CheckBuildAfterReset(player, build)` answers "valid after a reset" without the reset, from the same game
+  rules (see [Checking a build against an empty tree](progression.md#checking-a-build-against-an-empty-tree-checkbuildafterreset)):
   no `GameTree.Simulate` and no 256-step cap. Its `Order` is for the empty tree, so the recipe checks again after the reset.
 - `CheckBuild` is read-only and answers for this step: run the order at once and stop at the first failed `Unlock`;
   loading again later finishes a partial restore without another reset (the tree is then a subset of the build).

@@ -173,7 +173,7 @@ public sealed class ProgressionCheckBuildTests : IDisposable
             [typeof(EntityId), typeof(IReadOnlyList<SkillBuildNode>)]));
     }
 
-    // ---- 0.2.0-dev.33.2: CheckBuild(player, build, assumeReset: true), the check against an empty tree ----
+    // ---- 0.2.0-dev.33.2: CheckBuildAfterReset(player, build), the check against an empty tree ----
 
     [Fact]
     public void A_default_call_is_the_check_it_always_was()
@@ -182,13 +182,9 @@ public sealed class ProgressionCheckBuildTests : IDisposable
         var plain = Progression.CheckBuild(new EntityId(2), [new SkillBuildNode(0x10, 1), new SkillBuildNode(0x11, 1)]);
         Assert.Equal(0u, _flags);  // no flag sent to kiln.progression
         Assert.False(plain.AssumedReset);
-        var explicitOff = Progression.CheckBuild(new EntityId(2), [new SkillBuildNode(0x10, 1), new SkillBuildNode(0x11, 1)], assumeReset: false);
-        Assert.Equal(0u, _flags);
-        Assert.Equal((plain.Problem, plain.PointsNeeded, plain.PointsHave, plain.AssumedReset), (explicitOff.Problem, explicitOff.PointsNeeded, explicitOff.PointsHave, explicitOff.AssumedReset));
-        Assert.Equal(plain.Order, explicitOff.Order);
         Assert.True(plain.Ok);
 
-        // a tree that needs a reset still says so, and an older native (flags never honoured) is fine without the option
+        // a tree that needs a reset still says so, and an older native (flags never honoured) is fine for the plain call
         _oldNative = true;
         Answer(0, new Progression.NativePlanResult { Problem = 7, Node = 0x10, Level = 0, Current = 1 });
         var reset = Progression.CheckBuild(new EntityId(2), [new SkillBuildNode(0x11, 1)]);
@@ -201,7 +197,7 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     {
         // root 0x01 - 0x10 - 0x11 (two levels): the order after a reset, counted from 0 of the player's 12
         Answer(0, new Progression.NativePlanResult { Problem = 0, Need = 5, Have = 12, Steps = 3 }, 0x10u, 0x11u, 0x11u);
-        var c = Progression.CheckBuild(new EntityId(2), [new SkillBuildNode(0x11, 2), new SkillBuildNode(0x10, 1)], assumeReset: true);
+        var c = Progression.CheckBuildAfterReset(new EntityId(2), [new SkillBuildNode(0x11, 2), new SkillBuildNode(0x10, 1)]);
         Assert.Equal(Progression.PlanAssumeReset, _flags);
         Assert.Equal(2u, _player);
         Assert.Equal([(0x11u, 2u), (0x10u, 1u)], _sent.Select(e => (e.Node, e.Level)));  // the build as given
@@ -217,7 +213,7 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     public void An_empty_tree_check_refuses_a_node_whose_prerequisites_are_not_in_the_build()
     {
         Answer(0, new Progression.NativePlanResult { Problem = 8, Node = 0x30 });
-        var c = Progression.CheckBuild(new EntityId(2), [new SkillBuildNode(0x30, 1)], assumeReset: true);
+        var c = Progression.CheckBuildAfterReset(new EntityId(2), [new SkillBuildNode(0x30, 1)]);
         Assert.False(c.Ok);
         Assert.True(c.AssumedReset);
         Assert.Equal((SkillBuildProblem.NotConnected, 0x30u), (c.Problem, c.Node));
@@ -233,7 +229,7 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     public void An_empty_tree_check_refuses_a_build_that_costs_more_than_all_the_points()
     {
         Answer(0, new Progression.NativePlanResult { Problem = 9, Need = 40, Have = 31, Steps = 12 }, 1u, 2u);
-        var c = Progression.CheckBuild(new EntityId(2), [new SkillBuildNode(1, 1)], assumeReset: true);
+        var c = Progression.CheckBuildAfterReset(new EntityId(2), [new SkillBuildNode(1, 1)]);
         Assert.False(c.Ok);
         Assert.True(c.AssumedReset);
         Assert.Equal((SkillBuildProblem.NotEnoughPoints, 40, 31), (c.Problem, c.PointsNeeded, c.PointsHave));
@@ -245,19 +241,19 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     public void An_empty_tree_check_keeps_the_other_refusals_and_the_argument_checks()
     {
         Answer(0, new Progression.NativePlanResult { Problem = 3, Node = 0x99 });
-        Assert.Equal(SkillBuildProblem.UnknownNode, Progression.CheckBuild(new EntityId(1), [new SkillBuildNode(0x99, 1)], assumeReset: true).Problem);
+        Assert.Equal(SkillBuildProblem.UnknownNode, Progression.CheckBuildAfterReset(new EntityId(1), [new SkillBuildNode(0x99, 1)]).Problem);
         Answer(0, new Progression.NativePlanResult { Problem = 6, Node = 0x77 });
-        Assert.Equal(SkillBuildProblem.ShadowNode, Progression.CheckBuild(new EntityId(1), [new SkillBuildNode(0x77, 1)], assumeReset: true).Problem);
+        Assert.Equal(SkillBuildProblem.ShadowNode, Progression.CheckBuildAfterReset(new EntityId(1), [new SkillBuildNode(0x77, 1)]).Problem);
         Answer(0, new Progression.NativePlanResult { Problem = 1 });
-        Assert.Equal(SkillBuildProblem.NotAPlayer, Progression.CheckBuild(new EntityId(9), [], assumeReset: true).Problem);
-        Assert.Throws<ArgumentNullException>(() => Progression.CheckBuild(new EntityId(1), null!, assumeReset: true));
+        Assert.Equal(SkillBuildProblem.NotAPlayer, Progression.CheckBuildAfterReset(new EntityId(9), []).Problem);
+        Assert.Throws<ArgumentNullException>(() => Progression.CheckBuildAfterReset(new EntityId(1), null!));
         var big = Enumerable.Range(1, Progression.MaxBuildNodes + 1).Select(i => new SkillBuildNode((uint)i, 1)).ToArray();
-        Assert.Throws<ArgumentException>(() => Progression.CheckBuild(new EntityId(1), big, assumeReset: true));
+        Assert.Throws<ArgumentException>(() => Progression.CheckBuildAfterReset(new EntityId(1), big));
         Answer(3, default);  // KILN_ERR_UNAVAILABLE: the skill tree does not work on this build
-        Assert.Throws<KilnUnavailableException>(() => Progression.CheckBuild(new EntityId(1), [], assumeReset: true));
+        Assert.Throws<KilnUnavailableException>(() => Progression.CheckBuildAfterReset(new EntityId(1), []));
         Kiln.Backend.Current = new Backend(tick: false);
         Answer(0, default);
-        Assert.Throws<InvalidOperationException>(() => Progression.CheckBuild(new EntityId(1), [], assumeReset: true));
+        Assert.Throws<InvalidOperationException>(() => Progression.CheckBuildAfterReset(new EntityId(1), []));
     }
 
     [Fact]
@@ -266,10 +262,10 @@ public sealed class ProgressionCheckBuildTests : IDisposable
         _oldNative = true;  // ignores the flag: the answer would be NeedsReset or OK for the tree the player has now
         Answer(0, new Progression.NativePlanResult { Problem = 7, Node = 0x10, Level = 0, Current = 1 });
         var e = Assert.Throws<KilnUnavailableException>(() =>
-            Progression.CheckBuild(new EntityId(1), [new SkillBuildNode(0x11, 1)], assumeReset: true));
+            Progression.CheckBuildAfterReset(new EntityId(1), [new SkillBuildNode(0x11, 1)]));
         Assert.Equal("kiln.progression", e.Capability);
         Assert.Contains("0.2.0-dev.33.2", e.Reason);
-        // the same old native, no option: unchanged
+        // the same old native, the plain CheckBuild: unchanged
         Assert.Equal(SkillBuildProblem.NeedsReset, Progression.CheckBuild(new EntityId(1), [new SkillBuildNode(0x11, 1)]).Problem);
     }
 
@@ -278,7 +274,7 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     {
         Progression.PlanHook = null;
         var e = Assert.Throws<KilnUnavailableException>(() =>
-            Progression.CheckBuild(new EntityId(1), [new SkillBuildNode(1, 1)], assumeReset: true));
+            Progression.CheckBuildAfterReset(new EntityId(1), [new SkillBuildNode(1, 1)]));
         Assert.Equal("kiln.progression", e.Capability);
     }
 
