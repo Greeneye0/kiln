@@ -278,7 +278,12 @@ fn follow(id: &str, task: &str, p: &mut dyn Progress) -> Result<Value, Error> {
     let started = Instant::now();
     loop {
         let t = with_client(id, |c| c.op("host.task_get", json!({ "id": task })))?;
-        let state = t.get("state").and_then(|s| s.as_str()).unwrap_or("running").to_string();
+        // a record without a state is not followed for hours: the host answered something else
+        let state = t
+            .get("state")
+            .and_then(|s| s.as_str())
+            .ok_or_else(|| Error::new(ErrorCode::Parse, format!("the server's record of task {task} has no state")).with_detail(json!({ "task": t })))?
+            .to_string();
         let message = t.get("message").and_then(|m| m.as_str()).unwrap_or("").to_string();
         if let Some(stage) = t.get("stage").and_then(|s| s.as_str()) {
             p.stage(stage);
