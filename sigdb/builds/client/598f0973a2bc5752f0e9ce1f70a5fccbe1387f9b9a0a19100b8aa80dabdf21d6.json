@@ -54,8 +54,8 @@
     }
   },
   "declared": {
-    "symbols": 2300,
-    "constants": 2486,
+    "symbols": 2305,
+    "constants": 2488,
     "features": 496
   },
   "features": {
@@ -1283,7 +1283,10 @@
     "quests/NpcRegistryNpcs": "0xeb8b80",
     "quests/NpcRegistrySetUnlocks": "0xee5af0",
     "quests/NpcRegistryVersion": "0xeb8b70",
+    "quests/NpcSummonListAlloc": "0x88d110",
+    "quests/NpcSummonListFree": "0x8a2e70",
     "quests/NpcSummonListGrow": "0xda0a60",
+    "quests/NpcSummonMenuRelease": "0xc4f055",
     "quests/ProgramEntity": "0x9c6640",
     "quests/QueryEval": "0xf2ba10",
     "quests/QuestReward": "0x420b80",
@@ -3277,8 +3280,10 @@
     "quests/npcreg.state": "0x98",
     "quests/npcreg.version": "0x90",
     "quests/npcsumlist.alloc": "0x20",
+    "quests/npcsumlist.alloc_slot": "0x8",
     "quests/npcsumlist.buf": "0x28",
     "quests/npcsumlist.cap": "0x10",
+    "quests/npcsumlist.free_slot": "0x10",
     "quests/npcsumlist.room": "0x10",
     "quests/npcsumlist.room8": "0x10",
     "quests/qreward.amount": "0x8",
@@ -8647,14 +8652,21 @@
       "date": "2026-12-14",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@quests/NpcSummonListAlloc.slot": "static",
+        "@quests/NpcSummonListFree.slot": "static",
         "@quests/NpcSummonListGrow.body": "static",
-        "@quests/NpcSummonListGrow.release": "static",
-        "quests/NpcSummonListGrow": "static"
+        "@quests/NpcSummonListGrow.free": "static",
+        "quests/NpcSummonListAlloc": "static",
+        "quests/NpcSummonListFree": "static",
+        "quests/NpcSummonListGrow": "static",
+        "quests/NpcSummonMenuRelease": "static"
       },
       "constants": {
         "quests/npcsumlist.alloc": "static",
+        "quests/npcsumlist.alloc_slot": "static",
         "quests/npcsumlist.buf": "static",
         "quests/npcsumlist.cap": "static",
+        "quests/npcsumlist.free_slot": "static",
         "quests/npcsumlist.room": "static",
         "quests/npcsumlist.room8": "static"
       },

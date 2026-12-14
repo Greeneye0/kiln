@@ -77,3 +77,5 @@ ASAN_OPTIONS=detect_leaks=0 "$out/survivors_flow_test"
 "$here/share_test.sh"
 # the summoning menu's lists (b335): the game's 16-entry lists with no allocator, and summon_room_core.h giving one that must grow Kiln's allocator
 "$here/summon_room_test.sh"
+# ... and its signatures on every client build at hand, with who in the game reaches the hooked grow (skips an absent exe)
+python3 -I "$here/summon_room_sigdb_test.py"

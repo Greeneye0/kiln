@@ -15,9 +15,9 @@
     }
   },
   "declared": {
-    "symbols": 2040,
-    "constants": 2145,
-    "features": 446
+    "symbols": 2048,
+    "constants": 2152,
+    "features": 447
   },
   "features": {
     "abilities.attributes": true,
@@ -276,6 +276,7 @@
     "quests.knowledge": true,
     "quests.npc": true,
     "quests.npc_pages": true,
+    "quests.npc_summon_room": true,
     "quests.objects": true,
     "quests.quest_rewards": true,
     "render.camera": true,
@@ -1101,6 +1102,10 @@
     "quests/NpcRegistryNpcs": "0xe97c00",
     "quests/NpcRegistrySetUnlocks": "0xec4720",
     "quests/NpcRegistryVersion": "0xe97bf0",
+    "quests/NpcSummonListAlloc": "0x886780",
+    "quests/NpcSummonListFree": "0x89c520",
+    "quests/NpcSummonListGrow": "0xd86e20",
+    "quests/NpcSummonMenuRelease": "0xc412cf",
     "quests/ProgramEntity": "0x9bf900",
     "quests/QueryEval": "0xf0a9b0",
     "quests/QuestReward": "0x41b700",
@@ -2767,6 +2772,13 @@
     "quests/npcreg.npcs": "0x20",
     "quests/npcreg.state": "0x98",
     "quests/npcreg.version": "0x90",
+    "quests/npcsumlist.alloc": "0x20",
+    "quests/npcsumlist.alloc_slot": "0x8",
+    "quests/npcsumlist.buf": "0x28",
+    "quests/npcsumlist.cap": "0x10",
+    "quests/npcsumlist.free_slot": "0x10",
+    "quests/npcsumlist.room": "0x10",
+    "quests/npcsumlist.room8": "0x10",
     "quests/qreward.amount": "0x8",
     "quests/qreward.stride": "0xc",
     "quests/queue.capacity": "0x800",
@@ -8012,6 +8024,33 @@
         "quests.journal": "static",
         "quests.knowledge": "static",
         "quests.npc": "static"
+      }
+    },
+    "quests-summon-room": {
+      "level": "static",
+      "date": "2026-12-14",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@quests/NpcSummonListAlloc.slot": "static",
+        "@quests/NpcSummonListFree.slot": "static",
+        "@quests/NpcSummonListGrow.body": "static",
+        "@quests/NpcSummonListGrow.free": "static",
+        "quests/NpcSummonListAlloc": "static",
+        "quests/NpcSummonListFree": "static",
+        "quests/NpcSummonListGrow": "static",
+        "quests/NpcSummonMenuRelease": "static"
+      },
+      "constants": {
+        "quests/npcsumlist.alloc": "static",
+        "quests/npcsumlist.alloc_slot": "static",
+        "quests/npcsumlist.buf": "static",
+        "quests/npcsumlist.cap": "static",
+        "quests/npcsumlist.free_slot": "static",
+        "quests/npcsumlist.room": "static",
+        "quests/npcsumlist.room8": "static"
+      },
+      "features": {
+        "quests.npc_summon_room": "static"
       }
     },
     "render": {
