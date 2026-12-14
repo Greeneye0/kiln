@@ -1,0 +1,430 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.skills page look (kiln-skills.dll, kiln#283): the SKILLS page's spec labels and node colours, as the game keeps them in its UI bundle (FbUiBundle, [[preview/UiContext] + preview/ui.bundle]). Labels: menu.skilltree.classHints, a BlobArray<keen::UiSkillTreeClassHint> (36 B: label UiLocaTagReference +0, isPrimary +0x10, color UiColor +0x14, directionDegrees +0x1c, distanceFromRing +0x20), drawn by skills/ClassHints once per frame from skills/TreePage; a hint sits at the tree's centre (skills/TreeCanvasW, skills/TreeCanvasH times skills/TreeCanvasHalf) plus (centerRingRadius + distanceFromRing) in its direction. skills.labels points the bundle's classHints header at Kiln's copy while skills/ClassHints runs. Colours: menu.skilltree.glowColors (mage, warrior, ranger, neutral: {idle, activated} UiColors) tint a node's glow in skills/TreePageDrawNodeVisual by the node record's class; the class key colours (mageKeyColor ...) tint the hover card in skills/TreePageDrawTooltip. skills.node_colors swaps the node's class slot for Kiln's colour while those two run. Static proofs: native/services/skills/tests/look_sigdb_test.py (clients 27054636, 27063612, 27093864, 27234833; off on 26430625). Measured on 27093864 (RE: docs/re/game-ui.md, 'The SKILLS page's spec labels and node colours').",
+  "symbols": {
+    "@skills/TreePage.look": {
+      "comment": "skills/TreePage calls the spec labels' draw on their own sub-layer (0x87) after the links, with the page state, and the hover card with (frame, state, active entry).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "B2 87 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 49 8B CE E8 {skills/ClassHints:rel32} 48 8D 8D ?? ?? ?? ?? E8"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "4D 8B C5 48 8D 4D ?? 49 8B D6 E8 {skills/TreePageDrawTooltip:rel32} 49 8B CE E8"
+        }
+      ]
+    },
+    "@skills/ClassHints.layout": {
+      "comment": "skills/ClassHints: the tree's canvas size and the half that makes its centre; the centre ring's radius; the classHints BlobArray (offset, count) in the bundle, read per hint with a stride of 9 * 4 = 36 bytes; the hint's direction, colour, distance and isPrimary; its label's tag id (FNV-1a-32 over the hint's first 16 bytes: the label) handed to the loca lookup.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "F3 0F 10 0D {skills/TreeCanvasH:rel32} F3 0F 10 05 {skills/TreeCanvasW:rel32} F3 44 0F 10 15 {skills/TreeCanvasHalf:rel32} F3 41 0F 10 74 24 {skills/page.canvas_centre:d8} F3 41 0F 10 7C 24"
+        },
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "F3 0F 10 A0 {skills/ui.ring_radius:d32} 0F 28 CC F3 0F 11 64 24"
+        },
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "33 D2 44 8B F2 39 90 {skills/ui.class_hints_count:d32} 0F 86"
+        },
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "48 8B 83 {preview/ui.bundle:d32} 48 05 {skills/ui.class_hints:d32} 48 63 08 85 C9 75 ?? 48 8B CA EB ?? 48 03 C8 4B 8D 04 F6 66 0F 6E 74 81 {skills/hint.direction:d8} 4C 8D 3C 81 49 8B 7F {skills/hint.color:d8} 0F 5B F6"
+        },
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "F3 41 0F 10 7F {skills/hint.distance:d8} 0F 28 C6 F3 41 0F 5C F8"
+        },
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "41 80 7F {skills/hint.primary:d8} 00 B9 ?? ?? ?? ?? B8 ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "49 8B CF E8 {skills/HintTagId:rel32} 8B D0 48 8D 4D ?? E8"
+        },
+        {
+          "scope": {
+            "symbol": "skills/ClassHints",
+            "size": 3584
+          },
+          "pattern": "8B 88 {skills/ui.class_hints_count:d32} 4C 3B F1 0F 82"
+        }
+      ]
+    },
+    "@skills/TreePageDrawNodeVisual.glow": {
+      "comment": "skills/TreePageDrawNodeVisual picks the node's glow colours ({idle, activated}, 16 bytes) by its record's class: 0 (Warrior) glowColors.warrior, 1 (Mage) .mage, 2 (Ranger) .ranger, any other .neutral; and reads the entry's node id at +0 (compared with the respec walk's visited ids).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNodeVisual",
+            "size": 4096
+          },
+          "pattern": "4D 8B 47 {skills/page.entry_record:d8} 89 BD ?? ?? ?? ?? 48 8B 90 {preview/ui.bundle:d32} 4D 85 C0 74 ?? 41 0F B6 48 {skills/page.rec_class:d8} 85 C9 74 ?? 83 E9 01 74 ?? 83 F9 01 75 ?? 0F 10 82 {skills/ui.glow_ranger:d32} EB ?? 0F 10 82 {skills/ui.glow_mage:d32} EB ?? 0F 10 82 {skills/ui.glow_warrior:d32} EB ?? 0F 10 82 {skills/ui.glow_neutral:d32} 0F 11 45"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNodeVisual",
+            "size": 4096
+          },
+          "pattern": "8B CF 45 85 C0 74 ?? 45 8B 0F 8B D1 48 81 C2 ?? ?? ?? ?? 45 39 0C 96"
+        }
+      ]
+    },
+    "@skills/TreePageDrawTooltip.key": {
+      "comment": "skills/TreePageDrawTooltip tints the hover card with the active node's class key colour (a UiColor, 8 bytes): 0 (Warrior) warriorKeyColor, 1 (Mage) mageKeyColor, 2 (Ranger) rangerKeyColor, any other neutralClassKeyColor.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawTooltip",
+            "size": 4096
+          },
+          "pattern": "49 8B 4E {skills/page.entry_record:d8} 0F 10 38 48 85 C9 74 ?? 48 8B 05 {preview/UiContext:rel32} 0F B6 49 {skills/page.rec_class:d8} 4C 8B 80 {preview/ui.bundle:d32} 49 8B 90 {skills/ui.key_neutral:d32} 85 C9 74 ?? 83 E9 01 74 ?? 83 E9 01 75 ?? 49 8B 90 {skills/ui.key_ranger:d32} EB ?? 49 8B 90 {skills/ui.key_mage:d32} EB ?? 49 8B 90 {skills/ui.key_warrior:d32}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "skills/ui.class_hints": {
+      "min_votes": 1
+    },
+    "skills/ui.class_hints_count": {
+      "min_votes": 2
+    },
+    "skills/ui.ring_radius": {
+      "min_votes": 1
+    },
+    "skills/hint.direction": {
+      "min_votes": 1
+    },
+    "skills/hint.color": {
+      "min_votes": 1
+    },
+    "skills/hint.distance": {
+      "min_votes": 1
+    },
+    "skills/hint.primary": {
+      "min_votes": 1
+    },
+    "skills/hint.label": {
+      "comment": "the hint's label (a 16-byte UiLocaTagReference) is its first field: skills/ClassHints hands the hint's own address to skills/HintTagId (FNV-1a-32 of 16 bytes)",
+      "value": 0
+    },
+    "skills/hint.size": {
+      "comment": "a UiSkillTreeClassHint's size: skills/ClassHints indexes hints with lea rax, [r14 + r14*8] and [rcx + rax*4]",
+      "value": 36
+    },
+    "skills/page.rec_class": {
+      "min_votes": 2
+    },
+    "skills/page.entry_id": {
+      "comment": "a page entry's node id: skills/TreePageDrawNodeVisual compares dword [entry] with the visited ids",
+      "value": 0
+    },
+    "skills/ui.glow_mage": {
+      "min_votes": 1
+    },
+    "skills/ui.glow_warrior": {
+      "min_votes": 1
+    },
+    "skills/ui.glow_ranger": {
+      "min_votes": 1
+    },
+    "skills/ui.glow_neutral": {
+      "min_votes": 1
+    },
+    "skills/ui.glow_size": {
+      "comment": "a class's glow colours {idle, activated}: two UiColors, read with one movups",
+      "value": 16
+    },
+    "skills/ui.key_mage": {
+      "min_votes": 1
+    },
+    "skills/ui.key_warrior": {
+      "min_votes": 1
+    },
+    "skills/ui.key_ranger": {
+      "min_votes": 1
+    },
+    "skills/ui.key_neutral": {
+      "min_votes": 1
+    },
+    "skills/ui.color_size": {
+      "comment": "a UiColor {value, intensity}: read with one 8-byte mov",
+      "value": 8
+    }
+  },
+  "features": {
+    "skills.labels": {
+      "symbols": [
+        "skills/TreePage",
+        "@skills/TreePage.look",
+        "@skills/ClassHints.layout",
+        "@skills/TreePageDrawTooltip.key",
+        "skills/ClassHints",
+        "skills/TreePageDrawTooltip",
+        "skills/TreeCanvasW",
+        "skills/TreeCanvasH",
+        "skills/TreeCanvasHalf",
+        "skills/HintTagId",
+        "preview/UiContext"
+      ],
+      "constants": [
+        "preview/ui.bundle",
+        "skills/page.canvas_centre",
+        "skills/ui.class_hints",
+        "skills/ui.class_hints_count",
+        "skills/ui.ring_radius",
+        "skills/hint.direction",
+        "skills/hint.color",
+        "skills/hint.distance",
+        "skills/hint.primary",
+        "skills/hint.label",
+        "skills/hint.size",
+        "skills/ui.key_mage",
+        "skills/ui.key_warrior",
+        "skills/ui.key_ranger",
+        "skills/ui.key_neutral",
+        "skills/ui.color_size"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.canvas_centre": 32,
+              "skills/ui.class_hints": 61568,
+              "skills/ui.class_hints_count": 61572,
+              "skills/ui.ring_radius": 62280,
+              "skills/hint.direction": 28,
+              "skills/hint.color": 20,
+              "skills/hint.distance": 32,
+              "skills/hint.primary": 16,
+              "skills/hint.label": 0,
+              "skills/hint.size": 36,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.canvas_centre": 32,
+              "skills/ui.class_hints": 61568,
+              "skills/ui.class_hints_count": 61572,
+              "skills/ui.ring_radius": 62280,
+              "skills/hint.direction": 28,
+              "skills/hint.color": 20,
+              "skills/hint.distance": 32,
+              "skills/hint.primary": 16,
+              "skills/hint.label": 0,
+              "skills/hint.size": 36,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.canvas_centre": 32,
+              "skills/ui.class_hints": 61568,
+              "skills/ui.class_hints_count": 61572,
+              "skills/ui.ring_radius": 62280,
+              "skills/hint.direction": 28,
+              "skills/hint.color": 20,
+              "skills/hint.distance": 32,
+              "skills/hint.primary": 16,
+              "skills/hint.label": 0,
+              "skills/hint.size": 36,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.canvas_centre": 32,
+              "skills/ui.class_hints": 61568,
+              "skills/ui.class_hints_count": 61572,
+              "skills/ui.ring_radius": 62280,
+              "skills/hint.direction": 28,
+              "skills/hint.color": 20,
+              "skills/hint.distance": 32,
+              "skills/hint.primary": 16,
+              "skills/hint.label": 0,
+              "skills/hint.size": 36,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          }
+        ]
+      }
+    },
+    "skills.node_colors": {
+      "symbols": [
+        "skills/TreePage",
+        "@skills/TreePage.look",
+        "@skills/TreePageDrawNodeVisual.glow",
+        "@skills/TreePageDrawTooltip.key",
+        "skills/TreePageDrawNodeVisual",
+        "skills/TreePageDrawTooltip",
+        "preview/UiContext"
+      ],
+      "constants": [
+        "preview/ui.bundle",
+        "skills/page.entry_record",
+        "skills/page.entry_id",
+        "skills/page.rec_class",
+        "skills/ui.glow_mage",
+        "skills/ui.glow_warrior",
+        "skills/ui.glow_ranger",
+        "skills/ui.glow_neutral",
+        "skills/ui.glow_size",
+        "skills/ui.key_mage",
+        "skills/ui.key_warrior",
+        "skills/ui.key_ranger",
+        "skills/ui.key_neutral",
+        "skills/ui.color_size"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entry_record": 72,
+              "skills/page.entry_id": 0,
+              "skills/page.rec_class": 30,
+              "skills/ui.glow_mage": 61504,
+              "skills/ui.glow_warrior": 61520,
+              "skills/ui.glow_ranger": 61536,
+              "skills/ui.glow_neutral": 61552,
+              "skills/ui.glow_size": 16,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entry_record": 72,
+              "skills/page.entry_id": 0,
+              "skills/page.rec_class": 30,
+              "skills/ui.glow_mage": 61504,
+              "skills/ui.glow_warrior": 61520,
+              "skills/ui.glow_ranger": 61536,
+              "skills/ui.glow_neutral": 61552,
+              "skills/ui.glow_size": 16,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entry_record": 72,
+              "skills/page.entry_id": 0,
+              "skills/page.rec_class": 30,
+              "skills/ui.glow_mage": 61504,
+              "skills/ui.glow_warrior": 61520,
+              "skills/ui.glow_ranger": 61536,
+              "skills/ui.glow_neutral": 61552,
+              "skills/ui.glow_size": 16,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "preview/ui.bundle": 200,
+              "skills/page.entry_record": 72,
+              "skills/page.entry_id": 0,
+              "skills/page.rec_class": 30,
+              "skills/ui.glow_mage": 61504,
+              "skills/ui.glow_warrior": 61520,
+              "skills/ui.glow_ranger": 61536,
+              "skills/ui.glow_neutral": 61552,
+              "skills/ui.glow_size": 16,
+              "skills/ui.key_mage": 61576,
+              "skills/ui.key_warrior": 61584,
+              "skills/ui.key_ranger": 61592,
+              "skills/ui.key_neutral": 61600,
+              "skills/ui.color_size": 8
+            }
+          }
+        ]
+      }
+    }
+  }
+}
