@@ -2,6 +2,86 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
+namespace DocSnippets.docs_ui_5
+{
+    public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 325 "docs/kiln/ui.md"
+_window = Ui.Window("Perennial Crops", Draw, new UiWindowOptions { RememberPlacement = true });
+// ... when a change waits for the next game start:
+_window.TitleNote = "restart needed";   // "PERENNIAL CROPS  RESTART NEEDED" in the title row, the note muted
+// ... and when it is applied:
+_window.TitleNote = null;
+_window.Title = "Perennial Crops 2";    // a new title, the same window, the same place
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_ui_6
+{
+    using static DocSnippets.docs_ui_6.Stubs;
+    internal static class Stubs
+    {
+        public static UiDraw ui => default!;
+    }
+    public sealed class Cat { public int Id; public bool Shown; public string Name = ""; public int Cost; }
+    public sealed partial class Snippet { private readonly Cat[] _cats = []; }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 348 "docs/kiln/ui.md"
+if (ui.BeginTable("cats",
+        new UiTableColumn("Shown", 56, UiColumnSizing.Fixed, TextAlign.Center, NoResize: true),
+        new UiTableColumn("Name"),                                   // takes what the others leave
+        new UiTableColumn("Cost", 90, UiColumnSizing.Fixed, TextAlign.Right)))
+{
+    foreach (var c in _cats)
+    {
+        ui.NextRow();
+        ui.NextColumn();
+        ui.CellAlign(TextAlign.Center, ui.Cursor.FontSize + 8);     // a check box, about a line high, in the middle
+        ui.Checkbox("##shown" + c.Id, ref c.Shown);
+        ui.NextColumn();
+        ui.Text(c.Name);
+        ui.NextColumn();
+        var cost = c.Cost.ToString();
+        ui.CellAlign(TextAlign.Right, ui.MeasureText(cost).Width);
+        ui.Text(cost);
+    }
+    ui.EndTable();
+}
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_ui_7
+{
+    using static DocSnippets.docs_ui_7.Stubs;
+    internal static class Stubs
+    {
+        public static bool compact => default!;
+    }
+    public sealed partial class Snippet { private void Draw(UiDraw ui) { } }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 390 "docs/kiln/ui.md"
+var card = Ui.Window("Shaper", Draw, new UiWindowOptions { ContentScale = 0.8f });  // 20 % smaller from its first frame
+// later, when the player picks the compact card in the mod's settings (applied on the next frame):
+card.ContentScale = compact ? 0.7f : 0.8f;
+// inside Draw: kit.U(48) and 48 * ui.Scale are both 48 units at the player's scale times that
+#line default
+        }
+    }
+}
+
 namespace DocSnippets.docs_ui_18
 {
     using static DocSnippets.docs_ui_18.Stubs;

@@ -70,6 +70,9 @@
       "1": { "wrap": "file" }
     } },
     "docs/kiln/ui.md": { "cover": "listed", "fences": {
+      "5": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }"] },
+      "6": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
+      "7": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
       "18": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
       "31": { "wrap": "method" },
       "32": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
