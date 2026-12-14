@@ -16,8 +16,8 @@ mkdir -p "$out"
     -I"$src" -I"$native/core/abi" -I"$native/third_party" -I"$native/plugins/emf/lua/third_party/doctest" \
     "$here/host_main.cpp" "$here/json_test.cpp" "$here/protocol_test.cpp" "$here/log_test.cpp" \
     "$here/console_file_test.cpp" "$here/folder_path_test.cpp" "$here/switch_state_test.cpp" "$here/service_test.cpp" \
-    "$here/png_test.cpp" "$here/shot_test.cpp" "$here/menu_start_test.cpp" "$here/menu_wire_test.cpp" "$here/game_menu_test.cpp" "$here/hud_test.cpp" \
-    "$src/json.cpp" "$src/json_out.cpp" "$src/protocol.cpp" "$src/state.cpp" "$src/service.cpp" "$src/hud.cpp" \
+    "$here/png_test.cpp" "$here/shot_test.cpp" "$here/menu_start_test.cpp" "$here/menu_wire_test.cpp" "$here/game_menu_test.cpp" "$here/hud_test.cpp" "$here/bars_test.cpp" \
+    "$src/json.cpp" "$src/json_out.cpp" "$src/protocol.cpp" "$src/state.cpp" "$src/service.cpp" "$src/hud.cpp" "$src/bars.cpp" \
     "$src/menu_start.cpp" "$src/menu_wire.cpp" "$src/game_menu.cpp" \
     -pthread -o "$out/host_test"
 "$out/host_test"

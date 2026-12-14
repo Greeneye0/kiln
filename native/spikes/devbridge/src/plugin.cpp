@@ -31,6 +31,7 @@
 #include "console_file.h"
 #include "folder_path.h"
 #include "game_menu.h"
+#include "bars.h"
 #include "hud.h"
 #include "json_out.h"
 #include "kiln_api.h"
@@ -46,6 +47,7 @@
 #include "services/kiln_render.h"
 #include "services/kiln_time.h"
 #include "services/kiln_ui_gamehud.h"
+#include "services/kiln_ui_playerbars.h"
 #include "services/kiln_ui.h"
 #include "shot.h"
 #include "state.h"
@@ -920,6 +922,12 @@ const KilnUiGameHudApi* hud_table() {
     return static_cast<const KilnUiGameHudApi*>(t);
 }
 
+// kiln.ui.playerbars' table, looked up when a bars command asks; NULL where Kiln has none.
+const KilnUiPlayerBarsApi* bars_table() {
+    const void* t = g_api ? g_api->service(KilnStr{KILN_UI_PLAYERBARS_SERVICE, std::strlen(KILN_UI_PLAYERBARS_SERVICE)}, KILN_UI_PLAYERBARS_VERSION) : nullptr;
+    return static_cast<const KilnUiPlayerBarsApi*>(t);
+}
+
 Refusal quit_source() {
     if (g_side == KILN_SIDE_SERVER)
         return Refusal{code::kUnavailable, "the dedicated server is stopped in its own window, not through the bridge"};
@@ -1049,6 +1057,9 @@ void start_bridge() {
     if (g_side == KILN_SIDE_CLIENT) {
         src.hud_parts = [] { return hud_parts_answer(hud_table()); };
         src.hud_edit = [](const std::vector<KilnUiGameHudPartEdit>& edits) { return hud_edit_answer(hud_table(), edits); };
+        // bars_state and bars_edit the same way: the first bars_edit installs the bar edits' taps (one briefly stopping the other threads)
+        src.bars_state = [] { return bars_state_answer(bars_table()); };
+        src.bars_edit = [](const BarsRequest& request) { return bars_edit_answer(bars_table(), request); };
     }
     src.load_world = g_game_menu.load_world;
     src.shot_unavailable = shot_unavailable_reason();
