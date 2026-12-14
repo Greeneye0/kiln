@@ -4,18 +4,10 @@
 #include "text_test.cpp"
 #undef main
 
-// on_world below reaches sync_world's clone and registry paths; since text_test.cpp's 0.2.0-dev.32.17 cases the link keeps
-// them, and their kitbash and registry_live.cpp pieces are not built here (same stubs as lateref_test.cpp)
-namespace kc {
-void set_kitbash_item(const uint8_t*) {}
-size_t placeholder_clear_programs(KitbashOut*) { return 0; }
-bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
-bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
-    return true;
-}
-void Registry::add(Entry) {}
-const Entry* Registry::get(uint32_t) const { return nullptr; }
-}  // namespace kc
+// The link keeps sync_world's clone and registry paths, whose kitbash and registry_live.cpp pieces are not built here. Their
+// stubs are text_test.cpp's (since 72faf0567, 12-13), included above: a second copy here no longer compiled. No case here
+// runs them: the only world start below is a server world's, and world_started returns before sync_world for it, so their
+// answers are never read (b-332 review). A case that does reach them gets text_test.cpp's answers: nothing registers.
 
 namespace {
 int boot_checks = 0;
