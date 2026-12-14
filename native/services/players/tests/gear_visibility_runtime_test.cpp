@@ -326,6 +326,72 @@ int main() {
     hold_point(123);
     assert(flags_now() == (other_settings | helmet_bit));
 
+    // A request the world turns down later (refused, dropped, faulted) takes back its own slots, and its result does not
+    // say HELD; a slot a later request holds stays held.
+    submit();  // helmet hidden, held by this request
+    assert(g_holds[0].mask == KILN_GEAR_SLOT_HELMET);
+    complete(KILN_WORLD_WRITE_REFUSED);
+    assert(result.status == KILN_GEAR_WRITE_REFUSED && !(result.flags & KILN_GEAR_FLAG_HELD));
+    assert(g_holds[0].mask == 0 && hold_empty(g_holds[0]));
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == other_settings && !holds_active());
+    submit();
+    const KilnWorldWriteRequest first = request;
+    assert(write(5, 1, nullptr, KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES, KILN_GEAR_SLOT_GLOVES, nullptr, nullptr,
+                 nullptr) == KILN_OK);
+    const KilnWorldWriteRequest second = request;
+    request = first;
+    complete(KILN_WORLD_WRITE_FAULTED);  // the older request: the later one holds both slots now
+    assert(g_holds[0].mask == (KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES) && g_holds[0].hidden == KILN_GEAR_SLOT_GLOVES);
+    request = second;
+    complete(KILN_WORLD_WRITE_DROPPED);  // no callback (nullptr) and still taken back
+    assert(g_holds[0].mask == 0);
+    // A mod that unloaded before its result came: its request is taken back as well.
+    submit();
+    revoked = true;
+    complete(KILN_WORLD_WRITE_REFUSED);
+    revoked = false;
+    assert(g_holds[0].mask == 0);
+
+    // release hands slots back to the player's own settings: the next step brings the client's own bits.
+    assert(write(5, 1, nullptr, KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES, KILN_GEAR_SLOT_ALL, nullptr, nullptr,
+                 nullptr) == KILN_OK);
+    complete(KILN_WORLD_WRITE_DONE, KILN_WORLD_WROTE_CHECKED);
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == (other_settings | helmet_bit | gloves_bit));
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_OK);
+    assert(g_holds[0].mask == KILN_GEAR_SLOT_GLOVES && g_holds[0].hidden == KILN_GEAR_SLOT_GLOVES);
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == (other_settings | gloves_bit));
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_OK);  // not held: fine, nothing changes
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_ALL) == KILN_OK && g_holds[0].mask == 0);
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == other_settings && !holds_active());
+    // A later failed result of a released request changes nothing.
+    submit();
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_OK && g_holds[0].mask == 0);
+    complete(KILN_WORLD_WRITE_REFUSED);
+    assert(g_holds[0].mask == 0);
+    // Arguments, caller, thread and session are checked as for a write.
+    assert(release(5, 0, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_ERR_INVALID_ARGUMENT);
+    assert(release(5, 1, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+    assert(release(5, 1, nullptr, 1u << 5) == KILN_ERR_INVALID_ARGUMENT);
+    revoked = true;
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_ERR_REVOKED);
+    revoked = false;
+    const KilnPlayerInputSession stale{1, 7, 1, 64 + 64, 0, 0};
+    assert(release(5, 1, &stale, KILN_GEAR_SLOT_HELMET) == KILN_ERR_NOT_FOUND);
+    api.on_world_thread = [](uint32_t kind) { return kind == KILN_WORLD_CLIENT; };
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_ERR_WRONG_THREAD);
+    api.on_world_thread = [](uint32_t kind) { return kind == KILN_WORLD_SERVER; };
+    world.in_program = []() -> uint32_t { return 1; };
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_ERR_WRONG_THREAD);
+    world.in_program = []() -> uint32_t { return 0; };
+
     // The server world stops: a hold belongs to one world's connection.
     ev.event = KILN_WORLD_STOPPING;
     on_world_event(&ev, nullptr);

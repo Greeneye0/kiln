@@ -229,21 +229,43 @@ inline uint16_t apply_settings_hidden(const SettingsLayout& layout, uint16_t raw
     return static_cast<uint16_t>(word);
 }
 
-// What Kiln holds for one player's connection: the slots (mask) and the state each is held in (hidden, within mask).
+// What Kiln holds for one player's connection: the slots (mask), the state each is held in (hidden, within mask), and for
+// each slot the request that holds it now (job, 0 = none recorded), so a request that fails takes back only its own slots.
 struct SettingsHold {
     KilnPlayerInputSession session{};
     uint32_t mask = 0;
     uint32_t hidden = 0;
+    std::array<uint64_t, kGearSlotCount> job{};
 };
 
 inline bool hold_empty(const SettingsHold& h) { return h.mask == 0; }
 
 // Adds a request to a hold. A hold of another connection (the player left, the slot changed hands) is replaced, not
-// merged; a later request for a slot replaces that slot's earlier one.
-inline void merge_hold(SettingsHold& h, const KilnPlayerInputSession& live, uint32_t slot_mask, uint32_t hidden) {
-    if (!same_session(h.session, live)) h = SettingsHold{live, 0, 0};
+// merged; a later request for a slot replaces that slot's earlier one. `job`: the request's id (0 when untracked).
+inline void merge_hold(SettingsHold& h, const KilnPlayerInputSession& live, uint32_t slot_mask, uint32_t hidden,
+                       uint64_t job = 0) {
+    if (!same_session(h.session, live)) h = SettingsHold{live, 0, 0, {}};
     h.mask |= slot_mask;
     h.hidden = (h.hidden & ~slot_mask) | (hidden & slot_mask);
+    for (size_t i = 0; i < kGearSlotCount; ++i)
+        if ((slot_mask & kGearSlots[i].abi_bit) != 0) h.job[i] = job;
+}
+
+// Takes slots out of a hold: the player's own Hide settings decide them again from the next step. `job` 0: every slot in
+// `slot_mask` (a mod handing them back). `job` non-zero: only the slots that request still holds, those no later request
+// replaced (a request that failed after it was held). Returns the slots taken out; an emptied hold is reset.
+inline uint32_t release_hold(SettingsHold& h, uint32_t slot_mask, uint64_t job = 0) {
+    uint32_t out = 0;
+    for (size_t i = 0; i < kGearSlotCount; ++i) {
+        const uint32_t abi = kGearSlots[i].abi_bit;
+        if ((slot_mask & abi) == 0 || (h.mask & abi) == 0 || (job != 0 && h.job[i] != job)) continue;
+        h.mask &= ~abi;
+        h.hidden &= ~abi;
+        h.job[i] = 0;
+        out |= abi;
+    }
+    if (h.mask == 0) h = SettingsHold{};
+    return out;
 }
 
 // Applies a hold to one raw settings word. Returns true and updates *raw when a held slot differed.

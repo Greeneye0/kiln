@@ -460,6 +460,16 @@ void KILN_CALL on_world_result(const KilnWorldWriteResult* wr, void* user) {
         layout = g_layout;
         world_session = g_world_session;
         comp_hash = g_component_hash;
+        // A request that did not apply (refused, dropped, faulted, out of range, its session gone) holds nothing of its
+        // own: its slots leave the hold, except those a later request holds now. Before the caller check, so a request of
+        // a mod that unloaded meanwhile is taken back too.
+        const uint32_t status = wr ? map_write_status(wr->status, job->stale_session, job->out_of_range)
+                                   : static_cast<uint32_t>(KILN_GEAR_WRITE_DROPPED);
+        if (job->held && status != KILN_GEAR_WRITE_WRITTEN && status != KILN_GEAR_WRITE_UNCHANGED) {
+            SettingsHold& hold = g_holds[job->entity - 1];
+            if (same_session(hold.session, job->session)) release_hold(hold, job->mask, job->id);
+            job->held = false;  // the result says HELD only for a request whose slots stay held
+        }
     }
     if (!job->callback || !caller_alive(job->caller_owner)) return;
 
@@ -618,14 +628,14 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
         if (g_world_session != world_session) return KILN_ERR_UNAVAILABLE;
         // The tracked write below sets PlayerState once; the game puts the player's own Hide settings back every step.
         // Holding the slots in the server's copy of those settings (hold_point) is what makes the write last.
+        job_id = ++g_next_job_id;
         if (g_settings.valid && g_hold_point) {
             SettingsHold& hold = g_holds[entity - 1];
             hold_before = hold;
-            merge_hold(hold, live, mask, hidden & mask);
+            merge_hold(hold, live, mask, hidden & mask, job_id);
             g_holds_active.store(true);
             job->held = true;
         }
-        job_id = ++g_next_job_id;
         job->id = job_id;
         job->caller_owner = owner;
         job->entity = entity;
@@ -662,6 +672,37 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
     return KILN_OK;
 }
 
+KilnResult KILN_CALL release(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session, uint32_t mask) {
+    if (!entity || entity > KILN_PLAYERS_MAX_SLOTS || !valid_slot_mask(mask)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api) return KILN_ERR_UNAVAILABLE;
+    if (!g_api->on_world_thread(KILN_WORLD_SERVER)) {
+        if (g_api->on_world_thread(KILN_WORLD_CLIENT) && g_api->world(KILN_WORLD_SERVER) == 0) return KILN_ERR_UNAVAILABLE;
+        return KILN_ERR_WRONG_THREAD;
+    }
+    if (!has_program_check()) return KILN_ERR_UNAVAILABLE;
+    if (g_world->in_program()) return KILN_ERR_WRONG_THREAD;
+    if (!players_records_api_present()) return KILN_ERR_UNAVAILABLE;
+    if (!caller_alive(owner)) return KILN_ERR_REVOKED;
+    uint64_t world_session = 0;
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_server_world == 0 || g_world_session == 0 || g_api->world(KILN_WORLD_SERVER) != g_server_world)
+            return KILN_ERR_UNAVAILABLE;
+        world_session = g_world_session;
+    }
+    KilnPlayerInputSession live{};
+    const KilnResult r_sess = query_live_session(entity, world_session, &live);
+    if (r_sess != KILN_OK) return r_sess;
+    if (session && !same_session(*session, live)) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(g_mutex);
+    if (g_world_session != world_session) return KILN_ERR_UNAVAILABLE;
+    SettingsHold& hold = g_holds[entity - 1];
+    // Nothing is written now: from the next step the game's input copy brings the player's own settings for these slots,
+    // and its program copies them into PlayerState. A slot that is not held is already the player's.
+    if (same_session(hold.session, live)) release_hold(hold, mask);
+    return KILN_OK;
+}
+
 void set_hold_point(bool available) {
     std::lock_guard lock(g_mutex);
     g_hold_point = available;
@@ -688,31 +729,43 @@ bool patch_settings_guarded(uint8_t* flags, const SettingsLayout& layout, const 
 // Hide settings, so the game's own copy into PlayerState (player_control_not_predicted) keeps what was asked.
 void hold_point(uintptr_t world) {
     if (!holds_active() || !g_api) return;
-    std::lock_guard lock(g_mutex);
-    if (!g_settings.valid || !g_hold_point || !world || world != g_server_world || !g_world_session) return;
-    bool any = false;
-    for (uint32_t slot = 0; slot < g_holds.size(); ++slot) {
-        SettingsHold& hold = g_holds[slot];
-        if (hold_empty(hold)) continue;
-        const KilnEntity entity = slot + 1;
-        KilnPlayerInputSession live{};
-        if (query_live_session(entity, g_world_session, &live) != KILN_OK || !same_session(hold.session, live)) {
-            hold = {};  // the player left or the slot changed hands: nothing of it carries to the next one
-            continue;
+    static_assert(KILN_PLAYERS_MAX_SLOTS <= 64, "one bit per player slot");
+    uint64_t dropped = 0;  // entities whose settings could not be written; logged after the lock
+    {
+        std::lock_guard lock(g_mutex);
+        if (!g_settings.valid || !g_hold_point || !world || world != g_server_world || !g_world_session) return;
+        bool any = false;
+        for (uint32_t slot = 0; slot < g_holds.size(); ++slot) {
+            SettingsHold& hold = g_holds[slot];
+            if (hold_empty(hold)) continue;
+            const KilnEntity entity = slot + 1;
+            KilnPlayerInputSession live{};
+            if (query_live_session(entity, g_world_session, &live) != KILN_OK || !same_session(hold.session, live)) {
+                hold = {};  // the player left or the slot changed hands: nothing of it carries to the next one
+                continue;
+            }
+            uint64_t size = 0;
+            uint8_t* input = playerstate::player_input_bytes(world, entity, &size);
+            if (!input || size != g_settings.input_size) {
+                any = true;  // not there this step (the entity is still joining): try again next step
+                continue;
+            }
+            if (!patch_settings_guarded(input + g_settings.flags_offset, g_settings, hold)) {
+                hold = {};  // the player's own settings decide again; the next request for this player tries anew
+                dropped |= uint64_t{1} << slot;
+                continue;
+            }
+            any = true;
         }
-        uint64_t size = 0;
-        uint8_t* input = playerstate::player_input_bytes(world, entity, &size);
-        if (!input || size != g_settings.input_size) {
-            any = true;  // not there this step (the entity is still joining): try again next step
-            continue;
-        }
-        if (!patch_settings_guarded(input + g_settings.flags_offset, g_settings, hold)) {
-            hold = {};
-            continue;
-        }
-        any = true;
+        g_holds_active.store(any);
     }
-    g_holds_active.store(any);
+    if (!dropped || !g_api->log) return;
+    for (uint32_t slot = 0; slot < 64; ++slot) {
+        if ((dropped & (uint64_t{1} << slot)) == 0) continue;
+        const std::string line = "playerstate: gear visibility: the Hide settings of player entity " +
+                                 std::to_string(slot + 1) + " could not be written; Kiln stopped holding its slots";
+        g_api->log(g_owner, KILN_LOG_WARN, KilnStr{line.data(), line.size()});
+    }
 }
 
 }  // namespace kiln::playerstate::gear

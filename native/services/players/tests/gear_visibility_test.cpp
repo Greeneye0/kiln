@@ -43,6 +43,7 @@ static_assert(offsetof(KilnPlayerGearWriteResult, reason) == 40);
 
 static_assert(offsetof(KilnPlayerStateApi, gear_visibility) == offsetof(KilnPlayerStateApi, read_input) + sizeof(void*));
 static_assert(offsetof(KilnPlayerStateApi, set_gear_visibility) == offsetof(KilnPlayerStateApi, gear_visibility) + sizeof(void*));
+static_assert(offsetof(KilnPlayerStateApi, release_gear_visibility) == offsetof(KilnPlayerStateApi, set_gear_visibility) + sizeof(void*));
 
 int main() {
     // 1. Layout validation: standard layout and moved/renumbered layouts both resolve cleanly.
@@ -246,6 +247,23 @@ int main() {
     merge_hold(all, live, KILN_GEAR_SLOT_ALL, KILN_GEAR_SLOT_ALL);
     CHECK(hold_apply(moved_sl, all, &m) && m == ((1u << 15) | 1u | (1u << 3) | (1u << 9) | (1u << 4)));
     CHECK(extract_settings_hidden(moved_sl, m) == KILN_GEAR_SLOT_ALL);
+
+    // Each held slot remembers the request that holds it: a failed request takes back only what it still holds, and a
+    // release (job 0) hands back every named slot. An emptied hold is reset.
+    SettingsHold jobs{};
+    merge_hold(jobs, live, KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES, KILN_GEAR_SLOT_HELMET, 1);
+    merge_hold(jobs, live, KILN_GEAR_SLOT_GLOVES | KILN_GEAR_SLOT_FEET, KILN_GEAR_SLOT_ALL, 2);
+    CHECK(jobs.mask == (KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES | KILN_GEAR_SLOT_FEET));
+    CHECK(release_hold(jobs, KILN_GEAR_SLOT_HELMET | KILN_GEAR_SLOT_GLOVES, 1) == KILN_GEAR_SLOT_HELMET);
+    CHECK(jobs.mask == (KILN_GEAR_SLOT_GLOVES | KILN_GEAR_SLOT_FEET) && jobs.hidden == (KILN_GEAR_SLOT_GLOVES | KILN_GEAR_SLOT_FEET));
+    CHECK(release_hold(jobs, KILN_GEAR_SLOT_HELMET, 1) == 0u);          // nothing of request 1 is left
+    CHECK(release_hold(jobs, KILN_GEAR_SLOT_FEET, 0) == KILN_GEAR_SLOT_FEET);
+    CHECK(jobs.mask == KILN_GEAR_SLOT_GLOVES && jobs.hidden == KILN_GEAR_SLOT_GLOVES && same_session(jobs.session, live));
+    CHECK(release_hold(jobs, KILN_GEAR_SLOT_ALL, 2) == KILN_GEAR_SLOT_GLOVES);
+    CHECK(hold_empty(jobs) && jobs.session.world_session == 0);         // reset: no connection kept for an empty hold
+    CHECK(release_hold(jobs, KILN_GEAR_SLOT_ALL, 0) == 0u && hold_empty(jobs));
+    uint16_t after_release = client;
+    CHECK(!hold_apply(sl, jobs, &after_release) && after_release == client);  // the client's own bits pass untouched
 
     std::printf("gear_visibility_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

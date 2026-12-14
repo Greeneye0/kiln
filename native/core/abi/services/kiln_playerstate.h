@@ -389,6 +389,14 @@ typedef struct KilnPlayerStateApi {
                                                uint32_t mask, uint32_t hidden,
                                                KilnPlayerGearWriteFn callback, void* user,
                                                uint64_t* ticket);
+    /* ---- since 0.2.0-dev.33.4: check header.size ----
+     * release_gear_visibility: server world thread (Pre/Post) only. Hands the slots in `mask` (non-zero subset of
+     * KILN_GEAR_SLOT_ALL) back to the player's own Hide settings: Kiln stops holding them in the server's copy of those
+     * settings (KILN_GEAR_FLAG_HELD), and from the next step the game copies the player's own settings into PlayerState
+     * again. Nothing is written now; a slot that is not held is fine (KILN_OK). A non-NULL session must match the live
+     * connection (else KILN_ERR_NOT_FOUND, as for a player who is not in game). */
+    KilnResult(KILN_CALL* release_gear_visibility)(KilnOwner owner, KilnEntity entity,
+                                                   const KilnPlayerInputSession* session, uint32_t mask);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus
