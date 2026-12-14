@@ -38,15 +38,18 @@ pub fn load_or_create(state_dir: &Path, own: Option<&(PathBuf, PathBuf)>) -> Res
     Ok(Identity { config: server_config(chain, key)?, pin, generated })
 }
 
-/// TLS 1.3 only, no client certificates.
+/// TLS 1.3 only, no client certificates, and no 0-RTT: early data can be replayed, and a login or an op must never
+/// be (rustls' default, set here so a change of default cannot turn it on).
 pub fn server_config(chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>) -> Result<Arc<rustls::ServerConfig>> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let cfg = rustls::ServerConfig::builder_with_provider(provider)
+    let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| tls_err("TLS 1.3", e))?
         .with_no_client_auth()
         .with_single_cert(chain, key)
         .map_err(|e| Error::invalid(format!("the TLS certificate and key do not work together: {e}")))?;
+    cfg.max_early_data_size = 0;
+    cfg.send_half_rtt_data = false;
     Ok(Arc::new(cfg))
 }
 
@@ -109,6 +112,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let a = load_or_create(&d, None).unwrap();
         assert!(a.generated && a.pin.starts_with("sha256//") && a.pin.len() == 8 + 44);
+        assert_eq!(a.config.max_early_data_size, 0, "no 0-RTT: early data could be replayed");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
