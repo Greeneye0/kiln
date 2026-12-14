@@ -319,24 +319,81 @@ past the cap and the client's join was refused ("perks.add level-scaler-debug.he
   written after the arrays, so a new capacity always comes with the new arrays (x86 keeps stores and loads in order),
   and an old capacity indexes the bigger arrays with the smaller mask; old bits or values with new keys can return no
   perk or another perk for that one call, never an index out of bounds and never freed memory.
-- **The old arrays are kept** (never freed). Bound: the old table each growth, cap × 12 + cap / 8 bytes (1,024 slots:
-  12,416 bytes). The limit at least doubles, so a world keeps less than its final table: 12,416 bytes for 600 mod perks
-  (one growth), 186,240 bytes on the way to 16,384 slots (four growths). A world loaded again starts from the game's
-  1,024 slots, so a reload or a second world costs the same again (12 KB a world load with 600 mod perks); if the
-  registry's allocator is a world arena they go with the world anyway (not checked). Freeing them needs a second game
-  function: the arrays' free (S `0x55fda0` for keys and values, the bits' allocator vtbl+0x10), or the create once more
-  on a copy of the old header, which frees them and allocates a 32-slot table that stays. Kiln keeps them instead, so a
-  reader the reading above missed still reads a whole table; it is safe to free them at the world's next Pre (a whole
-  step after the swap) if that ever matters (FOLLOWUPS in dev33/out/b-perk-room/REVIEW.md). On a build where the layout does not verify the perk is refused:
+- **The replaced table is freed a step later** (0.2.0-dev.33.4; sigdb feature `gamedata.perk_map_free`, gate function
+  `gamedata.perkMapDestroy`). The create's first call is the map's destroy (S `0x93a630` / C `0xea2c10` on 27235125 /
+  27234833; the `call` at create+`0x24`, captured by `@gamedata/PerkMapCreate.entry` as `gamedata/PerkMapDestroy`) **[dis]**.
+  It takes the header in rcx only and: zeroes the count (`+0x54`); with bits set (`+0x08`) frees them through the allocator
+  at `+0x18` (`mov rax, [rcx]; call [rax+0x10]` with rdx = the bits and r8 = 0); zeroes `+0x08`, `+0x10`, `+0x18`; with keys
+  set (`+0x28`) calls S `0x55fda0` / C `0x8a2e70` (the engine's free) with the allocator at `+0x20` and the pointer; zeroes
+  `+0x20`, `+0x28`, `+0x30`; the same for the values (`+0x40`, allocator `+0x38`; zeroes `+0x38`, `+0x40`, `+0x48`); zeroes
+  `[+0x00]` (the allocator) and the limit (`+0x50`). It frees nothing it was not given and leaves the header it was given
+  empty. `@gamedata/PerkMapDestroy.body` pins that body, with the offsets as the same `gamedata/perkmap.*` captures the
+  grow uses (bits, keys, values, limit; the `+0x18`/`+0x20`/`+0x38` allocators, `+0x30`/`+0x48` sizes and the count at
+  `+0x54` are literal bytes: a build that moves one fails the anchor and keeps the table). Resolved on all 12 builds in
+  sigdb (server 26430253 `0x928f20`, 27054986 `0x93a210`, 27094742 `0x93a7a0`, 27235125 `0x93a630`, `c5c9fe50…`
+  `0x928f30`, `f0d824be…` `0x928f20`; client 26430625 `0xe81da0`, 27054636 `0xea1770`, 27063612 `0xea2250`, 27093864
+  `0xea28e0`, 27234833 `0xea2c10`, `ce6fdba6…` `0xe81cc0`; `dev33/out/b334-perkroom-followups/sigcheck12.log`).
+  Kiln never calls it on the live map. Before the swap it copies the live header (0x58 bytes) into memory of its own, after
+  checking the copy names the arrays the map's view named and that its three allocators are the registry's own; after the
+  swap that copy is the old table's handle. At the world's **next Pre after the growth's** (a later `QuietPoint`, the
+  outermost one of that world, on its thread) it calls the destroy on the copy: the game frees the old arrays through the
+  allocators that made them, and the copy comes back zeroed. Why that Pre is quiet **[dis]**: the same reading as the swap
+  (above): every reader of the world's map runs on the world's thread outside Kiln's Pre (programs inside StepPrograms,
+  which waits for its tasks; the UI sites and the loader are other calls on that thread), none keeps a pointer into the
+  arrays across a call, and a whole step has passed since the swap, so nothing that began before the swap is still running.
+  It is refused (the table stays allocated, one `kiln.log` warning) when the registry's map still points into the table
+  (a bits, keys or values pointer equal, or no bigger capacity), when the copy's allocators are not the registry's, or when
+  the destroy fails; a world that stops first drops the copy unfreed (its allocator goes with the world). On a build where
+  `gamedata.perk_map_free` does not resolve the table is kept as before: the old bound applies. Bound where kept: the old
+  table each growth, cap × 12 + cap / 8 bytes (1,024 slots: 12,416 bytes); the limit at least doubles, so a world keeps
+  less than its final table: 12,416 bytes for 600 mod perks (one growth), 186,240 bytes on the way to 16,384 slots (four
+  growths); a world loaded again starts from the game's 1,024 slots, so a reload costs the same again. The status shows
+  `keptBytes` (still allocated) and `freedBytes` per world, and `canFree` / `freeWhy`. **Not run against a real game
+  client** (see the lane's REPORT): the host test emulates the destroy and poisons what it frees.
+On a build where the layout does not verify the perk is refused:
   "the game's perk list is full (512 of 512: 372 of the game's own, the rest added by mods and kept for mods that are
   gone); Kiln cannot make the game's perk list bigger on this game build …" (plain words: it is a join refusal's text;
   the boot line and the status's `detail` name the sigdb parts). The ceiling is map_view's 2^24 slots.
+- **What saved data holds of a perk, and what a placeholder is for** (0.2.0-dev.33.4, the follow-up that looked for a sound
+  rule to free a removed mod's perk placeholders; no placeholder is freed yet) **[dis]**:
+  - A saved item or character holds **no perk id**. An item copy's perk state is `PerkContainerNew{availablePerks,
+    unlockedPerks}`, two counts (docs/re/items.md "PerkContainerNew", [player-storage.md](player-storage.md) `perks` at `+0x3c`);
+    the ids come from the item *type*, `ItemInfo.perkIds[5]` (`+0x658`, `+0x65c` since 27054636) and are looked up in
+    `PerkRegistryFind` each time; the client's item detail "has no perk ids of its own" either ([game-ui.md](game-ui.md)).
+    So the earlier reason for keeping every placeholder, "an offline player's character carries the id", does not hold for
+    anything the game itself saves.
+  - What can name a perk clone: (1) an item *type* that lists it, which a mod's packs or `itemdata` give (a type of a mod
+    that is loaded; the removed mod's own item types are gone with it, "Missing mod item"); (2) Kiln's per-copy overrides,
+    `Items.SetPerk` (docs/re/items.md section 28), which store **names** (`kiln-gear:perk-overrides`,
+    `PerkKeptData.Slots`, Kiln.Blocks `PerkKeep.cs`) in the item's instance data, saved with the item (the world's data
+    for items in the world, the character's for items a player carries); (3) a mod's code by name.
+  - What a perk id the registry lacks does: the server's four callers of PerkRegistryFind (armour `0x145326`, equip
+    `0x147eec`, damage `0x1953ce` / `0x195559`) each test the result and skip a null **[dis]**, so on the server an unknown
+    perk does nothing, as an inert placeholder does. (The client's nine callers were not traced for null handling; the item
+    detail's walks skip a null.)
+  - Why none is freed: a placeholder is freed soundly only when nothing of (1)-(3) names it. (1) is scannable at world load
+    (every loaded item type's five `perkIds` against the recorded clones' ids), but the placeholders are made before the
+    mods' handlers run (GameData.cs), so an item type of a loaded mod that names a removed mod's perk resolves to the
+    placeholder today, and dropping it would turn that into an unresolved reference. (2) is Kiln's own data, but a copy carried by an offline player
+    lives in that player's character (it is uploaded at login: docs/kiln/services/server-characters.md), so the server cannot
+    list the names a character holds without the player there. The sound design is therefore on demand, not a scan: a
+    recorded perk clone gets a placeholder only when something asks for its id or name (a loaded item type's slot, a
+    per-copy override restored for a copy the player brings, `gd_perk_named`), so what nothing names costs nothing, and a
+    world's record can drop a clone no override of this world ever named (Kiln writes every override name; the world's
+    record could keep the set of names ever stored). That touches `Items.SetPerk`'s store and Kiln.Saves' parked records,
+    which `b334-hosted-perks` changes in the same patch: not done in this lane. Until then a placeholder costs one Perk
+    resource copy in near memory and 12 bytes of the map, takes no mod's room where the list grows, and stays while the
+    world's record has it.
 - **[host]** `native/services/content/tests/perkroom_test.cpp` (the real gamedata_clones.cpp over made-up maps with an
   emulation of this create and of PerkRegistryFind): 600 clones past the cap of 512 in one growth (1,024 → 2,048
   slots), 5,000 one at a time (1,024 → 16,384 in four), every game entry found after each growth, the load factor after
   every insert, the old table whole, server and client in one process (67 placeholders, 600 mod perks, 10 client-only)
   growing to the same 4,096 slots, and the refusals (a build that cannot grow, another allocator, a failed or wrong-sized
-  create, the ceiling) leaving the map untouched.
+  create, the ceiling) leaving the map untouched. Since 0.2.0-dev.33.4 also: the replaced table freed by an emulation of
+  the destroy (it poisons what it frees) at a later Pre of its world and not in the growth's own, outside a Pre, in another
+  world's Pre or a nested one; each of four growths freed once with its own table; the refusals that keep the table (no
+  sigdb feature, no resolved function, another allocator, a destroy that fails, a map that still reads the table);
+  a stopped world dropping its copies; a perk that waited registering at the next Pre; no stale reason left.
 - Other id maps Kiln inserts into: the ActionSequenceRegistry's (the same HashMap: 2,170 sequences → 8,192 slots, about
   1,926 free), the items map (4,335 → 16,384, about 3,857), the recipes map (2,570 → 8,192, about 1,526); Kiln's own
   workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (capped at 13,000 with 12,454 the
