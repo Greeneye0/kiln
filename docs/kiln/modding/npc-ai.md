@@ -57,6 +57,14 @@ few species leave each other alone (Vukahs and wild beasts). kiln.npcai answers 
 1. **`AIBlock.SenseFilter`**: one creature about one other creature or player. `(npc, other) => bool` runs on the tick thread every `SenseEvery`
    seconds (0.5) for up to 256 candidates within 1.25 × max(sight, 8 metres); false makes it ignore that one (neutral) until asked again. The game's targeting reads the
    answer. Calls are posted through the owning mod's scheduler; no managed delegate runs in a native faction hook. An exception disables that creature's filter and clears its answers. In JSON a name: `"senseFilter": "tokens"` with `Blocks.SenseFilter("tokens", (npc, other) => ...)` in `OnLoad`.
+   **`Factions.Relate(who, other, relation, seconds)`** (since 0.2.0-dev.33.2) sets the same kind of answer from code, for any creature with a
+   faction, not only a block's: one way (`other`'s view stays its own), for `seconds` (0 to 86400; 0: until given back, either entity is gone or
+   the mod unloads), from the next step. `Relation.Game` gives one pair back, `Factions.Reset(who)` all of the mod's pairs for `who`. A
+   villager who fights for a mod (`VillagerCombat`) and should leave a peaceful animal alone:
+   ```csharp
+   if (VillagerCombat.Get(villager) is { Target: var t } && !t.IsNone && Creatures.Of(t).Faction is Faction.Wildlife or Faction.FarmAnimal)
+       Factions.Relate(villager.Entity, t, Relation.Neutral, 30);   // a "hunt" order just does not call it
+   ```
 2. **`AIBlock.Relations`**: one creature about a faction. `{ [Faction.Vukah] = Relation.Hostile }` makes a Vukah-bodied creature hunt Vukahs.
 3. **`Factions.Relate(a, b, relation, mutual: true)`**: the world's table, for every creature of faction a. `Factions.Reset()` gives back what
    your mod set; it all goes when the mod unloads. Two mods on one pair: the last set wins.

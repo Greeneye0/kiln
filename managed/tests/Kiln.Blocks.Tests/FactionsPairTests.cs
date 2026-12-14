@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Xunit;
+
+namespace Kiln.Blocks.Tests;
+
+/// <summary>Factions.Relate(who, other, relation, seconds) and Factions.Reset(who) (since 0.2.0-dev.33.2, the Alicerce ask: a
+/// villager who should leave a peaceful animal alone): what reaches kiln.npcai's pair_set / pair_clear, under the calling mod's
+/// owner, and the refusals at the call. Over a fake kiln.npcai table; the pair's answer in the game's checks is kiln.npcai's host
+/// tests (native/services/npcai/tests) and the lab.</summary>
+public sealed unsafe class FactionsPairTests : IDisposable
+{
+    private static readonly FieldInfo TableField = typeof(AiNative).GetField("_t", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly FieldInfo LookedField = typeof(AiNative).GetField("_looked", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private readonly object? _table = TableField.GetValue(null), _looked = LookedField.GetValue(null);
+    private AiNative.Table* _fake;
+    private readonly List<ModContext> _contexts = [];
+    private readonly List<string> _dirs = [];
+
+    private static readonly List<string> Calls = [];
+    private static int _answer;
+
+    [UnmanagedCallersOnly]
+    private static uint OwnerOpen(AiNative.Str name)
+    {
+        Calls.Add($"open {Marshal.PtrToStringUTF8((nint)name.Ptr, (int)name.Len)}");
+        return 7;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int PairSet(uint owner, uint e, uint other, uint relation, float seconds)
+    {
+        Calls.Add($"pair_set {owner} {e} {other} {relation} {seconds}");
+        return _answer;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int PairClear(uint owner, uint e)
+    {
+        Calls.Add($"pair_clear {owner} {e}");
+        return _answer;
+    }
+
+    private void Install()
+    {
+        Calls.Clear();
+        _answer = AiNative.Ok;
+        _fake = (AiNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(AiNative.Table));
+        _fake->HeaderSize = (uint)sizeof(AiNative.Table);
+        _fake->HeaderVersion = AiNative.Version;
+        _fake->OwnerOpen = &OwnerOpen;
+        _fake->PairSet = &PairSet;
+        _fake->PairClear = &PairClear;
+        TableField.SetValue(null, Pointer.Box(_fake, typeof(AiNative.Table*)));
+        LookedField.SetValue(null, true);
+    }
+
+    private ModContext Mod()
+    {
+        var id = $"pairs-{Guid.NewGuid():N}"[..18];
+        var dir = Path.Combine(Path.GetTempPath(), $"kiln-pairs-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        _dirs.Add(dir);
+        var context = HostAccess.CreateContext(new ModInfo(id, id, "1", dir), (ulong)(6900 + _contexts.Count), ".");
+        _contexts.Add(context);
+        return context;
+    }
+
+    public void Dispose()
+    {
+        ModContext.CurrentMod = null;
+        TableField.SetValue(null, _table);
+        LookedField.SetValue(null, _looked);
+        if (_fake != null) NativeMemory.Free(_fake);
+        foreach (var c in _contexts) c.Retire();
+        foreach (var d in _dirs)
+            try { Directory.Delete(d, recursive: true); }
+            catch (IOException) { }
+    }
+
+    [Fact]
+    public void APairGoesToKilnNpcaiUnderTheCallingModsOwner()
+    {
+        Install();
+        var mod = Mod();
+        ModContext.CurrentMod = mod;
+        Factions.Relate(new EntityId(10), new EntityId(20), Relation.Neutral, 30);
+        Factions.Relate(new EntityId(10), new EntityId(21), Relation.Hostile);
+        Factions.Relate(new EntityId(10), new EntityId(20), Relation.Game);
+        Factions.Reset(new EntityId(10));
+        Assert.Equal($"open mod:{mod.Info.Id}", Calls[0]);
+        Assert.Equal(["pair_set 7 10 20 3 30", "pair_set 7 10 21 1 0", "pair_set 7 10 20 0 0", "pair_clear 7 10"], Calls.Skip(1));
+    }
+
+    [Fact]
+    public void TheCallRefusesWhatKilnNpcaiWouldAndSaysWhy()
+    {
+        Install();
+        ModContext.CurrentMod = Mod();
+        var a = new EntityId(10);
+        Assert.Throws<ArgumentException>(() => Factions.Relate(EntityId.None, a, Relation.Neutral));
+        Assert.Throws<ArgumentException>(() => Factions.Relate(a, EntityId.None, Relation.Neutral));
+        Assert.Throws<ArgumentException>(() => Factions.Relate(a, a, Relation.Neutral));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), (Relation)9));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral, 86401));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral, double.NaN));
+        Assert.DoesNotContain(Calls, c => c.StartsWith("pair_set", StringComparison.Ordinal));
+        // kiln.npcai's own answers: an entity not in the world, hooks off on this build
+        _answer = AiNative.NotFound;
+        Assert.Throws<KeyNotFoundException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral));
+        _answer = AiNative.Unavailable;
+        Assert.Throws<NotSupportedException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral));
+        // Reset of None does nothing
+        Calls.Clear();
+        Factions.Reset(EntityId.None);
+        Assert.Empty(Calls);
+    }
+
+    [Fact]
+    public void APairNeedsModCodeAndKilnNpcai()
+    {
+        Install();
+        ModContext.CurrentMod = null;
+        Assert.Throws<InvalidOperationException>(() => Factions.Relate(new EntityId(10), new EntityId(20), Relation.Neutral));
+        Assert.Throws<InvalidOperationException>(() => Factions.Reset(new EntityId(10)));
+        TableField.SetValue(null, Pointer.Box(null, typeof(AiNative.Table*)));
+        ModContext.CurrentMod = Mod();
+        Assert.ThrowsAny<NotSupportedException>(() => Factions.Relate(new EntityId(10), new EntityId(20), Relation.Neutral));
+    }
+}
