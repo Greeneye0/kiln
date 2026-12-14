@@ -197,8 +197,11 @@ export const controlUpdate = (serverId: ServerId, name: string | null, spec: Con
 export const controlGet = (serverId: ServerId) => callX<ControlInfo>("control_get", { serverId });
 /** Signs in with this password, then keeps it (keyring when `remember`). */
 export const controlSecret = (serverId: ServerId, secret: string, remember: boolean) => callX<SecretPlace>("control_secret", { serverId, secret, remember });
-/** The player's yes to a changed key: signs in to `pin` (shown to them), and only a sign-in that worked keeps it. */
-export const controlTrust = (serverId: ServerId, pin: string) => callX<ControlSpec>("control_trust", { serverId, pin });
+/** The player's yes to a changed key: signs in to `pin` (shown to them) with `secret` (the password just typed, when the
+ *  password prompt met the changed key; null: the kept one), and only a sign-in that worked keeps the pin, and then the
+ *  typed password (`remember`: in the keyring). */
+export const controlTrust = (serverId: ServerId, pin: string, secret: string | null = null, remember = false) =>
+  callX<ControlSpec>("control_trust", { serverId, pin, secret, remember });
 /** One op, its `data` (host.* and Kiln.Admin's). */
 export const controlCall = <T = unknown>(serverId: ServerId, op: string, args: Record<string, unknown> = {}) => callX<T>("control_call", { serverId, op, args });
 /** Task: one op; one that answers `{task}` is followed to its end. Result: HostTask (or the op's data). */
@@ -257,8 +260,7 @@ export function controlFormProblems(f: ControlForm, editing = false): ControlFor
   const h = f.host.trim();
   if (!h || h !== f.host || h.length > 253 || h.startsWith("-") || /[\s/\\@?#]/.test(h)) out.push("host");
   if (!Number.isInteger(f.port) || f.port < 1 || f.port > 65535) out.push("port");
-  // eslint-disable-next-line no-control-regex
-  if (!f.user.trim() || f.user.length > 64 || /[\u0000-\u001f]/.test(f.user)) out.push("user");
+  if (!userNameOk(f.user.trim())) out.push("user");
   if (!f.secret && !editing) out.push("secret");
   if (f.name.trim().length > 64) out.push("name");
   return out;
@@ -296,6 +298,23 @@ export function needsSecret(e: unknown): boolean {
 export function retryAfter(e: unknown): number | null {
   const k = e as { code?: string; detail?: { retryAfter?: number } } | null;
   return typeof k?.detail?.retryAfter === "number" ? k.detail.retryAfter : null;
+}
+
+/** A failure the page can say in plain words (the i18n key under servers.control.problem and its values), else null
+ *  (then the backend's own sentence is the text): no answer, too slow, not a control port, the port's wait after
+ *  failed or too many pending sign-ins (429), busy (503), a clash with the server's state (409), signed out. */
+export function controlProblem(e: unknown): { key: string; vars?: Record<string, string | number> } | null {
+  const k = e as { code?: string; detail?: { portCode?: string; retryAfter?: number } } | null;
+  const wait = retryAfter(e);
+  const port = k?.detail?.portCode;
+  if (wait != null || port === "rate_limited") return { key: "servers.control.problem.wait", vars: { s: Math.max(1, Math.round(wait ?? 5)) } };
+  if (k?.code === "timeout") return { key: "servers.control.problem.timeout" };
+  if (port === "network" || port === "closed" || (k?.code === "network" && !port)) return { key: "servers.control.problem.unreachable" };
+  if (port === "tls" || port === "unsupported" || k?.code === "unsupported") return { key: "servers.control.problem.notPort" };
+  if (port === "busy") return { key: "servers.control.problem.busy" };
+  if (port === "conflict") return { key: "servers.control.problem.conflict" };
+  if (port === "auth_required") return { key: "servers.control.problem.signedOut" };
+  return null;
 }
 
 export type Tone = "ok" | "warn" | "idle" | "err";
@@ -369,10 +388,11 @@ export function settingsChanges(before: Record<string, unknown>, after: Record<s
 /** Password floor for a login the owner makes (design section 3: at least 12 characters). */
 export const MIN_PASSWORD = 12;
 
-/** An alphabet without look-alikes (no 0/O, 1/l/I, 5/S, 2/Z, 8/B). */
-const ALPHABET = "abcdefghijkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXY34679";
+/** The server's own alphabet for generated passwords (control-port.md section 3): lowercase and digits without
+ *  look-alikes (no 0, 1, i, l, o), easy to read out and to type on a phone. */
+const ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
-/** A generated password: 24 characters in groups of 4 (about 135 bits), as the server's own. */
+/** A generated password as the server makes its own: 24 characters in groups of 4 (about 119 bits). */
 export function generatePassword(random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
   const out: string[] = [];
   // rejection sampling: no bias toward the first letters
@@ -385,9 +405,17 @@ export function generatePassword(random: (n: number) => Uint8Array = (n) => cryp
   return out.join("").match(/.{4}/g)!.join("-");
 }
 
-/** A login or token name: 1 to 32 of a-z, 0-9, ., _ and - (the port's own rule; checked there again). */
-export function nameOk(n: string): boolean {
-  return /^[a-z0-9][a-z0-9._-]{0,31}$/.test(n);
+/** A login name, the port's own rule (control::proto::valid_user_name; checked there again): 1 to 64 of A-Z, a-z, 0-9,
+ *  ".", "_" and "-", not starting with "." or "-". */
+export function userNameOk(n: string): boolean {
+  return /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/.test(n);
+}
+
+/** A token's name, the port's own rule (auth_store::add_token): 1 to 64 characters, not only spaces, no control
+ *  characters. */
+export function tokenNameOk(n: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return n.trim().length > 0 && [...n].length <= 64 && !/[\u0000-\u001f\u007f-\u009f]/.test(n);
 }
 
 /** The last exit as text ("exit 1", "exit 75 (restart)"), or null. */

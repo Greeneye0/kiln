@@ -1742,10 +1742,11 @@ const controlReach = (host: string) => {
   if (host === "notcontrol.example") reject("unsupported", `${host} answers, but not as a Kiln control port (no kiln-control/1 health).`);
 };
 const controlLogin = (spec: Record<string, unknown>, secret: string | null) => {
+  // as the launcher does: the password first (nothing connects without one), then the key, then the login
+  if (!secret) reject("auth_failed", "Enter the login's password: it is not kept on this PC.", { needSecret: true });
   controlReach(S(spec.host));
   const now = controlPinNow();
   if (spec.pin !== now) reject("consent_required", "The server's certificate changed: compare the new pin before you sign in to it.", { pin: now, was: spec.pin ?? null });
-  if (!secret) reject("auth_failed", "Enter the login's password: it is not kept on this PC.", { needSecret: true });
   if (secret === "wrong") reject("auth_failed", "The server refused the login (wrong user or password).", { portCode: "auth_failed" });
 };
 const controlFresh = (): Omit<ControlMockServer, "spec" | "secret"> => ({
@@ -3459,8 +3460,11 @@ const handlers: Record<string, Handler> = {
   control_trust: (a) => {
     const c = controlOf(a);
     if (S(a.pin) !== controlPinNow()) reject("conflict", "The server's key changed again: connect once more and compare the new pin.");
-    controlLogin({ ...c.spec, pin: S(a.pin) }, c.secret);
+    // the password the prompt just took, else the kept one; kept only after the sign-in worked
+    const typed = S(a.secret) || null;
+    controlLogin({ ...c.spec, pin: S(a.pin) }, typed ?? c.secret);
     c.spec = { ...c.spec, pin: S(a.pin) };
+    if (typed) c.secret = typed;
     return { ...c.spec };
   },
   control_call: (a) => {

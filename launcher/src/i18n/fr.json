@@ -3382,6 +3382,7 @@
           "other": "{count} sauvegardes"
         },
         "none": "Aucune sauvegarde pour l'instant.",
+        "readFailed": "Impossible de lire les sauvegardes du serveur",
         "create": "Sauvegarder maintenant",
         "creating": "Sauvegarde de {name}",
         "created": "Sauvegardé",
@@ -3442,8 +3443,12 @@
         "copy": "Copier",
         "copied": "Copié",
         "name": "Nom",
-        "nameHint": "Minuscules, chiffres, point, tiret ou tiret bas.",
-        "nameBad": "1 à 32 caractères parmi a-z, 0-9, point, tiret ou tiret bas, commençant par une lettre ou un chiffre.",
+        "nameHint": "Lettres, chiffres, point, tiret ou tiret bas ; sans commencer par un point ou un tiret.",
+        "nameBad": "1 à 64 caractères parmi A-Z, a-z, 0-9, point, tiret ou tiret bas, sans commencer par un point ou un tiret.",
+        "tokenNameHint": "À quoi sert le jeton, par exemple uptime-check.",
+        "tokenNameBad": "1 à 64 caractères.",
+        "tokenTaken": "Un jeton porte déjà ce nom : choisissez-en un autre.",
+        "readFailed": "Impossible de lire les identifiants et les jetons",
         "role": "Rôle",
         "roleWhat": {
           "viewer": "Voit l'état, les journaux et les joueurs. Ne change rien.",
@@ -3472,6 +3477,15 @@
         "notKept": "Demandé quand il le faut",
         "port": "Port de contrôle",
         "refused": "Kiln lui-même est mis à jour par l'image du serveur, pas depuis ce launcher. Les fichiers du serveur ne sont jamais supprimés d'ici."
+      },
+      "problem": {
+        "unreachable": "Le serveur ne répond pas. Vérifiez qu'il est allumé et que son port de contrôle est ouvert à ce PC.",
+        "timeout": "Le serveur a mis trop de temps à répondre. Réessayez dans un instant.",
+        "notPort": "Quelque chose répond à cette adresse, mais ce n'est pas un port de contrôle Kiln. Vérifiez l'adresse et le port.",
+        "wait": "Trop de connexions échouées depuis ce PC : le serveur demande d'attendre {s} s avant la suivante.",
+        "busy": "Le serveur est occupé. Réessayez dans un instant.",
+        "conflict": "Cela entre en conflit avec l'état actuel du serveur (un nom déjà pris, ou un changement déjà en cours). Actualisez et réessayez.",
+        "signedOut": "Le serveur a déconnecté ce launcher. Reconnectez-vous."
       }
     }
   },

@@ -3382,6 +3382,7 @@
           "other": "{count} backups"
         },
         "none": "Ainda não há backups.",
+        "readFailed": "Não foi possível ler os backups do servidor",
         "create": "Fazer backup agora",
         "creating": "Fazendo backup de {name}",
         "created": "Backup feito",
@@ -3442,8 +3443,12 @@
         "copy": "Copiar",
         "copied": "Copiado",
         "name": "Nome",
-        "nameHint": "Letras minúsculas, dígitos, ponto, hífen ou sublinhado.",
-        "nameBad": "De 1 a 32 caracteres de a-z, 0-9, ponto, hífen ou sublinhado, começando com uma letra ou dígito.",
+        "nameHint": "Letras, dígitos, ponto, hífen ou sublinhado; sem começar com ponto ou hífen.",
+        "nameBad": "De 1 a 64 caracteres de A-Z, a-z, 0-9, ponto, hífen ou sublinhado, sem começar com ponto ou hífen.",
+        "tokenNameHint": "Para que serve o token, por exemplo uptime-check.",
+        "tokenNameBad": "De 1 a 64 caracteres.",
+        "tokenTaken": "Já existe um token com esse nome: escolha outro.",
+        "readFailed": "Não foi possível ler os logins e os tokens",
         "role": "Função",
         "roleWhat": {
           "viewer": "Vê o status, os logs e os jogadores. Não muda nada.",
@@ -3472,6 +3477,15 @@
         "notKept": "Pedida quando necessário",
         "port": "Porta de controle",
         "refused": "O Kiln em si é atualizado pela imagem do servidor, não por este launcher. Os arquivos do servidor nunca são excluídos daqui."
+      },
+      "problem": {
+        "unreachable": "O servidor não responde. Verifique se ele está ligado e se a porta de controle está aberta para este PC.",
+        "timeout": "O servidor demorou demais para responder. Tente de novo daqui a pouco.",
+        "notPort": "Algo responde nesse endereço, mas não é uma porta de controle do Kiln. Verifique o endereço e a porta.",
+        "wait": "Muitos logins com falha a partir deste PC: o servidor pede para esperar {s} s antes do próximo.",
+        "busy": "O servidor está ocupado. Tente de novo daqui a pouco.",
+        "conflict": "Isso entra em conflito com o estado atual do servidor (um nome em uso ou uma mudança já em andamento). Atualize e tente de novo.",
+        "signedOut": "O servidor desconectou este launcher. Entre de novo."
       }
     }
   },

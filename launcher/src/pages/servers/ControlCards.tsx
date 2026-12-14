@@ -11,19 +11,38 @@ import type { LibraryEntry, LibraryRef } from "../../api/commands";
 import { useLibrary } from "../../api/hooks";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Segmented, Slider, Skeleton, TextInput, Toggle, fmtAgo, fmtBytes, pickPaths, runTask, toast } from "../../ui";
 import { saveDialog } from "../../ui/dialogFolder";
-import { useT } from "../../i18n";
+import { t as tr, useT } from "../../i18n";
+import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
 import {
-  MIN_PASSWORD, PRESETS, ROLES, can, ck, controlCall, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
-  generatePassword, isLocked, modOrder, nameOk, settingsChanges, whyKey,
+  MIN_PASSWORD, PRESETS, ROLES, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
+  generatePassword, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whyKey,
   type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostRemoved, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
 } from "./controlApi";
+
+/** A command's failure with the plain words first (no answer, the port's wait, busy, a clash, signed out), then the
+ *  backend's own sentence; anything else as it came. For toast.error. */
+export function controlFailure(e: unknown): unknown {
+  const k = toKilnError(e);
+  const p = controlProblem(k);
+  return p ? { ...k, message: `${tr(p.key, p.vars)} (${k.message})` } : k;
+}
+
+/** runTask with the failure said in plain words (controlFailure). */
+export async function controlRunTask<R>(start: () => Promise<string>, opts: { done?: string; failed: string }): Promise<R> {
+  try {
+    return await runTask<R>(start, { done: opts.done, quiet: true });
+  } catch (e) {
+    if (toKilnError(e).code !== "canceled") toast.error(controlFailure(e), opts.failed);
+    throw e;
+  }
+}
 
 /** Runs a host op as a task the page follows; a task the host ended `held` (an update of an unverified game build) is
  *  said as a warning, not as done. */
 export async function hostTask(id: string, op: string, args: Record<string, unknown>, title: string, done: string, failed: string): Promise<HostTask | null> {
   try {
-    const r = await runTask<HostTask>(() => controlTask(id, op, args, title), { failed });
+    const r = await controlRunTask<HostTask>(() => controlTask(id, op, args, title), { failed });
     if (r?.state === "held") toast.info(title, r.message ?? undefined);
     else toast.ok(done, r?.message ?? undefined);
     return r;
@@ -88,18 +107,18 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   };
   const op = async (key: string, opName: string, args: Record<string, unknown>, done: string) => {
     setBusy(key);
-    try { await controlCall(id, opName, args); changed(done); } catch (e) { toast.error(e, t("servers.control.mods.failed")); } finally { setBusy(null); }
+    try { await controlCall(id, opName, args); changed(done); } catch (e) { toast.error(controlFailure(e), t("servers.control.mods.failed")); } finally { setBusy(null); }
   };
   const addFile = async () => {
     const paths = await pickPaths({ multiple: true, kind: "addMods", title: t("servers.control.mods.addFile"), filters: [{ name: "Mods", extensions: ["kiln", "zip", "dll"] }] });
     for (const p of paths ?? []) {
-      const r = await runTask<HostTask>(() => controlUploadOp(id, p, "host.mods_add", {}, t("servers.control.mods.sending", { file: p.split(/[\\/]/).pop() ?? p })), { failed: t("servers.control.mods.failed") }).catch(() => null);
+      const r = await controlRunTask<HostTask>(() => controlUploadOp(id, p, "host.mods_add", {}, t("servers.control.mods.sending", { file: p.split(/[\\/]/).pop() ?? p })), { failed: t("servers.control.mods.failed") }).catch(() => null);
       if (r) changed(t("servers.control.mods.added", { name: p.split(/[\\/]/).pop() ?? p }));
     }
   };
   const addLibrary = async (refs: LibraryRef[]) => {
     setLibrary(false);
-    const r = await runTask<HostTask[]>(() => controlModsAddLibrary(id, refs), { failed: t("servers.control.mods.failed") }).catch(() => null);
+    const r = await controlRunTask<HostTask[]>(() => controlModsAddLibrary(id, refs), { failed: t("servers.control.mods.failed") }).catch(() => null);
     if (r) changed(t("servers.control.mods.addedMany", { count: refs.length }));
   };
   const list = modOrder(mods.data ?? []);
@@ -177,13 +196,13 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
     const p = paths?.[0];
     if (!p) return;
     setBusy("import");
-    await runTask(() => controlUploadOp(id, p, "host.backup_import", {}, t("servers.control.backups.importing")), { done: t("servers.control.backups.imported"), failed: t("servers.control.backups.failed") }).catch(() => null);
+    await controlRunTask(() => controlUploadOp(id, p, "host.backup_import", {}, t("servers.control.backups.importing")), { done: t("servers.control.backups.imported"), failed: t("servers.control.backups.failed") }).catch(() => null);
     setBusy(null); again();
   };
   const download = async (b: HostBackup) => {
     const dest = await saveDialog({ kind: "file", fileName: b.name, title: t("servers.control.backups.download") });
     if (!dest) return;
-    await runTask(() => controlDownload(id, "backups", b.name, dest), { done: t("servers.control.backups.downloaded", { name: b.name }), failed: t("servers.control.backups.failed") }).catch(() => null);
+    await controlRunTask(() => controlDownload(id, "backups", b.name, dest), { done: t("servers.control.backups.downloaded", { name: b.name }), failed: t("servers.control.backups.failed") }).catch(() => null);
   };
   const list = [...(q.data ?? [])].sort((a, b) => (a.at < b.at ? 1 : -1));
   return (
@@ -192,7 +211,9 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
         <Button onClick={() => void importOne()} loading={busy === "import"} disabled={!!busy} data-testid="control-backup-import">{t("servers.control.backups.import")}</Button>
         <Button variant="primary" onClick={() => void create()} loading={busy === "create"} disabled={!!busy} data-testid="control-backup-create">{t("servers.control.backups.create")}</Button>
       </div> : undefined}>
-      {q.isLoading ? <Skeleton lines={3} /> : !list.length ? <EmptyState title={t("servers.control.backups.none")} /> : (
+      {q.isLoading ? <Skeleton lines={3} /> : q.error ? (
+        <div data-testid="control-backups-failed"><Banner tone="err" title={t("servers.control.backups.readFailed")}>{(q.error as { message?: string }).message}</Banner></div>
+      ) : !list.length ? <EmptyState title={t("servers.control.backups.none")} /> : (
         <ul className="k-control-list">
           {list.map((b) => (
             <li key={b.name} data-testid={`control-backup-${b.name}`}>
@@ -220,7 +241,7 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
           again();
         }} />
       <ConfirmDanger open={!!drop} onClose={() => setDrop(null)} title={t("servers.control.backups.deleteTitle")} message={drop?.name} word={drop?.name ?? ""} action={t("common.delete")} relaxable
-        onConfirm={async () => { const b = drop!; setDrop(null); try { await controlCall(id, "host.backup_delete", { name: b.name }); again(); } catch (e) { toast.error(e, t("servers.control.backups.failed")); } }} />
+        onConfirm={async () => { const b = drop!; setDrop(null); try { await controlCall(id, "host.backup_delete", { name: b.name }); again(); } catch (e) { toast.error(controlFailure(e), t("servers.control.backups.failed")); } }} />
     </Card>
   );
 }
@@ -244,7 +265,7 @@ export function SettingsCard({ id, status }: { id: string; status: HostStatus })
       for (const c of changes) await controlCall(id, "host.settings_set", c);
       toast.ok(t("servers.control.settings.saved"), t("servers.control.settings.nextStart"));
       qc.invalidateQueries({ queryKey: ck.settings(id) });
-    } catch (e) { toast.error(e, t("servers.control.settings.failed")); } finally { setBusy(false); }
+    } catch (e) { toast.error(controlFailure(e), t("servers.control.settings.failed")); } finally { setBusy(false); }
   };
   const set = (k: string, v: unknown) => setEdit((e) => ({ ...e, [k]: v }));
   return (
@@ -311,7 +332,7 @@ export function PasswordDialog({ id, user, own = false, onClose }: { id: string;
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    try { await controlSetPassword(id, user, pw); toast.ok(t("servers.control.access.passwordSet", { user })); onClose(); } catch (e) { toast.error(e, t("servers.control.access.failed")); } finally { setBusy(false); }
+    try { await controlSetPassword(id, user, pw); toast.ok(t("servers.control.access.passwordSet", { user })); onClose(); } catch (e) { toast.error(controlFailure(e), t("servers.control.access.failed")); } finally { setBusy(false); }
   };
   return (
     <Modal open onClose={onClose} title={own ? t("servers.control.access.myPassword") : t("servers.control.access.passwordFor", { user })}
@@ -325,7 +346,7 @@ export function PasswordDialog({ id, user, own = false, onClose }: { id: string;
   );
 }
 
-export function AccessCard({ id, status, pin }: { id: string; status: HostStatus; pin: string | null }) {
+export function AccessCard({ id, status, pin, address }: { id: string; status: HostStatus; pin: string | null; address: string | null }) {
   const t = useT();
   const qc = useQueryClient();
   // the daemon serves these itself, wrapped: {users}, {tokens}, {entries}
@@ -356,19 +377,26 @@ export function AccessCard({ id, status, pin }: { id: string; status: HostStatus
         setMade(r.token);
         qc.invalidateQueries({ queryKey: ck.tokens(id) });
       }
-    } catch (e) { toast.error(e, t("servers.control.access.failed")); } finally { setBusy(false); }
+    } catch (e) {
+      // a token's name is its own (the port answers 409 for one in use)
+      const taken = adding === "token" && toKilnError(e).code === "conflict";
+      toast.error(taken ? { ...toKilnError(e), message: t("servers.control.access.tokenTaken") } : controlFailure(e), t("servers.control.access.failed"));
+    } finally { setBusy(false); }
   };
   const drop = async (op: string, args: Record<string, unknown>, key: readonly unknown[]) => {
-    try { await controlCall(id, op, args); qc.invalidateQueries({ queryKey: key }); } catch (e) { toast.error(e, t("servers.control.access.failed")); }
+    try { await controlCall(id, op, args); qc.invalidateQueries({ queryKey: key }); } catch (e) { toast.error(controlFailure(e), t("servers.control.access.failed")); }
   };
-  const nameBad = !!newName && !nameOk(newName);
-  const ready = nameOk(newName) && (adding === "token" || newPw.length >= MIN_PASSWORD);
+  // the port's own rules: a login is 1 to 64 of A-Z, a-z, 0-9, '.', '_', '-'; a token's name 1 to 64 characters
+  const nameFine = adding === "token" ? tokenNameOk(newName) : userNameOk(newName);
+  const nameBad = !!newName && !nameFine;
+  const ready = nameFine && (adding === "token" || newPw.length >= MIN_PASSWORD);
   return (
     <Card title={t("servers.control.access.title")} data-testid="control-access" sub={t("servers.control.access.sub")}
       actions={<div className="k-row" style={{ gap: 8 }}>
         <Button onClick={() => open("token")} data-testid="control-token-add">{t("servers.control.access.addToken")}</Button>
         <Button variant="primary" onClick={() => open("user")} data-testid="control-user-add">{t("servers.control.access.addUser")}</Button>
       </div>}>
+      {(users.error || tokens.error) && <div data-testid="control-access-failed"><Banner tone="err" title={t("servers.control.access.readFailed")}>{((users.error ?? tokens.error) as { message?: string }).message}</Banner></div>}
       <h3>{t("servers.control.access.users")}</h3>
       <ul className="k-control-list" data-testid="control-users">
         {(users.data ?? []).map((u) => (
@@ -415,12 +443,13 @@ export function AccessCard({ id, status, pin }: { id: string; status: HostStatus
               <p className="k-row" style={{ gap: 4 }}><code className="k-mono k-control-token" data-testid="control-token-value">{made}</code>
                 <IconButton size="s" label={t("servers.control.access.copy")} icon={<Copy />} onClick={() => void copyText(made, t("servers.control.access.copied"))} /></p>
               {pin && <p className="k-hint">{t("servers.control.access.tokenCurl")}</p>}
-              {pin && <code className="k-mono k-control-log">{`curl --pinnedpubkey '${pin}' -k -H 'Authorization: Bearer ${made}' https://HOST:PORT/v1/op/host.status -X POST -d '{}'`}</code>}
+              {pin && <code className="k-mono k-control-log">{`curl --pinnedpubkey '${pin}' -k -H 'Authorization: Bearer ${made}' https://${address ?? "HOST:PORT"}/v1/op/host.status -X POST -d '{}'`}</code>}
             </div>
           ) : (
             <div className="k-stack">
-              <Field label={t("servers.control.access.name")} hint={t("servers.control.access.nameHint")} error={nameBad ? t("servers.control.access.nameBad") : undefined}>
-                <TextInput value={newName} onChange={(e) => setNewName(e.target.value.toLowerCase())} mono spellCheck={false} autoComplete="off" data-testid="control-add-name" />
+              <Field label={t("servers.control.access.name")} hint={t(adding === "token" ? "servers.control.access.tokenNameHint" : "servers.control.access.nameHint")}
+                error={nameBad ? t(adding === "token" ? "servers.control.access.tokenNameBad" : "servers.control.access.nameBad") : undefined}>
+                <TextInput value={newName} onChange={(e) => setNewName(e.target.value)} mono={adding !== "token"} spellCheck={false} autoComplete="off" data-testid="control-add-name" />
               </Field>
               <Field label={t("servers.control.access.role")}><RolePick value={newRole} onChange={setNewRole} /></Field>
               {adding === "user" && <NewPassword value={newPw} onChange={setNewPw} />}

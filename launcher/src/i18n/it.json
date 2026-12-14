@@ -4347,6 +4347,7 @@
           "other": "{count} backup"
         },
         "none": "Ancora nessun backup.",
+        "readFailed": "Impossibile leggere i backup del server",
         "create": "Fai un backup ora",
         "creating": "Backup di {name}",
         "created": "Backup fatto",
@@ -4407,8 +4408,12 @@
         "copy": "Copia",
         "copied": "Copiato",
         "name": "Nome",
-        "nameHint": "Lettere minuscole, cifre, punto, trattino o trattino basso.",
-        "nameBad": "Da 1 a 32 caratteri tra a-z, 0-9, punto, trattino o trattino basso, che inizino con una lettera o una cifra.",
+        "nameHint": "Lettere, cifre, punto, trattino o trattino basso; non all'inizio un punto o un trattino.",
+        "nameBad": "Da 1 a 64 caratteri tra A-Z, a-z, 0-9, punto, trattino o trattino basso, senza iniziare con un punto o un trattino.",
+        "tokenNameHint": "A cosa serve il token, ad esempio uptime-check.",
+        "tokenNameBad": "Da 1 a 64 caratteri.",
+        "tokenTaken": "Esiste già un token con questo nome: scegline un altro.",
+        "readFailed": "Impossibile leggere login e token",
         "role": "Ruolo",
         "roleWhat": {
           "viewer": "Vede stato, log e giocatori. Non cambia nulla.",
@@ -4437,6 +4442,15 @@
         "notKept": "Chiesta quando serve",
         "port": "Porta di controllo",
         "refused": "Kiln stesso viene aggiornato dall'immagine del server, non da questo launcher. I file del server non vengono mai eliminati da qui."
+      },
+      "problem": {
+        "unreachable": "Il server non risponde. Controlla che sia acceso e che la sua porta di controllo sia aperta per questo PC.",
+        "timeout": "Il server ha impiegato troppo a rispondere. Riprova tra un momento.",
+        "notPort": "A quell'indirizzo risponde qualcosa, ma non è una porta di controllo di Kiln. Controlla indirizzo e porta.",
+        "wait": "Troppi accessi falliti da questo PC: il server chiede di attendere {s} s prima del prossimo.",
+        "busy": "Il server è occupato. Riprova tra un momento.",
+        "conflict": "Questo è in conflitto con lo stato attuale del server (un nome già in uso o una modifica già in corso). Aggiorna e riprova.",
+        "signedOut": "Il server ha disconnesso questo launcher. Accedi di nuovo."
       }
     }
   },

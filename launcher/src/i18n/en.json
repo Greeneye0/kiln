@@ -4519,6 +4519,7 @@
           "other": "{count} backups"
         },
         "none": "No backups yet.",
+        "readFailed": "Could not read the server's backups",
         "create": "Back up now",
         "creating": "Backing up {name}",
         "created": "Backed up",
@@ -4579,8 +4580,12 @@
         "copy": "Copy",
         "copied": "Copied",
         "name": "Name",
-        "nameHint": "Lowercase letters, digits, dot, dash or underscore.",
-        "nameBad": "1 to 32 of a-z, 0-9, dot, dash or underscore, starting with a letter or digit.",
+        "nameHint": "Letters, digits, dot, dash or underscore; not starting with a dot or a dash.",
+        "nameBad": "1 to 64 of A-Z, a-z, 0-9, dot, dash or underscore, not starting with a dot or a dash.",
+        "tokenNameHint": "What the token is for, such as uptime-check.",
+        "tokenNameBad": "1 to 64 characters.",
+        "tokenTaken": "A token with this name exists already: pick another name.",
+        "readFailed": "Could not read the logins and tokens",
         "role": "Role",
         "roleWhat": {
           "viewer": "Sees the status, logs and players. Changes nothing.",
@@ -4609,6 +4614,15 @@
         "notKept": "Asked when needed",
         "port": "Control port",
         "refused": "Kiln itself is updated by the server's image, not from this launcher. The server's files are never deleted from here."
+      },
+      "problem": {
+        "unreachable": "The server does not answer. Check that it is on and that its control port is open to this PC.",
+        "timeout": "The server took too long to answer. Try again in a moment.",
+        "notPort": "Something answers at that address, but it is not a Kiln control port. Check the address and the port.",
+        "wait": "Too many failed sign-ins from this PC: the server asks to wait {s} s before the next one.",
+        "busy": "The server is busy. Try again in a moment.",
+        "conflict": "That clashes with what the server has now (a name in use, or a change already under way). Refresh and try again.",
+        "signedOut": "The server signed this launcher out. Sign in again."
       }
     }
   },

@@ -3,11 +3,13 @@
 // host:port, the spec a sign-in sends (the pin shown, no password; the kept salt and KDF only for the same login), the
 // pin in groups, a changed key and a missing password read from the backend's errors, the state words, what each role
 // may do and which logs it reads, the countdown and line picks, the mods' order and why, the host's locked settings,
-// generated passwords (24 characters without look-alikes, unbiased) and login names.
+// generated passwords (the server's alphabet, 24 characters without look-alikes, unbiased), login and token names (the
+// port's own rules), and the failures said in plain words.
 import { expect, test } from "bun:test";
 import {
   COUNTDOWNS, LOG_LINES, MIN_PASSWORD, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, generatePassword, hostStateWord, isLocked,
-  lastExitText, logFiles, modOrder, nameOk, needsSecret, pinChangeOf, pinGroups, retryAfter, settingsChanges, splitAddress, whyKey,
+  controlProblem, lastExitText, logFiles, modOrder, needsSecret, pinChangeOf, pinGroups, retryAfter, settingsChanges, splitAddress, tokenNameOk,
+  userNameOk, whyKey,
   type ControlForm, type HostMod,
 } from "../src/pages/servers/controlApi";
 
@@ -25,6 +27,10 @@ test("the form starts at the image's port with the owner's login, and says what 
   expect(controlFormProblems(form({ port: 65536 }))).toEqual(["port"]);
   expect(controlFormProblems(form({ user: "" }))).toEqual(["user"]);
   expect(controlFormProblems(form({ user: "a\nb" }))).toEqual(["user"]);
+  // the port's own login rule (it answers 400 to any other name): no spaces, not starting with "." or "-"
+  expect(controlFormProblems(form({ user: "own er" }))).toEqual(["user"]);
+  expect(controlFormProblems(form({ user: "-owner" }))).toEqual(["user"]);
+  expect(controlFormProblems(form({ user: "Ops.Team_2" }))).toEqual([]);
   expect(controlFormProblems(form({ secret: "" }))).toEqual(["secret"]);
   // editing: an empty password keeps the kept one
   expect(controlFormProblems(form({ secret: "" }), true)).toEqual([]);
@@ -121,25 +127,47 @@ test("settings: a lock covers its keys; only unlocked changes are sent, one path
   expect(settingsChanges(before, before, [])).toEqual([]);
 });
 
-test("generated passwords: 24 characters in groups of four, no look-alikes, every character reachable", () => {
+test("generated passwords: the server's alphabet, 24 characters in groups of four, no look-alikes, every character reachable", () => {
   const p = generatePassword();
-  expect(p).toMatch(/^[a-zA-Z0-9]{4}(-[a-zA-Z0-9]{4}){5}$/);
+  expect(p).toMatch(/^[2-9a-z]{4}(-[2-9a-z]{4}){5}$/);
   expect(p.replace(/-/g, "")).toHaveLength(24);
-  expect(p).not.toMatch(/[0O1lI5S2Z8B]/);
+  expect(p).not.toMatch(/[01ilo]/);
   expect(p.length).toBeGreaterThanOrEqual(MIN_PASSWORD);
   // bytes past the alphabet's last whole multiple are skipped (no bias): only 255s give nothing, then real bytes
   let calls = 0;
   const q = generatePassword((n) => { calls++; return calls === 1 ? new Uint8Array(n).fill(255) : Uint8Array.from({ length: n }, (_, i) => i); });
   expect(calls).toBe(2);
-  expect(q.startsWith("abcd-efgh")).toBe(true);
+  expect(q.startsWith("2345-6789-abcd")).toBe(true);
   expect(new Set(Array.from({ length: 50 }, () => generatePassword())).size).toBe(50);
 });
 
-test("login and token names, last exits", () => {
-  for (const ok of ["owner", "friend", "ops.team_2", "a"]) expect(nameOk(ok)).toBe(true);
-  for (const bad of ["", "Owner", "-x", "a b", "x".repeat(33), "café"]) expect(nameOk(bad)).toBe(false);
+test("login and token names (the port's own rules), last exits", () => {
+  for (const ok of ["owner", "Friend", "ops.team_2", "a", "_svc", "x".repeat(64)]) expect(userNameOk(ok)).toBe(true);
+  for (const bad of ["", "-x", ".x", "a b", "x".repeat(65), "café", "a/b"]) expect(userNameOk(bad)).toBe(false);
+  for (const ok of ["grafana", "Uptime check", "café", "x".repeat(64)]) expect(tokenNameOk(ok)).toBe(true);
+  for (const bad of ["", "   ", "x".repeat(65), "a\nb", "tab\there"]) expect(tokenNameOk(bad)).toBe(false);
   expect(lastExitText(null)).toBeNull();
   expect(lastExitText(1)).toBe("exit 1");
   expect(lastExitText({ code: 75, reason: "restart" })).toBe("exit 75 (restart)");
   expect(lastExitText({ code: null, reason: "stopped" })).toBe("stopped");
+});
+
+test("failures in plain words: no answer, too slow, not a control port, the port's wait, busy, a clash, signed out", () => {
+  const key = (e: unknown) => controlProblem(e)?.key ?? null;
+  expect(key({ code: "network", message: "x", detail: { portCode: "network" } })).toBe("servers.control.problem.unreachable");
+  expect(key({ code: "network", message: "x", detail: { portCode: "closed" } })).toBe("servers.control.problem.unreachable");
+  expect(key({ code: "network", message: "connection timed out" })).toBe("servers.control.problem.unreachable");
+  expect(key({ code: "timeout", message: "x" })).toBe("servers.control.problem.timeout");
+  expect(key({ code: "network", message: "x", detail: { portCode: "tls" } })).toBe("servers.control.problem.notPort");
+  expect(key({ code: "unsupported", message: "x", detail: { portCode: "unsupported" } })).toBe("servers.control.problem.notPort");
+  // 429 with Retry-After (failed logins, or too many pending from one address): the wait, in seconds
+  expect(controlProblem({ code: "busy", message: "x", detail: { portCode: "rate_limited", retryAfter: 7.6, status: 429 } })).toEqual({ key: "servers.control.problem.wait", vars: { s: 8 } });
+  expect(controlProblem({ code: "busy", message: "x", detail: { portCode: "rate_limited" } })?.vars).toEqual({ s: 5 });
+  expect(key({ code: "busy", message: "x", detail: { portCode: "busy", status: 503 } })).toBe("servers.control.problem.busy");
+  expect(key({ code: "conflict", message: "x", detail: { portCode: "conflict", status: 409 } })).toBe("servers.control.problem.conflict");
+  expect(key({ code: "auth_failed", message: "x", detail: { portCode: "auth_required" } })).toBe("servers.control.problem.signedOut");
+  // the rest keep the backend's own sentence
+  expect(key({ code: "auth_failed", message: "x", detail: { portCode: "auth_failed" } })).toBeNull();
+  expect(key({ code: "permission", message: "x", detail: { portCode: "forbidden" } })).toBeNull();
+  expect(key(null)).toBeNull();
 });

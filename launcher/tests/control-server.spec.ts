@@ -3,7 +3,8 @@
 // the port: its state, Stop with a picked countdown (it stays held), Start; mods with their origin (the host's own are
 // not changeable, and say why), switched off, removed and put back; settings with the host's locks; logins and tokens
 // for the owner, a role picked; a viewer only looks. A password that is not kept is asked for; a changed key is shown
-// with the kept one, and nothing is signed in to it before the player trusts it. Browser mock (src/api/mock.ts control_*).
+// with the kept one, and nothing is signed in to it before the player trusts it; with no kept password, the one typed
+// for the prompt signs in to the trusted key. Failures are said in plain words. Browser mock (src/api/mock.ts control_*).
 //   bun x playwright test tests/control-server.spec.ts
 import { expect, test, type Page } from "@playwright/test";
 
@@ -67,6 +68,7 @@ test("a wrong password is said in the dialog and links nothing; an unreachable a
   await d.getByTestId("control-host").fill("unreachable.example");
   await d.getByTestId("control-password").fill("x");
   await d.getByTestId("control-connect").click();
+  await expect(d.getByTestId("control-problem-words")).toContainText("The server does not answer");
   await expect(d.getByTestId("control-problem")).toContainText("timed out");
   await expect(d.getByTestId("control-pin-card")).toHaveCount(0);
   await d.getByTestId("control-host").fill("srv1.example.com");
@@ -143,7 +145,7 @@ test("the owner adds a login with a picked role and a made password, and a token
   await d.getByRole("radio", { name: "Viewer" }).click();
   await expect(d.getByTestId("control-role-what")).toContainText("Changes nothing");
   await d.getByTestId("control-generate").click();
-  await expect(d.getByTestId("control-new-password")).toHaveValue(/^[a-zA-Z0-9]{4}(-[a-zA-Z0-9]{4}){5}$/);
+  await expect(d.getByTestId("control-new-password")).toHaveValue(/^[2-9a-z]{4}(-[2-9a-z]{4}){5}$/);
   await d.getByTestId("control-add-save").click();
   await expect(a.getByTestId("control-user-helper")).toContainText("Viewer");
   const add = (await mock<Call[]>(page, "calls")).find((x) => x.op === "host.user_add");
@@ -188,4 +190,27 @@ test("a password that is not kept is asked; a changed key is shown with the kept
   await page.getByTestId("control-trust").click();
   await expect(page.getByTestId("control-status")).toContainText("Running");
   expect((await mock<Record<string, unknown>>(page, "spec", "island-b")).pin).not.toBe(kept);
+});
+
+test("a changed key with no kept password: the typed one signs in to the trusted key, and is kept only then", async ({ page }) => {
+  await link(page);
+  const kept = String((await mock<Record<string, unknown>>(page, "spec", "island-b")).pin);
+  await mock(page, "forgetSecret", "island-b");
+  await mock(page, "changeKey", true);
+  await page.getByTestId("control-refresh").click();
+  await page.getByTestId("control-secret-ask").click();
+  await page.getByTestId("control-secret").fill("s3cret-pass-word");
+  await page.getByTestId("control-secret-save").click();
+  // the password did not sign in to the new key: the key is shown first, with the kept one
+  const card = page.getByTestId("control-pin-card");
+  await expect(card.getByTestId("control-pin-was")).toHaveText(kept);
+  await expect(page.getByTestId("control-status")).toHaveCount(0);
+  expect((await mock<Record<string, unknown>>(page, "spec", "island-b")).pin).toBe(kept);
+  await page.getByTestId("control-trust").click();
+  await expect(page.getByTestId("control-status")).toContainText("Running");
+  expect((await mock<Record<string, unknown>>(page, "spec", "island-b")).pin).not.toBe(kept);
+  // kept now: a refresh signs in without asking again
+  await page.getByTestId("control-refresh").click();
+  await expect(page.getByTestId("control-status")).toContainText("Running");
+  await expect(page.getByTestId("control-secret-ask")).toHaveCount(0);
 });

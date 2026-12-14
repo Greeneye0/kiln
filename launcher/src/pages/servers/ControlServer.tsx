@@ -20,9 +20,9 @@ import { SERVER_SECTIONS } from "../../shell/serverNav";
 import { copyText } from "./ServerFolder";
 import { sk, useServer } from "./serverApi";
 import { ControlLinkDialog, PinCard } from "./ControlLink";
-import { AccessCard, BackupsCard, ModsCard, PasswordDialog, SettingsCard, hostTask } from "./ControlCards";
+import { AccessCard, BackupsCard, ModsCard, PasswordDialog, SettingsCard, controlFailure, hostTask } from "./ControlCards";
 import {
-  COUNTDOWNS, LOG_LINES, can, ck, controlCall, controlGet, controlSecret, controlTrust, hostStateWord, lastExitText, logFiles, needsSecret,
+  COUNTDOWNS, LOG_LINES, can, ck, controlCall, controlGet, controlProblem, controlSecret, controlTrust, hostStateWord, lastExitText, logFiles, needsSecret,
   pinChangeOf, type HostLog, type HostLogFile, type HostStatus, type HostTask,
 } from "./controlApi";
 
@@ -55,14 +55,30 @@ function CountdownDialog({ kind, name, players, onGo, onCancel }: { kind: "stop"
   );
 }
 
-function SecretPrompt({ id, keyring, onDone, onCancel }: { id: string; keyring: boolean; onDone: () => void; onCancel: () => void }) {
+/** A key that changed, waiting for the player's yes; `secret`: the password the prompt took (nothing kept yet). */
+interface PendingTrust {
+  pin: string;
+  was: string | null;
+  secret: string | null;
+  remember: boolean;
+}
+
+/** Asks the login's password and signs in with it. A server whose key changed meanwhile is handed on (`onChanged`) with
+ *  the typed password, so its yes signs in with that: nothing was sent to the new key, nothing kept. */
+function SecretPrompt({ id, keyring, onDone, onCancel, onChanged }: {
+  id: string; keyring: boolean; onDone: () => void; onCancel: () => void; onChanged: (p: PendingTrust) => void;
+}) {
   const t = useT();
   const [s, setS] = useState("");
   const [remember, setRemember] = useState(keyring);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    try { await controlSecret(id, s, remember); onDone(); } catch (e) { toast.error(e, t("servers.control.secret.failed")); } finally { setBusy(false); }
+    try { await controlSecret(id, s, remember); onDone(); } catch (e) {
+      const ch = pinChangeOf(e);
+      if (ch) onChanged({ pin: ch.pin, was: ch.was, secret: s, remember });
+      else toast.error(controlFailure(e), t("servers.control.secret.failed"));
+    } finally { setBusy(false); }
   };
   return (
     <Modal open onClose={onCancel} title={t("servers.control.secret.title")}
@@ -89,7 +105,7 @@ function LogsCard({ id, status }: { id: string; status: HostStatus }) {
   const [busy, setBusy] = useState(false);
   const read = async (f = file, n = lines) => {
     setFile(f); setLines(n); setBusy(true);
-    try { setLog(await controlCall<HostLog>(id, "host.logs", { file: f, lines: n })); } catch (e) { toast.error(e, t("servers.control.logs.failed")); } finally { setBusy(false); }
+    try { setLog(await controlCall<HostLog>(id, "host.logs", { file: f, lines: n })); } catch (e) { toast.error(controlFailure(e), t("servers.control.logs.failed")); } finally { setBusy(false); }
   };
   return (
     <Card title={t("servers.control.logs.title")} data-testid="control-logs"
@@ -149,11 +165,14 @@ export default function ControlServer({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [password, setPassword] = useState(false);
   const [asked, setAsked] = useState(false);
+  const [pending, setPending] = useState<PendingTrust | null>(null);
   const name = srv.data?.name ?? id;
   const spec = info.data?.spec;
   const err = statusQ.error;
-  const secret = !!err && needsSecret(err);
-  const changed = err ? pinChangeOf(err) : null;
+  // a key that changed: from the status read, or from the password prompt (with the password it took)
+  const seen = err ? pinChangeOf(err) : null;
+  const changed: PendingTrust | null = pending ?? (seen ? { ...seen, secret: null, remember: false } : null);
+  const secret = !!err && needsSecret(err) && !changed;
   // a password to ask or a key to trust: nothing is shown (or read) until then; another failure keeps the last status
   const status = secret || changed ? null : statusQ.data ?? null;
   const may = can(status?.control.role);
@@ -161,6 +180,7 @@ export default function ControlServer({ id }: { id: string }) {
   const refresh = () => {
     for (const k of [ck.status(id), ck.mods(id), ck.removed(id), ck.backups(id), ck.settings(id), ck.users(id), ck.tokens(id), ck.audit(id), ck.info(id)]) qc.invalidateQueries({ queryKey: k });
     qc.invalidateQueries({ queryKey: sk.list });
+    qc.invalidateQueries({ queryKey: sk.status(id) });
   };
   const act = async (kind: "start" | "stop" | "restart", seconds = 0, message = "") => {
     setCountdown(null); setBusy(kind);
@@ -171,8 +191,18 @@ export default function ControlServer({ id }: { id: string }) {
   };
   const trust = async () => {
     if (!changed) return;
-    try { await controlTrust(id, changed.pin); toast.ok(t("servers.control.pin.trusted")); refresh(); } catch (e) { toast.error(e, t("servers.control.pin.trustFailed")); }
+    try {
+      await controlTrust(id, changed.pin, changed.secret, changed.remember);
+      setPending(null);
+      toast.ok(t("servers.control.pin.trusted"));
+      refresh();
+    } catch (e) {
+      // the kept password is gone or refused: ask for it, and the prompt brings the change back here
+      if (needsSecret(e)) { setPending(null); setAsked(true); }
+      toast.error(controlFailure(e), t("servers.control.pin.trustFailed"));
+    }
   };
+  const problem = err && !secret && !changed ? controlProblem(err) : null;
   const base = `/servers/${encodeURIComponent(id)}`;
   const running = status?.state === "running";
   const players = status?.game.players ?? 0;
@@ -196,11 +226,13 @@ export default function ControlServer({ id }: { id: string }) {
       </div>
       <div className="k-server-page k-stack">
         {statusQ.isLoading && <Skeleton lines={4} />}
-        {changed && <PinCard pin={changed.pin} was={changed.was} onTrust={() => void trust()} trustLabel={t("servers.control.pin.trustSignIn")} />}
+        {changed && <PinCard pin={changed.pin} was={changed.was} onTrust={() => void trust()} trustLabel={t("servers.control.pin.trustSignIn")}
+          onCancel={pending ? () => setPending(null) : undefined} />}
         {err && !secret && !changed && (
           <div data-testid="control-failed">
             <Banner tone="err" title={t("servers.control.panel.readFailed")} actions={<Button size="s" onClick={() => void statusQ.refetch()}>{t("servers.activity.tryAgain")}</Button>}>
-              {(err as { message?: string }).message ?? String(err)}
+              {problem && <p data-testid="control-problem-words">{t(problem.key, problem.vars)}</p>}
+              <span className={problem ? "k-hint" : undefined}>{(err as { message?: string }).message ?? String(err)}</span>
             </Banner>
           </div>
         )}
@@ -210,7 +242,7 @@ export default function ControlServer({ id }: { id: string }) {
             sub={[t(`servers.control.state.${st.word}`), status.since && t("servers.control.panel.since", { when: fmtAgo(status.since) })].filter(Boolean).join(" · ")}
             actions={<div className="k-row" style={{ gap: 8 }}>
               <Button onClick={() => void statusQ.refetch()} loading={statusQ.isFetching && !busy} disabled={!!busy} data-testid="control-refresh">{t("servers.rented.refresh")}</Button>
-              {may.operate && !running && status.state !== "starting" && (
+              {may.operate && (status.state === "stopped" || status.state === "held") && (
                 <Button variant="primary" onClick={() => void act("start")} loading={busy === "start"} disabled={!!busy} data-testid="control-start">{t("servers.control.panel.start")}</Button>
               )}
               {may.operate && running && <Button onClick={() => setCountdown("restart")} loading={busy === "restart"} disabled={!!busy} data-testid="control-restart">{t("servers.control.panel.restart")}</Button>}
@@ -246,7 +278,7 @@ export default function ControlServer({ id }: { id: string }) {
         {status && <BackupsCard id={id} name={name} status={status} />}
         {status && <SettingsCard id={id} status={status} />}
         {status && <LogsCard id={id} status={status} />}
-        {status && may.own && <AccessCard id={id} status={status} pin={spec?.pin ?? null} />}
+        {status && may.own && <AccessCard id={id} status={status} pin={spec?.pin ?? null} address={spec ? `${spec.host.includes(":") ? `[${spec.host}]` : spec.host}:${spec.port}` : null} />}
         {status && (
           <Card title={t("servers.control.connection.title")} data-testid="control-connection">
             <KeyValue rows={[
@@ -261,7 +293,8 @@ export default function ControlServer({ id }: { id: string }) {
         )}
       </div>
       {countdown && status && <CountdownDialog kind={countdown} name={name} players={players} onCancel={() => setCountdown(null)} onGo={(s, m) => void act(countdown, s, m)} />}
-      {asked && <SecretPrompt id={id} keyring={info.data?.keyring ?? false} onCancel={() => setAsked(false)} onDone={() => { setAsked(false); refresh(); }} />}
+      {asked && <SecretPrompt id={id} keyring={info.data?.keyring ?? false} onCancel={() => setAsked(false)} onDone={() => { setAsked(false); refresh(); }}
+        onChanged={(p) => { setAsked(false); setPending(p); }} />}
       {editing && spec && <ControlLinkDialog open={editing} onClose={() => { setEditing(false); refresh(); }} editing={{ id, name, spec }} />}
       {password && status && <PasswordDialog id={id} user={status.control.user} own onClose={() => { setPassword(false); qc.invalidateQueries({ queryKey: ck.info(id) }); }} />}
     </div>

@@ -13,7 +13,7 @@ import { Banner, Button, Field, Modal, NumberInput, TextInput, Toggle, toast } f
 import { useT } from "../../i18n";
 import { sk } from "./serverApi";
 import {
-  blankControlForm, ck, controlAdd, controlFormProblems, controlProbe, controlSpecOf, controlUpdate, formOfControl, hostStateWord, pinChangeOf,
+  blankControlForm, ck, controlAdd, controlFormProblems, controlProbe, controlProblem, controlSpecOf, controlUpdate, formOfControl, hostStateWord, pinChangeOf,
   pinGroups, splitAddress, type ControlForm, type ControlProbe, type ControlSpec,
 } from "./controlApi";
 
@@ -42,6 +42,19 @@ export function PinCard({ pin, was, onTrust, onCancel, trustLabel }: { pin: stri
   );
 }
 
+/** A failure in plain words first (no answer, too slow, not a control port, the port's wait), then the backend's own
+ *  sentence for whoever runs the server. */
+function ProblemBanner({ e, title }: { e: unknown; title: string }) {
+  const t = useT();
+  const p = controlProblem(e);
+  const said = (e as { message?: string } | null)?.message ?? String(e);
+  return (
+    <Banner tone="err" title={title}>
+      {p ? <><p data-testid="control-problem-words">{t(p.key, p.vars)}</p><span className="k-hint">{said}</span></> : said}
+    </Banner>
+  );
+}
+
 export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; onClose: () => void; editing?: ControlEditing }) {
   const t = useT();
   const qc = useQueryClient();
@@ -50,7 +63,7 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
   const [remember, setRemember] = useState(true);
   const [probe, setProbe] = useState<ControlProbe | null>(null);
   const [busy, setBusy] = useState<"probe" | "link" | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<unknown>(null);
   const [tried, setTried] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -71,7 +84,7 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
       setProbe(await controlProbe(f.host.trim(), f.port, editing?.id ?? null));
     } catch (e) {
       setProbe(null);
-      setProblem((e as { message?: string }).message ?? String(e));
+      setProblem(e);
     } finally { setBusy(null); }
   };
   const link = async () => {
@@ -82,13 +95,13 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
       const spec = controlSpecOf(f, probe.pin, editing?.spec);
       const name = f.name.trim() || null;
       if (editing) {
-        await controlUpdate(editing.id, name, spec, f.secret || null, remember);
-        toast.ok(t("servers.control.link.saved", { name: name ?? editing.name }));
+        const res = await controlUpdate(editing.id, name, spec, f.secret || null, remember);
+        toast.ok(t("servers.control.link.saved", { name: name ?? editing.name }), remember && res.secret === "memory" ? t("servers.rented.link.memoryNote") : undefined);
         qc.invalidateQueries({ queryKey: ck.info(editing.id) });
         qc.invalidateQueries({ queryKey: ck.status(editing.id) });
       } else {
         const res = await controlAdd(name, spec, f.secret, remember);
-        toast.ok(t("servers.control.link.linked", { name: res.server.name }), res.secret === "memory" ? t("servers.rented.link.memoryNote") : undefined);
+        toast.ok(t("servers.control.link.linked", { name: res.server.name }), remember && res.secret === "memory" ? t("servers.rented.link.memoryNote") : undefined);
         nav(`/servers/${encodeURIComponent(res.server.id)}/overview`);
       }
       qc.invalidateQueries({ queryKey: sk.list });
@@ -97,7 +110,7 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
       // the key changed between Connect and the sign-in: show the new one, nothing was sent to it
       const ch = pinChangeOf(e);
       if (ch) setProbe((p) => ({ address: p?.address ?? `${f.host}:${f.port}`, state: p?.state ?? null, pin: ch.pin, changed: ch.was }));
-      else setProblem((e as { message?: string }).message ?? String(e));
+      else setProblem(e);
     } finally { setBusy(null); }
   };
   const st = probe?.state ? hostStateWord({ state: probe.state, held: probe.state === "held" }) : null;
@@ -116,7 +129,7 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
       </>}>
       <div className="k-stack" data-testid="control-link-dialog">
         <p className="k-hint">{t("servers.control.link.intro")}</p>
-        {problem && <div data-testid="control-problem"><Banner tone="err" title={t("servers.control.link.failed")}>{problem}</Banner></div>}
+        {!!problem && <div data-testid="control-problem"><ProblemBanner e={problem} title={t("servers.control.link.failed")} /></div>}
         <div className="k-row" style={{ gap: 12, alignItems: "flex-start" }}>
           <div style={{ flex: 3 }}>
             <Field label={t("servers.control.link.host")} hint={t("servers.control.link.hostHint")} error={bad("host") ? t("servers.rented.link.hostBad") : undefined}>

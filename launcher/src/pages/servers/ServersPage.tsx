@@ -154,7 +154,8 @@ export default function ServersPage() {
   const isRemote = (s: ServerInstanceX) => s.kind === "remote" || s.runner === "remote";
   // the slots of a running server (the server's own answer to a query), as the server head reads them
   const queries = useQueries({
-    queries: list.map((s, i) => ({ queryKey: sk.query(s.id), queryFn: () => api.serverQuery(s.id), enabled: st(i)?.state === "running", refetchInterval: poll15, retry: false })),
+    // (a remote Kiln server has no query port the launcher knows: its page shows its players)
+    queries: list.map((s, i) => ({ queryKey: sk.query(s.id), queryFn: () => api.serverQuery(s.id), enabled: st(i)?.state === "running" && s.runner !== "control", refetchInterval: poll15, retry: false })),
   });
   // health: the tick stats' last minutes of a running server on this PC (an 8 KB tail every 30 s, nothing when stopped)
   const ticks = useQueries({

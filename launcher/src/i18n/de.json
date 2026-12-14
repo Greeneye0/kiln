@@ -3382,6 +3382,7 @@
           "other": "{count} Backups"
         },
         "none": "Noch keine Backups.",
+        "readFailed": "Die Backups des Servers konnten nicht gelesen werden",
         "create": "Jetzt sichern",
         "creating": "{name} wird gesichert",
         "created": "Gesichert",
@@ -3442,8 +3443,12 @@
         "copy": "Kopieren",
         "copied": "Kopiert",
         "name": "Name",
-        "nameHint": "Kleinbuchstaben, Ziffern, Punkt, Bindestrich oder Unterstrich.",
-        "nameBad": "1 bis 32 Zeichen aus a-z, 0-9, Punkt, Bindestrich oder Unterstrich, beginnend mit einem Buchstaben oder einer Ziffer.",
+        "nameHint": "Buchstaben, Ziffern, Punkt, Bindestrich oder Unterstrich; nicht mit Punkt oder Bindestrich am Anfang.",
+        "nameBad": "1 bis 64 Zeichen aus A-Z, a-z, 0-9, Punkt, Bindestrich oder Unterstrich, nicht beginnend mit Punkt oder Bindestrich.",
+        "tokenNameHint": "Wofür der Token ist, zum Beispiel uptime-check.",
+        "tokenNameBad": "1 bis 64 Zeichen.",
+        "tokenTaken": "Es gibt schon einen Token mit diesem Namen: Wähle einen anderen.",
+        "readFailed": "Logins und Tokens konnten nicht gelesen werden",
         "role": "Rolle",
         "roleWhat": {
           "viewer": "Sieht Status, Logs und Spieler. Ändert nichts.",
@@ -3472,6 +3477,15 @@
         "notKept": "Wird bei Bedarf abgefragt",
         "port": "Steuerport",
         "refused": "Kiln selbst wird vom Image des Servers aktualisiert, nicht von diesem Launcher. Die Dateien des Servers werden von hier aus nie gelöscht."
+      },
+      "problem": {
+        "unreachable": "Der Server antwortet nicht. Prüfe, ob er läuft und ob sein Steuerport für diesen PC offen ist.",
+        "timeout": "Der Server hat zu lange für die Antwort gebraucht. Versuche es gleich noch einmal.",
+        "notPort": "Unter dieser Adresse antwortet etwas, aber kein Kiln-Steuerport. Prüfe Adresse und Port.",
+        "wait": "Zu viele fehlgeschlagene Anmeldungen von diesem PC: Der Server bittet, {s} s bis zur nächsten zu warten.",
+        "busy": "Der Server ist ausgelastet. Versuche es gleich noch einmal.",
+        "conflict": "Das passt nicht zum aktuellen Stand des Servers (ein Name ist schon vergeben oder eine Änderung läuft bereits). Aktualisiere und versuche es erneut.",
+        "signedOut": "Der Server hat diesen Launcher abgemeldet. Melde dich erneut an."
       }
     }
   },

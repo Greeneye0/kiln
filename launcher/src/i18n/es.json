@@ -3382,6 +3382,7 @@
           "other": "{count} copias"
         },
         "none": "Aún no hay copias de seguridad.",
+        "readFailed": "No se pudieron leer las copias de seguridad del servidor",
         "create": "Hacer copia ahora",
         "creating": "Haciendo copia de {name}",
         "created": "Copia hecha",
@@ -3442,8 +3443,12 @@
         "copy": "Copiar",
         "copied": "Copiado",
         "name": "Nombre",
-        "nameHint": "Minúsculas, dígitos, punto, guion o guion bajo.",
-        "nameBad": "De 1 a 32 caracteres de a-z, 0-9, punto, guion o guion bajo, empezando por una letra o un dígito.",
+        "nameHint": "Letras, dígitos, punto, guion o guion bajo; sin empezar por punto ni guion.",
+        "nameBad": "De 1 a 64 caracteres de A-Z, a-z, 0-9, punto, guion o guion bajo, sin empezar por punto ni guion.",
+        "tokenNameHint": "Para qué es el token, por ejemplo uptime-check.",
+        "tokenNameBad": "De 1 a 64 caracteres.",
+        "tokenTaken": "Ya existe un token con ese nombre: elige otro.",
+        "readFailed": "No se pudieron leer los usuarios y los tokens",
         "role": "Rol",
         "roleWhat": {
           "viewer": "Ve el estado, los registros y los jugadores. No cambia nada.",
@@ -3472,6 +3477,15 @@
         "notKept": "Se pide cuando hace falta",
         "port": "Puerto de control",
         "refused": "Kiln se actualiza con la imagen del servidor, no desde este launcher. Los archivos del servidor nunca se eliminan desde aquí."
+      },
+      "problem": {
+        "unreachable": "El servidor no responde. Comprueba que esté encendido y que su puerto de control esté abierto para este PC.",
+        "timeout": "El servidor tardó demasiado en responder. Vuelve a intentarlo en un momento.",
+        "notPort": "Algo responde en esa dirección, pero no es un puerto de control de Kiln. Comprueba la dirección y el puerto.",
+        "wait": "Demasiados inicios de sesión fallidos desde este PC: el servidor pide esperar {s} s antes del siguiente.",
+        "busy": "El servidor está ocupado. Vuelve a intentarlo en un momento.",
+        "conflict": "Eso choca con lo que el servidor tiene ahora (un nombre en uso o un cambio ya en curso). Actualiza y vuelve a intentarlo.",
+        "signedOut": "El servidor cerró la sesión de este launcher. Vuelve a iniciar sesión."
       }
     }
   },

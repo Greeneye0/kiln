@@ -4396,6 +4396,7 @@
           "other": "{count} kopii"
         },
         "none": "Brak kopii zapasowych.",
+        "readFailed": "Nie udało się odczytać kopii zapasowych serwera",
         "create": "Utwórz kopię teraz",
         "creating": "Tworzenie kopii: {name}",
         "created": "Utworzono kopię",
@@ -4456,8 +4457,12 @@
         "copy": "Kopiuj",
         "copied": "Skopiowano",
         "name": "Nazwa",
-        "nameHint": "Małe litery, cyfry, kropka, myślnik lub podkreślnik.",
-        "nameBad": "Od 1 do 32 znaków z a-z, 0-9, kropki, myślnika lub podkreślnika, zaczynając od litery lub cyfry.",
+        "nameHint": "Litery, cyfry, kropka, myślnik lub podkreślnik; bez kropki ani myślnika na początku.",
+        "nameBad": "Od 1 do 64 znaków z A-Z, a-z, 0-9, kropki, myślnika lub podkreślnika, bez kropki ani myślnika na początku.",
+        "tokenNameHint": "Do czego służy token, na przykład uptime-check.",
+        "tokenNameBad": "Od 1 do 64 znaków.",
+        "tokenTaken": "Token o tej nazwie już istnieje: wybierz inną nazwę.",
+        "readFailed": "Nie udało się odczytać loginów i tokenów",
         "role": "Rola",
         "roleWhat": {
           "viewer": "Widzi stan, logi i graczy. Niczego nie zmienia.",
@@ -4486,6 +4491,15 @@
         "notKept": "Pytane w razie potrzeby",
         "port": "Port sterowania",
         "refused": "Sam Kiln jest aktualizowany przez obraz serwera, nie z tego launchera. Pliki serwera nigdy nie są stąd usuwane."
+      },
+      "problem": {
+        "unreachable": "Serwer nie odpowiada. Sprawdź, czy jest włączony i czy jego port sterowania jest otwarty dla tego komputera.",
+        "timeout": "Serwer odpowiadał zbyt długo. Spróbuj ponownie za chwilę.",
+        "notPort": "Pod tym adresem coś odpowiada, ale to nie jest port sterowania Kiln. Sprawdź adres i port.",
+        "wait": "Zbyt wiele nieudanych logowań z tego komputera: serwer prosi, by przed kolejnym odczekać {s} s.",
+        "busy": "Serwer jest zajęty. Spróbuj ponownie za chwilę.",
+        "conflict": "To koliduje z obecnym stanem serwera (nazwa jest zajęta albo zmiana już trwa). Odśwież i spróbuj ponownie.",
+        "signedOut": "Serwer wylogował ten launcher. Zaloguj się ponownie."
       }
     },
     "silent": {
