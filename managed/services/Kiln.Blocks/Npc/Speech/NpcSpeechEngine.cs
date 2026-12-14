@@ -71,6 +71,8 @@ internal static partial class NpcSpeechEngine
         {
             Events.On<ServerStoppingEvent>(_ => WorldEnded(), EventPriority.Lowest);
             if (!Network.Available) return;
+            // before the channels: a handshake that announces them carries it (the host also checks kiln:npcdialog is there)
+            Network.SetHandshakeProperty(SnapshotAckProperty, static () => "1");
             _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: 96 * 1024)
                 .Register<SpeechMsg>(MsgSpeech, EncodeSpeech, DecodeSpeech, static (m, _) => Received(m), NetDirection.ToClient)
                 .Register<SayMsg>(MsgSay, static (m, w) => w.UInt32(m.Npc).String(m.Text).UInt32(m.Ms),
@@ -79,7 +81,6 @@ internal static partial class NpcSpeechEngine
                 .Register<SpeechResetMsg>(MsgReset, static (m, w) => w.Bool(m.All), static (ref NetReader r) => new SpeechResetMsg(r.Bool()),
                     static (_, _) => ReceivedReset(), NetDirection.ToClient);
             _dialog = RegisterDialog();
-            Network.SetHandshakeProperty(SnapshotAckProperty, static () => "1");
             Events.On<NetPeerReadyEvent>(e => JoinSnapshot(PeerOf(e.Peer)), EventPriority.Monitor);
             Network.Disconnected += _ => ServerGone();
         }

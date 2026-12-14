@@ -228,6 +228,36 @@ public sealed partial class NpcDialogTests
     }
 
     [Fact]
+    public void A_queue_that_stays_full_is_asked_less_and_less_often_not_every_2_s()
+    {
+        Populate();
+        var game = NewGame();
+        Peers.Add(game);
+        SendToRefuses = (_, m) => m is TopicsMsg;                         // a full queue that does not clear
+        NpcSpeechEngine.JoinSnapshot(game);
+        var tries = new List<long>();
+        long at = 0;
+        var resets = ToPeers.Count(x => x.Msg is DialogResetMsg);
+        tries.Add(at);
+        while (at < 120_000)
+        {
+            Sweep(500);
+            at += 500;
+            var now = ToPeers.Count(x => x.Msg is DialogResetMsg);
+            if (now > resets) tries.Add(at);
+            resets = now;
+        }
+        Assert.Equal(0, Rounds(9));                                       // none ended: nothing for the game to confirm
+        var gaps = tries.Zip(tries.Skip(1), (a, b) => b - a).ToArray();
+        Assert.Equal(new long[] { 2_000, 4_000, 8_000, 16_000, 30_000, 30_000 }, gaps.Take(6).ToArray());
+        Assert.True(tries.Count <= 9, $"{tries.Count} tries in 2 minutes");
+        SendToRefuses = null;
+        Sweep(30_000);
+        Assert.Equal(1, Rounds(9));                                       // the queue cleared: the next try ends the round
+        Assert.NotNull(Arrive(LastRound(9)));
+    }
+
+    [Fact]
     public void A_confirm_that_comes_late_for_a_round_that_was_followed_by_a_failed_one_is_not_taken()
     {
         Populate();
@@ -240,7 +270,7 @@ public sealed partial class NpcDialogTests
         Assert.Equal(1, Rounds(9));
         NpcSpeechEngine.Received(new SnapshotAckMsg(first.Seq), game);    // the game's Reset of the failed round already cleared it
         SendToRefuses = null;
-        Sweep(2_000);
+        Sweep(4_000);                                                     // the backoff goes on: 4 s after the failed round
         Assert.Equal(2, Rounds(9));                                       // so a round goes
     }
 

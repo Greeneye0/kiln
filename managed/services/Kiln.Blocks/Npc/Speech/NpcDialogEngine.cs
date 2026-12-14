@@ -478,9 +478,9 @@ internal static partial class NpcSpeechEngine
 
     /// <summary>Host: a round for a game that confirms rounds: both snapshots, then a SnapshotEnd under a new seq, built
     /// from the state of now (a change after the last round is in it; it also goes out as it happens, to every game).
-    /// Recorded when all of it went out; a message that could not be sent makes the whole round go again at the next
-    /// check (2 s), without an End, so the game confirms nothing of it. The wait before the next round: 2 s, doubling to
-    /// 30 s while it is not confirmed.</summary>
+    /// Recorded when all of it went out; a message that could not be sent makes the whole round go again, without an End,
+    /// so the game confirms nothing of it. The wait before the next round, whether this one went out whole or not: 2 s,
+    /// doubling to 30 s while none is confirmed.</summary>
     internal static void SnapRound(SpeechPeer peer)
     {
         if (!IsHost || !peer.Confirms) return;
@@ -504,21 +504,18 @@ internal static partial class NpcSpeechEngine
             SnapshotCore(m => SendSpeechTo(peer, m), tally);
             DialogSnapshot(peer, tally);
             var ok = tally.Ok && SendToPeer(peer, new SnapshotEndMsg(seq, tally.Speech, tally.Dialog));
+            long wait;
             lock (Gate)
             {
-                if (ok)
-                {
-                    rec.Every = rec.Rounds == 0 ? SnapAgainMs : Math.Min(rec.Every * 2, SnapAgainMaxMs);
-                    rec.Rounds++;
-                    rec.AgainAt = now + rec.Every;
-                }
-                else
-                {
-                    rec.Seq = 0;  // a late confirm of an earlier round says nothing about what this one's Reset did to the game
-                    rec.AgainAt = now + SnapAgainMs;
-                }
+                // the wait before the next round: 2 s after the first, doubling to every 30 s until one is confirmed, also when
+                // this one could not go out whole (a queue that stays full is not handed the whole snapshot again every 2 s,
+                // nor are the game's NPCs reset that often)
+                wait = rec.Every = rec.Every == 0 ? SnapAgainMs : Math.Min(rec.Every * 2, SnapAgainMaxMs);
+                rec.AgainAt = now + wait;
+                if (ok) rec.Rounds++;
+                else rec.Seq = 0;  // a late confirm of an earlier round says nothing about what this one's Reset did to the game
             }
-            if (!ok) SnapNote(ref rec.FailNoted, $"kiln.npcspeech: the NPC snapshot for {Describe(peer)} could not be sent whole: sent again in {SnapAgainMs / 1000} s");
+            if (!ok) SnapNote(ref rec.FailNoted, $"kiln.npcspeech: the NPC snapshot for {Describe(peer)} could not be sent whole: sent again in {wait / 1000} s (until it goes, at most every {SnapAgainMaxMs / 1000} s)");
             else if (again) SnapNote(ref rec.AgainNoted, $"kiln.npcspeech: the game of {Describe(peer)} did not confirm its NPC snapshot: sent again (until it does, at most every {SnapAgainMaxMs / 1000} s)");
         }
     }
