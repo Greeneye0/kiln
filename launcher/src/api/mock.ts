@@ -1706,6 +1706,165 @@ const rentedPlanOf = (id: string, r: RentedMockServer, what: string, title: stri
   return plan;
 };
 const rentedApplies = new Map<string, () => void>();
+
+// ---------------------------------------------------------------- control-port servers (0.2.0-dev.33.2)
+// A Kiln server whose host turned on the control port (launcher/src-tauri/src/commands/control.rs): control_probe shows
+// the key's pin before any login, control_add signs in to that pin and links, every op goes through the port. Logins:
+// "owner" is the owner, a name starting with "view" a viewer, any other an operator; the password "wrong" is refused.
+// Hosts: "unreachable.example" does not answer, "notcontrol.example" is no control port. Tests: `__kilnMock.control`
+// (forget the password, a changed key, the ops called, the host's state).
+interface ControlMockServer {
+  spec: Record<string, unknown>;
+  secret: string | null;
+  kind: "docker" | "kilnctl";
+  state: string;
+  held: boolean;
+  heldBy: string | null;
+  since: string;
+  mods: Record<string, unknown>[];
+  removed: Record<string, unknown>[];
+  backups: Record<string, unknown>[];
+  settings: Record<string, unknown>;
+  locked: string[];
+  users: Record<string, unknown>[];
+  tokens: Record<string, unknown>[];
+  audit: Record<string, unknown>[];
+}
+const controlMock = new Map<string, ControlMockServer>();
+const controlCalls: { id: string; op: string; args: Record<string, unknown> }[] = [];
+let controlKeyChanged = false;
+const CONTROL_PIN = "sha256//kLnCtRlM0ckP1nAbCdEfGhIjKlMnOpQrStUvWxYz012=";
+const CONTROL_PIN_NEW = "sha256//cHaNgEdK3yZyXwVuTsRqPoNmLkJiHgFeDcBa98765=";
+const controlPinNow = () => (controlKeyChanged ? CONTROL_PIN_NEW : CONTROL_PIN);
+const controlRole = (user: string) => (user === "owner" ? "owner" : user.startsWith("view") ? "viewer" : "operator");
+const controlReach = (host: string) => {
+  if (host === "unreachable.example") reject("network", `${host}:15637: connection timed out`);
+  if (host === "notcontrol.example") reject("unsupported", `${host} answers, but not as a Kiln control port (no kiln-control/1 health).`);
+};
+const controlLogin = (spec: Record<string, unknown>, secret: string | null) => {
+  controlReach(S(spec.host));
+  const now = controlPinNow();
+  if (spec.pin !== now) reject("consent_required", "The server's certificate changed: compare the new pin before you sign in to it.", { pin: now, was: spec.pin ?? null });
+  if (!secret) reject("auth_failed", "Enter the login's password: it is not kept on this PC.", { needSecret: true });
+  if (secret === "wrong") reject("auth_failed", "The server refused the login (wrong user or password).", { portCode: "auth_failed" });
+};
+const controlFresh = (): Omit<ControlMockServer, "spec" | "secret"> => ({
+  kind: "docker", state: "running", held: false, heldBy: null, since: new Date(Date.now() - 3 * 3600_000).toISOString(),
+  mods: [
+    { unit: "kiln/mods/better-chests", id: "better-chests", name: "Better Chests", version: "1.2.0", kind: "kiln", enabled: true, origin: "folder", changeable: true, sha256: hex("bc"), bytes: 48_211 },
+    { unit: "kiln/mods/by-hand", id: "by-hand", name: "By Hand", version: "0.9.0", kind: "kiln", enabled: false, origin: "server", changeable: true, sha256: hex("bh"), bytes: 9_004 },
+    { unit: "kiln/mods/pack-lights", id: "pack-lights", name: "Pack Lights", version: "2.0.1", kind: "kiln", enabled: true, origin: "modpack", changeable: false, sha256: hex("pl"), bytes: 120_330 },
+    { unit: "kiln/mods/kilnwarden", id: "kilnwarden", name: "Kilnwarden", version: "0.3.0", kind: "kiln", enabled: true, origin: "kilnwarden", changeable: false, sha256: hex("kw"), bytes: 2_310_442 },
+  ],
+  removed: [{ name: "old-maps", unit: "kiln/mods/old-maps", at: "2026-12-10T19:02:00Z", origin: "folder" }],
+  backups: [
+    { name: "2026-12-12T03-00-00-auto.tar.zst", at: "2026-12-12T03:00:00Z", reason: "nightly", gameBuild: "21204180", kiln: "0.2.0-dev.33.1", bytes: 412_000_000, sha256: hex("b1") },
+    { name: "2026-12-13T09-30-00-update.tar.zst", at: "2026-12-13T09:30:00Z", reason: "before update", gameBuild: "21204180", kiln: "0.2.0-dev.33.1", bytes: 415_200_000, sha256: hex("b2") },
+  ],
+  settings: { name: "Island B", saveDirectory: "./savegame", logDirectory: "./logs", ip: "0.0.0.0", queryPort: 15637, slotCount: 8, gameSettingsPreset: "Default", enableVoiceChat: false, enableTextChat: true },
+  locked: ["queryPort", "name"],
+  users: [{ name: "owner", role: "owner", created: "2026-12-01T10:00:00Z", lastLogin: now() }, { name: "friend", role: "operator", created: "2026-12-02T10:00:00Z", lastLogin: null }],
+  tokens: [{ id: "a1b2c3", name: "uptime-check", role: "viewer", created: "2026-12-05T10:00:00Z", lastUsed: "2026-12-13T09:00:00Z" }],
+  audit: [{ at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", ok: true, code: null }],
+});
+const controlOf = (a: Record<string, unknown>) => controlMock.get(S(a.serverId)) ?? reject("not_found", `No control-port server '${S(a.serverId)}'.`);
+const controlStatusOf = (c: ControlMockServer) => {
+  const up = c.state === "running";
+  return {
+    kind: c.kind, state: c.state, since: c.since, held: c.held, heldBy: c.heldBy,
+    game: { up, build: up ? "21204180" : null, kiln: up ? "0.2.0-dev.33.2" : null, players: up ? 2 : null },
+    image: c.kind === "docker" ? { tag: "0.2.0-dev.33.2", kiln: "0.2.0-dev.33.2" } : null,
+    control: { version: "0.2.0-dev.33.2", user: S(c.spec.user), role: controlRole(S(c.spec.user)) },
+    lastExit: c.held ? { code: 0, at: c.since, reason: "stopped" } : null,
+  };
+};
+/** The list's state for a control server, as the backend's health probe gives it. */
+const controlShow = (id: string, c: ControlMockServer) => {
+  const rec = mockServers.get(id);
+  if (!rec) return;
+  const state = c.state === "running" ? "running" : c.state === "starting" ? "starting" : c.state === "stopping" ? "stopping" : "stopped";
+  rec.status = { ...rec.status, state, players: state === "running" ? 2 : null } as ServerStatus;
+  mockEmit("kiln://server", { serverId: id, status: rec.status });
+};
+const CONTROL_OPERATOR = new Set(["host.start", "host.stop", "host.restart", "host.update", "host.mods_add", "host.mods_remove", "host.mods_set_enabled", "host.mods_removed", "host.mods_put_back",
+  "host.settings_set", "host.config_files", "host.config_get", "host.config_put", "host.backup_create", "host.backup_restore", "host.backup_import"]);
+const CONTROL_OWNER = new Set(["host.users", "host.user_add", "host.user_remove", "host.tokens", "host.token_add", "host.token_remove", "host.audit", "host.backup_delete"]);
+const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<string, unknown>): unknown => {
+  const role = controlRole(S(c.spec.user));
+  controlCalls.push({ id, op, args: clone(args) });
+  if ((CONTROL_OPERATOR.has(op) && role === "viewer") || (CONTROL_OWNER.has(op) && role !== "owner") || (op === "host.logs" && args.file === "manager" && role !== "owner"))
+    reject("permission", `The login ${S(c.spec.user)} (${role}) may not use ${op}.`, { portCode: "forbidden" });
+  const unit = S(args.unit);
+  const mod = () => c.mods.find((m) => m.unit === unit) ?? reject("not_found", `No mod ${unit} on the server.`);
+  switch (op) {
+    case "host.status": controlShow(id, c); return controlStatusOf(c);
+    case "host.logs": {
+      const file = S(args.file || "game");
+      const lines = file === "manager"
+        ? ["[kiln-docker] control port on 0.0.0.0:15637 (pin " + controlPinNow() + ")", "[kiln-docker] starting the server", "[kiln-docker] mods synced: 2"]
+        : file === "kiln" ? ["[kiln] 0.2.0-dev.33.2 boot complete", "[kiln] 3 mods loaded", "[Kiln.Admin] KAP on 127.0.0.1:16637"]
+        : ["[Session] world 'Island B' loaded", "[Session] player joined", "[Session] player joined"];
+      return { file, lines, size: lines.join("\n").length };
+    }
+    case "host.mods": return c.mods.map((m) => ({ ...m }));
+    case "host.mods_remove": {
+      const m = mod();
+      if (!m.changeable) reject("refused", `${S(m.name)} belongs to the host (${S(m.origin)}): it cannot be removed here.`, { portCode: "refused", why: m.why ?? m.origin });
+      c.mods = c.mods.filter((x) => x !== m);
+      c.removed.push({ name: S(m.id), unit: m.unit, at: now(), origin: m.origin });
+      return { ok: true, changed: true, restart: true };
+    }
+    case "host.mods_set_enabled": { const m = mod(); m.enabled = !!args.on; return { ok: true, changed: true, restart: true }; }
+    case "host.mods_removed": return c.removed.map((r) => ({ ...r }));
+    case "host.mods_put_back": {
+      const r = c.removed.find((x) => x.name === args.name) ?? reject("not_found", `Nothing named ${S(args.name)} to put back.`);
+      c.removed = c.removed.filter((x) => x !== r);
+      c.mods.push({ unit: r.unit, id: r.name, name: r.name, version: "1.0.0", kind: "kiln", enabled: true, origin: r.origin ?? "folder", changeable: true, sha256: hex(S(r.name)), bytes: 10_000 });
+      return { ok: true, changed: true, restart: true };
+    }
+    case "host.settings_get": return { settings: { ...c.settings }, locked: [...c.locked], mode: "merge" };
+    case "host.settings_set": {
+      const path = S(args.path);
+      if (c.locked.some((l) => l === path || path.startsWith(`${l}.`))) reject("refused", `${path} is set by the host's environment.`, { portCode: "locked" });
+      c.settings[path] = args.value;
+      return { ok: true };
+    }
+    case "host.backups": return c.backups.map((b) => ({ ...b }));
+    case "host.backup_delete": c.backups = c.backups.filter((b) => b.name !== args.name); return { ok: true };
+    case "host.users": return c.users.map((u) => ({ ...u }));
+    case "host.user_remove":
+      if (args.name === c.spec.user) reject("refused", "You cannot remove the login you are signed in with.", { portCode: "refused" });
+      c.users = c.users.filter((u) => u.name !== args.name); return { ok: true };
+    case "host.tokens": return c.tokens.map((x) => ({ ...x }));
+    case "host.token_add": {
+      const t = { id: hex(S(args.name) + c.tokens.length).slice(0, 6), name: S(args.name), role: S(args.role), created: now(), lastUsed: null };
+      c.tokens.push(t);
+      return { ...t, token: `kct_${t.id}_${hex(t.id + "secret").slice(0, 43)}` };
+    }
+    case "host.token_remove": c.tokens = c.tokens.filter((x) => x.id !== args.id); return { ok: true };
+    case "host.audit": return c.audit.map((x) => ({ ...x }));
+    case "status": case "players": case "ping":
+      if (c.state !== "running") reject("admin_unavailable", "The game is not running.", { portCode: "game_down" });
+      return { ok: true };
+    default: return reject("op_failed", `unknown op '${op}'`, { portCode: "unknown_op" });
+  }
+};
+const controlTaskOf = (id: string, c: ControlMockServer, op: string, args: Record<string, unknown>, finish: () => unknown) => {
+  const by = `${S(c.spec.user)} (launcher)`;
+  const started = now();
+  const role = controlRole(S(c.spec.user));
+  if (role === "viewer") reject("permission", `The login ${S(c.spec.user)} (viewer) may not use ${op}.`, { portCode: "forbidden" });
+  controlCalls.push({ id, op, args: clone(args) });
+  const result = finish();
+  return { id: `task-${controlCalls.length}`, kind: op.replace(/^host\./, ""), state: (result as { held?: boolean } | null)?.held ? "held" : "done", stage: "done", progress: 1,
+    message: (result as { message?: string } | null)?.message ?? "Done", result, by, started, ended: now() };
+};
+const controlRecordName = (base: string) => {
+  const b = base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "control";
+  let id = b;
+  for (let n = 2; mockServers.has(id); n++) id = `${b}-${n}`;
+  return id;
+};
 /** The server a command names (`serverId`; none: the lab server, as the mock always answered). */
 function srvOf(a: Record<string, unknown>): MockServer {
   const id = a.serverId === undefined || a.serverId === null ? server.id : S(a.serverId);
@@ -3079,6 +3238,7 @@ const handlers: Record<string, Handler> = {
     if (rec.status.pid) reject("conflict", `${rec.inst.id} is running: stop it first`);
     mockServers.delete(rec.inst.id);
     rentedMock.delete(rec.inst.id);
+    controlMock.delete(rec.inst.id);
     return null;
   },
   rented_test: (a) => {
@@ -3253,6 +3413,133 @@ const handlers: Record<string, Handler> = {
   },
   rented_discard: (a) => { rentedOf(a).pending = null; return null; },
   rented_backups: (a) => rentedOf(a).backups.map(({ name, created, title, units }) => ({ name, created, title, units })),
+  // control-port servers (0.2.0-dev.33.2)
+  control_probe: (a) => {
+    const host = S(a.host);
+    controlReach(host);
+    const kept = a.serverId ? controlMock.get(S(a.serverId)) : undefined;
+    const pin = controlPinNow();
+    const was = kept?.spec.pin ? S(kept.spec.pin) : null;
+    return { address: `${host}:${S(a.port)}`, pin, state: kept?.state ?? "running", changed: was && was !== pin ? was : null };
+  },
+  control_add: (a) => {
+    const spec = { ...(a.spec as Record<string, unknown>) };
+    controlLogin(spec, S(a.secret) || null);
+    const fresh = controlFresh();
+    const name = S(a.name).trim() || S(fresh.settings.name) || S(spec.host);
+    const id = controlRecordName(name);
+    spec.salt = hex(`salt-${S(spec.user)}`).slice(0, 32);
+    spec.kdf = { alg: "argon2id", m: 65536, t: 3, p: 1 };
+    spec.name = fresh.settings.name;
+    const inst = { id, name, kind: "remote", dir: null, port: 0, queryPort: 0, wine: null, policy: "verified-only", source: "control", remote: null, runner: "control" } as unknown as ServerInstance;
+    const st = { ...stopped(runningServer), id, state: "running", installed: null } as ServerStatus;
+    mockServers.set(id, { inst, status: st, running: st, startSeq: 0, maxPlayers: 8, basePid: 0, world: name });
+    const c: ControlMockServer = { spec, secret: S(a.secret), ...fresh };
+    controlMock.set(id, c);
+    return { server: inst, secret: a.remember ? "keyring" : "memory", status: controlStatusOf(c) };
+  },
+  control_update: (a) => {
+    const c = controlOf(a);
+    const spec = { ...c.spec, ...(a.spec as Record<string, unknown>) };
+    controlLogin(spec, S(a.secret) || c.secret);
+    c.spec = spec;
+    if (a.secret) c.secret = S(a.secret);
+    const rec = mockServers.get(S(a.serverId))!;
+    if (S(a.name).trim()) rec.inst = { ...rec.inst, name: S(a.name).trim() };
+    return { server: rec.inst, secret: a.remember ? "keyring" : "memory", status: controlStatusOf(c) };
+  },
+  control_get: (a) => { const c = controlOf(a); return { spec: { ...c.spec }, hasSecret: !!c.secret, keyring: true }; },
+  control_secret: (a) => {
+    const c = controlOf(a);
+    controlLogin(c.spec, S(a.secret));
+    c.secret = S(a.secret);
+    return a.remember ? "keyring" : "memory";
+  },
+  control_trust: (a) => {
+    const c = controlOf(a);
+    if (S(a.pin) !== controlPinNow()) reject("conflict", "The server's key changed again: connect once more and compare the new pin.");
+    controlLogin({ ...c.spec, pin: S(a.pin) }, c.secret);
+    c.spec = { ...c.spec, pin: S(a.pin) };
+    return { ...c.spec };
+  },
+  control_call: (a) => {
+    const c = controlOf(a);
+    controlLogin(c.spec, c.secret);
+    return controlRun(S(a.serverId), c, S(a.op), (a.args ?? {}) as Record<string, unknown>);
+  },
+  control_task: (a) => {
+    const id = S(a.serverId);
+    const c = controlOf(a);
+    controlLogin(c.spec, c.secret);
+    const op = S(a.op);
+    const args = (a.args ?? {}) as Record<string, unknown>;
+    if (controlRole(S(c.spec.user)) === "viewer") reject("permission", `The login ${S(c.spec.user)} (viewer) may not use ${op}.`, { portCode: "forbidden" });
+    const steps = op === "host.stop" ? ["Telling the players", "The world saves", "Stopped and held"] : op === "host.update" ? ["Backing up", "SteamCMD", "Kiln", "Starting"] : [S(a.title)];
+    return startTask("control_task", S(a.title), steps, () => controlTaskOf(id, c, op, args, () => {
+      switch (op) {
+        case "host.start": c.state = "running"; c.held = false; c.heldBy = null; c.since = now(); break;
+        case "host.stop": c.state = "stopped"; c.held = true; c.heldBy = `${S(c.spec.user)} (launcher)`; c.since = now(); break;
+        case "host.restart": c.state = "running"; c.held = false; c.since = now(); break;
+        case "host.update": if (args.dryRun) return { message: "Kiln 0.2.0-dev.33.2 and game build 21204180 are current." }; c.state = "running"; return { message: "Updated: nothing new for the game; Kiln is current." };
+        case "host.backup_create": c.backups.push({ name: `${now().slice(0, 19).replace(/:/g, "-")}-launcher.tar.zst`, at: now(), reason: S(args.reason) || "launcher", gameBuild: "21204180", kiln: "0.2.0-dev.33.2", bytes: 416_000_000, sha256: hex(now()) }); break;
+        case "host.backup_restore": if (!c.backups.some((b) => b.name === args.name)) reject("not_found", `No backup ${S(args.name)}.`); c.state = "running"; break;
+        default: reject("op_failed", `unknown op '${op}'`, { portCode: "unknown_op" });
+      }
+      controlShow(id, c);
+      return { state: c.state };
+    }), 120);
+  },
+  control_upload_op: (a) => {
+    const id = S(a.serverId);
+    const c = controlOf(a);
+    controlLogin(c.spec, c.secret);
+    const op = S(a.op);
+    const file = S(a.path).split(/[\\/]/).pop() ?? "upload";
+    return startTask("control_upload_op", S(a.title), [`Sending ${file}`, op], () => controlTaskOf(id, c, op, (a.args ?? {}) as Record<string, unknown>, () => {
+      if (op === "host.mods_add") {
+        const mid = file.replace(/\.(kiln|zip|dll)$/i, "");
+        c.mods.push({ unit: `kiln/mods/${mid}`, id: mid, name: mid, version: "1.0.0", kind: "kiln", enabled: true, origin: "folder", changeable: true, sha256: hex(mid), bytes: 20_000 });
+        return { changed: true, restart: true };
+      }
+      if (op === "host.backup_import") { c.backups.push({ name: file, at: now(), reason: "imported", gameBuild: null, kiln: null, bytes: 400_000_000, sha256: hex(file) }); return { changed: true }; }
+      return reject("op_failed", `unknown op '${op}'`);
+    }), 120);
+  },
+  control_mods_add_library: (a) => {
+    const id = S(a.serverId);
+    const c = controlOf(a);
+    controlLogin(c.spec, c.secret);
+    const entries = (a.entries ?? []) as LibraryRef[];
+    return startTask("control_mods_add_library", `Adding ${entries.length} mod(s) to ${id}`, entries.map((e) => `Sending ${e.id} ${e.version}`), () => entries.map((e) => controlTaskOf(id, c, "host.mods_add", { name: e.id }, () => {
+      c.mods = c.mods.filter((m) => m.id !== e.id);
+      c.mods.push({ unit: `kiln/mods/${e.id}`, id: e.id, name: e.id, version: e.version, kind: e.kind, enabled: true, origin: "folder", changeable: true, sha256: hex(e.id), bytes: 30_000 });
+      return { changed: true, restart: true };
+    })), 120);
+  },
+  control_download: (a) => {
+    const c = controlOf(a);
+    controlLogin(c.spec, c.secret);
+    controlCalls.push({ id: S(a.serverId), op: "download", args: { area: a.area, path: a.path, dest: a.dest } });
+    return startTask("control_download", `Downloading ${S(a.path)}`, ["Downloading"], () => ({ path: S(a.dest), bytes: 412_000_000 }), 120);
+  },
+  control_set_password: (a) => {
+    const c = controlOf(a);
+    controlLogin(c.spec, c.secret);
+    if (S(a.password).length < 12) reject("invalid_argument", "A password needs at least 12 characters.");
+    controlCalls.push({ id: S(a.serverId), op: "host.user_set_verifier", args: { name: a.user } });
+    if (a.user === c.spec.user) c.secret = S(a.password);
+    return null;
+  },
+  control_user_add: (a) => {
+    const c = controlOf(a);
+    controlLogin(c.spec, c.secret);
+    if (controlRole(S(c.spec.user)) !== "owner") reject("permission", "Only the owner makes logins.", { portCode: "forbidden" });
+    if (S(a.password).length < 12) reject("invalid_argument", "A password needs at least 12 characters.");
+    if (c.users.some((u) => u.name === a.name)) reject("already_exists", `There is a login ${S(a.name)} already.`);
+    c.users.push({ name: S(a.name), role: S(a.role), created: now(), lastLogin: null });
+    controlCalls.push({ id: S(a.serverId), op: "host.user_add", args: { name: a.name, role: a.role } });
+    return null;
+  },
   server_backup_create: (a) => {
     const rec = srvOf(a);
     const name = `${rec.inst.id}-savegame-${now().replace(/[-:]/g, "").slice(0, 15)}Z.tar.gz`;
@@ -3892,6 +4179,14 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     changeKey: (on = true) => { rentedKeyChanged = on; },
     written: () => rentedWritten.map((w) => ({ ...w })),
     spec: (id: string) => rentedMock.get(id)?.spec ?? null,
+  },
+  /** Control-port servers (0.2.0-dev.33.2): forget a server's password, change its key, the ops called, its state. */
+  control: {
+    forgetSecret: (id: string) => { const c = controlMock.get(id); if (c) c.secret = null; },
+    changeKey: (on = true) => { controlKeyChanged = on; },
+    calls: () => controlCalls.map((c) => ({ ...c })),
+    spec: (id: string) => controlMock.get(id)?.spec ?? null,
+    host: (id: string) => { const c = controlMock.get(id); return c ? { state: c.state, held: c.held, mods: c.mods.map((m) => ({ ...m })), backups: c.backups.length, users: c.users.map((u) => u.name) } : null; },
   },
   calls: () => [...commandCalls],
   /** The tray and desktop notifications (./mockTray.ts). */

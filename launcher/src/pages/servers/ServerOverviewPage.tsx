@@ -42,7 +42,7 @@ export default function ServerOverviewPage() {
   // places it in its own scroll area, so an expanded list never pushes the stats and console out of reach. No React key:
   // in Steady it sits beside OpenWebPanel (key={id}), and two siblings with one key left every older panel in the page,
   // frozen at its old counts (the owner's two blocks, 0.2.0-dev.32.15, a server with Kilnwarden).
-  const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented";
+  const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented" && s.runner !== "control";
   const panel = local && status && hasKiln(s, status)
     ? <BuildFeatures view={serverPartialMode(status, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })} /> : null;
   return startFlow || status?.state === "starting" ? <Starting id={id} flow={startFlow} panel={panel} /> : <Steady id={id} panel={panel} />;

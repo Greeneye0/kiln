@@ -1,0 +1,397 @@
+// Control-port servers (0.2.0-dev.33.2): a Kiln server whose host turned on the control port of Kiln's server image
+// (docs/kiln/launcher/control-port.md): one TCP port, TLS 1.3, a login (owner, operator or viewer) proved with
+// SCRAM-Argon2id bound to the TLS channel, the server's key pinned (`sha256//<base64>`, curl's --pinnedpubkey form).
+// The commands of launcher/src-tauri/src/commands/control.rs and the shapes of the port's `host.*` ops (design section
+// 2.2), plus the pure parts the pages use (the form's checks, the state words, which cards a role sees, generated
+// passwords). No Docker, no SSH: everything goes through the port.
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import * as api from "../../api/commands";
+import type { LibraryRef, ServerId, ServerInstance, TaskId } from "../../api/commands";
+
+export type ControlRole = "viewer" | "operator" | "owner";
+export const ROLES: ControlRole[] = ["viewer", "operator", "owner"];
+export const DEFAULT_PORT = 15637;
+
+export interface ControlKdf {
+  alg: "argon2id";
+  /** KiB */
+  m: number;
+  t: number;
+  p: number;
+}
+
+/** kiln_manage::server::control_record::ControlSpec: `<data>/servers/control/<id>/connection.json`. No password. */
+export interface ControlSpec {
+  host: string;
+  port: number;
+  user: string;
+  /** `sha256//<base64>` of the server's key, kept after the first successful sign-in */
+  pin?: string | null;
+  /** the login's salt (hex) and KDF, kept with the pin */
+  salt?: string | null;
+  kdf?: ControlKdf | null;
+  /** the server's own name, as it said at the last sign-in */
+  name?: string | null;
+}
+
+/** What control_probe saw before any login: the key's pin and the port's health. */
+export interface ControlProbe {
+  /** `host:port` */
+  address: string;
+  pin: string;
+  /** /v1/health's state (null: it answered no state) */
+  state: HostState | null;
+  /** The pin kept for this server, when it differs (the server's certificate changed). */
+  changed: string | null;
+}
+
+export type SecretPlace = "keyring" | "memory";
+
+export interface ControlLinked {
+  server: ServerInstance;
+  secret: SecretPlace;
+  status: HostStatus;
+}
+
+export interface ControlInfo {
+  spec: ControlSpec;
+  hasSecret: boolean;
+  keyring: boolean;
+}
+
+export type HostState = "running" | "stopped" | "held" | "starting" | "stopping" | "updating";
+
+/** `host.status` */
+export interface HostStatus {
+  kind: "docker" | "kilnctl";
+  state: HostState;
+  since?: string | null;
+  held: boolean;
+  heldBy?: string | null;
+  game: { up: boolean; build?: string | null; kiln?: string | null; players?: number | null };
+  image?: { tag?: string | null; kiln?: string | null } | null;
+  control: { version: string; user: string; role: ControlRole };
+  /** the game's last exit: a code, or `{code, at, reason}` */
+  lastExit?: number | { code?: number | null; at?: string | null; reason?: string | null } | null;
+}
+
+export type HostLogFile = "game" | "kiln" | "manager" | "run";
+
+/** `host.logs` */
+export interface HostLog {
+  file: HostLogFile;
+  lines: string[];
+  size: number;
+}
+
+export type ModOrigin = "folder" | "server" | "modpack" | "kilnwarden" | "kiln";
+
+/** One of `host.mods` */
+export interface HostMod {
+  unit: string;
+  id: string;
+  name: string;
+  version?: string | null;
+  kind: string;
+  enabled: boolean;
+  origin: ModOrigin;
+  changeable: boolean;
+  why?: string | null;
+  sha256?: string | null;
+  bytes?: number | null;
+}
+
+/** One of `host.mods_removed`: a removed mod that can be put back. */
+export interface HostRemoved {
+  /** what `host.mods_put_back` takes */
+  name: string;
+  unit?: string | null;
+  at?: string | null;
+  origin?: ModOrigin | null;
+}
+
+/** One of `host.backups` */
+export interface HostBackup {
+  name: string;
+  at: string;
+  reason?: string | null;
+  gameBuild?: string | null;
+  kiln?: string | null;
+  bytes: number;
+  sha256?: string | null;
+}
+
+/** `host.settings_get` */
+export interface HostSettings {
+  /** enshrouded_server.json */
+  settings: Record<string, unknown>;
+  /** dotted paths the host's environment sets (they win at every start) */
+  locked: string[];
+  /** SERVER_CONFIG_MODE (Docker): merge, env or file */
+  mode?: string | null;
+}
+
+/** One of `host.users` */
+export interface HostUser {
+  name: string;
+  role: ControlRole;
+  created?: string | null;
+  lastLogin?: string | null;
+}
+
+/** One of `host.tokens` */
+export interface HostToken {
+  id: string;
+  name: string;
+  role: ControlRole;
+  created?: string | null;
+  lastUsed?: string | null;
+}
+
+/** One line of `host.audit` */
+export interface HostAudit {
+  at: string;
+  user?: string | null;
+  role?: string | null;
+  ip?: string | null;
+  op: string;
+  ok: boolean;
+  code?: string | null;
+}
+
+export type HostTaskState = "running" | "done" | "failed" | "held";
+
+/** `host.task_get`; a control_task's result. */
+export interface HostTask {
+  id: string;
+  kind: string;
+  state: HostTaskState;
+  stage?: string | null;
+  progress?: number | null;
+  message?: string | null;
+  result?: unknown;
+  by?: string | null;
+  started?: string | null;
+  ended?: string | null;
+}
+
+async function callX<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return api.isTauri() ? await tauriInvoke<T>(cmd, args) : await (await api.loadMock()).mockInvoke<T>(cmd, args);
+  } catch (e) {
+    throw api.toKilnError(e);
+  }
+}
+
+/** The port's key and health, before any login (`serverId`: a linked server, to compare with its pin). */
+export const controlProbe = (host: string, port: number, serverId: ServerId | null = null) => callX<ControlProbe>("control_probe", { host, port, serverId });
+/** Signs in (the spec's pin must be the server's: never a login to another key) and links. `name` null: the server's
+ *  own name. */
+export const controlAdd = (name: string | null, spec: ControlSpec, secret: string, remember: boolean) =>
+  callX<ControlLinked>("control_add", { name, spec, secret, remember });
+/** Signs in again with a changed connection (`secret` null: the kept one) and keeps it. */
+export const controlUpdate = (serverId: ServerId, name: string | null, spec: ControlSpec, secret: string | null, remember: boolean) =>
+  callX<ControlLinked>("control_update", { serverId, name, spec, secret, remember });
+export const controlGet = (serverId: ServerId) => callX<ControlInfo>("control_get", { serverId });
+/** Signs in with this password, then keeps it (keyring when `remember`). */
+export const controlSecret = (serverId: ServerId, secret: string, remember: boolean) => callX<SecretPlace>("control_secret", { serverId, secret, remember });
+/** The player's yes to a changed key: signs in to `pin` (shown to them), and only a sign-in that worked keeps it. */
+export const controlTrust = (serverId: ServerId, pin: string) => callX<ControlSpec>("control_trust", { serverId, pin });
+/** One op, its `data` (host.* and Kiln.Admin's). */
+export const controlCall = <T = unknown>(serverId: ServerId, op: string, args: Record<string, unknown> = {}) => callX<T>("control_call", { serverId, op, args });
+/** Task: one op; one that answers `{task}` is followed to its end. Result: HostTask (or the op's data). */
+export const controlTask = (serverId: ServerId, op: string, args: Record<string, unknown>, title: string) =>
+  callX<TaskId>("control_task", { serverId, op, args, title });
+/** Task: a file of this PC uploaded (progress), then `op` with `{...args, upload}`. Result: as controlTask's. */
+export const controlUploadOp = (serverId: ServerId, path: string, op: string, args: Record<string, unknown>, title: string) =>
+  callX<TaskId>("control_upload_op", { serverId, path, op, args, title });
+/** Task: Library entries packed and uploaded, each one `host.mods_add`. Result: HostTask[] */
+export const controlModsAddLibrary = (serverId: ServerId, entries: LibraryRef[]) => callX<TaskId>("control_mods_add_library", { serverId, entries });
+/** Task: a file of an area saved to `dest` on this PC (a broken download resumes). Result: `{path, bytes}` */
+export const controlDownload = (serverId: ServerId, area: string, path: string, dest: string) => callX<TaskId>("control_download", { serverId, area, path, dest });
+/** A login's new password: the verifier is made here, the password never goes to the server. */
+export const controlSetPassword = (serverId: ServerId, user: string, password: string) => callX<null>("control_set_password", { serverId, user, password });
+export const controlUserAdd = (serverId: ServerId, name: string, role: ControlRole, password: string) => callX<null>("control_user_add", { serverId, name, role, password });
+
+export const ck = {
+  info: (id: ServerId) => ["control_get", id] as const,
+  status: (id: ServerId) => ["control_status", id] as const,
+  mods: (id: ServerId) => ["control_mods", id] as const,
+  removed: (id: ServerId) => ["control_mods_removed", id] as const,
+  backups: (id: ServerId) => ["control_backups", id] as const,
+  settings: (id: ServerId) => ["control_settings", id] as const,
+  users: (id: ServerId) => ["control_users", id] as const,
+  tokens: (id: ServerId) => ["control_tokens", id] as const,
+  audit: (id: ServerId) => ["control_audit", id] as const,
+};
+
+// ---------------------------------------------------------------- pure parts (unit/control-server.test.ts)
+
+export interface ControlForm {
+  host: string;
+  port: number;
+  user: string;
+  secret: string;
+  name: string;
+}
+
+export type ControlFormProblem = "host" | "port" | "user" | "secret" | "name";
+
+export const blankControlForm = (): ControlForm => ({ host: "", port: DEFAULT_PORT, user: "owner", secret: "", name: "" });
+
+/** `host:port` typed in the host box (a pasted address): the host and the port, else null. `[::1]:15637` works. */
+export function splitAddress(text: string): { host: string; port: number } | null {
+  const t = text.trim();
+  const v6 = /^\[([^\]]+)\]:(\d{1,5})$/.exec(t);
+  const m = v6 ?? /^([^:\s]+):(\d{1,5})$/.exec(t);
+  if (!m) return null;
+  const port = Number(m[2]);
+  return port >= 1 && port <= 65535 ? { host: m[1], port } : null;
+}
+
+/** What keeps the form from being sent (the backend checks again). `editing`: an empty password keeps the kept one. */
+export function controlFormProblems(f: ControlForm, editing = false): ControlFormProblem[] {
+  const out: ControlFormProblem[] = [];
+  const h = f.host.trim();
+  if (!h || h !== f.host || h.length > 253 || h.startsWith("-") || /[\s/\\@?#]/.test(h)) out.push("host");
+  if (!Number.isInteger(f.port) || f.port < 1 || f.port > 65535) out.push("port");
+  // eslint-disable-next-line no-control-regex
+  if (!f.user.trim() || f.user.length > 64 || /[\u0000-\u001f]/.test(f.user)) out.push("user");
+  if (!f.secret && !editing) out.push("secret");
+  if (f.name.trim().length > 64) out.push("name");
+  return out;
+}
+
+/** The connection a sign-in sends (no password in it): the pin the player was shown. */
+export function controlSpecOf(f: ControlForm, pin: string | null, kept?: ControlSpec | null): ControlSpec {
+  const same = !!kept && kept.host === f.host.trim() && kept.port === f.port && kept.user === f.user.trim();
+  return { host: f.host.trim(), port: f.port, user: f.user.trim(), pin, salt: same ? kept!.salt ?? null : null, kdf: same ? kept!.kdf ?? null : null, name: kept?.name ?? null };
+}
+
+export function formOfControl(name: string, s: ControlSpec): ControlForm {
+  return { host: s.host, port: s.port, user: s.user, secret: "", name };
+}
+
+/** A pin as the page shows it: the scheme, then the key's hash in groups (easier to compare with a log line). */
+export function pinGroups(pin: string): string[] {
+  const body = pin.startsWith("sha256//") ? pin.slice(8) : pin;
+  return body.match(/.{1,4}/g) ?? [];
+}
+
+/** A changed key in a command's failure (`consent_required` with `detail.pin`): the new pin and the kept one. */
+export function pinChangeOf(e: unknown): { pin: string; was: string | null } | null {
+  const k = e as { code?: string; detail?: { pin?: string; was?: string | null } } | null;
+  return k?.code === "consent_required" && typeof k.detail?.pin === "string" ? { pin: k.detail.pin, was: k.detail.was ?? null } : null;
+}
+
+/** A command that needs the password the launcher does not keep. */
+export function needsSecret(e: unknown): boolean {
+  const k = e as { code?: string; detail?: { needSecret?: boolean } } | null;
+  return k?.code === "auth_failed" && !!k.detail?.needSecret;
+}
+
+/** The port's wait after failed logins (429 `Retry-After`), in seconds, if this is one. */
+export function retryAfter(e: unknown): number | null {
+  const k = e as { code?: string; detail?: { retryAfter?: number } } | null;
+  return typeof k?.detail?.retryAfter === "number" ? k.detail.retryAfter : null;
+}
+
+export type Tone = "ok" | "warn" | "idle" | "err";
+
+/** The host's state as the page shows it: its tone and the i18n key under servers.control.state. */
+export function hostStateWord(s: Pick<HostStatus, "state" | "held"> | null | undefined): { tone: Tone; word: HostState | "unknown" } {
+  if (!s) return { tone: "idle", word: "unknown" };
+  if (s.held || s.state === "held") return { tone: "warn", word: "held" };
+  switch (s.state) {
+    case "running": return { tone: "ok", word: "running" };
+    case "starting": case "stopping": case "updating": return { tone: "warn", word: s.state };
+    case "stopped": return { tone: "idle", word: "stopped" };
+    default: return { tone: "idle", word: "unknown" };
+  }
+}
+
+/** What the role may do on the page (the port refuses the rest anyway; design section 5). */
+export function can(role: ControlRole | null | undefined) {
+  const op = role === "operator" || role === "owner";
+  const own = role === "owner";
+  return {
+    /** start, stop, restart, update, mods, settings, backups (create, import, restore), configs */
+    operate: op,
+    /** logins, tokens, the audit log, backup delete, the manager log */
+    own,
+    /** download backups and saves */
+    download: op,
+  };
+}
+
+/** The log files a host has, for the role: the manager's (Docker) is the owner's; kilnctl hosts have kilnctl's run log. */
+export function logFiles(kind: HostStatus["kind"] | undefined, role: ControlRole | null | undefined): HostLogFile[] {
+  const out: HostLogFile[] = ["game", "kiln"];
+  if (kind === "kilnctl") out.push("run");
+  if (kind === "docker" && role === "owner") out.push("manager");
+  return out;
+}
+
+/** The start/stop countdown choices (seconds): a pick, never a typed number. */
+export const COUNTDOWNS = [0, 30, 60, 120, 300] as const;
+/** How many log lines to read: a pick. */
+export const LOG_LINES = [200, 1000, 5000] as const;
+
+/** Mods by what can be changed first, then by name; a mod the host owns (modpack, Kilnwarden, Kiln) last. */
+export function modOrder(ms: HostMod[]): HostMod[] {
+  const rank = (m: HostMod) => (m.changeable ? 0 : m.origin === "folder" || m.origin === "server" ? 1 : 2);
+  return [...ms].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+/** The i18n key of why a mod cannot be changed (the port's `why`, known words; else the text itself). */
+export function whyKey(why: string | null | undefined, origin: ModOrigin): string | null {
+  if (why === "host-folder-read-only") return "servers.control.mods.why.readOnly";
+  if (!why && (origin === "modpack" || origin === "kilnwarden" || origin === "kiln")) return `servers.control.mods.why.${origin}`;
+  return null;
+}
+
+/** Whether a dotted settings path is locked by the host's environment (a parent's lock covers its keys). */
+export function isLocked(locked: string[], path: string): boolean {
+  return locked.some((l) => l === path || path.startsWith(`${l}.`));
+}
+
+/** The settings the page edits (enshrouded_server.json); the rest stays as the server has it. */
+export const SETTINGS_FIELDS = ["name", "slotCount", "gameSettingsPreset", "enableVoiceChat", "enableTextChat"] as const;
+export const PRESETS = ["Default", "Relaxed", "Hard", "Survival", "Custom"] as const;
+
+/** The changes to send (`host.settings_set` takes one path and value each), unlocked ones only. */
+export function settingsChanges(before: Record<string, unknown>, after: Record<string, unknown>, locked: string[]): { path: string; value: unknown }[] {
+  return SETTINGS_FIELDS.filter((k) => !isLocked(locked, k) && JSON.stringify(before[k]) !== JSON.stringify(after[k])).map((k) => ({ path: k, value: after[k] }));
+}
+
+/** Password floor for a login the owner makes (design section 3: at least 12 characters). */
+export const MIN_PASSWORD = 12;
+
+/** An alphabet without look-alikes (no 0/O, 1/l/I, 5/S, 2/Z, 8/B). */
+const ALPHABET = "abcdefghijkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXY34679";
+
+/** A generated password: 24 characters in groups of 4 (about 135 bits), as the server's own. */
+export function generatePassword(random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
+  const out: string[] = [];
+  // rejection sampling: no bias toward the first letters
+  const limit = 256 - (256 % ALPHABET.length);
+  while (out.length < 24) {
+    for (const b of random(32)) {
+      if (b < limit && out.length < 24) out.push(ALPHABET[b % ALPHABET.length]);
+    }
+  }
+  return out.join("").match(/.{4}/g)!.join("-");
+}
+
+/** A login or token name: 1 to 32 of a-z, 0-9, ., _ and - (the port's own rule; checked there again). */
+export function nameOk(n: string): boolean {
+  return /^[a-z0-9][a-z0-9._-]{0,31}$/.test(n);
+}
+
+/** The last exit as text ("exit 1", "exit 75 (restart)"), or null. */
+export function lastExitText(x: HostStatus["lastExit"]): string | null {
+  if (x == null) return null;
+  if (typeof x === "number") return `exit ${x}`;
+  if (x.code == null) return x.reason ?? null;
+  return x.reason ? `exit ${x.code} (${x.reason})` : `exit ${x.code}`;
+}

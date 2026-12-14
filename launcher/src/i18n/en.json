@@ -3254,7 +3254,8 @@
       "steam": "Steam",
       "windows": "Windows",
       "remote": "Remote (SSH)",
-      "rented": "Rented (file access)"
+      "rented": "Rented (file access)",
+      "control": "Control port"
     },
     "overview": {
       "fileBridge": "File bridge",
@@ -3548,7 +3549,9 @@
         "failed": "The Kiln update of {name} failed: {reason}"
       },
       "rented": "Rented: host's panel",
-      "rentedState": "Started from its host's panel"
+      "rentedState": "Started from its host's panel",
+      "control": "Control port",
+      "controlState": "Open it to see"
     },
     "modpackOffer": {
       "thisServer": "this server",
@@ -4291,6 +4294,323 @@
       "noClipboard": "No clipboard is available here.",
       "copyFailed": "Could not copy",
       "openFailed": "Could not open the folder"
+    },
+    "control": {
+      "copyAddress": "Copy the address",
+      "state": {
+        "running": "Running",
+        "stopped": "Stopped",
+        "held": "Stopped and held",
+        "starting": "Starting",
+        "stopping": "Stopping",
+        "updating": "Updating",
+        "unknown": "Unknown"
+      },
+      "role": {
+        "viewer": "Viewer",
+        "operator": "Operator",
+        "owner": "Owner"
+      },
+      "link": {
+        "open": "Link a remote Kiln server",
+        "title": "Link a remote Kiln server",
+        "editTitle": "Connection of {name}",
+        "edit": "Connection",
+        "intro": "A Kiln server whose host turned on its control port. Enter its address and connect: the launcher shows the server's key first, then signs in with your login. No SSH or Docker access is needed.",
+        "host": "Address",
+        "hostHint": "The server's name or IP address, as the host gave it. host:port works too.",
+        "user": "Login",
+        "userHint": "owner, unless the owner made a login for you.",
+        "passwordHint": "The server's log shows the owner's password once, when the host turns the port on.",
+        "nameHint": "Empty: the server's own name.",
+        "namePlaceholder": "The server's own name",
+        "connect": "Connect",
+        "connectAgain": "Connect again",
+        "signInLink": "Sign in and link",
+        "signInSave": "Sign in and save",
+        "answered": "{address} answered: {state}.",
+        "failed": "Could not link the server",
+        "linked": "Linked {name}",
+        "saved": "Saved the connection of {name}"
+      },
+      "pin": {
+        "title": "The server's key",
+        "text": "Compare it with the pin in the server's log before you sign in. The launcher remembers it after the first sign-in and refuses any other key later.",
+        "where": "The host sees it with docker logs, next to the password, or with kilnctl control status.",
+        "changedTitle": "The server's certificate changed",
+        "changedText": "This is not the key the launcher signed in to before. Nothing was sent to it. Ask the host whether they changed it before you trust it.",
+        "was": "Kept before:",
+        "trust": "Trust this key",
+        "trustSignIn": "Trust it and sign in",
+        "trusted": "Signed in to the new key",
+        "trustFailed": "Could not sign in to the new key"
+      },
+      "secret": {
+        "title": "Sign in to the server",
+        "text": "The launcher does not keep this login's password on this PC. Enter it to sign in.",
+        "signIn": "Sign in",
+        "failed": "Could not sign in"
+      },
+      "panel": {
+        "title": "Server",
+        "since": "since {when}",
+        "start": "Start",
+        "stop": "Stop",
+        "restart": "Restart",
+        "doing": {
+          "start": "Starting {name}",
+          "stop": "Stopping {name}",
+          "restart": "Restarting {name}"
+        },
+        "done": {
+          "start": "Started {name}",
+          "stop": "Stopped {name}",
+          "restart": "Restarted {name}"
+        },
+        "failed": {
+          "start": "Could not start the server",
+          "stop": "Could not stop the server",
+          "restart": "Could not restart the server"
+        },
+        "readFailed": "Could not reach the server's control port",
+        "heldBy": "Stopped by {by}",
+        "heldText": "It stays stopped, also when its container restarts, until someone starts it.",
+        "game": "Game",
+        "gameUp": "Running, build {build}, {players} online",
+        "gameDown": "Not running",
+        "kiln": "Kiln",
+        "image": "Image",
+        "host": "Runs in",
+        "kind": {
+          "docker": "Kiln's Docker image",
+          "kilnctl": "kilnctl on a Linux host"
+        },
+        "signedIn": "Signed in",
+        "signedInAs": "{user} ({role})",
+        "lastExit": "Last exit",
+        "viewerNote": "This login is a viewer: it sees the status, logs and players. The owner can make it an operator."
+      },
+      "countdown": {
+        "stopTitle": "Stop {name}",
+        "restartTitle": "Restart {name}",
+        "stopText": "The world saves, then the server stops. It stays stopped until someone starts it.",
+        "restartText": "The world saves, then the server starts again. Mods you changed load now.",
+        "when": "When",
+        "now": "Now",
+        "seconds": "{s} s",
+        "minutes": "{m} min",
+        "players": {
+          "one": "{count} player is online: they get a notice before it happens.",
+          "other": "{count} players are online: they get a notice before it happens."
+        },
+        "message": "Notice to the players",
+        "messageHint": "Optional. Kiln adds the time left."
+      },
+      "admin": {
+        "title": "Admin pages",
+        "ready": "Through the control port",
+        "down": "The game is not running",
+        "how": "Start the server: its admin pages open here once the game runs.",
+        "back": "Back to the server"
+      },
+      "update": {
+        "title": "Updates",
+        "docker": "Kiln and the game, the image's way",
+        "kilnctl": "Kiln and the game, through kilnctl",
+        "how": "The server backs up first, updates the game and Kiln, checks the game build, then starts again. An unverified game build is held, and the server keeps running.",
+        "check": "Check",
+        "run": "Update Kiln and the game",
+        "checking": "Checking {name} for updates",
+        "updating": "Updating {name}",
+        "checked": "Checked for updates",
+        "done": "Updated {name}",
+        "failed": "Could not update the server",
+        "result": {
+          "done": "Done",
+          "held": "Held",
+          "failed": "Failed",
+          "running": "Running"
+        }
+      },
+      "logs": {
+        "title": "Logs",
+        "which": "Which log",
+        "lines": "How many lines",
+        "lastN": "Last {n}",
+        "read": "Read",
+        "hint": "Pick a log and read its last lines.",
+        "empty": "The log is empty.",
+        "failed": "Could not read the log",
+        "file": {
+          "game": "Game",
+          "kiln": "Kiln",
+          "manager": "Manager",
+          "run": "kilnctl"
+        }
+      },
+      "mods": {
+        "title": "Mods",
+        "sub": {
+          "one": "{count} mod",
+          "other": "{count} mods"
+        },
+        "fromLibrary": "Add from Library",
+        "addFile": "Add a file",
+        "putBack": {
+          "one": "Put back ({count})",
+          "other": "Put back ({count})"
+        },
+        "putBackTitle": "Put a removed mod back",
+        "putBackOne": "Put back",
+        "putBackDone": "Put {name} back",
+        "removedAt": "removed {when}",
+        "none": "No mods on this server yet.",
+        "readFailed": "Could not read the server's mods",
+        "failed": "Could not change the server's mods",
+        "on": "On",
+        "off": "Off",
+        "origin": {
+          "folder": "Host's mods folder",
+          "server": "On the server",
+          "modpack": "Modpack",
+          "kilnwarden": "Kilnwarden",
+          "kiln": "Kiln"
+        },
+        "originHint": {
+          "folder": "From the host's mods folder (/data/mods). A change goes there, so it stays after a restart.",
+          "server": "Placed in the server's folder by hand.",
+          "modpack": "Part of the host's modpack.",
+          "kilnwarden": "Kilnwarden's own files.",
+          "kiln": "Part of Kiln."
+        },
+        "why": {
+          "readOnly": "The host keeps the mods folder read-only, so the mod list is theirs.",
+          "modpack": "Part of the host's modpack: change the modpack instead.",
+          "kilnwarden": "Kilnwarden's own files: they change with Kilnwarden.",
+          "kiln": "Part of Kiln: it changes with Kiln's updates."
+        },
+        "nextStart": "Mods load at the next start.",
+        "switchedOn": "Switched {name} on",
+        "switchedOff": "Switched {name} off",
+        "removed": "Removed {name}",
+        "removeTitle": "Remove {name} from {server}?",
+        "removeText": "The mod is moved aside on the server, so it can be put back later.",
+        "added": "Added {name}",
+        "addedMany": {
+          "one": "Added {count} mod",
+          "other": "Added {count} mods"
+        },
+        "sending": "Sending {file}",
+        "libraryTitle": "Add mods from the Library",
+        "libraryEmpty": "The Library has no mods for servers yet.",
+        "addPicked": {
+          "one": "Add {count} mod",
+          "other": "Add {count} mods"
+        },
+        "replaces": "Replaces the one on the server",
+        "kind": "{kind} mod",
+        "dockerNote": "The image copies its mods folder into the server at every start. The launcher changes that folder, so a change stays.",
+        "kilnctlNote": "Changes go into the server's folder on its host."
+      },
+      "backups": {
+        "title": "Backups",
+        "sub": {
+          "one": "{count} backup",
+          "other": "{count} backups"
+        },
+        "none": "No backups yet.",
+        "create": "Back up now",
+        "creating": "Backing up {name}",
+        "created": "Backed up",
+        "import": "Import",
+        "importing": "Sending the backup",
+        "imported": "Imported the backup",
+        "restore": "Restore",
+        "restoreTitle": "Restore {name}'s world?",
+        "restoreText": "The server's world goes back to the backup from {when}. The server makes a backup of the world as it is first.",
+        "restoreTextUp": "The server's world goes back to the backup from {when}. Players get a notice, the server makes a backup of the world as it is, stops, restores and starts again.",
+        "restoring": "Restoring {name}",
+        "restored": "Restored the backup",
+        "download": "Download",
+        "downloaded": "Downloaded {name}",
+        "deleteTitle": "Delete this backup?",
+        "more": "More for {name}",
+        "failed": "The backup did not finish"
+      },
+      "settings": {
+        "title": "Settings",
+        "mode": "Config mode: {mode}",
+        "locked": "Set by the host: it wins at every start",
+        "voice": "Voice chat",
+        "text": "Text chat",
+        "hint": "Settings take effect at the next start.",
+        "saved": "Saved the settings",
+        "nextStart": "They take effect at the next start.",
+        "failed": "Could not save the settings",
+        "preset": {
+          "Default": "Default",
+          "Relaxed": "Relaxed",
+          "Hard": "Hard",
+          "Survival": "Survival",
+          "Custom": "Custom"
+        }
+      },
+      "access": {
+        "title": "Access",
+        "sub": "Who can use the control port",
+        "users": "Logins",
+        "tokens": "Tokens for scripts",
+        "addUser": "Add a login",
+        "addToken": "Add a token",
+        "you": "(you)",
+        "lastLogin": "signed in {when}",
+        "lastUsed": "used {when}",
+        "neverUsed": "not used yet",
+        "noTokens": "No tokens.",
+        "tokensHint": "A token works without the sign-in, for scripts and panels. Use it only with the server's pin.",
+        "setPassword": "New password",
+        "myPassword": "Change my password",
+        "passwordFor": "New password for {user}",
+        "password": "Password",
+        "passwordHint": "At least {min} characters, or make one.",
+        "passwordShort": "At least {min} characters.",
+        "passwordNever": "The password stays on this PC: the launcher sends the server only a check it can verify a sign-in with.",
+        "passwordSet": "Set a new password for {user}",
+        "generate": "Make one",
+        "copy": "Copy",
+        "copied": "Copied",
+        "name": "Name",
+        "nameHint": "Lowercase letters, digits, dot, dash or underscore.",
+        "nameBad": "1 to 32 of a-z, 0-9, dot, dash or underscore, starting with a letter or digit.",
+        "role": "Role",
+        "roleWhat": {
+          "viewer": "Sees the status, logs and players. Changes nothing.",
+          "operator": "Starts, stops and updates the server, and changes its mods, settings and backups. Every admin page.",
+          "owner": "Everything, also logins, tokens and the audit log."
+        },
+        "userAdded": "Added the login {name}",
+        "tokenOnce": "Copy the token now",
+        "tokenOnceText": "The server shows it only once. It keeps only a hash of it.",
+        "tokenCurl": "For example, with curl:",
+        "removeUser": "Remove the login {name}?",
+        "removeUserText": "It is signed out and cannot sign in again.",
+        "removeToken": "Remove the token {name}?",
+        "removeTokenText": "Scripts that use it stop working.",
+        "auditShow": "Show recent changes",
+        "auditHide": "Hide recent changes",
+        "failed": "The server refused the change"
+      },
+      "connection": {
+        "title": "Connection",
+        "address": "Address",
+        "login": "Login",
+        "pin": "Key pin",
+        "password": "Password",
+        "kept": "Kept on this PC",
+        "notKept": "Asked when needed",
+        "port": "Control port",
+        "refused": "Kiln itself is updated by the server's image, not from this launcher. The server's files are never deleted from here."
+      }
     }
   },
   "play": {

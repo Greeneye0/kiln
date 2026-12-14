@@ -1,0 +1,191 @@
+// Control-port servers (0.2.0-dev.33.2): "Link a remote Kiln server" on the Servers page connects first and shows the
+// server's key as its pin (nothing signed in yet), then signs in to that key and links. The server's page goes through
+// the port: its state, Stop with a picked countdown (it stays held), Start; mods with their origin (the host's own are
+// not changeable, and say why), switched off, removed and put back; settings with the host's locks; logins and tokens
+// for the owner, a role picked; a viewer only looks. A password that is not kept is asked for; a changed key is shown
+// with the kept one, and nothing is signed in to it before the player trusts it. Browser mock (src/api/mock.ts control_*).
+//   bun x playwright test tests/control-server.spec.ts
+import { expect, test, type Page } from "@playwright/test";
+
+async function open(page: Page, route: string) {
+  await page.goto(`/#${route}`);
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  if (await page.evaluate((r) => location.hash !== `#${r}`, route)) await page.evaluate((r) => { location.hash = `#${r}`; }, route);
+}
+
+const mock = <T,>(page: Page, f: string, ...args: unknown[]) =>
+  page.evaluate(([f, args]) => { const m = (window as unknown as { __kilnMock: { control: Record<string, (...a: unknown[]) => unknown> } }).__kilnMock.control; return m[f as string](...(args as unknown[])) as T; }, [f, args] as const);
+
+type Call = { id: string; op: string; args: Record<string, unknown> };
+
+/** Connects (the pin shows), signs in as `user` and links; ends on the server's page. */
+async function link(page: Page, user = "owner", password = "s3cret-pass-word") {
+  await open(page, "/servers");
+  await page.getByTestId("control-open").click();
+  const d = page.getByRole("dialog", { name: "Link a remote Kiln server" });
+  // a pasted host:port splits itself
+  await d.getByTestId("control-host").fill("srv1.example.com:15637");
+  await expect(d.getByTestId("control-host")).toHaveValue("srv1.example.com");
+  await expect(d.getByTestId("control-port")).toHaveValue("15637");
+  await d.getByTestId("control-user").fill(user);
+  await d.getByTestId("control-password").fill(password);
+  // no sign-in before the key was shown
+  await expect(d.getByTestId("control-link")).toHaveCount(0);
+  await d.getByTestId("control-connect").click();
+  await expect(d.getByTestId("control-pin")).toContainText("sha256//");
+  await expect(d.getByTestId("control-probe-state")).toContainText("srv1.example.com:15637 answered: Running.");
+  await d.getByTestId("control-link").click();
+  await expect(page.getByTestId("control-server")).toBeVisible();
+  return d;
+}
+
+test("connect shows the key first, sign in links it, and the page shows the server through the port", async ({ page }) => {
+  await link(page);
+  await expect(page.getByRole("heading", { name: /Island B/ })).toBeVisible();
+  await expect(page.getByTestId("control-address")).toHaveText("owner@srv1.example.com:15637");
+  const status = page.getByTestId("control-status");
+  await expect(status).toContainText("Running");
+  await expect(status).toContainText("Kiln's Docker image");
+  await expect(status).toContainText("owner (Owner)");
+  // what the launcher keeps: the pin, salt and KDF, never the password
+  const spec = await mock<Record<string, unknown>>(page, "spec", "island-b");
+  expect(JSON.stringify(spec)).not.toContain("s3cret");
+  expect(spec.pin).toMatch(/^sha256\/\//);
+  expect(spec.kdf).toEqual({ alg: "argon2id", m: 65536, t: 3, p: 1 });
+  await expect(page.getByTestId("control-kept-pin")).toHaveText(String(spec.pin));
+  // the list says how it runs and offers no start or stop
+  await page.getByText("‹ All servers").click();
+  const row = page.getByRole("row").filter({ hasText: "Island B" });
+  await expect(row).toContainText("Control port");
+  await expect(row.getByRole("button", { name: /^Start/ })).toHaveCount(0);
+});
+
+test("a wrong password is said in the dialog and links nothing; an unreachable address says why", async ({ page }) => {
+  await open(page, "/servers");
+  await page.getByTestId("control-open").click();
+  const d = page.getByRole("dialog", { name: "Link a remote Kiln server" });
+  await d.getByTestId("control-host").fill("unreachable.example");
+  await d.getByTestId("control-password").fill("x");
+  await d.getByTestId("control-connect").click();
+  await expect(d.getByTestId("control-problem")).toContainText("timed out");
+  await expect(d.getByTestId("control-pin-card")).toHaveCount(0);
+  await d.getByTestId("control-host").fill("srv1.example.com");
+  await d.getByTestId("control-password").fill("wrong");
+  await d.getByTestId("control-connect").click();
+  await d.getByTestId("control-link").click();
+  await expect(d.getByTestId("control-problem")).toContainText("wrong user or password");
+  await expect(page.getByTestId("control-server")).toHaveCount(0);
+});
+
+test("Stop takes a picked countdown and holds the server; Start clears the hold", async ({ page }) => {
+  await link(page);
+  await page.getByTestId("control-stop").click();
+  const c = page.getByTestId("control-countdown");
+  // players are online: a minute by default, picked, not typed
+  await expect(c.getByRole("radio", { name: "1 min" })).toHaveAttribute("aria-checked", "true");
+  await c.getByRole("radio", { name: "30 s" }).click();
+  await c.getByTestId("control-countdown-message").fill("Back soon");
+  await page.getByTestId("control-countdown-go").click();
+  await expect(page.getByTestId("control-status")).toContainText("Stopped and held");
+  await expect(page.getByTestId("control-held")).toContainText("Stopped by owner (launcher)");
+  const calls = await mock<Call[]>(page, "calls");
+  expect(calls.find((x) => x.op === "host.stop")?.args).toEqual({ seconds: 30, message: "Back soon" });
+  // the admin pages wait for the game
+  await expect(page.getByTestId("control-admin")).toHaveCount(0);
+  await page.getByTestId("control-start").click();
+  await expect(page.getByTestId("control-status")).toContainText("Running");
+  expect((await mock<{ held: boolean }>(page, "host", "island-b")).held).toBe(false);
+  await expect(page.getByTestId("control-admin")).toBeVisible();
+});
+
+test("mods: the host's own are locked and say why; one switched off, removed and put back", async ({ page }) => {
+  await link(page);
+  const mods = page.getByTestId("control-mods");
+  await expect(mods.getByTestId("control-mod-pack-lights")).toContainText("Modpack");
+  await expect(mods.getByTestId("control-mod-pack-lights").getByTestId("control-mod-why")).toContainText("Part of the host's modpack");
+  await expect(mods.getByTestId("control-mod-pack-lights").getByRole("switch")).toHaveCount(0);
+  await expect(mods.getByTestId("control-mod-better-chests")).toContainText("Host's mods folder");
+  // the switch follows the server: it turns off once the port said so
+  await mods.getByTestId("control-mod-better-chests").getByRole("switch").click({ force: true });
+  await expect(page.getByText("Switched Better Chests off")).toBeVisible();
+  await expect(mods.getByTestId("control-mod-better-chests")).toContainText("Off");
+  await mods.getByTestId("control-mod-remove-better-chests").click();
+  await page.getByRole("dialog", { name: /Remove Better Chests/ }).getByRole("button", { name: "Remove" }).click();
+  await expect(mods.getByTestId("control-mod-better-chests")).toHaveCount(0);
+  await mods.getByTestId("control-mods-putback").click();
+  await page.getByTestId("control-putback-better-chests").click();
+  await expect(mods.getByTestId("control-mod-better-chests")).toBeVisible();
+  const ops = (await mock<Call[]>(page, "calls")).map((x) => x.op);
+  expect(ops).toEqual(expect.arrayContaining(["host.mods_set_enabled", "host.mods_remove", "host.mods_put_back"]));
+});
+
+test("settings: the host's locked keys cannot be changed; a change is one path each", async ({ page }) => {
+  await link(page);
+  const s = page.getByTestId("control-settings");
+  await expect(s.getByTestId("control-locked-name")).toContainText("Set by the host");
+  await expect(s.getByTestId("control-setting-name")).toBeDisabled();
+  await expect(s.getByTestId("control-settings-save")).toBeDisabled();
+  await s.getByRole("radio", { name: "Hard" }).click();
+  await s.getByRole("switch", { name: "Text chat" }).uncheck({ force: true });
+  await s.getByTestId("control-settings-save").click();
+  await expect(page.getByText("Saved the settings")).toBeVisible();
+  const sets = (await mock<Call[]>(page, "calls")).filter((x) => x.op === "host.settings_set").map((x) => x.args);
+  expect(sets).toEqual([{ path: "gameSettingsPreset", value: "Hard" }, { path: "enableTextChat", value: false }]);
+});
+
+test("the owner adds a login with a picked role and a made password, and a token shown once", async ({ page }) => {
+  await link(page);
+  const a = page.getByTestId("control-access");
+  await expect(a.getByTestId("control-user-owner")).toContainText("(you)");
+  await a.getByTestId("control-user-add").click();
+  const d = page.getByRole("dialog", { name: "Add a login" });
+  await d.getByTestId("control-add-name").fill("helper");
+  await d.getByRole("radio", { name: "Viewer" }).click();
+  await expect(d.getByTestId("control-role-what")).toContainText("Changes nothing");
+  await d.getByTestId("control-generate").click();
+  await expect(d.getByTestId("control-new-password")).toHaveValue(/^[a-zA-Z0-9]{4}(-[a-zA-Z0-9]{4}){5}$/);
+  await d.getByTestId("control-add-save").click();
+  await expect(a.getByTestId("control-user-helper")).toContainText("Viewer");
+  const add = (await mock<Call[]>(page, "calls")).find((x) => x.op === "host.user_add");
+  // the password never goes to the server
+  expect(add?.args).toEqual({ name: "helper", role: "viewer" });
+  await a.getByTestId("control-token-add").click();
+  const t = page.getByRole("dialog", { name: "Add a token" });
+  await t.getByTestId("control-add-name").fill("grafana");
+  await t.getByTestId("control-add-save").click();
+  await expect(t.getByTestId("control-token-value")).toHaveText(/^kct_[0-9a-f]+_[0-9a-f]+$/);
+  await expect(t.getByText("The server shows it only once")).toBeVisible();
+});
+
+test("a viewer sees the state and logs, and nothing to change", async ({ page }) => {
+  await link(page, "viewer1");
+  await expect(page.getByTestId("control-status")).toContainText("viewer1 (Viewer)");
+  await expect(page.getByTestId("control-viewer-note")).toBeVisible();
+  for (const id of ["control-stop", "control-restart", "control-start", "control-update", "control-access", "control-mods-library", "control-backup-create"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.getByTestId("control-mod-better-chests").getByRole("switch")).toHaveCount(0);
+  const logs = page.getByTestId("control-logs");
+  await expect(logs.getByRole("radio", { name: "Manager" })).toHaveCount(0);
+  await logs.getByRole("radio", { name: "Kiln" }).click();
+  await expect(logs.getByTestId("control-log-text")).toContainText("boot complete");
+});
+
+test("a password that is not kept is asked; a changed key is shown with the kept one before anything signs in to it", async ({ page }) => {
+  await link(page);
+  await mock(page, "forgetSecret", "island-b");
+  await page.getByTestId("control-refresh").click();
+  await expect(page.getByTestId("control-status")).toHaveCount(0);
+  await page.getByTestId("control-secret-ask").click();
+  await page.getByTestId("control-secret").fill("s3cret-pass-word");
+  await page.getByTestId("control-secret-save").click();
+  await expect(page.getByTestId("control-status")).toContainText("Running");
+  const kept = String((await mock<Record<string, unknown>>(page, "spec", "island-b")).pin);
+  await mock(page, "changeKey", true);
+  await page.getByTestId("control-refresh").click();
+  const card = page.getByTestId("control-pin-card");
+  await expect(card).toContainText("This is not the key the launcher signed in to before");
+  await expect(card.getByTestId("control-pin-was")).toHaveText(kept);
+  await expect(page.getByTestId("control-status")).toHaveCount(0);
+  await page.getByTestId("control-trust").click();
+  await expect(page.getByTestId("control-status")).toContainText("Running");
+  expect((await mock<Record<string, unknown>>(page, "spec", "island-b")).pin).not.toBe(kept);
+});
