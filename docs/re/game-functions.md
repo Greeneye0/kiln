@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.24, experimental (KILNX035)
+- Version: 0.1.25, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -302,6 +302,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `gamedata.registerTemplateInfo` | Register Template Info | both | any | service | call | `gamedata.template_clones` | `gamedata/RegisterTemplateInfo` | - |
 | `gamedata.getBuffType` | Get Buff Type | both | any | service | call | `-` | `gamedata/GetBuffType` | - |
 | `gamedata.perkMapCreate` | Perk Map Create | both | any | internal | call | `gamedata.perk_map_layout` | `gamedata/PerkMapCreate` | - |
+| `gamedata.perkMapDestroy` | Perk Map Destroy | both | any | internal | call | `gamedata.perk_map_free` | `gamedata/PerkMapDestroy` | - |
 | `limits.giftRange` | Gift Range Squared | both | any | internal | call, observe, before, after, cancel, override | `-` | `limits/GiftRange` | - |
 | `assets.resourceInit` | Resource Service Init | both | any | service | observe, before, after | `-` | `assets/ResourceInit` | - |
 | `assets.resourceByKey` | Resource By Key | both | any | service | call, observe, before, after, cancel, override | `assets.resources` | `assets/ResourceByKey` | - |
@@ -3605,6 +3606,16 @@ Makes an empty engine HashMap<u32, Perk*> with the given allocator and room, the
 - Stability: internal; capability: `gamedata.perk_map_layout`
 - Parameters: map: opaquePtr (rcx), allocator: opaquePtr (rdx), count: u64 (r8), halfLimit: u8 (r9b)
 - Returns: `u8`
+
+### `gamedata.perkMapDestroy`
+
+Frees the arrays of an engine HashMap<u32, Perk*> header and zeroes the header: the destroy the map's create runs first, which Kiln calls on a copy of the header of a perk table it replaced (native/services/content/gamedata_clones.cpp, perk room).
+
+- Stable id: `0x0036025c`
+- Symbol: `gamedata/PerkMapDestroy` (both, any, win64)
+- Stability: internal; capability: `gamedata.perk_map_free`
+- Parameters: map: opaquePtr (rcx)
+- Returns: `void`
 
 ### `limits.giftRange`
 

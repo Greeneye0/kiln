@@ -374,6 +374,7 @@ public:
 
 private:
     uintptr_t prev_;
+    uint64_t prev_id_;
 };
 void clones_boot();
 void clones_world_ready(uintptr_t world, uint32_t kind);
