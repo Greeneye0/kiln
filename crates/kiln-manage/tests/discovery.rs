@@ -445,9 +445,13 @@ fn delayed_proton_proxy_does_not_trigger_steam_advice() {
     let loaded = info();
     assert_eq!(loaded.last_start, Some(LastStart::Loaded));
     assert!(loaded.advice.is_none());
-    // No current log or boot record after the grace period: even this runner gets the warning.
+    // Still pending well past the Play page's 30 s process grace: Proton wrote version before Wine started.
     set_mtime(&proxy, old);
-    set_mtime(&version, SystemTime::now() - Duration::from_secs(31));
+    set_mtime(&version, SystemTime::now() - game::PROTON_START_PENDING + Duration::from_secs(60));
+    assert_eq!(info().last_start, None);
+    assert!(info().advice.is_none());
+    // No current log or boot record after the grace period: even this runner gets the warning.
+    set_mtime(&version, SystemTime::now() - game::PROTON_START_PENDING - Duration::from_secs(1));
     let missed = info();
     assert_eq!(missed.last_start, Some(LastStart::NotLoaded));
     assert_eq!(missed.advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));

@@ -98,9 +98,19 @@ pub enum LastStart {
     /// The proxy loaded: `kiln/logs/proxy.log` (which it writes anew on every start it loads in) or
     /// `kiln/state/boot.json` was written at or after that start.
     Loaded,
-    /// Kiln's `dinput8.dll` was in the game folder at that start, and neither file was written since.
+    /// Kiln's `dinput8.dll` was in the game folder at that start, neither file was written since, and the start is
+    /// [`PROTON_START_PENDING`] or more ago.
     NotLoaded,
 }
+
+/// How long a start under Proton with no current `proxy.log` or `boot.json` yet counts as pending
+/// ([`last_proton_start`]), from the prefix's `version` write: the runner decides routine advice meanwhile (#280).
+/// Proton writes `version` while it sets up the prefix, before Wine starts: Wine's start, and its prefix update after a
+/// Proton switch, come after it. The proxy wrote its log 2.49 s later on the reported start, longer on a slow disk.
+/// The Play page's own grace (KILN_LOAD_GRACE_MS, 30 s) counts from the game process's start, and it waits 120 s after
+/// Play before it calls a start stuck (launcher/src/shell/play.ts): the same 120 s here, so no routine advice shows
+/// before then.
+pub const PROTON_START_PENDING: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The game's last start under Proton, from the files' times: Proton's script rewrites the prefix's `version`
 /// (`<compatdata>/version`) on every start, before the game runs; Kiln's proxy then writes `kiln/logs/proxy.log` (and
@@ -118,9 +128,9 @@ pub fn last_proton_start(install: &GameInstall) -> (Option<LastStart>, Option<st
         return (Some(LastStart::Loaded), Some(start));
     }
     // Proton updates version before the game can load dinput8 (#280). Accept a current log
-    // immediately, but allow the same 30 s as the Play page's KILN_LOAD_GRACE_MS before
-    // treating missing logs as a failure. Until then the selected runner decides routine advice.
-    if start.elapsed().unwrap_or_default() < std::time::Duration::from_secs(30) {
+    // immediately, but allow PROTON_START_PENDING before treating missing logs as a failure.
+    // Until then the selected runner decides routine advice.
+    if start.elapsed().unwrap_or_default() < PROTON_START_PENDING {
         return (None, Some(start));
     }
     let proxy = file_named(&install.path, "dinput8.dll").and_then(|f| mtime(&install.path.join(f)));
