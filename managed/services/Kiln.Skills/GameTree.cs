@@ -493,7 +493,10 @@ public static unsafe partial class GameTree
         return DefineJson(doc.ToJsonString(), mod);
     }
 
-    /// <summary>Defines nodes from JSON (one node object, an array, or {"nodes": [...]}), as in skills/*.json.</summary>
+    /// <summary>Defines nodes from JSON (one node object, an array, or {"nodes": [...]}), as in skills/*.json. Since
+    /// 0.2.0-dev.33.4 the object may hold <c>"labels": [...]</c> too (kiln#283): the SKILLS page's labels, as in a file's
+    /// <c>gameTree.labels</c>; they replace the calling mod's earlier code labels (<c>[]</c> takes them back) and are never
+    /// baked or cached. The returned list has the nodes only; kiln.log names a refused label.</summary>
     [RequiresCapability("kiln.skills")]
     public static IReadOnlyList<GameNodeInfo> DefineJson(string json) => DefineJson(json, SkillsInternals.CurrentMod);
 
@@ -501,14 +504,15 @@ public static unsafe partial class GameTree
     {
         if (SkillsNative.T == null && Baking) return Record(json, mod);
         var t = Need();
-        if (mod is not null && !json.Contains("\"mod\"", StringComparison.Ordinal) && JsonNode.Parse(json) is JsonObject o && o.ContainsKey("nodes"))
+        if (mod is not null && !json.Contains("\"mod\"", StringComparison.Ordinal) && JsonNode.Parse(json) is JsonObject o &&
+            (o.ContainsKey("nodes") || o.ContainsKey("labels")))  // kiln#283: a labels-only document is the mod's too
         {
             o["mod"] = mod.Info.Id;
             json = o.ToJsonString();
         }
         var kept = new List<GameNodeInfo>();
         json = Unbaked(json, mod, kept);
-        if (kept.Count > 0 && NodesOf(json).Nodes.Count == 0) return kept;
+        if (kept.Count > 0 && NodesOf(json).Nodes.Count == 0 && !(JsonNode.Parse(json) is JsonObject l && l.ContainsKey("labels"))) return kept;
         var owner = mod is null ? 0UL : OwnerOf(mod);
         var bytes = Encoding.UTF8.GetBytes(json);
         string report;
