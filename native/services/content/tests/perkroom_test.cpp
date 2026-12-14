@@ -392,7 +392,7 @@ void test_grow_600() {
     check(old_ok, "a reader that kept the old arrays still finds every game perk in them");
     check(logged("the server world's perk list grew from 1024 to 2048 slots: room for 1024 perks, 512 now (372 of the game's own)"),
           "the growth is logged in plain words");
-    check(logged("the server world now holds more perks than the game's own room (512): Kiln clients from 0.2.0-dev.33.4"),
+    check(logged("the server world now holds more perks than the game's own room (512): Kiln clients from 0.2.0-dev.33.3"),
           "the server says once that clients which cannot grow their list are refused");
     check(g_defs[0].room_note.empty() && g_defs.back().room_note.find("past the game's own perk room (512 perks): a player whose Kiln cannot") == 0,
           "a perk past the game's own room says so in its definition's warnings: " + g_defs.back().room_note);

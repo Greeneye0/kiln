@@ -317,7 +317,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   512 now (372 of the game's own) …"). A perk defined at another moment (a mod's `OnLoad`, the content sync) waits for
   that step: state `waiting` with the reason "… it grows at the world's next step", then `registered`. The server and
   every Kiln client grow their own lists, so a client that holds more perks (its own mods, the server's placeholders)
-  no longer runs out first. A player whose Kiln cannot grow its list (a Kiln before 0.2.0-dev.33.4, a game build Kiln
+  no longer runs out first. A player whose Kiln cannot grow its list (a Kiln before 0.2.0-dev.33.3, a game build Kiln
   cannot verify) still has the game's room only and is refused at the join with the reason; so on the server a perk
   registered past the game's own room carries a warning in its definition (`Warnings`: "past the game's own perk room
   (512 perks): a player whose Kiln cannot make the perk list bigger … is refused at the join"), and kiln.log says it

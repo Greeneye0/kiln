@@ -1050,12 +1050,6 @@ release unless the row says so.
 | `visuals.creature_attachments` | service row | kiln.visuals (`CreatureAttachments.ListCapability`) | static and host tests; hosted worlds only | `CreatureAttachments.List` / `TryList`: the rigid models already on a creature, read only ([prop-geometry-and-attachments.md](prop-geometry-and-attachments.md)) |
 | `registry.items.game_texts` | native, static | kiln.content | real client UI and joins | A Kiln client can give one stock item a localized name or description at GameStart. Each requested slot needs a verified mapping. A dedicated server reports `wrong-side`. |
 | `registry.perks.game_texts`, `registry.buffs.game_texts` | native, static | kiln.content | stock edits unavailable | Stock perk and buff text edits report `service-older`. Registry additions still accept their own texts. |
-
-## Rows added in 0.2.0-dev.33.4
-
-Nothing here was tried with a real game client before the release unless the row says so.
-
-| Row | Kind | Reported by | Unconfirmed | What it says |
-|---|---|---|---|---|
 | `gamedata.perk_map_layout` | sigdb feature (`server.d/gamedata.json`, `client.d/gamedata.json`) | core on both client and server | static on servers 27235125 and clients 27234833 (12 builds in sigdb) | The PerkRegistry loader's call of the engine's HashMap create, the create and the header it writes: what Kiln needs to grow a world's perk list. |
 | `gamedata.perk_room` | service row, static | kiln.gamedata at its start (kiln-content.dll), both sides | a lab server (600 mod perks, a bot player) and host tests; no real game client has joined past the game's own room | available: the game's perk list (the world's PerkRegistry id map, room for about 140 mod perks on Patch #2) grows when mods need more room, at Kiln's Pre of that world; unavailable (`symbol-missing`) with the text "Kiln cannot make the game's perk list bigger on this game build … [the sigdb parts that did not check out]" when `gamedata.perk_map_layout` did not verify, and a perk past the game's own room is then refused with that reason ([gamedata.md](gamedata.md) "Perk room") |
+

@@ -120,6 +120,6 @@ match; a vanilla client keeps its own numbers while the server's decide. `damage
 - `damage.healing`, `.wood`, `.stone`, `.metal` and `.explosion` are refused: the game never reads them from a perk (docs/re/creatures.md 16).
 - A perk's value is read when its effect starts: effects running at the edit keep the old value.
 - A perk is not added or removed here: the items' `perks` lists decide where it appears. A new perk is a gamedata clone
-  (`PerkBlock`, `Content.Perks.Define`); since 0.2.0-dev.33.4 the game's perk list grows for them, so there is no fixed
+  (`PerkBlock`, `Content.Perks.Define`); since 0.2.0-dev.33.3 the game's perk list grows for them, so there is no fixed
   room ([gamedata](../../services/gamedata.md), "Perk room").
 - Not yet seen in a real game: a perk edit in play, and a joined client's tooltip after a server edit.

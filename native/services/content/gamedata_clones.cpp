@@ -1717,7 +1717,7 @@ bool perk_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* e
     }
     room.map = map;
     if (!room.grows++ && world != g_api->world(KILN_WORLD_CLIENT))
-        LOGW("gamedata: the %s world now holds more perks than the game's own room (%llu): Kiln clients from 0.2.0-dev.33.4 make their "
+        LOGW("gamedata: the %s world now holds more perks than the game's own room (%llu): Kiln clients from 0.2.0-dev.33.3 make their "
              "list bigger too; a player whose Kiln cannot (an older Kiln, a game build Kiln cannot verify) is refused at the join with the reason",
              wname(world), static_cast<unsigned long long>(room.game_cap / 2));
     room.kept_bytes += m.cap * 12 + m.cap / 8;
@@ -1762,13 +1762,13 @@ bool ensure_perk(Def& d, uintptr_t world) {
     d.worlds.insert(world);
     MapView m;
     map_view(map, &m);
-    // Past the game's own room in the server world: a client that cannot grow its list (a Kiln before 0.2.0-dev.33.4, a game
+    // Past the game's own room in the server world: a client that cannot grow its list (a Kiln before 0.2.0-dev.33.3, a game
     // build Kiln cannot verify) cannot hold every perk this server sends and is refused at the join. The definition says so.
     if (world != g_api->world(KILN_WORLD_CLIENT))
         for (const PerkRoom& r : g_perk_rooms)
             if (r.world == world && r.map == map && r.grows && m.count > r.game_cap / 2)
                 d.room_note = "past the game's own perk room (" + std::to_string(r.game_cap / 2) +
-                              " perks): a player whose Kiln cannot make the perk list bigger (before 0.2.0-dev.33.4, or on a game build "
+                              " perks): a player whose Kiln cannot make the perk list bigger (before 0.2.0-dev.33.3, or on a game build "
                               "Kiln cannot verify) is refused at the join";
     LOGI("gamedata: perk %s (%s, id 0x%08x, clone of %s%s) registered in the %s world's perk registry (%u perks)", d.name.c_str(),
          guid_text(d.guid).c_str(), fnv1a(d.guid, 16), d.base.c_str(), d.placeholder ? ", placeholder" : "", wname(world), m.count);
