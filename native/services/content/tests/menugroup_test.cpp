@@ -367,7 +367,7 @@ void recipe_record() {
     };
     check(ids(ledger) == (std::set<uint32_t>{0x777u, 0xc0ffee01u, 0xc0ffee02u}), "the Blocks mod's recipes, and what the file had");
     check(ids(dir / "pack-mod.recipes.json") == (std::set<uint32_t>{0x0badf00du}), "a data pack's recipe");
-    check(!fs::exists(dir / "gone.recipes.json") && !fs::exists(dir / "items.recipes.json"), "no placeholder, orphan or item is written down");
+    check(!fs::exists(dir / "gone.recipes.json") && !fs::exists(dir / "items.recipes.json"), "no placeholder or orphan, and no item through record_recipe, is written down");
     size_t files = 0;
     for (const auto& e : fs::directory_iterator(dir)) files += e.path().extension() == ".json";
     check(files == 2, "only the two mods' files (no temporary file left)");
@@ -494,6 +494,185 @@ void recipe_record_robust() {
     kc::g_data_dir = "D:\\kiln\\data";
 }
 
+
+// Since 0.2.0-dev.33.4: the items a mod registered are written down in the same record (an "items" list beside "recipes"), so that
+// kiln.knowledge's boot build gives each the player object and the ItemKnowledge row the backpack's "new" diamond needs, tracked or not
+// (docs/re/content.md 8.4b). An older reader skips the list; an older file has none.
+void item_record() {
+    std::printf("== item record\n");
+    namespace fs = std::filesystem;
+    namespace rk = ::kiln::recipe_knowledge;
+    char tmpl[] = "/tmp/kiln-item-record-XXXXXX";
+    const char* root = mkdtemp(tmpl);
+    check(root != nullptr, "a scratch data folder");
+    if (!root) return;
+    kc::g_data_dir = root;
+    const auto def = [](const char* mod, const char* label, uint32_t id, uint32_t kind = KILN_CONTENT_ITEMS) {
+        kc::Def d;
+        d.kind = kind, d.id = id, d.mod = mod, d.owner_label = label;
+        return d;
+    };
+    const auto read = [](const fs::path& f, std::set<uint32_t>* recipes, std::set<uint32_t>* items) {
+        std::string text;
+        return rk::read(f, &text) && rk::parse(text, recipes, items);
+    };
+    const fs::path dir = fs::path(root) / "kiln-quests" / "native";
+    fs::create_directories(dir);
+    // items of a mod, of a Blocks owner and of a data pack; recipes beside them; each in its own list
+    kc::record_item(def("lumen", "mod lumen", 0x1001));
+    kc::record_item(def("lumen", "mod lumen", 0x1002));
+    kc::record_item(def("lumen", "mod lumen", 0x1001));  // once
+    kc::record_item(def("", "blocks:lumen", 0x1003));
+    kc::record_item(def("", "blocks:lumen:kind:plate", 0x1004));
+    kc::record_item(def("pack-items", "pack pack-items", 0x2001));
+    kc::record_recipe(def("lumen", "mod lumen", 0x9001, KILN_CONTENT_RECIPES));
+    kc::record_recipe(def("lumen", "mod lumen", 0x1001, KILN_CONTENT_RECIPES));  // an id both ways: in both lists
+    // never: a placeholder (a missing mod's), an orphan, Kiln's own null item, a server's sync, no id, no usable mod name, a recipe as an item
+    {
+        kc::Def ph = def("gone", "content-missing", 0x3001);
+        ph.placeholder = true;
+        kc::record_item(ph);
+        kc::Def orphan = def("gone", "mod gone", 0x3002);
+        orphan.orphan = true;
+        kc::record_item(orphan);
+        kc::Def internal = def("kiln", "kiln", 0x3003);
+        internal.internal = true;
+        kc::record_item(internal);
+        kc::record_item(def("", "server sync", 0x3004));
+        kc::record_item(def("sync", "mod sync", 0));
+        kc::record_item(def("../escape", "mod ../escape", 0x3005));
+        kc::record_item(def("recipes", "mod recipes", 0x3006, KILN_CONTENT_RECIPES));
+        kc::record_item(def("", "kiln", 0x3007));
+    }
+    kc::flush_recipe_record();
+    std::set<uint32_t> recipes, items;
+    check(read(dir / "lumen.recipes.json", &recipes, &items) && recipes == (std::set<uint32_t>{0x9001u, 0x1001u}) &&
+              items == (std::set<uint32_t>{0x1001u, 0x1002u, 0x1003u, 0x1004u}),
+          "a mod's file: its recipes and its items, each in its own list");
+    recipes.clear(), items.clear();
+    check(read(dir / "pack-items.recipes.json", &recipes, &items) && recipes.empty() && items == (std::set<uint32_t>{0x2001u}),
+          "a data pack with items only: an empty recipes list (an older reader needs it) and the items");
+    size_t files = 0;
+    for (const auto& e : fs::directory_iterator(dir)) files += e.path().extension() == ".json";
+    check(files == 2 && !fs::exists(dir / "gone.recipes.json") && !fs::exists(dir / "recipes.recipes.json") && !fs::exists(dir / "sync.recipes.json"),
+          "no placeholder, orphan, null item, sync, id 0 or bad name is written down, and no temporary file is left");
+    {
+        std::string text;
+        rk::read(dir / "pack-items.recipes.json", &text);
+        const auto doc = nlohmann::json::parse(text);
+        check(doc["format"] == 1 && doc["recipes"].is_array() && doc["recipes"].empty() && doc["items"] == nlohmann::json::array({"0x00002001"}),
+              "the file: format 1, recipes, items (hex ids)");
+    }
+    // nothing new: not written again
+    const auto stamp = fs::last_write_time(dir / "lumen.recipes.json");
+    kc::record_item(def("lumen", "mod lumen", 0x1002));
+    kc::flush_recipe_record();
+    check(fs::last_write_time(dir / "lumen.recipes.json") == stamp, "nothing new: the file is not written again");
+    // an item beyond what the file has: written, and the file only grows (the earlier items stay)
+    kc::record_item(def("lumen", "mod lumen", 0x1005));
+    kc::flush_recipe_record();
+    recipes.clear(), items.clear();
+    check(read(dir / "lumen.recipes.json", &recipes, &items) && recipes == (std::set<uint32_t>{0x9001u, 0x1001u}) &&
+              items == (std::set<uint32_t>{0x1001u, 0x1002u, 0x1003u, 0x1004u, 0x1005u}),
+          "a new item: written with the rest");
+    // a file of an earlier Kiln (recipes only): its recipes stay and the first item is added
+    { std::ofstream(dir / "older.recipes.json") << rk::serialize({0x61u, 0x62u}); }
+    kc::record_item(def("older", "mod older", 0x6001));
+    kc::flush_recipe_record();
+    recipes.clear(), items.clear();
+    check(read(dir / "older.recipes.json", &recipes, &items) && recipes == (std::set<uint32_t>{0x61u, 0x62u}) && items == (std::set<uint32_t>{0x6001u}),
+          "an older record: its recipes stay, the item is added");
+    // a recipe alone after items were written: the items stay
+    kc::record_recipe(def("older", "mod older", 0x63, KILN_CONTENT_RECIPES));
+    kc::flush_recipe_record();
+    recipes.clear(), items.clear();
+    check(read(dir / "older.recipes.json", &recipes, &items) && recipes == (std::set<uint32_t>{0x61u, 0x62u, 0x63u}) && items == (std::set<uint32_t>{0x6001u}),
+          "a new recipe: the written items stay");
+    // a damaged record is repaired by the next write: this start's recipes and items
+    { std::ofstream(dir / "dmgi.recipes.json") << "{\"format\": 1, \"recipes\": [\"0x1\"], \"items\": [\"0x2\""; }
+    kc::record_item(def("dmgi", "mod dmgi", 0x71));
+    kc::flush_recipe_record();
+    recipes.clear(), items.clear();
+    check(read(dir / "dmgi.recipes.json", &recipes, &items) && recipes.empty() && items == (std::set<uint32_t>{0x71u}), "a damaged record: written again with this start's");
+    // from a world's Pre: the writer runs on a thread of its own, for items too
+    kc::record_item(def("", "blocks:threadedi", 0x81));
+    kc::flush_recipe_record_soon();
+    for (int i = 0; i < 500 && (kc::g_recipe_record_writing.load() || !fs::exists(dir / "threadedi.recipes.json")); ++i) usleep(10000);
+    recipes.clear(), items.clear();
+    check(!kc::g_recipe_record_writing.load() && read(dir / "threadedi.recipes.json", &recipes, &items) && items == (std::set<uint32_t>{0x81u}),
+          "flush_recipe_record_soon: an item is written by the thread too");
+    // a write that fails is tried again, kRecipeRecordTries times in all, for an item as for a recipe
+    {
+        const fs::path blocked = fs::path(root) / "blocked";
+        { std::ofstream(blocked) << "a file where the data folder should be"; }
+        kc::g_data_dir = blocked.string();
+        kc::record_item(def("stucki", "mod stucki", 0x91));
+        int tries = 0;
+        for (; tries < 10; ++tries) {
+            {
+                std::lock_guard lock(kc::g_recipe_record_mu);
+                if (!kc::g_recipe_record_dirty.count("stucki")) break;
+            }
+            kc::flush_recipe_record();
+        }
+        check(tries == kc::kRecipeRecordTries, "a failed write: tried again, then left alone");
+        kc::g_data_dir = root;
+        kc::record_item(def("stucki", "mod stucki", 0x92));
+        kc::flush_recipe_record();
+        recipes.clear(), items.clear();
+        check(read(dir / "stucki.recipes.json", &recipes, &items) && items == (std::set<uint32_t>{0x91u, 0x92u}), "a working folder again: both items written");
+    }
+    // the format both DLLs share
+    std::set<uint32_t> got_recipes, got_items;
+    check(rk::parse(R"({"format":1,"recipes":["0x1"],"items":["0x00000010","0XAB","0x","0x123456789","12",7,"0x0","0xzz"]})", &got_recipes, &got_items) &&
+              got_recipes == (std::set<uint32_t>{1u}) && got_items == (std::set<uint32_t>{0x10u, 0xabu}),
+          "parse: the items, well-formed ids only, never 0");
+    got_recipes.clear(), got_items.clear();
+    check(rk::parse(R"({"items":["0x5",["0x6"],{"k":"0x7"}],"format":1,"recipes":["0x1"]})", &got_recipes, &got_items) && got_items == (std::set<uint32_t>{5u}) &&
+              got_recipes == (std::set<uint32_t>{1u}),
+          "parse: items before recipes; only the list's own strings are ids");
+    got_recipes.clear(), got_items.clear();
+    check(rk::parse(R"({"format":1,"recipes":["0x1"]})", &got_recipes, &got_items) && got_items.empty() && got_recipes.size() == 1, "parse: an older file has no items");
+    got_recipes.clear(), got_items.clear();
+    check(rk::parse(R"({"format":1,"recipes":["0x1"],"items":{"a":"0x2"}})", &got_recipes, &got_items) && got_items.empty() && got_recipes.size() == 1,
+          "parse: an items value that is no list: no items, the recipes stay");
+    got_recipes.clear(), got_items.clear();
+    check(rk::parse(R"({"format":1,"recipes":["0x1"],"items":["0x8"],"items":["0x9"]})", &got_recipes, &got_items) && got_items == (std::set<uint32_t>{9u}),
+          "parse: a repeated items key, the last");
+    got_recipes.clear(), got_items.clear();
+    check(rk::parse(R"({"format":1,"recipes":["0x1"],"items":["0x8"],"items":7})", &got_recipes, &got_items) && got_items.empty(),
+          "parse: the last items value is no list: none");
+    got_recipes.clear(), got_items.clear();
+    check(!rk::parse(R"({"format":1,"items":["0x8"]})", &got_recipes, &got_items) && got_items.empty(), "parse: items without the recipes list is no record (the writer always writes both)");
+    got_recipes.clear(), got_items.clear();
+    check(rk::parse(R"({"format":1,"recipes":["0x1"],"items":["0x8"]})", &got_recipes) && got_recipes.size() == 1, "parse: a caller that wants no items passes none");
+    {
+        std::string many = R"({"format":1,"recipes":[],"items":[)";
+        char b[16];
+        for (uint32_t i = 1; i <= rk::kMaxPerMod + 10; ++i) {
+            std::snprintf(b, sizeof b, "\"0x%x\",", i);
+            many += b;
+        }
+        many.back() = ']';
+        many += "}";
+        got_recipes.clear(), got_items.clear();
+        check(rk::parse(many, &got_recipes, &got_items) && got_items.size() == rk::kMaxPerMod, "parse: at most kMaxPerMod items");
+    }
+    {
+        std::string deep = R"({"format":1,"recipes":["0x1"],"items":[)";
+        for (int i = 0; i < 40; ++i) deep += "[";
+        for (int i = 0; i < 40; ++i) deep += "]";
+        deep += "]}";
+        got_recipes.clear(), got_items.clear();
+        check(!rk::parse(deep, &got_recipes, &got_items), "parse: nested deeper than 16 is refused");
+    }
+    // serialize: no "items" key without items (an older writer's file, byte for byte), the list with them
+    check(rk::serialize({0x10u}).find("\"items\":") == std::string::npos && rk::serialize({0x10u}, {}) == rk::serialize({0x10u}), "serialize: no items, no key");
+    check(rk::serialize({}, {0x10u}).find("\"items\"") != std::string::npos, "serialize: items");
+    fs::remove_all(root);
+    kc::g_data_dir = "D:\\kiln\\data";
+}
+
 }  // namespace
 
 int main() {
@@ -501,6 +680,7 @@ int main() {
     crafted();
     recipe_record();
     recipe_record_robust();
+    item_record();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -38,10 +38,17 @@ struct ModInput {
     // each gets the player object the game's own recipes have, so the crafting menu's "new" mark clears (auto_recipe_knowledge).
     // Not native content of the mod's own: it never makes the mod "ship" native data (native_pack.cpp ships) nor fails it.
     std::vector<uint32_t> recipes;
+    // The items kiln.content recorded for this mod, in the same file (since 0.2.0-dev.33.4, "items"): every item a mod registered,
+    // tracked or not. Each gets the player object the game's own items have and an ItemKnowledge row, so the backpack's "new"
+    // diamond clears (auto_item_knowledge, auto_item_rows). Like `recipes`, no native content of the mod's own.
+    std::vector<uint32_t> items;
     // The boot build's last layer (bootpack.cpp): no documents, the recipes of every mod (mod id, ids) in load order.
     bool auto_layer = false;
     std::vector<std::pair<std::string, std::vector<uint32_t>>> auto_sets;
-    // and the items every mod tracks with a player object (tracked_items; since 0.2.0-dev.32.36): their ItemKnowledge rows
+    // the items kiln.content recorded (ModInput::items): their player objects, when nothing of the mod tracks them
+    std::vector<std::pair<std::string, std::vector<uint32_t>>> auto_item_sets;
+    // and the items every mod tracks with a player object (tracked_items; since 0.2.0-dev.32.36) or recorded (since 0.2.0-dev.33.4):
+    // their ItemKnowledge rows
     std::vector<std::pair<std::string, std::vector<uint32_t>>> auto_items;
 };
 // The one verified roster-body chassis (chapter 16f section 5.1): Bodies.Fisher and Bodies.Villager both lower to it.
@@ -141,11 +148,14 @@ std::vector<KnowledgeDef> auto_recipe_knowledge(const uint8_t* res, size_t len,
 // The layer input for `mods`' recipes and tracked items (auto_layer; empty auto_sets / auto_items when no mod has any).
 ModInput auto_layer_input(const std::vector<ModInput>& mods);
 
-// ---- tracked items' ItemKnowledge rows (since 0.2.0-dev.32.36, kiln#254; docs/re/content.md 8.4b) ---------------------
+// ---- items' knowledge objects and ItemKnowledge rows (since 0.2.0-dev.32.36, kiln#254; docs/re/content.md 8.4b) -------
 // The backpack's yellow "new" mark on an item reads the item's Inspected state in the client's ItemKnowledgeDatabase, which
 // the game builds from ItemKnowledgeResource's rows only: an item without a row keeps the mark. Every item the game tracks
 // has a row; a mod's tracked item (a KnowledgeBlock Pickup, "track": "pickup") gets the game's common one from the boot
-// build's last layer, after every mod's own knowledge.
+// build's last layer, after every mod's own knowledge. Since 0.2.0-dev.33.4 that holds for every item a mod registers, tracked
+// or not: the row reads the player's knowledge of the item, which the game keeps only for ids with a player object, so the
+// boot build also gives an item that nothing tracks the player object the game's items have (auto_item_knowledge) from
+// kiln.content's record of the mod's items (ModInput::items).
 // The client's ItemKnowledgeDatabase keeps at most 5,000 items and never grows (client 27234833: the map made at 0xe9f362):
 // it takes the rows in the resource's order, and a row past the last free entry gets none (no crash; the item reads as not
 // inspected and, with a Recipes lock, not known). A mod's row could then push one of the game's out, so the rows stay at
@@ -154,6 +164,16 @@ ModInput auto_layer_input(const std::vector<ModInput>& mods);
 constexpr uint32_t kItemRowCap = 5000;  // docs/re/content.md 8.4b
 // The items `mod`'s documents track with a player object ("track": "pickup", scope player or both), in their order.
 std::vector<uint32_t> tracked_items(const ModInput& mod);
+// The player objects for the items in `sets` (mod id, item ids kiln.content recorded; load order) that `res` has in neither
+// map and that are not in `taken` (ids a mod's own knowledge or the recipes' objects have in this build): the object the
+// game's items have, player side only (Flags, every flag, one knowledge per flag, no XP; the game's world object is the
+// flag "found in the world" nothing here reads). Like auto_recipe_knowledge: never an error, an id that is there is
+// skipped, the player table stays at kAutoPlayerCap (the recipes' objects and `more_player` count first), `added`
+// (optional): how many per mod.
+std::vector<KnowledgeDef> auto_item_knowledge(const uint8_t* res, size_t len,
+                                              const std::vector<std::pair<std::string, std::vector<uint32_t>>>& sets,
+                                              const std::set<uint32_t>& taken, std::vector<std::string>* warnings,
+                                              std::map<std::string, size_t>* added = nullptr, size_t more_player = 0);
 // The rows for `sets` (mod id, item ids; load order): each id with a player object in `knowledge` (the effective
 // GameKnowledgeResource: the Inspected state a selection writes is kept only for ids in its player map, docs/re/quests.md
 // 2.5) and no row yet. Sets out->res_items, out->any and the manifest's "autoItemKnowledge" {rows, mods} when it adds any.
