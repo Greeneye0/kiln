@@ -56,16 +56,19 @@ public static unsafe class Factions
     /// How <paramref name="who"/> treats <paramref name="other"/>, for this pair only and one way: <see cref="Relation.Neutral"/> makes
     /// <paramref name="who"/> ignore it (the game's sensors and target choice do not take it as an enemy: it picks another or none),
     /// <see cref="Relation.Hostile"/> makes it fight it, <see cref="Relation.Friendly"/> puts it on its side, <see cref="Relation.Game"/> gives the pair
-    /// back. <paramref name="other"/>'s view of <paramref name="who"/> stays its own. It holds for <paramref name="seconds"/> (0 to 86400; 0: until the
-    /// mod gives it back, either entity is gone, or the mod unloads) and counts from the next step, ahead of the creature's own relations
-    /// (<see cref="AIBlock.Relations"/>) and the world's table: <see cref="Between"/> answers with it then. It belongs to the calling mod, with its
-    /// creature blocks' sense filter answers; two mods on one pair: the last set wins. Both need a faction (creatures and players). A villager who
-    /// fights for a mod (<c>VillagerCombat</c>) and should leave a peaceful animal alone: <c>Factions.Relate(villager, deer, Relation.Neutral, 30)</c>.
-    /// Since 0.2.0-dev.33.2.
+    /// back. <paramref name="other"/>'s view of <paramref name="who"/> stays its own. It holds for <paramref name="seconds"/> (0 to 86400 real seconds;
+    /// 0: until given back) and counts from the next step, ahead of the creature's own relations (<see cref="AIBlock.Relations"/>) and the world's
+    /// table: <see cref="Between"/> answers with it then. Timed or not, it also goes when either entity dies, despawns or unloads (an entity that
+    /// comes back is a new one), when the world stops, and when the mod unloads. It belongs to the calling mod, with its creature blocks' sense
+    /// filter answers; two mods on one pair: the last set wins. Both need a faction (creatures and players): a pair with an entity that has none
+    /// (a prop, a part) is kept but never answers. Server side and a world a client hosts; a joined client has no kiln.npcai (NotSupportedException).
+    /// A villager who fights for a mod (<c>VillagerCombat</c>) and should leave a peaceful animal alone:
+    /// <c>Factions.Relate(villager, deer, Relation.Neutral, 30)</c>. Since 0.2.0-dev.33.2.
     /// </summary>
     /// <exception cref="ArgumentException"><see cref="EntityId.None"/>, the same entity twice, or <paramref name="seconds"/> outside 0..86400.</exception>
-    /// <exception cref="KeyNotFoundException">who or other is not in the world.</exception>
-    /// <exception cref="NotSupportedException">kiln.npcai is not loaded here, or its hooks are not available on this build.</exception>
+    /// <exception cref="KeyNotFoundException">who or other is not in the world (not raised for <see cref="Relation.Game"/>).</exception>
+    /// <exception cref="NotSupportedException">kiln.npcai is not loaded here (a joined client, an unknown game build), or its hooks are not
+    /// available on this build.</exception>
     /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.npcai")]
@@ -83,7 +86,11 @@ public static unsafe class Factions
     }
 
     /// <summary>Gives back every pair the calling mod set for <paramref name="who"/> with <see cref="Relate(EntityId, EntityId, Relation, double)"/>
-    /// (and its sense filters' answers for it): the game, its own relations and the world's table answer again from the next step. Since 0.2.0-dev.33.2.</summary>
+    /// (and its sense filters' answers for it): <paramref name="who"/>'s view of others, not others' views of it, nor another mod's pairs. The game,
+    /// its own relations and the world's table answer again from the next step. <see cref="EntityId.None"/> or a gone entity: nothing to give back.
+    /// Since 0.2.0-dev.33.2.</summary>
+    /// <exception cref="NotSupportedException">kiln.npcai is not loaded here (a joined client, an unknown game build).</exception>
+    /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.npcai")]
     public static void Reset(EntityId who)
