@@ -1144,6 +1144,7 @@ async fn unknown_user_takes_the_same_time_as_a_wrong_password() {
         c.limits.site_starts_per_s = 1_000_000;
         c.limits.site_starts_burst = 1_000_000;
         c.limits.free_failures = u32::MAX;
+        c.limits.site_free_failures = u32::MAX;
     })
     .await;
     let core = f.srv.core.clone();
@@ -1201,7 +1202,8 @@ async fn closed_within(c: &mut Client, wait: Duration) -> bool {
 }
 
 /// Two addresses holding every place used to keep everyone out for as long as they reconnected. Now a newcomer from
-/// another address gets in: the oldest unsigned connection of the busiest address goes, and the newcomer signs in.
+/// another network gets in: the oldest unsigned connection of the busiest one goes, and the newcomer signs in. (An
+/// IPv4 /24 is one site since round 3: the addresses here are in three.)
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_few_addresses_cannot_keep_the_owner_out() {
@@ -1211,13 +1213,13 @@ async fn a_few_addresses_cannot_keep_the_owner_out() {
     })
     .await;
     let mut held = Vec::new();
-    for from in ["127.0.0.2", "127.0.0.2", "127.0.0.3", "127.0.0.3"] {
+    for from in ["127.1.0.2", "127.1.0.2", "127.2.0.3", "127.2.0.3"] {
         held.push(connect_from(f.srv.addr, from).await.unwrap());
     }
     assert_eq!(f.srv.core.conns.total(), 4);
     // the same addresses get nothing more
-    assert!(connect_from(f.srv.addr, "127.0.0.3").await.is_err());
-    let mut owner = connect_from(f.srv.addr, "127.0.0.4").await.expect("a newcomer from elsewhere gets a place");
+    assert!(connect_from(f.srv.addr, "127.2.0.3").await.is_err());
+    let mut owner = connect_from(f.srv.addr, "127.3.0.4").await.expect("a newcomer from elsewhere gets a place");
     login_on(&mut owner, "owner", &f.owner_pw).await.expect("and signs in");
     assert!(closed_within(&mut held[0], Duration::from_secs(2)).await, "the oldest of the busiest address was closed");
     for (i, c) in held.iter_mut().enumerate().skip(1) {
@@ -1336,4 +1338,204 @@ async fn slow_uploads_end() {
     assert_eq!(f.srv.core.uploads.len(), 0);
     let left: Vec<_> = std::fs::read_dir(f.dir.join("state/uploads")).unwrap().collect();
     assert!(left.is_empty(), "the part file went");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Security review round 3 (dev33/cp-core): logins of one's own give their starts back, owners keep their places, a
+// client that stops reading, a removed token's upload, the PROXY header's deadline
+
+/// Waits until the server holds `n` connections (a closed one gives its place back once the server sees the close).
+async fn total_becomes(f: &Fixture, n: usize, within: Duration) -> bool {
+    let end = std::time::Instant::now() + within;
+    while std::time::Instant::now() < end {
+        if f.srv.core.conns.total() == n {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+/// One login's own sign-ins in a loop used to spend the 20 starts a second everyone shares: with its per-site rate,
+/// ten addresses kept everyone else's logins out. A login that succeeds now gives its start back; failed and abandoned
+/// ones still spend it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn own_logins_give_their_starts_back() {
+    let f = fixture_with("giveback", None, |c| c.limits.login_starts_per_s = 1).await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    for i in 0..3 {
+        login_on(&mut c, "owner", &f.owner_pw).await.unwrap_or_else(|e| panic!("login {i}: {:?}", e.json()));
+    }
+    assert_eq!(c.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await.status, 200, "the start the last success gave back");
+    let r = c.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (429, json!("rate_limited")), "an abandoned start keeps its share");
+}
+
+/// Logins and tokens that are not owners hold 48 places (here 3 of 4) together: however many of them sign in, an
+/// owner still gets a place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn others_cannot_take_the_owners_places() {
+    let f = fixture_with("reserve", None, |c| {
+        c.limits.connections_max = 4;
+        c.limits.owner_reserved = 1;
+    })
+    .await;
+    let mut a = connect(f.srv.addr).await.unwrap();
+    let owner = login_on(&mut a, "owner", &f.owner_pw).await.unwrap().session;
+    let tok = a.op(&owner, "host.token_add", json!({"name": "panel", "role": "viewer"})).await.json()["data"]["token"].as_str().unwrap().to_string();
+    drop(a);
+    assert!(total_becomes(&f, 0, Duration::from_secs(2)).await);
+    let mut viewers = Vec::new();
+    for _ in 0..3 {
+        let mut v = connect(f.srv.addr).await.unwrap();
+        assert_eq!(v.op(&tok, "host.status", json!({})).await.status, 200);
+        viewers.push(v);
+    }
+    let mut fourth = connect(f.srv.addr).await.unwrap();
+    let r = fourth.op(&tok, "host.status", json!({})).await;
+    assert_eq!((r.status, r.json()["code"].clone(), r.header("connection")), (503, json!("busy"), Some("close")));
+    drop(fourth);
+    assert!(total_becomes(&f, 3, Duration::from_secs(2)).await);
+    let mut o = connect(f.srv.addr).await.unwrap();
+    assert_eq!(o.op(&owner, "host.status", json!({})).await.status, 200, "the owner's place");
+}
+
+/// A client that stopped reading (here a download it never takes) held its connection, and its place, for good,
+/// even after its login was removed. Writes that make no progress for 60 s (here 300 ms) now end the connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_stops_reading_is_closed() {
+    let f = fixture_with("stall", None, |c| c.limits.write_stall = Duration::from_millis(300)).await;
+    let backups = f.dir.join("backups");
+    std::fs::create_dir_all(&backups).unwrap();
+    std::fs::write(backups.join("big.zip"), vec![7u8; 48 * 1024 * 1024]).unwrap();
+    f.host.set_area(Area::Backups, None, backups);
+    let owner = login(f.srv.addr, "owner", &f.owner_pw).await.unwrap().session;
+    assert!(total_becomes(&f, 0, Duration::from_secs(2)).await);
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let head = format!("GET {}backups/big.zip HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {owner}\r\n\r\n", proto::path::DOWNLOAD_PREFIX);
+    c.tls.write_all(head.as_bytes()).await.unwrap();
+    c.tls.flush().await.unwrap();
+    assert!(total_becomes(&f, 1, Duration::from_secs(2)).await);
+    // never read: the server's writes stall, and it lets go
+    assert!(total_becomes(&f, 0, Duration::from_secs(5)).await, "the stalled connection was closed");
+}
+
+/// A removed token's upload went on (and held its share of the disk guard) for as long as it trickled 16 KiB a
+/// minute. Now it stops at the next window.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_tokens_upload_stops() {
+    let f = fixture_with("uprevoke", None, |c| {
+        c.limits.body_read = Duration::from_millis(300);
+        c.stat = Some(Arc::new(|_: &std::fs::File| Ok(u64::MAX)));
+    })
+    .await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let owner = login_on(&mut c, "owner", &f.owner_pw).await.unwrap().session;
+    let r = c.op(&owner, "host.token_add", json!({"name": "deployer", "role": "operator"})).await.json();
+    let (tok, id) = (r["data"]["token"].as_str().unwrap().to_string(), r["data"]["id"].as_str().unwrap().to_string());
+    let mut u = connect(f.srv.addr).await.unwrap();
+    let head = format!("PUT {} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {tok}\r\nContent-Length: 10000000\r\n\r\n", proto::path::UPLOAD);
+    u.tls.write_all(head.as_bytes()).await.unwrap();
+    u.tls.write_all(&[0u8; 20 * 1024]).await.unwrap();
+    u.tls.flush().await.unwrap();
+    assert_eq!(c.op(&owner, "host.token_remove", json!({"id": id})).await.status, 200);
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), u.tls.read_to_end(&mut buf)).await.expect("an answer and a close in time");
+    let text = String::from_utf8_lossy(&buf);
+    assert!(text.starts_with("HTTP/1.1 401") && text.contains("signed out"), "{text}");
+    let left: Vec<_> = std::fs::read_dir(f.dir.join("state/uploads")).unwrap().collect();
+    assert!(left.is_empty(), "the part file went");
+}
+
+/// The PROXY header and the TLS handshake share one deadline (they had 10 s each), and an IPv4-mapped client address
+/// counts, and is logged, as IPv4.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_proxy_header_and_tls_share_one_deadline() {
+    let f = fixture_with("proxydl", None, |c| {
+        c.proxy_from = proxy::parse_list("127.0.0.1").unwrap();
+        c.limits.first_request = Duration::from_millis(800);
+    })
+    .await;
+    let t0 = std::time::Instant::now();
+    let mut tcp = TcpStream::connect(f.srv.addr).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    tcp.write_all(b"PROXY TCP4 203.0.113.9 192.0.2.1 40000 443\r\n").await.unwrap();
+    let mut buf = [0u8; 16];
+    let n = tokio::time::timeout(Duration::from_secs(3), tcp.read(&mut buf)).await.expect("closed in time");
+    assert!(matches!(n, Ok(0) | Err(_)));
+    let took = t0.elapsed();
+    assert!(took < Duration::from_millis(1300), "the handshake got what the header left: {took:?}");
+    // a TCP6 header with an IPv4-mapped address: the client is 203.0.113.9
+    let mut c = connect_proxied(f.srv.addr, b"PROXY TCP6 ::ffff:203.0.113.9 ::ffff:192.0.2.1 40000 443\r\n").await.unwrap();
+    assert_eq!(fail_once(&mut c, "owner").await.status, 401);
+    let audit = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
+    assert!(audit.contains("\"ip\":\"203.0.113.9\"") && !audit.contains("::ffff:"), "{audit}");
+}
+
+/// Runs a proxy container (`--network host`) and removes it when dropped.
+#[cfg(target_os = "linux")]
+struct Container(String);
+
+#[cfg(target_os = "linux")]
+impl Drop for Container {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("docker").args(["rm", "-f", &self.0]).output();
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+#[cfg(target_os = "linux")]
+async fn proxy_container(image: &str, conf: &Path, mount: &str, port: u16) -> Container {
+    let name = format!("kcp-proxy-{}", proto::hex(&crate::control::scram::random::<4>().unwrap()));
+    let out = std::process::Command::new("docker")
+        .args(["run", "-d", "--rm", "--name", &name, "--network", "host", "-v", &format!("{}:{mount}:ro", conf.display()), image])
+        .output()
+        .expect("docker");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = Container(name);
+    for _ in 0..100 {
+        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+            return c;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{image} did not listen on {port}");
+}
+
+/// The PROXY protocol against real proxies (security review round 3): nginx `stream` with `proxy_protocol on` (v1)
+/// and HAProxy with `send-proxy-v2` and a TLV (`crc32c`), each in front of the port. Manual: needs Docker and the
+/// images `nginx:alpine` and `haproxy:3.0-alpine`; run with `--ignored proxy_for_real`.
+#[cfg(target_os = "linux")]
+#[ignore]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn proxy_for_real() {
+    let f = fixture_with("realproxy", None, |c| c.proxy_from = proxy::parse_list("127.0.0.1").unwrap()).await;
+    let srv = f.srv.addr.port();
+    let (p1, p2) = (free_port(), free_port());
+    let nginx = f.dir.join("nginx.conf");
+    std::fs::write(&nginx, format!("worker_processes 1;\nerror_log /dev/stderr;\nevents {{}}\nstream {{\n  server {{\n    listen 127.0.0.1:{p1};\n    proxy_pass 127.0.0.1:{srv};\n    proxy_protocol on;\n  }}\n}}\n")).unwrap();
+    let haproxy = f.dir.join("haproxy.cfg");
+    std::fs::write(&haproxy, format!("defaults\n  mode tcp\n  timeout connect 5s\n  timeout client 30s\n  timeout server 30s\nfrontend f\n  bind 127.0.0.1:{p2}\n  default_backend b\nbackend b\n  server s1 127.0.0.1:{srv} send-proxy-v2 proxy-v2-options crc32c check inter 1s\n")).unwrap();
+    let _n = proxy_container("nginx:alpine", &nginx, "/etc/nginx/nginx.conf", p1).await;
+    let _h = proxy_container("haproxy:3.0-alpine", &haproxy, "/usr/local/etc/haproxy/haproxy.cfg", p2).await;
+    // a client at 127.0.1.2 through nginx (v1), one at 127.0.2.3 through HAProxy (v2 with a TLV)
+    let via = |p: u16| SocketAddr::from(([127, 0, 0, 1], p));
+    let mut a = connect_from(via(p1), "127.0.1.2").await.expect("TLS through nginx");
+    login_on(&mut a, "owner", &f.owner_pw).await.expect("a login through nginx");
+    let mut b = connect_from(via(p2), "127.0.2.3").await.expect("TLS through HAProxy");
+    login_on(&mut b, "owner", &f.owner_pw).await.expect("a login through HAProxy");
+    // HAProxy's health checks (connect and close, from the proxy's address) come and go meanwhile
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let session = login_on(&mut b, "owner", &f.owner_pw).await.expect("again, after the checks").session;
+    assert_eq!(b.op(&session, "host.status", json!({})).await.status, 200);
+    // the proxy's own address without a header: dropped
+    assert!(connect(f.srv.addr).await.is_err());
+    let audit = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
+    assert!(audit.contains("\"ip\":\"127.0.1.2\"") && audit.contains("\"ip\":\"127.0.2.3\""), "{audit}");
+    assert!(!audit.contains("\"ip\":\"127.0.0.1\""), "{audit}");
 }

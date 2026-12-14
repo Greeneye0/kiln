@@ -1,14 +1,16 @@
 //! The limits (control-port.md section 3, "Limits"): failed logins back off per address (from the 4th, 2, 4, 8 ... s,
 //! at most 15 minutes; a success clears that login name's failures; no account lockout); 20 login starts a second
-//! across all addresses, 2 a second (bursts of 8) and 8 waiting per address; 64 connections in all and 8 per address
-//! before signing in, closed when they have not signed in within a minute; 16 per login or token after. Every check
-//! takes `now`, so tests drive the clock. IPv4-mapped IPv6 addresses count as IPv4.
+//! across all addresses (a login that succeeds gives its start back), 2 a second (bursts of 8) per site and 8 waiting
+//! per address; 64 connections in all and 16 per address before signing in, closed when they have not signed in
+//! within a minute; 16 per login or token after, and 48 for all logins but owners together. Every check takes `now`,
+//! so tests drive the clock. IPv4-mapped IPv6 addresses count as IPv4.
 //!
-//! IPv6 counts twice: per /64 (one host usually has a whole /64) and per /48 (a "site": one home line or one tunnel
-//! has a /56 or a /48, so rotating /64s inside it buys nothing). An IPv4 address is its own site. When all 64
-//! connections are taken, a newcomer takes the place of the oldest unsigned connection of the site that holds the
-//! most, if that is more than the newcomer's site holds: a handful of addresses cannot keep everyone out, only
-//! dozens of sites (a botnet) can. Every table keyed by an address is bounded.
+//! Addresses count twice: per address (an IPv4 address, an IPv6 /64: one host usually has a whole /64) and per site
+//! (an IPv4 /24, an IPv6 /48: one rented block, one home line or one tunnel, so rotating addresses inside it buys
+//! nothing). When all 64 connections are taken, a newcomer takes the place of the oldest unsigned connection of the
+//! address holding the most in the site holding the most, if that site holds more than the newcomer's own (or, inside
+//! the newcomer's own site, that address more than the newcomer's own): a handful of networks cannot keep everyone
+//! out, only dozens (a botnet) can. Every table keyed by an address is bounded.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
@@ -21,27 +23,33 @@ use std::time::{Duration, Instant};
 pub struct LimitsConfig {
     /// Failures an address may have before it waits.
     pub free_failures: u32,
-    /// Failures a whole IPv6 /48 may have before it waits (its /64s each still have `free_failures`).
+    /// Failures a whole site (an IPv4 /24, an IPv6 /48) may have before it waits (its addresses each still have
+    /// `free_failures`).
     pub site_free_failures: u32,
     /// The first wait (doubling from there).
     pub backoff_first: Duration,
     pub backoff_max: Duration,
     pub login_starts_per_s: u32,
-    /// Login starts one site (an IPv4 address, an IPv6 /48) may make a second, and in a burst: one login of one's own
-    /// in a loop cannot spend the 20 a second everyone shares.
+    /// Login starts one site (an IPv4 /24, an IPv6 /48) may make a second, and in a burst. (A login that succeeds gives
+    /// its global start back: logins of one's own in a loop, from any number of sites, cannot spend the 20 a second
+    /// everyone shares.)
     pub site_starts_per_s: u32,
     pub site_starts_burst: u32,
     pub pending_max: usize,
     /// Logins in flight from one address (one /64): an address that starts logins and never finishes them cannot
     /// fill the 200 places or take the global start rate.
     pub pending_per_ip: usize,
-    /// Logins in flight from one site (one IPv6 /48; an IPv4 address is held to `pending_per_ip`).
+    /// Logins in flight from one site (an IPv4 /24, an IPv6 /48).
     pub pending_per_site: usize,
     pub pending_ttl: Duration,
     pub connections_max: usize,
+    /// Unsigned connections one address may hold (a launcher opens a few at once for parallel calls).
     pub connections_per_ip_unauthed: usize,
     /// Signed-in connections one login (or token) may hold: one login cannot take all 64.
     pub connections_per_login: usize,
+    /// Places only owners' signed-in connections (and unsigned ones, which give way) may take: logins and tokens
+    /// that are not owners hold `connections_max - owner_reserved` at most, together, so they cannot keep the owner out.
+    pub owner_reserved: usize,
     /// TLS and the first request.
     pub first_request: Duration,
     /// A JSON request body must arrive within this (a body sent a byte at a time holds no place for long); an upload
@@ -49,6 +57,9 @@ pub struct LimitsConfig {
     pub body_read: Duration,
     /// A connection that has not signed in within this is closed (health probes and logins take seconds).
     pub unauthed_lifetime: Duration,
+    /// A write (an answer, a download, a WebSocket frame) that makes no progress this long ends the connection: a
+    /// client that stops reading cannot hold its place for good.
+    pub write_stall: Duration,
     pub session_idle: Duration,
     pub session_max_age: Duration,
     pub sessions_per_user: usize,
@@ -73,11 +84,13 @@ impl Default for LimitsConfig {
             pending_per_site: 16,
             pending_ttl: Duration::from_secs(30),
             connections_max: 64,
-            connections_per_ip_unauthed: 8,
+            connections_per_ip_unauthed: 16,
             connections_per_login: 16,
+            owner_reserved: 16,
             first_request: Duration::from_secs(10),
             body_read: Duration::from_secs(60),
             unauthed_lifetime: Duration::from_secs(60),
+            write_stall: Duration::from_secs(60),
             session_idle: Duration::from_secs(30 * 60),
             session_max_age: Duration::from_secs(12 * 3600),
             sessions_per_user: 32,
@@ -89,6 +102,8 @@ impl Default for LimitsConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IpKey {
     V4([u8; 4]),
+    /// The /24 prefix (a site).
+    V4Site([u8; 3]),
     /// The /64 prefix.
     V6([u8; 8]),
     /// The /48 prefix (a site).
@@ -112,9 +127,10 @@ impl IpKey {
         }
     }
 
-    /// The site: an IPv4 address, an IPv6 /48.
+    /// The site: an IPv4 /24, an IPv6 /48.
     pub fn site(ip: IpAddr) -> IpKey {
         match IpKey::of(ip) {
+            IpKey::V4(o) => IpKey::V4Site([o[0], o[1], o[2]]),
             IpKey::V6(p) => {
                 let mut s = [0u8; 6];
                 s.copy_from_slice(&p[..6]);
@@ -124,7 +140,7 @@ impl IpKey {
         }
     }
 
-    /// The address, and the site when that is wider (IPv6).
+    /// The address, and its site (always wider).
     pub fn levels(ip: IpAddr) -> (IpKey, Option<IpKey>) {
         let a = IpKey::of(ip);
         let s = IpKey::site(ip);
@@ -154,7 +170,7 @@ struct Fails {
     by_name: Vec<(u64, u32)>,
 }
 
-/// Failed logins per address, and per IPv6 site.
+/// Failed logins per address, and per site.
 pub struct Backoff {
     cfg: LimitsConfig,
     map: Mutex<HashMap<IpKey, Fails>>,
@@ -290,12 +306,19 @@ impl Rate {
             false
         }
     }
+
+    /// Gives one back: a login that succeeded spends none of the shared rate (only failed and abandoned ones do), so
+    /// logins of one's own in a loop, from however many sites, cannot keep everyone else's out.
+    pub fn give_back(&self) {
+        let mut s = lock(&self.state);
+        s.0 = (s.0 + 1.0).min(self.per_s as f64);
+    }
 }
 
 /// The most sites [`SiteRate`] keeps; past it the full buckets go (forgetting one only grants a burst).
 pub const SITE_RATE_MAX: usize = 100_000;
 
-/// A token bucket per site (an IPv4 address, an IPv6 /48).
+/// A token bucket per site (an IPv4 /24, an IPv6 /48).
 pub struct SiteRate {
     per_s: f64,
     burst: f64,
@@ -351,6 +374,9 @@ impl SiteRate {
 pub enum SignInRefused {
     /// The login (or token) holds [`LimitsConfig::connections_per_login`] signed-in connections already.
     LoginFull,
+    /// Logins and tokens that are not owners hold their share of the places already (the rest is kept for owners,
+    /// [`LimitsConfig::owner_reserved`]).
+    OthersFull,
     /// The connection was ended to make room for another (it is closing).
     Evicted,
 }
@@ -371,6 +397,8 @@ struct ConnTable {
     per_site: HashMap<IpKey, VecDeque<(u64, Arc<Slot>)>>,
     /// Signed-in connections per login or token ([`super::Caller::principal`]).
     per_login: HashMap<String, usize>,
+    /// Signed-in connections of logins and tokens that are not owners, together.
+    others: usize,
 }
 
 /// What an evicted connection hears: the flag, then a wake-up (the flag first, so a connection that starts waiting
@@ -384,7 +412,8 @@ struct Slot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum GuardState {
     Unsigned,
-    Signed(String),
+    /// Signed in as this principal (`true`: an owner).
+    Signed(String, bool),
     /// Evicted: its places were given back when it was chosen.
     Gone,
 }
@@ -403,9 +432,9 @@ impl Conns {
         Arc::new(Conns { cfg, total: AtomicUsize::new(0), table: Mutex::new(ConnTable::default()) })
     }
 
-    /// `None`: refused (8 unsigned from this address; or all 64 taken and no site holds more unsigned connections
-    /// than this one's). When all are taken, the oldest unsigned connection of the site holding the most is ended to
-    /// make room.
+    /// `None`: refused (16 unsigned from this address; or all 64 taken and nobody holds more unsigned connections than
+    /// this one's site, or inside it this one's address: [`ConnTable::victim`]). When all are taken, the chosen
+    /// unsigned connection is ended to make room.
     pub fn admit(self: &Arc<Self>, ip: IpAddr) -> Option<ConnGuard> {
         let addr = IpKey::of(ip);
         let site = IpKey::site(ip);
@@ -414,16 +443,8 @@ impl Conns {
             return None;
         }
         if self.total.load(Ordering::SeqCst) >= self.cfg.connections_max {
-            let mine = t.per_site.get(&site).map_or(0, VecDeque::len);
-            // the busiest site; among equals, the one whose oldest is oldest
-            let victim_site = t
-                .per_site
-                .iter()
-                .filter(|(_, q)| !q.is_empty())
-                .max_by_key(|(_, q)| (q.len(), std::cmp::Reverse(q.front().map_or(u64::MAX, |e| e.0))))
-                .filter(|(_, q)| q.len() > mine)
-                .map(|(k, _)| *k)?;
-            let (_, victim) = t.per_site.get_mut(&victim_site).and_then(VecDeque::pop_front)?;
+            let (victim_site, at) = t.victim(site, addr)?;
+            let (_, victim) = t.per_site.get_mut(&victim_site).and_then(|q| q.remove(at))?;
             if t.per_site.get(&victim_site).is_some_and(VecDeque::is_empty) {
                 t.per_site.remove(&victim_site);
             }
@@ -461,6 +482,25 @@ fn dec<K: std::hash::Hash + Eq + Clone>(m: &mut HashMap<K, usize>, k: &K) {
 }
 
 impl ConnTable {
+    /// Whose place a newcomer from `site` (`addr`) takes when all are taken: in the site holding the most unsigned
+    /// connections (among equals, the one whose oldest is oldest), if it holds more than the newcomer's own, the oldest
+    /// of the address holding the most there. When the newcomer's own site holds the most (people behind one network
+    /// with the one keeping the port full), the address in it holding the most gives way, if that is more than the
+    /// newcomer's address holds. Answers the site and the place in its queue; `None`: nobody holds more (refused).
+    fn victim(&self, site: IpKey, addr: IpKey) -> Option<(IpKey, usize)> {
+        let mine = self.per_site.get(&site).map_or(0, VecDeque::len);
+        let (top, q) = self.per_site.iter().filter(|(_, q)| !q.is_empty()).max_by_key(|(_, q)| (q.len(), std::cmp::Reverse(q.front().map_or(u64::MAX, |e| e.0))))?;
+        let (victim_site, floor) = if *top != site && q.len() > mine { (*top, 0) } else { (site, self.per_addr.get(&addr).copied().unwrap_or(0)) };
+        let q = self.per_site.get(&victim_site)?;
+        // per address in that site: (its unsigned connections, the place of its oldest)
+        let mut by_addr: HashMap<IpKey, (usize, usize)> = HashMap::new();
+        for (i, (_, slot)) in q.iter().enumerate() {
+            by_addr.entry(slot.addr).or_insert((0, i)).0 += 1;
+        }
+        let (n, at) = by_addr.into_values().max_by_key(|(n, at)| (*n, std::cmp::Reverse(*at)))?;
+        (n > floor).then_some((victim_site, at))
+    }
+
     /// Takes an unsigned connection out of the per-address and per-site counts; `false` if it was not there.
     fn drop_unsigned(&mut self, site: &IpKey, id: u64, addr: &IpKey) -> bool {
         let Some(q) = self.per_site.get_mut(site) else { return false };
@@ -475,33 +515,41 @@ impl ConnTable {
 }
 
 impl ConnGuard {
-    /// A request on this connection signed in as `principal`: it no longer counts against its address's unsigned
-    /// places, and counts against the login's. A connection signed in already stays as it is (whoever its later
-    /// requests are).
-    pub fn signed_in(&self, principal: &str) -> std::result::Result<(), SignInRefused> {
+    /// A request on this connection signed in as `principal` (`owner`: an owner's login or token): it no longer
+    /// counts against its address's unsigned places, and counts against the login's (and, not an owner, against the
+    /// places of all logins but owners). A connection signed in already stays as it is (whoever its later requests are).
+    pub fn signed_in(&self, principal: &str, owner: bool) -> std::result::Result<(), SignInRefused> {
         let mut st = lock(&self.state);
         match &*st {
-            GuardState::Signed(_) => return Ok(()),
+            GuardState::Signed(..) => return Ok(()),
             GuardState::Gone => return Err(SignInRefused::Evicted),
             GuardState::Unsigned => {}
         }
         let mut t = lock(&self.conns.table);
-        if t.per_login.get(principal).copied().unwrap_or(0) >= self.conns.cfg.connections_per_login {
-            return Err(SignInRefused::LoginFull);
-        }
-        if !t.drop_unsigned(&self.site, self.id, &self.slot.addr) {
+        if !t.per_site.get(&self.site).is_some_and(|q| q.iter().any(|(n, _)| *n == self.id)) {
             // chosen for eviction a moment ago: its places are given back already, and it is closing
             *st = GuardState::Gone;
             return Err(SignInRefused::Evicted);
         }
+        let cfg = &self.conns.cfg;
+        if t.per_login.get(principal).copied().unwrap_or(0) >= cfg.connections_per_login {
+            return Err(SignInRefused::LoginFull);
+        }
+        if !owner && t.others >= cfg.connections_max.saturating_sub(cfg.owner_reserved) {
+            return Err(SignInRefused::OthersFull);
+        }
+        t.drop_unsigned(&self.site, self.id, &self.slot.addr);
         *t.per_login.entry(principal.to_string()).or_insert(0) += 1;
-        *st = GuardState::Signed(principal.to_string());
+        if !owner {
+            t.others += 1;
+        }
+        *st = GuardState::Signed(principal.to_string(), owner);
         Ok(())
     }
 
     /// Has a request on this connection signed in?
     pub fn is_signed_in(&self) -> bool {
-        matches!(*lock(&self.state), GuardState::Signed(_))
+        matches!(*lock(&self.state), GuardState::Signed(..))
     }
 
     /// Resolves when the connection was ended to make room for another. Only unsigned connections are chosen, and a
@@ -531,8 +579,11 @@ impl Drop for ConnGuard {
                     self.conns.total.fetch_sub(1, Ordering::SeqCst);
                 }
             }
-            GuardState::Signed(p) => {
+            GuardState::Signed(p, owner) => {
                 dec(&mut t.per_login, &p);
+                if !owner {
+                    t.others = t.others.saturating_sub(1);
+                }
                 self.conns.total.fetch_sub(1, Ordering::SeqCst);
             }
             GuardState::Gone => {}
@@ -557,8 +608,9 @@ mod tests {
         assert_eq!(waits, vec![2, 4, 8, 16, 32, 64, 128, 256, 512, 900, 900, 900]);
         assert_eq!(b.check(ip, t0).unwrap_err(), Duration::from_secs(900));
         assert!(b.check(ip, t0 + Duration::from_secs(901)).is_ok());
-        // another address is not affected; IPv6 counts per /64
-        assert!(b.check("203.0.113.8".parse().unwrap(), t0).is_ok());
+        // another network is not affected; its own /24 (15 failures, past the site's 12) is; IPv6 counts per /64
+        assert!(b.check("198.51.100.8".parse().unwrap(), t0).is_ok());
+        assert!(b.check("203.0.113.8".parse().unwrap(), t0).is_err(), "the site waits too");
         let a: IpAddr = "2001:db8:1:2::1".parse().unwrap();
         let same64: IpAddr = "2001:db8:1:2:ffff::9".parse().unwrap();
         for _ in 0..4 {
@@ -622,20 +674,21 @@ mod tests {
 
     #[test]
     fn connections_in_all_and_per_address_before_sign_in() {
-        let cfg = LimitsConfig { connections_max: 10, connections_per_ip_unauthed: 3, ..Default::default() };
+        let cfg = LimitsConfig { connections_max: 10, connections_per_ip_unauthed: 3, owner_reserved: 2, ..Default::default() };
         let c = Conns::new(cfg);
         let a: IpAddr = "198.51.100.1".parse().unwrap();
         let g: Vec<_> = (0..3).map(|_| c.admit(a).unwrap()).collect();
         assert!(c.admit(a).is_none(), "the 4th unsigned from one address");
-        g[0].signed_in("owner").unwrap();
+        g[0].signed_in("owner", true).unwrap();
         let g4 = c.admit(a).expect("a place freed by signing in");
         drop(g4);
         let others: Vec<_> = (0..6).map(|i| c.admit(format!("198.51.100.{}", 10 + i).parse().unwrap()).unwrap()).collect();
         assert_eq!(c.total(), 9);
         let last = c.admit("198.51.100.99".parse().unwrap()).unwrap();
-        // full: a newcomer takes the oldest unsigned place of the address holding the most (`a`, 2)
+        // full: a newcomer (inside the busiest site, this /24) takes the oldest unsigned place of the address there
+        // holding the most (`a`, 2)
         let n1 = c.admit("198.51.100.98".parse().unwrap()).expect("the busiest address gives way");
-        assert_eq!(g[1].signed_in("x"), Err(SignInRefused::Evicted), "a's oldest unsigned one went");
+        assert_eq!(g[1].signed_in("x", false), Err(SignInRefused::Evicted), "a's oldest unsigned one went");
         assert_eq!(c.total(), 10);
         // now no address holds more than one: an address that holds one already gets nothing
         assert!(c.admit("198.51.100.10".parse().unwrap()).is_none(), "64 (here 10) in all");
@@ -648,10 +701,11 @@ mod tests {
     }
 
     /// Security review round 2: a few addresses (8 IPv4 addresses, or the /64s of one IPv6 line) cannot hold every
-    /// place: a newcomer from elsewhere takes the oldest unsigned place of the busiest site.
+    /// place: a newcomer from elsewhere takes the oldest unsigned place of the busiest site. (Round 3: of the busiest
+    /// address in it; and a newcomer inside the busiest site takes the place of a busier address there.)
     #[tokio::test]
     async fn a_few_addresses_cannot_hold_every_connection() {
-        let cfg = LimitsConfig { connections_max: 16, connections_per_ip_unauthed: 8, ..Default::default() };
+        let cfg = LimitsConfig { connections_max: 16, connections_per_ip_unauthed: 8, owner_reserved: 4, ..Default::default() };
         let c = Conns::new(cfg);
         // one IPv6 /48 rotating /64s: 16 places, 8 per /64
         let line: Vec<IpAddr> = (0..4).map(|i| format!("2001:db8:7:{i}::1").parse().unwrap()).collect();
@@ -665,22 +719,90 @@ mod tests {
             }
         }
         assert_eq!(c.total(), 16);
-        // the same /48 gets no more (it holds the most already)
-        assert!(c.admit("2001:db8:7:9::1".parse().unwrap()).is_none());
-        // the owner, elsewhere, gets in: the attacker's oldest place goes
+        // the owner, elsewhere, gets in: the oldest place of the line's busiest /64 goes
         let owner = c.admit("203.0.113.50".parse().unwrap()).expect("a newcomer from another site");
         assert_eq!(c.total(), 16);
         let oldest = &held[0];
         tokio::time::timeout(Duration::from_secs(1), oldest.evicted()).await.expect("the oldest of the busiest site is told");
-        assert!(oldest.signed_in("x").is_err(), "an evicted connection cannot sign in");
-        // the attacker's next try is refused (its site still holds the most), and the owner's place stays
-        assert!(c.admit("2001:db8:7:9::2".parse().unwrap()).is_none());
-        assert_eq!(tokio::time::timeout(Duration::from_millis(50), owner.evicted()).await.ok(), None);
-        owner.signed_in("owner").unwrap();
+        assert!(oldest.signed_in("x", false).is_err(), "an evicted connection cannot sign in");
+        // the line's next tries only take the line's own places (a /64 holding more than the newcomer's), never the
+        // owner's: the owner's site holds less than the line's
+        for i in 0..40 {
+            let g = c.admit(format!("2001:db8:7:{:x}::2", 9 + i % 3).parse().unwrap());
+            if let Some(g) = g {
+                held.push(g);
+            }
+            assert_eq!(c.total(), 16);
+        }
+        assert_eq!(tokio::time::timeout(Duration::from_millis(50), owner.evicted()).await.ok(), None, "the owner's place stays");
+        owner.signed_in("owner", true).unwrap();
         drop(held);
-        assert_eq!(c.total(), 1, "the owner's; the evicted one gave its place back once");
+        assert_eq!(c.total(), 1, "the owner's; the evicted ones gave their places back once");
         drop(owner);
         assert_eq!((c.total(), c.unsigned()), (0, 0));
+    }
+
+    /// Security review round 3: an IPv4 /24 (one rented block) is one site. Spread one connection per address over
+    /// its 256 addresses, it still gives way first, and it never takes the place of a connection from another network.
+    #[tokio::test]
+    async fn a_rented_block_cannot_evict_anyone_elsewhere() {
+        let cfg = LimitsConfig { connections_max: 16, owner_reserved: 4, ..Default::default() };
+        let c = Conns::new(cfg);
+        let mut held = Vec::new();
+        for i in 1..=15u32 {
+            held.push(c.admit(format!("192.0.2.{i}").parse().unwrap()).unwrap());
+        }
+        let owner = c.admit("203.0.113.50".parse().unwrap()).unwrap();
+        assert_eq!(c.total(), 16);
+        // every fresh address of the block: before round 3 each was its own site holding none, and took the oldest
+        // place anywhere (the owner's too, in turn)
+        for i in 16..=255u32 {
+            let ip: IpAddr = format!("192.0.2.{i}").parse().unwrap();
+            if let Some(g) = c.admit(ip) {
+                held.push(g);
+            }
+        }
+        assert_eq!(tokio::time::timeout(Duration::from_millis(50), owner.evicted()).await.ok(), None, "the owner's place stays");
+        // a newcomer from a third network takes the block's oldest, not the owner's
+        let other = c.admit("198.51.100.9".parse().unwrap()).expect("the block gives way");
+        assert!(owner.signed_in("owner", true).is_ok());
+        drop((held, other, owner));
+        assert_eq!(c.total(), 0);
+    }
+
+    /// Security review round 3: logins that are not owners hold 48 places (here 3 of 4) together, so they cannot keep an
+    /// owner out, however many of them sign in at once.
+    #[test]
+    fn others_leave_owners_their_places() {
+        let cfg = LimitsConfig { connections_max: 4, owner_reserved: 1, connections_per_login: 16, ..Default::default() };
+        let c = Conns::new(cfg);
+        let ip: IpAddr = "198.51.100.31".parse().unwrap();
+        let g: Vec<_> = (0..4).map(|_| c.admit(ip).unwrap()).collect();
+        g[0].signed_in("viewer-a", false).unwrap();
+        g[1].signed_in("token#1", false).unwrap();
+        g[2].signed_in("viewer-b", false).unwrap();
+        assert_eq!(g[3].signed_in("viewer-c", false), Err(SignInRefused::OthersFull));
+        g[3].signed_in("owner", true).expect("the owner's place");
+        let mut g = g;
+        drop(g.remove(0));
+        let g5 = c.admit(ip).unwrap();
+        g5.signed_in("viewer-c", false).expect("a place given back");
+        drop((g, g5));
+        let t = lock(&c.table);
+        assert_eq!((t.others, t.per_login.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_success_gives_its_start_back() {
+        let r = Rate::new(2);
+        let t0 = Instant::now();
+        assert!(r.take(t0) && r.take(t0) && !r.take(t0));
+        r.give_back();
+        assert!(r.take(t0));
+        r.give_back();
+        r.give_back();
+        r.give_back();
+        assert!(r.take(t0) && r.take(t0) && !r.take(t0), "never more than a full bucket");
     }
 
     #[test]
@@ -689,11 +811,11 @@ mod tests {
         let c = Conns::new(cfg);
         let ip: IpAddr = "198.51.100.30".parse().unwrap();
         let g: Vec<_> = (0..4).map(|_| c.admit(ip).unwrap()).collect();
-        g[0].signed_in("watcher").unwrap();
-        g[1].signed_in("watcher").unwrap();
-        assert_eq!(g[2].signed_in("watcher"), Err(SignInRefused::LoginFull));
-        g[3].signed_in("owner").expect("another login is not held to the watcher's");
-        g[0].signed_in("someone else").expect("a signed-in connection stays signed in");
+        g[0].signed_in("watcher", false).unwrap();
+        g[1].signed_in("watcher", false).unwrap();
+        assert_eq!(g[2].signed_in("watcher", false), Err(SignInRefused::LoginFull));
+        g[3].signed_in("owner", true).expect("another login is not held to the watcher's");
+        g[0].signed_in("someone else", false).expect("a signed-in connection stays signed in");
         drop(g);
         assert_eq!(c.total(), 0);
         assert!(lock(&c.table).per_login.is_empty());
@@ -714,9 +836,16 @@ mod tests {
         assert!(b.check("2001:db8:6::1".parse().unwrap(), t0).is_ok(), "another /48 does not");
         b.success(ip(3), "owner");
         assert!(b.check(ip(200), t0).is_ok(), "the name's failures were forgiven at the site too");
-        // IPv4: one level
+        // IPv4 (round 3): its /24 is its site
         let v4: IpAddr = "198.51.100.40".parse().unwrap();
-        assert_eq!(IpKey::levels(v4), (IpKey::of(v4), None));
+        assert_eq!(IpKey::levels(v4), (IpKey::V4([198, 51, 100, 40]), Some(IpKey::V4Site([198, 51, 100]))));
+        assert_eq!(IpKey::site("::ffff:198.51.100.99".parse().unwrap()), IpKey::V4Site([198, 51, 100]));
+        let b = Backoff::new(LimitsConfig::default());
+        for i in 0..12 {
+            assert_eq!(b.fail(format!("198.51.100.{i}").parse().unwrap(), "owner", t0), Duration::ZERO, "{i}");
+        }
+        assert!(b.fail("198.51.100.200".parse().unwrap(), "owner", t0) > Duration::ZERO, "the 13th of the /24 waits");
+        assert!(b.check("198.51.101.1".parse().unwrap(), t0).is_ok(), "another /24 does not");
     }
 
     #[test]

@@ -1,9 +1,10 @@
-//! HTTP/1.1 inside TLS 1.3 (control-port.md section 2.1). One connection: a named proxy's PROXY header (within 10 s),
-//! the connection limits, the TLS handshake and the first request within 10 s (hyper's header timeout also closes a
-//! connection idle that long between requests), a JSON body within 60 s, sign-in within 60 s or the connection closes
-//! (sooner when a newcomer takes its place, [`super::limits::Conns::admit`]), the channel binding (`tls-exporter`,
-//! computed once per connection), then the routes. Errors are `{ok: false, code, error}` with the code's HTTP status;
-//! 429 carries `Retry-After`.
+//! HTTP/1.1 inside TLS 1.3 (control-port.md section 2.1). One connection: a named proxy's PROXY header and the TLS
+//! handshake within 10 s of the connection (one deadline for both), the connection limits in between, the first
+//! request within 10 s more (hyper's header timeout also closes a connection idle that long between requests), a JSON
+//! body within 60 s, sign-in within 60 s or the connection closes (sooner when a newcomer takes its place,
+//! [`super::limits::Conns::admit`]), writes that make no progress for 60 s end it (a client that stops reading), the
+//! channel binding (`tls-exporter`, computed once per connection), then the routes. Errors are
+//! `{ok: false, code, error}` with the code's HTTP status; 429 carries `Retry-After`.
 
 use super::limits::{ConnGuard, SignInRefused};
 use super::session::{Pending, PendingFull};
@@ -18,9 +19,13 @@ use hyper::header::{HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{Map, Value, json};
 use std::convert::Infallible;
-use std::net::SocketAddr;
+use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 pub type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
 
@@ -99,6 +104,79 @@ pub fn json_response(status: u16, v: &Value) -> Response<Body> {
     r
 }
 
+/// An IPv4-mapped IPv6 address as IPv4 (a dual-stack listener's IPv4 clients, a PROXY header's `TCP6` form of one):
+/// the limits count them so already; the audit log then shows them the same way.
+fn canonical(peer: SocketAddr) -> SocketAddr {
+    match peer.ip() {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(peer, |v4| SocketAddr::new(IpAddr::V4(v4), peer.port())),
+        IpAddr::V4(_) => peer,
+    }
+}
+
+/// A stream whose writes fail when they make no progress for `limit`: a client that stops reading (an answer, a
+/// download, a WebSocket) cannot hold its connection, and its place, for good. Reads are untouched (their deadlines
+/// are hyper's header timeout, the body deadline and the WebSocket's idle check).
+pub(crate) struct WriteDeadline<T> {
+    inner: T,
+    limit: Duration,
+    stalled: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl<T> WriteDeadline<T> {
+    pub(crate) fn new(inner: T, limit: Duration) -> WriteDeadline<T> {
+        WriteDeadline { inner, limit, stalled: None }
+    }
+
+    fn check<R>(&mut self, cx: &mut Context<'_>, r: Poll<std::io::Result<R>>) -> Poll<std::io::Result<R>> {
+        if r.is_ready() {
+            self.stalled = None;
+            return r;
+        }
+        let limit = self.limit;
+        let sleep = self.stalled.get_or_insert_with(|| Box::pin(tokio::time::sleep(limit)));
+        if sleep.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the client stopped reading")));
+        }
+        Poll::Pending
+    }
+}
+
+impl<T: AsyncRead + Unpin> AsyncRead for WriteDeadline<T> {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_read(cx, buf)
+    }
+}
+
+impl<T: AsyncWrite + Unpin> AsyncWrite for WriteDeadline<T> {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        let this = self.get_mut();
+        let r = Pin::new(&mut this.inner).poll_write(cx, buf);
+        this.check(cx, r)
+    }
+
+    fn poll_write_vectored(self: Pin<&mut Self>, cx: &mut Context<'_>, bufs: &[std::io::IoSlice<'_>]) -> Poll<std::io::Result<usize>> {
+        let this = self.get_mut();
+        let r = Pin::new(&mut this.inner).poll_write_vectored(cx, bufs);
+        this.check(cx, r)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        let r = Pin::new(&mut this.inner).poll_flush(cx);
+        this.check(cx, r)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        let r = Pin::new(&mut this.inner).poll_shutdown(cx);
+        this.check(cx, r)
+    }
+}
+
 /// Accepts one TCP connection: a named proxy's PROXY header, limits, TLS, the exporter, then HTTP/1.1 with upgrades
 /// (the WebSocket). A connection that has not signed in within [`super::limits::LimitsConfig::unauthed_lifetime`] is
 /// closed, so health requests every few seconds cannot keep a place before sign-in forever; an unsigned one also
@@ -106,9 +184,12 @@ pub fn json_response(status: u16, v: &Value) -> Response<Body> {
 pub(crate) async fn serve_conn(core: Arc<Core>, mut tcp: tokio::net::TcpStream, peer: SocketAddr) {
     let first = core.cfg.limits.first_request;
     let lifetime = core.cfg.limits.unauthed_lifetime;
+    let write_stall = core.cfg.limits.write_stall;
+    // the PROXY header and the TLS handshake share one deadline: a slow header leaves the handshake less time
+    let deadline = tokio::time::Instant::now() + first;
     // behind a named proxy the client's address is in the PROXY header; nobody else may send one
     let peer = if core.cfg.proxy_from.iter().any(|c| c.contains(peer.ip())) {
-        match tokio::time::timeout(first, super::proxy::read_header(&mut tcp)).await {
+        match tokio::time::timeout_at(deadline, super::proxy::read_header(&mut tcp)).await {
             Ok(Ok(Some(client))) => client,
             Ok(Ok(None)) => peer,
             _ => return,
@@ -116,11 +197,12 @@ pub(crate) async fn serve_conn(core: Arc<Core>, mut tcp: tokio::net::TcpStream, 
     } else {
         peer
     };
+    let peer = canonical(peer);
     let Some(guard) = core.conns.admit(peer.ip()) else { return };
     let acceptor = tokio_rustls::TlsAcceptor::from(core.tls.config.clone());
     let tls = tokio::select! {
         _ = guard.evicted() => return,
-        r = tokio::time::timeout(first, acceptor.accept(tcp)) => match r {
+        r = tokio::time::timeout_at(deadline, acceptor.accept(tcp)) => match r {
             Ok(Ok(s)) => s,
             _ => return,
         },
@@ -138,7 +220,8 @@ pub(crate) async fn serve_conn(core: Arc<Core>, mut tcp: tokio::net::TcpStream, 
     });
     let mut b = hyper::server::conn::http1::Builder::new();
     b.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(first).max_buf_size(64 * 1024).keep_alive(true);
-    let serving = b.serve_connection(hyper_util::rt::TokioIo::new(tls), svc).with_upgrades();
+    let io = WriteDeadline::new(tls, write_stall);
+    let serving = b.serve_connection(hyper_util::rt::TokioIo::new(io), svc).with_upgrades();
     tokio::pin!(serving);
     let evicted = conn.guard.evicted();
     tokio::pin!(evicted);
@@ -288,19 +371,21 @@ pub(crate) fn authenticate(core: &Core, conn: &ConnInfo, headers: &HeaderMap) ->
     } else {
         return Err(HttpError::new(code::AUTH_REQUIRED, "sign in first (Authorization: Bearer)"));
     };
-    sign_in(core, conn, &caller.principal())?;
+    sign_in(core, conn, &caller.principal(), caller.role == proto::Role::Owner)?;
     Ok(caller)
 }
 
 /// Signs the connection in for `principal` (its first signed request does): one login or token holds at most
-/// [`super::limits::LimitsConfig::connections_per_login`] connections.
-fn sign_in(core: &Core, conn: &ConnInfo, principal: &str) -> Result<(), HttpError> {
-    match conn.guard.signed_in(principal) {
+/// [`super::limits::LimitsConfig::connections_per_login`] connections, and those that are not owners leave owners
+/// [`super::limits::LimitsConfig::owner_reserved`].
+fn sign_in(core: &Core, conn: &ConnInfo, principal: &str, owner: bool) -> Result<(), HttpError> {
+    match conn.guard.signed_in(principal, owner) {
         Ok(()) => Ok(()),
         Err(SignInRefused::LoginFull) => {
             let n = core.cfg.limits.connections_per_login;
             Err(HttpError::new(code::BUSY, format!("this login has {n} connections open already; close one")).closing())
         }
+        Err(SignInRefused::OthersFull) => Err(HttpError::new(code::BUSY, "the server is full; try again").closing()),
         Err(SignInRefused::Evicted) => Err(HttpError::new(code::BUSY, "the server is full; try again").closing()),
     }
 }
@@ -408,10 +493,13 @@ pub(crate) fn login_finish(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) 
         _ => return Err(fail(&p.user, true)),
     };
     core.backoff.success(ip, &p.user);
+    // a login that succeeds spends none of the shared start rate: logins of one's own in a loop, from however many
+    // sites, cannot keep everyone else's out (its site's own rate still counts it)
+    core.starts.give_back();
     let (bearer, _, s) = core.sessions.create(&p.user, role, now).map_err(|e| HttpError::new(code::INTERNAL, e.message))?;
     // the session is good either way; a login at its connection cap leaves this connection unsigned (its next request
     // with the session gets 503 `busy`)
-    let _ = conn.guard.signed_in(&p.user);
+    let _ = conn.guard.signed_in(&p.user, role == proto::Role::Owner);
     core.audit.login(ip, &p.user, Some(role), true, None);
     let sig = scram::server_signature(&p.server_key, &am);
     let ok = LoginOk { session: bearer, server_signature: proto::hex(&sig), role, user: p.user, expires_at: crate::util::rfc3339(s.expires_unix) };

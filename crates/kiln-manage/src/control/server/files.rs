@@ -189,6 +189,10 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
                     if in_window < UPLOAD_MIN_BYTES_PER_WINDOW {
                         return Err(HttpError::new(code::BAD_REQUEST, "the upload is too slow (under 16 KiB a minute)"));
                     }
+                    // a removed login or token stops its upload (and the share of the disk guard it holds)
+                    if !core.cred_in_use(&caller.cred) {
+                        return Err(HttpError::new(code::AUTH_REQUIRED, "signed out"));
+                    }
                     in_window = 0;
                     window_end += window;
                     continue;
@@ -316,7 +320,13 @@ pub(crate) async fn download(core: &Arc<Core>, caller: &Caller, rest: &str, head
         use std::io::Seek;
         std_file.seek(std::io::SeekFrom::Start(start)).map_err(|e| HttpError::new(code::INTERNAL, e.to_string()))?;
     }
-    let body = FileBody { file: tokio::fs::File::from_std(std_file), left: count, buf: vec![0u8; 256 * 1024].into_boxed_slice() };
+    let body = FileBody {
+        file: tokio::fs::File::from_std(std_file),
+        left: count,
+        buf: vec![0u8; 256 * 1024].into_boxed_slice(),
+        who: Some((core.clone(), caller.cred.clone())),
+        next_check: Instant::now() + CRED_CHECK,
+    };
     let mut r = Response::new(BodyExt::boxed(body));
     *r.status_mut() = if range.is_some() { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
     let h = r.headers_mut();
@@ -330,11 +340,17 @@ pub(crate) async fn download(core: &Arc<Core>, caller: &Caller, rest: &str, head
     Ok(r)
 }
 
+/// How often a download checks that its login or token is still good.
+const CRED_CHECK: Duration = Duration::from_secs(1);
+
 /// A file's bytes from where it was opened, `left` of them.
 struct FileBody {
     file: tokio::fs::File,
     left: u64,
     buf: Box<[u8]>,
+    /// The caller: a removed login or token stops its download (checked every [`CRED_CHECK`]).
+    who: Option<(Arc<Core>, super::Cred)>,
+    next_check: Instant,
 }
 
 impl hyper::body::Body for FileBody {
@@ -345,6 +361,15 @@ impl hyper::body::Body for FileBody {
         let this = self.get_mut();
         if this.left == 0 {
             return Poll::Ready(None);
+        }
+        if let Some((core, cred)) = &this.who {
+            let now = Instant::now();
+            if now >= this.next_check {
+                this.next_check = now + CRED_CHECK;
+                if !core.cred_in_use(cred) {
+                    return Poll::Ready(Some(Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "signed out"))));
+                }
+            }
         }
         let want = this.left.min(this.buf.len() as u64) as usize;
         let mut rb = tokio::io::ReadBuf::new(&mut this.buf[..want]);

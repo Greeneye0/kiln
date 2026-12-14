@@ -403,6 +403,15 @@ impl Core {
             Cred::Token(id) => limits::lock(&self.auth).file().tokens.iter().any(|t| &t.id == id),
         }
     }
+
+    /// [`Core::cred_alive`] for a transfer in progress: its traffic keeps a session from going idle (a long upload is
+    /// activity); a session ended by logout, a password change or a removed login, or a removed token, stops it.
+    pub(crate) fn cred_in_use(&self, cred: &Cred) -> bool {
+        match cred {
+            Cred::Session(key) => self.sessions.touch(key, Instant::now()),
+            Cred::Token(_) => self.cred_alive(cred),
+        }
+    }
 }
 
 /// The daemon's listener.
@@ -464,6 +473,8 @@ impl Server {
                     core.backoff.sweep(now);
                     core.site_starts.sweep(now);
                     core.uploads.sweep();
+                    // counts of audit lines left out, so a restart does not lose them
+                    core.audit.flush();
                 }
             }
         });
@@ -483,6 +494,7 @@ impl Server {
             }
         }
         sweeper.abort();
+        core.audit.flush();
         Ok(())
     }
 
