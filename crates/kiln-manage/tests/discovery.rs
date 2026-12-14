@@ -414,16 +414,20 @@ fn set_mtime(p: &Path, t: std::time::SystemTime) {
 }
 
 /// #280: Proton rewrites the prefix version before the game has loaded the proxy.
-#[cfg(unix)]
 #[test]
 fn delayed_proton_proxy_does_not_trigger_steam_advice() {
     use game::LastStart;
     use std::time::{Duration, SystemTime};
     let f = fake_steam("delayed-proton-proxy");
     let roots = [root_of(&f)];
-    let install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+    let mut install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+    // synthetic Proton facts on any host (as native_dinput8_advice_counts_environment_overrides)
+    install.platform = Platform::Proton;
+    install.prefix = Some(f.lib2.join("steamapps/compatdata/1203620/pfx"));
     fs::remove_dir_all(f.root.join("userdata")).unwrap();
-    write(&f.root.join("config/config.vdf"), r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "1203620" { "name" "GE-Proton11-12-x86_64" } } } } } }"#);
+    let mapping = |tool: &str| write(&f.root.join("config/config.vdf"), format!(
+        "\"InstallConfigStore\" {{ \"Software\" {{ \"Valve\" {{ \"Steam\" {{ \"CompatToolMapping\" {{ \"1203620\" {{ \"name\" \"{tool}\" }} }} }} }} }} }}"));
+    mapping("GE-Proton11-12-x86_64");
     let version = install.prefix.as_deref().unwrap().parent().unwrap().join("version");
     let proxy = f.client.join("kiln/logs/proxy.log");
     let old = SystemTime::now() - Duration::from_secs(3600);
@@ -440,6 +444,11 @@ fn delayed_proton_proxy_does_not_trigger_steam_advice() {
     assert_eq!(pending.last_start, None);
     assert!(!pending.dinput8_override_needed);
     assert_eq!(pending.fallback_advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));
+    // while pending, an older runner keeps the conservative advice it had before any start (#77)
+    mapping("GE-Proton11-10-x86_64");
+    let older = info();
+    assert!(older.last_start.is_none() && older.advice.as_deref() == Some(game::DLL_OVERRIDE_ADVICE), "{older:?}");
+    mapping("GE-Proton11-12-x86_64");
 
     set_mtime(&proxy, start + Duration::from_millis(2488));
     let loaded = info();
@@ -455,6 +464,7 @@ fn delayed_proton_proxy_does_not_trigger_steam_advice() {
     let missed = info();
     assert_eq!(missed.last_start, Some(LastStart::NotLoaded));
     assert_eq!(missed.advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));
+    assert!(missed.dinput8_override_needed && missed.fallback_advice.as_deref() == Some(game::DLL_OVERRIDE_ADVICE), "{missed:?}");
     // a prefix time an hour ahead of this clock is not a start in progress for the next hour
     set_mtime(&version, SystemTime::now() + Duration::from_secs(3600));
     assert_eq!(info().last_start, Some(LastStart::NotLoaded));
