@@ -396,3 +396,64 @@ async fn ops_in_flight_against_the_real_relay() {
     }
     relay.close();
 }
+
+/// The relay's own queue with the daemon's numbers (64 upstream, 256 waiting: the owner's room beside the 192 ops of
+/// the logins that are not owners), and a caller that goes away while it waits (a REST client that closed its
+/// connection) giving its place back: a lost place would make the relay answer `busy` for good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_queue_holds_its_places_and_a_dropped_wait_gives_its_place_back() {
+    let m = MockAdmin::start("queue").await;
+    let rc = quick().check_room(&super::super::limits::LimitsConfig::default());
+    assert_eq!((rc.inflight, rc.waiting), (64, 256));
+    let relay = KapRelay::spawn(rc, m.locate());
+    wait_up(&relay, None).await;
+    let call = |i: usize| {
+        let r = relay.clone();
+        tokio::spawn(async move { r.call(caller(&format!("u{i}"), Role::Operator), "hang".into(), Map::new()).await })
+    };
+    let mut calls: Vec<_> = (0..320).map(call).collect();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while relay.waiting() < 256 || m.reqs().iter().filter(|f| f["op"] == "hang").count() < 64 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("64 upstream and 256 waiting");
+    assert_eq!(m.reqs().iter().filter(|f| f["op"] == "hang").count(), 64, "never more than 64 upstream");
+    let e = relay.call(caller("late", Role::Operator), "hang".into(), Map::new()).await.unwrap_err();
+    assert_eq!(e.code, code::BUSY, "past 320 the relay answers busy at once");
+    // ten waiting callers go away: their places come back
+    for c in calls.drain(310..) {
+        c.abort();
+        let _ = c.await;
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while relay.waiting() != 246 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the dropped waits gave their places back ({} waiting)", relay.waiting()));
+    calls.extend((320..330).map(call));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while relay.waiting() != 256 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the freed places are taken again");
+    // everything is answered as Kiln.Admin answers
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while calls.iter().any(|c| !c.is_finished()) {
+            let _ = m.ctl.send(Ctl::Release);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("every call ends");
+    for c in calls {
+        assert_eq!(c.await.unwrap().unwrap()["released"], true);
+    }
+    assert_eq!(relay.waiting(), 0);
+    relay.close();
+}

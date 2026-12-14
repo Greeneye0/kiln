@@ -11,16 +11,19 @@
 //! - **Requests.** Clients' ids are never sent: each relayed request gets an id of the relay's own, and its answer
 //!   goes back to the caller that sent it, whatever the order the answers come in. At most [`RelayConfig::inflight`]
 //!   requests are upstream at once (Kiln.Admin's 64 per connection) and [`RelayConfig::waiting`] wait for a place
-//!   (fairly, in order); past that the request answers `busy` at once. The core caps one login at 64 ops in flight and
-//!   the logins that are not owners at 192 together, so with 64 + 256 = 320 places an owner always finds room
-//!   ([`RelayConfig::check_room`]). A request still unanswered when the game stops answers `shutting_down`.
+//!   (fairly, in order); past that the request answers `busy` at once. A caller that goes away while it waits (a
+//!   closed connection drops its request) gives its place back. The core caps one login at 64 ops in flight and the
+//!   logins that are not owners at 192 together, so with 64 + 256 = 320 places an owner always finds room
+//!   ([`RelayConfig::check_room`]: never fewer than [`MIN_QUEUE`]). A request still unanswered when the game stops
+//!   answers `shutting_down`.
 //! - **Subscriptions** are counted per topic: the first subscriber sends `sub` upstream, the last one's going sends
 //!   `unsub`. Pushes fan out to every subscriber's queue (256 pushes; a full queue loses pushes, as a slow KAP client
 //!   does); a new subscriber of a topic already subscribed gets its latest push at once. `everyMs` is not passed on:
 //!   the subscription is shared, and KAP/1's `sub` has no rate.
 //! - **Attribution.** Whatever the client sent, the relay sets `by` = `<user> (control port)` on the ops that take
-//!   one ([`BY_OPS`]) and `source` = `control:<user>` with `level` capped by role on the console ops
-//!   ([`SOURCE_OPS`]): an owner up to `console`, an operator up to `admin` (the default for both is `admin`).
+//!   one ([`BY_OPS`]) and on any other op whose request names a `by`, and `source` = `control:<user>` with `level`
+//!   capped by role on the console ops ([`SOURCE_OPS`]): an owner up to `console`, an operator up to `admin` (the
+//!   default for both is `admin`).
 //! - **Roles.** The core checks every call and subscription against the role tables before the relay sees it; the
 //!   relay checks again ([`proto::may_call`], [`proto::may_subscribe`]), so a call that reached it another way cannot
 //!   pass the operator's denylist or the viewer's allowlist either.
@@ -40,14 +43,21 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
-/// Kiln.Admin's ops that take `by` (who asked): the relay sets it to `<user> (control port)`.
-pub const BY_OPS: &[&str] =
-    &["server_restart", "server_restart_cancel", "supervisor_set", "update_stage", "update_remove", "update_cancel", "update_rollback"];
+/// Kiln.Admin's ops that take `by` (who asked; `Ops.By` in Kiln.Admin): the relay sets it to `<user> (control port)`.
+/// A `by` a client sends with any other op is replaced too, so an op that learns to read one later cannot be told a
+/// name the caller chose.
+pub const BY_OPS: &[&str] = &[
+    "server_restart", "server_restart_cancel", "supervisor_set", "update_stage", "update_remove", "update_cancel", "update_rollback",
+    "backup_delete", "combat_tally",
+];
 /// Kiln.Admin's console ops: the relay sets `source` = `control:<user>` and caps `level` by role.
 pub const SOURCE_OPS: &[&str] = &["command_run", "command_complete", "commands_describe"];
 /// Kiln.Admin's longest `by` and `source` (admin-protocol.md sections 8 and 11).
 pub const MAX_BY: usize = 120;
 pub const MAX_SOURCE: usize = 80;
+/// The fewest places upstream (in flight and waiting) the relay keeps, whatever the limits: the owner's room beside
+/// the 192 ops of the logins that are not owners (control-port.md section 2.1; PLAN, cp-core round 4).
+pub const MIN_QUEUE: usize = 256;
 /// Pushes queued per subscriber; past that a subscriber loses pushes (never answers).
 pub const SUB_QUEUE: usize = 256;
 /// Topics whose pushes are whole states: a new subscriber of one already subscribed gets the latest at once, as a new
@@ -97,9 +107,10 @@ impl Default for RelayConfig {
 
 impl RelayConfig {
     /// The relay's queue must hold every op the core lets through while an owner still finds a place: the logins that
-    /// are not owners (`ops_others`) and one owner login (`ops_per_login`). Grows `waiting` when it is short.
+    /// are not owners (`ops_others`) and one owner login (`ops_per_login`), and never fewer than [`MIN_QUEUE`] places.
+    /// Grows `waiting` when it is short.
     pub fn check_room(mut self, limits: &super::limits::LimitsConfig) -> RelayConfig {
-        let need = limits.ops_others.saturating_add(limits.ops_per_login);
+        let need = limits.ops_others.saturating_add(limits.ops_per_login).max(MIN_QUEUE);
         if self.inflight.saturating_add(self.waiting) < need {
             self.waiting = need.saturating_sub(self.inflight);
         }
@@ -109,6 +120,16 @@ impl RelayConfig {
 
 fn log(msg: &str) {
     eprintln!("kiln-control: relay: {msg}");
+}
+
+/// A request's place among the waiting ones: given back when the wait ends, also when the caller's future is dropped
+/// mid-wait (a REST caller that closed its connection), so the count never keeps places nobody holds.
+struct WaitPlace<'a>(&'a AtomicUsize);
+
+impl Drop for WaitPlace<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// The relay: [`Relay`] for the core. Dropping it stops its connection task and closes the upstream connection.
@@ -665,7 +686,7 @@ fn one_line(s: &str, max: usize) -> String {
 /// Fills in who asked (section 2.3), whatever the client sent: `by` on [`BY_OPS`], `source` and a `level` capped by
 /// role on [`SOURCE_OPS`].
 pub fn attribute(caller: &Caller, op: &str, args: &mut Map<String, Value>) -> std::result::Result<(), OpError> {
-    if BY_OPS.contains(&op) {
+    if BY_OPS.contains(&op) || args.contains_key("by") {
         args.insert("by".into(), json!(one_line(&caller.by(), MAX_BY)));
     }
     if SOURCE_OPS.contains(&op) {
@@ -737,11 +758,12 @@ impl Relay for KapRelay {
                 inner.waiting.fetch_sub(1, Ordering::SeqCst);
                 return Err(OpError::new(code::BUSY, "the game has too many requests waiting; try again"));
             }
+            let place = WaitPlace(&inner.waiting);
             let permit = tokio::select! {
                 p = inner.slots.clone().acquire_owned() => p.ok(),
                 _ = session.closed_signal() => None,
             };
-            inner.waiting.fetch_sub(1, Ordering::SeqCst);
+            drop(place);
             let Some(_permit) = permit else { return Err(stopping()) };
             if session.is_closed() {
                 return Err(stopping());
@@ -887,10 +909,19 @@ mod tests {
         assert_eq!(attribute(&owner, "command_run", &mut a).unwrap_err().code, code::INVALID_ARGUMENT);
         let mut a: Map<String, Value> = serde_json::from_value(json!({"level": 3})).unwrap();
         assert_eq!(attribute(&owner, "command_run", &mut a).unwrap_err().code, code::INVALID_ARGUMENT);
-        // other ops are left alone
+        // Kiln.Admin's other readers of `by` (a backup's deletion, the combat tally's reset) are the relay's too
+        for o in ["backup_delete", "combat_tally"] {
+            let mut a: Map<String, Value> = serde_json::from_value(json!({"name": "b1", "by": "the owner"})).unwrap();
+            attribute(&op, o, &mut a).unwrap();
+            assert_eq!(a["by"], "ann (control port)", "{o}");
+        }
+        // a `by` sent with any other op is replaced; without one, other ops are left alone
         let mut a: Map<String, Value> = serde_json::from_value(json!({"by": "x"})).unwrap();
         attribute(&owner, "players", &mut a).unwrap();
-        assert_eq!(a["by"], "x");
+        assert_eq!(a["by"], "host (control port)");
+        let mut a: Map<String, Value> = serde_json::from_value(json!({"name": "x"})).unwrap();
+        attribute(&owner, "players", &mut a).unwrap();
+        assert!(!a.contains_key("by") && !a.contains_key("source") && !a.contains_key("level"));
         // a token's name, and the limits: one line, Kiln.Admin's lengths
         let tok = Caller { user: format!("token:{}", "t".repeat(64)), role: Role::Owner, ip: "127.0.0.1".parse().unwrap(), cred: Cred::Token("ab".into()) };
         let mut a = Map::new();
@@ -932,6 +963,13 @@ mod tests {
         assert_eq!((c.inflight, c.waiting), (64, 256), "the default is already enough");
         let small = RelayConfig { inflight: 2, waiting: 0, ..RelayConfig::default() }.check_room(&l);
         assert_eq!(small.inflight + small.waiting, l.ops_others + l.ops_per_login);
+        // smaller limits never shrink the queue below 256; larger ones grow it
+        let tiny = super::super::limits::LimitsConfig { ops_per_login: 2, ops_others: 3, ..Default::default() };
+        let c = RelayConfig { inflight: 2, waiting: 1, ..RelayConfig::default() }.check_room(&tiny);
+        assert_eq!(c.inflight + c.waiting, MIN_QUEUE);
+        let big = super::super::limits::LimitsConfig { ops_per_login: 100, ops_others: 400, ..Default::default() };
+        let c = RelayConfig::default().check_room(&big);
+        assert_eq!(c.inflight + c.waiting, 500);
     }
 
     #[test]
