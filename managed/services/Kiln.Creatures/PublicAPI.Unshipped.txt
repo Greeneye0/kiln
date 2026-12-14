@@ -116,6 +116,7 @@ static Kiln.VillagerFightRange.operator !=(Kiln.VillagerFightRange? left, Kiln.V
 static Kiln.VillagerFightRange.operator ==(Kiln.VillagerFightRange? left, Kiln.VillagerFightRange? right) -> bool
 static Kiln.VillagerWalkResult.operator !=(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool
 static Kiln.VillagerWalkResult.operator ==(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool
+static Kiln.Villagers.DisplayName(this Kiln.VillagerFightClass fightClass) -> string!
 static Kiln.Villagers.DisplayName(this Kiln.VillagerWalkState state) -> string!
 static readonly Kiln.VillagerAttackChoice.MaxHold -> System.TimeSpan
 virtual Kiln.VillagerAttackChooser.Invoke(Kiln.VillagerAttackAsk! ask) -> Kiln.VillagerAttackChoice?

@@ -38,6 +38,8 @@ public sealed class VillagerRangedTests : IDisposable
         Assert.Equal("Mage 12 ± 3 m", m.DisplayName);
         // the enum is the game's keen::enemy01::EnemyClass
         Assert.Equal((0, 1, 2), ((int)VillagerFightClass.Melee, (int)VillagerFightClass.Ranger, (int)VillagerFightClass.Mage));
+        Assert.Equal(("Melee", "Ranger", "Mage", "Unknown"), (VillagerFightClass.Melee.DisplayName(),
+            VillagerFightClass.Ranger.DisplayName(), VillagerFightClass.Mage.DisplayName(), ((VillagerFightClass)7).DisplayName()));
     }
 
     [Fact]

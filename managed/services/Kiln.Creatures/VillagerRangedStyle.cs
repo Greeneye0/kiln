@@ -22,6 +22,19 @@ public enum VillagerFightClass
     Mage = 2,
 }
 
+public static partial class Villagers
+{
+    /// <summary>The class as the game's enemy data names it ("Melee", "Ranger", "Mage"), or "Unknown" for an unrecognized
+    /// value. Never null or empty. Since 0.2.0-dev.33.3.</summary>
+    public static string DisplayName(this VillagerFightClass fightClass) => fightClass switch
+    {
+        VillagerFightClass.Melee => "Melee",
+        VillagerFightClass.Ranger => "Ranger",
+        VillagerFightClass.Mage => "Mage",
+        _ => "Unknown",
+    };
+}
+
 /// <summary>How far from his target a fighting villager stays, and from how far his attacks may start
 /// (<see cref="VillagerFightOptions.Range"/>): the class and preferred-distance band of the game's own ranged and caster enemies
 /// (<c>Enemy01BehaviorState.enemyClass</c> and <c>combatSetup.preferedDistance*</c>), set on his private brain copy for this
