@@ -1,7 +1,8 @@
 //! AdminHub: the launcher's admin sessions, one per server. A session keeps its id across reconnects; when the
-//! connection drops the hub emits `closed{retry: true}`, reconnects with backoff (1, 2, 4 ... 30 s), sends `sub` again
-//! for every topic the session had, then emits `ready`. `disconnect` ends a session (`closed{retry: false}`). Events go
-//! to one sink (the Tauri layer turns them into `kiln://admin`). Tauri-free, so it is tested here.
+//! connection drops the hub emits `closed{retry: true}`, reconnects with backoff (1, 2, 4 ... 30 s, at least a 429's
+//! `Retry-After`), sends `sub` again for every topic the session had, then emits `ready`. `disconnect` ends a session
+//! (`closed{retry: false}`). Events go to one sink (the Tauri layer turns them into `kiln://admin`). Tauri-free, so it
+//! is tested here.
 
 use super::client::{AdminClient, AdminEvent, AdminSession};
 use crate::{Error, ErrorCode, Result};
@@ -238,7 +239,12 @@ fn reconnect(s: &Session, sink: &Sink, backoff: (Duration, Duration)) -> bool {
                 s.stop.store(true, Ordering::SeqCst);
                 return false;
             }
-            Err(_) => delay = (delay * 2).min(backoff.1),
+            Err(e) => {
+                // a server that asked for a wait (429 `Retry-After`: failed or too many sign-ins) gets at least that:
+                // knocking sooner only earns another 429
+                let asked = e.detail.as_ref().and_then(|d| d.get("retryAfter")).and_then(|v| v.as_u64()).unwrap_or(0);
+                delay = (delay * 2).min(backoff.1).max(Duration::from_secs(asked.min(600)));
+            }
         }
     }
 }

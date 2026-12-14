@@ -732,7 +732,8 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
   launcher sign in again once from the kept password.
 - The WebSocket link (`Transport::Ws`, serialized `ws`) keeps itself alive with WebSocket pings, not KAP pings, so it
   does not depend on the daemon answering KAP's `ping`; close codes 4401 and 4403 end it (the hub signs in again). A
-  changed key or a refused password stops the hub's retries. A close is answered, and a shutdown waits at most 2 s.
+  changed key or a refused password stops the hub's retries; a 429 makes its next try wait at least the `Retry-After`.
+  A close is answered, and a shutdown waits at most 2 s.
 - Ops share one kept-alive connection, not reused after 8 s idle (the daemon closes one at 10 s). One the server let
   go while idle anyway is opened again once, only when no byte of an answer came; one whose answer said
   `Connection: close` is not kept. Each address the host name resolves to is tried in turn.
