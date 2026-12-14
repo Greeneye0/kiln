@@ -705,7 +705,7 @@ class ServerManager:
                     environ=self.environ,
                     stop_server_cb=self.stop_server,
                     is_running_cb=self.is_running,
-                    start_server_cb=self.start_server,
+                    start_server_cb=self._start_after_update,
                     dry_run=dry_run,
                     stage_cb=self._set_stage,
                 )
@@ -716,6 +716,14 @@ class ServerManager:
             # an update that replaced kilnctl restarts the daemon (also when the game was down); waiting prints the
             # banner, which a daemon that first comes up now (the old kilnctl had no control port) has not shown yet
             self._control_sync(wait=True)
+
+    def _start_after_update(self) -> None:
+        """An update starts the server it stopped again (also when the update failed), unless the container is stopping
+        meanwhile, or a hold came in (`_start_unless_held`)."""
+        if self._stop_event.is_set():
+            log_info("The container is stopping: the server is not started again after the update")
+            return
+        self._start_unless_held()
 
     def restore(self, name: str, by: str) -> dict[str, Any]:
         """`restore {name, by}`: a safety backup, stop, restore, start (unless the server is held)."""

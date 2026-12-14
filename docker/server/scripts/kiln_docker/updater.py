@@ -874,14 +874,14 @@ def apply_coordinated_update(
         return plan
 
     was_running = bool(is_running_cb()) if is_running_cb else False
-    if was_running and stop_server_cb:
-        stage("stop", "stopping the server for the update")
-        log_info("Stopping server cleanly before applying update...")
-        stop_server_cb()
-
-    # whatever fails from here on, a server this update stopped runs again on what it had (the failure still stands:
-    # the caller's task fails with it)
+    # whatever fails from here on (the stop too), a server this update stopped runs again on what it had (the failure
+    # still stands: the caller's task fails with it)
     try:
+        if was_running and stop_server_cb:
+            stage("stop", "stopping the server for the update")
+            log_info("Stopping server cleanly before applying update...")
+            stop_server_cb()
+
         if not instance_toml_path(env).is_file():
             cfg = sync_enshrouded_server_json(server_dir, dirs["config"], state_dir, env)
             write_kilnctl_instance(query_port=int(cfg["queryPort"]), environ=env)

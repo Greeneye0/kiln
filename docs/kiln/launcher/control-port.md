@@ -1179,7 +1179,7 @@ Test vector: `schema/fixtures/control/scram.json`, made by an independent implem
 | `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dest`; the modpack sync records its `units` |
 | `config_sync.py` | `config_owner`, `settings_locks` |
 | `healthcheck.py` | Held is healthy; with the port on, the daemon must answer |
-| `updater.py` | Stages for `manager-state.json`: `check`, `stop`, `backup`, `steamcmd`, `kiln`, `packs`, `start`. An update that fails after it stopped a running server starts it again (stage `start`) on what it had, and still fails with its error (found end to end, lane E) |
+| `updater.py` | Stages for `manager-state.json`: `check`, `stop`, `backup`, `steamcmd`, `kiln`, `packs`, `start`. An update that fails after it stopped a running server (the stop included) starts it again (stage `start`) on what it had, and still fails with its error (found end to end, lane E). The start after an update, failed or not, is skipped while the container stops or a hold is set |
 | `common.py` | The log file (0600, 10 MB × 3) and `console_only` |
 
 **Starting the daemon (for lane B)**

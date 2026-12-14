@@ -247,6 +247,19 @@ class DaemonChildTests(unittest.TestCase):
             self.assertEqual(len(h.games), 1)  # still held
             h.stop()
 
+    def test_an_update_does_not_start_the_server_again_while_the_container_stops_or_held(self) -> None:
+        with tempfile.TemporaryDirectory() as td, quiet():
+            h = _Harness(Path(td))
+            mgr = h.new_manager()
+            mgr.set_held("test")
+            mgr._start_after_update()
+            mgr.clear_held()
+            mgr._stop_event.set()
+            mgr._start_after_update()
+            self.assertEqual(h.games, [])
+            mgr._stop_event.clear()
+            mgr._start_after_update()
+            self.assertEqual(len(h.games), 1)
 
     def test_a_request_that_fails_is_logged_as_well_as_answered(self) -> None:
         # control port end to end (lane E): an update that failed and restarted the daemon left no trace of why
@@ -264,6 +277,7 @@ class DaemonChildTests(unittest.TestCase):
             log = (Path(td) / "state" / "logs" / "manager.log").read_text()
             self.assertIn("update over the manager socket failed: kilnctl deploy failed: the test says no", log)
             h.stop()
+
 
 class HoldTests(unittest.TestCase):
     def test_socket_stop_holds_start_clears_and_the_hold_outlives_the_manager(self) -> None:

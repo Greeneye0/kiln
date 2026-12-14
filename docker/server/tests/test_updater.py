@@ -217,8 +217,9 @@ class UpdaterTests(unittest.TestCase):
 
     def test_a_failed_update_starts_the_server_it_stopped_again_and_still_fails(self) -> None:
         # control port end to end (lane E): a deploy that failed left the server it had stopped down, and said nothing
-        for running in (True, False):
-            with self.subTest(running=running), tempfile.TemporaryDirectory() as td:
+        # (running, the start after it fails too): that failure is logged, and the update's own error still stands
+        for running, start_fails in ((True, False), (False, False), (True, True)):
+            with self.subTest(running=running, start_fails=start_fails), tempfile.TemporaryDirectory() as td:
                 root = Path(td)
                 env = make_env_for_root(root)
                 server_dir = root / "server"
@@ -241,6 +242,11 @@ class UpdaterTests(unittest.TestCase):
                     events.append("deploy")
                     raise RuntimeError("kilnctl deploy failed: the test says no")
 
+                def start() -> None:
+                    events.append("start")
+                    if start_fails:
+                        raise OSError("the start says no too")
+
                 with mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.32.33", "dev.32.33")), \
                      mock.patch.object(updater, "fetch_packs_index", return_value={"format": 1, "packs": []}), \
                      mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
@@ -252,13 +258,19 @@ class UpdaterTests(unittest.TestCase):
                             environ=env,
                             is_running_cb=lambda: running,
                             stop_server_cb=lambda: events.append("stop"),
-                            start_server_cb=lambda: events.append("start"),
+                            start_server_cb=start,
                         )
                 if running:
                     self.assertEqual(events[:2], ["stop", "deploy"])
-                    self.assertEqual(events[3:], ["start"])
+                    self.assertEqual(events[3], "start")
                     self.assertIn("the test says no", events[2])
                     self.assertTrue(events[2].startswith("error:The update failed"))
+                    if start_fails:
+                        self.assertEqual(len(events), 5)
+                        self.assertTrue(events[4].startswith("error:Starting the server after the failed update failed too"), events)
+                        self.assertIn("the start says no too", events[4])
+                    else:
+                        self.assertEqual(len(events), 4)
                 else:
                     self.assertEqual(events, ["deploy"])
 
