@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.24",
+      "version": "0.1.25",
       "since": "0.1.0",
       "history": [
         {
@@ -8936,6 +8936,9 @@
         },
         {
           "version": "0.1.24"
+        },
+        {
+          "version": "0.1.25"
         }
       ],
       "fields": {
@@ -25006,6 +25009,70 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "ui.detailPerkRows": {
+          "id": 601,
+          "since": "0.1.25",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DetailPerkRows",
+          "modes": [],
+          "taps": [
+            "perkIds"
+          ],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "perkIds",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "slots:opaquePtr@r8",
+                "itemInfo:constOpaquePtr@r13",
+                "model:constOpaquePtr@rdi"
+              ],
+              "writes": [
+                "slots:opaquePtr@r8"
+              ]
+            }
+          ]
+        },
+        "ui.detailPerkShares": {
+          "id": 602,
+          "since": "0.1.25",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DetailPerkShares",
+          "modes": [],
+          "taps": [
+            "perkIds"
+          ],
+          "thread": "any",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "perkIds",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "slot:opaquePtr@r13",
+                "itemInfo:constOpaquePtr@rdi",
+                "record:constOpaquePtr@r15"
+              ],
+              "writes": [
+                "slot:opaquePtr@r13"
+              ]
+            }
+          ]
         }
       },
       "retired": {},

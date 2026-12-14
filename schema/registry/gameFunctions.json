@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -3574,6 +3574,102 @@
         }
       ],
       "returns": "void"
+    },
+    {
+      "id": "ui.detailPerkRows",
+      "displayName": "Item Detail Perk Rows",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/DetailPerkRows",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.tooltip.perks",
+      "doc": "The item detail's enhancement rows: the stats builder (ui/DetailStatsBuild) walks the item type's five perk slots (ItemInfo.perkIds) and fills one row per slot whose perk the registry finds (level, perk id and perk; name, icon, value and description draw from those rows). Anchored on the walk's slot pointer (no own function entry; the builder has none in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "perkIds",
+          "symbol": "ui/DetailPerkRows",
+          "mode": "modify",
+          "checked": true,
+          "capability": "ui.tooltip.perks",
+          "reads": [
+            {
+              "name": "slots",
+              "reg": "r8",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "itemInfo",
+              "reg": "r13",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "model",
+              "reg": "rdi",
+              "type": "constOpaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "slots",
+              "reg": "r8",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Checked mid-hook on the store of the slot pointer before the walk's first slot (lea r8, [r13+perkIds]; mov [rbp-0x80], r8): the walk reads every slot through that frame slot and stores the id it read into the row, so replacing R8 there redirects all five slots. R13 is the item type's ItemInfo, [RDI] the item record the detail draws. An id of 0 makes the walk skip the slot as for a type slot without a perk."
+        }
+      ]
+    },
+    {
+      "id": "ui.detailPerkShares",
+      "displayName": "Item Detail Perk Shares",
+      "side": "client",
+      "thread": "any",
+      "symbol": "ui/DetailPerkShares",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.tooltip.perks",
+      "doc": "The item detail's damage breakdown walks the item type's perk slots (ItemInfo.perkIds) for each perk's damage-kind shares; the stats block, its comparison arrow and the perk section all call it with the item record. Anchored on the walk's first slot read (no own function entry in this catalog). Kiln points the walk at the perks of the item detail occurrence running on this thread when a server says that copy's slots differ (Items.SetPerk), so the numbers match the rows.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "perkIds",
+          "symbol": "ui/DetailPerkShares",
+          "mode": "modify",
+          "checked": true,
+          "capability": "ui.tooltip.perks",
+          "reads": [
+            {
+              "name": "slot",
+              "reg": "r13",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "itemInfo",
+              "reg": "rdi",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "record",
+              "reg": "r15",
+              "type": "constOpaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "slot",
+              "reg": "r13",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Checked mid-hook on the walk's slot read (mov ecx, dword [r13]) inside the loop: R13 is the slot pointer, set from lea r13, [rdi+perkIds] before the first pass and advanced by 4 after each; R15 is the item record. Replacing R13 on the first pass (R13 == RDI + perkIds) redirects every later slot too; RDI holds the ItemInfo only on that pass."
+        }
+      ]
     },
     {
       "id": "ui.itemSlot",

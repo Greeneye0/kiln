@@ -8,9 +8,9 @@
   "verified": true,
   "note": "runtime-verified (three launches, GE-Proton11-11): boot (side client, sigdb 187/187 with the client.d overlays), SimStep + WorldDestroy hooks; main menu idle; hosted worlds Host_Online and Host_Offline: server world 60 steps/s on the GameServer thread, client world 60 and prediction on the main thread, local player; two hosted sessions per process with every service re-binding the next world (players LEFT at the close, saves reading the Steam cloud world2.ksd and reporting each load, settings refusing save() on a client, spawn keyed by the world GUID, items re-verified, time on the server world's Daytime/WeatherSystem); clean exits. Not covered: service write paths on the client (give/take, spawn, teleport, time set, weather reset), kiln.ui/kiln.net, joining a remote server.",
   "declared": {
-    "symbols": 2034,
-    "constants": 2139,
-    "features": 444
+    "symbols": 2036,
+    "constants": 2140,
+    "features": 445
   },
   "features": {
     "abilities.attributes": true,
@@ -422,6 +422,7 @@
     "ui.slots.tint": true,
     "ui.system_menu": false,
     "ui.tooltip.lines": false,
+    "ui.tooltip.perks": true,
     "ui.tooltip.values": true,
     "ui.values.detail": true,
     "ui.values.held": true,
@@ -1423,6 +1424,8 @@
     "ui/DetailContentEnd": "0xc11ec0",
     "ui/DetailHeaderModel": "0xc10e50",
     "ui/DetailLinesAppend": "0xc1208e",
+    "ui/DetailPerkRows": "0xb1e638",
+    "ui/DetailPerkShares": "0xda2c32",
     "ui/DetailPower": "0xe778c0",
     "ui/DetailStatsBlockCall": "0xc11844",
     "ui/DetailStatsBuild": "0xb1e270",
@@ -3457,6 +3460,7 @@
     "ui/hud.no_ui": "0x33",
     "ui/image.format_rgba8": "0x25",
     "ui/image.usage_tile": "0x46",
+    "ui/info.perkIds": "0x658",
     "ui/list.bar": "0xe0",
     "ui/list.bar_cfg_a": "0x124",
     "ui/list.bar_cfg_a_hi": "0x134",
@@ -6309,6 +6313,8 @@
         "ui/DetailArmorAdd": "static",
         "ui/DetailContentEnd": "static",
         "ui/DetailHeaderModel": "static",
+        "ui/DetailPerkRows": "static",
+        "ui/DetailPerkShares": "static",
         "ui/DetailPower": "static",
         "ui/DetailStatsBlockCall": "static",
         "ui/DetailStatsBuild": "static",
@@ -6328,6 +6334,7 @@
         "ui/detail.scrollScope": "static",
         "ui/detail.unlocked": "static",
         "ui/headerModel.color": "static",
+        "ui/info.perkIds": "static",
         "ui/statsModel.available": "static",
         "ui/statsModel.baseLevel": "static",
         "ui/statsModel.rowStride": "static",
@@ -6360,6 +6367,7 @@
       },
       "features": {
         "ui.tooltip.lines": "unresolved",
+        "ui.tooltip.perks": "static",
         "ui.tooltip.values": "static"
       },
       "unresolved": {

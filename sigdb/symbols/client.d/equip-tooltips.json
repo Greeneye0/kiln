@@ -94,6 +94,28 @@
         }
       ]
     },
+    "ui/DetailPerkRows": {
+      "comment": "ui.tooltip.perks' enhancement rows: ui/DetailStatsBuild (the stats model ItemDetail draws) walks the item type's ItemInfo.perkIds (lea r8, [r13 + ui/info.perkIds]: r13 the client registry's ItemInfo of the record's item) one row per slot up to the record's available count, keeping the slot pointer in r8 and [rbp-0x80] (add 4 per slot); each slot's id goes to the client PerkRegistryFind and the row keeps the id (+0x10) and the perk (+0x18) the stats block draws its name, icon, value and description from. The mid is the pointer's store (mov [rbp-0x80], r8; then a 4-byte nop; the loop head follows): kiln.ui.values points r8 at the occurrence's own five ids for the copy whose perks the server changed (Items.SetPerk), so the store and every later slot read take them; rdi is the stats model (its first qword the detail record). One match inside ui/DetailStatsBuild on clients 26404966..27234833 (ItemInfo.perkIds 0x658 on 26404966/26430625, 0x65c since 27054636; docs/re/game-ui.md \"Tooltip perk rows\")",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DetailStatsBuild",
+            "size": 2048
+          },
+          "pattern": "4D 8D 85 {ui/info.perkIds:d32} 4C 89 45 80 0F 1F 40 00",
+          "offset": 7
+        }
+      ]
+    },
+    "ui/DetailPerkShares": {
+      "comment": "ui.tooltip.perks' damage shares: the item detail's damage-kind builder (called with the detail record in rdx, kept in r15; rdi the ItemInfo; reached from the stats block's breakdown, the stats model's compare and ItemDetail's mode views) adds each unlocked or next perk's damage shares to its kind entries, walking ItemInfo.perkIds in r13 (lea r13, [rdi + ui/info.perkIds]; add 4 per slot, up to the record's available count). The mid is the slot's read before the client PerkRegistryFind call (mov ecx, [r13]; call): at the first slot (r13 = rdi + ui/info.perkIds) kiln.ui.values points r13 at the same ids as ui/DetailPerkRows, so the main number, its compare and the breakdown count the copy's perks. One match on clients 26404966..27234833 (docs/re/game-ui.md \"Tooltip perk rows\")",
+      "find": [
+        {
+          "pattern": "4C 8D AF {ui/info.perkIds:d32} 48 8B 05 ?? ?? ?? ?? 48 8B 88 D0 00 00 00 48 8B 11 48 85 D2 74 04 48 8B 52 38 48 8B 92 ?? ?? ?? ?? 41 8B 4D 00 E8",
+          "offset": 40
+        }
+      ]
+    },
     "ui/DetailHeaderModel": {
       "find": [
         {
@@ -275,6 +297,9 @@
     },
     "ui/statsModel.baseLevel": {
       "min_votes": 1
+    },
+    "ui/info.perkIds": {
+      "min_votes": 2
     }
   },
   "features": {
@@ -367,6 +392,88 @@
         "ui/view.damage",
         "ui/armor.isSet"
       ]
+    },
+    "ui.tooltip.perks": {
+      "symbols": [
+        "ui/ItemDetail",
+        "ui/DetailStatsBuild",
+        "ui/DetailPerkRows",
+        "ui/DetailPerkShares",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields",
+        "@ui/ViewFill.detailBytes"
+      ],
+      "constants": [
+        "ui/view.stride",
+        "ui/view.inventoryPage",
+        "ui/view.slotIndex",
+        "ui/view.item",
+        "ui/view.count",
+        "ui/view.pide",
+        "ui/view.durability",
+        "ui/view.durabilityMax",
+        "ui/view.fuel",
+        "ui/view.fuelMax",
+        "ui/view.level",
+        "ui/view.rarity",
+        "ui/detail.available",
+        "ui/info.perkIds"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "ui/info.perkIds": 1624,
+              "ui/detail.available": 45
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/info.perkIds": 1624,
+              "ui/detail.available": 45
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/info.perkIds": 1628,
+              "ui/detail.available": 45
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "ui/info.perkIds": 1628,
+              "ui/detail.available": 45
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/info.perkIds": 1628,
+              "ui/detail.available": 45
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "ui/info.perkIds": 1628,
+              "ui/detail.available": 45
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.values' two register taps (ui.detailPerkRows.perkIds, ui.detailPerkShares.perkIds) need one of these client SHAs and their measured values (decimal): ItemInfo.perkIds and the detail record's available count, which bounds both walks (the stats builder copies it to the stats model's bound; Kiln redirects them only at five slots or fewer). Both sites resolve once on each build and their site contracts (sites-ui-client.json) hold there (sigdb_check.py --fptool); test_equip_tooltips.py checks the records and, with KILN_CHECKED_CLIENT_EXE, client 27093864's code."
+      }
     }
   }
 }
