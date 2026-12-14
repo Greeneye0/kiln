@@ -3424,7 +3424,7 @@ Draw ordinary content only on `KILN_OK` with `KILN_HUD_PANEL_VISIBLE` set.
 
 ## The game's own HUD parts
 
-Since dev.33, a client mod can read where the game draws its own HUD pieces and hide one. The player can move,
+Since 0.2.0-dev.33.1, a client mod can read where the game draws its own HUD pieces and hide one. The player can move,
 hide and scale them in a HUD editor. This is `Ui.GameHud`, on top of kiln-core's `kiln.ui.gamehud`
 ([services/game-hud.md](services/game-hud.md#hud-parts-uigame_hud_parts-uigame_hud_scale-since-020-dev331)).
 It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hud_scale` (scale).

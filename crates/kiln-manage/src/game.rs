@@ -290,7 +290,7 @@ pub const UPSCALER_FILES: [&str; 10] = [
     "libxess_fg.dll",
 ];
 
-/// (0.2.0-dev.33) A copy of an [`UPSCALER_FILES`] name Kiln knows by its contents: the game's own file, whoever put it
+/// (0.2.0-dev.33.1) A copy of an [`UPSCALER_FILES`] name Kiln knows by its contents: the game's own file, whoever put it
 /// there, never a reason to step aside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KnownUpscalerFile {
@@ -300,7 +300,7 @@ pub struct KnownUpscalerFile {
     pub sha256: &'static str,
 }
 
-/// (0.2.0-dev.33) The copies Kiln knows: since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's XeSS SDK
+/// (0.2.0-dev.33.1) The copies Kiln knows: since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's XeSS SDK
 /// 3.0.2 `libxess.dll` in its folder, byte for byte the file of Kiln's `intel-xess` download (vendor/manifest.rs). Add an
 /// entry when the game ships another upscaler file. The same list as kiln.ui's (`graphics_aside.h` `kKnownUpscalerFiles`).
 pub const KNOWN_UPSCALER_FILES: [KnownUpscalerFile; 1] = [KnownUpscalerFile {
@@ -309,7 +309,7 @@ pub const KNOWN_UPSCALER_FILES: [KnownUpscalerFile; 1] = [KnownUpscalerFile {
     sha256: "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7",
 }];
 
-/// (0.2.0-dev.33) The upscaler file the game ships itself. A copy Kiln does not know that sits alone, with no other tool's
+/// (0.2.0-dev.33.1) The upscaler file the game ships itself. A copy Kiln does not know that sits alone, with no other tool's
 /// upscaler file next to it and no OptiScaler (which ships its own), is taken for the game's own (a game update of XeSS),
 /// as kiln.ui does (`kGameXessFile`); next to another tool's file or OptiScaler it is named too.
 pub const GAME_XESS_FILE: &str = "libxess.dll";
@@ -355,7 +355,7 @@ fn dir_named(dir: &Path, name: &str) -> Option<String> {
 /// OptiScaler (`engines::optiscaler_in`), NVIDIA Streamline (`sl.interposer.dll` in the folder or `Streamline/`), a DLSS
 /// frame generation mod (`EnshroudedVKFG.ini`), DLSSTweaks (`dlsstweaks.ini`), another DLSS loader (`nvngx.dll` or
 /// `_nvngx.dll`; the game's own `nvngx_dlss.dll` is not one) and (dev.29.18) another tool's upscaler DLLs
-/// ([`UPSCALER_FILES`], the first found; (0.2.0-dev.33) not the game's own copies, [`KNOWN_UPSCALER_FILES`], and not an
+/// ([`UPSCALER_FILES`], the first found; (0.2.0-dev.33.1) not the game's own copies, [`KNOWN_UPSCALER_FILES`], and not an
 /// unknown [`GAME_XESS_FILE`] alone). The first three take the frame cap too; the first three and the last take Kiln's
 /// upscaler swap (kiln.ui's `kAsideUpscale`). Names match in any case.
 pub fn graphics_step_aside(game_dir: &Path) -> Vec<GraphicsStepAside> {

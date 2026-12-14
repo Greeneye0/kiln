@@ -52,7 +52,7 @@ inline constexpr const char* kUpscalerFiles[] = {
     "libxess_fg.dll",
 };
 
-// (0.2.0-dev.33) The copies of kUpscalerFiles Kiln knows by their contents (size and SHA-256): the game's own files. Since
+// (0.2.0-dev.33.1) The copies of kUpscalerFiles Kiln knows by their contents (size and SHA-256): the game's own files. Since
 // its 2026-12-01 patch (Steam build 27234833) the game ships Intel's libxess.dll of the XeSS SDK 3.0.2 in its folder and
 // loads it by name for its own XeSS option; it is byte for byte the file of Kiln's intel-xess download (vendor_pins.h). A
 // file named here with this size and SHA-256 is the game's, whoever put it there: never a reason to step aside. Another

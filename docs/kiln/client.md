@@ -32,7 +32,7 @@ Measured (kiln.log, tick-stats.jsonl, probe mod):
 - Steam launch options: none are needed with GE-Proton11-11 or newer. Its wine loads a native `dinput8.dll` from the game folder
   without an override (tested on 11-11, see `docs/re/client.md`; also tested on 11-12 by a user, issue #77).
   Valve's Proton 11.0-3 does the same (a Steam Deck, Steam's default, empty launch options, 0.2.0-dev.33).
-  0.2.0-dev.33: the launcher decides by what the last start under Proton did first (`kiln-manage::game::last_proton_start`:
+  0.2.0-dev.33.1: the launcher decides by what the last start under Proton did first (`kiln-manage::game::last_proton_start`:
   the prefix's `version` file, which Proton's script rewrites on every start, against `kiln/logs/proxy.log`, which the
   proxy writes anew on every start it loads in, and `kiln/state/boot.json`). A start that loaded Kiln with no override
   means none is needed; a start that had Kiln's `dinput8.dll` and did not load it means it is. With no such start

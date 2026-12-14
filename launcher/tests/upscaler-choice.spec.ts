@@ -213,7 +213,7 @@ test.describe("Steam Deck: Settings", () => {
 
     // the files' row: A opens the licence screen; the right stick scrolls the text; B goes back without a download
     const amd = row(page, "set-vendor-amd-fsr");
-    // dev.33: the version is the download's (AMD's FidelityFX SDK), not the FSR version that runs
+    // 0.2.0-dev.33.1: the version is the download's (AMD's FidelityFX SDK), not the FSR version that runs
     await expect(amd).toContainText("AMD's upscaler files (FidelityFX SDK 2.4.0)");
     await expect(amd).not.toContainText("AMD FSR 2.4.0");
     await expect(amd).toContainText("Not downloaded");
@@ -252,7 +252,7 @@ test.describe("Steam Deck: Settings", () => {
     await expect(amd).toContainText("Not downloaded");
   });
 
-  // (0.2.0-dev.33) a Deck report said only "Kiln's upscaler is not in use behind the game's FSR 3 now.": the row names the
+  // (0.2.0-dev.33.1) a Deck report on 0.2.0-dev.33 said only "Kiln's upscaler is not in use behind the game's FSR 3 now.": the row names the
   // reason and the files, as the desktop's step-aside lines do (kiln.ui's detail when the game wrote one)
   test("the status row names the files Kiln steps aside for", async ({ page }) => {
     await page.goto("/?deck=steamdeck#/deck/settings");

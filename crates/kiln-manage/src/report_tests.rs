@@ -4271,7 +4271,7 @@ fn upscaler_leftovers_are_listed_by_name_size_and_time_never_content() {
     put("amd_fidelityfx_vk.dll.b", &[4u8; 5]);
     put("Version.ORIG.dll", &[5u8; 6]);
     put("frostling-backup.dll.b", &[6u8; 7]);
-    // (0.2.0-dev.33) the names Kiln's upscaler steps aside for are listed too, the game's own libxess.dll included: the
+    // (0.2.0-dev.33.1) the names Kiln's upscaler steps aside for are listed too, the game's own libxess.dll included: the
     // report shows what made it step aside (KR Deck report 2026-12-13: "none found" with libxess.dll next to the game)
     put("amd_fidelityfx_vk.dll", &[7u8; 8]);
     put("LibXeSS.dll", &[8u8; 9]);

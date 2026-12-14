@@ -255,7 +255,7 @@ Kiln.Ui (dev.32.34+), client only; not yet seen in a running game. Page: `docs/k
   `IsClamped`, `DisplayName`), recorded before suppression skips drawing. Native: `kiln.ui.enemybars` v1.
 
 ## The game's own HUD parts
-Kiln.Ui (dev.33+), client only; seen in a game on one build (read, hide, arrange), the saved layout as a difference from the game's place not yet. Page: `docs/kiln/ui.md`, "The game's own HUD parts".
+Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arrange), the saved layout as a difference from the game's place not yet. Page: `docs/kiln/ui.md`, "The game's own HUD parts".
 - **Read where a part is.** Check `Ui.GameHud.PartsAvailable` (capability `ui.game_hud_parts`), then `Ui.GameHud.Parts` or
   `Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var p)`: `p.ScreenRect` is where the game draws it now in pixels, with the
   player's layout applied (null when Kiln cannot tell); `p.GameRect` is the game's own place in UI units. Reading keeps Kiln's

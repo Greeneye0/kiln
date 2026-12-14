@@ -151,7 +151,7 @@ Details: [Upscaler files](#upscaler-files) below.
   that differs is not loaded (`filesBad`).
 - The game's Graphics page says whether the chosen vendor's files are there ("The files for AMD FSR (download version
   2.4.0) are in kiln/vendor/amd/2.4.0", or "not in this game yet. Download them in the Kiln launcher"). The launcher's
-  rows name the download (0.2.0-dev.33: "AMD's upscaler files (FidelityFX SDK 2.4.0)", "Intel's upscaler files (XeSS
+  rows name the download (0.2.0-dev.33.1: "AMD's upscaler files (FidelityFX SDK 2.4.0)", "Intel's upscaler files (XeSS
   SDK 3.0.2)"; "AMD FSR 2.4.0" read as an FSR version). The version is the download's, not the upscaler's: AMD's
   FidelityFX SDK 2.4.0 holds FSR 3.1.6 and FSR 4.1.2.
 
@@ -199,7 +199,7 @@ Kiln's upscaler stays off, with the reason `aside` and the tool's name, next to:
 pass already patched by another module, and Kiln's overlay hooks off. DLSSTweaks and another DLSS loader leave it alone
 (they only touch DLSS). See the table in [Living next to other tools](#living-next-to-other-tools).
 
-**The game's own XeSS (0.2.0-dev.33).** Since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's
+**The game's own XeSS (0.2.0-dev.33.1).** Since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's
 `libxess.dll` of the XeSS SDK 3.0.2 in its folder (77,795,704 bytes, SHA-256 `251659dd…b807e5d5b7`, byte for byte the
 file of Kiln's `intel-xess` download) and loads it by name for its own XeSS option ("Disabling XeSS support on non-Intel
 devices for now" in `enshrouded.log` elsewhere). Up to 0.2.0-dev.32.38 the name alone made Kiln's upscaler step aside for

@@ -83,7 +83,7 @@ test("the plan: what Kiln will run, or why not, and the offer of the files", () 
   expect(upscalerView("amd", "auto", undefined, both("downloaded"), [{ kind: "dlsstweaks", file: "d.ini", frameCap: false }]).lines[0]).toContain("Kiln runs AMD FSR");
 });
 
-// (0.2.0-dev.33) The Deck's "Upscaler now" row names the files Kiln steps aside for, as the desktop's step-aside lines do:
+// (0.2.0-dev.33.1) The Deck's "Upscaler now" row names the files Kiln steps aside for, as the desktop's step-aside lines do:
 // kiln.ui's detail when the game's file has one, else the launcher's own list (the plan, or a file without a detail).
 test("the files Kiln steps aside for are named once: kiln.ui's detail, else the launcher's list", () => {
   const files = [{ kind: "upscaler", file: "libxess_dx11.dll", frameCap: false, upscaler: true },

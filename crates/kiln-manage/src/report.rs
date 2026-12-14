@@ -1894,7 +1894,7 @@ fn listing(root: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, skip:
 
 /// (support-report-gfx) A file name that matters for upscalers: NVIDIA's nvapi64.dll, fakenvapi's two files, nvngx.dll (the
 /// DLSS loader another tool left; the game's own `nvngx_dlss.dll` is not one), the backups other tools make of the
-/// DLLs they replace: `*.dll.b` (Decky Framegen's `fgmod.sh`), `*.orig.dll`, and (0.2.0-dev.33) every name Kiln's graphics
+/// DLLs they replace: `*.dll.b` (Decky Framegen's `fgmod.sh`), `*.orig.dll`, and (0.2.0-dev.33.1) every name Kiln's graphics
 /// tools step aside for in the game folder's top level (`game::graphics_step_aside`: the FidelityFX and XeSS DLLs of
 /// [`crate::game::UPSCALER_FILES`], the game's own libxess.dll included, `sl.interposer.dll`, `EnshroudedVKFG.ini`,
 /// `dlsstweaks.ini`), so a report shows what made Kiln's upscaler step aside. Names match in any case.

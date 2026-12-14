@@ -43,7 +43,7 @@ test("the shipped components can be downloaded", async ({ page }) => {
   const s = section(page);
   await expect(s).toBeVisible();
   await expect(row(page, "AMD FSR")).toContainText("Not downloaded");
-  // dev.33: the version is the download's (AMD's FidelityFX SDK, Intel's XeSS SDK), not the upscaler's
+  // 0.2.0-dev.33.1: the version is the download's (AMD's FidelityFX SDK, Intel's XeSS SDK), not the upscaler's
   await expect(row(page, "AMD FSR").locator(".k-upscaler-name")).toHaveText("AMD's upscaler files (FidelityFX SDK 2.4.0)");
   await expect(row(page, "Intel XeSS").locator(".k-upscaler-name")).toHaveText("Intel's upscaler files (XeSS SDK 3.0.2)");
   await expect(row(page, "AMD FSR").getByTestId("upscaler-detail")).toHaveText("70 MB from raw.githubusercontent.com.");

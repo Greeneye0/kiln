@@ -56,7 +56,7 @@ export interface UpscalerView {
   lines: string[];
   /** kiln.ui's English detail of the reason, for a muted line (the file's only). */
   detail?: string;
-  /** (0.2.0-dev.33) Kiln steps aside for another tool's files and nothing else names them (the plan, or a file without
+  /** (0.2.0-dev.33.1) Kiln steps aside for another tool's files and nothing else names them (the plan, or a file without
    *  kiln.ui's detail): the files (GameStatus.graphicsStepAside), for the Deck's "Upscaler now" row; the desktop's
    *  Graphics card names them in its own step-aside lines. */
   asideFiles?: string[];

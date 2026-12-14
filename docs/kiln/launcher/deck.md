@@ -132,7 +132,7 @@ Notices are a short title and buttons. An error is a line at the top that goes a
 - **AMD FSR version** (with AMD FSR): "Auto (FSR 4 where it runs)" or "FSR 3.1"; A switches (`graphics.amdUpscaler`).
 - **Upscaler now**: the heading on the right (Now, Last game, When you play) and the desktop card's lines under the
   title ([app.md](app.md) "Upscaler behind FSR 3 and the upscaler files"); not there while the game's own is chosen and
-  nothing ran. (0.2.0-dev.33) When Kiln steps aside, the row names the files too, as the desktop's step-aside lines do:
+  nothing ran. (0.2.0-dev.33.1) When Kiln steps aside, the row names the files too, as the desktop's step-aside lines do:
   kiln.ui's detail from the game's `graphics.json` ("Details: Kiln steps aside for ... (libxess_dx11.dll)"), else
   "Files next to the game that Kiln steps aside for: ..." from `GameStatus.graphicsStepAside`.
 - One row per vendor component ("AMD's upscaler files (FidelityFX SDK 2.4.0)", "Intel's upscaler files (XeSS SDK
@@ -178,7 +178,7 @@ The launcher never writes Steam's files: no `shortcuts.vdf`, no `localconfig.vdf
 steps instead:
 
 - **Proton:** if Kiln does not load, Enshrouded's launch options can use `WINEDLLOVERRIDES="dinput8=n,b" %command%`
-  to load Kiln's `dinput8.dll` (unnecessary with GE-Proton 11-11 and newer, and Valve's Proton 11). 0.2.0-dev.33: what
+  to load Kiln's `dinput8.dll` (unnecessary with GE-Proton 11-11 and newer, and Valve's Proton 11). 0.2.0-dev.33.1: what
   the last start under Proton did decides first ([engines.md](../engines.md#starting-the-game-from-bottles-lutris-or-plain-wine)):
   a start that loaded Kiln with no override means Help shows "Not needed with your Proton" with a quiet "Kiln loaded
   without it on your last start."; a start that did not load it means "Needed for this game". With no such start

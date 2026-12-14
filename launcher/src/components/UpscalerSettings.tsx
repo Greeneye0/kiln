@@ -35,7 +35,7 @@ const running = (task: Task | undefined) => !!task && (task.state === "running" 
 
 /** The row of a component from its status and the last download task of it in this window (if any). */
 /** A files row's title: whose upscaler files, and the download and its version ("AMD's upscaler files (FidelityFX SDK
- * 2.4.0)"), so the version does not read as the upscaler's (dev.33). */
+ * 2.4.0)"), so the version does not read as the upscaler's (0.2.0-dev.33.1). */
 export function filesTitle(c: Pick<VendorComponent, "id" | "vendorName" | "version">): string {
   const pkg = vendorPackage(c.id);
   return pkg ? tr("settings.upscalers.files", { vendor: c.vendorName, package: pkg, version: c.version })

@@ -281,9 +281,9 @@ export interface LaunchOptionsInfo {
   fallbackAdvice?: string | null;
   dinput8NativeByRunner?: boolean;
   /** What the last start under Proton did with Kiln's dinput8.dll (kiln_manage::game::last_proton_start); absent when
-   * no start tells (none since Kiln was put there). Since 0.2.0-dev.33. */
+   * no start tells (none since Kiln was put there). Since 0.2.0-dev.33.1. */
   lastStart?: "loaded" | "notLoaded" | null;
-  /** The dinput8 part of `advice`, without the chained loader's. Since 0.2.0-dev.33. */
+  /** The dinput8 part of `advice`, without the chained loader's. Since 0.2.0-dev.33.1. */
   dinput8OverrideNeeded?: boolean;
 }
 /** A graphics tool in the game folder that runs on its own next to Kiln (kiln_manage::game::GraphicsToolNote). */

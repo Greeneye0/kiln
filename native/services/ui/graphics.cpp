@@ -582,7 +582,7 @@ void graphics_start(bool optiscaler, bool streamline) {
         files = gfx::detect_aside_files(u8path(api_path(KILN_PATH_GAME)), optiscaler, streamline, s.wants_swap());
     } catch (...) {
     }
-    // (0.2.0-dev.33) one plain line on every start with an upscaler file next to the game: which file, and whether Kiln's
+    // (0.2.0-dev.33.1) one plain line on every start with an upscaler file next to the game: which file, and whether Kiln's
     // upscaler steps aside for it, whatever upscaler is chosen (a chosen one that steps aside: upscale_start's line)
     for (const auto& f : files.game_own)
         logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is the game's own copy (Kiln knows it by its size and "

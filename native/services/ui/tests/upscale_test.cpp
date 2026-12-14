@@ -93,7 +93,7 @@ static void aside(const std::string& tmp) {
     fs::remove_all(game);
 }
 
-// (0.2.0-dev.33) The game's own libxess.dll (since its 2026-12-01 patch) is no other tool's: alone it is taken for the
+// (0.2.0-dev.33.1) The game's own libxess.dll (since its 2026-12-01 patch) is no other tool's: alone it is taken for the
 // game's own whatever its contents (not read: 78 MB on every start would decide nothing; logged with its size); next to
 // another tool's upscaler file, Kiln knows the game's copy by size and SHA-256, steps aside for that tool and names an
 // unknown libxess.dll too.

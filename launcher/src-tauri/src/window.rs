@@ -495,7 +495,7 @@ pub fn plan_startup_window(
         // Desktop Mode, whose whole screen is 1280x800 with a taskbar and window borders, or --deck elsewhere) opened at
         // 1280x800 from the top left, its right and bottom edges off screen, until the Deck UI went fullscreen (the first
         // start's screens come before it): the default size clamped to the work area and centered, like a desktop's first
-        // start (0.2.0-dev.33). The saved desktop state is neither used nor written in Deck mode. Centered by Kiln with the
+        // start (0.2.0-dev.33.1). The saved desktop state is neither used nor written in Deck mode. Centered by Kiln with the
         // frame counted (`deck_desktop_position`), not tao's `center`; where no position can be set (Wayland) the
         // compositor places it and `prevent_overflow` keeps the size inside the work area.
         let (width, height, min_width, min_height, area) = deck_desktop_size(bounds, monitors, deck);
@@ -1859,7 +1859,7 @@ mod tests {
         let monitor = [mon(0, 0, 1920, 1080, 1.0)];
 
         // Detected Deck bypasses desktop restore. Outside Game Mode the default size is centered on the work area
-        // (dev.33), which a 1080p monitor fits: (1920 - 1280 - 16) / 2, (1080 - 800 - 40) / 2 with the frame counted.
+        // (0.2.0-dev.33.1), which a 1080p monitor fits: (1920 - 1280 - 16) / 2, (1080 - 800 - 40) / 2 with the frame counted.
         assert!(is_deck_startup(&deck_detected(), None));
         let plan = plan_startup_window(saved, WindowBounds::default(), &monitor, &deck_detected(), None, true);
         assert!(plan.deck_mode);

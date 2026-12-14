@@ -399,7 +399,7 @@ test.describe("what a player does", () => {
     await expect(page.getByTestId("deck-launch-option")).toHaveText('WINEDLLOVERRIDES="dinput8=n,b" %command%');
     await expect(page.locator(".deck-help")).toContainText("Launch Options");
     await expect(page.locator(".deck-help")).toContainText("Add a Non-Steam Game");
-    // dev.33: Steam has no Games menu now: Library, Add a game (bottom left), Add a Non-Steam Game; the ☰ glyph is named
+    // 0.2.0-dev.33.1: Steam has no Games menu now: Library, Add a game (bottom left), Add a Non-Steam Game; the ☰ glyph is named
     await expect(page.locator(".deck-help")).toContainText("In Library, choose Add a game (bottom left), then Add a Non-Steam Game.");
     await expect(page.locator(".deck-help")).toContainText("or the Menu button");
     await expect.poll(() => focused(page)).toBe("help-steam");

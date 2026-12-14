@@ -118,7 +118,7 @@ fn another_tools_upscaler_dlls_next_to_the_game_take_kilns_upscaler_swap() {
         GraphicsStepAside { file: "amd_fidelityfx_vk.dll".into(), ..up }]);
 }
 
-/// (0.2.0-dev.33) The game ships Intel's libxess.dll itself since its 2026-12-01 patch: Kiln's upscaler does not step aside
+/// (0.2.0-dev.33.1) The game ships Intel's libxess.dll itself since its 2026-12-01 patch: Kiln's upscaler does not step aside
 /// for the game's copy (known by size and SHA-256), nor for an unknown one alone (a game update of XeSS); next to another
 /// tool's upscaler file it does, and names an unknown libxess.dll as before.
 #[test]
