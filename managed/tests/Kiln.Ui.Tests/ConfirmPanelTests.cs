@@ -244,7 +244,7 @@ public sealed class ConfirmPanelTests : IDisposable
                     // MaxWaiting (64) first: the 65th is refused (nothing of it stays here), as the other presenter's is.
                     bool taken;
                     try { taken = ConfirmPanel.TryPresent(r); }
-                    catch (InvalidOperationException) { taken = false; }
+                    catch (InvalidOperationException e) when (e.Message.Contains("questions wait already", StringComparison.Ordinal)) { taken = false; }
                     lock (made) made.Add((r, a, taken));
                 }
             }, TestContext.Current.CancellationToken)).ToArray();
