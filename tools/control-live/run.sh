@@ -13,7 +13,8 @@
 # --engine podman runs the same with rootless Podman (a `docker` on PATH that is podman, images in Docker format so
 # the HEALTHCHECK stays, --userns=keep-id so /data stays the caller's), in a Podman store of its own under --out that
 # is removed at the end.
-# The PC's root disk holds Docker's images: it refuses to build while a release builds or with less than 20 GB free.
+# The PC's root disk holds Docker's images: it refuses to build while a release builds, or with Docker and less than
+# 20 GiB free on / (Podman: 30 GiB under --out, which holds its store).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -32,11 +33,15 @@ case $engine in docker | podman) ;; *) usage ;; esac
 if [ -n "$(systemctl --user list-units --state=active 'kiln-release-*' --no-legend 2>/dev/null)" ]; then
   echo "run.sh: a Kiln release builds now; not building an image" >&2; exit 3
 fi
-free_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
-[ "$free_gb" -ge 20 ] || { echo "run.sh: / has ${free_gb} GB free (20 needed for the image)" >&2; exit 3; }
-
 mkdir -p "$out"
 out=$(realpath "$out")
+# Docker keeps its images on / (20 GB free, whole GiB); this run's Podman store and temporary files are under --out
+gib_free() { df -B1 --output=avail "$1" | tail -1 | awk '{print int($1 / 1073741824)}'; }
+if [ "$engine" = docker ]; then
+  [ "$(gib_free /)" -ge 20 ] || { echo "run.sh: / has $(gib_free /) GiB free (20 needed for the image)" >&2; exit 3; }
+else
+  [ "$(gib_free "$out")" -ge 30 ] || { echo "run.sh: $out has $(gib_free "$out") GiB free (30 needed: the store and 15 to spare)" >&2; exit 3; }
+fi
 run=$out/run-$$
 data=$run/data
 tag=cp-live-$$
