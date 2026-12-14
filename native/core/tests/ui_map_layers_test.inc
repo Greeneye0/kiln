@@ -406,6 +406,14 @@ void draws() {
     g_live = true;
     CHECK(s.frames.size() == n + 4 && s.frames.back().screen == KILN_MAP_SCREEN_MENU_TAB,
           "no live HUD: the menu's tab read ran: screen MENU_TAB");
+    // the live HUD not readable on the M map past its first frame: the last frame's HUD screen Map says it (the menu's
+    // tab read runs there too, so it does not make it the menu tab; kiln#282 review)
+    g_live = false;
+    fake::screen.hud_screen = ctl::kMap;
+    frame(g);
+    g_live = true;
+    CHECK(s.frames.size() == n + 5 && s.frames.back().screen == KILN_MAP_SCREEN_STANDALONE,
+          "no live HUD, the last frame's HUD Map: screen STANDALONE, not the menu tab");
     g_hud_now = ctl::kMap;
 }
 

@@ -668,13 +668,16 @@ bool screen_draw_now(const MapCollect& c) {
 
 // v4: the map screen a drawing call of this frame is on. The HUD menu draws both (the M map is HUD Map with the menu on
 // its map tab, so its tab read runs there too): the HUD screen this frame draws decides, read live: Map is the map key's
-// map, another (the in-game menu, a tabbed screen on its map tab) the menu tab. Where the live HUD cannot be read: the
-// menu's tab when its tab read ran or the last completed frame's HUD screen was the in-game menu, else the M map (that
-// HUD screen is the last frame's: on the M map's first frame it still says InGame).
+// map, another (the in-game menu, a tabbed screen on its map tab) the menu tab. Where the live HUD cannot be read, the last
+// completed frame's HUD screen and the tab read: Map is the M map; the in-game menu, or a tab read in this frame, the
+// menu's tab; else the M map. (On the M map's first frame that HUD screen still says InGame and the menu's tab read runs,
+// so that one frame says the menu's tab.)
 uint32_t layer_screen(const MapCollect& c, uint32_t hud) {
-    if (huds_known())
+    if (huds_known()) {
         if (const int64_t now = live_hud(c.sys10); now >= 0)
             return now == g_ctl.hud_map.load() ? KILN_MAP_SCREEN_STANDALONE : KILN_MAP_SCREEN_MENU_TAB;
+        if (static_cast<int64_t>(hud) == g_ctl.hud_map.load()) return KILN_MAP_SCREEN_STANDALONE;
+    }
     if (c.menu || (huds_known() && static_cast<int64_t>(hud) == g_ctl.hud_menu.load())) return KILN_MAP_SCREEN_MENU_TAB;
     return KILN_MAP_SCREEN_STANDALONE;
 }
