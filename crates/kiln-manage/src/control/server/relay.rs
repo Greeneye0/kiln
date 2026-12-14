@@ -1075,9 +1075,9 @@ mod tests {
         let _ = tokio::time::timeout(Duration::from_millis(20), fut).await;
         assert_eq!(slots.available_permits(), 1);
         let id = s.waiters.lock().unwrap().keys().copied().next().unwrap();
-        let w = s.waiters.lock().unwrap().remove(&id).unwrap();
-        let _ = w.tx.send(json!({"t": "res", "id": id, "ok": true}));
-        drop(w);
+        let Waiter { tx, _place: place } = s.waiters.lock().unwrap().remove(&id).unwrap();
+        let _ = tx.send(json!({"t": "res", "id": id, "ok": true}));
+        drop(place);
         assert_eq!(slots.available_permits(), 2, "answered: back");
         // the connection closing: not sent, place back
         s.closed.store(true, Ordering::SeqCst);
