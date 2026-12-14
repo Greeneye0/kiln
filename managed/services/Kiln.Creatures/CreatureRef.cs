@@ -150,9 +150,46 @@ public readonly unsafe struct CreatureRef
     {
         var t = Creatures.Tick("CreatureRef");
         var v = new CreaturesNative.Value();
-        Creatures.Check(t->Get(Entity.Value, field, index, &v), $"entity {Entity}: read");
+        var rc = t->Get(Entity.Value, field, index, &v);
+        Creatures.Check(rc, rc == CreaturesNative.Unavailable ? Unreadable(field) : $"entity {Entity}: read");
         return v;
     }
+
+    // An entity that exists but has no such value: names the value and what the entity is (its template, its parent), so
+    // a mod and its report can tell a creature from a part, a prop or a corpse. Lab 12-14: the villager's own target id
+    // for a deer or a hare reads Faction (Wildlife).
+    private string Unreadable(uint field)
+    {
+        string what;
+        try
+        {
+            what = Spawn.Inspect(Entity) is not { } i ? "no template"
+                : (i.TemplateName ?? i.Template?.ToString() ?? "no template") + (i.Parent.IsNone ? "" : $", a part of {i.Parent}");
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            what = "its template unknown";
+        }
+        return $"entity {Entity} ({what}): read {FieldName(field)}";
+    }
+
+    internal static string FieldName(uint field) => field switch
+    {
+        CreaturesNative.Level => "Level",
+        CreaturesNative.Faction => "Faction",
+        CreaturesNative.Scale => "Scale",
+        CreaturesNative.Xp => "XpFactor",
+        CreaturesNative.LootLabels => "Loot.Labels",
+        CreaturesNative.LootSlots => "Loot.Slots",
+        CreaturesNative.LootDisabled => "Loot.Disabled",
+        CreaturesNative.Resist => "Resistance",
+        CreaturesNative.Speed => "SpeedFactor",
+        CreaturesNative.Damage => "DamageFactor",
+        CreaturesNative.FeaturesOn => "Features.Enabled",
+        CreaturesNative.FeaturesOff => "Features.Disabled",
+        CreaturesNative.Home => "Home",
+        _ => $"field {field}",
+    };
 
     internal void SetRaw(uint field, uint index, CreaturesNative.Value v, string what)
     {
