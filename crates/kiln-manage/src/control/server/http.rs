@@ -2,13 +2,15 @@
 //! handshake within 10 s of the connection (one deadline for both), the connection limits in between, the first
 //! request within 10 s more (hyper's header timeout also closes a connection idle that long between requests), a JSON
 //! body within 60 s, sign-in within 60 s or the connection closes (sooner when a newcomer takes its place,
-//! [`super::limits::Conns::admit`]), writes that make no progress for 60 s end it (a client that stops reading), the
-//! channel binding (`tls-exporter`, computed once per connection), then the routes. Errors are
-//! `{ok: false, code, error}` with the code's HTTP status; 429 carries `Retry-After`.
+//! [`super::limits::Conns::admit`]; a connection whose login, token or session ended counts as not signed in again),
+//! writes that make no progress for 60 s end it (a client that stops reading), the channel binding (`tls-exporter`,
+//! computed once per connection), then the routes. Errors are `{ok: false, code, error}` with the code's HTTP status;
+//! 429 carries `Retry-After`.
 
 use super::limits::{ConnGuard, SignInRefused};
 use super::session::{Pending, PendingFull};
 use super::{Caller, Core, Cred, OpError, files, ws};
+use super::limits::lock;
 use crate::control::auth_store;
 use crate::control::proto::{self, ErrorBody, Health, Kdf, LoginChallenge, LoginFinish, LoginOk, LoginStart, code, path};
 use crate::control::scram;
@@ -35,6 +37,40 @@ pub struct ConnInfo {
     /// `TLS-Exporter("EXPORTER-Channel-Binding", "", 32)` of this connection.
     pub cb: [u8; 32],
     pub guard: ConnGuard,
+    /// The credential that signed the connection in (while it is signed in).
+    signer: std::sync::Mutex<Option<Cred>>,
+}
+
+impl ConnInfo {
+    pub fn new(peer: SocketAddr, cb: [u8; 32], guard: ConnGuard) -> ConnInfo {
+        ConnInfo { peer, cb, guard, signer: std::sync::Mutex::new(None) }
+    }
+
+    /// Signs the connection in for `principal` with `cred` (its first signed request, or a login's finish); a
+    /// connection signed in already stays as it is.
+    fn sign_in(&self, principal: &str, owner: bool, cred: &Cred) -> std::result::Result<(), SignInRefused> {
+        let mut signer = lock(&self.signer);
+        let was = self.guard.is_signed_in();
+        self.guard.signed_in(principal, owner)?;
+        if !was {
+            *signer = Some(cred.clone());
+        }
+        Ok(())
+    }
+
+    /// A connection whose credential ended since it signed in (a logout, a removed login or token, a session's end)
+    /// counts as not signed in again ([`ConnGuard::signed_out`]): requests that fail cannot keep a removed token's
+    /// places. `false`: no unsigned place is left for it (it closes).
+    fn recheck(&self, core: &Core) -> bool {
+        let mut signer = lock(&self.signer);
+        match signer.as_ref() {
+            Some(cred) if !core.cred_alive(cred) => {
+                *signer = None;
+                self.guard.signed_out()
+            }
+            _ => true,
+        }
+    }
 }
 
 /// A refusal over HTTP.
@@ -211,7 +247,7 @@ pub(crate) async fn serve_conn(core: Arc<Core>, mut tcp: tokio::net::TcpStream, 
     if tls.get_ref().1.export_keying_material(&mut cb, proto::EXPORTER_LABEL, Some(&[])).is_err() {
         return;
     }
-    let conn = Arc::new(ConnInfo { peer, cb, guard });
+    let conn = Arc::new(ConnInfo::new(peer, cb, guard));
     let conn_svc = conn.clone();
     let svc = hyper::service::service_fn(move |req| {
         let core = core.clone();
@@ -223,15 +259,22 @@ pub(crate) async fn serve_conn(core: Arc<Core>, mut tcp: tokio::net::TcpStream, 
     let io = WriteDeadline::new(tls, write_stall);
     let serving = b.serve_connection(hyper_util::rt::TokioIo::new(io), svc).with_upgrades();
     tokio::pin!(serving);
-    let evicted = conn.guard.evicted();
-    tokio::pin!(evicted);
-    tokio::select! {
-        _ = &mut serving => return,
-        _ = &mut evicted => return,
-        _ = tokio::time::sleep(lifetime) => {}
-    }
-    if conn.guard.is_signed_in() {
-        let _ = serving.await;
+    // unsigned (from the start, or again after its credential ended): closed `lifetime` after, or when evicted; signed
+    // in: looked at again every `lifetime`
+    loop {
+        let wake = match conn.guard.unsigned_since() {
+            Some(since) => tokio::time::Instant::from_std(since + lifetime),
+            None => tokio::time::Instant::now() + lifetime,
+        };
+        tokio::select! {
+            _ = &mut serving => return,
+            _ = conn.guard.evicted() => return,
+            _ = tokio::time::sleep_until(wake) => {
+                if conn.guard.unsigned_since().is_some_and(|since| since.elapsed() >= lifetime) {
+                    return;
+                }
+            }
+        }
     }
 }
 
@@ -249,6 +292,9 @@ fn header_bytes(h: &HeaderMap) -> usize {
 async fn route(core: &Arc<Core>, conn: &Arc<ConnInfo>, req: Request<Incoming>) -> Result<Response<Body>, HttpError> {
     if header_bytes(req.headers()) > proto::MAX_HEADER_BYTES {
         return Err(HttpError::new(code::TOO_LARGE, "request headers over 16 KiB").status(431).closing());
+    }
+    if !conn.recheck(core) {
+        return Err(HttpError::new(code::AUTH_REQUIRED, "signed out").closing());
     }
     // The JSON routes read their body (at most 1 MiB) before any check: hyper closes a keep-alive connection whose
     // request body was left unread, and a login's start and finish must share the connection.
@@ -371,26 +417,34 @@ pub(crate) fn authenticate(core: &Core, conn: &ConnInfo, headers: &HeaderMap) ->
     } else {
         return Err(HttpError::new(code::AUTH_REQUIRED, "sign in first (Authorization: Bearer)"));
     };
-    sign_in(core, conn, &caller.principal(), caller.role == proto::Role::Owner)?;
+    sign_in(core, conn, &caller)?;
     Ok(caller)
 }
 
-/// Signs the connection in for `principal` (its first signed request does): one login or token holds at most
+/// Signs the connection in for the caller (its first signed request does): one login or token holds at most
 /// [`super::limits::LimitsConfig::connections_per_login`] connections, and those that are not owners leave owners
-/// [`super::limits::LimitsConfig::owner_reserved`].
-fn sign_in(core: &Core, conn: &ConnInfo, principal: &str, owner: bool) -> Result<(), HttpError> {
-    match conn.guard.signed_in(principal, owner) {
+/// [`super::limits::LimitsConfig::owner_reserved`]. A refusal is 503 `full` with `Connection: close`: the request did
+/// nothing, and may be sent again on a new connection a little later.
+fn sign_in(core: &Core, conn: &ConnInfo, caller: &Caller) -> Result<(), HttpError> {
+    match conn.sign_in(&caller.principal(), caller.role == proto::Role::Owner, &caller.cred) {
         Ok(()) => Ok(()),
         Err(SignInRefused::LoginFull) => {
             let n = core.cfg.limits.connections_per_login;
-            Err(HttpError::new(code::BUSY, format!("this login has {n} connections open already; close one")).closing())
+            Err(HttpError::new(code::FULL, format!("this login has {n} connections open already; close one")).closing())
         }
-        Err(SignInRefused::OthersFull) => Err(HttpError::new(code::BUSY, "the server is full; try again").closing()),
-        Err(SignInRefused::Evicted) => Err(HttpError::new(code::BUSY, "the server is full; try again").closing()),
+        Err(SignInRefused::OthersFull | SignInRefused::Evicted) => Err(HttpError::new(code::FULL, "the server is full; try again").closing()),
     }
 }
 
-/// The login's refusals: the address's wait first, then the global start rate.
+/// A login that cannot wait for its `finish` (429 with `Retry-After`).
+fn pending_refusal(full: PendingFull) -> HttpError {
+    match full {
+        PendingFull::All => HttpError::new(code::RATE_LIMITED, "too many logins waiting; try again").retry_after(Duration::from_secs(1)),
+        PendingFull::Address(wait) => HttpError::new(code::RATE_LIMITED, "too many logins waiting from this address; finish them or wait").retry_after(wait),
+    }
+}
+
+/// The login's first refusal: the address's (or its site's) wait after failed logins.
 fn login_gate(core: &Core, conn: &ConnInfo, now: Instant) -> Result<(), HttpError> {
     if let Err(wait) = core.backoff.check(conn.peer.ip(), now) {
         return Err(HttpError::new(code::RATE_LIMITED, "too many failed logins from this address; wait").retry_after(wait));
@@ -416,16 +470,11 @@ pub(crate) fn login_start(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) -
     if !proto::valid_user_name(&start.user) {
         return Err(HttpError::new(code::BAD_REQUEST, "a login name is 1 to 64 of A-Z a-z 0-9 . _ - (not starting with . or -)"));
     }
-    // one address (or one IPv6 /48) may not hold the logins in flight, nor spend the global rate on logins it never
-    // finishes, nor on logins of its own in a loop
-    if let Some(wait) = core.pending.address_full(conn.peer.ip(), now) {
-        return Err(HttpError::new(code::RATE_LIMITED, "too many logins waiting from this address; finish them or wait").retry_after(wait));
-    }
+    // a login that could not wait for its finish is refused before its site's start is spent; the start comes from
+    // its site's own bucket, which no other site can spend
+    core.pending.room(conn.peer.ip(), now).map_err(pending_refusal)?;
     if let Err(wait) = core.site_starts.take(conn.peer.ip(), now) {
-        return Err(HttpError::new(code::RATE_LIMITED, "too many logins from this address; wait").retry_after(wait));
-    }
-    if !core.starts.take(now) {
-        return Err(HttpError::new(code::RATE_LIMITED, "too many logins right now; try again").retry_after(Duration::from_secs(1)));
+        return Err(HttpError::new(code::RATE_LIMITED, "too many logins from this network; wait").retry_after(wait));
     }
     // A known user's verifier; an unknown one gets a salt from the server secret and random keys: same shape. Both
     // paths do the same work (the stand-in is made either way), and the server runs no Argon2id at all.
@@ -453,13 +502,7 @@ pub(crate) fn login_start(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) -
         cb: conn.cb,
         created: now,
     };
-    let sid = match core.pending.insert(pending, now).map_err(internal)? {
-        Ok(sid) => sid,
-        Err(PendingFull::All) => return Err(HttpError::new(code::RATE_LIMITED, "too many logins waiting; try again").retry_after(Duration::from_secs(1))),
-        Err(PendingFull::Address(wait)) => {
-            return Err(HttpError::new(code::RATE_LIMITED, "too many logins waiting from this address; finish them or wait").retry_after(wait));
-        }
-    };
+    let sid = core.pending.insert(pending, now).map_err(internal)?.map_err(pending_refusal)?;
     let ch = LoginChallenge { sid, snonce, salt: proto::hex(&salt), kdf, cbind: Some(proto::CBIND.into()) };
     Ok(json_response(200, &serde_json::to_value(ch).unwrap_or_default()))
 }
@@ -493,13 +536,10 @@ pub(crate) fn login_finish(core: &Arc<Core>, conn: &Arc<ConnInfo>, body: Value) 
         _ => return Err(fail(&p.user, true)),
     };
     core.backoff.success(ip, &p.user);
-    // a login that succeeds spends none of the shared start rate: logins of one's own in a loop, from however many
-    // sites, cannot keep everyone else's out (its site's own rate still counts it)
-    core.starts.give_back();
-    let (bearer, _, s) = core.sessions.create(&p.user, role, now).map_err(|e| HttpError::new(code::INTERNAL, e.message))?;
+    let (bearer, key, s) = core.sessions.create(&p.user, role, now).map_err(|e| HttpError::new(code::INTERNAL, e.message))?;
     // the session is good either way; a login at its connection cap leaves this connection unsigned (its next request
-    // with the session gets 503 `busy`)
-    let _ = conn.guard.signed_in(&p.user, role == proto::Role::Owner);
+    // with the session gets 503 `full`)
+    let _ = conn.sign_in(&p.user, role == proto::Role::Owner, &Cred::Session(key));
     core.audit.login(ip, &p.user, Some(role), true, None);
     let sig = scram::server_signature(&p.server_key, &am);
     let ok = LoginOk { session: bearer, server_signature: proto::hex(&sig), role, user: p.user, expires_at: crate::util::rfc3339(s.expires_unix) };

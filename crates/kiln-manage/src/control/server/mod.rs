@@ -352,8 +352,8 @@ pub struct Core {
     pub(crate) sessions: session::Sessions,
     pub(crate) pending: session::PendingLogins,
     pub(crate) backoff: limits::Backoff,
-    pub(crate) starts: limits::Rate,
     pub(crate) site_starts: limits::SiteRate,
+    pub(crate) op_slots: limits::OpSlots,
     pub(crate) conns: Arc<limits::Conns>,
     pub(crate) audit: audit::Audit,
     pub(crate) uploads: files::Uploads,
@@ -434,8 +434,8 @@ impl Server {
             sessions: session::Sessions::new(cfg.limits.clone()),
             pending: session::PendingLogins::new(cfg.limits.clone()),
             backoff: limits::Backoff::new(cfg.limits.clone()),
-            starts: limits::Rate::new(cfg.limits.login_starts_per_s),
-            site_starts: limits::SiteRate::new(cfg.limits.site_starts_per_s, cfg.limits.site_starts_burst),
+            site_starts: limits::SiteRate::new(cfg.limits.site_starts_per_s, cfg.limits.login_starts_per_s, cfg.limits.site_starts_burst),
+            op_slots: limits::OpSlots::new(cfg.limits.clone()),
             conns: limits::Conns::new(cfg.limits.clone()),
             audit: audit::Audit::new(&cfg.state_dir.join(AUDIT_FILE)),
             auth: std::sync::Mutex::new(store),
@@ -535,9 +535,9 @@ pub(crate) async fn dispatch(core: &Arc<Core>, caller: &Caller, op: &str, args: 
     if proto::is_host_name(op) && host_op.is_none() {
         return Err(OpError::new(code::UNKNOWN_OP, format!("no op {op:?}")));
     }
-    // the role rule of `host.logs` looks at `file`: only the four log names are accepted, so a host never sees a
-    // spelling the rule did not
-    if op == "host.logs" && args.get("file").is_some_and(|f| !f.as_str().is_some_and(|f| proto::LOG_FOLDERS.contains(&f))) {
+    // the role rule of `host.logs` looks at `file`: only the four log names are accepted (and one is required), so a
+    // host never sees a spelling the rule did not, nor picks a log of its own
+    if op == "host.logs" && !args.get("file").and_then(Value::as_str).is_some_and(|f| proto::LOG_FOLDERS.contains(&f)) {
         return Err(OpError::new(code::INVALID_ARGUMENT, "file is game, kiln, manager or run"));
     }
     if !proto::may_call_with(caller.role, &caller.user, op, &args) {
@@ -547,6 +547,24 @@ pub(crate) async fn dispatch(core: &Arc<Core>, caller: &Caller, op: &str, args: 
     }
     let audited = host_op.map(|h| h.writes).unwrap_or_else(|| !proto::VIEWER_ADMIN_OPS.contains(&op));
     let audit_args = if audited { Some(args.clone()) } else { None };
+    // a host or Kiln.Admin op takes a place in flight: one login's, and the share of all logins but owners, so neither
+    // fills the relay's queue for the owners
+    let slot = match host_op {
+        Some(h) if h.core => None,
+        _ => match core.op_slots.take(&caller.principal(), caller.role == Role::Owner) {
+            Ok(slot) => Some(slot),
+            Err(full) => {
+                let e = match full {
+                    limits::OpsFull::Login => OpError::new(code::BUSY, format!("this login has {} requests in flight; wait for some to end", core.cfg.limits.ops_per_login)),
+                    limits::OpsFull::Others => OpError::new(code::BUSY, "the server is busy with other logins' requests; try again"),
+                };
+                if let Some(a) = &audit_args {
+                    core.audit.op(caller, op, a, Err(&e), started.elapsed());
+                }
+                return Err(e);
+            }
+        },
+    };
     let result = match host_op {
         Some(h) if h.core => core_op(core, caller, op, args),
         Some(_) => {
@@ -567,6 +585,7 @@ pub(crate) async fn dispatch(core: &Arc<Core>, caller: &Caller, op: &str, args: 
             _ => Err(OpError::new(code::GAME_DOWN, "the game is not running")),
         },
     };
+    drop(slot);
     if let Some(a) = audit_args {
         core.audit.op(caller, op, &a, result.as_ref().map(|_| ()), started.elapsed());
     }

@@ -48,7 +48,25 @@ pub struct Uploads {
 /// An arriving upload's share of [`Uploads::arriving`], given back when dropped.
 struct Arriving<'a> {
     uploads: &'a Uploads,
+    /// What it added (a `Content-Length` near `u64::MAX` adds what is left, so the sum never wraps).
     bytes: u64,
+}
+
+/// An upload's files on the way (`.<id>.part`, then `<id>`): removed when dropped unless it was listed, also when
+/// the request is dropped mid-way (a connection that ends, a shutdown), so no half-written file stays behind.
+struct OnTheWay {
+    part: PathBuf,
+    done: PathBuf,
+    listed: bool,
+}
+
+impl Drop for OnTheWay {
+    fn drop(&mut self) {
+        if !self.listed {
+            let _ = std::fs::remove_file(&self.part);
+            let _ = std::fs::remove_file(&self.done);
+        }
+    }
 }
 
 impl Drop for Arriving<'_> {
@@ -87,8 +105,12 @@ impl Uploads {
 
     /// Counts `bytes` as arriving; answers what the others already arriving hold.
     fn arrive(&self, bytes: u64) -> (Arriving<'_>, u64) {
-        let others = self.arriving.fetch_add(bytes, std::sync::atomic::Ordering::SeqCst);
-        (Arriving { uploads: self, bytes }, others)
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut others = self.arriving.load(SeqCst);
+        while let Err(now) = self.arriving.compare_exchange_weak(others, others.saturating_add(bytes), SeqCst, SeqCst) {
+            others = now;
+        }
+        (Arriving { uploads: self, bytes: bytes.min(u64::MAX - others) }, others)
     }
 
     /// How many uploads `owner` has waiting.
@@ -166,8 +188,8 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
         core.disk_guard().check(&d, len.saturating_add(others)).map_err(|e| HttpError::from(OpError::from(e)))?;
     }
     let id = format!("up_{}", proto::hex(&crate::control::scram::random::<16>().map_err(|e| HttpError::new(code::INTERNAL, e.message))?));
-    let part = dir.join(format!(".{id}.part"));
-    let done = dir.join(&id);
+    let mut files = OnTheWay { part: dir.join(format!(".{id}.part")), done: dir.join(&id), listed: false };
+    let (part, done) = (files.part.clone(), files.done.clone());
     let mut open = tokio::fs::OpenOptions::new();
     open.write(true).create_new(true);
     #[cfg(unix)]
@@ -218,17 +240,15 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
     }
     .await;
     drop(f);
-    if let Err(e) = result {
-        let _ = tokio::fs::remove_file(&part).await;
-        return Err(e);
-    }
+    // a failure leaves nothing behind (`files` removes the part file)
+    result?;
     let sha = proto::hex(&hasher.finalize());
     if want_sha.as_deref().is_some_and(|w| w != sha) {
-        let _ = tokio::fs::remove_file(&part).await;
         return Err(HttpError::new(code::HASH_MISMATCH, "the upload's SHA-256 is not Kiln-Sha256"));
     }
     tokio::fs::rename(&part, &done).await.map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {}", e.kind())))?;
     core.uploads.add(id.clone(), Entry { user: owner, path: done, bytes: got, sha256: sha.clone(), created: Instant::now() });
+    files.listed = true;
     let ok = UploadOk { upload: id, bytes: got, sha256: sha };
     Ok(super::http::json_response(200, &serde_json::to_value(ok).unwrap_or_default()))
 }
@@ -427,6 +447,27 @@ mod tests {
         assert_eq!(u.arrive(1).1, 5);
         drop(b);
         assert_eq!(u.arriving.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A `Content-Length` near `u64::MAX` cannot wrap the count of bytes arriving (others would then pass the guard).
+    #[test]
+    fn arriving_bytes_never_wrap() {
+        let d = std::env::temp_dir().join(format!("km-ctl-wrap-{}-{}", std::process::id(), proto::hex(&crate::control::scram::random::<4>().unwrap())));
+        let u = Uploads::open(&d).unwrap();
+        let (a, _) = u.arrive(10);
+        let (huge, others) = u.arrive(u64::MAX);
+        assert_eq!(others, 10);
+        assert_eq!(u.arrive(1).1, u64::MAX, "full, not wrapped");
+        drop(huge);
+        assert_eq!(u.arriving.load(std::sync::atomic::Ordering::SeqCst), 10);
+        drop(a);
+        assert_eq!(u.arriving.load(std::sync::atomic::Ordering::SeqCst), 0);
+        // an upload dropped on the way leaves no file
+        let w = OnTheWay { part: d.join(".up_x.part"), done: d.join("up_x"), listed: false };
+        std::fs::write(&w.part, b"half").unwrap();
+        drop(w);
+        assert!(!d.join(".up_x.part").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
