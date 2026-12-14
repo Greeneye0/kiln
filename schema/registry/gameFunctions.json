@@ -22456,7 +22456,7 @@
         }
       ],
       "returns": "u8",
-      "notes": "A before subscription only: Kiln reads the list's allocator word (+0x20) and capacity (+0x10) and, for a list that leaves its inline room with no allocator, writes its own allocator's address with bit 0 set (docs/re/npc-roster.md 'The summoning menu'). The function is named from its six release calls in the menu's frame function (the exe holds four byte-identical copies, one per 72-byte BaseDynamicArray<T, 16>). 0xda0a60 on 27234833; no other client build has the name resolved."
+      "notes": "A before subscription only: Kiln reads the list's allocator word (+0x20) and capacity (+0x10) and, for a list that leaves its inline room with no allocator, writes its own allocator's address with bit 0 set (docs/re/npc-roster.md 'The summoning menu'). The function is named from its six release calls in the menu's frame function (sigdb quests/NpcSummonMenuRelease; the exe holds four byte-identical copies, one per 72-byte BaseDynamicArray<T, 16>); it runs only for the menu's six lists. 0xda0a60 on 27234833; it resolves on all six client builds (docs/re/npc-roster.md has each build's address)."
     },
     {
       "id": "tools.brushQueryFrame",

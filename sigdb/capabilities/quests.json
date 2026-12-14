@@ -473,10 +473,11 @@
       "evidence": [
         "native/services/quests/summon_room.cpp:129",
         "native/services/quests/summon_room_core.h:132-144",
-        "sigdb/symbols/client.d/quests-summon-room.json:1-60"
+        "sigdb/symbols/client.d/quests-summon-room.json:1-60",
+        "native/services/quests/tests/summon_room_sigdb_test.py:1"
       ],
       "confidence": "guess",
-      "note": "the summoning menu's lists of villagers (b335): the game gives 16 entries and no allocator; the grow function is hooked before it runs. The allocator's vtable layout (slot 1 allocate, slot 2 release) and the list header layout are read from client 27234833's code, not run on a real client"
+      "note": "the summoning menu's lists of villagers (b335): the game gives 16 entries and no allocator; the grow function is hooked before it runs. Resolves offline on all six client builds (static; native/services/quests/tests/summon_room_sigdb_test.py); the list header, the allocator word's tag and the allocator's allocate/free slots are sigdb captures of the game's code. Not run in a real game yet"
     },
     "survivors.assign": {
       "kind": "service-row",
