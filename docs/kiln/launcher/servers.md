@@ -347,10 +347,12 @@ list's right-click menu have Open folder for a server on this PC.
     list keeps the room). Rows have checkboxes: the picked ones are switched on or off, removed, or dragged together.
   - **The Library**: the Library's mods with icons, a search and the version a server would get (`defaultVersion`, the
     server copy of a download that has both). Each says what it is to this server: nothing (not there yet: Add), "On
-    the server", "On the server: <version>" with Update when the row's version comes after the server's (since
-    0.2.0-dev.33.2 a real newer-than, in the order the update check sorts a Library entry's copies:
-    `serverModUpdates.ts` `versionOrder`, as `kiln_manage::bundle::compare_versions`; before, any other version had
-    Update), "On the server: <version>" alone when the server's is newer or can't be ordered (its menu still has Use
+    the server", "On the server: <version>" with Update when the row's version is an update for the server's (since
+    0.2.0-dev.33.2 a real newer-than, as the update check decides an update: `serverModUpdates.ts` `isNewer`, semantic
+    version precedence, a pre-release below its release, build metadata not compared, as
+    `kiln_manage::updates::github_select::compare`; a version that is not a semantic version is never newer; before,
+    any other version had Update), "On the server: <version>" alone when the server's is newer or the same version,
+    can't be ordered, or is a copy put there by hand that can't be told to be this mod (its menu still has Use
     <version> and Add another version...), or "Not needed on a server" (made for the game client only, or a
     package for Enshrouded ModLoader; these sort last and can't be dragged). Plugin DLLs, EMF and XHL mods are not
     listed (a server folder does not take them from here). Under the search (0.2.0-dev.32.37), while its mods run in
@@ -429,16 +431,26 @@ list's right-click menu have Open folder for a server on this PC.
     main list marks a mod. Nothing new asks a provider: the marks read the main list's one update result
     ([catalog.md](catalog.md), "Update notices"), offline until **Check for updates** (header: the main list's check,
     words, toast and timing; the daily check, when Settings has it on, covers servers too). A server mod is checked
-    through its Library entry (same kind and id), so a mod in both is checked once; a server mod with no Library entry
-    has no source the check trusts and its facts say "Not checked for updates: this mod isn't in your Library". When
+    through the Library entry it is the same mod as, by id and source, never by name (`libraryMatch`): the entry its
+    sync receipt names, or for a copy put there by hand the entry of its own manifest id (a Kiln or native mod). A copy
+    put there by hand whose id is made from a name (an engine mod's folder or manifest name) or whose manifest can't be
+    read matches nothing, so another mod of the same name is never offered; its facts say "Not checked for updates:
+    this copy was put there by hand, so Kiln can't tell if it's the same mod as the one in your Library". A mod in both
+    is checked once; a server mod with no Library entry has no source the check trusts and its facts say "Not checked
+    for updates: this mod isn't in your Library". When
     the result lacks an entry the server's mods need (the Library gained it since the last read), the page reads it
     again once, offline. The mark names the newest version known:
-    - in the Library, after the server's copy: "Update <version>", which puts it on through the add above (its asks:
-      a copy put there by hand, a mod that changes characters; a stop when one is needed);
+    - in the Library, an update for the server's copy (`isNewer` above; versions that can't be ordered get no mark,
+      so a mark never offers a downgrade): "Update <version>", which puts it on through the add above (its asks: a
+      copy put there by hand, a mod that changes characters; a stop when one is needed; one Update at a time);
     - only online: the main list's notice (a link to its page; a Crucible pack's dialog installs it into the Library),
       and the facts say "Get <version> into your Library first, then update the server from here".
     The header says how many have one ("2 mods have an update"); the selected mod's facts have an Updates line (the
-    Library's newer version with Update, the online one, "Up to date", or the check's own word when it could not tell).
+    Library's newer version with Update, the online one, "Up to date" only when the check's answer covers the
+    server's copy, else the check's own word or "Update unknown"). An online notice holds for the Library copy the
+    check looked at and a server copy at or before it; where the check's versions are not the Library's (Nexus Mods
+    numbers its uploads its own way) or can't be ordered, a server copy after it or beside it gets none. Kiln.Admin
+    has no mark (it comes with Kiln).
     An update that replaces a copy which changes characters when players join asks first also when the new version's
     manifest no longer says so (`withReplaced`). Per server kind: a server on this PC, or its folder on another PC
     through a shared path, updates through `server_mods_add`; a rented server's Update is one plan (`rented_plan`,
