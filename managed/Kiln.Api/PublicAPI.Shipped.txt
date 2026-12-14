@@ -197,6 +197,7 @@ Kiln.CapabilityReason.Conflict = 11 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Faulted = 7 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.NeedsKilnClient = 5 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.None = 0 -> Kiln.CapabilityReason
+Kiln.CapabilityReason.NotApplicable = 12 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Offline = 8 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Policy = 6 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.ServiceMissing = 2 -> Kiln.CapabilityReason
@@ -205,6 +206,7 @@ Kiln.CapabilityReason.Session = 9 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.SymbolMissing = 1 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Unknown = 10 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.WrongSide = 4 -> Kiln.CapabilityReason
+Kiln.CapabilityReasons
 Kiln.CapabilityState
 Kiln.CapabilityState.Available = 1 -> Kiln.CapabilityState
 Kiln.CapabilityState.Pending = 2 -> Kiln.CapabilityState
@@ -660,6 +662,22 @@ Kiln.GameField.Type.init -> void
 Kiln.GameLogEvents
 Kiln.GameLogEvents.GameLogEvents() -> void
 Kiln.GameLogEvents.Line -> System.Action<Kiln.LogLevel, string!>?
+Kiln.GameModelRef
+Kiln.GameModelRef.DisplayName.get -> string!
+Kiln.GameModelRef.Equals(Kiln.GameModelRef other) -> bool
+Kiln.GameModelRef.GameModelRef() -> void
+Kiln.GameModelRef.IsNone.get -> bool
+Kiln.GameModelRef.IsPortable.get -> bool
+Kiln.GameModelRef.ItemId.get -> Kiln.ItemId
+Kiln.GameModelRef.Key.get -> string!
+Kiln.GameModelRef.Kind.get -> Kiln.GameModelRefKind
+Kiln.GameModelRef.PropKey.get -> string?
+Kiln.GameModelRefKind
+Kiln.GameModelRefKind.Item = 1 -> Kiln.GameModelRefKind
+Kiln.GameModelRefKind.LiveVisual = 3 -> Kiln.GameModelRefKind
+Kiln.GameModelRefKind.None = 0 -> Kiln.GameModelRefKind
+Kiln.GameModelRefKind.Prop = 2 -> Kiln.GameModelRefKind
+Kiln.GameModelRefKinds
 Kiln.GamePixelFormat
 Kiln.GamePixelFormat.A1R5G5B5UnormPack16 = 8 -> Kiln.GamePixelFormat
 Kiln.GamePixelFormat.A2B10G10R10SintPack32 = 69 -> Kiln.GamePixelFormat
@@ -1880,6 +1898,7 @@ const Kiln.GameAttributes.Ids.WeaponCategoryDamageMod_TwoHand = 2863483959 -> ui
 const Kiln.GameAttributes.Ids.WeaponCategoryDamageMod_Unarmed = 2058715753 -> uint
 const Kiln.GameAttributes.Ids.WeaponCategoryDamageMod_Wand = 1855440486 -> uint
 const Kiln.GameAttributes.Ids.WetDurationReduction = 1782998866 -> uint
+const Kiln.GameModelRef.MaxPropKeyBytes = 127 -> int
 const Kiln.ModLocale.Fallback = "en" -> string!
 const Kiln.ModLocale.MaxFileBytes = 1048576 -> int
 const Kiln.Mods.ApiVersion = "0.2.61" -> string!
@@ -1947,6 +1966,9 @@ override Kiln.EventHandlerInfo.ToString() -> string!
 override Kiln.EventHandlerStats.GetHashCode() -> int
 override Kiln.EventSubscription.ToString() -> string!
 override Kiln.GameField.GetHashCode() -> int
+override Kiln.GameModelRef.Equals(object? obj) -> bool
+override Kiln.GameModelRef.GetHashCode() -> int
+override Kiln.GameModelRef.ToString() -> string!
 override Kiln.GameSystem.Equals(object? obj) -> bool
 override Kiln.GameSystem.GetHashCode() -> int
 override Kiln.GameSystem.ToString() -> string!
@@ -2037,6 +2059,7 @@ static Kiln.Capabilities.IsHeld(string! name) -> bool
 static Kiln.Capabilities.Why(string! name) -> string!
 static Kiln.Capability.operator !=(Kiln.Capability left, Kiln.Capability right) -> bool
 static Kiln.Capability.operator ==(Kiln.Capability left, Kiln.Capability right) -> bool
+static Kiln.CapabilityReasons.DisplayName(this Kiln.CapabilityReason reason) -> string!
 static Kiln.CapacityInfo.operator !=(Kiln.CapacityInfo? left, Kiln.CapacityInfo? right) -> bool
 static Kiln.CapacityInfo.operator ==(Kiln.CapacityInfo? left, Kiln.CapacityInfo? right) -> bool
 static Kiln.CapacityQueryResult.operator !=(Kiln.CapacityQueryResult? left, Kiln.CapacityQueryResult? right) -> bool
@@ -2118,6 +2141,13 @@ static Kiln.GameEvents.Post(Kiln.GameType! type, System.Collections.Generic.IRea
 static Kiln.GameEvents.Post(string! type, System.Collections.Generic.IReadOnlyDictionary<string!, object?>! fields) -> bool
 static Kiln.GameField.operator !=(Kiln.GameField left, Kiln.GameField right) -> bool
 static Kiln.GameField.operator ==(Kiln.GameField left, Kiln.GameField right) -> bool
+static Kiln.GameModelRef.Item(Kiln.ItemId item) -> Kiln.GameModelRef
+static Kiln.GameModelRef.None.get -> Kiln.GameModelRef
+static Kiln.GameModelRef.Prop(string! propKey) -> Kiln.GameModelRef
+static Kiln.GameModelRef.TryParse(string? text, out Kiln.GameModelRef value) -> bool
+static Kiln.GameModelRef.operator !=(Kiln.GameModelRef a, Kiln.GameModelRef b) -> bool
+static Kiln.GameModelRef.operator ==(Kiln.GameModelRef a, Kiln.GameModelRef b) -> bool
+static Kiln.GameModelRefKinds.DisplayName(Kiln.GameModelRefKind kind) -> string!
 static Kiln.GameSystem.operator !=(Kiln.GameSystem? left, Kiln.GameSystem? right) -> bool
 static Kiln.GameSystem.operator ==(Kiln.GameSystem? left, Kiln.GameSystem? right) -> bool
 static Kiln.GameSystems.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameSystem!>!

@@ -3480,6 +3480,10 @@ Kiln.ParticleBlock.MaxCount.get -> int?
 Kiln.ParticleBlock.MaxCount.init -> void
 Kiln.ParticleBlock.Mesh.get -> Kiln.ParticleMesh?
 Kiln.ParticleBlock.Mesh.init -> void
+Kiln.ParticleBlock.Model.get -> Kiln.GameModelRef?
+Kiln.ParticleBlock.Model.init -> void
+Kiln.ParticleBlock.Orbit.get -> Kiln.ParticleOrbit?
+Kiln.ParticleBlock.Orbit.init -> void
 Kiln.ParticleBlock.ParticleBlock() -> void
 Kiln.ParticleBlock.Rate.get -> float?
 Kiln.ParticleBlock.Rate.init -> void
@@ -3499,6 +3503,8 @@ Kiln.ParticleBlock.Speed.get -> Kiln.VfxRange?
 Kiln.ParticleBlock.Speed.init -> void
 Kiln.ParticleBlock.Spin.get -> Kiln.VfxRange?
 Kiln.ParticleBlock.Spin.init -> void
+Kiln.ParticleBlock.SpinAxis.get -> System.Numerics.Vector3?
+Kiln.ParticleBlock.SpinAxis.init -> void
 Kiln.ParticleBlock.Spread.get -> Kiln.Shape?
 Kiln.ParticleBlock.Spread.init -> void
 Kiln.ParticleBlock.Stretch.get -> float?
@@ -3508,6 +3514,21 @@ Kiln.ParticleBlock.Texture.init -> void
 Kiln.ParticleMesh
 Kiln.ParticleMesh.Quad = 0 -> Kiln.ParticleMesh
 Kiln.ParticleMesh.QuadXz = 1 -> Kiln.ParticleMesh
+Kiln.ParticleOrbit
+Kiln.ParticleOrbit.<Clone>$() -> Kiln.ParticleOrbit!
+Kiln.ParticleOrbit.Axis.get -> System.Numerics.Vector3
+Kiln.ParticleOrbit.Axis.init -> void
+Kiln.ParticleOrbit.Comment.init -> void
+Kiln.ParticleOrbit.Deconstruct(out System.Numerics.Vector3 Axis, out float Radius, out Kiln.VfxRange DegreesPerSecond, out float PhaseDegrees) -> void
+Kiln.ParticleOrbit.DegreesPerSecond.get -> Kiln.VfxRange
+Kiln.ParticleOrbit.DegreesPerSecond.init -> void
+Kiln.ParticleOrbit.DisplayName.get -> string!
+Kiln.ParticleOrbit.Equals(Kiln.ParticleOrbit? other) -> bool
+Kiln.ParticleOrbit.ParticleOrbit(System.Numerics.Vector3 Axis, float Radius, Kiln.VfxRange DegreesPerSecond, float PhaseDegrees = 0) -> void
+Kiln.ParticleOrbit.PhaseDegrees.get -> float
+Kiln.ParticleOrbit.PhaseDegrees.init -> void
+Kiln.ParticleOrbit.Radius.get -> float
+Kiln.ParticleOrbit.Radius.init -> void
 Kiln.ParticleShader
 Kiln.ParticleShader.<Clone>$() -> Kiln.ParticleShader!
 Kiln.ParticleShader.Constants.get -> System.Collections.Generic.IReadOnlyList<float>?
@@ -7387,6 +7408,9 @@ override Kiln.OptionBlock.ToString() -> string!
 override Kiln.ParticleBlock.Equals(object? obj) -> bool
 override Kiln.ParticleBlock.GetHashCode() -> int
 override Kiln.ParticleBlock.ToString() -> string!
+override Kiln.ParticleOrbit.Equals(object? obj) -> bool
+override Kiln.ParticleOrbit.GetHashCode() -> int
+override Kiln.ParticleOrbit.ToString() -> string!
 override Kiln.ParticleShader.Equals(object? obj) -> bool
 override Kiln.ParticleShader.GetHashCode() -> int
 override Kiln.ParticleShader.ToString() -> string!
@@ -8742,6 +8766,8 @@ static Kiln.PartRef<T>.implicit operator Kiln.PartRef<T!>!(T! block) -> Kiln.Par
 static Kiln.PartRef<T>.implicit operator Kiln.PartRef<T!>!(string! name) -> Kiln.PartRef<T!>!
 static Kiln.ParticleBlock.operator !=(Kiln.ParticleBlock? left, Kiln.ParticleBlock? right) -> bool
 static Kiln.ParticleBlock.operator ==(Kiln.ParticleBlock? left, Kiln.ParticleBlock? right) -> bool
+static Kiln.ParticleOrbit.operator !=(Kiln.ParticleOrbit? left, Kiln.ParticleOrbit? right) -> bool
+static Kiln.ParticleOrbit.operator ==(Kiln.ParticleOrbit? left, Kiln.ParticleOrbit? right) -> bool
 static Kiln.ParticleShader.implicit operator Kiln.ParticleShader!(string! file) -> Kiln.ParticleShader!
 static Kiln.ParticleShader.operator !=(Kiln.ParticleShader? left, Kiln.ParticleShader? right) -> bool
 static Kiln.ParticleShader.operator ==(Kiln.ParticleShader? left, Kiln.ParticleShader? right) -> bool

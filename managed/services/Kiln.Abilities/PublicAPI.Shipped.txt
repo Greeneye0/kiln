@@ -408,6 +408,8 @@ Kiln.ExplosionSpec
 Kiln.ExplosionSpec.<Clone>$() -> Kiln.ExplosionSpec!
 Kiln.ExplosionSpec.AllowLargeRadius.get -> bool
 Kiln.ExplosionSpec.AllowLargeRadius.init -> void
+Kiln.ExplosionSpec.Blockable.get -> bool?
+Kiln.ExplosionSpec.Blockable.init -> void
 Kiln.ExplosionSpec.Damage.get -> Kiln.DamageSetup
 Kiln.ExplosionSpec.Damage.init -> void
 Kiln.ExplosionSpec.Debuff.get -> System.Guid?
@@ -416,6 +418,7 @@ Kiln.ExplosionSpec.DebuffDuration.get -> System.TimeSpan
 Kiln.ExplosionSpec.DebuffDuration.init -> void
 Kiln.ExplosionSpec.DebuffId.get -> Kiln.BuffId?
 Kiln.ExplosionSpec.DebuffId.init -> void
+Kiln.ExplosionSpec.DisplayName.get -> string!
 Kiln.ExplosionSpec.Equals(Kiln.ExplosionSpec? other) -> bool
 Kiln.ExplosionSpec.ExactRadius.get -> bool
 Kiln.ExplosionSpec.ExactRadius.init -> void
@@ -1435,18 +1438,58 @@ Kiln.PushBack.VeryBig = 5 -> Kiln.PushBack
 Kiln.PushBack.VerySmall = 1 -> Kiln.PushBack
 Kiln.RawAttribute
 Kiln.RawAttribute.RawAttribute() -> void
+Kiln.SequenceCostEvent
+Kiln.SequenceCostEvent.Actor.get -> Kiln.EntityId
+Kiln.SequenceCostEvent.Consumes.get -> bool
+Kiln.SequenceCostEvent.DisplayName.get -> string!
+Kiln.SequenceCostEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SequenceCostEvent.Options.get -> Kiln.SequenceOptions!
+Kiln.SequenceCostEvent.Options.set -> void
+Kiln.SequenceCostEvent.PaysUsageCost.get -> bool
+Kiln.SequenceCostEvent.Sequence.get -> System.Guid
+Kiln.SequenceCostEvent.WhenStarted(System.Action! paid) -> void
 Kiln.SequenceEndedEvent
 Kiln.SequenceEndedEvent.Actor.get -> Kiln.EntityId
 Kiln.SequenceEndedEvent.Duration.get -> System.TimeSpan
 Kiln.SequenceEndedEvent.Sequence.get -> uint
+Kiln.SequenceItem
+Kiln.SequenceItem.<Clone>$() -> Kiln.SequenceItem!
+Kiln.SequenceItem.Deconstruct(out Kiln.SlotId Slot, out Kiln.ItemId Item) -> void
+Kiln.SequenceItem.DisplayName.get -> string!
+Kiln.SequenceItem.Equals(Kiln.SequenceItem? other) -> bool
+Kiln.SequenceItem.Item.get -> Kiln.ItemId
+Kiln.SequenceItem.Item.init -> void
+Kiln.SequenceItem.SequenceItem(Kiln.SlotId Slot, Kiln.ItemId Item) -> void
+Kiln.SequenceItem.Slot.get -> Kiln.SlotId
+Kiln.SequenceItem.Slot.init -> void
 Kiln.SequenceOptions
 Kiln.SequenceOptions.<Clone>$() -> Kiln.SequenceOptions!
 Kiln.SequenceOptions.AbortCurrent.get -> bool
 Kiln.SequenceOptions.AbortCurrent.init -> void
+Kiln.SequenceOptions.Ammunition.get -> Kiln.SequenceItem?
+Kiln.SequenceOptions.Ammunition.init -> void
 Kiln.SequenceOptions.Equals(Kiln.SequenceOptions? other) -> bool
 Kiln.SequenceOptions.HoldInputs.get -> bool
 Kiln.SequenceOptions.HoldInputs.init -> void
 Kiln.SequenceOptions.SequenceOptions() -> void
+Kiln.SequenceOptions.UsedItem.get -> Kiln.SequenceItem?
+Kiln.SequenceOptions.UsedItem.init -> void
+Kiln.SequenceOptions.UsedItemPaysCost.get -> bool
+Kiln.SequenceOptions.UsedItemPaysCost.init -> void
+Kiln.SequencePlayResult
+Kiln.SequencePlayResult.AmmunitionEmptySlot = 7 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.AmmunitionNotOwnSlot = 6 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.AmmunitionOtherItem = 8 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.Busy = 10 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.CostRefused = 12 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.Dead = 9 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.EmptySlot = 4 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.NotOwnSlot = 3 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.NotPlayed = 1 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.OtherItem = 5 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.Refused = 2 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.ServerOnly = 11 -> Kiln.SequencePlayResult
+Kiln.SequencePlayResult.Started = 0 -> Kiln.SequencePlayResult
 Kiln.SequenceStartedEvent
 Kiln.SequenceStartedEvent.Actor.get -> Kiln.EntityId
 Kiln.SequenceStartedEvent.CallIndex.get -> int
@@ -1775,6 +1818,8 @@ Kiln.TerrainRefusal.GamePermission = 2 -> Kiln.TerrainRefusal
 Kiln.TerrainRefusal.KilnZone = 1 -> Kiln.TerrainRefusal
 Kiln.TerrainRefusal.None = 0 -> Kiln.TerrainRefusal
 Kiln.TerrainRefusal.NotLoaded = 3 -> Kiln.TerrainRefusal
+Kiln.TerrainRefusal.Unsupported = 6 -> Kiln.TerrainRefusal
+Kiln.TerrainRefusals
 Kiln.TerrainStrength
 Kiln.TerrainStrength.Deconstruct(out int Soft, out int SlightlyHard, out int ModeratelyHard, out int Hard, out int VeryHard) -> void
 Kiln.TerrainStrength.Equals(Kiln.TerrainStrength other) -> bool
@@ -1848,6 +1893,8 @@ Kiln.TerrainStrength.VeryHard.init -> void
 [KILNX034]static Kiln.SpellAppliedEffect.operator ==(Kiln.SpellAppliedEffect? left, Kiln.SpellAppliedEffect? right) -> bool
 const Kiln.Abilities.SpecialAbility.Capability = "abilities.special_full" -> string!
 const Kiln.Explosions.ExplosionsPerTick = 16 -> int
+const Kiln.Explosions.GuardCarrierCapability = "abilities.explosion_guard.carrier" -> string!
+const Kiln.Explosions.GuardExactCapability = "abilities.explosion_guard.exact" -> string!
 const Kiln.Explosions.LargeRadiusLimit = 16 -> float
 const Kiln.Explosions.MaxRadius = 8 -> float
 const Kiln.Explosions.MinRadius = 0.5 -> float
@@ -2007,6 +2054,9 @@ override Kiln.PreviewEffect.Equals(object? obj) -> bool
 override Kiln.PreviewEffect.GetHashCode() -> int
 override Kiln.PreviewEffect.ToString() -> string!
 override Kiln.PreviewValue.GetHashCode() -> int
+override Kiln.SequenceItem.Equals(object? obj) -> bool
+override Kiln.SequenceItem.GetHashCode() -> int
+override Kiln.SequenceItem.ToString() -> string!
 override Kiln.SequenceOptions.Equals(object? obj) -> bool
 override Kiln.SequenceOptions.GetHashCode() -> int
 override Kiln.SequenceOptions.ToString() -> string!
@@ -2126,6 +2176,7 @@ static Kiln.Abilities.SpecialAbility.Fire(Kiln.EntityId entity, Kiln.SpecialAbil
 static Kiln.Abilities.SpecialAbility.FireLocal() -> void
 static Kiln.Abilities.SpecialAbility.UnavailableReason.get -> string!
 static Kiln.Abilities.Status.get -> Kiln.AbilitiesStatus?
+static Kiln.Abilities.TryPlaySequence(Kiln.EntityId actor, System.Guid sequence, Kiln.SequenceOptions! options) -> Kiln.SequencePlayResult
 static Kiln.Abilities.UseItem(Kiln.EntityId player, Kiln.SlotId slot) -> Kiln.ItemUseResult
 static Kiln.Abilities.WatchBuffs(Kiln.EntityId entity) -> System.IDisposable!
 static Kiln.AbilitiesStatus.operator !=(Kiln.AbilitiesStatus? left, Kiln.AbilitiesStatus? right) -> bool
@@ -2273,6 +2324,9 @@ static Kiln.PreviewEffect.operator !=(Kiln.PreviewEffect? left, Kiln.PreviewEffe
 static Kiln.PreviewEffect.operator ==(Kiln.PreviewEffect? left, Kiln.PreviewEffect? right) -> bool
 static Kiln.PreviewValue.operator !=(Kiln.PreviewValue left, Kiln.PreviewValue right) -> bool
 static Kiln.PreviewValue.operator ==(Kiln.PreviewValue left, Kiln.PreviewValue right) -> bool
+static Kiln.SequenceItem.From(Kiln.InventorySlot! slot) -> Kiln.SequenceItem!
+static Kiln.SequenceItem.operator !=(Kiln.SequenceItem? left, Kiln.SequenceItem? right) -> bool
+static Kiln.SequenceItem.operator ==(Kiln.SequenceItem? left, Kiln.SequenceItem? right) -> bool
 static Kiln.SequenceOptions.operator !=(Kiln.SequenceOptions? left, Kiln.SequenceOptions? right) -> bool
 static Kiln.SequenceOptions.operator ==(Kiln.SequenceOptions? left, Kiln.SequenceOptions? right) -> bool
 static Kiln.SocketedGem.operator !=(Kiln.SocketedGem left, Kiln.SocketedGem right) -> bool
@@ -2311,6 +2365,7 @@ static Kiln.TerrainDamageOptions.operator !=(Kiln.TerrainDamageOptions? left, Ki
 static Kiln.TerrainDamageOptions.operator ==(Kiln.TerrainDamageOptions? left, Kiln.TerrainDamageOptions? right) -> bool
 static Kiln.TerrainDamageResult.operator !=(Kiln.TerrainDamageResult? left, Kiln.TerrainDamageResult? right) -> bool
 static Kiln.TerrainDamageResult.operator ==(Kiln.TerrainDamageResult? left, Kiln.TerrainDamageResult? right) -> bool
+static Kiln.TerrainRefusals.DisplayName(this Kiln.TerrainRefusal refusal) -> string!
 static Kiln.TerrainStrength.operator !=(Kiln.TerrainStrength left, Kiln.TerrainStrength right) -> bool
 static Kiln.TerrainStrength.operator ==(Kiln.TerrainStrength left, Kiln.TerrainStrength right) -> bool
 static readonly Kiln.Abilities.GenericImpactTemplate -> System.Guid

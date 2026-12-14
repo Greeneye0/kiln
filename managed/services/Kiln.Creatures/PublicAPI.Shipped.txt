@@ -981,6 +981,30 @@ Kiln.Villager.State.get -> Kiln.VillagerState
 Kiln.Villager.Stay() -> void
 Kiln.Villager.StopFollowing() -> void
 Kiln.Villager.Teleport(Kiln.WorldPosition at, float yawDegrees = 0) -> void
+Kiln.Villager.WalkTo(Kiln.WorldPosition point, double arriveRadius = 1) -> Kiln.VillagerWalk!
+Kiln.VillagerAttackAsk
+Kiln.VillagerAttackAsk.<Clone>$() -> Kiln.VillagerAttackAsk!
+Kiln.VillagerAttackAsk.Deconstruct(out Kiln.VillagerCombatSnapshot! Fight) -> void
+Kiln.VillagerAttackAsk.DisplayName.get -> string!
+Kiln.VillagerAttackAsk.Equals(Kiln.VillagerAttackAsk? other) -> bool
+Kiln.VillagerAttackAsk.Fight.get -> Kiln.VillagerCombatSnapshot!
+Kiln.VillagerAttackAsk.Fight.init -> void
+Kiln.VillagerAttackAsk.VillagerAttackAsk(Kiln.VillagerCombatSnapshot! Fight) -> void
+Kiln.VillagerAttackChoice
+Kiln.VillagerAttackChoice.<Clone>$() -> Kiln.VillagerAttackChoice!
+Kiln.VillagerAttackChoice.AbilityId.get -> string?
+Kiln.VillagerAttackChoice.DisplayName.get -> string!
+Kiln.VillagerAttackChoice.Equals(Kiln.VillagerAttackChoice? other) -> bool
+Kiln.VillagerAttackChoice.Hold.get -> System.TimeSpan
+Kiln.VillagerAttackChoice.Kind.get -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoice.SequenceId.get -> System.Guid
+Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Ability = 2 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Default = 0 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Handled = 3 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Sequence = 1 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChooser
+Kiln.VillagerAttacks
 Kiln.VillagerCombat
 Kiln.VillagerCombatChange
 Kiln.VillagerCombatChange.Alarm = 2 -> Kiln.VillagerCombatChange
@@ -1071,6 +1095,10 @@ Kiln.VillagerDowningEvent.Policy.get -> Kiln.VillagerDownedPolicy!
 Kiln.VillagerDowningEvent.Then.get -> Kiln.VillagerDownedOutcome
 Kiln.VillagerDowningEvent.Then.set -> void
 Kiln.VillagerDowningEvent.Villager.get -> Kiln.Villager!
+Kiln.VillagerFightClass
+Kiln.VillagerFightClass.Mage = 2 -> Kiln.VillagerFightClass
+Kiln.VillagerFightClass.Melee = 0 -> Kiln.VillagerFightClass
+Kiln.VillagerFightClass.Ranger = 1 -> Kiln.VillagerFightClass
 Kiln.VillagerFightOptions
 Kiln.VillagerFightOptions.<Clone>$() -> Kiln.VillagerFightOptions!
 Kiln.VillagerFightOptions.DamageFactor.get -> double
@@ -1082,6 +1110,8 @@ Kiln.VillagerFightOptions.HealthFactor.get -> double
 Kiln.VillagerFightOptions.HealthFactor.init -> void
 Kiln.VillagerFightOptions.Level.get -> int?
 Kiln.VillagerFightOptions.Level.init -> void
+Kiln.VillagerFightOptions.Range.get -> Kiln.VillagerFightRange?
+Kiln.VillagerFightOptions.Range.init -> void
 Kiln.VillagerFightOptions.Style.get -> Kiln.VillagerFightStyle
 Kiln.VillagerFightOptions.Style.init -> void
 Kiln.VillagerFightOptions.Targetable.get -> bool
@@ -1125,6 +1155,26 @@ Kiln.VillagerFightOrder.Watch.Equals(Kiln.VillagerFightOrder.Watch? other) -> bo
 Kiln.VillagerFightOrder.Watch.Post.get -> Kiln.WorldPosition
 Kiln.VillagerFightOrder.Watch.Post.init -> void
 Kiln.VillagerFightOrder.Watch.Watch(Kiln.WorldPosition Post, double AlertRadius = 25, System.TimeSpan CalmAfter = default(System.TimeSpan)) -> void
+Kiln.VillagerFightRange
+Kiln.VillagerFightRange.<Clone>$() -> Kiln.VillagerFightRange!
+Kiln.VillagerFightRange.AttackFrom.get -> double?
+Kiln.VillagerFightRange.AttackFrom.init -> void
+Kiln.VillagerFightRange.AttackTo.get -> double?
+Kiln.VillagerFightRange.AttackTo.init -> void
+Kiln.VillagerFightRange.Class.get -> Kiln.VillagerFightClass
+Kiln.VillagerFightRange.Class.init -> void
+Kiln.VillagerFightRange.DisplayName.get -> string!
+Kiln.VillagerFightRange.DisplayName.init -> void
+Kiln.VillagerFightRange.Engaged.get -> double
+Kiln.VillagerFightRange.Engaged.init -> void
+Kiln.VillagerFightRange.EngagedVariation.get -> double
+Kiln.VillagerFightRange.EngagedVariation.init -> void
+Kiln.VillagerFightRange.Equals(Kiln.VillagerFightRange? other) -> bool
+Kiln.VillagerFightRange.Preferred.get -> double
+Kiln.VillagerFightRange.Preferred.init -> void
+Kiln.VillagerFightRange.Variation.get -> double
+Kiln.VillagerFightRange.Variation.init -> void
+Kiln.VillagerFightRange.VillagerFightRange() -> void
 Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.DualDaggers = 4 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.Greatsword = 2 -> Kiln.VillagerFightStyle
@@ -1221,6 +1271,41 @@ Kiln.VillagerTargetChangedEvent.Owner.get -> Kiln.ModInfo?
 Kiln.VillagerTargetChangedEvent.Previous.get -> Kiln.EntityId
 Kiln.VillagerTargetChangedEvent.Target.get -> Kiln.EntityId
 Kiln.VillagerTargetChangedEvent.Villager.get -> Kiln.Villager!
+Kiln.VillagerWalk
+Kiln.VillagerWalk.ArriveRadius.get -> double
+Kiln.VillagerWalk.Cancel() -> void
+Kiln.VillagerWalk.Completion.get -> System.Threading.Tasks.Task<Kiln.VillagerWalkResult!>!
+Kiln.VillagerWalk.DisplayName.get -> string!
+Kiln.VillagerWalk.Dispose() -> void
+Kiln.VillagerWalk.State.get -> Kiln.VillagerWalkState
+Kiln.VillagerWalk.Target.get -> Kiln.WorldPosition
+Kiln.VillagerWalk.Villager.get -> Kiln.Villager!
+Kiln.VillagerWalkResult
+Kiln.VillagerWalkResult.<Clone>$() -> Kiln.VillagerWalkResult!
+Kiln.VillagerWalkResult.Deconstruct(out Kiln.VillagerWalkState State, out Kiln.WorldPosition? Position, out string? Reason) -> void
+Kiln.VillagerWalkResult.DisplayName.get -> string!
+Kiln.VillagerWalkResult.Equals(Kiln.VillagerWalkResult? other) -> bool
+Kiln.VillagerWalkResult.Ok.get -> bool
+Kiln.VillagerWalkResult.Position.get -> Kiln.WorldPosition?
+Kiln.VillagerWalkResult.Position.init -> void
+Kiln.VillagerWalkResult.Reason.get -> string?
+Kiln.VillagerWalkResult.Reason.init -> void
+Kiln.VillagerWalkResult.State.get -> Kiln.VillagerWalkState
+Kiln.VillagerWalkResult.State.init -> void
+Kiln.VillagerWalkResult.VillagerWalkResult(Kiln.VillagerWalkState State, Kiln.WorldPosition? Position, string? Reason) -> void
+Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Arrived = 2 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Busy = 6 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Canceled = 7 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Gone = 10 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Interrupted = 9 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.NoGrid = 3 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.PathPending = 0 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Stalled = 5 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Superseded = 8 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Unavailable = 11 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Unreachable = 4 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Walking = 1 -> Kiln.VillagerWalkState
 Kiln.Villagers
 [KILNX001]Kiln.CreatureRef.ForceReady(bool on = true) -> void
 abstract Kiln.VillagerFightOrder.<Clone>$() -> Kiln.VillagerFightOrder!
@@ -1230,6 +1315,8 @@ const Kiln.Villager.MaxRange = 256 -> double
 const Kiln.Villagers.HoldCapability = "villagers.hold" -> string!
 const Kiln.Villagers.HoldRadius = 4 -> double
 const Kiln.Villagers.HomeCapability = "villagers.home" -> string!
+const Kiln.Villagers.WalkCapability = "villagers.walk" -> string!
+const Kiln.Villagers.WalkFightingCapability = "villagers.walk.fighting" -> string!
 override Kiln.AnimalInfo.Equals(object? obj) -> bool
 override Kiln.AnimalInfo.GetHashCode() -> int
 override Kiln.AnimalInfo.ToString() -> string!
@@ -1279,6 +1366,12 @@ override Kiln.RulesStatus.Equals(object? obj) -> bool
 override Kiln.RulesStatus.GetHashCode() -> int
 override Kiln.RulesStatus.ToString() -> string!
 override Kiln.Villager.ToString() -> string!
+override Kiln.VillagerAttackAsk.Equals(object? obj) -> bool
+override Kiln.VillagerAttackAsk.GetHashCode() -> int
+override Kiln.VillagerAttackAsk.ToString() -> string!
+override Kiln.VillagerAttackChoice.Equals(object? obj) -> bool
+override Kiln.VillagerAttackChoice.GetHashCode() -> int
+override Kiln.VillagerAttackChoice.ToString() -> string!
 override Kiln.VillagerCombatChangedEvent.ToString() -> string!
 override Kiln.VillagerCombatResult.Equals(object? obj) -> bool
 override Kiln.VillagerCombatResult.GetHashCode() -> int
@@ -1312,6 +1405,9 @@ override Kiln.VillagerFightOrder.Watch.<Clone>$() -> Kiln.VillagerFightOrder.Wat
 override Kiln.VillagerFightOrder.Watch.Equals(object? obj) -> bool
 override Kiln.VillagerFightOrder.Watch.GetHashCode() -> int
 override Kiln.VillagerFightOrder.Watch.ToString() -> string!
+override Kiln.VillagerFightRange.Equals(object? obj) -> bool
+override Kiln.VillagerFightRange.GetHashCode() -> int
+override Kiln.VillagerFightRange.ToString() -> string!
 override Kiln.VillagerFollowOptions.Equals(object? obj) -> bool
 override Kiln.VillagerFollowOptions.GetHashCode() -> int
 override Kiln.VillagerFollowOptions.ToString() -> string!
@@ -1326,6 +1422,10 @@ override Kiln.VillagerRanges.ToString() -> string!
 override Kiln.VillagerRecoveredEvent.ToString() -> string!
 override Kiln.VillagerStateEvent.ToString() -> string!
 override Kiln.VillagerTargetChangedEvent.ToString() -> string!
+override Kiln.VillagerWalk.ToString() -> string!
+override Kiln.VillagerWalkResult.Equals(object? obj) -> bool
+override Kiln.VillagerWalkResult.GetHashCode() -> int
+override Kiln.VillagerWalkResult.ToString() -> string!
 override sealed Kiln.VillagerFightOrder.Attack.Equals(Kiln.VillagerFightOrder? other) -> bool
 override sealed Kiln.VillagerFightOrder.Escort.Equals(Kiln.VillagerFightOrder? other) -> bool
 override sealed Kiln.VillagerFightOrder.Hold.Equals(Kiln.VillagerFightOrder? other) -> bool
@@ -1441,6 +1541,16 @@ static Kiln.RuleIds.Fnv(System.Guid g) -> uint
 static Kiln.RuleIds.Phase(string! name) -> System.Guid
 static Kiln.RulesStatus.operator !=(Kiln.RulesStatus? left, Kiln.RulesStatus? right) -> bool
 static Kiln.RulesStatus.operator ==(Kiln.RulesStatus? left, Kiln.RulesStatus? right) -> bool
+static Kiln.VillagerAttackAsk.operator !=(Kiln.VillagerAttackAsk? left, Kiln.VillagerAttackAsk? right) -> bool
+static Kiln.VillagerAttackAsk.operator ==(Kiln.VillagerAttackAsk? left, Kiln.VillagerAttackAsk? right) -> bool
+static Kiln.VillagerAttackChoice.Ability(string! id) -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttackChoice.Default.get -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttackChoice.Handled(System.TimeSpan hold) -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttackChoice.Sequence(System.Guid sequence) -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttackChoice.operator !=(Kiln.VillagerAttackChoice? left, Kiln.VillagerAttackChoice? right) -> bool
+static Kiln.VillagerAttackChoice.operator ==(Kiln.VillagerAttackChoice? left, Kiln.VillagerAttackChoice? right) -> bool
+static Kiln.VillagerAttacks.Choose(Kiln.VillagerAttackChooser! chooser) -> System.IDisposable!
+static Kiln.VillagerAttacks.Count.get -> int
 static Kiln.VillagerCombat.Available.get -> bool
 static Kiln.VillagerCombat.CanFight(Kiln.Villager! villager) -> bool
 static Kiln.VillagerCombat.ClearTarget(Kiln.Villager! villager) -> Kiln.VillagerCombatResult!
@@ -1468,16 +1578,25 @@ static Kiln.VillagerFightOrder.Watch.operator !=(Kiln.VillagerFightOrder.Watch? 
 static Kiln.VillagerFightOrder.Watch.operator ==(Kiln.VillagerFightOrder.Watch? left, Kiln.VillagerFightOrder.Watch? right) -> bool
 static Kiln.VillagerFightOrder.operator !=(Kiln.VillagerFightOrder? left, Kiln.VillagerFightOrder? right) -> bool
 static Kiln.VillagerFightOrder.operator ==(Kiln.VillagerFightOrder? left, Kiln.VillagerFightOrder? right) -> bool
+static Kiln.VillagerFightRange.FromTemplate(string! template) -> Kiln.VillagerFightRange?
+static Kiln.VillagerFightRange.Mage(double preferred = 12, double variation = 3) -> Kiln.VillagerFightRange!
+static Kiln.VillagerFightRange.Ranger(double preferred = 10, double variation = 2) -> Kiln.VillagerFightRange!
+static Kiln.VillagerFightRange.operator !=(Kiln.VillagerFightRange? left, Kiln.VillagerFightRange? right) -> bool
+static Kiln.VillagerFightRange.operator ==(Kiln.VillagerFightRange? left, Kiln.VillagerFightRange? right) -> bool
 static Kiln.VillagerFollowOptions.operator !=(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
 static Kiln.VillagerFollowOptions.operator ==(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
 static Kiln.VillagerHoldOptions.operator !=(Kiln.VillagerHoldOptions? left, Kiln.VillagerHoldOptions? right) -> bool
 static Kiln.VillagerHoldOptions.operator ==(Kiln.VillagerHoldOptions? left, Kiln.VillagerHoldOptions? right) -> bool
 static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
+static Kiln.VillagerWalkResult.operator !=(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool
+static Kiln.VillagerWalkResult.operator ==(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool
 static Kiln.Villagers.AppearedOrPresent -> System.Action<Kiln.Villager!>!
 static Kiln.Villagers.Available.get -> bool
 static Kiln.Villagers.CanHold.get -> bool
 static Kiln.Villagers.CanSetHome.get -> bool
+static Kiln.Villagers.DisplayName(this Kiln.VillagerFightClass fightClass) -> string!
+static Kiln.Villagers.DisplayName(this Kiln.VillagerWalkState state) -> string!
 static Kiln.Villagers.Find(System.Guid template) -> Kiln.Villager?
 static Kiln.Villagers.List() -> System.Collections.Generic.IReadOnlyList<Kiln.Villager!>!
 static Kiln.Villagers.NpcIdOf(System.Guid template) -> uint
@@ -1485,8 +1604,10 @@ static Kiln.Villagers.Of(Kiln.EntityId entity) -> Kiln.Villager?
 static Kiln.Villagers.Watch(Kiln.EntityId entity) -> void
 static readonly Kiln.GuardOptions.Default -> Kiln.GuardOptions!
 static readonly Kiln.GuardOptions.EventOnly -> Kiln.GuardOptions!
+static readonly Kiln.VillagerAttackChoice.MaxHold -> System.TimeSpan
 static readonly Kiln.VillagerFollowOptions.Default -> Kiln.VillagerFollowOptions!
 static readonly Kiln.VillagerHoldOptions.Default -> Kiln.VillagerHoldOptions!
+virtual Kiln.VillagerAttackChooser.Invoke(Kiln.VillagerAttackAsk! ask) -> Kiln.VillagerAttackChoice?
 virtual Kiln.VillagerFightOrder.EqualityContract.get -> System.Type!
 virtual Kiln.VillagerFightOrder.Equals(Kiln.VillagerFightOrder? other) -> bool
 virtual Kiln.VillagerFightOrder.PrintMembers(System.Text.StringBuilder! builder) -> bool

@@ -361,6 +361,25 @@ Kiln.TestKit.FakeEnemyBar.Scale.get -> float
 Kiln.TestKit.FakeEnemyBar.Scale.init -> void
 Kiln.TestKit.FakeEnemyBar.ScreenPosition.get -> System.Numerics.Vector2
 Kiln.TestKit.FakeEnemyBar.ScreenPosition.init -> void
+Kiln.TestKit.FakeExplosion
+Kiln.TestKit.FakeExplosion.At.get -> Kiln.WorldPosition
+Kiln.TestKit.FakeExplosion.At.init -> void
+Kiln.TestKit.FakeExplosion.Blockable.get -> bool?
+Kiln.TestKit.FakeExplosion.Blockable.init -> void
+Kiln.TestKit.FakeExplosion.BlockedBy(bool guarding) -> bool
+Kiln.TestKit.FakeExplosion.Deconstruct(out Kiln.ExplosionPath Path, out Kiln.WorldPosition At, out Kiln.EntityId Owner, out string! Template, out bool? Blockable, out ulong Step) -> void
+Kiln.TestKit.FakeExplosion.DisplayName.get -> string!
+Kiln.TestKit.FakeExplosion.Equals(Kiln.TestKit.FakeExplosion other) -> bool
+Kiln.TestKit.FakeExplosion.FakeExplosion() -> void
+Kiln.TestKit.FakeExplosion.FakeExplosion(Kiln.ExplosionPath Path, Kiln.WorldPosition At, Kiln.EntityId Owner, string! Template, bool? Blockable, ulong Step) -> void
+Kiln.TestKit.FakeExplosion.Owner.get -> Kiln.EntityId
+Kiln.TestKit.FakeExplosion.Owner.init -> void
+Kiln.TestKit.FakeExplosion.Path.get -> Kiln.ExplosionPath
+Kiln.TestKit.FakeExplosion.Path.init -> void
+Kiln.TestKit.FakeExplosion.Step.get -> ulong
+Kiln.TestKit.FakeExplosion.Step.init -> void
+Kiln.TestKit.FakeExplosion.Template.get -> string!
+Kiln.TestKit.FakeExplosion.Template.init -> void
 Kiln.TestKit.FakeFocusFull
 Kiln.TestKit.FakeFocusFull.<Clone>$() -> Kiln.TestKit.FakeFocusFull!
 Kiln.TestKit.FakeFocusFull.Deconstruct(out Kiln.EntityId Entity, out Kiln.TestKit.FakeFocusWorld World, out bool Fired, out int Value) -> void
@@ -1093,6 +1112,17 @@ Kiln.TestKit.HarnessCrafting.LockStock(Kiln.EntityId player) -> System.Collectio
 Kiln.TestKit.HarnessCrafting.RespecStock(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.ItemId, long>!
 Kiln.TestKit.HarnessCrafting.Sources.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeCraftSourceRegistration!>!
 Kiln.TestKit.HarnessCrafting.Stock(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.ItemId, long>!
+Kiln.TestKit.HarnessCreatureAttackSpeed
+Kiln.TestKit.HarnessCreatureAttackSpeed.Busy.get -> bool
+Kiln.TestKit.HarnessCreatureAttackSpeed.Busy.set -> void
+Kiln.TestKit.HarnessCreatureAttackSpeed.DisplayName.get -> string!
+Kiln.TestKit.HarnessCreatureAttackSpeed.HarnessCreatureAttackSpeed(Kiln.TestKit.KilnHarness! harness) -> void
+Kiln.TestKit.HarnessCreatureAttackSpeed.Place(Kiln.EntityId creature) -> Kiln.EntityRef
+Kiln.TestKit.HarnessCreatureAttackSpeed.Pushes.get -> int
+Kiln.TestKit.HarnessCreatureAttackSpeed.Rate(Kiln.EntityId creature) -> double
+Kiln.TestKit.HarnessCreatureAttackSpeed.Remove(Kiln.EntityId creature) -> void
+Kiln.TestKit.HarnessCreatureAttackSpeed.Respawn(Kiln.EntityId creature) -> Kiln.EntityRef
+Kiln.TestKit.HarnessCreatureAttackSpeed.Rows.get -> int
 Kiln.TestKit.HarnessCreatureControl
 Kiln.TestKit.HarnessCreatureControl.Calls.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeControlCall!>!
 Kiln.TestKit.HarnessCreatureControl.IsControlled(Kiln.EntityId body) -> bool
@@ -1109,11 +1139,33 @@ Kiln.TestKit.HarnessDecisions
 Kiln.TestKit.HarnessDecisions.Active.get -> int
 Kiln.TestKit.HarnessDecisions.Outcomes.get -> System.Collections.Generic.IReadOnlyList<Kiln.DecisionResult!>!
 Kiln.TestKit.HarnessDecisions.RestartWorld() -> void
+Kiln.TestKit.HarnessExplosions
+Kiln.TestKit.HarnessExplosions.Blasts.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeExplosion>!
+Kiln.TestKit.HarnessExplosions.DisplayName.get -> string!
+Kiln.TestKit.HarnessExplosions.GuardCarrier.get -> bool
+Kiln.TestKit.HarnessExplosions.GuardCarrier.set -> void
+Kiln.TestKit.HarnessExplosions.GuardExact.get -> bool
+Kiln.TestKit.HarnessExplosions.GuardExact.set -> void
 Kiln.TestKit.HarnessGameTexts
 Kiln.TestKit.HarnessGameTexts.Add(string! language, uint locaId, string! text) -> Kiln.TestKit.HarnessGameTexts!
 Kiln.TestKit.HarnessGameTexts.AddItem(Kiln.ItemId item, Kiln.ItemTextTags tags) -> Kiln.TestKit.HarnessGameTexts!
 Kiln.TestKit.HarnessGameTexts.Languages.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.TestKit.HarnessGameTexts.Reads.get -> int
+Kiln.TestKit.HarnessGrapple
+Kiln.TestKit.HarnessGrapple.ConnectClient(Kiln.EntityId player, bool sameMods = true) -> void
+Kiln.TestKit.HarnessGrapple.DisconnectClient(Kiln.EntityId player) -> bool
+Kiln.TestKit.HarnessGrapple.DisplayName.get -> string!
+Kiln.TestKit.HarnessGrapple.Eligible(Kiln.EntityId player, Kiln.EntityId target, bool original = false, bool flyingEnemy = false) -> bool
+Kiln.TestKit.HarnessGrapple.Linked.get -> bool
+Kiln.TestKit.HarnessGrapple.Linked.set -> void
+Kiln.TestKit.HarnessGrapple.LocalPlayer.get -> Kiln.EntityId
+Kiln.TestKit.HarnessGrapple.LocalPlayer.set -> void
+Kiln.TestKit.HarnessGrapple.Offer(Kiln.EntityId player, Kiln.EntityId target, bool original = false, bool flyingEnemy = false) -> Kiln.GrappleDecision
+Kiln.TestKit.HarnessGrapple.Offers.get -> int
+Kiln.TestKit.HarnessGrapple.Role.get -> Kiln.ClientState
+Kiln.TestKit.HarnessGrapple.Role.set -> void
+Kiln.TestKit.HarnessGrapple.ServerMatches.get -> bool
+Kiln.TestKit.HarnessGrapple.ServerMatches.set -> void
 Kiln.TestKit.HarnessImpactNatives
 Kiln.TestKit.HarnessImpactNatives.AddProgram(uint program, params Kiln.TestKit.FakeEcall[]! calls) -> void
 Kiln.TestKit.HarnessImpactNatives.Call(Kiln.TestKit.FakeImpactCall! call) -> Kiln.TestKit.FakeImpactResult!
@@ -1148,9 +1200,12 @@ Kiln.TestKit.HarnessInput.Game.get -> System.Collections.Generic.IReadOnlyList<s
 Kiln.TestKit.HarnessInput.HiddenFromGame(uint code, int controller = 0) -> bool
 Kiln.TestKit.HarnessInput.Leak(uint code, int controller = 0) -> void
 Kiln.TestKit.HarnessInput.Others.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.TestKit.HarnessInput.PlugDualSense(int controller = 0) -> void
 Kiln.TestKit.HarnessInput.Repeat(uint code, Kiln.KeyMods mods = Kiln.KeyMods.None) -> bool
 Kiln.TestKit.HarnessInput.SetPad(int controller, Kiln.PadButtons held, System.Numerics.Vector2 leftStick = default(System.Numerics.Vector2), System.Numerics.Vector2 rightStick = default(System.Numerics.Vector2), float leftTrigger = 0, float rightTrigger = 0) -> void
+Kiln.TestKit.HarnessInput.Touch(int controller, bool clicked, float? x = null) -> bool
 Kiln.TestKit.HarnessInput.Unplug(int controller) -> void
+Kiln.TestKit.HarnessInput.UnplugDualSense(int controller = 0) -> void
 Kiln.TestKit.HarnessInput.Up(uint code, int controller = 0, System.Numerics.Vector2? at = null) -> bool
 Kiln.TestKit.HarnessInput.WorldChange() -> void
 Kiln.TestKit.HarnessItems
@@ -1479,6 +1534,7 @@ Kiln.TestKit.HarnessWorldTables.StorageFails.set -> void
 Kiln.TestKit.HarnessWorldTables.TerrainBrushCells(string! mod, string! key) -> byte[]?
 Kiln.TestKit.HarnessWorldTables.TerrainItem(string! name, uint item, byte cell) -> void
 Kiln.TestKit.KilnHarness
+Kiln.TestKit.KilnHarness.AddRespawnAltar(Kiln.EntityId altar, System.Guid baseId, Kiln.WorldPosition position, bool denyChanges = false) -> void
 Kiln.TestKit.KilnHarness.AmmoList.get -> Kiln.TestKit.HarnessAmmoList!
 Kiln.TestKit.KilnHarness.As(Kiln.TestKit.ModHandle! mod, System.Action! action) -> void
 Kiln.TestKit.KilnHarness.As<T>(Kiln.TestKit.ModHandle! mod, System.Func<T>! func) -> T
@@ -1496,6 +1552,7 @@ Kiln.TestKit.KilnHarness.ComponentChanges.get -> Kiln.TestKit.HarnessComponentCh
 Kiln.TestKit.KilnHarness.ConfigDirectory.get -> string!
 Kiln.TestKit.KilnHarness.ControlDirectory.get -> string!
 Kiln.TestKit.KilnHarness.Crafting.get -> Kiln.TestKit.HarnessCrafting!
+Kiln.TestKit.KilnHarness.CreatureAttackSpeed.get -> Kiln.TestKit.HarnessCreatureAttackSpeed!
 Kiln.TestKit.KilnHarness.CreatureControl.get -> Kiln.TestKit.HarnessCreatureControl!
 Kiln.TestKit.KilnHarness.Crosshair.get -> Kiln.TestKit.HarnessCrosshair!
 Kiln.TestKit.KilnHarness.CurrentStep.get -> ulong
@@ -1505,9 +1562,11 @@ Kiln.TestKit.KilnHarness.Dispose() -> void
 Kiln.TestKit.KilnHarness.DumpLogs() -> string!
 Kiln.TestKit.KilnHarness.EnterWorld() -> void
 Kiln.TestKit.KilnHarness.Entities.get -> Kiln.TestKit.FakeWorld!
+Kiln.TestKit.KilnHarness.Explosions.get -> Kiln.TestKit.HarnessExplosions!
 Kiln.TestKit.KilnHarness.FindLogs(string! text, string? modId = null) -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.LogLine!>!
 Kiln.TestKit.KilnHarness.GameLog(string! text, Kiln.LogLevel level = Kiln.LogLevel.Info) -> void
 Kiln.TestKit.KilnHarness.GameTexts.get -> Kiln.TestKit.HarnessGameTexts!
+Kiln.TestKit.KilnHarness.Grapple.get -> Kiln.TestKit.HarnessGrapple!
 Kiln.TestKit.KilnHarness.HasLog(string! text, string? modId = null) -> bool
 Kiln.TestKit.KilnHarness.ImpactNatives.get -> Kiln.TestKit.HarnessImpactNatives!
 Kiln.TestKit.KilnHarness.Impacts.get -> Kiln.TestKit.HarnessImpacts!
@@ -1553,6 +1612,9 @@ Kiln.TestKit.KilnHarness.RunCommand(string! line) -> Kiln.CommandResult!
 Kiln.TestKit.KilnHarness.RunTest(Kiln.TestKit.ModHandle! mod, string! name, Kiln.TestKit.KilnTestOptions? options = null) -> Kiln.TestKit.KilnTestResult!
 Kiln.TestKit.KilnHarness.RunTests(Kiln.TestKit.ModHandle! mod, Kiln.TestKit.KilnTestOptions? options = null) -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.KilnTestResult!>!
 Kiln.TestKit.KilnHarness.ServerDirectory.get -> string!
+Kiln.TestKit.KilnHarness.SetCreatureAttachments(Kiln.EntityRef creature, ulong session, params (Kiln.EntityRef Child, string! Point, string! TemplateName)[]! attachments) -> void
+Kiln.TestKit.KilnHarness.SetPropBounds(System.Collections.Generic.IReadOnlyList<Kiln.PropGeometry!>! props, bool resident = true) -> void
+Kiln.TestKit.KilnHarness.SetVillagerPosition(Kiln.Villager! villager, Kiln.WorldPosition position) -> void
 Kiln.TestKit.KilnHarness.Spawned.get -> Kiln.TestKit.HarnessSpawn!
 Kiln.TestKit.KilnHarness.SpecialAbility.get -> Kiln.TestKit.HarnessSpecialAbility!
 Kiln.TestKit.KilnHarness.State.get -> Kiln.TestKit.HarnessState
@@ -1829,6 +1891,7 @@ override Kiln.TestKit.FakeEcall.GetHashCode() -> int
 override Kiln.TestKit.FakeEnemyBar.Equals(object? obj) -> bool
 override Kiln.TestKit.FakeEnemyBar.GetHashCode() -> int
 override Kiln.TestKit.FakeEnemyBar.ToString() -> string!
+override Kiln.TestKit.FakeExplosion.GetHashCode() -> int
 override Kiln.TestKit.FakeFocusFull.Equals(object? obj) -> bool
 override Kiln.TestKit.FakeFocusFull.GetHashCode() -> int
 override Kiln.TestKit.FakeFocusFull.ToString() -> string!
@@ -1932,6 +1995,8 @@ static Kiln.TestKit.FakeEcall.operator !=(Kiln.TestKit.FakeEcall left, Kiln.Test
 static Kiln.TestKit.FakeEcall.operator ==(Kiln.TestKit.FakeEcall left, Kiln.TestKit.FakeEcall right) -> bool
 static Kiln.TestKit.FakeEnemyBar.operator !=(Kiln.TestKit.FakeEnemyBar? left, Kiln.TestKit.FakeEnemyBar? right) -> bool
 static Kiln.TestKit.FakeEnemyBar.operator ==(Kiln.TestKit.FakeEnemyBar? left, Kiln.TestKit.FakeEnemyBar? right) -> bool
+static Kiln.TestKit.FakeExplosion.operator !=(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool
+static Kiln.TestKit.FakeExplosion.operator ==(Kiln.TestKit.FakeExplosion left, Kiln.TestKit.FakeExplosion right) -> bool
 static Kiln.TestKit.FakeFocusFull.operator !=(Kiln.TestKit.FakeFocusFull? left, Kiln.TestKit.FakeFocusFull? right) -> bool
 static Kiln.TestKit.FakeFocusFull.operator ==(Kiln.TestKit.FakeFocusFull? left, Kiln.TestKit.FakeFocusFull? right) -> bool
 static Kiln.TestKit.FakeFocusStep.operator !=(Kiln.TestKit.FakeFocusStep? left, Kiln.TestKit.FakeFocusStep? right) -> bool
@@ -2040,6 +2105,8 @@ virtual Kiln.TestKit.Xunit.KilnTestSuite<TMod>.WatchdogGrace.get -> System.TimeS
 ~override Kiln.TestKit.FakeCameraCall.ToString() -> string
 ~override Kiln.TestKit.FakeEcall.Equals(object obj) -> bool
 ~override Kiln.TestKit.FakeEcall.ToString() -> string
+~override Kiln.TestKit.FakeExplosion.Equals(object obj) -> bool
+~override Kiln.TestKit.FakeExplosion.ToString() -> string
 ~override Kiln.TestKit.FakeInventorySlot.Equals(object obj) -> bool
 ~override Kiln.TestKit.FakeInventorySlot.ToString() -> string
 ~override Kiln.TestKit.FakeProgramMark.Equals(object obj) -> bool

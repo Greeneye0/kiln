@@ -765,6 +765,9 @@ Kiln.PlayerBase.Equals(Kiln.PlayerBase? other) -> bool
 Kiln.PlayerBase.Half.get -> System.Numerics.Vector3
 Kiln.PlayerBase.Half.init -> void
 Kiln.PlayerBase.PlayerBase(Kiln.EntityId Altar, Kiln.WorldPosition Center, System.Numerics.Vector3 Half, bool Abandoned) -> void
+Kiln.PropExtent
+Kiln.PropExtent.Model = 1 -> Kiln.PropExtent
+Kiln.PropExtents
 Kiln.PropFilter
 Kiln.PropFilter.All = 4 -> Kiln.PropFilter
 Kiln.PropFilter.Placed = 1 -> Kiln.PropFilter
@@ -775,6 +778,42 @@ Kiln.PropFlags.Altar = 2 -> Kiln.PropFlags
 Kiln.PropFlags.None = 0 -> Kiln.PropFlags
 Kiln.PropFlags.Placed = 1 -> Kiln.PropFlags
 Kiln.PropFlags.Saved = 4 -> Kiln.PropFlags
+Kiln.PropGeometry
+Kiln.PropGeometry.<Clone>$() -> Kiln.PropGeometry!
+Kiln.PropGeometry.Deconstruct(out Kiln.PlacedProp! Prop, out Kiln.WorldAabb? Model, out bool? HasVisibleModel, out string! Reason) -> void
+Kiln.PropGeometry.DisplayName.get -> string!
+Kiln.PropGeometry.Equals(Kiln.PropGeometry? other) -> bool
+Kiln.PropGeometry.HasVisibleModel.get -> bool?
+Kiln.PropGeometry.HasVisibleModel.init -> void
+Kiln.PropGeometry.MatchedBy.get -> Kiln.PropExtent?
+Kiln.PropGeometry.MatchedBy.init -> void
+Kiln.PropGeometry.Model.get -> Kiln.WorldAabb?
+Kiln.PropGeometry.Model.init -> void
+Kiln.PropGeometry.ModelKnown.get -> bool
+Kiln.PropGeometry.ModelKnown.init -> void
+Kiln.PropGeometry.Parts.get -> int
+Kiln.PropGeometry.Parts.init -> void
+Kiln.PropGeometry.Prop.get -> Kiln.PlacedProp!
+Kiln.PropGeometry.Prop.init -> void
+Kiln.PropGeometry.PropGeometry(Kiln.PlacedProp! Prop, Kiln.WorldAabb? Model, bool? HasVisibleModel, string! Reason) -> void
+Kiln.PropGeometry.Reason.get -> string!
+Kiln.PropGeometry.Reason.init -> void
+Kiln.PropOverlap
+Kiln.PropOverlap.<Clone>$() -> Kiln.PropOverlap!
+Kiln.PropOverlap.Complete.get -> bool
+Kiln.PropOverlap.Complete.init -> void
+Kiln.PropOverlap.Deconstruct(out System.Collections.Generic.IReadOnlyList<Kiln.PropGeometry!>! Matches, out bool Complete, out string! Reason) -> void
+Kiln.PropOverlap.DisplayName.get -> string!
+Kiln.PropOverlap.Equals(Kiln.PropOverlap? other) -> bool
+Kiln.PropOverlap.Matches.get -> System.Collections.Generic.IReadOnlyList<Kiln.PropGeometry!>!
+Kiln.PropOverlap.Matches.init -> void
+Kiln.PropOverlap.PropOverlap(System.Collections.Generic.IReadOnlyList<Kiln.PropGeometry!>! Matches, bool Complete, string! Reason) -> void
+Kiln.PropOverlap.Reason.get -> string!
+Kiln.PropOverlap.Reason.init -> void
+Kiln.PropOverlap.Scanned.get -> int
+Kiln.PropOverlap.Scanned.init -> void
+Kiln.PropOverlap.Undecided.get -> int
+Kiln.PropOverlap.Undecided.init -> void
 Kiln.PropRemoveRefusal
 Kiln.PropRemoveRefusal.Canceled = 2 -> Kiln.PropRemoveRefusal
 Kiln.PropRemoveRefusal.HoldsItems = 3 -> Kiln.PropRemoveRefusal
@@ -997,6 +1036,19 @@ Kiln.WaterResult.Ok.init -> void
 Kiln.WaterResult.Reason.get -> string!
 Kiln.WaterResult.Reason.init -> void
 Kiln.WaterResult.WaterResult(bool Ok, string! Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId) -> void
+Kiln.WorldAabb
+Kiln.WorldAabb.<Clone>$() -> Kiln.WorldAabb!
+Kiln.WorldAabb.Center.get -> Kiln.WorldPosition
+Kiln.WorldAabb.Contains(Kiln.WorldPosition position) -> bool
+Kiln.WorldAabb.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max) -> void
+Kiln.WorldAabb.DisplayName.get -> string!
+Kiln.WorldAabb.Equals(Kiln.WorldAabb? other) -> bool
+Kiln.WorldAabb.Intersects(Kiln.WorldAabb! other) -> bool
+Kiln.WorldAabb.Max.get -> Kiln.WorldPosition
+Kiln.WorldAabb.Max.init -> void
+Kiln.WorldAabb.Min.get -> Kiln.WorldPosition
+Kiln.WorldAabb.Min.init -> void
+Kiln.WorldAabb.WorldAabb(Kiln.WorldPosition Min, Kiln.WorldPosition Max) -> void
 const Kiln.Build.PlacementCapability = "build.placement" -> string!
 const Kiln.KeptChunk.Cells = 32 -> int
 const Kiln.Schematic.FormatVersion = 1 -> int
@@ -1065,6 +1117,12 @@ override Kiln.PlacementCheck.ToString() -> string!
 override Kiln.PlayerBase.Equals(object? obj) -> bool
 override Kiln.PlayerBase.GetHashCode() -> int
 override Kiln.PlayerBase.ToString() -> string!
+override Kiln.PropGeometry.Equals(object? obj) -> bool
+override Kiln.PropGeometry.GetHashCode() -> int
+override Kiln.PropGeometry.ToString() -> string!
+override Kiln.PropOverlap.Equals(object? obj) -> bool
+override Kiln.PropOverlap.GetHashCode() -> int
+override Kiln.PropOverlap.ToString() -> string!
 override Kiln.PropRemoveResult.Equals(object? obj) -> bool
 override Kiln.PropRemoveResult.GetHashCode() -> int
 override Kiln.PropRemoveResult.ToString() -> string!
@@ -1088,6 +1146,9 @@ override Kiln.WaterOptions.ToString() -> string!
 override Kiln.WaterResult.Equals(object? obj) -> bool
 override Kiln.WaterResult.GetHashCode() -> int
 override Kiln.WaterResult.ToString() -> string!
+override Kiln.WorldAabb.Equals(object? obj) -> bool
+override Kiln.WorldAabb.GetHashCode() -> int
+override Kiln.WorldAabb.ToString() -> string!
 static Kiln.AltarSize.operator !=(Kiln.AltarSize? left, Kiln.AltarSize? right) -> bool
 static Kiln.AltarSize.operator ==(Kiln.AltarSize? left, Kiln.AltarSize? right) -> bool
 static Kiln.BaseLimits.operator !=(Kiln.BaseLimits? left, Kiln.BaseLimits? right) -> bool
@@ -1145,9 +1206,11 @@ static Kiln.Build.PlaceStructure(string! id, Kiln.PlaceStructureOptions? options
 static Kiln.Build.PlacedOnce.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlaceOnceRecord!>!
 static Kiln.Build.PlacementAvailable.get -> bool
 static Kiln.Build.Prop(Kiln.EntityId entity) -> Kiln.PlacedProp?
+static Kiln.Build.PropBounds(Kiln.EntityId entity) -> Kiln.PropGeometry?
 static Kiln.Build.PropScaleAvailable.get -> bool
 static Kiln.Build.Props(Kiln.CellBox box, Kiln.PropFilter filter = Kiln.PropFilter.Placed) -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedProp!>!
 static Kiln.Build.Props(Kiln.WorldPosition min, Kiln.WorldPosition max, Kiln.PropFilter filter = Kiln.PropFilter.Placed) -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedProp!>!
+static Kiln.Build.PropsOverlapping(Kiln.WorldPosition min, Kiln.WorldPosition max, Kiln.PropExtent extent = Kiln.PropExtent.Model, Kiln.PropFilter filter = Kiln.PropFilter.Placed) -> Kiln.PropOverlap!
 static Kiln.Build.RaiseStructureEvent(string! name, Kiln.PlaceStructureOptions? options = null) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Kiln.StructureResult!>!>!
 static Kiln.Build.Read(Kiln.CellBox box) -> Kiln.Voxel[]!
 static Kiln.Build.ReadAsync(Kiln.CellBox box, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.Voxel[]!>!
@@ -1225,6 +1288,11 @@ static Kiln.PlacementCheck.operator !=(Kiln.PlacementCheck? left, Kiln.Placement
 static Kiln.PlacementCheck.operator ==(Kiln.PlacementCheck? left, Kiln.PlacementCheck? right) -> bool
 static Kiln.PlayerBase.operator !=(Kiln.PlayerBase? left, Kiln.PlayerBase? right) -> bool
 static Kiln.PlayerBase.operator ==(Kiln.PlayerBase? left, Kiln.PlayerBase? right) -> bool
+static Kiln.PropExtents.DisplayName(Kiln.PropExtent extent) -> string!
+static Kiln.PropGeometry.operator !=(Kiln.PropGeometry? left, Kiln.PropGeometry? right) -> bool
+static Kiln.PropGeometry.operator ==(Kiln.PropGeometry? left, Kiln.PropGeometry? right) -> bool
+static Kiln.PropOverlap.operator !=(Kiln.PropOverlap? left, Kiln.PropOverlap? right) -> bool
+static Kiln.PropOverlap.operator ==(Kiln.PropOverlap? left, Kiln.PropOverlap? right) -> bool
 static Kiln.PropRemoveResult.operator !=(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
 static Kiln.PropRemoveResult.operator ==(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
 static Kiln.Schematic.Capture(Kiln.CellBox box, Kiln.CaptureOptions? options = null) -> Kiln.Schematic!
@@ -1255,6 +1323,8 @@ static Kiln.WaterOptions.operator !=(Kiln.WaterOptions? left, Kiln.WaterOptions?
 static Kiln.WaterOptions.operator ==(Kiln.WaterOptions? left, Kiln.WaterOptions? right) -> bool
 static Kiln.WaterResult.operator !=(Kiln.WaterResult? left, Kiln.WaterResult? right) -> bool
 static Kiln.WaterResult.operator ==(Kiln.WaterResult? left, Kiln.WaterResult? right) -> bool
+static Kiln.WorldAabb.operator !=(Kiln.WorldAabb? left, Kiln.WorldAabb? right) -> bool
+static Kiln.WorldAabb.operator ==(Kiln.WorldAabb? left, Kiln.WorldAabb? right) -> bool
 ~override Kiln.BuildShape.Equals(object obj) -> bool
 ~override Kiln.BuildShape.ToString() -> string
 ~override Kiln.BuildSurfaceFace.Equals(object obj) -> bool

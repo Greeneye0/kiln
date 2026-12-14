@@ -1495,6 +1495,33 @@ Kiln.ProgressionStatus.TreeNodes.get -> int
 Kiln.ProgressionStatus.TreeNodes.init -> void
 Kiln.ProgressionStatus.World.get -> bool
 Kiln.ProgressionStatus.World.init -> void
+Kiln.RespawnAltar
+Kiln.RespawnAltar.<Clone>$() -> Kiln.RespawnAltar!
+Kiln.RespawnAltar.Altar.get -> Kiln.EntityId
+Kiln.RespawnAltar.Altar.init -> void
+Kiln.RespawnAltar.BaseId.get -> System.Guid
+Kiln.RespawnAltar.BaseId.init -> void
+Kiln.RespawnAltar.Deconstruct(out System.Guid BaseId, out Kiln.EntityId Altar, out Kiln.WorldPosition? Position) -> void
+Kiln.RespawnAltar.DisplayName.get -> string!
+Kiln.RespawnAltar.Equals(Kiln.RespawnAltar? other) -> bool
+Kiln.RespawnAltar.InWorld.get -> bool
+Kiln.RespawnAltar.Position.get -> Kiln.WorldPosition?
+Kiln.RespawnAltar.Position.init -> void
+Kiln.RespawnAltar.RespawnAltar(System.Guid BaseId, Kiln.EntityId Altar, Kiln.WorldPosition? Position) -> void
+Kiln.RespawnChoiceResult
+Kiln.RespawnChoiceResult.<Clone>$() -> Kiln.RespawnChoiceResult!
+Kiln.RespawnChoiceResult.Current.get -> Kiln.RespawnAltar?
+Kiln.RespawnChoiceResult.Current.init -> void
+Kiln.RespawnChoiceResult.Deconstruct(out bool Ok, out Kiln.RespawnAltar? Current, out string? Reason) -> void
+Kiln.RespawnChoiceResult.DisplayName.get -> string!
+Kiln.RespawnChoiceResult.Equals(Kiln.RespawnChoiceResult? other) -> bool
+Kiln.RespawnChoiceResult.Ok.get -> bool
+Kiln.RespawnChoiceResult.Ok.init -> void
+Kiln.RespawnChoiceResult.Reason.get -> string?
+Kiln.RespawnChoiceResult.Reason.init -> void
+Kiln.RespawnChoiceResult.RespawnChoiceResult(bool Ok, Kiln.RespawnAltar? Current, string? Reason) -> void
+Kiln.RespawnChoiceResult.Uncertain.get -> bool
+Kiln.RespawnChoiceResult.Uncertain.init -> void
 Kiln.RespawnKind
 Kiln.RespawnKind.Base = 2 -> Kiln.RespawnKind
 Kiln.RespawnKind.NoRespawn = 3 -> Kiln.RespawnKind
@@ -1831,6 +1858,12 @@ override Kiln.ProgressionSnapshot.ToString() -> string!
 override Kiln.ProgressionStatus.Equals(object? obj) -> bool
 override Kiln.ProgressionStatus.GetHashCode() -> int
 override Kiln.ProgressionStatus.ToString() -> string!
+override Kiln.RespawnAltar.Equals(object? obj) -> bool
+override Kiln.RespawnAltar.GetHashCode() -> int
+override Kiln.RespawnAltar.ToString() -> string!
+override Kiln.RespawnChoiceResult.Equals(object? obj) -> bool
+override Kiln.RespawnChoiceResult.GetHashCode() -> int
+override Kiln.RespawnChoiceResult.ToString() -> string!
 override Kiln.RespawnPoint.Equals(object? obj) -> bool
 override Kiln.RespawnPoint.GetHashCode() -> int
 override Kiln.RespawnPoint.ToString() -> string!
@@ -1963,8 +1996,10 @@ static Kiln.Players.Kick(Kiln.PlayerRef player, string! reason) -> System.Thread
 static Kiln.Players.Left -> System.Action<Kiln.Player!>!
 static Kiln.Players.OnJumpSelecting(Kiln.JumpSelectingHandler! handler) -> System.IDisposable!
 static Kiln.Players.PositionOf(Kiln.EntityId entity) -> Kiln.WorldPosition?
+static Kiln.Players.PreferredRespawnAltar() -> Kiln.RespawnAltar?
 static Kiln.Players.RespawnPointOf(Kiln.EntityId player) -> Kiln.RespawnPoint?
 static Kiln.Players.SetInvisible(Kiln.EntityId player, bool invisible) -> void
+static Kiln.Players.SetRespawnAltar(Kiln.EntityId player, Kiln.EntityId altar) -> System.Threading.Tasks.Task<Kiln.RespawnChoiceResult!>!
 static Kiln.Players.Source.get -> Kiln.PlayerSource
 static Kiln.PlayersStatus.operator !=(Kiln.PlayersStatus? left, Kiln.PlayersStatus? right) -> bool
 static Kiln.PlayersStatus.operator ==(Kiln.PlayersStatus? left, Kiln.PlayersStatus? right) -> bool
@@ -1994,6 +2029,10 @@ static Kiln.ProgressionSnapshot.operator !=(Kiln.ProgressionSnapshot? left, Kiln
 static Kiln.ProgressionSnapshot.operator ==(Kiln.ProgressionSnapshot? left, Kiln.ProgressionSnapshot? right) -> bool
 static Kiln.ProgressionStatus.operator !=(Kiln.ProgressionStatus? left, Kiln.ProgressionStatus? right) -> bool
 static Kiln.ProgressionStatus.operator ==(Kiln.ProgressionStatus? left, Kiln.ProgressionStatus? right) -> bool
+static Kiln.RespawnAltar.operator !=(Kiln.RespawnAltar? left, Kiln.RespawnAltar? right) -> bool
+static Kiln.RespawnAltar.operator ==(Kiln.RespawnAltar? left, Kiln.RespawnAltar? right) -> bool
+static Kiln.RespawnChoiceResult.operator !=(Kiln.RespawnChoiceResult? left, Kiln.RespawnChoiceResult? right) -> bool
+static Kiln.RespawnChoiceResult.operator ==(Kiln.RespawnChoiceResult? left, Kiln.RespawnChoiceResult? right) -> bool
 static Kiln.RespawnPoint.operator !=(Kiln.RespawnPoint? left, Kiln.RespawnPoint? right) -> bool
 static Kiln.RespawnPoint.operator ==(Kiln.RespawnPoint? left, Kiln.RespawnPoint? right) -> bool
 static Kiln.SkillBuildCheck.operator !=(Kiln.SkillBuildCheck? left, Kiln.SkillBuildCheck? right) -> bool

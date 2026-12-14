@@ -1,4 +1,10 @@
 #nullable enable
+Kiln.CreatureAttachment
+Kiln.CreatureAttachment.DisplayName.get -> string!
+Kiln.CreatureAttachment.Model.get -> Kiln.GameModelRef
+Kiln.CreatureAttachment.Parent.get -> Kiln.EntityRef
+Kiln.CreatureAttachment.Point.get -> string!
+Kiln.CreatureAttachments
 Kiln.VisualColors
 Kiln.VisualColors.Color0.get -> Kiln.Color
 Kiln.VisualColors.Color0.init -> void
@@ -44,12 +50,17 @@ Kiln.VisualSlot.MainHand = 6 -> Kiln.VisualSlot
 Kiln.VisualSlot.Shield = 5 -> Kiln.VisualSlot
 Kiln.VisualSlot.UpperBody = 1 -> Kiln.VisualSlot
 Kiln.Visuals
+const Kiln.CreatureAttachments.ListCapability = "visuals.creature_attachments" -> string!
 const Kiln.Visuals.ColorsCapability = "visuals.colors" -> string!
 const Kiln.Visuals.EquipmentCapability = "visuals.equipment" -> string!
 const Kiln.Visuals.GliderCapability = "visuals.glider" -> string!
 const Kiln.Visuals.SyncCapability = "visuals.sync" -> string!
+override Kiln.CreatureAttachment.ToString() -> string!
 override Kiln.VisualColors.GetHashCode() -> int
 override Kiln.VisualOverride.GetHashCode() -> int
+static Kiln.CreatureAttachments.DisplayName.get -> string!
+static Kiln.CreatureAttachments.List(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!
+static Kiln.CreatureAttachments.TryList(Kiln.EntityRef creature, out System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>! attachments, out string! reason) -> bool
 static Kiln.VisualColors.All(Kiln.Color color) -> Kiln.VisualColors
 static Kiln.VisualColors.operator !=(Kiln.VisualColors left, Kiln.VisualColors right) -> bool
 static Kiln.VisualColors.operator ==(Kiln.VisualColors left, Kiln.VisualColors right) -> bool

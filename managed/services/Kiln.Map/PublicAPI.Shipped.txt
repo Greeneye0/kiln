@@ -55,6 +55,34 @@ Kiln.MapButton.Forward = 5 -> Kiln.MapButton
 Kiln.MapButton.Left = 1 -> Kiln.MapButton
 Kiln.MapButton.Middle = 3 -> Kiln.MapButton
 Kiln.MapButton.Right = 2 -> Kiln.MapButton
+Kiln.MapCanvas
+Kiln.MapCanvas.DisplayName.get -> string!
+Kiln.MapCanvas.Dispose() -> void
+Kiln.MapCanvas.IsDisposed.get -> bool
+Kiln.MapCanvas.Ready.get -> bool
+Kiln.MapCanvas.Reason.get -> string!
+Kiln.MapCanvas.UiCanvasSize.get -> System.Numerics.Vector2?
+Kiln.MapCanvas.Update(Kiln.MapCanvasView! view) -> void
+Kiln.MapCanvas.View.get -> Kiln.MapCanvasView!
+Kiln.MapCanvasView
+Kiln.MapCanvasView.<Clone>$() -> Kiln.MapCanvasView!
+Kiln.MapCanvasView.AllScreens.get -> bool
+Kiln.MapCanvasView.AllScreens.init -> void
+Kiln.MapCanvasView.Clip.get -> Kiln.UiRect
+Kiln.MapCanvasView.Clip.init -> void
+Kiln.MapCanvasView.Deconstruct(out Kiln.MapWorldBounds World, out Kiln.UiRect Clip, out string! DisplayName) -> void
+Kiln.MapCanvasView.DisplayName.get -> string!
+Kiln.MapCanvasView.DisplayName.init -> void
+Kiln.MapCanvasView.Equals(Kiln.MapCanvasView? other) -> bool
+Kiln.MapCanvasView.MapCanvasView(Kiln.MapWorldBounds World, Kiln.UiRect Clip, string! DisplayName) -> void
+Kiln.MapCanvasView.ToUi(Kiln.WorldPosition position) -> System.Numerics.Vector2
+Kiln.MapCanvasView.ToUi(double x, double z) -> System.Numerics.Vector2
+Kiln.MapCanvasView.UnitsPerMetre.get -> double
+Kiln.MapCanvasView.Visible.get -> bool
+Kiln.MapCanvasView.Visible.init -> void
+Kiln.MapCanvasView.VisibleWorld.get -> Kiln.MapWorldBounds
+Kiln.MapCanvasView.World.get -> Kiln.MapWorldBounds
+Kiln.MapCanvasView.World.init -> void
 Kiln.MapClick
 Kiln.MapClick.<Clone>$() -> Kiln.MapClick!
 Kiln.MapClick.Button.get -> Kiln.MapButton
@@ -552,6 +580,10 @@ override Kiln.MapActionRequest.ToString() -> string!
 override Kiln.MapActionResult.Equals(object? obj) -> bool
 override Kiln.MapActionResult.GetHashCode() -> int
 override Kiln.MapActionResult.ToString() -> string!
+override Kiln.MapCanvas.ToString() -> string!
+override Kiln.MapCanvasView.Equals(object? obj) -> bool
+override Kiln.MapCanvasView.GetHashCode() -> int
+override Kiln.MapCanvasView.ToString() -> string!
 override Kiln.MapClick.Equals(object? obj) -> bool
 override Kiln.MapClick.GetHashCode() -> int
 override Kiln.MapClick.ToString() -> string!
@@ -614,18 +646,25 @@ static Kiln.Map.AddLayer(Kiln.MapLayerOptions! options, Kiln.MapLayerDrawHandler
 static Kiln.Map.Available.get -> bool
 static Kiln.Map.CanControl(Kiln.MapOperation operation) -> bool
 static Kiln.Map.CanSetZoomSteps.get -> bool
+static Kiln.Map.CanvasesAvailable.get -> bool
+static Kiln.Map.CanvasesUnavailableReason.get -> string!
 static Kiln.Map.CenterOn(Kiln.WorldPosition position, int? zoomStep = null, Kiln.MapScreen screen = default(Kiln.MapScreen)) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.Clicked -> System.Action<Kiln.MapClick!>?
 static Kiln.Map.Close() -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.Close(Kiln.MapScreen screen) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.ControlUnavailableReason(Kiln.MapOperation operation) -> string!
 static Kiln.Map.CursorPosition.get -> Kiln.WorldPosition?
+static Kiln.Map.DrawCanvas(Kiln.MapCanvasView! view) -> Kiln.MapCanvas!
 static Kiln.Map.GameMarkersAvailable.get -> bool
 static Kiln.Map.GameMarkersUnavailableReason.get -> string!
 static Kiln.Map.IsOpen.get -> bool
 static Kiln.Map.LayersAvailable.get -> bool
 static Kiln.Map.LayersUnavailableReason.get -> string!
+static Kiln.Map.LimitPan(Kiln.MapWorldBounds bounds) -> System.IDisposable!
 static Kiln.Map.Open(Kiln.MapScreenKind kind = Kiln.MapScreenKind.Standalone) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
+static Kiln.Map.PanBounds.get -> Kiln.MapWorldBounds?
+static Kiln.Map.PanLimitsAvailable.get -> bool
+static Kiln.Map.PanLimitsUnavailableReason.get -> string!
 static Kiln.Map.SetZoomSteps(params float[]! scales) -> System.IDisposable!
 static Kiln.Map.State.get -> Kiln.MapState!
 static Kiln.Map.SwitchTab(Kiln.MapMenuTab tab, Kiln.MapScreen screen = default(Kiln.MapScreen)) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
@@ -645,6 +684,8 @@ static Kiln.MapActions.OfferProvider(string! id, System.Func<Kiln.MapActionReque
 static Kiln.MapActions.RefreshOffers(Kiln.EntityId? player = null) -> void
 static Kiln.MapActions.Run(string! id, Kiln.MapClick! click, string? argument = null) -> System.Threading.Tasks.Task<Kiln.MapActionResult!>!
 static Kiln.MapActions.SetMenuTrigger(Kiln.MapTrigger! trigger) -> System.IDisposable!
+static Kiln.MapCanvasView.operator !=(Kiln.MapCanvasView? left, Kiln.MapCanvasView? right) -> bool
+static Kiln.MapCanvasView.operator ==(Kiln.MapCanvasView? left, Kiln.MapCanvasView? right) -> bool
 static Kiln.MapClick.operator !=(Kiln.MapClick? left, Kiln.MapClick? right) -> bool
 static Kiln.MapClick.operator ==(Kiln.MapClick? left, Kiln.MapClick? right) -> bool
 static Kiln.MapControlResult.operator !=(Kiln.MapControlResult? left, Kiln.MapControlResult? right) -> bool

@@ -1,9 +1,1 @@
 #nullable enable
-Kiln.CreatureAttackSpeed
-static Kiln.CreatureAttackSpeed.Available.get -> bool
-static Kiln.CreatureAttackSpeed.Clear(Kiln.EntityRef creature) -> void
-static Kiln.CreatureAttackSpeed.DisplayName.get -> string!
-static Kiln.CreatureAttackSpeed.Get(Kiln.EntityRef creature) -> double
-static Kiln.CreatureAttackSpeed.PresentationAvailable.get -> bool
-static Kiln.CreatureAttackSpeed.Reason.get -> string?
-static Kiln.CreatureAttackSpeed.Set(Kiln.EntityRef creature, double multiplier) -> void

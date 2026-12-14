@@ -1738,6 +1738,7 @@
 [KILNX031]Kiln.Registry.RegistryTexts.<Clone>$() -> Kiln.Registry.RegistryTexts!
 [KILNX031]Kiln.Registry.RegistryTexts.Description.get -> Kiln.Registry.RegistryText?
 [KILNX031]Kiln.Registry.RegistryTexts.Description.init -> void
+[KILNX031]Kiln.Registry.RegistryTexts.DisplayName.get -> string!
 [KILNX031]Kiln.Registry.RegistryTexts.Equals(Kiln.Registry.RegistryTexts? other) -> bool
 [KILNX031]Kiln.Registry.RegistryTexts.Name.get -> Kiln.Registry.RegistryText?
 [KILNX031]Kiln.Registry.RegistryTexts.Name.init -> void
@@ -2095,8 +2096,11 @@
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.Remove(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, string! pattern) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.Remove(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemLootEntry!>! entries, string! pattern) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.Remove(this Kiln.Registry.RegistryEntries<Kiln.Registry.RecipeEntry!>! entries, string! pattern) -> void
+[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.BuffEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.BuffEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void
+[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void
+[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryId.Game(string! name) -> Kiln.Registry.RegistryId
 [KILNX031]static Kiln.Registry.RegistryId.TryParse(string? text, out Kiln.Registry.RegistryId id) -> bool

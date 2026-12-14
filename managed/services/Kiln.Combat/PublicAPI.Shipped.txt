@@ -202,6 +202,7 @@ Kiln.CostResource.Stamina = 1 -> Kiln.CostResource
 Kiln.CostResources
 Kiln.CostResources.extension(Kiln.CostResource)
 Kiln.CostResources.extension(Kiln.CostResource).DisplayName.get -> string!
+Kiln.CreatureAttackSpeed
 Kiln.DamageAmounts
 Kiln.DamageAmounts.DamageAmounts() -> void
 Kiln.DamageAmounts.Total.get -> int
@@ -842,6 +843,13 @@ static Kiln.CombatStatus.operator ==(Kiln.CombatStatus? left, Kiln.CombatStatus?
 static Kiln.CostResources.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.CostResource>!
 static Kiln.CostResources.DisplayNameOf(Kiln.CostResource resource) -> string!
 static Kiln.CostResources.get_DisplayName(Kiln.CostResource resource) -> string!
+static Kiln.CreatureAttackSpeed.Available.get -> bool
+static Kiln.CreatureAttackSpeed.Clear(Kiln.EntityRef creature) -> void
+static Kiln.CreatureAttackSpeed.DisplayName.get -> string!
+static Kiln.CreatureAttackSpeed.Get(Kiln.EntityRef creature) -> double
+static Kiln.CreatureAttackSpeed.PresentationAvailable.get -> bool
+static Kiln.CreatureAttackSpeed.Reason.get -> string?
+static Kiln.CreatureAttackSpeed.Set(Kiln.EntityRef creature, double multiplier) -> void
 static Kiln.DamageCalculation.HealthChangeOf(Kiln.DamageVector values) -> int
 static Kiln.DamageOptions.operator !=(Kiln.DamageOptions? left, Kiln.DamageOptions? right) -> bool
 static Kiln.DamageOptions.operator ==(Kiln.DamageOptions? left, Kiln.DamageOptions? right) -> bool
