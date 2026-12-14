@@ -28,16 +28,20 @@ public sealed class SequenceCostTests : IDisposable
     }
 
     private readonly Func<EntityId, bool> _isPlayer = SequenceCost.IsPlayer;
+    private readonly Func<ItemId, (string? Category, string? AmmunitionType)?> _facts = Abilities.ItemFacts;
 
     public SequenceCostTests()
     {
         Backend.Current = new TickBackend();
         Events.Reset();
         SequenceCost.IsPlayer = IsPlayer;
+        // the game's data for the bow and its arrows (kiln.gamedata is not here: unknown items are refused)
+        Abilities.ItemFacts = item => item == Bow.Item ? ("Weapons", "Arrow") : item == Arrows.Item ? ("Ammunition", "Arrow") : null;
     }
 
     public void Dispose()
     {
+        Abilities.ItemFacts = _facts;
         SequenceCost.IsPlayer = _isPlayer;
         Events.Reset();
         Backend.Current = _backend;
