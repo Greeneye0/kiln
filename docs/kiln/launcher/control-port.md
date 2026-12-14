@@ -634,9 +634,10 @@ between servers. With `network_mode: host`, several servers share the host's por
 ```yaml
     ports:
       - "${QUERY_PORT:-15637}:${QUERY_PORT:-15637}/udp"
-      - "${KILN_CONTROL_PUBLISH:-127.0.0.1}:${QUERY_PORT:-15637}:${QUERY_PORT:-15637}/tcp"   # control port
+      - "${KILN_CONTROL_PUBLISH:-127.0.0.1}:${KILN_CONTROL_PORT:-${QUERY_PORT:-15637}}:${KILN_CONTROL_PORT:-${QUERY_PORT:-15637}}/tcp"   # control port
 ```
-A host who sets `KILN_CONTROL_PORT` to something else edits that line as well. The Dockerfile adds `EXPOSE 15637/tcp`.
+The line follows `KILN_CONTROL_PORT` (compose's nested defaults), so a host who sets it does not edit the line. The
+Dockerfile adds `EXPOSE 15637/tcp`.
 
 **Reverse proxies**
 - **A TLS-terminating proxy breaks the login.** By design, the channel binding fails. Use TCP passthrough.
@@ -715,13 +716,17 @@ boundary, as in admin-protocol.md section 1.
   - The log says so at start, with how to clear it (`kiln-cmd start`, or Start in the launcher).
   - `kiln-cmd stop` goes through the manager too. Today it calls `kilnctl stop` directly, and the manager starts the
     game again because `RESTART_ON_EXIT=true`.
-- **`manager-state.json`** holds `{state, since, held, task, stage, message, lastExit}`, written on every change. The
-  daemon watches it for `host.state` and task progress.
+- **`manager-state.json`** holds `{state, since, held, heldBy, task, stage, message, lastExit}`, written when any of
+  it changes. The daemon watches it for `host.state` and task progress.
 - **New socket commands.** All are one JSON line each way, as today:
   - `state`;
   - `start {by}`, `stop {by, hold}`, `restore {name, by}`;
   - `mods_owner {dest}` and `mods_change {action, ...}`;
   - `config_owner {file}` and `settings_locks`.
+
+  Section 16 has them as built.
+- **The banner.** The manager prints it once the daemon answers: the port, the pin (from its own TLS handshake with
+  the daemon on loopback), and a generated password once, on the container's output only, never in `manager.log`.
 - **Its own log, also in a file:** `/data/state/logs/manager.log` (10 MB × 3). Container logs are otherwise only in
   Docker, which the daemon cannot read.
 - **Healthcheck.**
@@ -924,3 +929,85 @@ containers in front of the daemon (`-- --ignored`).
 
 Test vector: `schema/fixtures/control/scram.json`, made by an independent implementation (Python `cryptography`).
 
+## 16. Code (lane C: the Docker image)
+
+`docker/server/scripts/kiln_docker/`:
+
+| Module | What |
+|---|---|
+| `control.py` | `KILN_CONTROL_*` → `ControlSettings` (errors never quote a secret); the daemon's command and environment; the game's environment; the pin (SHA-256 of the SPKI); the loopback `GET /v1/health` probe (TLS 1.3); `ControlDaemon`: started before the game, 1 s backoff doubling to 60 s (back to 1 s after a minute up), restarted for a new kilnctl or new settings, stopped after the game, the banner |
+| `manager.py` | The hold, `manager-state.json`, the socket commands, restore, `mods_change`, `manager.log`, `kiln-cmd start`, `stop` and `state`. The socket takes a thread per connection (at most 32); `state`, `mods_owner`, `config_owner` and `settings_locks` answer at once, also during an update; the others wait their turn on the main loop (up to 6 h) |
+| `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dest`; the modpack sync records its `units` |
+| `config_sync.py` | `config_owner`, `settings_locks` |
+| `healthcheck.py` | Held is healthy; with the port on, the daemon must answer |
+| `updater.py` | Stages for `manager-state.json`: `check`, `stop`, `backup`, `steamcmd`, `kiln`, `packs`, `start` |
+| `common.py` | The log file (0600, 10 MB × 3) and `console_only` |
+
+**Starting the daemon (for lane B)**
+- **Command:** `kilnctl control serve --host docker --state /data/state/control`, in its own session, stdin
+  `/dev/null`. The manager first runs `kilnctl control serve --help`. A non-zero exit means an older Kiln: the
+  manager logs that once and does not start the daemon, and the healthcheck stays unhealthy while `KILN_CONTROL=on`.
+- **Environment:** the manager's, with the `/data` layout (`DATA_DIR`, `SERVER_DIR`, `MODS_DIR`, `CONFIG_DIR`,
+  `BACKUP_DIR`, `PREFIX_DIR`, `STATE_DIR`) and the control variables resolved:
+  - `KILN_CONTROL=on`;
+  - `KILN_CONTROL_PORT` (a number; the query port when unset) and `KILN_CONTROL_BIND` (an address);
+  - `KILN_CONTROL_PASSWORD`, also when it came from `_FILE` (which is dropped);
+  - `KILN_CONTROL_TLS_CERT` and `_KEY` (both or neither, both files);
+  - `KILN_CONTROL_PROXY_FROM`, only when not blank. Hostnames are refused before the start, and a range only warns.
+
+  Settings the image refuses keep the daemon stopped, and the log says why.
+- **The password file:** `Config.password_file` is `$STATE_DIR/control-password.txt`. The daemon must not print the
+  password itself: the manager shows a new or changed file once, on stdout only.
+- **Ready:** the manager waits up to 10 s for `GET /v1/health` before it starts the game, and takes the pin from that
+  handshake.
+- **Paths:** `$STATE_DIR/manager.sock`, `manager-state.json`, `held.json` and `logs/manager.log`. Uploads are in
+  `$STATE_DIR/control/uploads/`.
+- **The game's environment:** `KILN_CONTROL_PORT` while the port is on (Kiln.Admin skips it), and never
+  `KILN_CONTROL_PASSWORD*`.
+
+**The socket as built.** One JSON line each way. Every answer has `ok`, and a refusal has `error`.
+
+| Command | Answer |
+|---|---|
+| `state` | `{ok, state, since, held, heldBy, task, stage, message, lastExit}` |
+| `start {by}` | Clears a hold and starts: `{ok, message, state}` |
+| `stop {by, hold}` | `hold` is true unless `false` is sent (anything but a boolean is refused). The hold is written before the stop: `{ok, held, message, state}` |
+| `restart {by}` | Clears a hold, stops if running, starts |
+| `update {dryRun, by}`, `backup {reason, by}` | As before |
+| `restore {name, by}` | `name`: an archive in `/data/backups` with the image's backup name. A safety backup (`pre-restore`; pruning waits until after), stop, restore, start unless held: `{ok, restored, safety, started, error?}` |
+| `mods_owner {dest}` | `{ok, dest, origin, src, srcRel, writable, why, exists}`. `dest` is relative to the server folder. `src` is absolute in the container and `srcRel` relative to `/data/mods` (`folder` units only). The wire's `changeable` is `writable` |
+| `mods_change {action, src?, dest?, upload?, name?, by}` | `{ok, action, changed, synced, why, ...}` (below) |
+| `config_owner {file}` | `{ok, file, origin, src, srcRel, writable, why, exists}`. `origin` is `config` or `server`, and `file` is relative to the server folder. For `config`, the daemon writes `src` and the server's copy |
+| `settings_locks` | `{ok, mode, locked}` with dotted paths: `name`, `gameSettings.playerHealthFactor`, `userGroups.1.password`, or `userGroups` when `USER_GROUPS` sets all of them |
+
+`mods_change`:
+- **`remove` and `disable`** take `dest` (a `folder` unit; any other origin is refused with that origin as `why`) or
+  `src` (relative to `/data/mods`).
+  - They answer `removed: "<stamp>/<srcRel>"` or `disabled: "<srcRel>"`.
+  - Disabling over an older switched-off copy moves that copy to `.kiln-removed` (`replaced`).
+  - If the source is already gone, the answer has `changed: false`, and the sync still runs.
+- **`enable {src}`** takes `src` relative to `.kiln-disabled`. **`put_back {name}`** takes the `removed` value.
+  Both refuse with `exists` while the target is there.
+- **`put {upload, name, dest?}`:**
+  - `upload` is the absolute path of the daemon's file in `/data/state/control/uploads/`. The manager copies it, and
+    never moves or deletes it.
+  - `name` is one `.kiln`, `.zip` or `.dll` file name.
+  - The unit it makes must not be a `modpack`, `kilnwarden` or `kiln` unit.
+  - Before the new file goes in, these move into one `.kiln-removed/<stamp>/`: a source with the same name, the source
+    of the unit the upload makes, and the source of `dest`.
+  - The answer has `dest`, `src` and `replaced`.
+  - The disk guard is section 6's: twice the upload, plus 2 GiB, plus the save folder.
+- **`why` codes:** `host-folder-read-only`, `modpack`, `kilnwarden`, `kiln`, `invalid`, `not-found`, `exists`,
+  `disk-full` (with `detail: {need, free}`) and `busy`.
+- **A sync that fails after the move** answers `synced: false` with `syncError`, and the next start finishes the job.
+- **`server` units** are lane B's (kiln-manage's local server code). The manager never changes them.
+
+**Other differences from sections 7 and 8**
+- Compose passes `KILN_CONTROL`, `KILN_CONTROL_PORT` and `KILN_CONTROL_PROXY_FROM`; the ports line follows
+  `KILN_CONTROL_PORT` (section 7).
+- When loopback is in `KILN_CONTROL_PROXY_FROM` (a proxy in the same network namespace), the healthcheck's probe
+  sends a PROXY v1 header, so the daemon accepts it.
+- `kiln-cmd stop` without the manager (its socket gone) still calls `kilnctl stop`.
+
+Tests: `python3 -m unittest discover -s docker/server/tests` (`test_control.py`, `test_manager_control.py`,
+`test_mods_control.py`). Kiln.Admin's port: `Kiln.Admin.Tests` `ControlPortTests`.
