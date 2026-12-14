@@ -14,7 +14,7 @@ A mod's additions to the game's skill tree ("gameTree", read natively at boot by
 |---|---|---|---|
 | `$schema` | string |  |  |
 | `format` | `1` |  |  |
-| `gameTree` |  |  | {"nodes": [...], "edits": [...]}, or the list of nodes itself. |
+| `gameTree` |  |  | {"nodes": [...], "edits": [...], "labels": [...]}, or the list of nodes itself. |
 | `trees` | array of [tree](#tree) |  |  |
 
 ## attribute
@@ -22,6 +22,12 @@ A mod's additions to the game's skill tree ("gameTree", read natively at boot by
 an attribute: Strength, Constitution, Intelligence, Spirit, Dexterity, Endurance, or an attribute GUID
 
 Type: `"Strength"` \| `"Constitution"` \| `"Intelligence"` \| `"Spirit"` \| `"Dexterity"` \| `"Endurance"` or [guid](#guid)
+
+## color
+
+a colour "#rrggbb" or "#rrggbbaa"
+
+Type: string
 
 ## configMap
 
@@ -45,6 +51,7 @@ An edit of a node of the game's own tree, in place (kiln#236). Every field but "
 | `amount` | number |  | The amount of the node's effect (its 0x0a0c87e7 config). |
 | `attribute` | [nodeAttribute](#nodeattribute) |  |  |
 | `class` | `"Warrior"` \| `"Mage"` \| `"Ranger"` \| `"Neutral"` \| `"None"` |  | The screen's colour; None is Neutral. |
+| `color` | [nodeColor](#nodecolor) |  | Its colour on the SKILLS page (kiln#283), as a node definition's "color". |
 | `configs` | [configMap](#configmap) |  |  |
 | `cost` | integer |  | Skill points (per level for nodes with levels). min 0 max 65535 |
 | `description` | string |  |  |
@@ -67,6 +74,24 @@ An edit of a node of the game's own tree, in place (kiln#236). Every field but "
 | `type` | `"PassiveSkill"` \| `"Passive"` \| `"Attribute"` \| `"ActiveSkill"` \| `"Active"` |  | "type" must be PassiveSkill, Attribute or ActiveSkill (never a root) |
 | `unlocksAbility` | null or [guid](#guid) |  | The ability item's GUID; null: none. |
 
+## gameLabel
+
+A spec label of the SKILLS page (kiln#283), drawn by the game in its own font, size, fade and zoom. With "label": one of the game's twelve changed (docs/kiln/services/skills.md lists them); without: a new label, which needs "text" and a "position" or "direction". Changes of one game label from several mods apply in mod-id order, a later one's field winning. A client's look only: a vanilla client and a server never see it.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `class` | `"Warrior"` \| `"Mage"` \| `"Ranger"` \| `"Neutral"` \| `"None"` |  | The colour of the game's labels of this class (Neutral, which has none: its key colour). None is Neutral; a new label's default. |
+| `color` | [color](#color) |  | Its own colour (after "class"): red, green and blue replace, alpha only when written. |
+| `direction` | number |  | Degrees around the tree's centre (the game's own form: whole degrees; 0 points along +x of the tree's units, 90 along +y). |
+| `distance` | number |  | Tree units out from the centre ring (the game's labels: 1500 to 2100). |
+| `hidden` | boolean |  | true: not drawn; false: shown again (undoing an earlier mod's). |
+| `intensity` | number |  | The colour's intensity (the game's labels: 0.7 and 1). |
+| `label` | [hexId](#hexid) or [guid](#guid) |  | A game label: its tag id "0x<id>" (FNV-1a of its GUID's bytes) or its GUID. |
+| `name` | string |  | A new label's key in its mod: the same name again replaces it. Default: its text. min length 1 max length 96 |
+| `position` | [pair](#pair) |  | [x, y] in the game's tree units, like a node's. Stored as the game does, a whole degree around the tree's centre and a distance from its ring: it lands within half a degree. Not with "direction" or "distance". |
+| `primary` | boolean |  | Which of the page's two opening fades it takes (the game's labels are all primary; a new one: true). |
+| `text` | [text](#text) |  | Its text, through Kiln's text store like a node's. |
+
 ## gameNode
 
 A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.
@@ -77,6 +102,7 @@ A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of
 | `attribute` | [nodeAttribute](#nodeattribute) |  |  |
 | `bidirectional` | boolean |  |  |
 | `class` | `"Warrior"` \| `"Mage"` \| `"Ranger"` \| `"Neutral"` \| `"None"` |  | The screen's colour; None is Neutral. |
+| `color` | [nodeColor](#nodecolor) |  | Its colour on the SKILLS page (kiln#283): the glow, idle and lit, and the hover card, where the game uses the class's. An entry's colour is its section's: the Kiln nodes it leads to without one of their own take it. Look only: "class" stays for the rules. |
 | `configs` | [configMap](#configmap) |  |  |
 | `cost` | integer |  | Skill points (per level for nodes with levels). min 0 max 1000 |
 | `description` | string |  |  |
@@ -118,6 +144,12 @@ Type: string
 The attribute the node raises (its AttributeReference 0x36f0ee47): one of the six primaries by name, or any attribute's GUID. Without "like" or "program" the node gets the game's attribute-node program.
 
 Type: `"Strength"` \| `"Constitution"` \| `"Intelligence"` \| `"Spirit"` \| `"Dexterity"` \| `"Endurance"` or [guid](#guid)
+
+## nodeColor
+
+"#rrggbb" (alpha kept) or "#rrggbbaa": the node's glow, idle and lit, and its hover card; or {"idle", "activated", "key"}, each optional. The colour's red, green and blue replace the game's, its alpha only when written; the game's intensity stays.
+
+Type: [color](#color) or object
 
 ## nodeRef
 

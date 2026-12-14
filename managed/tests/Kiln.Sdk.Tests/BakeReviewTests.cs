@@ -299,6 +299,63 @@ public sealed unsafe class BakeReviewTests
             Directory.Delete(folder, true);
         }
     }
+
+    // kiln#283: the SKILLS page's labels are never baked; beside a baked node, and on their own, they still reach kiln.skills
+    // as the mod's
+    [Fact]
+    public void AtRunTimeLabelsReachKilnSkillsBesideABakedNode()
+    {
+        var table = (SkillsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(SkillsNative.Table));
+        table->Size = (uint)sizeof(SkillsNative.Table);
+        table->TableVersion = 1;
+        table->Define = &FakeDefine;
+        table->Definitions = &FakeDefinitions;
+        table->UndefineOwner = &FakeUndefine;
+        var folder = BakedModTests.CopyOf(Path.GetDirectoryName(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "bake-test.txt")).First(l => l.Length > 0))!);
+        try
+        {
+            using var harness = new KilnHarness(new KilnHarnessOptions { ThrowOnModFault = true });
+            var mod = harness.LoadFolder(folder);
+            harness.Step(2);
+            Assert.True(mod.IsLoaded, mod.Error);
+            SkillsNative.UseForTests(table);
+            const string guid = "7a4e1c2d-5b3f-4e8a-9c6d-0f1e2d3c4b5a";
+            _definitions = new JsonArray(new JsonObject
+            {
+                ["guid"] = guid, ["id"] = "0x00000001", ["name"] = "baketest_cinder", ["owner"] = "bake-test",
+                ["source"] = Path.Combine(mod.Folder, "skills", "bake-test.generated.json"), ["state"] = "in-tree",
+            }).ToJsonString();
+            var baked = GameTree.BakedFile(mod.Folder, "bake-test")[guid];
+            var labels = new JsonArray(new JsonObject { ["name"] = "cinder", ["text"] = "Cinder", ["direction"] = 300 });
+            lock (Defined) Defined.Clear();
+            var same = harness.Run(() => GameTree.DefineJson(new JsonObject
+            {
+                ["mod"] = "bake-test", ["nodes"] = new JsonArray(baked.DeepClone()), ["labels"] = labels.DeepClone(),
+            }.ToJsonString()));
+            Assert.Equal("in-tree", Assert.Single(same).State);  // the baked node is not sent again
+            lock (Defined)
+            {
+                var sent = (JsonObject)JsonNode.Parse(Assert.Single(Defined))!;
+                Assert.Empty(sent["nodes"]!.AsArray());
+                Assert.Equal("Cinder", (string?)sent["labels"]![0]!["text"]);
+                Defined.Clear();
+            }
+            Assert.Empty(harness.As(mod, () => GameTree.DefineJson(new JsonObject { ["labels"] = labels.DeepClone() }.ToJsonString())));
+            lock (Defined)
+            {
+                var sent = (JsonObject)JsonNode.Parse(Assert.Single(Defined))!;
+                Assert.Equal("bake-test", (string?)sent["mod"]);  // the mod's own labels, by its id
+                Assert.Equal("cinder", (string?)sent["labels"]![0]!["name"]);
+            }
+            Assert.Empty(GameTree.NodesOf(new JsonObject { ["labels"] = labels.DeepClone() }.ToJsonString()).Nodes);
+        }
+        finally
+        {
+            SkillsNative.UseForTests(null);
+            NativeMemory.Free(table);
+            Directory.Delete(folder, true);
+        }
+    }
 }
 
 /// <summary>Kiln.Bake.targets on a stub project (no compiler): its targets one by one, through dotnet msbuild.</summary>

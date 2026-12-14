@@ -105,6 +105,10 @@ public sealed class GameNodeEdit
     /// back. A server whose tree hides a node lets in only Kiln clients (a game without Kiln would show the unlocks on other nodes).
     /// False: shown again (a later mod can undo an earlier one's hide).</summary>
     public bool? Hidden { get; set; }
+    /// <summary>The node's colour on the SKILLS page (kiln#283, row <see cref="SkillTreeCanvas.NodeColorsCapability"/>): its glow,
+    /// idle and lit, and its hover card, where the game uses its class's. Alpha 255 keeps the game's own alpha; another alpha
+    /// replaces it. Look only: an edit that only colours a node leaves the game's tree as it is. Since 0.2.0-dev.33.4.</summary>
+    public Color? Color { get; set; }
 
     /// <summary>The node raises <paramref name="attribute"/> (its GUID, the attribute's AttributeReference) by
     /// <paramref name="amount"/>. One place for the attribute's identity, so a Kiln with typed attribute ids takes those here as
@@ -149,6 +153,7 @@ public sealed class GameNodeEdit
         if (AddLinks is { Count: > 0 }) j["addLinks"] = Refs(AddLinks);
         if (RemoveLinks is { Count: > 0 }) j["removeLinks"] = Refs(RemoveLinks);
         if (Hidden is { } h) j["hidden"] = h;
+        if (Color is { } col) j["color"] = GameNodeDefinition.ColorJson(col);
         return j;
     }
 

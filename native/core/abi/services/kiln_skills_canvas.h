@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT
- * kiln.skills.canvas v1 (since 0.2.0-dev.32.14): the game's own skill-tree page as this client draws it: where its
- * view is (zoom, centre, the view's rectangle in UI units), the nodes the page shows with their canvas positions, and a
- * glide of the view to a canvas point with the game's own glide. Served by kiln-skills.dll on the game client.
+ * kiln.skills.canvas v2 (since 0.2.0-dev.32.14; v2's labels since 0.2.0-dev.33.4): the game's own skill-tree page as
+ * this client draws it: where its view is (zoom, centre, the view's rectangle in UI units), the nodes the page shows
+ * with their canvas positions, its spec labels (v2), and a glide of the view to a canvas point with the game's own
+ * glide. Served by kiln-skills.dll on the game client.
  * Capability: skills.canvas (sigdb client.d/skills-canvas.json). Managed face: Kiln.Skills' SkillTreeCanvas (which also
  * draws the highlights, on Kiln's overlay). Guide: docs/kiln/services/skills.md ("The game's skill-tree page").
  *
@@ -27,6 +28,12 @@
  *           KILN_ERR_NOT_FOUND: the page is not open now (nothing waits). KILN_ERR_INVALID_ARGUMENT: x or y not finite.
  *           state's glides_done / glides_dropped count what became of them.
  *   cancel  drops the glide of `owner` that waits (its mod unloads, the world was left). KILN_OK also when none waited.
+ *   labels  (v2, 0.2.0-dev.33.4, kiln#283) the page's spec labels as it draws them: the game's (as mods moved, recoloured,
+ *           retexted or hid them) in the game's order, then the mods' own ("gameTree": {"labels"}), each with its canvas
+ *           point. Read from the UI bundle, so they answer with the page closed. More than capacity: the first
+ *           capacity rows and KILN_ERR_BUFFER_TOO_SMALL; capacity 0 with out NULL asks for the count.
+ *           KILN_ERR_UNAVAILABLE: skills.labels is off (sigdb client.d/skills-look.json) or this is no game client.
+ *           KILN_ERR_NOT_FOUND: the game's UI is not loaded yet.
  * Threads: every function on any thread; the copy is taken on the game's UI thread. */
 #ifndef KILN_SKILLS_CANVAS_H
 #define KILN_SKILLS_CANVAS_H
@@ -36,7 +43,7 @@ extern "C" {
 #endif
 
 #define KILN_SKILLS_CANVAS_SERVICE "kiln.skills.canvas"
-#define KILN_SKILLS_CANVAS_VERSION 1u
+#define KILN_SKILLS_CANVAS_VERSION 2u /* 2 since 0.2.0-dev.33.4: labels */
 #define KILN_SKILLS_CANVAS_DEMAND_MS 5000u
 #define KILN_SKILLS_CANVAS_OPEN_MS 250u
 #define KILN_SKILLS_CANVAS_GLIDE_WAIT_MS 2000u
@@ -70,12 +77,32 @@ typedef struct KilnSkillsCanvasState {
     char detail[128];          /* 96: why it is off; while on without a copy, why the last read took none; "" else */
 } KilnSkillsCanvasState;       /* 224 */
 
+/* v2: a spec label of the page (the game's keen::UiSkillTreeClassHint as drawn, kiln#283) */
+#define KILN_SKILLS_LABEL_GAME 0u    /* the game's own, unchanged */
+#define KILN_SKILLS_LABEL_CHANGED 1u /* the game's, changed by a mod */
+#define KILN_SKILLS_LABEL_MOD 2u     /* a mod's own */
+typedef struct KilnSkillsCanvasLabel {
+    uint32_t tag;          /* 0: the LocaTagId of the text drawn (FNV-1a-32 of guid) */
+    uint32_t game_tag;     /* 4: a game label's own tag id (how mods name it); 0 for a mod's label */
+    uint8_t guid[16];      /* 8: the LocaTagReference GUID drawn (.NET byte order) */
+    float x, y;            /* 24, 28: its canvas point (the tree's units, like a node's uiPosition) */
+    int32_t direction;     /* 32: the game's directionDegrees */
+    float distance;        /* 36: the game's distanceFromRing (canvas units) */
+    uint32_t color;        /* 40: the UiColor drawn, 0xAABBGGRR */
+    float intensity;       /* 44: its intensity */
+    uint8_t primary;       /* 48: the game's isPrimary (which open fade it follows) */
+    uint8_t source;        /* 49: KILN_SKILLS_LABEL_* */
+    uint8_t reserved[2];   /* 50 */
+    char mod[68];          /* 52: the mod that added it or changed it last, UTF-8, NUL-terminated ("" for the game's) */
+} KilnSkillsCanvasLabel;   /* 120 */
 typedef struct KilnSkillsCanvasApi {
     KilnServiceHeader header;  /* KILN_SKILLS_CANVAS_VERSION; append-only */
     KilnResult(KILN_CALL* state)(KilnSkillsCanvasState* out);
     KilnResult(KILN_CALL* nodes)(KilnSkillsCanvasNode* out, uint32_t capacity, uint32_t* out_count);
     KilnResult(KILN_CALL* glide)(KilnOwner owner, float x, float y);
     KilnResult(KILN_CALL* cancel)(KilnOwner owner);
+    /* v2 (0.2.0-dev.33.4) */
+    KilnResult(KILN_CALL* labels)(KilnSkillsCanvasLabel* out, uint32_t capacity, uint32_t* out_count);
 } KilnSkillsCanvasApi;
 
 #ifdef __cplusplus
@@ -86,7 +113,9 @@ typedef struct KilnSkillsCanvasApi {
 static_assert(sizeof(KilnSkillsCanvasNode) == 16 && offsetof(KilnSkillsCanvasNode, x) == 8, "KilnSkillsCanvasNode");
 static_assert(sizeof(KilnSkillsCanvasState) == 224 && offsetof(KilnSkillsCanvasState, draws) == 64, "KilnSkillsCanvasState");
 static_assert(offsetof(KilnSkillsCanvasState, detail) == 96 && offsetof(KilnSkillsCanvasState, view_w) == 52, "state tail");
-static_assert(sizeof(KilnSkillsCanvasApi) == 40, "KilnSkillsCanvasApi is 40 bytes on x64");
+static_assert(sizeof(KilnSkillsCanvasLabel) == 120 && offsetof(KilnSkillsCanvasLabel, x) == 24 &&
+                  offsetof(KilnSkillsCanvasLabel, color) == 40 && offsetof(KilnSkillsCanvasLabel, mod) == 52, "KilnSkillsCanvasLabel");
+static_assert(sizeof(KilnSkillsCanvasApi) == 48, "KilnSkillsCanvasApi is 48 bytes on x64 (40 in v1)");
 #endif
 
 #endif /* KILN_SKILLS_CANVAS_H */

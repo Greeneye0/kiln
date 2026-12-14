@@ -48,6 +48,7 @@
 #include "canvas.h"
 #include "client_view.h"
 #include "page_overflow.h"
+#include "look.h"
 #include "game_request.h"
 #include "login_diagnostic.h"
 #include "save_repair.h"
@@ -169,6 +170,14 @@ std::vector<std::unique_ptr<Def>> g_defs;
 std::vector<std::unique_ptr<LinkDef>> g_links;  // dev.32 G6b: links between nodes the tree has (the skills registry's), by owner
 std::vector<std::unique_ptr<EditDef>> g_edits;  // kiln#236: edits of the game's own nodes, by owner
 size_t g_edit_seq = 0;                          // definition order of edits (the order one mod's apply in)
+// kiln#283: the SKILLS page's spec labels the mods define (skills/*.json "gameTree": {"labels"}, define's "labels"); client look only
+struct LabelEntry {
+    look::LabelDef def;
+    KilnOwner owner = 0;
+    bool code = false;  // define's: the owner's next "labels" replace them
+};
+std::vector<LabelEntry> g_labels;
+uint64_t g_label_seq = 0;
 // kiln#236: the native nodes of the tree Kiln serves, for the login guard's repair (null: the tree has no edit that needs it)
 std::mutex g_repair_mu;
 std::shared_ptr<const repair::Graph> g_repair;
@@ -382,6 +391,91 @@ int load_edits(KilnOwner owner, const std::string& owner_id, const std::string& 
     return n;
 }
 
+// kiln#283: labels of the SKILLS page; caller holds g_mu. Their texts go to the game's loca like nodes' (kc_nc_set_texts).
+int load_labels(KilnOwner owner, const std::string& owner_id, const std::string& source, bool code, const json& labels, json* report) {
+    int n = 0;
+    for (const json& e : labels) {
+        LabelEntry x;
+        std::string why;
+        json r = json::object();
+        if (e.is_object() && e.contains("label")) r["label"] = e["label"];
+        if (!look::parse_label(e, &x.def, &why)) {
+            r["state"] = "error";
+            r["error"] = why;
+            SW("%s: a label of the SKILLS page is refused: %s", source.c_str(), why.c_str());
+        } else {
+            x.def.owner_id = owner_id, x.def.source = source, x.def.seq = ++g_label_seq;
+            x.owner = owner, x.code = code;
+            // the GUID its own text is drawn under (deterministic: the same mod and name give the same one on every client). A
+            // define without a mod id (a native caller that names none) keys it by its owner, so two such callers' labels of one
+            // name stay two labels with two texts
+            const std::string key_mod = owner_id.empty() ? "owner:" + std::to_string(owner) : owner_id;
+            look::label_guid(key_mod, x.def.game ? hex32(x.def.target_tag) : x.def.name, x.def.guid);
+            if (!x.def.game) r["name"] = x.def.name;
+            r["tag"] = hex32(look::fnv1a32(x.def.guid, 16));
+            r["state"] = "defined";
+            g_labels.push_back(std::move(x));
+            ++n;
+        }
+        if (report) report->push_back(r);
+    }
+    return n;
+}
+
+// The labels to the page (apply order: mod id, then definition order) and their texts to the game's loca. Caller holds g_mu.
+void push_labels_locked() {
+    std::vector<const LabelEntry*> order;
+    for (const LabelEntry& x : g_labels) order.push_back(&x);
+    std::stable_sort(order.begin(), order.end(), [](const LabelEntry* a, const LabelEntry* b) {
+        return a->def.owner_id != b->def.owner_id ? a->def.owner_id < b->def.owner_id : a->def.seq < b->def.seq;
+    });
+    std::vector<look::LabelDef> defs;
+    for (const LabelEntry* x : order) {
+        defs.push_back(x->def);
+        if (g_set_texts && !x->def.text.is_null()) {
+            // {"*": .., "en": ..}: kc_nc_set_texts reads an object by language (a bare string is its text for every language)
+            const std::string js = (x->def.text.is_string() ? json{{"*", x->def.text}} : x->def.text).dump();
+            g_set_texts(look::fnv1a32(x->def.guid, 16), js.data(), js.size());
+        }
+    }
+    look::set_labels(std::move(defs));
+}
+
+// kiln#283: every node's colour on the SKILLS page: its definition's, a game node's from its edits (the last mod's), and a
+// section entry's for its section. From the tree just built (`b`; caller holds g_mu).
+void push_colors_locked(const Built& b) {
+    std::vector<std::pair<uint32_t, look::NodeColor>> own;
+    std::vector<uint32_t> entries;
+    std::set<uint32_t> kiln_ids;
+    std::string why;
+    for (auto& d : g_defs) {
+        if (d->state != kInTree) continue;
+        kiln_ids.insert(d->node.id);
+        look::NodeColor c;
+        const bool has = !d->node.color.is_null() && look::parse_node_color(d->node.color, &c, &why);
+        if (has) own.emplace_back(d->node.id, c);
+        if (has && d->node.entry) entries.push_back(d->node.id);
+    }
+    std::vector<const EditDef*> es;
+    for (auto& e : g_edits)
+        if (e->state == kInTree && !e->color.is_null()) es.push_back(e.get());
+    std::stable_sort(es.begin(), es.end(), [](const EditDef* a, const EditDef* b) {
+        return a->owner_id != b->owner_id ? a->owner_id < b->owner_id : a->seq < b->seq;
+    });
+    for (const EditDef* e : es) {
+        look::NodeColor c;
+        if (look::parse_node_color(e->color, &c, &why)) own.emplace_back(e->node, c);
+    }
+    std::unordered_map<uint32_t, std::vector<uint32_t>> links;
+    if (!entries.empty()) {
+        const std::vector<uint8_t>& t = b.bytes.empty() ? g_vanilla : b.bytes;
+        for (RepairNode& n : native_graph(t.data(), t.size())) links[n.id] = std::move(n.links);
+    }
+    auto colors = look::node_colors(own, entries, kiln_ids, links);
+    if (!colors.empty()) SI("%zu node(s) of the SKILLS page have a colour of their own or their section's", colors.size());
+    look::set_colors(std::move(colors));
+}
+
 // `boot`: a boot generation's prepare. A required participant (kiln_boot_collector.hpp, entry_error) is refused for a file that
 // cannot be read or is not JSON and for a node that is refused; another mod's are logged and skipped as they always were.
 void load_file(KilnOwner owner, const std::string& owner_id, const fs::path& file, const fs::path& base,
@@ -406,9 +500,10 @@ void load_file(KilnOwner owner, const std::string& owner_id, const fs::path& fil
     const json& gt = j["gameTree"];
     const json nodes = gt.is_object() && gt.contains("nodes") ? gt["nodes"] : gt.is_array() ? gt : json::array();
     const json edits = gt.is_object() && gt.contains("edits") ? gt["edits"] : json::array();
-    if (!nodes.is_array() || !edits.is_array()) {
-        SW("%s: \"gameTree\" must be {\"nodes\": [...], \"edits\": [...]}", src.c_str());
-        strict("\"gameTree\" must be {\"nodes\": [...], \"edits\": [...]}");
+    const json labels = gt.is_object() && gt.contains("labels") ? gt["labels"] : json::array();  // kiln#283
+    if (!nodes.is_array() || !edits.is_array() || !labels.is_array()) {
+        SW("%s: \"gameTree\" must be {\"nodes\": [...], \"edits\": [...], \"labels\": [...]}", src.c_str());
+        strict("\"gameTree\" must be {\"nodes\": [...], \"edits\": [...], \"labels\": [...]}");
         return;
     }
     std::lock_guard lock(g_mu);
@@ -422,6 +517,15 @@ void load_file(KilnOwner owner, const std::string& owner_id, const fs::path& fil
         for (size_t i = 0; i < erep.size(); ++i)
             if (erep[i].value("state", std::string()) == "error")
                 strict("gameTree.edits[" + std::to_string(i) + "]: " + erep[i].value("error", std::string("refused")));
+    }
+    if (!labels.empty()) {  // kiln#283
+        json lrep = json::array();
+        const int nl = load_labels(owner, owner_id, src, false, labels, &lrep);
+        SI("%s: %d label(s) of the SKILLS page (mod %s)", src.c_str(), nl, owner_id.c_str());
+        for (size_t i = 0; i < lrep.size(); ++i)
+            if (lrep[i].value("state", std::string()) == "error")
+                strict("gameTree.labels[" + std::to_string(i) + "]: " + lrep[i].value("error", std::string("refused")));
+        push_labels_locked();
     }
     for (size_t i = 0; i < report.size(); ++i)
         if (report[i].value("state", std::string()) == "error")
@@ -486,8 +590,10 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
         for (const std::string& mod : mod_ids) {
             for (const auto& b : boot->docs("skills", mod)) {
                 if (!b.document.is_object() || ((!b.document.contains("nodes") || !b.document["nodes"].is_array()) &&
-                                                (!b.document.contains("edits") || !b.document["edits"].is_array())))
-                    throw kiln::boot::Refusal(mod, "skills", b.key, "kiln.skills: a boot document is not {\"nodes\": [...], \"edits\": [...]}");
+                                                (!b.document.contains("edits") || !b.document["edits"].is_array()) &&
+                                                (!b.document.contains("labels") || !b.document["labels"].is_array())))
+                    throw kiln::boot::Refusal(mod, "skills", b.key,
+                                              "kiln.skills: a boot document is not {\"nodes\": [...], \"edits\": [...], \"labels\": [...]}");
                 std::lock_guard lock(g_mu);
                 KilnOwner o = g_mod_owner.count(mod) ? g_mod_owner[mod] : g_api->owner_create(kstr("skills:" + mod));
                 if (!g_mod_owner.count(mod) && made) made->push_back(o);
@@ -500,6 +606,14 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
                     for (size_t i = 0; i < erep.size(); ++i)
                         if (erep[i].value("state", std::string()) == "error")
                             kiln::boot::entry_error(boot, mod, "skills", b.key, "kiln.skills: edits[" + std::to_string(i) + "]: " + erep[i].value("error", std::string("refused")));
+                }
+                if (b.document.contains("labels") && b.document["labels"].is_array()) {  // kiln#283
+                    json lrep = json::array();
+                    load_labels(o, mod, "boot:" + mod + "/" + b.key, false, b.document["labels"], &lrep);
+                    for (size_t i = 0; i < lrep.size(); ++i)
+                        if (lrep[i].value("state", std::string()) == "error")
+                            kiln::boot::entry_error(boot, mod, "skills", b.key, "kiln.skills: labels[" + std::to_string(i) + "]: " + lrep[i].value("error", std::string("refused")));
+                    push_labels_locked();
                 }
                 for (const json& e : b.document.contains("nodes") && b.document["nodes"].is_array() ? b.document["nodes"] : json::array()) {
                     const std::string where = "nodes[" + std::to_string(at++) + "]";
@@ -646,6 +760,7 @@ void rebuild_locked(const char* why) {
     Built b = build(g_vanilla.data(), g_vanilla.size(), ds, false, g_set_texts != nullptr, shadow_on, &ls, &es);
     ++g_builds;
     g_dirty = false;
+    if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node colours (look only)
     for (const auto& p : b.problems) SW("%s", p.c_str());
     for (auto& l : g_links)
         if (l->state == kError) SW("the link %s -> %s of %s is not in the tree: %s", l->from.c_str(), l->to.c_str(), l->owner_id.c_str(), l->error.c_str());
@@ -1205,17 +1320,22 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
     // nodes); they replace the owner's earlier ones, are never cached, and go into the tree the next world loads
     json links;
     json edits;  // kiln#236: "edits": [{"node": "0x<id>", ...}] edits of game nodes (cached like the nodes)
+    // kiln#283: "labels": [...] the SKILLS page's labels (client look); they replace the owner's earlier ones, are never cached
+    json labels;
     if (j.is_array()) nodes = j;
-    else if (j.is_object() && (j.contains("nodes") || j.contains("links") || j.contains("edits"))) {
+    else if (j.is_object() && (j.contains("nodes") || j.contains("links") || j.contains("edits") || j.contains("labels"))) {
         nodes = j.contains("nodes") ? j["nodes"] : json::array();
         if (j.contains("links")) links = j["links"];
         if (j.contains("edits")) edits = j["edits"];
+        if (j.contains("labels")) labels = j["labels"];
         if (j.contains("mod") && j["mod"].is_string()) mod = j["mod"].get<std::string>();
         if (j.contains("cache") && j["cache"].is_boolean()) cache = j["cache"].get<bool>();
     } else if (j.is_object()) nodes = json::array({j});
-    if (!nodes.is_array() || (!links.is_null() && !links.is_array()) || (!edits.is_null() && !edits.is_array())) {
+    if (!nodes.is_array() || (!links.is_null() && !links.is_array()) || (!edits.is_null() && !edits.is_array()) ||
+        (!labels.is_null() && !labels.is_array())) {
         rep["ok"] = false;
-        rep["error"] = "expected a node object, an array of them, or {\"nodes\": [...], \"links\": [{\"from\", \"to\"}], \"edits\": [...]}";
+        rep["error"] = "expected a node object, an array of them, or {\"nodes\": [...], \"links\": [{\"from\", \"to\"}], \"edits\": [...], "
+                       "\"labels\": [...]}";
         fill(report, cap, out_len, rep.dump());
         return KILN_ERR_INVALID_ARGUMENT;
     }
@@ -1232,10 +1352,16 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
         else new_links.push_back(std::move(d));
         links_rep.push_back(std::move(r));
     }
-    int n = 0;
+    int n = 0, nl = 0;
+    json labels_rep = json::array();
     bool live = false;
     {
         std::lock_guard lock(g_mu);
+        if (labels.is_array()) {  // kiln#283: the owner's code labels, all of them
+            std::erase_if(g_labels, [&](const LabelEntry& x) { return x.owner == owner && x.code; });
+            nl = load_labels(owner, mod, "code", true, labels, &labels_rep);
+            push_labels_locked();
+        }
         if (links.is_array()) {  // the owner's links, all of them
             std::erase_if(g_links, [&](const std::unique_ptr<LinkDef>& l) { return l->owner == owner; });
             n += static_cast<int>(new_links.size());
@@ -1277,10 +1403,12 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
     if (live && n)
         SI("%d game-tree node(s) defined after a world read its tree: in the tree at the next world load%s", n,
            mod.empty() || !cache ? "" : " (cached for the next start)");
-    rep["ok"] = n > 0 || (links.is_array() && links.empty() && nodes.empty());  // an empty "links": the owner's are taken back
+    rep["ok"] = n > 0 || nl > 0 || (links.is_array() && links.empty() && nodes.empty()) ||
+                (labels.is_array() && labels.empty() && nodes.empty());  // an empty "links" / "labels": the owner's are taken back
     rep["nodes"] = nodes_rep;
     if (links.is_array()) rep["links"] = links_rep;
     if (edits.is_array()) rep["edits"] = edits_rep;
+    if (labels.is_array()) rep["labels"] = labels_rep;
     fill(report, cap, out_len, rep.dump());
     return rep["ok"].get<bool>() ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
 }
@@ -1294,6 +1422,9 @@ uint32_t KILN_CALL t_undefine_owner(KilnOwner owner) {
         if (l->owner == owner && l->state != kOrphaned) l->state = kOrphaned, ++n, g_dirty = true;
     for (auto& e : g_edits)  // kiln#236: its edits of game nodes
         if (e->owner == owner && e->state != kOrphaned) e->state = kOrphaned, ++n, g_dirty = true;
+    const size_t labels = g_labels.size();  // kiln#283: its labels of the SKILLS page (look only: gone from the next frame)
+    std::erase_if(g_labels, [&](const LabelEntry& x) { return x.owner == owner; });
+    if (g_labels.size() != labels) n += static_cast<uint32_t>(labels - g_labels.size()), push_labels_locked();
     return n;
 }
 
@@ -1321,6 +1452,14 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (!x->error.empty()) e["error"] = x->error;
             if (!x->notes.empty()) e["notes"] = x->notes;
             if (x->hidden == 1) e["hidden"] = true;
+            if (!x->color.is_null()) e["color"] = x->color;
+            a.push_back(e);
+        }
+        // kiln#283: the SKILLS page's labels, as {"label": "0x<game tag>" | "<name>", ...}
+        for (const LabelEntry& x : g_labels) {
+            json e = {{"label", x.def.game ? hex32(x.def.target_tag) : x.def.name}, {"owner", x.def.owner_id}, {"source", x.def.source},
+                      {"state", "defined"}, {"tag", hex32(look::fnv1a32(x.def.guid, 16))}};
+            if (x.def.hidden == 1) e["hidden"] = true;
             a.push_back(e);
         }
     }
@@ -1919,6 +2058,8 @@ void KILN_CALL destroy_boot(const void* p) {
         std::lock_guard lock(g_mu);
         const std::set<KilnOwner> mine(plan->owners.begin(), plan->owners.end());
         std::erase_if(g_defs, [&](const std::unique_ptr<Def>& d) { return mine.count(d->owner) != 0; });
+        std::erase_if(g_labels, [&](const LabelEntry& x) { return mine.count(x.owner) != 0; });  // kiln#283
+        push_labels_locked();
         std::erase_if(g_mod_owner, [&](const auto& kv) { return mine.count(kv.second) != 0; });
         g_code_json.clear();
         g_dirty = true;
@@ -1973,6 +2114,7 @@ void KILN_CALL on_ready(void*) {
     client_view::ready();
     canvas::ready();
     page_overflow::ready();
+    look::ready();  // kiln#283
     if (g_api->side() == KILN_SIDE_CLIENT && shadow::level()) {
         KilnHandle h = 0;
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
@@ -2074,6 +2216,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_view::init(api, owner);  // kiln.skills.client (0.2.0-dev.31.13): the local player's tree as the client holds it
     canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.14): the game's skill-tree page and its view's glide
     page_overflow::init(api, owner);  // kiln#274: expands the SKILLS page past its 256-node inline cap on clients
+    look::init(api, owner);  // kiln#283: the SKILLS page's labels and node colours on clients
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);

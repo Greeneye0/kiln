@@ -3836,6 +3836,17 @@
         "**/skills/*.json"
       ],
       "forms": [
+        "lang"
+      ],
+      "pointer": "/gameTree/labels/*/text/*~",
+      "schema": "skills.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/skills/*.json"
+      ],
+      "forms": [
         "name"
       ],
       "pointer": "/gameTree/nodes/*/from",
