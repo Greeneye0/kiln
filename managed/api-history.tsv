@@ -44841,6 +44841,29 @@ managed	Kiln.Ui	Kiln.GameHint.Screens.get -> System.Collections.Generic.IReadOnl
 managed	Kiln.Ui	Kiln.GameHint.Screens.init -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.GameHint.When.get -> System.Func<Kiln.GameScreen, bool>?	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.GameHint.When.init -> void	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Ui	Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Boss = 8 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Buffs = 1 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Chat = 10 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Compass = 3 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Crosshair = 9 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Hotbar = 2 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Loot = 7 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Multitool = 12 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Notifications = 11 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Oxygen = 6 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Quests = 5 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Shroud = 4 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPart.Vitals = 0 -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.DisplayName.get -> string!	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.Drawn.get -> bool	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.GameRect.get -> Kiln.UiRect	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.IsHidden.get -> bool	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.Name.get -> string!	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.Part.get -> Kiln.GameHudPart	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.ScreenRect.get -> Kiln.UiRect?	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	Kiln.GameHudPartInfo.Seen.get -> bool	0.2.0-dev.33.1	0.2.59
 managed	Kiln.Ui	Kiln.GameHudResult	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.GameHudResult.Deconstruct(out bool Ok, out string! Reason) -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.GameHudResult.Equals(Kiln.GameHudResult other) -> bool	0.2.0-dev.32.13	0.2.41
@@ -45098,6 +45121,7 @@ managed	Kiln.Ui	Kiln.HudPanelOptions.Width.get -> float	0.2.0-dev.32.38	0.2.57
 managed	Kiln.Ui	Kiln.HudPanelOptions.Width.init -> void	0.2.0-dev.32.38	0.2.57
 managed	Kiln.Ui	Kiln.HudPanelSnapshot	0.2.0-dev.32.38	0.2.57
 managed	Kiln.Ui	Kiln.HudPanelSnapshot.Defaults.get -> Kiln.HudPanelLayout	0.2.0-dev.32.38	0.2.57
+managed	Kiln.Ui	Kiln.HudPanelSnapshot.GamePart.get -> Kiln.GameHudPart?	0.2.0-dev.33.1	0.2.59
 managed	Kiln.Ui	Kiln.HudPanelSnapshot.HasPreview.get -> bool	0.2.0-dev.32.38	0.2.57
 managed	Kiln.Ui	Kiln.HudPanelSnapshot.Id.get -> string!	0.2.0-dev.32.38	0.2.57
 managed	Kiln.Ui	Kiln.HudPanelSnapshot.IsPreview.get -> bool	0.2.0-dev.32.38	0.2.57
@@ -45232,12 +45256,14 @@ managed	Kiln.Ui	Kiln.KeyBinding.Enabled.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.Id.get -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.IsDown.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.Key.get -> Kiln.KeyChord	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.KeyBinding.KeyboardKey.get -> Kiln.KeyChord	0.2.0-dev.33.1	0.2.59
 managed	Kiln.Ui	Kiln.KeyBinding.OnGameScreens.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.OnGameScreens.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.OnPress.get -> System.Action?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.OnPress.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.OnRelease.get -> System.Action?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.OnRelease.set -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.KeyBinding.PadKey.get -> Kiln.KeyChord	0.2.0-dev.33.1	0.2.59
 managed	Kiln.Ui	Kiln.KeyBinding.TakePresses() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.WhileCapturing.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.KeyBinding.WhileCapturing.set -> void	<=0.2.0-dev.26	<=0.2.1
@@ -45857,6 +45883,7 @@ managed	Kiln.Ui	Kiln.Ui.DamageNumbers	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Ui	Kiln.Ui.EnemyBars	0.2.0-dev.32.34	0.2.53
 managed	Kiln.Ui	Kiln.Ui.GameCompass	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.Ui.GameHints	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Ui	Kiln.Ui.GameHud	0.2.0-dev.33.1	0.2.59
 managed	Kiln.Ui	Kiln.Ui.GameScreenRows	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	Kiln.Ui.Inventory	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	Kiln.Ui.Menus	<=0.2.0-dev.26	<=0.2.1
@@ -47851,6 +47878,8 @@ managed	Kiln.Ui	const Kiln.Ui.EntityScreensCapability = "ui.entity_screens" -> s
 managed	Kiln.Ui	const Kiln.Ui.GameCompass.Capability = "ui.game_compass" -> string!	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	const Kiln.Ui.GameHints.Capability = "ui.game_hints" -> string!	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	const Kiln.Ui.GameHints.MaxShown = 8 -> int	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Ui	const Kiln.Ui.GameHud.Capability = "ui.game_hud_parts" -> string!	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	const Kiln.Ui.GameHud.ScaleCapability = "ui.game_hud_scale" -> string!	0.2.0-dev.33.1	0.2.59
 managed	Kiln.Ui	const Kiln.Ui.GameScreenRows.CapabilityPrefix = "ui.screen_rows." -> string!	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	const Kiln.Ui.GameScreenRows.MaxRows = 8 -> int	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	const Kiln.Ui.GameScreenRows.MaxTextBytes = 128 -> int	0.2.0-dev.32.15	0.2.43
@@ -48206,6 +48235,12 @@ managed	Kiln.Ui	static Kiln.Ui.GameHints.Clear() -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	static Kiln.Ui.GameHints.Remove(string! id) -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	static Kiln.Ui.GameHints.Set(string! id, Kiln.GameHint! hint) -> Kiln.GameHudResult	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	static Kiln.Ui.GameHints.UnavailableReason.get -> string!	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Ui	static Kiln.Ui.GameHud.Hide(Kiln.GameHudPart part) -> System.IDisposable!	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	static Kiln.Ui.GameHud.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameHudPartInfo!>!	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	static Kiln.Ui.GameHud.PartsAvailable.get -> bool	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	static Kiln.Ui.GameHud.ScaleAvailable.get -> bool	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	static Kiln.Ui.GameHud.TryGetPart(Kiln.GameHudPart part, out Kiln.GameHudPartInfo? info) -> bool	0.2.0-dev.33.1	0.2.59
+managed	Kiln.Ui	static Kiln.Ui.GameHud.UnavailableReason.get -> string!	0.2.0-dev.33.1	0.2.59
 managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Available.get -> bool	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.CapabilityOf(Kiln.HudScreen screen) -> string!	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Clear() -> void	0.2.0-dev.32.15	0.2.43
@@ -51601,8 +51636,10 @@ native	services/kiln_ui_entity_screens.h	services/kiln_ui_entity_screens.h:KilnU
 native	services/kiln_ui_entity_screens.h	services/kiln_ui_entity_screens.h:KilnUiEntityScreensApi:nav_switch	0.2.0-dev.32.16	0.2.44
 native	services/kiln_ui_entity_screens.h	services/kiln_ui_entity_screens.h:KilnUiEntityScreensApi:request	0.2.0-dev.32.2	0.2.35
 native	services/kiln_ui_entity_screens.h	services/kiln_ui_entity_screens.h:KilnUiEntityScreensApi:status	0.2.0-dev.32.2	0.2.35
+native	services/kiln_ui_gamehud.h	services/kiln_ui_gamehud.h:KilnUiGameHudApi:parts	0.2.0-dev.33.1	0.2.59
 native	services/kiln_ui_gamehud.h	services/kiln_ui_gamehud.h:KilnUiGameHudApi:prepare	0.2.0-dev.32.13	0.2.41
 native	services/kiln_ui_gamehud.h	services/kiln_ui_gamehud.h:KilnUiGameHudApi:set_hints	0.2.0-dev.32.13	0.2.41
+native	services/kiln_ui_gamehud.h	services/kiln_ui_gamehud.h:KilnUiGameHudApi:set_part_edits	0.2.0-dev.33.1	0.2.59
 native	services/kiln_ui_hudline.h	services/kiln_ui_hudline.h:KilnUiHudLineApi:post_banner	0.2.0-dev.31.35	0.2.32
 native	services/kiln_ui_hudline.h	services/kiln_ui_hudline.h:KilnUiHudLineApi:post_line	0.2.0-dev.31.35	0.2.32
 native	services/kiln_ui_hudline.h	services/kiln_ui_hudline.h:KilnUiHudLineApi:prepare	0.2.0-dev.31.35	0.2.32

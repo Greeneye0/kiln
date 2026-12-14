@@ -374,6 +374,29 @@ Kiln.GameHint.Screens.get -> System.Collections.Generic.IReadOnlyList<Kiln.HudSc
 Kiln.GameHint.Screens.init -> void
 Kiln.GameHint.When.get -> System.Func<Kiln.GameScreen, bool>?
 Kiln.GameHint.When.init -> void
+Kiln.GameHudPart
+Kiln.GameHudPart.Boss = 8 -> Kiln.GameHudPart
+Kiln.GameHudPart.Buffs = 1 -> Kiln.GameHudPart
+Kiln.GameHudPart.Chat = 10 -> Kiln.GameHudPart
+Kiln.GameHudPart.Compass = 3 -> Kiln.GameHudPart
+Kiln.GameHudPart.Crosshair = 9 -> Kiln.GameHudPart
+Kiln.GameHudPart.Hotbar = 2 -> Kiln.GameHudPart
+Kiln.GameHudPart.Loot = 7 -> Kiln.GameHudPart
+Kiln.GameHudPart.Multitool = 12 -> Kiln.GameHudPart
+Kiln.GameHudPart.Notifications = 11 -> Kiln.GameHudPart
+Kiln.GameHudPart.Oxygen = 6 -> Kiln.GameHudPart
+Kiln.GameHudPart.Quests = 5 -> Kiln.GameHudPart
+Kiln.GameHudPart.Shroud = 4 -> Kiln.GameHudPart
+Kiln.GameHudPart.Vitals = 0 -> Kiln.GameHudPart
+Kiln.GameHudPartInfo
+Kiln.GameHudPartInfo.DisplayName.get -> string!
+Kiln.GameHudPartInfo.Drawn.get -> bool
+Kiln.GameHudPartInfo.GameRect.get -> Kiln.UiRect
+Kiln.GameHudPartInfo.IsHidden.get -> bool
+Kiln.GameHudPartInfo.Name.get -> string!
+Kiln.GameHudPartInfo.Part.get -> Kiln.GameHudPart
+Kiln.GameHudPartInfo.ScreenRect.get -> Kiln.UiRect?
+Kiln.GameHudPartInfo.Seen.get -> bool
 Kiln.GameHudResult
 Kiln.GameHudResult.Deconstruct(out bool Ok, out string! Reason) -> void
 Kiln.GameHudResult.Equals(Kiln.GameHudResult other) -> bool
@@ -631,6 +654,7 @@ Kiln.HudPanelOptions.Width.get -> float
 Kiln.HudPanelOptions.Width.init -> void
 Kiln.HudPanelSnapshot
 Kiln.HudPanelSnapshot.Defaults.get -> Kiln.HudPanelLayout
+Kiln.HudPanelSnapshot.GamePart.get -> Kiln.GameHudPart?
 Kiln.HudPanelSnapshot.HasPreview.get -> bool
 Kiln.HudPanelSnapshot.Id.get -> string!
 Kiln.HudPanelSnapshot.IsPreview.get -> bool
@@ -765,12 +789,14 @@ Kiln.KeyBinding.Enabled.set -> void
 Kiln.KeyBinding.Id.get -> string!
 Kiln.KeyBinding.IsDown.get -> bool
 Kiln.KeyBinding.Key.get -> Kiln.KeyChord
+Kiln.KeyBinding.KeyboardKey.get -> Kiln.KeyChord
 Kiln.KeyBinding.OnGameScreens.get -> bool
 Kiln.KeyBinding.OnGameScreens.set -> void
 Kiln.KeyBinding.OnPress.get -> System.Action?
 Kiln.KeyBinding.OnPress.set -> void
 Kiln.KeyBinding.OnRelease.get -> System.Action?
 Kiln.KeyBinding.OnRelease.set -> void
+Kiln.KeyBinding.PadKey.get -> Kiln.KeyChord
 Kiln.KeyBinding.TakePresses() -> int
 Kiln.KeyBinding.WhileCapturing.get -> bool
 Kiln.KeyBinding.WhileCapturing.set -> void
@@ -1390,6 +1416,7 @@ Kiln.Ui.DamageNumbers
 Kiln.Ui.EnemyBars
 Kiln.Ui.GameCompass
 Kiln.Ui.GameHints
+Kiln.Ui.GameHud
 Kiln.Ui.GameScreenRows
 Kiln.Ui.Inventory
 Kiln.Ui.Menus
@@ -3384,6 +3411,8 @@ const Kiln.Ui.EntityScreensCapability = "ui.entity_screens" -> string!
 const Kiln.Ui.GameCompass.Capability = "ui.game_compass" -> string!
 const Kiln.Ui.GameHints.Capability = "ui.game_hints" -> string!
 const Kiln.Ui.GameHints.MaxShown = 8 -> int
+const Kiln.Ui.GameHud.Capability = "ui.game_hud_parts" -> string!
+const Kiln.Ui.GameHud.ScaleCapability = "ui.game_hud_scale" -> string!
 const Kiln.Ui.GameScreenRows.CapabilityPrefix = "ui.screen_rows." -> string!
 const Kiln.Ui.GameScreenRows.MaxRows = 8 -> int
 const Kiln.Ui.GameScreenRows.MaxTextBytes = 128 -> int
@@ -3739,6 +3768,12 @@ static Kiln.Ui.GameHints.Clear() -> void
 static Kiln.Ui.GameHints.Remove(string! id) -> bool
 static Kiln.Ui.GameHints.Set(string! id, Kiln.GameHint! hint) -> Kiln.GameHudResult
 static Kiln.Ui.GameHints.UnavailableReason.get -> string!
+static Kiln.Ui.GameHud.Hide(Kiln.GameHudPart part) -> System.IDisposable!
+static Kiln.Ui.GameHud.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameHudPartInfo!>!
+static Kiln.Ui.GameHud.PartsAvailable.get -> bool
+static Kiln.Ui.GameHud.ScaleAvailable.get -> bool
+static Kiln.Ui.GameHud.TryGetPart(Kiln.GameHudPart part, out Kiln.GameHudPartInfo? info) -> bool
+static Kiln.Ui.GameHud.UnavailableReason.get -> string!
 static Kiln.Ui.GameScreenRows.Available.get -> bool
 static Kiln.Ui.GameScreenRows.CapabilityOf(Kiln.HudScreen screen) -> string!
 static Kiln.Ui.GameScreenRows.Clear() -> void
