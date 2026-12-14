@@ -2,8 +2,8 @@
 Kiln.UiColumnSizing
 Kiln.UiColumnSizing.Fixed = 1 -> Kiln.UiColumnSizing
 Kiln.UiColumnSizing.Stretch = 0 -> Kiln.UiColumnSizing
-Kiln.UiDraw.BeginTable(string! id, Kiln.UiTableOptions? options, params Kiln.UiTableColumn![]! columns) -> bool
-Kiln.UiDraw.BeginTable(string! id, params Kiln.UiTableColumn![]! columns) -> bool
+Kiln.UiDraw.BeginTableWith(string! id, Kiln.UiTableOptions? options, params Kiln.UiTableColumn![]! columns) -> bool
+Kiln.UiDraw.BeginTableWith(string! id, params Kiln.UiTableColumn![]! columns) -> bool
 Kiln.UiDraw.CellAlign(Kiln.TextAlign align, float width) -> void
 Kiln.UiTableColumn
 Kiln.UiTableColumn.<Clone>$() -> Kiln.UiTableColumn!

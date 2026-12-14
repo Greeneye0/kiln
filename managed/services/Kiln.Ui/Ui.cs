@@ -164,8 +164,7 @@ public sealed unsafe partial class UiDraw
 
     /// <summary>A table; returns false when hidden (then skip the rows). Pair with <see cref="EndTable"/> only when true. Every column
     /// stretches by the same share and the header row is ImGui's; for widths, resizing and header alignment per column see
-    /// <see cref="BeginTable(string, UiTableColumn[])"/> (since 0.2.0-dev.33.2).</summary>
-    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]  // BeginTable("t") and BeginTable("t", null) stay this one
+    /// <see cref="BeginTableWith(string, UiTableColumn[])"/> (since 0.2.0-dev.33.2).</summary>
     public bool BeginTable(string id, params string[] columns)
     {
         if (columns.Length == 0) return false;

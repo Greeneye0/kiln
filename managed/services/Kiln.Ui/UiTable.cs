@@ -2,7 +2,8 @@
 // UiDraw's tables with column descriptions (GitHub issue 276, since 0.2.0-dev.33.2): per-column width and sizing, no resize,
 // header alignment, a table without Kiln's header row, and a helper that puts a widget at the left, centre or right of its
 // cell. All over the table calls kiln.ui always had (begin_table, table_setup_column with its flags and width, table_headers_row);
-// UiDraw.BeginTable(id, params string[]) is unchanged. Usage: docs/kiln/ui.md "Table columns".
+// UiDraw.BeginTableWith; UiDraw.BeginTable(id, params string[]) is unchanged (a name of its own: a new BeginTable overload
+// would break dev.26 code that takes ui.BeginTable as a method group). Usage: docs/kiln/ui.md "Table columns".
 namespace Kiln;
 
 /// <summary>How a <see cref="UiTableColumn"/> takes its width.</summary>
@@ -16,7 +17,7 @@ public enum UiColumnSizing
     Fixed = 1,
 }
 
-/// <summary>A column of a table (<see cref="UiDraw.BeginTable(string, UiTableColumn[])"/>). Since 0.2.0-dev.33.2 (GitHub issue 276).</summary>
+/// <summary>A column of a table (<see cref="UiDraw.BeginTableWith(string, UiTableColumn[])"/>). Since 0.2.0-dev.33.2 (GitHub issue 276).</summary>
 /// <param name="Name">The header text; ImGui's "##" id rule applies (the text after "##" is not shown).</param>
 /// <param name="Width">Fixed: the width in UI units (pixels at UI scale 1, times <see cref="UiDraw.Scale"/>), 0 = fits its header and
 /// cells. Stretch: the weight against the other stretching columns, 0 = 1. Not finite or negative: 0.</param>
@@ -29,7 +30,7 @@ public enum UiColumnSizing
 public sealed record UiTableColumn(string Name, float Width = 0, UiColumnSizing Sizing = UiColumnSizing.Stretch,
     TextAlign HeaderAlign = TextAlign.Left, bool NoResize = false);
 
-/// <summary>How <see cref="UiDraw.BeginTable(string, UiTableOptions, UiTableColumn[])"/> draws a table. Since 0.2.0-dev.33.2.</summary>
+/// <summary>How <see cref="UiDraw.BeginTableWith(string, UiTableOptions, UiTableColumn[])"/> draws a table. Since 0.2.0-dev.33.2.</summary>
 public sealed record UiTableOptions
 {
     /// <summary>Kiln draws the header row from the columns' names (the default). False: no header row, for a table whose first
@@ -47,13 +48,13 @@ public sealed unsafe partial class UiDraw
     /// header row. The columns' widths are in UI units, times <see cref="Scale"/>.</summary>
     /// <remarks>Since 0.2.0-dev.33.2 (GitHub issue 276); <see cref="BeginTable(string, string[])"/> is unchanged.</remarks>
     /// <exception cref="ArgumentNullException">The columns, or one of them, are null.</exception>
-    public bool BeginTable(string id, params UiTableColumn[] columns) => BeginTable(id, null, columns);
+    public bool BeginTableWith(string id, params UiTableColumn[] columns) => BeginTableWith(id, null, columns);
 
-    /// <summary><see cref="BeginTable(string, UiTableColumn[])"/> with <paramref name="options"/> (null: the defaults), for a table
+    /// <summary><see cref="BeginTableWith(string, UiTableColumn[])"/> with <paramref name="options"/> (null: the defaults), for a table
     /// without Kiln's header row (<see cref="UiTableOptions.HeaderRow"/> false).</summary>
     /// <remarks>Since 0.2.0-dev.33.2 (GitHub issue 276).</remarks>
     /// <exception cref="ArgumentNullException">The columns, or one of them, are null.</exception>
-    public bool BeginTable(string id, UiTableOptions? options, params UiTableColumn[] columns)
+    public bool BeginTableWith(string id, UiTableOptions? options, params UiTableColumn[] columns)
     {
         ArgumentNullException.ThrowIfNull(columns);
         foreach (var c in columns) ArgumentNullException.ThrowIfNull(c);

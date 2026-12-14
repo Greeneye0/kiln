@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// UiDraw.BeginTable with described columns (GitHub issue 276, since 0.2.0-dev.33.2): a UiTableColumn's width, sizing, resizing
+// UiDraw.BeginTableWith, a table with described columns (GitHub issue 276, since 0.2.0-dev.33.2): a UiTableColumn's width, sizing, resizing
 // and header alignment reach kiln.ui's table calls (table_setup_column's flags and width, table_headers_row), a table can go
 // without Kiln's header row, Kiln draws a header row with centred and right headers, CellAlign moves the cursor in a cell, and
 // BeginTable(id, params string[]) makes the calls it always made. No game: a fake kiln.ui table records the calls.
@@ -103,14 +103,14 @@ public sealed unsafe class UiTableColumnsTests : IDisposable
         Assert.True(_ui.BeginTable("t", "Item", "Count"));
         Assert.Equal([$"table t 2 {TableFlags}", "column Item 0 0", "column Count 0 0", "headers"], Calls);
         Calls.Clear();
-        Assert.False(_ui.BeginTable("t"));  // still the string overload (the old one wins the tie), no columns, no calls
+        Assert.False(_ui.BeginTable("t"));  // no columns, no calls
         Assert.Empty(Calls);
     }
 
     [Fact]
     public void A_column_s_sizing_width_and_resizing_reach_the_native_setup_call()
     {
-        var shown = _ui.BeginTable("cats",
+        var shown = _ui.BeginTableWith("cats",
             new UiTableColumn("Shown", 40, UiColumnSizing.Fixed, NoResize: true),
             new UiTableColumn("Name"),
             new UiTableColumn("Cost", 2.5f),
@@ -133,7 +133,7 @@ public sealed unsafe class UiTableColumnsTests : IDisposable
     [Fact]
     public void A_header_that_is_not_left_has_kilns_own_header_row()
     {
-        Assert.True(_ui.BeginTable("cats",
+        Assert.True(_ui.BeginTableWith("cats",
             new UiTableColumn("Shown", 40, UiColumnSizing.Fixed, TextAlign.Center),
             new UiTableColumn("Name"),
             new UiTableColumn("Cost##cost", 60, UiColumnSizing.Fixed, TextAlign.Right)));
@@ -153,23 +153,23 @@ public sealed unsafe class UiTableColumnsTests : IDisposable
     public void A_column_the_player_hid_gets_no_header_text()
     {
         _hideColumn = true;
-        Assert.True(_ui.BeginTable("cats", new UiTableColumn("A", HeaderAlign: TextAlign.Center), new UiTableColumn("B", HeaderAlign: TextAlign.Right)));
+        Assert.True(_ui.BeginTableWith("cats", new UiTableColumn("A", HeaderAlign: TextAlign.Center), new UiTableColumn("B", HeaderAlign: TextAlign.Right)));
         Assert.Equal(["row", "cell", "cursor 296 0", "text A", "cell (hidden)"], Calls.Skip(3));
     }
 
     [Fact]
     public void A_table_can_go_without_the_header_row()
     {
-        Assert.True(_ui.BeginTable("mine", new UiTableOptions { HeaderRow = false }, new UiTableColumn("A", 30, UiColumnSizing.Fixed), new UiTableColumn("B")));
+        Assert.True(_ui.BeginTableWith("mine", new UiTableOptions { HeaderRow = false }, new UiTableColumn("A", 30, UiColumnSizing.Fixed), new UiTableColumn("B")));
         Assert.Equal([$"table mine 2 {TableFlags}", $"column A {Fixed} 60", $"column B {Stretch} 0"], Calls);
         Calls.Clear();
         // not even Kiln's own cells when a header is not left
-        Assert.True(_ui.BeginTable("mine2", new UiTableOptions { HeaderRow = false }, new UiTableColumn("A", HeaderAlign: TextAlign.Center)));
+        Assert.True(_ui.BeginTableWith("mine2", new UiTableOptions { HeaderRow = false }, new UiTableColumn("A", HeaderAlign: TextAlign.Center)));
         Assert.Equal([$"table mine2 1 {TableFlags}", $"column A {Stretch} 0"], Calls);
         Assert.True(new UiTableOptions().HeaderRow);
         Calls.Clear();
         // null options: the defaults
-        Assert.True(_ui.BeginTable("mine3", (UiTableOptions?)null, new UiTableColumn("A")));
+        Assert.True(_ui.BeginTableWith("mine3", (UiTableOptions?)null, new UiTableColumn("A")));
         Assert.Equal("headers", Calls[^1]);
     }
 
@@ -177,13 +177,13 @@ public sealed unsafe class UiTableColumnsTests : IDisposable
     public void A_hidden_table_sets_nothing_up_and_no_columns_is_no_table()
     {
         _shown = false;
-        Assert.False(_ui.BeginTable("cats", new UiTableColumn("A", HeaderAlign: TextAlign.Center)));
+        Assert.False(_ui.BeginTableWith("cats", new UiTableColumn("A", HeaderAlign: TextAlign.Center)));
         Assert.Equal([$"table cats 1 {TableFlags}"], Calls);
         Calls.Clear();
-        Assert.False(_ui.BeginTable("cats", new UiTableOptions(), []));
+        Assert.False(_ui.BeginTableWith("cats", new UiTableOptions(), []));
         Assert.Empty(Calls);
-        Assert.Throws<ArgumentNullException>(() => _ui.BeginTable("cats", (UiTableColumn[])null!));
-        Assert.Throws<ArgumentNullException>(() => _ui.BeginTable("cats", new UiTableColumn("A"), null!));
+        Assert.Throws<ArgumentNullException>(() => _ui.BeginTableWith("cats", (UiTableColumn[])null!));
+        Assert.Throws<ArgumentNullException>(() => _ui.BeginTableWith("cats", new UiTableColumn("A"), null!));
         Assert.Empty(Calls);  // checked before the table began: nothing left open
     }
 
