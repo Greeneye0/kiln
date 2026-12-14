@@ -18,7 +18,7 @@
     "native/services/skills/look.cpp:258-316": "void labels_frame_locked",
     "native/services/skills/look.cpp:312": "if (!wrn(header, &hv",
     "native/services/skills/look.cpp:337-424": "bool node_slot(uintptr_t",
-    "native/services/skills/look.cpp:374": "if (!swap_in(at, sizeof mine, mine, &sw)) {\nsw = Swap{};\nturn_off(kColors, g_colors_on, KILN_CAP_REASON_FAULTED, \"a node's glow colours could not be written\");",
+    "native/services/skills/look.cpp:396": "if (!swap_in(at, sizeof mine, mine, &sw))\nturn_off(kColors, g_colors_on, KILN_CAP_REASON_FAULTED, \"a node's glow colours could not be written\");",
     "native/services/skills/look.cpp:512": "} else if (!g_hk_hints",
     "native/services/skills/look.cpp:523": "} else if (!g_hk_visual",
     "native/services/skills/look.cpp:524": "!g_hk_tooltip.install",
