@@ -925,7 +925,6 @@ mod tests;
 mod pack_tests {
     use super::*;
     use crate::manifest::ModKind;
-    use std::io::Read as _;
 
     fn temp(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("km-ctl-pack-{tag}-{}", std::process::id()));
@@ -949,6 +948,7 @@ mod pack_tests {
         let r = crate::library::import(&dirs, &[src], &mut crate::task::NoProgress).unwrap();
         let r = r.imported.iter().chain(&r.existing).find(|x| x.kind == ModKind::ShroudForge).cloned().expect("imported");
         let entry = crate::library::path_of(&dirs, &r).unwrap();
+        assert!(entry.join("data/deep/big.bin").is_file(), "the Library keeps the folder: {}", entry.display());
         #[cfg(unix)]
         {
             // a link in the entry (to a file outside it, and to a folder) is not followed into the zip
