@@ -1191,7 +1191,7 @@ internal static unsafe partial class UiEngine
         {
             // a controller's button matches the binding's controller button, any other press its keyboard key or mouse input
             var key = b.Keys.On(pad);
-            if (!b.Enabled || b.Disposed || key.IsNone || !KeyNames.Matches(key.VirtualKey, k.Vk, k.Scan)) continue;
+            if (!b.Enabled || b.Disposed || key.IsNone || !KeyNames.MatchesKey(key.VirtualKey, k.Vk, k.Scan)) continue;
             if (!down)
             {
                 // the release of the device whose press held it (a binding held on both devices gets a release for each)
@@ -1203,7 +1203,7 @@ internal static unsafe partial class UiEngine
                 }
                 continue;
             }
-            if (key.Mods != mods) continue;
+            if (pad ? key.Mods != mods : !KeyNames.ModsFit(key.Mods, mods, k.Vk, b.AnyModifiers)) continue;
             if (b.WindowOnly && !WindowKeyFires(b.Owner, k.Captured != 0)) continue;  // a mod's window key: in its window only
             // bindings keep working while a mod's own window has the input (its toggle key must close it); only the
             // Kiln menu takes the keys for itself
