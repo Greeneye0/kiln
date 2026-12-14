@@ -86,7 +86,7 @@ public sealed class KindSettleTests
         var owner = Assert.Single(w.Created);
         Assert.Equal(BlockApplyState.Refused, app.State);
         Assert.StartsWith("ContentReadyFailed: block ", app.Result.Reason);
-        Assert.Contains($"the game has no status \"{Missing}\"", app.Result.Reason);
+        Assert.Contains($"this game build's data has no status named \"{Missing}\"", app.Result.Reason);  // b-332
         Assert.DoesNotContain("stay", app.Result.Reason);
         Assert.Equal([owner], w.Revoked);   // everything the plan registered comes off with its owner
         Assert.True(app.Stage.Ledger.Revoked);

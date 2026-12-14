@@ -12,8 +12,16 @@ struct Api {
 };
 const Api* service();
 void configure(std::filesystem::path logs, std::filesystem::path control, void (*sink)(const char*) = nullptr);
-void sessionOff(std::filesystem::path control);  // this start runs no SET: its crash is not blamed on SET next time
-void bind(const KilnUiApi* ui, KilnOwner owner);
+// This start runs no SET mod: its crash is not blamed on SET next time, and the last SET session's crash notice does not open
+// (after configure, it takes back what configure read and marked).
+void sessionOff(std::filesystem::path control);
+void bind(const KilnUiApi* ui, KilnOwner owner);  // the tools' key; nothing in the game's menus yet (modsInstalled)
+// A SET mod is installed (at start, or found by a later load: reload()): "SET tools" goes in the game's main and pause
+// menus, once, and the session is SET's (sessionOff undone). Any thread; nothing before bind or after stop.
+void modsInstalled();
+// A later load found no SET mod (every one was removed while the game ran): "SET tools" leaves the game's menus again. Any
+// thread; nothing before bind, after stop, or while the entry is not there.
+void modsGone();
 void draw();                         // render thread; never enters Lua or reads entity memory
 void stop();                        // no further tools or captured input
 bool isOpen();                       // a SET window is shown (the crash notice too)

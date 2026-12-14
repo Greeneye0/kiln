@@ -418,7 +418,8 @@ void drops_apply_rules(const Entry&) {}
 void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&,
              KitbashOut*, uintptr_t) {}
 void set_kitbash_mod(const std::string*) {}
-// The world callback also links registry startup. These cases never populate the registries.
+// The world callback also links registry startup. These cases never populate the registries. bootpack_test.cpp includes
+// this file and uses these stubs too (it must not define them again); neither test runs them (no client world syncs).
 void set_kitbash_item(const uint8_t*) {}
 size_t placeholder_clear_programs(KitbashOut*) { return 0; }
 bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return false; }

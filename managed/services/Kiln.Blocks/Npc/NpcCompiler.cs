@@ -255,7 +255,7 @@ internal static class NpcCompiler
         if (a.PickTargetName is { } n && NpcRuntime.Lookup(NpcRuntime.Targets, n) == null)
             throw new BlockError(ctx.Block, Join(path, "pickTarget"), $"no target picker \"{n}\": register it with Blocks.Target(\"{n}\", npc => ...) in OnLoad");
         if (a.Template != null && Creatures.Available && Creatures.Template(a.Template) is null)
-            throw new BlockError(ctx.Block, Join(path, "template"), $"the game has no creature \"{a.Template}\"");
+            throw new BlockError(ctx.Block, Join(path, "template"), RunningGame.NoNamed("creature", a.Template));
         AiLowering.Check(ctx, a, path);   // npcai's fields (Ai/AiLowering.cs)
     }
 
@@ -640,7 +640,7 @@ internal static class NpcCompiler
             if (string.IsNullOrWhiteSpace(s.Replaces)) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", "a game creature name is required");
             if (s.Chance is double.NaN or < 0 or > 1) throw new BlockError(ctx.Block, $"spawns[{i}].chance", $"{s.Chance} is outside 0..1");
             if (s.NightOnly && s.DayOnly) throw new BlockError(ctx.Block, $"spawns[{i}]", "night only or day only, not both");
-            if (Creatures.Available && Creatures.Template(s.Replaces) is null) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", $"the game has no creature \"{s.Replaces}\"");
+            if (Creatures.Available && Creatures.Template(s.Replaces) is null) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", RunningGame.NoNamed("creature", s.Replaces));
         }
         // The arsenal, the variant and the spawn rules are the server world's. On the tick thread (a server's OnLoad, a data file's block) they are
         // written now, and what the arsenal's writer refuses is refused by name before anything else of the block is registered. A game client runs
@@ -856,7 +856,7 @@ internal static class NpcCompiler
         var pickAttack = bh.PickAttack ?? (bh.PickAttackName is { } an ? NpcRuntime.Lookup(NpcRuntime.AttackPicks, an) : null);
         if (attacks.Count == 0 && rules.Count == 0 && aiRules.Count == 0 && pickTarget == null && pickAttack == null) return null;
         if (bh.Template != null && Creatures.Available && Creatures.Template(bh.Template) is null)
-            throw new BlockError(ctx.Block, "behaviour.template", $"the game has no creature \"{bh.Template}\"");
+            throw new BlockError(ctx.Block, "behaviour.template", RunningGame.NoNamed("creature", bh.Template));
 
         var list = new List<ArsenalAttack>();
         var names = new List<string>();

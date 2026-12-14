@@ -278,7 +278,7 @@ internal static class MovePlanner
         var at = new Dictionary<MoveSlot, int[]>();
         if (slots == null)
         {
-            w.Problems.Add($"block {plan.Block}, moves: the game has no item \"{plan.Item}\" to give its moves to");
+            w.Problems.Add($"block {plan.Block}, moves: {RunningGame.NoNamed("item", plan.Item)}; no item gets its moves");
             return (w, bases, at);
         }
         var used = plan.Moves.Select(m => m.Slot!.Value).ToList();
@@ -319,7 +319,7 @@ internal static class MovePlanner
                 }
                 if (read(from) is not { Count: > 0 } subs)
                 {
-                    w.Problems.Add($"block {plan.Block}, {m.Path}{(m.Like != null ? ".like" : "")}: the game has no sequence \"{from}\"");
+                    w.Problems.Add($"block {plan.Block}, {m.Path}{(m.Like != null ? ".like" : "")}: {RunningGame.NoNamed("sequence", from)}");
                     continue;
                 }
                 bases[m] = subs;

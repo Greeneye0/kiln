@@ -111,9 +111,12 @@ std::vector<rt::ModReport> pending_mods(const std::filesystem::path& dir) {
     std::vector<rt::ModReport> out;
     std::error_code ec;
     if (!std::filesystem::is_directory(dir, ec)) return out;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+    // increment(ec), as the runtime's modFolders: a range-for's ++ throws on a read error, out of on_ready
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& e = *it;
         const std::string name = u8(e.path().filename());
-        if (!e.is_directory(ec) || name.empty() || name[0] == '.' || !std::filesystem::exists(e.path() / "init.lua", ec)) continue;
+        std::error_code entry_ec;
+        if (!e.is_directory(entry_ec) || name.empty() || name[0] == '.' || !std::filesystem::exists(e.path() / "init.lua", entry_ec)) continue;
         out.push_back({name, "pending", "", "", "", u8(e.path())});
         if (out.size() >= 1024) break;
     }
@@ -162,6 +165,13 @@ void write_state(const std::string& status, const std::string& reason, const std
 // rt::onModsReported: after every mod load.
 void on_mods_reported() {
     const auto mods = rt::modReports();
+    // a mod folder with an init.lua, loaded or not ("skipped": none): "SET tools" in the game's menus (a mod added while the
+    // game runs and loaded by reload() puts it there then; at start on_ready already did). A load that found none (every
+    // SET mod removed while the game ran) takes it out again, as the next start would.
+    if (std::any_of(mods.begin(), mods.end(), [](const auto& m) { return m.status == "loaded" || m.status == "failed"; }))
+        setui::modsInstalled();
+    else
+        setui::modsGone();
     const bool any_failed = std::any_of(mods.begin(), mods.end(), [](const auto& m) { return m.status == "failed"; });
     const size_t loaded = static_cast<size_t>(std::count_if(mods.begin(), mods.end(), [](const auto& m) { return m.status == "loaded"; }));
     write_state("running", any_failed ? std::to_string(loaded) + " of " + std::to_string(mods.size()) + " mods loaded; see the failed ones" : "", mods);
@@ -406,6 +416,9 @@ void KILN_CALL on_ready(void*) {
     g_api->subscribe_world(g_owner, &on_world, nullptr, &h);
     const bool client = g_api->side() == KILN_SIDE_CLIENT;
     bool ui = false;
+    // b-332: a SET mod is installed when a folder of the mods folder has an init.lua (what loadMods loads). Without one,
+    // "SET tools" stays out of the game's menus and the session is no SET session (no SET crash notice next time).
+    const bool installed = !pending_mods(mods).empty();
     if (client) {
         const auto* U = static_cast<const KilnUiApi*>(g_api->service(KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, 1));
         const auto* UT = static_cast<const KilnUiTickApi*>(g_api->service(KilnStr{KILN_UI_TICK_SERVICE, sizeof(KILN_UI_TICK_SERVICE) - 1}, 1));
@@ -414,7 +427,9 @@ void KILN_CALL on_ready(void*) {
             ui = U->subscribe_frame(g_owner, &on_frame, nullptr, &h) == KILN_OK;
             if (ui) {
                 setui::configure(api_path(KILN_PATH_LOGS), g_control, &ui_sink);
+                if (!installed) setui::sessionOff(g_control);
                 setui::bind(U, g_owner);
+                if (installed) setui::modsInstalled();
             }
         }
         if (UT) UT->subscribe(g_owner, &on_ui_tick, nullptr, &h);
@@ -429,7 +444,9 @@ void KILN_CALL on_ready(void*) {
     log(g_running ? KILN_LOG_INFO : KILN_LOG_WARN,
         std::string("kiln-set 0.2.0 (SET Lua API) on the ") + (client ? "client" : "server") + ": mods in " + u8(mods) +
             (has_dir ? "" : " (folder missing: no SET mods)") + ", ticks " + (g_running ? "on" : "off") + ", overlay " +
-            (ui ? "on" : "off") + ", console " + u8(g_control / "set" / "*.lua") +
+            (ui ? "on" : "off") +
+            (ui ? installed ? ", SET tools in the game's menus" : ", no SET mod installed: SET tools stay out of the game's menus until one loads" : "") +
+            ", console " + u8(g_control / "set" / "*.lua") +
             (g_modules.fingerprinting()
                  ? (notified ? ", SET re-check on DLL load or module-list change" : ", SET re-check on module-list change (3 s)")
                  : (notified ? ", SET re-check on DLL load and every 3 s" : ", SET re-check every 3 s (no DLL-load notification)")) +

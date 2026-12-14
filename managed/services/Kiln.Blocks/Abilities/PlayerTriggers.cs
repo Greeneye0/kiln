@@ -92,7 +92,7 @@ internal static class PlayerTriggers
         if (item == null)
         {
             e.Off = true;
-            problem($"block {e.Block}, {e.Field}: the game has no item \"{e.ItemName}\"");
+            problem($"block {e.Block}, {e.Field}: {RunningGame.NoNamed("item", e.ItemName)}");
             return;
         }
         e.Item = item.Id;

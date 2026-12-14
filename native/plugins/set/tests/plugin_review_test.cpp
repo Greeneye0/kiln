@@ -29,6 +29,8 @@ void line(const char* text) { consoleLines.emplace_back(text); } void draw() {} 
 bool hasInput() { return windowInput; }
 int sessionOffs = 0; void sessionOff(std::filesystem::path) { ++sessionOffs; }
 void configure(std::filesystem::path, std::filesystem::path, void (*)(const char*)) {} void bind(const KilnUiApi*, KilnOwner) {}
+int modsShown = 0; void modsInstalled() { ++modsShown; }  // "SET tools" goes in the game's menus
+int modsHidden = 0; void modsGone() { ++modsHidden; }      // ...and leaves them again
 const Api* service() { static const Api api{}; return &api; }
 }
 namespace hk {
@@ -536,6 +538,57 @@ int main(int argc, char** argv) {
         on_ready(nullptr);
         check(!g_running && setui::sessionOffs == offs + 2, "...and so does stepping aside at start");
         loader_test::modules = clean;
+        api.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
+        api.side = []() -> uint32_t { return KILN_SIDE_SERVER; };
+    }
+    {  // b-332 (a player's report): "SET tools" sat in the main and pause menus of a client with no SET mods, and opened an
+       // empty console ("Mods: 0 loaded, 0 failed"). It goes in the menus only once a SET mod is installed: a folder of
+       // shrouded_engine_tweaks/mods with an init.lua, what loadMods loads. A start without one is no SET session either.
+        static KilnUiApi fake_ui{};
+        fake_ui.header = {sizeof fake_ui, 1};
+        fake_ui.subscribe_frame = [](KilnOwner, KilnUiFrameFn, void*, KilnHandle* h) -> KilnResult { *h = 7; return KILN_OK; };
+        api.service = [](KilnStr n, uint32_t) -> const void* {
+            return std::string_view(n.ptr, n.len) == KILN_UI_SERVICE ? static_cast<const void*>(&fake_ui) : nullptr;
+        };
+        api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
+        loader_test::modules = clean;
+        const auto set_root = root / "shrouded_engine_tweaks", mods = set_root / "mods";
+        std::filesystem::remove_all(set_root);
+        const auto start = [&](const char* what) {
+            g_running = false; g_initialized = false;
+            on_ready(nullptr);
+            check(g_running, (std::string("a client start runs kiln-set: ") + what).c_str());
+            on_unload(nullptr);
+        };
+        const int offs = setui::sessionOffs, shown = setui::modsShown;
+        start("no SET folder");
+        check(setui::modsShown == shown, "no SET mods folder: no \"SET tools\" in the game's menus");
+        check(setui::sessionOffs == offs + 1, "...and the session is not SET's (a crash in it is not blamed on SET)");
+        std::filesystem::create_directories(mods / "notes");  // a folder without init.lua is no mod (loadMods skips it)
+        std::filesystem::create_directories(mods / ".git");
+        std::ofstream(mods / ".git" / "init.lua") << "-- a hidden folder is no mod";
+        std::ofstream(mods / "init.lua") << "-- a file in mods/ itself is no mod";
+        start("folders without a mod");
+        check(setui::modsShown == shown && setui::sessionOffs == offs + 2, "an empty or hidden folder is no SET mod: no entry");
+        std::filesystem::create_directories(mods / "hello");
+        std::ofstream(mods / "hello" / "init.lua") << "print('hello')";
+        start("one SET mod");
+        check(setui::modsShown == shown + 1 && setui::sessionOffs == offs + 2, "one SET mod installed: \"SET tools\" in the menus");
+        std::filesystem::remove_all(set_root);
+        // A mod added while the game runs loads at reload(): the load's report puts the entry in the menus then.
+        const int hidden = setui::modsHidden;
+        rt::reports = {{"notes", "skipped", "the folder has no init.lua", "", "", "C:\\g\\notes"}};
+        rt::reported();
+        check(setui::modsShown == shown + 1 && setui::modsHidden == hidden + 1,
+              "a load that found no mod (only skipped folders) adds no entry, and takes one out (every mod removed meanwhile)");
+        rt::reports = {{"bad", "failed", "init.lua:1: boom", "", "", "C:\\g\\bad"}};
+        rt::reported();
+        check(setui::modsShown == shown + 2 && setui::modsHidden == hidden + 1,
+              "a load that found a mod, even a failed one, adds the entry (its errors are in SET tools)");
+        rt::reports.clear();
+        rt::reported();
+        check(setui::modsShown == shown + 2 && setui::modsHidden == hidden + 2, "a load that found nothing at all takes it out");
+        rt::reports.clear();
         api.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
         api.side = []() -> uint32_t { return KILN_SIDE_SERVER; };
     }

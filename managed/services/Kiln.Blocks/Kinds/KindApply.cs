@@ -455,7 +455,7 @@ internal static class KindApply
         {
             if (builder.Finish(guid, BlockRuntime.Host.ResolveLate, out var failed) is not { } blob)
             {
-                Withdraw(app, generation, "ContentReadyFailed", $"block {failed!.Block}, {failed.Path}: the game has no {failed.Kind} \"{failed.Value}\"");
+                Withdraw(app, generation, "ContentReadyFailed", $"block {failed!.Block}, {failed.Path}: {RunningGame.NoNamed(failed.Noun, failed.Value)}");
                 return;
             }
             late[guid] = blob;

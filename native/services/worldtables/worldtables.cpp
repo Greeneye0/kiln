@@ -31,6 +31,7 @@
 #include "reflect.h"
 #include "surfacecheck.h"
 #include "terrain.h"
+#include "../game_build_name.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_profile.h"
@@ -55,6 +56,9 @@ constexpr uint32_t kTypeSimple = 0xebdb76f1u;    // keen::SimpleWorldMaterialRes
 constexpr uint32_t kTypeWorkshops = 0xa8ea5924u; // keen::WorkshopRegistryResource: workshops, NPCs and the crafting props recipes can ask for
 
 const KilnApi* g_api = nullptr;
+// b-332: a material or item name the running build's game data lacks names that build, as kiln.content's messages do:
+//   ..., material: this game build's data has no material named "StoneRuogh" (game build 26430625; a newer or older game build may have it)
+std::string no_named(const std::string& what, const std::string& name) { return kgb::no_named(g_api, what, name); }
 KilnOwner g_self = 0;
 const KilnAssetsApi* g_assets = nullptr;
 bool g_client = false;
@@ -678,7 +682,7 @@ bool resolve_drops(Strength* s, const std::string& label) {
     read_names();
     const auto it = g_names.item.find(*s->drops);
     if (it == g_names.item.end()) {
-        g_errors.push_back(label + ", strength.drops: the game has no item \"" + *s->drops + "\"");
+        g_errors.push_back(label + ", strength.drops: " + no_named("item", *s->drops));
         return false;
     }
     s->drops = it->second.text();
@@ -725,7 +729,7 @@ bool resolve_terrain(Material* m, const std::string& label, const RegistryInfo& 
             *out = c;
             return true;
         }
-        errors->push_back(label + ", " + field + ": " + (c < 0 ? "the game has no material \"" + name + "\"" : "\"" + name + "\" is a building material: it takes a terrain material, a GameMaterials Terrain name or Cell<1..127>"));
+        errors->push_back(label + ", " + field + ": " + (c < 0 ? no_named("material", name) : "\"" + name + "\" is a building material: it takes a terrain material, a GameMaterials Terrain name or Cell<1..127>"));
         return false;
     };
     if (!cell_of(m->like, "like", &m->like_cell)) return false;
@@ -739,7 +743,7 @@ bool resolve_terrain(Material* m, const std::string& label, const RegistryInfo& 
     read_names();
     const auto it = g_names.item.find(*s.drops);
     if (it == g_names.item.end()) {
-        errors->push_back(label + ", strength.drops: the game has no item \"" + *s.drops + "\"");
+        errors->push_back(label + ", strength.drops: " + no_named("item", *s.drops));
         return false;
     }
     s.drops = it->second.text();
@@ -1022,7 +1026,7 @@ void merge_locked() {
             const std::string label = "block materialTweak " + t.block + " (mod " + t.mod + ")";
             t.cell = resolve_material(t.material, worlds[0].game);
             if (t.cell < 0) {
-                g_errors.push_back(label + ", material: the game has no material \"" + t.material + "\"");
+                g_errors.push_back(label + ", material: " + no_named("material", t.material));
                 continue;
             }
             if (t.strength.drops && *t.strength.drops == kDropsOwnBlock) {
@@ -1725,7 +1729,7 @@ KilnResult KILN_CALL t_define(KilnStr json, char* report, size_t cap, size_t* ou
                 } else {
                     b["status"] = "pending";
                     if (g_layouts_ok && !g_world_game.empty() && resolve_material(t.material, g_world_game) < 0) {
-                        errors.push_back("code: block materialTweak " + t.block + ", material: the game has no material \"" + t.material + "\"");
+                        errors.push_back("code: block materialTweak " + t.block + ", material: " + no_named("material", t.material));
                         continue;
                     }
                     keep_block("materialTweaks", t.block);
@@ -1760,7 +1764,7 @@ KilnResult KILN_CALL t_define(KilnStr json, char* report, size_t cap, size_t* ou
                             const int c = resolve_material(name, g_world_game);
                             if (c >= 1 && c <= kTerrainLast) continue;
                             errors.push_back("code: block terrainMaterial " + m.block + ", " + field + ": " +
-                                             (c < 0 ? "the game has no material \"" + name + "\"" : "\"" + name + "\" is a building material: it takes a terrain material, a GameMaterials Terrain name or Cell<1..127>"));
+                                             (c < 0 ? no_named("material", name) : "\"" + name + "\" is a building material: it takes a terrain material, a GameMaterials Terrain name or Cell<1..127>"));
                             bad = true;
                         }
                         if (bad) continue;

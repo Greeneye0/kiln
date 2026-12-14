@@ -393,7 +393,7 @@ internal static partial class Compiler
                     {
                         if (Content.Items.Get(name) is not { } entry)
                         {
-                            problem($"block {block}, {path}requires.item: the game has no item \"{name}\"");
+                            problem($"block {block}, {path}requires.item: {RunningGame.NoNamed("item", name)}");
                             return;
                         }
                         BlockRuntime.AddRules(mod, "templates", template, new JsonObject { [$"{L}.requiredItem"] = entry.Id });

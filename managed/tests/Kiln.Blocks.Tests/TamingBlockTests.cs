@@ -194,8 +194,13 @@ public sealed class TamingBlockTests : IDisposable
         Compiler.Lower(missing, "t", block).Low.CommitAfter();
         Assert.Empty(_defined);                                    // nothing defined while the item is not known
         var problems = new List<string>();
-        foreach (var check in missing.ReadyChecks.ToList()) check(problems.Add);
-        Assert.Contains("steps[0].item: the game has no item \"Food_T9_Unknown_Bait\"", Assert.Single(problems), StringComparison.Ordinal);
+        RunningGame.SetForTests(true, null, 26430625);             // in a game on Steam build 26430625
+        try { foreach (var check in missing.ReadyChecks.ToList()) check(problems.Add); }
+        finally { RunningGame.SetForTests(false, null); }
+        // b-332: the message says this build's data lacks the name, which build runs and that another build may have it, not
+        // that the mod named it wrong
+        Assert.Contains("steps[0].item: this game build's data has no item named \"Food_T9_Unknown_Bait\" (game build 26430625; a newer or older game build may have it); the taming ",
+                        Assert.Single(problems), StringComparison.Ordinal);
         Assert.Empty(_defined);                                    // never defined: a Begin of it is DefinitionUnknown
 
         var late = Mod("tame-f");

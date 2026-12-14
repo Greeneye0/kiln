@@ -358,7 +358,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         if (path == ExplosionPath.Carrier)
         {
             if (world.Template(carrier!.Name) is not { } template)
-                return Fail(TerrainRefusal.Failed, $"the game has no template {carrier.Name}");
+                return Fail(TerrainRefusal.Failed, RunningGame.NoNamed("template", carrier.Name));  // b-332
             var (e, err) = world.RunImpact(template, at, s.Owner, CarrierConfigs(s, carrier));
             if (err is not null) return Fail(TerrainRefusal.Failed, $"{carrier.Name} did not start: {err}");
             entity = e;
@@ -414,7 +414,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         if (world.EditRaw(o.Edit) is not { } edit)
             return new(false, TerrainRefusal.Failed) { Reason = $"this game build has no terraforming kind {o.Edit}" };
         if (world.Template(TerraformTemplate) is not { } template)
-            return new(false, TerrainRefusal.Failed) { Reason = $"the game has no template {TerraformTemplate}" };
+            return new(false, TerrainRefusal.Failed) { Reason = RunningGame.NoNamed("template", TerraformTemplate) };
         if (!world.ArmAnswers())
         {
             await world.NextTick();  // the answer of a blast started before native events are on would go unseen

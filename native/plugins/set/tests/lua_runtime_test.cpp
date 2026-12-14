@@ -108,7 +108,7 @@ std::string toolsTab="Mod Settings", toolsClick, toolsEnter;
 std::map<std::string,std::string> toolsInputs;
 std::vector<std::string> toolsRows;
 uint32_t toolsDemand=0,toolsCapture=0,toolsPressed=0;
-int toolsWindows=0,toolsIds=0,toolsUnsubscribed=0;
+int toolsWindows=0,toolsIds=0,toolsUnsubscribed=0,toolsMenuAdds=0;
 bool toolsClose=false,toolsEscapeDuringBegin=false;
 KilnUiKeyFn toolsKey=nullptr;
 KilnUiMenuFn toolsMenu=nullptr;
@@ -146,7 +146,7 @@ void initTools(){
  toolsUi.selectable=[](KilnStr,bool){return false;};
  toolsUi.begin_child=[](KilnStr,float,float,uint32_t){return true;};toolsUi.end_child=[](){};
  toolsUi.take_pressed_key=[](uint32_t* mods)->uint32_t{*mods=rt::ModCtrl;return std::exchange(toolsPressed,0);};
- toolsUi.menu_add=[](KilnOwner,uint32_t,int32_t,KilnStr,KilnUiMenuFn fn,void*,KilnHandle* out)->KilnResult{toolsMenu=fn;*out=1;return KILN_OK;};
+ toolsUi.menu_add=[](KilnOwner,uint32_t,int32_t,KilnStr,KilnUiMenuFn fn,void*,KilnHandle* out)->KilnResult{toolsMenu=fn;++toolsMenuAdds;*out=1;return KILN_OK;};
  toolsUi.subscribe_key=[](KilnOwner,KilnUiKeyFn fn,void*,KilnHandle* out)->KilnResult{toolsKey=fn;*out=3;return KILN_OK;};
  toolsUi.unsubscribe=[](KilnHandle)->KilnResult{++toolsUnsubscribed;return KILN_OK;};
 }

@@ -74,6 +74,11 @@ echo 'Ecs.fields("Health")' > <server>/kiln/control/set/x.lua
 ## SET settings and tools
 On a client, select a SET mod in Kiln's Mods menu and choose **SET settings and tools**, or use the **SET tools**
 entry in the game's main/pause menu. The tools have their own native page; they do not depend on ShroudForge's menu.
+The **SET tools** entry is there only while a SET mod is installed: a folder of `shrouded_engine_tweaks/mods` with an
+`init.lua` (since 0.2.0-dev.33.2; before, every client start added it). A mod added while the game runs puts it in the
+menus when a load finds it (`reload()`, for example from `kiln/control/set/*.lua`), else at the next start. Removing
+every SET mod takes it out when a load finds none (the tools' **Reload mods**, `reload()`), else at the next start; a SET
+window that is open stays until it is closed.
 Escape or the window's close button releases their input capture. No real-client drawing/input check has been run.
 
 - **Mod Settings**: one section per `Settings.define` mod; bool, number, int, choice and text controls. Numeric input
@@ -109,7 +114,8 @@ Escape or the window's close button releases their input capture. No real-client
 - **Last Session**: on the next client start, a notice opens when the game wrote a crash report
   (`crash_dumps/*/enshrouded.info`) while the previous SET session ran: after `kiln/control/set-session.txt` was
   written as that session's SET started, and no later than a minute after its `kiln.prev.log` ends. A start that runs
-  no SET (play once without mods, an invalid profile, SET's own runtime) clears the marker. The marker alone opens
+  no SET (play once without mods, an invalid profile, SET's own runtime, no SET mod installed) clears the marker, and
+  opens no notice: a SET mod that loads later in that session marks it again. The marker alone opens
   nothing: Kiln's core does not run a plugin's unload at a normal game exit, so the marker is not cleared then. The
   match is by times only: the notice does not say what caused the crash. The notice shows the report's
   reason and does not blame a mod. It only draws: mouse, keyboard and controller stay the game's, and SET mods' keys

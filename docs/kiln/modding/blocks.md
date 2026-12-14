@@ -789,7 +789,7 @@ Which thread runs which handler: [events.md](../events.md#which-thread-runs-a-ha
 | Build | [KILN110](analyzers.md#kiln110) a bad or duplicate name, [KILN111](analyzers.md#kiln111) a name that is no block, [KILN112](analyzers.md#kiln112) `clients` too low |
 | Editor and `kiln lint` | The schema, KL201 and KL202 for `clients`, KL314 for names, `E_UNCONNECTED` for hand-written Impact programs |
 | Load | `BlockError` with the block and the field: `block spell bad, cast.manaCost: -1 is less than 0`. A wrong block makes nothing, and the file's other blocks still load. A VFX's fields are checked on a server too; a client's builder also checks what needs its PNGs |
-| Content ready | What the game could not take, by name: `block status x, onApply[0].applies: the game has no status "0xdeadbeef"` |
+| Content ready | What the game could not take, by name: `block status x, onApply[0].applies: this game build's data has no status named "0xdeadbeef" (game build 26430625; a newer or older game build may have it)` |
 
 ### Values that loaded in 0.2.0-dev.30.6
 

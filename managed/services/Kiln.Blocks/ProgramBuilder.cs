@@ -19,7 +19,11 @@ internal readonly record struct ImpactType(uint Hash, int Size)
 }
 
 /// <summary>A value of a program only the running game knows (a game status's GUID, a template's by its name): it is filled in when content is ready.</summary>
-internal sealed record LateRef(int Var, string Kind, string Value, string Block, string Path);
+internal sealed record LateRef(int Var, string Kind, string Value, string Block, string Path)
+{
+    /// <summary>What a message calls the kind ("template", "status", "summon", "attachment slot").</summary>
+    public string Noun => Kind == VfxSlots.Type ? "attachment slot" : Kind;
+}
 
 /// <summary>One program. Variables are 16-byte aligned; arguments are variable handles or unconnected (null).</summary>
 internal sealed class ProgramBuilder(string key)

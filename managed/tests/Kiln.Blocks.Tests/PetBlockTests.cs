@@ -274,7 +274,7 @@ public sealed class PetBlockTests : IDisposable
             Compiler.Lower(missing, "p", block).Low.CommitAfter();
             var problems = new List<string>();
             foreach (var check in missing.ReadyChecks.ToList()) check(problems.Add);
-            Assert.Contains("block pet p, revive.cost.item: the game has no item \"Material_T1_Twigs\"", Assert.Single(problems), StringComparison.Ordinal);
+            Assert.Contains("block pet p, revive.cost.item: this game build's data has no item named \"Material_T1_Twigs\"", Assert.Single(problems), StringComparison.Ordinal);
 
             var late = Mod("pets-cost-b");
             Compiler.Lower(late, "p", block).Low.CommitAfter();

@@ -514,7 +514,7 @@ internal static partial class AffixRuntime
             {
                 bool first;
                 lock (Gate) first = NotedItems.Add($"{pool.Id}|{r.Value}");
-                if (first) Backend.Current.Log(0, LogLevel.Warn, $"affixes: pool {pool.Id}: the game has no item \"{r.Value}\" (yet); it rolls on none");
+                if (first) Backend.Current.Log(0, LogLevel.Warn, $"affixes: pool {pool.Id}: {RunningGame.NoNamed("item", r.Value)}, or not yet; it rolls on none");  // b-332
                 continue;
             }
             if (id.Value == item.Value) return true;

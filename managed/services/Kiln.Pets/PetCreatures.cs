@@ -182,7 +182,7 @@ internal static class PetCreatures
         return found.Count switch
         {
             1 => (found[0], null),
-            0 => (Guid.Empty, $"CreatureUnknown: the game has no creature {id} on this build"),
+            0 => (Guid.Empty, $"CreatureUnknown: {RunningGame.NoNamed("creature", id)}"),  // b-332: the code stays
             _ => (Guid.Empty, $"CreatureAmbiguous: {found.Count} templates are named {name}; name one as game:{name}~<first 8 hex digits of its GUID> (the creatures registry's id)"),
         };
     }

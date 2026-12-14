@@ -30,6 +30,7 @@ namespace {
 // ImGui (1 << 5 there is AllowTabInput). Without it the field returns true on every frame its text differs from ours.
 constexpr uint32_t kEnterReturnsTrue = 1u << 6;
 const KilnUiApi* ui = nullptr;
+KilnOwner uiOwner = 0;
 std::vector<KilnHandle> subscriptions;
 std::atomic<bool> active{false}, opened{false}, remapping{false}, cancelRemap{false};
 // The tools have the game's input (this plugin's set_capture(1)): what the runtime calls "overlay open". The crash notice
@@ -44,6 +45,11 @@ std::filesystem::path logsDir, controlDir;
 std::string modFilter, message, binding;
 bool debugLog = true, entitiesOpen = false, bindingsOpen = false;
 bool lastUnclean = false, promptOnly = false, sessionStarted = false;
+// "SET tools" in the game's menus (modsInstalled), or on its way; its handles; and a count that every bind, modsGone and
+// stop moves on, so an add that ran unlocked meanwhile takes its entries back. All under lifecycleMx.
+bool menuEntries = false;
+std::vector<KilnHandle> menuHandles;
+uint64_t menuGeneration = 0;
 std::string crashSummary;
 void (*logSink)(const char*) = nullptr;
 char console[1024]{}, component[128] = "CurrentTransform", entity[32]{};
@@ -397,6 +403,8 @@ const setui::Api* setui::service() { return &api; }
 void setui::sessionOff(std::filesystem::path control) {
     controlDir = std::move(control);
     sessionMark(false);
+    lastUnclean = sessionStarted = false;
+    crashSummary.clear();
 }
 void setui::configure(std::filesystem::path logs, std::filesystem::path control, void (*sink)(const char*)) {
     logsDir = std::move(logs); controlDir = std::move(control); logSink = sink;
@@ -412,14 +420,9 @@ void setui::configure(std::filesystem::path logs, std::filesystem::path control,
     sessionStarted = sessionMark(true);
 }
 void setui::bind(const KilnUiApi* value, KilnOwner owner) {
+    { std::lock_guard lifecycle(lifecycleMx); menuEntries = false; ++menuGeneration; uiOwner = owner; }
     ui = value; active = ui != nullptr;
     if (!ui) return;
-    if (ui->header.size >= offsetof(KilnUiApi, menu_add) + sizeof ui->menu_add && ui->menu_add) {
-        for (uint32_t menu : {KILN_UI_MENU_MAIN, KILN_UI_MENU_PAUSE}) {
-            KilnHandle h = 0;
-            if (ui->menu_add(owner, menu, 90, s("SET tools"), [](KilnHandle, void*) { openTools({nullptr, 0}); }, nullptr, &h) == KILN_OK) subscriptions.push_back(h);
-        }
-    }
     if (ui->subscribe_key) {
         KilnHandle h = 0;
         if (ui->subscribe_key(owner, [](const KilnUiKey* key, void*) -> bool {
@@ -432,6 +435,48 @@ void setui::bind(const KilnUiApi* value, KilnOwner owner) {
         }, nullptr, &h) == KILN_OK) subscriptions.push_back(h);
     }
     if (lastUnclean) openToolsFor({nullptr, 0}, true);
+}
+// b-332 (a player's report): "SET tools" sat in the menus of a game with no SET mods and opened an empty console. It goes
+// there once a SET mod is installed: kiln-set says so at start (a mods folder with an init.lua) and after a load that found
+// one (a mod added while the game runs, loaded by reload()). kiln.ui's menu_add and unsubscribe take kiln.ui's own lock; they
+// are never called under lifecycleMx, which the key callback takes while kiln.ui runs it.
+void setui::modsInstalled() {
+    const KilnUiApi* u = nullptr;
+    KilnOwner owner = 0;
+    uint64_t generation = 0;
+    {
+        std::lock_guard lifecycle(lifecycleMx);
+        if (!active.load() || !ui || menuEntries) return;
+        menuEntries = true;
+        if (!sessionStarted) sessionStarted = sessionMark(true);  // a start without SET mods said it was no SET session
+        u = ui; owner = uiOwner; generation = menuGeneration;
+    }
+    if (u->header.size < offsetof(KilnUiApi, menu_add) + sizeof u->menu_add || !u->menu_add) return;
+    std::vector<KilnHandle> added;
+    for (uint32_t menu : {KILN_UI_MENU_MAIN, KILN_UI_MENU_PAUSE}) {
+        KilnHandle h = 0;
+        if (u->menu_add(owner, menu, 90, s("SET tools"), [](KilnHandle, void*) { openTools({nullptr, 0}); }, nullptr, &h) == KILN_OK) added.push_back(h);
+    }
+    {
+        std::lock_guard lifecycle(lifecycleMx);
+        if (active.load() && generation == menuGeneration) { menuHandles.insert(menuHandles.end(), added.begin(), added.end()); return; }
+    }
+    for (auto h : added) u->unsubscribe(h);  // stop(), modsGone() or a new bind ran meanwhile: these entries are not wanted
+}
+// A load (reload()) found no SET mod: the mods were removed while the game ran. "SET tools" leaves the menus at once, as it
+// would at the next start; an open SET window stays until it is closed. The session stays SET's: SET ran in it.
+void setui::modsGone() {
+    const KilnUiApi* u = nullptr;
+    std::vector<KilnHandle> gone;
+    {
+        std::lock_guard lifecycle(lifecycleMx);
+        if (!active.load() || !ui || !menuEntries) return;
+        menuEntries = false;
+        ++menuGeneration;
+        gone.swap(menuHandles);
+        u = ui;
+    }
+    for (auto h : gone) u->unsubscribe(h);
 }
 bool setui::isOpen() { return active && opened; }
 bool setui::hasInput() { return active && opened && captured; }
@@ -447,7 +492,11 @@ void setui::stop() {
         std::lock_guard lifecycle(lifecycleMx);
         active = opened = remapping = cancelRemap = false;
         captured = false;
-        if (ui) { ui->set_capture(0); ui->set_demand(0); handles.swap(subscriptions); }
+        if (ui) {
+            ui->set_capture(0); ui->set_demand(0); handles.swap(subscriptions);
+            handles.insert(handles.end(), menuHandles.begin(), menuHandles.end());
+        }
+        menuHandles.clear(); menuEntries = false; ++menuGeneration;
         setinspect::request(false);
         if (sessionStarted) { sessionMark(false); sessionStarted = false; }
     }
