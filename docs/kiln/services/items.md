@@ -1637,8 +1637,9 @@ On a Kiln client, the item's ordinary enhancement rows remain. After the stats, 
 “This item · Perk 3 replaced by Bright Step” or “This item · Perk 3 removed”. Positions 1 through 5 match API
 indices 0 through 4. These labels describe assignments, including locked slots. `Ui.Tooltip.AddInstanceLines`
 uses synced data only when the client can identify the exact item in the local inventory or open container.
-Inherited slots, recipes, stale or unconfirmed copies and vanilla clients get no extra lines. An unresolved
-name shows “Unknown perk”. If the game cannot draw these lines, Kiln uses the Item details window for a confirmed copy.
+Inherited slots, recipes, stale or unconfirmed copies and vanilla clients get no extra lines. A slot that names the perk
+the item's type already has there, or `none` where the type has no perk, gets no line either, because the game's own row
+already says it (an unreadable type keeps the line). An unresolved name shows “Unknown perk”. If the game cannot draw these lines, Kiln uses the Item details window for a confirmed copy.
 
 ## Upgrading rarity (v8, since 0.2.0-dev.30)
 
