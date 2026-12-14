@@ -1513,3 +1513,70 @@ the same on all five); nothing run. Features `ui.shield_bars` / `ui.shield_overh
   completed layout's width and this frame's pixels per unit. Before the first measurement it uses a minimum of 1%.
   Overhead bars use their current `size.x` and the same scale when available. A world change invalidates a pending
   frame so it cannot restore an old shield or width after the snapshots are cleared.
+
+## The SKILLS page's spec labels and node colours (kiln#283; clients 27054636, 27063612, 27093864, 27234833; 0.2.0-dev.33.4) [dis]
+
+Read statically on 27093864 (addresses below are that build's unless a table gives all four). On the other three builds,
+`native/services/skills/tests/look_sigdb_test.py` checks that the functions below and every function they call are the same
+instructions, and that every constant has the same value. Names: `sigdb/symbols/client.d/skills-look.json`. 26430625 is
+not covered.
+
+| Name | 27054636 | 27063612 | 27093864 | 27234833 |
+|---|---|---|---|---|
+| `skills/ClassHints` (draws the labels) | `0xb7ccb0` | `0xb7cc60` | `0xb7d1c0` | `0xb7d430` |
+| `skills/TreePageDrawNodeVisual` | `0xd21940` | `0xd217d0` | `0xd21e20` | `0xd220a0` |
+| `skills/TreePageDrawTooltip` | `0xccec20` | `0xcceab0` | `0xccf0f0` | `0xccf370` |
+| `skills/HintTagId` (FNV-1a-32 of 16 bytes) | `0x433b50` | `0x433b50` | `0x433c80` | `0x433de0` |
+| `skills/TreeCanvasW` / `H` (floats, 8000) | `0x2024f08` / `f0c` | `0x2026f08` / `f0c` | `0x2025f08` / `f0c` | `0x2026f08` / `f0c` |
+| `skills/TreeCanvasHalf` (float, 0.5) | `0x13ffc94` | `0x1400c94` | `0x13ffc94` | `0x1400c94` |
+
+### The labels: `FbUiBundle.menu.skilltree.classHints`
+- The UI bundle is `*(*(preview/UiContext) + 0xc8)` (`keen::FbUiBundle`). `menu` is at +0xefe8, and `menu.skilltree`
+  (`keen::FbUiSkillTree`, 912 bytes, layout 0x71fc34a5) is at +0xf008.
+- `classHints` is at bundle+0xf080: `BlobArray<keen::UiSkillTreeClassHint>` (an i32 offset from the header itself, then
+  a u32 count at +0xf084). Each row is 36 bytes (layout 0x04d249df): `label` `UiLocaTagReference` (16-byte GUID) at +0,
+  `isPrimary` bool at +0x10, `color` `UiColor` {u32 0xAABBGGRR, f32 intensity} at +0x14, `directionDegrees` s32 at
+  +0x1c, and `distanceFromRing` f32 at +0x20.
+- `ClassHints` takes one argument (the page's state) and is called once a frame from `skills/TreePage` (`0xcd4419`:
+  `mov dl,0x87; call SubLayerPush; mov rcx,r14; call 0xb7d1c0`), after the links' layer. It is the only reader of
+  bundle+0xf084 in the exe.
+- Per row: angle = `directionDegrees` × deg→rad; r = `distanceFromRing` + `centerRingRadius` (bundle+0xf348, 837);
+  canvas point = (W × half, H × half) + r × (cos, sin). The point is projected like a node, clamped onto the view's
+  edge when off screen, and faded by the angle between the view's direction from the tree's centre and the row's
+  direction, and by the view's distance from the centre. `isPrimary` picks the page's opening timer (+0x18 or +0x20),
+  and each row is staggered 0.1 s by index.
+- Text: `HintTagId(row)` is FNV-1a-32 of the label's 16 bytes (the LocaTagId). The text comes from loca (`0xb05320`) and is
+  drawn with `ui/NativeTextLine` in `namedStyles.menu.header1` (bundle+0x1236c) at `fontSizes.caps_small` (+0x111d4)
+  × the zoom lerp. The colour is the row's `color` (alpha from the fade); the shadow colour comes via `0x8a8dc0`.
+- So a mod's label is one more row whose GUID's FNV-1a id Kiln's loca answers (kiln.content `kc_nc_set_texts`), as
+  for crafting tabs. The game's twelve rows (client 27234833) are listed in
+  [skills.md](../kiln/services/skills.md#the-skills-pages-labels-and-node-colours-since-020-dev3334).
+
+### Node colours: `glowColors` and the key colours, picked by class in code
+- A node's page entry holds its id at +0 and its UI record at +0x48. The record (0x44 bytes) holds `classAlignment` at
+  +0x1e (TreeUi `0x31bcc4`, from `SkillTreeNode`+0x87).
+- `glowColors` (`FbUiSkillGlowColors`, 64 bytes at bundle+0xf040): mage at +0xf040, warrior at +0xf050, ranger at
+  +0xf060, neutral at +0xf070. Each is {`idle` UiColor, `activated` UiColor}.
+- `DrawNodeVisual(entry, state, flag)` at `0xd224c3` maps class 0 → +0xf050 (warrior), 1 → +0xf040 (mage), 2 → +0xf060
+  (ranger), and anything else → +0xf070 (neutral). `idle` tints the glow texture of a reachable locked node
+  (`0xd22713`); `activated` (alpha × pulse) tints the glow of a learned node (`0xd2266d`). The frame textures
+  (`FbUiSkillNode` outOfReach / inReach / activated / glow) are per node type, not per class.
+- Key colours: `mageKeyColor` +0xf088, `warriorKeyColor` +0xf090, `rangerKeyColor` +0xf098, `neutralClassKeyColor`
+  +0xf0a0 (UiColor). On the page only the hover card reads them: `DrawTooltip(frame, state, entry)` at `0xccf5e4` (the
+  card's frame tint, by the active node's class) and its helper `0xccddd0` (called at `0xccfce4`). The other readers
+  (`0xd0b620`, `0xd48c83`, `0xd537ad`, `0xcce8e0`) belong to other screens.
+- Links: `skills/TreePageDrawLink` (`0xd22a70`) picks one of `linkConfigs` (bundle+0xf248: active, toCandidate,
+  inactive; `FbUiLinkConfig` is 80 bytes: `coreThickness` +0, `coreTexture` +8, `coreTint` UiColor +0x18,
+  `coreAlphaScale` +0x20, `glowThickness` +0x28, `glowTexture` +0x30, `glowTint` UiColor +0x40, `glowAlphaScale` +0x48)
+  by the link's state. The game never colours a link by class.
+
+### What Kiln does with it (`native/services/skills/look.cpp`)
+- Labels: from the `ClassHints` hook, when the mods' labels changed, Kiln writes a copy of the rows into near memory
+  (kiln.content's near allocator, within ±2 GB of the header) and points the header at it. With nothing changed left,
+  it restores the game's header. The header stays redirected between frames because `ClassHints` is its only reader.
+- Colours: around `DrawNodeVisual` and `DrawTooltip` for a coloured node, Kiln swaps the class's 16-byte glow pair or
+  8-byte key colour and restores it after the call.
+- The bundle is loaded into private memory. If the pages holding these bytes are `PAGE_READONLY`, Kiln makes them
+  `PAGE_READWRITE` once per bundle (only the pages holding its bytes, logged). Any other protection turns the row off.
+- Unconfirmed: none of this has run in a game. Whether the bundle's pages are read-only on a real client, and how the
+  labels and glows look, are still to be seen.
