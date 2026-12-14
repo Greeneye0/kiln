@@ -63,8 +63,10 @@ test("a record that is not this start's and a file Kiln cannot read are unknown,
   expect(html).not.toContain("k-tone-ok");
 });
 
-function base(b: DataRestoreBase | null) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+/** The BASE banner for record `b`, as it shows once its check has answered (`checking`: while the check of this mount
+ *  runs: RestoreDataOffer's onDemand refetches on every mount and shows no earlier answer meanwhile). */
+function base(b: DataRestoreBase | null, checking = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: checking } } });
   client.setQueryData(["eml_data_base", "test"], b);
   return renderToStaticMarkup(<QueryClientProvider client={client}><SfiRestoreBase gameId="test" /></QueryClientProvider>);
 }
@@ -82,6 +84,8 @@ test("the restore's BASE: its exact label, how to get there, Steam's Verify for 
   expect(unknown).toContain("Kiln cannot tell which game files it would put back: the backups are gone.");
   expect(unknown).toContain('data-base-origin="unknown"');
   expect(unknown).not.toContain("Kiln started from");
+  // while this mount's check runs, an earlier answer is not shown (it may be stale evidence)
+  expect(base({ state: "recorded", token: "first-managed-unclassified", label: FIRST, baselineSha256: "ab".repeat(32), reason: null }, true)).toBe("");
 });
 
 type Tree = { [k: string]: string | Tree };
