@@ -1036,7 +1036,7 @@ mod data_use_tests {
             }
             _ => panic!("control serve --host docker"),
         }
-        let help = parse(&["control", "serve", "--help"]).unwrap_err();
+        let Err(help) = parse(&["control", "serve", "--help"]) else { panic!("--help prints the help") };
         assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
         assert_eq!(help.exit_code(), 0);
     }
