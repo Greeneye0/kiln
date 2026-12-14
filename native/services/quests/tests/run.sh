@@ -75,3 +75,5 @@ ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-unused-function -Wno-m
 ASAN_OPTIONS=detect_leaks=0 "$out/survivors_flow_test"
 # shared progression (0.2.0-dev.32.13, knowledge-share): share_core.h's budget, plans, catch-ups and book
 "$here/share_test.sh"
+# the summoning menu's lists (b335): the game's 16-entry lists with no allocator, and summon_room_core.h giving one that must grow Kiln's allocator
+"$here/summon_room_test.sh"
