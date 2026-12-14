@@ -274,7 +274,7 @@ internal static unsafe class UiTooltipBridge
                 ModContext.CurrentMod = null;  // Kiln's window, not the caller's
                 try
                 {
-                    _window = Ui.Window(KilnText.T("details.title"), Draw, new UiWindowOptions { StartOpen = false, Width = w / vp.Dpi, Height = h / vp.Dpi });
+                    _window = Ui.Window(KilnText.T("details.title"), Draw, new UiWindowOptions { StartOpen = false, Width = w / vp.Dpi, Height = h / vp.Dpi, PlacementId = "details" });
                     _window.NoBackdrop = true;  // over the game's inventory or chest: their items stay sharp behind it
                 }
                 finally

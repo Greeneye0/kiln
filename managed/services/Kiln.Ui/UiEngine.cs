@@ -180,11 +180,19 @@ internal static unsafe partial class UiEngine
 
     public static UiWindow AddWindow(UiWindow w)
     {
-        UiModCalls.Watch(w.Owner);
-        lock (Lock)
+        try
         {
-            UiModCalls.RequireAlive(w.Owner);
-            _windows = [.. _windows, w];
+            UiModCalls.Watch(w.Owner);
+            lock (Lock)
+            {
+                UiModCalls.RequireAlive(w.Owner);
+                _windows = [.. _windows, w];
+            }
+        }
+        catch
+        {
+            w.ReleaseId();  // never added: nothing holds its id
+            throw;
         }
         Recount();
         return w;
@@ -197,6 +205,7 @@ internal static unsafe partial class UiEngine
             w.Disposed = true;
             _windows = _windows.Where(x => x != w).ToArray();
         }
+        w.ReleaseId();
         Recount();
     }
 
@@ -461,7 +470,11 @@ internal static unsafe partial class UiEngine
         HudPanels.Retire(mod);
         lock (Lock)
         {
-            foreach (var w in _windows.Where(w => ReferenceEquals(w.Owner, mod))) w.Disposed = true;
+            foreach (var w in _windows.Where(w => ReferenceEquals(w.Owner, mod)))
+            {
+                w.Disposed = true;
+                w.ReleaseId();  // a reloaded mod's windows find their saved places again
+            }
             _windows = _windows.Where(w => !ReferenceEquals(w.Owner, mod)).ToArray();
             _hud = _hud.Where(h => !ReferenceEquals(h.Owner, mod)).ToArray();
             HudPanels.SyncLines(_hud);

@@ -523,6 +523,7 @@ internal sealed class KilnUiBackend : IUiBackend
         {
             Interactive = b.Interactive, StartOpen = false, Width = b.Width, Height = b.Height, Position = b.Position is { Length: 2 } p ? (p[0], p[1]) : null,
             AutoResize = b.AutoResize, TitleBar = b.TitleBar, BackgroundAlpha = b.Alpha,
+            PlacementId = w.Plan.Name,  // the title follows the game's language; the window's name does not (its ImGui id)
         });
         return new WindowSurface(window);
     }
