@@ -98,6 +98,12 @@ internal static class VillagerRanged
         }
     }
 
+    /// <summary>True for a reach variant written in this process (ask S2: VillagerAttackChoices asks for villagers on it).</summary>
+    internal static bool IsVariant(Guid arsenal)
+    {
+        lock (Gate) return Written.ContainsValue(arsenal);
+    }
+
     /// <summary>Tests: forget the variants written.</summary>
     internal static void Reset()
     {

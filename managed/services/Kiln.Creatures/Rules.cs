@@ -1244,7 +1244,7 @@ internal static unsafe class RulePump
     {
         var t = CreaturesNative.T;
         if (t == null) return;
-        var every = Slots.Any(s => s is { Due.Count: > 0 }) || Picks.Count > 0;
+        var every = Slots.Any(s => s is { Due.Count: > 0 }) || Picks.Count > 0 || VillagerAttackChoices.Busy;
         var f = (every ? 1u : 0u) | (_timing ? 2u : 0u);
         if (f == _flags) return;
         _flags = f;
@@ -1485,6 +1485,7 @@ internal static unsafe class RulePump
             }
         }
         if (Picks.Count > 0) RunPicks(t, now);
+        changed |= VillagerAttackChoices.Pump();  // ask S2 (0.2.0-dev.33): villager attack choices' arsenals and holds
         if (changed) Flags();
     }
 
@@ -1533,6 +1534,7 @@ internal static unsafe class RulePump
         CreaturesNative.GuidBytes g;
         uint known = 0;
         if (t->ArsenalOf(entity, &g, &known) != CreaturesNative.Ok) return false;
+        if (VillagerAttackChoices.Asked(entity, g.ToGuid())) return true;  // ask S2 (0.2.0-dev.33): a fighting villager's attack choice
         var handle = Arsenals.HandlesOf(g.ToGuid()).FirstOrDefault(h => h.PickAttack != null);
         if (handle == null) return false;
         Picks[entity] = (handle, now);

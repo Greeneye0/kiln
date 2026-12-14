@@ -34,3 +34,44 @@ static Kiln.VillagerFightRange.Mage(double preferred = 12, double variation = 3)
 static Kiln.VillagerFightRange.Ranger(double preferred = 10, double variation = 2) -> Kiln.VillagerFightRange!
 static Kiln.VillagerFightRange.operator !=(Kiln.VillagerFightRange? left, Kiln.VillagerFightRange? right) -> bool
 static Kiln.VillagerFightRange.operator ==(Kiln.VillagerFightRange? left, Kiln.VillagerFightRange? right) -> bool
+Kiln.VillagerAttackAsk
+Kiln.VillagerAttackAsk.<Clone>$() -> Kiln.VillagerAttackAsk!
+Kiln.VillagerAttackAsk.Deconstruct(out Kiln.VillagerCombatSnapshot! Fight) -> void
+Kiln.VillagerAttackAsk.DisplayName.get -> string!
+Kiln.VillagerAttackAsk.Equals(Kiln.VillagerAttackAsk? other) -> bool
+Kiln.VillagerAttackAsk.Fight.get -> Kiln.VillagerCombatSnapshot!
+Kiln.VillagerAttackAsk.Fight.init -> void
+Kiln.VillagerAttackAsk.VillagerAttackAsk(Kiln.VillagerCombatSnapshot! Fight) -> void
+Kiln.VillagerAttackChoice
+Kiln.VillagerAttackChoice.<Clone>$() -> Kiln.VillagerAttackChoice!
+Kiln.VillagerAttackChoice.AbilityId.get -> string?
+Kiln.VillagerAttackChoice.DisplayName.get -> string!
+Kiln.VillagerAttackChoice.Equals(Kiln.VillagerAttackChoice? other) -> bool
+Kiln.VillagerAttackChoice.Hold.get -> System.TimeSpan
+Kiln.VillagerAttackChoice.Kind.get -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoice.SequenceId.get -> System.Guid
+Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Ability = 2 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Default = 0 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Handled = 3 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChoiceKind.Sequence = 1 -> Kiln.VillagerAttackChoiceKind
+Kiln.VillagerAttackChooser
+Kiln.VillagerAttacks
+override Kiln.VillagerAttackAsk.Equals(object? obj) -> bool
+override Kiln.VillagerAttackAsk.GetHashCode() -> int
+override Kiln.VillagerAttackAsk.ToString() -> string!
+override Kiln.VillagerAttackChoice.Equals(object? obj) -> bool
+override Kiln.VillagerAttackChoice.GetHashCode() -> int
+override Kiln.VillagerAttackChoice.ToString() -> string!
+static Kiln.VillagerAttackAsk.operator !=(Kiln.VillagerAttackAsk? left, Kiln.VillagerAttackAsk? right) -> bool
+static Kiln.VillagerAttackAsk.operator ==(Kiln.VillagerAttackAsk? left, Kiln.VillagerAttackAsk? right) -> bool
+static Kiln.VillagerAttackChoice.Ability(string! id) -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttackChoice.Default.get -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttackChoice.Handled(System.TimeSpan hold) -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttackChoice.operator !=(Kiln.VillagerAttackChoice? left, Kiln.VillagerAttackChoice? right) -> bool
+static Kiln.VillagerAttackChoice.operator ==(Kiln.VillagerAttackChoice? left, Kiln.VillagerAttackChoice? right) -> bool
+static Kiln.VillagerAttackChoice.Sequence(System.Guid sequence) -> Kiln.VillagerAttackChoice!
+static Kiln.VillagerAttacks.Choose(Kiln.VillagerAttackChooser! chooser) -> System.IDisposable!
+static Kiln.VillagerAttacks.Count.get -> int
+static readonly Kiln.VillagerAttackChoice.MaxHold -> System.TimeSpan
+virtual Kiln.VillagerAttackChooser.Invoke(Kiln.VillagerAttackAsk! ask) -> Kiln.VillagerAttackChoice?

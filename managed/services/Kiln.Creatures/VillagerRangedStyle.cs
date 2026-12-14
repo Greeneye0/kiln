@@ -2,7 +2,7 @@
 // Ranged and caster fight styles for villager combat (since 0.2.0-dev.33, ask S: alicerce): the game's own Ranger and Mage
 // behaviour of the enemy brain a fighting villager carries (enemy01), set on his private brain copy. Building blocks only: the
 // class and the distance band the game's ranged and caster enemies use, and which distances his attacks may start from. What he
-// shoots or casts is the mod's (VillagerCombat.ChooseAttacks, Abilities.PlaySequence with SequenceOptions.UsedItem).
+// shoots or casts is the mod's (VillagerAttacks.Choose, Abilities.TryPlaySequence with SequenceOptions.UsedItem).
 // Evidence: docs/re/villager-ranged.md (enemy01's class readers and its preferred-distance band, server 27235125 /
 // client 27234833); docs: docs/kiln/services/villager-combat.md "Ranged and caster villagers".
 using System.Globalization;
@@ -31,7 +31,7 @@ public enum VillagerFightClass
 /// gives his brain its own values back.</summary>
 /// <example>
 /// <code>
-/// // an archer who keeps 10 m (± 2) and whose attacks may start from 6 to 14 m (what he shoots: ChooseAttacks)
+/// // an archer who keeps 10 m (± 2) and whose attacks may start from 6 to 14 m (what he shoots: VillagerAttacks.Choose)
 /// var archer = VillagerFightRange.Ranger(10, 2) with { AttackFrom = 6, AttackTo = 14 };
 /// VillagerCombat.Fight(gunther, new VillagerFightOrder.Escort(player), new VillagerFightOptions { Range = archer });
 /// // the band and class of a game enemy, as its template has them
@@ -79,7 +79,7 @@ public sealed record VillagerFightRange
     /// <summary>The furthest distance his style's attacks may start from (the arsenal's <c>maxRange</c>; metres, more than 0
     /// and at most <see cref="MaxDistance"/>). Null (the default): his style's own reach, so the brain's own attacks start
     /// only in melee reach. Set: his style's moves in a Kiln-owned arsenal with this range, so the brain's attack decisions
-    /// come at range (what plays then is <c>VillagerCombat.ChooseAttacks</c>'s to decide; a melee move swung from
+    /// come at range (what plays then is <see cref="VillagerAttacks.Choose"/>'s to decide; a melee move swung from
     /// afar does not land). Values are kept to a quarter metre.</summary>
     public double? AttackTo { get; init; }
 

@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: MIT
+// Villager attack choices at run time (since 0.2.0-dev.33, ask S2; public side VillagerAttackChoice.cs). While a chooser is
+// registered, kiln.creatures' attack pick is on for the villager arsenals fighting villagers use now (their style's, or its
+// reach variant: only villagers use those) under the owner kiln:villager-attacks: the game's selection answers "none yet"
+// and posts the villager once (rules.cpp on_select, W_PICK; RulePump.AddPick hands it here). The choosers answer; Kiln sets
+// the villager's attack override under that owner: all attacks for the brain's own (for NaturalMs), none while a chosen
+// sequence or ability runs (watched through kiln.abilities' sequence state, at most MaxHold) or for a Handled hold, none for
+// SkipMs after a choice that could not start. Dropping the override when the hold ends re-arms the pick: the brain's next
+// attack asks again. The native pick table holds 32 arsenals across every mod; one it refuses leaves those villagers on the
+// brain's own attacks (logged once). Server side only: the pick, the overrides and the brain run on the server world.
+using System.Diagnostics;
+
+namespace Kiln;
+
+/// <summary>What <see cref="VillagerAttackChoices"/> needs from the game (a fake in tests).</summary>
+internal interface IVillagerAttackGame
+{
+    long NowMs { get; }
+    IEnumerable<EntityId> Fighters();
+    VillagerCombatSnapshot? Fight(EntityId villager);
+    Guid? ArsenalOf(EntityId villager);
+    bool IsVillagerArsenal(Guid arsenal);
+    int Pick(Guid arsenal, bool on);
+    void Allow(EntityId villager, bool all);
+    void Clear(EntityId villager);
+    bool PlaySequence(EntityId villager, Guid sequence);
+    string? CastAbility(EntityId villager, string id);
+    (uint Sequence, long TriggerTime)? Running(EntityId villager);
+}
+
+internal static class VillagerAttackChoices
+{
+    internal const string OwnerName = "kiln:villager-attacks";
+    // kiln-game-value: not game values: how long Kiln lets the brain start its own attack after a Default answer, waits after a
+    // choice that could not start, waits before it looks for the end of a chosen sequence (it starts at the next step), and
+    // how often it looks at which arsenals fighting villagers use.
+    internal const long NaturalMs = 1000, SkipMs = 500, MinHoldMs = 300, SyncMs = 500;
+    internal static readonly long MaxHoldMs = (long)VillagerAttackChoice.MaxHold.TotalMilliseconds;
+
+    internal static IVillagerAttackGame Game = new GameVillagerAttacks();
+    internal static Func<EntityId, string> NameOf = static e => Creatures.NameOf(Guid.Empty, null, e).Name;
+
+    internal sealed class Reg : IDisposable
+    {
+        public required VillagerAttackChooser Fn;
+        public ModContext? Mod;
+        public bool Warned;
+        public void Dispose() => Remove(this);
+    }
+
+    private sealed class Held
+    {
+        public long Since, Until;
+        public bool Watch;
+        public (uint, long)? Before;
+    }
+
+    private static readonly object Gate = new();
+    private static Reg[] _regs = [];
+    private static readonly HashSet<ModContext> Watched = [];
+    // tick thread
+    private static readonly Dictionary<uint, Held> Holds = [];
+    private static readonly HashSet<Guid> Enabled = [];
+    private static readonly HashSet<Guid> Refused = [];
+    private static long _nextSync;
+
+    internal static int Count => Volatile.Read(ref _regs).Length;
+
+    /// <summary>A villager waits for the end of a hold: the rule pump runs every step.</summary>
+    internal static bool Busy => Holds.Count > 0;
+
+    internal static Reg Add(VillagerAttackChooser chooser, ModContext? mod)
+    {
+        var r = new Reg { Fn = chooser, Mod = mod };
+        lock (Gate)
+        {
+            _regs = [.. _regs, r];
+            if (mod != null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+        }
+        return r;
+    }
+
+    internal static void Remove(Reg r)
+    {
+        lock (Gate) _regs = _regs.Where(x => x != r).ToArray();
+    }
+
+    private static void Retire(ModContext mod)
+    {
+        lock (Gate)
+        {
+            _regs = _regs.Where(x => x.Mod != mod).ToArray();
+            Watched.Remove(mod);
+        }
+    }
+
+    /// <summary>The choosers in the order they are asked about a fight of <paramref name="owner"/>'s: its own first, then the
+    /// rest as added.</summary>
+    internal static IEnumerable<Reg> Ordered(Reg[] regs, ModInfo? owner)
+    {
+        if (owner is not null)
+            foreach (var r in regs)
+                if (r.Mod?.Info.Id == owner.Id)
+                    yield return r;
+        foreach (var r in regs)
+            if (owner is null || r.Mod?.Info.Id != owner.Id)
+                yield return r;
+    }
+
+    /// <summary>RulePump: a creature on a pick-enabled arsenal wants to start an attack. True when it is one of the villager
+    /// arsenals this has the pick on for (the villager gets an answer); false leaves it to the arsenal's own PickAttack.</summary>
+    internal static bool Asked(uint entity, Guid arsenal)
+    {
+        if (!Enabled.Contains(arsenal)) return false;
+        Ask(new EntityId(entity));
+        return true;
+    }
+
+    private static void Ask(EntityId e)
+    {
+        var regs = Volatile.Read(ref _regs);
+        var fight = regs.Length == 0 ? null : Game.Fight(e);
+        var choice = VillagerAttackChoice.Default;
+        Reg? by = null;
+        if (fight is { Mode: VillagerCombatMode.Fighting })
+        {
+            var ask = new VillagerAttackAsk(fight);
+            foreach (var r in Ordered(regs, fight.Owner))
+            {
+                var c = Run(r, ask);
+                if (c.Kind == VillagerAttackChoiceKind.Default) continue;
+                choice = c;
+                by = r;
+                break;
+            }
+        }
+        Start(e, choice, by);
+    }
+
+    private static VillagerAttackChoice Run(Reg r, VillagerAttackAsk ask)
+    {
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = r.Mod;
+        try
+        {
+            return r.Fn(ask) ?? VillagerAttackChoice.Default;
+        }
+        catch (Exception x)
+        {
+            Warn(r, $"Kiln.Creatures: a villager attack chooser of {r.Mod?.Info.Id ?? "Kiln"} threw and counts as Default: {x.Message}");
+            return VillagerAttackChoice.Default;
+        }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    private static void Start(EntityId e, VillagerAttackChoice c, Reg? by)
+    {
+        var now = Game.NowMs;
+        switch (c.Kind)
+        {
+            case VillagerAttackChoiceKind.Default:
+                Game.Allow(e, true);
+                Hold(e, now, NaturalMs, false, null);
+                return;
+            case VillagerAttackChoiceKind.Handled:
+                Game.Allow(e, false);
+                Hold(e, now, (long)c.Hold.TotalMilliseconds, false, null);
+                return;
+        }
+        var before = Game.Running(e);
+        var started = false;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = by?.Mod;
+        try
+        {
+            started = c.Kind == VillagerAttackChoiceKind.Sequence
+                ? Game.PlaySequence(e, c.SequenceId)
+                : Game.CastAbility(e, c.AbilityId!) is null;
+        }
+        catch (Exception x)
+        {
+            if (by != null) Warn(by, $"Kiln.Creatures: {c.DisplayName} chosen for villager {e} could not start, the attack is skipped: {x.Message}");
+        }
+        finally { ModContext.CurrentMod = outer; }
+        Game.Allow(e, false);
+        if (started) Hold(e, now, MaxHoldMs, true, before);
+        else Hold(e, now, SkipMs, false, null);
+    }
+
+    private static void Hold(EntityId e, long now, long ms, bool watch, (uint, long)? before) =>
+        Holds[e.Value] = new Held { Since = now, Until = now + ms, Watch = watch, Before = before };
+
+    private static void Warn(Reg r, string text)
+    {
+        if (r.Warned) return;
+        r.Warned = true;
+        Backend.Current.Log(0, LogLevel.Warn, text);
+    }
+
+    /// <summary>The rule pump (tick thread, between steps): the arsenals with the pick on follow what fighting villagers use,
+    /// and holds that ended let go. True when <see cref="Busy"/> changed.</summary>
+    internal static bool Pump()
+    {
+        var was = Busy;
+        var now = Game.NowMs;
+        if (now >= _nextSync)
+        {
+            _nextSync = now + SyncMs;
+            Sync();
+        }
+        if (Holds.Count > 0) Release(now);
+        return was != Busy;
+    }
+
+    private static void Sync()
+    {
+        if (Count == 0 && Enabled.Count == 0 && Holds.Count == 0) return;
+        var want = new HashSet<Guid>();
+        var fighting = new HashSet<uint>();
+        if (Count > 0)
+            foreach (var e in Game.Fighters())
+            {
+                fighting.Add(e.Value);
+                if (Game.ArsenalOf(e) is { } a && Game.IsVillagerArsenal(a)) want.Add(a);
+            }
+        foreach (var a in Enabled.Where(a => !want.Contains(a)).ToList())
+        {
+            Game.Pick(a, false);
+            Enabled.Remove(a);
+        }
+        foreach (var a in want.Where(a => !Enabled.Contains(a)).ToList())
+        {
+            var rc = Game.Pick(a, true);
+            if (rc == CreaturesNative.Ok)
+            {
+                Enabled.Add(a);
+                Refused.Remove(a);
+            }
+            else if (Refused.Add(a))
+                Backend.Current.Log(0, LogLevel.Warn,
+                    $"Kiln.Creatures: villager attack choices: the attack pick for arsenal {a} was refused ({CreaturesNative.Describe(rc)}); villagers with it use their own attacks");
+        }
+        // villagers no longer fighting (or no chooser left): the brain's own attacks again
+        foreach (var e in Holds.Keys.Where(k => !fighting.Contains(k)).ToList())
+        {
+            Holds.Remove(e);
+            Game.Clear(new EntityId(e));
+        }
+    }
+
+    private static void Release(long now)
+    {
+        List<uint>? done = null;
+        foreach (var (e, h) in Holds)
+        {
+            var over = now >= h.Until;
+            if (!over && h.Watch && now - h.Since >= MinHoldMs)
+                over = Game.Running(new EntityId(e)) is not { Sequence: not 0 } r || r == h.Before;
+            if (over) (done ??= []).Add(e);
+        }
+        if (done == null) return;
+        foreach (var e in done)
+        {
+            Holds.Remove(e);
+            Game.Clear(new EntityId(e));
+        }
+    }
+
+    /// <summary>A sequence's readable name (its first sub-sequence's debug name), else the GUID; never empty.</summary>
+    internal static string SequenceName(Guid sequence)
+    {
+        try
+        {
+            if (Content.GameDataAvailable && Content.Status() is { Ready: true })
+            {
+                var all = Content.Sequences;
+                for (var i = 0; i < all.Count; i++)
+                    if (all[i].Guid == sequence && DisplayNames.FromDebugName(all[i].Name) is { Length: > 0 } name)
+                        return name;
+            }
+        }
+        catch (KilnUnavailableException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        return sequence.ToString();
+    }
+
+    /// <summary>Tests: forget every chooser, hold and arsenal.</summary>
+    internal static void Reset()
+    {
+        lock (Gate)
+        {
+            _regs = [];
+            Watched.Clear();
+        }
+        Holds.Clear();
+        Enabled.Clear();
+        Refused.Clear();
+        _nextSync = 0;
+    }
+}
+
+/// <summary>The game side: kiln.creatures' pick and overrides under kiln:villager-attacks, kiln.abilities through
+/// <see cref="AttackChoicePlays"/>.</summary>
+internal sealed unsafe class GameVillagerAttacks : IVillagerAttackGame
+{
+    private static readonly Stopwatch Clock = Stopwatch.StartNew();
+    private static readonly Creatures.OwnerKey Owner = Creatures.OwnerKey.Named(VillagerAttackChoices.OwnerName);
+
+    public long NowMs => Clock.ElapsedMilliseconds;
+
+    public IEnumerable<EntityId> Fighters() =>
+        VillagerCombat.Fights.All().Where(f => f.Mode == VillagerCombatMode.Fighting).Select(f => f.Villager.Entity);
+
+    public VillagerCombatSnapshot? Fight(EntityId villager) => VillagerCombat.Fights.Get(villager);
+
+    public Guid? ArsenalOf(EntityId villager)
+    {
+        var t = CreaturesNative.T;
+        if (t == null) return null;
+        CreaturesNative.GuidBytes g;
+        uint known = 0;
+        return t->ArsenalOf(villager.Value, &g, &known) == CreaturesNative.Ok ? g.ToGuid() : null;
+    }
+
+    public bool IsVillagerArsenal(Guid arsenal) =>
+        VillagerMoves.Styles.Any(s => s.Arsenal == arsenal) || VillagerRanged.IsVariant(arsenal);
+
+    public int Pick(Guid arsenal, bool on)
+    {
+        var t = CreaturesNative.T;
+        if (t == null) return CreaturesNative.Unavailable;
+        var g = CreaturesNative.GuidBytes.From(arsenal);
+        return t->AttackPickArsenal(Owner.Native, &g, on ? 1u : 0u);
+    }
+
+    public void Allow(EntityId villager, bool all)
+    {
+        var t = CreaturesNative.T;
+        if (t == null) return;
+        var o = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = -1, Allow = all ? ~0u : 0u };
+        t->SetAttackOverride(Owner.Native, villager.Value, &o);
+    }
+
+    public void Clear(EntityId villager)
+    {
+        var t = CreaturesNative.T;
+        if (t != null) t->SetAttackOverride(Owner.Native, villager.Value, null);
+    }
+
+    public bool PlaySequence(EntityId villager, Guid sequence) =>
+        AttackChoicePlays.Sequence is { } play
+            ? play(villager, sequence)
+            : throw new KilnUnavailableException("kiln.abilities", "sequences are played by Kiln.Abilities, which is not here");
+
+    public string? CastAbility(EntityId villager, string id) =>
+        AttackChoicePlays.Ability is { } cast ? cast(villager, id) : "Kiln.Abilities is not here";
+
+    public (uint Sequence, long TriggerTime)? Running(EntityId villager) => AttackChoicePlays.Running?.Invoke(villager);
+}
