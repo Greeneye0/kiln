@@ -440,11 +440,22 @@ list's right-click menu have Open folder for a server on this PC.
     for updates: this mod isn't in your Library". When
     the result lacks an entry the server's mods need (the Library gained it since the last read), the page reads it
     again once, offline. The mark names the newest version known:
-    - in the Library, an update for the server's copy (`isNewer` above; versions that can't be ordered get no mark,
-      so a mark never offers a downgrade): "Update <version>", which puts it on through the add above (its asks: a
-      copy put there by hand, a mod that changes characters; a stop when one is needed; one Update at a time);
+    - in the Library, an update for the server's copy (`isNewer` above, with `kiln_manage::semver`'s parsing: a major,
+      minor or patch above a C# int is no semantic version either; versions that can't be ordered get no mark, so a
+      mark never offers a downgrade; a version made for the game client only is none): "Update <version>", which puts
+      it on through the add above (its asks: a copy put there by hand, a mod that changes characters; a stop when one
+      is needed);
     - only online: the main list's notice (a link to its page; a Crucible pack's dialog installs it into the Library),
-      and the facts say "Get <version> into your Library first, then update the server from here".
+      and the facts say "Get <version> into your Library first, then update the server from here". A new upload of a
+      version the Library has keeps its notice (the Library has the number, not the new bytes), as on the main list.
+    A `.kiln` that a folder of the same id beats has no mark (it doesn't load; the folder's row has it).
+    One change at a time per server (`serverModsModel.ts` `useModsActing`/`oneAtATime`): while an Update, Add,
+    removal, switch or match is under way on a server (its check, its asks, the copy or the stop, change and start
+    flow, a rented server's plan), that server's marks and buttons wait, and a second one meanwhile says "Wait for the
+    server's current action to finish." The lock is kept outside the page, so it holds when the page is built again
+    (the server starts or stops on the way, the player opens another server and comes back), and it never holds up
+    another server. It goes on every way out: done, failed or cancelled. A rented server's page is built per server,
+    so a plan under way on one never shows on another.
     The header says how many have one ("2 mods have an update"); the selected mod's facts have an Updates line (the
     Library's newer version with Update, the online one, "Up to date" only when the check's answer covers the
     server's copy, else the check's own word or "Update unknown"). An online notice holds for the Library copy the
@@ -452,7 +463,8 @@ list's right-click menu have Open folder for a server on this PC.
     numbers its uploads its own way) or can't be ordered, a server copy after it or beside it gets none. Kiln.Admin
     has no mark (it comes with Kiln).
     An update that replaces a copy which changes characters when players join asks first also when the new version's
-    manifest no longer says so (`withReplaced`). Per server kind: a server on this PC, or its folder on another PC
+    manifest no longer says so (`withReplaced`); in Match a profile such an update starts unticked with the copy's
+    words, as an add of such a mod does. Per server kind: a server on this PC, or its folder on another PC
     through a shared path, updates through `server_mods_add`; a rented server's Update is one plan (`rented_plan`,
     written on the player's yes); a server reached over SSH shows the marks with what to do ("copy <version> into its
     mods folder there"); a control-port server (its own page) can show the same marks.
