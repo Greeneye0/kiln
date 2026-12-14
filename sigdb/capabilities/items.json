@@ -1835,17 +1835,17 @@
         {
           "symbol": "items/PerkArmor",
           "mode": "steer",
-          "at": "native/services/items/perks.cpp:112"
+          "at": "native/services/items/perks.cpp:122"
         },
         {
           "symbol": "items/PerkDamage",
           "mode": "steer",
-          "at": "native/services/items/perks.cpp:113"
+          "at": "native/services/items/perks.cpp:123"
         },
         {
           "symbol": "items/PerkEquip",
           "mode": "steer",
-          "at": "native/services/items/perks.cpp:114"
+          "at": "native/services/items/perks.cpp:124"
         }
       ],
       "writes": [
@@ -1865,7 +1865,7 @@
             "items/PerkSlots.pide",
             "items/PerkSlots.registry"
           ],
-          "at": "native/services/items/perks.cpp:82-108"
+          "at": "native/services/items/perks.cpp:92-118"
         }
       ],
       "api": [
@@ -1876,15 +1876,15 @@
         "kiln.items.perk_slots_write"
       ],
       "evidence": [
-        "native/services/items/perks.cpp:127-162",
-        "native/services/items/perks.cpp:172-205",
-        "native/services/items/perks.cpp:215-226",
-        "native/services/items/perks.cpp:244-260",
-        "native/services/items/perks.cpp:262-300",
+        "native/services/items/perks.cpp:138-173",
+        "native/services/items/perks.cpp:183-216",
+        "native/services/items/perks.cpp:226-255",
+        "native/services/items/perks.cpp:267-283",
+        "native/services/items/perks.cpp:285-323",
         "native/services/items/tests/perk_slots_sigdb_test.py:31-66"
       ],
       "confidence": "checked",
-      "note": "Hosted and dedicated server worlds. Requires exact build qualification and three checked mid links. Availability and unlock counts remain game-owned."
+      "note": "Hosted and dedicated server worlds. Requires exact build qualification and three checked mid links; kiln.items lowers the row where they refuse every write (policy, symbol-missing) and for a world whose links failed (faulted). Availability and unlock counts remain game-owned."
     },
     "items.gear.power": {
       "kind": "sigdb-feature",

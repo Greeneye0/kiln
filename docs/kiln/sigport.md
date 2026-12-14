@@ -275,6 +275,12 @@ new game build needs record entries for them and no code change:
 | `set.game_build`, `set.combat_xp`, `set.hit` | kiln-set | Features().game_build, and the catalog targets checked on this exe | `set/src/game.h` kTestedBuilds, `contracts.cpp` link stamps |
 | `dllmod.binding` | kiln-dllmod | with the binding's name (`"26430625"`): which compiled binding holds on this exe | `dllmod/src/package.h` exe SHA |
 
+A sigdb feature whose definition is qualified on the dedicated server builds and used by the client unchanged (a hosted
+world's code) takes each client build's qualification from that build's record instead: `items.gear.perks`
+(`server.d/perk-slots.json`, since 0.2.0-dev.33.4 on every client record; without it a hosted world refuses
+`Items.SetPerk`). A new client record needs that entry, after `native/services/items/tests/perk_slots_sigdb_test.py`
+passes on the exe and its row is added there; `tools/sigport/tests/test_hosted_perks.py` fails without it.
+
 ```json
 "qualified": {
   "items.tool_wear_debit": {"level": "lab", "date": "2026-12-01", "evidence": "lab dev32-gurp-wear: toolwear-test 12 PASS 0 FAIL"},

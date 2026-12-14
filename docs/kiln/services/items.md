@@ -1599,7 +1599,7 @@ Events.On<GearEnhancedEvent>(e => Log.Info($"{e.Item}: unlocked {e.From} -> {e.T
 
 ## Choosing perks for a single item (since 0.2.0-dev.32.38)
 
-On the dedicated server's tick thread, use a stamped `ItemInstanceRef` for the exact copy you want to change.
+On the server world's tick thread (a dedicated server, or the world a game client hosts), use a stamped `ItemInstanceRef` for the exact copy you want to change.
 It can come from a drop, a chest or inventory slot's `Ref`, a give result's `Changes[i].Ref`, or `Items.Held(player)`.
 Other copies of the same item keep their own perks. The game still controls whether a slot is available and unlocked.
 Assigning a perk leaves rarity, level and unlocks alone.
@@ -1632,6 +1632,18 @@ On success, `Kept` means this copy has saved choices, including any still waitin
 Kiln stores the names in `InstanceData` under `kiln-gear:perk-overrides`. After a restart, Kiln waits until it can
 identify the same copy and resolve its saved perks. Editing one slot leaves pending choices in other slots intact.
 A null in the five-entry list preserves both the live slot and its saved choice.
+
+**A hosted world works the same way** (every game build Kiln knows as a client, 26404966 through 27234833, since
+0.2.0-dev.33.4; before, only the newest, 27234833). When a game client hosts the world (single player, or a co-op game),
+that game is the server: `Items.SetPerk` changes the copy's real perk slots in the hosted world, so the perk acts for the
+host and for joined players, the overrides reach every Kiln game by the instance-data sync (the host's own game is a
+connection like any other, [saves.md](saves.md)), and the saved names are applied again when the world is loaded, as on a
+dedicated server. A game build Kiln has not qualified for the perk slots keeps `Items.PerkWriteAvailable` false and every
+write answers `GearStatus.Unavailable`: nothing is half applied, on a hosted world as on a dedicated one. kiln.log says
+"items.gear.perks: off, ..." once with the reason, and `Capabilities.Is("items.gear.perks")` is false with it (since
+0.2.0-dev.33.4; before, the row said available there). The hosted case rests on the static match of the game's code (the same three consumers,
+offsets, loop bounds and registry calls as on the five dedicated server builds) and on Kiln's tests; no hosted game has
+run it yet.
 
 On a Kiln client, the game's own enhancement rows show this copy's perks (0.2.0-dev.33.3, `ui.tooltip.perks`): each
 slot whose saved name resolves takes the copy's perk (its name, icon, value and description; the main damage number, its
