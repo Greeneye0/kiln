@@ -1041,6 +1041,34 @@ without paying its mana, as before; kiln.log says so once.
   `mods/tests/playerstate-test` (lab: `NotReady` before the character is ready, then a mushroom eaten through
   `UseItem` with the count going down, `Busy` for a second use in the same step and during the use, the food buff, a health potion through the spawn path, `EmptySlot`, `NotConsumable` for a
   sword, `NotOwnSlot`). Lab-tested on 2026-11-21 (playerstate-test 146 PASS: the mushroom taken at the consume event, Busy on a second use, the health potion through the spawn path); the buff numbers and the client's buff bar are still on the client checklist. Since 0.2.0-dev.31.5 the same lab also uses a repair kit (`Started`, 3 to 2 at its PayUsageCost, still 2 after its 4.3 s of repairs), a Prayer of the Flame scroll (taken by its ApplyBuffEvent, mana 100 to 45: its `ManaCost` 55), the scroll again with 5 mana (`Started`, taken, mana 0) and a Fire Bolt spell (`NotConsumable`, nothing taken or played): 155 PASS, 0 FAIL on 2026-11-25. Whether the kit's repairs reach the gear's durability was not read in the lab (no durability read in the test).
+
+### A tool's harvest swing (since 0.2.0-dev.33.2)
+
+`Abilities.HarvestSequenceOf(item)` answers the sequence the game plays when a player chops a tree or mines with that
+item, read from the item's own `sequences` as the game has them now. A tool lists two sequences for its Primary trigger:
+its combat swing, which requires `Combat_Target_Not_Static` (a target that moves), and its harvest swing. The answer is
+the first Primary entry with neither that requirement nor a required skill, for an item that has such a combat swing;
+anything else (a sword, a bow, a rake, food, an item kiln.gamedata does not know) answers null. It throws
+`KilnUnavailableException` without kiln.gamedata or before the game's data is loaded (no server world yet).
+
+| Item (tier 1, server 27235125) | Harvest swing | Combat swing (Primary + `Combat_Target_Not_Static`) |
+|---|---|---|
+| `Tool_T1_Axe_Scrap_Grassland` | `Mine_Chop_Tree_Interaction1` (`28897594-a5db-4198-920a-c361e6224a77`, id `0x62E3EC63`) | `Attack_Player_2H_Tool_Combat_Chain_1` (`673a64e1-…`, `0x38C582A0`) |
+| `Tool_T1_Pickaxe_Scrap_Grassland` | `Mine_Terraforming_Ore_Interaction_StoneMining` (`4a4d7893-aa27-4be7-8972-dbf296cd59c3`, `0x6BC5D8B1`) | the same |
+
+Other tiers answer from their own data; the game also has `Mine_Chop_Tree_Interaction2` and `…3`. To play it on a
+villager, a creature or a player:
+
+```csharp
+var item = Content.Items.Get("Tool_T7_Axe_Celesthium_Ancientlands");   // or the ItemId a slot holds
+if (item != null && Abilities.HarvestSequenceOf(new ItemId(item.Id)) is { } swing)
+    Abilities.PlaySequence(villager, swing);
+// by name, without the item: Content.Sequences.Get("Mine_Chop_Tree_Interaction1")?.Guid
+```
+
+`PlaySequence` plays the animation and its effects; there is no used item, so it harvests nothing by itself
+(`Harvesting.Hit` does). The rule (which of the Primary entries) is `HarvestSwing.cs`; its tests are
+`managed/tests/Kiln.Abilities.Tests/HarvestSwingTests.cs` (the T1 axe, pickaxe and sword entries as the game has them).
 ### Applying a buff with a catalog item (upcoming native-service pass)
 
 `Abilities.ApplyBuffWithItem(target, buffGuid, itemId, duration?, source)` and the appended native
