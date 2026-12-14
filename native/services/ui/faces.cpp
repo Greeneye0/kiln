@@ -949,6 +949,21 @@ bool samples_depth() {
     return g_frame.depth;
 }
 
+bool surface_depth(const Frame& f, SurfaceDepth* out) {
+    std::lock_guard gl(g_gpu_mu);
+    Gpu* g = gpu_locked(f);
+    if (!g || !out) return false;
+    follow_size_locked(g, f.presents);
+    const Pick pick = pick_locked(g, f.presents);  // the same pick as prepare's in this frame (copies of it are not eligible)
+    for (Retired& r : g->retired)  // as prepare: retired objects past their presents go once this frame completed
+        if (!r.marker && f.presents >= r.after) r.marker = f.serial;
+    if (!pick.ok) return false;
+    out->set = pick.set;
+    out->near_plane = pick.near_plane, out->far_plane = pick.far_plane;
+    out->w = pick.w, out->h = pick.h;
+    return true;
+}
+
 void record(VkCommandBuffer cb, VkRenderPass, VkExtent2D extent) {
     std::lock_guard gl(g_gpu_mu);
     Gpu* g = g_gpu;

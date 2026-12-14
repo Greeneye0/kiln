@@ -26,6 +26,7 @@
 #include "render_texture.h"
 #include "faces.h"
 #include "gpu_frames.h"
+#include "scene_surface.h"
 #include "ui.h"
 
 namespace kui {
@@ -163,6 +164,8 @@ struct Holder {
 };
 std::mutex g_mu;
 std::vector<Holder> g_holders;
+uint32_t g_surfaces = 0;  // live, shown scene surfaces (scene_surface.cpp): the overlay draws for them as for a holder
+uint32_t demand_locked() { return static_cast<uint32_t>(g_holders.size()) + g_surfaces; }
 
 KilnResult KILN_CALL t_status(KilnRenderStatus* out) {
     if (!out || out->size < sizeof(KilnRenderStatus)) return KILN_ERR_INVALID_ARGUMENT;
@@ -186,7 +189,7 @@ KilnResult KILN_CALL t_acquire(KilnOwner owner, KilnHandle* out) {
     if (owner_gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206 (owner_retire.cpp)
     const KilnHandle h = next_handle();
     g_holders.push_back({h, owner});
-    g_render_demand.store(static_cast<uint32_t>(g_holders.size()), std::memory_order_relaxed);
+    g_render_demand.store(demand_locked(), std::memory_order_relaxed);
     if (out) *out = h;
     return KILN_OK;
 }
@@ -195,7 +198,7 @@ KilnResult KILN_CALL t_release(KilnHandle h) {
     std::lock_guard lk(g_mu);
     const size_t n = g_holders.size();
     std::erase_if(g_holders, [&](const Holder& x) { return x.handle == h; });
-    g_render_demand.store(static_cast<uint32_t>(g_holders.size()), std::memory_order_relaxed);
+    g_render_demand.store(demand_locked(), std::memory_order_relaxed);
     return g_holders.size() < n ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
@@ -387,8 +390,11 @@ const KilnRenderApi kTable = {
     &kui::faces::create, &kui::faces::set, &kui::faces::options, &kui::faces::info, &kui::faces::release, &kui::faces::clear,
     &kui::faces::status,
     &kui::gpu_frames::query,  // v8 (0.2.0-dev.32.17): the GPU frame clock (gpu_frames.cpp)
+    // 0.2.0-dev.33, appended without a version bump: scene surfaces (scene_surface.cpp)
+    &kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status,
 };
-static_assert(sizeof(kTable) == 312 && offsetof(KilnRenderApi, gpu_frames) == 304, "kiln.render v8 and v9 (a flag, no member): 312 bytes");
+static_assert(sizeof(kTable) == 352 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312,
+              "kiln.render v9 with scene surfaces (0.2.0-dev.33): 352 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -482,8 +488,13 @@ const void* render_table() { return &kTable; }
 void render_owner_retired(KilnOwner owner) {
     std::lock_guard lk(g_mu);
     if (std::erase_if(g_holders, [&](const Holder& x) { return owner && x.owner == owner; }))
-        g_render_demand.store(static_cast<uint32_t>(g_holders.size()), std::memory_order_relaxed);
+        g_render_demand.store(demand_locked(), std::memory_order_relaxed);
 }
 bool render_camera(krender::Camera* out) { return out && math_camera(out); }
+void render_surface_demand(uint32_t surfaces) {
+    std::lock_guard lk(g_mu);
+    g_surfaces = surfaces;
+    g_render_demand.store(demand_locked(), std::memory_order_relaxed);
+}
 
 }  // namespace kui

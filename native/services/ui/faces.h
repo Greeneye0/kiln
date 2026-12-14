@@ -50,6 +50,16 @@ void record(VkCommandBuffer cb, VkRenderPass pass, VkExtent2D extent);  // insid
 void after_present();          // retired GPU objects whose frames completed go; the rows when they changed
 void device_gone(VkDevice device);  // vk.cpp hk_destroy_device (idle): every GPU object on it goes
 
+// ---- scene_surface.cpp: the scene depth for scene surfaces' test (present thread, vk.cpp's lock held) ----
+struct SurfaceDepth {
+    VkDescriptorSet set = VK_NULL_HANDLE;  // the copy's set (binding 0: R32 float storage image, FRAGMENT, GENERAL)
+    float near_plane = 0, far_plane = 0;   // the game's planes for that frame
+    float w = 0, h = 0;                    // the copy's size (the game's render size)
+};
+// This overlay frame's copy of the scene depth: the one faces' draws read (picked the same way, kept until this frame
+// completed). False: no copy from the last two frames, or no Vulkan objects on the game's device.
+bool surface_depth(const Frame& f, SurfaceDepth* out);
+
 // ---- faces_depth.cpp -> faces.cpp: the game's render thread, inside its command executor ----
 // Records the copy of the game's depth (view, SHADER_READ_ONLY_OPTIMAL, R32 float) into Kiln's next depth image, in the
 // game's command buffer. False: nothing recorded (no device yet, another device, an image could not be made).
@@ -63,6 +73,7 @@ namespace kui::faces_depth {
 void start(const KilnApi* api, KilnOwner owner);  // ready: reads sigdb's names and checks them (nothing is installed)
 void want();                                      // a batch wants depth: installs the links once (any thread)
 void wanted(bool on);                             // whether a drawable batch wants depth now: the tap idles without one
+void surfaces_wanted(bool on);                    // whether a scene surface tests against the depth now (scene_surface.cpp)
 kfaces::DepthState state();
 // Why the latest frame had no depth tap ("" when it had one): the upscaler off, a frame skipped, the tap faulted.
 void last_skip(char (&out)[128]);

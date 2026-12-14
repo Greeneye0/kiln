@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// kiln.render's world captures (0.2.0-dev.33.x; render_texture.cpp record_world, run from the scene tap's command in the
+// game's command buffer, faces_depth.cpp): the game's scene colour as its upscaler pass reads it (linear float, render
+// size, SHADER_READ_ONLY_OPTIMAL as the game declared it) sampled over the asked window and written into one of Kiln's
+// two images of the texture (RGBA8, GENERAL): clipped at 1, sRGB-encoded, alpha 1. No tone mapping or grading: the
+// game's own come after its upscaler. Compiled by gen_scene.sh into scene_spv.h.
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(set = 0, binding = 0) uniform sampler2D src;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D dst;
+layout(push_constant) uniform P {
+    vec4 window;  // the source window in the colour texture's 0..1 (u0, v0, u1, v1)
+    uvec2 size;   // the destination's size
+    uvec2 pad;
+} p;
+vec3 encode_srgb(vec3 linear) {
+    vec3 v = clamp(linear, 0.0, 1.0);
+    return mix(1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, v * 12.92, lessThanEqual(v, vec3(0.0031308)));
+}
+void main() {
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (id.x >= p.size.x || id.y >= p.size.y) return;
+    vec2 t = (vec2(id) + 0.5) / vec2(p.size);
+    vec2 uv = mix(p.window.xy, p.window.zw, t);
+    vec3 c = textureLod(src, uv, 0.0).rgb;
+    c = mix(c, vec3(0.0), isnan(c));  // a NaN texel reads as black
+    imageStore(dst, ivec2(id), vec4(encode_srgb(c), 1.0));
+}

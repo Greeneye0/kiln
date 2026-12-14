@@ -498,6 +498,7 @@ internal static unsafe partial class UiEngine
             FaceBatches.RemoveAll(b => ReferenceEquals(b.Owner, mod));
         }
         foreach (var b in faceBatches) b.Dispose();
+        SceneSurfaces.Retire(mod);  // its scene surfaces end; its surface overrides go (0.2.0-dev.33)
         UiWheel.RemoveOwnedBy(mod);
         UiThemes.RemoveOwnedBy(mod);
         Ui.Menus.RemoveOwnedBy(mod);

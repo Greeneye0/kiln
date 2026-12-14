@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v6's render textures in C# (0.2.0-dev.32.14, native/core/abi/services/kiln_render.h): Render.CreateTexture,
-// RenderTexture and its captures of the game's picture. The idea (a picture of the game's frame, shown on a plane in the
+// RenderTexture and its captures of the game's picture; world captures (0.2.0-dev.33: the picture of the world before the
+// game's HUD, docs/kiln/services/scene-textures-and-surfaces.md). The idea (a picture of the game's frame, shown on a plane in the
 // world) follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
 namespace Kiln;
 
@@ -53,6 +54,39 @@ public enum RenderTextureReason
     PictureChanged = 13,
     /// <summary>Kiln's overlay holds its 960 images already (failed). Since 0.2.0-dev.32.14.</summary>
     ImageLimit = 14,
+    /// <summary>A world capture (<see cref="RenderTexture.CaptureWorld"/>) has no picture of the world before the HUD:
+    /// the game's anti-aliasing does not upscale (no upscaler pass), its colour is in a format the copy does not read, no
+    /// world was drawn for 2 seconds (the main menu, a loading screen), or this game build's site is not known
+    /// (render.capture_world). Never a fallback to the presented picture: the mod asks again, or chooses
+    /// <see cref="RenderTexture.Capture(RenderCaptureArea?, bool)"/>. Since 0.2.0-dev.33.</summary>
+    NoWorldSource = 15,
+}
+
+/// <summary>Readable names of <see cref="RenderTextureReason"/> values. Since 0.2.0-dev.33.</summary>
+public static class RenderTextureReasons
+{
+    /// <summary>A short readable name of <paramref name="reason"/> for logs and UIs; never null or empty (a value this
+    /// Kiln does not know reads "Reason N"). Since 0.2.0-dev.33.</summary>
+    public static string DisplayName(this RenderTextureReason reason) => reason switch
+    {
+        RenderTextureReason.None => "None",
+        RenderTextureReason.NoBackend => "No render textures here",
+        RenderTextureReason.OverlayOff => "Kiln's overlay is off",
+        RenderTextureReason.Unreadable => "The game's picture cannot be copied",
+        RenderTextureReason.Format => "Picture format or area not copied",
+        RenderTextureReason.Released => "Disposed",
+        RenderTextureReason.OwnerUnloaded => "Its mod unloaded",
+        RenderTextureReason.WorldChanged => "The world changed",
+        RenderTextureReason.DeviceChanged => "The graphics device changed",
+        RenderTextureReason.GpuMemory => "Out of GPU memory",
+        RenderTextureReason.OwnerLimit => "The mod's texture limit",
+        RenderTextureReason.TotalLimit => "The texture limit",
+        RenderTextureReason.MemoryLimit => "The memory budget",
+        RenderTextureReason.PictureChanged => "The picture format changed",
+        RenderTextureReason.ImageLimit => "The overlay's image limit",
+        RenderTextureReason.NoWorldSource => "No picture of the world before the HUD",
+        _ => $"Reason {(int)reason}",
+    };
 }
 
 /// <summary>The part of the game's presented picture a capture copies, in 0..1 of its width and height (top left is
@@ -118,6 +152,8 @@ public sealed unsafe class RenderTexture : IDisposable
     private bool _disposed;
     internal ModContext? Owner { get; }
     internal bool Disposed => Volatile.Read(ref _disposed);
+    /// <summary>The native texture handle (texture_create's), 0 once disposed or when it never had one.</summary>
+    internal ulong NativeHandle { get { lock (_lock) return _disposed ? 0 : _handle; } }
 
     internal RenderTexture(RenderNative.TableV6* table, ulong handle, int width, int height, string displayName, ModContext? owner,
         string detail)
@@ -195,6 +231,12 @@ public sealed unsafe class RenderTexture : IDisposable
     public bool Covered => (Read().Flags & RenderNative.TextureCovered) != 0;
     /// <summary>The last capture's pixels can be read (<see cref="ReadPixels"/>; asked with readBack). Since 0.2.0-dev.32.14.</summary>
     public bool PixelsReady => (Read().Flags & RenderNative.TexturePixels) != 0;
+    /// <summary>The picture the texture holds now comes from a world capture (<see cref="CaptureWorld"/>): the world before
+    /// the game's HUD and Kiln's overlay, in Kiln's own 8-bit sRGB format whatever the swapchain. A waiting capture changes it
+    /// only when it completes: after <see cref="CaptureWorld"/> it stays false while the texture still holds an earlier
+    /// presented picture (HUD included) or none, so Ready together with WorldCapture means a picture without the HUD.
+    /// Since 0.2.0-dev.33.</summary>
+    public bool WorldCapture => (Read().Flags & RenderNative.TextureWorldCapture) != 0;
 
     /// <summary>Asks for one capture of <paramref name="area"/> (default: the whole picture) at Kiln's next overlay frame
     /// (a frame the budget has room for), replacing a waiting or repeating one. <paramref name="readBack"/> also copies the
@@ -215,6 +257,34 @@ public sealed unsafe class RenderTexture : IDisposable
         if (interval < TimeSpan.FromMilliseconds(16) || interval > TimeSpan.FromHours(1))
             throw new ArgumentOutOfRangeException(nameof(interval), interval, "the interval is 16 ms to one hour");
         return Request(area, RenderNative.CaptureRepeat | (readBack ? RenderNative.CaptureReadBack : 0), (uint)interval.TotalMilliseconds);
+    }
+
+    /// <summary>Asks for one capture of the world before the game draws its HUD (and before Kiln's overlay, mods' UI
+    /// included): <paramref name="area"/> of the game's rendered scene (default: all of it), copied in the game's own frame
+    /// where its upscaler pass reads the scene, ready at the frame after it (<see cref="WorldCapture"/>). Replaces a
+    /// waiting or repeating capture. Refused with <see cref="RenderTextureReason.NoWorldSource"/> where there is no such
+    /// picture (anti-aliasing that does not upscale, no world drawn, an unknown game build: <see cref="Render.WorldCaptureAvailable"/>);
+    /// never a copy of the presented picture instead. <paramref name="readBack"/> as for
+    /// <see cref="Capture(RenderCaptureArea?, bool)"/>. A presented picture the texture holds stays shown (and readable)
+    /// until the world picture replaces it, and stays when the world capture is refused or stopped first. Returns None when
+    /// it was queued, else the refusal. Since 0.2.0-dev.33.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The area is not inside 0..1 or is empty.</exception>
+    /// <exception cref="ObjectDisposedException">The texture was disposed.</exception>
+    public RenderTextureReason CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) =>
+        Request(area, RenderNative.CaptureWorld | (readBack ? RenderNative.CaptureReadBack : 0), 0);
+
+    /// <summary>Like <see cref="CaptureWorld"/>, again every <paramref name="interval"/> (16 ms to one hour) until
+    /// <see cref="StopCapturing"/>, another request or the texture's end: a live picture of the world without the HUD.
+    /// A frame with no such picture ends the repeat with <see cref="RenderTextureReason.NoWorldSource"/> (the picture
+    /// already in it stays). Since 0.2.0-dev.33.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The interval or the area is out of range.</exception>
+    /// <exception cref="ObjectDisposedException">The texture was disposed.</exception>
+    public RenderTextureReason CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false)
+    {
+        if (interval < TimeSpan.FromMilliseconds(16) || interval > TimeSpan.FromHours(1))
+            throw new ArgumentOutOfRangeException(nameof(interval), interval, "the interval is 16 ms to one hour");
+        return Request(area, RenderNative.CaptureWorld | RenderNative.CaptureRepeat | (readBack ? RenderNative.CaptureReadBack : 0),
+            (uint)interval.TotalMilliseconds);
     }
 
     /// <summary>Cancels the waiting or repeating capture; the picture already in it stays. Since 0.2.0-dev.32.14.</summary>
@@ -319,6 +389,16 @@ public static partial class Render
     /// (<see cref="RenderDraw.ImageQuad(UiImage, System.Numerics.Vector2, System.Numerics.Vector2, System.Numerics.Vector2, System.Numerics.Vector2, Color?)"/>):
     /// kiln.render v6 with Kiln's overlay. A world image also needs the camera (render.camera). Since 0.2.0-dev.32.14.</summary>
     public const string WorldImageCapability = "ui.world_image";
+
+    /// <summary>World captures (<see cref="RenderTexture.CaptureWorld"/>): the picture of the world before the game's
+    /// HUD, read where the game's upscaler pass reads its scene colour (a game client; the game build's site known to
+    /// sigdb). Needs <see cref="TextureCapability"/> too. Since 0.2.0-dev.33.</summary>
+    public const string WorldCaptureCapability = "render.capture_world";
+
+    /// <summary><see cref="WorldCaptureCapability"/> and <see cref="TextureCapability"/> are available now (a frame without
+    /// an upscaler pass still refuses a capture: <see cref="RenderTextureReason.NoWorldSource"/>). Since 0.2.0-dev.33.</summary>
+    [AnyThread]
+    public static bool WorldCaptureAvailable => Capabilities.Is(WorldCaptureCapability) && Capabilities.Is(TextureCapability);
 
     /// <summary><see cref="TextureCapability"/> is available now. Since 0.2.0-dev.32.14.</summary>
     [AnyThread]

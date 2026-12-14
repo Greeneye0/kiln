@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1018",
-        "native/services/ui/ui.cpp:1115-1117",
+        "native/services/ui/ui.cpp:1019",
+        "native/services/ui/ui.cpp:1117-1119",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:393-396",
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1116-1118",
+        "native/services/ui/ui.cpp:1118-1120",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:824-830"
@@ -1079,14 +1079,14 @@
         {
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
-          "at": "native/services/ui/render.cpp:413"
+          "at": "native/services/ui/render.cpp:419"
         }
       ],
       "api": [
         "Render.WorldToScreen"
       ],
       "evidence": [
-        "native/services/ui/render.cpp:400-415"
+        "native/services/ui/render.cpp:406-421"
       ],
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
@@ -1133,7 +1133,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:249-253"
+        "native/services/ui/ui.cpp:250-254"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -1825,7 +1825,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:249-253"
+        "native/services/ui/ui.cpp:250-254"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2458,7 +2458,7 @@
         "kiln_render.h texture_create"
       ],
       "evidence": [
-        "native/services/ui/render_texture.cpp:298",
+        "native/services/ui/render_texture.cpp:538",
         "managed/services/Kiln.Ui/UiCapabilities.cs:238"
       ],
       "confidence": "checked",
@@ -2524,7 +2524,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:249-253"
+        "native/services/ui/ui.cpp:250-254"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2550,7 +2550,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Ui/UiCapabilities.cs:241",
-        "native/services/ui/render.cpp:362"
+        "native/services/ui/render.cpp:365"
       ],
       "confidence": "checked",
       "note": "images over four-cornered areas in Kiln's overlay (kiln.render v6 image_quad), WorldDraw.Image's planes in the world; the camera is render.camera's row"
@@ -2724,12 +2724,12 @@
         {
           "symbol": "upscale/client.PassRecord",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:365"
+          "at": "native/services/ui/faces_depth.cpp:455"
         },
         {
           "symbol": "upscale/client.CmdExecute",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:352"
+          "at": "native/services/ui/faces_depth.cpp:442"
         }
       ],
       "writes": [
@@ -2756,7 +2756,7 @@
             "upscale/client.cmd.type_at",
             "upscale/client.cmd.last"
           ],
-          "at": "native/services/ui/faces_depth.cpp:155"
+          "at": "native/services/ui/faces_depth.cpp:173"
         }
       ],
       "api": [
@@ -2766,7 +2766,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/world-faces.json:154",
-        "native/services/ui/faces_depth.cpp:209-223",
+        "native/services/ui/faces_depth.cpp:268-282",
         "native/services/ui/faces.cpp:100",
         "managed/services/Kiln.Ui/UiCapabilities.cs:265",
         "tools/sigport/tests/test_world_faces_depth.py:151-181"
@@ -2991,6 +2991,133 @@
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."
+    },
+    "render.capture_world": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.render_texture",
+          "ui.world_faces.depth"
+        ],
+        "constants": [
+          "upscale/client.in.color",
+          "upscale/client.in.render",
+          "upscale/client.tex.view",
+          "upscale/client.tex.width",
+          "upscale/client.tex.height",
+          "upscale/client.tex.format"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "upscale/client.PassRecord",
+          "mode": "steer",
+          "at": "native/services/ui/faces_depth.cpp:455"
+        },
+        {
+          "symbol": "upscale/client.CmdExecute",
+          "mode": "steer",
+          "at": "native/services/ui/faces_depth.cpp:442"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the upscaler inputs' colour declared for a shader read with the FSR 3 branch's own kind and use and the barriers flushed (the game's own tracker), then the depth tap's 32-byte command of Kiln's written into the pass's command chunk; Kiln's executor link takes that command and records a compute copy of the colour into a Kiln-owned RGBA8 image in the frame's command buffer (render_texture.cpp record_world); the overlay publishes it after the next present",
+          "via": [
+            "upscale/client.PassRecord",
+            "upscale/client.DeclareUse",
+            "upscale/client.FlushBarriers",
+            "upscale/client.CmdChunkAlloc",
+            "upscale/client.CmdExecute",
+            "upscale/client.ResolveHandle"
+          ],
+          "constants": [
+            "upscale/client.fsr.color_kind",
+            "upscale/client.fsr.color_use",
+            "upscale/client.flush.mask_lo",
+            "upscale/client.flush.mask_hi",
+            "upscale/client.ctx.writer",
+            "upscale/client.writer.chunk",
+            "upscale/client.chunk.write",
+            "upscale/client.chunk.end",
+            "upscale/client.chunk.count",
+            "upscale/client.cmd.type_at",
+            "upscale/client.cmd.last"
+          ],
+          "at": "native/services/ui/faces_depth.cpp:236"
+        }
+      ],
+      "api": [
+        "RenderTexture.CaptureWorld",
+        "Render.WorldCaptureAvailable",
+        "kiln_render.h texture_capture (KILN_RENDER_CAPTURE_WORLD)"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/scene-capture.json:32",
+        "native/services/ui/faces_depth.cpp:433",
+        "native/services/ui/render_texture.cpp:1020",
+        "native/services/ui/tests/scene_capture_sigdb_test.py:104"
+      ],
+      "confidence": "checked",
+      "note": "world captures (0.2.0-dev.33.x): the picture of the world before the game draws its HUD, copied from the colour input of the game's upscaler pass (FSR 3, DLSS/DLAA or the game's third kind) by the world-faces depth tap; no pass (anti-aliasing that does not upscale), a colour format the copy does not read, or no pass for 2 seconds refuses the capture with NoWorldSource, never a fallback to the presented picture. The links go in only when a world capture or a depth batch asks; the service lowers the row when the colour's layout check, a link or the tap fails. Measured statically on 5 clients; not yet seen in a running game"
+    },
+    "render.surface_pass": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "ui.render_texture"
+        ]
+      },
+      "api": [
+        "Render.DrawSurface",
+        "Render.OverrideSurface",
+        "kiln_render.h surface_create"
+      ],
+      "evidence": [
+        "native/services/ui/scene_surface.cpp:100",
+        "native/services/ui/tests/scene_test.sh:24"
+      ],
+      "confidence": "checked",
+      "note": "scene surfaces (0.2.0-dev.33): a render texture's picture on a flat four-cornered surface in the world, drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook), under world faces and Kiln's windows; nothing of the game's memory, functions or hooks. Tested against the scene depth only through render.surface_depth. A surface's placement and pass never change: re-register with replaces. Unavailable on a server or with the overlay off"
+    },
+    "render.surface_depth": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "render.surface_pass",
+          "ui.world_faces.depth"
+        ]
+      },
+      "api": [
+        "SurfacePass.Depth (WorldFaceDepth.Tested)",
+        "kiln_render.h KilnRenderSurface.depth_mode"
+      ],
+      "evidence": [
+        "native/services/ui/scene_surface.cpp:102",
+        "native/services/ui/faces.cpp:952"
+      ],
+      "confidence": "checked",
+      "note": "scene surfaces tested against Kiln's copy of the scene depth world faces read (ui.world_faces.depth: the upscaler pass's depth, the newest copy from the last two frames), with world faces' test (reverse Z, finite planes, bias); the sky covers nothing. TESTED surfaces are omitted with a reason in a frame without depth, TESTED_OR_PLAIN ones draw untested. Follows ui.world_faces.depth's state and the overlay's"
     }
   }
 }

@@ -9,6 +9,10 @@
 //  - A stream the game never executes.
 //  - A retiring owner, and a failed write.
 //  - Two threads changing the link at once (N1).
+//  - World captures (0.2.0-dev.33.x): the colour is declared with its own kind and use and copied at Kiln's command,
+//    after the game's commands before the upscaler pass and before those after it (the HUD's); depth and colour share
+//    one command; a frame without an upscaler pass or with a colour the copy does not read refuses the capture; the
+//    feature's layout check; a fault in the copy stops the tap and turns world captures off.
 // Host only (ASan/UBSan): the guarded reads are plain reads here (stubs/windows.h). PassRecord and CmdExecute are driven
 // with invoke_for_test (the subscribers without the game's code). CmdExecute's fake stands in for the game's executor.
 #include <cstdarg>
@@ -32,6 +36,20 @@
 namespace fdt {
 int g_error_logs = 0;
 std::vector<uint32_t> g_copies;  // the seq of each depth copy recorded (faces.cpp copy_depth)
+// render_texture.cpp's side (defined after the game below)
+bool g_want_world = false;
+bool g_world_faults = false;
+struct WorldCall {
+    size_t ran_before = 0;  // the game's commands run when the copy was recorded
+    kui::rtex::WorldSource src;
+};
+std::vector<WorldCall> g_world;
+std::vector<std::string> g_no_source;
+struct SourceState {
+    int calls = 0;
+    bool feature = false, ok = false;
+    std::string why;
+} g_source;
 }  // namespace fdt
 namespace kui {
 const KilnApi* g_api = nullptr;
@@ -114,14 +132,16 @@ std::map<std::string, int64_t> g_consts = {
     {"upscale/client.chunk.end", 0x10},      {"upscale/client.chunk.count", 0x18},    {"upscale/client.cmd.type_at", 2},
     {"upscale/client.cmd.last", 0x30},       {"upscale/client.ctx.writer", 0x10},     {"upscale/client.writer.chunk", 0x28},
     {"upscale/client.tex.view", 0x38},       {"upscale/client.tex.width", 0x10},      {"upscale/client.tex.height", 0x14},
-    {"upscale/client.tex.format", 0x21}};
+    {"upscale/client.tex.format", 0x21},     {"upscale/client.in.color", 0x10},       {"upscale/client.fsr.color_kind", 7},
+    {"upscale/client.fsr.color_use", 0x8490}};
+std::set<std::string> g_features = {"ui.world_faces.depth", "render.capture_world"};
 KilnResult KILN_CALL fake_constant(KilnStr n, int64_t* out) {
     const auto it = g_consts.find(std::string(n.ptr, n.len));
     if (it == g_consts.end()) return KILN_ERR_NOT_FOUND;
     *out = it->second;
     return KILN_OK;
 }
-bool KILN_CALL fake_feature(KilnStr n) { return std::string_view(n.ptr, n.len) == "ui.world_faces.depth"; }
+bool KILN_CALL fake_feature(KilnStr n) { return g_features.count(std::string(n.ptr, n.len)) != 0; }
 
 // ---- the game's memory: the pass context, its writer, the command chunks, the upscaler inputs, the depth texture ----
 template <class T>
@@ -145,9 +165,12 @@ struct Game {
     alignas(16) uint8_t state[8]{};
     alignas(16) uint8_t input[0x100]{};
     alignas(16) uint8_t tex[0x80]{};
+    alignas(16) uint8_t color[0x80]{};  // the colour input's texture (its handle starts 0xC0)
     alignas(16) uint8_t allocator[8]{};
     bool alloc_fails = false;
     uint32_t declares = 0, flushes = 0;
+    std::vector<std::pair<uint8_t, uint8_t>> declared;  // (the handle's first byte, the kind) of each DeclareUse
+    std::vector<uint64_t> declared_use;
     uint64_t flush_mask = 0;
     std::vector<uint8_t> game_ran;  // the types of the commands the game's executor ran
 };
@@ -239,6 +262,104 @@ void setup_game() {
     put<uint32_t>(g_game.tex, 0x10, 1920);
     put<uint32_t>(g_game.tex, 0x14, 1080);
     g_game.tex[0x21] = static_cast<uint8_t>(VK_FORMAT_R32_SFLOAT);
+    for (int i = 0; i < 16; ++i) g_game.input[0x10 + i] = static_cast<uint8_t>(0xC0 + i);
+    put<uint64_t>(g_game.color, 0x38, 0xC010);
+    put<uint32_t>(g_game.color, 0x10, 1920);
+    put<uint32_t>(g_game.color, 0x14, 1080);
+    g_game.color[0x21] = static_cast<uint8_t>(VK_FORMAT_R16G16B16A16_SFLOAT);
+}
+
+// World captures on the tap (after case 9 the tap is stopped: these run on a fresh start of the same links).
+void world_cases() {
+    // a fresh session of the tap: the links stay in (want() installed them once); start() checks the layout again
+    g_on.store(true);
+    {
+        std::lock_guard lk(g_mu);
+        g_state.faulted = false;
+    }
+    kui::faces_depth::wanted(false);
+    kui::faces_depth::surfaces_wanted(false);
+    for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
+
+    // W1. Only a world capture due: one command; the colour declared (handle 0xC0) with the FSR branch's kind and use;
+    //     no depth declared or copied; the copy recorded at Kiln's command: after the game's command before the pass
+    //     (0x05) and before the one after it (0x06, the HUD's place).
+    g_want_world = true;
+    g_game.declared.clear();
+    g_game.declared_use.clear();
+    g_game.game_ran.clear();
+    g_copies.clear();
+    g_world.clear();
+    Chunk* w1 = record_frame();
+    check(kiln_cmds(w1) == 1 && g_game.declared.size() == 1 && g_game.declared[0].first == 0xC0 && g_game.declared[0].second == 7 &&
+              g_game.declared_use[0] == 0x8490,
+          "world only: one command, the colour declared with its kind and use, the depth not declared");
+    execute(w1);
+    check(g_world.size() == 1 && g_copies.empty() && ran(kfaces::kTapType) == 0, "world only: one world copy, no depth copy, the command cancelled");
+    check(g_world.size() == 1 && g_world[0].ran_before == 1 && ran(0x06) == 1,
+          "world only: the copy is recorded after the game's earlier command and before the HUD's (pass order)");
+    check(g_world.size() == 1 && reinterpret_cast<uintptr_t>(g_world[0].src.view) == 0xC010 && g_world[0].src.render_w == 1280 &&
+              g_world[0].src.render_h == 720 && g_world[0].src.tex_w == 1920 && g_world[0].src.tex_h == 1080 &&
+              g_world[0].src.format == VK_FORMAT_R16G16B16A16_SFLOAT,
+          "world only: the colour's view, render size, size and format reach the copy");
+
+    // W2. Depth and colour in the same frame: both declared, one command, both copies.
+    kui::faces_depth::wanted(true);
+    g_game.declared.clear();
+    g_world.clear();
+    g_copies.clear();
+    Chunk* w2 = record_frame();
+    check(kiln_cmds(w2) == 1 && g_game.declared.size() == 2 && g_game.declared[0].first == 0xA0 && g_game.declared[1].first == 0xC0,
+          "depth and world: both inputs declared, one command");
+    execute(w2);
+    check(g_copies.size() == 1 && g_world.size() == 1, "depth and world: both copies at the one command");
+
+    // W3. A scene surface wants the depth (no batch): the depth part runs.
+    kui::faces_depth::wanted(false);
+    kui::faces_depth::surfaces_wanted(true);
+    g_want_world = false;
+    g_copies.clear();
+    Chunk* w3 = record_frame();
+    execute(w3);
+    check(kiln_cmds(w3) == 1 && g_copies.size() == 1 && g_world.size() == 1, "surfaces want depth: the depth copy runs, no world copy");
+    kui::faces_depth::surfaces_wanted(false);
+
+    // W4. No upscaler pass: the waiting world capture is refused (no fallback), no command.
+    g_want_world = true;
+    g_no_source.clear();
+    g_game.state[0] = 0;
+    Chunk* w4 = record_frame();
+    check(kiln_cmds(w4) == 0 && g_no_source.size() == 1, "no upscaler pass: the world capture is refused, no command");
+    g_game.state[0] = 1;
+
+    // W5. A colour in a format the copy does not read: refused; the depth part of the same frame still runs.
+    g_game.color[0x21] = static_cast<uint8_t>(VK_FORMAT_R8G8B8A8_UNORM);
+    kui::faces_depth::wanted(true);
+    g_no_source.clear();
+    g_game.declared.clear();
+    Chunk* w5 = record_frame();
+    check(g_no_source.size() == 1 && kiln_cmds(w5) == 1 && g_game.declared.size() == 1 && g_game.declared[0].first == 0xA0,
+          "an unread colour format: the world capture is refused, the depth still declared and copied");
+    execute(w5);
+    g_game.color[0x21] = static_cast<uint8_t>(VK_FORMAT_R16G16B16A16_SFLOAT);
+    // a render size larger than the colour texture
+    put<uint32_t>(g_game.input, 0x70, 4000);
+    g_no_source.clear();
+    kui::faces_depth::wanted(false);
+    Chunk* w5b = record_frame();
+    check(g_no_source.size() == 1 && kiln_cmds(w5b) == 0, "a render size past the colour texture: refused, no command");
+    put<uint32_t>(g_game.input, 0x70, 1280);
+
+    // W6. A fault in the world copy stops the tap for the session and turns world captures off (the row says why).
+    g_world_faults = true;
+    const int calls = g_source.calls;
+    Chunk* w6 = record_frame();
+    execute(w6);
+    check(kui::faces_depth::state().faulted && !g_on.load() && g_source.calls == calls + 1 && !g_source.ok,
+          "a fault in the world copy stops the tap and turns world captures off");
+    g_world_faults = false;
+    g_want_world = false;
+    for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
 }
 
 void run() {
@@ -260,7 +381,11 @@ void run() {
     setup_game();
 
     // the game's calls Kiln makes, and the game's executor (CmdExecute's original)
-    auto declare = gf::render::passDeclareUse::set_fake(g_gf, [](void*, const void*, uint8_t, const void*) { ++g_game.declares; });
+    auto declare = gf::render::passDeclareUse::set_fake(g_gf, [](void*, const void* handle, uint8_t kind, const void* use) {
+        ++g_game.declares;
+        g_game.declared.push_back({*static_cast<const uint8_t*>(handle), kind});
+        g_game.declared_use.push_back(*static_cast<const uint64_t*>(use));
+    });
     auto flush = gf::render::passFlushBarriers::set_fake(g_gf, [](void*, uint64_t mask) {
         ++g_game.flushes;
         g_game.flush_mask = mask;
@@ -268,14 +393,29 @@ void run() {
     auto alloc = gf::render::cmdChunkAlloc::set_fake(g_gf, [](void*) -> void* {
         return g_game.alloc_fails ? nullptr : static_cast<void*>(new_chunk(sizeof(Chunk::data))->head);
     });
-    auto resolve = gf::render::resolveHandle::set_fake(g_gf, [](const void*) -> void* { return g_game.tex; });
+    auto resolve = gf::render::resolveHandle::set_fake(g_gf, [](const void* handle) -> void* {
+        return *static_cast<const uint8_t*>(handle) == 0xC0 ? g_game.color : g_game.tex;
+    });
     auto executor = gf::render::cmdExecute::set_fake(g_gf, [](void*, void*, void*, const void* cmd) {
         g_game.game_ran.push_back(static_cast<const uint8_t*>(cmd)[2]);
     });
     check(declare.ok() && flush.ok() && alloc.ok() && resolve.ok() && executor.ok(), "the game's calls are faked");
 
+    // the colour's layout check: an offset overlapping the depth's handle turns world captures off, not world faces
+    g_consts["upscale/client.in.color"] = 0x18;
+    kui::faces_depth::start(&api, kOwner);
+    check(kui::faces_depth::state().feature && kui::faces_depth::state().layout_ok && g_depth_ok.load() && !g_world_ok.load() &&
+              g_source.calls == 1 && g_source.feature && !g_source.ok && !g_source.why.empty(),
+          "start: a colour offset over the depth's handle turns world captures off (the row says why), world faces stay");
+    g_consts["upscale/client.in.color"] = 0x10;
+    g_features.erase("render.capture_world");
+    kui::faces_depth::start(&api, kOwner);
+    check(g_depth_ok.load() && !g_world_ok.load() && g_source.calls == 2 && !g_source.feature,
+          "start: without render.capture_world, world captures are off as a missing feature");
+    g_features.insert("render.capture_world");
     kui::faces_depth::start(&api, kOwner);
     check(kui::faces_depth::state().feature && kui::faces_depth::state().layout_ok, "start: the feature and the layout check");
+    check(g_world_ok.load() && g_source.calls == 3 && g_source.feature && g_source.ok, "start: world captures' source is ready");
     kui::faces_depth::want();
     check(!kui::faces_depth::state().hook_failed && exec_subs() == 1 && subs(gf::render::passRecord::kStableId) == 1,
           "want: CmdExecute's and PassRecord's links are in");
@@ -397,6 +537,8 @@ void run() {
     for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
     check(exec_subs() == 0, "after the stop, the link goes once the window closes");
 
+    world_cases();
+
     // 1B review test 6: every depth_gf_api() call (want, ensure_exec) took gf::bound(), none looked the service up
     check(kiln_test::gf_lookups() == 0, "depth_gf_api() never looks kiln.gate.functions up while a table is bound");
 
@@ -406,6 +548,26 @@ void run() {
 }
 
 }  // namespace fdt
+
+// ---- render_texture.cpp's side of the tap (world captures) ----
+namespace kui::rtex {
+bool world_wanted() { return fdt::g_want_world; }
+uint32_t record_world(VkCommandBuffer, const WorldSource& src) {
+    if (fdt::g_world_faults) {
+        // the stub's SEH guard is a plain call: stand in for a caught fault with the guard's -1 path
+        throw 1;
+    }
+    fdt::g_world.push_back({fdt::g_game.game_ran.size(), src});
+    return 1;
+}
+void world_no_source(const char* why) { fdt::g_no_source.push_back(why ? why : ""); }
+void world_source(bool feature, bool ok, const char* why) {
+    ++fdt::g_source.calls;
+    fdt::g_source.feature = feature;
+    fdt::g_source.ok = ok;
+    fdt::g_source.why = why ? why : "";
+}
+}  // namespace kui::rtex
 
 int main() {
     fdt::run();

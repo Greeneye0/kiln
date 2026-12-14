@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v6's render textures, the pure core (render_texture_core.h): limits and refusals, the capture schedule and
-// its budgets, frame confirmation, the ends (release, owner, world, device), the capability row, read-back conversion.
+// its budgets, frame confirmation, the ends (release, owner, world, device), the capability row, read-back conversion;
+// world captures (0.2.0-dev.33.x): refusals without a pre-HUD source, the executor's plan, publication after a later
+// present, one copy per texture between presents, the no-upscaler drop, SDR/HDR independence, release in flight.
 // Linux host only: no game, GPU or Wine.
 #include <cstdio>
 #include <cstring>
@@ -273,6 +275,231 @@ static void conversion_and_rect() {
     CHECK(!krtex::to_rgba8(VK_FORMAT_R8G8B8_UNORM, 0, bgra, 8, 2, 1, out));
 }
 
+
+static krtex::Backend world_ok() {
+    krtex::Backend b = drawing();
+    b.world = true;
+    b.world_why[0] = 0;
+    return b;
+}
+
+static void world_refusals() {
+    krtex::Core core;
+    // no source on this build: refused with its own reason and words, the texture stays as it was
+    krtex::Backend b = drawing();
+    std::snprintf(b.world_why, sizeof b.world_why, "sigdb feature render.capture_world is off on this game build");
+    const KilnHandle h = make(core, 7, 64, 32, b);
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_WORLD);
+    CHECK(core.capture(h, &c, 0, b) == KILN_ERR_UNAVAILABLE);
+    KilnRenderTextureInfo i = info_of(core, h);
+    CHECK(i.refusal == KILN_RENDER_TEXTURE_NO_WORLD_SOURCE && i.state == KILN_RENDER_TEXTURE_WAITING && !(i.flags & KILN_RENDER_TEXTURE_PENDING));
+    CHECK(std::strstr(i.detail, "render.capture_world") != nullptr);
+    // a presented-picture capture is not touched by the world source
+    c = once();
+    CHECK(core.capture(h, &c, 0, b) == KILN_OK);
+    // the overlay off and a server refuse world captures with their own reasons
+    krtex::Backend off = world_ok();
+    off.overlay = 2;
+    c = once(KILN_RENDER_CAPTURE_WORLD);
+    CHECK(core.capture(h, &c, 0, off) == KILN_ERR_UNAVAILABLE && info_of(core, h).refusal == KILN_RENDER_TEXTURE_OVERLAY_OFF);
+    // a swapchain Kiln cannot copy from does not stop a world capture (it never reads the swapchain)
+    krtex::Backend unreadable = world_ok();
+    unreadable.readable = false;
+    unreadable.blittable = false;
+    CHECK(core.capture(h, &c, 0, unreadable) == KILN_OK);
+    CHECK(info_of(core, h).refusal == KILN_RENDER_TEXTURE_OK);
+    // an unknown flag is still an argument error
+    c = once(64);
+    CHECK(core.capture(h, &c, 0, world_ok()) == KILN_ERR_INVALID_ARGUMENT);
+}
+
+static void world_schedule_and_publication() {
+    krtex::Core core;
+    const krtex::Backend b = world_ok();
+    const KilnHandle h = make(core, 7, 64, 32, b);
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_READBACK);
+    CHECK(core.capture(h, &c, 100, b) == KILN_OK);
+    CHECK(core.world_wanted());
+    KilnRenderTextureInfo i = info_of(core, h);
+    // WORLD_CAPTURE describes the picture the texture holds: none yet, so it is off while the world capture waits
+    CHECK((i.flags & KILN_RENDER_TEXTURE_PENDING) && !(i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
+    // the overlay's frames never record it, and need not be drawn for it until the game's frame copied it (or it goes
+    // stale: one overlay frame then refuses it)
+    CHECK(core.plan(100).empty());
+    CHECK(core.next_due() == 100 + krtex::kWorldWaitMs && !core.any_due(100));
+    CHECK(core.world_due() == 100);
+    CHECK(core.world_stale(100 + krtex::kWorldWaitMs - 1, krtex::kWorldWaitMs, "x") == 0);
+    // the scene tap's executor takes it
+    std::vector<krtex::Job> jobs = core.plan_world(100);
+    CHECK(jobs.size() == 1 && jobs[0].world && jobs[0].pixels && jobs[0].handle == h);
+    core.world_recorded(h, /*presents=*/41, 100, true);
+    CHECK(!core.world_wanted() && core.world_due() == UINT64_MAX);
+    // copied and waiting for its publication: never stale
+    CHECK(core.world_stale(100 + 10 * krtex::kWorldWaitMs, krtex::kWorldWaitMs, "x") == 0);
+    // a second upscaler pass in the same game frame copies nothing (duplicate frame)
+    CHECK(core.plan_world(101).empty());
+    // copied, not published: an overlay frame is due now; it stays WAITING meanwhile
+    CHECK(core.next_due() == 0 && core.any_due(101) && core.world_unpublished());
+    CHECK(info_of(core, h).state == KILN_RENDER_TEXTURE_WAITING);
+    // an overlay frame of the same present (41) does not publish: the copy belongs to the game frame presented next
+    CHECK(core.world_publish(/*serial=*/9, /*presents=*/41, true).empty());
+    // nor an overlay frame of a later present that was not submitted
+    CHECK(core.world_publish(10, 42, false).empty());
+    CHECK(info_of(core, h).state == KILN_RENDER_TEXTURE_WAITING);
+    // the first submitted overlay frame of a later present publishes it
+    const std::vector<krtex::Published> pub = core.world_publish(11, 42, true);
+    CHECK(pub.size() == 1 && pub[0].handle == h);
+    i = info_of(core, h);
+    CHECK(i.state == KILN_RENDER_TEXTURE_READY && i.captures == 1 && i.frame == 42);
+    CHECK(i.format == VK_FORMAT_R8G8B8A8_UNORM && (i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE) && (i.flags & KILN_RENDER_TEXTURE_PIXELS));
+    CHECK(!(i.flags & KILN_RENDER_TEXTURE_PENDING) && !(i.flags & KILN_RENDER_TEXTURE_COVERED));
+    CHECK(core.find(h)->pixels_serial == 11);
+    CHECK(!core.world_unpublished() && core.next_due() == UINT64_MAX);
+    // the swapchain going HDR does not make a world picture stale (its format is Kiln's own)
+    core.picture(VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT);
+    CHECK(info_of(core, h).state == KILN_RENDER_TEXTURE_READY);
+    // a presented-picture capture next: the flag follows the picture held (the world one until the new one completes)
+    c = once();
+    CHECK(core.capture(h, &c, 200, b) == KILN_OK);
+    CHECK((info_of(core, h).flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE) && (info_of(core, h).flags & KILN_RENDER_TEXTURE_PENDING));
+    run_frame(core, 12, 200);
+    i = info_of(core, h);
+    CHECK(i.captures == 2 && !(i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE) && i.format == VK_FORMAT_B8G8R8A8_SRGB);
+    // and that one does go stale when the picture format changes
+    core.picture(VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT);
+    CHECK(info_of(core, h).reason == KILN_RENDER_TEXTURE_PICTURE_CHANGED);
+}
+
+// A texture holding a presented picture (HUD included) asked for a world capture: until the world picture is published,
+// WORLD_CAPTURE stays off, so "Ready and WorldCapture" never describes a picture with the HUD in it.
+static void world_flag_follows_the_picture_held() {
+    krtex::Core core;
+    const krtex::Backend b = world_ok();
+    const KilnHandle h = make(core, 7, 64, 32, b);
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_READBACK);
+    CHECK(core.capture(h, &c, 0, b) == KILN_OK);
+    run_frame(core, 1, 0);
+    CHECK(info_of(core, h).state == KILN_RENDER_TEXTURE_READY && !(info_of(core, h).flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
+    c = once(KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_READBACK);
+    CHECK(core.capture(h, &c, 10, b) == KILN_OK);
+    KilnRenderTextureInfo i = info_of(core, h);
+    CHECK(i.state == KILN_RENDER_TEXTURE_READY && (i.flags & KILN_RENDER_TEXTURE_PENDING) && !(i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
+    CHECK(core.plan_world(10).size() == 1);
+    core.world_recorded(h, 2, 10, true);
+    CHECK(!(info_of(core, h).flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));  // copied, not published: still the HUD picture
+    CHECK(core.world_publish(3, 3, true).size() == 1);
+    i = info_of(core, h);
+    CHECK((i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE) && !(i.flags & KILN_RENDER_TEXTURE_PENDING) && i.captures == 2);
+}
+
+static void world_repeat_and_no_source() {
+    krtex::Core core;
+    const krtex::Backend b = world_ok();
+    const KilnHandle h = make(core, 7, 64, 32, b), plain = make(core, 7, 64, 32, b);
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT);
+    c.interval_ms = 50;
+    CHECK(core.capture(h, &c, 1000, b) == KILN_OK);
+    KilnRenderCapture p = once(KILN_RENDER_CAPTURE_REPEAT);
+    p.interval_ms = 50;
+    CHECK(core.capture(plain, &p, 1000, b) == KILN_OK);
+    CHECK(core.plan_world(1000).size() == 1);
+    core.world_recorded(h, 5, 1000, false);
+    CHECK(core.world_publish(1, 6, true).size() == 1);
+    // still repeating: due again after the interval, not before (the tap writes no command in between)
+    CHECK(core.world_due() == 1050);
+    CHECK(core.plan_world(1020).empty());
+    CHECK(core.plan_world(1050).size() == 1);
+    // the game's frame has no upscaler pass: the waiting world capture (repeat included) is dropped with the refusal;
+    // the presented-picture capture of the other texture is untouched (never a fallback either way)
+    core.world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)");
+    KilnRenderTextureInfo i = info_of(core, h);
+    CHECK(i.refusal == KILN_RENDER_TEXTURE_NO_WORLD_SOURCE && !(i.flags & (KILN_RENDER_TEXTURE_PENDING | KILN_RENDER_TEXTURE_REPEATING)));
+    CHECK(std::strstr(i.detail, "does not upscale") != nullptr);
+    CHECK(i.state == KILN_RENDER_TEXTURE_READY);  // the picture already in it stays
+    CHECK(info_of(core, plain).flags & KILN_RENDER_TEXTURE_REPEATING);
+    CHECK(core.plan(1050).size() == 1);
+    CHECK(!core.world_wanted());
+}
+
+// A world capture the game never copies (no upscaler pass recorded at all: the main menu, a loading screen) is refused
+// once it waited kWorldWaitMs; one in flight is not; the presented-picture captures are untouched.
+static void world_stale_refusal() {
+    krtex::Core core;
+    const krtex::Backend b = world_ok();
+    const KilnHandle h = make(core, 7, 64, 32, b), flying = make(core, 7, 64, 32, b), plain = make(core, 7, 64, 32, b);
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT);
+    c.interval_ms = 100;
+    CHECK(core.capture(h, &c, 0, b) == KILN_OK);
+    KilnRenderCapture w = once(KILN_RENDER_CAPTURE_WORLD);
+    CHECK(core.capture(flying, &w, 0, b) == KILN_OK);
+    KilnRenderCapture p = once();
+    CHECK(core.capture(plain, &p, 0, b) == KILN_OK);
+    CHECK(core.plan_world(0).size() == 2);
+    core.world_recorded(flying, 1, 0, false);  // copied, its publication waits
+    CHECK(core.world_stale(krtex::kWorldWaitMs - 1, krtex::kWorldWaitMs, "late") == 0);
+    CHECK(core.world_stale(krtex::kWorldWaitMs, krtex::kWorldWaitMs, "the game drew no upscaler pass") == 1);
+    const KilnRenderTextureInfo i = info_of(core, h);
+    CHECK(i.refusal == KILN_RENDER_TEXTURE_NO_WORLD_SOURCE && !(i.flags & (KILN_RENDER_TEXTURE_PENDING | KILN_RENDER_TEXTURE_REPEATING)));
+    CHECK(std::strstr(i.detail, "no upscaler pass") != nullptr);
+    CHECK(core.world_unpublished() && (info_of(core, plain).flags & KILN_RENDER_TEXTURE_PENDING));
+    CHECK(core.world_due() == UINT64_MAX);
+}
+
+static void world_end_in_flight() {
+    krtex::Core core;
+    const krtex::Backend b = world_ok();
+    int gpu = 0;
+    const KilnHandle h = make(core, 7, 64, 32, b);
+    core.find(h)->gpu = &gpu;
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_WORLD);
+    CHECK(core.capture(h, &c, 0, b) == KILN_OK);
+    CHECK(core.plan_world(0).size() == 1);
+    core.world_recorded(h, 3, 0, false);
+    // released while the game's copy is in flight: ended now, its GPU record handed back (the glue keeps it until a
+    // frame after the copy completed), and nothing is published into an ended texture
+    std::vector<krtex::Retired> out;
+    CHECK(core.release(h, out) == KILN_OK);
+    CHECK(out.size() == 1 && out[0].gpu == &gpu);
+    CHECK(core.world_publish(4, 4, true).empty());
+    CHECK(info_of(core, h).state == KILN_RENDER_TEXTURE_ENDED && !core.world_unpublished());
+    // a world stop between the copy and its publication ends it the same way
+    const KilnHandle w = make(core, 7, 64, 32, b, 1);
+    CHECK(core.capture(w, &c, 0, b) == KILN_OK);
+    CHECK(core.plan_world(0).size() == 1);
+    core.world_recorded(w, 9, 0, false);
+    out.clear();
+    core.world(1, false, out);
+    CHECK(info_of(core, w).state == KILN_RENDER_TEXTURE_ENDED && info_of(core, w).reason == KILN_RENDER_TEXTURE_WORLD);
+    CHECK(core.world_publish(5, 10, true).empty());
+}
+
+static void world_budget_and_window() {
+    krtex::Core core;
+    const krtex::Backend b = world_ok();
+    // at most four world copies a game frame, the oldest first; the presented captures share the second's budget
+    std::vector<KilnHandle> hs;
+    for (int i = 0; i < 6; ++i) hs.push_back(make(core, 7, 16, 16, b));
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_WORLD);
+    for (size_t i = 0; i < hs.size(); ++i) CHECK(core.capture(hs[i], &c, i, b) == KILN_OK);
+    const std::vector<krtex::Job> jobs = core.plan_world(10);
+    CHECK(jobs.size() == krtex::kFrameCaptures && jobs[0].handle == hs[0]);
+    // the sampling window: the asked part of the render size inside a larger colour texture (dynamic resolution)
+    float uv[4];
+    CHECK(krtex::world_window(0, 0, 1, 1, 960, 540, 1920, 1080, uv) && uv[2] == 0.5f && uv[3] == 0.5f);
+    CHECK(krtex::world_window(0.25f, 0.5f, 0.75f, 1, 1920, 1080, 1920, 1080, uv) && uv[0] == 0.25f && uv[1] == 0.5f);
+    CHECK(!krtex::world_window(0, 0, 1, 1, 2000, 1080, 1920, 1080, uv));  // a render size past the texture: refused
+    CHECK(!krtex::world_window(0, 0, 1, 1, 0, 1080, 1920, 1080, uv));
+    CHECK(!krtex::world_window(0.5f, 0, 0.5f, 1, 1920, 1080, 1920, 1080, uv));
+    // the colour formats a copy reads: linear float only (depth, UNORM and integer are refused)
+    CHECK(krtex::world_source_format(VK_FORMAT_R16G16B16A16_SFLOAT) && krtex::world_source_format(VK_FORMAT_B10G11R11_UFLOAT_PACK32));
+    CHECK(!krtex::world_source_format(VK_FORMAT_D32_SFLOAT) && !krtex::world_source_format(VK_FORMAT_R32_SFLOAT) &&
+          !krtex::world_source_format(VK_FORMAT_R8G8B8A8_UNORM) && !krtex::world_source_format(0));
+    // a world capture's pixels read back as they are (RGBA8 sRGB)
+    const uint8_t px[4] = {10, 20, 30, 40};
+    uint8_t out[4] = {};
+    CHECK(krtex::to_rgba8(krtex::kWorldFormat, krtex::kWorldColorspace, px, 4, 1, 1, out) && out[0] == 10 && out[2] == 30 && out[3] == 255);
+}
+
 int main() {
     limits_and_refusals();
     capture_requests();
@@ -280,6 +507,13 @@ int main() {
     ends();
     capability();
     conversion_and_rect();
+    world_refusals();
+    world_schedule_and_publication();
+    world_flag_follows_the_picture_held();
+    world_repeat_and_no_source();
+    world_stale_refusal();
+    world_end_in_flight();
+    world_budget_and_window();
     std::printf("render_texture_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

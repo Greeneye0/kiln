@@ -103,7 +103,8 @@ render_probe='#include <stddef.h>
 #endif
 RENDER_ASSERT(KILN_RENDER_OUTLINE_PULSE == 1 && KILN_RENDER_OUTLINE_THROUGH_WALLS == 2 && KILN_RENDER_OUTLINE_NO_SHAPES == 4, "outline flag bits are append-only");
 RENDER_ASSERT(sizeof(KilnRenderOutline) == 24 && offsetof(KilnRenderOutline, flags) == 12, "the outline request record is unchanged");
-RENDER_ASSERT(KILN_RENDER_VERSION == 9 && sizeof(KilnRenderApi) == 312 && offsetof(KilnRenderApi, gpu_frames) == 304, "v9 adds no table member");'
+RENDER_ASSERT(KILN_RENDER_VERSION == 9 && offsetof(KilnRenderApi, gpu_frames) == 304, "v9 adds no table member");
+RENDER_ASSERT(offsetof(KilnRenderApi, surface_create) == 312 && sizeof(KilnRenderApi) == 352, "scene surfaces are appended at 312 (0.2.0-dev.33)");'
 printf '%s\n' "$render_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
 printf '%s\n' "$render_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # ...and kiln.internal.hooks (src/hooks_protect_internal.h, C++ only: Kiln-internal, like launch_internal.h)

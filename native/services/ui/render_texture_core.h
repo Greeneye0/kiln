@@ -35,7 +35,14 @@ inline constexpr uint64_t kSecondPixels = 30ull * 1920 * 1080;   // destination 
 inline constexpr uint32_t kMinIntervalMs = 16, kMaxIntervalMs = 3600000;
 inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answering until texture_clear (oldest go)
 
-inline constexpr uint32_t kKnownCaptureFlags = KILN_RENDER_CAPTURE_REPEAT | KILN_RENDER_CAPTURE_READBACK | KILN_RENDER_CAPTURE_STOP;
+inline constexpr uint32_t kKnownCaptureFlags =
+    KILN_RENDER_CAPTURE_REPEAT | KILN_RENDER_CAPTURE_READBACK | KILN_RENDER_CAPTURE_STOP | KILN_RENDER_CAPTURE_WORLD;
+// A world capture's pixels (0.2.0-dev.33.x): Kiln's own format, whatever the swapchain: 8-bit RGBA holding sRGB-encoded
+// values (drawn like any SDR kiln.ui image, read back unchanged). Two images take turns: 2 x 4 bytes a pixel, within the
+// 8 bytes a pixel counted at creation.
+inline constexpr uint32_t kWorldFormat = VK_FORMAT_R8G8B8A8_UNORM;
+inline constexpr uint32_t kWorldColorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+inline constexpr uint64_t kWorldWaitMs = 2000;  // kiln-game-value: not a game value: Kiln's wait for a world picture before it refuses
 
 // Copies text into out, cut at cap - 1 bytes (always NUL-terminated).
 inline void copy_text(char* out, size_t cap, const char* text) {
@@ -54,7 +61,29 @@ struct Backend {
     bool readable = true;       // it was created with TRANSFER_SRC usage
     bool blittable = true;      // its format can be blitted from, and to an image of the same format
     uint32_t format = 0, colorspace = 0;
+    // world captures (0.2.0-dev.33.x): the pre-HUD source (the scene tap on the game's upscaler pass, faces_depth.cpp)
+    bool world = false;         // sigdb's feature render.capture_world, its layout check and the tap's links are fine
+    char world_why[128] = "no world capture was asked for yet";  // why not, when !world
 };
+
+// Why a world capture cannot be asked for here now (the overlay first, then the source); OK: it can.
+inline uint32_t world_refusal(const Backend& b, char (&why)[128]) {
+    if (!b.client) {
+        say(why, "render textures exist only in a game client");
+        return KILN_RENDER_TEXTURE_NO_BACKEND;
+    }
+    if (b.overlay == 2) {
+        std::snprintf(why, sizeof why, "Kiln's overlay does not draw in this session: %.78s",
+                      *b.overlay_why ? b.overlay_why : "its drawing is off");
+        return KILN_RENDER_TEXTURE_OVERLAY_OFF;
+    }
+    if (!b.world) {
+        std::snprintf(why, sizeof why, "no picture of the world before the HUD: %.86s", b.world_why);
+        return KILN_RENDER_TEXTURE_NO_WORLD_SOURCE;
+    }
+    why[0] = 0;
+    return KILN_RENDER_TEXTURE_OK;
+}
 
 // Why a texture or a capture cannot be made here now; KILN_RENDER_TEXTURE_OK: it can (or waits for the overlay).
 inline uint32_t backend_refusal(const Backend& b, char (&why)[128]) {
@@ -116,6 +145,7 @@ struct Texture {
     bool readback = false;             // read-back memory counted
     // the capture asked for
     bool pending = false, repeat = false, want_pixels = false;
+    bool world = false;                // it is a world capture (KILN_RENDER_CAPTURE_WORLD)
     float x0 = 0, y0 = 0, x1 = 1, y1 = 1;
     uint32_t interval_ms = 0;
     uint64_t due_ms = 0, queued_ms = 0;
@@ -128,6 +158,12 @@ struct Texture {
     uint32_t recorded_format = 0, recorded_colorspace = 0;
     uint64_t recorded_frame = 0;
     uint64_t pixels_serial = 0;        // the confirmed frame whose read-back the buffer holds (ready once done)
+    bool last_world = false;           // the last completed capture was a world capture
+    // a world capture copied by the game's frame (the scene tap) and not published yet: the copy was recorded while
+    // the game built the frame after present `world_presents` (kiln.ui's present count then)
+    bool world_pending = false;
+    uint64_t world_presents = 0;
+    bool world_pixels = false;
     void* gpu = nullptr;               // the glue's GPU record: null until the first capture made it
     uint64_t ended = 0;                // order of ending (0: live)
     char detail[128] = "";
@@ -140,7 +176,38 @@ struct Job {
     uint32_t width = 0, height = 0;
     float x0 = 0, y0 = 0, x1 = 1, y1 = 1;
     bool pixels = false;
+    bool world = false;
 };
+// A world capture published (frame_end): the glue shows the image the copy wrote from now on.
+struct Published {
+    KilnHandle handle = 0;
+    void* gpu = nullptr;
+};
+
+// The sampling window of a world copy: the asked part (x0..y1 in 0..1 of the game's render size) of a colour texture of
+// tex_w x tex_h whose used part is render_w x render_h (the render size; dynamic resolution may use less than the
+// texture). False: nothing to sample (no size, the render size past the texture's).
+inline bool world_window(float x0, float y0, float x1, float y1, uint32_t render_w, uint32_t render_h, uint32_t tex_w,
+                         uint32_t tex_h, float (&uv)[4]) {
+    if (!render_w || !render_h || !tex_w || !tex_h || render_w > tex_w || render_h > tex_h) return false;
+    if (!(x1 > x0) || !(y1 > y0)) return false;
+    const float sx = static_cast<float>(render_w) / static_cast<float>(tex_w), sy = static_cast<float>(render_h) / static_cast<float>(tex_h);
+    uv[0] = std::clamp(x0, 0.0f, 1.0f) * sx;
+    uv[1] = std::clamp(y0, 0.0f, 1.0f) * sy;
+    uv[2] = std::clamp(x1, 0.0f, 1.0f) * sx;
+    uv[3] = std::clamp(y1, 0.0f, 1.0f) * sy;
+    return uv[2] > uv[0] && uv[3] > uv[1];
+}
+// The scene colour formats a world copy reads: linear float colour (R16G16B16A16_SFLOAT on every build measured). A
+// depth, integer or packed-UNORM picture is not the linear scene colour the copy encodes: refused, never guessed.
+inline bool world_source_format(uint32_t format) {
+    switch (format) {
+        case VK_FORMAT_R16G16B16A16_SFLOAT: case VK_FORMAT_R32G32B32A32_SFLOAT: case VK_FORMAT_B10G11R11_UFLOAT_PACK32:
+            return true;
+        default:
+            return false;
+    }
+}
 // What the glue frees once nothing in flight uses it: a GPU record, and the kiln.ui image record to free (now).
 struct Retired {
     void* gpu = nullptr;
@@ -188,6 +255,7 @@ class Core {
         t.reason = reason;
         say(t.detail, why);
         t.pending = t.repeat = t.want_pixels = false;
+        t.world_pending = false;
         t.counted = 0;
         t.ended = ++ended_seq_;
         if (t.gpu || t.image) out.push_back({t.gpu, t.image});
@@ -274,8 +342,12 @@ public:
         if (!unit(x0) || !unit(y0) || !unit(x1) || !unit(y1) || x1 <= x0 || y1 <= y0) return KILN_ERR_INVALID_ARGUMENT;
         const bool repeat = (r->flags & KILN_RENDER_CAPTURE_REPEAT) != 0;
         if (repeat && (r->interval_ms < kMinIntervalMs || r->interval_ms > kMaxIntervalMs)) return KILN_ERR_INVALID_ARGUMENT;
+        const bool world = (r->flags & KILN_RENDER_CAPTURE_WORLD) != 0;
         char why[128];
-        uint32_t refusal = t.live() ? backend_refusal(b, why) : (t.reason ? t.reason : static_cast<uint32_t>(KILN_RENDER_TEXTURE_RELEASED));
+        // a world capture does not read the swapchain: only the overlay (which publishes and draws it) and the source count
+        uint32_t refusal = !t.live() ? (t.reason ? t.reason : static_cast<uint32_t>(KILN_RENDER_TEXTURE_RELEASED))
+                           : world   ? world_refusal(b, why)
+                                     : backend_refusal(b, why);
         if (refusal == KILN_RENDER_TEXTURE_OK && (r->flags & KILN_RENDER_CAPTURE_READBACK) && !t.readback) {
             const uint64_t more = uint64_t{t.width} * t.height * kBytesPerPixel;
             if (owner_bytes(t.owner) + more > kOwnerBytes || total_bytes() + more > kTotalBytes) {
@@ -293,6 +365,7 @@ public:
         }
         t.pending = true;
         t.repeat = repeat;
+        t.world = world;
         t.want_pixels = (r->flags & KILN_RENDER_CAPTURE_READBACK) != 0;
         t.x0 = x0, t.y0 = y0, t.x1 = x1, t.y1 = y1;
         t.interval_ms = repeat ? r->interval_ms : 0;
@@ -305,10 +378,18 @@ public:
     // oldest always goes, if the second's budget has room) and kSecondPixels. The second's budget is first come, first
     // served: while the oldest waiting capture does not fit it, no younger one goes (else a stream of small repeating
     // captures could keep a larger one waiting for ever); it fits within a second. `now` in ms.
-    std::vector<Job> plan(uint64_t now) {
+    std::vector<Job> plan(uint64_t now) { return plan_kind(now, false); }
+    // The world captures to record in the game's frame now (the scene tap's executor link): the same budget, shared
+    // with the overlay's captures (the second's window), and the per-call limits. A texture whose last world copy is not
+    // published yet waits (one copy per texture between two presents: a second upscaler pass in the same game frame
+    // copies nothing).
+    std::vector<Job> plan_world(uint64_t now) { return plan_kind(now, true); }
+
+private:
+    std::vector<Job> plan_kind(uint64_t now, bool world) {
         std::vector<Texture*> due;
         for (auto& [h, t] : t_)
-            if (t.live() && t.pending && !t.recorded && t.due_ms <= now) due.push_back(&t);
+            if (t.live() && t.pending && t.world == world && !t.recorded && !t.world_pending && t.due_ms <= now) due.push_back(&t);
         std::sort(due.begin(), due.end(), [](const Texture* a, const Texture* b) {
             return a->queued_ms != b->queued_ms ? a->queued_ms < b->queued_ms : a->handle < b->handle;
         });
@@ -320,10 +401,98 @@ public:
             if (!jobs.empty() && frame + px > kFramePixels) continue;  // first in the next frame
             frame += px;
             second += px;
-            jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels});
+            jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels, world});
         }
         if (jobs.size() < due.size()) ++deferred_;
         return jobs;
+    }
+
+public:
+    // The scene tap recorded world job `handle` in the game's frame while kiln.ui's present count was `presents`.
+    void world_recorded(KilnHandle handle, uint64_t presents, uint64_t now, bool pixels) {
+        auto it = t_.find(handle);
+        if (it == t_.end() || !it->second.live() || !it->second.world) return;
+        Texture& t = it->second;
+        t.world_pending = true;
+        t.world_presents = presents;
+        t.world_pixels = pixels;
+        window_.push_back({now, uint64_t{t.width} * t.height});
+        ++captures_;
+        if (t.repeat) {
+            t.due_ms = now + t.interval_ms;
+            t.queued_ms = t.due_ms;
+        } else {
+            t.pending = false;
+        }
+    }
+    // Overlay frame `serial`, drawn at kiln.ui's present count `presents`, is over. Submitted: every world copy recorded
+    // before that present is published (that frame waited for the game's present, so the copy ran before it on the GPU,
+    // and frames after it sample the new picture; read-back pixels count once `serial` completed). Not submitted: they
+    // wait for the next frame.
+    std::vector<Published> world_publish(uint64_t serial, uint64_t presents, bool submitted) {
+        std::vector<Published> out;
+        if (!submitted) return out;
+        for (auto& [h, t] : t_) {
+            if (!t.world_pending || !t.live() || t.world_presents >= presents) continue;
+            t.world_pending = false;
+            ++t.captures;
+            t.frame = presents;
+            t.format = kWorldFormat;
+            t.colorspace = kWorldColorspace;
+            t.covered = false;
+            t.last_world = true;
+            t.pixels_serial = t.world_pixels ? serial : 0;
+            t.state = KILN_RENDER_TEXTURE_READY;
+            t.reason = KILN_RENDER_TEXTURE_OK;
+            t.detail[0] = 0;
+            out.push_back({h, t.gpu});
+        }
+        return out;
+    }
+    // World copies recorded but not published (an overlay frame must be drawn to publish them).
+    bool world_unpublished() const {
+        for (const auto& [h, t] : t_)
+            if (t.live() && t.world_pending) return true;
+        return false;
+    }
+    // Live textures waiting for a world capture (the scene tap runs only while one does).
+    bool world_wanted() const {
+        for (const auto& [h, t] : t_)
+            if (t.live() && t.pending && t.world) return true;
+        return false;
+    }
+    // When the next world capture is due (ms; UINT64_MAX: none waits): the scene tap writes its command only from then
+    // (a capture repeating each second costs the game's frame nothing in between).
+    uint64_t world_due() const {
+        uint64_t due = UINT64_MAX;
+        for (const auto& [h, t] : t_)
+            if (t.live() && t.pending && t.world && !t.world_pending) due = std::min(due, t.due_ms);
+        return due;
+    }
+    // World captures due for longer than `wait_ms` and never recorded (the game drew no upscaler pass meanwhile: the main
+    // menu, a loading screen; or the tap's command never reached the executor) are dropped as world_no_source does. The
+    // number dropped.
+    uint32_t world_stale(uint64_t now, uint64_t wait_ms, const char* why) {
+        uint32_t n = 0;
+        for (auto& [h, t] : t_) {
+            if (!t.live() || !t.pending || !t.world || t.world_pending || t.due_ms + wait_ms > now) continue;
+            t.pending = t.repeat = false;
+            t.refusal = KILN_RENDER_TEXTURE_NO_WORLD_SOURCE;
+            std::snprintf(t.detail, sizeof t.detail, "no picture of the world before the HUD: %.86s", why ? why : "");
+            ++n;
+        }
+        return n;
+    }
+    // The game's frame has no pre-HUD picture (no upscaler pass: anti-aliasing that does not upscale, or a colour the copy
+    // does not read): waiting world captures are dropped with NO_WORLD_SOURCE (a repeat too: never a fallback to the
+    // presented picture). The mod asks again once the setting changed.
+    void world_no_source(const char* why) {
+        for (auto& [h, t] : t_) {
+            if (!t.live() || !t.pending || !t.world) continue;
+            t.pending = t.repeat = false;
+            t.refusal = KILN_RENDER_TEXTURE_NO_WORLD_SOURCE;
+            std::snprintf(t.detail, sizeof t.detail, "no picture of the world before the HUD: %.86s", why ? why : "");
+        }
     }
 
     // The glue recorded job `handle` into overlay frame `serial` (present count `frame`) from a picture of this format.
@@ -374,6 +543,7 @@ public:
                 continue;
             }
             ++t.captures;
+            t.last_world = false;
             t.frame = t.recorded_frame;
             t.format = t.recorded_format;
             t.colorspace = t.recorded_colorspace;
@@ -387,7 +557,7 @@ public:
     // The swapchain's picture is now of this format: READY textures captured in another one stop drawing until captured again.
     void picture(uint32_t format, uint32_t colorspace) {
         for (auto& [h, t] : t_)
-            if (t.state == KILN_RENDER_TEXTURE_READY && (t.format != format || t.colorspace != colorspace)) {
+            if (t.state == KILN_RENDER_TEXTURE_READY && !t.last_world && (t.format != format || t.colorspace != colorspace)) {
                 t.state = KILN_RENDER_TEXTURE_WAITING;
                 t.reason = KILN_RENDER_TEXTURE_PICTURE_CHANGED;
                 t.pixels_serial = 0;
@@ -457,7 +627,8 @@ public:
         const auto flag = [](bool on, uint32_t bit) { return on ? bit : 0u; };
         out->flags = flag(t.pending, KILN_RENDER_TEXTURE_PENDING) | flag(t.repeat, KILN_RENDER_TEXTURE_REPEATING) |
                      flag(t.covered && t.captures, KILN_RENDER_TEXTURE_COVERED) |
-                     flag(t.live() && t.pixels_serial && pixels(t), KILN_RENDER_TEXTURE_PIXELS);
+                     flag(t.live() && t.pixels_serial && pixels(t), KILN_RENDER_TEXTURE_PIXELS) |
+                     flag(t.captures && t.last_world, KILN_RENDER_TEXTURE_WORLD_CAPTURE);  // the picture held, not the request
         out->captures = t.captures;
         out->frame = t.frame;
         std::snprintf(out->detail, sizeof out->detail, "%s", t.detail);
@@ -484,7 +655,8 @@ public:
     // A capture is due now (not recorded yet).
     bool any_due(uint64_t now) const {
         for (const auto& [h, t] : t_)
-            if (t.live() && t.pending && !t.recorded && t.due_ms <= now) return true;
+            if (t.live() && ((t.pending && !t.world && !t.recorded && !t.world_pending && t.due_ms <= now) || t.world_pending))
+                return true;
         return false;
     }
     template <typename F>
@@ -493,10 +665,16 @@ public:
             if (t.live()) f(t);
     }
     // When the next capture is due (ms; UINT64_MAX: none waits). The overlay draws a frame at a present from then on.
+    // A world capture waiting for the game's frame needs an overlay frame only once it is stale (world_stale refuses it);
+    // one copied and not published needs one now.
     uint64_t next_due() const {
         uint64_t due = UINT64_MAX;
-        for (const auto& [h, t] : t_)
-            if (t.live() && t.pending && !t.recorded) due = std::min(due, t.due_ms);
+        for (const auto& [h, t] : t_) {
+            if (!t.live()) continue;
+            if (t.world_pending) due = 0;
+            else if (t.pending && t.world) due = std::min(due, t.due_ms + kWorldWaitMs);
+            else if (t.pending && !t.recorded) due = std::min(due, t.due_ms);
+        }
         return due;
     }
     size_t size() const { return t_.size(); }

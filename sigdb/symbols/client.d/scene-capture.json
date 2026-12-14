@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.render's world captures (0.2.0-dev.33.x, Q8; native/services/ui/faces_depth.cpp and render_texture.cpp, docs/kiln/services/scene-textures-and-surfaces.md): the picture of the world before the game draws its HUD, read where the game's upscaler pass reads it. The tap is world faces' (client.d/world-faces.json): PassRecord's link declares an input, flushes the barriers and writes Kiln's command; the executor's link records Kiln's copy at that command. render.capture_world requires ui.world_faces.depth (the tap's every other name is that feature's; the service checks both, the core does not judge \"requires\") and adds only the colour input: PassRecord's FSR 3 branch loads the inputs' colour handle (16 bytes at +upscale/client.in.color) to [rsp+0x60] and declares it first, DeclareUse(pass context, &handle, kind upscale/client.fsr.color_kind, &use upscale/client.fsr.color_use), before the depth (FsrDepthUseCall). Kiln declares the colour with that kind and use, as the depth tap does for the depth (SHADER_READ_ONLY_OPTIMAL for a sampled read). Measured on client 27234833 (scripts of the dev.33 scene study: PassRecord's DeclareUse calls; the DLSS and third branches declare the same input +0x10 with kind 7). The colour's format (R16G16B16A16_SFLOAT on the measured builds) is checked at run time against the formats the copy reads; a frame whose colour is another is refused, never guessed.",
+  "symbols": {
+    "upscale/client.FsrColorUseCall": {
+      "comment": "the FSR branch's first DeclareUse: the colour handle loaded from the inputs (r8 + upscale/client.in.color) to [rsp+0x60], rdx = &[rsp+0x60]; r8b = the colour's kind, [rbp+0x168] = its use (a u64, sign-extended imm32); the depth handle (+0x20) goes to [rsp+0x70] for the second call; the call's target is DeclareUse on every measured build (native/services/ui/tests/scene_capture_sigdb_test.py) and is not a vote here, so a change to this site can only hold render.capture_world",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "41 0F 10 40 {upscale/client.in.color:d8} 33 C0 4C 8D 8D 68 01 00 00 41 0F 10 48 ?? 48 8D 54 24 60 48 89 85 B0 00 00 00 0F 29 44 24 60 41 0F 10 40 ?? 89 85 C4 00 00 00 0F 29 4C 24 70 41 0F 10 48 ?? 88 85 F8 00 00 00 0F 29 45 80 41 0F 10 40 ?? 48 89 85 FC 00 00 00 0F 29 4D 90 41 0F 10 48 ?? 41 B0 {upscale/client.fsr.color_kind:d8} 89 85 04 01 00 00 0F 29 45 A0 0F 29 4D B0 48 C7 85 68 01 00 00 {upscale/client.fsr.color_use:d32} E8 ?? ?? ?? ??",
+          "offset": 116
+        }
+      ]
+    }
+  },
+  "constants": {
+    "upscale/client.in.color": {
+      "min_votes": 1
+    },
+    "upscale/client.fsr.color_kind": {
+      "min_votes": 1
+    },
+    "upscale/client.fsr.color_use": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "render.capture_world": {
+      "requires": [
+        "ui.world_faces.depth"
+      ],
+      "symbols": [
+        "upscale/client.FsrColorUseCall"
+      ],
+      "constants": [
+        "upscale/client.in.color",
+        "upscale/client.fsr.color_kind",
+        "upscale/client.fsr.color_use"
+      ]
+    }
+  }
+}

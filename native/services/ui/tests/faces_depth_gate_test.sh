@@ -7,6 +7,7 @@
 #  - a world stop between record and execute;
 #  - a retiring owner and a failed write;
 #  - two threads on the link.
+#  - world captures: the colour declared and copied at Kiln's command in pass order; refusals; a copy fault.
 # ASan/UBSan. Host only, no game, GPU or Wine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
