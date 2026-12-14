@@ -7099,7 +7099,50 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.1",
+      "status": "next",
+      "title": "Controller keys, upscalers and Docker hosts",
+      "summary": "Every Kiln key binding can have a keyboard key and a controller button. AMD FSR and Intel XeSS work again after the game's December 1 patch, Steam Deck setup is clearer, and the Docker server accepts any user and group ids. Mods can read, hide and arrange the game's own HUD parts.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Keyboard and controller keys",
+          "text": "A key binding can now have a keyboard key and a controller button at the same time, including combos such as holding RT and pressing RB. The Keys page shows both, and a controller can reach every part of it.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Upscalers after the December 1 patch",
+          "text": "The game's update added its own copy of Intel's XeSS file, and Kiln mistook it for another upscaler tool and stepped aside. Kiln now recognises the game's file, so AMD FSR and Intel XeSS work again.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Steam Deck setup",
+          "text": "Help no longer asks for the dinput8 launch option when Kiln already loaded under Proton, the support report names the real Proton build, and the launcher window fits the screen in Desktop Mode.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Docker server with any user and group ids",
+          "text": "PUID and PGID values that belong to an existing account, such as games, no longer stop the first install, and a first SteamCMD install that fails with Missing configuration is tried once more.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "The game's HUD parts for mods",
+          "text": "Mods can read, hide, move and scale the game's own HUD parts, such as the compass, hotbar and vitals, and see them as HUD panels. Contributed by matenm.",
+          "area": "api",
+          "gamePending": true
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
