@@ -1,16 +1,29 @@
 //! The limits (control-port.md section 3, "Limits"): failed logins back off per address (from the 4th, 2, 4, 8 ... s,
-//! at most 15 minutes; a success clears that login name's failures; no account lockout); 20 login starts a second
-//! across all addresses (a login that succeeds gives its start back), 2 a second (bursts of 8) per site and 8 waiting
-//! per address; 64 connections in all and 16 per address before signing in, closed when they have not signed in
-//! within a minute; 16 per login or token after, and 48 for all logins but owners together. Every check takes `now`,
-//! so tests drive the clock. IPv4-mapped IPv6 addresses count as IPv4.
+//! at most 15 minutes; a success clears that login name's failures; no account lockout); login starts per site (2 a
+//! second, bursts of 8; all sites together refill 20 a second, shared evenly) and 8 waiting per address; 64
+//! connections in all and 16 per address before signing in, closed when they have not signed in within a minute; 16
+//! per login or token after, and 48 for all logins but owners together; 64 ops in flight per login or token, and 192
+//! for all logins but owners together. Every check takes `now`, so tests drive the clock. IPv4-mapped IPv6 addresses
+//! count as IPv4.
 //!
 //! Addresses count twice: per address (an IPv4 address, an IPv6 /64: one host usually has a whole /64) and per site
 //! (an IPv4 /24, an IPv6 /48: one rented block, one home line or one tunnel, so rotating addresses inside it buys
-//! nothing). When all 64 connections are taken, a newcomer takes the place of the oldest unsigned connection of the
-//! address holding the most in the site holding the most, if that site holds more than the newcomer's own (or, inside
-//! the newcomer's own site, that address more than the newcomer's own): a handful of networks cannot keep everyone
-//! out, only dozens (a botnet) can. Every table keyed by an address is bounded.
+//! nothing).
+//!
+//! **No first come, first served budget.** Every budget that clients share is split so that no set of sites can use up
+//! another site's part, and none that logins share lets logins that are not owners use up the owners' part:
+//! - login starts: each site has its own bucket ([`SiteRate`]); many sites spending theirs only slow each other's
+//!   refill, never take another's starts;
+//! - logins waiting (200) and connections not signed in yet (64): when they are all taken, a newcomer takes the place
+//!   of the busiest address in the busiest site, if that holds more than the newcomer's own (max-min fairness:
+//!   [`ConnTable::victim`], `PendingLogins::insert`); a site's own 16 logins waiting give way the same way inside it;
+//! - signed-in connections and ops in flight: per login or token, and the logins and tokens that are not owners
+//!   together leave owners their share ([`LimitsConfig::owner_reserved`], [`OpSlots`]).
+//!
+//! So the owner's site gets its first login start at once whatever others do, and keeps a connection place and a
+//! login place while fewer sites than there are places (63 and 199) hold more than it. Past that (a botnet: dozens of
+//! networks) shares get small, and the firewall has to help (control-port.md section 3, "What the port cannot do
+//! alone"). Every table keyed by an address is bounded.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
@@ -29,10 +42,10 @@ pub struct LimitsConfig {
     /// The first wait (doubling from there).
     pub backoff_first: Duration,
     pub backoff_max: Duration,
+    /// Login starts all sites' buckets refill a second together, shared evenly between the sites spending theirs
+    /// ([`SiteRate`]): no site can spend another's.
     pub login_starts_per_s: u32,
-    /// Login starts one site (an IPv4 /24, an IPv6 /48) may make a second, and in a burst. (A login that succeeds gives
-    /// its global start back: logins of one's own in a loop, from any number of sites, cannot spend the 20 a second
-    /// everyone shares.)
+    /// Login starts one site (an IPv4 /24, an IPv6 /48) may make a second at most, and in a burst.
     pub site_starts_per_s: u32,
     pub site_starts_burst: u32,
     pub pending_max: usize,
@@ -50,6 +63,11 @@ pub struct LimitsConfig {
     /// Places only owners' signed-in connections (and unsigned ones, which give way) may take: logins and tokens
     /// that are not owners hold `connections_max - owner_reserved` at most, together, so they cannot keep the owner out.
     pub owner_reserved: usize,
+    /// Ops (host and Kiln.Admin ones) one login or token may have in flight, over all its connections.
+    pub ops_per_login: usize,
+    /// Ops logins and tokens that are not owners may have in flight together: the relay's queue (64 in flight and 256
+    /// waiting) always has room for the owners' ops.
+    pub ops_others: usize,
     /// TLS and the first request.
     pub first_request: Duration,
     /// A JSON request body must arrive within this (a body sent a byte at a time holds no place for long); an upload
@@ -87,6 +105,8 @@ impl Default for LimitsConfig {
             connections_per_ip_unauthed: 16,
             connections_per_login: 16,
             owner_reserved: 16,
+            ops_per_login: 64,
+            ops_others: 192,
             first_request: Duration::from_secs(10),
             body_read: Duration::from_secs(60),
             unauthed_lifetime: Duration::from_secs(60),
@@ -111,11 +131,13 @@ pub enum IpKey {
 }
 
 impl IpKey {
-    /// The address: an IPv4 address, an IPv6 /64.
+    /// The address: an IPv4 address, an IPv6 /64. An IPv6 address that carries an IPv4 one counts as that IPv4
+    /// address ([`embedded_v4`]): one IPv4 address would otherwise be a /48 site of its own (6to4), so one rented
+    /// IPv4 block would be hundreds of sites.
     pub fn of(ip: IpAddr) -> IpKey {
         match ip {
             IpAddr::V4(v4) => IpKey::V4(v4.octets()),
-            IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            IpAddr::V6(v6) => match embedded_v4(v6) {
                 Some(v4) => IpKey::V4(v4.octets()),
                 None => {
                     let o = v6.octets();
@@ -145,6 +167,20 @@ impl IpKey {
         let a = IpKey::of(ip);
         let s = IpKey::site(ip);
         (a, (s != a).then_some(s))
+    }
+}
+
+/// The IPv4 address an IPv6 one stands for: IPv4-mapped (`::ffff:a.b.c.d`), 6to4 (`2002:aabb:ccdd::/48`, one per
+/// IPv4 address) and Teredo (`2001:0::/32`, the client's address in the last 32 bits, inverted).
+pub fn embedded_v4(v6: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    if let Some(v4) = v6.to_ipv4_mapped() {
+        return Some(v4);
+    }
+    let o = v6.octets();
+    match (o[0], o[1], o[2], o[3]) {
+        (0x20, 0x02, _, _) => Some(std::net::Ipv4Addr::new(o[2], o[3], o[4], o[5])),
+        (0x20, 0x01, 0x00, 0x00) => Some(std::net::Ipv4Addr::new(!o[12], !o[13], !o[14], !o[15])),
+        _ => None,
     }
 }
 
@@ -281,91 +317,88 @@ impl Backoff {
     }
 }
 
-/// A token bucket: `per_s` a second, bursts of `per_s`.
-pub struct Rate {
-    per_s: u32,
-    state: Mutex<(f64, Option<Instant>)>,
-}
-
-impl Rate {
-    pub fn new(per_s: u32) -> Rate {
-        Rate { per_s, state: Mutex::new((per_s as f64, None)) }
-    }
-
-    /// Takes one; `false` when the bucket is empty.
-    pub fn take(&self, now: Instant) -> bool {
-        let mut s = lock(&self.state);
-        if let Some(last) = s.1 {
-            s.0 = (s.0 + now.saturating_duration_since(last).as_secs_f64() * self.per_s as f64).min(self.per_s as f64);
-        }
-        s.1 = Some(now);
-        if s.0 >= 1.0 {
-            s.0 -= 1.0;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Gives one back: a login that succeeded spends none of the shared rate (only failed and abandoned ones do), so
-    /// logins of one's own in a loop, from however many sites, cannot keep everyone else's out.
-    pub fn give_back(&self) {
-        let mut s = lock(&self.state);
-        s.0 = (s.0 + 1.0).min(self.per_s as f64);
-    }
-}
-
 /// The most sites [`SiteRate`] keeps; past it the full buckets go (forgetting one only grants a burst).
 pub const SITE_RATE_MAX: usize = 100_000;
 
-/// A token bucket per site (an IPv4 /24, an IPv6 /48).
+/// Login starts per site (an IPv4 /24, an IPv6 /48), shared fairly: each site has its own bucket of `burst` starts,
+/// refilled at `per_s` a second, or slower when many sites are spending theirs: all buckets together refill `total` a
+/// second, split evenly between the sites whose buckets are not full. There is no bucket that sites share, so no site
+/// can spend another's: a site that has not used its starts lately (the owner's) gets one at once, whatever the
+/// others do, and one that has used them all gets its next within (sites spending) / `total` seconds (at most
+/// 1 / `per_s` while fewer than `total` / `per_s` sites spend).
 pub struct SiteRate {
     per_s: f64,
+    total: f64,
     burst: f64,
-    map: Mutex<HashMap<IpKey, (f64, Instant)>>,
+    state: Mutex<SiteBuckets>,
+}
+
+#[derive(Default)]
+struct SiteBuckets {
+    /// Per site: (starts left, when counted).
+    map: HashMap<IpKey, (f64, Instant)>,
+    /// The full buckets were last forgotten (they no longer count as spending).
+    pruned: Option<Instant>,
 }
 
 impl SiteRate {
-    pub fn new(per_s: u32, burst: u32) -> SiteRate {
-        SiteRate { per_s: f64::from(per_s.max(1)), burst: f64::from(burst.max(1)), map: Mutex::new(HashMap::new()) }
+    pub fn new(per_s: u32, total: u32, burst: u32) -> SiteRate {
+        SiteRate {
+            per_s: f64::from(per_s.max(1)),
+            total: f64::from(total.max(1)),
+            burst: f64::from(burst.max(1)),
+            state: Mutex::new(SiteBuckets::default()),
+        }
     }
 
-    fn level(&self, e: &(f64, Instant), now: Instant) -> f64 {
-        (e.0 + now.saturating_duration_since(e.1).as_secs_f64() * self.per_s).min(self.burst)
+    /// Each spending site's refill a second, with `spending` sites spending.
+    fn share(&self, spending: usize) -> f64 {
+        self.per_s.min(self.total / spending.max(1) as f64)
+    }
+
+    fn level(&self, e: &(f64, Instant), now: Instant, share: f64) -> f64 {
+        (e.0 + now.saturating_duration_since(e.1).as_secs_f64() * share).min(self.burst)
     }
 
     /// Takes one for `ip`'s site; `Err(wait)` when its bucket is empty.
     pub fn take(&self, ip: IpAddr, now: Instant) -> std::result::Result<(), Duration> {
         let key = IpKey::site(ip);
-        let mut map = lock(&self.map);
-        if map.len() >= SITE_RATE_MAX && !map.contains_key(&key) {
-            self.prune(&mut map, now);
-            if map.len() >= SITE_RATE_MAX {
-                map.clear();
+        let mut st = lock(&self.state);
+        // full buckets stop counting as spending (at most once a second: until then shares only come out smaller)
+        let full = st.map.len() >= SITE_RATE_MAX && !st.map.contains_key(&key);
+        if full || st.pruned.map_or(true, |p| now.saturating_duration_since(p) >= Duration::from_secs(1)) {
+            self.prune(&mut st, now);
+            if st.map.len() >= SITE_RATE_MAX && !st.map.contains_key(&key) {
+                st.map.clear();
             }
         }
-        let level = map.get(&key).map(|e| self.level(e, now)).unwrap_or(self.burst);
+        let spending = st.map.len() + usize::from(!st.map.contains_key(&key));
+        let share = self.share(spending);
+        let level = st.map.get(&key).map_or(self.burst, |e| self.level(e, now, share));
         if level >= 1.0 {
-            map.insert(key, (level - 1.0, now));
+            st.map.insert(key, (level - 1.0, now));
             Ok(())
         } else {
-            map.insert(key, (level, now));
-            Err(Duration::from_secs_f64((1.0 - level) / self.per_s))
+            st.map.insert(key, (level, now));
+            Err(Duration::from_secs_f64((1.0 - level) / share))
         }
     }
 
-    /// Drops the buckets that are full again (they behave as absent ones).
-    fn prune(&self, map: &mut HashMap<IpKey, (f64, Instant)>, now: Instant) {
-        map.retain(|_, e| self.level(e, now) < self.burst);
+    /// Forgets the buckets that are full again (they behave as absent ones).
+    fn prune(&self, st: &mut SiteBuckets, now: Instant) {
+        let share = self.share(st.map.len());
+        st.map.retain(|_, e| self.level(e, now, share) < self.burst);
+        st.pruned = Some(now);
     }
 
     pub fn sweep(&self, now: Instant) {
-        let mut map = lock(&self.map);
-        self.prune(&mut map, now);
+        let mut st = lock(&self.state);
+        self.prune(&mut st, now);
     }
 
+    /// Sites spending their starts now (their buckets are not full).
     pub fn len(&self) -> usize {
-        lock(&self.map).len()
+        lock(&self.state).map.len()
     }
 }
 
@@ -411,7 +444,8 @@ struct Slot {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum GuardState {
-    Unsigned,
+    /// Not signed in since then (admitted, or signed out: [`ConnGuard::signed_out`]).
+    Unsigned(Instant),
     /// Signed in as this principal (`true`: an owner).
     Signed(String, bool),
     /// Evicted: its places were given back when it was chosen.
@@ -459,7 +493,7 @@ impl Conns {
         *t.per_addr.entry(addr).or_insert(0) += 1;
         t.per_site.entry(site).or_default().push_back((id, slot.clone()));
         self.total.fetch_add(1, Ordering::SeqCst);
-        Some(ConnGuard { conns: self.clone(), id, site, slot, state: Mutex::new(GuardState::Unsigned) })
+        Some(ConnGuard { conns: self.clone(), id, site, slot, state: Mutex::new(GuardState::Unsigned(Instant::now())) })
     }
 
     pub fn total(&self) -> usize {
@@ -523,7 +557,7 @@ impl ConnGuard {
         match &*st {
             GuardState::Signed(..) => return Ok(()),
             GuardState::Gone => return Err(SignInRefused::Evicted),
-            GuardState::Unsigned => {}
+            GuardState::Unsigned(_) => {}
         }
         let mut t = lock(&self.conns.table);
         if !t.per_site.get(&self.site).is_some_and(|q| q.iter().any(|(n, _)| *n == self.id)) {
@@ -552,6 +586,42 @@ impl ConnGuard {
         matches!(*lock(&self.state), GuardState::Signed(..))
     }
 
+    /// Since when the connection has not been signed in (`None`: signed in, or ended).
+    pub fn unsigned_since(&self) -> Option<Instant> {
+        match *lock(&self.state) {
+            GuardState::Unsigned(since) => Some(since),
+            _ => None,
+        }
+    }
+
+    /// The credential that signed this connection in has ended (a logout, a removed login or token, a session's
+    /// end): it counts as not signed in again, as the newest unsigned connection of its address, with
+    /// [`LimitsConfig::unauthed_lifetime`] to sign in anew, and it can be evicted. So a removed token's connections
+    /// cannot keep their places with requests that fail. `false`: its address holds its unsigned connections already;
+    /// its places are given back now and the connection is to close.
+    pub fn signed_out(&self) -> bool {
+        let mut st = lock(&self.state);
+        let (principal, owner) = match &*st {
+            GuardState::Signed(p, owner) => (p.clone(), *owner),
+            GuardState::Unsigned(_) => return true,
+            GuardState::Gone => return false,
+        };
+        let mut t = lock(&self.conns.table);
+        dec(&mut t.per_login, &principal);
+        if !owner {
+            t.others = t.others.saturating_sub(1);
+        }
+        if t.per_addr.get(&self.slot.addr).copied().unwrap_or(0) >= self.conns.cfg.connections_per_ip_unauthed {
+            self.conns.total.fetch_sub(1, Ordering::SeqCst);
+            *st = GuardState::Gone;
+            return false;
+        }
+        *t.per_addr.entry(self.slot.addr).or_insert(0) += 1;
+        t.per_site.entry(self.site).or_default().push_back((self.id, self.slot.clone()));
+        *st = GuardState::Unsigned(Instant::now());
+        true
+    }
+
     /// Resolves when the connection was ended to make room for another. Only unsigned connections are chosen, and a
     /// chosen one can no longer sign in (both happen under the table's lock), so a signed-in one never resolves. An
     /// evicted guard gave its places back when it was chosen; its drop gives nothing back twice.
@@ -573,7 +643,7 @@ impl Drop for ConnGuard {
         let st = std::mem::replace(&mut *lock(&self.state), GuardState::Gone);
         let mut t = lock(&self.conns.table);
         match st {
-            GuardState::Unsigned => {
+            GuardState::Unsigned(_) => {
                 // gone from the table already when it was evicted while still unsigned
                 if t.drop_unsigned(&self.site, self.id, &self.slot.addr) {
                     self.conns.total.fetch_sub(1, Ordering::SeqCst);
@@ -587,6 +657,67 @@ impl Drop for ConnGuard {
                 self.conns.total.fetch_sub(1, Ordering::SeqCst);
             }
             GuardState::Gone => {}
+        }
+    }
+}
+
+/// Why an op could not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpsFull {
+    /// The login (or token) has [`LimitsConfig::ops_per_login`] ops in flight already.
+    Login,
+    /// Logins and tokens that are not owners have [`LimitsConfig::ops_others`] in flight together.
+    Others,
+}
+
+/// Host and Kiln.Admin ops in flight, per login or token over all its connections, and for all logins and tokens
+/// that are not owners together. The relay to Kiln.Admin is one queue (64 in flight, 256 waiting): without this, one
+/// viewer's sockets (16, with 64 requests each) could fill it and every owner's op would answer `busy`.
+pub struct OpSlots {
+    cfg: LimitsConfig,
+    table: Mutex<(HashMap<String, usize>, usize)>,
+}
+
+/// One op's place; dropping it gives it back.
+pub struct OpSlot<'a> {
+    slots: &'a OpSlots,
+    principal: String,
+    owner: bool,
+}
+
+impl OpSlots {
+    pub fn new(cfg: LimitsConfig) -> OpSlots {
+        OpSlots { cfg, table: Mutex::new((HashMap::new(), 0)) }
+    }
+
+    /// A place for one op of `principal` (`owner`: an owner's login or token).
+    pub fn take(&self, principal: &str, owner: bool) -> std::result::Result<OpSlot<'_>, OpsFull> {
+        let mut t = lock(&self.table);
+        if t.0.get(principal).copied().unwrap_or(0) >= self.cfg.ops_per_login {
+            return Err(OpsFull::Login);
+        }
+        if !owner && t.1 >= self.cfg.ops_others {
+            return Err(OpsFull::Others);
+        }
+        *t.0.entry(principal.to_string()).or_insert(0) += 1;
+        if !owner {
+            t.1 += 1;
+        }
+        Ok(OpSlot { slots: self, principal: principal.to_string(), owner })
+    }
+
+    /// Ops in flight now (tests).
+    pub fn in_flight(&self) -> usize {
+        lock(&self.table).0.values().sum()
+    }
+}
+
+impl Drop for OpSlot<'_> {
+    fn drop(&mut self) {
+        let mut t = lock(&self.slots.table);
+        dec(&mut t.0, &self.principal);
+        if !self.owner {
+            t.1 = t.1.saturating_sub(1);
         }
     }
 }
@@ -660,16 +791,6 @@ mod tests {
         // the newest stay
         let newest = IpAddr::V4(std::net::Ipv4Addr::from(0x0a00_0000 + BACKOFF_MAX_ADDRESSES as u32 + 499));
         assert!(lock(&b.map).contains_key(&IpKey::of(newest)));
-    }
-
-    #[test]
-    fn rate_refills() {
-        let r = Rate::new(20);
-        let t0 = Instant::now();
-        assert!((0..20).all(|_| r.take(t0)));
-        assert!(!r.take(t0));
-        assert!(r.take(t0 + Duration::from_millis(60)));
-        assert!(!r.take(t0 + Duration::from_millis(60)));
     }
 
     #[test]
@@ -793,19 +914,6 @@ mod tests {
     }
 
     #[test]
-    fn a_success_gives_its_start_back() {
-        let r = Rate::new(2);
-        let t0 = Instant::now();
-        assert!(r.take(t0) && r.take(t0) && !r.take(t0));
-        r.give_back();
-        assert!(r.take(t0));
-        r.give_back();
-        r.give_back();
-        r.give_back();
-        assert!(r.take(t0) && r.take(t0) && !r.take(t0), "never more than a full bucket");
-    }
-
-    #[test]
     fn one_login_holds_at_most_its_connections() {
         let cfg = LimitsConfig { connections_per_login: 2, ..Default::default() };
         let c = Conns::new(cfg);
@@ -850,7 +958,7 @@ mod tests {
 
     #[test]
     fn site_rate_per_site() {
-        let r = SiteRate::new(2, 3);
+        let r = SiteRate::new(2, 20, 3);
         let t0 = Instant::now();
         let a: IpAddr = "2001:db8:9:1::1".parse().unwrap();
         let a2: IpAddr = "2001:db8:9:2::1".parse().unwrap();
@@ -861,5 +969,119 @@ mod tests {
         assert!(r.take(a, t0 + Duration::from_millis(500)).is_ok());
         r.sweep(t0 + Duration::from_secs(10));
         assert_eq!(r.len(), 0, "full buckets are forgotten");
+    }
+
+    /// Security review round 4: the 20 starts a second were one bucket for everyone, first come, first served. About
+    /// 13 sites churning the 200 waiting logins (each start takes the place of another site's) asked for 26 a second,
+    /// so the owner's start was refused most of the time. Now each site has its own bucket: others spending theirs only
+    /// slow each other's refill, and a site that has not spent lately gets its starts at once, whatever they do.
+    #[test]
+    fn other_sites_cannot_spend_a_sites_starts() {
+        let r = SiteRate::new(2, 20, 8);
+        let t0 = Instant::now();
+        let site = |i: u32| -> IpAddr { IpAddr::V4(std::net::Ipv4Addr::from(0xc633_0000 + (i << 8) + 1)) };
+        // 1000 sites spend their bursts and keep asking, for 10 s
+        for step in 0..100u64 {
+            let t = t0 + Duration::from_millis(step * 100);
+            for i in 0..1000 {
+                let _ = r.take(site(i), t);
+            }
+        }
+        let t = t0 + Duration::from_secs(10);
+        let owner: IpAddr = "203.0.113.50".parse().unwrap();
+        for n in 0..8 {
+            assert!(r.take(owner, t).is_ok(), "the owner's start {n}: its own bucket");
+        }
+        // its next comes after the even share: 20 a second over 1001 sites
+        let wait = r.take(owner, t).unwrap_err();
+        assert!(wait > Duration::from_secs(40) && wait < Duration::from_secs(60), "{wait:?}");
+        // with a few sites spending, each refills at its own 2 a second
+        let r = SiteRate::new(2, 20, 2);
+        for i in 0..5 {
+            assert!(r.take(site(i), t0).is_ok() && r.take(site(i), t0).is_ok());
+        }
+        assert_eq!(r.take(site(0), t0).unwrap_err(), Duration::from_millis(500));
+        // the sustained total stays at 20 a second: 40 sites refill half a start a second each
+        let r = SiteRate::new(2, 20, 1);
+        for i in 0..40 {
+            assert!(r.take(site(i), t0).is_ok());
+        }
+        assert_eq!(r.take(site(0), t0).unwrap_err(), Duration::from_secs(2));
+    }
+
+    /// Security review round 4: a connection signed in by a credential that ended (a removed token) kept its place
+    /// for as long as its requests (failing ones too) came within 10 s. Signed out, it counts as unsigned again: it can
+    /// be evicted, and its address's unsigned places hold it.
+    #[test]
+    fn a_signed_out_connection_counts_as_unsigned_again() {
+        let cfg = LimitsConfig { connections_max: 4, connections_per_ip_unauthed: 2, owner_reserved: 2, ..Default::default() };
+        let c = Conns::new(cfg.clone());
+        let ip: IpAddr = "198.51.100.60".parse().unwrap();
+        let g: Vec<_> = (0..2).map(|_| c.admit(ip).unwrap()).collect();
+        g[0].signed_in("token#x", false).unwrap();
+        g[1].signed_in("token#x", false).unwrap();
+        assert!(g[0].unsigned_since().is_none());
+        assert!(g[0].signed_out(), "back to its address's unsigned places");
+        assert!(g[0].unsigned_since().is_some() && !g[0].is_signed_in());
+        {
+            let t = lock(&c.table);
+            assert_eq!((t.per_login.get("token#x").copied(), t.others, t.per_addr.values().sum::<usize>()), (Some(1), 1, 1));
+        }
+        // the port is full (4): a newcomer from another site takes the signed-out one's place (the busiest site's oldest)
+        let third = c.admit(ip).unwrap();
+        let filler = c.admit("203.0.113.7".parse().unwrap()).unwrap();
+        let elsewhere = c.admit("192.0.2.9".parse().unwrap()).expect("the signed-out connection gives way");
+        assert_eq!(g[0].signed_in("owner", true), Err(SignInRefused::Evicted));
+        drop((g, third, filler, elsewhere));
+        assert_eq!(c.total(), 0);
+        {
+            let t = lock(&c.table);
+            assert_eq!((t.others, t.per_login.len(), t.per_addr.len(), t.per_site.len()), (0, 0, 0, 0));
+        }
+        // no unsigned place left for it at its address: its places go at once (it closes)
+        let c = Conns::new(cfg);
+        let signed = c.admit(ip).unwrap();
+        signed.signed_in("token#x", false).unwrap();
+        let u: Vec<_> = (0..2).map(|_| c.admit(ip).unwrap()).collect();
+        assert!(!signed.signed_out(), "its address holds its 2 unsigned already");
+        assert_eq!(c.total(), 2);
+        drop((signed, u));
+        assert_eq!(c.total(), 0);
+        let t = lock(&c.table);
+        assert_eq!((t.others, t.per_login.len(), t.per_addr.len(), t.per_site.len()), (0, 0, 0, 0));
+    }
+
+    /// Security review round 4: one viewer's 16 sockets with 64 requests each could fill the relay's one queue (64 in
+    /// flight, 256 waiting), so every owner's op answered `busy`. Now a login holds 64 ops in flight, and the logins
+    /// that are not owners 192 together.
+    #[test]
+    fn ops_in_flight_leave_owners_their_share() {
+        let cfg = LimitsConfig { ops_per_login: 2, ops_others: 3, ..Default::default() };
+        let s = OpSlots::new(cfg);
+        let a1 = s.take("viewer-a", false).unwrap();
+        let _a2 = s.take("viewer-a", false).unwrap();
+        assert_eq!(s.take("viewer-a", false).err(), Some(OpsFull::Login));
+        let _b1 = s.take("token#b", false).unwrap();
+        assert_eq!(s.take("token#c", false).err(), Some(OpsFull::Others));
+        let _o1 = s.take("owner", true).expect("owners have their share");
+        let _o2 = s.take("owner", true).unwrap();
+        assert_eq!(s.take("owner", true).err(), Some(OpsFull::Login), "an owner login holds 64 too");
+        drop(a1);
+        let _c1 = s.take("token#c", false).expect("a place given back");
+        assert_eq!(s.in_flight(), 5);
+    }
+
+    /// Security review round 4: an IPv6 address that carries an IPv4 one (6to4, Teredo, IPv4-mapped) counts as that
+    /// IPv4 address and its /24: one IPv4 block is not hundreds of /48 sites.
+    #[test]
+    fn ipv6_with_an_ipv4_inside_counts_as_it() {
+        let v4 = IpKey::V4([192, 0, 2, 1]);
+        assert_eq!(IpKey::of("2002:c000:0201::1".parse().unwrap()), v4);
+        assert_eq!(IpKey::site("2002:c000:0201:ffff::9".parse().unwrap()), IpKey::V4Site([192, 0, 2]));
+        assert_eq!(IpKey::site("2002:c000:02fe::1".parse().unwrap()), IpKey::V4Site([192, 0, 2]), "one /24, one site");
+        // Teredo: the client's address inverted in the last 32 bits
+        assert_eq!(IpKey::of("2001:0:4136:e378:8000:63bf:3fff:fdfe".parse().unwrap()), v4);
+        assert_eq!(IpKey::of("::ffff:192.0.2.1".parse().unwrap()), v4);
+        assert_eq!(IpKey::of("2001:db8::1".parse().unwrap()), IpKey::V6([0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0]), "others are IPv6");
     }
 }

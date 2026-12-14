@@ -284,6 +284,9 @@ pub mod code {
     pub const RANGE: &str = "range_not_satisfiable";
     pub const RATE_LIMITED: &str = "rate_limited";
     pub const BUSY: &str = "busy";
+    /// No place to sign this connection in (the port's 64, the 48 of logins that are not owners, or this login's 16):
+    /// 503 with `Connection: close`; the request did nothing and may be sent again on a new connection.
+    pub const FULL: &str = "full";
     pub const UNKNOWN_TOPIC: &str = "unknown_topic";
     /// A Kiln.Admin op while the game is down (a new KAP error code; older clients read it as `op_failed`).
     pub const GAME_DOWN: &str = "game_down";
@@ -306,7 +309,7 @@ pub fn http_status(code: &str) -> u16 {
         code::TOO_LARGE => 413,
         code::RANGE => 416,
         code::RATE_LIMITED => 429,
-        code::BUSY | code::GAME_DOWN | code::SHUTTING_DOWN | code::TIMEOUT => 503,
+        code::BUSY | code::FULL | code::GAME_DOWN | code::SHUTTING_DOWN | code::TIMEOUT => 503,
         code::DISK_FULL => 507,
         _ => 500,
     }

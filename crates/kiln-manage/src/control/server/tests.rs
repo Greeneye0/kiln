@@ -438,8 +438,8 @@ async fn backoff_429_with_retry_after_and_a_success_clears_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn global_login_start_rate() {
-    let f = fixture_with("rate", None, |c| c.limits.login_starts_per_s = 3).await;
+async fn login_start_rate() {
+    let f = fixture_with("rate", None, |c| c.limits.site_starts_burst = 3).await;
     let mut c = connect(f.srv.addr).await.unwrap();
     let start = json!({"user": "owner", "cnonce": "ab".repeat(32), "cbind": "tls-exporter"});
     let codes: Vec<u16> = {
@@ -915,7 +915,8 @@ fn start_body(user: &str) -> Value {
 }
 
 /// One address that starts logins and never finishes them used to fill the 200 places and spend the global rate, so
-/// nobody could sign in while it went on. Now it holds 8 (here 2), its refusals spend nothing, and others sign in.
+/// nobody could sign in while it went on. Now it holds 8 (here 2), its refusals spend nothing, and others sign in
+/// (here another address of its own /24: its site's starts were not spent by the refusals).
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_address_cannot_lock_everyone_out_of_logins() {
@@ -1082,6 +1083,9 @@ async fn ws_token_removed_and_odd_frames() {
         let r = c.op(&owner, "host.logs", json!({"file": odd})).await;
         assert_eq!((r.status, r.json()["code"].clone()), (400, json!("invalid_argument")), "{odd}");
     }
+    // round 4: `file` is required, so a host never picks a log of its own for a viewer
+    let r = c.op(&viewer, "host.logs", json!({})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (400, json!("invalid_argument")));
 }
 
 /// Uploads belong to one login or one token (token names are not ids), one uploader has at most 64 waiting, and
@@ -1149,7 +1153,7 @@ async fn unknown_user_takes_the_same_time_as_a_wrong_password() {
     .await;
     let core = f.srv.core.clone();
     let ip: std::net::IpAddr = "127.0.0.1".parse().unwrap();
-    let conn = Arc::new(http::ConnInfo { peer: SocketAddr::new(ip, 1), cb: [7; 32], guard: core.conns.admit(ip).unwrap() });
+    let conn = Arc::new(http::ConnInfo::new(SocketAddr::new(ip, 1), [7; 32], core.conns.admit(ip).unwrap()));
     let n = 300;
     let (mut start_k, mut start_u) = (Vec::new(), Vec::new());
     let (mut sids_k, mut sids_u) = (Vec::new(), Vec::new());
@@ -1278,7 +1282,7 @@ async fn one_login_cannot_hold_every_connection() {
     assert_eq!(b.op(&owner, "host.status", json!({})).await.status, 200);
     let mut c = connect(f.srv.addr).await.unwrap();
     let r = c.op(&owner, "host.status", json!({})).await;
-    assert_eq!((r.status, r.json()["code"].clone()), (503, json!("busy")));
+    assert_eq!((r.status, r.json()["code"].clone()), (503, json!("full")));
     assert_eq!(r.header("connection"), Some("close"));
     assert_eq!(a.op(&owner, "host.status", json!({})).await.status, 200, "its own connections still work");
     drop(a);
@@ -1356,21 +1360,6 @@ async fn total_becomes(f: &Fixture, n: usize, within: Duration) -> bool {
     false
 }
 
-/// One login's own sign-ins in a loop used to spend the 20 starts a second everyone shares: with its per-site rate,
-/// ten addresses kept everyone else's logins out. A login that succeeds now gives its start back; failed and abandoned
-/// ones still spend it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn own_logins_give_their_starts_back() {
-    let f = fixture_with("giveback", None, |c| c.limits.login_starts_per_s = 1).await;
-    let mut c = connect(f.srv.addr).await.unwrap();
-    for i in 0..3 {
-        login_on(&mut c, "owner", &f.owner_pw).await.unwrap_or_else(|e| panic!("login {i}: {:?}", e.json()));
-    }
-    assert_eq!(c.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await.status, 200, "the start the last success gave back");
-    let r = c.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await;
-    assert_eq!((r.status, r.json()["code"].clone()), (429, json!("rate_limited")), "an abandoned start keeps its share");
-}
-
 /// Logins and tokens that are not owners hold 48 places (here 3 of 4) together: however many of them sign in, an
 /// owner still gets a place.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1393,7 +1382,7 @@ async fn others_cannot_take_the_owners_places() {
     }
     let mut fourth = connect(f.srv.addr).await.unwrap();
     let r = fourth.op(&tok, "host.status", json!({})).await;
-    assert_eq!((r.status, r.json()["code"].clone(), r.header("connection")), (503, json!("busy"), Some("close")));
+    assert_eq!((r.status, r.json()["code"].clone(), r.header("connection")), (503, json!("full"), Some("close")));
     drop(fourth);
     assert!(total_becomes(&f, 3, Duration::from_secs(2)).await);
     let mut o = connect(f.srv.addr).await.unwrap();
@@ -1538,4 +1527,134 @@ async fn proxy_for_real() {
     let audit = std::fs::read_to_string(f.dir.join("state/audit.jsonl")).unwrap();
     assert!(audit.contains("\"ip\":\"127.0.1.2\"") && audit.contains("\"ip\":\"127.0.2.3\""), "{audit}");
     assert!(!audit.contains("\"ip\":\"127.0.0.1\""), "{audit}");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Security review round 4 (dev33/cp-core): fair shares (login starts, ops in flight), signed-out connections
+
+/// The 20 login starts a second were one bucket that every site drew from, first come, first served: sites starting
+/// logins they never finished (and churning the 200 waiting ones) left the owner's start refused most of the time.
+/// Now each site has its own bucket, and others spending theirs never spend the owner's. (Here all sites together
+/// refill 2 a second, bursts of 2: under the old bucket, the first site's two starts left none for anyone.)
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn other_sites_cannot_spend_the_owners_starts() {
+    let f = fixture_with("fairstarts", None, |c| {
+        c.limits.login_starts_per_s = 2;
+        c.limits.site_starts_burst = 2;
+    })
+    .await;
+    for from in ["127.0.1.2", "127.0.2.3"] {
+        let mut a = connect_from(f.srv.addr, from).await.unwrap();
+        for _ in 0..2 {
+            assert_eq!(a.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await.status, 200, "{from}");
+        }
+        let r = a.json("POST", proto::path::LOGIN_START, None, &start_body("owner")).await;
+        assert_eq!((r.status, r.json()["code"].clone()), (429, json!("rate_limited")), "{from}: its own bucket is empty");
+    }
+    let mut o = connect_from(f.srv.addr, "127.0.0.1").await.unwrap();
+    login_on(&mut o, "owner", &f.owner_pw).await.expect("the owner's site has its own starts");
+}
+
+/// A connection signed in by a token kept its place after the token was removed, for as long as requests (failing
+/// ones too) came within 10 s, so removed tokens could hold the places of the logins that are not owners. Now it
+/// counts as not signed in again at its next request, and closes when it has not signed in anew within the minute
+/// (here 600 ms), whatever it sends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_tokens_connections_lose_their_places() {
+    let f = fixture_with("signedout", None, |c| c.limits.unauthed_lifetime = Duration::from_millis(600)).await;
+    let mut a = connect(f.srv.addr).await.unwrap();
+    let owner = login_on(&mut a, "owner", &f.owner_pw).await.unwrap().session;
+    let r = a.op(&owner, "host.token_add", json!({"name": "panel", "role": "viewer"})).await.json();
+    let (tok, id) = (r["data"]["token"].as_str().unwrap().to_string(), r["data"]["id"].as_str().unwrap().to_string());
+    let mut v = connect(f.srv.addr).await.unwrap();
+    assert_eq!(v.op(&tok, "host.status", json!({})).await.status, 200);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(v.op(&tok, "host.status", json!({})).await.status, 200, "signed in, it outlives the unsigned minute");
+    assert_eq!(a.op(&owner, "host.token_remove", json!({"id": id})).await.status, 200);
+    let before = f.srv.core.conns.unsigned();
+    let r = v.op(&tok, "host.status", json!({})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (401, json!("auth_required")));
+    assert_eq!(f.srv.core.conns.unsigned(), before + 1, "it counts as not signed in again");
+    let t0 = std::time::Instant::now();
+    let mut closed = false;
+    while t0.elapsed() < Duration::from_secs(3) {
+        let req = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        if v.tls.write_all(req).await.is_err() {
+            closed = true;
+            break;
+        }
+        let mut buf = vec![0u8; 4096];
+        match tokio::time::timeout(Duration::from_secs(1), v.tls.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => {
+                closed = true;
+                break;
+            }
+            _ => {}
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(closed, "health requests do not keep a signed-out connection");
+    assert!(t0.elapsed() >= Duration::from_millis(400), "not before its minute: {:?}", t0.elapsed());
+    assert_eq!(a.op(&owner, "host.status", json!({})).await.status, 200, "the owner's connection stays");
+}
+
+/// A relay whose calls take 1.5 s.
+struct SlowRelay {
+    inner: Arc<StubRelay>,
+}
+
+impl Relay for SlowRelay {
+    fn upstream(&self) -> tokio::sync::watch::Receiver<Option<Arc<Upstream>>> {
+        self.inner.upstream()
+    }
+    fn call(&self, caller: Caller, op: String, args: Map<String, Value>) -> BoxFut<'_, OpResult> {
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            self.inner.call(caller, op, args).await
+        })
+    }
+    fn subscribe(&self, caller: Caller, topic: String, every: Option<u64>) -> BoxFut<'_, std::result::Result<Subscription, OpError>> {
+        self.inner.subscribe(caller, topic, every)
+    }
+}
+
+/// The relay to Kiln.Admin is one queue (64 in flight, 256 waiting): one viewer's 16 sockets with 64 requests each
+/// could fill it, and every owner's op answered `busy`. Now a login or token holds 64 ops in flight (here 2), the
+/// logins and tokens that are not owners 192 together (here 3), and the owners' ops still go through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_viewer_cannot_fill_the_relay_for_the_owner() {
+    let inner = StubRelay::new();
+    inner.set_up(Some(1));
+    let relay: Arc<dyn Relay> = Arc::new(SlowRelay { inner });
+    let f = fixture_with("opslots", Some(relay), |c| {
+        c.limits.ops_per_login = 2;
+        c.limits.ops_others = 3;
+    })
+    .await;
+    let mut a = connect(f.srv.addr).await.unwrap();
+    let owner = login_on(&mut a, "owner", &f.owner_pw).await.unwrap().session;
+    let mut toks = Vec::new();
+    for name in ["panel", "panel 2"] {
+        let r = a.op(&owner, "host.token_add", json!({"name": name, "role": "viewer"})).await.json();
+        toks.push(r["data"]["token"].as_str().unwrap().to_string());
+    }
+    let mut held = Vec::new();
+    for tok in [&toks[0], &toks[0], &toks[1]] {
+        let (addr, tok) = (f.srv.addr, tok.clone());
+        held.push(tokio::spawn(async move { connect(addr).await.unwrap().op(&tok, "ping", json!({})).await.status }));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut c = connect(f.srv.addr).await.unwrap();
+    let r = c.op(&toks[0], "ping", json!({})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (503, json!("busy")), "the login's own 2");
+    let r = c.op(&toks[1], "ping", json!({})).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (503, json!("busy")), "the others' 3");
+    let r = a.op(&owner, "ping", json!({})).await;
+    assert_eq!(r.status, 200, "the owners' share: {:?}", r.json());
+    for h in held {
+        assert_eq!(h.await.unwrap(), 200);
+    }
+    assert_eq!(f.srv.core.op_slots.in_flight(), 0);
+    assert_eq!(connect(f.srv.addr).await.unwrap().op(&toks[1], "ping", json!({})).await.status, 200, "places given back");
 }
