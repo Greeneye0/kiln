@@ -32,9 +32,9 @@
  * the family. PRIMARY_ATTACK down MainhandAction (0), RangedCombatShoot (51), RangedCombatShoot_Tap (52), family adds
  * MainhandAction_Tap/_Hold/_Release (1-3); SECONDARY_ATTACK RangedCombatArm (50); BLOCK Block (30); DODGE Evade (31);
  * JUMP Jump (32); INTERACT ContextualAction (5), family adds ContextualAction_Tap/_Hold (6, 7); since 0.2.0-dev.32.37
- * SNEAK Sneak (55; the key as held: the game's sneak toggle setting is evaluated after it). The bit numbers are the
- * build's, read by name from its reflection (client 26430625's above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53,
- * Sneak 56). Append only.
+ * SNEAK Sneak (55; the key as held: the game's sneak toggle setting is evaluated after it); since 0.2.0-dev.33.4 SPRINT
+ * Sprint (53; the key as held). The bit numbers are the build's, read by name from its reflection (client 26430625's
+ * above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53, Sprint 54, Sneak 56). Append only.
  *
  * Held item (held_kind, held_item). The game's held item is the one its writer looks up for the step (the play state's
  * held item id). Its kind comes from kiln.items' catalog: equipment slot MeleeWeapon (1) is MELEE, Tool (2) is TOOL,
@@ -97,7 +97,8 @@ enum {
     KILN_GAME_ACTION_JUMP = 4,
     KILN_GAME_ACTION_INTERACT = 5,
     KILN_GAME_ACTION_SNEAK = 6, /* since 0.2.0-dev.32.37 */
-    KILN_GAME_ACTION_COUNT = 7,
+    KILN_GAME_ACTION_SPRINT = 7, /* since 0.2.0-dev.33.4 */
+    KILN_GAME_ACTION_COUNT = 8,
 };
 
 /* KilnGameInputSample.held_kind: Kiln.ActionKind's numbers (kiln.combat's action speed uses the same), or NONE. */

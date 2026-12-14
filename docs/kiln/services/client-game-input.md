@@ -77,11 +77,13 @@ clear the family.
 | `Jump` | `Jump` | - | jump |
 | `Interact` | `ContextualAction` | `ContextualAction_Tap`, `_Hold` | interact (E) |
 | `Sneak` (since 0.2.0-dev.32.37, `KILN_GAME_ACTION_SNEAK` 6) | `Sneak` | - | sneak (the key as held, before the game's own toggle setting; character flight sinks while it is held) |
+| `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 
 A press written for one sample has no `_Hold`: the game's heavy attack comes from holding, so one-sample presses are
-light attacks. The list may grow (append only). `Sneak`'s bit is named, not numbered: `PlayerInputType` bit 55 on
-27054636 and older, 56 from server 27054986 (kiln.types resolves it). Kiln.Rules' flight keys press `Jump` and `Sneak`
-as Kiln's own subscriber (no mod owner; [rules.md](rules.md) "Take-off: Jump or the flight key").
+light attacks. The list may grow (append only). `Sneak`'s and `Sprint`'s bits are named, not numbered: `PlayerInputType` bits 55
+and 53 on 27054636 and older, 56 and 54 from server 27054986 (kiln.types resolves them). Kiln.Rules' flight keys press `Jump`
+and `Sneak` as Kiln's own subscriber (no mod owner; [rules.md](rules.md) "Take-off: Jump or the flight key"), and, with a build
+tool out, `Sneak` and `Sprint` from Kiln's own sink and fast keys (rules.md "Sinking and flying fast with a build tool out").
 
 ## When handlers run: the gates
 
