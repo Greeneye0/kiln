@@ -64,7 +64,7 @@ pub fn scan(instance: &ServerInstance) -> Option<u32> {
             .next()
             .or_else(|| instance.prefix.as_deref().and_then(super::procs::find_server)),
         ServerRunner::Steam | ServerRunner::Windows => crate::proc::find_exe_readable(dir, super::game::EXE).map(|p| p.pid),
-        ServerRunner::Remote | ServerRunner::Rented => None,
+        ServerRunner::Remote | ServerRunner::Rented | ServerRunner::Control => None,
     }
 }
 
@@ -81,8 +81,9 @@ fn uptime(pid: u32) -> Option<Duration> {
 }
 
 pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
-    if instance.runner == ServerRunner::Rented {
-        // a rented host's process is not visible through its file access: the launcher can't tell
+    if matches!(instance.runner, ServerRunner::Rented | ServerRunner::Control) {
+        // a rented host's process is not visible through its file access: the launcher can't tell. A control-port
+        // server's state comes from its port (the launcher asks `host.status`; kiln-manage alone does not sign in)
         return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
             players: None, kiln: None, installed: None, boot: None, capabilities: None, build: None, endpoint: None, still_running: None, pack: None,
             kiln_silent: None });
@@ -404,12 +405,15 @@ pub(super) fn await_start(instance: &ServerInstance, logs: StartLogs, capture: &
     Ok(status)
 }
 
-/// A rented server is started, stopped and restarted from its host's panel: its file access has no process control.
+/// A rented server is started, stopped and restarted from its host's panel: its file access has no process control. A
+/// control-port server is started and stopped through its port (`host.start`, `host.stop`: the launcher's server page),
+/// never by a process here.
 pub fn refuse_rented(instance: &ServerInstance) -> Result<()> {
-    if instance.runner == ServerRunner::Rented {
-        return Err(Error::new(ErrorCode::Unsupported, format!("{} is a rented server: start, stop and restart it from your host's panel", instance.name)));
+    match instance.runner {
+        ServerRunner::Rented => Err(Error::new(ErrorCode::Unsupported, format!("{} is a rented server: start, stop and restart it from your host's panel", instance.name))),
+        ServerRunner::Control => Err(Error::new(ErrorCode::Unsupported, format!("{} is a remote Kiln server: start, stop and restart it from its page in the launcher (its control port)", instance.name))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Independent of Kiln's optional cook lock. Key by real folder, so two records pointing at
@@ -431,7 +435,7 @@ pub fn start(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<S
         ServerRunner::Steam => start_steam(instance, logs, notes, progress),
         ServerRunner::Windows => start_windows(instance, logs, notes, progress),
         ServerRunner::Remote => unreachable!("a remote start runs kilnctl there"),
-        ServerRunner::Rented => unreachable!("refused before"),
+        ServerRunner::Rented | ServerRunner::Control => unreachable!("refused before"),
     })
 }
 
@@ -822,7 +826,7 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
         }
         ServerRunner::Kilnctl => stop_kilnctl(instance, &process, timeout, progress),
         ServerRunner::Windows => stop_windows(instance, &process, timeout, progress),
-        ServerRunner::Remote | ServerRunner::Rented => unreachable!(),
+        ServerRunner::Remote | ServerRunner::Rented | ServerRunner::Control => unreachable!(),
     };
     if let Err(e) = stopped {
         // (0.2.0-dev.32.14) a server this user may not end (Windows: it runs as administrator, this launcher does not):

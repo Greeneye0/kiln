@@ -43,6 +43,7 @@ pub fn unsupported(instance: &ServerInstance) -> Option<&'static str> {
         ServerRunner::Rented => Some("a rented server's world is reset from the host's panel (the launcher may change only \
                                       kiln/ and mods/ there)"),
         ServerRunner::Remote => Some("a remote server's world is reset on that machine"),
+        ServerRunner::Control => Some("a remote Kiln server's world is reset on that machine (its control port has no world reset)"),
         _ if instance.dir.is_none() => Some("this server's folder is not on this PC"),
         _ => None,
     }

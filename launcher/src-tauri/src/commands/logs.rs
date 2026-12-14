@@ -193,7 +193,7 @@ fn silent_servers() -> Vec<kiln_manage::report::Finding> {
     use kiln_manage::server::instance::ServerRunner;
     let Ok(list) = kiln_manage::server::instance::list() else { return Vec::new() };
     list.iter()
-        .filter(|i| !matches!(i.runner, ServerRunner::Remote | ServerRunner::Rented))
+        .filter(|i| !matches!(i.runner, ServerRunner::Remote | ServerRunner::Rented | ServerRunner::Control))
         .filter_map(|i| {
             let st = kiln_manage::server::run::status(i).ok()?;
             st.kiln_silent.as_ref().map(|s| kiln_manage::server::run::kiln_silent_finding(&i.name, s))

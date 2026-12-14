@@ -38,6 +38,11 @@ pub enum ServerRunner {
     /// A rented server at a game host, reached only through its file access (SFTP, FTPS, FTP): no process control,
     /// the host restarts it from its own panel (server::rented, crate::rented).
     Rented,
+    /// A Kiln server image or kilnctl daemon on another machine, reached through its password-protected control port
+    /// (docs/kiln/launcher/control-port.md; server::control_record, crate::control::client): status, start, stop, mods,
+    /// backups and settings through `host.*` ops, Kiln.Admin over the port's WebSocket. Its files are the host's: the
+    /// launcher never installs Kiln into it, creates, imports or deletes its folder.
+    Control,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -541,6 +546,14 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
             return Err(Error::new(ErrorCode::Refused, "The launcher never deletes a rented server's files: remove it from the launcher only."));
         }
         super::rented::forget_files(id)?;
+    }
+    // a control-port server: its connection record goes (the launcher forgets the kept password itself); the server
+    // and its files stay where they are
+    if s.runner == ServerRunner::Control {
+        if delete_files {
+            return Err(Error::new(ErrorCode::Refused, "The launcher never deletes a remote Kiln server's files: remove it from the launcher only."));
+        }
+        super::control_record::forget_files(id)?;
     }
     if super::run::status(&s).map(|st| st.pid.is_some()).unwrap_or(false) {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running; stop it first")));

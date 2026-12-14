@@ -236,7 +236,7 @@ pub fn source(dirs: &DataDirs, instance: &ServerInstance) -> Result<Source> {
     if instance.runner == super::instance::ServerRunner::Rented {
         return rented_source(dirs, instance);
     }
-    if instance.runner == super::instance::ServerRunner::Remote {
+    if matches!(instance.runner, super::instance::ServerRunner::Remote | super::instance::ServerRunner::Control) {
         return Err(Error::new(ErrorCode::Unsupported, "a remote server's players' pack is made on its own machine"));
     }
     let server = instance.local_dir()?.to_path_buf();
