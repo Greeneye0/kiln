@@ -63,7 +63,7 @@ public static unsafe class Factions
     /// filter answers; two mods on one pair: the last set wins. Both need a faction (creatures and players): a pair with an entity that has none
     /// (a prop, a part) is kept but never answers. Server side and a world a client hosts; a joined client has no kiln.npcai (NotSupportedException).
     /// A villager who fights for a mod (<c>VillagerCombat</c>) and should leave a peaceful animal alone:
-    /// <c>Factions.Relate(villager, deer, Relation.Neutral, 30)</c>. Since 0.2.0-dev.33.2.
+    /// <c>Factions.RelatePair(villager, deer, Relation.Neutral, 30)</c>. Since 0.2.0-dev.33.2.
     /// </summary>
     /// <exception cref="ArgumentException"><see cref="EntityId.None"/>, the same entity twice, or <paramref name="seconds"/> outside 0..86400.</exception>
     /// <exception cref="KeyNotFoundException">who or other is not in the world (not raised for <see cref="Relation.Game"/>).</exception>
@@ -72,20 +72,20 @@ public static unsafe class Factions
     /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.npcai")]
-    public static void Relate(EntityId who, EntityId other, Relation relation, double seconds = 0)
+    public static void RelatePair(EntityId who, EntityId other, Relation relation, double seconds = 0)
     {
-        if (who.IsNone || other.IsNone) throw new ArgumentException("Factions.Relate: an entity, not EntityId.None");
-        if (who == other) throw new ArgumentException($"Factions.Relate: {who} toward itself");
-        if (!Enum.IsDefined(relation)) throw new ArgumentOutOfRangeException(nameof(relation), relation, "Factions.Relate: not a Relation");
-        if (!(seconds >= 0 && seconds <= 86400)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Factions.Relate: 0 to 86400 seconds (0: until given back)");
-        var t = Require("Factions.Relate");
-        RequireTick("Factions.Relate");
-        var mod = CallerMod("Factions.Relate");
+        if (who.IsNone || other.IsNone) throw new ArgumentException("Factions.RelatePair: an entity, not EntityId.None");
+        if (who == other) throw new ArgumentException($"Factions.RelatePair: {who} toward itself");
+        if (!Enum.IsDefined(relation)) throw new ArgumentOutOfRangeException(nameof(relation), relation, "Factions.RelatePair: not a Relation");
+        if (!(seconds >= 0 && seconds <= 86400)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Factions.RelatePair: 0 to 86400 seconds (0: until given back)");
+        var t = Require("Factions.RelatePair");
+        RequireTick("Factions.RelatePair");
+        var mod = CallerMod("Factions.RelatePair");
         AiRuntime.Watch(mod);
-        AiNative.Check(t->PairSet(AiNative.Owner(mod), who.Value, other.Value, (uint)relation, (float)seconds), $"Factions.Relate({who}, {other}, {relation})");
+        AiNative.Check(t->PairSet(AiNative.Owner(mod), who.Value, other.Value, (uint)relation, (float)seconds), $"Factions.RelatePair({who}, {other}, {relation})");
     }
 
-    /// <summary>Gives back every pair the calling mod set for <paramref name="who"/> with <see cref="Relate(EntityId, EntityId, Relation, double)"/>
+    /// <summary>Gives back every pair the calling mod set for <paramref name="who"/> with <see cref="RelatePair(EntityId, EntityId, Relation, double)"/>
     /// (and its sense filters' answers for it): <paramref name="who"/>'s view of others, not others' views of it, nor another mod's pairs. The game,
     /// its own relations and the world's table answer again from the next step. <see cref="EntityId.None"/> or a gone entity: nothing to give back.
     /// Since 0.2.0-dev.33.2.</summary>
@@ -93,13 +93,13 @@ public static unsafe class Factions
     /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.npcai")]
-    public static void Reset(EntityId who)
+    public static void ResetPairs(EntityId who)
     {
         if (who.IsNone) return;
-        var t = Require("Factions.Reset");
-        RequireTick("Factions.Reset");
-        var mod = CallerMod("Factions.Reset");
-        AiNative.Check(t->PairClear(AiNative.Owner(mod), who.Value), $"Factions.Reset({who})");
+        var t = Require("Factions.ResetPairs");
+        RequireTick("Factions.ResetPairs");
+        var mod = CallerMod("Factions.ResetPairs");
+        AiNative.Check(t->PairClear(AiNative.Owner(mod), who.Value), $"Factions.ResetPairs({who})");
     }
 
     /// <summary>Gives every relation the calling mod set back to the game.</summary>

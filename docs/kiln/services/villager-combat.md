@@ -164,7 +164,7 @@ off it, set the pair as well. This is the whole recipe for a villager who keeps 
 // drop it now, and keep him off it for 30 s (the pair); the call order does not matter
 if (VillagerCombat.Get(gunther) is { Target: var deer } && !deer.IsNone)
 {
-    Factions.Relate(gunther.Entity, deer, Relation.Neutral, seconds: 30);   // he skips it when he looks for an enemy
+    Factions.RelatePair(gunther.Entity, deer, Relation.Neutral, seconds: 30);   // he skips it when he looks for an enemy
     VillagerCombat.ClearTarget(gunther);                                      // and forgets it at once
 }
 ```
@@ -220,8 +220,8 @@ Posted on the tick thread after the change:
   changes inside one look are one event from the first to the last. A villager no mod ordered is not looked at (kiln.creatures'
   `CreatureTargetEvent` is the event of every creature with enemy AI). Nothing is read while no handler exists; the first look
   after one is added takes the target he has and posts nothing. Handlers run on the tick thread with the other villager events
-  and go with their mod at unload. With `Factions.Relate` this makes a veto that needs no polling:
-  `Factions.Relate(e.Villager.Entity, e.Target, Relation.Neutral, 30)` and `VillagerCombat.ClearTarget(e.Villager)` for a
+  and go with their mod at unload. With `Factions.RelatePair` this makes a veto that needs no polling:
+  `Factions.RelatePair(e.Villager.Entity, e.Target, Relation.Neutral, 30)` and `VillagerCombat.ClearTarget(e.Villager)` for a
   `Target` the mod does not want him to fight.
 
 Hits and kills by and on him are kiln.combat's damage and death events, with him as the attacker or the victim.

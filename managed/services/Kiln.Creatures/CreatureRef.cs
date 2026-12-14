@@ -139,7 +139,7 @@ public readonly unsafe struct CreatureRef
     /// his current pick is dropped when it is <paramref name="target"/> (the game chooses again, from what else he senses).
     /// A target held with <see cref="PreferTarget"/> stays his pick (its hold wins; the slots still go). One call forgets once:
     /// it does <b>not</b> keep him from choosing <paramref name="target"/> again when he sees it again. To keep him off it, set
-    /// the pair as well (<c>Factions.Relate(who, target, Relation.Neutral, seconds)</c>), before or after. The target may be gone
+    /// the pair as well (<c>Factions.RelatePair(who, target, Relation.Neutral, seconds)</c>), before or after. The target may be gone
     /// already (its slots are cleared the same). Server or host only. Since 0.2.0-dev.33.2.</summary>
     /// <param name="target">What he forgets (not <see cref="EntityId.None"/>).</param>
     /// <exception cref="ArgumentException"><paramref name="target"/> is <see cref="EntityId.None"/>.</exception>

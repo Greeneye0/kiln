@@ -614,7 +614,7 @@ typedef struct KilnCreaturesApi {
      * (kiln.internal.world.aitarget forget) in the coming step: every DynamicAggro slot (threat memory) that names `target` is
      * reset, and a selection that names it is dropped, unless a mod's PreferTarget holds that selection (its switch timer
      * says "never": the hold wins, the slots still go). It does NOT keep the creature from choosing `target` again when it
-     * senses it: that is the faction pair's job (kiln.npcai pair_set, Factions.Relate with Relation.Neutral).
+     * senses it: that is the faction pair's job (kiln.npcai pair_set, Factions.RelatePair with Relation.Neutral).
      * - `owner` is the calling mod: the binder records the forget under it, and the claim it holds until the forget ran is
      *   released with the owner (release_owner, a revoked owner) and with a world change. One call is one forget; `target` need
      *   not exist (a gone entity's slots are cleared the same).

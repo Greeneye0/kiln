@@ -2,7 +2,7 @@
 // Lab probe (b-gaby, 12-14): Creatures.Of(e).Faction for a Vukah, a Fae Deer and a Hophare spawned beside a combat villager
 // (Base_NPC_Townfolk, staged as in villager-guard-test), and for whatever the villager takes as his target on Hold and on
 // Attack: Faction (or what it throws), its per-entity component size and byte, its template's byte. Then a Neutral pair
-// (Factions.Relate) on his target, Abilities.HarvestSequenceOf for T1/T7 tools, and PlaySequence of the harvest swings on
+// (Factions.RelatePair) on his target, Abilities.HarvestSequenceOf for T1/T7 tools, and PlaySequence of the harvest swings on
 // him. Lines "faction-probe: ..."; ends "faction-probe: done". Result 12-14 (hz1): every Faction read Wildlife; the pair
 // moved him off the deer in ~8 s and he did not go back in the 20 s watched; T7 tools have the T1 swings.
 using System.Reflection;
@@ -150,8 +150,8 @@ public sealed class WildlifeFactionProbeMod : Mod
             Info($"Hold again: his target {held}; between {Pair(v, held)}");
             if (!held.IsNone)
             {
-                try { Factions.Relate(v, held, Relation.Neutral, 120); Info($"Factions.Relate({v}, {held}, Neutral, 120) set"); }
-                catch (Exception x) { Info($"Factions.Relate threw {x.GetType().Name}: {x.Message}"); }
+                try { Factions.RelatePair(v, held, Relation.Neutral, 120); Info($"Factions.RelatePair({v}, {held}, Neutral, 120) set"); }
+                catch (Exception x) { Info($"Factions.RelatePair threw {x.GetType().Name}: {x.Message}"); }
                 for (var i = 0; i < 10; i++)
                 {
                     await Wait(2);

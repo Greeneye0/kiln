@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Kiln.Blocks.Tests;
 
-/// <summary>Factions.Relate(who, other, relation, seconds) and Factions.Reset(who) (since 0.2.0-dev.33.2, the Alicerce ask: a
+/// <summary>Factions.RelatePair(who, other, relation, seconds) and Factions.ResetPairs(who) (since 0.2.0-dev.33.2, the Alicerce ask: a
 /// villager who should leave a peaceful animal alone): what reaches kiln.npcai's pair_set / pair_clear, under the calling mod's
 /// owner, and the refusals at the call. Over a fake kiln.npcai table; the pair's answer in the game's checks is kiln.npcai's host
 /// tests (native/services/npcai/tests) and the lab.</summary>
@@ -85,10 +85,10 @@ public sealed unsafe class FactionsPairTests : IDisposable
         Install();
         var mod = Mod();
         ModContext.CurrentMod = mod;
-        Factions.Relate(new EntityId(10), new EntityId(20), Relation.Neutral, 30);
-        Factions.Relate(new EntityId(10), new EntityId(21), Relation.Hostile);
-        Factions.Relate(new EntityId(10), new EntityId(20), Relation.Game);
-        Factions.Reset(new EntityId(10));
+        Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral, 30);
+        Factions.RelatePair(new EntityId(10), new EntityId(21), Relation.Hostile);
+        Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Game);
+        Factions.ResetPairs(new EntityId(10));
         Assert.Equal($"open mod:{mod.Info.Id}", Calls[0]);
         Assert.Equal(["pair_set 7 10 20 3 30", "pair_set 7 10 21 1 0", "pair_set 7 10 20 0 0", "pair_clear 7 10"], Calls.Skip(1));
     }
@@ -99,22 +99,22 @@ public sealed unsafe class FactionsPairTests : IDisposable
         Install();
         ModContext.CurrentMod = Mod();
         var a = new EntityId(10);
-        Assert.Throws<ArgumentException>(() => Factions.Relate(EntityId.None, a, Relation.Neutral));
-        Assert.Throws<ArgumentException>(() => Factions.Relate(a, EntityId.None, Relation.Neutral));
-        Assert.Throws<ArgumentException>(() => Factions.Relate(a, a, Relation.Neutral));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), (Relation)9));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral, -1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral, 86401));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral, double.NaN));
+        Assert.Throws<ArgumentException>(() => Factions.RelatePair(EntityId.None, a, Relation.Neutral));
+        Assert.Throws<ArgumentException>(() => Factions.RelatePair(a, EntityId.None, Relation.Neutral));
+        Assert.Throws<ArgumentException>(() => Factions.RelatePair(a, a, Relation.Neutral));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.RelatePair(a, new EntityId(20), (Relation)9));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.RelatePair(a, new EntityId(20), Relation.Neutral, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.RelatePair(a, new EntityId(20), Relation.Neutral, 86401));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Factions.RelatePair(a, new EntityId(20), Relation.Neutral, double.NaN));
         Assert.DoesNotContain(Calls, c => c.StartsWith("pair_set", StringComparison.Ordinal));
         // kiln.npcai's own answers: an entity not in the world, hooks off on this build
         _answer = AiNative.NotFound;
-        Assert.Throws<KeyNotFoundException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral));
+        Assert.Throws<KeyNotFoundException>(() => Factions.RelatePair(a, new EntityId(20), Relation.Neutral));
         _answer = AiNative.Unavailable;
-        Assert.Throws<NotSupportedException>(() => Factions.Relate(a, new EntityId(20), Relation.Neutral));
-        // Reset of None does nothing
+        Assert.Throws<NotSupportedException>(() => Factions.RelatePair(a, new EntityId(20), Relation.Neutral));
+        // ResetPairs of None does nothing
         Calls.Clear();
-        Factions.Reset(EntityId.None);
+        Factions.ResetPairs(EntityId.None);
         Assert.Empty(Calls);
     }
 
@@ -123,10 +123,10 @@ public sealed unsafe class FactionsPairTests : IDisposable
     {
         Install();
         ModContext.CurrentMod = null;
-        Assert.Throws<InvalidOperationException>(() => Factions.Relate(new EntityId(10), new EntityId(20), Relation.Neutral));
-        Assert.Throws<InvalidOperationException>(() => Factions.Reset(new EntityId(10)));
+        Assert.Throws<InvalidOperationException>(() => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral));
+        Assert.Throws<InvalidOperationException>(() => Factions.ResetPairs(new EntityId(10)));
         TableField.SetValue(null, Pointer.Box(null, typeof(AiNative.Table*)));
         ModContext.CurrentMod = Mod();
-        Assert.ThrowsAny<NotSupportedException>(() => Factions.Relate(new EntityId(10), new EntityId(20), Relation.Neutral));
+        Assert.ThrowsAny<NotSupportedException>(() => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral));
     }
 }

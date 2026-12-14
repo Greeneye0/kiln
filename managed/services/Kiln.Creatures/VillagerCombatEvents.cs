@@ -150,7 +150,7 @@ public sealed class VillagerRecoveredEvent : KilnEvent
 /// are one event from the first to the last. A villager no mod ordered is not looked at (<see cref="CreatureTargetEvent"/> is the
 /// event of every creature with enemy AI). Nothing is read while no handler exists; the first look after one is added only takes
 /// the target he has, so the first event is the first change after it.
-/// <para>A handler may answer at once: <c>Factions.Relate(e.Villager.Entity, e.Target, Relation.Neutral, 30)</c> and
+/// <para>A handler may answer at once: <c>Factions.RelatePair(e.Villager.Entity, e.Target, Relation.Neutral, 30)</c> and
 /// <see cref="VillagerCombat.ClearTarget"/> to keep him off a peaceful animal. Posted on the tick thread, after the change; every
 /// mod's handlers see it (<see cref="Owner"/> says whose order he fights for); a handler goes with its mod at unload. Server side.
 /// Since 0.2.0-dev.33.2.</para></summary>

@@ -57,15 +57,15 @@ few species leave each other alone (Vukahs and wild beasts). kiln.npcai answers 
 1. **`AIBlock.SenseFilter`**: one creature about one other creature or player. `(npc, other) => bool` runs on the tick thread every `SenseEvery`
    seconds (0.5) for up to 256 candidates within 1.25 × max(sight, 8 metres); false makes it ignore that one (neutral) until asked again. The game's targeting reads the
    answer. Calls are posted through the owning mod's scheduler; no managed delegate runs in a native faction hook. An exception disables that creature's filter and clears its answers. In JSON a name: `"senseFilter": "tokens"` with `Blocks.SenseFilter("tokens", (npc, other) => ...)` in `OnLoad`.
-   **`Factions.Relate(who, other, relation, seconds)`** (since 0.2.0-dev.33.2) sets the same kind of answer from code, for any creature with a
+   **`Factions.RelatePair(who, other, relation, seconds)`** (since 0.2.0-dev.33.2) sets the same kind of answer from code, for any creature with a
    faction, not only a block's: one way (`other`'s view stays its own), for `seconds` (0 to 86400; 0: until given back), from the next step.
    Timed or not, a pair also goes when either entity dies, despawns or unloads, when the world stops, and when the mod unloads. `Relation.Game`
-   gives one pair back, `Factions.Reset(who)` all of the mod's pairs for `who` (its view of others; others' views of it stay). Server side
+   gives one pair back, `Factions.ResetPairs(who)` all of the mod's pairs for `who` (its view of others; others' views of it stay). Server side
    and a world a client hosts; on a joined client it throws `NotSupportedException`. A villager who fights for a mod (`VillagerCombat`) and
    should leave a peaceful animal alone (`Faction` throws `NotSupportedException` for a target that is no creature):
    ```csharp
    if (VillagerCombat.Get(villager) is { Target: var t } && !t.IsNone && Creatures.Of(t).Faction is Faction.Wildlife or Faction.FarmAnimal)
-       Factions.Relate(villager.Entity, t, Relation.Neutral, 30);   // a "hunt" order just does not call it
+       Factions.RelatePair(villager.Entity, t, Relation.Neutral, 30);   // a "hunt" order just does not call it
    ```
    The pair does not clear his current target on the spot. The game drops a target that is no longer an enemy at its
    own pace. In a lab (12-14, dedicated server), a Holding villager left a paired Fae Deer after 6 to 8 s and did not
@@ -78,7 +78,7 @@ few species leave each other alone (Vukahs and wild beasts). kiln.npcai answers 
    Events.On<VillagerTargetChangedEvent>(e =>     // since 0.2.0-dev.33.2: one event per change of a fighter's target
    {
        if (e.Target.IsNone || e.Target.IsPlayer || Creatures.Of(e.Target).Faction is not (Faction.Wildlife or Faction.FarmAnimal)) return;
-       Factions.Relate(e.Villager.Entity, e.Target, Relation.Neutral, 30);   // keep him off it
+       Factions.RelatePair(e.Villager.Entity, e.Target, Relation.Neutral, 30);   // keep him off it
        VillagerCombat.ClearTarget(e.Villager);                                // and drop it now
    });
    ```

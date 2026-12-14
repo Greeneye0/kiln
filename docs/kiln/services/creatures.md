@@ -428,7 +428,7 @@ c.Attacks.Clear();           // drops this mod's override
 new ArsenalSpec { PickAttack = npc => npc.HealthFraction < 0.5 ? "slam" : null, PickTarget = npc => npc.Target, PickEvery = 0.25 };
 
 c.PreferTarget(other, 5);    // holds this combat target for 5 s, then the game chooses again; c.ReleaseTarget() ends it. No hook
-c.ForgetTarget(other);       // since 0.2.0-dev.33.2: forgets one target (threat memory and pick) in the next step; not a ban: pair it with Factions.Relate(.., Relation.Neutral, ..)
+c.ForgetTarget(other);       // since 0.2.0-dev.33.2: forgets one target (threat memory and pick) in the next step; not a ban: pair it with Factions.RelatePair(.., Relation.Neutral, ..)
 c.AiEnabled = false;         // the game's AI switch, a layer of this mod
 ```
 

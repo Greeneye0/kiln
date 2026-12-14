@@ -219,7 +219,7 @@ public static class VillagerCombat
     /// <summary>He forgets the target he has now (<see cref="VillagerCombatSnapshot.Target"/>): the game's threat memory of it and his
     /// pick go in the coming step (<see cref="CreatureRef.ForgetTarget"/>, under the calling mod), so he picks again from what
     /// else he senses. It is for a target his mod wants gone at once, such as a fleeing deer he keeps re-picking. It does
-    /// <b>not</b> stop a re-pick when he sees that animal again: pair it with <c>Factions.Relate(villager.Entity, target,
+    /// <b>not</b> stop a re-pick when he sees that animal again: pair it with <c>Factions.RelatePair(villager.Entity, target,
     /// Relation.Neutral, seconds)</c> to keep him off it. A target his mod's own <see cref="VillagerFightOrder.Attack"/> holds stays
     /// his pick (the hold wins). Any villager with a combat body, whichever mod's order holds him. Since 0.2.0-dev.33.2.</summary>
     /// <returns>Ok, also when he has no target (nothing to forget); <see cref="VillagerCombatRefusal.NotCombatReady"/> (no combat
@@ -232,7 +232,7 @@ public static class VillagerCombat
     /// var snap = VillagerCombat.Get(gunther);
     /// if (snap is { Target.IsNone: false } &amp;&amp; IsPeaceful(snap.Target))
     /// {
-    ///     Factions.Relate(gunther.Entity, snap.Target, Relation.Neutral, seconds: 30);  // keep him off it
+    ///     Factions.RelatePair(gunther.Entity, snap.Target, Relation.Neutral, seconds: 30);  // keep him off it
     ///     VillagerCombat.ClearTarget(gunther);                                           // and drop it now
     /// }
     /// </code>
