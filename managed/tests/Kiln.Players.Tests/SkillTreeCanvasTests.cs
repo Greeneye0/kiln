@@ -221,4 +221,68 @@ public sealed class SkillTreeCanvasTests : IDisposable
         Assert.True(SkillTreeCanvas.CenterOn(last.Id).Ok);
         Assert.Equal((4343ul, 200f, -100f), _glides[^1]);
     }
+    // kiln#283: the page's spec labels as kiln.skills.canvas v2 answers them (KilnSkillsCanvasLabel rows)
+    private static unsafe SkillTreeCanvasNative.Label Row(uint tag, uint gameTag, string guid, float x, float y, int dir, float dist, uint abgr,
+        float intensity, bool primary, byte source, string mod)
+    {
+        var r = new SkillTreeCanvasNative.Label
+        {
+            Tag = tag, GameTag = gameTag, X = x, Y = y, Direction = dir, Distance = dist, Color = abgr, Intensity = intensity,
+            Primary = (byte)(primary ? 1 : 0), Source = source,
+        };
+        var g = new Guid(guid).ToByteArray();
+        for (var i = 0; i < 16; i++) r.Guid[i] = g[i];
+        var m = System.Text.Encoding.UTF8.GetBytes(mod);
+        for (var i = 0; i < m.Length && i < 67; i++) r.Mod[i] = m[i];
+        return r;
+    }
+
+    [Fact]
+    public void TheLabelsReadAsThePageDrawsThem()
+    {
+        // Ranger as a mod moved it, Survivor as the game has it, and a mod's Necromancer (its text the mod's)
+        var rows = new[]
+        {
+            Row(0x1b1c2cd3, 0x1b1c2cd3, "5e71966e-c9ea-40a0-aa94-6fce6b40aa1e", 2179.0f, 2179.0f, 225, 1800, 0xff2cb667, 0.7f, true, 0, ""),
+            Row(0x8fb8af89, 0x8fb8af89, "05989a1e-f028-40b4-87c5-475577b34332", 4000, 1200, 270, 1963, 0xff2cb667, 1, true, 1, "mod.b"),
+            Row(0x51ab77e0, 0, "8d1c3a5e-77aa-4c1b-9e0f-1234567890ab", 6000, 6000, 45, 1991.4f, 0xffd58840, 1, false, 2, "mod.b"),
+        };
+        SkillTreeCanvas.LabelsOverride = () => (0, rows);
+        SkillTreeCanvas.LabelTextOverride = tag => tag == 0x51ab77e0 ? "Necromancer" : null;
+        var labels = SkillTreeCanvas.Labels;
+        Assert.Equal(3, labels.Count);
+        var survivor = labels[0];
+        Assert.Equal((SkillTreeLabelSource.Game, (string?)null, 225, 0x1b1c2cd3u), (survivor.Source, survivor.Mod, survivor.Direction, survivor.GameTagId));
+        Assert.Equal(new Color(0x67, 0xb6, 0x2c), survivor.Color);  // 0xAABBGGRR -> RGBA
+        Assert.Equal(new Guid("5e71966e-c9ea-40a0-aa94-6fce6b40aa1e"), survivor.Label);
+        var ranger = labels[1];
+        Assert.Equal((SkillTreeLabelSource.ChangedByMod, "mod.b", new Vector2(4000, 1200)), (ranger.Source, ranger.Mod, ranger.Position));
+        var necro = labels[2];
+        Assert.Equal((SkillTreeLabelSource.Mod, 0u, false), (necro.Source, necro.GameTagId, necro.Primary));
+        Assert.Equal(("Necromancer", DisplayNameSource.Mod), (necro.DisplayName, necro.DisplayNameSource));
+        // never null: a label whose text nothing has is named from its tag id
+        Assert.False(string.IsNullOrEmpty(survivor.DisplayName));
+        Assert.False(string.IsNullOrEmpty(default(SkillTreeCanvasLabel).DisplayName));
+    }
+
+    [Fact]
+    public void TheLabelsRefuseWhereThereAreNone()
+    {
+        SkillTreeCanvas.LabelsOverride = () => (SkillTreeCanvasNative.NotFound, []);
+        Assert.Empty(SkillTreeCanvas.Labels);  // the game's UI not loaded yet
+        SkillTreeCanvas.LabelsOverride = () => (SkillTreeCanvasNative.Unavailable, []);
+        Assert.Throws<KilnUnavailableException>(() => SkillTreeCanvas.Labels);  // skills.labels off
+        _client = false;
+        Assert.Throws<KilnUnavailableException>(() => SkillTreeCanvas.Labels);  // a dedicated server
+    }
+
+    [Fact]
+    public void ANodesColourGoesToKilnSkillsAsTheJsonRoute()
+    {
+        var d = new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "x", Entry = true, Position = (1, 2), Color = new Color(0xff, 0x80, 0x00) };
+        Assert.Equal("#ff8000", (string?)d.ToJson()["color"]);  // alpha 255: the game's own alpha stays
+        var e = new GameNodeEdit(0x5c030681) { Color = new Color(0x10, 0x20, 0x30, 0x40) };
+        Assert.Equal("#10203040", (string?)e.ToJson()["color"]);
+        Assert.Null(new GameNodeEdit(0x5c030681) { Cost = 1 }.ToJson()["color"]);
+    }
 }

@@ -266,6 +266,12 @@ public sealed class GameNodeDefinition
     /// has an incoming root link. The entry and nodes that hang only on it need the shadow table
     /// (<see cref="GameTree.ShadowLevel"/>). They use the game's skill points and reset at the Flame Altar.</summary>
     public bool Entry { get; init; }
+    /// <summary>The node's colour on the SKILLS page (kiln#283, row <see cref="SkillTreeCanvas.NodeColorsCapability"/>): its glow,
+    /// idle and lit, and its hover card, where the game uses its class's. An <see cref="Entry"/> node's colour is its section's: the
+    /// Kiln nodes linked to it through Kiln nodes take it unless they have their own. Alpha 255 keeps the game's own alpha (the
+    /// idle glow is half see-through); another alpha replaces it. Look only: the node's class, and every rule, stay. Since
+    /// 0.2.0-dev.33.4.</summary>
+    public Color? Color { get; init; }
 
     /// <summary>This node's id in the game (FNV-1a of the GUID's bytes).</summary>
     public uint Id => Fnv(Guid.ToByteArray());
@@ -296,12 +302,16 @@ public sealed class GameNodeDefinition
         if (Attribute is { } at) j["attribute"] = at.ToString();
         if (Amount is { } am) j["amount"] = am;
         if (Entry) j["entry"] = true;
+        if (Color is { } col) j["color"] = ColorJson(col);
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
         if (Texts is { Count: > 0 }) j["texts"] = TextsJson(Texts);
         if (UnlocksAbility is { } ab) j["unlocksAbility"] = ab.ToString();
         return j;
     }
+
+    // "#rrggbb" (alpha 255: the game's own alpha stays) or "#rrggbbaa"
+    internal static string ColorJson(Color c) => c.A == 255 ? $"#{c.R:x2}{c.G:x2}{c.B:x2}" : $"#{c.R:x2}{c.G:x2}{c.B:x2}{c.A:x2}";
 
     internal static JsonObject Map(IReadOnlyDictionary<uint, double> m) =>
         new(m.Select(kv => KeyValuePair.Create($"0x{kv.Key:x8}", (JsonNode?)kv.Value)));

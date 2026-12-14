@@ -9,7 +9,8 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>The blittable mirror of kiln.skills.canvas v1: a node 16 bytes, the state 224, the table 40 (x64).</summary>
+/// <summary>The blittable mirror of kiln.skills.canvas v2: a node 16 bytes, the state 224, a label 120, the table 40 (v1) or 48
+/// (v2: labels, 0.2.0-dev.33.4) on x64.</summary>
 internal static unsafe class SkillTreeCanvasNative
 {
     public const string Service = "kiln.skills.canvas";
@@ -46,7 +47,41 @@ internal static unsafe class SkillTreeCanvasNative
         public delegate* unmanaged[Cdecl]<ulong, int> Cancel;
     }
 
-    internal static bool LayoutOk => sizeof(Node) == 16 && sizeof(State) == 224 && sizeof(Table) == 40;
+    /// <summary>v2 (kiln#283): a spec label of the page as drawn (KilnSkillsCanvasLabel).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Label
+    {
+        public uint Tag, GameTag;
+        public fixed byte Guid[16];
+        public float X, Y;
+        public int Direction;
+        public float Distance;
+        public uint Color;
+        public float Intensity;
+        public byte Primary, Source, Reserved0, Reserved1;
+        public fixed byte Mod[68];
+    }
+
+    /// <summary>v2: the v1 table and the labels.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV2
+    {
+        public Table V1;
+        public delegate* unmanaged[Cdecl]<Label*, uint, uint*, int> Labels;
+    }
+
+    internal static bool LayoutOk => sizeof(Node) == 16 && sizeof(State) == 224 && sizeof(Table) == 40 && sizeof(Label) == 120 &&
+                                     sizeof(TableV2) == 48;
+
+    /// <summary>The v2 table (labels), or null when kiln-skills.dll serves v1 only or none.</summary>
+    public static TableV2* T2
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableV2) && ((TableV2*)t)->Labels != null ? (TableV2*)t : null;
+        }
+    }
 
     private static Table* _table;
     private static readonly object Lock = new();
@@ -160,6 +195,48 @@ public readonly record struct SkillTreeCanvasNode(uint Id, SkillNodeType Type, V
     public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id).Source;
 }
 
+/// <summary>Where a <see cref="SkillTreeCanvasLabel"/> comes from. Since 0.2.0-dev.33.4.</summary>
+public enum SkillTreeLabelSource
+{
+    /// <summary>One of the game's own labels, as the game has it.</summary>
+    Game = 0,
+
+    /// <summary>One of the game's labels that a mod moved, recoloured, retexted or made non-primary.</summary>
+    ChangedByMod = 1,
+
+    /// <summary>A label a mod added (<c>"gameTree": {"labels"}</c> without <c>"label"</c>).</summary>
+    Mod = 2,
+}
+
+/// <summary>A spec label of the game's skill-tree page (Survivor, Ranger, Wizard, ...: the class names around the tree) as
+/// the page draws it (<see cref="SkillTreeCanvas.Labels"/>). The game draws it at <see cref="Position"/>, in its label font
+/// at the page's zoom, in <see cref="Color"/>. Since 0.2.0-dev.33.4 (kiln#283).</summary>
+/// <param name="TagId">The text's loca tag id (FNV-1a-32 of <see cref="Label"/>): <c>Texts.Of(TagId)</c> is its text.</param>
+/// <param name="GameTagId">A game label's own tag id (how a mod names it in <c>"label": "0x..."</c>, also after a mod gave it
+/// other text); 0 for a mod's label.</param>
+/// <param name="Label">The LocaTagReference GUID the page draws.</param>
+/// <param name="Position">Its place on the page's canvas (canvas units, the space of <see cref="SkillTreeCanvasNode.Position"/>).</param>
+/// <param name="Direction">The game's direction: whole degrees around the tree's centre.</param>
+/// <param name="Distance">The game's distance from the tree's centre ring (canvas units).</param>
+/// <param name="Color">The colour it is drawn in (the alpha as the game's data has it).</param>
+/// <param name="Intensity">The colour's intensity (the game's labels use 0.7 and 1).</param>
+/// <param name="Primary">The game's primary flag: which of the page's two opening fades it follows.</param>
+/// <param name="Source">The game's, changed by a mod, or a mod's.</param>
+/// <param name="Mod">The mod that added it or changed it last; null for the game's own.</param>
+public readonly record struct SkillTreeCanvasLabel(uint TagId, uint GameTagId, Guid Label, Vector2 Position, int Direction, float Distance,
+    Color Color, float Intensity, bool Primary, SkillTreeLabelSource Source, string? Mod)
+{
+    /// <summary>The text players see: the game's text in the game's text language, a mod's text, else one made from its tag id.
+    /// Never null or empty.</summary>
+    public string DisplayName => Name().Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
+    public DisplayNameSource DisplayNameSource => Name().Source;
+
+    private (string Name, DisplayNameSource Source) Name() =>
+        DisplayNames.Pick(DisplayNames.GameText(TagId), null, SkillTreeCanvas.OwnText(TagId), null, $"skill_label_{TagId:x8}");
+}
+
 /// <summary>The game's skill-tree page's view as one frame showed it (<see cref="SkillTreeCanvas.View"/>). A value: it
 /// does not follow the page after it was read. Since 0.2.0-dev.32.14.</summary>
 /// <param name="Zoom">The page's zoom: game UI units per canvas unit (larger is closer).</param>
@@ -263,13 +340,25 @@ public static unsafe class SkillTreeCanvas
     /// <summary>The capability row: the game's skill-tree page can be read and its view moved here (sigdb feature).</summary>
     public const string Capability = "skills.canvas";
 
+    /// <summary>The capability row of <see cref="Labels"/> and of the labels mods define (<c>"gameTree": {"labels"}</c>): the
+    /// page's spec labels can be read, moved, recoloured, retexted, hidden and added here (sigdb feature, kiln#283). Since
+    /// 0.2.0-dev.33.4.</summary>
+    public const string LabelsCapability = "skills.labels";
+
+    /// <summary>The capability row of a node's <c>"color"</c> (<see cref="GameNodeDefinition.Color"/>,
+    /// <see cref="GameNodeEdit.Color"/>): the page draws a node's glow and hover card in a colour of its own (sigdb feature,
+    /// kiln#283). Since 0.2.0-dev.33.4.</summary>
+    public const string NodeColorsCapability = "skills.node_colors";
+
     internal static readonly ServiceCapRows Rows = new(SkillTreeCanvasNative.Service, LowerWithoutService);
 
     static SkillTreeCanvas() => Rows.Ensure();
 
     private static void LowerWithoutService()
     {
-        if (SkillTreeCanvasNative.T == null) ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, Capability);
+        if (SkillTreeCanvasNative.T == null)
+            ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, Capability, LabelsCapability, NodeColorsCapability);
+        else if (SkillTreeCanvasNative.T2 == null) ServiceCaps.LowerFeatures(SkillTreeCanvasNative.Service, LabelsCapability);
     }
 
     // ---- the numbers (native, or a test's) ----
@@ -287,6 +376,8 @@ public static unsafe class SkillTreeCanvas
     internal static Func<uint>? SessionOverride;
     /// <summary>Tests: this is a game client.</summary>
     internal static Func<bool>? ClientOverride;
+    /// <summary>Tests: the labels instead of the native table's (native result, rows).</summary>
+    internal static Func<(int Rc, SkillTreeCanvasNative.Label[] Rows)>? LabelsOverride;
 
     private static Snapshot Read()
     {
@@ -414,6 +505,79 @@ public static unsafe class SkillTreeCanvas
         var t = text.Trim();
         if (t.Length == 0) return [];
         return Nodes.Where(n => n.DisplayName.Contains(t, StringComparison.CurrentCultureIgnoreCase)).ToList();
+    }
+
+    /// <summary>The page's spec labels as it draws them (Survivor, Beastmaster, ..., Athlete and the mods' own): the game's
+    /// labels in the game's order (as mods moved, recoloured, retexted or hid them), then the labels mods added. Read from
+    /// the game's UI data, so the page need not be open. Their place on the screen while the page is open:
+    /// <c>SkillTreeCanvas.View?.CanvasToScreen(label.Position)</c>. Empty while the game's UI is not loaded yet. Since
+    /// 0.2.0-dev.33.4 (kiln#283).</summary>
+    /// <exception cref="KilnUnavailableException"><see cref="LabelsCapability"/> is off (a dedicated server, a game build Kiln
+    /// has not measured the labels on, a fault).</exception>
+    [AnyThread, ClientOnly, RequiresCapability(LabelsCapability)]
+    public static IReadOnlyList<SkillTreeCanvasLabel> Labels
+    {
+        get
+        {
+            if (!OnClient) throw ServiceCaps.Unavailable(LabelsCapability, "SkillTreeCanvas.Labels: a dedicated server has no skill-tree page");
+            var (rc, rows) = ReadLabels();
+            if (rc == SkillTreeCanvasNative.NotFound) return [];
+            if (rc != SkillTreeCanvasNative.Ok)
+                throw ServiceCaps.Unavailable(LabelsCapability, "SkillTreeCanvas.Labels: the page's labels are off here (skills.labels)");
+            var list = new List<SkillTreeCanvasLabel>(rows.Length);
+            foreach (var r in rows) list.Add(LabelOf(r));
+            return list;
+        }
+    }
+
+    private static (int Rc, SkillTreeCanvasNative.Label[] Rows) ReadLabels()
+    {
+        if (LabelsOverride is { } o) return o();
+        var t = SkillTreeCanvasNative.T2;
+        if (t == null) return (SkillTreeCanvasNative.Unavailable, []);
+        var rows = new SkillTreeCanvasNative.Label[32];
+        uint n = 0;
+        while (true)
+        {
+            int r;
+            fixed (SkillTreeCanvasNative.Label* p = rows) r = t->Labels(p, (uint)rows.Length, &n);
+            if (r == SkillTreeCanvasNative.BufferTooSmall && n > rows.Length && n <= 1 << 16)
+            {
+                rows = new SkillTreeCanvasNative.Label[n];
+                continue;
+            }
+            if (r == SkillTreeCanvasNative.BufferTooSmall) r = SkillTreeCanvasNative.Ok;
+            return (r, r == SkillTreeCanvasNative.Ok ? rows.AsSpan(0, (int)Math.Min(n, (uint)rows.Length)).ToArray() : []);
+        }
+    }
+
+    private static SkillTreeCanvasLabel LabelOf(in SkillTreeCanvasNative.Label r)
+    {
+        Guid guid;
+        string mod;
+        fixed (byte* g = r.Guid) guid = new Guid(new ReadOnlySpan<byte>(g, 16));
+        fixed (byte* m = r.Mod) mod = SkillTreeCanvasNative.Text(m, 68);
+        // 0xAABBGGRR, as the game keeps a UiColor
+        var color = new Color((byte)r.Color, (byte)(r.Color >> 8), (byte)(r.Color >> 16), (byte)(r.Color >> 24));
+        var source = r.Source switch { 1 => SkillTreeLabelSource.ChangedByMod, 2 => SkillTreeLabelSource.Mod, _ => SkillTreeLabelSource.Game };
+        return new SkillTreeCanvasLabel(r.Tag, r.GameTag, guid, new Vector2(r.X, r.Y), r.Direction, r.Distance, color, r.Intensity,
+            r.Primary != 0, source, mod.Length > 0 ? mod : null);
+    }
+
+    /// <summary>Tests: a label text's own (Kiln) text instead of kiln.content's.</summary>
+    internal static Func<uint, string?>? LabelTextOverride;
+
+    internal static string? OwnText(uint tag)
+    {
+        if (LabelTextOverride is { } o) return o(tag);
+        try
+        {
+            return Texts.Own(tag);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static Snapshot Require(string api)
@@ -725,6 +889,8 @@ public static unsafe class SkillTreeCanvas
         ScaleOverride = null;
         SessionOverride = null;
         ClientOverride = null;
+        LabelsOverride = null;
+        LabelTextOverride = null;
     }
 }
 
