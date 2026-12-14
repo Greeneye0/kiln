@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2279,
-    "constants": 2454,
-    "features": 490
+    "symbols": 2283,
+    "constants": 2459,
+    "features": 491
   },
   "features": {
     "abilities.attributes": true,
@@ -191,6 +191,7 @@
     "events.thread_report": true,
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
+    "gamedata.perk_map_layout": true,
     "gamedata.template_clones": true,
     "gamedata.template_span_layout": true,
     "gameplay.altar_actions": true,
@@ -885,6 +886,7 @@
     "gamedata/DestroyTemplateStorage": "0x964730",
     "gamedata/GetBuffType": "0xead430",
     "gamedata/LoadBalancingTable": "0xee01f0",
+    "gamedata/PerkMapCreate": "0xed6f30",
     "gamedata/RegisterTemplateInfo": "0x9d1ed0",
     "gamedata/SpanArenaAlloc": "0x9e4ed0",
     "gamedata/SpanArenaSetCapacity": "0xa05340",
@@ -2503,6 +2505,11 @@
     "events/storage.players_mask": "0x7ddc0a",
     "gamedata/balancereg.table": "0x20",
     "gamedata/buffreg.collection": "0x20",
+    "gamedata/perkmap.bits": "0x8",
+    "gamedata/perkmap.keys": "0x28",
+    "gamedata/perkmap.limit": "0x50",
+    "gamedata/perkmap.values": "0x40",
+    "gamedata/perkreg.map": "0x90",
     "gamedata/sarr.alloc": "0x20",
     "gamedata/sarr.cap": "0x10",
     "gamedata/sarr.count": "0x8",
@@ -6516,6 +6523,9 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@gamedata/LoadBalancingTable.fields": "static",
+        "@gamedata/PerkMapCreate.arrays": "static",
+        "@gamedata/PerkMapCreate.entry": "static",
+        "@gamedata/PerkRegistryLoad.create": "static",
         "@gamedata/RegisterTemplateInfo.comp_count1": "static",
         "@gamedata/RegisterTemplateInfo.comp_count2": "static",
         "@gamedata/RegisterTemplateInfo.fields": "static",
@@ -6528,6 +6538,7 @@
         "gamedata/DestroyTemplateStorage": "static",
         "gamedata/GetBuffType": "static",
         "gamedata/LoadBalancingTable": "static",
+        "gamedata/PerkMapCreate": "static",
         "gamedata/RegisterTemplateInfo": "static",
         "gamedata/SpanArenaAlloc": "static",
         "gamedata/SpanArenaSetCapacity": "static"
@@ -6535,6 +6546,11 @@
       "constants": {
         "gamedata/balancereg.table": "static",
         "gamedata/buffreg.collection": "static",
+        "gamedata/perkmap.bits": "static",
+        "gamedata/perkmap.keys": "static",
+        "gamedata/perkmap.limit": "static",
+        "gamedata/perkmap.values": "static",
+        "gamedata/perkreg.map": "static",
         "gamedata/sarr.alloc": "static",
         "gamedata/sarr.cap": "static",
         "gamedata/sarr.count": "static",
@@ -6554,6 +6570,7 @@
       "features": {
         "gamedata.balance_resident": "static",
         "gamedata.buff_lookup": "static",
+        "gamedata.perk_map_layout": "static",
         "gamedata.template_clones": "static",
         "gamedata.template_span_layout": "static"
       }

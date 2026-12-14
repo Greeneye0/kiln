@@ -90,7 +90,7 @@
         {
           "symbol": "content/DefaultInventoryAcquire",
           "mode": "observe",
-          "at": "native/services/content/content.cpp:1505"
+          "at": "native/services/content/content.cpp:1510"
         }
       ],
       "writes": [
@@ -99,16 +99,16 @@
           "via": [
             "content/DefaultInventoryAcquire"
           ],
-          "at": "native/services/content/content.cpp:692-703"
+          "at": "native/services/content/content.cpp:697-708"
         }
       ],
       "api": [
         "Content.Drops"
       ],
       "evidence": [
-        "native/services/content/content.cpp:705-729",
-        "native/services/content/content.cpp:1484",
-        "native/services/content/content.cpp:1503-1509"
+        "native/services/content/content.cpp:710-734",
+        "native/services/content/content.cpp:1489",
+        "native/services/content/content.cpp:1508-1514"
       ],
       "confidence": "checked",
       "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
@@ -219,7 +219,7 @@
         "ContentEntry.Set"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1462-1466",
+        "native/services/content/content.cpp:1467-1471",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",
@@ -261,7 +261,7 @@
         "Content.LevelGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1492-1502",
+        "native/services/content/content.cpp:1497-1507",
         "native/services/content/store.cpp:1433-1448"
       ],
       "confidence": "checked",
@@ -394,7 +394,7 @@
         "Content.Loot"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1475-1483",
+        "native/services/content/content.cpp:1480-1488",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "guess",
@@ -803,7 +803,7 @@
         "Content.Recipes"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1467-1474",
+        "native/services/content/content.cpp:1472-1479",
         "native/services/content/store.cpp:1280-1353"
       ],
       "confidence": "guess",
@@ -854,7 +854,7 @@
         "Content.Reflection"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1454-1461"
+        "native/services/content/content.cpp:1459-1466"
       ],
       "confidence": "checked",
       "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
@@ -1004,7 +1004,7 @@
             "content/clamp.max_stack"
           ],
           "literals": [
-            "native/services/content/content.cpp:1488 clamp.max_stack must be 0x14",
+            "native/services/content/content.cpp:1493 clamp.max_stack must be 0x14",
             "native/services/content/store.cpp:1420 opcode bytes 0x76 / 0xEB"
           ],
           "at": "native/services/content/store.cpp:1420"
@@ -1014,7 +1014,7 @@
         "Content.StackGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1485-1491",
+        "native/services/content/content.cpp:1490-1496",
         "native/services/content/store.cpp:1414-1429"
       ],
       "confidence": "checked"
@@ -1211,11 +1211,11 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2505",
-        "native/services/content/gamedata_clones.cpp:1987-2012",
+        "native/services/content/gamedata_clones.cpp:2763",
+        "native/services/content/gamedata_clones.cpp:2236-2261",
         "native/services/players/playerstate.cpp:1049-1055",
         "native/services/players/playerstate.cpp:1501",
-        "native/services/content/gamedata_clones.cpp:1987-2012"
+        "native/services/content/gamedata_clones.cpp:2236-2261"
       ],
       "confidence": "checked",
       "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
@@ -1245,7 +1245,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2499-2504"
+          "at": "native/services/content/gamedata_clones.cpp:2757-2762"
         }
       ],
       "api": [
@@ -1254,8 +1254,8 @@
       ],
       "evidence": [
         "native/services/content/gamedata_api.cpp:590-595",
-        "native/services/content/gamedata_clones.cpp:1732-1740",
-        "native/services/content/gamedata_clones.cpp:1732-1740"
+        "native/services/content/gamedata_clones.cpp:1981-1989",
+        "native/services/content/gamedata_clones.cpp:1981-1989"
       ],
       "confidence": "checked"
     },
@@ -1281,15 +1281,73 @@
           "constants": [
             "gamedata/buffreg.collection"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:1736"
+          "at": "native/services/content/gamedata_clones.cpp:1985"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1732-1743",
-        "native/services/content/gamedata_clones.cpp:1732-1743"
+        "native/services/content/gamedata_clones.cpp:1981-1992",
+        "native/services/content/gamedata_clones.cpp:1981-1992"
       ],
       "confidence": "guess",
       "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
+    },
+    "gamedata.perk_map_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json:314",
+        "sigdb/symbols/client.d/gamedata.json:314"
+      ],
+      "confidence": "checked",
+      "note": "the PerkRegistry loader's call of the engine's HashMap create, the create itself and the header it writes (bits, keys, values, limit): what Kiln needs to grow a world's perk id map (gamedata.perk_room)"
+    },
+    "gamedata.perk_room": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.perk_map_layout"
+        ],
+        "capabilities": [
+          "kiln.gamedata"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a world's PerkRegistry id map replaced by a bigger one the game's own create made with the registry's allocator (every entry copied by the game's probe and checked first), only at Kiln's Pre of that world",
+          "via": [
+            "gamedata/PerkMapCreate"
+          ],
+          "constants": [
+            "gamedata/perkreg.map",
+            "gamedata/perkmap.bits",
+            "gamedata/perkmap.keys",
+            "gamedata/perkmap.values",
+            "gamedata/perkmap.limit"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1701"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone)"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_clones.cpp:1551-1579",
+        "native/services/content/gamedata_clones.cpp:1664-1730",
+        "native/services/content/gamedata_clones.cpp:1740-1776"
+      ],
+      "confidence": "checked",
+      "note": "reported by perk_grow_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, and then a perk past the game's own room is refused with that reason"
     },
     "gamedata.template_clones": {
       "kind": "sigdb-feature",
@@ -1311,15 +1369,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2499-2504"
+          "at": "native/services/content/gamedata_clones.cpp:2757-2762"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2494-2504",
-        "native/services/content/gamedata_clones.cpp:2494-2504"
+        "native/services/content/gamedata_clones.cpp:2752-2762",
+        "native/services/content/gamedata_clones.cpp:2752-2762"
       ],
       "confidence": "checked"
     },
@@ -1456,7 +1514,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_content.h:69",
-        "native/services/content/content.cpp:1453-1517",
+        "native/services/content/content.cpp:1458-1522",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",
@@ -1484,7 +1542,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2499-2504"
+          "at": "native/services/content/gamedata_clones.cpp:2757-2762"
         }
       ],
       "api": [

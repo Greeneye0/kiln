@@ -244,6 +244,105 @@ publication memory. The quota is Kiln policy; do not claim an arbitrary new cap 
 junk map header's arrays directly (`map_copy`) faulted the tick despite its `__try`. Kiln now checks both ends of a
 candidate map's arrays with `rd()` (a guarded copy through a call) before walking it.
 
+#### Perk room (0.2.0-dev.33; server 27235125 / client 27234833) **[dis] [host]**
+Pawz's report (33.1 dedicated server, 33.2 client): about 600 mod perks; the server logged "the perk registry is full"
+past the cap and the client's join was refused ("perks.add level-scaler-debug.health-300: the perk registry is full").
+
+- **The cap is the game's.** The PerkRegistry loader (S `0x97e5c0` / C `0xee5e80`) makes its id map in its first-load
+  branch only (while the list handle at registry+0x20 is null; the call at S `0x97e78d` / C `0xee604d`, sigdb
+  `@gamedata/PerkRegistryLoad.create`): the engine's HashMap create (S `0x96f670` / C `0xed6f30`, sigdb
+  `gamedata/PerkMapCreate`) with the map at registry+`0x90` (`gamedata/perkreg.map`), the registry's allocator
+  (`[registry+0]`), the perk list's count (`[list+4]`) and halfLimit 1. The create first frees what the header holds
+  (S `0x93a630`: each array only when its pointer is set, so a zeroed header frees nothing: the bits through their
+  allocator's vtbl+0x10, keys and values through S `0x55fda0(allocator, ptr)`), then n = max(16, count) rounded up to a
+  power of two, **2n slots**, the bits cleared (`0xbe2fe0`), keys (4 bytes a slot, `+0x28`) and values (8 bytes, `+0x40`)
+  through the allocator (alloc `0x54a000`), the limit n at `+0x50` (`gamedata/perkmap.limit`), the count at `+0x54`.
+  The header (0x58 bytes, S 27235125, read from the create and the destroy **[dis]**): `+0x00` the allocator (written
+  with halfLimit), `+0x08` bits, `+0x10` capacity (the bit count), `+0x18` the bits' allocator, `+0x20` the keys'
+  allocator, `+0x28` keys, `+0x30` their bytes, `+0x38` the values' allocator, `+0x40` values, `+0x48` their bytes,
+  `+0x50` limit (u32), `+0x54` count (u32); the create sets all four allocators to its argument, and the destroy frees
+  through the three array allocators, so arrays a create made with the registry's allocator are freed with the world
+  whichever header they came from. The same template body is stamped about 121 times
+  on the server and 182 on the client, so only the loader's call names the perk map's create (the body is byte-identical
+  on every build in sigdb).
+- 372 game perks on Patch #2, both sides (lab logs): 1,024 slots, limit 512, **room for 140 mod perks**. Later loader
+  calls insert loaded Perk resources through the slot finder (S `0x961a50`, `slot < cap`) with no load check; **nothing in
+  the game grows or rebuilds the map** after the first load.
+- **Who writes it** **[dis]** (review 2026-12-14, S 27235125 / C 27234833). Only the loader: its pending loop (while
+  byte registry+`0xe8` and u32 registry+`0xe0`; the pending set at registry+`0x40`) asks for each perk resource again
+  and inserts it at S `0x97e6a6` (bit, count, key, value; the header is read again at each insert). The loader runs on
+  the thread that steps its world: on the server from the GameServer frame (S `0x7b85b0` (pacing/ServerWait's function)
+  → `0x7c7e70` → `0x7c6710` → `0x23e8d0` → the loader); on the client from the app's state update (the `[app]` state
+  table at C `0x1da6250`: `0x858210` / `0x85ae00` / `0x85e450` → `0x8795e0` → `0x880b90` → `0x3b3370` → the loader) for
+  the client world, and from the hosted server's own thread (thread function C `0xe72fd0`, started at C `0xe6e0f8` with
+  the name "GameServer" → `0xe81fc0` → `0xe80920` → `0x4a8870` → the loader) for the server world. So it never inserts
+  while Kiln's Pre of the same world runs on that thread.
+- **Who reads it.** PerkRegistryFind (S `0x951020` / C `0xeb9540`; S `0x93f8e0` / C `0xe986a0` on 26430253): the count
+  (registry+`0xe4`) first, 0 → null; then the capacity, bits and keys at each probe and the value on a match; it
+  returns the Perk* value, never a pointer into the arrays. Callers **[dis]** (each traced to its entry, review
+  2026-12-14):
+  - server 4: `0x145326` armour, `0x147eec` equip, `0x1953ce` / `0x195559` damage. Their functions are reached only
+    from the update functions of three ECS programs (each referenced once, from its program descriptor next to its
+    name): `apply_armor` (S `0x149630`, descriptor `0x1371d20`), `equipment_impacts` (`0x149cd0`, `0x1372280`) and
+    `impact_initialize` (`0x19a520`, `0x1377480`). They run inside StepPrograms (RunInitPrograms for an INIT
+    program), so never during Kiln's Pre of their world.
+  - client 9: the same three programs (`0x387e46` in `apply_armor`, descriptor C `0x1e3bc60`; `0x38acac` in
+    `equipment_impacts`, `0x1e3c1c0`; `0x3f632e` / `0x3f64b9` in `impact_initialize`, `0x1e41370`), in whichever world
+    steps them (the client world, or the hosted server world on the GameServer thread); and 5 UI sites (`0xb25159` in
+    ui/DetailStatsBuild under ui/ItemDetail, `0xc09fc4` under ui/ItemSlot, `0xdbc9e6`, and the two tail jumps
+    `0xd5932d` / `0xd5933d` of the small helper `0xd59310`). Every UI site takes the registry as
+    `[[[[UiApp]+0xd0]]+0x38]+0x469e10`: UiApp → GameUiData → state → G38UiPlayData (a client-world singleton,
+    [game-ui.md](game-ui.md)) → its PerkRegistry pointer, so the client world's registry, read in GameUiFrame on the
+    main thread, the thread that steps the client world.
+  - Kiln: items.gear.perks calls PerkRegistryFind only on the server world's tick thread (`on_tick_thread`) and keeps
+    the PerkRegistry pointer, not the arrays; its three hooks change the id the game looks up, not the map.
+
+  Nobody keeps a pointer into the arrays across a call, and every reader and writer of a world's map runs on that
+  world's thread outside Kiln's Pre (programs: inside StepPrograms, which waits for its tasks; UI and the loader: other
+  calls on the same thread).
+- **Why the client ran out first.** The two sides have the same room (same game count). The server's map holds the
+  game's perks and the definitions the server registered (its mods' and the placeholders of its world). A joined Kiln
+  client's holds the game's perks, every definition of its own mods (also ones the server refused) and the server's
+  list from the content sync, placeholders included: a larger set in the same room, so the client hit 512 first and
+  its content apply answered the server with the refusal.
+- **Kiln grows it** (gamedata_clones.cpp "perk room", sigdb feature `gamedata.perk_map_layout`, capability row
+  `gamedata.perk_room`). When a perk clone finds the map full, at Kiln's Pre of that world on its own thread (no program
+  of the world runs: StepPrograms waits for its tasks, "World stop and the world's jobs" in [world.md](world.md)), Kiln
+  calls the game's create on a zeroed 0x58-byte header of its own with the registry's allocator (checked equal to the
+  map's own `+0`) and a count of the next power of two of max(entries + perks still to register, the old capacity), so
+  the limit at least doubles and the half load factor stays; it copies every entry in by the game's probe, checks that
+  the game's find reaches each one with its value, then writes the header into the registry: the count 0 first (a find
+  that starts now returns null), the other fields with the capacity after the array pointers, the limit, the count last.
+  The game's allocator owns the new arrays, so the game frees them with the world. Elsewhere than at that Pre the perk
+  waits ("waiting", "… it grows at the world's next step") and registers at the next one.
+  A reader that ran during the swap anyway (none does, above) would at worst mix the two headers: the capacity is
+  written after the arrays, so a new capacity always comes with the new arrays (x86 keeps stores and loads in order),
+  and an old capacity indexes the bigger arrays with the smaller mask; old bits or values with new keys can return no
+  perk or another perk for that one call, never an index out of bounds and never freed memory.
+- **The old arrays are kept** (never freed). Bound: the old table each growth, cap × 12 + cap / 8 bytes (1,024 slots:
+  12,416 bytes). The limit at least doubles, so a world keeps less than its final table: 12,416 bytes for 600 mod perks
+  (one growth), 186,240 bytes on the way to 16,384 slots (four growths). A world loaded again starts from the game's
+  1,024 slots, so a reload or a second world costs the same again (12 KB a world load with 600 mod perks); if the
+  registry's allocator is a world arena they go with the world anyway (not checked). Freeing them needs a second game
+  function: the arrays' free (S `0x55fda0` for keys and values, the bits' allocator vtbl+0x10), or the create once more
+  on a copy of the old header, which frees them and allocates a 32-slot table that stays. Kiln keeps them instead, so a
+  reader the reading above missed still reads a whole table; it is safe to free them at the world's next Pre (a whole
+  step after the swap) if that ever matters (FOLLOWUPS in dev33/out/b-perk-room/REVIEW.md). On a build where the layout does not verify the perk is refused:
+  "the game's perk list is full (512 of 512: 372 of the game's own, the rest added by mods and kept for mods that are
+  gone); Kiln cannot make the game's perk list bigger on this game build …" (plain words: it is a join refusal's text;
+  the boot line and the status's `detail` name the sigdb parts). The ceiling is map_view's 2^24 slots.
+- **[host]** `native/services/content/tests/perkroom_test.cpp` (the real gamedata_clones.cpp over made-up maps with an
+  emulation of this create and of PerkRegistryFind): 600 clones past the cap of 512 in one growth (1,024 → 2,048
+  slots), 5,000 one at a time (1,024 → 16,384 in four), every game entry found after each growth, the load factor after
+  every insert, the old table whole, server and client in one process (67 placeholders, 600 mod perks, 10 client-only)
+  growing to the same 4,096 slots, and the refusals (a build that cannot grow, another allocator, a failed or wrong-sized
+  create, the ceiling) leaving the map untouched.
+- Other id maps Kiln inserts into: the ActionSequenceRegistry's (the same HashMap: 2,170 sequences → 8,192 slots, about
+  1,926 free), the items map (4,335 → 16,384, about 3,857), the recipes map (2,570 → 8,192, about 1,526); Kiln's own
+  workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (capped at 13,000 with 12,454 the
+  game's, cannot grow: growing moves the array, `gamedata/tmpl.array`); buffs are Kiln's own collection (4,096). Only
+  the perk map had the small room.
+
 ## 6. In a client **[rt]**
 - Hosted: the same registrations in the server world and, through the client world's own tick, in the hosted client
   world (each world has its own template table: "12270 of 13000" in both). Joined: the content state (27 changes,

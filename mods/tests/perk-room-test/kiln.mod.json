@@ -1,0 +1,11 @@
+{
+  "id": "perk-room-test",
+  "name": "kiln.gamedata lab test: the perk room (600 perk clones)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "PerkRoomTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "advanced": true,
+  "description": "Lab servers only: defines 600 perk clones in OnLoad (more than the 140 the game's own perk list leaves for mods on Patch #2) and checks at world load that every one registered and the game's perk list grew. Logs 'perk-room-test: ...' PASS / FAIL lines and 'perk-room-test done: N PASS, M FAIL'. Removed and restarted, its perks come back as placeholders."
+}

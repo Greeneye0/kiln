@@ -7,7 +7,7 @@
 # reload whose new files do not all read keeps them whole (packreload_test.cpp, host: content.cpp over the real packs.cpp and
 # store.cpp), and a pack that throws partway leaves nothing of its mod behind (packundo_test.cpp: newcontent.cpp's pack
 # journal; gdundo_test.cpp: gamedata's clones, config adds and other services' sections); a drop table patched before any caller walks it, whichever thread
-# acquires it first (droptable_test.cpp, host: content.cpp's hook body, and under ThreadSanitizer); a sequence clone's names in a later world of the process (seqnames_test.cpp, host); the buff room (buffroom_test.cpp, host: the 4,096 reservation, its fallback, checked sizes, the map the game reads); near memory
+# acquires it first (droptable_test.cpp, host: content.cpp's hook body, and under ThreadSanitizer); a sequence clone's names in a later world of the process (seqnames_test.cpp, host); the buff room (buffroom_test.cpp, host: the 4,096 reservation, its fallback, checked sizes, the map the game reads); the perk room (perkroom_test.cpp, host: the world's perk id map grown at a quiet point, every entry found, server/client parity); near memory
 # (nearmem.cpp): the policy against simulated address spaces on the host (near_test.cpp: the layout of GitHub issue 14,
 # the Wine layout, no free hole, budget, top and bottom of the address space), then the Windows side (nearwin.h) on a
 # real fragmented address space under Wine, no game, with the walk's timing (near_win_test.cpp).
@@ -72,6 +72,7 @@ echo "== seqnames-test (host)"
 bash "$here/seqnames_test.sh"
 bash "$here/seqworld_test.sh"
 bash "$here/buffroom_test.sh"
+bash "$here/perkroom_test.sh"
 bash "$here/walk_test.sh"
 bash "$here/itemtag_test.sh"
 bash "$here/clone_components_test.sh"

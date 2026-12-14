@@ -299,6 +299,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `content.itemShown` | Item Shown Identity | client | clientMain | service | observe, before, after, cancel, override | `content.shown_self` | `content/ItemShown` | - |
 | `gamedata.registerTemplateInfo` | Register Template Info | both | any | service | call | `gamedata.template_clones` | `gamedata/RegisterTemplateInfo` | - |
 | `gamedata.getBuffType` | Get Buff Type | both | any | service | call | `-` | `gamedata/GetBuffType` | - |
+| `gamedata.perkMapCreate` | Perk Map Create | both | any | internal | call | `gamedata.perk_map_layout` | `gamedata/PerkMapCreate` | - |
 | `limits.giftRange` | Gift Range Squared | both | any | internal | call, observe, before, after, cancel, override | `-` | `limits/GiftRange` | - |
 | `assets.resourceInit` | Resource Service Init | both | any | service | observe, before, after | `-` | `assets/ResourceInit` | - |
 | `assets.resourceByKey` | Resource By Key | both | any | service | call, observe, before, after, cancel, override | `assets.resources` | `assets/ResourceByKey` | - |
@@ -3564,6 +3565,16 @@ Looks up a buff definition pointer by 32-bit id in the buff registry; non-this-f
 - Stability: service; capability: `-`
 - Parameters: id: u32 (ecx), registry: opaquePtr (rdx)
 - Returns: `opaquePtr`
+
+### `gamedata.perkMapCreate`
+
+Makes an empty engine HashMap<u32, Perk*> with the given allocator and room, the function the PerkRegistry loader calls for its id map (native/services/content/gamedata_clones.cpp, perk room).
+
+- Stable id: `0x00360259`
+- Symbol: `gamedata/PerkMapCreate` (both, any, win64)
+- Stability: internal; capability: `gamedata.perk_map_layout`
+- Parameters: map: opaquePtr (rcx), allocator: opaquePtr (rdx), count: u64 (r8), halfLimit: u8 (r9b)
+- Returns: `u8`
 
 ### `limits.giftRange`
 
