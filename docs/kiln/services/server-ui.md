@@ -115,14 +115,16 @@ keyId (the first 8 bytes of its SHA-256)}; `HelloAck` C→S {nonce, clientKey (a
 off, v}; `List` S→C (the windows `Visible` lets this player see: id, mod, title; seq); `Open` / `Close` C→S {nonce,
 window}; `Page` S→C {nonce, window, revision (u64, increasing), page}; `Submit` C→S {nonce, id (u64, strictly increasing
 per nonce), window, revision, button, values, secrets}; `Reply` S→C {nonce, id, ok, message}; `Hint` S→C {nonce, window,
-text}; `ListAck` C→S {nonce, seq} (message 9, since 0.2.0-dev.33.4). A window on the wire is `<mod id>/<window id>`.
+text}; `ListAck` C→S {nonce, seq} (message 9, since 0.2.0-dev.33.4); `ReplyAck` C→S {nonce, id} (message 10, since
+0.2.0-dev.33.4). A window on the wire is `<mod id>/<window id>`.
 Nothing names a player, an account or an admin flag.
 
 The channel's version stays 1: kiln.net routes a channel only between peers that have it under the same version, so a
 new version would cut every older peer off. The messages carry their own revision instead: a game says `v: 2` in its
-`HelloAck` (Kiln 0.2.0-dev.33.4 or later; an older game says none, read as 0), a `List` carries `seq` (decimal u64, new
-for each new list, the same when it is sent again), and `ListAck` is message 9. A field an older peer does not know is
-skipped when it reads the message, and a message id it never registered is dropped by kiln.net unread.
+`HelloAck` (Kiln 0.2.0-dev.33.4 or later; an older game says none, read as 0; 2 means it confirms lists and replies), a
+`List` carries `seq` (decimal u64, new for each new list, the same when it is sent again), `ListAck` is message 9 and
+`ReplyAck` is message 10. A `Reply` is unchanged on the wire. A field an older peer does not know is skipped when it
+reads the message, and a message id it never registered is dropped by kiln.net unread.
 
 A Hello the game has not answered is said again under the same nonce: 2 s after the first, doubling to every 30 s, until
 a HelloAck comes (a game with server windows off never answers, so it keeps hearing it every 30 s). A Hello sent at the
@@ -162,9 +164,10 @@ during the join). Since 0.2.0-dev.33.4:
 - A window the player picked that has no page 2 s later (the server's page was lost on the way) sends the same `Open`
   again, 2 s after, doubling to every 30 s, until a page or a closed notice comes. Every server answers an `Open` of a
   window it has open with its page again (unchanged since 0.2.0-dev.31.33), so this works with an older server too.
-- Not covered yet: a `Reply` lost on the way still leaves "Sending…" (and the window's buttons off) until the player
-  closes the window and opens it again. Messages from the game to the server are not dropped this way: the game's
-  outbox keeps them until the game takes them ([network.md](../network.md)).
+- Not covered yet: a `Page` lost on the way after the window has its first one (a refresh, or the page a reply carries):
+  the window keeps the page before it, and the next press is refused "The page changed: look at it again" and answered
+  with the current page. Messages from the game to the server are not dropped this way: the game's outbox keeps them until
+  the game takes them ([network.md](../network.md)).
 
 | Game \ server | Server before 0.2.0-dev.33.4 | Server 0.2.0-dev.33.4 or later |
 |---|---|---|
@@ -176,6 +179,33 @@ list for <entity> could not be sent: sent again in 2 s", "the game of <entity> d
 sent again (until it does, at most every 30 s)" and "<mod>/<window>: a page for <entity> could not be sent: sent again
 in 2 s". On the game, once per connection each: "server-ui: a <message> to the server could not be sent: undone, or said
 again" and "server-ui: no page came for <mod>/<window> in 2 s: asked again (until one comes, at most every 30 s)".
+
+### The reply to a submit arrives (kiln#284 review)
+
+A window shows "Sending…", with its buttons off, from the press until the server's `Reply` to that submit. A `Reply` is
+a frame like any other from the server: one the game would not take for 2 s was dropped, and the window stayed on
+"Sending…" until the player closed it and opened it again. Since 0.2.0-dev.33.4, the same way as the list:
+
+- A game that said `v: 2` confirms each `Reply` it takes with a `ReplyAck` of its submit `id`. Until it does, the server
+  says the same `Reply` again: 2 s after it went out (or could not be sent), doubling to every 30 s, so the window leaves
+  "Sending…" within a few seconds. A confirmed `Reply` is never said again.
+- The game takes each `Reply` once: the same `Reply` again (the confirmation was lost) is confirmed again and changes
+  nothing, so there is no second notice and a later submit that is still waiting keeps waiting. A `Reply` for a window
+  that has closed is confirmed too, so the server stops saying it. The game sends `ReplyAck` only to a server whose lists
+  carry a `seq` (0.2.0-dev.33.4 or later: the ones that know message 10).
+- An older game confirms nothing, so the server sends it each `Reply` once, as before (never a resend it could not stop).
+  An older server ignores message 10 and says each `Reply` once. A lost `Reply` in those mixes still leaves "Sending…"
+  until the window is closed, as before; nothing floods either end.
+- At most 32 unconfirmed `Reply`s wait per game; a game that never confirms loses the oldest first, so its entries do not
+  grow. A game that turns server windows off, or leaves, loses them.
+
+| Game \ server | Server before 0.2.0-dev.33.4 | Server 0.2.0-dev.33.4 or later |
+|---|---|---|
+| **Game before 33.4** | As before. | As before: the game says no `v`, so each `Reply` goes once and nothing waits for a confirmation. |
+| **Game 33.4 or later** | As before: the server's lists have no `seq`, so no `ReplyAck` is sent. | A lost `Reply` goes again 2 s after it went out, then at 6, 14 and 30 s and every 30 s after, until the game confirms it. |
+
+kiln.log on the server, once per connection and from the same budget of 100 as the list lines: "the game of <entity> did
+not confirm a reply in 2 s: sent again (until it does, at most every 30 s; said once per connection)".
 
 ### Every message is checked on the server
 
