@@ -14,9 +14,9 @@ namespace Kiln;
 /// chooses, or refuses it. Since 0.2.0-dev.33.</summary>
 /// <remarks>
 /// <para>Posted on the tick thread, before every such play (a mod's own call, an attack Kiln plays for an attack-choice
-/// handler, a registered ability's cast sequence, whose cost <see cref="AbilityCastEvent"/> already settled), only while
-/// the event has subscribers; handlers run in <see cref="Events"/>' order (priority, then subscription order) and each
-/// sees the options the previous one left. Not posted for players.</para>
+/// handler), only while the event has subscribers; handlers run in <see cref="Events"/>' order (priority, then subscription
+/// order) and each sees the options the previous one left. Not posted for players, nor for a registered ability's cast
+/// sequence: <see cref="AbilityCastEvent"/> settles a cast's cost.</para>
 /// <para>A handler may pay from anywhere it likes (an item it takes from a chest, its own mana pool) and set
 /// <see cref="Options"/> to match: another of the actor's own slots as <see cref="SequenceOptions.Ammunition"/> (an arrow
 /// it moved there), <see cref="SequenceOptions.UsedItemPaysCost"/> off when it paid the item's costs itself. The options

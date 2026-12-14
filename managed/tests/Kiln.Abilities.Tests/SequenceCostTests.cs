@@ -27,14 +27,18 @@ public sealed class SequenceCostTests : IDisposable
         public nint Service(string name, uint minVersion) => 0;
     }
 
+    private readonly Func<EntityId, bool> _isPlayer = SequenceCost.IsPlayer;
+
     public SequenceCostTests()
     {
         Backend.Current = new TickBackend();
         Events.Reset();
+        SequenceCost.IsPlayer = IsPlayer;
     }
 
     public void Dispose()
     {
+        SequenceCost.IsPlayer = _isPlayer;
         Events.Reset();
         Backend.Current = _backend;
     }
@@ -109,6 +113,41 @@ public sealed class SequenceCostTests : IDisposable
         var ev = new SequenceCostEvent(Villager, BowShot, true, false, Shot);
         Assert.True(ev.Involves(Villager));
         Assert.False(ev.Involves(other));
+    }
+
+    // a fake kiln.abilities: what TryPlaySequence starts, and its answer
+    private sealed class Starter(SequencePlayResult answer) : ISequenceStarter
+    {
+        public readonly List<SequenceOptions> Started = [];
+        public void Ready() { }
+
+        public SequencePlayResult Start(EntityId actor, Guid sequence, SequenceOptions options)
+        {
+            Started.Add(options);
+            return answer;
+        }
+    }
+
+    [Fact]
+    public void ARegisteredAbilitysCastSequenceGetsNoCostEvent()
+    {
+        // AbilityCastEvent settled the cast's cost (and its mod paid there): a SequenceCostEvent handler that refuses every
+        // villager sequence must not take a paid cast's animation away, nor be asked twice for one cast
+        var n = 0;
+        using var sub = Events.On<SequenceCostEvent>(e =>
+        {
+            n++;
+            e.Cancel();
+        });
+        var game = new Starter(SequencePlayResult.Started);
+        var castSequence = new Guid("deff43ba-0000-0000-0000-000000000001");
+        Assert.Equal(SequencePlayResult.Started, Abilities.PlayCastSequence(Villager, castSequence, game));
+        Assert.Equal(0, n);
+        Assert.Single(game.Started);
+        // the same sequence through TryPlaySequence's path still asks
+        Assert.Equal(SequencePlayResult.CostRefused, Abilities.TryPlay(Villager, castSequence, SequenceOptions.Default, true, game));
+        Assert.Equal(1, n);
+        Assert.Single(game.Started);
     }
 
     [Fact]

@@ -82,31 +82,50 @@ public static unsafe partial class Abilities
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Service)]
     [RequiresCapability(AbilitiesCaps.Sequences)]
-    public static SequencePlayResult TryPlaySequence(EntityId actor, Guid sequence, SequenceOptions options)
+    public static SequencePlayResult TryPlaySequence(EntityId actor, Guid sequence, SequenceOptions options) =>
+        TryPlay(actor, sequence, options, costEvent: true, NativeSequences.Instance);
+
+    /// <summary>A registered ability's cast sequence (AbilityDefs, after the cast was paid): <see cref="AbilityCastEvent"/>
+    /// settled its cost, so no <see cref="SequenceCostEvent"/> comes for it.</summary>
+    internal static SequencePlayResult PlayCastSequence(EntityId caster, Guid sequence, ISequenceStarter? starter = null) =>
+        TryPlay(caster, sequence, SequenceOptions.Default, costEvent: false, starter ?? NativeSequences.Instance);
+
+    /// <summary>TryPlaySequence's checks, <see cref="SequenceCostEvent"/> (<paramref name="costEvent"/>), the guard, then
+    /// <paramref name="starter"/> (kiln.abilities; a fake in tests).</summary>
+    internal static SequencePlayResult TryPlay(EntityId actor, Guid sequence, SequenceOptions options, bool costEvent,
+        ISequenceStarter starter)
     {
         ArgumentNullException.ThrowIfNull(options);
         CheckItems(options);
         Game.AssertTickThread();
-        var t = AbilitiesNative.Require("Abilities.TryPlaySequence");
-        if (t->Header.Size < (uint)sizeof(AbilitiesNative.Table))
-            throw new KilnUnavailableException(AbilitiesCaps.Service, "PlaySequence needs a newer kiln.abilities");
+        starter.Ready();
         var consuming = SequenceGuard.ConsumingEvent(sequence);
-        if (AfterCost(actor, sequence, consuming is not null, options, SequenceCost.IsPlayer, SequenceCost.Pays) is not { } paid)
-            return SequencePlayResult.CostRefused;  // a SequenceCostEvent handler refused: nothing played, nothing changed
-        if (!ReferenceEquals(paid, options))
+        if (costEvent)
         {
-            if (ItemsMalformed(paid) is { } bad)
+            if (AfterCost(actor, sequence, consuming is not null, options, SequenceCost.IsPlayer, SequenceCost.Pays) is not { } paid)
+                return SequencePlayResult.CostRefused;  // a SequenceCostEvent handler refused: nothing played, nothing changed
+            if (!ReferenceEquals(paid, options))
             {
-                ModLog.Error($"PlaySequence: sequence {sequence} not played: a SequenceCostEvent handler left options that {bad}");
-                return SequencePlayResult.Refused;
+                if (ItemsMalformed(paid) is { } bad)
+                {
+                    ModLog.Error($"PlaySequence: sequence {sequence} not played: a SequenceCostEvent handler left options that {bad}");
+                    return SequencePlayResult.Refused;
+                }
+                options = paid;
             }
-            options = paid;
         }
         if (Refusal(sequence, consuming, options, ItemFacts) is { } refused)
         {
             ModLog.Error(refused);
             return SequencePlayResult.Refused;
         }
+        return starter.Start(actor, sequence, options);
+    }
+
+    /// <summary>Starts a checked sequence through kiln.abilities: sequence_play without a used item, else sequence_play_used.</summary>
+    internal static SequencePlayResult StartNative(EntityId actor, Guid sequence, SequenceOptions options)
+    {
+        var t = AbilitiesNative.Require("Abilities.TryPlaySequence");
         if (options.UsedItem is null)
         {
             var trigger = options.AbortCurrent ? AbilitiesNative.TriggerAbortOverride : AbilitiesNative.TriggerExternal;
@@ -239,6 +258,32 @@ public static unsafe partial class Abilities
         },
         _ => null,
     };
+}
+
+/// <summary>What starts a sequence TryPlaySequence has checked (kiln.abilities; a fake in tests).</summary>
+internal interface ISequenceStarter
+{
+    /// <summary>Throws when sequences cannot play here at all, before any <see cref="SequenceCostEvent"/> handler runs.</summary>
+    void Ready();
+
+    /// <summary>Starts the sequence with the checked options.</summary>
+    SequencePlayResult Start(EntityId actor, Guid sequence, SequenceOptions options);
+}
+
+/// <summary>kiln.abilities' sequence_play and sequence_play_used.</summary>
+internal sealed unsafe class NativeSequences : ISequenceStarter
+{
+    internal static readonly NativeSequences Instance = new();
+
+    public void Ready()
+    {
+        var t = AbilitiesNative.Require("Abilities.TryPlaySequence");
+        if (t->Header.Size < (uint)sizeof(AbilitiesNative.Table))
+            throw new KilnUnavailableException(AbilitiesCaps.Service, "PlaySequence needs a newer kiln.abilities");
+    }
+
+    public SequencePlayResult Start(EntityId actor, Guid sequence, SequenceOptions options) =>
+        Abilities.StartNative(actor, sequence, options);
 }
 
 /// <summary>kiln.abilities' sequence_play_used (since 0.2.0-dev.33, appended after impact_self).</summary>

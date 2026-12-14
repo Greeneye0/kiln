@@ -966,7 +966,8 @@ A player's own use pays from his items and attributes the game's way. For an act
   off once it paid the item's costs itself; checked again as a caller's are). `Cancel()`: nothing plays and nothing
   changed (`SequencePlayResult.CostRefused`; a chosen attack is skipped). No handler: the options as given. Kiln never
   picks an inventory. Filter by actor: `Events.On<SequenceCostEvent>(handler, EventFilter.ForEntity(villager))`.
-- **Registered abilities** (`Abilities.Cast`, `VillagerAttackChoice.Ability`): `AbilityCastEvent` as for players. A
+- **Registered abilities** (`Abilities.Cast`, `VillagerAttackChoice.Ability`): `AbilityCastEvent` as for players; the
+  ability's `CastSequence` gets no `SequenceCostEvent` (the cast's cost is settled once, there). A
   villager has no mana, so an ability with a mana cost is refused for him unless a handler pays it from a source of its
   own and sets `Cost = AbilityCost.None` (or cancels: the cast is refused, nothing paid).
 
