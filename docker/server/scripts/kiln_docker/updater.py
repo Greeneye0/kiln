@@ -24,6 +24,7 @@ from .common import (
     http_download_file,
     http_get_json,
     http_get_bytes,
+    log_error,
     log_info,
     log_warn,
     now_utc_iso,
@@ -878,52 +879,64 @@ def apply_coordinated_update(
         log_info("Stopping server cleanly before applying update...")
         stop_server_cb()
 
-    if not instance_toml_path(env).is_file():
-        cfg = sync_enshrouded_server_json(server_dir, dirs["config"], state_dir, env)
-        write_kilnctl_instance(query_port=int(cfg["queryPort"]), environ=env)
+    # whatever fails from here on, a server this update stopped runs again on what it had (the failure still stands:
+    # the caller's task fails with it)
+    try:
+        if not instance_toml_path(env).is_file():
+            cfg = sync_enshrouded_server_json(server_dir, dirs["config"], state_dir, env)
+            write_kilnctl_instance(query_port=int(cfg["queryPort"]), environ=env)
 
-    if plan.has_game and env_bool("BACKUP_BEFORE_UPDATE", True, env):
-        stage("backup", "backup before the update")
-        keep = env_int("BACKUP_KEEP", env_int("BACKUP_MAX_COUNT", 20, env), env, minimum=0)
-        comp = env_str("BACKUP_COMPRESSION", "zstd", env)
-        create_backup(server_dir, prefix_dir, backup_dir, reason="pre-update", compression=comp, keep=keep)
+        if plan.has_game and env_bool("BACKUP_BEFORE_UPDATE", True, env):
+            stage("backup", "backup before the update")
+            keep = env_int("BACKUP_KEEP", env_int("BACKUP_MAX_COUNT", 20, env), env, minimum=0)
+            comp = env_str("BACKUP_COMPRESSION", "zstd", env)
+            create_backup(server_dir, prefix_dir, backup_dir, reason="pre-update", compression=comp, keep=keep)
 
-    if do_game_update:
-        stage("steamcmd", f"updating the game (build {plan.remote_game_build or '?'})")
-        run_steamcmd_app_update(server_dir, steamcmd_bin)
+        if do_game_update:
+            stage("steamcmd", f"updating the game (build {plan.remote_game_build or '?'})")
+            run_steamcmd_app_update(server_dir, steamcmd_bin)
 
-    if staged_bundle is None and do_game_update and not (server_dir / "dinput8.dll").is_file():
-        staged_bundle = find_local_bundle(None, state_dir)
+        if staged_bundle is None and do_game_update and not (server_dir / "dinput8.dll").is_file():
+            staged_bundle = find_local_bundle(None, state_dir)
 
-    if staged_bundle is not None and (do_kiln_deploy or do_game_update or not (server_dir / "dinput8.dll").is_file()):
-        raw_policy = env_str("KILN_POLICY", "", env).strip().lower()
-        policy = raw_policy or ("any" if env_bool("ALLOW_UNVERIFIED_GAME_BUILD", False, env) else "ask")
-        samples = env_bool("KILN_SAMPLES", False, env)
-        switch_sf = env_bool("KILN_SWITCH_FROM_SHROUDFORGE", False, env)
-        stage("kiln", f"installing Kiln {plan.target_kiln_version or ''}".strip())
-        deploy_kiln_bundle(
-            instance_name=instance_name,
-            server_dir=server_dir,
-            bundle_path=staged_bundle,
-            kilnctl_bin=kilnctl_bin,
-            policy=policy,
-            samples=samples,
-            switch_from_shroudforge=switch_sf,
-        )
-
-    if (server_dir / "kiln" / ".install.json").is_file() and (server_dir / "enshrouded_server.exe").is_file():
-        stage("packs", "build packs")
-        sync_build_packs(instance_name, kilnctl_bin)
-        verified, sha = is_server_exe_verified(server_dir, read_installed_kiln_version(server_dir))
-        if verified:
-            log_info(f"Game build {read_steam_build_id(server_dir)} (exe {sha[:12]}...) is verified for Kiln")
-        else:
-            log_warn(
-                f"Game build {read_steam_build_id(server_dir)} (exe {sha[:12] if sha else '?'}...) "
-                "has no verified Kiln build record yet"
+        if staged_bundle is not None and (do_kiln_deploy or do_game_update or not (server_dir / "dinput8.dll").is_file()):
+            raw_policy = env_str("KILN_POLICY", "", env).strip().lower()
+            policy = raw_policy or ("any" if env_bool("ALLOW_UNVERIFIED_GAME_BUILD", False, env) else "ask")
+            samples = env_bool("KILN_SAMPLES", False, env)
+            switch_sf = env_bool("KILN_SWITCH_FROM_SHROUDFORGE", False, env)
+            stage("kiln", f"installing Kiln {plan.target_kiln_version or ''}".strip())
+            deploy_kiln_bundle(
+                instance_name=instance_name,
+                server_dir=server_dir,
+                bundle_path=staged_bundle,
+                kilnctl_bin=kilnctl_bin,
+                policy=policy,
+                samples=samples,
+                switch_from_shroudforge=switch_sf,
             )
 
-    _save_update_state(state_dir, plan)
+        if (server_dir / "kiln" / ".install.json").is_file() and (server_dir / "enshrouded_server.exe").is_file():
+            stage("packs", "build packs")
+            sync_build_packs(instance_name, kilnctl_bin)
+            verified, sha = is_server_exe_verified(server_dir, read_installed_kiln_version(server_dir))
+            if verified:
+                log_info(f"Game build {read_steam_build_id(server_dir)} (exe {sha[:12]}...) is verified for Kiln")
+            else:
+                log_warn(
+                    f"Game build {read_steam_build_id(server_dir)} (exe {sha[:12] if sha else '?'}...) "
+                    "has no verified Kiln build record yet"
+                )
+
+        _save_update_state(state_dir, plan)
+    except Exception as exc:
+        if was_running and start_server_cb:
+            log_error(f"The update failed: {exc}. Starting the server again")
+            stage("start", "starting the server again after a failed update")
+            try:
+                start_server_cb()
+            except Exception as start_exc:
+                log_error(f"Starting the server after the failed update failed too: {start_exc}")
+        raise
 
     if was_running and start_server_cb:
         stage("start", "starting the server after the update")
