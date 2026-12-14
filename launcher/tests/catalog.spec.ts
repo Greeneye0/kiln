@@ -316,7 +316,9 @@ test.describe("Deck mode", () => {
 test.describe("disabled Nexus build", () => {
   const calls = (page: Page) => page.evaluate(() => (window as unknown as { __kilnNexusMock: { calls: () => string[] } }).__kilnNexusMock.calls());
   test("desktop hides Nexus and blocks catalog without invoking Nexus commands", async ({ page }) => {
-    await open(page, "?nexus=disabled", "/");
+    // every tab shown by the player (Settings > General > Tabs hides Catalog by default): without Nexus it still has none
+    await open(page, "?nexus=disabled&tabs=all", "/");
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Logs" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Catalog" })).toHaveCount(0);
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page.locator("#nexus")).toHaveCount(0);
