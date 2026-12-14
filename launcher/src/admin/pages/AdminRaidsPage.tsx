@@ -14,6 +14,7 @@ import { Badge, Button, Card, EmptyState, Field, IconButton, Page, PageHeader, S
 import { LIMITS, groupProblem, raidProblem, useAdminTopic, type Group, type GroupLine, type Raid, type RaidInput, type RaidRun, type RaidsList, type RaidsTopic } from "../api/creatures-admin";
 import { useCreatureLabel } from "../pick/CreaturePicker";
 import { Name } from "../pick/names";
+import { limitWords } from "../limits";
 import { FactorInputs, WhatInput, problemText, usePlaces } from "./AdminSpawnersPage";
 
 interface ZoneRow { name: string }
@@ -179,7 +180,7 @@ function RaidForm({ raid, groups, onDone }: { raid: Raid | null; groups: Group[]
         <Toggle label={t("admin.raids.scheduled")} checked={f.everyMinutes != null} onChange={(on) => up({ everyMinutes: on ? 60 : null })} />
         {f.everyMinutes != null ? (
           <div className="ka-inline">
-            <Field label={t("admin.raids.every")} hint={t("admin.raids.everyHint", { min: LIMITS.everyMinutes.min, max: LIMITS.everyMinutes.max })}>
+            <Field label={t("admin.raids.every")} hint={limitWords(LIMITS.everyMinutes.max, (max) => t("admin.raids.everyHint", { min: LIMITS.everyMinutes.min, max }), () => t("admin.raids.everyHintMin", { min: LIMITS.everyMinutes.min }))}>
               <Stepper label={t("admin.raids.every")} value={f.everyMinutes} integer min={LIMITS.everyMinutes.min} max={LIMITS.everyMinutes.max} step={15} unit={t("admin.pick.unit.minutes")} onCommit={(v) => up({ everyMinutes: v ?? 60 })} />
             </Field>
             <Toggle label={t("admin.raids.onlyOccupied")} hint={t("admin.raids.onlyOccupiedHint")} checked={f.onlyWhenOccupied} onChange={(onlyWhenOccupied) => up({ onlyWhenOccupied })} />
@@ -210,7 +211,7 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
     launch.mutate({ group: g.name, ...(target.zone ? { zone: target.zone } : { place: target.place! }) });
   };
   return (
-    <Card title={t("admin.raids.groupsTitle")} sub={t("admin.raids.groupsSub", { n: groups.length, max: LIMITS.groups })} actions={canSet ? <Button size="s" disabled={groups.length >= LIMITS.groups} onClick={() => onEdit("new")}>{t("admin.raids.addGroup")}</Button> : null}>
+    <Card title={t("admin.raids.groupsTitle")} sub={limitWords(LIMITS.groups, (max) => t("admin.raids.groupsSub", { n: groups.length, max }), () => t("admin.raids.groupsCount", { count: groups.length }))} actions={canSet ? <Button size="s" disabled={groups.length >= LIMITS.groups} onClick={() => onEdit("new")}>{t("admin.raids.addGroup")}</Button> : null}>
       <div className="k-stack">
         {groups.length && canLaunch ? <div className="ka-inline"><span className="k-hint">{t("admin.raids.launchAt")}</span><TargetSelect {...target} onChange={setTarget} /></div> : null}
         <Table aria-label={t("admin.raids.groupsTitle")} rows={groups} rowKey={(g) => g.name} maxHeight={320}
@@ -251,7 +252,7 @@ function GroupForm({ group, onDone }: { group: Group | null; onDone: () => void 
   };
   const lootKind = (l: GroupLine) => (l.loot === "game" || l.loot === "none" ? l.loot : "labels");
   return (
-    <Card title={group ? t("admin.raids.editGroupTitle", { name: group.name }) : t("admin.raids.newGroupTitle")} sub={t("admin.raids.groupFormSub", { max: LIMITS.groupLines })}>
+    <Card title={group ? t("admin.raids.editGroupTitle", { name: group.name }) : t("admin.raids.newGroupTitle")} sub={limitWords(LIMITS.groupLines, (max) => t("admin.raids.groupFormSub", { max }), () => undefined)}>
       <div className="k-stack">
         <Field label={t("admin.raids.name")}><TextInput value={name} maxLength={LIMITS.nameMax} onChange={(e) => setName(e.target.value)} /></Field>
         {lines.map((l, i) => (

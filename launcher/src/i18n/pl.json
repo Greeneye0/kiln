@@ -364,6 +364,7 @@
       "scheduled": "Według harmonogramu",
       "every": "Co",
       "everyHint": "Od {min} do {max} minut",
+      "everyHintMin": "{min} minut lub więcej",
       "onlyOccupied": "Tylko gdy jest tam gracz",
       "onlyOccupiedHint": "Gdy przychodzi jego czas, a nikogo nie ma w środku, czeka na następnego gracza.",
       "warn": "Ostrzeżenie",
@@ -372,6 +373,12 @@
       "saved": "Zapisano najazd {name}",
       "groupsTitle": "Grupy",
       "groupsSub": "{n} z {max} · grupy wrogów do najazdów",
+      "groupsCount": {
+        "one": "{count} grupa wrogów do najazdów",
+        "few": "{count} grupy wrogów do najazdów",
+        "many": "{count} grup wrogów do najazdów",
+        "other": "{count} grupy wrogów do najazdów"
+      },
       "addGroup": "Dodaj grupę",
       "launchAt": "Wyślij grupę na:",
       "launchNow": "Wyślij teraz",
@@ -1425,6 +1432,7 @@
     "spawn": {
       "removed": "Usunięto: {n}",
       "countRange": "Przywołuj od 1 do {max} naraz.",
+      "countMin": "Przywołuj co najmniej 1 naraz.",
       "notGuid": "To nie jest GUID szablonu stwora.",
       "strengthIgnored": "Kiln na tym serwerze jest za stary, by ustawić poziom, zdrowie lub obrażenia przy przywoływaniu, więc stwory przywołano bez nich. Zaktualizuj Kiln na serwerze.",
       "spawned": "Przywołano {spawned} × {label}",
@@ -1796,6 +1804,12 @@
     "teams": {
       "title": "Drużyny i PvP",
       "sub": "{n} z {max} drużyn. Drużyny mają bazy i zamki oraz decydują, kto może kogo atakować, gdy PvP jest włączone.",
+      "subCount": {
+        "one": "{count} drużyna. Drużyny mają bazy i zamki oraz decydują, kto może kogo atakować, gdy PvP jest włączone.",
+        "few": "{count} drużyny. Drużyny mają bazy i zamki oraz decydują, kto może kogo atakować, gdy PvP jest włączone.",
+        "many": "{count} drużyn. Drużyny mają bazy i zamki oraz decydują, kto może kogo atakować, gdy PvP jest włączone.",
+        "other": "{count} drużyny. Drużyny mają bazy i zamki oraz decydują, kto może kogo atakować, gdy PvP jest włączone."
+      },
       "nameRule": "Nazwa drużyny: od 1 do {max} znaków, bez znaków sterujących.",
       "colorRule": "Kolor ma postać #rrggbb.",
       "membersMax": "Najwyżej {max} członków.",
@@ -1955,6 +1969,12 @@
       "offHint": "Bez ochrony: każdy może tu budować i używać rzeczy, jak w grze.",
       "locksTitle": "Zamknięte obiekty",
       "locksSub": "{n} z {max}. Po restarcie odnajdywane ponownie po tym, czym są i gdzie stoją.",
+      "locksCount": {
+        "one": "{count} zamknięty obiekt. Po restarcie odnajdywane ponownie po tym, czym są i gdzie stoją.",
+        "few": "{count} zamknięte obiekty. Po restarcie odnajdywane ponownie po tym, czym są i gdzie stoją.",
+        "many": "{count} zamkniętych obiektów. Po restarcie odnajdywane ponownie po tym, czym są i gdzie stoją.",
+        "other": "{count} zamkniętego obiektu. Po restarcie odnajdywane ponownie po tym, czym są i gdzie stoją."
+      },
       "lockNew": "Zamknij obiekt",
       "noLocks": "Nic nie jest zamknięte",
       "noLocksHint": "Zamknij skrzynię, drzwi lub dowolny obiekt po ID encji.",

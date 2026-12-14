@@ -117,6 +117,12 @@
       "sub": "生成器：{n} · 存活生物：{alive}",
       "footHint": "生成器和袭击合计每秒最多生成 16 个生物。这些生物不会存入存档，卸载 Kiln.Admin 时会消失。"
     },
+    "raids": {
+      "groupsCount": {
+        "other": "{count} 个用于袭击的敌人组"
+      },
+      "everyHintMin": "{min} 分钟或更长"
+    },
     "players": {
       "title": "玩家",
       "sub": "玩家列表每秒刷新一次，管理操作立即生效。",
@@ -1023,6 +1029,7 @@
     "spawn": {
       "removed": "已移除 {n} 个",
       "countRange": "每次可生成 1～{max} 个。",
+      "countMin": "每次至少生成 1 个。",
       "notGuid": "无效的生物模板 GUID。",
       "strengthIgnored": "此服务器的 Kiln 版本过旧，无法在生成时设置等级、生命值或伤害，因此已按默认值生成。请更新服务器上的 Kiln。",
       "spawned": "已生成 {spawned} × {label}",
@@ -1382,6 +1389,11 @@
       "checkMore": "检查…",
       "noNodes": "尚未注册节点"
     },
+    "teams": {
+      "subCount": {
+        "other": "{count} 个队伍。队伍拥有基地和锁，并在 PvP 开启时决定谁能攻击谁。"
+      }
+    },
     "bases": {
       "altarsCount": {
         "other": "{count} 座祭坛"
@@ -1390,7 +1402,10 @@
       "altarN": "火焰祭坛 {n}/{of}",
       "altarLevel": "等级 {level}",
       "altarsNoList": "位置和等级来自火焰祭坛列表：服务器需运行 Kiln {version} 或更高版本，且当前角色须有权读取该列表。",
-      "sortByName": "按名称排序"
+      "sortByName": "按名称排序",
+      "locksCount": {
+        "other": "{count} 个已上锁的物体。重启后会按类型和位置重新找到。"
+      }
     }
   },
   "deck": {

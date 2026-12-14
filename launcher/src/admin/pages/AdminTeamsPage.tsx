@@ -10,6 +10,7 @@ import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice, Swatches } from "../pick/controls";
 import { SteamIdPicker } from "../pick/PlayerPicker";
+import { limitWords } from "../limits";
 import { Badge, Banner, Button, Card, EmptyState, Field, Page, PageHeader, Table, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
 import { LIMITS, PVP_MODES, nameOf, teamColor, teamProblem, type PvpMode, type PvpState, type Problem, type Team, type TeamInput } from "../api/protect-admin";
 
@@ -37,7 +38,7 @@ function TeamsPage() {
   const list = teams.data ?? [];
   return (
     <Page>
-      <PageHeader title={t("admin.teams.title")} sub={t("admin.teams.sub", { n: list.length, max: LIMITS.teams })} />
+      <PageHeader title={t("admin.teams.title")} sub={limitWords(LIMITS.teams, (max) => t("admin.teams.sub", { n: list.length, max }), () => t("admin.teams.subCount", { count: list.length }))} />
       <OfflineNote />
       <NeedsOp ops={["teams_list", "pvp_get"]} what={t("admin.teams.title")}>
         {!canSet && !canPvp ? <p className="k-hint">{t("kwDeck.readOnly")}</p> : null}

@@ -118,6 +118,13 @@
       "sub": "Geradores: {n} · criaturas vivas: {alive}",
       "footHint": "Geradores e incursões criam juntos no máximo 16 criaturas por segundo. Essas criaturas não são salvas e desaparecem quando o Kiln.Admin é descarregado."
     },
+    "raids": {
+      "groupsCount": {
+        "one": "{count} grupo de inimigos para invasões",
+        "other": "{count} grupos de inimigos para invasões"
+      },
+      "everyHintMin": "{min} minutos ou mais"
+    },
     "players": {
       "title": "Jogadores",
       "sub": "Ao vivo do servidor, a cada segundo. As ações rodam na hora.",
@@ -1027,6 +1034,7 @@
     "spawn": {
       "removed": "{n} removidos",
       "countRange": "Gere de 1 a {max} por vez.",
+      "countMin": "Gere 1 ou mais por vez.",
       "notGuid": "Isso não é um GUID de template de criatura.",
       "strengthIgnored": "O Kiln deste servidor é antigo demais para definir nível, vida ou dano ao gerar, então foram gerados sem eles. Atualize o Kiln no servidor.",
       "spawned": "Gerado {spawned} × {label}",
@@ -1389,6 +1397,12 @@
       "checkMore": "Verificar…",
       "noNodes": "Nenhum nó registrado"
     },
+    "teams": {
+      "subCount": {
+        "one": "{count} equipe. As equipes possuem bases e trancas, e decidem quem pode atacar quem quando o PvP está ligado.",
+        "other": "{count} equipes. As equipes possuem bases e trancas, e decidem quem pode atacar quem quando o PvP está ligado."
+      }
+    },
     "bases": {
       "altarsCount": {
         "one": "{count} altar",
@@ -1398,7 +1412,11 @@
       "altarN": "Altar da Chama {n}/{of}",
       "altarLevel": "Nível {level}",
       "altarsNoList": "As posições e os níveis vêm com a lista de Altares da Chama: é preciso Kiln {version} ou mais novo no servidor e um cargo que possa lê-la.",
-      "sortByName": "Ordenar por nome"
+      "sortByName": "Ordenar por nome",
+      "locksCount": {
+        "one": "{count} objeto trancado. Reencontrados após um reinício pelo que são e onde estão.",
+        "other": "{count} objetos trancados. Reencontrados após um reinício pelo que são e onde estão."
+      }
     }
   },
   "deck": {

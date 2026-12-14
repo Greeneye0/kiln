@@ -16,6 +16,7 @@ import { CreaturePickerView, useCreatureRows, type CreatureRow } from "../pick/C
 import { creatureLabel } from "../pick/names";
 import { Stepper } from "../pick/controls";
 import { LIMITS, factorsProblem } from "../api/creatures-admin";
+import { limitWords } from "../limits";
 import { Button, Field, Page, PageHeader, Select, SplitPage, Table, TextInput, confirm, toastError, toastOk } from "../ui";
 import { FactorInputs, problemText } from "./AdminSpawnersPage";
 
@@ -91,7 +92,7 @@ function SpawnPage() {
       if (r.error) return toastError({ message: r.error });
       pos = r.pos!;
     }
-    if (!Number.isInteger(n) || n < 1 || n > LIMITS.summonCount.max) return toastError({ message: t("admin.spawn.countRange", { max: LIMITS.summonCount.max }) });
+    if (!Number.isInteger(n) || n < 1 || n > LIMITS.summonCount.max) return toastError({ message: limitWords(LIMITS.summonCount.max, (max) => t("admin.spawn.countRange", { max }), () => t("admin.spawn.countMin")) });
     if (!GUID.test(p.guid)) return toastError({ message: t("admin.spawn.notGuid") });
     const bad = problemText(factorsProblem(fx));
     if (bad) return toastError({ message: bad });

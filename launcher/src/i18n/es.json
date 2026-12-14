@@ -118,6 +118,13 @@
       "sub": "Generadores: {n} · criaturas vivas: {alive}",
       "footHint": "Entre los generadores y las incursiones aparecen como máximo 16 criaturas nuevas por segundo. Estas criaturas no se guardan y desaparecen al descargar Kiln.Admin."
     },
+    "raids": {
+      "groupsCount": {
+        "one": "{count} grupo de enemigos para incursiones",
+        "other": "{count} grupos de enemigos para incursiones"
+      },
+      "everyHintMin": "{min} minutos o más"
+    },
     "players": {
       "title": "Jugadores",
       "sub": "En vivo desde el servidor, cada segundo. Las acciones se aplican al instante.",
@@ -1027,6 +1034,7 @@
     "spawn": {
       "removed": "Se quitaron {n}",
       "countRange": "Genera de 1 a {max} a la vez.",
+      "countMin": "Genera 1 o más a la vez.",
       "notGuid": "Eso no es un GUID de plantilla de criatura.",
       "strengthIgnored": "El Kiln de este servidor es demasiado antiguo para fijar nivel, salud o daño al generar, así que se generaron sin ellos. Actualiza Kiln en el servidor.",
       "spawned": "Generadas {spawned} × {label}",
@@ -1389,6 +1397,12 @@
       "checkMore": "Comprobar…",
       "noNodes": "No hay nodos registrados"
     },
+    "teams": {
+      "subCount": {
+        "one": "{count} equipo. Los equipos poseen bases y cerraduras, y deciden quién puede golpear a quién cuando el PvP está activado.",
+        "other": "{count} equipos. Los equipos poseen bases y cerraduras, y deciden quién puede golpear a quién cuando el PvP está activado."
+      }
+    },
     "bases": {
       "altarsCount": {
         "one": "{count} altar",
@@ -1398,7 +1412,11 @@
       "altarN": "Altar de la Llama {n}/{of}",
       "altarLevel": "Nivel {level}",
       "altarsNoList": "Las posiciones y los niveles vienen con la lista de Altares de la Llama: hace falta Kiln {version} o posterior en el servidor y un rol que pueda leerla.",
-      "sortByName": "Ordenar por nombre"
+      "sortByName": "Ordenar por nombre",
+      "locksCount": {
+        "one": "{count} objeto bloqueado. Tras un reinicio se vuelven a encontrar por lo que son y dónde están.",
+        "other": "{count} objetos bloqueados. Tras un reinicio se vuelven a encontrar por lo que son y dónde están."
+      }
     }
   },
   "deck": {
