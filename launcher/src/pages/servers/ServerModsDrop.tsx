@@ -24,7 +24,7 @@ import { sk } from "./serverApi";
 import { entryKey, installEntries, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers, type ProfileOffer } from "./serverAddMods";
 import { SERVER_MOD_FILE_FILTERS } from "../../shell/modFiles";
 import { ModIcon } from "../../shell/modIcons";
-import { addAsk, askEmpty, joinHint, joinText, joinTitle, withReplaced } from "./serverModsModel";
+import { addAsk, askEmpty, joinHint, joinText, joinTitle, oneAtATime, withReplaced } from "./serverModsModel";
 
 const modalOpen = () => typeof document !== "undefined" && !!document.querySelector('[role="dialog"][aria-modal="true"]');
 
@@ -274,7 +274,10 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
     } catch (e) { toast.error(e, t("servers.addMods.profileFailed")); }
   };
 
-  const install = async () => {
+  // (0.2.0-dev.33.2) the install is the server's one Mods change under way, as an Update or Add from the panes is
+  // (serverModsModel.ts oneAtATime): while another runs it says to wait, and the dialog stays
+  const install = () => oneAtATime(id, installNow, () => toast.info(tr("admin.world.reset.busy")));
+  const installNow = async () => {
     if (!plan) return;
     const list = picks;
     if (!entries.length) { onClose(); await toProfile(list); return; }

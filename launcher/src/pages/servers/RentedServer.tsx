@@ -504,10 +504,10 @@ function RentedServerPage({ id }: { id: string }) {
         void actOn(id, () => dropOn(items));
       }} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
-      {matching && <MatchDialog id={id} server={name} onServer={mods} onClose={() => setMatching(false)} onApply={async (_, c) => ask({
+      {matching && <MatchDialog id={id} server={name} onServer={mods} onClose={() => setMatching(false)} onApply={async (_, c) => (await actOn(id, () => ask({
         kind: "change", add: c.add, remove: c.remove, replaceByHand: c.addItems.some((i) => i.byHand), changesCharacters: c.addItems.some((i) => !!i.effects?.changesCharacters),
         removeOptions: { byHand: c.removals.some((m) => m.byHand), skillCosts: c.removals.some((m) => !!m.effects?.skillCosts?.length) },
-      })} />}
+      }))) === true} />}
       <AskHost />
       <DragChip at={drag.at} />
       {phase === "secret" && <SecretPrompt id={id} keyring={info.data?.keyring ?? false} onCancel={() => setPhase(status ? "ready" : "failed")}
