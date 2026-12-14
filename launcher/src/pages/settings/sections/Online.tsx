@@ -6,14 +6,14 @@ import type { LauncherSettings, UpdateChannel } from "../../../api/commands";
 import { RELEASE_CHANNEL, channelOptions, switchKind } from "../../../api/channel";
 import { useDistribution, useNexusEnabled, useSettings } from "../../../api/hooks";
 import { useUpdate, useUpdateStore } from "../../../api/update";
-import { setCommunity, useCommunitySettings } from "../../../community/state";
+import { useCommunitySettings } from "../../../community/state";
+import { setCommunityShown } from "../../../community/parts";
 import { NexusCard } from "../../../components/NexusSettings";
 import { CheckLineText, NexusTestBuildsLink, NexusVersionsLink, useCheckNow } from "../../../components/UpdateSettings";
 import { useCrucibleOn } from "../../../crucible/state";
 import { saveSettings } from "../../../deck/mode";
 import { rich, useT } from "../../../i18n";
 import { useChannelSwitch } from "../../../shell/ChannelSwitch";
-import { chooseTab } from "../../../shell/navTabs";
 import { Button, Select, Skeleton, Toggle, toast } from "../../../ui";
 import { CardGroup, Group, SettingRow } from "../parts";
 import { useSetSettings } from "./Mods";
@@ -106,10 +106,7 @@ function CommunityGroup() {
     <Group id="community" items={["community.shown"]}>
       <SettingRow id="community.shown" htmlFor="st-community" testId="community-shown"
         control={<Toggle id="st-community" checked={s.data?.shown !== false} disabled={!s.data}
-          onChange={(on) => {
-            setCommunity(qc, { shown: on }).then(() => { if (on) void saveSettings(qc, (cur) => ({ navTabs: chooseTab(cur.navTabs, "community", true) })); })
-              .catch((e) => toast.error(e));
-          }} />} />
+          onChange={(on) => { setCommunityShown(qc, on).catch((e) => toast.error(e)); }} />} />
     </Group>
   );
 }

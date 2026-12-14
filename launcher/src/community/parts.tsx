@@ -8,6 +8,8 @@ import { t, useT } from "../i18n";
 import { qrEncode, qrPath } from "./qr";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
 import { openSendReport, setCommunity, useCommunity, useCommunitySettings, useShown } from "./state";
+import { saveSettings } from "../deck/mode";
+import { chooseTab } from "../shell/navTabs";
 
 export const KINDS: ProblemKind[] = ["noload", "mod", "crash", "launcher", "server", "other"];
 
@@ -79,7 +81,13 @@ export function NavCount() {
   return n ? <span className="kc-nav-count" data-testid="nav-community-count" aria-label={t("community.navCount", { count: n })}>{n}</span> : null;
 }
 
-/** Settings: "Show the Community page" (on by default). */
+/** "Show the Community page" (desktop Settings, Updates & online; the Deck's Settings). On also shows the header's
+ *  Community tab (Settings > General > Tabs, shell/navTabs.ts; hidden by default): the player asked for the page. Off
+ *  hides the page and every Send to Kiln support; the tab choice stays as it is. */
+export function setCommunityShown(qc: ReturnType<typeof useQueryClient>, on: boolean) {
+  return setCommunity(qc, { shown: on }).then(() => { if (on) void saveSettings(qc, (cur) => ({ navTabs: chooseTab(cur.navTabs, "community", true) })); });
+}
+
 /** The Deck's Settings row for "Show the Community page". */
 export function DeckCommunityRow() {
   const t = useT();
@@ -89,7 +97,7 @@ export function DeckCommunityRow() {
   return (
     <Row id="set-community" title={t("community.settings.show")} a={t("deck.shared.change")} disabled={!s.data} sub={t("community.settings.showHint")}
       end={<Word tone="ember">{on ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
-      onClick={() => { setCommunity(qc, { shown: !on }).catch((e) => toast.error(e)); }} />
+      onClick={() => { setCommunityShown(qc, !on).catch((e) => toast.error(e)); }} />
   );
 }
 

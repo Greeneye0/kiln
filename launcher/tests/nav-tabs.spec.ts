@@ -2,7 +2,7 @@
 // tabs"): Catalog, Runtime, Conflicts and Community hidden until the player shows them; a switch hides or shows a tab at
 // once and is kept in settings.json `navTabs`; a hidden page still opens from its links (Play's "update ready", a deep
 // link, Settings' own list) and its tab shows only while it is open; Send to Kiln support still works with Community
-// hidden; Show all and Reset to default.
+// hidden; Show all and Reset to default; "Show the Community page" on (desktop or Deck) shows its tab.
 import { expect, test, type Page } from "@playwright/test";
 
 async function open(page: Page, url: string) {
@@ -121,5 +121,14 @@ test("turning Show the Community page on shows its tab too", async ({ page }) =>
   await expect(nav(page).getByRole("link", { name: /^Community\b/ })).toHaveCount(0);
   await page.getByTestId("community-shown").getByRole("switch").click({ force: true });
   await expect(nav(page).getByRole("link", { name: /^Community\b/ })).toBeVisible();
+  await expect.poll(() => settings(page)).toEqual({ community: true });
+});
+
+test("the Deck's Show the Community page on shows the desktop's Community tab too", async ({ page }) => {
+  await page.goto("/?mock=1&deck=steamdeck&discord=hidden#/deck/settings");
+  const row = page.locator('[data-deck-id="set-community"]');
+  await expect(row).toContainText("Off");
+  await row.click();
+  await expect(row).toContainText("On");
   await expect.poll(() => settings(page)).toEqual({ community: true });
 });
