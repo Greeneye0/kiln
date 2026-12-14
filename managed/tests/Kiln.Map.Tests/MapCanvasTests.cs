@@ -449,6 +449,48 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void AWorkerNoModEnteredFirstIsStillUnattributedAndSaysSoOnce()
+    {
+        // Nothing names the mod: no context, no mod frame, no flow. Kiln makes the canvas, ties it to no mod and logs it once.
+        var log = new List<string>();
+        var previous = Backend.Current;
+        Backend.Current = new LogCapture(previous, log);
+        ModAttribution.ForgetLogged();
+        try
+        {
+            ModContext.CurrentMod = null;
+            // Map.DrawCanvas handed to the thread pool as a delegate: no mod's frame and no entry above it
+            var draw = (Func<MapCanvas>)Delegate.CreateDelegate(typeof(Func<MapCanvas>),
+                new MapCanvasView(new MapWorldBounds(0, 0, 1000, 1000), new UiRect(0, 0, 200, 200), "Region"),
+                typeof(Map).GetMethod(nameof(Map.DrawCanvas))!);
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            var canvas = Task.Run(draw).GetAwaiter().GetResult();
+            Task.Run(draw).GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+            Assert.Contains("no native owner", canvas.Reason);
+            Assert.Single(log, l => l.StartsWith("Map.DrawCanvas: Kiln could not tell which mod called it", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Backend.Current = previous;
+            ModContext.CurrentMod = _mod;
+            ModAttribution.ForgetLogged();
+        }
+    }
+
+    private sealed class LogCapture(IKilnBackend inner, List<string> lines) : IKilnBackend
+    {
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) { lock (lines) lines.Add(text); inner.Log(owner, level, text); }
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public ulong OwnerCreate(string id) => inner.OwnerCreate(id);
+        public bool CanRevokeOwners => inner.CanRevokeOwners;
+        public void OwnerRevoke(ulong owner) => inner.OwnerRevoke(owner);
+    }
+
+    [Fact]
     public void ConcurrentDisposeCannotReturnBeforeNativeRemoval()
     {
         var c = Draw();

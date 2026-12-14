@@ -36,7 +36,7 @@ public static partial class Map
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static MapCanvas DrawCanvas(MapCanvasView view) =>
-        MapCanvasRuntime.Draw(view, ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly()));
+        MapCanvasRuntime.Draw(view, ModContext.CurrentMod ?? ModAttribution.Calling("Map.DrawCanvas", Assembly.GetCallingAssembly()));
 }
 
 /// <summary>What a map canvas shows and where (<see cref="Map.DrawCanvas"/>, <see cref="MapCanvas.Update"/>). The world

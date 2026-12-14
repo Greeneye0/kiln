@@ -696,6 +696,7 @@ internal sealed partial class ModManager
             var previous = ModContext.CurrentMod;
             BootFrame.Current = boot;
             ModContext.CurrentMod = context;
+            var previousFlow = ModAttribution.Enter(context);
             try
             {
                 instance.OnBoot(boot);
@@ -705,6 +706,7 @@ internal sealed partial class ModManager
                 boot.Open = false;
                 BootFrame.Current = null;
                 ModContext.CurrentMod = previous;
+                ModAttribution.Restore(previousFlow);
                 var configs = Kiln.Config.TakeBootValues(manifest.Id);
                 lock (_bootConfigs) _bootConfigs[manifest.Id] = configs;
             }

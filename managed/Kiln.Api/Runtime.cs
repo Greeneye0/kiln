@@ -304,11 +304,17 @@ internal static class HostAccess
         return mod;
     }
 
-    /// <summary>The mod whose code is running on this thread (set by the host around every call into a mod).</summary>
+    /// <summary>The mod whose code is running on this thread (set by the host around every call into a mod). Also the mod the
+    /// work that code starts descends from (<see cref="ModAttribution"/>): a <c>Task.Run</c>, a thread or a timer started in a
+    /// mod's <c>OnLoad</c> or tick handler names it for the any-thread APIs that attribute by caller.</summary>
     public static ModContext? Current
     {
         get => ModContext.CurrentMod;
-        set => ModContext.CurrentMod = value;
+        set
+        {
+            ModContext.CurrentMod = value;
+            ModAttribution.Enter(value);
+        }
     }
 
     public static void Bind(Mod mod, ModContext context)
