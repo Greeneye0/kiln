@@ -183,7 +183,8 @@ internal sealed class ServerUiHost
         public long ListAt;
         /// <summary>The game confirms lists (v 2 in its HelloAck): it is sent the same list again until it does.</summary>
         public bool Confirms;
-        /// <summary>The seq of the list that last went out, the last seq taken, and the seq the game confirmed (0: none).</summary>
+        /// <summary>The seq of the list that last went out, the last seq given out (also to a list that could not be sent),
+        /// and the seq the game confirmed (0: none).</summary>
         public ulong ListSeq, ListIds, ListHeld;
         public long ListAgainAt, ListEvery;
         public bool ListFailNoted, ListAgainNoted, PageFailNoted;

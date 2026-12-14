@@ -162,11 +162,14 @@ during the join). Since 0.2.0-dev.33.4:
 - A window the player picked that has no page 2 s later (the server's page was lost on the way) sends the same `Open`
   again, 2 s after, doubling to every 30 s, until a page or a closed notice comes. Every server answers an `Open` of a
   window it has open with its page again (unchanged since 0.2.0-dev.31.33), so this works with an older server too.
+- Not covered yet: a `Reply` lost on the way still leaves "Sending…" (and the window's buttons off) until the player
+  closes the window and opens it again. Messages from the game to the server are not dropped this way: the game's
+  outbox keeps them until the game takes them ([network.md](../network.md)).
 
 | Game \ server | Server before 0.2.0-dev.33.4 | Server 0.2.0-dev.33.4 or later |
 |---|---|---|
 | **Game before 33.4** | As before: a lost or unsent list leaves the section empty until Server windows off and on. | A list that could not be sent goes at the next check (2 s). A list lost on the way: as before (the game confirms nothing, so it is not said again, and nothing floods it). |
-| **Game 33.4 or later** | As before: the server's lists have no `seq` and the game confirms nothing (no `ListAck` is sent); a lost list needs off and on. The game's own fixes (a `HelloAck`, `Open`, submit or `Close` its link did not take, and a window that asks for its lost page again) work with any server. | A lost or unsent list arrives within 2 s, then 6, 14, 30 s and every 30 s after. |
+| **Game 33.4 or later** | As before: the server's lists have no `seq` and the game confirms nothing (no `ListAck` is sent); a lost list needs off and on. The game's own fixes (a `HelloAck`, `Open`, submit or `Close` its link did not take, and a window that asks for its lost page again) work with any server. | A lost list goes again 2 s after it went out, then at 6, 14 and 30 s and every 30 s after, until the game confirms it; a list that could not be sent goes at the next check (2 s). |
 
 kiln.log on the server, at most once per connection each and with a budget of their own (the first 100): "the window
 list for <entity> could not be sent: sent again in 2 s", "the game of <entity> did not confirm its window list in 2 s:
