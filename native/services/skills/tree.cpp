@@ -908,7 +908,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         } else {
             d->state = kError;
             d->error = shadow_ok  // the table is on and full: every message below is about a build without it
-                ? "the skill tree is full: " + std::to_string(kMaxNodes) + " nodes in all, the game's and the shadow nodes. Use a Kiln tree (Kiln.Skills)"
+                ? "the skill tree is full: " + std::to_string(kMaxNodes) + " nodes in all (the game's, mods' native nodes and shadow nodes). Use a Kiln tree (Kiln.Skills)"
                 : entry_part.count(d->node.id)
                 ? (d->node.entry ? std::string("an entry node (a mod section's start) is a shadow node, and the shadow table is off on this build")
                                  : std::string("it hangs only on an entry node (a mod section), whose nodes are shadow nodes, and the shadow table is off on this build"))

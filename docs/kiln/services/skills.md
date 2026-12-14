@@ -374,9 +374,9 @@ to a game node so it gets a slot; learn E, then S, and N is locked.
   connectivity walk (`SkillTreeConnected`, [docs/re/progression.md](../../re/progression.md)) compares the unlocked masks with
   what a native-only walk from the roots reaches. The unlearn runs it and undoes on failure, so with such a node learned no
   native node could be unlearned; and at every join Kiln's login repair (`save_repair.h`), which walks native lists too, would
-  take the node out (its points come back) before the game's join check, which resets the whole tree on failure, saw it. Answering for the node means
-  hooking that walk and the repair with the player's table loaded in time. That is a larger change than this lane, and not
-  provable without a game run (`skills/TreeConnected` has no hook today), so Kiln keeps nodes out of that shape instead.
+  take the node out (its points come back) before the game's join check sees it (that check resets the whole tree on failure).
+  Answering for the node means hooking that walk and the repair with the player's table loaded in time: a larger change, and
+  not provable without a game run (`skills/TreeConnected` has no hook today), so Kiln keeps nodes out of that shape instead.
 - **Per-node `"shadow": true` (option b):** not added. A section is shadow all through now, so there is nothing to opt out of
   there; in a plain mod a forced shadow node would leave its native neighbours waiting for their own native anchors, the shape
   this change keeps out of sections. It can come with a mod that needs it.
