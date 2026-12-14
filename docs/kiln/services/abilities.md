@@ -1125,7 +1125,10 @@ anything else (a sword, a bow, a rake, food, an item kiln.gamedata does not know
 Other tiers answer from their own data: in a lab (12-14, server 27235125) the T7 `Tool_T7_Axe_Celesthium_Ancientlands`
 and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1. The game also has
 `Mine_Chop_Tree_Interaction2` and `…3`. In the same lab, `PlaySequence` of the pickaxe swing on a villager ran
-(`SequenceOf` named it). The swing is only the animation: it harvests nothing by itself. To play it on a villager, a
+(`SequenceOf` named it), but a villager's body does not show it: his animation graph has no harvest states. Kiln's
+merge for combat villagers copies only the player's combat states ([the villager graph](villager-moves.md#the-villager-graph)),
+so the call returns `true` and nothing animates (reported on 0.2.0-dev.33.2). On a villager, use the tool's combat swing
+for the look until the harvest states are merged too. The swing is only the animation: it harvests nothing by itself. To play it on a villager, a
 creature or a player:
 
 ```csharp
