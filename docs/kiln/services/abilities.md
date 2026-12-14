@@ -1056,8 +1056,11 @@ anything else (a sword, a bow, a rake, food, an item kiln.gamedata does not know
 | `Tool_T1_Axe_Scrap_Grassland` | `Mine_Chop_Tree_Interaction1` (`28897594-a5db-4198-920a-c361e6224a77`, id `0x62E3EC63`) | `Attack_Player_2H_Tool_Combat_Chain_1` (`673a64e1-…`, `0x38C582A0`) |
 | `Tool_T1_Pickaxe_Scrap_Grassland` | `Mine_Terraforming_Ore_Interaction_StoneMining` (`4a4d7893-aa27-4be7-8972-dbf296cd59c3`, `0x6BC5D8B1`) | the same |
 
-Other tiers answer from their own data; the game also has `Mine_Chop_Tree_Interaction2` and `…3`. To play it on a
-villager, a creature or a player:
+Other tiers answer from their own data: in a lab (12-14, server 27235125) the T7 `Tool_T7_Axe_Celesthium_Ancientlands`
+and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1. The game also has
+`Mine_Chop_Tree_Interaction2` and `…3`. In the same lab, `PlaySequence` of the pickaxe swing on a villager ran
+(`SequenceOf` named it). The swing is only the animation: it harvests nothing by itself. To play it on a villager, a
+creature or a player:
 
 ```csharp
 var item = Content.Items.Get("Tool_T7_Axe_Celesthium_Ancientlands");   // or the ItemId a slot holds
