@@ -29,15 +29,22 @@ export function controlFailure(e: unknown): unknown {
 }
 
 /** A read waiting for room on a full server (503 `full`; it asks again by itself, controlApi's whenFull): the plain
- *  words, never an error. */
+ *  words, never an error. The page's status read shows this banner, once per page. */
 export function FullNote({ q }: { q: { isFetching: boolean; failureReason: unknown } }) {
   const t = useT();
   return fullRetrying(q) ? <div data-testid="control-full-retrying"><Banner tone="warn">{t("servers.control.problem.fullRetrying")}</Banner></div> : null;
 }
 
+/** The same words as a quiet line inside one card, so a page whose cards all wait for room shows one warning (the
+ *  status read's FullNote), not one per card. */
+function CardFullNote({ q }: { q: { isFetching: boolean; failureReason: unknown } }) {
+  const t = useT();
+  return fullRetrying(q) ? <p className="k-muted" role="status" data-testid="control-card-full-retrying">{t("servers.control.problem.fullRetrying")}</p> : null;
+}
+
 /** A card's first read: its skeleton, or the plain words while a full server is asked again. */
 function Loading({ q, lines = 3 }: { q: { isFetching: boolean; failureReason: unknown }; lines?: number }) {
-  return fullRetrying(q) ? <FullNote q={q} /> : <Skeleton lines={lines} />;
+  return fullRetrying(q) ? <CardFullNote q={q} /> : <Skeleton lines={lines} />;
 }
 
 /** runTask with the failure said in plain words (controlFailure). */
@@ -416,7 +423,7 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
         <Button onClick={() => open("token")} data-testid="control-token-add">{t("servers.control.access.addToken")}</Button>
         <Button variant="primary" onClick={() => open("user")} data-testid="control-user-add">{t("servers.control.access.addUser")}</Button>
       </div>}>
-      {!users.data && <FullNote q={users} />}
+      {!users.data && <CardFullNote q={users} />}
       {(users.error || tokens.error) && <div data-testid="control-access-failed"><Banner tone="err" title={t("servers.control.access.readFailed")}>{((users.error ?? tokens.error) as { message?: string }).message}</Banner></div>}
       <h3>{t("servers.control.access.users")}</h3>
       <ul className="k-control-list" data-testid="control-users">
