@@ -1,6 +1,98 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.2",
+      "date": "2026-12-14",
+      "title": "Server update marks, a save backup switch and fixes",
+      "summary": "A server's Mods page marks mods with a newer version, and Settings has a switch to stop Play from copying your saves. The \"SET tools\" menu entry shows only with a SET mod installed, messages about names the game lacks name the game build, and a mod file opened by double-click no longer opens twice on Windows. Mods get a tool's harvest swing, faction answers for one creature, ways to drop a villager's target, skill build checks for respec mods and more control over their windows and tables.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Update marks on a server's Mods page",
+          "text": "A server's Mods page marks mods that have a newer version, from the same update check as your own mod list. A newer version already in your Library updates the server in one click, one change at a time per server, and it asks first when a change affects characters or the world. Requested by SirVulpin.",
+          "area": "servers"
+        },
+        {
+          "title": "Back up saves at Play: your switch",
+          "text": "Settings > Game & Kiln > Games has a switch for the save backup Play makes when mods change. With it off, Play makes no copy, so your own backup tool is the only one that touches your saves. It is on by default. Requested by AFKpioneer.",
+          "area": "launcher"
+        },
+        {
+          "title": "\"SET tools\" only with SET mods",
+          "text": "The main and pause menus show the \"SET tools\" entry only while a Shrouded Engine Tweaks mod is installed, and a start with no SET mod no longer opens the last SET session's crash notice. Reported by TheThornedRose.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Messages that name the game build",
+          "text": "When a content pack or block names a template, sequence, perk, status, item or creature that the running game lacks, Kiln says so and names the game build, since the name is often right for another game update.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "A mod file opens once on Windows",
+          "text": "A mod or pack file opened by double-click while the launcher was already running could open twice on Windows. Exactly one launcher reader takes it now.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Known problems match their own finding",
+          "text": "The launcher shows a known problem's fix only when its words are in a finding that fix is about, so a note that mentions ShroudForge no longer brings up the ShroudForge fix for a different DLL.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "No Steam setting banner while Proton is loading",
+          "text": "On a supported Proton runner such as GE-Proton11-12, the Play page no longer shows \"One Steam setting\" while a start is still loading and Kiln then loads. Contributed by bisdat (#281).",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Villagers on Hold with a far target",
+          "text": "A combat villager ordered to hold a far post no longer gives up his walk back at the first \"not reachable yet\" answer, and kiln.log says when a walk gets him nowhere.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A tool's harvest swing",
+          "text": "Mods read the swing an axe or pickaxe plays when it harvests from the tool's own data and play it on any creature or player. Requested by Gaby.",
+          "area": "api"
+        },
+        {
+          "title": "Faction answers for one creature",
+          "text": "Mods tell the game that one creature sees one other entity as neutral, for example so a villager skips a peaceful animal, and give it back later. Requested by Gaby.",
+          "area": "api"
+        },
+        {
+          "title": "Dropping a villager's target",
+          "text": "Mods make a combat villager or any creature forget its current target, and hear when a villager with a mod order changes target. Requested by Gaby.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Skill build checks for respec mods",
+          "text": "Mods check whether a skill build would be valid after a reset, using all of a player's points on an empty tree, with no step limit. Requested by Krummx.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Kept terrain chunks",
+          "text": "Mods read the list of terrain chunks Kiln is keeping, and whether a base's zone already saves each one.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Window titles, table columns and content scale",
+          "text": "A mod can change a window's title and add a muted note after it, set the width, sizing and header alignment of table columns, and scale what a window draws. Requested by Fuzen777 (#270, #276).",
+          "area": "api",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.1",
       "date": "2026-12-13",
       "title": "Launcher tabs, controller keys and upscalers",
@@ -7158,100 +7250,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.2",
-      "status": "next",
-      "title": "Server update marks, a save backup switch and fixes",
-      "summary": "A server's Mods page marks mods with a newer version, and Settings has a switch to stop Play from copying your saves. The \"SET tools\" menu entry shows only with a SET mod installed, messages about names the game lacks name the game build, and a mod file opened by double-click no longer opens twice on Windows. Mods get a tool's harvest swing, faction answers for one creature, ways to drop a villager's target, skill build checks for respec mods and more control over their windows and tables.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Update marks on a server's Mods page",
-          "text": "A server's Mods page marks mods that have a newer version, from the same update check as your own mod list. A newer version already in your Library updates the server in one click, one change at a time per server, and it asks first when a change affects characters or the world. Requested by SirVulpin.",
-          "area": "servers"
-        },
-        {
-          "title": "Back up saves at Play: your switch",
-          "text": "Settings > Game & Kiln > Games has a switch for the save backup Play makes when mods change. With it off, Play makes no copy, so your own backup tool is the only one that touches your saves. It is on by default. Requested by AFKpioneer.",
-          "area": "launcher"
-        },
-        {
-          "title": "\"SET tools\" only with SET mods",
-          "text": "The main and pause menus show the \"SET tools\" entry only while a Shrouded Engine Tweaks mod is installed, and a start with no SET mod no longer opens the last SET session's crash notice. Reported by TheThornedRose.",
-          "area": "compat",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Messages that name the game build",
-          "text": "When a content pack or block names a template, sequence, perk, status, item or creature that the running game lacks, Kiln says so and names the game build, since the name is often right for another game update.",
-          "area": "content",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "A mod file opens once on Windows",
-          "text": "A mod or pack file opened by double-click while the launcher was already running could open twice on Windows. Exactly one launcher reader takes it now.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Known problems match their own finding",
-          "text": "The launcher shows a known problem's fix only when its words are in a finding that fix is about, so a note that mentions ShroudForge no longer brings up the ShroudForge fix for a different DLL.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "No Steam setting banner while Proton is loading",
-          "text": "On a supported Proton runner such as GE-Proton11-12, the Play page no longer shows \"One Steam setting\" while a start is still loading and Kiln then loads. Contributed by bisdat (#281).",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Villagers on Hold with a far target",
-          "text": "A combat villager ordered to hold a far post no longer gives up his walk back at the first \"not reachable yet\" answer, and kiln.log says when a walk gets him nowhere.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A tool's harvest swing",
-          "text": "Mods read the swing an axe or pickaxe plays when it harvests from the tool's own data and play it on any creature or player. Requested by Gaby.",
-          "area": "api"
-        },
-        {
-          "title": "Faction answers for one creature",
-          "text": "Mods tell the game that one creature sees one other entity as neutral, for example so a villager skips a peaceful animal, and give it back later. Requested by Gaby.",
-          "area": "api"
-        },
-        {
-          "title": "Dropping a villager's target",
-          "text": "Mods make a combat villager or any creature forget its current target, and hear when a villager with a mod order changes target. Requested by Gaby.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Skill build checks for respec mods",
-          "text": "Mods check whether a skill build would be valid after a reset, using all of a player's points on an empty tree, with no step limit. Requested by Krummx.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Kept terrain chunks",
-          "text": "Mods read the list of terrain chunks Kiln is keeping, and whether a base's zone already saves each one.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Window titles, table columns and content scale",
-          "text": "A mod can change a window's title and add a muted note after it, set the width, sizing and header alignment of table columns, and scale what a window draws. Requested by Fuzen777 (#270, #276).",
-          "area": "api",
-          "gamePending": true
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "Nexus catalog back",
