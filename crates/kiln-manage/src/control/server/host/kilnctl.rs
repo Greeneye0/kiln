@@ -280,7 +280,7 @@ impl Backend for Kilnctl {
         })
     }
 
-    fn backup_restore(&self, name: String, by: String) -> BoxFut<'_, OpResult> {
+    fn backup_restore(&self, name: String, _by: String) -> BoxFut<'_, OpResult> {
         let me = Kilnctl { cfg: self.cfg.clone(), si: self.si.clone() };
         Box::pin(async move {
             blocking(move || {
@@ -288,14 +288,33 @@ impl Backend for Kilnctl {
                 if was_up {
                     me.stop_now()?;
                 }
-                // the safety backup: what the restore replaces
-                let safety = crate::server::backup::create(&me.si, &mut NoProgress).ok().map(|b| b.name);
-                crate::server::backup::restore(&me.si, &name, &mut NoProgress).map_err(OpError::from)?;
-                if was_up {
-                    me.start_now()?;
+                // the safety backup of what the restore replaces comes first: without it nothing is replaced (a server
+                // with no save yet has nothing to keep), and a server that ran is started again as it was
+                let has_save = crate::server::run::save_dir(&me.si).is_ok_and(|p| p.is_dir());
+                let safety = match has_save.then(|| crate::server::backup::create(&me.si, &mut NoProgress)) {
+                    None => Ok(None),
+                    Some(Ok(b)) => Ok(Some(b.name)),
+                    Some(Err(e)) => {
+                        let mut oe = OpError::from(e);
+                        oe.message = format!("the safety backup failed, so nothing was restored: {}", oe.message);
+                        Err(oe)
+                    }
+                };
+                let restored = safety.and_then(|safety| crate::server::backup::restore(&me.si, &name, &mut NoProgress).map(|()| safety).map_err(OpError::from));
+                match restored {
+                    Ok(safety) => {
+                        if was_up {
+                            me.start_now()?;
+                        }
+                        Ok(json!({"restored": name, "safety": safety, "started": was_up}))
+                    }
+                    Err(e) => {
+                        if was_up {
+                            let _ = me.start_now();
+                        }
+                        Err(e)
+                    }
                 }
-                let _ = by;
-                Ok(json!({"restored": name, "safety": safety, "started": was_up}))
             })
             .await?
         })
@@ -335,6 +354,10 @@ impl Backend for Kilnctl {
                     String::from_utf8(out.stdout).map_err(|_| OpError::new(code::INVALID_ARGUMENT, "tar listed names that are not UTF-8"))?
                 };
                 let top = super::docker::check_listing(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
+                // a restore unpacks it into the save folder's parent: only the save folder and kiln/data may be in it
+                let save = super::docker::save_name(crate::server::run::save_dir(&si).ok().as_deref());
+                let paths = super::docker::listing_paths(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
+                super::docker::check_layout(&paths, &save).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
                 let j = ctx.jail(Area::Backups, None)?;
                 let mut f = std::fs::File::open(&upload.path).map_err(|e| OpError::new(code::OP_FAILED, format!("the upload cannot be read: {e}")))?;
                 let w = j.write(&name, &mut f, upload.bytes, &ctx.disk_guard(), true).map_err(OpError::from)?;
@@ -433,8 +456,10 @@ impl Backend for Kilnctl {
         })
     }
 
+    /// The server's own file is the file; `queryPort` is the instance file's (`query_port`: kilnctl's preflight refuses
+    /// a server file that says another).
     fn settings_locks(&self) -> BoxFut<'_, std::result::Result<(String, Vec<String>), OpError>> {
-        Box::pin(async { Ok(("file".to_string(), Vec::new())) })
+        Box::pin(async { Ok(("file".to_string(), vec!["queryPort".to_string()])) })
     }
 
     fn config_owner(&self, _file: String) -> BoxFut<'_, std::result::Result<ConfigOwner, OpError>> {

@@ -122,24 +122,108 @@ pub fn is_locked(path: &str, locked: &[String]) -> bool {
     locked.iter().any(|l| l == path || path.starts_with(&format!("{l}.")) || l.starts_with(&format!("{path}.")))
 }
 
-/// `host.settings_set`: the edit validated with the settings editor's rules ([`crate::server::settings::apply_edit`]:
-/// only the values that change are spliced in; `saveDirectory`, `logDirectory` and `ip` are not editable keys). Refused
-/// on a locked path, and while the game runs except where the host's own source is written (Docker's `file` mode):
-/// the game rewrites its file while it runs.
-pub async fn settings_set<B: Backend>(b: &B, ctx: &OpCtx, args: &Map<String, Value>, running: bool) -> OpResult {
+/// What a lock covers: a lock on a key of one `userGroups` entry (`userGroups.1.password`) covers that whole entry,
+/// so its group cannot be renamed, moved or dropped from under the host's value either; the other groups stay free.
+/// Any other lock covers its own path.
+pub fn lock_scope(lock: &str) -> String {
+    let mut parts = lock.splitn(3, '.');
+    match (parts.next(), parts.next()) {
+        (Some("userGroups"), Some(i)) if !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()) => format!("userGroups.{i}"),
+        _ => lock.to_string(),
+    }
+}
+
+/// The dotted paths whose values differ between two settings documents, down to single keys and list entries
+/// (`name`, `gameSettings.playerHealthFactor`, `userGroups.1.password`, `bannedAccounts.3`). A key that is missing
+/// and one that is null are the same.
+pub fn changed_paths(old: &Value, new: &Value) -> Vec<String> {
+    fn walk(old: &Value, new: &Value, at: &str, out: &mut Vec<String>) {
+        let join = |k: &str| if at.is_empty() { k.to_string() } else { format!("{at}.{k}") };
+        match (old, new) {
+            (Value::Object(a), Value::Object(b)) => {
+                for k in a.keys().chain(b.keys().filter(|k| !a.contains_key(*k))) {
+                    walk(a.get(k).unwrap_or(&Value::Null), b.get(k).unwrap_or(&Value::Null), &join(k), out);
+                }
+            }
+            (Value::Array(a), Value::Array(b)) => {
+                for i in 0..a.len().max(b.len()) {
+                    walk(a.get(i).unwrap_or(&Value::Null), b.get(i).unwrap_or(&Value::Null), &join(&i.to_string()), out);
+                }
+            }
+            _ if old != new => out.push(at.to_string()),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(old, new, "", &mut out);
+    out
+}
+
+/// The first change a lock refuses, as the op's error: it names the locked entry (and the group, for `userGroups`).
+pub fn refuse_locked(changed: &[String], locked: &[String], current: &Value) -> std::result::Result<(), OpError> {
+    for lock in locked {
+        let scope = lock_scope(lock);
+        if let Some(p) = changed.iter().find(|p| is_locked(p, std::slice::from_ref(&scope))) {
+            let group = scope.strip_prefix("userGroups.").and_then(|i| i.parse::<usize>().ok()).and_then(|i| current["userGroups"][i]["name"].as_str());
+            let what = match group {
+                Some(g) => format!("{scope} (the {g:?} group)"),
+                None => scope.clone(),
+            };
+            return Err(OpError::new(code::REFUSED, format!("{what} is set by the host at every start ({lock}); change the rest, or that one where the host sets it"))
+                .with_detail(json!({"locked": lock, "entry": scope, "path": p})));
+        }
+    }
+    Ok(())
+}
+
+/// Keys only an owner may change through the port: `queryPort` is also the control port's own number unless the host
+/// names another (`KILN_CONTROL_PORT`, kilnctl's `control_port`), so an operator could move the port under everyone.
+pub const OWNER_KEYS: &[&str] = &["queryPort"];
+
+/// May `host.settings_set` write at all, in this mode and state? `Ok(live)`: whether the server's own file is
+/// written while the game runs (`merge`).
+pub fn settings_gate(mode: &str, has_sources: bool, running: bool) -> std::result::Result<bool, OpError> {
+    if mode == "env" {
+        return Err(OpError::new(code::REFUSED, "the host's environment writes enshrouded_server.json at every start (SERVER_CONFIG_MODE=env): change the settings there")
+            .with_detail(json!({"mode": mode})));
+    }
+    let live = mode == "merge";
+    if running && !has_sources && !live {
+        return Err(OpError::new(code::REFUSED, "the server is running: change its settings while it is stopped (it reads them at its start)"));
+    }
+    Ok(live)
+}
+
+/// The changes an edit makes, against the locks and the owner's keys.
+pub fn check_changes(role: Role, changed: &[String], locked: &[String], current: &Value) -> std::result::Result<(), OpError> {
+    refuse_locked(changed, locked, current)?;
+    if role < Role::Owner
+        && let Some(k) = OWNER_KEYS.iter().find(|k| changed.iter().any(|p| p == *k))
+    {
+        return Err(OpError::new(code::FORBIDDEN, format!("only an owner changes {k}: the control port listens on it unless the host names another port")));
+    }
+    Ok(())
+}
+
+/// `host.settings_set`: the edit validated with the settings editor's rules ([`crate::server::settings::validate`] and
+/// [`crate::server::settings::apply_edit`]: only the values that change are spliced in; `saveDirectory`,
+/// `logDirectory` and `ip` are not editable keys). Locks and owner keys are checked against what the edit really
+/// changes, so a client may send back the whole document it read.
+/// - Docker `env` mode: refused; the environment writes the whole file at every start.
+/// - Docker `merge` mode: refused only on the locked paths (`settings_locks`; one `userGroups` entry's lock covers
+///   that entry only). The server's file is written also while the game runs: the game reads it at its next start
+///   and does not write it while it runs (docs/re/settings.md; an in-game ban may, not traced).
+/// - Docker `file` mode: `/data/config` first (it wins at every start), then the server's copy unless the game runs.
+/// - kilnctl: refused while the game runs (the launcher's own rule for a local server); `queryPort` is the instance
+///   file's (kilnctl's preflight refuses a server file that differs).
+pub async fn settings_set<B: Backend>(b: &B, ctx: &OpCtx, role: Role, args: &Map<String, Value>, running: bool) -> OpResult {
     let edit = edit_of(args)?;
-    let (mode, locked) = b.settings_locks().await?;
-    let paths = edit_paths(&edit);
-    if paths.is_empty() {
+    if edit_paths(&edit).is_empty() {
         return Err(OpError::new(code::INVALID_ARGUMENT, "nothing to change"));
     }
-    if let Some(p) = paths.iter().find(|p| is_locked(p, &locked)) {
-        return Err(OpError::new(code::REFUSED, format!("{p} is set by the host's environment at every start")).with_detail(json!({"locked": p})));
-    }
+    let (mode, locked) = b.settings_locks().await?;
     let sources = b.settings_sources(&mode);
-    if running && sources.is_empty() {
-        return Err(OpError::new(code::REFUSED, "the server is running and rewrites this file: stop it first"));
-    }
+    let live = settings_gate(&mode, !sources.is_empty(), running)?;
     let guard = ctx.disk_guard();
     let server = server_jail(b)?;
     let source_jails = sources
@@ -147,17 +231,30 @@ pub async fn settings_set<B: Backend>(b: &B, ctx: &OpCtx, args: &Map<String, Val
         .map(|d| Jail::open(d).map(|j| j.named("config")).map_err(|_| OpError::new(code::REFUSED, "the host's settings folder cannot be written").with_detail(json!({"why": "host-folder-read-only"}))))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     tokio::task::spawn_blocking(move || -> OpResult {
+        let parse = |text: &str| crate::admin::parse_jsonc(text).map_err(|e| OpError::new(code::OP_FAILED, format!("{}: {}", crate::server::game::CONFIG, e.message)));
+        // what the edit changes, against the file that wins at the next start (the host's source, else the server's)
+        let server_text = read_settings_text(&server)?;
+        let authoritative = match source_jails.first().map(read_settings_text) {
+            Some(Ok(t)) => t,
+            Some(Err(e)) if e.code != code::NOT_FOUND => return Err(e),
+            _ => server_text.clone(),
+        };
+        let current = parse(&authoritative)?;
+        let merged = crate::server::settings::validate(&edit, &current).map_err(OpError::from)?;
+        let changed = changed_paths(&current, &merged);
+        check_changes(role, &changed, &locked, &current)?;
         let mut written = Vec::new();
-        // the host's source first (it wins at the next start), then the server's copy unless the game runs
+        // the host's source first (it wins at the next start), then the server's copy (not while the game runs,
+        // except in merge mode, where the server's copy is the file)
         let mut targets: Vec<(&Jail, &str)> = source_jails.iter().map(|j| (j, "source")).collect();
-        if !running {
+        if !running || live {
             targets.push((&server, "server"));
         }
         for (j, what) in targets {
             let text = match read_settings_text(j) {
                 Ok(t) => t,
                 // a source folder without the file yet: start from the server's
-                Err(e) if what == "source" && e.code == code::NOT_FOUND => read_settings_text(&server)?,
+                Err(e) if what == "source" && e.code == code::NOT_FOUND => server_text.clone(),
                 Err(e) => return Err(e),
             };
             let out = crate::server::settings::apply_edit(&text, &edit).map_err(OpError::from)?;
@@ -166,7 +263,7 @@ pub async fn settings_set<B: Backend>(b: &B, ctx: &OpCtx, args: &Map<String, Val
                 written.push(what);
             }
         }
-        Ok(json!({"changed": paths, "written": written, "nextStart": running}))
+        Ok(json!({"changed": changed, "written": written, "nextStart": running}))
     })
     .await
     .map_err(blocking_err)?
@@ -317,6 +414,74 @@ mod tests {
         assert!(is_locked("gameSettings.playerHealthFactor", &locked));
         assert!(!is_locked("slotCount", &locked));
         assert!(is_locked("gameSettings", &["gameSettings.x".to_string()]));
+        // one group's lock covers that group only
+        assert_eq!(lock_scope("userGroups.1.password"), "userGroups.1");
+        assert_eq!(lock_scope("userGroups"), "userGroups");
+        assert_eq!(lock_scope("gameSettings.x"), "gameSettings.x");
+    }
+
+    #[test]
+    fn changes_down_to_keys_and_entries() {
+        let old = json!({"name": "A", "gameSettings": {"x": 1, "y": 2}, "userGroups": [{"name": "Admin", "password": "a"}, {"name": "Friend", "password": "f"}], "bannedAccounts": []});
+        assert!(changed_paths(&old, &old).is_empty());
+        let mut new = old.clone();
+        new["gameSettings"]["y"] = json!(3);
+        new["userGroups"][0]["password"] = json!("b");
+        new["bannedAccounts"] = json!(["765"]);
+        let mut c = changed_paths(&old, &new);
+        c.sort();
+        assert_eq!(c, vec!["bannedAccounts.0", "gameSettings.y", "userGroups.0.password"]);
+        // a group dropped from the front moves the others: every moved entry changes
+        let dropped = json!({"name": "A", "gameSettings": {"x": 1, "y": 2}, "userGroups": [{"name": "Friend", "password": "f"}], "bannedAccounts": []});
+        assert_eq!(changed_paths(&old, &dropped), vec!["userGroups.0.name", "userGroups.0.password", "userGroups.1"]);
+        // missing and null are the same
+        assert!(changed_paths(&json!({"a": null}), &json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_groups_lock_refuses_only_that_group() {
+        let cur = json!({"userGroups": [{"name": "Admin", "password": "a"}, {"name": "Friend", "password": "f"}]});
+        let locked = vec!["userGroups.1.password".to_string(), "name".to_string()];
+        // another group's edit passes
+        assert!(refuse_locked(&["userGroups.0.password".into()], &locked, &cur).is_ok());
+        // an edit of the locked group (its password, its other keys, its place) is refused, naming the entry
+        for p in ["userGroups.1.password", "userGroups.1.canKickBan", "userGroups.1"] {
+            let e = refuse_locked(&[p.into()], &locked, &cur).unwrap_err();
+            assert_eq!(e.code, code::REFUSED);
+            assert!(e.message.contains("userGroups.1") && e.message.contains("Friend"), "{}", e.message);
+            assert_eq!((e.detail.as_ref().unwrap()["entry"].as_str(), e.detail.as_ref().unwrap()["locked"].as_str()), (Some("userGroups.1"), Some("userGroups.1.password")));
+        }
+        // a whole userGroups lock (USER_GROUPS) covers every group; other locks their own key
+        assert!(refuse_locked(&["userGroups.0.name".into()], &["userGroups".into()], &cur).is_err());
+        assert!(refuse_locked(&["name".into()], &locked, &cur).is_err());
+        assert!(refuse_locked(&["slotCount".into()], &locked, &cur).is_ok());
+    }
+
+    #[test]
+    fn where_settings_may_be_written() {
+        // env: never, running or not
+        for running in [false, true] {
+            let e = settings_gate("env", false, running).unwrap_err();
+            assert_eq!((e.code.as_str(), e.detail.unwrap()["mode"].as_str()), (code::REFUSED, Some("env")));
+        }
+        // merge: also while the game runs (the server's file is the one)
+        assert!(settings_gate("merge", false, true).unwrap());
+        // file with a source: the source while it runs; kilnctl (file, no source): only while stopped
+        assert!(!settings_gate("file", true, true).unwrap());
+        assert!(!settings_gate("file", false, false).unwrap());
+        assert_eq!(settings_gate("file", false, true).unwrap_err().code, code::REFUSED);
+    }
+
+    #[test]
+    fn the_query_port_is_an_owners() {
+        let cur = json!({"queryPort": 15637});
+        let changed = vec!["queryPort".to_string(), "slotCount".to_string()];
+        assert_eq!(check_changes(Role::Operator, &changed, &[], &cur).unwrap_err().code, code::FORBIDDEN);
+        assert!(check_changes(Role::Owner, &changed, &[], &cur).is_ok());
+        assert!(check_changes(Role::Operator, &["slotCount".to_string()], &[], &cur).is_ok());
+        // kilnctl locks it: the instance file owns it, so not even the owner
+        let e = check_changes(Role::Owner, &changed, &["queryPort".to_string()], &cur).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
     }
 
     #[test]

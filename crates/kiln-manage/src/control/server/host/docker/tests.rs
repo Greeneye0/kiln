@@ -114,6 +114,29 @@ fn backups_and_archive_checks() {
     assert!(check_listing("-rw-r--r-- a/a 1 2026-12-14 09:00 ../evil\n").is_err());
     assert!(check_listing("-rw-r--r-- a/a 1 2026-12-14 09:00 /etc/passwd\n").is_err());
     assert!(check_listing("").is_err());
+    // the layout of a backup: the save folder and kiln/data, nothing else of the server's
+    let paths = |l: &str| listing_paths(l).unwrap();
+    let good = "drwxr-xr-x a/a 0 2026-12-14 09:00 savegame/\n-rw-r--r-- a/a 12 2026-12-14 09:00 savegame/x\ndrwxr-xr-x a/a 0 2026-12-14 09:00 kiln/\ndrwxr-xr-x a/a 0 2026-12-14 09:00 kiln/data/\n-rw-r--r-- a/a 1 2026-12-14 09:00 kiln/data/worlds/w.json\n";
+    assert_eq!(check_layout(&paths(good), "savegame"), Ok(()));
+    for bad in ["enshrouded_server.json", "dinput8.dll", "kiln/mods/evil.dll", "kiln/config/kiln.json", "savegame2/x", "logs/x.log"] {
+        let l = format!("-rw-r--r-- a/a 1 2026-12-14 09:00 {bad}\n");
+        assert!(check_layout(&paths(&l), "savegame").is_err(), "{bad}");
+    }
+    assert!(check_layout(&paths("-rw-r--r-- a/a 1 2026-12-14 09:00 MySaves/x\n"), "MySaves").is_ok(), "the save folder by its own name");
+    assert!(check_layout(&paths("-rw-r--r-- a/a 1 2026-12-14 09:00 kiln/mods/x\n"), "kiln").is_err(), "a save folder named kiln opens nothing more");
+    assert_eq!(save_name(Some(Path::new("/data/server/savegame"))), "savegame");
+    assert_eq!(save_name(None), "savegame");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The mods folder's writability is asked of the kernel (a read-only mount has 0755 bits and still refuses).
+#[test]
+fn writable_asks_the_kernel() {
+    let d = temp("writable");
+    assert!(writable(&d));
+    assert!(!writable(&d.join("missing")));
+    // /proc/self is the kernel's: never writable as a folder, whatever the bits say
+    assert!(!writable(Path::new("/proc/self/fdinfo")) || unsafe { libc::geteuid() } == 0);
     let _ = std::fs::remove_dir_all(&d);
 }
 

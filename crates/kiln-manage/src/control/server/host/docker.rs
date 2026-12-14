@@ -83,6 +83,15 @@ impl DockerPaths {
     }
 }
 
+/// Can this account write in `dir`? `access(W_OK)`: a read-only mount (`EROFS`) and a folder of another account
+/// (`EACCES`) both say no, as the manager's own probe does; the mode bits alone miss a read-only mount.
+pub fn writable(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return false };
+    // SAFETY: a NUL-terminated path that lives for the call; access() only reads it
+    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+}
+
 /// The Docker backend.
 pub struct Docker {
     pub paths: DockerPaths,
@@ -314,10 +323,9 @@ pub fn compression(head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Checks a tar listing (`tar -tv` lines): regular files and folders only, relative paths without `..`. Answers the
-/// top-level names.
-pub fn check_listing(listing: &str) -> std::result::Result<Vec<String>, String> {
-    let mut top = Vec::new();
+/// The paths of a tar listing (`tar -tv` lines): regular files and folders only, relative paths without `..`.
+pub fn listing_paths(listing: &str) -> std::result::Result<Vec<String>, String> {
+    let mut paths = Vec::new();
     let mut n = 0;
     for line in listing.lines().filter(|l| !l.trim().is_empty()) {
         n += 1;
@@ -334,15 +342,43 @@ pub fn check_listing(listing: &str) -> std::result::Result<Vec<String>, String> 
         if path.starts_with('/') || path.split('/').any(|p| p == "..") || path.contains('\\') {
             return Err(format!("the archive holds a path outside its folder ({path})"));
         }
-        let first = path.split('/').next().unwrap_or("").to_string();
-        if !first.is_empty() && !top.contains(&first) {
-            top.push(first);
-        }
+        paths.push(path.trim_end_matches('/').to_string());
     }
     if n == 0 {
         return Err("the archive is empty".into());
     }
+    Ok(paths)
+}
+
+/// Checks a tar listing ([`listing_paths`]) and answers its top-level names.
+pub fn check_listing(listing: &str) -> std::result::Result<Vec<String>, String> {
+    let mut top: Vec<String> = Vec::new();
+    for p in listing_paths(listing)? {
+        let first = p.split('/').next().unwrap_or("").to_string();
+        if !first.is_empty() && !top.contains(&first) {
+            top.push(first);
+        }
+    }
     Ok(top)
+}
+
+/// A backup's layout, the image's and kilnctl's own: the save folder (by its name: `saveDirectory`'s last part) and
+/// `kiln/data`. Both restores unpack into the save folder's parent, the server folder as a rule, so anything else in an
+/// imported archive (`enshrouded_server.json`, `dinput8.dll`, `kiln/...`) would land on the server's own files.
+pub fn check_layout(paths: &[String], save: &str) -> std::result::Result<(), String> {
+    for p in paths {
+        let first = p.split('/').next().unwrap_or("");
+        let in_save = first == save && save != "kiln";
+        if !(in_save || p == "kiln" || p == "kiln/data" || p.starts_with("kiln/data/")) {
+            return Err(format!("the archive holds {p}: a backup holds only {save}/ (the save folder) and kiln/data/"));
+        }
+    }
+    Ok(())
+}
+
+/// The save folder's name (`saveDirectory`'s last part; `savegame` when the server has no settings file yet).
+pub fn save_name(save_dir: Option<&Path>) -> String {
+    save_dir.and_then(|p| p.file_name()).and_then(|n| n.to_str()).filter(|n| !n.is_empty()).unwrap_or("savegame").to_string()
 }
 
 /// Lists a tar archive with the system's `tar` (blocking; at most 10 minutes).
@@ -396,8 +432,9 @@ pub fn run_bounded(mut cmd: std::process::Command, within: Duration) -> std::io:
 }
 
 /// `host.backup_import` for the image's layout: the archive is checked (gzip or zstd tar, regular files and folders,
-/// relative paths), then written beside the others with a manifest (blocking).
-pub fn import_backup(ctx: &OpCtx, upload: &UploadFile, name: Option<&str>, existing: &[Value]) -> OpResult {
+/// relative paths, only the save folder `save` and `kiln/data`), then written beside the others with a manifest
+/// (blocking).
+pub fn import_backup(ctx: &OpCtx, upload: &UploadFile, name: Option<&str>, existing: &[Value], save: &str) -> OpResult {
     let mut head = [0u8; 4];
     {
         use std::io::Read;
@@ -410,6 +447,7 @@ pub fn import_backup(ctx: &OpCtx, upload: &UploadFile, name: Option<&str>, exist
     let comp = compression(&head).ok_or_else(|| OpError::new(code::INVALID_ARGUMENT, "the upload is not a .tar.gz or .tar.zst archive"))?;
     let listing = tar_list(&upload.path, comp).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
     let top = check_listing(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
+    check_layout(&listing_paths(&listing).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?, save).map_err(|e| OpError::new(code::INVALID_ARGUMENT, e))?;
     let taken = |n: &str| existing.iter().any(|b| b["name"].as_str() == Some(n));
     let name = match name {
         Some(n) if is_archive_name(n) && n.ends_with(&format!(".tar.{comp}")) && !taken(n) => n.to_string(),
@@ -567,9 +605,10 @@ impl Backend for Docker {
 
     fn backup_import(&self, ctx: OpCtx, upload: UploadFile, name: Option<String>) -> BoxFut<'_, OpResult> {
         let dir = self.paths.backups.clone();
+        let save = save_name(self.area_root(Area::Saves, None).as_deref());
         blocking(move || {
             let existing = list_backups(&dir);
-            import_backup(&ctx, &upload, name.as_deref(), &existing)
+            import_backup(&ctx, &upload, name.as_deref(), &existing, &save)
         }).map_flat()
     }
 
@@ -599,7 +638,7 @@ impl Backend for Docker {
             }
             // switched-off sources of /data/mods: no copy in the server folder, so listed from the source
             let disabled_dir = self.paths.mods.join(".kiln-disabled");
-            let read_only = self.paths.mods.metadata().map(|m| m.permissions().readonly()).unwrap_or(false);
+            let read_only = !writable(&self.paths.mods);
             let off = blocking(move || sources_in(&disabled_dir)).await?;
             for src in off {
                 let name = src.rsplit('/').next().unwrap_or(&src).to_string();

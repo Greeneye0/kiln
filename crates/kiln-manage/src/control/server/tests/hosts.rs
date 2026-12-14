@@ -10,6 +10,8 @@ struct HostFixture {
     srv: ServerHandle,
     owner_pw: String,
     seen: Arc<Mutex<Vec<Value>>>,
+    /// What the fake manager answers to `state` and `settings_locks`: `{state, mode, locked}`
+    says: Arc<Mutex<Value>>,
     paths: DockerPaths,
     _manager: tokio::task::JoinHandle<()>,
 }
@@ -59,11 +61,14 @@ async fn docker_fixture(tag: &str) -> HostFixture {
     std::fs::write(paths.server.join("kiln/config/sub/deep.json"), "{}\n").unwrap();
     // the manager
     let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let says = Arc::new(Mutex::new(json!({"state": "stopped", "mode": "merge", "locked": ["name"]})));
     let l = tokio::net::UnixListener::bind(paths.socket()).unwrap();
     let s2 = seen.clone();
+    let says2 = says.clone();
     let manager = tokio::spawn(async move {
         while let Ok((c, _)) = l.accept().await {
             let seen = s2.clone();
+            let says = says2.lock().unwrap().clone();
             tokio::spawn(async move {
                 let (r, mut w) = c.into_split();
                 let mut line = String::new();
@@ -73,8 +78,8 @@ async fn docker_fixture(tag: &str) -> HostFixture {
                 let req: Value = serde_json::from_str(&line).unwrap();
                 seen.lock().unwrap().push(req.clone());
                 let a = match req["cmd"].as_str().unwrap_or("") {
-                    "state" => json!({"ok": true, "state": "stopped", "held": false}),
-                    "settings_locks" => json!({"ok": true, "mode": "merge", "locked": ["name"]}),
+                    "state" => json!({"ok": true, "state": says["state"], "held": false}),
+                    "settings_locks" => json!({"ok": true, "mode": says["mode"], "locked": says["locked"]}),
                     "config_owner" if req["file"] == "kiln/config/sub/deep.json" => json!({"ok": true, "origin": "config", "src": "/data/config/deep.json", "srcRel": "deep.json", "writable": false, "why": "host-folder-read-only"}),
                     "config_owner" => json!({"ok": true, "origin": "server", "writable": true}),
                     // lane C: a put over a unit placed in the server folder by hand is the daemon's to do
@@ -96,7 +101,7 @@ async fn docker_fixture(tag: &str) -> HostFixture {
     cfg.password_file = Some(dir.join("control-password.txt"));
     let init = init_state(&cfg, None).unwrap();
     let srv = Server::bind(cfg, host, None).await.unwrap().spawn();
-    HostFixture { dir, srv, owner_pw: init.generated_password.unwrap(), seen, paths, _manager: manager }
+    HostFixture { dir, srv, owner_pw: init.generated_password.unwrap(), seen, says, paths, _manager: manager }
 }
 
 /// The task an op answered (`{task}`), once it is no longer running (at most 10 s).
@@ -162,6 +167,9 @@ async fn docker_host_through_the_port() {
     let l = c.op(&viewer, "host.logs", json!({"file": "game", "lines": 2})).await.json()["data"].clone();
     assert_eq!(l["lines"], json!(["two", "three"]));
     assert_eq!(c.op(&viewer, "host.logs", json!({"file": "manager"})).await.status, 403);
+    for bad in [json!("2"), json!(-1), json!(0), json!(1.5)] {
+        assert_eq!(c.op(&viewer, "host.logs", json!({"file": "game", "lines": bad})).await.status, 400, "{bad}");
+    }
 
     // a task: start answers at once, then ends; the manager heard who asked
     let t = c.op(&owner, "host.start", json!({})).await.json()["data"].clone();
@@ -221,4 +229,97 @@ async fn docker_host_through_the_port() {
     assert_eq!(puts, 1, "the manager was asked once");
     let left: Vec<_> = std::fs::read_dir(staged.parent().unwrap()).unwrap().flatten().map(|e| e.file_name()).collect();
     assert!(left.is_empty(), "staged uploads and .add folders are gone: {left:?}");
+}
+
+/// The host's state as the port shows it, once the 50 ms poll has seen the manager's.
+async fn wait_state(c: &mut Client, bearer: &str, want: &str) {
+    for _ in 0..100 {
+        if c.op(bearer, "host.status", json!({})).await.json()["data"]["state"] == want {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the host never showed {want}");
+}
+
+/// `host.settings_set` per image mode and role: `env` refuses everything, `merge` writes while the game runs and
+/// refuses only what the locks name (one group's lock is that group's only), `queryPort` is an owner's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn docker_settings_by_mode_and_role() {
+    let f = docker_fixture("settings").await;
+    let addr = f.srv.addr;
+    let owner = login(addr, "owner", &f.owner_pw).await.unwrap().session;
+    let v = crate::control::scram::new_verifier("throwaway-operator").unwrap();
+    let mut c = connect(addr).await.unwrap();
+    assert_eq!(c.op(&owner, "host.user_add", json!({"name": "opal", "role": "operator", "verifier": v})).await.status, 200);
+    let operator = login(addr, "opal", "throwaway-operator").await.unwrap().session;
+    let file = f.paths.server.join("enshrouded_server.json");
+    let read = || std::fs::read_to_string(&file).unwrap();
+
+    // env: refused, whatever the key; the file is untouched
+    *f.says.lock().unwrap() = json!({"state": "stopped", "mode": "env", "locked": ["name"]});
+    let r = c.op(&owner, "host.settings_set", json!({"path": "slotCount", "value": 8})).await;
+    assert_eq!((r.status, r.json()["code"].as_str(), r.json()["detail"]["mode"].as_str()), (409, Some("refused"), Some("env")), "{:?}", r.json());
+    assert_eq!(read(), SETTINGS);
+
+    // merge while the game runs: written for the next start
+    *f.says.lock().unwrap() = json!({"state": "running", "mode": "merge", "locked": ["name", "userGroups.1.password"]});
+    wait_state(&mut c, &owner, "running").await;
+    let r = c.op(&operator, "host.settings_set", json!({"path": "slotCount", "value": 8})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    assert_eq!(r.json()["data"]["nextStart"], true);
+    assert_eq!(r.json()["data"]["changed"], json!(["slotCount"]));
+    assert!(read().contains("\"slotCount\": 8"));
+    // the whole document sent back with the locked name unchanged: only the real change counts
+    let mut whole = c.op(&owner, "host.settings_get", json!({})).await.json()["data"]["settings"].clone();
+    whole["slotCount"] = json!(10);
+    let values = json!({"name": whole["name"], "slotCount": 10, "userGroups": whole["userGroups"]});
+    let r = c.op(&owner, "host.settings_set", json!({"values": values})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    assert_eq!(r.json()["data"]["changed"], json!(["slotCount"]));
+    // a locked key that changes: refused
+    let r = c.op(&owner, "host.settings_set", json!({"path": "name", "value": "Other"})).await;
+    assert_eq!((r.status, r.json()["detail"]["locked"].as_str()), (409, Some("name")), "{:?}", r.json());
+
+    // one group locked (userGroups.1): the other group's edit goes through, the locked group's is refused by name
+    let mut groups = whole["userGroups"].clone();
+    let mut friend = groups[0].clone();
+    friend["name"] = json!("Friend");
+    friend["password"] = json!("throwaway-friend-pw");
+    groups.as_array_mut().unwrap().push(friend);
+    *f.says.lock().unwrap() = json!({"state": "running", "mode": "merge", "locked": ["name"]});
+    let r = c.op(&owner, "host.settings_set", json!({"values": {"userGroups": groups}})).await;
+    assert_eq!(r.status, 200, "adding the second group: {:?}", r.json());
+    *f.says.lock().unwrap() = json!({"state": "running", "mode": "merge", "locked": ["name", "userGroups.1.password"]});
+    let mut edit = groups.clone();
+    edit[0]["canKickBan"] = json!(false);
+    let r = c.op(&owner, "host.settings_set", json!({"values": {"userGroups": edit}})).await;
+    assert_eq!(r.status, 200, "the unlocked group: {:?}", r.json());
+    assert_eq!(r.json()["data"]["changed"], json!(["userGroups.0.canKickBan"]));
+    let mut edit2 = edit.clone();
+    edit2[1]["canEditBase"] = json!(false);
+    let r = c.op(&owner, "host.settings_set", json!({"values": {"userGroups": edit2}})).await;
+    assert_eq!((r.status, r.json()["detail"]["entry"].as_str()), (409, Some("userGroups.1")), "{:?}", r.json());
+    assert!(r.json()["error"].as_str().unwrap_or("").contains("Friend"), "{:?}", r.json());
+    // removing the first group moves the locked one: refused too
+    let r = c.op(&owner, "host.settings_set", json!({"values": {"userGroups": [edit[1].clone()]}})).await;
+    assert_eq!(r.status, 409, "{:?}", r.json());
+    assert!(read().contains("throwaway-friend-pw"));
+
+    // queryPort: an owner's only
+    let r = c.op(&operator, "host.settings_set", json!({"path": "queryPort", "value": 15700})).await;
+    assert_eq!((r.status, r.json()["code"].as_str()), (403, Some("forbidden")), "{:?}", r.json());
+    assert!(read().contains("\"queryPort\": 15637"));
+    let r = c.op(&owner, "host.settings_set", json!({"path": "queryPort", "value": 15700})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    assert!(read().contains("\"queryPort\": 15700"));
+
+    // file mode while running: the source only, the server's copy waits
+    *f.says.lock().unwrap() = json!({"state": "running", "mode": "file", "locked": []});
+    let before = read();
+    let r = c.op(&owner, "host.settings_set", json!({"path": "slotCount", "value": 6})).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    assert_eq!(r.json()["data"]["written"], json!(["source"]));
+    assert_eq!(read(), before);
+    assert!(std::fs::read_to_string(f.paths.config.join("enshrouded_server.json")).unwrap().contains("\"slotCount\": 6"));
 }

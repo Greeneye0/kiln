@@ -377,7 +377,10 @@ impl<B: Backend> Host<B> {
             }
             "host.logs" => {
                 let folder = arg_str(&args, "file")?.to_string();
-                let lines = args.get("lines").and_then(Value::as_u64);
+                let lines = match args.get("lines") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_u64().filter(|n| *n >= 1).ok_or_else(|| OpError::new(code::INVALID_ARGUMENT, "lines is a whole number from 1"))?),
+                };
                 let find = self.logs.find().clone();
                 tokio::task::spawn_blocking(move || super::logs::tail(&find, &folder, lines))
                     .await
@@ -501,7 +504,7 @@ impl<B: Backend> Host<B> {
             "host.mods_removed" => b.mods_removed().await,
             "host.mods_put_back" => b.mods_put_back(arg_str(&args, "name")?.to_string(), by).await,
             "host.settings_get" => super::ops::settings_get(&*b, caller.role).await,
-            "host.settings_set" => super::ops::settings_set(&*b, &ctx, &args, self.running()).await,
+            "host.settings_set" => super::ops::settings_set(&*b, &ctx, caller.role, &args, self.running()).await,
             "host.config_files" => super::ops::config_files(&*b, &ctx).await,
             "host.config_get" => super::ops::config_get(&ctx, arg_str(&args, "file")?).await,
             "host.config_put" => super::ops::config_put(&*b, &ctx, &caller, &args).await,

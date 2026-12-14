@@ -108,9 +108,25 @@ async fn areas_logs_and_settings() {
     assert!(s.b.log_file("manager").is_none(), "no manager on a kilnctl host");
     assert_eq!(s.b.area_root(Area::Config, None), Some(s.dir.join("server/kiln/config")));
     assert_eq!(s.b.area_root(Area::Backups, None), Some(s.dir.join("backups")));
-    assert_eq!(s.b.settings_locks().await.unwrap(), ("file".to_string(), Vec::new()));
+    assert_eq!(s.b.settings_locks().await.unwrap(), ("file".to_string(), vec!["queryPort".to_string()]), "the instance file's query port");
     assert!(s.b.settings_sources("file").is_empty(), "the server's own file is the only one");
     assert_eq!(s.b.config_owner("network.json".into()).await.unwrap(), ConfigOwner::server());
     assert_eq!(s.b.mods().await.unwrap()["mods"], json!([]));
     assert_eq!(s.b.backups().unwrap(), Vec::<Value>::new());
+}
+
+/// A restore makes its safety backup first: when that fails, nothing is replaced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_without_its_safety_backup_replaces_nothing() {
+    let s = setup("restore", "not-found", false);
+    let server = s.dir.join("server");
+    std::fs::write(server.join("enshrouded_server.json"), r#"{"name": "x", "saveDirectory": "./savegame", "logDirectory": "./logs", "queryPort": 15637}"#).unwrap();
+    std::fs::create_dir_all(server.join("savegame")).unwrap();
+    std::fs::write(server.join("savegame/world"), b"now").unwrap();
+    // the backups folder cannot be made: a file stands where it goes
+    std::fs::write(s.dir.join("backups"), b"not a folder").unwrap();
+    let e = s.b.backup_restore("srv-savegame-x.tar.gz".into(), "ann (control port)".into()).await.unwrap_err();
+    assert!(e.message.contains("safety backup"), "{}", e.message);
+    assert_eq!(std::fs::read(server.join("savegame/world")).unwrap(), b"now", "the save is untouched");
+    assert!(calls(&s).iter().all(|l| !l.contains(" stop") && !l.contains(" start")), "a stopped server is left alone: {:?}", calls(&s));
 }
