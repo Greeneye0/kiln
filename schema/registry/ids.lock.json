@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.24",
+      "version": "0.1.25",
       "since": "0.1.0",
       "history": [
         {
@@ -8936,6 +8936,9 @@
         },
         {
           "version": "0.1.24"
+        },
+        {
+          "version": "0.1.25"
         }
       ],
       "fields": {
@@ -25093,6 +25096,26 @@
               ]
             }
           ]
+        },
+        "gamedata.perkMapDestroy": {
+          "id": 604,
+          "since": "0.1.25",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gamedata/PerkMapDestroy",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "map:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

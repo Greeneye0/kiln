@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2285,
+    "symbols": 2287,
     "constants": 2460,
-    "features": 492
+    "features": 493
   },
   "features": {
     "abilities.attributes": true,
@@ -191,6 +191,7 @@
     "events.thread_report": true,
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
+    "gamedata.perk_map_free": true,
     "gamedata.perk_map_layout": true,
     "gamedata.template_clones": true,
     "gamedata.template_span_layout": true,
@@ -888,6 +889,7 @@
     "gamedata/GetBuffType": "0xead430",
     "gamedata/LoadBalancingTable": "0xee01f0",
     "gamedata/PerkMapCreate": "0xed6f30",
+    "gamedata/PerkMapDestroy": "0xea2c10",
     "gamedata/RegisterTemplateInfo": "0x9d1ed0",
     "gamedata/SpanArenaAlloc": "0x9e4ed0",
     "gamedata/SpanArenaSetCapacity": "0xa05340",
@@ -6533,6 +6535,7 @@
         "@gamedata/LoadBalancingTable.fields": "static",
         "@gamedata/PerkMapCreate.arrays": "static",
         "@gamedata/PerkMapCreate.entry": "static",
+        "@gamedata/PerkMapDestroy.body": "static",
         "@gamedata/PerkRegistryLoad.create": "static",
         "@gamedata/RegisterTemplateInfo.comp_count1": "static",
         "@gamedata/RegisterTemplateInfo.comp_count2": "static",
@@ -6547,6 +6550,7 @@
         "gamedata/GetBuffType": "static",
         "gamedata/LoadBalancingTable": "static",
         "gamedata/PerkMapCreate": "static",
+        "gamedata/PerkMapDestroy": "static",
         "gamedata/RegisterTemplateInfo": "static",
         "gamedata/SpanArenaAlloc": "static",
         "gamedata/SpanArenaSetCapacity": "static"
@@ -6578,6 +6582,7 @@
       "features": {
         "gamedata.balance_resident": "static",
         "gamedata.buff_lookup": "static",
+        "gamedata.perk_map_free": "static",
         "gamedata.perk_map_layout": "static",
         "gamedata.template_clones": "static",
         "gamedata.template_span_layout": "static"
