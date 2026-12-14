@@ -44,6 +44,8 @@ pub const TLS_CERT_FILE: &str = "tls-cert.pem";
 pub const TLS_KEY_FILE: &str = "tls-key.pem";
 pub const AUDIT_FILE: &str = "audit.jsonl";
 pub const UPLOADS_DIR: &str = "uploads";
+/// The longest op name the daemon looks at (KAP's are short); a longer one is `unknown_op`.
+pub const MAX_OP_NAME: usize = 128;
 
 // ---------------------------------------------------------------------------------------------------------------
 // What lane B plugs in
@@ -67,6 +69,15 @@ impl Caller {
     /// `control:<user>`: the `source` of console commands.
     pub fn source(&self) -> String {
         format!("control:{}", self.user)
+    }
+
+    /// Who owns what this caller leaves behind (an upload): the login's name, or `token#<id>` for a token (token
+    /// names are shown to people; the id is what tells two tokens apart). Login names cannot hold `#`.
+    pub fn principal(&self) -> String {
+        match &self.cred {
+            Cred::Token(id) => format!("token#{id}"),
+            Cred::Session(_) => self.user.clone(),
+        }
     }
 }
 
@@ -213,7 +224,7 @@ impl OpCtx {
     /// Takes an upload this caller made (`PUT /v1/upload`); it is no longer listed. The file is deleted when the
     /// answer is dropped, unless the host moved it away first ([`files::UploadFile::path`]).
     pub fn take_upload(&self, caller: &Caller, id: &str) -> std::result::Result<files::UploadFile, OpError> {
-        self.core.uploads.take(&caller.user, id)
+        self.core.uploads.take(&caller.principal(), id)
     }
 
     /// The disk guard for a write: 2 GiB plus the world's save folder must stay free.
@@ -266,7 +277,7 @@ impl Config {
 }
 
 /// What [`init_state`] did, for the start banner.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Init {
     /// The key pin, `sha256//...`.
     pub pin: String,
@@ -274,6 +285,17 @@ pub struct Init {
     pub generated_password: Option<String>,
     /// The certificate was made now.
     pub new_certificate: bool,
+}
+
+/// Never prints the generated password (a `{:?}` in a log line must not leak it).
+impl std::fmt::Debug for Init {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Init")
+            .field("pin", &self.pin)
+            .field("generated_password", &self.generated_password.as_ref().map(|_| "<secret>"))
+            .field("new_certificate", &self.new_certificate)
+            .finish()
+    }
 }
 
 /// Prepares the state folder before [`Server::bind`]: the TLS identity (made at first start), and the owner login
@@ -285,6 +307,10 @@ pub fn init_state(cfg: &Config, env_password: Option<&str>) -> Result<Init> {
     let mut store = AuthStore::open(&cfg.state_dir.join(auth_store::AUTH_FILE))?;
     let mut generated = None;
     let changed = if let Some(pw) = env_password {
+        // the environment's password wins: a generated one shown earlier no longer works, so its file goes
+        if let Some(file) = &cfg.password_file {
+            let _ = std::fs::remove_file(file);
+        }
         store.apply_env_password(pw)?
     } else if let Some(pw) = store.ensure_owner()? {
         if let Some(file) = &cfg.password_file {
@@ -344,8 +370,18 @@ impl Core {
     }
 
     pub(crate) fn jail(&self, area: Area, sub: Option<&str>) -> std::result::Result<Jail, OpError> {
-        let root = self.host.area_root(area, sub).ok_or_else(|| OpError::new(code::NOT_FOUND, format!("this server has no {} area", area.as_str())))?;
-        Jail::open(&root).map_err(OpError::from)
+        let name = match sub {
+            Some(s) => format!("{}/{s}", area.as_str()),
+            None => area.as_str().to_string(),
+        };
+        let root = self.host.area_root(area, sub).ok_or_else(|| OpError::new(code::NOT_FOUND, format!("this server has no {name} area")))?;
+        // the host's own path stays on the host
+        Jail::open(&root).map(|j| j.named(&name)).map_err(|e| {
+            let mut oe = OpError::from(e);
+            oe.message = format!("the {name} area cannot be opened");
+            oe.detail = None;
+            oe
+        })
     }
 
     /// The game's upstream now (`None`: down, or no relay).
@@ -357,7 +393,7 @@ impl Core {
     pub(crate) fn cred_alive(&self, cred: &Cred) -> bool {
         match cred {
             Cred::Session(key) => self.sessions.alive(key, Instant::now()),
-            Cred::Token(id) => self.auth.lock().unwrap().file().tokens.iter().any(|t| &t.id == id),
+            Cred::Token(id) => limits::lock(&self.auth).file().tokens.iter().any(|t| &t.id == id),
         }
     }
 }
@@ -471,9 +507,17 @@ pub struct ServerHandle {
 /// Runs one op for `caller`: the role check, then the core's own ops, the host's, or the relay's. Audits what writes.
 pub(crate) async fn dispatch(core: &Arc<Core>, caller: &Caller, op: &str, args: Map<String, Value>) -> OpResult {
     let started = Instant::now();
+    if op.is_empty() || op.len() > MAX_OP_NAME {
+        return Err(OpError::new(code::UNKNOWN_OP, "no such op"));
+    }
     let host_op = proto::host_op(op);
     if proto::is_host_name(op) && host_op.is_none() {
         return Err(OpError::new(code::UNKNOWN_OP, format!("no op {op:?}")));
+    }
+    // the role rule of `host.logs` looks at `file`: only the four log names are accepted, so a host never sees a
+    // spelling the rule did not
+    if op == "host.logs" && args.get("file").is_some_and(|f| !f.as_str().is_some_and(|f| proto::LOG_FOLDERS.contains(&f))) {
+        return Err(OpError::new(code::INVALID_ARGUMENT, "file is game, kiln, manager or run"));
     }
     if !proto::may_call_with(caller.role, &caller.user, op, &args) {
         let e = OpError::new(code::FORBIDDEN, format!("a {} login may not call {op}", caller.role.as_str()));
@@ -528,12 +572,12 @@ fn arg_verifier(args: &Map<String, Value>) -> std::result::Result<Verifier, OpEr
 fn core_op(core: &Arc<Core>, caller: &Caller, op: &str, args: Map<String, Value>) -> OpResult {
     let save = |store: &AuthStore| store.save().map_err(OpError::from);
     match op {
-        "host.users" => Ok(json!({"users": core.auth.lock().unwrap().users()})),
+        "host.users" => Ok(json!({"users": limits::lock(&core.auth).users()})),
         "host.user_add" => {
             let name = arg_str(&args, "name")?;
             let role = arg_role(&args)?;
             let v = arg_verifier(&args)?;
-            let mut store = core.auth.lock().unwrap();
+            let mut store = limits::lock(&core.auth);
             store.add_user(name, role, v)?;
             save(&store)?;
             Ok(json!({"user": {"name": name, "role": role}}))
@@ -542,7 +586,7 @@ fn core_op(core: &Arc<Core>, caller: &Caller, op: &str, args: Map<String, Value>
             let name = arg_str(&args, "name")?;
             let v = arg_verifier(&args)?;
             let was = {
-                let mut store = core.auth.lock().unwrap();
+                let mut store = limits::lock(&core.auth);
                 let was = store.set_verifier(name, v, Origin::Set)?;
                 save(&store)?;
                 was
@@ -563,18 +607,18 @@ fn core_op(core: &Arc<Core>, caller: &Caller, op: &str, args: Map<String, Value>
         "host.user_remove" => {
             let name = arg_str(&args, "name")?;
             {
-                let mut store = core.auth.lock().unwrap();
+                let mut store = limits::lock(&core.auth);
                 store.remove_user(name)?;
                 save(&store)?;
             }
             core.sessions.remove_user(name, None);
             Ok(json!({"removed": name}))
         }
-        "host.tokens" => Ok(json!({"tokens": core.auth.lock().unwrap().tokens()})),
+        "host.tokens" => Ok(json!({"tokens": limits::lock(&core.auth).tokens()})),
         "host.token_add" => {
             let name = arg_str(&args, "name")?;
             let role = arg_role(&args)?;
-            let mut store = core.auth.lock().unwrap();
+            let mut store = limits::lock(&core.auth);
             let (info, bearer) = store.add_token(name, role)?;
             save(&store)?;
             // shown once; never stored or logged
@@ -582,7 +626,7 @@ fn core_op(core: &Arc<Core>, caller: &Caller, op: &str, args: Map<String, Value>
         }
         "host.token_remove" => {
             let id = arg_str(&args, "id")?;
-            let mut store = core.auth.lock().unwrap();
+            let mut store = limits::lock(&core.auth);
             store.remove_token(id)?;
             save(&store)?;
             Ok(json!({"removed": id}))
