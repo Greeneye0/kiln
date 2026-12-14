@@ -3940,7 +3940,7 @@
       "label": "Onglets en haut",
       "showAll": "Tout afficher",
       "reset": "Rétablir par défaut",
-      "fixed": "Jouer, Paramètres et À propos restent toujours : Jouer est la page d'accueil, et les onglets masqués reviennent ici.",
+      "fixed": "Jouer, Paramètres et À propos sont toujours affichés : Jouer est la page d'accueil, et c'est ici que les onglets masqués se réaffichent.",
       "fixedTitle": "{tab} : toujours affiché",
       "shownTitle": "{tab} : affiché. Cliquez pour le masquer.",
       "hiddenTitle": "{tab} : masqué. Cliquez pour l'afficher.",

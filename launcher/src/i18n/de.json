@@ -3901,7 +3901,7 @@
       "mcpMore": "Standardmäßig aus. Nur Programme auf diesem Computer mit dem Zugangstoken können sich verbinden, Websites nicht. Er sieht, was der Launcher dir zeigt, unverändert: Logs, Ordner, dein Benutzername und deine Steam-IDs werden vor ihm nicht verborgen (Supportberichte, die du speicherst oder sendest, verbergen sie weiterhin). Alles, was etwas entfernt, und Mods oder Packs, die nicht auf diesem PC erstellt wurden, fragen dich vorher hier. Er bekommt nie dein Nexus-Mods-Konto, Serverpasswörter oder Admin-Zugänge und startet nie das Spiel.",
       "mcpToken": "In einer Datei, die nur du lesen kannst. Erneuern: Das alte Token gilt sofort nicht mehr.",
       "mcpConnect": "Kopiert die Einrichtung zum Einfügen. Der Assistent startet den Kiln Launcher mit --mcp, der diesen offenen Launcher erreicht.",
-      "tabs": "Wähle, welche Seiten einen Tab haben. Eine ausgeblendete Seite öffnet sich weiter über ihre Links.",
+      "tabs": "Wähle, welche Seiten einen Tab haben. Eine ausgeblendete Seite lässt sich weiterhin über ihre Links öffnen.",
       "tabsMore": "Katalog, Runtime, Konflikte und Community sind anfangs ausgeblendet. Der Tab einer ausgeblendeten Seite erscheint, solange diese Seite offen ist, und der von Community kommt zurück, solange eine neue Antwort vom Kiln-Support da ist. Launcher-Updates behalten die gewählten Tabs."
     },
     "groups": {
@@ -3940,7 +3940,7 @@
       "label": "Tabs oben",
       "showAll": "Alle zeigen",
       "reset": "Auf Standard zurücksetzen",
-      "fixed": "Spielen, Einstellungen und Info sind immer da: Spielen ist die Startseite, und ausgeblendete Tabs kommen hier zurück.",
+      "fixed": "Spielen, Einstellungen und Info sind immer sichtbar: Spielen ist die Startseite, und hier holst du ausgeblendete Tabs zurück.",
       "fixedTitle": "{tab}: immer sichtbar",
       "shownTitle": "{tab}: sichtbar. Zum Ausblenden klicken.",
       "hiddenTitle": "{tab}: ausgeblendet. Zum Anzeigen klicken.",

@@ -5102,7 +5102,7 @@
       "label": "Schede in alto",
       "showAll": "Mostra tutte",
       "reset": "Ripristina predefinite",
-      "fixed": "Gioca, Impostazioni e Info restano sempre: Gioca è la pagina iniziale, e le schede nascoste tornano da qui.",
+      "fixed": "Gioca, Impostazioni e Info sono sempre visibili: Gioca è la pagina iniziale, e da qui puoi far tornare le schede nascoste.",
       "fixedTitle": "{tab}: sempre visibile",
       "shownTitle": "{tab}: visibile. Fai clic per nasconderla.",
       "hiddenTitle": "{tab}: nascosta. Fai clic per mostrarla.",
