@@ -120,6 +120,15 @@ KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace faces
+// kiln.render's scene surfaces are the overlay's Vulkan glue too (scene_surface.cpp, 0.2.0-dev.33.3): none draw here, and
+// the table's members are stand-ins (render.cpp's table names them, so the harness failed to link in 33.3 without these)
+namespace scene {
+KilnResult KILN_CALL create(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderSurfaceInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderSurfaceStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace scene
 // kiln.render's GPU frame clock reads the game's graphics device (gpu_frames.cpp, 0.2.0-dev.32.17): there is none here,
 // and the table's member is a stand-in
 namespace gpu_frames {
