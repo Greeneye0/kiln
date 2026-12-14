@@ -2469,7 +2469,8 @@
       "steam": "Steam",
       "windows": "Windows",
       "remote": "Remoto (SSH)",
-      "rented": "Alugado (acesso aos arquivos)"
+      "rented": "Alugado (acesso aos arquivos)",
+      "control": "Porta de controle"
     },
     "overview": {
       "fileBridge": "Ponte de arquivos",
@@ -2596,7 +2597,9 @@
       "noServersHint": "Instale um com o SteamCMD ou importe uma pasta.",
       "namePlaceholder": "Ilhas de Brasa",
       "rented": "Alugado: painel da hospedagem",
-      "rentedState": "Iniciado pelo painel da hospedagem"
+      "rentedState": "Iniciado pelo painel da hospedagem",
+      "control": "Porta de controle",
+      "controlState": "Abra para ver"
     },
     "modpackOffer": {
       "thisServer": "este servidor",
@@ -3183,6 +3186,352 @@
       "noClipboard": "Não há área de transferência aqui.",
       "copyFailed": "Não foi possível copiar",
       "openFailed": "Não foi possível abrir a pasta"
+    },
+    "control": {
+      "copyAddress": "Copiar o endereço",
+      "state": {
+        "running": "Em execução",
+        "stopped": "Parado",
+        "held": "Parado e retido",
+        "starting": "Iniciando",
+        "stopping": "Parando",
+        "updating": "Atualizando",
+        "unknown": "Desconhecido"
+      },
+      "role": {
+        "viewer": "Leitor",
+        "operator": "Operador",
+        "owner": "Dono"
+      },
+      "link": {
+        "open": "Vincular um servidor Kiln remoto",
+        "title": "Vincular um servidor Kiln remoto",
+        "editTitle": "Conexão de {name}",
+        "edit": "Conexão",
+        "intro": "Um servidor Kiln cujo host ligou a porta de controle. Digite o endereço e conecte: o launcher mostra primeiro a chave do servidor e depois entra com o seu login. Não precisa de acesso SSH nem Docker.",
+        "host": "Endereço",
+        "hostHint": "O nome ou IP do servidor, como o host informou. host:porta também funciona.",
+        "user": "Login",
+        "userHint": "owner, a não ser que o dono tenha criado um login para você.",
+        "passwordHint": "O log do servidor mostra a senha do dono uma vez, quando o host liga a porta.",
+        "nameHint": "Vazio: o nome do próprio servidor.",
+        "namePlaceholder": "O nome do próprio servidor",
+        "connect": "Conectar",
+        "connectAgain": "Conectar de novo",
+        "signInLink": "Entrar e vincular",
+        "signInSave": "Entrar e salvar",
+        "answered": "{address} respondeu: {state}.",
+        "failed": "Não foi possível vincular o servidor",
+        "linked": "{name} vinculado",
+        "saved": "Conexão de {name} salva"
+      },
+      "pin": {
+        "title": "A chave do servidor",
+        "text": "Compare-a com o pin no log do servidor antes de entrar. O launcher a guarda após o primeiro login e depois recusa qualquer outra chave.",
+        "where": "O host a vê com docker logs, ao lado da senha, ou com kilnctl control status.",
+        "changedTitle": "O certificado do servidor mudou",
+        "changedText": "Esta não é a chave em que o launcher entrou antes. Nada foi enviado a ela. Pergunte ao host se ele a mudou antes de confiar nela.",
+        "was": "Guardada antes:",
+        "trust": "Confiar nesta chave",
+        "trustSignIn": "Confiar e entrar",
+        "trusted": "Entrou com a nova chave",
+        "trustFailed": "Não foi possível entrar com a nova chave"
+      },
+      "secret": {
+        "title": "Entrar no servidor",
+        "text": "O launcher não guarda a senha deste login neste PC. Digite-a para entrar.",
+        "signIn": "Entrar",
+        "failed": "Não foi possível entrar"
+      },
+      "panel": {
+        "title": "Servidor",
+        "since": "desde {when}",
+        "start": "Iniciar",
+        "stop": "Parar",
+        "restart": "Reiniciar",
+        "doing": {
+          "start": "Iniciando {name}",
+          "stop": "Parando {name}",
+          "restart": "Reiniciando {name}"
+        },
+        "done": {
+          "start": "{name} iniciado",
+          "stop": "{name} parado",
+          "restart": "{name} reiniciado"
+        },
+        "failed": {
+          "start": "Não foi possível iniciar o servidor",
+          "stop": "Não foi possível parar o servidor",
+          "restart": "Não foi possível reiniciar o servidor"
+        },
+        "readFailed": "Não foi possível alcançar a porta de controle do servidor",
+        "heldBy": "Parado por {by}",
+        "heldText": "Ele continua parado, mesmo se o contêiner reiniciar, até alguém iniciá-lo.",
+        "game": "Jogo",
+        "gameUp": "Em execução, build {build}, {players} online",
+        "gameDown": "Não está em execução",
+        "kiln": "Kiln",
+        "image": "Imagem",
+        "host": "Roda em",
+        "kind": {
+          "docker": "A imagem Docker do Kiln",
+          "kilnctl": "kilnctl em um host Linux"
+        },
+        "signedIn": "Conectado",
+        "signedInAs": "{user} ({role})",
+        "lastExit": "Última saída",
+        "viewerNote": "Este login é leitor: vê o status, os logs e os jogadores. O dono pode torná-lo operador."
+      },
+      "countdown": {
+        "stopTitle": "Parar {name}",
+        "restartTitle": "Reiniciar {name}",
+        "stopText": "O mundo é salvo e depois o servidor para. Ele continua parado até alguém iniciá-lo.",
+        "restartText": "O mundo é salvo e depois o servidor inicia de novo. Os mods que você mudou carregam agora.",
+        "when": "Quando",
+        "now": "Agora",
+        "seconds": "{s} s",
+        "minutes": "{m} min",
+        "players": {
+          "one": "{count} jogador está online: ele recebe um aviso antes.",
+          "other": "{count} jogadores estão online: eles recebem um aviso antes."
+        },
+        "message": "Aviso aos jogadores",
+        "messageHint": "Opcional. O Kiln adiciona o tempo restante."
+      },
+      "admin": {
+        "title": "Páginas de administração",
+        "ready": "Pela porta de controle",
+        "down": "O jogo não está em execução",
+        "how": "Inicie o servidor: as páginas de administração abrem aqui quando o jogo estiver rodando.",
+        "back": "Voltar ao servidor"
+      },
+      "update": {
+        "title": "Atualizações",
+        "docker": "Kiln e o jogo, do jeito da imagem",
+        "kilnctl": "Kiln e o jogo, pelo kilnctl",
+        "how": "O servidor faz um backup primeiro, atualiza o jogo e o Kiln, verifica o build do jogo e inicia de novo. Um build não verificado fica retido, e o servidor continua rodando.",
+        "check": "Verificar",
+        "run": "Atualizar Kiln e o jogo",
+        "checking": "Procurando atualizações para {name}",
+        "updating": "Atualizando {name}",
+        "checked": "Atualizações verificadas",
+        "done": "{name} atualizado",
+        "failed": "Não foi possível atualizar o servidor",
+        "result": {
+          "done": "Concluído",
+          "held": "Retido",
+          "failed": "Falhou",
+          "running": "Em andamento"
+        }
+      },
+      "logs": {
+        "title": "Logs",
+        "which": "Qual log",
+        "lines": "Quantas linhas",
+        "lastN": "Últimas {n}",
+        "read": "Ler",
+        "hint": "Escolha um log e leia as últimas linhas.",
+        "empty": "O log está vazio.",
+        "failed": "Não foi possível ler o log",
+        "file": {
+          "game": "Jogo",
+          "kiln": "Kiln",
+          "manager": "Gerenciador",
+          "run": "kilnctl"
+        }
+      },
+      "mods": {
+        "title": "Mods",
+        "sub": {
+          "one": "{count} mod",
+          "other": "{count} mods"
+        },
+        "fromLibrary": "Adicionar da biblioteca",
+        "addFile": "Adicionar um arquivo",
+        "putBack": {
+          "one": "Devolver ({count})",
+          "other": "Devolver ({count})"
+        },
+        "putBackTitle": "Devolver um mod removido",
+        "putBackOne": "Devolver",
+        "putBackDone": "{name} devolvido",
+        "removedAt": "removido {when}",
+        "none": "Ainda não há mods neste servidor.",
+        "readFailed": "Não foi possível ler os mods do servidor",
+        "failed": "Não foi possível mudar os mods do servidor",
+        "on": "Ligado",
+        "off": "Desligado",
+        "origin": {
+          "folder": "Pasta de mods do host",
+          "server": "No servidor",
+          "modpack": "Modpack",
+          "kilnwarden": "Kilnwarden",
+          "kiln": "Kiln"
+        },
+        "originHint": {
+          "folder": "Da pasta de mods do host (/data/mods). Uma mudança vai para lá, então continua após reiniciar.",
+          "server": "Colocado à mão na pasta do servidor.",
+          "modpack": "Parte do modpack do host.",
+          "kilnwarden": "Os arquivos do próprio Kilnwarden.",
+          "kiln": "Parte do Kiln."
+        },
+        "why": {
+          "readOnly": "O host mantém a pasta de mods somente leitura, então a lista de mods é dele.",
+          "modpack": "Parte do modpack do host: mude o modpack em vez disso.",
+          "kilnwarden": "Os arquivos do próprio Kilnwarden: mudam com o Kilnwarden.",
+          "kiln": "Parte do Kiln: muda com as atualizações do Kiln."
+        },
+        "nextStart": "Os mods carregam no próximo início.",
+        "switchedOn": "{name} ligado",
+        "switchedOff": "{name} desligado",
+        "removed": "{name} removido",
+        "removeTitle": "Remover {name} de {server}?",
+        "removeText": "O mod é posto de lado no servidor, então pode ser devolvido depois.",
+        "added": "{name} adicionado",
+        "addedMany": {
+          "one": "{count} mod adicionado",
+          "other": "{count} mods adicionados"
+        },
+        "sending": "Enviando {file}",
+        "libraryTitle": "Adicionar mods da biblioteca",
+        "libraryEmpty": "A biblioteca ainda não tem mods para servidores.",
+        "addPicked": {
+          "one": "Adicionar {count} mod",
+          "other": "Adicionar {count} mods"
+        },
+        "replaces": "Substitui o que está no servidor",
+        "kind": "Mod {kind}",
+        "dockerNote": "A imagem copia a pasta de mods para o servidor a cada início. O launcher muda essa pasta, então uma mudança fica.",
+        "kilnctlNote": "As mudanças vão para a pasta do servidor no host dele."
+      },
+      "backups": {
+        "title": "Backups",
+        "sub": {
+          "one": "{count} backup",
+          "other": "{count} backups"
+        },
+        "none": "Ainda não há backups.",
+        "readFailed": "Não foi possível ler os backups do servidor",
+        "create": "Fazer backup agora",
+        "creating": "Fazendo backup de {name}",
+        "created": "Backup feito",
+        "import": "Importar",
+        "importing": "Enviando o backup",
+        "imported": "Backup importado",
+        "restore": "Restaurar",
+        "restoreTitle": "Restaurar o mundo de {name}?",
+        "restoreText": "O mundo do servidor volta ao backup de {when}. O servidor faz antes um backup do mundo como está.",
+        "restoreTextUp": "O mundo do servidor volta ao backup de {when}. Os jogadores recebem um aviso, o servidor faz um backup do mundo como está, para, restaura e inicia de novo.",
+        "restoring": "Restaurando {name}",
+        "restored": "Backup restaurado",
+        "download": "Baixar",
+        "downloaded": "{name} baixado",
+        "deleteTitle": "Excluir este backup?",
+        "more": "Mais para {name}",
+        "failed": "O backup não terminou"
+      },
+      "settings": {
+        "title": "Configurações",
+        "mode": "Modo de configuração: {mode}",
+        "locked": "Definido pelo host: vale em cada início",
+        "voice": "Chat de voz",
+        "text": "Chat de texto",
+        "hint": "As configurações valem a partir do próximo início.",
+        "saved": "Configurações salvas",
+        "nextStart": "Elas valem a partir do próximo início.",
+        "failed": "Não foi possível salvar as configurações",
+        "preset": {
+          "Default": "Padrão",
+          "Relaxed": "Tranquilo",
+          "Hard": "Difícil",
+          "Survival": "Sobrevivência",
+          "Custom": "Personalizado"
+        }
+      },
+      "access": {
+        "title": "Acesso",
+        "sub": "Quem pode usar a porta de controle",
+        "users": "Logins",
+        "tokens": "Tokens para scripts",
+        "addUser": "Adicionar um login",
+        "addToken": "Adicionar um token",
+        "you": "(você)",
+        "lastUsed": "usado {when}",
+        "neverUsed": "ainda não usado",
+        "noTokens": "Nenhum token.",
+        "tokensHint": "Um token funciona sem login, para scripts e painéis. Use-o só junto com o pin do servidor.",
+        "setPassword": "Nova senha",
+        "myPassword": "Mudar minha senha",
+        "passwordFor": "Nova senha para {user}",
+        "password": "Senha",
+        "passwordHint": "Pelo menos {min} caracteres, ou crie uma.",
+        "passwordShort": "Pelo menos {min} caracteres.",
+        "passwordNever": "A senha fica neste PC: o launcher envia ao servidor só um valor de verificação com o qual ele confere um login.",
+        "passwordSet": "Nova senha definida para {user}",
+        "generate": "Criar uma",
+        "copy": "Copiar",
+        "copied": "Copiado",
+        "name": "Nome",
+        "nameHint": "Letras, dígitos, ponto, hífen ou sublinhado; sem começar com ponto ou hífen.",
+        "nameBad": "De 1 a 64 caracteres de A-Z, a-z, 0-9, ponto, hífen ou sublinhado, sem começar com ponto ou hífen.",
+        "tokenNameHint": "Para que serve o token, por exemplo uptime-check.",
+        "tokenNameBad": "De 1 a 64 caracteres.",
+        "tokenTaken": "Já existe um token com esse nome: escolha outro.",
+        "usersFull": "Este servidor já tem 256 logins, o máximo que ele guarda. Remova um primeiro.",
+        "tokensFull": "Este servidor já tem 256 tokens, o máximo que ele guarda. Remova um primeiro.",
+        "readFailed": "Não foi possível ler os logins e os tokens",
+        "role": "Função",
+        "roleWhat": {
+          "viewer": "Vê o status, os logs e os jogadores. Não muda nada.",
+          "operator": "Inicia, para e atualiza o servidor, e muda seus mods, configurações e backups. Todas as páginas de administração. Os mods rodam como código no servidor, então dê essa função só a alguém a quem você confia o servidor.",
+          "owner": "Tudo, inclusive logins, tokens e o log de auditoria."
+        },
+        "userAdded": "Login {name} adicionado",
+        "tokenOnce": "Copie o token agora",
+        "tokenOnceText": "O servidor o mostra só uma vez. Ele guarda apenas um hash dele.",
+        "tokenCurl": "Por exemplo, com curl:",
+        "removeUser": "Remover o login {name}?",
+        "removeUserText": "Ele é desconectado e não pode entrar de novo.",
+        "removeToken": "Remover o token {name}?",
+        "removeTokenText": "Scripts que o usam param de funcionar.",
+        "auditShow": "Mostrar mudanças recentes",
+        "auditHide": "Ocultar mudanças recentes",
+        "auditSuppressed": {
+          "one": "e {count} login com falha antes, não listado",
+          "other": "e {count} logins com falha antes, não listados"
+        },
+        "auditUnlisted": {
+          "one": "e mais {count} chamada recusada ou login do mesmo usuário, não listado",
+          "other": "e mais {count} chamadas recusadas ou logins do mesmo usuário, não listados"
+        },
+        "failed": "O servidor recusou a mudança"
+      },
+      "connection": {
+        "title": "Conexão",
+        "address": "Endereço",
+        "login": "Login",
+        "pin": "Pin da chave",
+        "password": "Senha",
+        "kept": "Guardada neste PC",
+        "notKept": "Pedida quando necessário",
+        "port": "Porta de controle",
+        "refused": "O Kiln em si é atualizado pela imagem do servidor, não por este launcher. Os arquivos do servidor nunca são excluídos daqui."
+      },
+      "problem": {
+        "unreachable": "O servidor não responde. Verifique se ele está ligado e se a porta de controle está aberta para este PC.",
+        "timeout": "O servidor demorou demais para responder. Tente de novo daqui a pouco.",
+        "notPort": "Algo responde nesse endereço, mas não é uma porta de controle do Kiln. Verifique o endereço e a porta.",
+        "wait": "Muitos logins a partir da sua rede: o servidor pede para esperar {s} s antes do próximo.",
+        "waitLong": "Muitos logins a partir da sua rede: o servidor pede para esperar cerca de {m} min antes do próximo.",
+        "busy": "O servidor está ocupado. Tente de novo daqui a pouco.",
+        "uploadBroke": "O arquivo não chegou inteiro ao servidor: o envio foi lento demais (menos de 16 KiB por minuto) ou foi interrompido. Verifique a conexão deste PC e tente de novo.",
+        "uploadSignedOut": "O servidor desconectou este login enquanto o arquivo era enviado (o login foi removido, a senha dele mudou ou a sessão expirou). O servidor não guardou nada dele. Tente de novo e entre outra vez se for pedido.",
+        "downloadCut": "O download parou antes do fim: a conexão caiu ou o servidor o interrompeu (este login foi desconectado ou removido). O que chegou fica guardado: tente de novo para continuar dali.",
+        "full": "O servidor está cheio agora: conexões demais com ele, ou com este login a partir de outros lugares. O launcher esperou e tentou de novo. Tente de novo daqui a um minuto.",
+        "fullRetrying": "O servidor está cheio agora: conexões demais com ele, ou com este login a partir de outros lugares. Tentando de novo…",
+        "conflict": "Isso entra em conflito com o estado atual do servidor (um nome em uso ou uma mudança já em andamento). Atualize e tente de novo.",
+        "signedOut": "O servidor desconectou este launcher. Entre de novo."
+      }
     }
   },
   "play": {

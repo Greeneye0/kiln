@@ -3207,7 +3207,8 @@
       "steam": "Steam",
       "windows": "Windows",
       "remote": "Zdalny (SSH)",
-      "rented": "Wynajęty (dostęp do plików)"
+      "rented": "Wynajęty (dostęp do plików)",
+      "control": "Port sterowania"
     },
     "overview": {
       "fileBridge": "Most plikowy",
@@ -3519,7 +3520,9 @@
         "failed": "Aktualizacja Kiln na {name} nie powiodła się: {reason}"
       },
       "rented": "Wynajęty: panel hostingu",
-      "rentedState": "Uruchamiany z panelu hostingu"
+      "rentedState": "Uruchamiany z panelu hostingu",
+      "control": "Port sterowania",
+      "controlState": "Otwórz, aby zobaczyć"
     },
     "modpackOffer": {
       "thisServer": "ten serwer",
@@ -4187,6 +4190,368 @@
       "noClipboard": "Tu nie ma schowka.",
       "copyFailed": "Nie udało się skopiować",
       "openFailed": "Nie udało się otworzyć folderu"
+    },
+    "control": {
+      "copyAddress": "Kopiuj adres",
+      "state": {
+        "running": "Działa",
+        "stopped": "Zatrzymany",
+        "held": "Zatrzymany i wstrzymany",
+        "starting": "Uruchamianie",
+        "stopping": "Zatrzymywanie",
+        "updating": "Aktualizacja",
+        "unknown": "Nieznany"
+      },
+      "role": {
+        "viewer": "Obserwator",
+        "operator": "Operator",
+        "owner": "Właściciel"
+      },
+      "link": {
+        "open": "Połącz zdalny serwer Kiln",
+        "title": "Połącz zdalny serwer Kiln",
+        "editTitle": "Połączenie: {name}",
+        "edit": "Połączenie",
+        "intro": "Serwer Kiln, którego host włączył port sterowania. Wpisz jego adres i połącz się: launcher najpierw pokazuje klucz serwera, a potem loguje się Twoim loginem. Dostęp SSH ani Docker nie jest potrzebny.",
+        "host": "Adres",
+        "hostHint": "Nazwa lub adres IP serwera, tak jak podał go host. host:port też działa.",
+        "user": "Login",
+        "userHint": "owner, chyba że właściciel utworzył dla Ciebie login.",
+        "passwordHint": "Log serwera pokazuje hasło właściciela jeden raz, gdy host włącza port.",
+        "nameHint": "Puste: własna nazwa serwera.",
+        "namePlaceholder": "Własna nazwa serwera",
+        "connect": "Połącz",
+        "connectAgain": "Połącz ponownie",
+        "signInLink": "Zaloguj i połącz",
+        "signInSave": "Zaloguj i zapisz",
+        "answered": "{address} odpowiedział: {state}.",
+        "failed": "Nie udało się połączyć serwera",
+        "linked": "Połączono {name}",
+        "saved": "Zapisano połączenie: {name}"
+      },
+      "pin": {
+        "title": "Klucz serwera",
+        "text": "Porównaj go z pinem w logu serwera, zanim się zalogujesz. Launcher zapamiętuje go po pierwszym logowaniu i później odrzuca każdy inny klucz.",
+        "where": "Host widzi go w docker logs, obok hasła, lub w kilnctl control status.",
+        "changedTitle": "Certyfikat serwera się zmienił",
+        "changedText": "To nie jest klucz, do którego launcher logował się wcześniej. Nic do niego nie wysłano. Zapytaj hosta, czy go zmienił, zanim mu zaufasz.",
+        "was": "Zapisany wcześniej:",
+        "trust": "Zaufaj temu kluczowi",
+        "trustSignIn": "Zaufaj i zaloguj",
+        "trusted": "Zalogowano z nowym kluczem",
+        "trustFailed": "Nie udało się zalogować z nowym kluczem"
+      },
+      "secret": {
+        "title": "Zaloguj się do serwera",
+        "text": "Launcher nie przechowuje hasła tego loginu na tym komputerze. Wpisz je, aby się zalogować.",
+        "signIn": "Zaloguj",
+        "failed": "Nie udało się zalogować"
+      },
+      "panel": {
+        "title": "Serwer",
+        "since": "od {when}",
+        "start": "Uruchom",
+        "stop": "Zatrzymaj",
+        "restart": "Uruchom ponownie",
+        "doing": {
+          "start": "Uruchamianie: {name}",
+          "stop": "Zatrzymywanie: {name}",
+          "restart": "Ponowne uruchamianie: {name}"
+        },
+        "done": {
+          "start": "Uruchomiono {name}",
+          "stop": "Zatrzymano {name}",
+          "restart": "Uruchomiono ponownie {name}"
+        },
+        "failed": {
+          "start": "Nie udało się uruchomić serwera",
+          "stop": "Nie udało się zatrzymać serwera",
+          "restart": "Nie udało się ponownie uruchomić serwera"
+        },
+        "readFailed": "Nie udało się połączyć z portem sterowania serwera",
+        "heldBy": "Zatrzymany przez {by}",
+        "heldText": "Pozostaje zatrzymany, także gdy jego kontener się zrestartuje, dopóki ktoś go nie uruchomi.",
+        "game": "Gra",
+        "gameUp": "Działa, build {build}, online: {players}",
+        "gameDown": "Nie działa",
+        "kiln": "Kiln",
+        "image": "Obraz",
+        "host": "Działa w",
+        "kind": {
+          "docker": "Obraz Docker Kiln",
+          "kilnctl": "kilnctl na hoście z Linuksem"
+        },
+        "signedIn": "Zalogowano",
+        "signedInAs": "{user} ({role})",
+        "lastExit": "Ostatnie zakończenie",
+        "viewerNote": "Ten login to obserwator: widzi stan, logi i graczy. Właściciel może zrobić z niego operatora."
+      },
+      "countdown": {
+        "stopTitle": "Zatrzymaj {name}",
+        "restartTitle": "Uruchom ponownie {name}",
+        "stopText": "Świat zostaje zapisany, potem serwer się zatrzymuje. Pozostaje zatrzymany, dopóki ktoś go nie uruchomi.",
+        "restartText": "Świat zostaje zapisany, potem serwer uruchamia się ponownie. Zmienione mody ładują się teraz.",
+        "when": "Kiedy",
+        "now": "Teraz",
+        "seconds": "{s} s",
+        "minutes": "{m} min",
+        "players": {
+          "one": "{count} gracz jest online: dostanie wcześniej powiadomienie.",
+          "few": "{count} graczy jest online: dostaną wcześniej powiadomienie.",
+          "many": "{count} graczy jest online: dostaną wcześniej powiadomienie.",
+          "other": "{count} graczy jest online: dostaną wcześniej powiadomienie."
+        },
+        "message": "Powiadomienie dla graczy",
+        "messageHint": "Opcjonalne. Kiln dodaje pozostały czas."
+      },
+      "admin": {
+        "title": "Strony administracyjne",
+        "ready": "Przez port sterowania",
+        "down": "Gra nie działa",
+        "how": "Uruchom serwer: jego strony administracyjne otworzą się tutaj, gdy gra będzie działać.",
+        "back": "Wróć do serwera"
+      },
+      "update": {
+        "title": "Aktualizacje",
+        "docker": "Kiln i gra, tak jak robi to obraz",
+        "kilnctl": "Kiln i gra, przez kilnctl",
+        "how": "Serwer najpierw robi kopię zapasową, aktualizuje grę i Kiln, sprawdza build gry, a potem uruchamia się ponownie. Niezweryfikowany build zostaje wstrzymany, a serwer dalej działa.",
+        "check": "Sprawdź",
+        "run": "Zaktualizuj Kiln i grę",
+        "checking": "Sprawdzanie aktualizacji: {name}",
+        "updating": "Aktualizowanie: {name}",
+        "checked": "Sprawdzono aktualizacje",
+        "done": "Zaktualizowano {name}",
+        "failed": "Nie udało się zaktualizować serwera",
+        "result": {
+          "done": "Gotowe",
+          "held": "Wstrzymane",
+          "failed": "Niepowodzenie",
+          "running": "W toku"
+        }
+      },
+      "logs": {
+        "title": "Logi",
+        "which": "Który log",
+        "lines": "Ile linii",
+        "lastN": "Ostatnie {n}",
+        "read": "Czytaj",
+        "hint": "Wybierz log i przeczytaj jego ostatnie linie.",
+        "empty": "Log jest pusty.",
+        "failed": "Nie udało się odczytać logu",
+        "file": {
+          "game": "Gra",
+          "kiln": "Kiln",
+          "manager": "Menedżer",
+          "run": "kilnctl"
+        }
+      },
+      "mods": {
+        "title": "Mody",
+        "sub": {
+          "one": "{count} mod",
+          "few": "{count} mody",
+          "many": "{count} modów",
+          "other": "{count} modów"
+        },
+        "fromLibrary": "Dodaj z biblioteki",
+        "addFile": "Dodaj plik",
+        "putBack": {
+          "one": "Przywróć ({count})",
+          "few": "Przywróć ({count})",
+          "many": "Przywróć ({count})",
+          "other": "Przywróć ({count})"
+        },
+        "putBackTitle": "Przywróć usunięty mod",
+        "putBackOne": "Przywróć",
+        "putBackDone": "Przywrócono {name}",
+        "removedAt": "usunięty {when}",
+        "none": "Na tym serwerze nie ma jeszcze modów.",
+        "readFailed": "Nie udało się odczytać modów serwera",
+        "failed": "Nie udało się zmienić modów serwera",
+        "on": "Wł.",
+        "off": "Wył.",
+        "origin": {
+          "folder": "Folder modów hosta",
+          "server": "Na serwerze",
+          "modpack": "Modpack",
+          "kilnwarden": "Kilnwarden",
+          "kiln": "Kiln"
+        },
+        "originHint": {
+          "folder": "Z folderu modów hosta (/data/mods). Zmiana trafia tam, więc zostaje po restarcie.",
+          "server": "Umieszczony ręcznie w folderze serwera.",
+          "modpack": "Część modpacka hosta.",
+          "kilnwarden": "Własne pliki Kilnwardena.",
+          "kiln": "Część Kiln."
+        },
+        "why": {
+          "readOnly": "Host trzyma folder modów tylko do odczytu, więc lista modów należy do niego.",
+          "modpack": "Część modpacka hosta: zmień zamiast tego modpack.",
+          "kilnwarden": "Własne pliki Kilnwardena: zmieniają się razem z Kilnwardenem.",
+          "kiln": "Część Kiln: zmienia się z aktualizacjami Kiln."
+        },
+        "nextStart": "Mody ładują się przy następnym uruchomieniu.",
+        "switchedOn": "Włączono {name}",
+        "switchedOff": "Wyłączono {name}",
+        "removed": "Usunięto {name}",
+        "removeTitle": "Usunąć {name} z {server}?",
+        "removeText": "Mod zostaje odłożony na serwerze, więc można go później przywrócić.",
+        "added": "Dodano {name}",
+        "addedMany": {
+          "one": "Dodano {count} mod",
+          "few": "Dodano {count} mody",
+          "many": "Dodano {count} modów",
+          "other": "Dodano {count} modów"
+        },
+        "sending": "Wysyłanie {file}",
+        "libraryTitle": "Dodaj mody z biblioteki",
+        "libraryEmpty": "Biblioteka nie ma jeszcze modów dla serwerów.",
+        "addPicked": {
+          "one": "Dodaj {count} mod",
+          "few": "Dodaj {count} mody",
+          "many": "Dodaj {count} modów",
+          "other": "Dodaj {count} modów"
+        },
+        "replaces": "Zastępuje ten na serwerze",
+        "kind": "Mod {kind}",
+        "dockerNote": "Obraz kopiuje swój folder modów do serwera przy każdym uruchomieniu. Launcher zmienia ten folder, więc zmiana zostaje.",
+        "kilnctlNote": "Zmiany trafiają do folderu serwera na jego hoście."
+      },
+      "backups": {
+        "title": "Kopie zapasowe",
+        "sub": {
+          "one": "{count} kopia",
+          "few": "{count} kopie",
+          "many": "{count} kopii",
+          "other": "{count} kopii"
+        },
+        "none": "Brak kopii zapasowych.",
+        "readFailed": "Nie udało się odczytać kopii zapasowych serwera",
+        "create": "Utwórz kopię teraz",
+        "creating": "Tworzenie kopii: {name}",
+        "created": "Utworzono kopię",
+        "import": "Importuj",
+        "importing": "Wysyłanie kopii",
+        "imported": "Zaimportowano kopię",
+        "restore": "Przywróć",
+        "restoreTitle": "Przywrócić świat serwera {name}?",
+        "restoreText": "Świat serwera wraca do kopii z {when}. Serwer najpierw robi kopię świata w obecnym stanie.",
+        "restoreTextUp": "Świat serwera wraca do kopii z {when}. Gracze dostają powiadomienie, serwer robi kopię świata w obecnym stanie, zatrzymuje się, przywraca i uruchamia ponownie.",
+        "restoring": "Przywracanie: {name}",
+        "restored": "Przywrócono kopię",
+        "download": "Pobierz",
+        "downloaded": "Pobrano {name}",
+        "deleteTitle": "Usunąć tę kopię?",
+        "more": "Więcej dla {name}",
+        "failed": "Kopia nie została ukończona"
+      },
+      "settings": {
+        "title": "Ustawienia",
+        "mode": "Tryb konfiguracji: {mode}",
+        "locked": "Ustawione przez hosta: obowiązuje przy każdym uruchomieniu",
+        "voice": "Czat głosowy",
+        "text": "Czat tekstowy",
+        "hint": "Ustawienia zaczną działać przy następnym uruchomieniu.",
+        "saved": "Zapisano ustawienia",
+        "nextStart": "Zaczną działać przy następnym uruchomieniu.",
+        "failed": "Nie udało się zapisać ustawień",
+        "preset": {
+          "Default": "Domyślne",
+          "Relaxed": "Spokojne",
+          "Hard": "Trudne",
+          "Survival": "Przetrwanie",
+          "Custom": "Własne"
+        }
+      },
+      "access": {
+        "title": "Dostęp",
+        "sub": "Kto może używać portu sterowania",
+        "users": "Loginy",
+        "tokens": "Tokeny dla skryptów",
+        "addUser": "Dodaj login",
+        "addToken": "Dodaj token",
+        "you": "(Ty)",
+        "lastUsed": "użyto {when}",
+        "neverUsed": "jeszcze nieużyty",
+        "noTokens": "Brak tokenów.",
+        "tokensHint": "Token działa bez logowania, dla skryptów i paneli. Używaj go tylko razem z pinem serwera.",
+        "setPassword": "Nowe hasło",
+        "myPassword": "Zmień moje hasło",
+        "passwordFor": "Nowe hasło dla {user}",
+        "password": "Hasło",
+        "passwordHint": "Co najmniej {min} znaków albo wygeneruj hasło.",
+        "passwordShort": "Co najmniej {min} znaków.",
+        "passwordNever": "Hasło zostaje na tym komputerze: launcher wysyła serwerowi tylko wartość kontrolną, którą może on sprawdzić logowanie.",
+        "passwordSet": "Ustawiono nowe hasło dla {user}",
+        "generate": "Wygeneruj",
+        "copy": "Kopiuj",
+        "copied": "Skopiowano",
+        "name": "Nazwa",
+        "nameHint": "Litery, cyfry, kropka, myślnik lub podkreślnik; bez kropki ani myślnika na początku.",
+        "nameBad": "Od 1 do 64 znaków z A-Z, a-z, 0-9, kropki, myślnika lub podkreślnika, bez kropki ani myślnika na początku.",
+        "tokenNameHint": "Do czego służy token, na przykład uptime-check.",
+        "tokenNameBad": "Od 1 do 64 znaków.",
+        "tokenTaken": "Token o tej nazwie już istnieje: wybierz inną nazwę.",
+        "usersFull": "Ten serwer ma już 256 loginów, tyle ile może przechować. Najpierw usuń jeden.",
+        "tokensFull": "Ten serwer ma już 256 tokenów, tyle ile może przechować. Najpierw usuń jeden.",
+        "readFailed": "Nie udało się odczytać loginów i tokenów",
+        "role": "Rola",
+        "roleWhat": {
+          "viewer": "Widzi stan, logi i graczy. Niczego nie zmienia.",
+          "operator": "Uruchamia, zatrzymuje i aktualizuje serwer oraz zmienia jego mody, ustawienia i kopie. Każda strona administracyjna. Mody działają na serwerze jako kod, więc daj tę rolę tylko komuś, komu powierzasz serwer.",
+          "owner": "Wszystko, także loginy, tokeny i dziennik audytu."
+        },
+        "userAdded": "Dodano login {name}",
+        "tokenOnce": "Skopiuj token teraz",
+        "tokenOnceText": "Serwer pokazuje go tylko raz. Przechowuje tylko jego hash.",
+        "tokenCurl": "Na przykład w curl:",
+        "removeUser": "Usunąć login {name}?",
+        "removeUserText": "Zostanie wylogowany i nie będzie mógł zalogować się ponownie.",
+        "removeToken": "Usunąć token {name}?",
+        "removeTokenText": "Skrypty, które go używają, przestaną działać.",
+        "auditShow": "Pokaż ostatnie zmiany",
+        "auditHide": "Ukryj ostatnie zmiany",
+        "auditSuppressed": {
+          "one": "i {count} nieudane logowanie wcześniej, niewymienione",
+          "few": "i {count} nieudane logowania wcześniej, niewymienione",
+          "many": "i {count} nieudanych logowań wcześniej, niewymienionych",
+          "other": "i {count} nieudanego logowania wcześniej, niewymienionego"
+        },
+        "auditUnlisted": {
+          "one": "i {count} kolejne odrzucone wywołanie lub logowanie tego samego loginu, niewymienione",
+          "few": "i {count} kolejne odrzucone wywołania lub logowania tego samego loginu, niewymienione",
+          "many": "i {count} kolejnych odrzuconych wywołań lub logowań tego samego loginu, niewymienionych",
+          "other": "i {count} kolejnego odrzuconego wywołania lub logowania tego samego loginu, niewymienionego"
+        },
+        "failed": "Serwer odrzucił zmianę"
+      },
+      "connection": {
+        "title": "Połączenie",
+        "address": "Adres",
+        "login": "Login",
+        "pin": "Pin klucza",
+        "password": "Hasło",
+        "kept": "Zapisane na tym komputerze",
+        "notKept": "Pytane w razie potrzeby",
+        "port": "Port sterowania",
+        "refused": "Sam Kiln jest aktualizowany przez obraz serwera, nie z tego launchera. Pliki serwera nigdy nie są stąd usuwane."
+      },
+      "problem": {
+        "unreachable": "Serwer nie odpowiada. Sprawdź, czy jest włączony i czy jego port sterowania jest otwarty dla tego komputera.",
+        "timeout": "Serwer odpowiadał zbyt długo. Spróbuj ponownie za chwilę.",
+        "notPort": "Pod tym adresem coś odpowiada, ale to nie jest port sterowania Kiln. Sprawdź adres i port.",
+        "wait": "Zbyt wiele logowań z Twojej sieci: serwer prosi, by przed kolejnym odczekać {s} s.",
+        "waitLong": "Zbyt wiele logowań z Twojej sieci: serwer prosi, by przed kolejnym odczekać około {m} min.",
+        "busy": "Serwer jest zajęty. Spróbuj ponownie za chwilę.",
+        "uploadBroke": "Plik nie dotarł do serwera w całości: wysyłanie było zbyt wolne (poniżej 16 KiB na minutę) albo się przerwało. Sprawdź połączenie tego komputera i spróbuj ponownie.",
+        "uploadSignedOut": "Serwer wylogował ten login w trakcie wysyłania pliku (login usunięto, zmieniono jego hasło albo jego sesja wygasła). Serwer nic z niego nie zachował. Spróbuj ponownie i zaloguj się znowu, jeśli zostaniesz poproszony.",
+        "downloadCut": "Pobieranie zatrzymało się przed końcem: połączenie się zerwało albo serwer je przerwał (ten login wylogowano lub usunięto). To, co dotarło, zostaje: spróbuj ponownie, aby kontynuować od tego miejsca.",
+        "full": "Serwer jest teraz pełny: za dużo połączeń z nim albo z tym loginem z innych miejsc. Launcher odczekał i spróbował ponownie. Spróbuj znowu za minutę.",
+        "fullRetrying": "Serwer jest teraz pełny: za dużo połączeń z nim albo z tym loginem z innych miejsc. Ponawiam próbę…",
+        "conflict": "To koliduje z obecnym stanem serwera (nazwa jest zajęta albo zmiana już trwa). Odśwież i spróbuj ponownie.",
+        "signedOut": "Serwer wylogował ten launcher. Zaloguj się ponownie."
+      }
     },
     "silent": {
       "title": "Kiln nie wczytał się na tym serwerze",

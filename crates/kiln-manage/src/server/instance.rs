@@ -38,6 +38,11 @@ pub enum ServerRunner {
     /// A rented server at a game host, reached only through its file access (SFTP, FTPS, FTP): no process control,
     /// the host restarts it from its own panel (server::rented, crate::rented).
     Rented,
+    /// A Kiln server image or kilnctl daemon on another machine, reached through its password-protected control port
+    /// (docs/kiln/launcher/control-port.md; server::control_record, crate::control::client): status, start, stop, mods,
+    /// backups and settings through `host.*` ops, Kiln.Admin over the port's WebSocket. Its files are the host's: the
+    /// launcher never installs Kiln into it, creates, imports or deletes its folder.
+    Control,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,7 +172,8 @@ fn policy_of(dir: &Path) -> Policy {
 }
 
 #[cfg(feature = "server")]
-fn from_kilnctl(i: &Instance) -> ServerInstance {
+/// The launcher's view of a kilnctl instance (the control port's kilnctl host uses it too).
+pub fn from_kilnctl(i: &Instance) -> ServerInstance {
     ServerInstance {
         id: i.name.clone(),
         name: display_name(&i.dir, &i.name),
@@ -542,6 +548,14 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
         }
         super::rented::forget_files(id)?;
     }
+    // a control-port server: its connection record goes (the launcher forgets the kept password itself); the server
+    // and its files stay where they are
+    if s.runner == ServerRunner::Control {
+        if delete_files {
+            return Err(Error::new(ErrorCode::Refused, "The launcher never deletes a remote Kiln server's files: remove it from the launcher only."));
+        }
+        super::control_record::forget_files(id)?;
+    }
     if super::run::status(&s).map(|st| st.pid.is_some()).unwrap_or(false) {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running; stop it first")));
     }
@@ -634,6 +648,8 @@ struct Raw {
     env: BTreeMap<String, String>,
     /// (0.2.0-dev.31.31) The SteamCMD of this instance (the program or its folder); absent: `steamcmd` on PATH.
     steamcmd: Option<String>,
+    /// (0.2.0-dev.33.3) The control port's TCP port.
+    control_port: Option<u16>,
 }
 
 #[cfg(feature = "server")]
@@ -696,6 +712,9 @@ pub struct Instance {
     /// (0.2.0-dev.31.31) `steamcmd = "..."`: the SteamCMD kilnctl runs for this instance (an absolute path to the program or
     /// its folder; kiln_manage::server::steamcmd::check_program when kilnctl uses it); None: `steamcmd` on PATH.
     pub steamcmd: Option<PathBuf>,
+    /// (0.2.0-dev.33.3) `control_port = N`: the control port's TCP port (`kilnctl control enable`;
+    /// docs/kiln/launcher/control-port.md section 9). `kilnctl run` passes it to the game as `KILN_CONTROL_PORT`.
+    pub control_port: Option<u16>,
 }
 
 impl Instance {
@@ -808,6 +827,11 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
     if raw.query_port < 1024 {
         return Err(bad(format!("query_port {} is below 1024", raw.query_port)));
     }
+    if let Some(p) = raw.control_port
+        && p < 1024
+    {
+        return Err(bad(format!("control_port {p} is below 1024")));
+    }
     if !(10..=900).contains(&raw.stop_timeout) {
         return Err(bad(format!("stop_timeout {} s: use 10-900", raw.stop_timeout)));
     }
@@ -849,7 +873,50 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
         },
         env: raw.env,
         steamcmd,
+        control_port: raw.control_port,
     })
+}
+
+/// (0.2.0-dev.33.3) Sets or clears `control_port` in an instance file, keeping every other line (`kilnctl control
+/// enable|disable`). The file is parsed again before it is written.
+#[cfg(feature = "server")]
+pub fn set_control_port(name: &str, port: Option<u16>) -> Result<Instance> {
+    let inst = load(name)?;
+    let text = std::fs::read_to_string(&inst.file).map_err(crate::util::io_at(&inst.file, "reading"))?;
+    let out = with_control_port(&text, port);
+    let parsed = parse(name, &inst.file, &out, &crate::util::home())?;
+    if out != text {
+        crate::util::write_atomic(&inst.file, out.as_bytes())?;
+    }
+    Ok(parsed)
+}
+
+/// The instance file's text with `control_port` set (before the first table, where top-level keys go) or removed.
+pub fn with_control_port(text: &str, port: Option<u16>) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut in_table = false;
+    let mut placed = port.is_none();
+    for line in text.lines() {
+        let t = line.trim_start();
+        if t.starts_with('[') {
+            if !placed {
+                lines.push(format!("control_port = {}", port.unwrap_or_default()));
+                placed = true;
+            }
+            in_table = true;
+        }
+        let key = t.split('=').next().map(str::trim);
+        if !in_table && key == Some("control_port") {
+            continue;
+        }
+        lines.push(line.to_string());
+    }
+    if !placed {
+        lines.push(format!("control_port = {}", port.unwrap_or_default()));
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
 }
 
 #[cfg(feature = "server")]
@@ -968,4 +1035,30 @@ samples = {samples}
 #[cfg(feature = "server")]
 pub fn toml_str(s: &str) -> String {
     q(s)
+}
+
+#[cfg(all(test, feature = "server"))]
+mod control_port_tests {
+    use super::*;
+
+    #[test]
+    fn control_port_is_set_and_cleared_before_the_tables() {
+        // an absolute dir on either system (parse checks it)
+        let dir = if cfg!(windows) { "C:/srv/e" } else { "/srv/e" };
+        let text = format!("dir = \"{dir}\"\nquery_port = 15637\n\n[kiln]\npolicy = \"ask\"\n");
+        let text = text.as_str();
+        let set = with_control_port(text, Some(16000));
+        assert_eq!(set, format!("dir = \"{dir}\"\nquery_port = 15637\n\ncontrol_port = 16000\n[kiln]\npolicy = \"ask\"\n"));
+        let home = std::path::Path::new("/home/x");
+        let i = parse("e", std::path::Path::new("/x/e.toml"), &set, home).unwrap();
+        assert_eq!(i.control_port, Some(16000));
+        let again = with_control_port(&set, Some(16001));
+        assert_eq!(again.matches("control_port").count(), 1);
+        let cleared = with_control_port(&set, None);
+        assert!(!cleared.contains("control_port"));
+        assert_eq!(parse("e", std::path::Path::new("/x/e.toml"), &cleared, home).unwrap().control_port, None);
+        assert!(parse("e", std::path::Path::new("/x/e.toml"), &with_control_port(text, Some(80)), home).is_err());
+        // no table: at the end
+        assert_eq!(with_control_port(&format!("dir = \"{dir}\"\n"), Some(16000)), format!("dir = \"{dir}\"\ncontrol_port = 16000\n"));
+    }
 }

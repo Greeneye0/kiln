@@ -34,6 +34,8 @@ pub mod reset;
 pub mod remote;
 /// Rented servers' records (the transfers: crate::rented, feature `rented`).
 pub mod rented;
+/// (0.2.0-dev.33.2) Remote Kiln servers' records: the control port's connection (the client: crate::control::client).
+pub mod control_record;
 pub mod run;
 pub mod settings;
 pub mod steamcmd;

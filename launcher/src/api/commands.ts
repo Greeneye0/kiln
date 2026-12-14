@@ -1564,7 +1564,7 @@ export interface ServerInstance {
   policy: string;
   source: "kilnctl" | "launcher" | "remote" | "steam";
   remote: RemoteSpec | null;
-  runner?: "kilnctl" | "steam" | "windows" | "remote" | "rented";
+  runner?: "kilnctl" | "steam" | "windows" | "remote" | "rented" | "control";
   prefix?: string | null;
   backupDir?: string | null;
   kilnctl?: string | null;
@@ -3662,7 +3662,7 @@ export const COMMANDS = [
   "editor_storage_read", "editor_return_storage",
   "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
   "server_keep_running", "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
-  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query",
+  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",
   "admin_connect", "admin_open_web_panel", "admin_close_web_panel", "admin_web_panels", "admin_web_panel_settings", "admin_web_panel_settings_set", "admin_disconnect", "admin_sessions", "admin_call", "admin_subscribe", "admin_unsubscribe",
   "modpack_pending", "modpack_inspect", "modpack_install", "modpack_dismiss",

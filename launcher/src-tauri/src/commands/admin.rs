@@ -94,6 +94,11 @@ pub fn hub(app: &AppHandle) -> &'static AdminHub {
 pub async fn admin_connect(app: AppHandle, server_id: String, transport: Transport) -> Result<AdminSession, Error> {
     blocking(move || {
         let instance = kiln_manage::server::instance::get(&server_id)?;
+        if instance.runner == kiln_manage::server::instance::ServerRunner::Control {
+            // a remote Kiln server: KAP over its control port's WebSocket, signed in (again) by the connector
+            let id = server_id.clone();
+            return hub(&app).connect(&server_id, Box::new(move || super::control::admin_client(&id)));
+        }
         hub(&app).connect(&server_id, Box::new(move || AdminClient::connect(&instance, transport)))
     })
     .await

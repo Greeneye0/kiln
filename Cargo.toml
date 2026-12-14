@@ -23,3 +23,8 @@ strip = true
 opt-level = 3
 [profile.dev.package.image-webp]
 opt-level = 3
+# control port: Argon2id at the login's real cost (64 MiB, t=3) takes seconds unoptimized; tests log in many times
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

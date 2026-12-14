@@ -147,7 +147,7 @@ fn no_target() -> Error {
 }
 
 fn remote(i: &ServerInstance) -> bool {
-    matches!(i.runner, ServerRunner::Remote | ServerRunner::Rented)
+    matches!(i.runner, ServerRunner::Remote | ServerRunner::Rented | ServerRunner::Control)
 }
 
 /// A server on this PC: remote and rented ones are refused (they stay in the launcher's own pages in this version).

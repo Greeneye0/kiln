@@ -92,6 +92,8 @@ export function StateCell({ row, now, since }: { row: ServerRow; now: number; si
     );
   }
   if (row.srv.runner === "rented") return <span className="k-muted" title={t("servers.list.rentedState")}>{t("servers.list.rentedState")}</span>;
+  // (0.2.0-dev.33.2) a control-port server: the port's health (no login); none yet: say so
+  if (row.srv.runner === "control" && (!st || st.state === "unknown")) return <span className="k-muted" title={t("servers.list.controlState")}>{t("servers.list.controlState")}</span>;
   const state = st?.state;
   const tone: Tone = state === "running" ? "ok" : state === "starting" || state === "stopping" ? "warn" : "idle";
   const sub = state === "running" && st?.uptimeS != null ? fmtDuration(st.uptimeS * 1000, t)
@@ -145,6 +147,7 @@ export function RunsOnCell({ srv }: { srv: ServerInstanceX }) {
   const t = useT();
   const host = srv.remote?.host;
   const text = srv.runner === "rented" ? t("servers.list.rented")
+    : srv.runner === "control" ? t("servers.list.control")
     : (srv.runner === "remote" || srv.kind === "remote") && host ? t("servers.list.overSsh", { host })
     : (srv.source as string) === "steam" ? t("servers.list.foundInSteam", { runner: runnerLabel(srv.runner ?? "kilnctl") })
     : runnerLabel(srv.runner ?? (srv.kind === "remote" ? "remote" : "kilnctl"));
@@ -170,8 +173,9 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
   const t = useT();
   const { srv, st, flow } = row;
   const name = srv.name;
-  // a rented server: no start or stop here (its host's panel does that); its page has the rest
-  if (srv.runner === "rented") {
+  // a rented server: no start or stop here (its host's panel does that); its page has the rest. A control-port server:
+  // Start, Stop and Restart are on its page (a stop asks for its countdown, and the login may be a viewer)
+  if (srv.runner === "rented" || srv.runner === "control") {
     return (
       <span className="k-srow-actions" onClick={(e) => e.stopPropagation()}>
         <Menu label={t("servers.list.moreFor", { name })} icon={<MoreHorizontal />} size="s"

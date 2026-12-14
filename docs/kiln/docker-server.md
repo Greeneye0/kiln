@@ -39,7 +39,7 @@ Mount a single `./data:/data` volume, or mount individual subdirectories under `
 | `/data/config` | Optional `enshrouded_server.json`, `kiln.json`, or per-mod config files |
 | `/data/backups` | Timestamped `.tar.zst` (or `.tar.gz`) archives + `.manifest.json` metadata |
 | `/data/prefix` | Persistent headless Wine prefix (initialized automatically) |
-| `/data/state` | Sync manifests, staged Kiln downloads, manager socket, and Kilnwarden generated credentials |
+| `/data/state` | Sync manifests, staged Kiln downloads, manager socket and log (`logs/manager.log`), the hold (`held.json`), the control port's state (`control/`), and generated credentials |
 
 ### Dropping mods and configs without exposing `/data/server`
 
@@ -211,6 +211,100 @@ With Kilnwarden 0.3.2 or older the live console fails with HTTP `400` `invalid p
       - "traefik.http.middlewares.kilnwarden-proto.headers.customrequestheaders.X-Forwarded-Proto=https"
 ```
 
+## Control port (manage the server from the Kiln Launcher)
+
+The control port lets the Kiln Launcher on another PC manage this server: start, stop, restart, updates, backups, mods, config files, logs and the in-game admin pages, over one TLS port. It needs no SSH and no Docker socket. It is off until you turn it on, and needs Kiln 0.2.0-dev.33.3 or later in the container. The design and its security are in [`launcher/control-port.md`](launcher/control-port.md).
+
+### Turning it on
+
+1. In `.env`, set `KILN_CONTROL=on`. Also set `KILN_CONTROL_PUBLISH=0.0.0.0` to reach it from another PC. The default, `127.0.0.1`, publishes it for this machine only (or an SSH tunnel).
+2. Run `docker compose up -d`.
+3. Read the port, the certificate pin and the password with `docker logs kiln-enshrouded`:
+   ```text
+   ==================== Kiln control port ====================
+   TCP 0.0.0.0:15637 in the container; compose publishes it on KILN_CONTROL_PUBLISH (127.0.0.1 unless set)
+   Certificate pin: sha256//q1Hc...(example)...=
+   Login 'owner', password: abcd-efgh-jkmn-pqrs-tuvw-xyz2
+   (shown once; also in /data/state/control-password.txt, readable by the server's account only)
+   Link it in the Kiln Launcher: Servers > Link a remote Kiln server
+   ============================================================
+   ```
+4. Open TCP `15637` in the host's firewall, ideally only to the addresses (or the VPN) that use it.
+5. In the Kiln Launcher: **Servers > Link a remote Kiln server**, with `your-host:15637`, the password, and the pin if you want to compare it.
+
+Details:
+- **Port.** The control port is TCP, on the query port's number (the game uses UDP on it), so one firewall rule by number covers both. `KILN_CONTROL_PORT` sets another; the compose file publishes whichever it is.
+- **Password.** The generated one (24 characters) appears once in the container's output. It is never written to `/data/state/logs/manager.log`, and it stays in `/data/state/control-password.txt` (`docker exec kiln-enshrouded cat /data/state/control-password.txt`) until the owner changes the password from the launcher. To set your own, use `KILN_CONTROL_PASSWORD` (12 characters or more), or `KILN_CONTROL_PASSWORD_FILE` for a Docker secret. The environment wins at every start, so it is also how you get back in after losing a changed password.
+- **Certificate.** The server makes its own certificate once and keeps it in `/data/state/control/`, so the pin stays the same across restarts and updates. To use your own PEM files, set `KILN_CONTROL_TLS_CERT` and `KILN_CONTROL_TLS_KEY`.
+- **State** lives in `/data/state/control/` (logins, certificate, audit log, uploads), outside `/data/server`, so backups and support reports never carry it.
+- **Older Kiln.** If the container's `kilnctl` has no control port (before 0.2.0-dev.33.3), the log says so once, and the port stays closed until an update brings one.
+- **Kiln's in-game admin port.** With the control port on, Kiln.Admin's loopback port (KAP/1) leaves the query port's number to the control port and moves to query port + 1000.
+
+### Start, stop and the hold
+
+- A **Stop** from the launcher or `kiln-cmd stop` keeps the server stopped (held) until a **Start** from the launcher or `kiln-cmd start`, even across a container restart. **Restart** also clears the hold. The hold is the file `/data/state/held.json`.
+- While held, the container keeps running and stays healthy, so `restart: unless-stopped` and orchestrators do not undo the Stop. The control port keeps answering.
+- `kiln-cmd state` prints what the launcher sees: `running`, `stopped`, `held`, `starting`, `stopping` or `updating`, with the update's stage. The same is in `/data/state/manager-state.json`.
+- A **restore** from the launcher first takes a safety backup (`pre-restore`), then stops the server, restores, and starts it again unless it is held.
+
+### Mods and config files from the launcher
+
+The image copies `/data/mods` and `/data/config` into the server at every start, so a launcher change to one of their files is made in `/data/mods` or `/data/config` itself, and the next start keeps it. Each mod has an origin:
+
+| Origin | Where it comes from | What the launcher can do |
+|---|---|---|
+| `folder` | `/data/mods` | Remove (the file moves to `/data/mods/.kiln-removed/<time>/`), switch off (to `/data/mods/.kiln-disabled/`), switch on, put back, replace |
+| `server` | placed straight into the server (for example by the launcher) | Everything, in the server folder |
+| `modpack` | `KILN_MODPACK_URL` | Nothing: change the modpack |
+| `kilnwarden` | the image's Kilnwarden (`KILNWARDEN_*`) | Nothing |
+| `kiln` | Kiln's own files | Nothing |
+
+- **Read-only folders.** Mount `/data/mods` or `/data/config` read-only (`:ro`) to keep their contents to yourself. The launcher then shows them as locked (`host-folder-read-only`), and changes to them are refused.
+- **Uploads.** An uploaded mod is written into `/data/mods`. A file with the same name, or another file that installs the same mod (also a switched-off one), moves to `.kiln-removed` first. A mod placed straight into the server (origin `server`) is replaced in the server folder instead.
+- **Switching on and putting back** are refused while something else now installs the same mod: the modpack, Kilnwarden, Kiln, another file in `/data/mods`, or a copy placed straight into the server. Remove that one first.
+- **When it applies.** A change takes effect at the next start of the server. If the container stops between moving a file and copying the result into the server, the next start finishes the job. Kiln never empties `.kiln-removed`; delete old entries yourself.
+- **Config files.** Editing a file that comes from `/data/config` writes both `/data/config` and the server's copy.
+- **`enshrouded_server.json`.** In `merge` and `env` mode, settings that come from environment variables (`SERVER_NAME`, `QUERY_PORT`, `SERVER_SLOT_COUNT`, group passwords, `GAME_SETTINGS_*`, ...) win at every start. The launcher shows them as set by the host. In `file` mode, the launcher edits `/data/config/enshrouded_server.json`.
+
+### Behind a TCP proxy (Traefik, HAProxy)
+
+- A proxy that terminates TLS breaks the login (the login is tied to the TLS connection). Use TCP passthrough.
+- A TCP proxy hides the clients' addresses, which the per-address login limits need, unless it sends the PROXY protocol. Turn the PROXY protocol on in the proxy. Then give the proxy a fixed address on its Docker network and name only that address in `KILN_CONTROL_PROXY_FROM`.
+- Never name a Docker network's range (`172.18.0.0/16`) or its gateway (`172.18.0.1`). Docker brings outside clients in from the gateway's address, and they could then claim to be anyone. Hostnames are refused.
+- Traefik, with TCP passthrough by name (SNI) on 443, so several servers can share it:
+  ```yaml
+  services:
+    traefik:
+      # ...
+      networks:
+        kiln:
+          ipv4_address: 172.18.0.10
+    enshrouded:
+      # ...
+      networks: [kiln]
+      environment:
+        KILN_CONTROL: "on"
+        KILN_CONTROL_PROXY_FROM: 172.18.0.10
+      labels:
+        - "traefik.enable=true"
+        - "traefik.tcp.routers.kiln-srv1.rule=HostSNI(`srv1.example.com`)"
+        - "traefik.tcp.routers.kiln-srv1.entrypoints=websecure"
+        - "traefik.tcp.routers.kiln-srv1.tls.passthrough=true"
+        - "traefik.tcp.services.kiln-srv1.loadbalancer.server.port=15637"
+        - "traefik.tcp.services.kiln-srv1.loadbalancer.proxyprotocol.version=2"
+  networks:
+    kiln:
+      ipam:
+        config:
+          - subnet: 172.18.0.0/16
+  ```
+  The launcher then links `srv1.example.com:443`. Do not turn on `proxyProtocol.insecure` or wide `proxyProtocol.trustedIPs` on Traefik's public entrypoint. (Traefik itself has not been tried against the control port yet; HAProxy and nginx have.)
+- HAProxy: `server srv1 enshrouded:15637 send-proxy-v2 check`. nginx `stream`: `proxy_protocol on;`.
+
+### Host networking
+
+On a bridge network (the default), each container has its own loopback, so nothing collides between servers. With `network_mode: host`, all servers share the host's ports. Kiln.Admin's fallback ports (query port + 1000, + 2000, ...) can then meet another server's control port. Prefer bridge networking. If you use host networking, keep the servers' query ports close together (`15637`, `15638`, ...), and set each server's `KILN_CONTROL_PORT` if you move it.
+
 ## Atomic backups and restore
 
 Backups archive both `savegame/` (from `saveDirectory` in `enshrouded_server.json`) and `kiln/data/` together using `tar` + `zstd` (default) or `gzip`, accompanied by a `.manifest.json` recording `timestamp`, `reason`, `gameBuild`, `kilnVersion`, `archiveSha256`, and included roots.
@@ -250,18 +344,21 @@ All wrappers drop privileges to `PUID:PGID` cleanly when invoked via `docker exe
 | `docker exec kiln-enshrouded kiln-cmd status` | Show `kilnctl status` for the running instance |
 | `docker exec kiln-enshrouded kiln-cmd preflight` | Validate Wine prefix, server files, and Kiln deploy state |
 | `docker exec kiln-enshrouded kiln-cmd restart` | Clean stop, config/mod sync, and restart |
+| `docker exec kiln-enshrouded kiln-cmd stop` | Clean stop that stays stopped (held), also across a container restart |
+| `docker exec kiln-enshrouded kiln-cmd start` | Clear the hold and start the server |
+| `docker exec kiln-enshrouded kiln-cmd state` | Print the manager's state (`running`, `held`, `updating`, ...) |
 | `docker exec kiln-enshrouded kiln-update` | Trigger a coordinated Kiln + SteamCMD update check |
 | `docker exec kiln-enshrouded kiln-update --dry-run` | Print what an update check would do without modifying files |
 | `docker exec kiln-enshrouded kiln-sync` | Re-sync `/data/mods`, `/data/config`, modpack, and Kilnwarden |
 | `docker exec kiln-enshrouded kiln-backup` | Run an immediate atomic backup |
-| `docker exec kiln-enshrouded kiln-healthcheck` | Run the container health check (`kilnctl status` + UDP `A2S_INFO`) |
+| `docker exec kiln-enshrouded kiln-healthcheck` | Run the container health check (`kilnctl status` + UDP `A2S_INFO`, and the control port when it is on; healthy while held) |
 
 ## Process supervision and external orchestrators
 
 By default, the container's Python supervisor (`kiln_docker.manager`) restarts `kilnctl run` inside the container:
 
 - **`AUTO_RESTART=true`** (default): unexpected non-zero exits (other than `1`, `2`, `3`, and `75`) restart in-container with exponential backoff (`5s`, `10s`, `20s`, `40s`, capped at `60s`) until `MAX_CRASH_RESTARTS` (default `10`; `0` means unlimited) is exceeded, at which point the container exits with that non-zero code.
-- **`RESTART_ON_EXIT=true`** (default): clean exits with code `0` (such as `kiln-cmd stop`) re-sync and restart the server inside the container.
+- **`RESTART_ON_EXIT=true`** (default): clean exits with code `0` (a stop from inside the game or from Kilnwarden) re-sync and restart the server inside the container. `kiln-cmd stop` and a Stop from the launcher hold the server stopped instead (see "Start, stop and the hold").
 - **Explicit admin restarts (exit `75`):** Kilnwarden restart requests always re-sync and restart cleanly inside the container without tearing it down.
 - **Kiln startup policy refusals (exit `1`, `2`, or `3`):** always halt and exit the container immediately with that exit code so you can fix the mod list instead of loop-restarting.
 
@@ -281,7 +378,7 @@ With both set to `false`:
 
 ## Multi-server scaling
 
-Run multiple independent modded servers on the same host by copying the Compose folder (or defining multiple services) with separate `/data` directories and distinct host ports (`15637`, `15638` UDP for `QUERY_PORT`, and `8080`, `8081` TCP for Kilnwarden). You can also split `/data/mods` or `/data/backups` per service while sharing the same `registry.frostdev.io/kiln/server` image.
+Run multiple independent modded servers on the same host by copying the Compose folder (or defining multiple services) with separate `/data` directories and distinct host ports (`15637`, `15638` UDP for `QUERY_PORT`, the same numbers on TCP for the control port, and `8080`, `8081` TCP for Kilnwarden). You can also split `/data/mods` or `/data/backups` per service while sharing the same `registry.frostdev.io/kiln/server` image.
 
 ## All environment variables
 
@@ -311,6 +408,11 @@ Run multiple independent modded servers on the same host by copying the Compose 
 | `BACKUP_ON_START`, `BACKUP_BEFORE_UPDATE`, `BACKUP_ON_STOP` | `false`, `true`, `true` | Lifecycle backup triggers |
 | `HEALTHCHECK_QUERY`, `HEALTHCHECK_TIMEOUT`, `HEALTHCHECK_QUERY_HOST`, `PREFLIGHT_ON_START` | `true`, `3`, unset, `true` | Toggle UDP `A2S_INFO` health query and startup `kilnctl preflight` |
 | `AUTO_RESTART`, `RESTART_ON_EXIT`, `MAX_CRASH_RESTARTS` | `true`, `true`, `10` | In-container restart policy; set `AUTO_RESTART=false` and `RESTART_ON_EXIT=false` for external orchestrators |
+| `KILN_CONTROL`, `KILN_CONTROL_PUBLISH` | `off`, `127.0.0.1` | The control port, and where compose publishes it on the host (see "Control port") |
+| `KILN_CONTROL_PORT`, `KILN_CONTROL_BIND` | the query port, `0.0.0.0` | Its TCP port and address in the container (`::` for dual stack) |
+| `KILN_CONTROL_PASSWORD`, `KILN_CONTROL_PASSWORD_FILE` | unset (generated once) | The `owner` login's password (12+ characters), or a file holding it (Docker secrets) |
+| `KILN_CONTROL_TLS_CERT`, `KILN_CONTROL_TLS_KEY` | unset | Your own certificate and key (PEM) instead of the generated one |
+| `KILN_CONTROL_PROXY_FROM` | unset | Only with a TCP proxy in front that sends the PROXY protocol: that proxy's own address (comma-separated addresses; never a network range or gateway, no hostnames) |
 
 ## Building from source or release artifacts
 

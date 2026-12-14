@@ -17,6 +17,8 @@ Rust types: `kiln_manage::admin::protocol`
   (the default when the key is missing). Port 0: the server's query port number on TCP, then query port + 1000, + 2000
   ... + 9000 (10 tries), then any free port; a fixed port (useful for SSH tunnels) falls back to a free port with a
   warning when it is taken. `"tcp": {"enabled": false}` turns KAP off. endpoint.json says which port it got.
+  Port 0 skips the control port's number (`KILN_CONTROL_PORT` in the game's environment, set while the control port is
+  on; `control-port.md` section 7), so with the defaults KAP lands on query port + 1000; a fixed port is used as it is.
 - When the listener is up, Kiln.Admin writes `kiln/data/kiln-admin/endpoint.json` atomically
   (`schema/admin-endpoint.schema.json`): `{format: 1, protocol: "kap/1", host: "127.0.0.1", port, pid, started, kiln,
   admin, server{id, name}, token: "admin-token", bridge}`. It deletes the file on unload. `pid` is the Windows pid (under

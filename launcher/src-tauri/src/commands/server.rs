@@ -63,10 +63,13 @@ pub async fn server_import(dir: String, name: String) -> Result<ServerInstance, 
 #[tauri::command]
 pub async fn server_remove(server_id: String, delete_files: bool) -> Result<(), Error> {
     blocking(move || {
-        let rented = instance::get(&server_id).is_ok_and(|s| s.runner == instance::ServerRunner::Rented);
+        let runner = instance::get(&server_id).ok().map(|s| s.runner);
         instance::remove(&server_id, delete_files)?;
-        if rented {
-            super::rented::forget_secret(&server_id);
+        match runner {
+            Some(instance::ServerRunner::Rented) => super::rented::forget_secret(&server_id),
+            // a remote Kiln server: its kept password and session go (nothing on the server changes)
+            Some(instance::ServerRunner::Control) => super::control::forget(&server_id),
+            _ => {}
         }
         crate::supervise::forget(&server_id);
         Ok(())
@@ -76,7 +79,13 @@ pub async fn server_remove(server_id: String, delete_files: bool) -> Result<(), 
 
 #[tauri::command]
 pub async fn server_status(server_id: String) -> Result<ServerStatus, Error> {
-    blocking(move || kiln_manage::server::run::status(&instance::get(&server_id)?)).await
+    blocking(move || {
+        let inst = instance::get(&server_id)?;
+        let st = kiln_manage::server::run::status(&inst)?;
+        // (0.2.0-dev.33.2) a remote Kiln server: its control port's health, no sign-in
+        Ok(if inst.runner == instance::ServerRunner::Control { super::control::list_status(&inst.id, st) } else { st })
+    })
+    .await
 }
 
 fn run_task(sink: &Sink, kind: &str, verb: &str, server_id: String, f: fn(&ServerInstance, &mut dyn kiln_manage::task::Progress) -> Result<ServerStatus, Error>) -> TaskId {

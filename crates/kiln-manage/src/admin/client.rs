@@ -1,6 +1,7 @@
 //! AdminClient: one connection to one server over the best transport: Tcp (endpoint.json on the same machine), Ssh (a
 //! `ssh -N -L` tunnel to a remote endpoint), FileBridge (fallback; no push: state.json is polled and turned into
-//! `state` pushes). Methods take `&self`: one client can serve calls from several threads while another thread reads
+//! `state` pushes), Ws (a remote Kiln server's control port: KAP frames over its signed-in WebSocket, feature
+//! `control-client`; docs/kiln/launcher/control-port.md section 2.3). Methods take `&self`: one client can serve calls from several threads while another thread reads
 //! its events ([`super::hub::AdminHub`] does that).
 
 use super::bridge::FileBridge;
@@ -23,6 +24,8 @@ pub enum Transport {
     Tcp,
     File,
     Ssh,
+    /// A control port's WebSocket (the launcher signs in first; [`AdminClient::connect_control`]).
+    Ws,
 }
 
 impl Transport {
@@ -32,6 +35,7 @@ impl Transport {
             Transport::Tcp => "tcp",
             Transport::File => "file",
             Transport::Ssh => "ssh",
+            Transport::Ws => "ws",
         }
     }
 }
@@ -74,6 +78,8 @@ pub struct AdminClient {
 enum Inner {
     Tcp(TcpLink),
     File(FileLink),
+    #[cfg(feature = "control-client")]
+    Ws(WsLink),
 }
 
 // ------------------------------------------------------------------------------------------------- TCP
@@ -369,6 +375,215 @@ fn reader_loop(r: &mut TcpStream, w: &Mutex<TcpStream>, clock: &LinkClock, sh: &
     sh.close(&reason);
 }
 
+// ------------------------------------------------------------------------------------------------- control port WebSocket
+
+/// KAP over a control port's WebSocket. A TLS stream can't be cloned into a reader and a writer, so one I/O thread
+/// owns the socket: it reads with a short timeout, and between reads sends what the callers queued on its channel.
+/// Keepalive is the WebSocket's own ping (the daemon's WebSocket answers it); `bye{game_up|game_down}` closes the link
+/// with `retry`, so the hub reconnects and gets the new `ready`.
+#[cfg(feature = "control-client")]
+struct WsLink {
+    out: Mutex<Option<Sender<WsOut>>>,
+    shared: Arc<Shared>,
+    next_id: AtomicU64,
+    io: Mutex<Option<JoinHandle<()>>>,
+    /// The TCP socket under the TLS stream the I/O thread owns: a shutdown that waited long enough for the polite close
+    /// (the peer gone, a write stuck) cuts it, so closing never waits on the write timeout.
+    sock: Option<std::net::TcpStream>,
+}
+
+/// How long a shutdown waits for the I/O thread's polite close (`bye`, the WebSocket close) before it cuts the socket.
+#[cfg(feature = "control-client")]
+const WS_CLOSE_WAIT: Duration = Duration::from_secs(2);
+
+#[cfg(feature = "control-client")]
+enum WsOut {
+    Text(String),
+    Bye,
+}
+
+/// How long the I/O thread waits for a frame before it looks at its queue again.
+#[cfg(feature = "control-client")]
+const WS_POLL: Duration = Duration::from_millis(20);
+
+#[cfg(feature = "control-client")]
+impl WsLink {
+    fn start(sock: crate::control::client::KapSocket, server_id: &str, events: Sender<AdminEvent>) -> Result<(WsLink, AdminSession)> {
+        let crate::control::client::KapSocket { ws, hello, ready, place } = sock;
+        ws.get_ref().sock.set_read_timeout(Some(WS_POLL))?;
+        let cut = ws.get_ref().sock.try_clone().ok();
+        let shared = Arc::new(Shared { waiters: Mutex::new(HashMap::new()), events: Mutex::new(Some(events)), closed: AtomicBool::new(false) });
+        let (tx, rx) = mpsc::channel();
+        let timing = KeepaliveTiming::from_limits(&ready.limits);
+        let sh = shared.clone();
+        let io = std::thread::Builder::new()
+            .name(format!("kap-ws {server_id}"))
+            .spawn(move || {
+                // the connection's place among the client's goes back when the socket ends
+                let _place = place;
+                ws_io_loop(ws, rx, &sh, timing)
+            })
+            .map_err(|e| Error::new(ErrorCode::Internal, format!("spawning the KAP WebSocket thread: {e}")))?;
+        let link = WsLink { out: Mutex::new(Some(tx)), shared, next_id: AtomicU64::new(1), io: Mutex::new(Some(io)), sock: cut };
+        let session = AdminSession {
+            session: ready.session,
+            server_id: server_id.into(),
+            transport: Transport::Ws,
+            ops: ready.ops,
+            topics: ready.topics,
+            kiln: hello.kiln,
+            server: hello.server,
+        };
+        Ok((link, session))
+    }
+
+    fn send(&self, f: &Frame) -> Result<()> {
+        let closed = || Error::new(ErrorCode::AdminUnavailable, "the KAP connection is closed");
+        if self.shared.closed.load(Ordering::SeqCst) {
+            return Err(closed());
+        }
+        // one JSON frame per text message: no length prefix (that is TCP's framing, protocol::encode)
+        let text = serde_json::to_string(f)?;
+        let out = self.out.lock().unwrap();
+        out.as_ref().ok_or_else(closed)?.send(WsOut::Text(text)).map_err(|_| closed())
+    }
+
+    /// As [`TcpLink::request`].
+    fn request(&self, make: impl FnOnce(u64) -> Frame, timeout: Duration) -> Result<Frame> {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        self.shared.waiters.lock().unwrap().insert(id, tx);
+        if let Err(e) = self.send(&make(id)) {
+            self.shared.waiters.lock().unwrap().remove(&id);
+            return Err(e);
+        }
+        match rx.recv_timeout(timeout) {
+            Ok(f) => Ok(f),
+            Err(RecvTimeoutError::Timeout) => {
+                self.shared.waiters.lock().unwrap().remove(&id);
+                Err(Error::new(ErrorCode::Timeout, format!("no answer within {} s", timeout.as_secs())))
+            }
+            Err(RecvTimeoutError::Disconnected) => Err(Error::new(ErrorCode::AdminUnavailable, "the KAP connection closed")),
+        }
+    }
+
+    fn shutdown(&self) {
+        if let Some(tx) = self.out.lock().unwrap().take() {
+            let _ = tx.send(WsOut::Bye);
+        }
+        if let Some(h) = self.io.lock().unwrap().take() {
+            let until = Instant::now() + WS_CLOSE_WAIT;
+            while !h.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if !h.is_finished()
+                && let Some(s) = &self.sock
+            {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
+            let _ = h.join();
+        }
+        self.shared.closed.store(true, Ordering::SeqCst);
+        *self.shared.events.lock().unwrap() = None;
+    }
+}
+
+/// The I/O thread: queued frames out, frames in, the WebSocket ping when the link has been quiet, and the end.
+#[cfg(feature = "control-client")]
+fn ws_io_loop(mut ws: crate::control::client::KapWs, rx: Receiver<WsOut>, sh: &Shared, t: KeepaliveTiming) {
+    use std::sync::mpsc::TryRecvError;
+    use tungstenite::Message;
+    let mut sent = Instant::now();
+    let mut received = Instant::now();
+    let reason = 'link: loop {
+        loop {
+            match rx.try_recv() {
+                Ok(WsOut::Text(text)) => {
+                    if let Err(e) = ws.send(Message::text(text)) {
+                        break 'link format!("send failed: {e}");
+                    }
+                    sent = Instant::now();
+                }
+                Ok(WsOut::Bye) | Err(TryRecvError::Disconnected) => {
+                    if let Ok(bye) = serde_json::to_string(&Frame::Bye { reason: "client".into() }) {
+                        let _ = ws.send(Message::text(bye));
+                    }
+                    let _ = ws.close(None);
+                    let _ = ws.flush();
+                    break 'link "closed".to_string();
+                }
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        if received.elapsed() > t.idle {
+            break format!("the server was silent for {} s", t.idle.as_secs());
+        }
+        if sent.elapsed() >= t.ping {
+            if let Err(e) = ws.send(Message::Ping(Vec::new().into())) {
+                break format!("send failed: {e}");
+            }
+            sent = Instant::now();
+        }
+        match ws.read() {
+            Ok(Message::Text(text)) => {
+                received = Instant::now();
+                let frame = match protocol::decode_known(text.as_str().as_bytes()) {
+                    Ok(Some(f)) => f,
+                    Ok(None) => continue, // a newer frame type: ignored (kap/1 rule)
+                    Err(e) => break format!("bad frame from the server: {}", e.message),
+                };
+                match frame {
+                    Frame::Res { id, .. } => {
+                        if let Some(tx) = sh.waiters.lock().unwrap().remove(&id) {
+                            let _ = tx.send(frame);
+                        }
+                    }
+                    Frame::Error { id: Some(id), .. } if sh.waiters.lock().unwrap().contains_key(&id) => {
+                        if let Some(tx) = sh.waiters.lock().unwrap().remove(&id) {
+                            let _ = tx.send(frame);
+                        }
+                    }
+                    Frame::Error { code, message, .. } => sh.event(AdminEvent::Error {
+                        message: format!("{}: {message}", serde_json::to_value(code).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()),
+                    }),
+                    Frame::Push { topic, seq, data } => sh.event(AdminEvent::Push { topic, seq, data }),
+                    Frame::Ping { id, ts } => {
+                        if let Ok(pong) = serde_json::to_string(&Frame::Pong { id, ts }) {
+                            let _ = ws.send(Message::text(pong));
+                            sent = Instant::now();
+                        }
+                    }
+                    Frame::Bye { reason } => break format!("bye: {reason}"),
+                    _ => {}
+                }
+            }
+            Ok(Message::Close(f)) => {
+                // tungstenite queued the close reply: send it, so the server sees a clean end
+                let _ = ws.flush();
+                break match f {
+                    Some(f) if u16::from(f.code) == crate::control::proto::CLOSE_NOT_SIGNED_IN => "signed out (the session ended)".to_string(),
+                    Some(f) if u16::from(f.code) == crate::control::proto::CLOSE_NOT_ALLOWED => "not allowed".to_string(),
+                    Some(f) => format!("the server closed the connection ({} {})", u16::from(f.code), f.reason.as_str()),
+                    None => "the server closed the connection".to_string(),
+                };
+            }
+            Ok(_) => received = Instant::now(), // ping (answered by tungstenite), pong, binary
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                // nothing came: send what tungstenite queued (the pong of a ping)
+                if let Err(e) = ws.flush()
+                    && !matches!(&e, tungstenite::Error::Io(io) if matches!(io.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut))
+                {
+                    break format!("send failed: {e}");
+                }
+            }
+            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => break "the server closed the connection".to_string(),
+            Err(e) => break format!("the connection broke: {e}"),
+        }
+    };
+    let _ = ws.get_ref().sock.shutdown(std::net::Shutdown::Both);
+    sh.close(&reason);
+}
+
 // ------------------------------------------------------------------------------------------------- file bridge
 
 struct FileLink {
@@ -495,10 +710,13 @@ impl AdminClient {
     /// Connects to a launcher-known server: local ones by their folder (Auto: Tcp when endpoint.json answers, else
     /// the file bridge when it is alive), remote ones through an SSH tunnel.
     pub fn connect(instance: &crate::server::instance::ServerInstance, transport: Transport) -> Result<AdminClient> {
+        if instance.runner == crate::server::instance::ServerRunner::Control {
+            return Err(Error::new(ErrorCode::Unsupported, "a remote Kiln server is reached through its control port: the launcher signs in first"));
+        }
         if let Some(remote) = instance.remote.as_ref() {
             return match transport {
                 Transport::Auto | Transport::Ssh => AdminClient::connect_ssh(remote, &instance.id),
-                Transport::Tcp | Transport::File => Err(Error::new(ErrorCode::Unsupported, "a remote server is reached through ssh")),
+                Transport::Tcp | Transport::File | Transport::Ws => Err(Error::new(ErrorCode::Unsupported, "a remote server is reached through ssh")),
             };
         }
         let dir = instance.dir.as_deref().ok_or_else(|| Error::invalid(format!("server {} has no folder", instance.id)))?;
@@ -534,6 +752,7 @@ impl AdminClient {
             Transport::Tcp => AdminClient::connect_local_tcp(&admin_dir(), server_id),
             Transport::File => AdminClient::connect_file(FileBridge::locate_in(server_dir, prefix)?, server_id),
             Transport::Ssh => Err(Error::new(ErrorCode::Unsupported, "ssh is for remote servers")),
+            Transport::Ws => Err(Error::new(ErrorCode::Unsupported, "the WebSocket is a remote Kiln server's control port")),
             Transport::Auto => {
                 // read before the attempt: a listener that comes up during it still counts as a change
                 let seen = endpoint_mtime(server_dir, prefix);
@@ -589,6 +808,16 @@ impl AdminClient {
         Ok(AdminClient { session, inner: Inner::Tcp(link), events: Mutex::new(rx) })
     }
 
+    /// KAP over a signed-in control port's WebSocket (`client` signed in; a session that ended answers `auth_failed`
+    /// with `portCode: auth_required`: sign in again and call this again).
+    #[cfg(feature = "control-client")]
+    pub fn connect_control(client: &crate::control::client::Client, server_id: &str) -> Result<AdminClient> {
+        let sock = client.open_kap()?;
+        let (tx, rx) = mpsc::channel();
+        let (link, session) = WsLink::start(sock, server_id, tx)?;
+        Ok(AdminClient { session, inner: Inner::Ws(link), events: Mutex::new(rx) })
+    }
+
     pub fn connect_file(bridge: FileBridge, server_id: &str) -> Result<AdminClient> {
         AdminClient::open_file(bridge, server_id, None)
     }
@@ -609,20 +838,39 @@ impl AdminClient {
         let budget = protocol::op_budget(op);
         match &self.inner {
             Inner::File(f) => f.bridge.call(op, args, budget + Duration::from_secs(5)),
+            // the control port's `busy` (this login's ops in flight, those of the logins that are not owners, the socket's
+            // 64) did nothing: the op goes again on the same socket after a short wait, then the refusal stands
+            #[cfg(feature = "control-client")]
+            Inner::Ws(w) => {
+                let mut waits = crate::control::client::BUSY_RETRY.iter();
+                loop {
+                    let (op_s, a) = (op.to_string(), args.clone());
+                    let f = w.request(move |id| Frame::Req { id, op: op_s, args: a }, budget + Duration::from_secs(10))?;
+                    match (&f, waits.next()) {
+                        (Frame::Res { ok: false, code: Some(KapErrorCode::Busy), .. }, Some(wait)) => std::thread::sleep(*wait),
+                        _ => return self.answer(op, f),
+                    }
+                }
+            }
             Inner::Tcp(t) => {
                 let op_s = op.to_string();
                 let f = t.request(move |id| Frame::Req { id, op: op_s, args }, budget + Duration::from_secs(10))?;
-                match f {
-                    Frame::Res { ok: true, data, .. } => Ok(data.unwrap_or(serde_json::Value::Null)),
-                    Frame::Res { error, code, .. } => {
-                        let kap = code.map(|c| serde_json::to_value(c).unwrap_or_default());
-                        Err(Error::new(protocol::error_code(code), error.unwrap_or_else(|| "the op failed".into()))
-                            .with_detail(serde_json::json!({ "op": op, "transport": self.session.transport, "kapCode": kap })))
-                    }
-                    Frame::Error { code, message, .. } => Err(Error::new(protocol::error_code(Some(code)), message)),
-                    other => Err(Error::new(ErrorCode::Internal, format!("unexpected answer {other:?}"))),
-                }
+                self.answer(op, f)
             }
+        }
+    }
+
+    /// An op's answer frame as its data or its error.
+    fn answer(&self, op: &str, f: Frame) -> Result<serde_json::Value> {
+        match f {
+            Frame::Res { ok: true, data, .. } => Ok(data.unwrap_or(serde_json::Value::Null)),
+            Frame::Res { error, code, .. } => {
+                let kap = code.map(|c| serde_json::to_value(c).unwrap_or_default());
+                Err(Error::new(protocol::error_code(code), error.unwrap_or_else(|| "the op failed".into()))
+                    .with_detail(serde_json::json!({ "op": op, "transport": self.session.transport, "kapCode": kap })))
+            }
+            Frame::Error { code, message, .. } => Err(Error::new(protocol::error_code(Some(code)), message)),
+            other => Err(Error::new(ErrorCode::Internal, format!("unexpected answer {other:?}"))),
         }
     }
 
@@ -648,20 +896,26 @@ impl AdminClient {
                 }
                 Ok(())
             }
+            #[cfg(feature = "control-client")]
+            Inner::Ws(w) => {
+                let topic_s = topic.to_string();
+                let f = w.request(
+                    move |id| if on { Frame::Sub { id, topic: topic_s, every_ms: None } } else { Frame::Unsub { id, topic: topic_s } },
+                    Duration::from_secs(10),
+                )?;
+                sub_answer(topic, f)
+            }
             Inner::Tcp(t) => {
                 let topic_s = topic.to_string();
                 let f = t.request(
                     move |id| if on { Frame::Sub { id, topic: topic_s, every_ms: None } } else { Frame::Unsub { id, topic: topic_s } },
                     Duration::from_secs(10),
                 )?;
-                match f {
-                    Frame::Res { ok: true, .. } => Ok(()),
-                    Frame::Res { error, code, .. } => Err(Error::new(protocol::error_code(code), error.unwrap_or_else(|| format!("no topic {topic}")))),
-                    other => Err(Error::new(ErrorCode::Internal, format!("unexpected answer {other:?}"))),
-                }
+                sub_answer(topic, f)
             }
         }
     }
+
 
     /// The next push / close / error, waiting up to `timeout` (Ok(None) when nothing came).
     pub fn next_event(&self, timeout: std::time::Duration) -> Result<Option<AdminEvent>> {
@@ -676,6 +930,8 @@ impl AdminClient {
     pub fn is_open(&self) -> bool {
         match &self.inner {
             Inner::Tcp(t) => !t.shared.closed.load(Ordering::SeqCst),
+            #[cfg(feature = "control-client")]
+            Inner::Ws(w) => !w.shared.closed.load(Ordering::SeqCst),
             Inner::File(f) => !f.stop.load(Ordering::SeqCst) && f.poller.lock().unwrap().as_ref().is_some_and(|h| !h.is_finished()),
         }
     }
@@ -685,6 +941,8 @@ impl AdminClient {
         match &self.inner {
             Inner::Tcp(t) => t.shutdown(),
             Inner::File(f) => f.shutdown(),
+            #[cfg(feature = "control-client")]
+            Inner::Ws(w) => w.shutdown(),
         }
     }
 
@@ -693,10 +951,12 @@ impl AdminClient {
         Ok(())
     }
 
-    /// Low level: send one frame (for tests and the mock server). TCP only.
+    /// Low level: send one frame (for tests and the mock server). TCP and WebSocket only.
     pub fn send_frame(&self, frame: &Frame) -> Result<()> {
         match &self.inner {
             Inner::Tcp(t) => t.send(frame),
+            #[cfg(feature = "control-client")]
+            Inner::Ws(w) => w.send(frame),
             Inner::File(_) => Err(Error::new(ErrorCode::Unsupported, "the file bridge has no frames")),
         }
     }
@@ -705,7 +965,7 @@ impl AdminClient {
     pub fn bridge_dir(&self) -> Option<PathBuf> {
         match &self.inner {
             Inner::File(f) => Some(f.bridge.dir.clone()),
-            Inner::Tcp(_) => None,
+            _ => None,
         }
     }
 }
@@ -713,5 +973,14 @@ impl AdminClient {
 impl Drop for AdminClient {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+/// A `sub`/`unsub` answer.
+fn sub_answer(topic: &str, f: Frame) -> Result<()> {
+    match f {
+        Frame::Res { ok: true, .. } => Ok(()),
+        Frame::Res { error, code, .. } => Err(Error::new(protocol::error_code(code), error.unwrap_or_else(|| format!("no topic {topic}")))),
+        other => Err(Error::new(ErrorCode::Internal, format!("unexpected answer {other:?}"))),
     }
 }

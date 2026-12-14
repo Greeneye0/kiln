@@ -355,6 +355,45 @@ fn hub_reconnects_and_resubscribes() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn hub_waits_out_a_servers_retry_after_before_signing_in_again() {
+    let m = Mock::start(TOKEN, false);
+    let dir = temp_dir("hub429");
+    m.write_endpoint(&dir, &TOKEN);
+    let events: Arc<Mutex<Vec<HubEvent>>> = Arc::new(Mutex::new(vec![]));
+    let ev = events.clone();
+    let mut hub = AdminHub::new(move |e| ev.lock().unwrap().push(e));
+    hub.backoff = (Duration::from_millis(100), Duration::from_millis(400));
+    let tries: Arc<Mutex<Vec<Instant>>> = Arc::new(Mutex::new(vec![]));
+    let (d, t) = (dir.clone(), tries.clone());
+    let s = hub
+        .connect(
+            "srv-429",
+            Box::new(move || {
+                let mut t = t.lock().unwrap();
+                t.push(Instant::now());
+                if t.len() == 2 {
+                    // the first sign-in again meets the port's wait (as `port_error` makes it from a 429)
+                    return Err(crate::Error::new(ErrorCode::Busy, "too many sign-ins").with_detail(json!({"portCode": "rate_limited", "status": 429, "retryAfter": 1})));
+                }
+                AdminClient::connect_dir(&d, "srv-429", Transport::Auto)
+            }),
+        )
+        .unwrap();
+    hub.subscribe(&s.session, "state").unwrap();
+    m.drop.store(true, Ordering::SeqCst);
+    assert!(wait_for(|| events.lock().unwrap().iter().any(|e| matches!(e.event, AdminEvent::Closed { retry: true, .. })), 3));
+    m.drop.store(false, Ordering::SeqCst);
+    assert!(wait_for(|| events.lock().unwrap().iter().filter(|e| matches!(e.event, AdminEvent::Ready { .. })).count() >= 2, 5));
+    let t = tries.lock().unwrap().clone();
+    assert_eq!(t.len(), 3, "one refused try, then one that worked");
+    let gap = t[2] - t[1];
+    assert!(gap >= Duration::from_millis(950), "waited {gap:?}, not the asked 1 s (the backoff alone is 200 ms)");
+    assert!(!events.lock().unwrap().iter().any(|e| matches!(e.event, AdminEvent::Closed { retry: false, .. })), "a wait is not a stop");
+    hub.disconnect(&s.session).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A fake Kiln.Admin on the file bridge: answers requests like Bridge.cs, refreshes state.json.
 fn fake_bridge_server(dir: PathBuf, stop: Arc<AtomicBool>) {
     let (req, res) = (dir.join("requests"), dir.join("results"));

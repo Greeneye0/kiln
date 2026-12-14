@@ -19,6 +19,8 @@ pub mod editor;
 pub mod server;
 /// Rented servers over SFTP/FTPS/FTP (0.2.0-dev.31.33).
 pub mod rented;
+/// Remote Kiln servers through their control port (0.2.0-dev.33.2).
+pub mod control;
 pub mod admin;
 pub mod modpack;
 pub mod update;
@@ -204,6 +206,19 @@ pub const NAMES: &[&str] = &[
     "rented_backups",
     "rented_players_settings",
     "rented_players_settings_last",
+    "control_probe",
+    "control_add",
+    "control_update",
+    "control_get",
+    "control_secret",
+    "control_trust",
+    "control_call",
+    "control_task",
+    "control_upload_op",
+    "control_mods_add_library",
+    "control_download",
+    "control_set_password",
+    "control_user_add",
     "server_backups",
     "server_backup_create",
     "server_backup_restore",

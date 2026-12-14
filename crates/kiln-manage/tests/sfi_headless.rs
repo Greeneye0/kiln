@@ -409,6 +409,7 @@ fn the_foreground_runner_writes_the_profile_again_before_wine() {
         },
         env: Default::default(),
         steamcmd: None,
+        control_port: None,
     };
     let mut seen = Seen::default();
     let r = run::run_foreground_via(Some(&s.dirs), &inst, &mut |_, _| {

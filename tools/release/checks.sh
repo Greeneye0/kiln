@@ -143,7 +143,7 @@ check_server_pack() {
   python3 "$lib/serverpack.py" check "$out/runtime/kiln-server-$version.zip" --runtime "$out/runtime/kiln-runtime-$version.zip" \
     --readme "$here/templates/KILN-SERVER-README.txt" --version "$version" --epoch "$SOURCE_DATE_EPOCH" || return
   local u
-  for u in kiln@.service kiln-backup@.service kiln-backup@.timer; do
+  for u in kiln@.service kiln-backup@.service kiln-backup@.timer kiln-control@.service; do
     cmp "$src/runner/systemd/$u" "$out/runtime/$u" || { echo "runtime/$u missing or not the source's"; return 1; }
   done
   echo "systemd units: OK"

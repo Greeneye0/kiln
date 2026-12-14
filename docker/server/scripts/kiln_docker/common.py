@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -43,10 +44,80 @@ def now_utc_stamp() -> str:
     return now_utc().strftime("%Y%m%dT%H%M%SZ")
 
 
+class _RotatingLog:
+    """An append-only log file, rotated by size (`path`, `path.1` ... `path.<backups>`), 0600. Never raises."""
+
+    def __init__(self, path: Path, max_bytes: int, backups: int):
+        self.path = path
+        self.max_bytes = max_bytes
+        self.backups = backups
+        self._fd: int | None = None
+        self._size = 0
+
+    def _open(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._fd = os.open(str(self.path), os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        self._size = os.fstat(self._fd).st_size
+
+    def _rotate(self) -> None:
+        self.close()
+        for i in range(self.backups, 0, -1):
+            src = self.path if i == 1 else self.path.with_name(f"{self.path.name}.{i - 1}")
+            dst = self.path.with_name(f"{self.path.name}.{i}")
+            try:
+                os.replace(src, dst)
+            except FileNotFoundError:
+                pass
+        self._open()
+
+    def write(self, line: str) -> None:
+        data = line.encode("utf-8", errors="replace")
+        try:
+            if self._fd is None:
+                self._open()
+            if self._size > 0 and self._size + len(data) > self.max_bytes:
+                self._rotate()
+            assert self._fd is not None
+            os.write(self._fd, data)
+            self._size += len(data)
+        except OSError:
+            self.close()
+
+    def close(self) -> None:
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+
+
+_LOG_LOCK = threading.Lock()
+_LOG_FILE: _RotatingLog | None = None
+
+
+def set_log_file(path: Path | None, max_bytes: int = 10 * 1024 * 1024, backups: int = 2) -> None:
+    """Also write log lines to `path` (the manager's /data/state/logs/manager.log: 10 MB x 3), or stop (None)."""
+    global _LOG_FILE
+    with _LOG_LOCK:
+        if _LOG_FILE is not None:
+            _LOG_FILE.close()
+        _LOG_FILE = _RotatingLog(path, max_bytes, backups) if path is not None else None
+
+
 def log(level: str, msg: str) -> None:
     ts = now_utc_iso()
     stream = sys.stderr if level in ("WARN", "ERROR") else sys.stdout
-    print(f"[{ts}] [{level}] {msg}", file=stream, flush=True)
+    line = f"[{ts}] [{level}] {msg}"
+    print(line, file=stream, flush=True)
+    with _LOG_LOCK:
+        if _LOG_FILE is not None:
+            _LOG_FILE.write(line + "\n")
+
+
+def console_only(msg: str) -> None:
+    """A line for the container's output only, never the log file: a password shown once."""
+    print(f"[{now_utc_iso()}] [INFO] {msg}", file=sys.stdout, flush=True)
 
 
 def log_info(msg: str) -> None:

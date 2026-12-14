@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -24,6 +28,7 @@ from .common import (
     http_get_json,
     log_info,
     log_warn,
+    now_utc_stamp,
     read_json_optional,
     refuse_symlinks_tree,
     safe_rel_path,
@@ -775,6 +780,586 @@ def sync_modpack(
             "appliedKey": pack_id_key,
             "appliedOptions": options_sig,
             "sha256": pack_sha,
+            # the units the pack placed (kiln-manage's server receipt right after `kilnctl pack server`, which makes
+            # the launcher-placed copies exactly the pack's): their origin is `modpack` (control-port.md section 8)
+            "units": server_receipt_units(server_dir),
         },
     )
     return {"status": "applied", "key": pack_id_key, "sha256": pack_sha}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The control port's mod changes (control-port.md section 8): every unit in the server has an origin, and a change to
+# a `folder` unit is made in /data/mods (the source moves first, then the sync), so the image's sync stays the only
+# writer of its manifest and the change survives the next start.
+
+REMOVED_DIR = ".kiln-removed"
+DISABLED_DIR = ".kiln-disabled"
+TMP_PREFIX = ".kiln-tmp-"
+MOD_FILE_SUFFIXES = (".kiln", ".zip", ".dll")
+SERVER_RECEIPT = "kiln/state/server-library.json"  # kiln-manage server::control ENGINE_RECEIPT
+KILN_RECEIPT = "kiln/.install.json"
+DISK_RESERVE = 2 * 1024 * 1024 * 1024  # the disk guard's 2 GiB (control::jail::DiskGuard)
+
+ORIGIN_FOLDER = "folder"
+ORIGIN_SERVER = "server"
+ORIGIN_MODPACK = "modpack"
+ORIGIN_KILNWARDEN = "kilnwarden"
+ORIGIN_KILN = "kiln"
+WHY_READ_ONLY = "host-folder-read-only"
+
+
+class ModChangeRefused(Exception):
+    """A change refused with a reason code (`why`) the launcher shows."""
+
+    def __init__(self, why: str, message: str, detail: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.why = why
+        self.detail = detail or {}
+
+
+def server_receipt_units(server_dir: Path) -> list[str]:
+    """The units kiln-manage's server receipt lists, relative to the server folder."""
+    doc = read_json_optional(server_dir / SERVER_RECEIPT) if (server_dir / SERVER_RECEIPT).is_file() else None
+    if not isinstance(doc, dict):
+        return []
+    out: list[str] = []
+    base = os.path.normpath(str(server_dir))
+    for key in doc:
+        p = os.path.normpath(str(key))
+        if not os.path.isabs(p):
+            rel = p
+        elif p.startswith(base + os.sep):
+            rel = p[len(base) + 1:]
+        else:
+            continue
+        rel = rel.replace(os.sep, "/")
+        try:
+            out.append(safe_rel_path(rel))
+        except ValueError:
+            continue
+    return sorted(set(out))
+
+
+def source_dest(src_path: Path, explicit_root: str | None = None) -> str | None:
+    """The unit (relative to the server folder) a /data/mods source is synced to, as `sync_mods_directory` places it.
+    None: the sync skips it (not a mod). Raises ValueError for an archive the sync refuses."""
+    name = src_path.name
+    low = name.lower()
+    if src_path.is_file():
+        if low.endswith(".kiln"):
+            inspect_zip_entries(src_path)
+            return _assert_allowed_mod_dest(f"{explicit_root or 'kiln/mods'}/{name}")
+        if low.endswith(".dll"):
+            return _assert_allowed_mod_dest(f"{explicit_root or 'kiln/plugins'}/{name}")
+        if low.endswith(".zip"):
+            mode, _strip, dest_name = _detect_zip_layout(src_path, explicit_root)
+            if mode == "kiln_pkg":
+                return _assert_allowed_mod_dest(f"kiln/mods/{dest_name}")
+            if mode == "dll_plugin":
+                return _assert_allowed_mod_dest(f"kiln/plugins/{dest_name}")
+            return _assert_allowed_mod_dest(f"{mode}/{dest_name}")
+        return None
+    if src_path.is_dir():
+        root = _classify_folder(src_path, explicit_root)
+        return _assert_allowed_mod_dest(f"{root}/{name}") if root is not None else None
+    return None
+
+
+def _explicit_root_of(src_rel: str) -> str | None:
+    parts = src_rel.split("/")
+    if len(parts) == 2 and parts[0].lower() in EXPLICIT_KIND_SUBDIRS:
+        return EXPLICIT_KIND_SUBDIRS[parts[0].lower()]
+    return None
+
+
+def _check_source_rel(src_rel: str) -> str:
+    """A source in /data/mods: `<name>` or `<kind folder>/<name>`, no dot names (the sync skips them)."""
+    rel = safe_rel_path(src_rel)
+    parts = rel.split("/")
+    if any(p.startswith(".") for p in parts):
+        raise ModChangeRefused("invalid", f"{rel}: a name starting with a dot is not a mod source")
+    if len(parts) > 2 or (len(parts) == 2 and parts[0].lower() not in EXPLICIT_KIND_SUBDIRS):
+        raise ModChangeRefused("invalid", f"{rel}: not a source the mods sync reads")
+    return rel
+
+
+def probe_writable(folder: Path) -> bool:
+    """Whether files can be made in `folder` (a host mounts /data/mods read-only to keep the list to themselves). A full
+    disk is not read-only: the change itself then answers `disk-full`."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / f".kiln-probe-{secrets.token_hex(6)}"
+        fd = os.open(str(probe), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        os.close(fd)
+        probe.unlink()
+        return True
+    except OSError as exc:
+        if exc.errno in (errno.EROFS, errno.EACCES, errno.EPERM):
+            return False
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            return True
+        raise
+
+
+def _kiln_receipt_paths(server_dir: Path) -> list[str]:
+    try:
+        doc = read_json_optional(server_dir / KILN_RECEIPT)
+    except (OSError, ValueError):
+        return []
+    files = doc.get("files") if isinstance(doc, dict) else None
+    if not isinstance(files, list):
+        return []
+    return [str(f["path"]).replace("\\", "/") for f in files if isinstance(f, dict) and isinstance(f.get("path"), str)]
+
+
+def _covers(paths: list[str], dest: str) -> bool:
+    prefix = dest.rstrip("/") + "/"
+    return any(p == dest or p.startswith(prefix) for p in paths)
+
+
+def modpack_units(server_dir: Path, state_dir: Path, environ: dict[str, str] | None = None) -> list[str]:
+    """The units a configured modpack placed (none while KILN_MODPACK_URL is unset or its sync is off)."""
+    env = os.environ if environ is None else environ
+    url = env_str("KILN_MODPACK_URL", "", env).strip()
+    if not url or env_str("KILN_MODPACK_SYNC", "on_start", env).strip().lower() == "off":
+        return []
+    state = read_json_optional(state_dir / "modpack-state.json") or {}
+    if not isinstance(state, dict) or not state.get("appliedKey"):
+        return []
+    units = state.get("units")
+    if isinstance(units, list):
+        return [str(u) for u in units if isinstance(u, str)]
+    return server_receipt_units(server_dir)  # applied before the units were recorded
+
+
+def kilnwarden_unit(state_dir: Path) -> str | None:
+    doc = read_json_optional(state_dir / "kilnwarden-state.json") if (state_dir / "kilnwarden-state.json").is_file() else None
+    rel = doc.get("managedModRel") if isinstance(doc, dict) else None
+    return str(rel) if isinstance(rel, str) and rel else None
+
+
+def _manifest_entries(state_dir: Path) -> dict[str, str]:
+    """{source in /data/mods: unit} from the sync's manifest."""
+    doc = read_json_optional(state_dir / "mods-sync-manifest.json") or {}
+    entries = doc.get("entries", {}) if isinstance(doc, dict) else {}
+    out: dict[str, str] = {}
+    if isinstance(entries, dict):
+        for src, entry in sorted(entries.items()):
+            if isinstance(entry, dict) and isinstance(entry.get("destRel"), str):
+                out[str(src)] = entry["destRel"]
+    return out
+
+
+def folder_units(state_dir: Path) -> dict[str, str]:
+    """{unit: source in /data/mods} from the sync's manifest."""
+    out: dict[str, str] = {}
+    for src, dest in _manifest_entries(state_dir).items():
+        out.setdefault(dest, src)
+    return out
+
+
+def disabled_units(mods_dir: Path) -> dict[str, str]:
+    """{unit: source relative to /data/mods/.kiln-disabled}: the `folder` units switched off, laid out as in /data/mods
+    (`<name>` or `<kind folder>/<name>`). Links and what the sync would refuse are left out."""
+    base = mods_dir / DISABLED_DIR
+    if base.is_symlink() or not base.is_dir():
+        return {}
+    found: list[tuple[str, Path, str | None]] = []
+    for item in sorted(base.iterdir(), key=lambda p: p.name):
+        if item.name.startswith(".") or item.is_symlink():
+            continue
+        if item.is_dir() and item.name.lower() in EXPLICIT_KIND_SUBDIRS and not _has_mod_manifest(item):
+            for sub in sorted(item.iterdir(), key=lambda p: p.name):
+                if not sub.name.startswith(".") and not sub.is_symlink():
+                    found.append((f"{item.name}/{sub.name}", sub, EXPLICIT_KIND_SUBDIRS[item.name.lower()]))
+        else:
+            found.append((item.name, item, None))
+    out: dict[str, str] = {}
+    for rel, path, root in found:
+        try:
+            dest = source_dest(path, root)
+        except (ValueError, OSError, zipfile.BadZipFile):
+            continue
+        if dest is not None:
+            out.setdefault(dest, rel)
+    return out
+
+
+def mod_owner(
+    server_dir: Path,
+    mods_dir: Path,
+    state_dir: Path,
+    dest: str,
+    environ: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """`mods_owner {dest}`: who owns a unit (`dest`, relative to the server folder) and whether it can be changed.
+    `{origin, src, srcRel, writable, why, exists, disabled}`: `src` is the source's path in the container (a `folder`
+    unit's /data/mods entry), `srcRel` the same relative to /data/mods. A `folder` unit switched off (no copy in the
+    server, its source in `.kiln-disabled`) answers `disabled: true`, and its `srcRel` is relative to `.kiln-disabled`
+    (what `enable` takes)."""
+    rel = safe_rel_path(dest)
+    out: dict[str, Any] = {"dest": rel, "src": None, "srcRel": None, "exists": (server_dir / rel).exists(), "disabled": False}
+    if _covers(_kiln_receipt_paths(server_dir), rel):
+        return {**out, "origin": ORIGIN_KILN, "writable": False, "why": ORIGIN_KILN}
+    if kilnwarden_unit(state_dir) == rel:
+        return {**out, "origin": ORIGIN_KILNWARDEN, "writable": False, "why": ORIGIN_KILNWARDEN}
+    if rel in modpack_units(server_dir, state_dir, environ):
+        return {**out, "origin": ORIGIN_MODPACK, "writable": False, "why": ORIGIN_MODPACK}
+    src_rel = folder_units(state_dir).get(rel)
+    off_rel = disabled_units(mods_dir).get(rel) if src_rel is None and not out["exists"] else None
+    if src_rel is not None or off_rel is not None:
+        writable = probe_writable(mods_dir)
+        return {
+            **out,
+            "origin": ORIGIN_FOLDER,
+            "src": str(mods_dir / src_rel) if src_rel is not None else str(mods_dir / DISABLED_DIR / str(off_rel)),
+            "srcRel": src_rel if src_rel is not None else off_rel,
+            "disabled": src_rel is None,
+            "writable": writable,
+            "why": None if writable else WHY_READ_ONLY,
+        }
+    return {**out, "origin": ORIGIN_SERVER, "writable": True, "why": None}
+
+
+def _check_comes_back(
+    server_dir: Path,
+    mods_dir: Path,
+    state_dir: Path,
+    kept: Path,
+    src_rel: str,
+    environ: dict[str, str] | None,
+) -> str | None:
+    """The unit a source moved back into /data/mods (`enable`, `put_back`) makes. Refused when that unit has another
+    owner: the sync would copy over a `modpack`, `kilnwarden` or `kiln` unit, a `server` unit (lane B's, never the
+    manager's), or the unit another /data/mods source makes already."""
+    try:
+        dest = source_dest(kept, _explicit_root_of(src_rel))
+    except (ValueError, OSError, zipfile.BadZipFile):
+        return None  # the sync skips it: nothing in the server changes
+    if dest is None:
+        return None
+    owner = mod_owner(server_dir, mods_dir, state_dir, dest, environ)
+    origin = owner["origin"]
+    if origin in (ORIGIN_MODPACK, ORIGIN_KILNWARDEN, ORIGIN_KILN):
+        raise ModChangeRefused(origin, f"{dest} belongs to the {origin} now; {src_rel} stays where it is")
+    if origin == ORIGIN_SERVER and owner["exists"]:
+        raise ModChangeRefused(ORIGIN_SERVER, f"{dest} is in the server folder now (not from /data/mods); {src_rel} stays where it is")
+    if (
+        origin == ORIGIN_FOLDER
+        and not owner["disabled"]
+        and owner["srcRel"] != src_rel
+        and ((mods_dir / str(owner["srcRel"])).exists() or (mods_dir / str(owner["srcRel"])).is_symlink())
+    ):
+        raise ModChangeRefused("exists", f"{dest} comes from /data/mods/{owner['srcRel']} now; {src_rel} stays where it is")
+    return dest
+
+
+def _clean_stale_tmp(mods_dir: Path, older_than_s: float = 3600.0) -> None:
+    """`.kiln-tmp-*` folders a put left when the manager stopped half way (the sync skips them; they only take space)."""
+    now = time.time()
+    for p in mods_dir.glob(f"{TMP_PREFIX}*"):
+        try:
+            if p.is_dir() and not p.is_symlink() and now - p.lstat().st_mtime > older_than_s:
+                shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _free_bytes(path: Path) -> int:
+    st = os.statvfs(str(path))
+    return st.f_bavail * st.f_frsize
+
+
+def _tree_bytes(path: Path) -> int:
+    total = 0
+    for dirpath, _dirs, files in os.walk(path, followlinks=False):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(dirpath, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _new_removed_dir(mods_dir: Path) -> tuple[str, Path]:
+    base = mods_dir / REMOVED_DIR
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = now_utc_stamp()
+    for n in range(1, 1000):
+        name = stamp if n == 1 else f"{stamp}-{n}"
+        target = base / name
+        try:
+            target.mkdir()
+            return name, target
+        except FileExistsError:
+            continue
+    raise ModChangeRefused("busy", "too many removals this second")
+
+
+def _move(src: Path, dst: Path) -> None:
+    if src.is_symlink():
+        raise ModChangeRefused("invalid", f"{src.name}: a link is not a mod source")
+    if dst.exists() or dst.is_symlink():
+        raise ModChangeRefused("exists", f"{dst.name} is there already")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.rename(src, dst)
+    except OSError as exc:
+        if exc.errno in (errno.EROFS, errno.EACCES, errno.EPERM):
+            raise ModChangeRefused(WHY_READ_ONLY, "the host's mods folder (/data/mods) is read-only") from exc
+        raise
+
+
+def _prune_empty(folder: Path, stop: Path) -> None:
+    while folder != stop and stop in folder.parents:
+        try:
+            folder.rmdir()
+        except OSError:
+            return
+        folder = folder.parent
+
+
+def _upload_path(upload: Path, uploads_dir: Path) -> str:
+    """The upload's real path, refused unless it is in the control port's uploads folder (checked before anything else
+    looks at it, also its size)."""
+    real_up = os.path.realpath(str(upload))
+    real_dir = os.path.realpath(str(uploads_dir))
+    if not upload.is_absolute() or not real_up.startswith(real_dir + os.sep):
+        raise ModChangeRefused("invalid", "the upload is not one of the control port's uploads")
+    return real_up
+
+
+def _copy_upload(upload: Path, uploads_dir: Path, dst: Path) -> int:
+    """Copies an upload the control port took (`/data/state/control/uploads/...`) to `dst`, never through a link."""
+    real_up = _upload_path(upload, uploads_dir)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(real_up, flags)
+    except OSError as exc:
+        raise ModChangeRefused("not-found", "the upload is gone (an upload is kept 1 hour)") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ModChangeRefused("invalid", "the upload is not a file")
+        with os.fdopen(fd, "rb", closefd=False) as src, dst.open("xb") as out:
+            shutil.copyfileobj(src, out, length=1024 * 1024)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(dst, 0o644)
+        return st.st_size
+    finally:
+        os.close(fd)
+
+
+def change_mods(
+    server_dir: Path,
+    mods_dir: Path,
+    state_dir: Path,
+    req: dict[str, Any],
+    sync_fn: Any,
+    uploads_dir: Path | None = None,
+    save_dir: Path | None = None,
+    environ: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """`mods_change {action, src?, dest?, upload?, name?, by}` -> `{ok, changed, synced, why, ...}`.
+
+    - `put` (`upload`, `name`, `dest?`): the upload becomes `/data/mods/<name>` (.kiln, .zip or .dll); a source with
+      that name, the source of the unit it makes (also one switched off), and the source of `dest` move to
+      `.kiln-removed/` first. A unit in the server that is not from /data/mods is refused (`why: server`, with `dest`):
+      the daemon replaces it in place.
+    - `remove` (`dest` or `src`): the unit's source moves to `.kiln-removed/<stamp>/<srcRel>`.
+    - `disable` (`dest` or `src`): the source moves to `.kiln-disabled/<srcRel>`; `enable` (`src`: that srcRel, or
+      `dest`: the unit) moves it back.
+    - `put_back` (`name`: `<stamp>/<srcRel>` under `.kiln-removed/`): moves it back.
+
+    Only `folder` units change here (the daemon changes `server` units with kiln-manage's local server code); `modpack`,
+    `kilnwarden` and `kiln` units are refused, and so is everything while /data/mods is read-only. A source that comes
+    back (`enable`, `put_back`) must not make a unit another owner has. The source moves first, then `sync_fn()` runs
+    the mods sync: if anything stops between the two, the next sync finishes the job.
+    """
+    action = str(req.get("action") or "").strip().lower()
+    result: dict[str, Any] = {"ok": True, "action": action, "changed": False, "synced": False, "why": None}
+    tmp_dir: Path | None = None
+    try:
+        if action not in ("put", "remove", "disable", "enable", "put_back"):
+            raise ModChangeRefused("invalid", f"unknown mods_change action {action!r}")
+        if not probe_writable(mods_dir):
+            raise ModChangeRefused(WHY_READ_ONLY, "the host's mods folder (/data/mods) is read-only")
+
+        if action in ("remove", "disable"):
+            dest = req.get("dest")
+            if isinstance(dest, str) and dest:
+                owner = mod_owner(server_dir, mods_dir, state_dir, dest, environ)
+                if owner["origin"] != ORIGIN_FOLDER:
+                    raise ModChangeRefused(owner["why"] or owner["origin"], f"{owner['dest']} is not from the host's mods folder ({owner['origin']})")
+                if owner["disabled"]:
+                    if action == "disable":
+                        raise ModChangeRefused("exists", f"{owner['dest']} is switched off already")
+                    raise ModChangeRefused("not-found", f"{owner['dest']} is switched off; switch it on first")
+                src_rel = _check_source_rel(owner["srcRel"])
+                result["dest"] = owner["dest"]
+            else:
+                src_rel = _check_source_rel(str(req.get("src") or ""))
+                unit = _manifest_entries(state_dir).get(src_rel)
+                if unit is not None:
+                    # the same owners as by `dest`: removing this source makes the sync delete its unit's copy
+                    owner = mod_owner(server_dir, mods_dir, state_dir, unit, environ)
+                    if owner["origin"] != ORIGIN_FOLDER:
+                        raise ModChangeRefused(owner["why"] or owner["origin"], f"{unit} is not from the host's mods folder ({owner['origin']})")
+                result["dest"] = unit
+            src = mods_dir / src_rel
+            if src.exists() or src.is_symlink():
+                if action == "remove":
+                    stamp, holder = _new_removed_dir(mods_dir)
+                    _move(src, holder / src_rel)
+                    result["removed"] = f"{stamp}/{src_rel}"
+                else:
+                    target = mods_dir / DISABLED_DIR / src_rel
+                    if target.exists() or target.is_symlink():
+                        stamp, holder = _new_removed_dir(mods_dir)
+                        _move(target, holder / src_rel)
+                        result["replaced"] = [f"{stamp}/{src_rel}"]
+                    _move(src, target)
+                    result["disabled"] = src_rel
+                result["changed"] = True
+            # a source already gone: the sync below removes its copy
+
+        elif action == "enable":
+            dest = req.get("dest")
+            if not req.get("src") and isinstance(dest, str) and dest:
+                off = disabled_units(mods_dir).get(safe_rel_path(dest))
+                if off is None:
+                    raise ModChangeRefused("not-found", f"{dest} is not switched off")
+                src_rel = _check_source_rel(off)
+            else:
+                src_rel = _check_source_rel(str(req.get("src") or ""))
+            held = mods_dir / DISABLED_DIR / src_rel
+            if not (held.exists() or held.is_symlink()):
+                raise ModChangeRefused("not-found", f"{src_rel} is not switched off")
+            result["dest"] = _check_comes_back(server_dir, mods_dir, state_dir, held, src_rel, environ)
+            _move(held, mods_dir / src_rel)
+            _prune_empty(held.parent, mods_dir / DISABLED_DIR)
+            result["changed"] = True
+            result["src"] = src_rel
+
+        elif action == "put_back":
+            name = safe_rel_path(str(req.get("name") or ""))
+            parts = name.split("/", 1)
+            if len(parts) != 2:
+                raise ModChangeRefused("invalid", f"{name}: expected <stamp>/<name> under {REMOVED_DIR}")
+            src_rel = _check_source_rel(parts[1])
+            kept = mods_dir / REMOVED_DIR / name
+            if not (kept.exists() or kept.is_symlink()):
+                raise ModChangeRefused("not-found", f"{name} is not in {REMOVED_DIR}")
+            result["dest"] = _check_comes_back(server_dir, mods_dir, state_dir, kept, src_rel, environ)
+            _move(kept, mods_dir / src_rel)
+            _prune_empty(kept.parent, mods_dir / REMOVED_DIR)
+            result["changed"] = True
+            result["src"] = src_rel
+
+        else:  # put
+            name = str(req.get("name") or "")
+            if "/" in name or not name or name.startswith("."):
+                raise ModChangeRefused("invalid", f"{name!r}: a mod file name, without folders")
+            safe_rel_path(name)
+            if not name.lower().endswith(MOD_FILE_SUFFIXES):
+                raise ModChangeRefused("invalid", f"{name}: a mod file is a .kiln, .zip or .dll")
+            if uploads_dir is None or not isinstance(req.get("upload"), str):
+                raise ModChangeRefused("invalid", "put needs the upload's file")
+            upload = Path(str(req["upload"]))
+            real_up = Path(_upload_path(upload, uploads_dir))
+            size = real_up.stat().st_size if real_up.is_file() and not real_up.is_symlink() else 0
+            free = _free_bytes(mods_dir)
+            need = 2 * size + DISK_RESERVE + (_tree_bytes(save_dir) if save_dir is not None and save_dir.is_dir() else 0)
+            if free < need:
+                raise ModChangeRefused("disk-full", f"not enough free space: {need} bytes needed, {free} free",
+                                       {"need": need, "free": free})
+            _clean_stale_tmp(mods_dir)
+            tmp_dir = mods_dir / f"{TMP_PREFIX}{secrets.token_hex(8)}"
+            tmp_dir.mkdir(mode=0o755)
+            staged = tmp_dir / name
+            _copy_upload(upload, uploads_dir, staged)
+            try:
+                dest = source_dest(staged)
+            except (ValueError, zipfile.BadZipFile) as exc:
+                raise ModChangeRefused("invalid", f"{name}: {exc}") from exc
+            if dest is None:
+                raise ModChangeRefused("invalid", f"{name}: not a mod the server takes")
+            result["dest"] = dest
+            owner = mod_owner(server_dir, mods_dir, state_dir, dest, environ)
+            if owner["origin"] in (ORIGIN_MODPACK, ORIGIN_KILNWARDEN, ORIGIN_KILN):
+                raise ModChangeRefused(owner["origin"], f"{dest} belongs to the {owner['origin']}; it cannot be replaced")
+            if owner["origin"] == ORIGIN_SERVER and owner["exists"]:
+                # control-port.md section 8: a `server` unit with the same destination is replaced in place (the daemon)
+                raise ModChangeRefused(ORIGIN_SERVER, f"{dest} is in the server folder, not from /data/mods; it is replaced there")
+            # what this replaces moves aside first: (where it is, where it goes in .kiln-removed/<stamp>/)
+            away: list[tuple[Path, str]] = []
+            if (mods_dir / name).exists() or (mods_dir / name).is_symlink():
+                away.append((mods_dir / name, name))
+            if owner["origin"] == ORIGIN_FOLDER and owner["srcRel"]:
+                s = _check_source_rel(str(owner["srcRel"]))
+                p = mods_dir / DISABLED_DIR / s if owner["disabled"] else mods_dir / s
+                if (p.exists() or p.is_symlink()) and all(q != p for q, _ in away):
+                    away.append((p, s))
+            asked = req.get("dest")
+            if isinstance(asked, str) and asked and asked != dest:
+                other = mod_owner(server_dir, mods_dir, state_dir, asked, environ)
+                if other["origin"] == ORIGIN_FOLDER and not other["disabled"] and other["srcRel"]:
+                    s = _check_source_rel(str(other["srcRel"]))
+                    p = mods_dir / s
+                    if (p.exists() or p.is_symlink()) and all(q != p for q, _ in away):
+                        away.append((p, s))
+            moved: list[tuple[Path, Path]] = []
+            holder: Path | None = None
+            try:
+                if away:
+                    stamp, holder = _new_removed_dir(mods_dir)
+                    for p, s in away:
+                        if (holder / s).exists():
+                            raise ModChangeRefused("exists", f"{s} is in .kiln-removed/{stamp} already")
+                        _move(p, holder / s)
+                        moved.append((p, holder / s))
+                    result["replaced"] = [f"{stamp}/{s}" for _, s in away]
+                _move(staged, mods_dir / name)
+            except BaseException:
+                for back_to, now_at in reversed(moved):  # nothing half done: what moved aside comes back
+                    try:
+                        os.rename(now_at, back_to)
+                    except OSError as exc:
+                        log_warn(f"mods_change put: could not move {now_at} back to {back_to}: {exc}")
+                    else:
+                        _prune_empty(now_at.parent, holder)
+                if holder is not None:
+                    _prune_empty(holder, mods_dir / REMOVED_DIR)
+                raise
+            result["changed"] = True
+            result["src"] = name
+    except ModChangeRefused as exc:
+        result.update({"ok": False, "why": exc.why, "error": str(exc), **({"detail": exc.detail} if exc.detail else {})})
+        return result
+    except ValueError as exc:  # a path or name safe_rel_path refuses
+        result.update({"ok": False, "why": "invalid", "error": str(exc)})
+        return result
+    except OSError as exc:
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            why = "disk-full"
+        elif exc.errno in (errno.EROFS, errno.EACCES, errno.EPERM):
+            why = WHY_READ_ONLY
+        else:
+            why = "io-error"
+        result.update({"ok": False, "why": why, "error": f"{exc.strerror or exc}"})
+        return result
+    finally:
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    try:
+        sync_fn()
+        result["synced"] = True
+    except Exception as exc:  # the move is done: the next sync finishes it
+        log_warn(f"mods_change {action}: the mods sync failed ({exc}); the next start finishes it")
+        result["syncError"] = str(exc)
+    if result["changed"]:
+        result["message"] = "Takes effect at the next start of the server"
+    return result

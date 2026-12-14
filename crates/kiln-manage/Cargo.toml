@@ -23,6 +23,17 @@ gameart = ["dep:zstd", "dep:bcdec_rs", "dep:image-webp", "dep:png", "dep:flate2"
 cooktools = []                          # cooktools: carries the cook tools (build.rs embeds tools/{animcook,impact,kfc,modelcook,soundcook})
 # rented: a rented server's folder over SFTP (russh, pure Rust with ring) or FTP/FTPS (Kiln's own client on rustls)
 rented = ["server", "zip", "dep:russh", "dep:russh-sftp", "dep:tokio", "dep:rustls", "dep:webpki-roots", "dep:base64"]
+# control: the control port's shared half (docs/kiln/launcher/control-port.md): wire types, op/role tables, the
+# SCRAM-Argon2id login (both sides), auth.json, the file-area jail. The launcher's client builds on it.
+control = ["dep:argon2", "dep:hmac", "dep:getrandom", "dep:base64"]
+# control-server: the daemon's TLS 1.3 port (`kilnctl control serve`): hyper HTTP/1.1, WebSocket, rcgen certificate
+# (lane B) admin: the relay's KAP/1 handshake; server: kilnctl instance files for the kilnctl host; tokio/signal: the
+# daemon's SIGTERM
+control-server = ["control", "admin", "server", "dep:tokio", "tokio/rt-multi-thread", "tokio/macros", "tokio/fs", "tokio/signal", "dep:rustls", "dep:tokio-rustls",
+    "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:http-body", "dep:tokio-tungstenite", "dep:futures-util", "dep:rcgen"]
+# control-client: the launcher's client of a control port (TLS 1.3 with the key pin, the login, uploads, downloads, the
+# KAP WebSocket on sync tungstenite for the admin hub)
+control-client = ["control", "admin", "dep:rustls", "dep:tungstenite"]
 full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart", "cooktools"]
 # sfi_scan: the pre-select inventory of ShroudForge packages for Kiln's interpreter. Kept
 # out of `full`: sfi-package turns on serde_json's preserve_order for the whole graph.
@@ -44,6 +55,8 @@ rustls = { version = "0.23", optional = true, default-features = false, features
 # crucible: Ed25519 verification of signed pack indexes (the ring rustls already builds for ureq) and their base64
 ring = { version = "0.17", optional = true }
 base64 = { version = "0.23", optional = true }
+# control-client: the KAP WebSocket (sync; the same tungstenite tokio-tungstenite wraps for control-server)
+tungstenite = { version = "0.30", optional = true, default-features = false, features = ["handshake"] }
 hmac = { version = "0.13", optional = true }
 getrandom = { version = "0.4", optional = true }
 jsonc-parser = { version = "0.34", optional = true, features = ["cst", "serde"] }
@@ -63,6 +76,19 @@ russh = { version = "0.64", optional = true, default-features = false, features 
 russh-sftp = { version = "3", optional = true }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "net", "time", "io-util", "sync"] }
 webpki-roots = { version = "1", optional = true }
+# control: Argon2id (MIT OR Apache-2.0; already in the graph through ssh-key) for the login's password hash
+argon2 = { version = "0.6", optional = true, default-features = false, features = ["alloc"] }
+# control-server: TLS 1.3 on tokio (MIT/Apache-2.0, through reqwest already), HTTP/1.1 (hyper, as kiln-cli and the
+# launcher), WebSocket (MIT/Apache-2.0; no TLS feature: the stream is already TLS), the self-made certificate (rcgen,
+# ring backend: no aws-lc, so the Windows cross build needs no CMake or NASM)
+tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12"] }
+hyper = { version = "1", optional = true, features = ["server", "http1"] }
+hyper-util = { version = "0.1", optional = true, features = ["tokio", "server", "http1"] }
+http-body-util = { version = "0.1", optional = true }
+http-body = { version = "1", optional = true }
+tokio-tungstenite = { version = "0.30", optional = true, default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", optional = true, default-features = false, features = ["sink", "std"] }
+rcgen = { version = "0.14", optional = true, default-features = false, features = ["crypto", "pem", "ring"] }
 sfi-package = { path = "../sfi/sfi-package", optional = true }
 sfi-policy = { path = "../sfi/sfi-policy", optional = true }
 

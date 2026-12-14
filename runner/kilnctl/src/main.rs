@@ -7,6 +7,8 @@ mod capsweep;
 mod client;
 mod config;
 mod console;
+#[cfg(unix)]
+mod control;
 mod gate;
 mod gate_report;
 mod kiln;
@@ -78,6 +80,12 @@ impl GateArgs {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// The Kiln control port (docs/kiln/launcher/control-port.md): serve, enable, disable, password, users, tokens, status
+    #[cfg(unix)]
+    Control {
+        #[command(subcommand)]
+        cmd: control::ControlCmd,
+    },
     /// Write the instance file ~/.config/kiln/instances/<NAME>.toml
     Init {
         name: String,
@@ -726,6 +734,8 @@ enum ClientCmd {
 fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
     use config::load;
     match cmd {
+        #[cfg(unix)]
+        Cmd::Control { cmd } => return control::run(cmd),
         Cmd::Init { name, dir, port, wine, prefix, backup_dir, policy, samples, kiln_source, kiln_build, force } => {
             let policy = policy.into();
             ops::init(ops::InitArgs { name, dir, port, wine, prefix, backup_dir, policy, samples, kiln_source, kiln_build, force })?
@@ -897,6 +907,9 @@ fn data_use(cmd: &Cmd) -> lock::Use {
     use lock::Use;
     match cmd {
         Cmd::Init { .. } | Cmd::Install { .. } | Cmd::Prefix { .. } | Cmd::Preflight { .. } | Cmd::Run { .. } => Use::None,
+        // a long-running daemon on the server folder; an add or removal takes the Library's own locks
+        #[cfg(unix)]
+        Cmd::Control { .. } => Use::None,
         Cmd::Start { .. } | Cmd::Stop { .. } | Cmd::Status { .. } | Cmd::Logs { .. } | Cmd::Port { .. } | Cmd::Gate { .. } => Use::None,
         // the server folder's kiln/packs only
         Cmd::BuildPacks { .. } => Use::None,
@@ -1009,5 +1022,22 @@ mod data_use_tests {
         assert!(matches!(parse(&["gate", "conflicts", "--raw", "--events"]).unwrap().cmd,
             Cmd::Gate { cmd: Some(GateCmd::Conflicts { raw: true, events: true, instance: false, .. }), .. }));
         assert!(parse(&["gate", "status", "s", "--baseline"]).is_err(), "the lab gate's flags are not the report's");
+    }
+
+    /// The Docker image's manager starts `control serve --host docker --state …` and probes `--help` (exit 0).
+    #[cfg(unix)]
+    #[test]
+    fn control_serve_as_the_image_starts_it() {
+        let parse = |args: &[&str]| Cli::try_parse_from(std::iter::once("kilnctl").chain(args.iter().copied()));
+        match parse(&["control", "serve", "--host", "docker", "--state", "/data/state/control"]).unwrap().cmd {
+            Cmd::Control { cmd: control::ControlCmd::Serve { name: None, host, state: Some(st) } } => {
+                assert_eq!(host, "docker");
+                assert_eq!(st, std::path::PathBuf::from("/data/state/control"));
+            }
+            _ => panic!("control serve --host docker"),
+        }
+        let Err(help) = parse(&["control", "serve", "--help"]) else { panic!("--help prints the help") };
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert_eq!(help.exit_code(), 0);
     }
 }

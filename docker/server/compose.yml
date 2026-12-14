@@ -9,6 +9,9 @@ services:
       - "${QUERY_PORT:-15637}:${QUERY_PORT:-15637}/udp"
       # Bound to localhost by default; set KILNWARDEN_BIND_HOST=0.0.0.0 if exposing LAN/reverse proxy
       - "${KILNWARDEN_BIND_HOST:-127.0.0.1}:${KILNWARDEN_PORT:-8080}:${KILNWARDEN_PORT:-8080}/tcp"
+      # The Kiln control port (KILN_CONTROL=on): TCP, the query port's number unless KILN_CONTROL_PORT is set.
+      # Bound to localhost by default; set KILN_CONTROL_PUBLISH=0.0.0.0 to link the server from the Kiln Launcher
+      - "${KILN_CONTROL_PUBLISH:-127.0.0.1}:${KILN_CONTROL_PORT:-${QUERY_PORT:-15637}}:${KILN_CONTROL_PORT:-${QUERY_PORT:-15637}}/tcp"
     # Uncomment on Linux 6.14+ hosts with kernel ntsync support for lower Wine sync overhead:
     # devices:
     #   - /dev/ntsync:/dev/ntsync
@@ -42,6 +45,13 @@ services:
 
       KILNWARDEN_ENABLED: ${KILNWARDEN_ENABLED:-false}
       KILNWARDEN_PORT: ${KILNWARDEN_PORT:-8080}
+
+      # The Kiln control port: manage this server from the Kiln Launcher (docs/kiln/docker-server.md, "Control port")
+      KILN_CONTROL: ${KILN_CONTROL:-off}
+      # blank: the query port (the ports line above follows it)
+      KILN_CONTROL_PORT: ${KILN_CONTROL_PORT:-}
+      # Only with a TCP proxy (Traefik passthrough, HAProxy) in front: that proxy's one address, never a network range
+      KILN_CONTROL_PROXY_FROM: ${KILN_CONTROL_PROXY_FROM:-}
 
       BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
       BACKUP_CRON: ${BACKUP_CRON:-0 */4 * * *}

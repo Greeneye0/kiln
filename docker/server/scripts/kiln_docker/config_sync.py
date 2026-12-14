@@ -362,6 +362,40 @@ def sync_enshrouded_server_json(
     return result
 
 
+def config_dest(rel_src: str) -> str:
+    """Where a /data/config file goes in the server folder (`sync_config_directory`'s mapping)."""
+    if rel_src in ("kiln.json", "kiln/kiln.json"):
+        rel_dst = "kiln/kiln.json"
+    elif rel_src.startswith("kiln/"):
+        rel_dst = rel_src
+    elif rel_src.startswith("kilnwarden/"):
+        rel_dst = f"kiln/data/{rel_src}"
+    else:
+        rel_dst = f"kiln/config/{rel_src}"
+    return safe_rel_path(rel_dst)
+
+
+def config_sources(rel_dst: str) -> list[str]:
+    """The /data/config files that `config_dest` maps onto `rel_dst` (the sync's later one wins: sorted walk order)."""
+    cands: list[str] = []
+    if rel_dst == "kiln/kiln.json":
+        cands = ["kiln.json", "kiln/kiln.json"]
+    elif rel_dst.startswith("kiln/config/"):
+        cands = [rel_dst[len("kiln/config/"):], rel_dst]
+    elif rel_dst.startswith("kiln/data/kilnwarden/"):
+        cands = [rel_dst[len("kiln/data/"):], rel_dst]
+    elif rel_dst.startswith("kiln/"):
+        cands = [rel_dst]
+    out = []
+    for c in cands:
+        try:
+            if c != "enshrouded_server.json" and config_dest(safe_rel_path(c)) == rel_dst:
+                out.append(c)
+        except ValueError:
+            continue
+    return out
+
+
 def sync_config_directory(server_dir: Path, config_dir: Path, state_dir: Path) -> list[str]:
     """Sync custom config files from /data/config/ into /data/server/kiln/ safely."""
     manifest_path = state_dir / "config-sync-manifest.json"
@@ -395,16 +429,7 @@ def sync_config_directory(server_dir: Path, config_dir: Path, state_dir: Path) -
             if rel_src == "enshrouded_server.json":
                 continue
 
-            if rel_src in ("kiln.json", "kiln/kiln.json"):
-                rel_dst = "kiln/kiln.json"
-            elif rel_src.startswith("kiln/"):
-                rel_dst = rel_src
-            elif rel_src.startswith("kilnwarden/"):
-                rel_dst = f"kiln/data/{rel_src}"
-            else:
-                rel_dst = f"kiln/config/{rel_src}"
-
-            safe_rel_path(rel_dst)
+            rel_dst = config_dest(rel_src)
             src_file = Path(dirpath) / fname
             dst_file = server_dir / rel_dst
             dst_file.parent.mkdir(parents=True, exist_ok=True)
@@ -544,3 +569,136 @@ def write_kilnctl_instance(
 
     write_text_atomic(path, "\n".join(lines) + "\n")
     return path
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The control port's settings and config files (control-port.md section 8)
+
+ORIGIN_CONFIG = "config"
+ORIGIN_SERVER = "server"
+WHY_READ_ONLY = "host-folder-read-only"
+
+
+def _config_writable(config_dir: Path) -> bool:
+    from .mods_sync import probe_writable
+
+    return probe_writable(config_dir)
+
+
+def _walk_order(rel_src: str) -> tuple[tuple[int, str], ...]:
+    """`sync_config_directory`'s order: a sorted top-down walk, a folder's own files before its subfolders."""
+    parts = rel_src.split("/")
+    return tuple((1, d) for d in parts[:-1]) + ((0, parts[-1]),)
+
+
+def config_owner(
+    server_dir: Path,
+    config_dir: Path,
+    state_dir: Path,
+    file: str,
+    environ: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """`config_owner {file}` (`file` relative to the server folder: `kiln/config/x.json`, `kiln/kiln.json`,
+    `enshrouded_server.json`) -> `{origin, src, srcRel, writable, why, exists}`.
+
+    `config`: /data/config holds the file the sync copies over it at every start, so a write must go to `src` as well
+    (the same bytes), or the next start brings the old one back; `writable` is false while /data/config is read-only.
+    `server`: only the server's copy exists; a write there sticks. `enshrouded_server.json` is `config` in `file` mode
+    (/data/config/enshrouded_server.json is authoritative), else `server` (its environment keys: `settings_locks`)."""
+    env = os.environ if environ is None else environ
+    rel = safe_rel_path(file)
+    out: dict[str, Any] = {"file": rel, "exists": (server_dir / rel).is_file(), "src": None, "srcRel": None}
+    src_rel: str | None = None
+    if rel == "enshrouded_server.json":
+        if env_str("SERVER_CONFIG_MODE", "merge", env).strip().lower() == "file":
+            src_rel = "enshrouded_server.json"
+    else:
+        doc = read_json_optional(state_dir / "config-sync-manifest.json") or {}
+        files = doc.get("files", {}) if isinstance(doc, dict) else {}
+        mapped = sorted(s for s, d in files.items() if d == rel) if isinstance(files, dict) else []
+        present = [s for s in config_sources(rel) if (config_dir / s).is_file()]
+        # the sync walks /data/config (files before subfolders) and the last copy wins: name that one
+        cands = sorted(set(mapped) | set(present), key=_walk_order)
+        src_rel = next((s for s in reversed(cands) if (config_dir / s).is_file()), cands[-1] if cands else None)
+    if src_rel is None:
+        return {**out, "origin": ORIGIN_SERVER, "writable": True, "why": None}
+    writable = _config_writable(config_dir)
+    return {
+        **out,
+        "origin": ORIGIN_CONFIG,
+        "src": str(config_dir / src_rel),
+        "srcRel": src_rel,
+        "writable": writable,
+        "why": None if writable else WHY_READ_ONLY,
+    }
+
+
+_SETTINGS_ENV_KEYS = (
+    ("SERVER_NAME", "name"),
+    ("SERVER_IP", "ip"),
+    ("QUERY_PORT", "queryPort"),
+    ("SAVE_DIRECTORY", "saveDirectory"),
+    ("LOG_DIRECTORY", "logDirectory"),
+    ("VOICE_CHAT_MODE", "voiceChatMode"),
+    ("ENABLE_VOICE_CHAT", "enableVoiceChat"),
+    ("ENABLE_TEXT_CHAT", "enableTextChat"),
+)
+
+
+def settings_locks(server_dir: Path, environ: dict[str, str] | None = None) -> dict[str, Any]:
+    """`settings_locks` -> `{mode, locked}`: the keys of enshrouded_server.json the environment sets, which win at every
+    start (`merge` and `env` mode), as dotted paths (`gameSettings.playerHealthFactor`, `userGroups.1.password`).
+    `file` mode locks nothing: /data/config/enshrouded_server.json is the file (`config_owner`)."""
+    env = os.environ if environ is None else environ
+    mode = env_str("SERVER_CONFIG_MODE", "merge", env).strip().lower()
+    if mode == "file":
+        return {"mode": mode, "locked": []}
+
+    def has(k: str) -> bool:
+        return k in env and env[k].strip() != ""
+
+    locked: list[str] = []
+
+    def lock(path: str) -> None:
+        if path not in locked:
+            locked.append(path)
+
+    for var, path in _SETTINGS_ENV_KEYS:
+        if has(var):
+            lock(path)
+    if has("SERVER_SLOT_COUNT") or has("MAX_PLAYERS") or has("SERVER_SLOTS"):
+        lock("slotCount")
+    if "SERVER_TAGS" in env:
+        lock("tags")
+    if "BANNED_ACCOUNTS" in env:
+        lock("bannedAccounts")
+    if has("USER_GROUPS"):
+        lock("userGroups")
+    else:
+        current = read_json_optional(server_dir / "enshrouded_server.json") if (server_dir / "enshrouded_server.json").is_file() else None
+        groups = current.get("userGroups") if isinstance(current, dict) else None
+        if not isinstance(groups, list):
+            groups = default_user_groups()
+        index = {}
+        for i, g in enumerate(groups):
+            if isinstance(g, dict):
+                index.setdefault(str(g.get("name", "")).strip().lower(), i)
+        targets: list[str] = []
+        if "SERVER_PASSWORD" in env:
+            targets += [x.strip().lower() for x in env.get("SERVER_PASSWORD_GROUPS", "Friend").split(",") if x.strip()]
+        for gname, var in (("admin", "SERVER_ADMIN_PASSWORD"), ("friend", "SERVER_FRIEND_PASSWORD"),
+                           ("guest", "SERVER_GUEST_PASSWORD"), ("visitor", "SERVER_VISITOR_PASSWORD")):
+            if var in env:
+                targets.append(gname)
+        for gname in targets:
+            if gname in index:
+                lock(f"userGroups.{index[gname]}.password")
+    try:
+        overrides = _collect_game_settings_overrides(env)
+    except ValueError:
+        overrides = {}
+    for key in overrides:
+        lock(f"gameSettings.{key}")
+    if overrides or has("GAME_SETTINGS_PRESET"):
+        lock("gameSettingsPreset")
+    return {"mode": mode, "locked": locked}

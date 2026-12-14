@@ -149,7 +149,9 @@ public sealed class AdminMod : Mod
     private static int PlayerCount() => Players.Available ? Players.All.Count(p => p.InGame) : -1;
 
     /// <summary>KAP/1: <c>"tcp": {"enabled": true, "port": 0}</c> (the default). Port 0: the server's query port number
-    /// on TCP, then +1000 ... +9000, then any free port; endpoint.json says which one it got.</summary>
+    /// on TCP, then +1000 ... +9000, then any free port; endpoint.json says which one it got. The control port
+    /// (<c>KILN_CONTROL_PORT</c>, control-port.md section 7) is never a candidate: its daemon holds that number on TCP
+    /// 0.0.0.0, which a 127.0.0.1 listener cannot share. A fixed <c>tcp.port</c> is used as it is.</summary>
     private void StartTcp(JsonObject? config)
     {
         var tcp = config?["tcp"] as JsonObject;
@@ -161,7 +163,12 @@ public sealed class AdminMod : Mod
         var port = tcp?["port"] is JsonValue pv && pv.TryGetValue<int>(out var p) && p is >= 0 and < 65536 ? p : 0;
         var candidates = new List<int>();
         if (port == 0 && QueryPort() is { } q)
-            for (var i = 0; i < 10; i++) candidates.Add(q + i * 1000);
+        {
+            var control = ControlPort(Environment.GetEnvironmentVariable(ControlPortVariable));
+            candidates = PortCandidates(q, control);
+            if (control is { } c && candidates.Count < 10)
+                Log.Info($"KAP/1 leaves port {c} to the control port ({ControlPortVariable})");
+        }
         try
         {
             var t = new TcpAdmin(_bridge, Log, Context.DataDirectory, Ops.ServerIdent, Game.KilnVersion, Context.Info.Version)
@@ -179,6 +186,27 @@ public sealed class AdminMod : Mod
         {
             Log.Error(e, "KAP/1 listener");
         }
+    }
+
+    /// <summary>The environment variable the Docker image's manager and <c>kilnctl run</c> set for the game while the
+    /// control port is on.</summary>
+    internal const string ControlPortVariable = "KILN_CONTROL_PORT";
+
+    /// <summary><c>KILN_CONTROL_PORT</c>'s port, or null when it is unset or not a port number.</summary>
+    internal static int? ControlPort(string? value) =>
+        int.TryParse(value?.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var c)
+        && c is > 0 and < 65536 ? c : null;
+
+    /// <summary>Port 0's candidates: the query port number, then +1000 ... +9000, without the control port's number.</summary>
+    internal static List<int> PortCandidates(int queryPort, int? controlPort)
+    {
+        var list = new List<int>(10);
+        for (var i = 0; i < 10; i++)
+        {
+            var p = queryPort + i * 1000;
+            if (p != controlPort) list.Add(p);
+        }
+        return list;
     }
 
     private int? QueryPort()

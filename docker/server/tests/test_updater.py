@@ -7,6 +7,7 @@ import hashlib
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -214,6 +215,65 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(len(manifests), 1)
             self.assertEqual(json.loads(manifests[0].read_text())["reason"], "pre-update")
 
+    def test_a_failed_update_starts_the_server_it_stopped_again_and_still_fails(self) -> None:
+        # control port end to end (lane E): a deploy that failed left the server it had stopped down, and said nothing
+        # (running, the start after it fails too): that failure is logged, and the update's own error still stands
+        for running, start_fails in ((True, False), (False, False), (True, True)):
+            with self.subTest(running=running, start_fails=start_fails), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env = make_env_for_root(root)
+                server_dir = root / "server"
+                state_dir = root / "state"
+                (server_dir / "enshrouded_server.exe").write_bytes(b"MZ-111")
+                (server_dir / "savegame").mkdir(parents=True, exist_ok=True)
+                (server_dir / "savegame" / "world.dat").write_bytes(b"save")
+                (server_dir / "steamapps").mkdir(parents=True, exist_ok=True)
+                (server_dir / "steamapps" / "appmanifest_2278520.acf").write_text('"buildid" "11111111"\n')
+                (server_dir / "kiln").mkdir(parents=True, exist_ok=True)
+                (server_dir / "kiln" / ".install.json").write_text(json.dumps({"runtime": {"version": "0.2.0-dev.32.32"}}))
+                make_runtime_zip(state_dir / "kiln" / "bundles" / "kiln-runtime-0.2.0-dev.32.33.zip", "0.2.0-dev.32.33", ["11111111"])
+                fake_kctl = state_dir / "kiln" / "bin" / "kilnctl"
+                fake_kctl.parent.mkdir(parents=True, exist_ok=True)
+                fake_kctl.write_text("#!/bin/sh\nexit 0\n")
+                fake_kctl.chmod(0o755)
+                events: list[str] = []
+
+                def failing_deploy(**_kw: object) -> None:
+                    events.append("deploy")
+                    raise RuntimeError("kilnctl deploy failed: the test says no")
+
+                def start() -> None:
+                    events.append("start")
+                    if start_fails:
+                        raise OSError("the start says no too")
+
+                with mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.32.33", "dev.32.33")), \
+                     mock.patch.object(updater, "fetch_packs_index", return_value={"format": 1, "packs": []}), \
+                     mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                     mock.patch.object(updater, "deploy_kiln_bundle", side_effect=failing_deploy), \
+                     mock.patch.object(updater, "sync_build_packs", side_effect=lambda *_: events.append("build_packs")), \
+                     mock.patch.object(updater, "log_error", side_effect=lambda m: events.append(f"error:{m}")):
+                    with self.assertRaisesRegex(RuntimeError, "the test says no"):
+                        updater.apply_coordinated_update(
+                            environ=env,
+                            is_running_cb=lambda: running,
+                            stop_server_cb=lambda: events.append("stop"),
+                            start_server_cb=start,
+                        )
+                if running:
+                    self.assertEqual(events[:2], ["stop", "deploy"])
+                    self.assertEqual(events[3], "start")
+                    self.assertIn("the test says no", events[2])
+                    self.assertTrue(events[2].startswith("error:The update failed"))
+                    if start_fails:
+                        self.assertEqual(len(events), 5)
+                        self.assertTrue(events[4].startswith("error:Starting the server after the failed update failed too"), events)
+                        self.assertIn("the start says no too", events[4])
+                    else:
+                        self.assertEqual(len(events), 4)
+                else:
+                    self.assertEqual(events, ["deploy"])
+
     def test_apply_coordinated_update_supported_build_updates_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -354,6 +414,9 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue(plan.kiln_needs_update)
             self.assertEqual(toml_seen, [True])
 
+    # fetch-artifacts.sh runs only inside `docker build`, whose image installs jq (Dockerfile); a test host without jq
+    # (win1's WSL) lacks a build tool, not a product part
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; fetch-artifacts.sh needs it to read the feed (the image build installs it)")
     def test_fetch_artifacts_resolves_beta_folder_and_runtime_zip(self) -> None:
         script = Path(__file__).resolve().parent.parent / "scripts" / "fetch-artifacts.sh"
         with tempfile.TemporaryDirectory() as td:
