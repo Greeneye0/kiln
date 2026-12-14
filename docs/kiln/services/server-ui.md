@@ -194,7 +194,7 @@ a frame like any other from the server: one the game would not take for 2 s was 
   that has closed is confirmed too, so the server stops saying it. The game sends `ReplyAck` only to a server whose lists
   carry a `seq` (0.2.0-dev.33.4 or later: the ones that know message 10).
 - An older game confirms nothing, so the server sends it each `Reply` once, as before (never a resend it could not stop).
-  An older server ignores message 10 and says each `Reply` once. A lost `Reply` in those mixes still leaves "Sending…"
+  An older server is never sent message 10 (it would drop it unread) and says each `Reply` once. A lost `Reply` in those mixes still leaves "Sending…"
   until the window is closed, as before; nothing floods either end.
 - At most 32 unconfirmed `Reply`s wait per game; a game that never confirms loses the oldest first, so its entries do not
   grow. A game that turns server windows off, or leaves, loses them.
