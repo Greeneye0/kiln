@@ -473,6 +473,8 @@ impl Server {
                     core.backoff.sweep(now);
                     core.site_starts.sweep(now);
                     core.uploads.sweep();
+                    // counts of audit lines left out, so a restart does not lose them
+                    core.audit.flush();
                 }
             }
         });
@@ -492,6 +494,7 @@ impl Server {
             }
         }
         sweeper.abort();
+        core.audit.flush();
         Ok(())
     }
 
