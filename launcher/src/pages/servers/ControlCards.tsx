@@ -328,10 +328,11 @@ export function PasswordDialog({ id, user, own = false, onClose }: { id: string;
 export function AccessCard({ id, status, pin }: { id: string; status: HostStatus; pin: string | null }) {
   const t = useT();
   const qc = useQueryClient();
-  const users = useQuery({ queryKey: ck.users(id), queryFn: () => controlCall<HostUser[]>(id, "host.users"), retry: false });
-  const tokens = useQuery({ queryKey: ck.tokens(id), queryFn: () => controlCall<HostToken[]>(id, "host.tokens"), retry: false });
+  // the daemon serves these itself, wrapped: {users}, {tokens}, {entries}
+  const users = useQuery({ queryKey: ck.users(id), queryFn: async () => (await controlCall<{ users: HostUser[] }>(id, "host.users")).users ?? [], retry: false });
+  const tokens = useQuery({ queryKey: ck.tokens(id), queryFn: async () => (await controlCall<{ tokens: HostToken[] }>(id, "host.tokens")).tokens ?? [], retry: false });
   const [audit, setAudit] = useState(false);
-  const log = useQuery({ queryKey: ck.audit(id), queryFn: () => controlCall<HostAudit[]>(id, "host.audit", { limit: 50 }), retry: false, enabled: audit });
+  const log = useQuery({ queryKey: ck.audit(id), queryFn: async () => ((await controlCall<{ entries: HostAudit[] }>(id, "host.audit", { limit: 50 })).entries ?? []).slice().reverse(), retry: false, enabled: audit });
   const [adding, setAdding] = useState<"user" | "token" | null>(null);
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState<ControlRole>("operator");
@@ -373,8 +374,7 @@ export function AccessCard({ id, status, pin }: { id: string; status: HostStatus
         {(users.data ?? []).map((u) => (
           <li key={u.name} data-testid={`control-user-${u.name}`}>
             <span><strong className="k-mono">{u.name}</strong> <Badge tone={u.role === "owner" ? "ember" : u.role === "operator" ? "info" : "idle"}>{t(`servers.control.role.${u.role}`)}</Badge>
-              {u.name === status.control.user && <span className="k-hint"> {t("servers.control.access.you")}</span>}
-              {u.lastLogin && <span className="k-hint"> {t("servers.control.access.lastLogin", { when: fmtAgo(u.lastLogin) })}</span>}</span>
+              {u.name === status.control.user && <span className="k-hint"> {t("servers.control.access.you")}</span>}</span>
             <span className="k-spacer" />
             <Button size="s" variant="ghost" onClick={() => setPwFor(u.name)}>{t("servers.control.access.setPassword")}</Button>
             {u.name !== status.control.user && <Button size="s" variant="ghost" onClick={() => setDropUser(u)} data-testid={`control-user-remove-${u.name}`}>{t("common.remove")}</Button>}

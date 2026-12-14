@@ -3426,7 +3426,6 @@
         "addUser": "Añadir un usuario",
         "addToken": "Añadir un token",
         "you": "(tú)",
-        "lastLogin": "inició sesión {when}",
         "lastUsed": "usado {when}",
         "neverUsed": "aún sin usar",
         "noTokens": "Sin tokens.",

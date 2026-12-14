@@ -1763,7 +1763,7 @@ const controlFresh = (): Omit<ControlMockServer, "spec" | "secret"> => ({
   ],
   settings: { name: "Island B", saveDirectory: "./savegame", logDirectory: "./logs", ip: "0.0.0.0", queryPort: 15637, slotCount: 8, gameSettingsPreset: "Default", enableVoiceChat: false, enableTextChat: true },
   locked: ["queryPort", "name"],
-  users: [{ name: "owner", role: "owner", created: "2026-12-01T10:00:00Z", lastLogin: now() }, { name: "friend", role: "operator", created: "2026-12-02T10:00:00Z", lastLogin: null }],
+  users: [{ name: "owner", role: "owner", origin: "set", created: "2026-12-01T10:00:00Z", changed: "2026-12-01T10:05:00Z" }, { name: "friend", role: "operator", origin: "set", created: "2026-12-02T10:00:00Z", changed: "2026-12-02T10:00:00Z" }],
   tokens: [{ id: "a1b2c3", name: "uptime-check", role: "viewer", created: "2026-12-05T10:00:00Z", lastUsed: "2026-12-13T09:00:00Z" }],
   audit: [{ at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", ok: true, code: null }],
 });
@@ -1831,18 +1831,19 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
     }
     case "host.backups": return c.backups.map((b) => ({ ...b }));
     case "host.backup_delete": c.backups = c.backups.filter((b) => b.name !== args.name); return { ok: true };
-    case "host.users": return c.users.map((u) => ({ ...u }));
+    // the daemon's own answers are wrapped (control::server::core_op)
+    case "host.users": return { users: c.users.map((u) => ({ ...u })) };
     case "host.user_remove":
       if (args.name === c.spec.user) reject("refused", "You cannot remove the login you are signed in with.", { portCode: "refused" });
       c.users = c.users.filter((u) => u.name !== args.name); return { ok: true };
-    case "host.tokens": return c.tokens.map((x) => ({ ...x }));
+    case "host.tokens": return { tokens: c.tokens.map((x) => ({ ...x })) };
     case "host.token_add": {
       const t = { id: hex(S(args.name) + c.tokens.length).slice(0, 6), name: S(args.name), role: S(args.role), created: now(), lastUsed: null };
       c.tokens.push(t);
       return { ...t, token: `kct_${t.id}_${hex(t.id + "secret").slice(0, 43)}` };
     }
     case "host.token_remove": c.tokens = c.tokens.filter((x) => x.id !== args.id); return { ok: true };
-    case "host.audit": return c.audit.map((x) => ({ ...x }));
+    case "host.audit": return { entries: c.audit.map((x) => ({ ...x })) };
     case "status": case "players": case "ping":
       if (c.state !== "running") reject("admin_unavailable", "The game is not running.", { portCode: "game_down" });
       return { ok: true };
@@ -3536,7 +3537,7 @@ const handlers: Record<string, Handler> = {
     if (controlRole(S(c.spec.user)) !== "owner") reject("permission", "Only the owner makes logins.", { portCode: "forbidden" });
     if (S(a.password).length < 12) reject("invalid_argument", "A password needs at least 12 characters.");
     if (c.users.some((u) => u.name === a.name)) reject("already_exists", `There is a login ${S(a.name)} already.`);
-    c.users.push({ name: S(a.name), role: S(a.role), created: now(), lastLogin: null });
+    c.users.push({ name: S(a.name), role: S(a.role), origin: "set", created: now(), changed: now() });
     controlCalls.push({ id: S(a.serverId), op: "host.user_add", args: { name: a.name, role: a.role } });
     return null;
   },

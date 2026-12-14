@@ -3377,7 +3377,6 @@
         "addUser": "로그인 추가",
         "addToken": "토큰 추가",
         "you": "(나)",
-        "lastLogin": "{when} 로그인",
         "lastUsed": "{when} 사용",
         "neverUsed": "아직 사용 안 함",
         "noTokens": "토큰이 없습니다.",

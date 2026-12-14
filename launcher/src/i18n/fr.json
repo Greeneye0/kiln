@@ -3426,7 +3426,6 @@
         "addUser": "Ajouter un identifiant",
         "addToken": "Ajouter un jeton",
         "you": "(vous)",
-        "lastLogin": "connecté {when}",
         "lastUsed": "utilisé {when}",
         "neverUsed": "pas encore utilisé",
         "noTokens": "Aucun jeton.",

@@ -3377,7 +3377,6 @@
         "addUser": "ログインを追加",
         "addToken": "トークンを追加",
         "you": "（あなた）",
-        "lastLogin": "{when} にサインイン",
         "lastUsed": "{when} に使用",
         "neverUsed": "未使用",
         "noTokens": "トークンはありません。",

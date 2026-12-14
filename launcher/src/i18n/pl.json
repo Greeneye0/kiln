@@ -4440,7 +4440,6 @@
         "addUser": "Dodaj login",
         "addToken": "Dodaj token",
         "you": "(Ty)",
-        "lastLogin": "zalogowano {when}",
         "lastUsed": "użyto {when}",
         "neverUsed": "jeszcze nieużyty",
         "noTokens": "Brak tokenów.",

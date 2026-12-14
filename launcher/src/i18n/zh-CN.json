@@ -3680,7 +3680,6 @@
         "addUser": "添加登录名",
         "addToken": "添加令牌",
         "you": "（你）",
-        "lastLogin": "{when} 登录",
         "lastUsed": "{when} 使用",
         "neverUsed": "尚未使用",
         "noTokens": "没有令牌。",

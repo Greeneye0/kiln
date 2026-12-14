@@ -4391,7 +4391,6 @@
         "addUser": "Aggiungi un login",
         "addToken": "Aggiungi un token",
         "you": "(tu)",
-        "lastLogin": "accesso {when}",
         "lastUsed": "usato {when}",
         "neverUsed": "non ancora usato",
         "noTokens": "Nessun token.",

@@ -131,15 +131,17 @@ export interface HostSettings {
   mode?: string | null;
 }
 
-/** One of `host.users` */
+/** One of `host.users` (`{users: [...]}`, served by the daemon itself) */
 export interface HostUser {
   name: string;
   role: ControlRole;
+  /** how its password was set: generated at first start, from the environment, or set by a login */
+  origin?: "generated" | "env" | "set" | null;
   created?: string | null;
-  lastLogin?: string | null;
+  changed?: string | null;
 }
 
-/** One of `host.tokens` */
+/** One of `host.tokens` (`{tokens: [...]}`) */
 export interface HostToken {
   id: string;
   name: string;
@@ -148,7 +150,7 @@ export interface HostToken {
   lastUsed?: string | null;
 }
 
-/** One line of `host.audit` */
+/** One line of `host.audit` (`{entries: [...]}`, newest last) */
 export interface HostAudit {
   at: string;
   user?: string | null;

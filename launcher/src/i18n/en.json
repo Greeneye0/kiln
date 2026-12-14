@@ -4563,7 +4563,6 @@
         "addUser": "Add a login",
         "addToken": "Add a token",
         "you": "(you)",
-        "lastLogin": "signed in {when}",
         "lastUsed": "used {when}",
         "neverUsed": "not used yet",
         "noTokens": "No tokens.",
