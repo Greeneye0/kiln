@@ -59,7 +59,9 @@ for (const width of [1440, 390]) {
     const controls = page.locator(".ka-map-readability");
     await controls.scrollIntoViewIfNeeded();
     await page.mouse.move(0, 0);
-    await expect(controls).toHaveScreenshot(`map-readability-controls-${width}.png`, { animations: "disabled" });
+    // the "System" choice is drawn in the runner's own system-ui font (another one on hz1 than on the PC, ~900 px apart):
+    // masked, so the golden holds the panel's look and not the machine's font
+    await expect(controls).toHaveScreenshot(`map-readability-controls-${width}.png`, { animations: "disabled", mask: [controls.locator(".ka-map-font-system")] });
     // A phone puts the panel away to leave room for the map; desktop shows it alongside the larger labels.
     if (width === 390) await page.locator(".ka-map-sidetoggle").click();
     await page.mouse.move(0, 0);
