@@ -541,7 +541,7 @@ fn docker_end_to_end() {
             }
         };
         let mut cl = Some(owner);
-        let mut restarted = false;
+        let mut signed_out = false;
         let deadline = Instant::now() + Duration::from_secs(600);
         loop {
             assert!(Instant::now() < deadline, "the update did not end with a restarted daemon and a running game: {seen:?}");
@@ -549,14 +549,15 @@ fn docker_end_to_end() {
                 Some(s) => {
                     let stage = s["stage"].as_str().or(s["task"]["stage"].as_str()).unwrap_or("").to_string();
                     note(format!("{}{}", s["state"].as_str().unwrap_or("?"), if stage.is_empty() { String::new() } else { format!("/{stage}") }));
-                    if restarted && s["state"] == "running" {
+                    // the manager prints the new daemon's banner a moment after the daemon answers: look again
+                    if signed_out && s["state"] == "running" && banners() > before {
                         break;
                     }
                 }
                 None => {
                     note("(signed out: the daemon restarted)".into());
+                    signed_out = true;
                     cl = try_owner(&l);
-                    restarted = restarted || (cl.is_some() && banners() > before);
                 }
             }
             std::thread::sleep(Duration::from_millis(250));
