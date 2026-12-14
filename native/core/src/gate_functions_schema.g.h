@@ -1816,6 +1816,13 @@ inline constexpr KilnSigArg kParams_Gamedata_GetBuffType[] = {
     {{"registry", 8}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Gamedata_PerkMapCreate[] = {
+    {{"map", 3}, KILN_SIG_PTR, 8u},
+    {{"allocator", 9}, KILN_SIG_PTR, 8u},
+    {{"count", 5}, KILN_SIG_U64, 8u},
+    {{"halfLimit", 9}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr KilnSigArg kParams_Assets_ResourceInit[] = {
     {{"store", 5}, KILN_SIG_PTR, 8u},
     {{"cfg", 3}, KILN_SIG_PTR, 8u},
@@ -3877,6 +3884,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"content.itemShown", "Item Shown Identity", "content/ItemShown", "content.shown_self", 0x00360111u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gamedata.registerTemplateInfo", "Register Template Info", "gamedata/RegisterTemplateInfo", "gamedata.template_clones", 0x00360112u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gamedata.getBuffType", "Get Buff Type", "gamedata/GetBuffType", "", 0x00360113u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"gamedata.perkMapCreate", "Perk Map Create", "gamedata/PerkMapCreate", "gamedata.perk_map_layout", 0x00360257u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"limits.giftRange", "Gift Range Squared", "limits/GiftRange", "", 0x00360114u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 0u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
     {"assets.resourceInit", "Resource Service Init", "assets/ResourceInit", "", 0x00360115u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_S8, 1u, false, nullptr, 0u},
     {"assets.resourceByKey", "Resource By Key", "assets/ResourceByKey", "assets.resources", 0x00360116u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -4480,6 +4488,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Content_ItemShown, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Gamedata_RegisterTemplateInfo, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Gamedata_GetBuffType, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Gamedata_PerkMapCreate, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Assets_ResourceInit, KILN_SIG_S8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Assets_ResourceByKey, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

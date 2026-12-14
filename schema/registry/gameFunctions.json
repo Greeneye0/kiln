@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -10328,6 +10328,44 @@
       ],
       "returns": "opaquePtr",
       "notes": "Non-this-first parameter order (id in ECX, registry in RDX). Non-this-first parameter order (id in ecx, buff registry in rdx). Optional lookup used for buff clone self-check."
+    },
+    {
+      "id": "gamedata.perkMapCreate",
+      "displayName": "Perk Map Create",
+      "side": "both",
+      "thread": "any",
+      "symbol": "gamedata/PerkMapCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "gamedata.perk_map_layout",
+      "doc": "Makes an empty engine HashMap<u32, Perk*> with the given allocator and room, the function the PerkRegistry loader calls for its id map (native/services/content/gamedata_clones.cpp, perk room).",
+      "params": [
+        {
+          "name": "map",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "allocator",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "count",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "halfLimit",
+          "type": "u8",
+          "reg": "r9b"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Kiln calls it on a zeroed header of its own (never the live map) with the PerkRegistry's allocator (the registry's first qword, the loader's mov rdx,[rdi]) and halfLimit 1, as the loader does: it frees what the header holds, allocates bits/keys/values for 2 x next_pow2(max(16, count)) slots through that allocator and returns 1, or 0 after freeing a partial allocation. Kiln then copies the game's entries in and swaps the header into the registry on the world's thread in Kiln's Pre (no program of the world runs); the game frees the arrays with the world. Server 0x96f670 / client 0xed6f30 on 27235125 / 27234833; docs/re/gamedata.md \"Perk room\"."
     },
     {
       "id": "limits.giftRange",

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "kiln.gamedata (in kiln-content.dll): template clones. RegisterTemplateInfo (server 0x6671d0, client 0x9cb140) is the function the per-world template-info init (0x667c10 / 0x9cbb80) calls for every TemplateResource: (storage holder = world + world.storage, const TemplateResource* data, const Guid*, bool force) -> TemplateInfo*. Its TemplateInfo array is inline in the storage (tmpl.array: {data, count +tarr.count, cap +tarr.cap, grow callback}); growing it moves the array, so Kiln only appends while count < cap. Everything else (resource lookups) uses the assets.resources feature or kiln.assets. Evidence: docs/re/gamedata.md (clones). Buff clones: GetBuffType (server 0x933700 / client 0xe8c5c0 on svn 1287369) is getBuffType(u32 buffTypeId, BuffRegistry*) -> BuffType*: it reads the collection through BuffRegistry+buffreg.collection (the static hash map and the records); Kiln finds that slot at run time (the qword that holds the collection resource) and checks it against this constant when the sigdb has it; the symbol itself is only used for the self-check that the game's own lookup finds a clone (feature gamedata.buff_lookup, optional).",
+  "comment": "kiln.gamedata (in kiln-content.dll): template clones. RegisterTemplateInfo (server 0x6671d0, client 0x9cb140) is the function the per-world template-info init (0x667c10 / 0x9cbb80) calls for every TemplateResource: (storage holder = world + world.storage, const TemplateResource* data, const Guid*, bool force) -> TemplateInfo*. Its TemplateInfo array is inline in the storage (tmpl.array: {data, count +tarr.count, cap +tarr.cap, grow callback}); growing it moves the array, so Kiln only appends while count < cap. Everything else (resource lookups) uses the assets.resources feature or kiln.assets. Evidence: docs/re/gamedata.md (clones). Buff clones: GetBuffType (server 0x933700 / client 0xe8c5c0 on svn 1287369) is getBuffType(u32 buffTypeId, BuffRegistry*) -> BuffType*: it reads the collection through BuffRegistry+buffreg.collection (the static hash map and the records); Kiln finds that slot at run time (the qword that holds the collection resource) and checks it against this constant when the sigdb has it; the symbol itself is only used for the self-check that the game's own lookup finds a clone (feature gamedata.buff_lookup, optional). Perk room (0.2.0-dev.33, docs/re/gamedata.md \"Perk room\"): the PerkRegistry loader makes its id map (PerkRegistry+perkreg.map, the map PerkRegistryFind reads) once per world with the engine's HashMap create (map, allocator = the registry's first qword, count = the perk list's length, halfLimit 1: 2 x next_pow2(max(16, count)) slots, limit half of them) and never grows it; Kiln calls the same create on a zeroed header of its own with a larger count, copies the game's entries in and swaps the header in on the world's thread in its Pre, so the game's allocator owns the arrays and the game frees them with the world.",
   "symbols": {
     "gamedata/RegisterTemplateInfo": {
       "find": [
@@ -150,6 +150,38 @@
           "pattern": "4D 85 F6 74 09 F6 41 {gamedata/sarr.alloc:d8} 01 49 8B D6 74 05 BA {gamedata/span.inline_cap:d32} 48 39 71 {gamedata/sarr.count:d8} 4C 8B FE 48 8B 29 4C 0F 42 79 {gamedata/sarr.count:d8} 48 89 5C 24 60 49 81 FE {gamedata/span.inline_cap:d32} 77 22 48 3B F2 77 1D 33 DB 4C 89 79 {gamedata/sarr.count:d8} 48 85 F6 48 89 71 {gamedata/sarr.cap:d8} 48 8D 41 {gamedata/sarr.inline_buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ??"
         }
       ]
+    },
+    "@gamedata/PerkRegistryLoad.create": {
+      "comment": "The PerkRegistry loader's first-load branch (server 0x97e78d in the loader 0x97e5c0, the create 0x96f670 on 27235125): HashMap create of the id map at registry+perkreg.map with the registry's allocator ([rdi]), the perk list's count ([rsi+4]) and halfLimit 1, then the load map at +0x38 the same way. Captures the create (a template body the engine stamps for many maps, so only this call names the perk map's) and the map's offset.",
+      "find": [
+        {
+          "pattern": "44 8B 46 04 48 8D 8F {gamedata/perkreg.map:d32} 48 8B 17 41 B1 01 E8 {gamedata/PerkMapCreate:rel32} 84 C0 75 ?? 48 8B 4F 18 48 85 C9 0F 84 ?? ?? ?? ?? 48 83 7F 20 00 0F 84 ?? ?? ?? ?? 8B 57 28 E8 ?? ?? ?? ?? 33 C0 4C 89 65 ?? 48 89 45 ?? 0F 10 45 ?? 0F 11 47 20 E9 ?? ?? ?? ?? 44 8B 46 04 48 8D 4F 38 48 8B 17 41 B1 01 E8"
+        }
+      ]
+    },
+    "@gamedata/PerkMapCreate.entry": {
+      "comment": "The create's entry: frees what the header holds, n = max(16, count) rounded up to a power of two, 2n slots, the bit array at +perkmap.bits made through the allocator.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/PerkMapCreate",
+            "size": 192
+          },
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 30 45 0F B6 E1 4D 8B F8 48 8B F2 48 8B D9 E8 ?? ?? ?? ?? 41 BA 10 00 00 00 4D 3B FA 4D 0F 47 D7 45 33 ED 4D 85 D2 74 09 49 8D 42 FF 49 85 C2 74 2B 49 0F BD D2 44 89 6C 24 60 B9 40 00 00 00 74 0E B8 3F 00 00 00 2B C2 75 07 4D 8B D5 EB 0D 8B C1 2B C8 41 BA 01 00 00 00 49 D3 E2 4B 8D 3C 12 48 89 6C 24 68 4C 8B C7 C6 44 24 20 01 45 33 C9 48 8D 4B {gamedata/perkmap.bits:d8} 48 8B D6 E8"
+        }
+      ]
+    },
+    "@gamedata/PerkMapCreate.arrays": {
+      "comment": "The create's arrays: keys (4 bytes a slot) at +perkmap.keys and values (8 bytes a slot) at +perkmap.values through the same allocator, then with halfLimit the allocator at +0 and the limit (half the slots) at +perkmap.limit. Kiln checks these against content/hmap.* before it grows a map.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/PerkMapCreate",
+            "size": 512
+          },
+          "pattern": "48 8B 53 {gamedata/perkmap.keys:d8} 48 8D 2C BD 00 00 00 00 48 85 D2 74 09 48 8B 4B 20 E8 ?? ?? ?? ?? 4C 89 6B 28 4C 89 6B 30 48 89 73 20 48 85 ED 74 31 48 85 F6 0F 84 ?? ?? ?? ?? 4C 8D 4C 24 60 44 88 6C 24 60 41 B8 04 00 00 00 48 8B D5 48 8B CE E8 ?? ?? ?? ?? 48 89 43 28 48 85 C0 74 ?? 48 89 6B 30 48 8B 53 {gamedata/perkmap.values:d8} 48 8D 2C FD 00 00 00 00 48 85 D2 74 09 48 8B 4B 38 E8 ?? ?? ?? ?? 4C 89 6B 40 4C 89 6B 48 48 89 73 38 48 85 ED 74 2D 48 85 F6 74 ?? 4C 8D 4C 24 60 44 88 6C 24 60 41 B8 08 00 00 00 48 8B D5 48 8B CE E8 ?? ?? ?? ?? 48 89 43 40 48 85 C0 74 ?? 48 89 6B 48 45 84 E4 74 0C D1 EF B0 01 48 89 33 89 7B {gamedata/perkmap.limit:d8}"
+        }
+      ]
     }
   },
   "constants": {
@@ -202,6 +234,21 @@
       "min_votes": 1
     },
     "gamedata/ts.span_alloc": {
+      "min_votes": 1
+    },
+    "gamedata/perkreg.map": {
+      "min_votes": 1
+    },
+    "gamedata/perkmap.bits": {
+      "min_votes": 1
+    },
+    "gamedata/perkmap.keys": {
+      "min_votes": 1
+    },
+    "gamedata/perkmap.values": {
+      "min_votes": 1
+    },
+    "gamedata/perkmap.limit": {
       "min_votes": 1
     }
   },
@@ -262,6 +309,21 @@
       ],
       "constants": [
         "gamedata/buffreg.collection"
+      ]
+    },
+    "gamedata.perk_map_layout": {
+      "symbols": [
+        "@gamedata/PerkRegistryLoad.create",
+        "gamedata/PerkMapCreate",
+        "@gamedata/PerkMapCreate.entry",
+        "@gamedata/PerkMapCreate.arrays"
+      ],
+      "constants": [
+        "gamedata/perkreg.map",
+        "gamedata/perkmap.bits",
+        "gamedata/perkmap.keys",
+        "gamedata/perkmap.values",
+        "gamedata/perkmap.limit"
       ]
     }
   }
