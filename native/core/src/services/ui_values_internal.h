@@ -691,6 +691,9 @@ struct DetailCopy {
     uintptr_t nodes[kNativeLines] = {};
     bool scaled = false;  // the values scale below was computed (once per occurrence)
     float scale = 1.0f;
+    // ui.tooltip.values wrote the record's damage (record + ui/view.damage) at ItemDetail's entry; put back when it returns
+    bool damage_patched = false;
+    uint32_t damage_was = 0, damage_now = 0;
 };
 bool item_detail_on();
 bool item_detail_stats_install();
@@ -791,13 +794,16 @@ inline void end_faulted_hud_row(const HudLineDraw& d, uint8_t* row, uint8_t* obj
 bool tooltip_lines_request();
 KilnResult tooltip_native_state(KilnUiTooltipNativeState* out);
 bool tooltip_lines_on();     // native lines are drawn now
-bool tooltip_values_on();    // stat numbers are scaled now
+bool tooltip_values_on();    // the detail view's power and armour are scaled now
 bool tooltip_probe_on();
 // Starts the tooltip probe (the guided client session's build): spec = the key name ("" = the default). Installs the
 // ItemDetail link and the native sites the open features allow. Client only.
 bool probe_start(KilnOwner owner, const char* spec);
 uint32_t probe_key_of(const char* spec);  // the virtual-key code of a key name ("F1".."F24", "A".."Z"), 0 = invalid
-void tooltip_detail_enter(DetailCopy& c);  // ItemDetail entry (the probe's DETAIL line and its key)
+// ItemDetail entry: the probe's DETAIL line and its key, then the values scale of the occurrence (its record's damage
+// scaled for the occurrence when the scale is not 1). tooltip_detail_exit: ItemDetail returns (the record's damage back).
+void tooltip_detail_enter(DetailCopy& c);
+void tooltip_detail_exit(DetailCopy& c);
 void tooltip_reset_for_tests();
 
 const KilnUiValuesApi* table();

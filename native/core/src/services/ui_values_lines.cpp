@@ -279,6 +279,7 @@ void detail_after_impl() {
         DetailCopy& copy;
         ~CaptureGuard() noexcept { copy.capture.reset(); }
     } capture_guard{c};
+    if (c.ok) tooltip_detail_exit(c);
     item_detail_end(c);
 }
 
@@ -290,6 +291,7 @@ void hk_item_detail(void* detail, uint8_t flag) {
     t_detail = &c;
     if (c.ok) { tooltip_detail_enter(c); item_detail_begin(c); }
     g_detail_next(detail, flag);
+    if (c.ok) tooltip_detail_exit(c);
     item_detail_end(c);
     t_detail = outer;
 }

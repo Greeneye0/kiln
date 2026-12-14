@@ -3792,22 +3792,22 @@
         {
           "symbol": "ui/ItemDetail",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_lines.cpp:382"
+          "at": "native/core/src/services/ui_values_lines.cpp:384"
         },
         {
           "symbol": "ui/DetailStatsBlockCall",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:596"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:731"
         },
         {
           "symbol": "ui/DetailAfterStats",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:597"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:732"
         },
         {
           "symbol": "ui/StatValueDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:598"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:733"
         }
       ],
       "api": [
@@ -3818,13 +3818,13 @@
         "native/core/src/services/ui_item_detail.cpp:5",
         "native/core/src/services/ui_item_detail.cpp:23-63",
         "native/core/src/services/ui_item_detail.cpp:175-184",
-        "native/core/src/services/ui_values_tooltip.cpp:428-442",
-        "native/core/src/services/ui_values_tooltip.cpp:875-878",
-        "native/core/src/services/ui_values_tooltip.cpp:428-442",
-        "native/core/src/services/ui_values_tooltip.cpp:875-878"
+        "native/core/src/services/ui_values_tooltip.cpp:571-575",
+        "native/core/src/services/ui_values_tooltip.cpp:1067-1070",
+        "native/core/src/services/ui_values_tooltip.cpp:571-575",
+        "native/core/src/services/ui_values_tooltip.cpp:1067-1070"
       ],
       "confidence": "checked",
-      "note": "the StatValueDraw detour is shared with ui.tooltip.values: for this row it calls the game's draw with the value unchanged (item_detail_stat); scaling is ui.tooltip.values'"
+      "note": "the stats window and the StatValueDraw detour are this row's alone: it calls the game's draw with the value unchanged (item_detail_stat); ui.tooltip.values scales at the numbers' sources (the record's damage, ui/DetailPower, ui/DetailArmorAdd), so the drawn number is already the scaled one"
     },
     "ui.screens": {
       "kind": "sigdb-feature",
@@ -4083,22 +4083,22 @@
         {
           "symbol": "ui/ItemDetail",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_lines.cpp:382"
+          "at": "native/core/src/services/ui_values_lines.cpp:384"
         },
         {
           "symbol": "ui/DetailContentEnd",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:499"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:634"
         },
         {
           "symbol": "ui/DetailAfterStats",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:536"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:671"
         },
         {
           "symbol": "ui/DetailLinesAppend",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:537"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:672"
         }
       ],
       "writes": [
@@ -4143,8 +4143,8 @@
             "native/core/src/services/ui_values_service.cpp:291 {1, 0} (UiNodeSize mode)",
             "native/core/src/services/ui_values_service.cpp:299 0x40 / bits |= 1 (colour flags)",
             "native/core/src/services/ui_values_service.cpp:305 8 (small-size flag)",
-            "native/core/src/services/ui_values_tooltip.cpp:271 0x101 / 0x102 (alignment)",
-            "native/core/src/services/ui_values_tooltip.cpp:133 0x100 (palette entry bound)",
+            "native/core/src/services/ui_values_tooltip.cpp:288 0x101 / 0x102 (alignment)",
+            "native/core/src/services/ui_values_tooltip.cpp:146 0x100 (palette entry bound)",
             "native/core/src/services/ui_values_internal.h:660 0x150 (the game's text object size bounding the field offsets)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:278"
@@ -4155,14 +4155,14 @@
         "Ui.Tooltip.AddLines"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/equip-tooltips.json:261",
+        "sigdb/symbols/client.d/equip-tooltips.json:281",
         "native/core/src/services/ui_values_tooltip.cpp:5-21",
-        "native/core/src/services/ui_values_tooltip.cpp:83-150",
-        "native/core/src/services/ui_values_tooltip.cpp:237-275",
-        "native/core/src/services/ui_values_tooltip.cpp:488-517",
+        "native/core/src/services/ui_values_tooltip.cpp:96-163",
+        "native/core/src/services/ui_values_tooltip.cpp:254-292",
+        "native/core/src/services/ui_values_tooltip.cpp:623-652",
         "native/core/src/services/ui_values_service.cpp:275-322",
         "native/core/src/services/ui_values_internal.h:643-660",
-        "native/core/src/services/ui_values_tooltip.cpp:488-517",
+        "native/core/src/services/ui_values_tooltip.cpp:623-652",
         "native/core/src/services/ui_values_internal.h:643-660"
       ],
       "confidence": "checked"
@@ -4177,38 +4177,47 @@
       "inputs": {
         "literals": [
           "native/core/src/services/ui_values_service.cpp:771 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_tooltip.cpp:58 1000 (scale bound)"
+          "native/core/src/services/ui_values_tooltip.cpp:69 1000 (scale bound)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/ItemDetail",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_lines.cpp:382"
+          "at": "native/core/src/services/ui_values_lines.cpp:384"
         },
         {
-          "symbol": "ui/DetailStatsBlockCall",
-          "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:596"
-        },
-        {
-          "symbol": "ui/DetailAfterStats",
-          "mode": "observe",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:597"
-        },
-        {
-          "symbol": "ui/StatValueDraw",
+          "symbol": "ui/DetailPower",
           "mode": "steer",
-          "at": "native/core/src/services/ui_values_tooltip.cpp:598"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:754"
+        },
+        {
+          "symbol": "ui/DetailArmorAdd",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_values_tooltip.cpp:762"
         }
       ],
       "writes": [
         {
-          "what": "a number the item detail's stats block draws, multiplied by the providers' scale before the game's StatValueDraw gets it",
+          "what": "the item detail record's damage (record + ui/view.damage, the item's power) times the occurrence's scale at ItemDetail's entry, put back when ItemDetail returns",
           "via": [
-            "ui/StatValueDraw"
+            "ui/ItemDetail"
           ],
-          "at": "native/core/src/services/ui_values_tooltip.cpp:481"
+          "at": "native/core/src/services/ui_values_tooltip.cpp:490"
+        },
+        {
+          "what": "the client's power formula's result inside an ItemDetail occurrence whose scale is not 1 (on its thread)",
+          "via": [
+            "ui/DetailPower"
+          ],
+          "at": "native/core/src/services/ui_values_tooltip.cpp:512"
+        },
+        {
+          "what": "what one armour add added to the nine armour values, times the scale, inside such an occurrence",
+          "via": [
+            "ui/DetailArmorAdd"
+          ],
+          "at": "native/core/src/services/ui_values_tooltip.cpp:555"
         }
       ],
       "api": [
@@ -4216,10 +4225,10 @@
         "Ui.Tooltip.AddValues"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/equip-tooltips.json:324",
-        "native/core/src/services/ui_values_tooltip.cpp:330-445",
-        "native/core/src/services/ui_values_tooltip.cpp:555-593",
-        "native/core/src/services/ui_values_tooltip.cpp:555-593"
+        "sigdb/symbols/client.d/equip-tooltips.json:77",
+        "sigdb/symbols/client.d/equip-tooltips.json:344",
+        "native/core/src/services/ui_values_tooltip.cpp:372-437",
+        "native/core/src/services/ui_values_tooltip.cpp:744-798"
       ],
       "confidence": "checked"
     },
@@ -4497,12 +4506,12 @@
         {
           "symbol": "ui/ItemDetail",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_lines.cpp:382"
+          "at": "native/core/src/services/ui_values_lines.cpp:384"
         },
         {
           "symbol": "ui/DetailLinesAppend",
           "mode": "observe",
-          "at": "native/core/src/services/ui_values_lines.cpp:310"
+          "at": "native/core/src/services/ui_values_lines.cpp:312"
         }
       ],
       "api": [
@@ -4513,12 +4522,12 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-values.json:514",
         "native/core/src/services/ui_values_lines.cpp:5-17",
-        "native/core/src/services/ui_values_lines.cpp:284-314",
-        "native/core/src/services/ui_values_lines.cpp:367-387",
-        "native/core/src/services/ui_values_lines.cpp:335-341",
-        "native/core/src/services/ui_values_lines.cpp:284-314",
-        "native/core/src/services/ui_values_lines.cpp:367-387",
-        "native/core/src/services/ui_values_lines.cpp:335-341"
+        "native/core/src/services/ui_values_lines.cpp:285-315",
+        "native/core/src/services/ui_values_lines.cpp:369-389",
+        "native/core/src/services/ui_values_lines.cpp:337-343",
+        "native/core/src/services/ui_values_lines.cpp:285-315",
+        "native/core/src/services/ui_values_lines.cpp:369-389",
+        "native/core/src/services/ui_values_lines.cpp:337-343"
       ],
       "confidence": "checked",
       "note": "lines go to Kiln's own details window only; lines a provider marks KUI_LINES_IN_GAME_TOOLTIP are drawn into the game's tooltip under ui.tooltip.lines"
