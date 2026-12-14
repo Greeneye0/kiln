@@ -929,6 +929,117 @@ void minimap_without_the_tab_read() {
     fake::unreadable.clear();
 }
 
+// kiln.log says once which rule tells the map screen's draw on this build (kiln#282 review).
+bool rule_logged(const char* part) {
+    size_t n = 0;
+    for (auto& l : fake::logs)
+        n += l.find("the map shows when the game's map canvas draws") != std::string::npos && l.find(part) != std::string::npos;
+    return n == 1;
+}
+
+void the_rule_is_logged_once() {
+    FakeGame g;
+    reset();
+    fake::logs.clear();
+    ready();
+    frame(g);
+    CHECK(rule_logged("between the menu's map-tab read and its close decision"), "every mid in: the tab read to the close");
+    reset();
+    fake::logs.clear();
+    fake::refused_mid = 0x4000;
+    ready();
+    CHECK(rule_logged("to the end of the UI frame (no close decision here)"), "no close decision: the tab read to the frame's end");
+    reset();
+    fake::logs.clear();
+    unqualified.insert("map.tabs");
+    ready();
+    CHECK(rule_logged("on any game screen but the HUD (no tab read here"), "no tab read: the HUD screen, said once");
+}
+
+// The gate switched a menu mid off after a fault in it (its on_disabled; the fake drops the mid as the gate does).
+void drop_mid(uintptr_t target) {
+    fake::mids.erase(std::remove_if(fake::mids.begin(), fake::mids.end(),
+                                    [&](const fake::Mid& m) { return m.target == target; }),
+                     fake::mids.end());
+}
+
+// A fault in the menu's tab read or close decision: that op goes off for the session, its waiting requests end
+// UNAVAILABLE after the frame, and the map screen's draw is still told (kiln#282 review: the map never stays "closed").
+void menu_mids_go_off_after_a_fault() {
+    FakeGame g;
+    zoom_view(g);
+    uint64_t id = 0, waiting = 0;
+    // the tab read: SWITCH_TAB off, the HUD screen tells the map screen's draw again
+    reset();
+    ready();
+    g_ui = Ui{kMap, true, kTabMap};
+    g_ui.minimap = true;
+    frame(g);
+    KilnMapState s = state_now();
+    CHECK((s.flags & KILN_MAP_STATE_OPEN) && s.screen == KILN_MAP_SCREEN_STANDALONE, "(set up: the M map shows)");
+    CHECK(ask(KILN_MAP_OP_SWITCH_TAB, &waiting, s.generation, 0, KILN_MAP_TAB_INVENTORY) == KILN_OK, "a SWITCH_TAB waits");
+    tabs_off_after_fault();
+    drop_mid(0x5000);
+    ended.clear();
+    g_ui.minimap = false;  // the HUD-screen rule cannot tell a minimap over the M map (docs/kiln/services/map.md)
+    frame(g);
+    s = state_now();
+    CHECK(ended.size() == 1 && ended[0].r.id == waiting && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE && g_ui.tab == kTabMap,
+          "the tab read faulted: the waiting SWITCH_TAB ends UNAVAILABLE after the frame, the tab untouched");
+    CHECK(!(s.ops & (1u << KILN_MAP_OP_SWITCH_TAB)) &&
+              ask(KILN_MAP_OP_SWITCH_TAB, &id, 0, 0, KILN_MAP_TAB_INVENTORY) == KILN_ERR_UNAVAILABLE &&
+              ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_MENU_TAB) == KILN_ERR_UNAVAILABLE,
+          "map.tabs off for the session: SWITCH_TAB and OPEN as the menu tab refuse UNAVAILABLE");
+    CHECK((s.flags & KILN_MAP_STATE_OPEN) && s.screen == KILN_MAP_SCREEN_STANDALONE && !closed_view(),
+          "the M map still shows (its live HUD is Map): not closed for want of the tab read");
+    g_ui = Ui{kInGame};
+    g_ui.minimap = true;
+    frame(g);
+    CHECK(!(state_now().flags & KILN_MAP_STATE_OPEN) && closed_view(), "back on the HUD with the minimap: not open");
+
+    // an OPEN as the menu tab waiting for the menu's tab read when it goes off: UNAVAILABLE, not NOT_SEEN frames later
+    reset();
+    ready();
+    g_ui = Ui{kInGame};
+    frame(g);
+    CHECK(ask(KILN_MAP_OP_OPEN, &waiting, 0, KILN_MAP_SCREEN_MENU_TAB) == KILN_OK, "OPEN as the menu tab from the HUD");
+    frame(g);
+    CHECK(toggles.size() == 1 && toggles[0].type == kMenu && ended.empty(), "(the toggle is asked)");
+    tabs_off_after_fault();
+    drop_mid(0x5000);
+    g_ui = Ui{kMenu, true, kTabCrafting};
+    frame(g);
+    CHECK(ended.size() == 1 && ended[0].r.id == waiting && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+              g_ui.tab == kTabCrafting,
+          "the tab read went off before the menu's first frame: that OPEN ends UNAVAILABLE, the menu keeps its tab");
+
+    // the close decision: CLOSE off; the map screen's draw counts from the map-tab read to the frame's end
+    reset();
+    ready();
+    g_ui = Ui{kMap, true, kTabMap};
+    frame(g);
+    s = state_now();
+    CHECK(ask(KILN_MAP_OP_CLOSE, &waiting, s.generation) == KILN_OK, "a CLOSE waits on the M map");
+    close_off_after_fault();
+    drop_mid(0x4000);
+    ended.clear();
+    g_ui.minimap_late = true;  // a minimap after the menu: no close decision ends the map screen's span now
+    frame(g);
+    s = state_now();
+    CHECK(ended.size() == 1 && ended[0].r.id == waiting && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+              !(s.ops & (1u << KILN_MAP_OP_CLOSE)) && ask(KILN_MAP_OP_CLOSE, &id) == KILN_ERR_UNAVAILABLE,
+          "the close decision faulted: the waiting CLOSE ends UNAVAILABLE, new ones refuse, map.close off");
+    KilnMapView v{};
+    v.size = sizeof v;
+    map_table()->view(&v);
+    CHECK((s.flags & KILN_MAP_STATE_OPEN) && (v.flags & KILN_MAP_VIEW_OPEN) && v.map_x == -400 && v.zoom == 0.25f,
+          "the M map still shows with its own numbers: a minimap drawing after it does not replace them");
+    g_ui = Ui{kInGame};
+    g_ui.minimap = true;
+    frame(g);
+    CHECK(!(state_now().flags & KILN_MAP_STATE_OPEN) && closed_view(), "the HUD with the minimap: not open");
+}
+
 // ---- centre and zoom (map-178-center) ----
 
 void centre_on() {
@@ -1268,6 +1379,8 @@ void run() {
     open_map();
     minimap_is_not_the_map();
     minimap_without_the_tab_read();
+    the_rule_is_logged_once();
+    menu_mids_go_off_after_a_fault();
     hooks_on_the_ui_tick();
     individual_hook_failures_end_waiters();
     centre_on();

@@ -58,7 +58,8 @@
 // Open (kiln#282): MapCanvasDraw can have other callers than the map screen (a mod's HUD minimap draws the game's map
 // canvas every HUD frame). Only the map screen's own draw (screen_draw_now: the HUD menu read the map's tab and has not
 // reached its close decision) counts as the map showing: Map.View, Map.State, OPEN's "shows already", CLOSE, CENTER, the
-// hover read and map layers. Another caller's draw only sets `drawn`.
+// hover read and map layers. Another caller's draw only sets `drawn`. The rule without those mids and its limits:
+// screen_draw_now.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -550,7 +551,8 @@ struct Control {
     std::atomic<uint32_t> ops{0};  // KILN_MAP_OP_* bits whose hooks are in (a fault clears one for the session)
     std::atomic<bool> zoom{false};  // map.zoom: the steps are read and CENTER takes a zoom step (a fault clears it)
     // the menu's tab read (ui/HudMenuTabRead) is in: it says when the map screen draws (screen_draw_now). Its own flag:
-    // a faulted tab write takes SWITCH_TAB out of ops, but the mid stays in and still reads the tab.
+    // a faulted tab write takes SWITCH_TAB out of ops, but the mid stays in and still reads the tab. A fault in the mid
+    // itself takes it out (tabs_off_after_fault): then the HUD screen tells the map screen's draw again.
     std::atomic<bool> tab_read{false};
     std::string why_close, why_tabs, why_open, why_center, why_zoom, why_hover;  // why_mu
     uintptr_t focus = 0;     // ui/MapViewFocus
@@ -648,8 +650,12 @@ int64_t live_hud(uintptr_t sys10) {
 // the M map (HUD Map, the menu on tab 1) and the menu's map tab alike, before the menu's close decision. Another caller
 // of the same function (a mod's HUD minimap; Kiln's own canvases are skipped before this) is not the map screen.
 // With the tab read's mid in (every measured build): the menu read the map's tab in this frame and has not reached its
-// close decision. Without it: any HUD screen but the plain game HUD (read live, else kiln.ui's last completed frame's;
-// not known: any, as before kiln#282).
+// close decision (without the close decision's mid, to the frame's end). Without it: any HUD screen but the plain game
+// HUD (read live, else kiln.ui's last completed frame's; not known: any, as before kiln#282), so there a mod's canvas over
+// a tabbed or another game screen counts as the map (hook_control logs which rule this session uses).
+// A mod that calls MapCanvasDraw itself inside the menu's map tab (between the tab read and the close decision) still
+// counts as the map screen. Its return address would tell it apart, but a detour another mod puts on MapCanvasDraw hides
+// the game's caller (the gate gives it 0 behind a chained link), so Kiln does not use it.
 bool screen_draw_now(const MapCollect& c) {
     if (g_ctl.tab_read.load(std::memory_order_relaxed)) return c.screen;
     if (!huds_known()) return true;
@@ -1125,13 +1131,17 @@ void control_after_frame(const MapCollect& c) {
     std::vector<Ended> ended;
     {
         std::lock_guard lk(ctl_mu());
+        const uint32_t ops = g_ctl.ops.load();  // a fault may have turned an op off since the request was made
         for (Req& q : g_reqs) {
             if (q.ended) continue;
             ++q.frames;
             if (stale_session_locked(q, session)) continue;
             switch (q.op) {
             case KILN_MAP_OP_CLOSE:
-                if (q.generation && q.generation != t.generation)
+                if (!(ops & (1u << KILN_MAP_OP_CLOSE)))
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                               "closing went off (a fault): nothing was closed");
+                else if (q.generation && q.generation != t.generation)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN,
                                "the map that showed is gone: nothing was closed");
                 else if (!t.open)
@@ -1143,7 +1153,10 @@ void control_after_frame(const MapCollect& c) {
                                "the map's menu did not reach its close decision in %u UI frames", KILN_MAP_FRAMES);
                 break;
             case KILN_MAP_OP_SWITCH_TAB:
-                if (q.generation && q.generation != t.generation)
+                if (!(ops & (1u << KILN_MAP_OP_SWITCH_TAB)))
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                               "the menu's tabs went off (a fault): the tab was not switched");
+                else if (q.generation && q.generation != t.generation)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN, "the menu that showed is gone");
                 else if (!t.menu)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_OPEN, "the in-game menu does not show");
@@ -1152,7 +1165,7 @@ void control_after_frame(const MapCollect& c) {
                                KILN_MAP_FRAMES);
                 break;
             case KILN_MAP_OP_CENTER:
-                if (!(g_ctl.ops.load() & (1u << KILN_MAP_OP_CENTER)))
+                if (!(ops & (1u << KILN_MAP_OP_CENTER)))
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "centring went off (a fault): not centred");
                 else if (q.generation && q.generation != t.generation)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN, "the map that showed is gone: not centred");
@@ -1166,6 +1179,9 @@ void control_after_frame(const MapCollect& c) {
                 if (q.asked && t.open)
                     done_locked(q, q.screen == KILN_MAP_SCREEN_MENU_TAB ? "the in-game menu shows its map tab"
                                                                         : "the map shows");
+                else if (q.switch_map && !(ops & (1u << KILN_MAP_OP_SWITCH_TAB)))
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                               "the menu's tabs went off (a fault): its map tab was not shown");
                 else if (q.frames > KILN_MAP_FRAMES)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN, "the game did not show the map in %u UI frames",
                                KILN_MAP_FRAMES);
@@ -1336,6 +1352,31 @@ void plan_control() {
     g_ctl.ops = ops;  // planned: request() takes them while the hooks wait for the tick
 }
 
+// The gate's on_disabled for the menu's two mids: a fault in its callback switched that subscription off for the session.
+// On the faulting UI thread, outside the gate's locks; only atomics and the leaf why_mu here. Its op goes off for the
+// session (its queued requests end UNAVAILABLE after the frame). Without the tab read the HUD screen tells the map
+// screen's draw again; without the close decision the map screen's span runs from the map-tab read to the frame's end
+// (screen_draw_now).
+void tabs_off_after_fault() {
+    g_ctl.tab_read = false;
+    g_ctl.ops &= ~(1u << KILN_MAP_OP_SWITCH_TAB);
+    {
+        std::lock_guard lk(why_mu());
+        g_ctl.why_tabs = "map.tabs: the menu's tab read faulted: off for this session";
+    }
+    logf(KILN_LOG_ERROR, "kiln.map: the menu's tab read went off after a fault: map.tabs is off for this session, and the "
+                         "HUD screen tells the map screen's draw from now on (any game screen but the HUD counts)");
+}
+void close_off_after_fault() {
+    g_ctl.ops &= ~(1u << KILN_MAP_OP_CLOSE);
+    {
+        std::lock_guard lk(why_mu());
+        g_ctl.why_close = "map.close: the menu's close decision faulted: off for this session";
+    }
+    logf(KILN_LOG_ERROR, "kiln.map: the menu's close decision went off after a fault: map.close is off for this session, "
+                         "and the map screen's draw counts from the map-tab read to the end of the UI frame");
+}
+
 // Puts the planned control's mids in (install_map, at the tick, after the view's links); a refused one turns only its
 // own part off.
 void hook_control() {
@@ -1354,7 +1395,7 @@ void hook_control() {
                 api, 0, [](gf::ui::hudMenuController::tap_closeTest::ModifyEvent& ev) {
                     on_close_test_impl(&ev.shouldClose);
                 },
-                0, 0, "map.close/HudMenuCloseTest");
+                0, 0, "map.close/HudMenuCloseTest", [](KilnHandle) { close_off_after_fault(); });
             ok = subs.close_test.ok();
         } else {
             ok = env().hook_mid && env().hook_mid(g_sites.close, "map.close/HudMenuCloseTest", &on_close_test) == KILN_OK;
@@ -1368,7 +1409,7 @@ void hook_control() {
                 api, 0, [](const gf::ui::hudMenuController::tap_tabRead::Event& ev) {
                     on_tab_read_impl(reinterpret_cast<uintptr_t>(ev.tabSlot));
                 },
-                0, 0, "map.tabs/HudMenuTabRead");
+                0, 0, "map.tabs/HudMenuTabRead", [](KilnHandle) { tabs_off_after_fault(); });
             ok = subs.tab_read.ok();
         } else {
             ok = env().hook_mid && env().hook_mid(g_sites.tabs, "map.tabs/HudMenuTabRead", &on_tab_read) == KILN_OK;
@@ -1395,6 +1436,13 @@ void hook_control() {
          ops & (1u << KILN_MAP_OP_CLOSE) ? "on" : "off", ops & (1u << KILN_MAP_OP_OPEN) ? "on" : "off",
          ops & (1u << KILN_MAP_OP_SWITCH_TAB) ? "on" : "off", ops & (1u << KILN_MAP_OP_CENTER) ? "on" : "off",
          g_ctl.zoom.load() ? "on" : "off", why.c_str());
+    // kiln#282: which map-canvas draw counts as the map showing on this build (screen_draw_now), said once
+    logf(KILN_LOG_INFO, "kiln.map: the map shows when the game's map canvas draws %s",
+         !g_ctl.tab_read.load()              ? "on any game screen but the HUD (no tab read here: a mod's canvas over the "
+                                               "in-game menu or another game screen counts as the map)"
+         : ops & (1u << KILN_MAP_OP_CLOSE) ? "between the menu's map-tab read and its close decision"
+                                             : "after the menu's map-tab read, to the end of the UI frame (no close "
+                                               "decision here)");
 }
 
 // The draw-pass trace's end of a frame (ui_map_layers.cpp): the screen shown, the game window in UI units as the UI
