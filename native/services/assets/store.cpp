@@ -16,6 +16,7 @@
 #include "nlohmann/json.hpp"
 
 #include "assets.h"
+#include "container_disk.h"
 #include "registry.h"
 #include "texture_layout.h"
 #include "vfx_preflight.h"
@@ -155,6 +156,8 @@ struct BlobItem {
     uint64_t sequence;  // its number; a removed registration leaves g_blobs (the catalog lists live ones only)
     RegCtx ctx{};       // the asset registry's provenance (RegScope)
     uint32_t gen = 0;   // its layer generation (layer_generation, taken at the registration)
+    // Only used on disk, from admission on. A replacement gets a new extent.
+    uint64_t offset = 0;
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
 // player state) that may name the asset it is served as.
@@ -169,6 +172,7 @@ struct IconItem {
     Guid16 guid;
     std::shared_ptr<std::atomic<int32_t>> state;
     bool ok = false;  // false = FAILED (bad PNG, etc.)
+    uint64_t generation = 0;  // earliest refill that could include this registration
 };
 
 std::vector<ResItem> g_items;
@@ -190,7 +194,8 @@ void touch() { g_reg_gen.fetch_add(1, std::memory_order_acq_rel); }
 uint32_t g_next_synth = 0;
 uint64_t g_next_resource_registration = 0;
 uint64_t g_next_sequence = 0;  // blob registrations, under g_mu
-
+// Only the admitted disk generation needs immutable offsets. The IOCP path still packs each snapshot.
+uint64_t g_next_offset = 0;  // under g_mu
 // The catalog generation and the last change (catalog_changed): atomics, so the content hook can say "ready" lock-free.
 std::atomic<uint64_t> g_catalog_gen{1};
 std::atomic<uint32_t> g_catalog_why{kChangeNone};
@@ -258,24 +263,21 @@ void publish_omissions(const std::vector<ResourceOmission>& reports) {
 }
 
 // ---- snapshot builders (under g_mu) -----------------------------------------------------------------------------
-void rebuild_content_locked() {
-    auto* cs = new ContentSnap();
+void rebuild_content_locked(bool admitting = false) {
+    auto cs = std::make_unique<ContentSnap>();
     cs->gen = g_content_gen.fetch_add(1) + 1;
-    uint64_t cursor = 0;
-    auto place = [&](size_t size) {
-        const uint64_t off = cursor;
-        cursor += (size + 0x3FFF) & ~uint64_t(0x3FFF);
-        return off;
-    };
     std::unordered_map<HashK, uint32_t, HashKHash> gen_of;  // the served registration's generation per hash
+    const bool on_disk = admitting || disk::active().load(std::memory_order_acquire) != nullptr;
+    uint64_t cursor = 0;
     for (auto& b : g_blobs) {
-        const uint64_t off = place(b.size);
+        const uint64_t off = on_disk ? b.offset : cursor;
+        if (!on_disk) cursor += disk::align_up(b.size);
         // the last registration of a hash is served, a generation-1 one over every generation-0 one (two stacks)
         if (auto [g, fresh] = gen_of.try_emplace(b.hash, b.gen); fresh || b.gen >= g->second) cs->entries[b.hash] = off, g->second = b.gen;
         cs->extents.push_back({off, b.size, b.bytes});
     }
     std::sort(cs->extents.begin(), cs->extents.end(), [](const Extent& a, const Extent& b) { return a.offset < b.offset; });
-    const ContentSnap* old = g_content.exchange(cs, std::memory_order_acq_rel);
+    const ContentSnap* old = g_content.exchange(cs.release(), std::memory_order_acq_rel);
     if (old) {
         synchronize();
         delete old;  // the blobs' bytes stay (the game reads them), and so do the merged content maps (hooks.cpp)
@@ -443,24 +445,22 @@ void add_resource_locked(const ResItem& it) {
     carry_sync_key_locked(it.key);
 }
 
-void rebuild_icons_locked() {
+void rebuild_icons_locked(IconItem* changed = nullptr) {
     auto* ic = new IconSnap();
-    static std::atomic<uint64_t> gen{0};
-    ic->gen = gen.fetch_add(1) + 1;
+    ic->gen = g_icon_want.load() + 1;  // the store lock serializes generations
+    if (changed) changed->generation = ic->gen;
     for (auto& i : g_iconv) ic->state[i.guid] = i.state;
     const IconSnap* old = g_icons.exchange(ic, std::memory_order_acq_rel);
     if (old) {
         synchronize();
         delete old;
     }
-    g_icon_want.fetch_add(1);  // the UI cache should refill to learn new icon keys
+    g_icon_want.store(ic->gen);  // the UI cache should refill to learn new icon keys
 }
 
 // resource_put core (under g_mu). Replaces this owner's earlier resource for the same key.
-KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, size_t len, uint32_t flags, uint32_t gen,
-                               std::string_view mod = {}) {
-    const uint8_t* copy = keep_copy(data, len);
-    if (!copy && len) return KILN_ERR_INTERNAL;
+void put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* copy, size_t len, uint32_t flags, uint32_t gen,
+                              std::string_view mod = {}) {
     std::string origin(mod);
     RegCtx ctx = ctx_now(flags & KILN_ASSET_PUT_PIN ? "pin" : "resource");
     if (!origin.empty()) ctx.mod = origin, ctx.source = ctx.source == "code" ? "kiln" : ctx.source;  // kiln.vfx's cook, for a mod
@@ -479,7 +479,7 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
             it.skipped = false, it.skip_why.clear();
             it.ctx = std::move(ctx);
             it.gen = gen;
-            return KILN_OK;
+            return;
         }
     at.push_back(g_items.size());
     ResItem it{owner, k, copy, len, flags};
@@ -488,7 +488,6 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
     it.ctx = std::move(ctx);
     it.gen = gen;
     g_items.push_back(std::move(it));
-    return KILN_OK;
 }
 
 // Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
@@ -496,10 +495,31 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
 // place (keeps its place, takes a new sequence, origin and generation).
 KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const HashK* fixed, bool is_override,
                            HashK* out, uint32_t gen) {
+    if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;  // ContentHash.size and BCryptHash's length
     const HashK h = fixed ? *fixed : content_hash_of(data, len);
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
     const uint8_t* copy = keep_copy(data, len);
     if (!copy && len) return KILN_ERR_INTERNAL;
+    uint64_t offset = 0;
+    // The disk container (assets.disk_container): the bytes are written and read back before anything advertises them. A
+    // failure (a full disk, a write error) refuses the registration here; the earlier registration of the same hash, if
+    // any, stays served, and the offset is never used again.
+    if (disk::Container* c = disk::active().load(std::memory_order_acquire)) {
+        offset = g_next_offset;
+        const uint64_t room = disk::kMaxOffset + 1 - offset;
+        if (len > room || !room) {
+            ::operator delete(const_cast<uint8_t*>(copy));
+            return KILN_ERR_UNAVAILABLE;
+        }
+        g_next_offset += disk::extent_span(len);
+        const disk::Result r = c->publish(offset, copy, len);
+        if (!r.ok()) {
+            ::operator delete(const_cast<uint8_t*>(copy));  // no snapshot ever owned these bytes
+            LOGW("assets: owner %llu blob %s refused: Kiln's content file %s: %s", static_cast<unsigned long long>(owner),
+                 hash_str(h).c_str(), c->path().c_str(), r.text().c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
     const uint32_t origin = current_origin();
     RegCtx ctx = ctx_now("blob");
     ioring_note_files(owner, ctx.mod, ctx.via == "icon");  // remembered for the next start's I/O ring decision (ioring_gate.h)
@@ -513,10 +533,11 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             b.sequence = ++g_next_sequence;
             b.ctx = std::move(ctx);
             b.gen = gen;
+            b.offset = offset;
             if (out) *out = h;
             return KILN_OK;
         }
-    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen});
+    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset});
     if (out) *out = h;
     return KILN_OK;
 }
@@ -802,12 +823,15 @@ void icons_after_populate(uint64_t gen_used) {
     // Kiln's container is not in the game's queue this start (the game kept its own file loading, ioring_gate.h): an icon's
     // pixels cannot be read, so every icon stays unusable (FAILED) and the callers keep aliasing (kiln.content: the base
     // item's icon) instead of drawing a texture whose blob no content map has.
-    const bool served = ioring_decided() != 0;
-    // set every icon of that generation (and earlier) to SERVED, unless it failed
+    const auto* disk_file = disk::active().load(std::memory_order_acquire);
+    // Remember the cache refill separately from queue readiness. op_icon_state overlays
+    // the disk queue state so an early refill can become usable without a second refill.
+    const bool populated = ioring_decided() != 0 || (disk_file && !disk_file->refused());
     StoreLock lock;
     for (auto& i : g_iconv)
-        if (i.ok && i.state->load() == KILN_ICON_PENDING) i.state->store(served ? KILN_ICON_SERVED : KILN_ICON_FAILED);
-    if (served) LOGI("assets: the UI texture cache refilled; %zu icon(s) now served", g_iconv.size());
+        if (i.generation <= gen_used && i.ok && i.state->load() == KILN_ICON_PENDING)
+            i.state->store(populated ? KILN_ICON_SERVED : KILN_ICON_FAILED);
+    if (populated) LOGI("assets: the UI texture cache refilled with %zu icon key(s)", g_iconv.size());
     else
         LOGI("assets: the UI texture cache refilled; %zu icon(s) not served this start (the game keeps its own file loading)",
              g_iconv.size());
@@ -873,8 +897,10 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             return KILN_ERR_UNAVAILABLE;
         }
     }
-    KilnResult r = put_resource_locked(owner, k, data, len, flags, gen, mod);
-    if (r != KILN_OK) return r;
+    const uint8_t* copy = keep_copy(data, len);
+    if (!copy && len) return KILN_ERR_INTERNAL;
+    put_resource_copy_locked(owner, k, copy, len, flags, gen, mod);
+    KilnResult r = KILN_OK;
     if (flags & KILN_ASSET_PUT_PIN) g_pinned.emplace(k, owner);
     const uintptr_t S = g_S.load();
     if (fresh) {
@@ -1076,6 +1102,31 @@ KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count) {
     return KILN_OK;
 }
 
+// The I/O ring decision's disk container (assets.cpp): every blob registered so far is written and read back, then the
+// store publishes through `c` from here on (under the same lock, so no registration falls between). False and *why
+// (the first blob that failed) leaves the store as it was: the start serves its files as before.
+bool store_disk_admit(disk::Container* c, std::string* why) {
+    if (!c) return *why = "no content file", false;
+    StoreLock lock;
+    drain_retired_locked();
+    if (disk::active().load()) return *why = "a disk generation is already in use", false;
+    uint64_t cursor = 0;
+    for (BlobItem& b : g_blobs) {
+        b.offset = cursor;
+        const disk::Result r = c->publish(cursor, b.bytes, b.size);
+        cursor += disk::extent_span(b.size);
+        if (!r.ok()) {
+            *why = "blob " + hash_str(b.hash) + ": " + r.text();
+            return false;
+        }
+    }
+    // Finish the allocating work before publishing a process-lifetime pointer to the caller's generation.
+    rebuild_content_locked(true);  // zero-length registrations now occupy a whole step too
+    g_next_offset = cursor;
+    disk::active().store(c, std::memory_order_release);
+    return true;
+}
+
 KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
@@ -1233,11 +1284,21 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
         RegCtx ctx = ctx_now("icon");
         ctx.via = "icon";
         if (ctx.source == "code") ctx.source = "kiln";  // Kiln made the UI texture from the picture
+        RegCtx pixels_ctx = ctx;
+        pixels_ctx.for_asset = reg::resource_id("game", k.type, k.g, 0, true);
+        // Reserve the resource before committing its pixels. On refusal neither is registered.
+        auto discard = [](const uint8_t* p) { ::operator delete(const_cast<uint8_t*>(p)); };
+        std::unique_ptr<const uint8_t, decltype(discard)> copy(keep_copy(res.data(), res.size()), discard);
+        if (!copy) return KILN_ERR_INTERNAL;
+        {
+            // The pixels first: with the disk container they are written and read back before anything names them; a
+            // refusal (a full disk) refuses the icon too, so no UI texture points at bytes that are not there.
+            RegScope pixels(pixels_ctx);
+            if (const KilnResult r = add_blob_locked(owner, sq.px.data(), sq.px.size(), nullptr, false, nullptr, gen); r != KILN_OK)
+                return r;
+        }
         RegScope icon_scope(ctx);
-        put_resource_locked(owner, k, res.data(), res.size(), KILN_ASSET_PUT_NEW, gen);
-        ctx.for_asset = reg::resource_id("game", k.type, k.g, 0, true);
-        RegScope pixels(ctx);
-        add_blob_locked(owner, sq.px.data(), sq.px.size(), nullptr, false, nullptr, gen);
+        put_resource_copy_locked(owner, k, copy.release(), res.size(), KILN_ASSET_PUT_NEW, gen);
     }
     // track the GUID state
     Guid16 g;
@@ -1256,7 +1317,7 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
     rebuild_resources_locked();
     rebuild_content_locked();
     catalog_changed(kChangeRegistration);
-    rebuild_icons_locked();
+    rebuild_icons_locked(found);
     lock.unlock();
     publish_omissions(reports);
     return KILN_OK;
@@ -1293,7 +1354,15 @@ int32_t op_icon_state(const uint8_t guid[16]) {
     Guid16 g;
     std::memcpy(g.g, guid, 16);
     auto it = s->state.find(g);
-    return it == s->state.end() ? KILN_ICON_NONE : it->second->load(std::memory_order_relaxed);
+    if (it == s->state.end()) return KILN_ICON_NONE;
+    const int32_t state = it->second->load(std::memory_order_relaxed);
+    // A cache refill can precede queue withdrawal. Do not advertise pixels the game can no longer load.
+    const auto* file = disk::active().load(std::memory_order_acquire);
+    if (file && state != KILN_ICON_NONE) {
+        if (file->refused()) return KILN_ICON_FAILED;
+        if (state == KILN_ICON_SERVED && !content_on()) return KILN_ICON_PENDING;
+    }
+    return state;
 }
 
 // Also for an owner the core revoked: whichever of this and the deferred revert comes second finds nothing left.

@@ -20,6 +20,7 @@
 #include "blob_hash.h"
 #include "bootpack_internal.h"
 #include "contained.h"
+#include "container_disk.h"
 #include "ioring_gate.h"
 #include "game_functions/assets.g.h"
 #include "kiln_boot_collector.hpp"
@@ -150,9 +151,16 @@ KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const 
         }
     } else {
         KilnContentHash nh{};
-        op_blob_add(owner, enc.data(), enc.size(), &nh);
+        // refused (the disk container could not take it): the resource keeps its own pixels, never a hash with no bytes
+        if (const KilnResult r = op_blob_add(owner, enc.data(), enc.size(), &nh); r != KILN_OK) {
+            *why = "blob add failed";
+            return r;
+        }
         std::memcpy(rb.data() + layout.hash, &nh, sizeof nh);
-        op_resource_put(owner, key, rb.data(), rb.size(), KILN_ASSET_PUT_OVERRIDE);
+        if (const KilnResult r = op_resource_put(owner, key, rb.data(), rb.size(), KILN_ASSET_PUT_OVERRIDE); r != KILN_OK) {
+            *why = "texture resource override failed";
+            return r;
+        }
     }
     LOGI("assets: retexture %s -> %ux%u %s (%zu bytes, %u mip%s)", key_str({{0}, key->type, key->part}).c_str(), w, h,
          pixel_format_name(format), enc.size(), levels, levels == 1 ? "" : "s");
@@ -546,14 +554,22 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                 patches.emplace_back(off, std::move(bb));
             }
             if (!blobs_here) continue;
+            bool served = true;
             for (auto& [off, bb] : patches) {
                 HashK h = content_hash_of(bb.data(), bb.size());
-                op_blob_add(owner, bb.data(), bb.size(), nullptr);
+                // refused (the disk container could not take it, kiln.log says why): the resource is not put either, so
+                // nothing names bytes Kiln does not serve
+                if (op_blob_add(owner, bb.data(), bb.size(), nullptr) != KILN_OK) {
+                    fail("patch blob: Kiln could not serve it");
+                    served = false;
+                    break;
+                }
                 // off comes from the mod's manifest, and a negative number there is a huge one here: the room is
                 // asked of the resource's size, never of off + 16 (which wraps, and wrote before the buffer)
                 if (off <= bytes.size() && bytes.size() - off >= 16) std::memcpy(bytes.data() + off, &h, 16);
                 else fail("patch offset past resource end");
             }
+            if (!served) continue;
             KilnAssetKey k{};
             std::memcpy(k.guid, g, 16);
             k.type = type_hash(e.value("type", "0x0"), &ok);
@@ -1196,6 +1212,7 @@ void KILN_CALL on_ready(void*) {
         if (!verify_content_map(&why)) LOGW("assets: content map check: %s (blob reads may be unreliable)", why.c_str());
     }
     loaded_report_capability();
+    disk_report_capability();
     LOGI("assets: ready; %s", (std::string("{") + store_status_json() + "}").c_str());
 }
 
@@ -1213,6 +1230,8 @@ std::once_flag g_ioring_once;
 // -1 not decided, 2 deciding (its inputs are being read), 0 the game keeps its own file loading, 1 hidden. From 2 on it is
 // written under g_ioring_mu.
 std::atomic<int> g_ioring{-1};
+std::atomic<bool> g_ioring_disk{false};   // this start's container is the disk one (set with g_ioring, before it leaves 2)
+std::string g_disk_path;                  // its path (written once, before g_ioring_disk)
 std::atomic<IoRingMode> g_ioring_mode{IoRingMode::Auto};
 std::mutex g_ioring_mu;
 IoRingState g_ioring_state;               // ioring-mods.json as read, and what this start learned since (g_ioring_mu)
@@ -1360,16 +1379,36 @@ void warn_late_locked(const std::string& who) {
              "show this session (its new items keep their base item's icon); restart the game and they load", who.c_str());
 }
 
+// The disk container for this start (assets.disk_container): Kiln's file is made and every blob registered so far is
+// written to it and read back (store_disk_admit). Before the I/O ring lock: the store's lock comes first everywhere.
+bool disk_admit(std::string* why) {
+    std::unique_ptr<disk::Container> c(disk_container_open(why));
+    if (!c) return false;
+    g_disk_path = c->path();
+    if (!store_disk_admit(c.get(), why)) {
+        c.reset();
+        DeleteFileW(widen(g_disk_path).c_str());
+        return false;
+    }
+    (void)c.release();  // active for the process, including outstanding reads
+    return true;
+}
+
 void ioring_decide_now() {
     std::string kiln_json;
     if (const std::string dir = api_path(KILN_PATH_KILN); !dir.empty()) kiln_json = read_text(fs::path(widen(dir)) / L"kiln.json");
     const IoRingSetting setting = ioring_setting(std::getenv("KILN_IORING"), kiln_json);
-    if (!setting.ignored.empty()) LOGW("assets: %s is not \"auto\", \"off\" or \"on\": ignored", setting.ignored.c_str());
+    if (!setting.ignored.empty()) LOGW("assets: %s is not \"auto\", \"off\", \"on\" or \"disk\": ignored", setting.ignored.c_str());
     IoRingInputs in;
     in.mode = setting.mode;
     in.client = g_client;
-    std::string no_ring;
+    std::string no_ring, disk_why;
     in.ring = !g_client || ring_here(&no_ring);
+    if (ioring_wants_disk(in.mode, in.client, in.ring)) {
+        if (!content_hooks_on()) disk_why = "assets.content hooks are unavailable";
+        else if (!disk_close_hook_on()) disk_why = "the game's CloseHandle import is unavailable";
+        else in.disk = disk_admit(&disk_why);
+    }
     in.serving = serving_now();
     const std::vector<IoRingMod> mods = active_mods();
     for (const IoRingMod& m : mods) in.active.push_back(m.id);
@@ -1387,8 +1426,9 @@ void ioring_decide_now() {
             ioring_save_locked();
         }
         g_ioring_mode.store(setting.mode);
+        g_ioring_disk.store(d.disk);
         g_ioring.store(d.hide ? 1 : 0);
-        if (!d.hide)
+        if (!d.hide && !d.disk)  // the disk container takes later files too
             for (const std::string& who : g_ioring_racing) warn_late_locked(who);
         g_ioring_racing.clear();
     }
@@ -1428,7 +1468,20 @@ void ioring_decide_now() {
         case IoRingWhy::Nothing:
             LOGI("assets: nothing for Kiln to serve this start: the game keeps its own file loading (the Windows 11 I/O ring)");
             break;
+        case IoRingWhy::Disk:
+            LOGI("assets: \"ioRing\": \"%s\" (%s): the game keeps its Windows 11 I/O ring and reads Kiln's container from %s "
+                 "(every file Kiln serves is written there and read back before the game is told about it)%s%s",
+                 ioring_mode_name(setting.mode), src, g_disk_path.c_str(), d.needers.empty() ? "" : "; serving files for ",
+                 d.needers.empty() ? "" : names.c_str());
+            break;
+        case IoRingWhy::DiskFailed:
+            LOGW("assets: \"ioRing\": \"disk\" (%s): Kiln's content file could not be used (%s), so this start decides as "
+                 "\"auto\": %s", src, disk_why.c_str(),
+                 d.hide ? "the game's async IO is kept off the Windows 11 I/O ring and reads Kiln's container through the queue "
+                          "Kiln serves" : "nothing for Kiln to serve, the game keeps its own file loading");
+            break;
     }
+    disk_report_decision(d, setting, no_ring, disk_why);
 }
 
 // Once, on the game's thread making its async IO (inside a hook): nothing may escape. A failure keeps Kiln's container in
@@ -1447,7 +1500,11 @@ void ioring_decide() {
         LOGW("assets: the I/O ring decision failed: Kiln's container joins the game's queue, as before");
     }
     std::lock_guard lock(g_ioring_mu);
-    g_ioring.store(1);
+    // A later exception (for example while tracking the mod list) cannot unwind a generation
+    // that the store already accepted. Its offsets and all later registrations belong to that file.
+    const bool disk_committed = disk::active().load(std::memory_order_acquire) != nullptr;
+    g_ioring_disk.store(disk_committed);
+    g_ioring.store(disk_committed ? 0 : 1);
     g_ioring_racing.clear();
 }
 }  // namespace
@@ -1460,6 +1517,12 @@ bool ioring_hidden() {
 int ioring_decided() {
     const int v = g_ioring.load();
     return v == 2 ? -1 : v;
+}
+
+bool ioring_disk() { return ioring_decided() >= 0 && g_ioring_disk.load(); }
+const std::string& ioring_disk_path() {
+    static const std::string empty;
+    return ioring_disk() ? g_disk_path : empty;
 }
 
 void ioring_note_files(KilnOwner owner, const std::string& mod_in, bool icon) {
@@ -1477,7 +1540,8 @@ void ioring_note_files(KilnOwner owner, const std::string& mod_in, bool icon) {
             if (state == 0 || state == 1) ioring_save_locked();  // before that, the decision writes the file
         }
     }
-    if (state == -1 || state == 1) return;  // this start's decision sees it, or Kiln serves files this start
+    // this start's decision sees it, or Kiln serves files this start (hidden ring, or the disk container: store.cpp writes it)
+    if (state == -1 || state == 1 || (state == 0 && g_ioring_disk.load())) return;
     const std::string who = !mod.empty() ? mod : !label.empty() ? label : std::string("a mod");
     if (state == 2) g_ioring_racing.push_back(who);  // the decision may have read its inputs already: it says it if it keeps the ring
     else warn_late_locked(who);

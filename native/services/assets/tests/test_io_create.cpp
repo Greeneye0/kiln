@@ -2,13 +2,17 @@
 // Tests the production on_io_create_override from hooks.cpp (io_create.inc, cut out by run.sh) over the real
 // GameFunctionsCore: appending Kiln's container, restoring cfg->paths/cfg->count, I/O ring warning, and
 // downstream fallback retry when the game's AsyncIoCreate refuses Kiln's container.
+#include "../container_disk.h"
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include <mutex>
+#include <latch>
 #include <memory>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -36,7 +40,9 @@ void log_line(char kind, const char* fmt, ...) {
 namespace ka {
 namespace gf = kiln::gate::functions;
 KilnOwner g_self = 1;
-uint16_t g_container_index = 0xFFFF;
+std::atomic<uint16_t> g_container_index{0xFFFF};
+int queue_state = -1;
+void disk_report_queue() { queue_state = disk::active().load()->queue() == disk::Queue::Live; }
 std::atomic<HANDLE> g_port{nullptr};
 bool g_hidden = true;  // the start's I/O ring decision (assets.cpp's ioring_hidden): hidden = Kiln serves files
 int g_decisions = 0;
@@ -44,6 +50,14 @@ bool ioring_hidden() {
     ++g_decisions;
     return g_hidden;
 }
+// The disk container (assets.disk_container): the decision's path ("" when this start does not use it) and what
+// hk_CreateFileW reads (defined beside it in hooks.cpp, outside io_create.inc).
+std::string g_disk_test_path;
+const std::string& ioring_disk_path() { return g_disk_test_path; }
+std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
+std::atomic<bool> g_disk_on{false};
+std::wstring g_disk_path;
+std::atomic<HANDLE> g_disk_open{nullptr};
 #include "io_create.inc"
 }  // namespace ka
 
@@ -76,6 +90,8 @@ int main() {
         int reentries = 0;
         bool fail_with_kiln_container = false;
         bool fail_all = false;
+        bool open_disk = false;
+        std::latch *entered = nullptr, *resume = nullptr;
         bool fault_initial_with_stale_rax = false;
         void* ok_queue = reinterpret_cast<void*>(0x123400);
         void* fallback_queue = reinterpret_cast<void*>(0x567800);
@@ -89,6 +105,15 @@ int main() {
                     snap.emplace_back(cfg->paths[i].ptr, cfg->paths[i].len);
             }
             seen_paths.push_back(snap);
+            if (cfg && cfg->count == 3 && !ka::g_disk_test_path.empty() && ka::g_container_index != 0xFFFF)
+                log_line('E', "published before open");
+            if (open_disk && cfg && cfg->count > 1 && snap.back() == ka::g_disk_test_path) ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));
+            if (entered) {
+                auto* e = entered;
+                entered = nullptr;
+                e->count_down();
+                resume->wait();
+            }
             if (fail_all) return nullptr;
             if (fail_with_kiln_container && cfg && cfg->count > 1) return nullptr;
             return (fail_with_kiln_container && cfg && cfg->count == 1) ? fallback_queue : ok_queue;
@@ -309,6 +334,86 @@ int main() {
         (void)invoke_live(reinterpret_cast<void*>(1), &ocfg);
         check(ka::g_decisions == 0, "io_create.nothing_to_serve: another queue does not decide");
         ka::g_hidden = true;
+    }
+
+    // 9. dev.33 assets.disk_container ("ioRing": "disk"): the ring stays (not hidden) and the queue gets Kiln's own file in
+    //    place of the empty legacy container; hk_CreateFileW is armed for that path (the game's open shares writing).
+    {
+        g_logs.clear();
+        game.orig_calls = game.cont_calls = game.reentries = 0;
+        game.seen_paths.clear();
+        ka::g_container_index = 0xFFFF;
+        ka::g_port.store(nullptr);
+        ka::g_hidden = false;
+        ka::g_disk_on.store(false);
+        ka::g_disk_open.store(nullptr);
+        ka::g_disk_test_path = "C:\\kiln\\data\\assets\\kiln-content-4242-1f.dat";
+        ka::IoPath p[2] = {{"enshrouded_000.dat", 18}, {"enshrouded_001.dat", 18}};
+        ka::IoCfg cfg{p, 2};
+        // Independent starts for each lifecycle. A production generation is never reset.
+        ka::disk::Container first_run(nullptr, "a"), missing(nullptr, "b"), failed(nullptr, "c"), overlap(nullptr, "d");
+        ka::disk::active().store(&first_run);
+        game.open_disk = true;
+        void* q = invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(q == game.ok_queue && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 &&
+                  game.seen_paths[0][2] == ka::g_disk_test_path && ka::g_container_index == 2 && cfg.paths == p && cfg.count == 2,
+              "io_create.disk: the queue gets Kiln's disk file as #2, cfg restored");
+        check(ka::queue_state == 1 && !log_has('E', "published before open"), "io_create.disk: admission follows the open");
+        check(ka::g_disk_on.load() && ka::g_disk_path == ka::widen(ka::g_disk_test_path),
+              "io_create.disk: hk_CreateFileW is armed for the disk file's path");
+        check(!log_has('W', "I/O ring") && !log_has('W', "did not join") && log_has('I', "on disk"),
+              "io_create.disk: no completion-port warning (the ring reads the file itself)");
+        // An earlier successful queue can still read the global map. A second KFC queue
+        // cannot use a different index, even when it successfully opens a new handle.
+        ka::IoCfg replacement{p, 1};
+        check(invoke_live(reinterpret_cast<void*>(1), &replacement) == game.ok_queue &&
+                  game.seen_paths.back().size() == 1 && ka::g_container_index == 0xFFFF &&
+                  !ka::g_disk_open.load() && ka::queue_state == 0,
+              "io_create.disk: a second live queue withdraws the map and receives only its own archives");
+        // the game did not open it: said, so a missing open is never a silent success
+        g_logs.clear();
+        game.seen_paths.clear();
+        ka::disk::active().store(&missing);
+        game.open_disk = false;
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(log_has('W', "no unbuffered overlapped read handle"), "io_create.disk: a queue that never opened the file is warned");
+        check(ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: no map entries without a game read handle");
+        game.fail_with_kiln_container = true;
+        ka::disk::active().store(&failed);
+        ka::queue_state = -1;
+        game.open_disk = true;  // the game can open the file and still fail to make the queue
+        ka::IoCfg one{p, 1};
+        check(invoke_live(reinterpret_cast<void*>(1), &one) == game.fallback_queue &&
+                  ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: fallback refuses disk admission");
+        check(!ka::g_disk_open.load(), "io_create.disk: a failed queue cannot keep its candidate open in status");
+        game.open_disk = false;
+        game.fail_with_kiln_container = false;
+        ka::disk::active().store(&overlap);
+        // The old queue returns last. No reader can disambiguate the two queues.
+        std::latch entered(1), resume(1);
+        game.entered = &entered;
+        game.resume = &resume;
+        std::thread first([&] { invoke_live(reinterpret_cast<void*>(1), &one); });
+        entered.wait();
+        game.open_disk = true;
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        resume.count_down();
+        first.join();
+        check(ka::queue_state == 0 && ka::g_container_index == 0xFFFF && !ka::g_disk_open.load(),
+              "io_create.disk: overlapping queues cannot share a global index even when the older call finishes last");
+        game.open_disk = false;
+        // a hidden ring without the disk keeps the legacy container (the existing path, unchanged)
+        g_logs.clear();
+        game.seen_paths.clear();
+        ka::g_container_index = 0xFFFF;
+        ka::disk::active().store(nullptr);
+        ka::g_disk_test_path.clear();
+        ka::g_disk_on.store(false);
+        ka::g_hidden = true;
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 && game.seen_paths[0][2] == ka::g_container_utf8 &&
+                  !ka::g_disk_on.load(),
+              "io_create.disk: without the disk the hidden ring keeps the legacy container");
     }
 
     sub.reset();

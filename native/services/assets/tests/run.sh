@@ -55,6 +55,13 @@ grep -qF 'patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_C
 echo "PASS container.install: install_content_hooks patches the game's CloseHandle import"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$out" \
   "$here/test_container_handle.cpp" -o "$out/test_container_handle"
+
+# dev.33 assets.disk_container: Kiln's content container as a real file the game's I/O ring reads (container_disk.h): byte
+# comparisons over a fake file (a full disk, a short write, a bad read-back) and a real temporary file, random 16 KiB steps,
+# offsets past 4 GiB and 2^48, the per-process names and the start-up sweep.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." \
+  "$here/test_container_disk.cpp" -o "$out/test_container_disk"
+"$out/test_container_disk" "$out/container-disk-scratch"
 "$out/test_container_handle"
 
 # AsyncIoCreate override: appends Kiln's container, restores cfg->paths/count, and retries downstream of it if refused.
@@ -140,3 +147,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # source and definition checks, and on read-only exe copies (KILN_SERVER_EXE / KILN_CLIENT_EXE, read as files, never run)
 # the captured slot, ResourceInit's store and the lost capture.
 python3 -I "$here/svc_reader_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}
+
+# Production map publication, with a reader closed during the last external call.
+sed -n '/^struct MapView {/,/^\/\/ ---- content: the async IO queue/p' "$here/../hooks.cpp" > "$out/disk_map.inc"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$out" "$here/test_disk_map.cpp" -o "$out/test_disk_map" -pthread
+"$out/test_disk_map"

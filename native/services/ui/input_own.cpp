@@ -25,9 +25,13 @@ static_assert(own::kKeys == KILN_UI_OWN_KEYS && own::kMouse == KILN_UI_OWN_MOUSE
                   own::kPad == KILN_UI_OWN_PAD && own::kRepeat == KILN_UI_OWNED_REPEAT && own::kEnd == KILN_UI_OWNED_END,
               "input_own.h's numbers are kiln_ui_input.h's");
 static_assert(sizeof(KilnUiOwnedInput) == 64 && offsetof(KilnUiOwnedInput, x) == 40 && sizeof(KilnUiPadState) == 88 &&
-                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 96 &&
-                  sizeof(KilnUiRumble) == 24 && sizeof(KilnUiRumbleState) == 32 && offsetof(KilnUiRumbleState, sets) == 24,
-              "kiln_ui_input.h layout (UiNative.OwnedInput, UiNative.PadState, UiNative.InputTable, UiNative.Rumble, UiNative.RumbleState)");
+                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 112 &&
+                  offsetof(KilnUiInputApi, touch_status) == 96 && sizeof(KilnUiRumble) == 24 &&
+                  sizeof(KilnUiRumbleState) == 40 && offsetof(KilnUiRumbleState, sets) == 24 &&
+                  offsetof(KilnUiRumbleState, backend) == KILN_UI_RUMBLE_STATE_V1_SIZE && sizeof(KilnUiTouchStatus) == 32 &&
+                  sizeof(KilnUiTouchContact) == 12 && sizeof(KilnUiTouchSample) == 56 && offsetof(KilnUiTouchSample, contact) == 32,
+              "kiln_ui_input.h layout (UiNative.OwnedInput, UiNative.PadState, UiNative.InputTable, UiNative.Rumble, UiNative.RumbleState, "
+              "UiNative.TouchStatus, UiNative.TouchSample)");
 
 struct OwnSub : CallbackLifetime {
     KilnHandle handle = 0;
@@ -87,7 +91,7 @@ uint32_t generation() {
             if (c) client.store(c, std::memory_order_release);
         }
     }
-    if (!c || !c->state) return 0;
+    if (!c || c->header.size < offsetof(KilnClientApi, state) + sizeof(c->state) || !c->state) return 0;
     KilnClientState s{};
     s.size = sizeof s;
     return c->state(&s) == KILN_OK ? s.generation : 0;
@@ -259,9 +263,11 @@ void own_focus_lost() {
 }
 
 void own_world_poll() {
-    if (g_table.empty()) return;
+    if (g_table.empty() && !dualsense_running()) return;
     const uint32_t gen = generation();
     if (gen == g_world.exchange(gen, std::memory_order_acq_rel)) return;
+    dualsense_world_changed();  // after_frame, before UI ticks, even with no key owners
+    if (g_table.empty()) return;
     std::vector<own::Note> notes;
     g_table.end_world(gen, &notes);
     deliver(notes, nullptr, false);
@@ -349,10 +355,16 @@ uint32_t KILN_CALL t_rumble_stop_owner(KilnOwner o) { return rumble_stop_owner(o
 KilnResult KILN_CALL t_rumble_state(uint32_t controller, KilnUiRumbleState* out) { return rumble_state(controller, out); }
 KilnResult KILN_CALL t_set_game_rumble(uint32_t on, float strength) { return rumble_set_game(on, strength); }
 uint32_t KILN_CALL t_game_rumble(float* strength) { return rumble_game(strength); }
+// kiln#271 (0.2.0-dev.33): the wired DualSense's touchpad (dualsense.cpp)
+KilnResult KILN_CALL t_touch_status(uint32_t controller, KilnUiTouchStatus* out) { return dualsense_touch_status(controller, out); }
+KilnResult KILN_CALL t_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap, uint32_t* written) {
+    return dualsense_touch_read(after, out, item_size, cap, written);
+}
 
 const KilnUiInputApi kInputTable = {
     {sizeof(KilnUiInputApi), KILN_UI_INPUT_VERSION}, &t_subscribe_owned, &t_unsubscribe, &t_disown, &t_owns, &t_pad_state,
     &t_rumble_play, &t_rumble_stop, &t_rumble_stop_owner, &t_rumble_state, &t_set_game_rumble, &t_game_rumble,
+    &t_touch_status, &t_touch_read,
 };
 }  // namespace
 

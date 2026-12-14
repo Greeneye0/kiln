@@ -93,6 +93,19 @@ int main() {
         p.update(3, pad(0, 0));
         CHECK(p.seen() && p.active() == 3);
     }
+    // update says when a poll moved the pad (changed to something other than idle): input.cpp's active controller for
+    // rumble, shared with a wired DualSense's moves since 0.2.0-dev.33
+    {
+        PadSlots p;
+        CHECK(!p.update(0, pad(0, 0)));            // the first poll, idle: followed, not moved
+        CHECK(p.active() == 0);
+        CHECK(p.update(1, pad(0, 30000)));         // tilted: moved
+        CHECK(!p.update(1, pad(0, 30000)));        // the same again: not a move
+        CHECK(!p.update(1, pad(0, 0)));            // back to idle: not a move
+        CHECK(p.update(1, pad(0, 0, 0x1000)));     // A pressed: moved
+        CHECK(!p.update(1, pad(-1200, 6500, 0x1000)));  // inside the dead zone: the same settled state
+        CHECK(!p.update(4, pad(0, 30000)));        // past 3: ignored
+    }
     if (failures) return EXIT_FAILURE;
     std::puts("pad_slots_test: ok");
     return EXIT_SUCCESS;

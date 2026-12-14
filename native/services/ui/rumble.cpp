@@ -12,8 +12,8 @@
 // its virtual pads, or another loader's) gets Kiln's call as it gets the game's polls. Kiln never hooks XInputSetState.
 //
 // Threads: a call (rumble_play, rumble_stop, ...) changes the effects under g_mu and hands the device writes to a
-// thread-pool work item: no caller (the game's sound call, its window procedure, its pad poll) ever waits for
-// XInputSetState, which is a device write (and through Steam Input a call into Steam). A pass (pass()) holds g_io for
+// thread-pool work item. If allocation fails or the pool has been retired, kick() runs the pass inline and
+// the caller can wait for a device write (including a call into Steam). A pass (pass()) holds g_io for
 // the whole of it, so passes run one at a time and every pass sends what the effects ask for at its start: two changes
 // never reach a pad out of order. g_mu is never held across XInputSetState. A thread-pool timer wakes a pass at the next
 // change by itself (rumble_mix.h next_change: an end, or every kFadeStepMs while a fade runs).
@@ -24,6 +24,10 @@
 // filter, made with the first motor set above 0, sets every controller to 0 from a thread of its own, waiting at most
 // kCrashStopWaitMs, then hands the crash on). A process ended from outside (TerminateProcess, a kill, __fastfail) leaves
 // the motors as they were: what the controller's driver or Steam does then is theirs (docs/re/pad-rumble.md).
+//
+// A wired DualSense (since 0.2.0-dev.33, ui.pad_rumble.usb; kiln#271): a slot dualsense.cpp serves gets its motors as a HID
+// output report there (dualsense_rumble) instead of XInputSetState; every other slot is XInput's as before. The same
+// effects, mixing, focus mute, window and exit stops and the crash stop (dualsense_crash_zero) apply to it.
 #include <windows.h>
 
 #include <atomic>
@@ -97,6 +101,7 @@ DWORD call_set(SetStateFn f, uint32_t c, rumble::Motors m) {
 DWORD WINAPI crash_stop(void*) {
     if (SetStateFn f = g_last_fn.load(std::memory_order_acquire))
         for (uint32_t c = 0; c < rumble::kControllers; ++c) call_set(f, c, {});
+    dualsense_crash_zero();  // a wired DualSense's motors too
     return 0;
 }
 
@@ -154,6 +159,8 @@ void pass() {
         uint32_t c;
         rumble::Motors m;
         DWORD result;
+        uint64_t generation;
+        bool done;  // XInputSetState or a wired DualSense took it
     } todo[rumble::kControllers];
     uint32_t n = 0;
     {
@@ -162,31 +169,38 @@ void pass() {
         g_mix.expire(now);
         for (uint32_t c = 0; c < rumble::kControllers; ++c) {
             const rumble::Motors m = g_muted ? rumble::Motors{} : g_mix.motors(c, now);
-            if (g_sent.differs(c, m)) todo[n++] = {c, m, ERROR_GEN_FAILURE};
+            if (g_sent.differs(c, m)) todo[n++] = {c, m, ERROR_GEN_FAILURE, g_sent.generation(c), false};
         }
         schedule_locked(now);
     }
     if (!n) return;
     const SetStateFn f = set_state_fn();
-    if (f) {
-        g_last_fn.store(f, std::memory_order_release);
-        for (uint32_t i = 0; i < n; ++i) todo[i].result = call_set(f, todo[i].c, todo[i].m);
+    if (f) g_last_fn.store(f, std::memory_order_release);
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t r = 0;
+        if (dualsense_rumble(todo[i].c, todo[i].m.low, todo[i].m.high, &r)) {  // a wired DualSense has this slot
+            todo[i].result = r;
+            todo[i].done = true;
+        } else if (f) {
+            todo[i].result = call_set(f, todo[i].c, todo[i].m);
+            todo[i].done = true;
+        }
     }
     bool running = false;
     {
         std::lock_guard lk(g_mu);
         for (uint32_t i = 0; i < n; ++i) {
             const Send& s = todo[i];
-            if (f) {
+            if (s.done) {
                 ++g_sets[s.c];
                 g_last_result[s.c] = s.result;
                 if (s.result != ERROR_SUCCESS && s.result != ERROR_DEVICE_NOT_CONNECTED && !g_failed_said) {
                     g_failed_said = true;
-                    logf(KILN_LOG_WARN, "ui: rumble: XInputSetState(%u) answered %lu (said once)", s.c,
+                    logf(KILN_LOG_WARN, "ui: rumble: controller %u's motors: answered %lu (said once)", s.c,
                          static_cast<unsigned long>(s.result));
                 }
             }
-            g_sent.sent(s.c, s.m, f && s.result == ERROR_SUCCESS);
+            g_sent.complete(s.c, s.generation, s.m, s.done && s.result == ERROR_SUCCESS);
         }
         running = g_sent.any_running();
     }
@@ -227,12 +241,14 @@ KilnResult rumble_play(KilnOwner owner, const KilnUiRumble* r, KilnHandle* out) 
     if (r->flags & ~static_cast<uint32_t>(KILN_UI_RUMBLE_FADE)) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_UI_RUMBLE_FADE) && r->duration_ms == 0) return KILN_ERR_INVALID_ARGUMENT;
     const bool xinput = set_state_fn() != nullptr;
+    dualsense_start();  // the wired DualSense backend starts with the first rumble (a client with its window)
     const uint32_t c = r->controller == KILN_UI_PAD_ACTIVE ? input_rumble_active_pad() : r->controller;
+    const bool wired = dualsense_slot(c) == KILN_UI_PAD_SLOT_READY;  // an open port on a different slot cannot take this effect
     {
         std::lock_guard lk(g_mu);
         // A mod can unload during the lookups. Check under the lock that also removes its effects.
         if (owner_gone(owner)) return KILN_ERR_REVOKED;
-        if (!xinput || g_exited) return KILN_ERR_UNAVAILABLE;
+        if ((!xinput && !wired) || g_exited) return KILN_ERR_UNAVAILABLE;
         *out = g_mix.play(owner, c, r->low, r->high, GetTickCount64(), r->duration_ms, r->flags);
     }
     kick();
@@ -266,8 +282,18 @@ uint32_t rumble_stop_owner(KilnOwner owner) {
 void rumble_owner_retired(KilnOwner owner) { rumble_stop_owner(owner); }
 
 KilnResult rumble_state(uint32_t controller, KilnUiRumbleState* out) {
-    if (!out || out->size < sizeof(KilnUiRumbleState) || controller > 3) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < KILN_UI_RUMBLE_STATE_V1_SIZE || controller > 3) return KILN_ERR_INVALID_ARGUMENT;
     const bool xinput = set_state_fn() != nullptr;
+    dualsense_start();
+    const bool wired = dualsense_served();
+    // where this slot's rumble goes (since 0.2.0-dev.33): a wired DualSense Kiln serves, else a connected XInput
+    // controller, else nothing (the slot says what is there)
+    const uint32_t slot = dualsense_slot(controller);
+    const bool xinput_here = xinput && (input_xinput_connected_mask() & (1u << controller)) != 0;
+    uint32_t backend = KILN_UI_PAD_BACKEND_NONE, state = slot;
+    if (slot == KILN_UI_PAD_SLOT_READY) backend = KILN_UI_PAD_BACKEND_DUALSENSE_USB;
+    else if (xinput_here) backend = KILN_UI_PAD_BACKEND_XINPUT, state = KILN_UI_PAD_SLOT_READY;
+    else if (slot == KILN_UI_PAD_SLOT_OCCUPIED) state = KILN_UI_PAD_SLOT_OCCUPIED;  // Steam Input has the DualSense
     std::lock_guard lk(g_mu);
     const rumble::Motors m = g_sent.last(controller);
     out->controller = controller;
@@ -276,7 +302,11 @@ KilnResult rumble_state(uint32_t controller, KilnUiRumbleState* out) {
     out->effects = g_mix.count(controller, GetTickCount64());
     out->last_result = g_last_result[controller];
     out->sets = g_sets[controller];
-    return xinput ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (out->size >= sizeof(KilnUiRumbleState)) {
+        out->backend = backend;
+        out->slot = state;
+    }
+    return xinput || wired ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 KilnResult rumble_set_game(uint32_t on, float strength) {
@@ -292,6 +322,7 @@ uint32_t rumble_game(float* strength) {
 }
 
 void rumble_focus(bool foreground) {
+    dualsense_focus(foreground);  // no touch samples while another application is in front
     {
         std::lock_guard lk(g_mu);
         if (g_muted == !foreground) return;
@@ -301,6 +332,7 @@ void rumble_focus(bool foreground) {
 }
 
 void rumble_window_gone() {
+    dualsense_focus(false);
     {
         std::lock_guard lk(g_mu);
         g_muted = true;
@@ -334,7 +366,8 @@ void rumble_exit() {
         if (g_timer) SetThreadpoolTimer(g_timer, nullptr, 0, 0);  // not waited for or closed: the process is ending
     }
     rumble_flush();  // a pass already submitted ends first
-    pass();          // every running motor to 0, here
+    pass();          // every running motor to 0, here (a wired DualSense's too)
+    dualsense_exit();  // then its reads are cancelled
 }
 
 }  // namespace kui

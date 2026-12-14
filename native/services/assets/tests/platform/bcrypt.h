@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host-only shim: the store test never hashes a blob. The provider does not open, so content_hash_of() gives a zero digest.
+// Host-only shim: the provider does not open, so content_hash_of() gives a zero digest (a blob's hash is {size, 0, 0, 0}).
 #pragma once
 #include "windows.h"
 

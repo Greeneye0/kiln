@@ -51,6 +51,9 @@ Kiln.TestKit.HarnessGrapple.Role.get -> Kiln.ClientState
 Kiln.TestKit.HarnessGrapple.Role.set -> void
 Kiln.TestKit.HarnessGrapple.ServerMatches.get -> bool
 Kiln.TestKit.HarnessGrapple.ServerMatches.set -> void
+Kiln.TestKit.HarnessInput.PlugDualSense(int controller = 0) -> void
+Kiln.TestKit.HarnessInput.Touch(int controller, bool clicked, float? x = null) -> bool
+Kiln.TestKit.HarnessInput.UnplugDualSense(int controller = 0) -> void
 Kiln.TestKit.KilnHarness.AddRespawnAltar(Kiln.EntityId altar, System.Guid baseId, Kiln.WorldPosition position, bool denyChanges = false) -> void
 Kiln.TestKit.KilnHarness.CreatureAttackSpeed.get -> Kiln.TestKit.HarnessCreatureAttackSpeed!
 Kiln.TestKit.KilnHarness.Explosions.get -> Kiln.TestKit.HarnessExplosions!

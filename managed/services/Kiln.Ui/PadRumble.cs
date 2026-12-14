@@ -2,7 +2,12 @@
 // Controller rumble (since 0.2.0-dev.32.37, mod API 0.2.56; kiln#251): kiln.ui.input's rumble slots
 // (native/core/abi/services/kiln_ui_input.h rumble_play .. game_rumble). Enshrouded on PC never sets the motors itself
 // (docs/re/pad-rumble.md); Kiln drives them through the XInput library the game polls. The player's "Controller rumble"
-// setting (LookSettings.Rumble) turns the game's own vibration sounds into rumble (Kiln.Audio GameRumble).
+// setting (LookSettings.Rumble) turns the game's own vibration sounds into rumble (Kiln.Audio GameRumble). Since
+// 0.2.0-dev.33 (kiln#271) a wired DualSense, which the game reads through DirectInput, is a controller slot of its own:
+// Kiln sets its motors over USB HID (native/services/ui/dualsense.h); PadRumbleState.Backend says which way a slot goes.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>An effect <see cref="PadRumble.Play"/> started: pass it to <see cref="PadRumble.Stop"/>. The default (0) is no
@@ -16,30 +21,76 @@ public readonly record struct RumbleHandle(ulong Value)
 
 /// <summary>A controller's motors as Kiln last set them (<see cref="PadRumble.State"/>). Since 0.2.0-dev.32.37, mod API
 /// 0.2.56.</summary>
-/// <param name="Controller">The controller, 0 to 3 (XInput's user index).</param>
+/// <param name="Controller">The logical controller slot, 0 to 3.</param>
 /// <param name="Low">The low-frequency motor (the left, heavy one), 0 to 1: the strongest effect's value (0 when idle).</param>
 /// <param name="High">The high-frequency motor (the right, light one), 0 to 1.</param>
 /// <param name="Effects">The effects playing on this controller now (every mod's and Kiln's own).</param>
-/// <param name="LastResult">XInputSetState's last answer for this controller: 0 (ERROR_SUCCESS), 1167
+/// <param name="LastResult">The last XInput or USB write result for this controller: 0 (ERROR_SUCCESS), 1167
 /// (ERROR_DEVICE_NOT_CONNECTED: no controller there), <see cref="uint.MaxValue"/> when Kiln never set it.</param>
 /// <param name="Sets">How many times Kiln set this controller's motors since the game started.</param>
-public readonly record struct PadRumbleState(int Controller, float Low, float High, int Effects, uint LastResult, ulong Sets);
+public readonly record struct PadRumbleState(int Controller, float Low, float High, int Effects, uint LastResult, ulong Sets)
+{
+    private readonly string? _reason;
+
+    /// <summary>The slot and its current rumble backend for display. Always nonempty, including for a default state.</summary>
+    public string DisplayName => $"controller {Controller} rumble: {Backend.DisplayName()}";
+
+    /// <summary>Where this controller's rumble goes now: <see cref="PadBackend.XInput"/> (an Xbox controller, or one Steam
+    /// Input presents as one), <see cref="PadBackend.DualSenseUsb"/> (a wired DualSense Kiln drives itself) or
+    /// <see cref="PadBackend.None"/> (nothing there Kiln can reach; <see cref="Reason"/> says why). Since 0.2.0-dev.33.</summary>
+    public PadBackend Backend { get; init; }
+
+    /// <summary>What Kiln knows of this controller slot, in a sentence (never null): the controller there, or why rumble does
+    /// not reach one (none connected, a DualSense over Bluetooth, Steam Input has it, ...). Since 0.2.0-dev.33.</summary>
+    public string Reason
+    {
+        get => _reason ?? "";
+        init => _reason = string.IsNullOrEmpty(value) ? null : value;  // "" and none are the same state
+    }
+}
+
+/// <summary>Where a controller's rumble (and touchpad) goes (<see cref="PadRumbleState.Backend"/>). Since 0.2.0-dev.33.</summary>
+public enum PadBackend
+{
+    /// <summary>Nothing Kiln can reach is there.</summary>
+    None = 0,
+    /// <summary>XInput: an Xbox controller, or any controller Steam Input presents as one.</summary>
+    XInput = 1,
+    /// <summary>A Sony DualSense or DualSense Edge on USB, which Kiln drives over HID (the game reads it through DirectInput).</summary>
+    DualSenseUsb = 2,
+}
+
+/// <summary><see cref="PadBackend"/>'s names for players. Since 0.2.0-dev.33.</summary>
+public static class PadBackends
+{
+    /// <summary>The backend's name for a player ("XInput", "wired DualSense", "none"); never null.</summary>
+    public static string DisplayName(this PadBackend backend) => backend switch
+    {
+        PadBackend.XInput => "XInput",
+        PadBackend.DualSenseUsb => "wired DualSense",
+        PadBackend.None => "none",
+        _ => "unknown",
+    };
+}
 
 /// <summary>
 /// The game controllers' rumble motors: a mod plays effects (both motors at a strength, for a time, optionally fading
 /// out). Enshrouded on PC never rumbles a controller itself; Kiln sets the motors through XInput, so an Xbox controller,
-/// or any controller Steam Input presents to the game as one (a DualSense with Steam Input on), rumbles. A controller the
-/// game reads through DirectInput (a PlayStation controller without Steam Input) has no XInput motors: nothing reaches it.
+/// or any controller Steam Input presents to the game as one (a DualSense with Steam Input on), rumbles. Since
+/// 0.2.0-dev.33 a DualSense or DualSense Edge plugged in by USB (which the game reads through DirectInput) rumbles too: Kiln
+/// gives it a free controller slot (one no XInput controller has) and sets its motors itself. A DualSense over Bluetooth
+/// and other PlayStation controllers without Steam Input have no motors Kiln reaches (<see cref="PadRumbleState.Reason"/>
+/// says so).
 /// <list type="bullet">
 /// <item>Effects on one controller mix: each motor runs at the strongest effect's value; when the last effect ends, the
 /// motors stop.</item>
 /// <item>Effects belong to the mod that played them: <see cref="StopAll"/> ends the calling mod's, and they all end when the
 /// mod unloads.</item>
-/// <item>The motors stop by themselves while the game window is not in front (the effects keep their time and the motors
-/// follow them again when it is back), when the game closes its window or quits, and when it crashes with a motor
-/// running.</item>
-/// <item>No call waits for the controller: Kiln writes to it on a thread of its own, in order, so <see cref="Play"/> is fine
-/// inside a vibration handler or a tick handler. <see cref="State"/> shows what was written last.</item>
+/// <item>Kiln requests a stop while the game window is in the background, when it closes or when Kiln shuts down.
+/// Effects keep their time and resume on focus if still live. Crash cleanup is best effort. A busy or disconnected
+/// controller may miss the stop.</item>
+/// <item>Kiln normally queues writes on the thread pool. If Windows cannot create the work item, the caller performs
+/// the write and may wait for the device. <see cref="State"/> shows what was written last.</item>
 /// <item>The player's "Controller rumble" setting (Settings, Kiln; off by default, as in the game on PC) is Kiln's own
 /// mapping of the game's vibration sounds (<c>Audio.OnGamepadVibration</c> in Kiln.Audio); it does not gate a mod's
 /// effects. <see cref="GameRumble"/> reads it.</item>
@@ -57,12 +108,17 @@ public readonly record struct PadRumbleState(int Controller, float Low, float Hi
 [AnyThread]
 public static unsafe class PadRumble
 {
-    /// <summary>The controller the player last moved (a stick off centre, a button, a trigger); controller 0 before any
-    /// moved, and with Kiln's overlay drawing off (Kiln then reads no pad). kiln.ui.input's <c>KILN_UI_PAD_ACTIVE</c>.</summary>
+    /// <summary>The capability row of the wired DualSense backend: available while a DualSense or DualSense Edge on USB has
+    /// a controller slot Kiln sets the motors of (<see cref="PadBackend.DualSenseUsb"/>). Since 0.2.0-dev.33.</summary>
+    public const string UsbCapability = "ui.pad_rumble.usb";
+
+    /// <summary>The controller the player last moved (a stick off centre, a button, a trigger).
+    /// Falls back to XInput's active or first connected slot, then the first wired DualSense, then slot 0.
+    /// This is kiln.ui.input's <c>KILN_UI_PAD_ACTIVE</c>.</summary>
     public const int ActiveController = -1;
 
     /// <summary>True where effects reach the motors: a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37)
-    /// and an XInput library is loaded. Any thread.</summary>
+    /// and an XInput library is loaded, or (0.2.0-dev.33) a wired DualSense is open. Check State for a specific slot. Any thread.</summary>
     public static bool Available
     {
         get
@@ -89,6 +145,7 @@ public static unsafe class PadRumble
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3 or
     /// <see cref="ActiveController"/>; <paramref name="duration"/> is negative; a strength is not a number.</exception>
     /// <exception cref="ArgumentException"><paramref name="fade"/> with a zero <paramref name="duration"/>.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static RumbleHandle Play(int controller, float low, float high, TimeSpan duration, bool fade = false)
     {
         if (controller != ActiveController)
@@ -112,8 +169,17 @@ public static unsafe class PadRumble
             Flags = fade ? UiNative.RumbleFade : 0,
         };
         var handle = 0UL;
-        var rc = UiNative.Input->RumblePlay(Owner(), &r, &handle);
-        return rc == UiNative.Ok ? new RumbleHandle(handle) : default;
+        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly());
+        if (mod is not null && !Watch(mod)) return default;
+        var rc = UiNative.Input->RumblePlay(UiModCalls.OwnerId(mod), &r, &handle);
+        if (rc != UiNative.Ok) return default;
+        if (mod is { Unloading: true } or { Alive: false })
+        {
+            // The retirement callback may have run before this worker entered the native mixer.
+            UiNative.Input->RumbleStop(handle);
+            return default;
+        }
+        return new RumbleHandle(handle);
     }
 
     /// <summary>Ends <paramref name="effect"/> at once: its controller's motors follow its other effects, or stop. False when
@@ -125,26 +191,67 @@ public static unsafe class PadRumble
     }
 
     /// <summary>Ends every effect the calling mod plays; how many. Any thread.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static int StopAll()
     {
         if (!UiNative.InputHasRumble) return 0;
-        return (int)UiNative.Input->RumbleStopOwner(UiModCalls.OwnerId(UiModCalls.Caller));
+        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly());
+        return (int)UiNative.Input->RumbleStopOwner(UiModCalls.OwnerId(mod));
     }
 
-    /// <summary>Controller <paramref name="controller"/>'s motors as Kiln last set them (zeros, <see cref="uint.MaxValue"/> as
-    /// the last result, where rumble is not available). Any thread.</summary>
+    /// <summary>Controller <paramref name="controller"/>'s motors as Kiln last set them, where its rumble goes
+    /// (<see cref="PadRumbleState.Backend"/>) and why (<see cref="PadRumbleState.Reason"/>); zeros,
+    /// <see cref="uint.MaxValue"/> as the last result and <see cref="PadBackend.None"/> where rumble is not available. Any
+    /// thread.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3.</exception>
     public static PadRumbleState State(int controller)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(controller);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(controller, PadInput.Controllers - 1);
-        if (!UiNative.InputHasRumble) return new PadRumbleState(controller, 0, 0, 0, uint.MaxValue, 0);
+        if (!UiNative.InputHasRumble) return Unavailable(controller, NoRumbleHere);
         UiNative.RumbleState s = default;
         s.Size = (uint)sizeof(UiNative.RumbleState);
         var rc = UiNative.Input->RumbleStateFn((uint)controller, &s);
-        if (rc != UiNative.Ok && rc != UiNative.Unavailable) return new PadRumbleState(controller, 0, 0, 0, uint.MaxValue, 0);
-        return new PadRumbleState(controller, s.Low, s.High, (int)s.Effects, s.LastResult, s.Sets);  // UNAVAILABLE still fills it
+        if (rc != UiNative.Ok && rc != UiNative.Unavailable) return Unavailable(controller, NoRumbleHere);
+        // UNAVAILABLE still fills it. A Kiln before 0.2.0-dev.33 has XInput only and leaves Backend and Slot 0.
+        PadBackend backend;
+        string reason;
+        if (UiNative.Input->Header.Size < UiNative.InputTouchSize)
+        {
+            backend = rc == UiNative.Ok ? PadBackend.XInput : PadBackend.None;
+            reason = rc == UiNative.Ok ? "XInput (this Kiln has no wired DualSense backend)" : NoRumbleHere;
+        }
+        else
+        {
+            backend = s.Backend switch
+            {
+                UiNative.PadBackendXInput => PadBackend.XInput,
+                UiNative.PadBackendDualSenseUsb => PadBackend.DualSenseUsb,
+                _ => PadBackend.None,
+            };
+            reason = rc == UiNative.Ok || s.Slot != UiNative.PadSlotAbsent ? SlotReason(backend, s.Slot) : NoRumbleHere;
+        }
+        return new PadRumbleState(controller, s.Low, s.High, (int)s.Effects, s.LastResult, s.Sets) { Backend = backend, Reason = reason };
     }
+
+    private const string NoRumbleHere =
+        "rumble is not available here (a game client whose Kiln has controller rumble, with XInput or a wired DualSense)";
+
+    private static PadRumbleState Unavailable(int controller, string reason) =>
+        new(controller, 0, 0, 0, uint.MaxValue, 0) { Backend = PadBackend.None, Reason = reason };
+
+    /// <summary>A controller slot in a sentence (kiln_ui_input.h KILN_UI_PAD_SLOT_*), for rumble and the touchpad.</summary>
+    internal static string SlotReason(PadBackend backend, uint slot) => (backend, slot) switch
+    {
+        (PadBackend.DualSenseUsb, _) => "a wired DualSense (USB): Kiln sets its motors",
+        (PadBackend.XInput, UiNative.PadSlotReady) => "an XInput controller (an Xbox controller, or one Steam Input presents as one)",
+        (_, UiNative.PadSlotOccupied) => "Steam overlay and an XInput controller detected. Kiln leaves this DualSense to Steam",
+        (_, UiNative.PadSlotUnsupported) => "a Sony controller Kiln does not drive (a DualSense or DualSense Edge on USB is)",
+        (_, UiNative.PadSlotBluetooth) =>
+            "a DualSense over Bluetooth: Kiln reaches a DualSense on USB only and never switches the controller's mode",
+        (_, UiNative.PadSlotDisconnected) => "its wired DualSense was unplugged or stopped answering",
+        _ => "no controller here",
+    };
 
     /// <summary>The player's "Controller rumble" setting (Settings, Kiln): Kiln turns the game's own vibration sounds into
     /// rumble. Off by default (Enshrouded has rumble off on PC); false where rumble is not available. Read only: it is the
@@ -173,12 +280,10 @@ public static unsafe class PadRumble
 
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The calling mod's owner (0: Kiln's own); a mod's effects stop when it unloads (the core ends them too when
-    /// it revokes the owner).</summary>
-    private static ulong Owner()
+    /// <summary>Stop the calling mod's effects on retirement, including effects started off the tick thread.</summary>
+    private static bool Watch(ModContext mod)
     {
-        var mod = UiModCalls.Caller;
-        if (mod is null) return 0;
+        if (mod.Unloading || !mod.Alive) return false;
         lock (Watched)
         {
             if (Watched.Add(mod))
@@ -187,8 +292,10 @@ public static unsafe class PadRumble
                     if (UiNative.InputHasRumble) UiNative.Input->RumbleStopOwner(mod.Owner);
                     lock (Watched) Watched.Remove(mod);
                 };
+            if (mod.Alive && !mod.Unloading) return true;
+            if (!mod.Alive) Watched.Remove(mod);  // retirement may have already taken its callback snapshot
+            return false;
         }
-        return mod.Owner;
     }
 
     /// <summary>Tests: forget the mods watched.</summary>

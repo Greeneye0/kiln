@@ -51,13 +51,29 @@
  * at the strengths asked (0..1), for duration_ms (0: until rumble_stop), optionally fading to 0 over that time
  * (KILN_UI_RUMBLE_FADE). Effects on one controller mix: each motor runs at the strongest effect's value. When the last
  * effect on a controller ends, its motors go to 0. Effects belong to their owner: rumble_stop_owner ends them, and so
- * does the core revoking the owner (a mod unloading). The motors also stop while the game window is not the foreground
- * application (and follow the effects again when it is), when the game window is destroyed, when Kiln shuts down, and
- * when the game crashes with a motor running (a chained unhandled-exception filter). No call waits for the controller:
- * kiln.ui.input writes on a thread-pool thread, in order (rumble_state shows what was written last). A pad the game
- * reads through DirectInput (a PlayStation pad without Steam Input) has no XInput motors: nothing reaches it.
+ * does the core revoking the owner (a mod unloading). Kiln requests zero on focus loss, window destruction and
+ * shutdown. Effects still live resume on focus. Crash cleanup is best effort and may skip busy devices.
+ * Play and stop queue writes in order. If work item creation fails, the caller performs the write synchronously.
+ * DirectInput supplies no XInput motors. Supported wired DualSense devices use the USB route below.
  * set_game_rumble is the player's "Controller rumble" setting (Kiln.Ui's call; the game's own vibration sounds driven
  * into the motors by Kiln.Audio, docs/kiln/services/audio.md); game_rumble reads it. Any thread.
+ *
+ * Wired DualSense (since 0.2.0-dev.33: ui.pad_rumble.usb, ui.pad_touch; kiln#271): a Sony DualSense or DualSense Edge on
+ * USB, which the game reads through DirectInput (so XInput never sees it), is a controller slot of its own: rumble on that
+ * slot goes to it (HID output report 0x02, 48 bytes; nothing else is ever written to it) and its touchpad's samples come
+ * through touch_read. Kiln opens it nonexclusively (the game keeps reading it) when the first rumble or touch call needs
+ * it, on a game client with its window only, and never opens anything else: a DualSense over Bluetooth is named
+ * (KILN_UI_PAD_SLOT_BLUETOOTH) and never opened or written (its report 0x31 would switch the controller's mode and the game
+ * would lose it), another Sony controller is KILN_UI_PAD_SLOT_UNSUPPORTED, other devices are never opened. Slots: a slot a
+ * connected XInput controller has is XInput's; each DualSense takes the lowest free slot in its device path's order and
+ * keeps it while plugged in, unless an XInput controller arrives there (it moves). While Steam's overlay is in the game and
+ * an XInput controller is connected, Steam Input may be presenting a DualSense as that controller: Kiln then leaves every
+ * DualSense to Steam (KILN_UI_PAD_SLOT_OCCUPIED), so no controller is driven twice. The touchpad: its click and its first
+ * contact's X (0 left .. 1 right) are what the controller's report is known to carry; its Y and a second contact are not
+ * confirmed yet, so samples have no Y and one contact (KilnUiTouchStatus.contacts). A sample is published for each change;
+ * while the game window is not in front none are, and when it loses the front, at a world change, at an unplug or a
+ * failed read Kiln publishes a release (KILN_UI_TOUCH_RESET). A click held through a focus or world change, or down
+ * when a reader starts (every open, a replug included), stays up until released.
  *
  * Readers check header.size against the end of each slot they call; the table is append-only. */
 #ifndef KILN_UI_INPUT_H
@@ -168,8 +184,74 @@ typedef struct KilnUiRumbleState {
     uint32_t effects;       /* effects playing on this controller now */
     uint32_t last_result;   /* XInputSetState's last answer for it (0 ERROR_SUCCESS, 1167 ERROR_DEVICE_NOT_CONNECTED);
                                0xFFFFFFFF: never called */
-    uint64_t sets;          /* XInputSetState calls Kiln made for this controller */
-} KilnUiRumbleState;        /* 32 bytes */
+    uint64_t sets;          /* XInputSetState calls Kiln made for this controller (and, since 0.2.0-dev.33, writes to the
+                               DualSense there: last_result is then the write's answer) */
+    /* ---- since 0.2.0-dev.33: filled when size >= 40 (a 32-byte caller is still served) ---- */
+    uint32_t backend;       /* KILN_UI_PAD_BACKEND_*: where this controller's rumble goes now */
+    uint32_t slot;          /* KILN_UI_PAD_SLOT_*: what Kiln knows of the controller slot */
+} KilnUiRumbleState;        /* 40 bytes (32 before 0.2.0-dev.33) */
+#define KILN_UI_RUMBLE_STATE_V1_SIZE 32u
+
+/* KilnUiRumbleState.backend, KilnUiTouchStatus.backend (since 0.2.0-dev.33) */
+enum {
+    KILN_UI_PAD_BACKEND_NONE = 0u,          /* nothing reaches a controller there */
+    KILN_UI_PAD_BACKEND_XINPUT = 1u,        /* XInputSetState (an Xbox controller, or one Steam Input presents as one) */
+    KILN_UI_PAD_BACKEND_DUALSENSE_USB = 2u, /* Kiln's wired DualSense backend */
+};
+
+/* KilnUiRumbleState.slot, KilnUiTouchStatus.slot: what is at a controller slot (since 0.2.0-dev.33) */
+enum {
+    KILN_UI_PAD_SLOT_ABSENT = 0u,       /* no controller Kiln knows of (none, or none polled yet) */
+    KILN_UI_PAD_SLOT_READY = 1u,        /* served by `backend` */
+    KILN_UI_PAD_SLOT_OCCUPIED = 2u,     /* touch: an XInput controller is there (no touchpad Kiln reads); a DualSense left to
+                                           Steam Input */
+    KILN_UI_PAD_SLOT_UNSUPPORTED = 3u,  /* a Sony controller Kiln does not drive (not a DualSense or DualSense Edge, or its
+                                           reports are not the USB ones) */
+    KILN_UI_PAD_SLOT_BLUETOOTH = 4u,    /* a DualSense over Bluetooth: never opened, never written */
+    KILN_UI_PAD_SLOT_DISCONNECTED = 5u, /* the DualSense here was unplugged or its reads failed */
+};
+
+/* touch_status */
+typedef struct KilnUiTouchStatus {
+    uint32_t size;          /* set by the caller: sizeof(KilnUiTouchStatus) */
+    uint32_t controller;    /* 0..3 */
+    uint32_t backend;       /* KILN_UI_PAD_BACKEND_DUALSENSE_USB when samples come; XINPUT: an XInput controller is there */
+    uint32_t slot;          /* KILN_UI_PAD_SLOT_* (READY: samples come) */
+    uint32_t contacts;      /* contacts each sample fills: 1 (the first; the second is not confirmed yet); 0 not READY */
+    uint32_t flags;         /* reserved, zero */
+    uint64_t samples;       /* samples published for this controller since Kiln started */
+} KilnUiTouchStatus;        /* 32 bytes */
+
+/* one contact of a touch sample */
+typedef struct KilnUiTouchContact {
+    uint8_t id;             /* its place in the controller's report: 0 the first */
+    uint8_t active;         /* a finger is on the pad */
+    uint8_t reserved[2];    /* zero */
+    float x;                /* 0 (the left edge) .. 1 (the right edge); a lifted finger keeps its last x */
+    uint32_t reserved2;     /* zero */
+} KilnUiTouchContact;       /* 12 bytes */
+
+/* KilnUiTouchSample.flags */
+enum {
+    KILN_UI_TOUCH_RESET = 1u, /* a release Kiln made: the game window lost the front, the world changed, the controller was
+                                 unplugged or failed */
+    KILN_UI_TOUCH_GAP = 2u,   /* samples between `after` and this one were dropped (read at least once a frame) */
+};
+
+/* touch_read */
+typedef struct KilnUiTouchSample {
+    uint32_t size;          /* sizeof(KilnUiTouchSample), set by kiln.ui.input */
+    uint32_t controller;    /* 0..3 */
+    uint64_t seq;           /* rising across controllers, never 0: pass the last one read as `after` */
+    uint64_t time_ms;       /* GetTickCount64 when the controller's report was read */
+    uint8_t clicked;        /* the pad is pressed down */
+    uint8_t click_down;     /* ... and went down in this sample */
+    uint8_t click_up;       /* it came up in this sample */
+    uint8_t contacts;       /* entries of contact[] filled (1) */
+    uint32_t flags;         /* KILN_UI_TOUCH_* */
+    KilnUiTouchContact contact[1];
+    uint8_t reserved[12];   /* zero */
+} KilnUiTouchSample;        /* 56 bytes */
 
 typedef struct KilnUiInputApi {
     KilnServiceHeader header; /* KILN_UI_INPUT_VERSION; append-only */
@@ -196,21 +278,37 @@ typedef struct KilnUiInputApi {
     /* ---- since 0.2.0-dev.32.37 (mod API 0.2.56): rumble (above); check header.size ---- */
     /* Starts an effect; *out its handle. INVALID_ARGUMENT: NULL, size too small, controller not 0..3 or ACTIVE, a
      * strength not a number, FADE with duration 0, an unknown flag. UNAVAILABLE: no XInput library is loaded (or it has
-     * no XInputSetState), or not a game client. KILN_ERR_REVOKED: the owner retired. Any thread. */
+     * no XInputSetState) and no wired DualSense is served (since 0.2.0-dev.33), or not a game client.
+     * KILN_ERR_REVOKED: the owner retired. Any thread. */
     KilnResult(KILN_CALL* rumble_play)(KilnOwner owner, const KilnUiRumble* rumble, KilnHandle* out);
     /* Ends an effect at once (the motors follow the other effects on its controller, or stop). NOT_FOUND: not a playing
      * effect (it ended, was stopped, or its owner's went). Any thread. */
     KilnResult(KILN_CALL* rumble_stop)(KilnHandle effect);
     /* Ends every effect of `owner`; returns how many. Any thread. */
     uint32_t(KILN_CALL* rumble_stop_owner)(KilnOwner owner);
-    /* Controller 0..3's motors (set out->size first). UNAVAILABLE: no XInput library (the rest is still filled).
-     * INVALID_ARGUMENT: NULL, size too small, controller > 3. Any thread. */
+    /* Controller 0..3's motors (set out->size first: 32, or 40 for backend and slot since 0.2.0-dev.33). UNAVAILABLE: no
+     * XInput library and no wired DualSense served (the rest is still filled). INVALID_ARGUMENT: NULL, size under 32,
+     * controller > 3. Any thread. */
     KilnResult(KILN_CALL* rumble_state)(uint32_t controller, KilnUiRumbleState* out);
     /* The player's "Controller rumble" setting: on (1) or off (0), and its strength 0..2 (1: as the game's sounds ask).
      * Kiln.Ui's call. INVALID_ARGUMENT: strength not a number. Any thread. */
     KilnResult(KILN_CALL* set_game_rumble)(uint32_t on, float strength);
     /* The setting: 1 on, 0 off (the default: Enshrouded has rumble off on PC); *strength (may be NULL) its strength. */
     uint32_t(KILN_CALL* game_rumble)(float* strength);
+
+    /* ---- since 0.2.0-dev.33 (ui.pad_rumble.usb, ui.pad_touch; kiln#271): the wired DualSense (above); check
+     * header.size ---- */
+    /* Controller 0..3's touchpad (set out->size first). KILN_OK also when no touchpad is there (out->slot says why).
+     * UNAVAILABLE: no DualSense backend here (not a game client with its window, no hid.dll). INVALID_ARGUMENT: NULL, size
+     * too small, controller > 3. Any thread. */
+    KilnResult(KILN_CALL* touch_status)(uint32_t controller, KilnUiTouchStatus* out);
+    /* The touch samples after `after` (0: every one kept), oldest first, at most `cap` into `out` (an array of `item_size`
+     * bytes each, item_size >= sizeof(KilnUiTouchSample)); *written how many. 256 are kept: read every frame. Kiln.Ui
+     * reads them on the game's UI thread for PadInput.OnTouchpad. INVALID_ARGUMENT: written NULL, out NULL with cap > 0,
+     * item_size too small. Before the first client window the history is empty (OK, *written 0).
+     * UNAVAILABLE on backend failure or shutdown (*written 0). Any thread. */
+    KilnResult(KILN_CALL* touch_read)(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap,
+                                      uint32_t* written);
 } KilnUiInputApi;
 
 #ifdef __cplusplus

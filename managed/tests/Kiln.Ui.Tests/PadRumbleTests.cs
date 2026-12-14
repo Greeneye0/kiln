@@ -38,7 +38,7 @@ public sealed unsafe class PadRumbleTests : IDisposable
         PadRumble.ResetForTests();
         PlayerLook.ResetForTests();
         _input = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));
-        _input->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
+        _input->Header = new ServiceHeader { Size = UiNative.InputRumbleSize, Version = 1 };
         _input->PadStateFn = &PadStateOf;
         _input->RumblePlay = &Play;
         _input->RumbleStop = &Stop;
@@ -93,9 +93,10 @@ public sealed unsafe class PadRumbleTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int StateOf(uint controller, UiNative.RumbleState* out_)
     {
-        if (out_->Size < (uint)sizeof(UiNative.RumbleState)) return 1;
-        *out_ = _state;
-        out_->Size = (uint)sizeof(UiNative.RumbleState);
+        if (out_->Size < UiNative.RumbleStateV1Size) return 1;
+        var legacy = _state;
+        Buffer.MemoryCopy(&legacy, out_, out_->Size, UiNative.RumbleStateV1Size);
+        out_->Size = UiNative.RumbleStateV1Size;
         out_->Controller = controller;
         return _stateResult;
     }
@@ -126,9 +127,11 @@ public sealed unsafe class PadRumbleTests : IDisposable
     {
         Assert.Equal(24, sizeof(UiNative.Rumble));
         Assert.Equal(16, (int)Marshal.OffsetOf<UiNative.Rumble>(nameof(UiNative.Rumble.DurationMs)));
-        Assert.Equal(32, sizeof(UiNative.RumbleState));
+        Assert.Equal(40, sizeof(UiNative.RumbleState));  // 0.2.0-dev.33 appended backend and slot (kiln#271)
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Sets)));
-        Assert.Equal((int)UiNative.InputRumbleSize, sizeof(UiNative.InputTable));
+        Assert.Equal((int)UiNative.RumbleStateV1Size, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Backend)));
+        Assert.Equal((int)UiNative.InputTouchSize, sizeof(UiNative.InputTable));
+        Assert.Equal((int)UiNative.InputRumbleSize, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TouchStatusFn)));
         Assert.Equal((int)UiNative.InputV1Size, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.RumblePlay)));
         Assert.Equal(88, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.GameRumble)));
         Assert.Equal(0xFFFFFFFFu, UiNative.PadActive);
@@ -202,13 +205,43 @@ public sealed unsafe class PadRumbleTests : IDisposable
     }
 
     [Fact]
+    public void Background_rumble_uses_the_collectible_callers_owner_and_stops_on_retirement()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("pad-worker", "Worker", "1.0", "."), 71, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-worker", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(PadWorker).Assembly.Location);
+            ModContext.Remember(code, mod);
+            var run = code.GetType(typeof(PadWorker).FullName!)!.GetMethod(nameof(PadWorker.PlayAndStop))!;
+            Assert.Null(HostAccess.Current);
+            Assert.True((bool)run.Invoke(null, null)!);
+            mod.Retire();
+            var got = Got();
+            Assert.StartsWith("play owner 71 ", got[0]);
+            Assert.StartsWith("play owner 71 ", got[2]);
+            Assert.Equal("stop_owner 71", got[1]);
+            Assert.Equal("stop_owner 71", got[3]);
+            Assert.False((bool)run.Invoke(null, null)!);
+            Assert.Equal(got, Got());
+        }
+        finally { mod.Retire(); load.Unload(); }
+    }
+
+    [Fact]
     public void State_reads_the_motors()
     {
         _state = new UiNative.RumbleState { Low = 0.75f, High = 0.25f, Effects = 2, LastResult = 1167, Sets = 40 };
-        Assert.Equal(new PadRumbleState(1, 0.75f, 0.25f, 2, 1167, 40), PadRumble.State(1));
+        var got = PadRumble.State(1);
+        Assert.Equal(new PadRumbleState(1, 0.75f, 0.25f, 2, 1167, 40), got with { Backend = PadBackend.None, Reason = "" });
+        Assert.Equal(PadBackend.XInput, got.Backend);  // this fake has no touch slots: a Kiln before the DualSense backend
+        Assert.Contains("XInput", got.Reason);
         _stateResult = 3;  // UNAVAILABLE: no XInput library, the record still filled
         _state = new UiNative.RumbleState { LastResult = uint.MaxValue };
-        Assert.Equal(new PadRumbleState(0, 0, 0, 0, uint.MaxValue, 0), PadRumble.State(0));
+        got = PadRumble.State(0);
+        Assert.Equal(new PadRumbleState(0, 0, 0, 0, uint.MaxValue, 0), got with { Reason = "" });
+        Assert.Equal(PadBackend.None, got.Backend);
+        Assert.NotEmpty(got.Reason);
         Assert.False(PadRumble.Available);
     }
 
@@ -223,7 +256,8 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.Equal(default, PadRumble.Play(0, 1, 1, TimeSpan.FromSeconds(1)));
         Assert.False(PadRumble.Stop(new RumbleHandle(901)));
         Assert.Equal(0, PadRumble.StopAll());
-        Assert.Equal(new PadRumbleState(2, 0, 0, 0, uint.MaxValue, 0), PadRumble.State(2));
+        Assert.Equal(new PadRumbleState(2, 0, 0, 0, uint.MaxValue, 0), PadRumble.State(2) with { Reason = "" });
+        Assert.Equal(PadBackend.None, PadRumble.State(2).Backend);
         Assert.Empty(Got());
         // the lookup takes a v1-sized table (Services.Get would refuse it with the whole table's type)
         UiNative.SetInputForTests(null);
@@ -312,5 +346,15 @@ public sealed unsafe class PadRumbleTests : IDisposable
         _input->Header.Size = UiNative.InputRumbleSize;
         PlayerLook.Use(LookSettings.Default with { Rumble = true });
         Assert.Equal(["set_game_rumble 1 1"], Got());
+    }
+}
+
+public static class PadWorker
+{
+    public static bool PlayAndStop()
+    {
+        if (!PadRumble.Play(0, 1f, 1f, TimeSpan.Zero).IsValid) return false;
+        PadRumble.StopAll();
+        return PadRumble.Play(0, 1f, 1f, TimeSpan.Zero).IsValid;
     }
 }

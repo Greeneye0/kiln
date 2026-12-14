@@ -139,29 +139,43 @@ public:
 // What was last sent to each controller, so that only a change is sent (XInputSetState is a device write). A failed send
 // is sent again at the next change.
 class Sent {
+    uint64_t generation_[kControllers]{};  // a hotplug can retire a slot during a device write
     Motors last_[kControllers]{};
     bool valid_[kControllers]{};  // the last send succeeded
     bool tried_[kControllers]{};  // a send was made
+    bool stop_due_[kControllers]{};  // a change notification can follow a write to an already live replacement
 
 public:
     // true: `m` must be sent to controller c
     bool differs(uint32_t c, Motors m) const {
         if (c >= kControllers) return false;
+        if (stop_due_[c]) return true;
         if (!tried_[c]) return speed(m.low) || speed(m.high);  // nothing sent yet: 0 is what the pad runs at
         // the last send failed: try again, unless 0 was what failed and is still asked (an unplugged pad, nothing to stop)
         if (!valid_[c]) return speed(m.low) || speed(m.high) || speed(last_[c].low) || speed(last_[c].high);
         return speed(last_[c].low) != speed(m.low) || speed(last_[c].high) != speed(m.high);
     }
+    uint64_t generation(uint32_t c) const { return c < kControllers ? generation_[c] : 0; }
+    void complete(uint32_t c, uint64_t generation, Motors m, bool ok) {
+        if (c >= kControllers) return;
+        if (generation == generation_[c]) sent(c, m, ok);
+        else if (speed(m.low) || speed(m.high)) stop_due_[c] = true;
+    }
     void sent(uint32_t c, Motors m, bool ok) {
         if (c >= kControllers) return;
+        // A failed write cannot confirm that a previously started motor stopped.
+        // Keep that obligation across subsequent errors, including a failed zero.
+        stop_due_[c] = !ok && (stop_due_[c] || (valid_[c] && (speed(last_[c].low) || speed(last_[c].high))));
         last_[c] = m;
         valid_[c] = ok;
         tried_[c] = true;
     }
-    // Controller c came back (plugged in again): what it runs at is not known, so the motors asked now are sent again
-    // (nothing when they are 0: a pad starts at 0).
+    // Slot changes are announced after routing changes. A pass may already have written to the new
+    // controller, so the next pass must reconcile even a zero mix if a nonzero write was possible.
     void forget(uint32_t c) {
         if (c >= kControllers) return;
+        if (speed(last_[c].low) || speed(last_[c].high)) stop_due_[c] = true;
+        ++generation_[c];
         last_[c] = {};
         valid_[c] = false;
         tried_[c] = false;
@@ -169,7 +183,7 @@ public:
     Motors last(uint32_t c) const { return c < kControllers ? last_[c] : Motors{}; }
     bool any_running() const {
         for (uint32_t c = 0; c < kControllers; ++c)
-            if (valid_[c] && (speed(last_[c].low) || speed(last_[c].high))) return true;
+            if (stop_due_[c] || (valid_[c] && (speed(last_[c].low) || speed(last_[c].high)))) return true;
         return false;
     }
 };

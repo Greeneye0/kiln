@@ -27,11 +27,18 @@ public sealed partial class KilnHarness
 /// before it (World) and their releases reach nobody, as after the listener's Disown or Dispose. <see cref="Game"/> is what
 /// reached the game, <see cref="Others"/> what Kiln's other key handlers (listeners without Own, key bindings, the pointer's
 /// subscribers) were given; they take nothing here. <see cref="SetPad"/> and <see cref="Unplug"/> are what the game's last
-/// poll of a controller read, for <c>PadInput.Read</c>.</para>
+/// poll of a controller read, for <c>PadInput.Read</c>. <see cref="PlugDualSense"/>, <see cref="Touch"/> and
+/// <see cref="UnplugDualSense"/> play a wired DualSense's touchpad for <c>PadInput.Touchpad</c> and <c>PadInput.OnTouchpad</c>
+/// (since 0.2.0-dev.33). Each change delivers one <c>PadTouch</c> immediately. A press held through
+/// <see cref="FocusLost"/> or <see cref="WorldChange"/> stays up until released. Unplugging releases the old
+/// controller and the next connection starts fresh.</para>
 /// <para><b>Not modelled.</b> The game window, raw input records, the MK_ bits of mouse messages (<see cref="HiddenFromGame"/>
 /// says whether a button is hidden as held), XInput itself, Kiln's menu key and Escape (which come before the owners in the
 /// game), the answers of listeners without Own and of bindings, the cursor (<c>at</c> is the position the press reports),
-/// and the threads: every call runs the listeners on the caller's thread.</para>
+/// and the threads: every call runs the listeners on the caller's thread. For the touchpad: the DualSense's HID reports and
+/// its slot placement (a test names the slot), its rumble (the kit has no motors: <c>PadRumble.Available</c> is false), the
+/// merging of moves no one read yet and the quiet while the game window is in the back (a touch after
+/// <see cref="FocusLost"/> is published).</para>
 /// </remarks>
 public sealed class HarnessInput
 {
@@ -68,11 +75,19 @@ public sealed class HarnessInput
     /// <summary>The game window lost the focus: every owner of a key or mouse button hears the end of its presses
     /// (KeyOwnEnd.Focus); their releases, when they come back, reach the game. A controller's owned presses stay owned
     /// (XInput does not follow the focus): their releases are their owners'.</summary>
-    public void FocusLost() => UiInputFake.FocusLost(_harness);
+    public void FocusLost()
+    {
+        UiInputFake.FocusLost(_harness);
+        TouchResetAll();
+    }
 
     /// <summary>The client world started or stopped: the owners of presses made before hear KeyOwnEnd.World; those presses'
     /// releases reach nobody, still not the game.</summary>
-    public void WorldChange() => UiInputFake.WorldChange(_harness);
+    public void WorldChange()
+    {
+        UiInputFake.WorldChange(_harness);
+        TouchResetAll();
+    }
 
     /// <summary>The game saw the owned press of <paramref name="code"/> go down after all (in the game: Alt+F4, or a mouse
     /// record Kiln could not edit): its release reaches the game too (logged in <see cref="Game"/> as the down now).</summary>
@@ -114,13 +129,18 @@ public sealed class HarnessInput
     }
 
     /// <summary>The game's next poll of <paramref name="controller"/> reads these: <paramref name="held"/> buttons, the sticks
-    /// (-1..1, after the dead zone) and the triggers (0..1), as PadInput.Read returns them.</summary>
+    /// (-1..1, after the dead zone) and the triggers (0..1), as PadInput.Read returns them. Replaces any wired
+    /// DualSense at the slot and releases its touchpad.</summary>
     public void SetPad(int controller, PadButtons held, Vector2 leftStick = default, Vector2 rightStick = default, float leftTrigger = 0,
         float rightTrigger = 0)
     {
         Check(controller);
+        bool release;
         lock (State.Lock)
         {
+            var touch = State.Touch[controller];
+            release = touch.DualSense && UiInputFake.TouchReset(State, controller);
+            State.Touch[controller] = new UiInputFakeState.Touchpad { Published = touch.Published };
             ref var p = ref State.Pads[controller];
             var polls = p.Polls;
             var packet = p.Packet;
@@ -143,6 +163,8 @@ public sealed class HarnessInput
             p.Polls = polls + 1;
             p.PollMs = (ulong)Environment.TickCount64;
         }
+        UiInputFake.RefreshTouch(_harness);
+        if (release) PadTouchPump.Pump();
     }
 
     /// <summary>The game's next poll of <paramref name="controller"/> fails (unplugged): PadInput.Read says not connected.</summary>
@@ -157,6 +179,73 @@ public sealed class HarnessInput
             p.Polls = polls + 1;
             p.PollMs = (ulong)Environment.TickCount64;
         }
+    }
+
+    /// <summary>A wired DualSense (USB) in controller slot <paramref name="controller"/>: <c>PadInput.Touchpad</c> says it is
+    /// available and <see cref="Touch"/> plays its touchpad. Since 0.2.0-dev.33.</summary>
+    /// <exception cref="InvalidOperationException">An XInput controller (<see cref="SetPad"/>) has that slot: Kiln gives a
+    /// DualSense a slot no XInput controller has.</exception>
+    public void PlugDualSense(int controller = 0)
+    {
+        Check(controller);
+        lock (State.Lock)
+        {
+            if (State.Pads[controller].Connected != 0)
+                throw new InvalidOperationException($"an XInput controller has slot {controller} (SetPad): a DualSense takes a free one");
+            var t = State.Touch[controller];
+            if (t.DualSense) return;
+            var published = t.Published;
+            State.Touch[controller] = new UiInputFakeState.Touchpad { DualSense = true, Published = published };
+        }
+        UiInputFake.RefreshTouch(_harness);
+    }
+
+    /// <summary>The wired DualSense at <paramref name="controller"/> is unplugged: Kiln releases a held click or finger
+    /// (<c>PadTouch.Reset</c>, handed over at once) and the slot says so. Nothing when none is there. Since 0.2.0-dev.33.</summary>
+    public void UnplugDualSense(int controller = 0)
+    {
+        Check(controller);
+        lock (State.Lock)
+        {
+            var t = State.Touch[controller];
+            if (!t.DualSense) return;
+            UiInputFake.TouchReset(State, controller);
+            State.Touch[controller] = new UiInputFakeState.Touchpad { Unplugged = true, Published = t.Published };
+        }
+        UiInputFake.RefreshTouch(_harness);
+        PadTouchPump.Pump();
+    }
+
+    /// <summary>The touchpad of the wired DualSense at <paramref name="controller"/> now: pressed down
+    /// (<paramref name="clicked"/>) or not, and a finger at <paramref name="x"/> (0 the left edge .. 1 the right edge) or
+    /// none (null: lifted). A change is one <c>PadTouch</c> to <c>PadInput.OnTouchpad</c>'s handlers, run now on this thread;
+    /// true when it was a change. A press held through Kiln's release counts once it is released. With the
+    /// <c>ui.pad_touch</c> row switched off (<c>Capabilities.Override</c>) nothing is read: false. Since 0.2.0-dev.33.</summary>
+    /// <exception cref="InvalidOperationException">No DualSense is plugged in there (<see cref="PlugDualSense"/>).</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="x"/> is not 0 to 1.</exception>
+    public bool Touch(int controller, bool clicked, float? x = null)
+    {
+        Check(controller);
+        if (x is { } v && !(v >= 0 && v <= 1)) throw new ArgumentOutOfRangeException(nameof(x), x, "a finger is 0 (left) to 1 (right)");
+        bool changed;
+        lock (State.Lock)
+        {
+            if (FakeTables.Off(UiInputFake.TouchRow)) return false;  // no DualSense backend: nothing is read from it
+            if (!State.Touch[controller].DualSense)
+                throw new InvalidOperationException($"no wired DualSense at controller {controller}: PlugDualSense first");
+            changed = UiInputFake.TouchReport(State, controller, clicked, x);
+        }
+        if (changed) PadTouchPump.Pump();
+        return changed;
+    }
+
+    private void TouchResetAll()
+    {
+        var any = false;
+        lock (State.Lock)
+            for (var c = 0; c < State.Touch.Length; ++c)
+                if (State.Touch[c].DualSense) any |= UiInputFake.TouchReset(State, c);
+        if (any) PadTouchPump.Pump();
     }
 
     private static short Raw(float v) => (short)Math.Clamp(MathF.Round(v * 32767), -32768, 32767);

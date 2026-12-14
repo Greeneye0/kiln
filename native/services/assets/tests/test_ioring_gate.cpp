@@ -194,6 +194,54 @@ int main() {
               "ioring.decide: \"off\" hides the ring with nothing to serve (the old behaviour)");
     }
 
+    // ---- "disk" (assets.disk_container): the ring stays, Kiln's container is a real file; protective until observed ----
+    {
+        check(ka::ioring_setting(nullptr, R"({"assets": {"ioRing": "Disk"}})").mode == IoRingMode::Disk &&
+                  ka::ioring_setting("disk", R"({"assets": {"ioRing": "off"}})").mode == IoRingMode::Disk &&
+                  std::string(ka::ioring_mode_name(IoRingMode::Disk)) == "disk",
+              "ioring.disk: \"disk\" is read from kiln.json and KILN_IORING (any case), and named");
+        check(!ka::kIoRingDiskByDefault && !ka::ioring_wants_disk(IoRingMode::Auto, true, true),
+              "ioring.disk: \"auto\" does not ask for the disk container by default (Windows equivalence first)");
+        check(ka::ioring_wants_disk(IoRingMode::Disk, true, true) && !ka::ioring_wants_disk(IoRingMode::Disk, false, true) &&
+                  !ka::ioring_wants_disk(IoRingMode::Disk, true, false) && !ka::ioring_wants_disk(IoRingMode::On, true, true) &&
+                  !ka::ioring_wants_disk(IoRingMode::Off, true, true) && ka::ioring_wants_disk(IoRingMode::Auto, true, true, true),
+              "ioring.disk: asked for only on a client whose game takes the ring, with \"disk\" (or \"auto\" once default)");
+        ka::IoRingInputs in;
+        in.mode = IoRingMode::Disk;
+        in.serving = {"icons-mod"};
+        in.disk = true;
+        auto d = ka::decide_ioring(in);
+        check(!d.hide && d.disk && d.why == ka::IoRingWhy::Disk && d.needers == std::vector<std::string>{"icons-mod"},
+              "ioring.disk: admitted, the ring stays and the container is the disk file (still naming who needs Kiln)");
+        in.disk = false;
+        d = ka::decide_ioring(in);
+        check(d.hide && !d.disk && d.why == ka::IoRingWhy::DiskFailed,
+              "ioring.disk: not admitted, the start decides as \"auto\" (hidden: files to serve), and says the disk failed");
+        in.serving.clear();
+        d = ka::decide_ioring(in);
+        check(!d.hide && !d.disk && d.why == ka::IoRingWhy::DiskFailed,
+              "ioring.disk: not admitted with nothing to serve: the ring stays, as \"auto\"");
+        in.disk = true;
+        in.client = false;
+        d = ka::decide_ioring(in);
+        check(d.hide && !d.disk && d.why == ka::IoRingWhy::Server, "ioring.disk: a server keeps the queue Kiln serves");
+        in.client = true;
+        in.ring = false;
+        d = ka::decide_ioring(in);
+        check(d.hide && !d.disk && d.why == ka::IoRingWhy::NoRing, "ioring.disk: no ring (Windows 10, Wine, --disable-ioring): the queue Kiln serves");
+        in.ring = true;
+        in.mode = IoRingMode::Auto;
+        in.serving = {"icons-mod"};
+        d = ka::decide_ioring(in);
+        check(d.hide && !d.disk && d.why == ka::IoRingWhy::Serving, "ioring.disk: \"auto\" never uses an admitted container unless it is the default");
+        in.disk_default = true;
+        d = ka::decide_ioring(in);
+        check(!d.hide && d.disk && d.why == ka::IoRingWhy::Disk, "ioring.disk: \"auto\" uses it once it is the default");
+        in.mode = IoRingMode::On;
+        d = ka::decide_ioring(in);
+        check(!d.hide && !d.disk && d.why == ka::IoRingWhy::On, "ioring.disk: \"on\" never uses it");
+    }
+
     // ---- kiln/state/ioring-mods.json ----
     {
         ka::IoRingState st;

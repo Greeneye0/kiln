@@ -20,6 +20,13 @@
 // later files are learned at its first start, which serves them as Kiln always did, and remembered in
 // kiln/state/ioring-mods.json). A server, Windows 10, Wine/Proton and --disable-ioring have no ring to keep: there Kiln's
 // container always joins the game's queue, as before.
+//
+// "disk" (assets.disk_container, 0.2.0-dev.33; container_disk.h): the ring stays and Kiln's container is a real file the
+// game reads itself. The ring's open (client 27234833 0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ,
+// OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) through the same import, then GetFileSizeEx as a check only (the size is not
+// kept), so a file that grows after the open is read at every offset the content map lists. Kiln writes every blob, pads it
+// to its 16 KiB extent and reads it back before the content map lists it; hooks.cpp lets the game's open share the file with
+// Kiln's writer and answers none of its reads. Opt-in until the ring's reads are observed on Windows 11.
 #ifndef KILN_ASSETS_IORING_GATE_H
 #define KILN_ASSETS_IORING_GATE_H
 #include <algorithm>
@@ -45,10 +52,18 @@ inline bool ioring_api_name(const char* name) noexcept {
 // kiln.json "assets": {"ioRing": ...}, or KILN_IORING (which wins where it is set). The value says what the game's I/O ring
 // is: "auto" (the default) on unless Kiln serves files this start; "off" always hidden (Kiln's behaviour before 0.2.0-dev.32.37);
 // "on" never hidden, so files Kiln serves for mods may not load. "0"/"1", "false"/"true" are "off"/"on".
-enum class IoRingMode : uint8_t { Auto, Off, On };
+// "disk" (since 0.2.0-dev.33, assets.disk_container; container_disk.h): never hidden, and Kiln's container is a real file
+// the ring reads itself: every blob is written and read back before the game's content map lists it. Where it cannot be
+// (no ring here, the file cannot be made, a blob cannot be written) the start decides as "auto" does. Not the default
+// until the ring's reads of it are observed on Windows (kIoRingDiskByDefault).
+enum class IoRingMode : uint8_t { Auto, Off, On, Disk };
+
+// Whether "auto" uses the disk container where it can. false until the ring's reads of it are observed on real Windows 11
+// (owner decision: Windows I/O equivalence before the disk path is the default); "disk" asks for it explicitly.
+inline constexpr bool kIoRingDiskByDefault = false;
 
 inline const char* ioring_mode_name(IoRingMode m) noexcept {
-    return m == IoRingMode::Off ? "off" : m == IoRingMode::On ? "on" : "auto";
+    return m == IoRingMode::Off ? "off" : m == IoRingMode::On ? "on" : m == IoRingMode::Disk ? "disk" : "auto";
 }
 
 inline bool parse_ioring_mode(std::string_view v, IoRingMode* out) {
@@ -57,6 +72,7 @@ inline bool parse_ioring_mode(std::string_view v, IoRingMode* out) {
     if (s == "auto") return *out = IoRingMode::Auto, true;
     if (s == "off" || s == "0" || s == "false") return *out = IoRingMode::Off, true;
     if (s == "on" || s == "1" || s == "true") return *out = IoRingMode::On, true;
+    if (s == "disk") return *out = IoRingMode::Disk, true;
     return false;
 }
 
@@ -134,12 +150,26 @@ struct IoRingInputs {
     // This start's mods with no current record of this version (ioring_fresh): what they register when
     // they load is not known yet, so their first start serves files as Kiln always did, and remembers what they register.
     std::vector<std::string> fresh;
+    // The disk container is admitted (container_disk.h; only asked for where it is wanted: ioring_wants_disk): the file is
+    // open and every file registered so far is written to it and read back.
+    bool disk = false;
+    // "auto" takes the disk container where it is admitted (kIoRingDiskByDefault; an input so the host test covers both).
+    bool disk_default = kIoRingDiskByDefault;
 };
 
-enum class IoRingWhy : uint8_t { Off, On, Server, NoRing, Serving, Nothing };
+// Whether this start asks for the disk container before deciding: a client whose game takes the ring, with "disk", or
+// "auto" once it is the default. A server, Windows 10, Wine/Proton and --disable-ioring keep the queue Kiln serves.
+inline bool ioring_wants_disk(IoRingMode mode, bool client, bool ring, bool disk_default = kIoRingDiskByDefault) {
+    return client && ring && (mode == IoRingMode::Disk || (mode == IoRingMode::Auto && disk_default));
+}
+
+// Disk: the ring stays and Kiln's container is the disk file. DiskFailed: "disk" was asked and the file could not be
+// admitted: decided as "auto" (the reason is in the log); hide says which way that went.
+enum class IoRingWhy : uint8_t { Off, On, Server, NoRing, Serving, Nothing, Disk, DiskFailed };
 
 struct IoRingDecision {
     bool hide = false;                 // refuse the game's I/O ring lookups, and put Kiln's container in its queue
+    bool disk = false;                 // keep the ring: Kiln's container in its queue is the disk file (never with hide)
     IoRingWhy why = IoRingWhy::Nothing;
     std::vector<std::string> needers;  // who has (or had) files for Kiln to serve, sorted, once each
     std::vector<std::string> fresh;    // the new or changed mods, sorted, once each
@@ -164,7 +194,10 @@ inline IoRingDecision decide_ioring(const IoRingInputs& in) {
     else if (!in.ring) d.hide = true, d.why = IoRingWhy::NoRing;
     else if (in.mode == IoRingMode::Off) d.hide = true, d.why = IoRingWhy::Off;
     else if (in.mode == IoRingMode::On) d.why = IoRingWhy::On;
+    else if (in.disk && ioring_wants_disk(in.mode, in.client, in.ring, in.disk_default)) d.disk = true, d.why = IoRingWhy::Disk;
     else if (!d.needers.empty() || !d.fresh.empty()) d.hide = true, d.why = IoRingWhy::Serving;
+    // "disk" asked and not admitted: decided as "auto" above; say why it was not the disk
+    if (in.mode == IoRingMode::Disk && !d.disk && (d.why == IoRingWhy::Serving || d.why == IoRingWhy::Nothing)) d.why = IoRingWhy::DiskFailed;
     return d;
 }
 

@@ -48,10 +48,10 @@ int main() {
     g_self = 1;
     set_owner_names(&name_of);
     const KilnOwner mod_a = 101, mod_b = 102, vfx_service = 103, gen1 = 104;
-    g_names[mod_a] = {"retex-a", "retex-a", 0, true};
-    g_names[mod_b] = {"retex-b", "retex-b", 0, true};
-    g_names[vfx_service] = {"", "kiln.vfx", 1, true};
-    g_names[gen1] = {"new-mod", "new-mod", 1, true};
+    g_names[mod_a] = {"retex-a", "retex-a", 0, true, false, {}};
+    g_names[mod_b] = {"retex-b", "retex-b", 0, true, false, {}};
+    g_names[vfx_service] = {"", "kiln.vfx", 1, true, false, {}};
+    g_names[gen1] = {"new-mod", "new-mod", 1, true, false, {}};
     bool ok;
     const uint32_t item_type = type_hash("keen::ItemInfo", &ok);
     const uint32_t tex_type = type_hash("keen::RenderTextureResource", &ok);

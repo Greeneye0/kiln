@@ -1,4 +1,39 @@
 #nullable enable
+Kiln.PadBackend
+Kiln.PadBackend.DualSenseUsb = 2 -> Kiln.PadBackend
+Kiln.PadBackend.None = 0 -> Kiln.PadBackend
+Kiln.PadBackend.XInput = 1 -> Kiln.PadBackend
+Kiln.PadBackends
+Kiln.PadRumbleState.Backend.get -> Kiln.PadBackend
+Kiln.PadRumbleState.Backend.init -> void
+Kiln.PadRumbleState.DisplayName.get -> string!
+Kiln.PadRumbleState.Reason.get -> string!
+Kiln.PadRumbleState.Reason.init -> void
+Kiln.PadTouch
+Kiln.PadTouch.<Clone>$() -> Kiln.PadTouch!
+Kiln.PadTouch.ClickDown.get -> bool
+Kiln.PadTouch.ClickDown.init -> void
+Kiln.PadTouch.ClickUp.get -> bool
+Kiln.PadTouch.ClickUp.init -> void
+Kiln.PadTouch.Clicked.get -> bool
+Kiln.PadTouch.Clicked.init -> void
+Kiln.PadTouch.Controller.get -> int
+Kiln.PadTouch.Controller.init -> void
+Kiln.PadTouch.Deconstruct(out int Controller, out bool Clicked, out bool ClickDown, out System.Collections.Generic.IReadOnlyList<Kiln.TouchContact!>! Fingers, out string! DisplayName) -> void
+Kiln.PadTouch.DisplayName.get -> string!
+Kiln.PadTouch.DisplayName.init -> void
+Kiln.PadTouch.Equals(Kiln.PadTouch? other) -> bool
+Kiln.PadTouch.Fingers.get -> System.Collections.Generic.IReadOnlyList<Kiln.TouchContact!>!
+Kiln.PadTouch.Fingers.init -> void
+Kiln.PadTouch.Gap.get -> bool
+Kiln.PadTouch.Gap.init -> void
+Kiln.PadTouch.PadTouch(int Controller, bool Clicked, bool ClickDown, System.Collections.Generic.IReadOnlyList<Kiln.TouchContact!>! Fingers, string! DisplayName) -> void
+Kiln.PadTouch.Reset.get -> bool
+Kiln.PadTouch.Reset.init -> void
+Kiln.PadTouch.Sequence.get -> ulong
+Kiln.PadTouch.Sequence.init -> void
+Kiln.PadTouch.TimeMs.get -> ulong
+Kiln.PadTouch.TimeMs.init -> void
 Kiln.RenderTexture.CaptureWorld(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
 Kiln.RenderTexture.CaptureWorldEvery(System.TimeSpan interval, Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
 Kiln.RenderTexture.WorldCapture.get -> bool
@@ -118,6 +153,38 @@ Kiln.SurfacePass.Tint.get -> Kiln.Color
 Kiln.SurfacePass.Tint.init -> void
 Kiln.SurfacePass.UvTransform.get -> System.Numerics.Vector4
 Kiln.SurfacePass.UvTransform.init -> void
+Kiln.TouchContact
+Kiln.TouchContact.<Clone>$() -> Kiln.TouchContact!
+Kiln.TouchContact.Active.get -> bool
+Kiln.TouchContact.Active.init -> void
+Kiln.TouchContact.Deconstruct(out int Id, out bool Active, out float X, out string! DisplayName) -> void
+Kiln.TouchContact.DisplayName.get -> string!
+Kiln.TouchContact.DisplayName.init -> void
+Kiln.TouchContact.Equals(Kiln.TouchContact? other) -> bool
+Kiln.TouchContact.Id.get -> int
+Kiln.TouchContact.Id.init -> void
+Kiln.TouchContact.TouchContact(int Id, bool Active, float X, string! DisplayName) -> void
+Kiln.TouchContact.X.get -> float
+Kiln.TouchContact.X.init -> void
+Kiln.TouchpadStatus
+Kiln.TouchpadStatus.<Clone>$() -> Kiln.TouchpadStatus!
+Kiln.TouchpadStatus.Available.get -> bool
+Kiln.TouchpadStatus.Available.init -> void
+Kiln.TouchpadStatus.Backend.get -> Kiln.PadBackend
+Kiln.TouchpadStatus.Backend.init -> void
+Kiln.TouchpadStatus.Contacts.get -> int
+Kiln.TouchpadStatus.Contacts.init -> void
+Kiln.TouchpadStatus.Controller.get -> int
+Kiln.TouchpadStatus.Controller.init -> void
+Kiln.TouchpadStatus.Deconstruct(out bool Available, out string! Reason, out string! DisplayName) -> void
+Kiln.TouchpadStatus.DisplayName.get -> string!
+Kiln.TouchpadStatus.DisplayName.init -> void
+Kiln.TouchpadStatus.Equals(Kiln.TouchpadStatus? other) -> bool
+Kiln.TouchpadStatus.Reason.get -> string!
+Kiln.TouchpadStatus.Reason.init -> void
+Kiln.TouchpadStatus.Samples.get -> ulong
+Kiln.TouchpadStatus.Samples.init -> void
+Kiln.TouchpadStatus.TouchpadStatus(bool Available, string! Reason, string! DisplayName) -> void
 Kiln.UiCharacterPreview.DisplayName.get -> string!
 Kiln.UiWindow.DisplayName.get -> string!
 Kiln.UiWindow.RememberedPlacement.get -> Kiln.SavedWindowPlacement?
@@ -126,9 +193,14 @@ Kiln.UiWindowOptions.FirstUsePivot.get -> (float X, float Y)?
 Kiln.UiWindowOptions.FirstUsePivot.init -> void
 Kiln.UiWindowOptions.RememberPivot.get -> (float X, float Y)?
 Kiln.UiWindowOptions.RememberPivot.init -> void
+const Kiln.PadInput.TouchpadCapability = "ui.pad_touch" -> string!
+const Kiln.PadRumble.UsbCapability = "ui.pad_rumble.usb" -> string!
 const Kiln.Render.SurfaceDepthCapability = "render.surface_depth" -> string!
 const Kiln.Render.SurfacePassCapability = "render.surface_pass" -> string!
 const Kiln.Render.WorldCaptureCapability = "render.capture_world" -> string!
+override Kiln.PadTouch.Equals(object? obj) -> bool
+override Kiln.PadTouch.GetHashCode() -> int
+override Kiln.PadTouch.ToString() -> string!
 override Kiln.SavedWindowPlacement.Equals(object? obj) -> bool
 override Kiln.SavedWindowPlacement.GetHashCode() -> int
 override Kiln.SavedWindowPlacement.ToString() -> string!
@@ -139,6 +211,17 @@ override Kiln.SceneSurfaceStats.GetHashCode() -> int
 override Kiln.SurfacePass.Equals(object? obj) -> bool
 override Kiln.SurfacePass.GetHashCode() -> int
 override Kiln.SurfacePass.ToString() -> string!
+override Kiln.TouchContact.Equals(object? obj) -> bool
+override Kiln.TouchContact.GetHashCode() -> int
+override Kiln.TouchContact.ToString() -> string!
+override Kiln.TouchpadStatus.Equals(object? obj) -> bool
+override Kiln.TouchpadStatus.GetHashCode() -> int
+override Kiln.TouchpadStatus.ToString() -> string!
+static Kiln.PadBackends.DisplayName(this Kiln.PadBackend backend) -> string!
+static Kiln.PadInput.OnTouchpad(System.Action<Kiln.PadTouch!>! handler) -> System.IDisposable!
+static Kiln.PadInput.Touchpad(int controller = 0) -> Kiln.TouchpadStatus!
+static Kiln.PadTouch.operator !=(Kiln.PadTouch? left, Kiln.PadTouch? right) -> bool
+static Kiln.PadTouch.operator ==(Kiln.PadTouch? left, Kiln.PadTouch? right) -> bool
 static Kiln.Render.DrawSurface(Kiln.SceneSurface! surface, Kiln.SurfacePass! pass) -> Kiln.SurfaceDraw!
 static Kiln.Render.OverrideSurface(System.Func<Kiln.SceneSurface!, Kiln.SurfacePass!, Kiln.SurfacePass!>! edit) -> System.IDisposable!
 static Kiln.Render.SurfaceDepthAvailable.get -> bool
@@ -158,5 +241,9 @@ static Kiln.SurfaceDrawStates.DisplayName(this Kiln.SurfaceDrawState state) -> s
 static Kiln.SurfacePass.Default.get -> Kiln.SurfacePass!
 static Kiln.SurfacePass.operator !=(Kiln.SurfacePass? left, Kiln.SurfacePass? right) -> bool
 static Kiln.SurfacePass.operator ==(Kiln.SurfacePass? left, Kiln.SurfacePass? right) -> bool
+static Kiln.TouchContact.operator !=(Kiln.TouchContact? left, Kiln.TouchContact? right) -> bool
+static Kiln.TouchContact.operator ==(Kiln.TouchContact? left, Kiln.TouchContact? right) -> bool
+static Kiln.TouchpadStatus.operator !=(Kiln.TouchpadStatus? left, Kiln.TouchpadStatus? right) -> bool
+static Kiln.TouchpadStatus.operator ==(Kiln.TouchpadStatus? left, Kiln.TouchpadStatus? right) -> bool
 ~override Kiln.SceneSurfaceStats.Equals(object obj) -> bool
 ~override Kiln.SceneSurfaceStats.ToString() -> string

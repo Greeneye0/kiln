@@ -1244,6 +1244,9 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_CAPTURECHANGED:
             if (reinterpret_cast<HWND>(l) != h) g_capture_buttons = 0;
             break;
+        case WM_DEVICECHANGE:
+            dualsense_devices_changed();  // 0.2.0-dev.33: a wired DualSense may have come or gone (the game sees it too)
+            break;
         case WM_NCDESTROY:
             release_mouse_capture(h);
             restore_arrow();
@@ -1493,6 +1496,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         case WM_SETFOCUS:
             g_focused.store(true, std::memory_order_release);
+            rumble_focus(true);
             g_arrow_suspended = false;
             g_arrow_nonclient = false;
             if (cap) hide_arrow();
@@ -1504,6 +1508,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         case WM_KILLFOCUS:
             g_focused.store(false, std::memory_order_release);
+            rumble_focus(false);  // focus can move within the application without WM_ACTIVATEAPP
             g_arrow_suspended = true;
             release_mouse_capture(h);
             restore_arrow();
@@ -1746,6 +1751,9 @@ std::atomic<bool> g_xinput_hooked{false};
 // (protected by g_pad_mu), and the library the game's polls go through (XInputSetState is called at its export)
 kiln::ui::PadSlots g_pad_moved;
 bool g_pad_connected[4] = {};
+uint32_t g_probed_pads = 0;  // under g_pad_mu, including when overlay drawing and the poll hook are off
+// Each backend follows its own device through slot changes. Remember which one moved last.
+std::atomic<bool> g_moved_wired{false};
 std::atomic<int> g_poll_dll{-1};
 kui::device::FedPad g_pad_fed;      // render thread: the pad ImGui was given last, and the snapshot's (input_device.h)
 kui::device::NavStick g_nav_stick;  // render thread: the left stick as the D-pad for ImGui (input_device.h)
@@ -1803,12 +1811,77 @@ bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool ca
 }
 
 uint32_t input_rumble_active_pad() {
-    std::lock_guard<std::mutex> lk(g_pad_mu);
-    const int a = g_pad_moved.active();
-    if (a >= 0 && g_pad_connected[a]) return static_cast<uint32_t>(a);
+    int a = -1;
+    uint32_t xinput = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_pad_mu);
+        a = g_pad_moved.active();
+        xinput = g_probed_pads;
+        for (uint32_t c = 0; c < 4; ++c)
+            if (g_pad_connected[c]) xinput |= 1u << c;
+    }
+    // (never under g_pad_mu: dualsense.cpp reads the XInput mask under its own lock)
+    const auto wired = [](int c) { return dualsense_slot(static_cast<uint32_t>(c)) == KILN_UI_PAD_SLOT_READY; };
+    if (g_moved_wired.load(std::memory_order_relaxed)) {
+        const int last = dualsense_active_slot();
+        if (last >= 0 && !(xinput & (1u << last))) return static_cast<uint32_t>(last);
+    }
+    if (a >= 0 && (xinput & (1u << a))) return static_cast<uint32_t>(a);
     for (uint32_t c = 0; c < 4; ++c)
-        if (g_pad_connected[c]) return c;
+        if (xinput & (1u << c)) return c;
+    for (int c = 0; c < 4; ++c)
+        if (wired(c)) return static_cast<uint32_t>(c);
     return a >= 0 ? static_cast<uint32_t>(a) : 0u;
+}
+
+// Scan thread only. The game may not yet have polled a connected controller, or never
+// poll through a hook. Query the loaded providers without synthesizing a game input poll.
+uint32_t input_probe_xinput(bool wired) {
+    if (!wired) {
+        // No wired DualSense to place: the game's polls alone say which pads are connected, as before the probe.
+        std::lock_guard<std::mutex> lk(g_pad_mu);
+        g_probed_pads = 0;
+        return 0;
+    }
+    struct Caps {
+        BYTE type, subtype;
+        WORD flags;
+        PadState pad;
+        WORD left, right;
+    };
+    static_assert(sizeof(Caps) == 20);
+    using GetCaps = DWORD(WINAPI*)(DWORD, DWORD, Caps*);
+    uint32_t mask = 0;
+    for (auto dll : kXinputDllNames) {
+        HMODULE module = nullptr;
+        if (!GetModuleHandleExW(0, dll, &module)) continue;
+        auto get = reinterpret_cast<GetCaps>(reinterpret_cast<void*>(GetProcAddress(module, "XInputGetCapabilities")));
+        if (get) {
+            for (DWORD c = 0; c < 4; ++c) {
+                Caps caps{};
+                if (get(c, 0, &caps) == ERROR_SUCCESS) mask |= 1u << c;
+            }
+        }
+        FreeLibrary(module);
+    }
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    uint32_t arrived = mask & ~g_probed_pads;
+    for (uint32_t c = 0; c < 4; ++c)
+        if (g_pad_connected[c]) arrived &= ~(1u << c);
+    g_probed_pads = mask;
+    return arrived;
+}
+
+uint32_t input_xinput_connected_mask() {
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    uint32_t m = g_probed_pads;
+    for (uint32_t c = 0; c < 4; ++c)
+        if (g_pad_connected[c]) m |= 1u << c;
+    return m;
+}
+
+void input_pad_moved(uint32_t controller) {
+    if (controller < 4) g_moved_wired.store(true, std::memory_order_relaxed);
 }
 
 int input_xinput_poll_dll() { return g_poll_dll.load(std::memory_order_relaxed); }
@@ -1997,6 +2070,10 @@ DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* ca
         // unplugged (or no pad there): nothing of it may stay held in Kiln's screens (only this pad's slot goes idle)
         g_pads.clear(user);
         g_pad_moved.clear(user);
+        if (g_pad_connected[user]) {
+            g_probed_pads &= ~(1u << user);  // a reconnect before the next probe is a new arrival
+            dualsense_devices_changed();
+        }
         g_pad_connected[user] = false;
         g_pad_views[user].lost(now_ms());
         return r;
@@ -2006,11 +2083,14 @@ DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* ca
     bool was_connected = true;
     {
         std::lock_guard<std::mutex> lk(g_pad_mu);
-        g_pad_moved.update(user, polled);
-        was_connected = g_pad_connected[user];
+        if (g_pad_moved.update(user, polled)) g_moved_wired.store(false, std::memory_order_relaxed);
+        was_connected = g_pad_connected[user] || (g_probed_pads & (1u << user));
         g_pad_connected[user] = true;
     }
-    if (!was_connected) rumble_pad_connected(user);  // kiln#251: plugged in again: its motors as the effects ask
+    if (!was_connected) {
+        rumble_pad_connected(user);    // kiln#251: plugged in again: its motors as the effects ask
+        dualsense_devices_changed();   // XInput has this slot now: a wired DualSense there moves
+    }
     device_pad(user, &polled);        // the controller in use (input_device.h)
     const bool cap = capturing();
     bool b_kept = false;
@@ -2420,6 +2500,8 @@ void input_attach(HWND hwnd) {
             set_repeat_window();
             logf(KILN_LOG_INFO, "ui: game window %p subclassed (a key's down within %u ms of its last, without a release, "
                  "is a repeat)", reinterpret_cast<void*>(hwnd), g_keys.window());
+            rumble_focus(g_focused.load(std::memory_order_acquire));
+            dualsense_attached();  // publish Pending before a first scan can report a device
             g_attached.store(hwnd, std::memory_order_release);
             break;
         case chain::Result::Again:

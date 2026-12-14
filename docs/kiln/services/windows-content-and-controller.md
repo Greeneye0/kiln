@@ -1,0 +1,221 @@
+# Windows content and controllers: the disk container and the wired DualSense
+
+Two Windows client features from 0.2.0-dev.33 that add no new I/O call for mods:
+
+- **`assets.disk_container`**: kiln.assets can serve mod blobs from a real file the game's Windows 11 I/O ring reads
+  itself, so the game keeps its native I/O ring while mods add content. Opt-in for now.
+- **`ui.pad_rumble.usb`** and **`ui.pad_touch`**: a DualSense or DualSense Edge plugged in by USB (which the game reads
+  through DirectInput) rumbles with `PadRumble`, and its touchpad reaches client mods through `PadInput.Touchpad` and
+  `PadInput.OnTouchpad`.
+
+Mod-facing guide with examples: [../modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md).
+
+> **Not observed in a real game yet.** Both are covered by host tests (fake files and fake HID reports), C# tests and a
+> read-only study of game client 27234833's code. A real Windows 11 client has not shown the ring reading the file, and a
+> real controller has not shown the report bytes. What each still needs is under "Evidence" below.
+
+| Layer | Where |
+|---|---|
+| Disk container | `native/services/assets/container_disk.h` (portable rules), `container_disk_win.cpp` (the file), `store.cpp` (publication), `assets.cpp` (admission), `hooks.cpp` (the game's open), `ioring_gate.h` (the setting) |
+| DualSense | `native/services/ui/dualsense.h` (reports, slots, touch feed, manager; portable), `dualsense.cpp` (Windows HID transport, table glue), `rumble.cpp` (routing), `input.cpp` (device changes, the active slot) |
+| C table | `native/core/abi/services/kiln_ui_input.h`: `touch_status`, `touch_read`, `KilnUiRumbleState.backend/slot` (appended) |
+| Managed | `Kiln.Ui`: `PadBackend`, `PadRumbleState.Backend/Reason`, `PadInput.Touchpad`, `PadInput.OnTouchpad`, `TouchContact`, `PadTouch`, `TouchpadStatus` |
+| TestKit | `KilnHarness.Input.PlugDualSense`, `Touch`, `UnplugDualSense` |
+| Tests | `native/services/assets/tests/` (`test_container_disk`, `test_store`, `test_ioring_gate`), `native/services/ui/tests/dualsense_test.sh`, `Kiln.Ui.Tests` (`PadTouch*`, `PadRumble*`), `Kiln.TestKit.Tests` (`PadTouchKit*`), `Kiln.Contract.Tests` (`AssetsDisk*`) |
+
+## The disk container (`assets.disk_container`)
+
+### Contract and side
+
+Nothing new to call. `Assets.AddBlob`, `Assets.OverrideBlob`, assets.json and native `blob_add` keep their contract and
+their capability (`assets.content`). With the disk container on, kiln.assets writes each blob into a separate range of one
+file. The game reads those ranges through its I/O ring. A mod that wants to know can ask `Capabilities.Is("assets.disk_container")`.
+
+Game client only, on Windows 11 with the game's I/O ring. A dedicated server, Windows 10, Wine/Proton and
+`--disable-ioring` have no ring: there Kiln serves its container from memory through the game's fallback queue, as before.
+A hosted world is a game client: it gets the disk container like any other client.
+
+### The setting (operators)
+
+`kiln.json` `"assets": {"ioRing": ...}`, or the `KILN_IORING` environment variable (which wins where it is set):
+
+| Value | The game's I/O ring | Mod blobs |
+|---|---|---|
+| `"auto"` (default) | kept unless Kiln serves files this start | from memory (the ring is hidden while Kiln serves files) |
+| `"disk"` (since 0.2.0-dev.33) | kept | from Kiln's file, which the ring reads |
+| `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from memory |
+| `"on"`, `"1"`, `"true"` | never hidden | files Kiln serves for mods may not load |
+
+The default stays `"auto"`. `"disk"` becomes the default only after a real Windows 11 client shows the ring reading the
+file with and without mod content (`kIoRingDiskByDefault` in `ioring_gate.h`). Existing settings keep their meaning:
+nothing is migrated or rewritten. A player who set `"off"` to avoid the stretched textures some bases showed under the
+fallback queue can try `"disk"`, which keeps the game's own ring.
+
+### Publication, refusal and ownership
+
+- **Write before the game sees it.** Each blob goes into its own extent: a 16 KiB-aligned range that is never reused. The
+  bytes are padded with zeros, written, read back and compared. Only then does the game's content map list the blob.
+- **Refusal.** A failed or short write, a failed read-back or a mismatch is logged with the reason. The blob is then
+  refused (`KILN_ERR_UNAVAILABLE`, which reaches C# as `KilnUnavailableException` naming `assets.content`) and is never
+  listed. Kiln never reuses that offset. Registrations made before queue creation still depend on queue admission.
+- **Admission.** Kiln needs working content hooks and the game's `CloseHandle` import to track the lifetime of the
+  queue. If either is missing or the file cannot be prepared, Kiln logs the reason and uses the `"auto"` decision.
+  The disk capability stays pending until the game accepts its queue with one unbuffered overlapped reader opened
+  on the queue creation thread. A single global map can serve only one queue. A second content queue, ambiguous
+  readers, a missing open, queue failure or reader close disables disk publication for the rest of the process.
+  The capability gives the reason. Existing reads retain their bytes and subsequent queues get only the game archives.
+- **Lifetime.**
+  - There is one file per game process: `kiln/data/assets/kiln-content-<pid>-<stamp>.dat`. Parallel starts never share one.
+  - The file stays open for writing for the process's life and never shrinks. Nothing in it is rewritten, so a read in
+    flight for a blob that was replaced or removed still reads the bytes that were there.
+  - A mod's unload removes its registrations from the content map. Their bytes stay in the file until the process ends.
+  - Disk use grows with every registration, including replacements and partial writes. Kiln cannot reclaim
+    extents while the game may still read them. A full disk refuses writes.
+  - The next client start attempts cleanup even if the player has switched back to `"auto"`. An open writer denies
+    delete sharing, so a parallel game keeps its file. Kiln chooses the paths under its data folder.
+- **The game's open.** The ring opens the file with read sharing only. Kiln's hook adds write sharing for Kiln's own file
+  alone, so Kiln can keep appending blobs registered after `OnLoad`. Kiln answers none of the ring's reads.
+
+### Evidence
+
+Read statically in client 27234833:
+
+- The ring's open is `CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING | OVERLAPPED)` at
+  `0xf64d5b`.
+- `GetFileSizeEx` at `0xf64d7f` is only a success check; the size is never read again. A file that grows after the open is
+  expected to work without a generation switch. Reading newly appended ranges still needs a real-client check.
+- The ring then sets bypass I/O (`0xf64df8`) and creates the ring (`0xf64f5c`).
+
+**Still to be seen on a real Windows 11 client:** the ring submitting reads of the file, and streamed textures that are
+correct with and without served blobs. Proton cannot show this.
+
+## The wired DualSense (`ui.pad_rumble.usb`, `ui.pad_touch`)
+
+### Contract and side
+
+- **Client only.** It needs a game client with its window: never a dedicated server, and Kiln never reads controllers
+  there. A hosted world is a client, so its host's DualSense works.
+- **One USB controller type.** Kiln serves a DualSense (054C:0CE6) or DualSense Edge (054C:0DF2) on USB with 64-byte
+  input and 48-byte output reports. A matching USB parent is required before a descriptor query. Kiln checks
+  the gamepad usage, IDs and both lengths again on the shared handle. It opens the controller without exclusivity, so it stays the game's DirectInput
+  controller.
+- **What Kiln writes.** Only the rumble output report 0x02: flags 0x03 and 0x04, the two motor bytes, every other byte
+  zero.
+- **What Kiln reads.** Only input report 0x01.
+- **Never opened or written:**
+  - a DualSense over Bluetooth (report 0x31 would switch the controller's mode);
+  - other Sony controllers;
+  - every other device.
+
+### Backend readiness
+
+- **Start.** The backend starts at the first rumble or touch call (`PadRumble.Play`, `PadRumble.State`,
+  `PadInput.Touchpad`, `PadInput.OnTouchpad`). It needs the game window to be up; until then it is asked again at the next
+  call.
+- **Unavailable.** If Windows' HID libraries cannot be loaded, both rows are UNAVAILABLE with the reason, and XInput
+  rumble works as before. Under Wine/Proton both rows are UNAVAILABLE (service-missing) from the start: Kiln loads no
+  HID library, starts no scan and opens no controller, so Linux players keep the game's own controller handling.
+- **Scanning.** Once started, Kiln looks for controllers every second and at each device change. It opens a controller
+  after a successful query only, and a controller that failed is retried after 5 s. A device listing that fails is not
+  an unplug: Kiln keeps the last good listing until one succeeds.
+- **The rows.** They are PENDING until a wired DualSense opens and starts its reader, then AVAILABLE ("a wired DualSense at controller
+  N"). When all four slots belong to XInput and a wired pad is waiting, the reason says there is no free slot.
+  Other reasons cover missing devices, Bluetooth, Steam Input, unsupported Sony controllers and failed opens.
+
+### Controller slots
+
+Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
+
+- **XInput first.** A slot with an XInput controller is XInput's. While a wired DualSense is listed or still open, the
+  scan also asks the loaded XInput libraries which slots are connected, even before the first game poll or when the
+  input hook is off. A newly discovered slot receives its current effects after Kiln stops any displaced USB output.
+  Without a wired DualSense the scan asks nothing, so the game's own polls alone choose the active controller.
+- **Placement.** Each wired DualSense takes the lowest slot no XInput controller has, in device-path order, and keeps it.
+  Bluetooth and unsupported controllers only appear in slots left over after placement.
+- **Moves.** If an XInput controller arrives at its slot, the DualSense moves to another free slot. Its motors are set to
+  0 on the move, and the slot's effects follow the new owner.
+- **Steam Input.** With Steam's overlay loaded and an XInput controller connected, Kiln leaves every wired
+  DualSense to Steam to avoid driving one pad twice. Its slot is Occupied. This rule also applies if the XInput
+  controller is a separate Xbox pad. Kiln cannot tell whether Steam actually mapped the DualSense.
+  Steam can present the pad at another slot before any poll reports it. While the overlay is loaded and a wired route
+  is open, rumble starting at a slot no scan has placed waits for the scan that silences USB output; stops never wait.
+- **What `PadRumble.State(c)` says.** `Backend` is `DualSenseUsb`, `XInput` or `None`, and `Reason` says why in a
+  sentence.
+
+### The active slot
+
+`PadRumble.ActiveController` (-1, `KILN_UI_PAD_ACTIVE`) is chosen in this order:
+
+1. the controller the player moved last, XInput or wired DualSense;
+2. else XInput's active controller;
+3. else the first XInput controller;
+4. else the first wired DualSense.
+
+A change to the controls counts while a stick is off centre, a trigger reaches 30/255, or a button, d-pad direction
+or touchpad click is held. Repeated identical reports and a finger resting on the pad do not count.
+
+### Rumble and its cancellation
+
+A served slot sends the mixed strengths in one USB report. When an effect ends, a mod calls `PadRumble.Stop`
+or `StopAll`, or the mod unloads, the strongest remaining effects still apply. If none remain, Kiln sends zero.
+
+Losing window focus mutes the motors until focus returns. Kiln also requests zero when the window closes,
+when a controller changes slots or disconnects, and before cancelling the readers at shutdown. A physically
+unplugged controller may already be unreachable. Crash cleanup is best effort and skips a busy output lock.
+
+No report is ever sent to a controller Kiln does not serve.
+
+### The touchpad
+
+- **Coordinates.** `X` runs from 0 at the pad's left edge to 1 at its right edge, from the report's 12-bit value
+  (0..1919). Samples carry the first contact only. Y and a second finger are unverified on hardware
+  and omitted from the API. `TouchpadStatus.Contacts` is 1 when available.
+- **Samples.** One sample per change of the click, the contact or its X.
+  - Click edges are never merged, so a press and a release between two frames are two calls.
+  - A move that nobody has read yet merges into the move before it.
+  - Kiln keeps the last 256; a reader that falls behind gets `Gap` on the next sample.
+- **Releases Kiln makes.** Kiln publishes a release (`PadTouch.Reset`) when:
+  - the game window loses the front (nothing is published while it is in the back);
+  - the world changes;
+  - the controller is unplugged;
+  - a read fails.
+
+  At focus loss and client world changes, unread presses are discarded before the next UI tick.
+  A click held on the same controller through either change, or pressed while the window was in the back, stays
+  up until the player releases it. Whenever Kiln starts reading a controller (the first open, a retry after a failed
+  read, the end of a Steam takeover or of all four slots being taken, a replug), it waits for an up report before
+  counting a press, so a click already down never counts as new.
+- **Delivery.** `PadInput.OnTouchpad` hands samples over on the game's UI thread, once per UI frame, in order. Changes
+  from before the subscription are not handed over. The subscription ends when it is disposed or when its mod unloads.
+  `PadInput.Touchpad(c)` never throws for a missing backend: `Available` is false and `Reason` says why.
+- **Refusal.** `PadInput.OnTouchpad` throws `KilnUnavailableException` (`ui.pad_touch`) if the input table or UI tick
+  is missing or refused, or if Kiln cannot read the initial touch history. A subscription can start before the first
+  client window opens, when the history is empty. It can also wait for a controller to be connected.
+
+### The C table (`kiln_ui_input.h`, appended)
+
+- **`touch_status(controller, KilnUiTouchStatus*)`** gives the slot's backend, its `KILN_UI_PAD_SLOT_*`, the contacts per
+  sample (1, or 0 when not served) and the samples published so far.
+- **`touch_read(after, out, item_size, cap, written)`** copies the samples after `after`, oldest first. `seq` rises
+  across controllers and is never 0. Samples carry the `KILN_UI_TOUCH_RESET` and `KILN_UI_TOUCH_GAP` flags.
+- **`KilnUiRumbleState`** gains `backend` and `slot` (40 bytes). A caller that passes the 32-byte record
+  (`KILN_UI_RUMBLE_STATE_V1_SIZE`) is still served.
+
+Readers check `header.size` against each slot they call.
+
+### Evidence
+
+The report layout follows the public DualSense documentation. The host tests feed fake descriptors and reports:
+
+- device kinds: USB, Edge, Bluetooth, DualShock 4, Xbox, short and unknown devices;
+- slot changes: hotplug, slot moves with zeroing, two pads, a refused open, failed I/O and retry, Steam;
+- touch and lifetime: focus and world resets, shutdown and crash zeroing.
+
+TSan covers the manager, and the Windows build compiles.
+
+**Still to be seen with a real controller on Windows:**
+
+- the motors turning at the report's strengths;
+- the click and X following a finger, edge to edge;
+- the Steam Input rule with Steam's overlay;
+- hotplug.

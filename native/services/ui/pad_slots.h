@@ -42,14 +42,17 @@ inline bool idle(const PadState& s) {
 /** Each user's latest settled state and the user Kiln follows. Not thread-safe: input.cpp holds its mutex. */
 class PadSlots {
 public:
-    /** One poll of `user` (0..3; others are ignored). */
-    void update(unsigned user, const PadState& raw) {
-        if (user >= 4) return;
+    /** One poll of `user` (0..3; others are ignored). True when it moved: it changed to something other than idle (the
+     *  player is using it; input.cpp's active controller for rumble, 0.2.0-dev.33). */
+    bool update(unsigned user, const PadState& raw) {
+        if (user >= 4) return false;
         const PadState s = settle(raw);
         const bool changed = !seen_[user] || std::memcmp(&pads_[user], &s, sizeof s) != 0;
         pads_[user] = s;
         seen_[user] = true;
-        if (active_ < 0 || (changed && !idle(s))) active_ = static_cast<int>(user);
+        const bool moved = changed && !idle(s);
+        if (active_ < 0 || moved) active_ = static_cast<int>(user);
+        return moved;
     }
     /** `user`'s poll failed (unplugged, or no pad there): its slot goes idle, so a pad pulled out while tilted or
      *  holding a button leaves nothing held behind. */
