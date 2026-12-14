@@ -47,6 +47,7 @@ struct HidpCaps {
         NumberOutputButtonCaps, NumberOutputValueCaps, NumberOutputDataIndices, NumberFeatureButtonCaps,
         NumberFeatureValueCaps, NumberFeatureDataIndices;
 };
+// kiln-game-value: not a game value: the size of Windows' HIDP_CAPS (hidpi.h)
 static_assert(sizeof(HidpCaps) == 64, "HIDP_CAPS");
 
 struct Hid {

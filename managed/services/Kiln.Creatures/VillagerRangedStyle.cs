@@ -11,6 +11,8 @@ namespace Kiln;
 
 /// <summary>The class of a fighting villager's enemy brain: the game's own <c>keen::enemy01::EnemyClass</c>
 /// (<c>Enemy01BehaviorState.enemyClass</c>). Every enemy of the game is one of these; the brain is the same for all three.</summary>
+// kiln-game-value: kiln.types keen::enemy01::EnemyClass (Melee 0, Ranger 1, Mage 2 in every supported build's reflection dump, sigdb/types;
+// the brain's field is written by these names through kiln.gamedata, the read casts the game's own number and refuses one outside 0..2)
 public enum VillagerFightClass
 {
     /// <summary>The brain closes in on its target when no attack is ready (the game's melee enemies; a villager's own).</summary>

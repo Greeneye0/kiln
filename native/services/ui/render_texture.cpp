@@ -154,6 +154,7 @@ struct WorldPush {
     uint32_t size[2];
     uint32_t pad[2];
 };
+// kiln-game-value: not a game value: Kiln's own shader push constants
 static_assert(sizeof(WorldPush) == 32, "scene_capture.comp's push constants");
 constexpr uint32_t kWorldSets = 2 * krtex::kTotalTextures + 8;  // two slots a texture (64 live), a few retired
 

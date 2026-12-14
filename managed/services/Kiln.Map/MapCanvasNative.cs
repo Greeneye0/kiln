@@ -13,7 +13,9 @@ namespace Kiln;
 internal static unsafe class MapCanvasNative
 {
     public const uint Hidden = 1, AllScreens = 2;
+    // kiln-game-value: not a game value: kiln.map v5's own state codes (KILN_MAP_CANVAS_OFF/WAITING/DRAWN/SKIPPED in kiln_map.h), never the game's
     public const uint StateOff = 0, StateWaiting = 1, StateDrawn = 2, StateSkipped = 3;
+    // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
     public const uint PanOff = 0, PanIdle = 1, PanActive = 2;
 
     /// <summary>The largest edge kiln.map takes, metres (mapcanvas::bounds_ok).</summary>

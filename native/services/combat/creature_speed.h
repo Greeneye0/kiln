@@ -42,7 +42,7 @@ namespace kc::speed::creature {
 // The managed product and native table share these numeric bounds. For a 33 ms
 // step the endpoints give about 33 ns and 9 hours, before clock-specific guards.
 constexpr float kRateFloor = 1e-6f;
-constexpr float kRateCeil = 1e6f;
+constexpr float kRateCeil = 1e6f;  // kiln-game-value: not a game value: Kiln's own upper bound on a creature's speed rate, shared with the managed product
 inline bool usable_rate(float r) { return std::isfinite(r) && r > 0.0f; }
 inline float saturate(float r) { return std::clamp(r, kRateFloor, kRateCeil); }
 
