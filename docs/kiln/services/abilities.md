@@ -256,9 +256,9 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     `UseItem` ([Using an item](#using-an-item-since-020-dev303-mod-api-0213)): it gives the game the used item.
   - **Trigger requirements**: a sequence's `triggerRequirements` (actor states it requires or forbids) are the game's
     check when it starts the sequence in the actor's next step, not `PlaySequence`'s. On an actor that does not meet them
-    it returns `true` and nothing plays: `SequenceOf` never names it. Lab (12-14, server 27235125): a villager never has
-    `Grounded`, so `Mine_Chop_Tree_Interaction1` (requires `Grounded`) ran 0 steps on him, and 40 with `Grounded`
-    written on him.
+    it returns `true` and nothing plays: `SequenceOf` never names it. Lab (12-14, server 27235125): the game did not set
+    `Grounded` on a villager (standing, idle or on Hold), so `Mine_Chop_Tree_Interaction1` (requires `Grounded`) ran 0
+    steps on him, and 40 with `Grounded` written on him.
   - C: `sequence_play(entity, id, trigger | 0x10000)` holds (the flag is a Kiln extension; older services answer
     `INVALID_ARGUMENT` and the managed API retries without it).
   - **In a vanilla client joined to a lab, the player's own character:** the Greet and Dance emotes (`queue`, trigger 22) animate on the player's own screen
@@ -1067,17 +1067,20 @@ and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1
 
 **On a villager.** The game's villager graph has no harvest states. Since 0.2.0-dev.33.3 Kiln merges the player's
 harvest states into it with his combat states ([the harvest swing](villager-moves.md#the-harvest-swing)), in a start
-where a mod's `VillagerCombatBlock` gives villagers a combat body (it is the one graph of the 39 villager templates that
-use it, so all of them have the states then). What a villager shows, in a lab (12-14, server 27235125):
+where a mod's `VillagerCombatBlock` gives villagers a combat body. The 39 villager templates on the player's skeleton
+share that one graph, so in such a start every one of them has the states, not only the villagers with a combat body.
+What a villager shows, in a lab (12-14, server 27235125; the lab read the server's animation state, no client watched):
 
 - **The chop: play `Mine_Chop_Tree_Interaction3`** (`cb26ff73-c687-4292-871b-891860e030ca`). His graph goes to
-  `Mine_Wood_Loop`, then `Mine_Wood_End` at 0.85 s.
+  `Mine_Wood_Loop`, then `Mine_Wood_End` (the sequence's own switch at 0.85 s), and back to `Idle` when the sequence
+  ends (1.8 s).
 - The axe's answer, `Mine_Chop_Tree_Interaction1`, does not start on a villager: it requires the actor state `Grounded`,
-  which a villager never has ([trigger requirements](#running-impacts-programs-and-sequences)). `PlaySequence` returns
-  `true` and nothing plays. `Mine_Chop_Tree_Interaction2` requires `Grounded` too.
+  which the game did not set on him in the lab ([trigger requirements](#running-impacts-programs-and-sequences)).
+  `PlaySequence` returns `true` and nothing plays. `Mine_Chop_Tree_Interaction2` requires `Grounded` too.
 - The pickaxe's answer runs (`SequenceOf` names it for its 0.87 s) and shows nothing: the swing sets no animation state
   of its own, and his state stays `Idle`, also with the actor state `Mining` written on him. The player's ore look
-  (`MineOre`) has no route to a villager in this build.
+  (`MineOre`) has no route to a villager in this build. For a pickaxe look, the tools' combat swing
+  (`Attack_Player_2H_Tool_Combat_Chain_1`, the axe's and the pickaxe's) animates on a combat villager (Gaby saw it).
 
 In 0.2.0-dev.33.2, and in a start without combat bodies, his graph has none of these states and nothing animates. To play a
 swing on a villager, a creature or a player:

@@ -72,9 +72,11 @@ the reason, the hash, the capability row, the merge's report, the number of entr
 **Join.** The merged graph is the same bytes on every side with the same game build and the same boot mods. HELLO and WELCOME
 carry the villager graph's hash (`kiln.playeranim.villager`). A server with the merge refuses a client that serves the game's own
 villager graph or another merge (modSync off: a warning instead), as for the player graph. A server without it (no villager
-combat bodies there) lets a client with it in, with a line in its log: the server never sends a villager a combat state id, and
-the villager's own states are the same bytes in both graphs, so a player with a villager combat mod for his own worlds can still
-join other servers.
+combat bodies there) lets a client with it in, with a line in its log: Kiln's villager combat never sends a villager a merged
+state's id there (a mod that plays a player sequence on a villager itself, a chop for one, does, and then only a client with
+the merge shows the move: a look, nothing else), and the villager's own states are the same bytes in both graphs, so a player
+with a villager combat mod for his own worlds can still join other servers. Any change to the merge changes the hash: with
+the harvest swing, a 0.2.0-dev.33.2 side and a 0.2.0-dev.33.3 side that both have combat bodies refuse each other.
 
 ### The harvest swing
 
@@ -94,10 +96,12 @@ machine of his graph) is not merged.
 
 **On a villager** (lab 12-14, server 27235125, `mods/tests/villager-harvest-probe`, reading his `ServerAnimationGraphInput`
 every step): `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
-graph enters both. `Mine_Chop_Tree_Interaction1`, the axe's `HarvestSequenceOf` answer, requires the actor state `Grounded`,
-which a villager never has: it does not start (`PlaySequence` returns `true`); with `Grounded` written on him it runs and
-reaches the same two states. The pickaxe swing runs (0.9 s) and his state input stays `Idle`, also with `Mining` written on
-him: the game does not write `MineOre` for a villager, so the merged `MineOre` is never reached.
+graph enters both; when the sequence ends (1.8 s) his state input is `Idle` again and `Main`'s own Idle entry takes him out
+(`SM_Mine_FullBody` has no transition of its own: it is left only on another entry id). `Mine_Chop_Tree_Interaction1`, the
+axe's `HarvestSequenceOf` answer, requires the actor state `Grounded`, which the game did not set on him (standing, idle or
+on Hold): it does not start (`PlaySequence` returns `true`); with `Grounded` written on him it runs and reaches the same two
+states. The pickaxe swing runs (0.9 s) and his state input stays `Idle`, also with `Mining` written on him: the game does not
+write `MineOre` for a villager, so the merged `MineOre` is never reached.
 
 Only `Mine`: the machine's other states (`Sleep`, `Sit` and the rest) are entered on ids the villager's own states already
 compare, which the merge refuses. Not merged either: `Mine_Chop_Tree_Interaction2` (a `SM_Main` state of its own) and the
