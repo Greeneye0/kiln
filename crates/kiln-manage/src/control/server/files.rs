@@ -1,11 +1,13 @@
 //! Uploads and downloads (control-port.md sections 2.1 and 6).
-//! - `PUT /v1/upload`: `Content-Length` required, `Kiln-Sha256` optional (checked when sent); the disk guard first;
-//!   streamed to `uploads/.<id>.part`, then renamed. Answers `{upload, bytes, sha256}`. An upload is kept 1 hour or
-//!   until an op takes it ([`super::OpCtx::take_upload`]); only its uploader may take it. Operator and owner.
+//! - `PUT /v1/upload`: `Content-Length` required, `Kiln-Sha256` optional (checked when sent); the disk guard first
+//!   (counting the uploads still arriving); streamed to `uploads/.<id>.part`, then renamed. Answers
+//!   `{upload, bytes, sha256}`. An upload is kept 1 hour or until an op takes it ([`super::OpCtx::take_upload`]); only
+//!   its uploader (that login, or that token) may take it, and one uploader has at most 64 waiting. Operator and owner.
 //! - `GET /v1/download/<area>/<path>`: a file from a readable area, through the jail; `Range` works (one range), for
 //!   resumes. `logs/<folder>/<file>`: the first part names the log folder.
 
 use super::http::{Body, HttpError};
+use super::limits::lock;
 use super::{Caller, Core, OpError};
 use crate::control::jail;
 use crate::control::proto::{self, Area, Role, UploadOk, code};
@@ -24,6 +26,8 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
 pub const UPLOAD_TTL: Duration = Duration::from_secs(3600);
+/// Uploads one uploader may have waiting for an op (a bound on the table, not on sizes).
+pub const UPLOADS_PER_UPLOADER: usize = 64;
 
 struct Entry {
     user: String,
@@ -37,6 +41,20 @@ struct Entry {
 pub struct Uploads {
     dir: PathBuf,
     map: Mutex<HashMap<String, Entry>>,
+    /// Bytes of uploads still arriving: the disk guard counts them, so parallel uploads cannot each pass it alone.
+    arriving: std::sync::atomic::AtomicU64,
+}
+
+/// An arriving upload's share of [`Uploads::arriving`], given back when dropped.
+struct Arriving<'a> {
+    uploads: &'a Uploads,
+    bytes: u64,
+}
+
+impl Drop for Arriving<'_> {
+    fn drop(&mut self) {
+        self.uploads.arriving.fetch_sub(self.bytes, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// An upload an op took. The file is deleted when this is dropped, unless the op moved it away first.
@@ -64,7 +82,18 @@ impl Uploads {
                 }
             }
         }
-        Ok(Uploads { dir: dir.to_path_buf(), map: Mutex::new(HashMap::new()) })
+        Ok(Uploads { dir: dir.to_path_buf(), map: Mutex::new(HashMap::new()), arriving: std::sync::atomic::AtomicU64::new(0) })
+    }
+
+    /// Counts `bytes` as arriving; answers what the others already arriving hold.
+    fn arrive(&self, bytes: u64) -> (Arriving<'_>, u64) {
+        let others = self.arriving.fetch_add(bytes, std::sync::atomic::Ordering::SeqCst);
+        (Arriving { uploads: self, bytes }, others)
+    }
+
+    /// How many uploads `owner` has waiting.
+    fn waiting(&self, owner: &str) -> usize {
+        lock(&self.map).values().filter(|e| e.user == owner && e.created.elapsed() < UPLOAD_TTL).count()
     }
 
     pub fn dir(&self) -> &Path {
@@ -72,24 +101,24 @@ impl Uploads {
     }
 
     fn add(&self, id: String, e: Entry) {
-        self.map.lock().unwrap().insert(id, e);
+        lock(&self.map).insert(id, e);
     }
 
-    /// Takes `id` for `user` (once).
-    pub fn take(&self, user: &str, id: &str) -> std::result::Result<UploadFile, OpError> {
-        let mut map = self.map.lock().unwrap();
+    /// Takes `id` for its uploader (once): `owner` is [`Caller::principal`].
+    pub fn take(&self, owner: &str, id: &str) -> std::result::Result<UploadFile, OpError> {
+        let mut map = lock(&self.map);
         match map.get(id) {
-            Some(e) if e.user == user && e.created.elapsed() < UPLOAD_TTL => {
+            Some(e) if e.user == owner && e.created.elapsed() < UPLOAD_TTL => {
                 let e = map.remove(id).expect("found above");
                 Ok(UploadFile { path: e.path, bytes: e.bytes, sha256: e.sha256 })
             }
-            _ => Err(OpError::new(code::NOT_FOUND, format!("no upload {id:?} (they are kept 1 hour, for the login that sent them)"))),
+            _ => Err(OpError::new(code::NOT_FOUND, "no such upload (they are kept 1 hour, for the login or token that sent them)")),
         }
     }
 
     /// Drops uploads older than 1 hour.
     pub fn sweep(&self) {
-        let mut map = self.map.lock().unwrap();
+        let mut map = lock(&self.map);
         map.retain(|_, e| {
             let keep = e.created.elapsed() < UPLOAD_TTL;
             if !keep {
@@ -100,7 +129,7 @@ impl Uploads {
     }
 
     pub fn len(&self) -> usize {
-        self.map.lock().unwrap().len()
+        lock(&self.map).len()
     }
 }
 
@@ -125,10 +154,16 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
         }
         None => None,
     };
+    let owner = caller.principal();
+    if core.uploads.waiting(&owner) >= UPLOADS_PER_UPLOADER {
+        return Err(HttpError::new(code::BUSY, format!("{UPLOADS_PER_UPLOADER} uploads are waiting for an op already; use or let them expire first")));
+    }
     let dir = core.uploads.dir().to_path_buf();
+    // the uploads still arriving count as written: two parallel uploads cannot each pass the guard alone
+    let (_arriving, others) = core.uploads.arrive(len);
     {
-        let d = crate::control::jail::open_dir_handle(&dir).map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {e}")))?;
-        core.disk_guard().check(&d, len).map_err(|e| HttpError::from(OpError::from(e)))?;
+        let d = crate::control::jail::open_dir_handle(&dir).map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {}", e.kind())))?;
+        core.disk_guard().check(&d, len.saturating_add(others)).map_err(|e| HttpError::from(OpError::from(e)))?;
     }
     let id = format!("up_{}", proto::hex(&crate::control::scram::random::<16>().map_err(|e| HttpError::new(code::INTERNAL, e.message))?));
     let part = dir.join(format!(".{id}.part"));
@@ -137,7 +172,7 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
     open.write(true).create_new(true);
     #[cfg(unix)]
     open.mode(0o600);
-    let mut f = open.open(&part).await.map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {e}")))?;
+    let mut f = open.open(&part).await.map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {}", e.kind())))?;
     let mut body = req.into_body();
     let mut hasher = sha2::Sha256::new();
     let mut got = 0u64;
@@ -150,13 +185,13 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
                     return Err(HttpError::new(code::BAD_REQUEST, "more bytes than Content-Length"));
                 }
                 hasher.update(&data);
-                f.write_all(&data).await.map_err(|e| HttpError::new(code::INTERNAL, format!("writing the upload: {e}")))?;
+                f.write_all(&data).await.map_err(|e| HttpError::new(code::INTERNAL, format!("writing the upload: {}", e.kind())))?;
             }
         }
         if got != len {
             return Err(HttpError::new(code::BAD_REQUEST, format!("the upload broke off ({got} of {len} bytes)")));
         }
-        f.flush().await.and(f.sync_all().await).map_err(|e| HttpError::new(code::INTERNAL, format!("writing the upload: {e}")))?;
+        f.flush().await.and(f.sync_all().await).map_err(|e| HttpError::new(code::INTERNAL, format!("writing the upload: {}", e.kind())))?;
         Ok(())
     }
     .await;
@@ -170,8 +205,8 @@ pub(crate) async fn upload(core: &Arc<Core>, caller: &Caller, req: Request<Incom
         let _ = tokio::fs::remove_file(&part).await;
         return Err(HttpError::new(code::HASH_MISMATCH, "the upload's SHA-256 is not Kiln-Sha256"));
     }
-    tokio::fs::rename(&part, &done).await.map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {e}")))?;
-    core.uploads.add(id.clone(), Entry { user: caller.user.clone(), path: done, bytes: got, sha256: sha.clone(), created: Instant::now() });
+    tokio::fs::rename(&part, &done).await.map_err(|e| HttpError::new(code::INTERNAL, format!("the uploads folder: {}", e.kind())))?;
+    core.uploads.add(id.clone(), Entry { user: owner, path: done, bytes: got, sha256: sha.clone(), created: Instant::now() });
     let ok = UploadOk { upload: id, bytes: got, sha256: sha };
     Ok(super::http::json_response(200, &serde_json::to_value(ok).unwrap_or_default()))
 }
@@ -334,6 +369,22 @@ mod tests {
             assert!(parse_range(Some(bad), 10).is_err(), "{bad}");
         }
         assert!(parse_range(Some("bytes=0-"), 0).is_err());
+    }
+
+    /// Uploads still arriving count for the disk guard: each sees what the others hold, and gives it back when done.
+    #[test]
+    fn arriving_uploads_are_counted() {
+        let d = std::env::temp_dir().join(format!("km-ctl-arrive-{}-{}", std::process::id(), proto::hex(&crate::control::scram::random::<4>().unwrap())));
+        let u = Uploads::open(&d).unwrap();
+        let (a, others) = u.arrive(10);
+        assert_eq!(others, 0);
+        let (b, others) = u.arrive(5);
+        assert_eq!(others, 10);
+        drop(a);
+        assert_eq!(u.arrive(1).1, 5);
+        drop(b);
+        assert_eq!(u.arriving.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
