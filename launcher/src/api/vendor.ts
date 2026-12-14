@@ -62,6 +62,14 @@ export interface VendorComponent {
   reason?: string | null;
 }
 
+/** The vendor's download a component's files come from, as docs/kiln/graphics.md names it: its version is the
+ * download's, not the upscaler's (AMD's FidelityFX SDK 2.4.0 holds FSR 3.1.6 and FSR 4.1.2). Null for a component Kiln
+ * does not name (0.2.0-dev.33: "AMD FSR 2.4.0" read as an FSR version). */
+export function vendorPackage(id: string): string | null {
+  const names: Record<string, string> = { "amd-fsr": "FidelityFX SDK", "intel-xess": "XeSS SDK" };
+  return names[id] ?? null;
+}
+
 export interface VendorStatus {
   /** kiln/vendor */
   folder: string;

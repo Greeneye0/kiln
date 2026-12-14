@@ -184,10 +184,13 @@ native, builtin: `WINEDLLOVERRIDES="dinput8=n,b"`, or `dinput8` as "native, buil
 - Proton 10 and 11 build their `dinput8` with Wine's "prefer native" flag, so Steam starts need no launch option
   there (tested with GE-Proton11-11, [client.md](client.md); Valve's builds read from their source). Proton 9 and
   upstream Wine do not have that flag (read from their source). The override does no harm where it is not needed.
-  The launcher suppresses routine `dinput8` advice for **Steam's selected GE-Proton11-11+**,
-  preferring the explicit per-game mapping and falling back to the global `CompatToolMapping/0`
-  default. The centralized rule is `kiln-manage::game::runner_loads_native_dinput8`. Other runners
-  keep the reminder until verified; a **No Kiln** failure offers the override if it is missing.
+  Valve's Proton 11.0-3 is tested too (a Steam Deck, 0.2.0-dev.33). The launcher decides by what the last start
+  under Proton did first (`kiln-manage::game::last_proton_start`, [client.md](client.md)): loaded with no override,
+  no advice; not loaded, the advice. With no such start it suppresses routine `dinput8` advice for **Steam's selected
+  GE-Proton11-11+ or Valve's Proton 11**, preferring the explicit per-game mapping, then the global
+  `CompatToolMapping/0` default, then the build that ran the prefix last. The centralized runner rule is
+  `kiln-manage::game::runner_loads_native_dinput8`. Other runners keep the reminder until a start shows what they do;
+  a **No Kiln** failure offers the override if it is missing.
 - Untested: Bottles' and Lutris' own runners. Keep the override.
 
 ### Ultimate ASI Loader next to Kiln on Wine

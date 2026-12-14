@@ -2051,7 +2051,7 @@
       "amd_hint": "Auto runs FSR 3.1 until FSR 4 is confirmed in this game. FSR 4 (experimental) lets AMD choose: FSR 4 on graphics cards and drivers that run it, FSR 3.1 on the others; it may render dark scenes too dark.",
       "hint": "Choose FSR 3 as the upscaler in the game's graphics settings: Kiln runs your choice in its place. A change applies at once while FSR 3 runs in a world, else when a world loads. Kiln needs the vendor's files for AMD FSR and Intel XeSS; the Kiln launcher downloads them (Settings, Graphics).",
       "files": {
-        "present": "{name} {version}: the files are in {folder}.",
+        "present": "The files for {name} (download version {version}) are in {folder}.",
         "missing": "{name}'s files are not in this game yet. Download them in the Kiln launcher (Settings, Graphics) while the game is closed. Until then the game's own FSR 3 runs.",
         "changed": "Some of {name}'s files in {folder} are missing or changed. Download them again in the Kiln launcher (Settings, Graphics) while the game is closed. Until then the game's own FSR 3 runs."
       },

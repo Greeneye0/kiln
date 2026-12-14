@@ -31,9 +31,16 @@ Measured (kiln.log, tick-stats.jsonl, probe mod):
   and the `kiln.json` section for that side.
 - Steam launch options: none are needed with GE-Proton11-11 or newer. Its wine loads a native `dinput8.dll` from the game folder
   without an override (tested on 11-11, see `docs/re/client.md`; also tested on 11-12 by a user, issue #77).
-  The launcher checks Steam's GE-Proton11-11+ per-app compatibility mapping, or the global
-  `CompatToolMapping/0` default when no app-specific mapping exists, in `kiln-manage::game`.
-  It suppresses the routine warning for known compatible runners; unknown or older runners keep it. **If Kiln does not load**, the launcher still offers
+  Valve's Proton 11.0-3 does the same (a Steam Deck, Steam's default, empty launch options, 0.2.0-dev.33).
+  0.2.0-dev.33: the launcher decides by what the last start under Proton did first (`kiln-manage::game::last_proton_start`:
+  the prefix's `version` file, which Proton's script rewrites on every start, against `kiln/logs/proxy.log`, which the
+  proxy writes anew on every start it loads in, and `kiln/state/boot.json`). A start that loaded Kiln with no override
+  means none is needed; a start that had Kiln's `dinput8.dll` and did not load it means it is. With no such start
+  (none since Kiln was put there) the runner decides: Steam's per-app mapping, else the global `CompatToolMapping/0`,
+  else the build that ran the prefix last (`config_info`); GE-Proton11-11+ and Valve's Proton 11 (Experimental on 11.0
+  too) are known to load it, unknown or older runners keep the warning. A start under another build than Steam's
+  mapping tells nothing. Limits: a start that had the override and lost it since, or a direct start (which sets the
+  override itself), counts as "loaded" until the next start, which shows the truth. **If Kiln does not load**, the launcher still offers
   `WINEDLLOVERRIDES="dinput8=n,b" %command%` as the fallback, regardless of the runner. The user's entry already has
   `WINEDLLOVERRIDES="dinput8,dbghelp,winmm=n,b" DXVK_FRAME_RATE=117 %command%`, which works as is.
 - The game's crash reporter is its own exe started again (`enshrouded.exe --upload-dump "<dir>" --process_duration <t>`, also on the

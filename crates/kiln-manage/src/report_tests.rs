@@ -2584,6 +2584,69 @@ fn a_runtime_blocked_eml_mod_reads_on_not_applied() {
     assert!(other.trim_end().ends_with("off"), "{}", r.summary);
 }
 
+/// 0.2.0-dev.33: a Steam Deck on Valve's Proton 11.0-3 (Steam's default, empty launch options) booted Kiln, yet the
+/// report warned that the dinput8 override was missing, and its runner line gave the prefix format (11.0-100) as the
+/// Proton version. The last start under Proton decides first: it loaded Kiln, so no warning; a later one that did not
+/// load it gets the warning, naming that start.
+#[test]
+fn proton_override_follows_the_last_start_under_proton() {
+    let f = Fx::healthy("proton-last-start");
+    let mut input = f.input();
+    let mut inst = f.install(Platform::Proton);
+    let compatdata = f.root.join("steamapps/compatdata/1203620");
+    let tool = f.root.join("steamapps/common/Proton 11.0");
+    std::fs::create_dir_all(tool.join("files/bin")).unwrap();
+    std::fs::write(tool.join("files/bin/wine"), "").unwrap();
+    std::fs::write(tool.join("version"), "1700000000 proton-9.0-4\n").unwrap();
+    std::fs::create_dir_all(compatdata.join("pfx")).unwrap();
+    std::fs::write(compatdata.join("config_info"), format!("11.0-100\n{}/files/share/fonts/\n", tool.display())).unwrap();
+    std::fs::write(compatdata.join("version"), "11.0-100\n").unwrap();
+    inst.prefix = Some(compatdata.join("pfx"));
+    input.install = Some(inst);
+    let set = |p: &Path, t: std::time::SystemTime| std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    let base = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let at = |s: u64| base + std::time::Duration::from_secs(s);
+    set(&f.game.join("dinput8.dll"), at(0));
+    set(&f.game.join("kiln/state/boot.json"), at(0));
+    // the last start (the prefix's version file, which Proton rewrites on every start), then Kiln's proxy log of it
+    set(&compatdata.join("version"), at(100));
+    set(&f.game.join("kiln/logs/proxy.log"), at(101));
+
+    // loaded with no override, on a build that would otherwise get the advice (proton-9.0-4): no warning, a quiet note
+    let r = build(&input);
+    assert!(!ids(&r).contains(&"proton-override"), "{:#?}", r.findings);
+    assert!(r.summary.contains("Compat tool:   Steam's default (last run with proton-9.0-4; prefix format 11.0-100)"), "{}", r.summary);
+    assert!(r.summary.contains("dinput8 override: no, not needed: Kiln loaded without it;"), "{}", r.summary);
+    assert!(r.summary.contains("the last start under Proton (") && r.summary.contains(") loaded Kiln's dinput8.dll)"), "{}", r.summary);
+    assert!(r.short.contains("Proton: proton-9.0-4"), "{}", r.short);
+
+    // Valve's Proton 11 with no start of this Kiln yet (it was put there after a start that did not load the old one):
+    // not needed either, by the build
+    std::fs::write(tool.join("version"), "1796000000 proton-11.0-3\n").unwrap();
+    set(&f.game.join("kiln/logs/proxy.log"), at(0));
+    set(&f.game.join("dinput8.dll"), at(200));
+    let r = build(&input);
+    assert!(!ids(&r).contains(&"proton-override"), "{:#?}", r.findings);
+    assert!(r.summary.contains("last run with proton-11.0-3; prefix format 11.0-100") && r.summary.contains("dinput8 override: no, not needed with this Proton;"), "{}", r.summary);
+
+    // a later start that did not load Kiln: the warning, with that start, even on Proton 11
+    set(&f.game.join("dinput8.dll"), at(0));
+    set(&compatdata.join("version"), at(300));
+    let r = build(&input);
+    let w = finding(&r, "proton-override");
+    assert_eq!(w.level, Level::Warning);
+    assert!(w.text.starts_with("The last start under Proton (") && w.text.contains("did not load Kiln's dinput8.dll"), "{}", w.text);
+    assert!(w.text.contains(crate::game::DLL_OVERRIDE_ADVICE), "{}", w.text);
+    assert!(r.summary.contains("dinput8 override: no;") && r.summary.contains("did not load Kiln's dinput8.dll)"), "{}", r.summary);
+
+    // no start of this prefix at all and a build that needs it: the old warning
+    std::fs::write(tool.join("version"), "1700000000 proton-9.0-4\n").unwrap();
+    std::fs::remove_file(compatdata.join("version")).unwrap();
+    let r = build(&input);
+    assert!(finding(&r, "proton-override").text.starts_with("Steam's launch options for Enshrouded have no dinput8 override"));
+    assert!(r.summary.contains("(last run with proton-9.0-4; no prefix version file yet)"), "{}", r.summary);
+}
+
 /// (dev.29.17) A custom folder that starts directly: the report says so, has no Steam launch-option finding (a direct
 /// start sets the override itself), keeps the build check, and carries the Proton/Wine output of the last direct start.
 #[test]
@@ -4208,9 +4271,14 @@ fn upscaler_leftovers_are_listed_by_name_size_and_time_never_content() {
     put("amd_fidelityfx_vk.dll.b", &[4u8; 5]);
     put("Version.ORIG.dll", &[5u8; 6]);
     put("frostling-backup.dll.b", &[6u8; 7]);
-    // the game's own, other DLLs and look-alikes are not leftovers
-    put("nvngx_dlss.dll", &[7u8; 8]);
+    // (0.2.0-dev.33) the names Kiln's upscaler steps aside for are listed too, the game's own libxess.dll included: the
+    // report shows what made it step aside (KR Deck report 2026-12-13: "none found" with libxess.dll next to the game)
     put("amd_fidelityfx_vk.dll", &[7u8; 8]);
+    put("LibXeSS.dll", &[8u8; 9]);
+    put("dlsstweaks.ini", b"[DLSS]\n");
+    // the game's own DLSS DLL, other DLLs and look-alikes are not leftovers
+    put("nvngx_dlss.dll", &[7u8; 8]);
+    put("libxess.dll.bak", b"x");
     put("dxgi.dll", &crate::pe::build_test_dll(&["CreateDXGIFactory"], b"ReShade 6.4"));
     put("notes.b", b"x");
     put("version.dll.bak", b"x");
@@ -4219,12 +4287,12 @@ fn upscaler_leftovers_are_listed_by_name_size_and_time_never_content() {
     let lines = block(&r);
     let line = |name: &str| lines.iter().find(|l| l.ends_with(&format!("  {name}"))).unwrap_or_else(|| panic!("{name}: {lines:#?}")).clone();
     for (name, size) in [("nvapi64.dll", 1234), ("nvapi64.dll.b", 26), ("fakenvapi.dll", 77), ("fakenvapi.ini", 32), ("nvngx.dll", 4096), ("_nvngx.dll", 10),
-        ("amd_fidelityfx_vk.dll.b", 5), ("Version.ORIG.dll", 6)] {
+        ("amd_fidelityfx_vk.dll.b", 5), ("Version.ORIG.dll", 6), ("amd_fidelityfx_vk.dll", 8), ("LibXeSS.dll", 9), ("dlsstweaks.ini", 7)] {
         let l = line(name);
         assert!(l.contains(&format!(" {size}  ")) && l.contains("2026-10-19 12:00:00Z"), "{l}");
     }
     assert!(line("<user>-backup.dll.b").contains(" 7  "), "the user name is replaced in a file name: {lines:#?}");
-    assert_eq!(lines.len(), 9, "{lines:#?}");
+    assert_eq!(lines.len(), 12, "{lines:#?}");
     assert!(!r.summary.contains("frostling"), "{}", r.summary);
     // names, sizes and dates only: no content anywhere, no file of its own in the zip
     assert!(!r.files.iter().any(|(_, b)| String::from_utf8_lossy(b).contains("SECRET-CONTENT") || String::from_utf8_lossy(b).contains("force_latencyflex")));
@@ -4236,7 +4304,7 @@ fn upscaler_leftovers_are_listed_by_name_size_and_time_never_content() {
     }
     let lines = block(&build(&f.input()));
     assert_eq!(lines.len(), UPSCALER_FILES_MAX + 1, "{lines:#?}");
-    assert!(lines.last().unwrap().contains("and 29 more"), "{lines:#?}");
+    assert!(lines.last().unwrap().contains("and 32 more"), "{lines:#?}");
     // a dedicated server draws nothing: nothing of it in its report
     let mut server = f.input();
     server.install.as_mut().unwrap().kind = GameKind::Server;

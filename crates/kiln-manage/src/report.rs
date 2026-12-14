@@ -1893,11 +1893,16 @@ fn listing(root: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, skip:
 }
 
 /// (support-report-gfx) A file name that matters for upscalers: NVIDIA's nvapi64.dll, fakenvapi's two files, nvngx.dll (the
-/// DLSS loader another tool left; the game's own `nvngx_dlss.dll` is not one) and the backups other tools make of the
-/// DLLs they replace: `*.dll.b` (Decky Framegen's `fgmod.sh`), `*.orig.dll`. Names match in any case.
+/// DLSS loader another tool left; the game's own `nvngx_dlss.dll` is not one), the backups other tools make of the
+/// DLLs they replace: `*.dll.b` (Decky Framegen's `fgmod.sh`), `*.orig.dll`, and (0.2.0-dev.33) every name Kiln's graphics
+/// tools step aside for in the game folder's top level (`game::graphics_step_aside`: the FidelityFX and XeSS DLLs of
+/// [`crate::game::UPSCALER_FILES`], the game's own libxess.dll included, `sl.interposer.dll`, `EnshroudedVKFG.ini`,
+/// `dlsstweaks.ini`), so a report shows what made Kiln's upscaler step aside. Names match in any case.
 fn is_upscaler_file(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
-    ["nvapi64.dll", "fakenvapi.dll", "fakenvapi.ini", "nvngx.dll", "_nvngx.dll"].contains(&low.as_str())
+    ["nvapi64.dll", "fakenvapi.dll", "fakenvapi.ini", "nvngx.dll", "_nvngx.dll", "sl.interposer.dll", "enshroudedvkfg.ini", "dlsstweaks.ini"]
+        .contains(&low.as_str())
+        || crate::game::UPSCALER_FILES.contains(&low.as_str())
         || low.ends_with(".dll.b")
         || low.ends_with(".orig.dll")
 }
@@ -2596,17 +2601,22 @@ pub fn build(input: &ReportInput) -> Report {
         });
         let direct = matches!(start, Some((crate::direct::StartMode::Direct, _)));
         facts.direct = direct;
-        // compat tool and Proton version: Steam's config.vdf (a start through Steam only) and the prefix's version file, read only
+        // compat tool and Proton version: Steam's config.vdf (a start through Steam only), the build that ran the prefix last
+        // (its config_info names the build's files, whose version file names the build) and the prefix's own version file,
+        // which is the prefix format (CURRENT_PREFIX_VERSION, e.g. 11.0-100), not the Proton release (11.0-3): read only
         if i.platform == Platform::Proton {
             let tool = (!direct).then(|| roots.iter().find_map(|r| crate::steam::compat_tool(r, i.app_id).ok().flatten())).flatten();
             let version = i.prefix.as_ref().and_then(|p| p.parent()).and_then(|c| std::fs::read_to_string(c.join("version")).ok())
-                .map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+                .and_then(|v| v.lines().next().map(|l| l.trim().to_string())).filter(|v| !v.is_empty());
+            let build = i.prefix.as_deref().and_then(crate::game::last_proton_build);
+            let format = version.as_deref().map(|v| format!("prefix format {v}")).unwrap_or_else(|| "no prefix version file yet".into());
+            let ran = build.as_deref().map(|b| format!("last run with {b}; {format}")).unwrap_or(format);
             if direct {
-                let _ = writeln!(g, "Prefix Proton: {}", version.as_deref().unwrap_or("unknown (no version file yet)"));
+                let _ = writeln!(g, "Prefix Proton: {ran}");
             } else {
-                let _ = writeln!(g, "Compat tool:   {} (prefix version: {})", tool.as_deref().unwrap_or("Steam's default"), version.as_deref().unwrap_or("unknown"));
+                let _ = writeln!(g, "Compat tool:   {} ({ran})", tool.as_deref().unwrap_or("Steam's default"));
             }
-            facts.proton = tool.or(version);
+            facts.proton = build.or(tool).or(version);
         }
         if crate::direct::is_custom(i) {
             let _ = writeln!(g, "Custom folder: yes (no Steam library knows it)");
@@ -2643,8 +2653,24 @@ pub fn build(input: &ReportInput) -> Report {
             None => {}
         }
         if let Some(lo) = (!direct).then(|| crate::game::launch_options_info(i, &roots)).flatten() {
-            let _ = writeln!(g, "Launch opts:   {} (dinput8 override: {}; chained xinput9_1_0 override missing: {})", lo.value.as_deref().unwrap_or("(none)"), if lo.has_dll_override { "yes" } else { "no" }, if lo.chained_override_missing { "yes" } else { "no" });
-            facts.override_missing = !lo.has_dll_override && !lo.dinput8_native_by_runner;
+            // what the last start under Proton did with Kiln's dinput8.dll decides first, the runner second (game.rs)
+            let start = crate::game::last_proton_start(i).1;
+            let at = start.map(|t| format!(" ({})", crate::util::rfc3339(crate::util::unix(t)))).unwrap_or_default();
+            let override_word = match (lo.has_dll_override, lo.dinput8_override_needed) {
+                (true, _) => "yes",
+                (false, true) => "no",
+                (false, false) if lo.last_start == Some(crate::game::LastStart::Loaded) => "no, not needed: Kiln loaded without it",
+                (false, false) => "no, not needed with this Proton",
+            };
+            let last_start = match lo.last_start {
+                Some(crate::game::LastStart::Loaded) => format!("; the last start under Proton{at} loaded Kiln's dinput8.dll"),
+                Some(crate::game::LastStart::NotLoaded) => format!("; the last start under Proton{at} did not load Kiln's dinput8.dll"),
+                None => String::new(),
+            };
+            let _ = writeln!(g, "Launch opts:   {} (dinput8 override: {override_word}; chained xinput9_1_0 override missing: {}{last_start})", lo.value.as_deref().unwrap_or("(none)"),
+                if lo.chained_override_missing { "yes" } else { "no" });
+            facts.override_missing = lo.dinput8_override_needed;
+            facts.override_not_loaded = (lo.last_start == Some(crate::game::LastStart::NotLoaded)).then_some(at);
             facts.has_dinput8_override = lo.has_dll_override;
             if lo.chained_override_missing {
                 cx.find("proton-chained-override", Level::Warning, format!("Ultimate ASI Loader is chained as xinput9_1_0.dll and neither Steam's launch options nor the prefix registry sets xinput9_1_0 to native first: under Valve's Proton, Wine loads its own xinput9_1_0 instead and the loader with its .asi plugins does not start (GE-Proton loads it without). Set: {}", lo.advice.as_deref().unwrap_or(crate::game::CHAINED_DLL_OVERRIDE_ADVICE)));
@@ -2764,7 +2790,8 @@ pub fn build(input: &ReportInput) -> Report {
     if facts.side != Some("server") {
         let (lines, more) = upscaler_files(&game);
         if lines.is_empty() {
-            let _ = writeln!(k, "Upscaler files: none found (nvapi64.dll, fakenvapi.dll and .ini, nvngx.dll, *.dll.b and *.orig.dll backups)");
+            let _ = writeln!(k, "Upscaler files: none found (nvapi64.dll, fakenvapi.dll and .ini, nvngx.dll, the FidelityFX and XeSS DLLs, \
+                sl.interposer.dll, EnshroudedVKFG.ini, dlsstweaks.ini, *.dll.b and *.orig.dll backups)");
         } else {
             let _ = writeln!(k, "Upscaler files in the game folder (type, size, modified, name; no contents):");
             for l in &lines {
@@ -3399,6 +3426,8 @@ struct Facts {
     kiln: Option<String>,
     proton: Option<String>,
     override_missing: bool,
+    /// The last start under Proton did not load Kiln's dinput8.dll: " (its time)", or "" when the time is unknown.
+    override_not_loaded: Option<String>,
     /// Whether an explicit dinput8 override is already configured, not whether the runner needs one.
     has_dinput8_override: bool,
     override_advice: Option<String>,
@@ -4534,7 +4563,13 @@ fn check_not_loaded(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&D
         said = true;
     }
     if !said && proton && facts.override_missing {
-        cx.find("proton-override", Level::Warning, format!("Steam's launch options for Enshrouded have no dinput8 override: under Proton Kiln may not load. Set: {}", facts.override_advice.as_deref().unwrap_or(crate::game::DLL_OVERRIDE_ADVICE)));
+        let set = facts.override_advice.as_deref().unwrap_or(crate::game::DLL_OVERRIDE_ADVICE);
+        let text = match &facts.override_not_loaded {
+            Some(at) => format!("The last start under Proton{at} did not load Kiln's dinput8.dll (kiln/logs/proxy.log and kiln/state/boot.json are older), \
+                and Steam's launch options for Enshrouded have no dinput8 override. Set: {set}"),
+            None => format!("Steam's launch options for Enshrouded have no dinput8 override: under Proton Kiln may not load. Set: {set}"),
+        };
+        cx.find("proton-override", Level::Warning, text);
     }
 }
 

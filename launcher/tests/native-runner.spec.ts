@@ -31,3 +31,35 @@ test("Deck Help: not needed with this Proton, the option still shown as the fall
   await expect(page.getByText("Needed for this game", { exact: true })).toHaveCount(0);
   await expect(page.getByTestId("deck-launch-option")).toHaveText(option);
 });
+
+// dev.33: a Steam Deck on Valve's Proton 11.0-3 booted Kiln with empty launch options, and Help still said the setting
+// was needed. What the last start under Proton did decides first (kiln_manage::game::last_proton_start), the runner second.
+test("desktop: no Steam setting advice after a start under Proton loaded Kiln without it", async ({ page }) => {
+  await page.goto("/?mock=proton-loaded#/");
+  await expect(page.locator(".k-head-state")).toHaveText("Stopped");
+  await expect(page.getByText("One Steam setting", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(option, { exact: true })).toHaveCount(0);
+});
+
+test("desktop: the Steam setting is advised when the last start under Proton did not load Kiln", async ({ page }) => {
+  await page.goto("/?mock=proton-not-loaded#/");
+  await expect(page.locator(".k-head-state")).toHaveText("Stopped");
+  await expect(page.getByText("One Steam setting", { exact: true })).toBeVisible();
+  await expect(page.getByText(option, { exact: true })).toBeVisible();
+});
+
+test("Deck Help: not needed after a start under Proton loaded Kiln without it, with a quiet note", async ({ page }) => {
+  await page.goto("/?mock=proton-loaded&deck=steamdeck#/deck/help");
+  await expect(page.getByText("Not needed with your Proton", { exact: true })).toBeVisible();
+  await expect(page.getByText("Needed for this game", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("deck-loaded-without")).toHaveText("Kiln loaded without it on your last start.");
+  await expect(page.getByTestId("deck-launch-option")).toHaveText(option);
+});
+
+test("Deck Help: needed when the last start under Proton did not load Kiln", async ({ page }) => {
+  await page.goto("/?mock=proton-not-loaded&deck=steamdeck#/deck/help");
+  await expect(page.getByText("Needed for this game", { exact: true })).toBeVisible();
+  await expect(page.getByText("Not needed with your Proton", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("deck-loaded-without")).toHaveCount(0);
+  await expect(page.getByTestId("deck-launch-option")).toHaveText(option);
+});

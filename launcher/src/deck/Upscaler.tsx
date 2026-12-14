@@ -14,7 +14,7 @@ import { qk, useGameStatus } from "../api/hooks";
 import { vendorLicense, vk, type VendorComponent } from "../api/vendor";
 import { useT } from "../i18n";
 import { toast } from "../ui";
-import { licenseFacts, removeText, useUpscalerFiles, waitsForGame, type UpscalerAction, type UpscalerRowState } from "../components/UpscalerSettings";
+import { filesTitle, licenseFacts, removeText, useUpscalerFiles, waitsForGame, type UpscalerAction, type UpscalerRowState } from "../components/UpscalerSettings";
 import { AMD_MODES, UPSCALER_CHOICES, amdModeOf, choiceOf, upscalerView } from "../components/upscalerStatus";
 import { DeckButton, Dialog, Row, Word } from "./ui";
 
@@ -66,7 +66,10 @@ function Rows({ game }: { game: GameInstall }) {
       )}
       {view.heading && (
         <Row id="set-upscaler-now" title={t("deck.settings.upscalerNow")} aria-label={t("deck.settings.upscalerNow")}
-          sub={<span className="deck-wrap" data-testid="deck-upscaler-now">{[...(view.restart ? [view.restart] : []), ...view.lines, ...(view.detail ? [t("settings.graphics.upscaler.detail", { detail: view.detail })] : [])].join(" ")}</span>}
+          sub={<span className="deck-wrap" data-testid="deck-upscaler-now">{[...(view.restart ? [view.restart] : []), ...view.lines,
+            // the files Kiln steps aside for: kiln.ui's detail names them, else the launcher's own list (the desktop's step-aside lines)
+            ...(view.asideFiles?.length ? [t("settings.graphics.upscaler.asideFiles", { files: view.asideFiles.join(", ") })] : []),
+            ...(view.detail ? [t("settings.graphics.upscaler.detail", { detail: view.detail })] : [])].join(" ")}</span>}
           end={<Word tone={view.restart ? "warn" : view.heading === "now" ? "ok" : "info"}>{t(`settings.graphics.upscaler.heading.${view.heading}`)}</Word>} />
       )}
       {(files.status.data?.components ?? []).map((c) => {
@@ -77,7 +80,7 @@ function Rows({ game }: { game: GameInstall }) {
         const a = wait ? undefined : row.actions[0];
         const pct = row.state === "downloading" && row.progress != null ? ` ${Math.round(row.progress * 100)}%` : "";
         return (
-          <Row key={c.id} id={`set-vendor-${c.id}`} title={`${c.name} ${c.version}`} disabled={!a && !wait} dim={!a}
+          <Row key={c.id} id={`set-vendor-${c.id}`} title={filesTitle(c)} disabled={!a && !wait} dim={!a}
             a={a ? (a === "remove" ? t("common.remove") : a === "cancel" ? t("common.cancel") : t(`settings.upscalers.action.${a}`)) : undefined}
             sub={<span className="deck-wrap" data-testid={wait ? "deck-vendor-wait" : undefined}>{wait ? t("settings.upscalers.gameRunning") : row.reason ?? row.detail}</span>}
             end={<Word tone={TONE[row.state]}>{t(`settings.upscalers.state.${row.state}`) + pct}</Word>}

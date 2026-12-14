@@ -409,6 +409,120 @@ fn native_dinput8_advice_uses_selected_steam_runner() {
     fs::remove_dir_all(f.home).unwrap();
 }
 
+fn set_mtime(p: &Path, t: std::time::SystemTime) {
+    fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+}
+
+/// 0.2.0-dev.33: a Steam Deck on Valve's Proton 11.0-3 (Steam's default, no mapping), empty launch options, Kiln booted,
+/// and the launcher still said the override was needed. What the last start under Proton did decides first (the
+/// prefix's `version` file, which Proton rewrites on every start, against `kiln/logs/proxy.log` and `boot.json`); the
+/// build second (the one that ran the prefix last, from its `config_info`, when Steam has no mapping).
+#[cfg(unix)]
+#[test]
+fn the_last_start_under_proton_decides_before_the_runner() {
+    use game::LastStart;
+    let f = fake_steam("last-proton-start");
+    let roots = [root_of(&f)];
+    let install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+    let mapping = f.root.join("config/config.vdf");
+    fs::remove_file(&mapping).unwrap();
+    fs::remove_file(f.root.join("userdata/111/config/localconfig.vdf")).unwrap();
+    let compatdata = install.prefix.as_deref().unwrap().parent().unwrap().to_path_buf();
+    let info = || game::launch_options_info(&install, &roots).unwrap();
+    let base = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let at = |s: u64| base + std::time::Duration::from_secs(s);
+
+    // Steam's default, never started under Proton: an unknown runner keeps the advice (unchanged)
+    let none = info();
+    assert!(none.advice.is_some() && none.last_start.is_none() && !none.dinput8_native_by_runner, "{none:?}");
+
+    // the prefix was last run by Valve's Proton 11.0-3 (config_info names its files; its first line is the prefix format)
+    let tool = f.root.join("steamapps/common/Proton 11.0");
+    write(&tool.join("files/bin/wine"), b"");
+    write(&tool.join("version"), "1796000000 proton-11.0-3\n");
+    write(&compatdata.join("config_info"), format!("11.0-100\n{}/files/share/fonts/\n{}/files/lib/\n", tool.display(), tool.display()));
+    write(&compatdata.join("version"), "11.0-100\n");
+    assert_eq!(game::last_proton_build(install.prefix.as_deref().unwrap()).as_deref(), Some("proton-11.0-3"));
+    let valve = info();
+    assert!(valve.dinput8_native_by_runner && valve.advice.is_none(), "Valve's Proton 11 needs no override: {valve:?}");
+    assert_eq!(valve.fallback_advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE), "a real No Kiln keeps the fallback");
+    assert!(valve.last_start.is_none(), "no Kiln dinput8.dll at that start: nothing to tell");
+
+    // an older build with no start since Kiln was put there: the runner rule (advice)
+    write(&tool.join("version"), "1700000000 proton-9.0-4\n");
+    write(&f.client.join("dinput8.dll"), b"MZ kiln proxy");
+    set_mtime(&f.client.join("dinput8.dll"), at(100));
+    set_mtime(&compatdata.join("version"), at(50));
+    let older = info();
+    assert!(older.advice.is_some() && older.last_start.is_none() && !older.dinput8_native_by_runner, "{older:?}");
+
+    // the last start (after Kiln was put there) loaded Kiln with no override: not needed, whatever the build
+    set_mtime(&compatdata.join("version"), at(200));
+    write(&f.client.join("kiln/logs/proxy.log"), "Kiln proxy\n");
+    set_mtime(&f.client.join("kiln/logs/proxy.log"), at(201));
+    let loaded = info();
+    assert_eq!(loaded.last_start, Some(LastStart::Loaded));
+    assert!(loaded.advice.is_none() && !loaded.has_dll_override, "{loaded:?}");
+    assert_eq!(loaded.fallback_advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));
+    assert_eq!(serde_json::to_value(&loaded).unwrap()["lastStart"], "loaded");
+    // boot.json counts the same (the core writes it after the proxy), and coarse file times get 2 s
+    set_mtime(&f.client.join("kiln/logs/proxy.log"), at(10));
+    write(&f.client.join("kiln/state/boot.json"), "{}");
+    set_mtime(&f.client.join("kiln/state/boot.json"), at(199));
+    let (state, start) = game::last_proton_start(&install);
+    assert!(state == Some(LastStart::Loaded) && start.is_some());
+
+    // a later start that did not load it: needed, even on a build that loads it without one
+    write(&tool.join("version"), "1796000000 proton-11.0-3\n");
+    set_mtime(&compatdata.join("version"), at(300));
+    let not = info();
+    assert_eq!(not.last_start, Some(LastStart::NotLoaded));
+    assert!(not.dinput8_native_by_runner && not.advice.as_deref() == Some(game::DLL_OVERRIDE_ADVICE), "{not:?}");
+    assert_eq!(serde_json::to_value(&not).unwrap()["lastStart"], "notLoaded");
+    // Kiln updated since that start: no start of this dinput8.dll yet, the runner decides again
+    set_mtime(&f.client.join("dinput8.dll"), at(400));
+    assert!(info().last_start.is_none() && info().advice.is_none());
+
+    // loaded, but dinput8 is set to builtin now: that start had another setting, so the advice stays
+    set_mtime(&f.client.join("dinput8.dll"), at(100));
+    set_mtime(&f.client.join("kiln/state/boot.json"), at(302));
+    let prefix = install.prefix.as_ref().unwrap();
+    write(&prefix.join("user.reg"), "[Software\\\\Wine\\\\DllOverrides]\n\"dinput8\"=\"builtin\"\n");
+    let builtin = info();
+    assert_eq!(builtin.last_start, Some(LastStart::Loaded));
+    assert!(builtin.advice.is_some() && !builtin.has_dll_override, "{builtin:?}");
+    fs::remove_file(prefix.join("user.reg")).unwrap();
+    write(&tool.join("version"), "1700000000 proton-9.0-4\n");
+    assert!(info().advice.is_none(), "loaded with no override: not needed on the older build either");
+
+    // Steam is set to another build now: a start under the last one tells nothing about it
+    write(&mapping, "\"InstallConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"CompatToolMapping\" { \"1203620\" { \"name\" \"GE-Proton11-10-x86_64\" } } } } } }");
+    let switched = info();
+    assert!(switched.last_start.is_none() && switched.advice.is_some(), "{switched:?}");
+    write(&mapping, "\"InstallConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"CompatToolMapping\" { \"1203620\" { \"name\" \"proton_9\" } } } } } }");
+    assert_eq!(info().last_start, Some(LastStart::Loaded), "proton_9 is the build that ran last");
+    assert!(info().advice.is_none());
+    // Proton Experimental by mapping: its version file tells the build
+    write(&mapping, "\"InstallConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"CompatToolMapping\" { \"1203620\" { \"name\" \"proton_experimental\" } } } } } }");
+    write(&tool.join("version"), "1796320464 experimental-11.0-20261203b-x86_64\n");
+    set_mtime(&f.client.join("dinput8.dll"), at(400));
+    set_mtime(&f.client.join("kiln/state/boot.json"), at(10));
+    let experimental = info();
+    assert!(experimental.dinput8_native_by_runner && experimental.advice.is_none() && experimental.last_start.is_none(), "{experimental:?}");
+    fs::remove_file(&mapping).unwrap();
+
+    // the chained Ultimate ASI Loader case is unchanged: its own override is still asked for
+    set_mtime(&f.client.join("dinput8.dll"), at(100));
+    set_mtime(&f.client.join("kiln/state/boot.json"), at(302));
+    write(&f.client.join("xinput9_1_0.dll"), b"fixture");
+    write(&f.client.join("kiln/chain.ini"), "[chain]\n..\\XINPUT9_1_0.DLL\n");
+    let chained = info();
+    assert_eq!(chained.last_start, Some(LastStart::Loaded));
+    assert!(chained.chained_override_missing);
+    assert_eq!(chained.advice.as_deref(), Some(game::CHAINED_DLL_OVERRIDE_ADVICE));
+    fs::remove_dir_all(f.home).unwrap();
+}
+
 #[test]
 fn chained_loader_launch_advice() {
     let f = fake_steam("chained-advice");

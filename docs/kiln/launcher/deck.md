@@ -132,8 +132,11 @@ Notices are a short title and buttons. An error is a line at the top that goes a
 - **AMD FSR version** (with AMD FSR): "Auto (FSR 4 where it runs)" or "FSR 3.1"; A switches (`graphics.amdUpscaler`).
 - **Upscaler now**: the heading on the right (Now, Last game, When you play) and the desktop card's lines under the
   title ([app.md](app.md) "Upscaler behind FSR 3 and the upscaler files"); not there while the game's own is chosen and
-  nothing ran.
-- One row per vendor component ("AMD FSR 2.4.0", "Intel XeSS 3.0.2"): the state on the right ("Not downloaded",
+  nothing ran. (0.2.0-dev.33) When Kiln steps aside, the row names the files too, as the desktop's step-aside lines do:
+  kiln.ui's detail from the game's `graphics.json` ("Details: Kiln steps aside for ... (libxess_dx11.dll)"), else
+  "Files next to the game that Kiln steps aside for: ..." from `GameStatus.graphicsStepAside`.
+- One row per vendor component ("AMD's upscaler files (FidelityFX SDK 2.4.0)", "Intel's upscaler files (XeSS SDK
+  3.0.2)": the download's version, not the upscaler's): the state on the right ("Not downloaded",
   "Downloading 40%", "Downloaded", "Update available", "Failed", "Not available in this build"), the size and host or
   the reason under the title. A downloads (or goes on, updates, tries again), cancels while it downloads, and asks to
   remove when it is downloaded ("Remove AMD FSR?", the folder and size, Remove or Cancel). While the game runs A does
@@ -175,10 +178,13 @@ The launcher never writes Steam's files: no `shortcuts.vdf`, no `localconfig.vdf
 steps instead:
 
 - **Proton:** if Kiln does not load, Enshrouded's launch options can use `WINEDLLOVERRIDES="dinput8=n,b" %command%`
-  to load Kiln's `dinput8.dll` (unnecessary with GE-Proton 11-11 and newer, and some recent Valve builds). The launcher
-  suppresses routine `dinput8` advice for GE-Proton11-11+ selected per game, or as Steam's global
-  default (`CompatToolMapping/0`) without an app-specific mapping. It keeps a fallback on the
-  **No Kiln** path when the override is missing, plus the separate chained-loader warning (issue #77). The state comes from `game_status.launchOptions` (a
+  to load Kiln's `dinput8.dll` (unnecessary with GE-Proton 11-11 and newer, and Valve's Proton 11). 0.2.0-dev.33: what
+  the last start under Proton did decides first ([engines.md](../engines.md#starting-the-game-from-bottles-lutris-or-plain-wine)):
+  a start that loaded Kiln with no override means Help shows "Not needed with your Proton" with a quiet "Kiln loaded
+  without it on your last start."; a start that did not load it means "Needed for this game". With no such start
+  the runner decides: GE-Proton11-11+ or Valve's Proton 11 selected per game, as Steam's global default
+  (`CompatToolMapping/0`), or (with no mapping, as on a Steam Deck) the build that ran the prefix last. It keeps a
+  fallback on the **No Kiln** path when the override is missing, plus the separate chained-loader warning (issue #77). The state comes from `game_status.launchOptions` (a
   read-only look at Steam's config). Steps: Steam button, Library, Enshrouded, the gear (or ☰), Properties, General,
   Launch Options; Steam + X for the keyboard. Measured 2026-11-07 (desktop, outside Steam's launch, Proton's loaddll
   trace): Proton Experimental 11.0-20261027b and UMU-Proton 10.0-4 load the game folder's `DINPUT8.dll` as native
@@ -190,8 +196,8 @@ steps instead:
   `~/.local/share/kiln/logs/launcher.log`, Proton version, Game or Desktop Mode). Missing, invalid or future process
   timestamps use when this session first saw the process. A fresh boot wins over a leftover flag; vanilla starts
   remembered by this launcher show **Vanilla**, without a missing-Kiln warning.
-- **Kiln in Game Mode:** Desktop Mode (Steam, Power, Switch to Desktop), open Steam, Games, Add a Non-Steam Game to My
-  Library, browse to the Kiln Launcher AppImage, Add Selected Programs. Back in Game Mode it is under Library,
+- **Kiln in Game Mode:** Desktop Mode (Steam, Power, Switch to Desktop), open Steam, Library, Add a game (bottom left),
+  Add a Non-Steam Game, browse to the Kiln Launcher AppImage, Add Selected Programs. Back in Game Mode it is under Library,
   Non-Steam, and Deck mode opens by itself (`--deck` as its launch option forces it). Controller layout: Steam's
   default Gamepad template.
 
@@ -283,25 +289,27 @@ launcher knows which UI to show, so it is the desktop's dialog on the Deck too: 
 (Tab, Enter), not the controller through the Deck UI's gamepad reader.
 
 **Setup (Desktop Mode)**
+Tip: Desktop Mode's on-screen keyboard (Steam + X) is too big for the screen; a USB or Bluetooth keyboard makes downloading the AppImage easier.
 1. Put the Kiln Launcher AppImage somewhere (e.g. `~/Applications`), make it executable (right-click, Properties,
    Permissions, "Is executable").
 2. Start it once from the desktop. Does it open in Deck mode (big Home screen, tabs at the top, button hints at the
    bottom)? Is it fullscreen?
-3. Add it to Steam: Steam, Games, Add a Non-Steam Game, browse to the AppImage, Add Selected Programs.
+3. Add it to Steam: Steam, Library, Add a game (bottom left), Add a Non-Steam Game, browse to the AppImage, Add Selected
+   Programs.
 
 **Game Mode**
 4. Switch to Game Mode, start "Kiln Launcher" from Library, Non-Steam. Does it open straight in Deck mode, filling the
    screen, with no mouse pointer needed?
 5. D-pad and left stick: does focus move where you expect (a gold ring)? Holding a direction: does it repeat?
-6. L1 / R1 switch tabs; B goes back to Home; ☰ opens the menu; ⧉ opens Help.
+6. L1 / R1 switch tabs; B goes back to Home; ☰ (Menu) opens the menu; ⧉ (View) opens Help.
 7. Do the button glyphs at the bottom look like the Deck's buttons?
    Home's fire: does it burn smoothly (flames, embers)? Does the fan or the battery notice while the launcher sits on
    Home? (Settings, Animated fire turns it off.)
 8. Touch: tap a tab, tap a mod; does it react?
 9. Home: does it say how many mods are on and "Kiln …" or "Kiln not installed"? If not installed: Install (A on the
    arch). Did it finish?
-10. Help: is the Steam setting shown as "Needed", "Already set" or "Not needed"? If needed, follow the steps on screen
-    (Steam + X for the keyboard). Easy to follow?
+10. Help (⧉ (View)): is the Steam setting shown as "Needed", "Already set" or "Not needed"? If needed, follow the steps
+    on screen (☰ (Menu) there is the Menu button; Steam + X for the keyboard). Easy to follow?
 11. Download a Kiln mod (a zip) in Desktop Mode's browser into Downloads. Back in Game Mode: Add mods lists it? A adds
     it ("Added …")? Mods shows it on?
 12. Mods: A turns it off and on; X removes it.
@@ -315,7 +323,7 @@ launcher knows which UI to show, so it is the desktop's dialog on the Deck too: 
     In the game, is the stack 200? (Close the game before saving; the editor refuses while it runs.)
 18. Editor, an empty slot: A opens the catalog. Steam + X: does the keyboard type into the search? A on an item, A again:
     is it added?
-19. (0.2.0-dev.29.18) Settings, "Upscaler behind the game's FSR 3": A to AMD FSR. A on "AMD FSR 2.4.0": can you read the
+19. (0.2.0-dev.29.18) Settings, "Upscaler behind the game's FSR 3": A to AMD FSR. A on "AMD's upscaler files (FidelityFX SDK 2.4.0)": can you read the
     whole licence with the right stick? "I agree, download": does it finish? Start the game, choose FSR 3 in its
     graphics settings, load a world, quit: what does "Upscaler now" say (a photo helps)? Did the picture look right?
 20. Anything too small to read, hard to reach, or confusing?

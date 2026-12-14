@@ -83,6 +83,30 @@ test("the plan: what Kiln will run, or why not, and the offer of the files", () 
   expect(upscalerView("amd", "auto", undefined, both("downloaded"), [{ kind: "dlsstweaks", file: "d.ini", frameCap: false }]).lines[0]).toContain("Kiln runs AMD FSR");
 });
 
+// (0.2.0-dev.33) The Deck's "Upscaler now" row names the files Kiln steps aside for, as the desktop's step-aside lines do:
+// kiln.ui's detail when the game's file has one, else the launcher's own list (the plan, or a file without a detail).
+test("the files Kiln steps aside for are named once: kiln.ui's detail, else the launcher's list", () => {
+  const files = [{ kind: "upscaler", file: "libxess_dx11.dll", frameCap: false, upscaler: true },
+    { kind: "dlsstweaks", file: "dlsstweaks.ini", frameCap: false, upscaler: false }];
+  const plan = upscalerView("amd", "auto", undefined, both("downloaded"), files);
+  expect(plan.heading).toBe("plan");
+  expect(plan.lines).toEqual(["Kiln steps aside for another upscaler tool (AMD's or Intel's upscaler files next to the game, or a changed FSR 3 pass), so it does not change the game's FSR 3."]);
+  expect(plan.asideFiles).toEqual(["libxess_dx11.dll"]);
+  expect(en.settings.graphics.upscaler.asideFiles).toBe("Files next to the game that Kiln steps aside for: {files}.");
+  const detail = "Kiln steps aside for another upscaler tool (FidelityFX or XeSS files next to the game) (libxess_dx11.dll)";
+  const last = upscalerView("amd", "auto", now({ running: "off", reason: "aside", aside: ["upscaler"], detail }, false), both("downloaded"), files);
+  expect(last.heading).toBe("last");
+  expect(last.lines).toEqual(["Kiln's upscaler is not in use behind the game's FSR 3 now.",
+    "Kiln steps aside for another upscaler tool (AMD's or Intel's upscaler files next to the game, or a changed FSR 3 pass), so it does not change the game's FSR 3."]);
+  expect(last.detail).toBe(detail);
+  expect(last.asideFiles).toBeUndefined();
+  // a file without kiln.ui's detail (an older Kiln): the launcher's list
+  expect(upscalerView("amd", "auto", now({ running: "off", reason: "aside", aside: ["upscaler"] }), both("downloaded"), files).asideFiles).toEqual(["libxess_dx11.dll"]);
+  // no reason to step aside: no files named, whatever the folder has
+  expect(upscalerView("amd", "auto", undefined, both("downloaded"), [files[1]]).asideFiles).toBeUndefined();
+  expect(upscalerView("amd", "auto", now({ running: "amdFsr31" }), both("downloaded"), files).asideFiles).toBeUndefined();
+});
+
 test("now: what the running game wrote, with the version and the reason", () => {
   const fsr4 = upscalerView("amd", "auto", now({ running: "amdFsr4", version: "4.1.2" }), both("downloaded"));
   expect(fsr4).toEqual({ heading: "now", lines: ["AMD FSR 4 runs in place of the game's FSR 3.", "Version 4.1.2."], detail: undefined, offer: null });

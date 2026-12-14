@@ -444,6 +444,43 @@ fn clamp_position_to_work_area(
     )
 }
 
+/// Room for the window's borders and title bar around the inner size (logical px, width and height): tao's
+/// `prevent_overflow` counts them on Windows only, and a Steam Deck's Desktop Mode has no pixel to spare.
+const DECK_DESKTOP_FRAME_LOGICAL_PX: (u32, u32) = (16, 40);
+
+/// The Deck UI's first window size, `(width, height, min_width, min_height, clamped to a work area)`: in Game Mode
+/// (gamescope) the configured default, which gamescope shows fullscreen anyway; elsewhere the default clamped to the
+/// primary monitor's work area less the window frame, with the minimum lowered to it where the minimum does not fit
+/// (`clamp_to_bounds`).
+pub fn deck_desktop_size(bounds: WindowBounds, monitors: &[MonitorWorkArea], deck: &DeckInfo) -> (u32, u32, u32, u32, bool) {
+    let area = (!deck.gamescope).then(|| monitors.iter().find(|m| m.logical_size().is_some()).copied()).flatten();
+    let Some(m) = area else {
+        return (bounds.default_width, bounds.default_height, bounds.min_width, bounds.min_height, false);
+    };
+    let frame = |px: u32| (f64::from(px) * m.scale_factor).round() as u32;
+    let (fw, fh) = DECK_DESKTOP_FRAME_LOGICAL_PX;
+    let inside = MonitorWorkArea {
+        physical_width: m.physical_width.saturating_sub(frame(fw)).max(1),
+        physical_height: m.physical_height.saturating_sub(frame(fh)).max(1),
+        ..m
+    };
+    let (w, h, mw, mh) = clamp_to_bounds(bounds.default_width, bounds.default_height, bounds, Some(inside));
+    (w, h, mw, mh, true)
+}
+
+/// Where the Deck UI's first window opens outside Game Mode, `(x, y, scale factor)`: its outer top-left in physical px,
+/// centered on the primary monitor's work area by the inner size plus the frame allowance. tao's `center` centers the
+/// inner size alone on Linux and macOS, and GTK places the frame there: on a Steam Deck's Desktop Mode (a 1280x756 work
+/// area, a 1264x716 window) its bottom edge went some 10 px under Plasma's panel.
+fn deck_desktop_position(width: u32, height: u32, monitors: &[MonitorWorkArea]) -> Option<(i32, i32, f64)> {
+    let m = monitors.iter().find(|m| m.logical_size().is_some())?;
+    let px = |v: u32| (f64::from(v) * m.scale_factor).round() as i64;
+    let (fw, fh) = DECK_DESKTOP_FRAME_LOGICAL_PX;
+    let x = i64::from(m.physical_x) + ((i64::from(m.physical_width) - px(width) - px(fw)) / 2).max(0);
+    let y = i64::from(m.physical_y) + ((i64::from(m.physical_height) - px(height) - px(fh)) / 2).max(0);
+    Some((i32::try_from(x).ok()?, i32::try_from(y).ok()?, m.scale_factor))
+}
+
 pub fn plan_startup_window(
     loaded: Option<WindowState>,
     bounds: WindowBounds,
@@ -454,17 +491,26 @@ pub fn plan_startup_window(
 ) -> StartupPlan {
     let deck_mode = is_deck_startup(deck, ui_mode);
     if deck_mode {
+        // Game Mode (gamescope) shows the window fullscreen itself: as it was. The Deck UI on a desktop (a Steam Deck's
+        // Desktop Mode, whose whole screen is 1280x800 with a taskbar and window borders, or --deck elsewhere) opened at
+        // 1280x800 from the top left, its right and bottom edges off screen, until the Deck UI went fullscreen (the first
+        // start's screens come before it): the default size clamped to the work area and centered, like a desktop's first
+        // start (0.2.0-dev.33). The saved desktop state is neither used nor written in Deck mode. Centered by Kiln with the
+        // frame counted (`deck_desktop_position`), not tao's `center`; where no position can be set (Wayland) the
+        // compositor places it and `prevent_overflow` keeps the size inside the work area.
+        let (width, height, min_width, min_height, area) = deck_desktop_size(bounds, monitors, deck);
+        let at = (position_supported && area).then(|| deck_desktop_position(width, height, monitors)).flatten();
         return StartupPlan {
-            width: bounds.default_width,
-            height: bounds.default_height,
-            min_width: bounds.min_width,
-            min_height: bounds.min_height,
-            position: None,
+            width,
+            height,
+            min_width,
+            min_height,
+            position: at.map(|(x, y, _)| (x, y)),
             target_physical_size: None,
-            target_scale_factor: None,
+            target_scale_factor: at.map(|(_, _, scale)| scale),
             maximized: false,
             center: false,
-            prevent_overflow: false,
+            prevent_overflow: area,
             initial_state: loaded.unwrap_or_else(|| WindowState::default_with(bounds)),
             deck_mode: true,
         };
@@ -863,7 +909,7 @@ pub fn create_main_window<R: tauri::Runtime>(app: &mut tauri::App<R>) -> tauri::
                 let _ = w.maximize();
             }
         }
-    } else if !plan.deck_mode
+    } else if !(plan.deck_mode && deck.gamescope)
         && monitors.is_empty()
         && let Ok(Some(m)) = w.current_monitor()
     {
@@ -1812,19 +1858,20 @@ mod tests {
         });
         let monitor = [mon(0, 0, 1920, 1080, 1.0)];
 
-        // Detected Deck bypasses desktop restore.
+        // Detected Deck bypasses desktop restore. Outside Game Mode the default size is centered on the work area
+        // (dev.33), which a 1080p monitor fits: (1920 - 1280 - 16) / 2, (1080 - 800 - 40) / 2 with the frame counted.
         assert!(is_deck_startup(&deck_detected(), None));
         let plan = plan_startup_window(saved, WindowBounds::default(), &monitor, &deck_detected(), None, true);
         assert!(plan.deck_mode);
-        assert_eq!((plan.width, plan.height, plan.position, plan.maximized), (1280, 800, None, false));
+        assert_eq!((plan.width, plan.height, plan.position, plan.maximized), (1280, 800, Some((312, 120)), false));
         assert!(!plan.center);
-        assert!(!plan.prevent_overflow);
+        assert!(plan.prevent_overflow);
 
-        // uiMode="deck" on non-Deck hardware enters Deck mode.
+        // uiMode="deck" on non-Deck hardware enters Deck mode, centered the same way.
         assert!(is_deck_startup(&desktop_info(), Some("deck")));
         let plan = plan_startup_window(saved, WindowBounds::default(), &monitor, &desktop_info(), Some("deck"), true);
         assert!(plan.deck_mode);
-        assert_eq!((plan.width, plan.height, plan.position, plan.maximized), (1280, 800, None, false));
+        assert_eq!((plan.width, plan.height, plan.position, plan.maximized), (1280, 800, Some((312, 120)), false));
 
         // --desktop overrides both detection and uiMode="deck".
         let forced_desktop = DeckInfo { forced: Some("desktop".into()), ..deck_detected() };
@@ -1836,6 +1883,56 @@ mod tests {
         // --deck overrides uiMode="desktop".
         let forced_deck = DeckInfo { forced: Some("deck".into()), ..desktop_info() };
         assert!(is_deck_startup(&forced_deck, Some("desktop")));
+    }
+
+    /// dev.33: on a Steam Deck in Desktop Mode the first start opened 1280x800 at the top left, its right and bottom
+    /// edges off screen (the whole screen is 1280x800, less a taskbar and the window frame). Game Mode is unchanged.
+    #[test]
+    fn deck_ui_outside_game_mode_fits_the_work_area_and_is_centered() {
+        let b = WindowBounds::default();
+        // Desktop Mode: 1280x800 less Plasma's 44 px panel
+        let deck_desktop = [mon(0, 0, 1280, 756, 1.0)];
+        assert_eq!(deck_desktop_size(b, &deck_desktop, &deck_detected()), (1264, 716, 1024, 640, true));
+        // centered by the outer size (tao's `center` counts the inner size only off Windows: the bottom edge went
+        // under the panel): the window and its frame fill the work area from its top-left
+        let plan = plan_startup_window(None, b, &deck_desktop, &deck_detected(), None, true);
+        assert!(plan.deck_mode && !plan.center && plan.prevent_overflow);
+        assert_eq!((plan.width, plan.height, plan.min_width, plan.min_height, plan.position, plan.maximized), (1264, 716, 1024, 640, Some((0, 0)), false));
+        assert_eq!(plan.target_scale_factor, Some(1.0));
+        // a work area that does not start at 0,0 (a panel on the top or the left), and a second monitor after it
+        let shifted = [mon(0, 44, 1280, 756, 1.0), mon(1280, 0, 2560, 1440, 1.0)];
+        assert_eq!(plan_startup_window(None, b, &shifted, &deck_detected(), None, true).position, Some((0, 44)));
+        // a saved desktop state is not used in Deck mode, and not changed
+        let saved = WindowState { format: FORMAT, width: 1600, height: 1000, x: Some(-400), y: Some(900), maximized: false };
+        let plan = plan_startup_window(Some(saved), b, &deck_desktop, &deck_detected(), None, true);
+        assert_eq!((plan.width, plan.height, plan.position), (1264, 716, Some((0, 0))));
+        assert_eq!(plan.initial_state, saved);
+        // Wayland: no position to set (the compositor places it), but the size still fits
+        let plan = plan_startup_window(None, b, &deck_desktop, &deck_detected(), None, false);
+        assert!(!plan.center && plan.prevent_overflow && plan.position.is_none());
+        assert_eq!((plan.width, plan.height), (1264, 716));
+        // a work area smaller than the minimum: the minimum is lowered to it, so nothing hangs off the screen
+        let short = [mon(0, 0, 1280, 600, 1.0)];
+        assert_eq!(deck_desktop_size(b, &short, &deck_detected()), (1264, 560, 1024, 560, true));
+        // scale 1.5 (a 1920x1080 screen less a panel is 1280x680 logical): the frame is scaled too
+        let hidpi = [mon(0, 0, 1920, 1020, 1.5)];
+        assert_eq!(deck_desktop_size(b, &hidpi, &deck_detected()), (1264, 640, 1024, 640, true));
+        // (1920 - 1896 - 24) / 2, (1020 - 960 - 60) / 2: physical px, the frame scaled too
+        assert_eq!(plan_startup_window(None, b, &hidpi, &deck_detected(), None, true).position, Some((0, 0)));
+        // --deck on a big desktop: the default fits, centered
+        let forced = DeckInfo { forced: Some("deck".into()), ..desktop_info() };
+        let plan = plan_startup_window(None, b, &[mon(0, 0, 1920, 1040, 1.0)], &forced, None, true);
+        assert!(plan.deck_mode && !plan.center && plan.prevent_overflow);
+        assert_eq!((plan.width, plan.height, plan.position), (1280, 800, Some((312, 100))));
+        // no monitor known yet: the default, as before (the post-build clamp sizes it once the window has a monitor)
+        assert_eq!(deck_desktop_size(b, &[], &deck_detected()), (1280, 800, 1024, 640, false));
+
+        // Game Mode (gamescope) shows the window fullscreen: unchanged
+        let game_mode = DeckInfo { gamescope: true, signals: vec!["XDG_CURRENT_DESKTOP=gamescope".into()], ..deck_detected() };
+        assert_eq!(deck_desktop_size(b, &[mon(0, 0, 1280, 800, 1.0)], &game_mode), (1280, 800, 1024, 640, false));
+        let plan = plan_startup_window(None, b, &[mon(0, 0, 1280, 800, 1.0)], &game_mode, None, true);
+        assert!(plan.deck_mode && !plan.center && !plan.prevent_overflow && plan.position.is_none());
+        assert_eq!((plan.width, plan.height, plan.min_width, plan.min_height), (1280, 800, 1024, 640));
     }
 
     #[test]

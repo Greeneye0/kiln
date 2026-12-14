@@ -116,7 +116,11 @@ the report redacts their paths in the same way as the other launcher log lines.
   launcher adds how it draws its window (`Launcher:`) and (dev.29.18) WebKit's sandbox in this start and the probe of
   bwrap (`WebKit sandbox:`).
 - **Game:** the folder (redacted), client or server, platform, Steam build, the Proton prefix, the compat tool from
-  Steam's `config.vdf` and the prefix's `version` file, Steam's launch options (not for a direct start), running or not,
+  Steam's `config.vdf`, the Proton build that ran the prefix last (0.2.0-dev.33: its `config_info` names the build's
+  files, whose `version` file names it, e.g. `proton-11.0-3`) and the prefix format from the prefix's `version` file
+  (`11.0-100`, Proton's `CURRENT_PREFIX_VERSION`, not the release; before dev.33 the report showed it as the version),
+  Steam's launch options with whether the dinput8 override is needed and what the last start under Proton did with
+  Kiln's `dinput8.dll` (not for a direct start), running or not,
   the exe's sha256 and whether `kiln/sigdb/builds/<side>/<sha256>.json` says Kiln verified this build. (dev.29.17)
   "Custom folder: yes" for a folder no Steam library knows, and "Start:" through Steam, or directly with the umu-run,
   Proton or Wine (and umu's Proton), whether it was automatic or the player's, and its `WINEDLLOVERRIDES`. A direct
@@ -125,9 +129,11 @@ the report redacts their paths in the same way as the other launcher log lines.
 - **Kiln in the game:** the install receipt, each DLL under a proxy name next to the game and what it is
   (`engines::scan_proxies`), the graphics tool next to the game (`Graphics tool:`, OptiScaler), (support-report-gfx) the
   upscaler files in the game folder, `kiln/chain.ini`. The upscaler files are named by `report::upscaler_files`: `nvapi64.dll`,
-  `fakenvapi.dll`, `fakenvapi.ini`, `nvngx.dll`, `_nvngx.dll` (the game's own `nvngx_dlss.dll` is not one) and the backups other
-  tools make of the DLLs they replace, `*.dll.b` (Decky Framegen's `fgmod.sh`) and `*.orig.dll`, in any case, directly in the game
-  folder. Each is one line, `<type> <size in bytes> <modified, UTC> <name>` as in `listings/game-folder.txt`, the first 40 by
+  `fakenvapi.dll`, `fakenvapi.ini`, `nvngx.dll`, `_nvngx.dll` (the game's own `nvngx_dlss.dll` is not one), the backups other
+  tools make of the DLLs they replace, `*.dll.b` (Decky Framegen's `fgmod.sh`) and `*.orig.dll`, and (0.2.0-dev.33) every name
+  Kiln's graphics tools step aside for there: the FidelityFX and XeSS DLLs of `game::UPSCALER_FILES` (the game's own
+  `libxess.dll` included: its size tells the copy Kiln knows, 77,795,704 bytes, from another), `sl.interposer.dll`,
+  `EnshroudedVKFG.ini` and `dlsstweaks.ini`; in any case, directly in the game folder. Each is one line, `<type> <size in bytes> <modified, UTC> <name>` as in `listings/game-folder.txt`, the first 40 by
   name and "... and N more"; "Upscaler files: none found" when there are none. Names, sizes and times only: never a file's
   content, and none of them is a file in the zip (a link is listed, not followed; a folder of such a name is not). The names go
   through the same redaction as the rest of summary.txt. Why: the game offers DLSS only when its Vulkan GPU reports NVIDIA's
@@ -157,7 +163,7 @@ Each is one plain sentence. `problem` explains why mods don't load, `warning` ma
 | `files-changed` | files of the receipt have another sha256 (`install::modified_files`) |
 | `install-blocked` | (dev.29.18, inbox 92) a problem: an install, update, Repair or rollback of Kiln in this game folder failed because Windows refused one of Kiln's DLLs or exes (access denied, os error 5, or a sharing violation, os error 32: an antivirus or another program; Windows Security's virus errors 225 and 226; `blocked::last_in_log`), as launcher.log says, and no install worked since: no later install, rollback or uninstall is done in the log, and the receipt is older than that failure or missing. A later refusal (the game was running) leaves it standing. Names the task, the time and the file. A launcher since 0.2.0-dev.29.18 writes the error's `{"blocked": ...}` detail into that line; an older launcher's line is read by its words (the path in the game folder and the os error) |
 | `not-loaded` | the game runs and boot.json is not from this start (`launch::boot_is_current`); or the last launcher start (`<data>/installs/<id>.launch.json`) is newer than boot.json; or the game has a log but Kiln wrote neither proxy.log nor boot.json. Under Proton without the dinput8 override the sentence names the launch option (`game::launch_options_info`) |
-| `proton-override` | Kiln is in a Proton game, nothing says it failed, and Steam's launch options have no dinput8 override |
+| `proton-override` | Kiln is in a Proton game, nothing says it failed, Steam's launch options have no dinput8 override, and it is needed: the last start under Proton did not load Kiln (the text names that start), or no start tells and the Proton build is not one known to load it (dev.33: a start that loaded Kiln without it raises nothing) |
 | `unknown-build` | no build record for the exe's sha256 (a warning: "This game version is not verified by Kiln yet (build <8 hex digits>). Saves may not be safe and things may not work right."; the launcher on Play and in Settings says it without the hash, which is in its hover) or one that is not verified (the same warning) |
 | `safe-idle` | boot.json's `safeIdle` |
 | `own-loader` | an engine plugin's state file says it stood aside (`phase: aside`, `mode: self-hosted`, `steppedAside`) |

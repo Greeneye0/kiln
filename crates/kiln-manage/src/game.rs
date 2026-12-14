@@ -81,6 +81,101 @@ pub struct LaunchOptionsInfo {
     /// The selected, known Steam compatibility tool prefers native dinput8 without an override.
     #[serde(default)]
     pub dinput8_native_by_runner: bool,
+    /// What the game's last start under Proton did with Kiln's dinput8.dll (`last_proton_start`): "loaded" or
+    /// "notLoaded"; left out when unknown (no start since Kiln was put there, or no prefix files). Since 0.2.0-dev.33.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_start: Option<LastStart>,
+    /// The dinput8 part of `advice` (without the chained loader's): no override set, and the last start under Proton did
+    /// not load Kiln, or no start tells and the runner is not one known to load it. Since 0.2.0-dev.33.
+    #[serde(default)]
+    pub dinput8_override_needed: bool,
+}
+
+/// What the game's last start under Proton did with Kiln's `dinput8.dll` ([`last_proton_start`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LastStart {
+    /// The proxy loaded: `kiln/logs/proxy.log` (which it writes anew on every start it loads in) or
+    /// `kiln/state/boot.json` was written at or after that start.
+    Loaded,
+    /// Kiln's `dinput8.dll` was in the game folder at that start, and neither file was written since.
+    NotLoaded,
+}
+
+/// The game's last start under Proton, from the files' times: Proton's script rewrites the prefix's `version`
+/// (`<compatdata>/version`) on every start, before the game runs; Kiln's proxy then writes `kiln/logs/proxy.log` (and
+/// the core `kiln/state/boot.json`). The second value is the start's time. None as the first value: no start since
+/// Kiln's `dinput8.dll` was put there (an install or an update), or the times are unreadable.
+pub fn last_proton_start(install: &GameInstall) -> (Option<LastStart>, Option<std::time::SystemTime>) {
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let Some(start) = install.prefix.as_deref().and_then(Path::parent).and_then(|c| mtime(&c.join("version"))) else { return (None, None) };
+    // 2 s for file systems with coarse times (exFAT on an SD card)
+    let slack = std::time::Duration::from_secs(2);
+    let loaded = [crate::paths::game::PROXY_LOG, crate::paths::game::BOOT_JSON].iter()
+        .filter_map(|rel| mtime(&install.path.join(rel)))
+        .any(|w| w + slack >= start);
+    if loaded {
+        return (Some(LastStart::Loaded), Some(start));
+    }
+    let proxy = file_named(&install.path, "dinput8.dll").and_then(|f| mtime(&install.path.join(f)));
+    (proxy.is_some_and(|p| p <= start).then_some(LastStart::NotLoaded), Some(start))
+}
+
+/// The Proton build that last ran a prefix (`.../compatdata/<app>/pfx`), as its `version` file names it
+/// (`proton-11.0-3`, `experimental-11.0-20261203b-x86_64`, `GE-Proton11-16`): `<compatdata>/config_info` names the
+/// build's files (its first line is the prefix format, `11.0-100`, not the build). None when unreadable.
+pub fn last_proton_build(prefix: &Path) -> Option<String> {
+    let dir = crate::server::proton::config_info_tool(prefix.parent()?)?;
+    let text = std::fs::read_to_string(dir.join("version")).ok()?;
+    // "<build time> <name>"
+    text.lines().next()?.split_whitespace().last().map(str::to_string)
+}
+
+/// A Proton build as Steam's compatibility-tool mapping (`GE-Proton11-16`, `proton_11`, `proton_experimental`) or a
+/// build's `version` file (`GE-Proton11-16`, `proton-11.0-3`, `experimental-11.0-…`) names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Runner {
+    Ge(Vec<u32>),
+    /// Valve's numbered builds, with the major version when the name has it.
+    Valve(Option<u32>),
+    Experimental(Option<u32>),
+    Other,
+}
+
+fn runner_of(name: &str) -> Runner {
+    let name = name.trim();
+    if let Some(v) = crate::wine::ge_version(name) {
+        return Runner::Ge(v);
+    }
+    let major = |rest: &str| rest.split(['.', '-']).next().and_then(|m| m.parse().ok());
+    if let Some(d) = name.strip_prefix("proton_") {
+        if d == "experimental" {
+            return Runner::Experimental(None);
+        }
+        if d.is_empty() || !d.bytes().all(|b| b.is_ascii_digit()) {
+            return Runner::Other;
+        }
+        // proton_10, proton_11: the major version; older names add the minor (proton_63 = 6.3, proton_513 = 5.13)
+        return Runner::Valve(if d.len() == 2 && d.starts_with('1') { d.parse().ok() } else { d[..1].parse().ok() });
+    }
+    if let Some(r) = name.strip_prefix("proton-") {
+        return Runner::Valve(major(r));
+    }
+    if let Some(r) = name.strip_prefix("experimental-") {
+        return Runner::Experimental(major(r));
+    }
+    Runner::Other
+}
+
+/// Whether two names can be the same build (the mapping Steam uses next, the build that ran last); names it cannot
+/// compare count as the same.
+fn same_runner(a: &str, b: &str) -> bool {
+    match (runner_of(a), runner_of(b)) {
+        (Runner::Ge(x), Runner::Ge(y)) => x == y,
+        (Runner::Valve(x), Runner::Valve(y)) => x.is_none() || y.is_none() || x == y,
+        (Runner::Experimental(_), Runner::Experimental(_)) | (Runner::Other, _) | (_, Runner::Other) => true,
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,6 +290,41 @@ pub const UPSCALER_FILES: [&str; 10] = [
     "libxess_fg.dll",
 ];
 
+/// (0.2.0-dev.33) A copy of an [`UPSCALER_FILES`] name Kiln knows by its contents: the game's own file, whoever put it
+/// there, never a reason to step aside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownUpscalerFile {
+    pub name: &'static str,
+    pub size: u64,
+    /// 64 lower-case hex digits
+    pub sha256: &'static str,
+}
+
+/// (0.2.0-dev.33) The copies Kiln knows: since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's XeSS SDK
+/// 3.0.2 `libxess.dll` in its folder, byte for byte the file of Kiln's `intel-xess` download (vendor/manifest.rs). Add an
+/// entry when the game ships another upscaler file. The same list as kiln.ui's (`graphics_aside.h` `kKnownUpscalerFiles`).
+pub const KNOWN_UPSCALER_FILES: [KnownUpscalerFile; 1] = [KnownUpscalerFile {
+    name: "libxess.dll",
+    size: 77_795_704,
+    sha256: "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7",
+}];
+
+/// (0.2.0-dev.33) The upscaler file the game ships itself. A copy Kiln does not know that sits alone, with no other tool's
+/// upscaler file next to it and no OptiScaler (which ships its own), is taken for the game's own (a game update of XeSS),
+/// as kiln.ui does (`kGameXessFile`); next to another tool's file or OptiScaler it is named too.
+pub const GAME_XESS_FILE: &str = "libxess.dll";
+
+/// `file` (`name` of [`UPSCALER_FILES`]) is a copy in `known`: its size first, then its SHA-256, read only for a known
+/// size and remembered while the file is unchanged (`filecache::sha256`; the status asks on every refresh).
+fn known_upscaler_copy(file: &Path, name: &str, known: &[KnownUpscalerFile]) -> bool {
+    let Ok(size) = std::fs::metadata(file).map(|m| m.len()) else { return false };
+    let sized: Vec<&KnownUpscalerFile> = known.iter().filter(|k| k.name.eq_ignore_ascii_case(name) && k.size == size).collect();
+    if sized.is_empty() {
+        return false;
+    }
+    crate::filecache::sha256(file).is_ok_and(|sha| sized.iter().any(|k| k.sha256.eq_ignore_ascii_case(&sha)))
+}
+
 /// The entry in `dir` whose name is `name` in any case (Windows and Wine match names so; the game folder may sit on a
 /// case-sensitive file system) and that is a file (`want_dir` false) or a folder, a symbolic link followed as the game
 /// follows it (Linux mod managers link mods into the game folder). The first in sorted order when several match.
@@ -225,12 +355,19 @@ fn dir_named(dir: &Path, name: &str) -> Option<String> {
 /// OptiScaler (`engines::optiscaler_in`), NVIDIA Streamline (`sl.interposer.dll` in the folder or `Streamline/`), a DLSS
 /// frame generation mod (`EnshroudedVKFG.ini`), DLSSTweaks (`dlsstweaks.ini`), another DLSS loader (`nvngx.dll` or
 /// `_nvngx.dll`; the game's own `nvngx_dlss.dll` is not one) and (dev.29.18) another tool's upscaler DLLs
-/// ([`UPSCALER_FILES`], the first found). The first three take the frame cap too; the first three and the last take
-/// Kiln's upscaler swap (kiln.ui's `kAsideUpscale`). Names match in any case.
+/// ([`UPSCALER_FILES`], the first found; (0.2.0-dev.33) not the game's own copies, [`KNOWN_UPSCALER_FILES`], and not an
+/// unknown [`GAME_XESS_FILE`] alone). The first three take the frame cap too; the first three and the last take Kiln's
+/// upscaler swap (kiln.ui's `kAsideUpscale`). Names match in any case.
 pub fn graphics_step_aside(game_dir: &Path) -> Vec<GraphicsStepAside> {
+    graphics_step_aside_with(game_dir, &KNOWN_UPSCALER_FILES)
+}
+
+/// [`graphics_step_aside`] with the copies Kiln knows given (`known`; tests pass their own).
+pub fn graphics_step_aside_with(game_dir: &Path, known: &[KnownUpscalerFile]) -> Vec<GraphicsStepAside> {
     let entry = |kind: &str, file: String, frame_cap: bool| GraphicsStepAside { kind: kind.to_string(), file, frame_cap, upscaler: frame_cap };
     let mut out = Vec::new();
-    if let Some(file) = crate::engines::optiscaler_in(game_dir) {
+    let optiscaler = crate::engines::optiscaler_in(game_dir);
+    if let Some(file) = optiscaler.clone() {
         out.push(entry("optiscaler", file, true));
     }
     let streamline = file_named(game_dir, "sl.interposer.dll").or_else(|| {
@@ -249,8 +386,15 @@ pub fn graphics_step_aside(game_dir: &Path) -> Vec<GraphicsStepAside> {
     if let Some(file) = file_named(game_dir, "nvngx.dll").or_else(|| file_named(game_dir, "_nvngx.dll")) {
         out.push(entry("nvngx", file, false));
     }
-    if let Some(file) = UPSCALER_FILES.iter().find_map(|f| file_named(game_dir, f)) {
-        out.push(GraphicsStepAside { kind: "upscaler".into(), file, frame_cap: false, upscaler: true });
+    // another tool's upscaler DLLs: OptiScaler (it ships its own libxess.dll) or any file not a known copy, besides the
+    // game's libxess.dll name, makes it one; then the first not known is named (an unknown libxess.dll too). A libxess.dll
+    // alone is never read here.
+    let found: Vec<(&str, String)> = UPSCALER_FILES.iter().filter_map(|f| file_named(game_dir, f).map(|disk| (*f, disk))).collect();
+    let known_copy = |name: &str, disk: &str| known_upscaler_copy(&game_dir.join(disk), name, known);
+    if (optiscaler.is_some() || found.iter().any(|(name, disk)| !name.eq_ignore_ascii_case(GAME_XESS_FILE) && !known_copy(name, disk)))
+        && let Some((_, file)) = found.iter().find(|(name, disk)| !known_copy(name, disk))
+    {
+        out.push(GraphicsStepAside { kind: "upscaler".into(), file: file.clone(), frame_cap: false, upscaler: true });
     }
     out
 }
@@ -876,10 +1020,16 @@ fn registry_order(user_reg: &str, name: &str) -> Option<bool> {
     native
 }
 
-/// Known Steam runners that load the game's native dinput8.dll without WINEDLLOVERRIDES.
-/// Keep this in one place: unknown runners still get conservative advice.
+/// Known Steam runners that load the game's native dinput8.dll without WINEDLLOVERRIDES: GE-Proton11-11 and newer
+/// (tested, issue #77) and Valve's Proton 11 builds (11.0-3 tested on a Steam Deck, 0.2.0-dev.33; Experimental on 11.0
+/// too). Keep this in one place: unknown runners still get conservative advice until a start shows what they do
+/// (`last_proton_start`).
 fn runner_loads_native_dinput8(tool: &str) -> bool {
-    matches!(crate::wine::ge_version(tool).as_deref(), Some([major, minor, ..]) if (*major, *minor) >= (11, 11))
+    match runner_of(tool) {
+        Runner::Ge(v) => matches!(v.as_slice(), [major, minor, ..] if (*major, *minor) >= (11, 11)),
+        Runner::Valve(Some(major)) | Runner::Experimental(Some(major)) => major >= 11,
+        _ => false,
+    }
 }
 
 /// Launch options facts of an install (read-only): Proton clients only; None elsewhere.
@@ -891,13 +1041,24 @@ pub fn launch_options_info(install: &GameInstall, roots: &[SteamRoot]) -> Option
     // Prefer the per-app mapping, then Steam's global default (CompatToolMapping/0).
     // Keep compat_tool itself per-app-only for every other caller.
     let root = install.library.as_deref().and_then(|l| steam::root_of_library(roots, l));
-    let dinput8_native_by_runner = root.as_ref()
-        .and_then(|r| {
-            steam::compat_tool(r, install.app_id).ok().flatten()
-                .or_else(|| steam::compat_tool(r, 0).ok().flatten())
-        })
-        .as_deref()
-        .is_some_and(runner_loads_native_dinput8);
+    let mapped = root.as_ref().and_then(|r| {
+        steam::compat_tool(r, install.app_id).ok().flatten()
+            .or_else(|| steam::compat_tool(r, 0).ok().flatten())
+    });
+    // With no mapping (Steam's default, as on a Steam Deck) or one without a version (Proton Experimental), the build
+    // that ran the prefix last tells which Proton the next start uses.
+    let last_build = install.prefix.as_deref().and_then(last_proton_build);
+    let runner = match mapped.as_deref() {
+        Some(m) if runner_of(m) == Runner::Experimental(None) => last_build.clone().filter(|l| same_runner(m, l)).or(mapped.clone()),
+        Some(_) => mapped.clone(),
+        None => last_build.clone(),
+    };
+    let dinput8_native_by_runner = runner.as_deref().is_some_and(runner_loads_native_dinput8);
+    // A start under another build than the one Steam is set to use next tells nothing about that one.
+    let last_start = match (mapped.as_deref(), last_build.as_deref()) {
+        (Some(m), Some(l)) if !same_runner(m, l) => None,
+        _ => last_proton_start(install).0,
+    };
     let candidates: Vec<SteamRoot> = match root {
         Some(r) => vec![r],
         None => roots.to_vec(),
@@ -920,14 +1081,23 @@ pub fn launch_options_info(install: &GameInstall, roots: &[SteamRoot]) -> Option
     let dinput8_native_by_runner = dinput8_native_by_runner && order != Some(false);
     let chained_override_missing = chained && native("xinput9_1_0") != Some(true);
     let remedy = if chained { CHAINED_DLL_OVERRIDE_ADVICE } else { DLL_OVERRIDE_ADVICE };
+    // What the last start did decides first, the runner second: a start that loaded Kiln with no dinput8 override
+    // (none now, either way) shows this runner needs none; one that did not load it shows the override is needed.
+    let needs_override = !has && match last_start {
+        Some(LastStart::Loaded) if order.is_none() => false,
+        Some(LastStart::NotLoaded) => true,
+        _ => !dinput8_native_by_runner,
+    };
     Some(LaunchOptionsInfo {
         value,
         has_dll_override: has,
         chained_override_missing,
-        advice: ((!has && !dinput8_native_by_runner) || chained_override_missing).then(|| remedy.to_string()),
+        advice: (needs_override || chained_override_missing).then(|| remedy.to_string()),
         // If the game actually fails to load Kiln, always offer the override as a fallback.
         fallback_advice: (!has || chained_override_missing).then(|| remedy.to_string()),
         dinput8_native_by_runner,
+        last_start,
+        dinput8_override_needed: needs_override,
     })
 }
 
@@ -1049,6 +1219,24 @@ mod override_tests {
         for tool in ["GE-Proton11-10-x86_64", "GE-Proton11-0.2", "GE-Proton10-25", "proton_experimental", "UMU-Proton10-4", ""] {
             assert!(!runner_loads_native_dinput8(tool), "{tool}");
         }
+        // Valve's builds by Steam's mapping name or by their version file (0.2.0-dev.33: 11.0-3 on a Steam Deck)
+        for tool in ["proton_11", "proton-11.0-3", "proton-11.0-1-rc", "experimental-11.0-20261203b-x86_64", "proton_12"] {
+            assert!(runner_loads_native_dinput8(tool), "{tool}");
+        }
+        for tool in ["proton_10", "proton_9", "proton_63", "proton_513", "proton-9.0-4", "proton-10.0-3", "experimental-10.0-20250101", "proton_hotfix", "proton-", "11.0-100"] {
+            assert!(!runner_loads_native_dinput8(tool), "{tool}");
+        }
+    }
+
+    #[test]
+    fn runner_names_compare_by_build() {
+        assert!(same_runner("GE-Proton11-16", "GE-Proton11-16"));
+        assert!(!same_runner("GE-Proton11-10-x86_64", "GE-Proton11-16"));
+        assert!(same_runner("proton_11", "proton-11.0-3") && same_runner("proton_9", "proton-9.0-4"));
+        assert!(!same_runner("proton_9", "proton-11.0-3") && !same_runner("proton_11", "GE-Proton11-16"));
+        assert!(same_runner("proton_experimental", "experimental-11.0-20261203b-x86_64"));
+        assert!(!same_runner("proton_experimental", "proton-11.0-3"));
+        assert!(same_runner("luxtorpeda", "proton-11.0-3"), "a name it cannot read counts as the same");
     }
 
     #[test]

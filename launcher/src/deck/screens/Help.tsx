@@ -28,6 +28,7 @@ export default function Help() {
       <div className="deck-scroll deck-help-body">
         <section className="deck-block" tabIndex={0} data-deck-id="help-steam" data-deck-a="-" aria-labelledby="h-steam">
           <h2 id="h-steam">{t("deck.shared.steamSetting")} {state && <Word tone={state.tone}>{state.text}</Word>}</h2>
+          {lo?.lastStart === "loaded" && state?.tone === "ok" && !lo.hasDllOverride && <p className="deck-dim" data-testid="deck-loaded-without">{t("deck.help.loadedWithout")}</p>}
           <p>{lo?.chainedOverrideMissing ? t("deck.help.asiNeeds") : t("deck.help.ifNotLoading")}</p>
           <p className="deck-code" data-testid="deck-launch-option">{option}</p>
           <ol>
@@ -48,7 +49,7 @@ export default function Help() {
           <h2 id="h-add">{t("deck.help.gameModeTitle")}</h2>
           <ol>
             <li>{rich("deck.help.gameModeStep1", { steam: <b>Steam</b>, power: <b>{t("deck.help.power")}</b>, toDesktop: <b>{t("deck.help.switchToDesktop")}</b> })}</li>
-            <li>{rich("deck.help.gameModeStep2", { games: <b>{t("deck.help.games")}</b>, addNonSteam: <b>{t("deck.help.addNonSteam")}</b> })}</li>
+            <li>{rich("deck.help.gameModeStep2", { library: <b>{t("deck.help.library")}</b>, addGame: <b>{t("deck.help.addGame")}</b>, addNonSteam: <b>{t("deck.help.addNonSteam")}</b> })}</li>
             <li>{rich("deck.help.gameModeStep3", { browse: <b>{t("deck.help.browse")}</b>, addSelected: <b>{t("deck.help.addSelected")}</b> })}</li>
             <li>{rich("deck.help.gameModeStep4", { library: <b>{t("deck.help.library")}</b>, nonSteam: <b>{t("deck.help.nonSteam")}</b> })}</li>
           </ol>

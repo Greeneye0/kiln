@@ -877,6 +877,10 @@ function status(gameId: string): GameStatus {
     boot: bootFor(gameId), launchOptions: MODE === "native-runner"
       // Steam's selected runner loads dinput8 natively (GE-Proton 11-11+): no routine advice, the fallback kept
       ? { value: null, hasDllOverride: false, chainedOverrideMissing: false, advice: null, fallbackAdvice: 'WINEDLLOVERRIDES="dinput8=n,b" %command%', dinput8NativeByRunner: true }
+      // dev.33: the last start under Proton loaded Kiln with no override (a runner Kiln does not know): no advice
+      : MODE === "proton-loaded" ? { value: null, hasDllOverride: false, chainedOverrideMissing: false, advice: null, fallbackAdvice: 'WINEDLLOVERRIDES="dinput8=n,b" %command%', dinput8NativeByRunner: false, lastStart: "loaded", dinput8OverrideNeeded: false }
+      // dev.33: the last start under Proton did not load Kiln, on a runner that usually loads it: the advice
+      : MODE === "proton-not-loaded" ? { value: null, hasDllOverride: false, chainedOverrideMissing: false, advice: 'WINEDLLOVERRIDES="dinput8=n,b" %command%', fallbackAdvice: 'WINEDLLOVERRIDES="dinput8=n,b" %command%', dinput8NativeByRunner: true, lastStart: "notLoaded", dinput8OverrideNeeded: true }
       : noProxy ? { value: null, hasDllOverride: false, chainedOverrideMissing: false, advice: 'WINEDLLOVERRIDES="dinput8=n,b" %command%' }
       : { value: 'WINEDLLOVERRIDES="dinput8=n,b" %command%', hasDllOverride: true, chainedOverrideMissing: MODE === "chained-override",
           advice: MODE === "chained-override" ? 'WINEDLLOVERRIDES="dinput8,xinput9_1_0=n,b" %command%' : null },
