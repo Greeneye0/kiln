@@ -297,7 +297,7 @@ function TopBar({ tab, tabs, goTab }: { tab: number; tabs: readonly Tab[]; goTab
   const word = tw ? (tw.first ? t("deck.app.startingPct", { pct: tw.pct }) : t("deck.app.startingLeft", { left: tw.short })) : ctl.starting ? t("deck.shared.starting")
     : ctl.running ? (ctl.elapsed !== null ? t("deck.app.stateTime", { state: v.label, time: clock(ctl.elapsed) }) : v.label) : v.label;
   const tone = ctl.kilnMissing || v.tone === "warn" ? "warn" : ctl.starting || v.phase === "running" ? "ember" : v.phase === "vanilla" ? "info" : "idle";
-  // the fire's heat away from Home (Home sets its own)
+  // the fire's heat from the game's state, on every tab (Home's own, deckFire.home, wins while Home is up: Fire.tsx fireHeat)
   deckFire.game = ctl.running && !ctl.starting;
   deckFire.heat = !ctl.game ? "unlit" : v.phase === "updating" ? "low" : ctl.starting ? "flare" : ctl.running ? (v.word === "safeIdle" ? "low" : "embers") : "idle";
   // the gold diamond slides under the current tab

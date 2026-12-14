@@ -393,6 +393,88 @@ test.describe("what a player does", () => {
     await expect(page.locator(".deck-mouth-fire")).toBeVisible();
   });
 
+  // 0.2.0-dev.33.4: the fire that flickered on the way back to Home (Deck checklist item 7; seen once, not reproduced). What
+  // the fire's code gets wrong is checked here: its heat had two writers, a lost WebGL context was never rebuilt, and a
+  // focus event the page missed left the fire a still frame. Frames are counted at the WebGL call.
+  /** Counts the fire's frames (window.__draws) from before the page starts. */
+  async function countDraws(page: Page) {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __draws: number };
+      w.__draws = 0;
+      const draw = WebGLRenderingContext.prototype.drawArrays;
+      WebGLRenderingContext.prototype.drawArrays = function (this: WebGLRenderingContext, ...a: Parameters<typeof draw>) { w.__draws++; return draw.apply(this, a); };
+    });
+  }
+  const draws = (page: Page) => page.evaluate(() => (window as unknown as { __draws: number }).__draws);
+  const hasWebgl = (page: Page) => page.evaluate(() => !!document.createElement("canvas").getContext("webgl"));
+
+  test("the fire's heat has one owner: Home's own while Home is up, the top bar's on every other tab", async ({ page }) => {
+    await openDeck(page);
+    const fire = () => page.evaluate(async () => {
+      const url = "/src/deck/Fire.tsx";
+      const f = await import(/* @vite-ignore */ url);
+      return { play: f.deckFire.play as boolean, home: (f.deckFire.home ?? null) as string | null, bar: f.deckFire.heat as string, now: f.fireHeat(f.deckFire) as string };
+    });
+    const home = await fire();
+    expect(home.play).toBe(true);
+    expect(home.home).not.toBeNull();
+    expect(home.now).toBe(home.home);
+    // another tab: Home and its heat are gone; the bar's is the fire's
+    await pad(page, "rb");
+    await expect.poll(() => screen(page)).not.toBe("home");
+    const other = await fire();
+    expect(other.play).toBe(false);
+    expect(other.home).toBeNull();
+    expect(other.now).toBe(other.bar);
+    // back to Home (B): Home's own heat again
+    await pad(page, "b");
+    await expect.poll(() => screen(page)).toBe("home");
+    const back = await fire();
+    expect(back.play).toBe(true);
+    expect(back.home).not.toBeNull();
+    expect(back.now).toBe(back.home);
+  });
+
+  test("a lost WebGL context is built again when the driver gives it back; the CSS arch stands in meanwhile", async ({ page }) => {
+    await countDraws(page);
+    await openDeck(page);
+    test.skip(!(await hasWebgl(page)), "no WebGL in this browser");
+    await expect(page.locator(".deck")).toHaveAttribute("data-gl", "1");
+    const lose = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".deck-fire-gl")!;
+      const ext = canvas.getContext("webgl")?.getExtension("WEBGL_lose_context") ?? null;
+      (window as unknown as { __lose: unknown }).__lose = ext;
+      return !!ext;
+    });
+    test.skip(!lose, "no WEBGL_lose_context in this browser");
+    type Lose = { loseContext(): void; restoreContext(): void };
+    await page.evaluate(() => (window as unknown as { __lose: Lose }).__lose.loseContext());
+    await expect(page.locator(".deck")).not.toHaveAttribute("data-gl", "1");
+    await expect(page.locator(".deck-mouth-fire")).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __lose: Lose }).__lose.restoreContext());
+    await expect(page.locator(".deck")).toHaveAttribute("data-gl", "1");
+    await expect(page.locator(".deck-fire-gl")).toBeVisible();
+    await expect(page.locator(".deck-mouth-fire")).toBeHidden();
+    // and it draws again
+    const n = await draws(page);
+    await expect.poll(() => draws(page)).toBeGreaterThan(n + 3);
+  });
+
+  test("a focus event the page missed does not leave the fire a still frame while the document has focus", async ({ page }) => {
+    await countDraws(page);
+    await openDeck(page);
+    test.skip(!(await hasWebgl(page)), "no WebGL in this browser");
+    test.skip(!(await page.evaluate(() => document.hasFocus())), "the page has no focus in this browser");
+    await expect(page.locator(".deck")).toHaveAttribute("data-gl", "1");
+    // the page was told the window lost focus, and was never told it got it back (the document has it)
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    // the mouth's spring and the heat settle in about three seconds; after that a fire that thinks it is away draws nothing
+    await page.waitForTimeout(4000);
+    const n = await draws(page);
+    await page.waitForTimeout(700);
+    expect((await draws(page)) - n).toBeGreaterThan(8);
+  });
+
   test("Help shows the exact launch option and the steps", async ({ page }) => {
     await openDeck(page);
     await page.goto("/?deck=steamdeck#/deck/help");

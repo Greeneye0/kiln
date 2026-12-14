@@ -159,16 +159,19 @@ test("Animated fire turned off while the launcher runs: no flicker, no torch, no
   if (gl) {
     await expect(page.locator(".k-app")).toHaveAttribute("data-gl", "1");
     await expect.poll(async () => (await counts(page)).moves).toBe(1);
-    expect((await counts(page)).motion).toBe(2);
   }
+  // the reduced-motion listeners with the fire on: the shell's own, the fire's where it burns, and others' (the update
+  // notice's since 0.2.0-dev.33): counted from here, not as a fixed number
+  const motionOn = (await counts(page)).motion;
+  expect(motionOn).toBeGreaterThanOrEqual(gl ? 2 : 1);
   const fire = page.getByRole("switch", { name: /^Animated fire/ });
   await expect(fire).toBeChecked();
   await page.getByText("Animated fire", { exact: true }).click();
   await expect(fire).not.toBeChecked();
   await expect(page.locator(".k-app")).not.toHaveAttribute("data-gl");
-  // the torch's listener and the fire's reduced-motion listener are gone (the shell's own stays)
+  // the torch's listener and the fire's reduced-motion listener are gone (the others stay)
   await expect.poll(async () => (await counts(page)).moves).toBe(0);
-  expect((await counts(page)).motion).toBe(1);
+  expect((await counts(page)).motion).toBe(gl ? motionOn - 1 : motionOn);
   expect(await rimFire(page)).toBe("");
   // the save backups box is in Game & Kiln (the fire in General)
   await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Game & Kiln", exact: true }).click();
