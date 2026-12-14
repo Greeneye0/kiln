@@ -30,6 +30,7 @@ bool hasInput() { return windowInput; }
 int sessionOffs = 0; void sessionOff(std::filesystem::path) { ++sessionOffs; }
 void configure(std::filesystem::path, std::filesystem::path, void (*)(const char*)) {} void bind(const KilnUiApi*, KilnOwner) {}
 int modsShown = 0; void modsInstalled() { ++modsShown; }  // "SET tools" goes in the game's menus
+int modsHidden = 0; void modsGone() { ++modsHidden; }      // ...and leaves them again
 const Api* service() { static const Api api{}; return &api; }
 }
 namespace hk {
@@ -575,12 +576,18 @@ int main(int argc, char** argv) {
         check(setui::modsShown == shown + 1 && setui::sessionOffs == offs + 2, "one SET mod installed: \"SET tools\" in the menus");
         std::filesystem::remove_all(set_root);
         // A mod added while the game runs loads at reload(): the load's report puts the entry in the menus then.
+        const int hidden = setui::modsHidden;
         rt::reports = {{"notes", "skipped", "the folder has no init.lua", "", "", "C:\\g\\notes"}};
         rt::reported();
-        check(setui::modsShown == shown + 1, "a load that found no mod (only skipped folders) adds no entry");
+        check(setui::modsShown == shown + 1 && setui::modsHidden == hidden + 1,
+              "a load that found no mod (only skipped folders) adds no entry, and takes one out (every mod removed meanwhile)");
         rt::reports = {{"bad", "failed", "init.lua:1: boom", "", "", "C:\\g\\bad"}};
         rt::reported();
-        check(setui::modsShown == shown + 2, "a load that found a mod, even a failed one, adds the entry (its errors are in SET tools)");
+        check(setui::modsShown == shown + 2 && setui::modsHidden == hidden + 1,
+              "a load that found a mod, even a failed one, adds the entry (its errors are in SET tools)");
+        rt::reports.clear();
+        rt::reported();
+        check(setui::modsShown == shown + 2 && setui::modsHidden == hidden + 2, "a load that found nothing at all takes it out");
         rt::reports.clear();
         api.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
         api.side = []() -> uint32_t { return KILN_SIDE_SERVER; };

@@ -189,9 +189,18 @@
   setui::configure(logFolder,controlFolder);setui::sessionOff(controlFolder);setui::bind(&toolsUi,1);
   if(setui::isOpen())std::cerr<<"last session: a start without SET mods opened the SET crash notice\n";
   assert(!setui::isOpen()&&!toolsDemand&&slurp(mark)=="running=0\n"&&toolsMenuAdds==adds);
+  const int unsubs=toolsUnsubscribed;
+  setui::modsGone();assert(toolsUnsubscribed==unsubs);  // not in the menus: nothing to take out
   setui::modsInstalled();
   assert(slurp(mark)=="running=1\n"&&toolsMenuAdds==adds+2&&!setui::isOpen());
-  setui::stop();assert(slurp(mark)=="running=0\n");
+  // b-332 review: a reload that finds no SET mod (all removed while the game runs) takes "SET tools" out of both menus,
+  // once; the session stays SET's. A later load that finds one puts it back.
+  setui::modsGone();setui::modsGone();
+  assert(toolsUnsubscribed==unsubs+2&&toolsMenuAdds==adds+2&&slurp(mark)=="running=1\n");
+  setui::modsInstalled();
+  assert(toolsMenuAdds==adds+4&&toolsUnsubscribed==unsubs+2);
+  setui::stop();assert(slurp(mark)=="running=0\n"&&toolsUnsubscribed==unsubs+2+3);  // the key and the two entries
+  setui::modsGone();setui::modsInstalled();assert(toolsUnsubscribed==unsubs+5&&toolsMenuAdds==adds+4);  // nothing after stop
   std::filesystem::remove_all(game/"crash_dumps/nomods");}
  std::filesystem::create_directories(game/"crash_dumps/test");std::ofstream(controlFolder/"set-session.txt")<<"running=1\n";
  std::ofstream(game/"crash_dumps/test/enshrouded.info")<<R"({"info":"fixture crash","exception":"fixture exception","source":")"

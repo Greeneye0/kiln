@@ -111,9 +111,12 @@ std::vector<rt::ModReport> pending_mods(const std::filesystem::path& dir) {
     std::vector<rt::ModReport> out;
     std::error_code ec;
     if (!std::filesystem::is_directory(dir, ec)) return out;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+    // increment(ec), as the runtime's modFolders: a range-for's ++ throws on a read error, out of on_ready
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& e = *it;
         const std::string name = u8(e.path().filename());
-        if (!e.is_directory(ec) || name.empty() || name[0] == '.' || !std::filesystem::exists(e.path() / "init.lua", ec)) continue;
+        std::error_code entry_ec;
+        if (!e.is_directory(entry_ec) || name.empty() || name[0] == '.' || !std::filesystem::exists(e.path() / "init.lua", entry_ec)) continue;
         out.push_back({name, "pending", "", "", "", u8(e.path())});
         if (out.size() >= 1024) break;
     }
@@ -163,9 +166,12 @@ void write_state(const std::string& status, const std::string& reason, const std
 void on_mods_reported() {
     const auto mods = rt::modReports();
     // a mod folder with an init.lua, loaded or not ("skipped": none): "SET tools" in the game's menus (a mod added while the
-    // game runs and loaded by reload() puts it there then; at start on_ready already did)
+    // game runs and loaded by reload() puts it there then; at start on_ready already did). A load that found none (every
+    // SET mod removed while the game ran) takes it out again, as the next start would.
     if (std::any_of(mods.begin(), mods.end(), [](const auto& m) { return m.status == "loaded" || m.status == "failed"; }))
         setui::modsInstalled();
+    else
+        setui::modsGone();
     const bool any_failed = std::any_of(mods.begin(), mods.end(), [](const auto& m) { return m.status == "failed"; });
     const size_t loaded = static_cast<size_t>(std::count_if(mods.begin(), mods.end(), [](const auto& m) { return m.status == "loaded"; }));
     write_state("running", any_failed ? std::to_string(loaded) + " of " + std::to_string(mods.size()) + " mods loaded; see the failed ones" : "", mods);

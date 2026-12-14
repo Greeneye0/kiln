@@ -77,7 +77,8 @@ entry in the game's main/pause menu. The tools have their own native page; they 
 The **SET tools** entry is there only while a SET mod is installed: a folder of `shrouded_engine_tweaks/mods` with an
 `init.lua` (since 0.2.0-dev.33.2; before, every client start added it). A mod added while the game runs puts it in the
 menus when a load finds it (`reload()`, for example from `kiln/control/set/*.lua`), else at the next start. Removing
-every SET mod takes it out at the next start.
+every SET mod takes it out when a load finds none (the tools' **Reload mods**, `reload()`), else at the next start; a SET
+window that is open stays until it is closed.
 Escape or the window's close button releases their input capture. No real-client drawing/input check has been run.
 
 - **Mod Settings**: one section per `Settings.define` mod; bool, number, int, choice and text controls. Numeric input

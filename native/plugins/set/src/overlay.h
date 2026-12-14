@@ -19,6 +19,9 @@ void bind(const KilnUiApi* ui, KilnOwner owner);  // the tools' key; nothing in 
 // A SET mod is installed (at start, or found by a later load: reload()): "SET tools" goes in the game's main and pause
 // menus, once, and the session is SET's (sessionOff undone). Any thread; nothing before bind or after stop.
 void modsInstalled();
+// A later load found no SET mod (every one was removed while the game ran): "SET tools" leaves the game's menus again. Any
+// thread; nothing before bind, after stop, or while the entry is not there.
+void modsGone();
 void draw();                         // render thread; never enters Lua or reads entity memory
 void stop();                        // no further tools or captured input
 bool isOpen();                       // a SET window is shown (the crash notice too)
