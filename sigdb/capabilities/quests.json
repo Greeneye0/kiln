@@ -451,7 +451,7 @@
         {
           "symbol": "quests/NpcSummonListGrow",
           "mode": "steer",
-          "at": "native/services/quests/summon_room.cpp:129"
+          "at": "native/services/quests/summon_room.cpp:135"
         }
       ],
       "writes": [
@@ -467,13 +467,13 @@
             "quests/npcsumlist.room8",
             "quests/npcsumlist.buf"
           ],
-          "at": "native/services/quests/summon_room_core.h:143"
+          "at": "native/services/quests/summon_room_core.h:173"
         }
       ],
       "evidence": [
-        "native/services/quests/summon_room.cpp:129",
-        "native/services/quests/summon_room_core.h:132-144",
-        "sigdb/symbols/client.d/quests-summon-room.json:1-60",
+        "native/services/quests/summon_room.cpp:135",
+        "native/services/quests/summon_room_core.h:162-174",
+        "sigdb/symbols/client.d/quests-summon-room.json:1-120",
         "native/services/quests/tests/summon_room_sigdb_test.py:1"
       ],
       "confidence": "guess",
