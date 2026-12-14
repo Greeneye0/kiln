@@ -223,6 +223,10 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         }
         FakeGame::put(reinterpret_cast<uint8_t*>(a), 0, reinterpret_cast<uintptr_t>(g_ui.ctx.data()));
         FakeGame::put(reinterpret_cast<uint8_t*>(a), 8, reinterpret_cast<uintptr_t>(node.data()));
+        // its node push (0x11f3b90) reads and increments the count beside the top window without testing the depth
+        uint64_t windows = 0;
+        std::memcpy(&windows, g_ui.ctx.data() + 0x4698, sizeof windows);
+        if (!windows) g_ui.fatal = "UiScopeOpen on an empty window stack (an increment below the stack)";
         calls.push_back("open " + name);
         open_node = name;
     } else if (fn == kPush) {
@@ -762,8 +766,14 @@ void readiness_and_passes() {
     }
     FakeGame::put(g_ui.ctx.data(), 0x4698, uint64_t{0});
     frame(g);
-    CHECK(drawn.empty() && count("close") == 1 && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
-          "empty window stack: close the scope without calling MapCanvasDraw");
+    CHECK(g_ui.fatal.empty() && !count("open") && !count("close") && drawn.empty() &&
+              info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+          "empty window stack: open no scope (%s)", g_ui.fatal.c_str());
+    g_passes = {false};
+    frame(g);
+    g_passes = {true};
+    CHECK(g_ui.fatal.empty() && !count("open") && info(h).why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS,
+          "empty window stack in a layout pass: open no scope (%s)", g_ui.fatal.c_str());
     g_ui.initialize();
     calls.clear();
     // no world played

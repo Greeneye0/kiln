@@ -10,8 +10,9 @@
 //   ClipPop(ctx); node rectangle := the saved one; UiFrameEnd(scope)
 // Each call is the game's own code under a structured-exception guard; a fault turns canvases off until the game
 // restarts (the clip is still popped and the scope closed when the fault came later). Before drawing Kiln checks the
-// map materials and active window (map-canvas.json). kiln.map's own MapCanvasDraw links skip these calls
-// (map_set_canvas_call): the M map's view, CENTER, the zoom steps and map layers see only the game's map.
+// map materials, the window stack UiScopeOpen increments and the active window (map-canvas.json). kiln.map's own
+// MapCanvasDraw links skip these calls (map_set_canvas_call): the M map's view, CENTER, the zoom steps and map layers
+// see only the game's map.
 // Evidence: sigdb/symbols/client.d/map-canvas.json (client 27234833, static only); projection: ui_map_canvas_core.h.
 #include <algorithm>
 #include <atomic>
@@ -264,16 +265,34 @@ struct CanvasDraw {
 
 enum class CanvasDrew { drawn, not_draw_pass, not_ready, faulted };
 
-// The game's window getter dereferences the top entry even on its empty path. Require the live
-// culling node and a nonempty window rectangle before asking MapCanvasDraw to use them.
-bool canvas_window(uintptr_t ctx) {
-    uintptr_t windows = 0, window = 0, node = 0;
+// The top entry of the UI context's window stack: its window and the count beside it. UiScopeOpen's node push
+// (0x11f3b90) increments that count, and the game's window getter dereferences the window, both without testing the
+// stack's depth: on an empty stack the increment lands 16 bytes below it (the inline stack's change function).
+bool window_top(uintptr_t ctx, uintptr_t* window) {
+    uintptr_t windows = 0, entry[2] = {};
     uint64_t n = 0;
-    float rect[4] = {};
     constexpr size_t stride = 24;  // kiln-game-value: @map/canvas.window indexes (3 * count - 3) pointers
-    return game_read(ctx + g_cs.window_count, &n) && n && n < (1 << 20) &&
-           game_read(ctx + g_cs.windows, &windows) && windows && n <= (UINTPTR_MAX - windows) / stride &&
-           game_read(windows + (n - 1) * stride, &window) && window &&
+    if (!game_read(ctx + g_cs.window_count, &n) || !n || n >= (1 << 20) || !game_read(ctx + g_cs.windows, &windows) ||
+        !windows || n > (UINTPTR_MAX - windows) / stride ||
+        !env().read(entry, windows + (n - 1) * stride, sizeof entry))
+        return false;
+    *window = entry[0];
+    return true;
+}
+
+// A draw pass: the UI context records draws (kind 4) into its draw list.
+bool canvas_draw_pass(uintptr_t ctx, uintptr_t* list) {
+    uint32_t kind = 0;
+    return ctx && game_read(ctx + static_cast<uintptr_t>(g_cs.ctx_kind), &kind) &&
+           kind == static_cast<uint32_t>(g_cs.kind_draw) &&
+           game_read(ctx + static_cast<uintptr_t>(g_cs.draw_list), list) && *list;
+}
+
+// Require the live culling node and a nonempty window rectangle before asking MapCanvasDraw to use them.
+bool canvas_window(uintptr_t ctx) {
+    uintptr_t window = 0, node = 0;
+    float rect[4] = {};
+    return window_top(ctx, &window) && window &&
            game_read(window + g_cs.window_node, &node) && node && env().read(rect, node + g_cs.node_rect, sizeof rect) &&
            std::isfinite(rect[0]) && std::isfinite(rect[1]) && std::isfinite(rect[2]) && std::isfinite(rect[3]) &&
            rect[2] > 0 && rect[3] > 0;
@@ -483,17 +502,20 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
         uint64_t hash;
     } name{node_name, length, mapcanvas::fnv1a64(node_name, length)};
     const auto at = [](const void* p) { return reinterpret_cast<uintptr_t>(p); };
+    // UiScopeOpen opens on the context [ui/UiGlobal] + ui/owner.ctx: never on an empty or unreadable window stack.
+    uintptr_t global = 0, scope_ctx = 0, top = 0, list = 0;
+    if (!game_read(g_cs.ui_global, &global) || !global || !game_read(global + g_cs.owner_ctx, &scope_ctx) || !scope_ctx)
+        return CanvasDrew::not_ready;
+    if (!window_top(scope_ctx, &top))
+        return canvas_draw_pass(scope_ctx, &list) ? CanvasDrew::not_ready : CanvasDrew::not_draw_pass;
     if (!canvas_call(g_cs.scope_open, at(scope), at(&name))) {
         *fault = "UiScopeOpen faulted";
         return CanvasDrew::faulted;
     }
-    uintptr_t ctx = 0, node = 0, list = 0;
-    uint32_t kind = 0;
+    uintptr_t ctx = 0, node = 0;
     std::memcpy(&ctx, scope, sizeof ctx);
     std::memcpy(&node, scope + g_cs.scope_node, sizeof node);
-    const bool drawing = ctx && node && game_read(ctx + static_cast<uintptr_t>(g_cs.ctx_kind), &kind) &&
-                         kind == static_cast<uint32_t>(g_cs.kind_draw) &&
-                         game_read(ctx + static_cast<uintptr_t>(g_cs.draw_list), &list) && list;
+    const bool drawing = ctx && node && canvas_draw_pass(ctx, &list);
     CanvasDrew out = CanvasDrew::not_draw_pass;
     float saved[4] = {};
     const uintptr_t rect_at = node + static_cast<uintptr_t>(g_cs.node_rect);

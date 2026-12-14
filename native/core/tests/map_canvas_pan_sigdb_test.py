@@ -185,6 +185,22 @@ def run(exe, h):
     receiver = call_target(img, rva['ui/UiScopeOpen'] + 0x61)
     check(receiver and img[receiver:receiver + 3] == bytes.fromhex('c2 00 00'),
           f'{build}: the UI scope name receiver returns without retaining its caller-owned string')
+    # r5: UiScopeOpen opens on the context [ui/UiGlobal] + ui/owner.ctx, and its node push reads and increments the
+    # count beside the top window entry without testing the window stack's depth (ui_map_canvas.cpp window_top).
+    scope_open = rva['ui/UiScopeOpen']
+    scope_push = call_target(img, scope_open + 0x35)
+    wc, ws = val['map/canvas.window_count'], val['map/canvas.windows']
+    check(img[scope_open + 0xa:scope_open + 0xd] == bytes.fromhex('48 8b 05') and
+          scope_open + 0x11 + struct.unpack_from('<i', img, scope_open + 0xd)[0] == rva['ui/UiGlobal'] and
+          img[scope_open + 0x1e:scope_open + 0x25] == bytes([0x48, 0x8b, 0x48, val['ui/owner.ctx'], 0x48, 0x89,
+                                                              0x0f]) and
+          scope_push is not None and
+          img[scope_push + 9:scope_push + 0x35] == b'\x48\x8b\x81' + struct.pack('<I', wc) + bytes.fromhex(
+              '45 33 ff 48 89 6c 24 58 48 89 74 24 60 48 8b f1 4c 89 74 24 68') + b'\x4c\x8b\xb1' + struct.pack(
+              '<I', ws) + bytes.fromhex('48 8d 2c 40 4d 39 7c ee f0') and
+          bytes.fromhex('49 ff 44 ee f0') in img[scope_push + 0x35:scope_push + 0x100],
+          f'{build}: UiScopeOpen reads and increments the count beside window entry count - 1 (+{wc:#x}, +{ws:#x}) '
+          'with no test of the count: kiln.map opens no scope on an empty window stack')
     push, pop = rva['ui/ClipPush'], rva['ui/ClipPop']
     check(any(f[0] == push for f in funcs), f'{build}: ui/ClipPush {push:#x} is a function start (its unwind entry)')
     check(pop % 16 == 0 and img[pop - 1] == 0xCC and not any(f[0] < pop < f[1] for f in funcs),
