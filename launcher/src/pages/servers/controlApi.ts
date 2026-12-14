@@ -53,6 +53,12 @@ export interface ControlLinked {
   status: HostStatus;
 }
 
+/** `control_trust`'s answer: `secret` is where the typed password went (null: none typed). */
+export interface ControlTrusted {
+  spec: ControlSpec;
+  secret: SecretPlace | null;
+}
+
 export interface ControlInfo {
   spec: ControlSpec;
   hasSecret: boolean;
@@ -203,7 +209,7 @@ export const controlSecret = (serverId: ServerId, secret: string, remember: bool
  *  password prompt met the changed key; null: the kept one), and only a sign-in that worked keeps the pin, and then the
  *  typed password (`remember`: in the keyring). */
 export const controlTrust = (serverId: ServerId, pin: string, secret: string | null = null, remember = false) =>
-  callX<ControlSpec>("control_trust", { serverId, pin, secret, remember });
+  callX<ControlTrusted>("control_trust", { serverId, pin, secret, remember });
 /** One op, its `data` (host.* and Kiln.Admin's). */
 export const controlCall = <T = unknown>(serverId: ServerId, op: string, args: Record<string, unknown> = {}) => callX<T>("control_call", { serverId, op, args });
 /** Task: one op; one that answers `{task}` is followed to its end. Result: HostTask (or the op's data). */
@@ -216,8 +222,9 @@ export const controlUploadOp = (serverId: ServerId, path: string, op: string, ar
 export const controlModsAddLibrary = (serverId: ServerId, entries: LibraryRef[]) => callX<TaskId>("control_mods_add_library", { serverId, entries });
 /** Task: a file of an area saved to `dest` on this PC (a broken download resumes). Result: `{path, bytes}` */
 export const controlDownload = (serverId: ServerId, area: string, path: string, dest: string) => callX<TaskId>("control_download", { serverId, area, path, dest });
-/** A login's new password: the verifier is made here, the password never goes to the server. */
-export const controlSetPassword = (serverId: ServerId, user: string, password: string) => callX<null>("control_set_password", { serverId, user, password });
+/** A login's new password: the verifier is made here, the password never goes to the server. Answers "memory" only
+ *  when the keyring kept one's own old password and refused the new one. */
+export const controlSetPassword = (serverId: ServerId, user: string, password: string) => callX<SecretPlace | null>("control_set_password", { serverId, user, password });
 export const controlUserAdd = (serverId: ServerId, name: string, role: ControlRole, password: string) => callX<null>("control_user_add", { serverId, name, role, password });
 
 export const ck = {

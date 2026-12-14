@@ -757,7 +757,8 @@ As built (lane D, launcher; the details are in [servers.md](servers.md#remote-ki
   "Trust it and sign in" signs in to the new pin with that typed password (kept only after it worked).
 - The pin is shown whole, in groups of four, at first contact and when it changed (no short fingerprint: a few bytes
   can be matched by a made-up key).
-- A keyring that refuses keeps the password in memory for this run (said as such), not a failed link.
+- A keyring that refuses keeps the password in memory for this run (said as such wherever a password is kept: link,
+  edit, password prompt, trusting a changed key with a typed password, one's own new password), not a failed link.
 - The pages say these in plain words: no answer, too slow, not a control port, 429 (the `Retry-After` wait; the page
   does not retry by itself), 503 `busy`, 409 `conflict` (a token name in use is said as such), 409 `refused` from
   `host.user_add` and `host.token_add` (256 logins or 256 tokens), a 400 while an upload's file was going out (under

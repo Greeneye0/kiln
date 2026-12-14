@@ -135,6 +135,44 @@ test("settings: the host's locked keys cannot be changed; a change is one path e
   expect(sets).toEqual([{ path: "gameSettingsPreset", value: "Hard" }, { path: "enableTextChat", value: false }]);
 });
 
+test("a keyring that refuses: trusting a changed key with a typed password and one's own new password say it is kept in memory", async ({ page }) => {
+  await link(page);
+  await mock(page, "forgetSecret", "island-b");
+  await mock(page, "changeKey", true);
+  await mock(page, "keyringRefuses", true);
+  await page.getByTestId("control-refresh").click();
+  await page.getByTestId("control-secret-ask").click();
+  await page.getByTestId("control-secret").fill("s3cret-pass-word");
+  await page.getByTestId("control-secret-save").click();
+  await page.getByTestId("control-trust").click();
+  await expect(page.getByTestId("control-status")).toContainText("Running");
+  // a notice goes after 2.6 s: each one shows, then goes
+  const note = page.getByText("The password is kept until the launcher closes");
+  await expect(note).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await page.getByTestId("control-my-password").click();
+  const d = page.getByRole("dialog", { name: "Change my password" });
+  await d.getByTestId("control-generate").click();
+  await d.getByTestId("control-password-save").click();
+  await expect(d).toHaveCount(0);
+  await expect(note).toBeVisible();
+  // another login's password says nothing about the keyring
+  await expect(note).toHaveCount(0);
+  await page.getByTestId("control-access").getByTestId("control-user-add").click();
+  const a = page.getByRole("dialog", { name: "Add a login" });
+  await a.getByTestId("control-add-name").fill("helper");
+  await a.getByTestId("control-generate").click();
+  await a.getByTestId("control-add-save").click();
+  await expect(a).toHaveCount(0);
+  await page.getByTestId("control-user-helper").getByRole("button", { name: "New password" }).click();
+  const h = page.getByRole("dialog", { name: "New password for helper" });
+  await h.getByTestId("control-generate").click();
+  await h.getByTestId("control-password-save").click();
+  await expect(h).toHaveCount(0);
+  await expect(page.getByText("Set a new password for helper")).toBeVisible();
+  await expect(note).toHaveCount(0);
+});
+
 test("the owner adds a login with a picked role and a made password, and a token shown once", async ({ page }) => {
   await link(page);
   const a = page.getByTestId("control-access");

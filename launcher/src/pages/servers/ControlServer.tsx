@@ -196,9 +196,10 @@ export default function ControlServer({ id }: { id: string }) {
   const trust = async () => {
     if (!changed) return;
     try {
-      await controlTrust(id, changed.pin, changed.secret, changed.remember);
+      const r = await controlTrust(id, changed.pin, changed.secret, changed.remember);
       setPending(null);
       toast.ok(t("servers.control.pin.trusted"));
+      if (r.secret === "memory" && changed.remember) toast.info(t("servers.control.secret.title"), t("servers.rented.link.memoryNote"));
       refresh();
     } catch (e) {
       // the kept password is gone or refused: ask for it, and the prompt brings the change back here

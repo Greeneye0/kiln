@@ -1733,6 +1733,9 @@ interface ControlMockServer {
 const controlMock = new Map<string, ControlMockServer>();
 const controlCalls: { id: string; op: string; args: Record<string, unknown> }[] = [];
 let controlKeyChanged = false;
+/** The keyring refuses every write (tests: `__kilnMock.control.keyringRefuses`): a password asked to be kept there stays in memory. */
+let controlKeyringRefuses = false;
+const controlPlace = (remember: unknown) => (remember && !controlKeyringRefuses ? "keyring" : "memory");
 const CONTROL_PIN = "sha256//kLnCtRlM0ckP1nAbCdEfGhIjKlMnOpQrStUvWxYz012=";
 const CONTROL_PIN_NEW = "sha256//cHaNgEdK3yZyXwVuTsRqPoNmLkJiHgFeDcBa98765=";
 const controlPinNow = () => (controlKeyChanged ? CONTROL_PIN_NEW : CONTROL_PIN);
@@ -3447,7 +3450,7 @@ const handlers: Record<string, Handler> = {
     mockServers.set(id, { inst, status: st, running: st, startSeq: 0, maxPlayers: 8, basePid: 0, world: name });
     const c: ControlMockServer = { spec, secret: S(a.secret), ...fresh };
     controlMock.set(id, c);
-    return { server: inst, secret: a.remember ? "keyring" : "memory", status: controlStatusOf(c) };
+    return { server: inst, secret: controlPlace(a.remember), status: controlStatusOf(c) };
   },
   control_update: (a) => {
     const c = controlOf(a);
@@ -3457,14 +3460,14 @@ const handlers: Record<string, Handler> = {
     if (a.secret) c.secret = S(a.secret);
     const rec = mockServers.get(S(a.serverId))!;
     if (S(a.name).trim()) rec.inst = { ...rec.inst, name: S(a.name).trim() };
-    return { server: rec.inst, secret: a.remember ? "keyring" : "memory", status: controlStatusOf(c) };
+    return { server: rec.inst, secret: controlPlace(a.remember), status: controlStatusOf(c) };
   },
   control_get: (a) => { const c = controlOf(a); return { spec: { ...c.spec }, hasSecret: !!c.secret, keyring: true }; },
   control_secret: (a) => {
     const c = controlOf(a);
     controlLogin(c.spec, S(a.secret));
     c.secret = S(a.secret);
-    return a.remember ? "keyring" : "memory";
+    return controlPlace(a.remember);
   },
   control_trust: (a) => {
     const c = controlOf(a);
@@ -3474,7 +3477,7 @@ const handlers: Record<string, Handler> = {
     controlLogin({ ...c.spec, pin: S(a.pin) }, typed ?? c.secret);
     c.spec = { ...c.spec, pin: S(a.pin) };
     if (typed) c.secret = typed;
-    return { ...c.spec };
+    return { spec: { ...c.spec }, secret: typed ? controlPlace(a.remember) : null };
   },
   control_call: (a) => {
     const c = controlOf(a);
@@ -3541,8 +3544,10 @@ const handlers: Record<string, Handler> = {
     controlLogin(c.spec, c.secret);
     if (S(a.password).length < 12) reject("invalid_argument", "A password needs at least 12 characters.");
     controlCalls.push({ id: S(a.serverId), op: "host.user_set_verifier", args: { name: a.user } });
-    if (a.user === c.spec.user) c.secret = S(a.password);
-    return null;
+    if (a.user !== c.spec.user) return null;
+    c.secret = S(a.password);
+    // the keyring kept the old one (links keep it there) and refuses the new one
+    return controlKeyringRefuses ? "memory" : null;
   },
   control_user_add: (a) => {
     const c = controlOf(a);
@@ -4198,6 +4203,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   control: {
     forgetSecret: (id: string) => { const c = controlMock.get(id); if (c) c.secret = null; },
     changeKey: (on = true) => { controlKeyChanged = on; },
+    keyringRefuses: (on = true) => { controlKeyringRefuses = on; },
     calls: () => controlCalls.map((c) => ({ ...c })),
     spec: (id: string) => controlMock.get(id)?.spec ?? null,
     host: (id: string) => { const c = controlMock.get(id); return c ? { state: c.state, held: c.held, mods: c.mods.map((m) => ({ ...m })), backups: c.backups.length, users: c.users.map((u) => u.name) } : null; },

@@ -360,11 +360,19 @@ pub async fn control_secret(server_id: String, secret: String, remember: bool) -
     .await
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlTrusted {
+    pub spec: ControlSpec,
+    /// Where the typed password went (none typed: `None`); `memory` after a keyring was asked means it refused.
+    pub secret: Option<Place>,
+}
+
 /// The user's yes to a changed key: a sign-in to `pin` (the one they saw) with the password they just typed (`secret`:
 /// the password prompt met the changed key), else the kept one; only a sign-in that worked keeps the new pin, and then
 /// the typed password (`remember`: in the keyring).
 #[tauri::command]
-pub async fn control_trust(server_id: String, pin: String, secret: Option<String>, remember: Option<bool>) -> Result<ControlSpec, Error> {
+pub async fn control_trust(server_id: String, pin: String, secret: Option<String>, remember: Option<bool>) -> Result<ControlTrusted, Error> {
     blocking(move || {
         let (_, spec) = control(&server_id)?;
         if !record::valid_pin(&pin) {
@@ -379,10 +387,8 @@ pub async fn control_trust(server_id: String, pin: String, secret: Option<String
             forget_client(&server_id);
             forget_health(&server_id);
             sign_in(&server_id, &spec, &pin, password.expose(), typed.is_none())?;
-            if let Some(s) = &typed {
-                keep(&server_id, s, remember.unwrap_or(false));
-            }
-            record::load(&server_id)
+            let secret = typed.as_ref().map(|s| keep(&server_id, s, remember.unwrap_or(false)));
+            Ok(ControlTrusted { spec: record::load(&server_id)?, secret })
         })
     })
     .await
@@ -532,9 +538,9 @@ fn verifier(password: &str) -> Result<Value, Error> {
 }
 
 /// A login's new password. One's own: the kept password changes with it (where it was kept), and the session signs in
-/// again with it.
+/// again with it. Answers `memory` only when the keyring kept the old one and refused the new one (said on the page).
 #[tauri::command]
-pub async fn control_set_password(server_id: String, user: String, password: String) -> Result<(), Error> {
+pub async fn control_set_password(server_id: String, user: String, password: String) -> Result<Option<Place>, Error> {
     blocking(move || {
         let (_, spec) = control(&server_id)?;
         let v = verifier(&password)?;
@@ -543,13 +549,14 @@ pub async fn control_set_password(server_id: String, user: String, password: Str
             // kept where it was kept (the keyring stays the keyring, memory stays memory), before the old session goes:
             // a sign-in that starts meanwhile (the hub's, a page's) waits at the gate and then uses the new password
             let remember = store().place(&server_id) == Some(Place::Keyring);
-            as_asked(&server_id, || {
-                keep(&server_id, &Secret::new(password.clone()), remember);
+            let now = as_asked(&server_id, || {
+                let now = keep(&server_id, &Secret::new(password.clone()), remember);
                 forget_client(&server_id);
-                Ok(())
+                Ok(now)
             })?;
+            return Ok((remember && now == Place::Memory).then_some(Place::Memory));
         }
-        Ok(())
+        Ok(None)
     })
     .await
 }

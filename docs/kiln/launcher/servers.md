@@ -799,7 +799,10 @@ message), reads `host.status`, then writes the record: `<data>/servers/<id>.json
 good sign-in, the server's own name). The password goes to the keyring (`rented::secret::control_store()`: Linux
 `secret-tool` with `service kiln-control`, Windows Credential Manager `Kiln Launcher/control/<id>`; a failure there
 names the Windows error code) or this launcher's memory, never a file. A keyring that refuses keeps it in memory for
-this run (the dialog says it is not kept) instead of failing the link.
+this run instead of failing the link, and the page says so wherever a password is kept: the link and edit dialogs, the
+password prompt, "Trust it and sign in" with a typed password (`control_trust` answers `{spec, secret}`), and a new
+password for one's own login (`control_set_password` answers `memory` when the keyring kept the old one and refused
+the new one).
 
 **Signing in.** One signed-in client per server, in memory (`commands/control.rs`), and one sign-in at a time per
 server: the page's parallel calls and the hub wait for it and share its session (each sign-in is an Argon2id of 64 MiB,

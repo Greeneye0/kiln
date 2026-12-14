@@ -332,7 +332,12 @@ export function PasswordDialog({ id, user, own = false, onClose }: { id: string;
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    try { await controlSetPassword(id, user, pw); toast.ok(t("servers.control.access.passwordSet", { user })); onClose(); } catch (e) { toast.error(controlFailure(e), t("servers.control.access.failed")); } finally { setBusy(false); }
+    try {
+      const kept = await controlSetPassword(id, user, pw);
+      toast.ok(t("servers.control.access.passwordSet", { user }));
+      if (kept === "memory") toast.info(t("servers.control.secret.title"), t("servers.rented.link.memoryNote"));
+      onClose();
+    } catch (e) { toast.error(controlFailure(e), t("servers.control.access.failed")); } finally { setBusy(false); }
   };
   return (
     <Modal open onClose={onClose} title={own ? t("servers.control.access.myPassword") : t("servers.control.access.passwordFor", { user })}
