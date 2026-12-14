@@ -141,6 +141,29 @@ column (3800, 1430) = a player's house:       column (3024, 1552) = an empty pla
 - Child entities (lights, offers) are created inside the parent's create; Kiln lists only root entities (record
   `+0x14` parent = 0).
 
+### Placeholder pieces: the red X (report of 2026-12-08) **[data]**
+Read with `tools/kfc` over the game's data 1321983 (2026-12-08; reflection from client 27234833), nothing run:
+- *Fake Stair Passage* (`Base_Stairs_Secret_Fake`, ItemInfo `0ca1aee3-11fd-4a11-9abd-e61603aa25ad`, item `1305097602`)
+  places template `51d3cb9d-091d-40fd-9901-1196d5da7fb2`. Its `ModelResource` is `7d903b36-3f27-4b6c-9970-b39a7326a82d`
+  `dummy_objects_exit`: one 1.85 m X-shaped mesh (88 vertices, 44 triangles) with the material `dummy_red`. Its
+  `ColliderResourceComponent` has one collider with no shape (`dataArray` and `joltObjects` empty, no `isA` flags), so
+  nothing (the hammer, interaction) can hit it. The item's `placementAABB` is all zero and it has no `placementColliders`
+  (`Base_Stairs_Secret`: ±1.875 m and a box). The template is the family's base `Base_Secret_Fakes` (`61d5d0d1`: the
+  same 21 components, model and empty collider) with only the fake pieces' tag added: an unfinished piece.
+- The other 11 *Fake* pieces (doors, floor passages, shelves) have their own models and a solid collider (e.g.
+  `Base_Door_Secret_Stone01_Fake` `c68bcd75`: model `044f0cdf`, `Solid, Walkable, Combat, Sight, BlockCamera…`).
+- 249 templates use `dummy_objects_exit`, nearly all `Base_*` family templates that nothing places. Of every ItemInfo
+  in the game, only *Fake Stair Passage* places one of them.
+- Nothing in the game gives it. Of all 92,960 resources, only its own ItemInfo and the item registry
+  (`ItemRegistryResource` `3064d35d`) hold the item's GUID, and only the ItemInfo and the template collection hold the
+  template's: no recipe, loot table, trader or knowledge. No recipe in the knowledge data has it either
+  (`launcher/src/editor/data/conhecimento.json`, no `r` entry with item `1305097602`). *Secret Stair Passage*
+  (`Base_Stairs_Secret`) is in the same position (finished, but nothing gives it).
+- So the X is the game's own data, drawn wherever the piece goes, with or without Creative or Kiln's build waivers.
+  Kiln's Creative catalogue listed the item (its name has none of the hidden words); since 0.2.0-dev.33.4 it skips it
+  (`CreativeCatalog.Unfinished`, `managed/services/Kiln.Rules/CreativeServer.cs`). A placed one is taken away with
+  `Build.TryRemoveProp` (it is a placed, saved prop; [rules.md](../kiln/services/rules.md#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)).
+
 ## 7. Bases: BuildZoneSystem
 
 - `BuildZoneSystem_addZone` `0x916320(bzs, list, flag, ownerKind, WorldAABB*, entity, abandoned, BaseId*)`: list 0 →

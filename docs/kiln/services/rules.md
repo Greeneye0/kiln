@@ -430,7 +430,8 @@ hints of the device you use at the foot. It lays itself out in the room it has (
 any Kiln size and text size; lists and the inspector scroll on their own. On a controller LB / RB change the page, LT / RT
 the category, the d-pad reaches everything and the inspector follows the focus.
 - **Items**: the server's item catalogue (every item of the world, mods' items included, without the game's debug, test
-  and retired entries) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
+  and retired entries, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
+  [below](#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
   **Previous** / **Next**. A search, **Found only** (journey, below) and the categories as chips: **All**, **Without
   equipment** (weapons, armour, rings and gems left out), each category, and **Character looks** last. Character looks
   (hair, beards, body parts: the game's customization items) are never in All: a character wears them through the barber
@@ -664,6 +665,35 @@ returned`, then `Creative Mode (the Flame mod "creative") runs in this game: Kil
 is refused while Creative Mode runs`, `taking items is refused`, `the time of day and the cycle are refused`, `kiln.rules
 installed none of its creative hooks: off on this build: free crafting, kept consumables (Creative Mode runs), storage
 upgrade (Creative Mode runs), character flight (Creative Mode runs)`.
+
+### A placed object that will not go: the red X (Fake Stair Passage, report of 2026-12-08)
+What was reported (0.2.0-dev.32.29, a self-hosted solo world): an admin took *Fake Stair Passage* (`Base_Stairs_Secret_Fake`,
+item `1305097602`, template `51d3cb9d-091d-40fd-9901-1196d5da7fb2`) from the Creative menu, placed it with the construction
+hammer, and a large red X stayed where it went. The game's hammer could not target or undo it. A tool that lists placed props
+showed the entity as a placed, saved prop (`PropFlags.Placed | Saved`).
+
+**Why: the piece is unfinished in the game itself** (read from the game's data, docs/re/build.md "Placeholder pieces"). The
+object it places has the game's placeholder model, a red X, and a collider with no shape, so the hammer has nothing to hit.
+Of all the game's items it is the only one that places such an object, and no recipe in the game makes it; the other
+*Secret* and *Fake* pieces (doors, floor passages, bookshelf doors) are finished. Creative's waivers play no part: the X is
+the model, wherever it goes and with Creative on or off. The Creative catalogue listed it because its name does not say it is
+unfinished; **since 0.2.0-dev.33.4 the Items page leaves it out** (`CreativeCatalog.Unfinished`), and taking it by id is
+refused like the game's debug items. One already in a backpack still places the X.
+
+**Taking such an object away today**
+1. Copy the current save first (the launcher's Saves page, or the world folder with the game closed).
+2. The game's own hammer removes or undoes a normal piece. It cannot hit this one (no collider), and Kiln has no command and
+   no menu entry that removes a placed object.
+3. A mod can: `Build.Props(min, max, PropFilter.All)` lists what stands in a box (entity, template, item, position), and
+   `Build.TryRemoveProp(entity, options)` removes one (`BuildOptions.KeepFilledContainers` keeps a prop that holds items,
+   `Journal` makes it undoable; see [Keeping items](build.md#keeping-items-since-020-dev3218)). The reporter's own mod
+   (RedXRemover 1.0.0) does exactly that for this one template: scan within 10 m, pick the entity, confirm. Every placed
+   *Fake Stair Passage* is such an X, so removing by this template takes nothing else away; for any other template, check the
+   entity and its position first. A prop placed this tick may not be listed until the world is reloaded.
+4. If neither works: the backup from step 1, or the last autosave.
+
+**If another piece does this**, please report the item and template, whether Creative was on, and the first `kiln.log` lines
+after the placement. `tools/kfc` reads the placed template's model and collider from the game's data (docs/re/build.md).
 
 ## Server and client
 | Part | Where it runs |

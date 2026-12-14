@@ -48,6 +48,10 @@ public class CreativeTests
     [InlineData("Item_Test_Dummy", false)]
     [InlineData("Consumable_Deprecated_Apple", false)]
     [InlineData("Armor_Head_WIP", false)]
+    [InlineData("Base_Stairs_Secret_Fake", false)]
+    [InlineData("base_stairs_secret_fake", false)]
+    [InlineData("Base_Stairs_Secret", true)]
+    [InlineData("Base_Door_Secret_Stone01_Fake", true)]
     [InlineData("", false)]
     public void CatalogHidesDebugAndRetiredEntries(string name, bool listed) => Assert.Equal(listed, CreativeCatalog.Listed(name, 0));
 
