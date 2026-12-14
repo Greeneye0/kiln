@@ -1114,7 +1114,7 @@
         "native/services/ui/gpu_frames_core.h:122-156",
         "native/services/ui/gpu_frames.cpp:159-176",
         "native/services/ui/character_preview.cpp:894-896",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:110-130"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:113-133"
       ],
       "confidence": "checked",
       "note": "the game's GPU frame clock (kiln.render v8, 0.2.0-dev.32.17): aligned reads of the graphics device's next/submitted/completed frame and frames in flight at sigdb's captured offsets, through the application the character preview's RecordFrame entry link sees (no link of its own; off without that link); never written, hooked or called. kiln-ui lowers it when the layout check, the link or a sample fails; Kiln.Ui without kiln.render v8, and reports it wrong-side in a dedicated server (no sigdb row there)"
@@ -2459,7 +2459,7 @@
       ],
       "evidence": [
         "native/services/ui/render_texture.cpp:538",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:238"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:241"
       ],
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
@@ -2473,7 +2473,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Ui/UiCapabilities.cs:132-134"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:135-137"
       ],
       "confidence": "guess",
       "note": "Kiln's text styles (Kiln data)"
@@ -2505,7 +2505,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Ui/ToolInput.cs:462-471",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:169-173"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:172-176"
       ],
       "confidence": "checked",
       "note": "Kiln.ToolInput's sessions (since 0.2.0-dev.32.16): owning key and button listeners, a non-owning wheel listener, the game's screens to end a session; no game memory of its own"
@@ -2549,7 +2549,7 @@
         "kiln_render.h image_quad"
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/UiCapabilities.cs:241",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:244",
         "native/services/ui/render.cpp:365"
       ],
       "confidence": "checked",
@@ -2633,7 +2633,7 @@
       },
       "evidence": [
         "native/services/ui/outline.cpp:718",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:189"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:192"
       ],
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
@@ -2693,7 +2693,7 @@
       ],
       "evidence": [
         "native/services/ui/faces.cpp:97",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:263"
+        "managed/services/Kiln.Ui/UiCapabilities.cs:266"
       ],
       "confidence": "checked",
       "note": "world faces (0.2.0-dev.32.16): translucent faces drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook); nothing of the game's memory, functions or hooks. Tested against the scene depth only through ui.world_faces.depth, without which they draw untested or not at all as each batch's depth mode says. Unavailable on a server or with the overlay off"
@@ -2768,7 +2768,7 @@
         "sigdb/symbols/client.d/world-faces.json:154",
         "native/services/ui/faces_depth.cpp:268-282",
         "native/services/ui/faces.cpp:100",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:265",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:268",
         "tools/sigport/tests/test_world_faces_depth.py:151-181"
       ],
       "confidence": "checked",

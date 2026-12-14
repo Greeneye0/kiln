@@ -28,7 +28,7 @@ internal static unsafe class UiCaps
     [
         "ui.values.detail", "ui.values.slot", "ui.values.held", "ui.values.hud", "ui.values.tooltip_lines",
         "ui.slots.inspect", "ui.gemforge.inspect", "ui.gemforge.sources", "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
-        "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons",
+        "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", UiTooltipNative.PerksCapability,
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -70,6 +70,9 @@ internal static unsafe class UiCaps
         if (UiValuesNative.T != null && UiValuesNative.TooltipT == null)
             foreach (var name in (string[])[Ui.Tooltip.LinesCapability, Ui.Tooltip.ValuesCapability])
                 ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder, "kiln.ui.values has no native tooltip slots");
+        if (UiValuesNative.T != null && UiValuesNative.PerksT == null)
+            ServiceCaps.LowerOff(UiTooltipNative.PerksCapability, CapabilityReason.ServiceOlder,
+                "kiln.ui.values has no tooltip_perks (older than 0.2.0-dev.33.3): Items.SetPerk's copies keep their tooltip lines");
         if (UiValuesNative.T != null && UiInventoryNative.T == null)
             ServiceCaps.LowerOff(Ui.Inventory.ClickCapability, CapabilityReason.ServiceOlder, "kiln.ui.inventory is not there (an older kiln-core)");
         if (UiValuesNative.T != null && UiInventoryNative.T2 == null)

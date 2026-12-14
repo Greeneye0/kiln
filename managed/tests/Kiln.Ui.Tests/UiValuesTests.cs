@@ -37,6 +37,10 @@ internal static unsafe class FakeUiValues
     public static uint BarFlags = PlainValues;  // subscribe_flags' flags of the last bar registration (PlainValues: subscribe)
     public static byte NativeLinesOn;
     public static nint ValuesFn, ValuesUser;
+    public static nint PerksFn, PerksUser;  // tooltip_perks (Kiln-internal, 0.2.0-dev.33.3)
+    public static uint PerksItem, PerksFlags;
+    public static uint ShownMask;
+    public static int ShownRc;
     public static uint OpenOk;
     public static int Opens, Closes;
     public static nint SlotsUser;
@@ -49,7 +53,7 @@ internal static unsafe class FakeUiValues
     {
         Free();
         // room for every appended slot (Gem Forge snapshot, gems.sockets, gem sources, tooltips); the header says which ones are there
-        Table = (UiValuesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiValuesNative.BarFlagsTable));
+        Table = (UiValuesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiValuesNative.PerksTable));
         Table->Header = new ServiceHeader { Size = (uint)sizeof(UiValuesNative.Table), Version = 1 };
         Table->Subscribe = &Subscribe;
         Table->Unsubscribe = &Unsubscribe;
@@ -69,6 +73,12 @@ internal static unsafe class FakeUiValues
         flagged->TooltipValuesFlags = &TooltipValuesFlagsFn;
         var bars = (UiValuesNative.BarFlagsTable*)Table;  // present once a test raises Header.Size to the bar flags table (kiln#249)
         bars->SubscribeFlags = &SubscribeFlags;
+        var perks = (UiValuesNative.PerksTable*)Table;  // present once a test raises Header.Size to the perks table
+        perks->TooltipPerks = &TooltipPerks;
+        perks->TooltipPerksShown = &TooltipPerksShown;
+        PerksFn = PerksUser = 0;
+        PerksItem = PerksFlags = ShownMask = 0;
+        ShownRc = 0;
         NativeLinesFlags = 0;
         ValuesFlags = PlainValues;
         BarFlags = PlainValues;
@@ -196,6 +206,27 @@ internal static unsafe class FakeUiValues
         r->Ok = 1;
         r->Handle = NextHandle++;
         return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TooltipPerks(ulong owner, uint item, uint flags,
+        delegate* unmanaged[Cdecl]<UiValuesNative.ProviderContext*, UiValuesNative.ItemView*, UiValuesNative.PerkSlots*, void*, int> fn,
+        void* user, UiValuesNative.Registration* r)
+    {
+        PerksFn = (nint)fn;
+        PerksUser = (nint)user;
+        PerksItem = item;
+        PerksFlags = flags;
+        r->Ok = 1;
+        r->Handle = NextHandle++;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TooltipPerksShown(uint* mask)
+    {
+        *mask = ShownRc == 0 ? ShownMask : 0;
+        return ShownRc;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

@@ -7,7 +7,8 @@
 // detail screen, a game build Kiln has not measured, a fault while drawing): a tooltip is never left half drawn. Client
 // checks equip.c5..equip.c9 remain unplayed. AddInstanceLines / AddInstanceValues (kiln#249) are the same providers told
 // which exact item the view shows (UiItemView.ServerEntity) at the cost of the slot capture; AddLines / AddValues are
-// told none and pay nothing.
+// told none and pay nothing. Kiln-internal, not a mod API: RegisterPerks / PerksShown (ui.tooltip.perks, tooltip_perks) let
+// Kiln.Blocks show a copy's own perks (Items.SetPerk) in the game's enhancement rows, its lines only where they did not.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -106,6 +107,13 @@ public sealed record UiTooltipScale(bool Ok, string? Reason, float Factor) : IKi
 /// <see cref="Ui.Tooltip.AddInstanceValues(ItemId, UiTooltipValuesProvider)"/> is given it.</summary>
 [ClientMainThread]
 public delegate UiTooltipScale UiTooltipValuesProvider(in UiValueContext context, in UiItemView item);
+
+/// <summary>Kiln-internal (ui.tooltip.perks; Kiln.Blocks shows a copy's own perks, Items.SetPerk, in the game's item detail
+/// rows): the perk slots of one item detail occurrence, called at its entry. Bit i of <paramref name="mask"/> set = slot i
+/// shows <paramref name="perks"/>[i] (a perk id; 0 = no perk, the game leaves the row out) in place of the item type's perk;
+/// both hold the earlier providers' slots on entry. False keeps the slots as they were (a refusal); a bit past the fifth slot
+/// is a fault.</summary>
+internal delegate bool UiTooltipPerksProvider(in UiItemView item, ref uint mask, Span<uint> perks);
 
 public static partial class Ui
 {
@@ -260,6 +268,38 @@ internal static unsafe class UiTooltipNative
             reg.Values = provider;
             reg.Instance = instance;
         }, provider);
+    }
+
+    /// <summary>The row of the game's perk rows that read a copy's perks (Kiln-internal: no public capability constant).</summary>
+    internal const string PerksCapability = "ui.tooltip.perks";
+
+    /// <summary>Kiln-internal: a perks provider for every item detail occurrence, told the shown item's server entity
+    /// (kiln#249). Throws <see cref="KilnUnavailableException"/> while the row is off (a server, a client build whose perk
+    /// walks are not measured, a core older than 0.2.0-dev.33.3): the game's rows then stay the item type's.</summary>
+    internal static UiValueRegistration RegisterPerks(UiTooltipPerksProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        var row = PerksCapability;
+        UiValueBridge.RequireCapability(row);
+        var t = UiValuesNative.PerksT;
+        if (t == null) throw new KilnUnavailableException(row, "kiln.ui.values has no tooltip_perks (an older Kiln core)");
+        return Register(row, default, (reg, r) => t->TooltipPerks(UiValueBridge.OwnerOf(reg.Mod), 0,
+            UiValuesNative.PerksServerEntity, &OnPerks, (void*)reg.Id, r), reg =>
+        {
+            reg.Perks = provider;
+            reg.Instance = true;
+        }, provider);
+    }
+
+    /// <summary>Inside a lines provider of the item detail occurrence on this thread: the slots whose rows the game read from
+    /// that occurrence's perks (bit i = slot i). 0 outside an occurrence, on a core without tooltip_perks, or when the rows
+    /// were the item type's.</summary>
+    internal static uint PerksShown()
+    {
+        var t = UiValuesNative.PerksT;
+        if (t == null) return 0;
+        uint mask = 0;
+        return t->TooltipPerksShown(&mask) == UiValuesNative.Ok ? mask & UiValuesNative.PerkSlotMask : 0;
     }
 
     private delegate int Native(UiValueBridge.Reg reg, UiValuesNative.Registration* r);
@@ -441,6 +481,59 @@ internal static unsafe class UiTooltipNative
             return UiValuesNative.Internal;
         }
         *scale = next;
+        reg.Faults = 0;
+        reg.LastRefusal = null;
+        return UiValuesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static int OnPerks(UiValuesNative.ProviderContext* c, UiValuesNative.ItemView* v, UiValuesNative.PerkSlots* s, void* user)
+    {
+        try
+        {
+            return CallPerks(c, v, s, (long)user);
+        }
+        catch (Exception e)
+        {
+            UiEngine.Log(LogLevel.Error, $"ui.tooltip: perks bridge: {e}");
+            return UiValuesNative.Internal;
+        }
+    }
+
+    internal static int CallPerks(UiValuesNative.ProviderContext* c, UiValuesNative.ItemView* v, UiValuesNative.PerkSlots* s, long id)
+    {
+        if (!Regs.TryGetValue(id, out var reg) || reg.Mod is { Alive: false } || reg.Perks is null) return UiValuesNative.Ok;
+        if (s->Size != sizeof(UiValuesNative.PerkSlots)) return UiValuesNative.Ok;  // not the slots this bridge knows: unchanged
+        var ctx = new UiValueContext(UiValueKind.Detail, c->Session, c->Frame, c->ClientStep);
+        var view = UiValueBridge.ViewOf(v);
+        var mask = s->Mask;
+        bool ok;
+        var prevMod = ModContext.CurrentMod;
+        if (reg.Mod is not null) ModContext.CurrentMod = reg.Mod;
+        try
+        {
+            ok = reg.Perks(in view, ref mask, new Span<uint>(s->Perks, UiValuesNative.PerkSlotCount));
+        }
+        catch (Exception e)
+        {
+            UiValueBridge.FaultOf(reg, $"threw {e.GetType().Name}: {e.Message}", e, Drop);
+            return UiValuesNative.Internal;
+        }
+        finally
+        {
+            if (reg.Mod is not null) ModContext.CurrentMod = prevMod;
+        }
+        if (!ok)
+        {
+            UiValueBridge.RefusedOf(reg, ctx.Frame, "refused");
+            return UiValuesNative.Unavailable;  // native keeps the slots before it
+        }
+        if ((mask & ~UiValuesNative.PerkSlotMask) != 0)
+        {
+            UiValueBridge.FaultOf(reg, $"set a perk slot past the fifth (mask 0x{mask:x})", null, Drop);
+            return UiValuesNative.Internal;
+        }
+        s->Mask = mask;
         reg.Faults = 0;
         reg.LastRefusal = null;
         return UiValuesNative.Ok;
