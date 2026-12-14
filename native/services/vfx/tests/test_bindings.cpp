@@ -92,7 +92,8 @@ int main(int argc, char** argv) {
         const Bytes gpc = slurp(fixtures / name);
         const std::vector<GpcBinding> l = list_of(gpc);
         require(binding_hash(l) == L.hash && l.size() == L.count, std::string(name) + ": the hash and count bindings.json says");
-        require(L.sets.size() == 2 && L.sets.at(0).slots.size() == 1 && L.sets.at(1).slots.size() == 13, "sets 0 and 1 cover all 14 used bindings");
+        // 13 + kiln_model's 7 model-instance slots (24, 25, 26, 37, 43, 44, 45; api-appearance D)
+        require(L.sets.size() == 2 && L.sets.at(0).slots.size() == 1 && L.sets.at(1).slots.size() == 20, "sets 0 and 1 cover all 21 used bindings");
         for (const auto& [number, set] : L.sets) {
             const auto actual = list_of(gpc, set.layout);
             for (const auto& [game_name, s] : set.slots) {
@@ -109,7 +110,7 @@ int main(int argc, char** argv) {
         for (const auto& [number, set] : all.find(all.made_for)->sets)
             for (const auto& [name, s] : set.slots) slots.emplace(number, s.binding);
         const ModuleInfo& hooked = linkable_sprite();
-        for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &hooked}) {
+        for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model), &hooked}) {
             for (const auto& sb : module_bindings(m->data, m->size)) {
                 require(slots.count(sb), std::string(m->name) + " binds only declared slots");
                 used.insert(sb);
@@ -143,7 +144,7 @@ int main(int argc, char** argv) {
         std::string why;
         require(module_set_for(all, L, &set, &why) && why.empty(), "a module set for each layout: " + why);
         require(set.layout == L.hash && set.moves.empty(), "no slot moves on a real layout");
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light})
+        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model})
             require(set.starter(m).data == starter_module(m).data && set.starter(m).hash == starter_module(m).hash, "the committed module itself");
         Bytes linked(linkable_sprite().data, linkable_sprite().data + linkable_sprite().size);
         const Bytes copy = linked;
@@ -209,7 +210,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // 5. A layout that moves slots (made up: one binding more at 5 shifts 9..42 by one). Its modules are rebuilt for it.
+    // 5. A layout that moves slots (made up: one binding more at 5 shifts 9..45 by one). Its modules are rebuilt for it.
     {
         std::vector<GpcBinding> moved = ln;
         moved.insert(moved.begin() + 5, GpcBinding{"g_somethingNew", 9, 4});
@@ -236,9 +237,11 @@ int main(int argc, char** argv) {
         require(ml && ml->hash == mh, "its build gets it");
         ModuleSet set;
         require(module_set_for(with, *ml, &set, &why), "a module set for it: " + why);
-        const std::map<uint32_t, uint32_t> want = {{9, 10}, {10, 11}, {13, 14}, {17, 18}, {39, 40}, {40, 41}, {41, 42}, {42, 43}};
-        require(set.moves == want, "the slots at 9..42 move by one; 0..4 stay");
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
+        // kiln_model's model-instance slots (24, 25, 26, 37, 43, 44, 45) move with the rest
+        const std::map<uint32_t, uint32_t> want = {{9, 10},  {10, 11}, {13, 14}, {17, 18}, {24, 25}, {25, 26}, {26, 27}, {37, 38},
+                                                   {39, 40}, {40, 41}, {41, 42}, {42, 43}, {43, 44}, {44, 45}, {45, 46}};
+        require(set.moves == want, "the slots at 9..45 move by one; 0..4 stay");
+        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
             const ModuleInfo a = starter_module(m), b = set.starter(m);
             require(b.size == a.size && !(b.hash == a.hash) && check_module(b.data, b.size).empty(), std::string(a.name) + ": rebuilt, same shape");
             std::vector<uint32_t> expect;
@@ -248,7 +251,7 @@ int main(int argc, char** argv) {
             // nothing but the binding numbers differs
             size_t diff = 0;
             for (size_t i = 0; i < a.size; ++i) diff += a.data[i] != b.data[i];
-            require(diff > 0 && diff <= 4 * 13, std::string(a.name) + ": only binding words change");
+            require(diff > 0 && diff <= 4 * set1(a.data, a.size).size(), std::string(a.name) + ": only binding words change");
         }
         // a mod's hooks linked into Kiln's sprite get the same moves
         const Bytes swirl = slurp(repo / "mods/samples/ShaderSample/shaders/build/swirl.spv");

@@ -13,7 +13,7 @@
     "managed/services/Kiln.Ui/UiCapabilities.cs:241": "Capabilities.Report(Kiln.Render.TextureCapability",
     "managed/services/Kiln.Ui/UiCapabilities.cs:263": "Capabilities.Report(Kiln.Render.FacesCapability",
     "managed/services/Kiln.Ui/UiCapabilities.cs:265": "ServiceCaps.LowerOff(Kiln.Render.FaceDepthCapability",
-    "managed/services/Kiln.Ui/UiCharacterPreview.cs:163": "public const string CharacterPreviewCapability",
+    "managed/services/Kiln.Ui/UiCharacterPreview.cs:166": "public const string CharacterPreviewCapability",
     "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82": "var host = (Host*)Backend",
     "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188": "if (!HudPanels.TryReadNative(panel, out var",
     "managed/services/Kiln.Ui/UiWorldOutline.cs:339": "public const string ThroughWallsCapability",

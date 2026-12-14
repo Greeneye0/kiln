@@ -1,0 +1,156 @@
+# Model presentation (33.x)
+
+Model particles (kiln.vfx) put game models on screen as VFX particles. Two related asks of the same plan, a character preview
+of another entity and a local silhouette, are not built: this page records what each needs. How to use model particles:
+[modding/model-presentation.md](../modding/model-presentation.md).
+The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-attachments.md](prop-geometry-and-attachments.md)).
+
+| Row | Producer | State in 33.x |
+|---|---|---|
+| `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
+| `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
+
+Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
+A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
+
+**Held parts have no API.** A public member that can only refuse is permanent API debt, so the held parts of this plan (a
+model per play, a preview of another entity, the local silhouette) ship no member, no data-file key and no capability row,
+as the scene lane's held parts don't. Each arrives with its evidence.
+
+## Model particles
+
+### Surface
+
+- `ParticleBlock.Model : GameModelRef?`: JSON `"model"`, the reference's `Key` (`"item:0x%08x"` for the item's icon model,
+  `"prop:<template name>"`;
+  `"item:<decimal>"` is read too). C# writes the hex key. `"none"`, `"live"`, a zero item, a key longer than 127 bytes and a
+  padded key are refused. A `LiveVisual` reference is never serialized (`ModelKeyConverter` throws), because it is bound to one
+  entity in one world session.
+- `ParticleBlock.SpinAxis : Vector3?`: JSON `"spinAxis": [x, y, z]`, normalized by the builder. A zero or non-finite axis is an
+  error.
+- `ParticleBlock.Orbit : ParticleOrbit?`: JSON `"orbit": {"axis": [x, y, z], "radius": m, "degreesPerSecond": n | [min, max],
+  "phaseDegrees": n}`. `axis`, `radius` and `degreesPerSecond` are required, and `phaseDegrees` defaults to 0.
+  `record ParticleOrbit(Vector3 Axis, float Radius, VfxRange DegreesPerSecond, float PhaseDegrees = 0)`, with `DisplayName`.
+
+Kiln.Blocks' `CheckVfx` and the native builder (`cook/define.cpp` `parse_model`) apply the same rules, in the same words.
+`spinAxis` and `orbit` need `model`. With it, the quad's look is refused: `texture`, `sampler`,
+`flipbook`, `mesh`, `material`, `shader`, `blend`, `lit`, `faceCamera`, `align`, `stretch`, `depthFade` and `emissive`.
+`gameSpriteModule` with a model particle is an error. A quad particle's JSON is unchanged: none of the new keys is written,
+so existing blocks keep their ids and the boot build's comparison.
+
+### Space, units and order
+
+Emitter-local space is the effect instance's space: its position, orientation and scale (`KI_*`). y is the effect's up.
+Angles are degrees in data and radians in the block. A positive angle is right-handed about its axis (counter-clockwise seen
+from the axis's tip): a quarter turn about +y takes +x to -z. Per particle, at spawn: `life`, `speed`, `roll`, `spin` and the
+orbit rate are drawn from their ranges with the particle's seed, and the orbit angle starts at `phaseDegrees`. Each step:
+
+1. The simulation is the sprite's: acceleration, drag, then position.
+2. `roll += spin * dt` and `orbitAngle += orbitRate * dt`, both wrapped to [0, 2π) with `a - 2π·floor(a / 2π)`.
+3. Orientation = `instanceRotation * axisAngle(spinAxis, roll)`: the model turns about its own centre first.
+4. Position = `simulated + instanceRotation * (axisAngle(orbitAxis, orbitAngle) * start(orbitAxis)) * radius * instanceScale`,
+   where `start(a)` is +x projected onto the orbit's plane (+z when the axis is ±x).
+5. Scale = `sizeCurve(t) * instanceScale * play.size`, clamped to `KILN_VFX_MAX_SCALE`. `size` defaults to 1 (the model's own
+   size) for a model particle and 0.25 for a quad.
+
+Colour is `colorCurve(t) * play.tint * play.brightness` (written as packed sRGB), and alpha is
+`saturate(alphaCurve(t) * play.alpha)`. A particle with alpha 0 or size 0 is not drawn. Alpha is written as the instance's
+dissolve amount (0..255, 255 whole), with the dissolve parameters a vanilla model particle writes (`-0.3, 0.7, 0, 1`, edge 1).
+A material without `CanDissolve` is expected to ignore it and draw whole. That is inferred from the material flags
+([re/vfx.md](../../re/vfx.md)) and not yet seen in a client.
+
+### How it draws
+
+`kiln_model` (`native/services/vfx/shaders/kiln_model.hlsl`) is a fourth starter module beside the emitter, the sprite and the
+light. It is served only to a build that has a model particle, so a quads-only build's blobs are as before. For each live,
+shown particle it appends one `keen::RenderInstanceData` (128 B) as the game's own model modules do (`KR_*` in
+`kiln_vfx_params.h`):
+
+- The list is at set 1 binding 24, its counter at 26. The append is capped by `maxModelInstanceCount` (update buffer
+  0x4b4), and an append past the cap undoes the counter.
+- Position is int3 `round(p * 131072)`, then orientation, scale, packed colour and alpha, and the model handle.
+- The previous transform goes in the game's motion-vector hash map at bindings 37 and 43 to 45: the key is
+  `chunk << 20 | instance << 12 | particle << 4 | 1`, hashed with murmur fmix & 131071, with 32 linear probes, CAS insert and
+  0xffffffff for an empty slot.
+- `KI_FLAG_HIDDEN` and an update-only step draw nothing.
+
+The model handle comes from the game. The VFX resource lists the model in its `models` patch points (`VfxModelPatchPoint`,
+20 B at VfxResource 0x3c: a range {offset of `KMP_MODEL`, 4} and the RenderModel GUID), and the game writes the u32 handle
+there at activation. `KMP_MODEL` holds `KMP_NO_MODEL` (0xffffffff) until then. A null GUID is never written (the game treats
+one as fatal), so a model that isn't known leaves no patch point and draws nothing.
+
+Both layouts in `cook/bindings.json` declare the seven slots. The slot-move path rebuilds `kiln_model` with the other modules.
+
+### When a model is known
+
+The game lists VFX once, at boot, before a world exists. Resolving a `GameModelRef` to a RenderModel GUID needs
+`kiln.internal.model_ref`, and that answers only once kiln.gamedata is ready in a world, on a server or a client world.
+So:
+
+1. At boot a game client's cook asks `model_of(key)` for each model particle. The answer comes from the carried table
+   `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:{"model":<GUID hex>} |
+   {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored. A dedicated server has no
+   model source: it builds the particle without a model and doesn't warn.
+2. A key not in the table: the block is built without the model, and the cook warns that it draws from the next start.
+3. While a world runs, `model_particle.cpp` resolves the keys the cooks asked for (at boot, and from code later) on the post
+   tick of the world kiln.content serves, because kiln.gamedata answers only on that world's thread. It listens to both the
+   server world's tick and the client world's: a joined client has no server world, and a host steps both. A key the other
+   world's tick asks for (`KILN_ERR_WRONG_THREAD`) goes back in the queue with the rest of that tick's batch. It resolves at
+   most 16 per tick and starts again after a generation change. When none is pending and an answer changed, it writes the
+   table atomically (`.tmp` and a replace), this session's keys first, within the reader's 1 MiB and 4096 keys. With every
+   key answered it only looks for a new generation, twice a second.
+4. Refused, which is a warning that the particle draws nothing: `NOT_FOUND`, `INVALID_ARGUMENT`, `NO_MODEL`, `NO_RESOURCE`,
+   `MODEL_MISSING`, `SKINNED` or `EMPTY`. Any other failure stays unknown and is asked again.
+
+Unknown and refused models are **warnings**, never errors. A cook error would hold a required mod's boot over game data that
+a game update may change. The block itself is always built, so a play never fails because of its model.
+
+### Not built: a model per play
+
+A model chosen when an effect plays (the plan's `UsePlaybackModel` and `VfxParams.WithModel`, for example the sword a creature
+holds now) must be resolved on every recipient from a source that the recipient's own client world can prove: a live visual
+incarnation of the same entity. No such per-recipient source is qualified (`kiln.internal.model_ref` v1 resolves a live
+reference only in the server world), and a live reference is never stored or sent. So this release has no API, no data-file
+key and no capability row for it: a data file with `"usePlaybackModel"` is refused as an unknown field. Qualifying it needs a
+client-world incarnation ledger and a per-recipient binding at play time; the API arrives with that evidence.
+
+## Character preview of an entity (not built)
+
+`UiCharacterPreview.DisplayName` (since 33.x) is "Local character preview", never null or empty: the preview shows the local
+player's own character, with all of kiln.preview's rules (session and incarnation binding, `BINDING_CHANGED`, retirement).
+`Ui.CreateCharacterPreview(width, height)` is unchanged.
+
+A preview of another entity (the plan's `Ui.CreateCharacterPreview(EntityId, ...)`, `UiCharacterPreview.Subject` and
+`ui.character_preview.entity`) has no API and no capability row in this release, because the preview renderer's inputs for
+another character are not proved. The local preview copies the 0x840-byte
+appearance prefix that `preview/AppearancePrefix` builds from a `CharacterSetup` and a 24-slot equipment-visuals array. For
+a villager, an NPC or another player, the client-world source of its `CharacterSetup`, dyes, hidden slots and resolved
+equipment overrides has no evidence in the tree. Kiln never copies an inventory or mutates an actor to stage a portrait.
+`kiln_preview.h` is unchanged (v2). A subject backend would add a `create_subject` slot, the managed overload and the row
+together, from its qualification: a client-world source of the subject's `CharacterSetup`, dyes, hidden slots and resolved
+equipment, proved on a villager, an NPC and another player.
+
+## Local silhouette (not built)
+
+A faint, tinted copy of the local player's animated pose that only this player sees while the body is hidden (the plan's
+`Ui.World.LocalSilhouette(Color tint) -> IDisposable` and `ui.local_silhouette`) has no API and no capability row in this
+release. `ui.self_invisible` is unchanged. The plan's design stays for when the evidence exists: leases composed in mod load
+order (newest on top within a mod), ended by disposal, mod retirement and a new client world; no lease, no extra pass; no
+write to the game's Hide, state flags, materials or dissolve, and no network message. A first implementation of those leases
+is in the history (`0031cd8bd`).
+
+Held because a pass needs four things that aren't proved: the hidden local body's evaluated pose and skin palette before the
+game's visibility discard, a material-independent mask drawn at that pose, a per-frame match of the local body, and scene
+occlusion. kiln.render's mesh silhouette reads a model instance's pose only for a shown instance, as a projected hull. An
+unverified pass is withheld.
+
+## Renderer lifetime and frame facts these rely on
+
+- Kiln's own targets are recorded inside the game's frame (`preview/RecordHook`), on the one thread that records, submits and
+  presents. They are never recorded in a UI or managed callback.
+- Device frame clock: kiln.render's `render.gpu_frames`. Overlay generation: `kui::vk::external_generation()`. A preview
+  registers its image again from its next frame.
+- Retirement is by fence. A texture is released only when no overlay frame that sampled it is in flight. Zero live handles
+  means zero work.
+- `preview/TeardownHook` destroys Kiln's instances before the client shuts down the services they borrow.
+- Model particles add no hook. They are data and a module that the game's own VFX update runs.

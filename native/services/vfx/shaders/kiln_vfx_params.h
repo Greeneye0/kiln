@@ -110,6 +110,51 @@
 #define KS_S_AUX           60   // f32 a mod module's own (KilnSprite.aux); Kiln's sprite keeps it 0
 #define KS_STATE_SIZE      64
 
+// ---- kiln_model: the child entry (depth 1) of a ParticleBlock with a Model (since 33.x, api-appearance D). Draws one game
+// RenderModel per particle through the game's own model-particle path (keen::RenderInstanceData, docs/re/vfx.md 3.3.1), not a quad. Its
+// block is the KS_* block above with the same meaning for every simulation field (life, speed, spread, shape, acceleration, drag, spin,
+// roll, size, alpha, colour, user words); KS_DRAW_FLAGS, KS_FLAGS, KS_IMAGE, KS_SAMPLER, KS_MESH, KS_DEPTH_FADE, KS_FLIPBOOK*,
+// KS_ROUGHNESS, KS_EMISSIVE and KS_STRETCH are 0 and unread. Then: --------------------------------------------------------------------
+#define KMP_MODEL          328   // patch point (models, 4 bytes): u32 render model handle, as the game resolves it at activation
+#define KMP_NO_MODEL       0xffffffffu  // what the cook writes at KMP_MODEL: kept when no patch point names a model (draws nothing)
+#define KMP_FLAGS          332   // u32 KMP_FLAG_*
+#define KMP_SPIN_AXIS      336   // f32[3] unit axis in the instance's space: what KS_SPIN/KS_ROLL turn the model about (right-hand rule)
+#define KMP_ORBIT_AXIS     348   // f32[3] unit axis in the instance's space: what the orbit turns about (right-hand rule)
+#define KMP_ORBIT_RADIUS   360   // f32 metres in the instance's space (scaled by its scale)
+#define KMP_ORBIT_RATE_MIN 364   // f32 radians per second; picked once per particle
+#define KMP_ORBIT_RATE_MAX 368   // f32
+#define KMP_ORBIT_PHASE    372   // f32 radians at spawn, from the start direction (KMP_FLAG_ORBIT)
+#define KMP_DISSOLVE       376   // f32[4] RenderInstanceData.dissolveParameters: the values a vanilla model particle writes (-0.3, 0.7, 0, 1)
+#define KMP_EDGE           392   // f32 RenderInstanceData.dissolveEdgeBrightness (1: the game's default)
+#define KMP_RESERVED       396   // u32 0
+#define KMP_BLOCK_SIZE     400
+
+#define KMP_FLAG_ORBIT      1    // the particle circles its simulated position (KMP_ORBIT_*)
+
+// State of a kiln_model entry (stateSizeInBytes = KMP_STATE_SIZE): the KS_S_* state, then:
+#define KMP_S_ORBIT_RATE   64    // f32 radians per second
+#define KMP_S_ORBIT_ANGLE  68    // f32 radians: phase + the rate integrated over the particle's ticks
+#define KMP_STATE_SIZE     72
+
+// keen::RenderInstanceData (128 B, client 27234833 reflection; the record keen's own model particles append to g_modelInstances).
+#define KR_STRIDE          128
+#define KR_POSITION          0   // u32[3] world position in 1/131072 m, as int3 bits (PackedShaderWorldTransform.position)
+#define KR_SCALE            12   // f32 uniform scale
+#define KR_ORIENTATION      16   // f32[4] quaternion
+#define KR_TINT             32   // u32 RGBA8 sRGB tintColor
+#define KR_GRADIENT_MAP     36   // u32 tintGradientMap: 0
+#define KR_HIGHLIGHT        40   // u32 highlightColorPaletteIndexTransparency: 0
+#define KR_FLAGS_EMISSIVE   44   // u32 flagsAndEmissiveFactor: the vanilla module's constant 0xffffff00
+#define KR_DISSOLVE         48   // f32[4] dissolveParameters
+#define KR_EDGE             64   // f32 dissolveEdgeBrightness
+#define KR_ALPHA_CLIP       68   // u32 bits in a float slot: the dissolve amount 0..255 (255: whole), as the vanilla module writes it
+#define KR_MODEL           120   // u32 modelIndex: the patched handle
+#define KR_GROUP           124   // u32 groupMask: 0xffffffff, as vanilla
+#define KR_TRANSFORM_SIZE   32   // PackedShaderWorldTransform: g_prevModelInstances, g_previousModelTransform{Source,Target}
+#define KR_FLAGS_EMISSIVE_VANILLA 0xffffff00u
+#define KR_HASH_MASK    131071u  // g_gpuHashMap{Source,Target}: 2^17 {key, value} entries; 0xffffffff is empty
+#define KR_HASH_PROBES      32u
+
 // ---- kiln_light: a root entry with no child. One point light. ---------------------------------------------------------
 #define KL_VERSION          0   // u32 KILN_VFX_ABI
 #define KL_FLAGS            4   // u32 written to PointLightData.flags. Bit 0 = shadowed, bit 1 = spot (the game's; Kiln writes both 0). Bits 8-15 = Kiln's fog

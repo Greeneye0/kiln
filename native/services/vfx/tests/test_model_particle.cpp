@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: MIT
+// kiln.vfx model particles (api-appearance D), on the host: the learned table (model_particle_core.h) and the cook's model fields,
+// built bytes and `models` patch points (cook/define.cpp, build.cpp, pack.cpp). No game. What the module does with the bytes is in
+// native/services/vfx/shaders/test/test_model_particle.py.
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "../model_particle_core.h"
+#include "../shaders/kiln_vfx_params.h"
+
+namespace {
+unsigned g_checks = 0;
+#define CHECK(x)                                                                                 \
+    do {                                                                                         \
+        if (!(x)) {                                                                              \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #x);           \
+            std::abort();                                                                        \
+        }                                                                                        \
+        ++g_checks;                                                                              \
+    } while (0)
+
+kvb::Guid guid(uint8_t seed) {
+    kvb::Guid g;
+    for (int i = 0; i < 16; ++i) g.b[i] = static_cast<uint8_t>(seed + i);
+    return g;
+}
+
+KilnModelDescriptor desc(uint32_t flags, uint32_t reason = 0, uint8_t seed = 1) {
+    KilnModelDescriptor d{};
+    d.size = sizeof d;
+    d.flags = flags;
+    d.reason = reason;
+    std::memcpy(d.model_guid, guid(seed).b, 16);
+    return d;
+}
+
+void table() {
+    using namespace kvx::mp;
+    KilnModelRef r;
+    CHECK(ref_of("item:0x0000abcd", &r) && r.kind == KILN_MODEL_REF_ITEM && r.item_id == 0xabcd && r.size == sizeof r);
+    CHECK(!ref_of("item:0x00000000", &r));
+    CHECK(!ref_of("item:0xABCD0000", &r));  // canonical keys are lower case (define.cpp writes them)
+    CHECK(!ref_of("item:abcd", &r));
+    CHECK(ref_of("prop:Prop_Lantern_01", &r) && r.kind == KILN_MODEL_REF_PROP && std::string(r.key) == "Prop_Lantern_01");
+    CHECK(!ref_of("prop:", &r));
+    CHECK(!ref_of("prop:" + std::string(128, 'a'), &r));
+    CHECK(ref_of("prop:" + std::string(127, 'a'), &r));
+    CHECK(!ref_of("live", &r) && !ref_of("none", &r));
+
+    Answer a;
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_HAS_BOUNDS), &a) == Decision::Known && a.known &&
+          a.model == guid(1));
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_SKINNED), &a) == Decision::Refused &&
+          a.why.find("skinned") != std::string::npos);
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_HAS_MODEL | KILN_MODEL_EMPTY), &a) == Decision::Refused && !a.known);
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_NO_MODEL), &a) == Decision::Refused);
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_NO_RESOURCE), &a) == Decision::Refused);
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_HAS_MODEL, KILN_MODEL_REASON_MODEL_MISSING), &a) == Decision::Refused);
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_HAS_MODEL, KILN_MODEL_REASON_LAYOUT), &a) == Decision::NotYet);  // can't tell skinned
+    CHECK(decide(KILN_OK, desc(KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_GEOMETRY, 0, 0xf0), &a) == Decision::Known);
+    KilnModelDescriptor zero = desc(KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_GEOMETRY);
+    std::memset(zero.model_guid, 0, 16);
+    CHECK(decide(KILN_OK, zero, &a) == Decision::NotYet && !a.known);
+    CHECK(decide(KILN_ERR_UNAVAILABLE, desc(0, KILN_MODEL_REASON_NOT_READY), &a) == Decision::NotYet);
+    CHECK(decide(KILN_ERR_WRONG_THREAD, desc(0), &a) == Decision::Elsewhere);  // another world's tick: queued again, not dropped
+    CHECK(decide(KILN_ERR_NOT_FOUND, desc(0, KILN_MODEL_REASON_NOT_FOUND), &a) == Decision::Refused && !a.why.empty());
+
+    // the file: round trip, and nothing of another build, side or shape
+    const Header h{"5f0e", "client"};
+    Table t;
+    t["item:0x0000abcd"] = Answer{true, guid(7), ""};
+    t["prop:Prop_Lantern_01"] = Answer{false, {}, "a skinned model (it has a skeleton): model particles draw rigid models only"};
+    const std::string text = to_json(h, t);
+    Table back;
+    std::string why;
+    CHECK(from_json(text, h, &back, &why) && back == t);
+    CHECK(!from_json(text, Header{"other", "client"}, &back, &why) && back.empty() && why.find("game build") != std::string::npos);
+    CHECK(!from_json(text, Header{"5f0e", "server"}, &back, &why) && back.empty());
+    CHECK(!from_json(text, Header{"", "client"}, &back, &why));
+    CHECK(!from_json("{", h, &back, &why));
+    CHECK(!from_json(R"({"format":2,"game":"5f0e","side":"client","models":{}})", h, &back, &why));
+    CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:abcd":{"model":"000102030405060708090a0b0c0d0e0f"}}})", h, &back, &why));
+    CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"model":"00000000000000000000000000000000"}}})", h, &back, &why));
+    CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"model":"zz"}}})", h, &back, &why));
+    CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":""}}})", h, &back, &why));
+    CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"model":"000102030405060708090a0b0c0d0e0f","refused":"x"}}})", h, &back, &why));
+    CHECK(from_json(R"({"format":1,"game":"5f0e","side":"client","models":{}})", h, &back, &why) && back.empty());
+    CHECK(!from_json(std::string(kMaxFileBytes + 1, ' '), h, &back, &why));
+    // A refusal longer than Kiln writes is no table of Kiln's. Cut to kMaxWhy bytes it ended inside a UTF-8 sequence, and the next
+    // write threw (nlohmann's strict UTF-8) in the learner's tick: the tick was removed with a crash report, at every start.
+    const std::string long_why = std::string(kMaxWhy - 1, 'a') + "\xc3\xa9";
+    CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":")" + long_why + R"("}}})", h, &back,
+                     &why) &&
+          back.empty() && why.find("limit") != std::string::npos);
+    CHECK(from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":")" + std::string(kMaxWhy - 2, 'a') +
+                        "\xc3\xa9" + R"("}}})",
+                    h, &back, &why) &&
+          back.at("item:0x0000abcd").why.size() == kMaxWhy);
+    // and a write never throws, whatever reason it is given: cut on a whole character, a byte that is no UTF-8 replaced
+    Table odd;
+    odd["item:0x0000abcd"] = Answer{false, {}, long_why};
+    odd["item:0x0000abce"] = Answer{false, {}, "not \xff UTF-8"};
+    bool threw = false;
+    std::string written;
+    try {
+        written = to_json(h, odd);
+    } catch (...) {
+        threw = true;
+    }
+    CHECK(!threw && from_json(written, h, &back, &why) && back.at("item:0x0000abcd").why == std::string(kMaxWhy - 1, 'a'));
+
+    kvb::Guid g;
+    std::string w;
+    CHECK(answer_of(t, "item:0x0000abcd", &g, &w) == kvb::CookOptions::ModelAnswer::Known && g == guid(7));
+    CHECK(answer_of(t, "prop:Prop_Lantern_01", &g, &w) == kvb::CookOptions::ModelAnswer::Refused && w.find("skinned") != std::string::npos);
+    CHECK(answer_of(t, "item:0x00000001", &g, &w) == kvb::CookOptions::ModelAnswer::Unknown);
+}
+
+// The learner's queue over its two ticks. kiln.gamedata answers on the thread of the world kiln.content serves: a host's server
+// world (its client world's tick gets KILN_ERR_WRONG_THREAD), a joined client's client world (there is no server world, so
+// no server tick at all). A key is never lost to the wrong world's tick, and the right one learns it in the same generation.
+void queue() {
+    using namespace kvx::mp;
+    Queue q;
+    q.want("prop:Prop_Lantern_01");
+    q.want("item:0x0000abcd");
+    q.want("item:0x0000abcd");  // once
+    q.want("Prop_Lantern_01");  // not a canonical key: never queued
+    CHECK(q.wanted.size() == 2 && q.pending.size() == 2);
+    const uint64_t gen = 5;
+
+    // what kiln.gamedata answers on each world's thread when it serves `served`
+    auto resolver = [](uint32_t served, uint32_t tick, int* calls) {
+        return [=](const KilnModelRef* ref, KilnModelDescriptor* d) -> KilnResult {
+            ++*calls;
+            if (tick != served) return KILN_ERR_WRONG_THREAD;
+            *d = desc(KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_GEOMETRY, 0, static_cast<uint8_t>(ref->kind * 16));
+            return KILN_OK;
+        };
+    };
+    auto tick = [&](Queue& queue, uint32_t served, uint32_t world, int* calls) {
+        std::vector<std::pair<std::string, Answer>> learned;
+        std::vector<std::string> back;
+        resolve_batch(queue.take(gen, 16), resolver(served, world, calls), &learned, &back);
+        queue.again(back);
+        return learned;
+    };
+
+    // a host whose kiln.content serves the server world: the client world's tick (first) gives every key back after one try
+    int calls = 0;
+    auto learned = tick(q, KILN_WORLD_SERVER, KILN_WORLD_CLIENT, &calls);
+    CHECK(learned.empty() && calls == 1 && q.pending.size() == 2);
+    calls = 0;
+    learned = tick(q, KILN_WORLD_SERVER, KILN_WORLD_SERVER, &calls);
+    CHECK(learned.size() == 2 && calls == 2 && q.pending.empty());
+    CHECK(learned[0].first == "item:0x0000abcd" && learned[0].second.known && learned[0].second.model == guid(KILN_MODEL_REF_ITEM * 16));
+
+    // a joined client: only the client world ticks, and kiln.content serves it
+    Queue j;
+    j.want("item:0x0000abcd");
+    calls = 0;
+    learned = tick(j, KILN_WORLD_CLIENT, KILN_WORLD_CLIENT, &calls);
+    CHECK(learned.size() == 1 && learned[0].second.known && j.pending.empty());
+
+    // a key not ready yet waits for the next generation (a world becoming ready moves it), then is asked again
+    Queue n;
+    n.want("item:0x0000abcd");
+    std::vector<std::pair<std::string, Answer>> none;
+    std::vector<std::string> back;
+    resolve_batch(n.take(gen, 16), [](const KilnModelRef*, KilnModelDescriptor* d) -> KilnResult { d->reason = KILN_MODEL_REASON_NOT_READY; return KILN_ERR_UNAVAILABLE; },
+                  &none, &back);
+    CHECK(none.empty() && back.empty() && n.pending.empty());
+    CHECK(n.take(gen, 16).empty() && n.take(gen + 1, 16).size() == 1);
+
+    // at most n per tick, the rest on the next one
+    Queue m;
+    for (uint32_t i = 1; i <= 20; ++i) {
+        char key[24];
+        std::snprintf(key, sizeof key, "item:0x%08x", i);
+        m.want(key);
+    }
+    CHECK(m.take(gen, 16).size() == 16 && m.take(gen, 16).size() == 4 && m.take(gen, 16).empty());
+    // the table's bound holds for the queue too
+    Queue full;
+    for (uint32_t i = 1; i <= kMaxKeys + 3; ++i) {
+        char key[24];
+        std::snprintf(key, sizeof key, "item:0x%08x", i);
+        full.want(key);
+    }
+    CHECK(full.wanted.size() == kMaxKeys);
+    // past the bound a key is never learned: the cook hears it draws nothing, not that it draws from the next start
+    CHECK(full.want("item:0x00000001") && !full.want("item:0x7fffffff"));
+    {
+        kvb::Guid g;
+        std::string w;
+        Table some;
+        some["item:0x7ffffffe"] = Answer{true, guid(3), ""};
+        CHECK(ask(full, some, "item:0x7fffffff", &g, &w) == kvb::CookOptions::ModelAnswer::Refused && w.find("at most 4096") != std::string::npos);
+        CHECK(ask(full, some, "item:0x7ffffffe", &g, &w) == kvb::CookOptions::ModelAnswer::Known && g == guid(3));  // carried: drawn
+        Queue room;
+        w.clear();
+        CHECK(ask(room, some, "item:0x7fffffff", &g, &w) == kvb::CookOptions::ModelAnswer::Unknown && w.empty() && room.wanted.size() == 1);
+    }
+    // the table written keeps every key asked for now, also when earlier starts carried a full table of keys no mod names any more
+    Table carried;
+    for (uint32_t i = 1; i <= kMaxKeys; ++i) {
+        char key[24];
+        std::snprintf(key, sizeof key, "item:0x%08x", i);
+        carried[key] = Answer{true, guid(1), ""};
+    }
+    Table learned_now = carried;
+    learned_now["prop:Zz_Asked_Now"] = Answer{true, guid(9), ""};  // sorts after every item key
+    const std::set<std::string> asked = {"prop:Zz_Asked_Now"};
+    const Header hh{"5f0e", "client"};
+    Table back_in;
+    std::string why_not;
+    CHECK(from_json(to_json(hh, learned_now), hh, &back_in, &why_not) && !back_in.count("prop:Zz_Asked_Now"));  // unbounded: lost
+    CHECK(from_json(to_json(hh, bounded(learned_now, asked)), hh, &back_in, &why_not));
+    CHECK(back_in.size() == kMaxKeys && back_in.count("prop:Zz_Asked_Now") && back_in.at("prop:Zz_Asked_Now").model == guid(9));
+    CHECK(bounded(carried, {}).size() == kMaxKeys && bounded({}, asked).empty());
+    // nor more bytes than from_json reads: 4096 refused prop keys of 127 bytes, mostly quote marks (two bytes each once escaped),
+    // came to 1.3 MB, so every later start dropped the whole table and every model particle drew nothing, for good
+    Table wide;
+    std::string last;
+    for (uint32_t i = 0; i < kMaxKeys; ++i) {
+        char num[8];
+        std::snprintf(num, sizeof num, "%04u", static_cast<unsigned>(i));
+        last = "prop:" + std::string(num) + std::string(123, '"');
+        wide[last] = Answer{false, {}, "no such item or template in this game"};
+    }
+    const std::string wide_text = to_json(hh, bounded(wide, {last}));
+    CHECK(wide_text.size() <= kMaxFileBytes);
+    CHECK(from_json(wide_text, hh, &back_in, &why_not) && back_in.count(last) && back_in.size() < kMaxKeys);
+    CHECK(bounded(learned_now, asked) == bounded(bounded(learned_now, asked), asked));  // what fits stays as it was
+
+    // again() takes back only keys it knows
+    full.again({"item:0x7fffffff"});
+    CHECK(!full.pending.count("item:0x7fffffff"));
+
+    // the table is written once nothing is pending and an answer changed. With no game build known there is no file: the learner
+    // goes idle (its idle poll) instead of staying dirty and asking the resolver on every step of both worlds.
+    Queue w;
+    w.want("item:0x0000abcd");
+    bool dirty = true;
+    CHECK(!due(w, hh, &dirty) && dirty);  // a key is still pending
+    CHECK(w.take(gen, 16).size() == 1);
+    CHECK(due(w, hh, &dirty) && !dirty);
+    CHECK(!due(w, hh, &dirty) && !dirty);  // nothing changed since
+    dirty = true;
+    CHECK(!due(w, Header{}, &dirty));
+    CHECK(!dirty);
+}
+
+#ifdef MODEL_COOK_TEST
+uint32_t u32(const kvb::Bytes& b, size_t at) {
+    uint32_t v;
+    std::memcpy(&v, &b[at], 4);
+    return v;
+}
+uint16_t u16(const kvb::Bytes& b, size_t at) {
+    uint16_t v;
+    std::memcpy(&v, &b[at], 2);
+    return v;
+}
+float f32(const kvb::Bytes& b, size_t at) {
+    float v;
+    std::memcpy(&v, &b[at], 4);
+    return v;
+}
+// A BlobArray {i32 rel, u32 count} at `field` of the VfxResource: the first element's offset and the count.
+std::pair<size_t, uint32_t> array(const kvb::Bytes& r, size_t field) {
+    const int32_t rel = static_cast<int32_t>(u32(r, field));
+    return {static_cast<size_t>(static_cast<int64_t>(field) + rel), u32(r, field + 4)};
+}
+bool near(float a, float b) { return std::fabs(a - b) < 1e-5f; }
+
+struct Cooked {
+    kvb::CookResult r;
+    kvb::Bytes vfx;     // the one VfxResource
+    kvb::Bytes data;    // its gpuResourceData
+    std::pair<size_t, uint32_t> models, meshes;
+};
+
+Cooked cook(const std::string& block, const kvb::CookOptions& opt, const std::string& name = "fx") {
+    kvb::ModInput mod;
+    mod.id = "m";
+    mod.side = "client";
+    mod.clients = "mod";
+    mod.documents.emplace_back("blocks/a.json", R"({"format":1,"vfx":{")" + name + R"(":)" + block + "}}");
+    Cooked c;
+    c.r = kvb::cook_mods({mod}, opt);
+    if (std::getenv("MODEL_TEST_VERBOSE"))
+        for (const auto& e : c.r.errors) std::fprintf(stderr, "  error: %s\n", e.c_str());
+    for (const auto& s : c.r.resources)
+        if (s.type == kvb::kTypeVfx) c.vfx = s.data;
+    if (!c.vfx.empty()) {
+        const auto [at, n] = array(c.vfx, 0x2c);
+        c.data.assign(c.vfx.begin() + static_cast<std::ptrdiff_t>(at), c.vfx.begin() + static_cast<std::ptrdiff_t>(at + n));
+        c.models = array(c.vfx, 0x3c);
+        c.meshes = array(c.vfx, 0x34);
+    }
+    return c;
+}
+
+bool has(const std::vector<std::string>& v, const char* needle) {
+    for (const auto& s : v)
+        if (s.find(needle) != std::string::npos) return true;
+    return false;
+}
+
+void cook_tests() {
+    kvb::CookOptions known;
+    std::vector<std::string> asked;
+    known.model_of = [&](const std::string& key, kvb::Guid* g, std::string* why) {
+        asked.push_back(key);
+        if (key == "item:0x0000abcd") return *g = guid(0x40), kvb::CookOptions::ModelAnswer::Known;
+        if (key == "prop:Prop_Lantern_01") return *g = guid(0x80), kvb::CookOptions::ModelAnswer::Known;
+        if (key == "prop:Skinned") return *why = "a skinned model", kvb::CookOptions::ModelAnswer::Refused;
+        return kvb::CookOptions::ModelAnswer::Unknown;
+    };
+
+    // one model particle, known: the KMP block, a models patch on KMP_MODEL, no mesh or image patch, KE_CHILD_STATE = KMP_STATE_SIZE
+    {
+        const Cooked c = cook(R"({"particles":[{"burst":3,"lifetime":2,"model":"item:43981","spinAxis":[0,0,2],"spin":90,
+            "orbit":{"axis":[0,1,0],"radius":1.5,"degreesPerSecond":[180,360],"phaseDegrees":450},"size":0.5,"color":"#ffffff"}]})",
+                              known);
+        CHECK(c.r.errors.empty());
+        CHECK(asked.size() == 1 && asked[0] == "item:0x0000abcd");  // the canonical key
+        CHECK(c.r.blocks.size() == 1 && c.r.blocks[0].entries == 2);
+        CHECK(c.models.second == 1 && c.meshes.second == 0);
+        CHECK(array(c.vfx, 0x4c).second == 0);  // no image patch (not even the soft glow)
+        const size_t at = c.models.first;
+        const uint16_t start = u16(c.vfx, at), count = u16(c.vfx, at + 2);
+        CHECK(count == 4 && start == KE_BLOCK_SIZE + KMP_MODEL);
+        kvb::Guid g;
+        std::memcpy(g.b, &c.vfx[at + 4], 16);
+        CHECK(g == guid(0x40));
+        CHECK(u32(c.data, KE_CHILD_STATE) == KMP_STATE_SIZE);
+        CHECK(c.data.size() == KE_BLOCK_SIZE + KMP_BLOCK_SIZE);
+        const size_t b = KE_BLOCK_SIZE;
+        CHECK(u32(c.data, b + KS_VERSION) == KILN_VFX_ABI);
+        CHECK(u32(c.data, b + KMP_MODEL) == KMP_NO_MODEL);  // the game writes the handle over it
+        CHECK(u32(c.data, b + KS_DRAW_FLAGS) == 0 && u32(c.data, b + KS_FLAGS) == 0 && u32(c.data, b + KS_MESH) == 0 && u32(c.data, b + KS_IMAGE) == 0);
+        CHECK(u32(c.data, b + KMP_FLAGS) == KMP_FLAG_ORBIT);
+        CHECK(near(f32(c.data, b + KMP_SPIN_AXIS), 0) && near(f32(c.data, b + KMP_SPIN_AXIS + 4), 0) && near(f32(c.data, b + KMP_SPIN_AXIS + 8), 1));
+        CHECK(near(f32(c.data, b + KMP_ORBIT_AXIS + 4), 1) && near(f32(c.data, b + KMP_ORBIT_RADIUS), 1.5f));
+        CHECK(near(f32(c.data, b + KMP_ORBIT_RATE_MIN), 3.14159265f) && near(f32(c.data, b + KMP_ORBIT_RATE_MAX), 6.2831853f));
+        CHECK(near(f32(c.data, b + KMP_ORBIT_PHASE), 3.14159265f / 2));  // 450 degrees = 90
+        CHECK(near(f32(c.data, b + KS_SPIN_MIN), 3.14159265f / 2));
+        CHECK(near(f32(c.data, b + KMP_DISSOLVE), -0.3f) && near(f32(c.data, b + KMP_DISSOLVE + 4), 0.7f) && near(f32(c.data, b + KMP_DISSOLVE + 12), 1.0f));
+        CHECK(near(f32(c.data, b + KMP_EDGE), 1.0f) && u32(c.data, b + KMP_RESERVED) == 0);
+        CHECK(near(f32(c.data, b + KS_SIZE_CURVE), 0.5f) && near(f32(c.data, b + KS_COLOR_CURVE + 4), 1.0f));
+    }
+    // two model particles and a quad in one effect: two models patches, one mesh patch, in particle order
+    {
+        asked.clear();
+        const Cooked c = cook(R"({"particles":[{"burst":1,"model":"item:0xABCD"},{"burst":1},{"burst":1,"model":"prop:Prop_Lantern_01"}]})", known);
+        CHECK(c.r.errors.empty() && c.models.second == 2 && c.meshes.second == 1);
+        const size_t at = c.models.first;
+        kvb::Guid g0, g1;
+        std::memcpy(g0.b, &c.vfx[at + 4], 16);
+        std::memcpy(g1.b, &c.vfx[at + 24], 16);
+        CHECK(g0 == guid(0x40) && g1 == guid(0x80));
+        CHECK(u16(c.vfx, at) == KE_BLOCK_SIZE + KMP_MODEL);
+        CHECK(u16(c.vfx, at + 20) == 2 * KE_BLOCK_SIZE + KMP_BLOCK_SIZE + KS_BLOCK_SIZE + KE_BLOCK_SIZE + KMP_MODEL);
+        CHECK(u32(c.data, KE_BLOCK_SIZE + KMP_BLOCK_SIZE + KE_CHILD_STATE) == KS_STATE_SIZE);  // the quad's emitter is as before
+        // no "size": a model draws at its own size (1), the quad at its 0.25 m
+        CHECK(near(f32(c.data, KE_BLOCK_SIZE + KS_SIZE_CURVE), 1.0f));
+        CHECK(near(f32(c.data, 2 * KE_BLOCK_SIZE + KMP_BLOCK_SIZE + KS_SIZE_CURVE), 0.25f));
+    }
+    // not learned yet: built, drawing nothing (no patch), a warning that says when; refused: a warning, never an error
+    {
+        const Cooked c = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen"}]})", known);
+        CHECK(c.r.errors.empty() && c.r.mod_errors.empty() && c.r.blocks.size() == 1 && c.models.second == 0);
+        CHECK(has(c.r.warnings, "draws from the next start"));
+        CHECK(u32(c.data, KE_BLOCK_SIZE + KMP_MODEL) == KMP_NO_MODEL);
+        const Cooked d = cook(R"({"particles":[{"burst":1,"model":"prop:Skinned"}]})", known);
+        CHECK(d.r.errors.empty() && d.r.mod_errors.empty() && d.r.blocks.size() == 1 && d.models.second == 0);
+        CHECK(has(d.r.warnings, "a skinned model: this particle draws nothing"));
+        const Cooked e = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen"}]})", kvb::CookOptions{});  // no table at all
+        CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0 && !has(e.r.warnings, "next start"));  // a server: quiet
+    }
+    // a quad is as before: no models array, the sprite's child state
+    {
+        const Cooked c = cook(R"({"particles":[{"burst":2}]})", known);
+        CHECK(c.r.errors.empty() && c.models.second == 0 && c.meshes.second == 1 && u32(c.data, KE_CHILD_STATE) == KS_STATE_SIZE);
+        CHECK(c.data.size() == KE_BLOCK_SIZE + KS_BLOCK_SIZE);
+    }
+    // mistakes name the field and register nothing
+    const char* bad[][2] = {
+        {R"({"burst":1,"model":"item:0xABCD","texture":"a.png"})", "particles[0].texture"},
+        {R"({"burst":1,"model":"item:0xABCD","mesh":"quad"})", "particles[0].mesh"},
+        {R"({"burst":1,"model":"item:0xABCD","blend":"additive"})", "particles[0].blend"},
+        {R"({"burst":1,"model":"item:0xABCD","lit":true})", "particles[0].lit"},
+        {R"({"burst":1,"model":"item:0xABCD","emissive":0.5})", "particles[0].emissive"},
+        {R"({"burst":1,"model":"item:0xABCD","spinAxis":[0,0,0]})", "particles[0].spinAxis"},
+        {R"({"burst":1,"spinAxis":[0,1,0]})", "particles[0].spinAxis"},
+        {R"({"burst":1,"orbit":{"axis":[0,1,0],"radius":1,"degreesPerSecond":90}})", "particles[0].orbit"},
+        {R"({"burst":1,"model":"item:0xABCD","orbit":{"axis":[0,1,0],"degreesPerSecond":90}})", "particles[0].orbit.radius"},
+        {R"({"burst":1,"model":"item:0xABCD","orbit":{"axis":[0,0,0],"radius":1,"degreesPerSecond":90}})", "particles[0].orbit.axis"},
+        {R"({"burst":1,"model":"item:0xABCD","orbit":{"axis":[0,1,0],"radius":-1,"degreesPerSecond":90}})", "particles[0].orbit.radius"},
+        {R"({"burst":1,"model":"item:0xABCD","orbit":{"axis":[0,1,0],"radius":1,"degreesPerSecond":90,"tilt":3}})", "particles[0].orbit.tilt"},
+        {R"({"burst":1,"model":"live"})", "particles[0].model"},
+        {R"({"burst":1,"model":"none"})", "particles[0].model"},
+        {R"({"burst":1,"model":"item:0x0"})", "particles[0].model"},
+        {R"({"burst":1,"model":"item:0x123456789"})", "particles[0].model"},
+        {R"({"burst":1,"model":"item:4294967296"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop: Lantern"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:a\u0001b"})", "particles[0].model"},
+        // GameModelRef's rule (string.Trim, char.IsControl): no Unicode white space at either end, no C1 control anywhere
+        {R"({"burst":1,"model":"prop:\u00a0Lantern"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:Lantern\u3000"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:Lantern\u2028"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:a\u0085b"})", "particles[0].model"},
+        {R"({"burst":1,"model":"prop:a\u009fb"})", "particles[0].model"},
+        {R"({"burst":1,"model":"Prop_Lantern_01"})", "particles[0].model"},
+        {R"({"burst":1,"model":7})", "particles[0].model"},
+        // a per-play model is not built: no key for it (a data file that names one is refused, not quietly drawn without it)
+        {R"({"burst":1,"model":"item:0xABCD","usePlaybackModel":true})", "particles[0].usePlaybackModel"},
+        {R"({"burst":1,"usePlaybackModel":true})", "particles[0].usePlaybackModel"},
+    };
+    for (const auto& [particle, field] : bad) {
+        const Cooked c = cook(std::string(R"({"particles":[)") + particle + "]}", known);
+        if (!has(c.r.errors, field) || !c.r.blocks.empty()) {
+            std::fprintf(stderr, "expected an error at %s for %s; errors:\n", field, particle);
+            for (const auto& e : c.r.errors) std::fprintf(stderr, "  %s\n", e.c_str());
+        }
+        CHECK(has(c.r.errors, field) && c.r.blocks.empty());
+    }
+    {
+        const Cooked c = cook(R"({"gameSpriteModule":true,"particles":[{"burst":1,"model":"item:0xABCD"}]})", known);
+        CHECK(has(c.r.errors, "particles[0].model") && c.r.blocks.empty());
+    }
+    // a prop key with 127 bytes is fine; 128 is not
+    {
+        const Cooked ok = cook(R"({"particles":[{"burst":1,"model":"prop:)" + std::string(127, 'a') + R"("}]})", known);
+        CHECK(ok.r.errors.empty() && ok.r.blocks.size() == 1);
+        const Cooked no = cook(R"({"particles":[{"burst":1,"model":"prop:)" + std::string(128, 'a') + R"("}]})", known);
+        CHECK(has(no.r.errors, "particles[0].model"));
+        // other characters are fine, white space too when it is inside
+        const Cooked inside = cook(R"({"particles":[{"burst":1,"model":"prop:a\u00a0b \u00e9\u4e2d\ud83d\ude00"}]})", known);
+        CHECK(inside.r.errors.empty() && inside.r.blocks.size() == 1);
+    }
+}
+#endif
+}  // namespace
+
+int main() {
+    table();
+    queue();
+#ifdef MODEL_COOK_TEST
+    cook_tests();
+#endif
+    std::printf("model particles: %u checks passed\n", g_checks);
+    return 0;
+}

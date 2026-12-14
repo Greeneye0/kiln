@@ -317,6 +317,7 @@
     } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
-    } }
+    } },
+    "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } }
   }
 }

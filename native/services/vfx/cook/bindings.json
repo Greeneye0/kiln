@@ -88,6 +88,30 @@
               "stride": 32
             },
             {
+              "binding": 24,
+              "name": "g_modelInstances",
+              "type": 11,
+              "stride": 128
+            },
+            {
+              "binding": 25,
+              "name": "g_prevModelInstances",
+              "type": 11,
+              "stride": 128
+            },
+            {
+              "binding": 26,
+              "name": "g_modelInstanceCounter",
+              "type": 11,
+              "stride": 4
+            },
+            {
+              "binding": 37,
+              "name": "g_previousModelTransformSource",
+              "type": 9,
+              "stride": 32
+            },
+            {
               "binding": 39,
               "name": "g_chunkUpdate",
               "type": 9,
@@ -110,6 +134,24 @@
               "name": "g_chunkStateDataBuffer",
               "type": 10,
               "stride": 0
+            },
+            {
+              "binding": 43,
+              "name": "g_gpuHashMapSource",
+              "type": 9,
+              "stride": 8
+            },
+            {
+              "binding": 44,
+              "name": "g_gpuHashMapTarget",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 45,
+              "name": "g_previousModelTransformTarget",
+              "type": 11,
+              "stride": 32
             }
           ]
         }
@@ -191,6 +233,30 @@
               "stride": 32
             },
             {
+              "binding": 24,
+              "name": "g_modelInstances",
+              "type": 11,
+              "stride": 128
+            },
+            {
+              "binding": 25,
+              "name": "g_prevModelInstances",
+              "type": 11,
+              "stride": 128
+            },
+            {
+              "binding": 26,
+              "name": "g_modelInstanceCounter",
+              "type": 11,
+              "stride": 4
+            },
+            {
+              "binding": 37,
+              "name": "g_previousModelTransformSource",
+              "type": 9,
+              "stride": 32
+            },
+            {
               "binding": 39,
               "name": "g_chunkUpdate",
               "type": 9,
@@ -213,6 +279,24 @@
               "name": "g_chunkStateDataBuffer",
               "type": 10,
               "stride": 0
+            },
+            {
+              "binding": 43,
+              "name": "g_gpuHashMapSource",
+              "type": 9,
+              "stride": 8
+            },
+            {
+              "binding": 44,
+              "name": "g_gpuHashMapTarget",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 45,
+              "name": "g_previousModelTransformTarget",
+              "type": 11,
+              "stride": 32
             }
           ]
         }

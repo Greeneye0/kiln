@@ -4,6 +4,7 @@
 // A dedicated server has no builder and no VFX: the block still has its id and its length, which is all the data that names it needs there.
 // Blocks.Define(name, VfxBlock, options) (since 0.2.0-dev.29, package 17a S2) lowers the same way and asks kiln.vfx's define_vfx_result
 // instead of define_json: an answer (registered, accepted for the next start, refused with a code) in place of a status.
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -275,6 +276,7 @@ internal static partial class Compiler
             }
             if (p.Color is { One: { } one }) Colour($"{at}.color", one);
             foreach (var c in p.Color?.List ?? []) Colour($"{at}.color", c);
+            CheckModel(at, p, Fail);
         }
         if (v.Light is { } light)
         {
@@ -285,5 +287,50 @@ internal static partial class Compiler
             Between("light.flicker", light.Flicker, 0, 1);
             Between("light.fog", light.Fog, 0, 1);
         }
+    }
+
+    private const float VfxHuge = 1e6f;
+
+    // A model particle's fields (cook/define.cpp parse_model, the same words): a portable model, axes with a direction, and none of the quad's look.
+    private static void CheckModel(string at, ParticleBlock p, Action<string, string> fail)
+    {
+        void Axis(string field, Vector3 a)
+        {
+            if (!float.IsFinite(a.X) || !float.IsFinite(a.Y) || !float.IsFinite(a.Z) || MathF.Abs(a.X) > VfxHuge || MathF.Abs(a.Y) > VfxHuge || MathF.Abs(a.Z) > VfxHuge)
+                fail(field, "numbers must be finite and within -1000000..1000000");
+            if (!(a.Length() > 1e-6f)) fail(field, $"an axis needs a direction: [{a.X}, {a.Y}, {a.Z}] has no length");
+        }
+        if (p.Model is { } model)
+        {
+            if (model.IsNone) fail($"{at}.model", "names no model: leave \"model\" out for a quad");
+            if (!model.IsPortable) fail($"{at}.model", "a live model belongs to one entity and is never stored: give an item: or prop: key (GameModelRef.Item, GameModelRef.Prop)");
+        }
+        var isModel = p.Model != null;
+        if (p.SpinAxis is { } spinAxis)
+        {
+            if (!isModel) fail($"{at}.spinAxis", "turns a model: it needs \"model\" (a quad rolls in its own plane)");
+            Axis($"{at}.spinAxis", spinAxis);
+        }
+        if (p.Orbit is { } orbit)
+        {
+            if (!isModel) fail($"{at}.orbit", "circles a model: it needs \"model\"");
+            Axis($"{at}.orbit.axis", orbit.Axis);
+            if (!float.IsFinite(orbit.Radius) || orbit.Radius < 0 || orbit.Radius > VfxHuge) fail($"{at}.orbit.radius", $"{orbit.Radius} is outside 0..1000000");
+            var rate = orbit.DegreesPerSecond;
+            if (!float.IsFinite(rate.Min) || !float.IsFinite(rate.Max) || MathF.Abs(rate.Min) > VfxHuge || MathF.Abs(rate.Max) > VfxHuge)
+                fail($"{at}.orbit.degreesPerSecond", "numbers must be finite and within -1000000..1000000");
+            if (rate.Min > rate.Max) fail($"{at}.orbit.degreesPerSecond", "min is above max");
+            if (!float.IsFinite(orbit.PhaseDegrees) || MathF.Abs(orbit.PhaseDegrees) > VfxHuge) fail($"{at}.orbit.phaseDegrees", $"{orbit.PhaseDegrees} is outside -1000000..1000000");
+        }
+        if (!isModel) return;
+        (string Field, bool Said)[] look =
+        [
+            ("texture", p.Texture != null), ("sampler", p.Sampler != null), ("flipbook", p.Flipbook != null), ("mesh", p.Mesh != null),
+            ("material", p.Material != null), ("shader", p.Shader != null), ("blend", p.Blend != null), ("lit", p.Lit != null),
+            ("faceCamera", p.FaceCamera != null), ("align", p.Align != null), ("stretch", p.Stretch != null), ("depthFade", p.DepthFade != null),
+            ("emissive", p.Emissive != null),
+        ];
+        foreach (var (field, said) in look)
+            if (said) fail($"{at}.{field}", $"a model particle draws the game model with its own materials: leave out \"{field}\"");
     }
 }

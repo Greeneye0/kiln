@@ -62,6 +62,9 @@ public sealed unsafe class UiCharacterPreview : IDisposable
             _detail = "the preview's native record is no longer available";
         }
     }
+    /// <summary>A readable name, never null or empty: "Local character preview" (it shows the local player's own character).
+    /// Since 33.x.</summary>
+    public string DisplayName => "Local character preview";
     /// <summary>The current state, also after disposal. Since 0.2.0-dev.32.2.</summary>
     public UiCharacterPreviewState State => (UiCharacterPreviewState)Read().State;
     /// <summary>Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 owner revoked, 5 backend failed).

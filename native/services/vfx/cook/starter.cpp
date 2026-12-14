@@ -21,6 +21,9 @@ const uint8_t kSprite[] = {
 const uint8_t kLight[] = {
 #embed "../shaders/build/kiln_light.spv"
 };
+const uint8_t kModel[] = {
+#embed "../shaders/build/kiln_model.spv"
+};
 
 // SPIR-V words
 constexpr uint32_t kMagic = 0x07230203;
@@ -30,10 +33,11 @@ constexpr uint32_t kExecLocalSize = 17, kGlCompute = 5;
 }  // namespace
 
 const ModuleInfo& starter_module(Module m) {
-    static const ModuleInfo infos[3] = {
+    static const ModuleInfo infos[kModuleCount] = {
         {"kiln_emitter", kEmitter, sizeof kEmitter, content_hash(kEmitter, sizeof kEmitter)},
         {"kiln_sprite", kSprite, sizeof kSprite, content_hash(kSprite, sizeof kSprite)},
         {"kiln_light", kLight, sizeof kLight, content_hash(kLight, sizeof kLight)},
+        {"kiln_model", kModel, sizeof kModel, content_hash(kModel, sizeof kModel)},
     };
     return infos[static_cast<int>(m)];
 }

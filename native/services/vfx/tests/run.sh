@@ -18,6 +18,7 @@ g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined "$here/test_ge
 "$out/test_generated"
 
 bash "$here/run_held.sh"
+bash "$here/run_model_particle.sh"
 
 bash "$here/run_boot_build.sh"
 

@@ -111,7 +111,9 @@ private:
 };
 
 // ---- the starter modules: shaders/build/*.spv, embedded as they are ---------------------------------------------------------------
-enum class Module { Emitter, Sprite, Light };
+// Model (since 33.x): a ParticleBlock with a Model draws one game RenderModel per particle (shaders/kiln_model.hlsl).
+enum class Module { Emitter, Sprite, Light, Model };
+constexpr int kModuleCount = 4;
 struct ModuleInfo {
     const char* name;
     const uint8_t* data;
@@ -207,8 +209,8 @@ struct ModuleSet {
     uint32_t layout = 0;                  // the layout they are for; 0: the committed modules, for the layout they were compiled against
     std::map<uint32_t, uint32_t> moves;   // set-1 binding in the committed modules -> on `layout`, for the slots whose number differs
     std::set<uint32_t> slots;             // every slot's binding in the committed modules
-    Bytes code[3];                        // the starter modules with the moves (empty without moves), by Module
-    ContentHash hash[3];
+    Bytes code[kModuleCount];             // the starter modules with the moves (empty without moves), by Module
+    ContentHash hash[kModuleCount];
     ModuleInfo starter(Module m) const;   // the module to serve: the committed one, or its moved copy
     // A mod's hooks linked into Kiln's sprite (link_hook_module): the same moves. false + why: a set-1 binding that is no slot.
     bool apply(Bytes* linked, std::string* why) const;
@@ -276,6 +278,18 @@ struct ParticleDef {
     bool additive = false, lit = false, face_camera = true;
     std::string mesh = "quad";
     float depth_fade = 0, emissive = 0;
+    // A model particle (api-appearance D, since 33.x): "model" names a game model as Kiln.GameModelRef's portable key
+    // ("item:0x0000abcd", "prop:<template name>"); the particle draws it through kiln_model instead of a quad. model_guid is the
+    // keen::RenderModel GUID the cook's model_of lookup gave (zero: not known on this start, the particle draws nothing).
+    std::string model;
+    Guid model_guid;
+    float spin_axis[3] = {0, 1, 0};     // "spinAxis": unit, instance space; what spin and roll turn a model about
+    bool orbit = false;                 // "orbit": circle the simulated position
+    float orbit_axis[3] = {0, 1, 0};    // unit, instance space
+    float orbit_radius = 0;             // metres
+    Rangef orbit_rate;                  // radians per second
+    float orbit_phase = 0;              // radians
+    bool is_model() const { return !model.empty(); }  // drawn by kiln_model, not the sprite
     ParticleDef();
 };
 struct LightDef {
@@ -647,6 +661,12 @@ struct CookOptions {
     // without decoding or hashing a pixel, and the material is built from them as always (CookResult.materials_carried counts it). Anything
     // missing: built in full as without a record (carry_notes says why).
     std::function<const MaterialRecord*(const std::string& mod, const std::string& name, const std::string& definition)> carried_material;
+    // A model particle's model (ParticleDef::model, a portable GameModelRef key) -> the keen::RenderModel GUID its `models` patch point
+    // names (kiln-vfx: model_particle.cpp, learned through kiln.internal.model_ref and carried to later starts). ModelAnswer::Known with
+    // the GUID; Unknown: not learned yet (the particle is built drawing nothing, and a warning says when it draws); Refused: the source
+    // names no drawable model (why says what): a warning, and the particle draws nothing. Empty: every model particle is Unknown.
+    enum class ModelAnswer { Known, Unknown, Refused };
+    std::function<ModelAnswer(const std::string& key, Guid* model, std::string* why)> model_of;
 };
 struct CookResult {
     std::vector<ServedBlob> blobs;

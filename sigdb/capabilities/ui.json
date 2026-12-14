@@ -1461,7 +1461,7 @@
       ],
       "evidence": [
         "native/services/ui/character_preview.cpp:634",
-        "managed/services/Kiln.Ui/UiCharacterPreview.cs:163"
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs:166"
       ],
       "confidence": "guess",
       "note": "the managed preview row over kiln.preview"

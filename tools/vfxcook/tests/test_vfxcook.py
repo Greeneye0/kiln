@@ -206,7 +206,7 @@ class ContentHashAgrees(Base):
 
     def test_the_starter_modules(self):
         mods = json.loads(run("modules").stdout)
-        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light"])
+        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model"])
         for m in mods:
             code = (SHADERS / "build" / f"{m['name']}.spv").read_bytes()
             self.assertEqual(m["size"], len(code), "embedded as committed")
@@ -265,7 +265,8 @@ class SampleBytes(Base):
             self.assertEqual(b["hash"], "-".join(f"{x:x}" for x in content_hash(data)), b["what"])
 
     def test_strippedcode_names_the_right_module(self):
-        names = {"kiln_emitter": P["KE_STATE_SIZE"], "kiln_sprite": P["KS_STATE_SIZE"], "kiln_light": P["KL_STATE_SIZE"]}
+        names = {"kiln_emitter": P["KE_STATE_SIZE"], "kiln_sprite": P["KS_STATE_SIZE"], "kiln_light": P["KL_STATE_SIZE"],
+                 "kiln_model": P["KMP_STATE_SIZE"]}
         for r in self.c.resources_of("keen::VfxResource"):
             v = DEC.decode(r["type"], (self.c.out / r["file"]).read_bytes())
             for p in v["particles"]:
@@ -428,9 +429,11 @@ class FieldValues(Base):
         self.assertEqual(img["sampler"], {"addressU": "ClampToZero", "addressV": "ClampToZero", "addressW": "Wrap"})
         self.assertEqual(v["meshes"][0]["patchPoint"]["resourceDataRange"], {"start": s + P["KS_MESH"], "count": 4})
 
-    def test_no_texture_means_no_patch_point(self):
+    def test_no_texture_means_the_soft_glow(self):
+        # since ac1e1393a an untextured quad draws the game's soft round glow (ca679703), clamped, not a white square
         _, v, _ = self.one({"particles": [{"burst": 1}]})
-        self.assertEqual(v["images"], [])
+        self.assertEqual([i["image"] for i in v["images"]], ["ca679703-db31-473c-bc47-52f188bb8ff9"])
+        self.assertEqual(v["images"][0]["sampler"], {"addressU": "Clamp", "addressV": "Clamp", "addressW": "Clamp"})
         self.assertEqual(len(v["meshes"]), 1)
 
     def test_curves_sample_to_eight(self):
@@ -1280,6 +1283,23 @@ class Schema(Base):
         self.assertEqual(self.check({"x": block}), [])
         c = cook(Mod(self.tmp / "m", "m", {"x": block}, files={"t.png": png(8, 8)}), tmp=self.tmp / "m")
         self.assertEqual(list(c.blocks()), ["x"])
+
+    def test_a_model_key_the_schema_takes_the_builder_takes(self):
+        # api-appearance D: the schema's "model" pattern is the builder's model_key (cook/define.cpp): no zero item, at most 8 hex
+        # digits, a prop key without surrounding spaces or control characters, 1 to 127 bytes
+        # GameModelRef's own rule: string.Trim's white space (char.IsWhiteSpace) at neither end, no char.IsControl (C0, DEL, C1)
+        takes = ["item:0x1234abcd", "item:0xABCD", "item:0x0000abcd", "item:305441741", "prop:Prop_Lantern_01", "prop:a b", "prop:" + "a" * 127,
+                 "prop:a\u00a0b", "prop:\ufeffLantern", "prop:Lantern\u00e9"]
+        refuses = ["item:0", "item:0x0", "item:0x00000000", "item:0x123456789", "item:", "prop:", "prop: Lantern", "prop:Lantern ",
+                   "prop:a\u0001b", "prop:" + "a" * 128, "Prop_Lantern_01", "live", "none",
+                   "prop:\u00a0Lantern", "prop:Lantern\u3000", "prop:Lantern\u2028", "prop:\tLantern", "prop:a\u0085b", "prop:a\u009fb"]
+        for i, key in enumerate(takes + refuses):
+            with self.subTest(key):
+                block = {"particles": [{"burst": 1, "model": key}]}
+                schema_takes = not self.check({"x": block})
+                c = cook(Mod(self.tmp / f"k{i}", "m", {"x": block}), tmp=self.tmp / f"k{i}", ok=(0, 1))
+                self.assertEqual(schema_takes, key in takes)
+                self.assertEqual(list(c.blocks()) == ["x"], key in takes)
 
 
 def run_relaxed(text):

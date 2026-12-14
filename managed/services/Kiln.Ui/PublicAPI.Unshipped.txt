@@ -17,6 +17,7 @@ Kiln.SavedWindowPlacement.X.get -> float
 Kiln.SavedWindowPlacement.X.init -> void
 Kiln.SavedWindowPlacement.Y.get -> float
 Kiln.SavedWindowPlacement.Y.init -> void
+Kiln.UiCharacterPreview.DisplayName.get -> string!
 Kiln.UiWindow.DisplayName.get -> string!
 Kiln.UiWindow.RememberedPlacement.get -> Kiln.SavedWindowPlacement?
 Kiln.UiWindowOptions.DisplayName.get -> string!

@@ -54,6 +54,7 @@ struct Shared {
     std::set<std::string> blobs;  // content hash text
     std::set<Guid> resources;
     bool modules = false;
+    bool model_module = false;  // kiln_model: served with the first VFX that has a model particle, never for quads alone
 };
 
 void add_blob(CookResult& r, Shared& sh, const ContentHash& h, const uint8_t* data, size_t size, const std::string& what) {
@@ -135,7 +136,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
 
     // A bad module is a fatal compile in the game: refuse everything before it can get there. The modules are those of the game's binding
     // layout (opt.modules, cook/bindings.cpp), else the committed ones.
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
+    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
         const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
         const std::string bad = check_module(info.data, info.size);
         if (!bad.empty()) {
@@ -341,6 +342,26 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 p.shader_hash = content_hash(code.data(), code.size());
             }
 
+        // A model particle's model: the keen::RenderModel GUID kiln-vfx learned for its key while a world ran (model_particle.cpp), carried to
+        // this start. The game registers VFX only here, at boot, and a key is answered only once kiln.gamedata is ready in a world: a model
+        // not learned yet is built drawing nothing (no patch point) and draws from the next start; one whose source names no drawable model
+        // draws nothing. Both are warnings, never errors: the answer is learned game data that a game update may change, and an error would
+        // hold a required mod's boot. The block itself is always built, so a play of it never fails.
+        for (Block& b : blocks)
+            for (size_t i = 0; i < b.def.particles.size(); ++i) {
+                ParticleDef& p = b.def.particles[i];
+                if (p.model.empty() || !opt.model_of) continue;  // no model source (a dedicated server, which draws none): no patch, no warning
+                const std::string at = b.def.where + ".particles[" + std::to_string(i) + "].model: " + p.model + ": ";
+                std::string why;
+                Guid g;
+                const CookOptions::ModelAnswer answer = opt.model_of(p.model, &g, &why);
+                if (answer == CookOptions::ModelAnswer::Known && g != Guid{}) p.model_guid = g;
+                else if (answer == CookOptions::ModelAnswer::Refused) diag.warnings.push_back(at + why + ": this particle draws nothing");
+                else
+                    diag.warnings.push_back(at + (why.empty() ? std::string("not known on this start") : why) +
+                                            ": Kiln learns a model when a world is loaded, so this particle draws from the next start");
+            }
+
         // Textures, meshes and the VFX of this mod, kept aside until the budget says yes.
         std::map<std::string, BuiltTexture> textures;
         std::vector<BuiltBlock> built_blocks;
@@ -348,6 +369,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         std::vector<std::string> vfx_names;
         BudgetNeed need;
         std::vector<std::string> used_meshes, used_textures;
+        bool uses_model_module = false;
         size_t built_n = 0;
         const size_t built_total = blocks.size() + material_blocks.size();
         const auto say = [&](const char* kind, const std::string& name) {
@@ -394,7 +416,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                                             std::to_string(p.flip_columns) + " columns and " + std::to_string(p.flip_rows) + " rows: frames will be cut");
             }
             for (const ParticleDef& p : b.def.particles)
-                if (!meshes.count(p.mesh)) {
+                if (!p.is_model() && !meshes.count(p.mesh)) {
                     BuiltMesh m;
                     if (builtin_mesh(p.mesh, &m)) meshes[p.mesh] = std::move(m);
                 }
@@ -408,6 +430,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
             ++need.vfx;
             for (const ParticleDef& p : b.def.particles) {
+                if (p.is_model()) continue;  // the game's own model: no Kiln mesh
                 const BuiltMesh& m = meshes.at(p.mesh);
                 if (need.meshes.insert(m.guid).second) used_meshes.push_back(p.mesh);
             }
@@ -424,6 +447,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             info.definition = b.definition;
             built_blocks.push_back(info);
             built_vfx.emplace_back(v.guid, std::move(v.resource));
+            uses_model_module |= std::any_of(b.def.particles.begin(), b.def.particles.end(), [](const ParticleDef& p) { return p.is_model(); });
             vfx_names.push_back(mod.id + ":" + b.def.name);
         }
         // Materials: their textures are encoded here, and nothing is kept until the budget says yes.
@@ -668,6 +692,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
                 add_blob(out, shared, info.hash, info.data, info.size, info.name);
             }
+        }
+        if (uses_model_module && !shared.model_module) {
+            shared.model_module = true;
+            const ModuleInfo info = opt.modules ? opt.modules->starter(Module::Model) : starter_module(Module::Model);
+            add_blob(out, shared, info.hash, info.data, info.size, info.name);
         }
         for (const auto& [path, code] : mod_modules) {
             add_blob(out, shared, content_hash(code.data(), code.size()), code.data(), code.size(), mod.id + " particle shader " + path);

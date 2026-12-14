@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:910"
+          "at": "native/services/vfx/boot.cpp:911"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:910",
-        "native/services/vfx/boot.cpp:1740"
+        "native/services/vfx/boot.cpp:911",
+        "native/services/vfx/boot.cpp:1748"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -106,8 +106,8 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:909",
-        "native/services/vfx/boot.cpp:1739",
+        "native/services/vfx/boot.cpp:910",
+        "native/services/vfx/boot.cpp:1747",
         "native/services/vfx/game.cpp:510-512"
       ],
       "confidence": "guess",
@@ -153,6 +153,74 @@
       ],
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
+    },
+    "vfx.model_particle_motion": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.vfx",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "vfx.model_particles"
+        ]
+      },
+      "writes": [
+        {
+          "what": "kiln_model turns each model about its spin axis and carries it on an orbit round its simulated position before it appends the record",
+          "at": "native/services/vfx/shaders/kiln_model.hlsl:204-210"
+        }
+      ],
+      "api": [
+        "ParticleBlock.SpinAxis",
+        "ParticleBlock.Orbit",
+        "ParticleOrbit"
+      ],
+      "evidence": [
+        "native/services/vfx/cook/define.cpp:456-484",
+        "native/services/vfx/shaders/test/test_model_particle.py:1"
+      ],
+      "confidence": "guess",
+      "note": "the same module as vfx.model_particles; the transform order and right-hand rule are proved on the CPU harness only"
+    },
+    "vfx.model_particles": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.vfx",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "blocks.vfx_registration",
+          "visuals.model_ref"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a Kiln VFX particle entry runs kiln_model, which appends keen::RenderInstanceData records to the VFX update's model-instance list (set 1 bindings 24-26) and the previous-transform hash map (37, 43-45), as the vanilla model modules do",
+          "at": "native/services/vfx/shaders/kiln_model.hlsl:69-129"
+        },
+        {
+          "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
+          "at": "native/services/vfx/cook/build.cpp:424-433"
+        }
+      ],
+      "api": [
+        "ParticleBlock.Model"
+      ],
+      "evidence": [
+        "native/services/vfx/cook/pack.cpp:345-363",
+        "native/services/vfx/model_particle.cpp:87",
+        "native/services/vfx/model_particle.cpp:160-169",
+        "native/services/vfx/tests/test_model_particle.cpp:1",
+        "native/services/vfx/shaders/test/test_model_particle.py:1"
+      ],
+      "confidence": "guess",
+      "note": "static evidence (vanilla DrawModel module disassembly, client 27234833) and the CPU harness; no real-client draw yet. A model is learned through kiln.internal.model_ref while a world runs and drawn from the next start (VFX register at boot)."
     },
     "vfx.move": {
       "kind": "sigdb-feature",
