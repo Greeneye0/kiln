@@ -315,6 +315,7 @@ KilnResult KILN_CALL attack_pick_arsenal_api(KilnOwner owner, const KilnGuid* ar
 KilnResult KILN_CALL ai_switch_api(KilnOwner owner, KilnEntity e, uint32_t enabled);
 KilnResult KILN_CALL ai_switch_get_api(KilnEntity e, uint32_t* out);
 KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity target, float seconds);
+KilnResult KILN_CALL target_forget_api(KilnOwner owner, KilnEntity e, KilnEntity target);  // since 0.2.0-dev.33.2
 void ai_behavior_guard_arm();  // ai.cpp: the BehaviorUpdate hook, for rules_behavior_guard
 // since 0.2.0-dev.31.33: the AI switch's offset in DynamicEnemy01BehaviorState (-1 unknown), and whether an owner's AI
 // switch layer holds a creature off (tick)

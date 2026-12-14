@@ -71,6 +71,18 @@ few species leave each other alone (Vukahs and wild beasts). kiln.npcai answers 
    own pace. In a lab (12-14, dedicated server), a Holding villager left a paired Fae Deer after 6 to 8 s and did not
    go back to it in the 20 s watched, but then picked a Hophare nearby. A Holding villager there also picked a Hophare
    with no player around, so do the check every few steps, not once.
+   To drop it at once, add `VillagerCombat.ClearTarget(villager)` (since 0.2.0-dev.33.2; `Creatures.Of(e).ForgetTarget(t)` for
+   any creature): it clears his threat memory of that target and his current pick in the next step, and does not stop a re-pick
+   when he sees it again, which is the pair's job. Both in one place, and an event for the check:
+   ```csharp
+   Events.On<VillagerTargetChangedEvent>(e =>     // since 0.2.0-dev.33.2: one event per change of a fighter's target
+   {
+       if (e.Target.IsNone || e.Target.IsPlayer || Creatures.Of(e.Target).Faction is not (Faction.Wildlife or Faction.FarmAnimal)) return;
+       Factions.Relate(e.Villager.Entity, e.Target, Relation.Neutral, 30);   // keep him off it
+       VillagerCombat.ClearTarget(e.Villager);                                // and drop it now
+   });
+   ```
+   ([Dropping a target](../services/villager-combat.md#dropping-a-target)).
 2. **`AIBlock.Relations`**: one creature about a faction. `{ [Faction.Vukah] = Relation.Hostile }` makes a Vukah-bodied creature hunt Vukahs.
 3. **`Factions.Relate(a, b, relation, mutual: true)`**: the world's table, for every creature of faction a. `Factions.Reset()` gives back what
    your mod set; it all goes when the mod unloads. Two mods on one pair: the last set wins.

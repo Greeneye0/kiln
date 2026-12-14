@@ -401,6 +401,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.FeatureAccess.get_Disabled", // CreatureRef.FeatureAccess.Disabled.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.FeatureAccess.get_Enabled", // CreatureRef.FeatureAccess.Enabled.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.ForceReady(System.Boolean)", // CreatureRef.ForceReady(bool): via Creatures.Tick(string)
+        "M:Kiln.CreatureRef.ForgetTarget(Kiln.EntityId)", // CreatureRef.ForgetTarget(EntityId): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.Inspect", // CreatureRef.Inspect(): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.LootAccess.get_Disabled", // CreatureRef.LootAccess.Disabled.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.LootAccess.get_Labels", // CreatureRef.LootAccess.Labels.get: via CreatureRef.GetRaw(uint, uint)

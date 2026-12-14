@@ -15,7 +15,7 @@ and how Kiln keeps a fighting villager alive (he goes down at 1 health instead o
 | Worker skip | kiln.routines: a hold with `KILN_ROUTINES_HOLD_SKIP_WORKER` (`kiln_routines.h`), Kiln.Creatures' `VillagerHolds.ForFight` |
 | Enemy brain gate | kiln.creatures: `villager_brain`, `villager_brains_status` (`kiln_creatures.h`, "villager brains"; `native/services/creatures/brains.cpp`) |
 | Moves | `VillagerMoves` (Kiln.Creatures, internal; lane vc-anim): VillagerCombat's internal style hooks (StyleWhyNot, StyleArsenal) are its `WhyNot` and `Arsenal` ([villager-moves.md](villager-moves.md#the-internal-contract-for-villagercombat)) |
-| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`) |
+| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there; since 0.2.0-dev.33.2 `ClearTarget` and `VillagerTargetChangedEvent` there, `managed/tests/Kiln.Contract.Tests/CreatureForgetTargetTests.cs` for `ForgetTarget` and `native/services/creatures/tests/prefer_test.cpp` for `target_forget`); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`) |
 
 ## What a mod writes
 
@@ -44,6 +44,7 @@ VillagerCombat.Stand(gunther);
 | `Fight(v, order, options?)` | he fights: a new order with new options (a second Fight of the same mod replaces both) |
 | `Order(v, order)` | a new order while he has one, his options as they are |
 | `Stand(v)` | back to civilian: his routine resumes where he stands, his body's own values come back, a downed villager gets up |
+| `ClearTarget(v)` | he forgets the target he has now (since 0.2.0-dev.33.2): his threat memory of it and his pick go in the coming step; [Dropping a target](#dropping-a-target) |
 
 Tick thread, server side (a dedicated server, or a game that hosts its world).
 
@@ -148,17 +149,47 @@ as they were (`Order`, or `Fight` with the same options) re-scales nothing: a re
 to its share of the base and undo a `Combat.RaiseMaxHealth` raise. A `Level` write clears `nextUpdateTime` only (the game
 re-scales a changed level by itself).
 
+### Dropping a target
+
+Since 0.2.0-dev.33.2. `VillagerCombat.ClearTarget(v)` makes him forget the target he has now (`Get(v).Target`), and
+`Creatures.Of(v.Entity).ForgetTarget(target)` does the same for any creature and any one target. Both ask the game for its
+own reset, which runs in the coming step under the calling mod: every threat slot (the game's `DynamicAggro` memory) that
+names the target is cleared, and his current pick is dropped when it is that target, so he chooses again from what else he
+senses.
+
+It is **one forget, not a ban**: it does not stop him from choosing the same animal again when he sees it again. To keep him
+off it, set the pair as well. This is the whole recipe for a villager who keeps re-picking a fleeing deer:
+
+```csharp
+// drop it now, and keep him off it for 30 s (the pair); the call order does not matter
+if (VillagerCombat.Get(gunther) is { Target: var deer } && !deer.IsNone)
+{
+    Factions.Relate(gunther.Entity, deer, Relation.Neutral, seconds: 30);   // he skips it when he looks for an enemy
+    VillagerCombat.ClearTarget(gunther);                                      // and forgets it at once
+}
+```
+
+- A target his mod's own `Attack` order holds (a held target, [Orders](#orders)) stays his pick: the hold wins, and the
+  threat slots still go. Stand him down or order him again to let it go.
+- The target may be gone already: its slots are cleared all the same.
+- `ClearTarget` is not an order: any villager with a combat body takes it, whichever mod's order holds him, and an order
+  does not change. With no target it answers `Ok` and does nothing.
+- Nothing changes on the call itself; read `Get(v).Target` after the next step. A handler of `VillagerTargetChangedEvent`
+  ([Events](#events)) hears the change.
+- Server side. A joined client has no server world: `ClearTarget` answers `Unavailable` there, `ForgetTarget` throws
+  `NotSupportedException`. Not seen in a real game yet ([below](#not-seen-in-a-real-game-yet)).
+
 ### Refusals
 
 | `VillagerCombatRefusal` | When |
 |---|---|
-| `Unavailable` | `villagers.combat` is off (the reason says which part), or kiln.routines, kiln.creatures or kiln.combat refused a part of the switch: he stays (or is again) a civilian |
-| `NotCombatReady` | his template has no combat body in this start, or he is no villager, or his style's moves cannot play here ([Styles](#styles)) |
+| `Unavailable` | `villagers.combat` is off (the reason says which part), or kiln.routines, kiln.creatures or kiln.combat refused a part of the switch: he stays (or is again) a civilian; `ClearTarget` also when the game's target write is not there (no server world, a build without its layout) |
+| `NotCombatReady` | his template has no combat body in this start, or he is no villager, or his style's moves cannot play here ([Styles](#styles)); `ClearTarget` only the first two |
 | `Busy` | a player is talking with him (the game's dialogue): try again after the talk. Only `Fight` and `Order` answer it: `Stand` never does |
 | `PlayerOffline` | the escorted player is not in the world |
 | `Downed` | he is down and gets up on his own (his policy's time). A villager who stays down (`StayDown`) takes an order and gets up at his recover health |
 | `OrderedByAnotherMod` | another mod's order holds him: that mod stands him down first (or unloads) |
-| `Other` | the reason says: his attack target is gone, he has no order to change |
+| `Other` | the reason says: his attack target is gone, he has no order to change; for `ClearTarget` since 0.2.0-dev.33.2: he is gone, or the call is not from mod code |
 
 ### Events
 
@@ -181,6 +212,17 @@ Posted on the tick thread after the change:
   0.2.0-dev.32.36), so a handler may call `Stand`, `Fight` or `Order` for him; when that call ends his order or changes
   his mode (a `Stand` after `Recover`, a `Fight` after `GoHome`), the `Recovered` (or `Refused`) change that would follow
   is left out, as the call posts its own change.
+
+- `VillagerTargetChangedEvent` (since 0.2.0-dev.33.2): his combat target changed. `Villager`, `Previous` and `Target`
+  (`EntityId.None` for none: `Acquired` when he had none before, `Lost` when he has none now) and `Owner`. Kiln looks at his
+  target about four times a second for every villager a mod ordered (a `Watch` still a civilian, or a downed villager
+  too) and posts one event per change it sees, whoever made it: the game's own pick, an `Attack`, a `ClearTarget`. Two
+  changes inside one look are one event from the first to the last. A villager no mod ordered is not looked at (kiln.creatures'
+  `CreatureTargetEvent` is the event of every creature with enemy AI). Nothing is read while no handler exists; the first look
+  after one is added takes the target he has and posts nothing. Handlers run on the tick thread with the other villager events
+  and go with their mod at unload. With `Factions.Relate` this makes a veto that needs no polling:
+  `Factions.Relate(e.Villager.Entity, e.Target, Relation.Neutral, 30)` and `VillagerCombat.ClearTarget(e.Villager)` for a
+  `Target` the mod does not want him to fight.
 
 Hits and kills by and on him are kiln.combat's damage and death events, with him as the attacker or the victim.
 
@@ -309,6 +351,14 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   arsenal's rules on a state's exit or entry (Kiln's style arsenals have none). The contract, for a later building block
   on it, is in `kiln_creatures.h`: the caller owns his home zone (it stays the post), the arrival distance and his worker,
   and the call skips the game's own gates (the `ReturnHome` and `Move` features, a guard order).
+- **kiln.creatures** (since 0.2.0-dev.33.2): `target_forget(owner, entity, target)` (tick; appended after `villager_return_to_post`, check
+  `header.size`). It calls kiln.world's `kiln.internal.world.aitarget` `forget` for one creature and one target with one claim under
+  `owner`, so the write is the binder's (after the game's programs of the coming step: every `DynamicAggro` slot naming the target
+  reset, the selection dropped unless a preference's switch timer holds it) and is recorded under `frame[e:<creature>].ai.target`.
+  The claim stays until the binder reported the forget; the next Pre gives it back (`forget_release` writes nothing), and the
+  owner's removal and a new server world end the ones still waiting. Answers `WRONG_THREAD`, `INVALID_ARGUMENT` (an id 0),
+  `REVOKED`, `NOT_FOUND` (no such creature; the target may be gone), `UNAVAILABLE` (the binder is missing or not ready, with its
+  reason in kiln.log as `ForgetTarget unavailable: ...`) and `BUFFER_TOO_SMALL` (the binder's queue is full).
 - kiln.log (since 0.2.0-dev.32.3): every line starts `villagers.combat:`, so `grep "villagers.combat:" kiln.log` says why
   villagers do not fight. Each line comes once when its state or reason changes, never again while it stays:
   - `villagers.combat: on (<side>): ...` or `villagers.combat: off (<side>; <reason> at the <check>): <why>`: the row
@@ -334,4 +384,8 @@ game), the enemy brain walking him, an escort's catch-up, a Watch's alarm, the m
 server. Since 0.2.0-dev.33, not seen either: the walk to a far post ([Walking to the post](#walking-to-the-post)), whose
 `ReturnHome` entry and its end on another order are host tests over a fake brain, from static reading of the game's
 code; whether `path_walking` queries the grid for the reset walker on the first steps, and how the walk looks, needs a
-game.
+game. Since 0.2.0-dev.33.2, not seen either: [Dropping a target](#dropping-a-target) in a real game. The call into the
+binder is a host test over a fake binder (`native/services/creatures/tests/prefer_test.cpp`) and the wrapper's a managed test
+over a fake table; the forget itself is kiln.world's binder (its host tests, `native/services/world/tests/gate_ai_target_test.cpp`),
+which no lab has run for a villager's own threat memory yet. Whether a fleeing animal is picked again after the pair is set is
+the game's.

@@ -135,12 +135,12 @@
         {
           "symbol": "creatures/FindAttackBySequence",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:931"
+          "at": "native/services/creatures/rules.cpp:961"
         },
         {
           "symbol": "creatures/SetCurrentAttack",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:938"
+          "at": "native/services/creatures/rules.cpp:968"
         }
       ],
       "writes": [
@@ -158,15 +158,15 @@
             "creatures/ctx.arsenal",
             "creatures/ctx.dyn"
           ],
-          "at": "native/services/creatures/rules.cpp:920-935"
+          "at": "native/services/creatures/rules.cpp:950-965"
         }
       ],
       "api": [
         "CreatureRules.Attacks"
       ],
       "evidence": [
-        "native/services/creatures/rules.cpp:832-840",
-        "native/services/creatures/rules.cpp:920-935"
+        "native/services/creatures/rules.cpp:862-870",
+        "native/services/creatures/rules.cpp:950-965"
       ],
       "confidence": "checked"
     },
@@ -224,12 +224,12 @@
         {
           "symbol": "creatures/ConstraintEval",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:833"
+          "at": "native/services/creatures/rules.cpp:863"
         },
         {
           "symbol": "creatures/ActionExec",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:834"
+          "at": "native/services/creatures/rules.cpp:864"
         }
       ],
       "writes": [
@@ -243,14 +243,14 @@
             "creatures/ctx.dyn",
             "creatures/ctx.program"
           ],
-          "at": "native/services/creatures/rules.cpp:831-835"
+          "at": "native/services/creatures/rules.cpp:861-865"
         }
       ],
       "api": [
         "CreatureRules"
       ],
       "evidence": [
-        "native/services/creatures/rules.cpp:827-838"
+        "native/services/creatures/rules.cpp:857-868"
       ],
       "confidence": "guess",
       "note": "hook install sites are later in rules.cpp; the rules decide answers (steer)"

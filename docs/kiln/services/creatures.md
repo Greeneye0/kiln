@@ -428,6 +428,7 @@ c.Attacks.Clear();           // drops this mod's override
 new ArsenalSpec { PickAttack = npc => npc.HealthFraction < 0.5 ? "slam" : null, PickTarget = npc => npc.Target, PickEvery = 0.25 };
 
 c.PreferTarget(other, 5);    // holds this combat target for 5 s, then the game chooses again; c.ReleaseTarget() ends it. No hook
+c.ForgetTarget(other);       // since 0.2.0-dev.33.2: forgets one target (threat memory and pick) in the next step; not a ban: pair it with Factions.Relate(.., Relation.Neutral, ..)
 c.AiEnabled = false;         // the game's AI switch, a layer of this mod
 ```
 
@@ -631,7 +632,10 @@ retrigger count once; released with the owner, the entity or the server world), 
 on the game's `locomotion_animation` in the server world writes the held id right before the step replicates it, so clients
 see it; VillagerCombat holds its downed poses with it. Since 0.2.0-dev.33, appended after `anim_state_status` (check
 `header.size`): `villager_return_to_post(owner, entity, post)` (tick; starts the enemy brain's walk home to a villager's
-post, a null post ends it: [villager-combat.md](villager-combat.md#native)). Game-state functions return
+post, a null post ends it: [villager-combat.md](villager-combat.md#native)). Since 0.2.0-dev.33.2, appended after `villager_return_to_post`
+(check `header.size`): `target_forget(owner, entity, target)` (tick; the creature forgets one target through kiln.world's ai.target
+binder, one claim under `owner`: [villager-combat.md](villager-combat.md#native); `CreatureRef.ForgetTarget`,
+`VillagerCombat.ClearTarget`). Game-state functions return
 `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and

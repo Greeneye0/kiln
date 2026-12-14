@@ -71,8 +71,10 @@ Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`, `Is.X
 - `static Fights(Faction a, Faction b) -> bool` — What the game's own check answers now: would a fight b.
 - `static Friends(Faction a, Faction b) -> bool` — What the game's own check answers now: is b on a's side.
 - `static Get(Faction a, Faction b) -> Relation` — The relation the world's table holds for a toward b (any mod's); `Relation.Game` when none.
+- `static Relate(EntityId who, EntityId other, Relation relation, double seconds = 0) -> void` `upcoming` — How `who` treats `other`, for this pair only and one way: `Relation.Neutral` makes `who` ignore it (the game's...
 - `static Relate(Faction a, Faction b, Relation relation, bool mutual = true) -> void` — a toward b, and b toward a unless `mutual` is false.
 - `static Reset() -> void` — Gives every relation the calling mod set back to the game.
+- `static Reset(EntityId who) -> void` `upcoming` — Gives back every pair the calling mod set for `who` with `Factions.Relate` (and its sense filters' answers for it)...
 - `static Status { get; } -> FactionStatus?` — What kiln.npcai reports, or null without it.
 - `static TryBetween(EntityId a, EntityId b) -> (bool Fights, bool Friends)?` `0.2.32` — As `Factions.Between`, but null where Between throws because there is no answer: a or b has no faction (a prop, a...
 

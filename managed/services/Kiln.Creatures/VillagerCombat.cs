@@ -216,6 +216,34 @@ public static class VillagerCombat
         return Fights.Order(villager, order, ModContext.CurrentMod);
     }
 
+    /// <summary>He forgets the target he has now (<see cref="VillagerCombatSnapshot.Target"/>): the game's threat memory of it and his
+    /// pick go in the coming step (<see cref="CreatureRef.ForgetTarget"/>, under the calling mod), so he picks again from what
+    /// else he senses. It is for a target his mod wants gone at once, such as a fleeing deer he keeps re-picking. It does
+    /// <b>not</b> stop a re-pick when he sees that animal again: pair it with <c>Factions.Relate(villager.Entity, target,
+    /// Relation.Neutral, seconds)</c> to keep him off it. A target his mod's own <see cref="VillagerFightOrder.Attack"/> holds stays
+    /// his pick (the hold wins). Any villager with a combat body, whichever mod's order holds him. Since 0.2.0-dev.33.2.</summary>
+    /// <returns>Ok, also when he has no target (nothing to forget); <see cref="VillagerCombatRefusal.NotCombatReady"/> (no combat
+    /// body in this start); <see cref="VillagerCombatRefusal.Unavailable"/> (capability <c>villagers.combat</c> is off, or the game's
+    /// target write is not available here: no server world, a build without it); <see cref="VillagerCombatRefusal.Other"/> (he is
+    /// gone, or the call is not from mod code).</returns>
+    /// <exception cref="ArgumentNullException">No villager.</exception>
+    /// <example>
+    /// <code>
+    /// var snap = VillagerCombat.Get(gunther);
+    /// if (snap is { Target.IsNone: false } &amp;&amp; IsPeaceful(snap.Target))
+    /// {
+    ///     Factions.Relate(gunther.Entity, snap.Target, Relation.Neutral, seconds: 30);  // keep him off it
+    ///     VillagerCombat.ClearTarget(gunther);                                           // and drop it now
+    /// }
+    /// </code>
+    /// </example>
+    [RequiresCapability(Capability)]
+    public static VillagerCombatResult ClearTarget(Villager villager)
+    {
+        ArgumentNullException.ThrowIfNull(villager);
+        return Fights.ClearTarget(villager);
+    }
+
     /// <summary>Back to civilian: his enemy brain stops, his routine resumes where he stands, his body's own values come back.
     /// Within his leash (his bed radius + 1 m from home, 51 m for the game's villagers) his routine walks him home; farther out
     /// the game takes him home with its own teleport, as after a Follow. His home and bed are as they were. A downed villager

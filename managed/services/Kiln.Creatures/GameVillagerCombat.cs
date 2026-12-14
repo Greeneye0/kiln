@@ -235,6 +235,11 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
 
     public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
 
+    public bool Listening(Type eventType) => Events.HasSubscribers(eventType);
+
+    // the calling mod's own forget (its owner holds the claim): VillagerCombat.ClearTarget runs in the mod's call
+    public void Forget(EntityId v, EntityId target) => Creatures.Of(v).ForgetTarget(target);
+
     public void Post(KilnEvent e)
     {
         if (Events.HasSubscribers(e.GetType())) Events.Post(e);
@@ -473,6 +478,29 @@ internal static unsafe class VillagerPostNative
         var t = T;
         return t != null && t->VillagerReturnToPost(owner, entity.Value, null) == CreaturesNative.Ok;
     }
+}
+
+/// <summary>kiln.creatures' target_forget (kiln_creatures.h, appended after villager_return_to_post, since 0.2.0-dev.33.2):
+/// a creature forgets one target. A kiln.creatures from before it has a shorter table: <see cref="Here"/> is false.</summary>
+internal static unsafe class TargetForgetNative
+{
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Table
+    {
+        public VillagerPostNative.Table Base;  // 0..423
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, int> TargetForget;  // 424
+    }
+
+    internal static Table* T
+    {
+        get
+        {
+            var t = (Table*)CreaturesNative.T;
+            return t != null && t->Base.Base.Base.Header.Size >= (uint)sizeof(Table) && t->TargetForget != null ? t : null;
+        }
+    }
+
+    public static bool Here => T != null;
 }
 
 /// <summary>The row <c>villagers.combat</c>: the villager death guard (kiln.combat), the villager brain gate

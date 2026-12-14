@@ -44,6 +44,33 @@ public sealed class VillagerCombatFakeTests
     }
 
     [Fact]
+    public void ClearTargetRunsOfflineAndAnAttacksTargetPostsTheChangeEvent()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var vc = kiln.VillagerCombat;
+        var gunther = vc.AddVillager(Home);
+        var plain = vc.AddVillager(Home, combatBody: false);
+        var deer = vc.AddHostile(Home with { X = 1008 });
+        var changes = new List<VillagerTargetChangedEvent>();
+        kiln.Run(() => Events.On<VillagerTargetChangedEvent>(changes.Add));
+        // no target: nothing to forget; no combat body: refused
+        Assert.True(kiln.Run(() => VillagerCombat.ClearTarget(gunther)).Ok);
+        Assert.DoesNotContain(vc.Calls, c => c.Contains("forget"));
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, kiln.Run(() => VillagerCombat.ClearTarget(plain)).Refusal);
+        // an Attack gives him the target: one change event, from none to it
+        Assert.True(kiln.Run(() => VillagerCombat.Fight(gunther, new VillagerFightOrder.Attack(deer))).Ok);
+        kiln.Step(20);
+        var e = Assert.Single(changes);
+        Assert.Equal((gunther.Entity, EntityId.None, deer), (e.Villager.Entity, e.Previous, e.Target));
+        // the call reaches the game side; the target his order holds stays his pick, so nothing changes
+        Assert.True(kiln.Run(() => VillagerCombat.ClearTarget(gunther)).Ok);
+        Assert.Contains(vc.Calls, c => c.Contains($"forget {deer}"));
+        kiln.Step(20);
+        Assert.Single(changes);
+    }
+
+    [Fact]
     public void ADowningLastsItsPolicysTimeOnTheVirtualClock()
     {
         using var kiln = new KilnHarness();

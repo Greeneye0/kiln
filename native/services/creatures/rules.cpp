@@ -209,6 +209,18 @@ uintptr_t g_prefer_world = 0;  // tick: the server world the preferences were ma
 const KilnWorldAiTargetInternalApi* g_target_api = nullptr;
 constexpr char kPreferSource[] = "CreatureRef.PreferTarget";
 
+// target_forget (since 0.2.0-dev.33.2): one binder forget per call, with one claim under the calling mod (hold id from
+// g_forget_seq, in kiln.creatures' namespace). The binder forgets only for claims still live when its write runs, so a claim
+// stays until the forget ran: the binder reports that in a Pre (on_forgot, which only notes the hold), and the next Pre
+// hands the holds back (forget_release writes nothing: forgotten threat is not restored). The owner's removal releases
+// the claims still waiting (a forget that has not run yet then forgets nothing); a new server world drops them all
+// without a call, as it does the preferences'.
+std::unordered_map<uint64_t, KilnOwner> g_forgets;  // hold -> calling owner: submitted, not yet released
+std::vector<uint64_t> g_forgets_ran;                // holds whose forget the binder reported (a Pre): released at the next
+uint64_t g_forget_seq = 0;
+uintptr_t g_forget_world = 0;  // tick: the server world the waiting forgets were made in
+constexpr char kForgetSource[] = "CreatureRef.ForgetTarget";
+
 // AI switch: creatures Kiln turned off, with the owners who want it so.
 std::unordered_map<KilnEntity, std::vector<KilnOwner>> g_ai_off;
 
@@ -755,7 +767,7 @@ const KilnWorldAiTargetInternalApi* target_api() {
 
 // The public call can return only a result code. Preserve the binder's actionable reason in kiln.log (once per
 // changed reason, also for a preference reasserted from Pre); never fall back to direct target writes.
-bool target_ready() {
+bool target_ready(const char* api = "PreferTarget") {
     static std::string last_why;
     const auto* t = target_api();
     char why[256] = {};
@@ -765,9 +777,10 @@ bool target_ready() {
     }
     const std::string reason = !t ? "kiln.internal.world.aitarget v1 is missing or incompatible (kiln-world.dll)"
                                 : why[0] ? why : "kiln.world's ai.target binder is not ready";
-    if (reason != last_why) {
-        KC_W("PreferTarget unavailable: %s", reason.c_str());
-        last_why = reason;
+    const std::string line = std::string(api) + " unavailable: " + reason;
+    if (line != last_why) {
+        KC_W("%s", line.c_str());
+        last_why = line;
     }
     return false;
 }
@@ -783,6 +796,23 @@ KilnResult hold_target(KilnOwner owner, KilnEntity e, KilnEntity target) {
 // The preference ends: the binder lets the timer go when no other claim holds it; the selection stays as it is.
 void let_target_go(KilnOwner owner, KilnEntity e) {
     if (const auto* t = target_api()) t->prefer_release(owner, e, kstr(kPreferSource));
+}
+
+// A forget the binder ran (tick, in a Pre): its claim is done. The release itself waits for the next Pre (this runs inside
+// the binder's own step).
+void KILN_CALL on_forgot(const KilnAiTargetForgetResult*, void* user) {
+    g_forgets_ran.push_back(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(user)));
+}
+
+// The claims of forgets that ran go back to the binder (tick, Pre): no write, only the claims end.
+void hand_over_forgets() {
+    if (g_forgets_ran.empty()) return;
+    std::vector<uint64_t> holds;
+    for (const uint64_t h : g_forgets_ran)
+        if (g_forgets.erase(h)) holds.push_back(h);  // one an owner's removal released already is skipped
+    g_forgets_ran.clear();
+    if (holds.empty()) return;
+    if (const auto* t = target_api()) t->forget_release(g_owner, holds.data(), static_cast<uint32_t>(holds.size()));
 }
 
 void ai_switch_write(KilnEntity e, bool on) {
@@ -1034,9 +1064,15 @@ void rules_pre_work() {
     }
     // a new server world: the old one's preferences end with it, without a call (the binder dropped their claims)
     const uintptr_t w = world();
-    if (g_prefer_world_gone.exchange(false, std::memory_order_acq_rel) || (g_prefer_world && w != g_prefer_world))
-        g_prefer.clear();
+    const bool stopped = g_prefer_world_gone.exchange(false, std::memory_order_acq_rel);
+    if (stopped || (g_prefer_world && w != g_prefer_world)) g_prefer.clear();
     g_prefer_world = w;
+    if (stopped || (g_forget_world && w != g_forget_world)) {
+        g_forgets.clear();  // the binder dropped the old world's claims and never reports its forgets
+        g_forgets_ran.clear();
+    }
+    g_forget_world = w;
+    hand_over_forgets();
     if (!g_prefer.empty()) {
         const uint64_t now = GetTickCount64();
         for (auto it = g_prefer.begin(); it != g_prefer.end();) {
@@ -1140,6 +1176,20 @@ void rules_release_owner(KilnOwner owner) {
         } else {
             ++it;
         }
+    }
+    // forgets of the owner that have not run (or not been handed back yet): the binder stops them, their claims end
+    {
+        std::vector<uint64_t> holds;
+        for (auto it = g_forgets.begin(); it != g_forgets.end();) {
+            if (it->second == owner) {
+                holds.push_back(it->first);
+                it = g_forgets.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (!holds.empty())
+            if (const auto* t = target_api()) t->forget_release(g_owner, holds.data(), static_cast<uint32_t>(holds.size()));
     }
     for (auto it = g_ai_off.begin(); it != g_ai_off.end();) {
         std::erase(it->second, owner);
@@ -1435,6 +1485,33 @@ KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity
     g_prefer_world = world();
     g_prefer[e] = Prefer{owner, target, GetTickCount64() + static_cast<uint64_t>(std::max(seconds, 0.f) * 1000.f)};
     if (replaced) let_target_go(replaced, e);  // after the new claim: the timer is never let go in between
+    return KILN_OK;
+}
+
+// target_forget (since 0.2.0-dev.33.2): `e` forgets `target` through the binder's forget, one claim under the calling owner.
+// What it changes (the DynamicAggro slots naming target, a selection naming it unless a preference holds it) is the binder's,
+// recorded under frame[e:<creature>].ai.target; whether `e` picks `target` again when it senses it again is not (the faction
+// pair is: kiln.npcai pair_set).
+KilnResult KILN_CALL target_forget_api(KilnOwner owner, KilnEntity e, KilnEntity target) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!owner || !e || !target) return KILN_ERR_INVALID_ARGUMENT;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206 (owner_retiring)
+    if (!target_ready("ForgetTarget")) return KILN_ERR_UNAVAILABLE;
+    const auto* t = target_api();
+    if (!t || !t->forget || !t->forget_release) return KILN_ERR_UNAVAILABLE;
+    if (!entity_exists(e)) return KILN_ERR_NOT_FOUND;  // `target` may be gone: the slots naming it are cleared all the same
+    const uint64_t hold = ++g_forget_seq;
+    const KilnAiTargetClaim claim{hold, owner};
+    const KilnAiTargetSheltered what{target, 1, &claim};
+    const KilnResult rc = t->forget(g_owner, e, &what, 1, kstr(kForgetSource), &on_forgot,
+                                    reinterpret_cast<void*>(static_cast<uintptr_t>(hold)));
+    if (rc != KILN_OK) {
+        // the binder installs the claim before admission to its bounded queue: a refused forget leaves none of ours behind
+        t->forget_release(g_owner, &hold, 1);
+        return rc;
+    }
+    g_forgets.emplace(hold, owner);
+    g_forget_world = world();  // the world these claims belong to (a new one drops them)
     return KILN_OK;
 }
 
