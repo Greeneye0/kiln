@@ -10,7 +10,7 @@ Docker image, playing Kiln.Admin's KAP/1 side (docs/kiln/launcher/admin-protocol
 - `bye{reason: shutdown}` to every client on SIGINT/SIGTERM, then exit 0; `server_restart` answers, then `bye{restart}`
   and exit 75 (the manager starts the game again);
 - what the run needs to check: `<state>/stub-game/env.json` (the control variables it was given: the port, never a
-  password), `starts.jsonl` (one line per start), `ops.jsonl` (every request, args included).
+  password, by name or by value), `starts.jsonl` (one line per start), `ops.jsonl` (every request, args included).
 
 Frames are KAP/1's: a 4-byte little-endian length, then UTF-8 JSON.
 """
@@ -79,6 +79,20 @@ def query_port() -> int:
 def control_port() -> int | None:
     v = (os.environ.get("KILN_CONTROL_PORT") or "").strip()
     return int(v) if v.isdigit() and 0 < int(v) < 65536 else None
+
+
+def control_password_in_env() -> bool | None:
+    """Whether any variable of the game's environment holds the control port's password (None: no password file to
+    compare with). The game's account can read that file (section 8: the account is the boundary); the image still
+    keeps the password out of the game's environment, and this never records the value."""
+    try:
+        with open(os.path.join(os.environ.get("STATE_DIR", "/data/state"), "control-password.txt"), encoding="utf-8") as f:
+            pw = f.read().strip()
+    except OSError:
+        return None
+    if not pw:
+        return None
+    return any(pw in v for v in os.environ.values())
 
 
 def frame(doc: dict) -> bytes:
@@ -246,6 +260,7 @@ def main() -> int:
         "KILN_CONTROL_PORT": os.environ.get("KILN_CONTROL_PORT"),
         # never the value: whether the game saw any control secret at all
         "controlSecretSeen": any(k.startswith("KILN_CONTROL_PASSWORD") or k.startswith("KILN_CONTROL_TLS_KEY") for k in os.environ),
+        "controlPasswordInEnv": control_password_in_env(),
         "argv": sys.argv[1:],
     }))
     q = query_port()

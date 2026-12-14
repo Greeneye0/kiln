@@ -165,7 +165,7 @@ bash "$run/container.sh" up "$run"
 printf '#!/bin/sh\nexec bash %s "$1" %s\n' "$run/container.sh" "$run" >"$run/container-of-run.sh"
 cat >"$run/live.json" <<EOF
 {"mode": "docker", "engine": "$engine", "host": "127.0.0.1", "port": $CPL_HOST_PORT, "container": "$CPL_NAME",
- "data": "$data", "queryPort": 15637, "controlPort": 15637, "containerSh": "$run/container-of-run.sh",
+ "data": "$data", "queryPort": 15637, "controlPort": 15637, "containerSh": "$run/container-of-run.sh", "uid": $CPL_UID,
  "gamma": "$run/gamma.kiln", "delta": "$run/delta.kiln", "aliases": ["127.0.0.1", "localhost", "127.0.0.1:$CPL_HOST_PORT2"]}
 EOF
 

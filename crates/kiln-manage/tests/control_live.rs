@@ -292,6 +292,8 @@ fn docker_end_to_end() {
         let env: Value = serde_json::from_slice(&std::fs::read(data.join("state/stub-game/env.json")).unwrap()).unwrap();
         assert_eq!(env["KILN_CONTROL_PORT"], json!(l.n("controlPort").to_string()), "{env}");
         assert_eq!(env["controlSecretSeen"], false, "the game saw a control secret: {env}");
+        // false, not null: the stand-in read the password file (the game's account can) and found its value in no variable
+        assert_eq!(env["controlPasswordInEnv"], false, "the game's environment holds the control password: {env}");
         let ep: Value = serde_json::from_slice(&std::fs::read(data.join("server/kiln/data/kiln-admin/endpoint.json")).unwrap()).unwrap();
         assert_eq!(ep["port"].as_u64(), Some(l.n("queryPort") + 1000), "{ep}");
         format!("the game got KILN_CONTROL_PORT={} and no secret; KAP on {}", env["KILN_CONTROL_PORT"], ep["port"])
@@ -485,8 +487,11 @@ fn docker_end_to_end() {
         let p = client::probe(&l.target("127.0.0.1"), Some(&l.pin)).expect("probe");
         assert_eq!(p.pin, l.pin);
         assert!(p.changed.is_none());
-        let logs = docker_ok(&["logs", &c]);
-        wait_for("the banner again", Duration::from_secs(60), || (docker_ok(&["logs", &c]).matches("Certificate pin:").count() > before).then_some(()));
+        // the logs once the new banner is in them (the manager prints it a moment after the port answers)
+        let logs = wait_for("the banner again", Duration::from_secs(60), || {
+            let logs = docker_ok(&["logs", &c]);
+            (logs.matches("Certificate pin:").count() > before).then_some(logs)
+        });
         assert_eq!(logs.matches(l.password.as_str()).count(), 1, "the password was shown again");
         l.owner();
         "same pin after docker restart; the password not shown again; the owner signs in with it".to_string()
@@ -511,12 +516,13 @@ fn docker_end_to_end() {
         // kiln-cmd stop holds too (the manager, not a bare kilnctl stop that RESTART_ON_EXIT undoes)
         task_done(&owner, "host.start", json!({}), Duration::from_secs(120));
         wait_state(&owner, "running", Duration::from_secs(60));
-        docker_ok(&["exec", "-u", "1000", &c, "kiln-cmd", "stop"]);
+        let uid = l.n("uid").to_string();
+        docker_ok(&["exec", "-u", &uid, &c, "kiln-cmd", "stop"]);
         wait_state(&owner, "held", Duration::from_secs(60));
         let n = stub_lines(&l, "starts.jsonl").len();
         std::thread::sleep(Duration::from_secs(8));
         assert_eq!(stub_lines(&l, "starts.jsonl").len(), n, "kiln-cmd stop was undone");
-        docker_ok(&["exec", "-u", "1000", &c, "kiln-cmd", "start"]);
+        docker_ok(&["exec", "-u", &uid, &c, "kiln-cmd", "start"]);
         wait_state(&owner, "running", Duration::from_secs(60));
         format!("held by owner across docker restart, health {}, no start while held; kiln-cmd stop holds, kiln-cmd start clears", "healthy")
     });
@@ -531,9 +537,11 @@ fn docker_end_to_end() {
             wait_state(&owner, "running", Duration::from_secs(60));
         }
         let started = owner.op("host.update", json!({})).expect("host.update");
-        assert!(started["task"].is_string(), "{started}");
-        // the manager restarts the daemon at the update's end (kilnctl was replaced): its sessions go with it, so the
-        // poll signs in again; the old daemon's task ends with it
+        let task_id = started["task"].as_str().unwrap_or_else(|| panic!("{started}")).to_string();
+        // the manager restarts the daemon after the update's answer (kilnctl was replaced): the task ends on the daemon
+        // that ran it first (the launcher follows it to its end), then the sessions go with that daemon and the poll
+        // signs in again. A failed update also starts the game again and restarts the daemon: only the task tells.
+        let mut task_end: Option<Value> = None;
         let mut seen: Vec<String> = Vec::new();
         let mut note = |s: String| {
             if seen.last() != Some(&s) {
@@ -549,6 +557,13 @@ fn docker_end_to_end() {
                 Some(s) => {
                     let stage = s["stage"].as_str().or(s["task"]["stage"].as_str()).unwrap_or("").to_string();
                     note(format!("{}{}", s["state"].as_str().unwrap_or("?"), if stage.is_empty() { String::new() } else { format!("/{stage}") }));
+                    if task_end.is_none() && !signed_out {
+                        let t = cl.as_ref().and_then(|c| c.op("host.task_get", json!({"id": task_id})).ok());
+                        if let Some(t) = t.filter(|t| t["state"] != "running") {
+                            note(format!("task {}", t["state"].as_str().unwrap_or("?")));
+                            task_end = Some(t);
+                        }
+                    }
                     // the manager prints the new daemon's banner a moment after the daemon answers: look again
                     if signed_out && s["state"] == "running" && banners() > before {
                         break;
@@ -564,6 +579,8 @@ fn docker_end_to_end() {
         }
         // the update phase wraps its stop (stopping/stop) and its steps (updating/backup, updating/kiln, ...)
         assert!(seen.iter().any(|s| s.starts_with("updating") || s == "stopping/stop"), "never saw the update under way: {seen:?}");
+        let end = task_end.unwrap_or_else(|| panic!("the update's task did not end before its daemon restarted: {seen:?}"));
+        assert_eq!(end["state"], "done", "the update's task: {end}");
         let mlog = std::fs::read_to_string(data.join("state/logs/manager.log")).unwrap_or_default();
         format!("states seen {seen:?}; the daemon restarted (banner {before} -> {}); manager.log {} lines", banners(), mlog.lines().count())
     });
