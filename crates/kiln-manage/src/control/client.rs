@@ -38,6 +38,11 @@ const MAX_WS_MESSAGE: usize = 16 * 1024 * 1024;
 const UPLOAD_CHUNK: usize = 256 * 1024;
 /// How long an upload waits for `100 Continue` before it sends the file anyway (RFC 9110 section 10.1.1).
 const CONTINUE_WAIT: Duration = Duration::from_secs(3);
+/// A kept connection idle this long is not used again: the daemon closes one idle for 10 s between requests
+/// (control-port.md section 3, "Connections"), so the next op opens a fresh one instead of finding it closed.
+const KEEP_IDLE: Duration = Duration::from_secs(8);
+/// The servers list's look at a port (`/v1/health`): a short wait, so a server that is off does not hold the list.
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(4);
 
 // ------------------------------------------------------------------------------------------------- the pin
 
@@ -105,13 +110,31 @@ impl Target {
         if self.host.contains(':') { format!("[{}]:{}", self.host, self.port) } else { format!("{}:{}", self.host, self.port) }
     }
 
-    fn resolve(&self) -> Result<SocketAddr> {
-        (self.host.as_str(), self.port)
-            .to_socket_addrs()
-            .map_err(|e| Error::new(ErrorCode::Network, format!("{}: {e}", self.authority())))?
-            .next()
-            .ok_or_else(|| Error::new(ErrorCode::Network, format!("{}: no address", self.authority())))
+    /// Every address the name has (a name with an IPv6 and an IPv4 address is tried at both).
+    fn resolve(&self) -> Result<Vec<SocketAddr>> {
+        let net = |m: String| Error::new(ErrorCode::Network, m).with_detail(serde_json::json!({"portCode": "network"}));
+        let all: Vec<SocketAddr> = (self.host.as_str(), self.port).to_socket_addrs().map_err(|e| net(format!("{}: {e}", self.authority())))?.collect();
+        if all.is_empty() {
+            return Err(net(format!("{}: no address", self.authority())));
+        }
+        Ok(all)
     }
+}
+
+/// A TCP connection to the first of `t`'s addresses that answers within `timeout` (shared among them, at least 2 s
+/// each).
+fn tcp_connect(t: &Target, timeout: Duration) -> Result<TcpStream> {
+    let addrs = t.resolve()?;
+    let each = (timeout / addrs.len() as u32).max(Duration::from_secs(2));
+    let mut last = None;
+    for a in &addrs {
+        match TcpStream::connect_timeout(a, each) {
+            Ok(s) => return Ok(s),
+            Err(e) => last = Some(e),
+        }
+    }
+    let e = last.map(|e| e.to_string()).unwrap_or_default();
+    Err(Error::new(ErrorCode::Network, format!("{}: {e}", t.authority())).with_detail(serde_json::json!({"portCode": "network"})))
 }
 
 /// One TLS 1.3 connection whose key matched (or was only seen, for a probe).
@@ -122,16 +145,20 @@ struct Conn {
     used: bool,
     /// The last answer said `Connection: close`: the connection is not kept for another request.
     closing: bool,
+    /// When its last exchange ended (a kept connection idle past [`KEEP_IDLE`] is not used again).
+    last: Instant,
 }
 
 /// Connects, does the handshake, checks the pin (`want`), and refuses anything but TLS 1.3.
 fn connect(t: &Target, want: Option<&str>) -> Result<Conn> {
-    let addr = t.resolve()?;
-    let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
-        .map_err(|e| Error::new(ErrorCode::Network, format!("{}: {e}", t.authority())).with_detail(serde_json::json!({"portCode": "network"})))?;
+    connect_within(t, want, CONNECT_TIMEOUT, IO_TIMEOUT)
+}
+
+fn connect_within(t: &Target, want: Option<&str>, connect_timeout: Duration, io_timeout: Duration) -> Result<Conn> {
+    let tcp = tcp_connect(t, connect_timeout)?;
     let _ = tcp.set_nodelay(true);
-    tcp.set_read_timeout(Some(IO_TIMEOUT))?;
-    tcp.set_write_timeout(Some(IO_TIMEOUT))?;
+    tcp.set_read_timeout(Some(io_timeout))?;
+    tcp.set_write_timeout(Some(io_timeout))?;
     let seen = Arc::new(Mutex::new(None));
     let cfg = tls_config(want.map(String::from), seen.clone())?;
     let name = match t.host.parse::<std::net::IpAddr>() {
@@ -154,7 +181,7 @@ fn connect(t: &Target, want: Option<&str>) -> Result<Conn> {
         return Err(Error::new(ErrorCode::Refused, "the server did not use TLS 1.3"));
     }
     let pin = seen.lock().unwrap().clone().ok_or_else(|| Error::new(ErrorCode::Internal, "TLS: no certificate seen"))?;
-    Ok(Conn { io: BufReader::new(tls), pin, used: false, closing: false })
+    Ok(Conn { io: BufReader::new(tls), pin, used: false, closing: false, last: Instant::now() })
 }
 
 /// The server's key is not the pinned one: stop before any login message and ask the user (section 4).
@@ -187,6 +214,7 @@ impl Conn {
                 .with_detail(serde_json::json!({"portCode": if reused { "closed" } else { "network" }}))
         };
         let sent = w.write_all(head.as_bytes()).map_err(closed).and_then(|()| send_body(w)).and_then(|()| w.flush().map_err(closed));
+        self.last = Instant::now();
         match sent {
             Ok(()) => read_head(&mut self.io),
             // the server may have answered (a refusal: too large, no room, not allowed) and closed before the body was
@@ -434,6 +462,19 @@ pub struct Probe {
 /// say whether it changed. Sends nothing secret.
 pub fn probe(t: &Target, known: Option<&str>) -> Result<Probe> {
     let mut c = connect(t, None)?;
+    let health = read_health(t, &mut c)?;
+    Ok(Probe { address: t.authority(), changed: known.filter(|k| *k != c.pin).map(String::from), pin: c.pin, state: health.state })
+}
+
+/// The port's state for the servers list, without signing in: `/v1/health` over a connection to the pinned key only
+/// (a changed key fails in the handshake with `consent_required`, as a sign-in would), with short timeouts. Sends
+/// nothing secret.
+pub fn health(t: &Target, pin: &str) -> Result<proto::HostState> {
+    let mut c = connect_within(t, Some(pin), HEALTH_TIMEOUT, HEALTH_TIMEOUT)?;
+    Ok(read_health(t, &mut c)?.state)
+}
+
+fn read_health(t: &Target, c: &mut Conn) -> Result<Health> {
     let head = format!("GET {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n", path::HEALTH, t.authority());
     let h = c.exchange(&head, &mut |_| Ok(()))?;
     let body = read_body(&mut c.io, &h, 64 * 1024)?;
@@ -447,7 +488,7 @@ pub fn probe(t: &Target, known: Option<&str>) -> Result<Probe> {
         return Err(Error::new(ErrorCode::Unsupported, format!("the server speaks {}, this launcher {}", health.proto, proto::PROTO))
             .with_detail(serde_json::json!({"portCode": "unsupported"})));
     }
-    Ok(Probe { address: t.authority(), changed: known.filter(|k| *k != c.pin).map(String::from), pin: c.pin, state: health.state })
+    Ok(health)
 }
 
 // ------------------------------------------------------------------------------------------------- the client
@@ -511,6 +552,10 @@ impl Client {
     /// message), then start; the client's floor (channel binding, KDF, salt) before any Argon2id; the proof bound
     /// to this connection; the server's signature checked before the session is used.
     pub fn login(&self, user: &str, password: &str) -> Result<Login> {
+        // the port answers 400 to a name no login can have: say it here, before a connection
+        if !proto::valid_user_name(user) {
+            return Err(Error::invalid(format!("{user:?} is not a login name (1 to 64 of A-Z, a-z, 0-9, '.', '_' and '-', not starting with '.' or '-')")));
+        }
         let mut c = self.open()?;
         let cb = c.exporter()?;
         let (cl, start) = ClientLogin::new(user, password)?;
@@ -557,6 +602,7 @@ impl Client {
         );
         let h = c.exchange(&head, &mut |w| Ok(w.write_all(&json)?))?;
         let answer = read_body(&mut c.io, &h, MAX_ANSWER)?;
+        c.last = Instant::now();
         if h.closes() {
             c.closing = true;
         }
@@ -577,7 +623,8 @@ impl Client {
             return self.post_on(&mut c, p, body, Some(&bearer));
         };
         for attempt in 0..2 {
-            let mut c = match slot.take() {
+            // one idle past the daemon's own wait is about to be closed by it: a fresh one instead
+            let mut c = match slot.take().filter(|c| c.last.elapsed() < KEEP_IDLE) {
                 Some(c) => c,
                 None => self.open()?,
             };
@@ -610,6 +657,10 @@ impl Client {
         }
         let args = if args.is_null() { serde_json::json!({}) } else { args };
         let answer: serde_json::Value = self.post(&format!("{}{}", path::OP_PREFIX, pct(name)), &args)?;
+        // a refusal always comes with its status; one that came as 200 is still a refusal, never empty data
+        if answer.get("ok").and_then(|v| v.as_bool()) == Some(false) {
+            return Err(port_error(500, None, &serde_json::to_vec(&answer).unwrap_or_default()));
+        }
         Ok(answer.get("data").cloned().unwrap_or(serde_json::Value::Null))
     }
 
@@ -704,7 +755,9 @@ impl Client {
             let (start, total) = if h.status == 206 {
                 let (start, total) = content_range(h.get("content-range"))?;
                 if start != have {
-                    return Err(Error::new(ErrorCode::Parse, "the server resumed the download at another byte"));
+                    // resumed at another byte than asked: the kept part is not trusted, the file starts over
+                    std::fs::remove_file(&part).map_err(crate::util::io_at(&part, "deleting"))?;
+                    continue;
                 }
                 (start, total)
             } else {
@@ -867,3 +920,75 @@ pub fn library_upload(dirs: &crate::paths::DataDirs, r: &crate::library::Library
 
 #[cfg(all(test, feature = "control-server"))]
 mod tests;
+
+#[cfg(all(test, feature = "zip"))]
+mod pack_tests {
+    use super::*;
+    use crate::manifest::ModKind;
+    use std::io::Read as _;
+
+    fn temp(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("km-ctl-pack-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A folder mod in the Library goes up as one zip whose one top folder is the mod id, with every file and empty
+    /// folder, and nothing a link points at.
+    #[test]
+    fn a_library_folder_goes_up_as_a_zip_under_its_mod_id() {
+        let root = temp("folder");
+        let dirs = crate::paths::DataDirs::at(root.join("data"));
+        let src = root.join("src/BigStacks");
+        std::fs::create_dir_all(src.join("data/deep")).unwrap();
+        std::fs::create_dir_all(src.join("empty")).unwrap();
+        std::fs::write(src.join("mod.json"), r#"{"$schema":"https://bonsaibauer.github.io/shroudforge/schemas/mod.schema.json","schemaVersion":1,"id":"BigStacks","name":"BigStacks","version":"1.0.0","capabilities":["patch"]}"#).unwrap();
+        std::fs::write(src.join("data/patch.json"), "{ \"v\": 1 }").unwrap();
+        std::fs::write(src.join("data/deep/big.bin"), vec![7u8; 300_000]).unwrap();
+        let r = crate::library::import(&dirs, &[src], &mut crate::task::NoProgress).unwrap();
+        let r = r.imported.iter().chain(&r.existing).find(|x| x.kind == ModKind::ShroudForge).cloned().expect("imported");
+        let entry = crate::library::path_of(&dirs, &r).unwrap();
+        #[cfg(unix)]
+        {
+            // a link in the entry (to a file outside it, and to a folder) is not followed into the zip
+            std::fs::write(root.join("secret.txt"), "not for the server").unwrap();
+            std::os::unix::fs::symlink(root.join("secret.txt"), entry.join("data/leak.txt")).unwrap();
+            std::os::unix::fs::symlink(&root, entry.join("up")).unwrap();
+        }
+        let tmp = temp("folder-out");
+        let zip_path = library_upload(&dirs, &r, &tmp).unwrap();
+        assert_eq!(zip_path, tmp.join(format!("{}.zip", r.id)));
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        let top = format!("{}/", r.id);
+        assert!(names.iter().all(|n| n.starts_with(&top)), "one top folder, the mod id: {names:?}");
+        for want in ["mod.json", "data/", "data/patch.json", "data/deep/", "data/deep/big.bin", "empty/"] {
+            assert!(names.contains(&format!("{top}{want}")), "{want} in {names:?}");
+        }
+        assert!(!names.iter().any(|n| n.contains("leak") || n.contains("/up")), "links are not followed: {names:?}");
+        let mut big = Vec::new();
+        z.by_name(&format!("{top}data/deep/big.bin")).unwrap().read_to_end(&mut big).unwrap();
+        assert_eq!(big, vec![7u8; 300_000]);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A plugin goes up as its DLL as the Library keeps it (nothing packed).
+    #[test]
+    fn a_library_plugin_goes_up_as_its_dll() {
+        let root = temp("plugin");
+        let dirs = crate::paths::DataDirs::at(root.join("data"));
+        let incoming = root.join("in");
+        std::fs::create_dir_all(&incoming).unwrap();
+        std::fs::write(incoming.join("my-plugin.dll"), crate::pe::build_test_dll(&["kiln_plugin_main"], b"")).unwrap();
+        let rep = crate::library::import(&dirs, &[incoming.join("my-plugin.dll")], &mut crate::task::NoProgress).unwrap();
+        let r = rep.imported.iter().chain(&rep.existing).find(|x| x.kind == ModKind::Plugin).cloned().unwrap_or_else(|| panic!("{rep:?}"));
+        let tmp = temp("plugin-out");
+        let up = library_upload(&dirs, &r, &tmp).unwrap();
+        assert_eq!(up, crate::library::path_of(&dirs, &r).unwrap(), "the Library's own file, not a copy");
+        assert!(std::fs::read_dir(&tmp).unwrap().next().is_none(), "nothing packed");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

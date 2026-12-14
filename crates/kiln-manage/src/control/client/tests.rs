@@ -181,6 +181,20 @@ fn the_probe_the_pin_and_the_login() {
     assert_eq!(c.op("a/b", json!({})).unwrap_err().code, ErrorCode::InvalidArgument);
     assert_eq!(f.host.ops_called().iter().filter(|o| *o == "host.start").count(), 1);
 
+    // the servers list's look: the state without a login, to the pinned key only (a changed key is refused in the
+    // handshake, as a sign-in would be), and nothing audited
+    // (host.start above changed the stub's state since the first probe: compare with a probe now)
+    assert_eq!(health(&t, &f.pin()).unwrap(), probe(&t, Some(&f.pin())).unwrap().state);
+    let e = health(&t, OTHER_PIN).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::ConsentRequired, Some("pin_changed")), "{e:?}");
+    let off = Target { host: "127.0.0.1".into(), port: std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() };
+    let e = health(&off, &f.pin()).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref()), (ErrorCode::Network, Some("network")), "nothing listens: {e:?}");
+
+    // a name no login can have is refused here, before anything is sent
+    let e = Client::new(t.clone(), &f.pin()).login("-not a name", &f.owner_pw).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidArgument, "{e:?}");
+
     // logout ends the session on the server: the old bearer is refused there
     let old = c.session.lock().unwrap().clone().unwrap();
     c.logout();
@@ -274,6 +288,34 @@ fn a_kept_connection_the_server_let_go_is_opened_again_once() {
         assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.one".to_string(), "/v1/op/host.two".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+#[test]
+fn a_refusal_that_came_as_200_is_still_a_refusal() {
+    // a port that says {ok:false} with status 200: an error with its code, never empty data
+    let (t, pin, seen, dir) = fake_port("ok-false", json!({"ok": false, "op": "host.x", "ms": 0, "code": "conflict", "error": "busy with another change"}), vec![1], false);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    let e = c.op("host.x", json!({})).unwrap_err();
+    assert_eq!((e.code, port_code(&e).as_deref(), e.message.as_str()), (ErrorCode::Conflict, Some("conflict"), "busy with another change"), "{e:?}");
+    drop(c);
+    assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.x".to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_kept_connection_idle_past_the_daemons_wait_is_not_used_again() {
+    // the port answers once per connection and then waits: an op after KEEP_IDLE opens a new connection instead of
+    // writing into one the daemon is about to close
+    let (t, pin, seen, dir) = fake_port("idle", json!({"ok": true, "op": "x", "ms": 0, "data": 1}), vec![1, 1], false);
+    let c = Client::new(t, &pin);
+    *c.session.lock().unwrap() = Some("kcs_test".into());
+    assert_eq!(c.op("host.one", json!({})).unwrap(), json!(1));
+    c.conn.lock().unwrap().as_mut().expect("kept").last = Instant::now() - KEEP_IDLE - Duration::from_secs(1);
+    assert_eq!(c.op("host.two", json!({})).unwrap(), json!(1));
+    drop(c);
+    assert_eq!(seen.join().unwrap(), vec!["/v1/op/host.one".to_string(), "/v1/op/host.two".to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn wait_event(a: &AdminClient, what: &str, mut pick: impl FnMut(&AdminEvent) -> bool) -> AdminEvent {
