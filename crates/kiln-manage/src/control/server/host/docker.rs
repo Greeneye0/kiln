@@ -20,6 +20,19 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
 /// The longest answer line the manager may send.
 pub const MAX_ANSWER: usize = 4 * 1024 * 1024;
+/// An update the image held (section 11: an unverified game build; the server keeps running), and why. The manager
+/// answers it as `action: "held"` with its `notes` (`updater.py`'s plan); `held: true` with a `message` counts too.
+pub fn held_update(a: &Value) -> Option<String> {
+    if a["held"].as_bool() != Some(true) && a["action"].as_str() != Some("held") {
+        return None;
+    }
+    if let Some(m) = a["message"].as_str().filter(|m| !m.trim().is_empty()) {
+        return Some(m.to_string());
+    }
+    let notes: Vec<&str> = a["notes"].as_array().map(|n| n.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    Some(if notes.is_empty() { "the update is held".to_string() } else { notes.join(" ") })
+}
+
 /// A quick command (`state`, `mods_owner` ...).
 pub const QUICK: Duration = Duration::from_secs(10);
 /// A command that runs the server or copies the world (start, stop, update, backup, restore).
@@ -729,10 +742,10 @@ impl Backend for Docker {
     fn update(&self, dry_run: bool, by: String) -> BoxFut<'_, TaskEnd> {
         Box::pin(async move {
             match self.manager(json!({"cmd": "update", "dryRun": dry_run, "by": by}), LONG).await {
-                Ok(a) if a["held"].as_bool() == Some(true) => {
-                    let why = a["message"].as_str().unwrap_or("the update is held").to_string();
-                    TaskEnd::Held(a, why)
-                }
+                Ok(a) => match held_update(&a) {
+                    Some(why) => TaskEnd::Held(a, why),
+                    None => TaskEnd::Done(a),
+                },
                 r => r.into(),
             }
         })

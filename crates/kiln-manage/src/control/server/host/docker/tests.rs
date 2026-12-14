@@ -187,7 +187,9 @@ async fn lifecycle_commands_carry_who_and_the_hold() {
     let d = temp("life");
     let b = docker(&d);
     let (seen, _m) = fake_manager(&b.paths.socket(), |req| match req["cmd"].as_str() {
-        Some("update") => json!({"ok": true, "held": true, "message": "unverified build: held"}),
+        // the manager's own answer (manager.py `update`): the plan's action and notes
+        Some("update") => json!({"ok": true, "action": "held", "localGameBuild": "1", "remoteGameBuild": "2",
+            "notes": ["HOLDING Enshrouded update: local build=1, remote Steam build=2, Kiln=0.2.0. Kiln has not published build support"]}),
         Some("state") => json!({"ok": true, "state": "running", "held": false}),
         _ => json!({"ok": true}),
     });
@@ -195,7 +197,7 @@ async fn lifecycle_commands_carry_who_and_the_hold() {
     b.stop("ann (control port)".into()).await.unwrap();
     b.restart_down("bo (control port)".into()).await.unwrap();
     match b.update(true, "ann (control port)".into()).await {
-        TaskEnd::Held(_, why) => assert!(why.contains("unverified")),
+        TaskEnd::Held(_, why) => assert!(why.starts_with("HOLDING Enshrouded update"), "{why}"),
         other => panic!("{other:?}"),
     }
     b.backup_restore("enshrouded-kiln-20261214T090000Z.tar.gz".into(), "ann (control port)".into()).await.unwrap();
@@ -212,6 +214,19 @@ async fn lifecycle_commands_carry_who_and_the_hold() {
     let i = b.poll().await;
     assert_eq!((i.snapshot.state, i.snapshot.held_by.as_deref()), (HostState::Held, Some("ann (control port)")));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn an_update_the_image_held() {
+    // lane E review: the manager answers a held update with `action: "held"` and its notes, never `held: true`; the task
+    // ended `done` and the launcher said "Updated" for a game update it had held
+    let held = held_update(&json!({"ok": true, "action": "held", "notes": ["HOLDING Enshrouded update: a.", "Then b."]}));
+    assert_eq!(held.as_deref(), Some("HOLDING Enshrouded update: a. Then b."));
+    assert_eq!(held_update(&json!({"ok": true, "held": true, "message": "why"})).as_deref(), Some("why"));
+    assert_eq!(held_update(&json!({"ok": true, "action": "held"})).as_deref(), Some("the update is held"));
+    for action in ["none", "update", "fresh_install", "forced", "offline_skip"] {
+        assert_eq!(held_update(&json!({"ok": true, "action": action, "notes": ["x"]})), None, "{action}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
