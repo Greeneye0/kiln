@@ -258,6 +258,11 @@ public sealed record SkillBuildCheck(EntityId Player, SkillBuildProblem Problem,
 {
     /// <summary>The build can be restored with <see cref="Order"/>.</summary>
     public bool Ok => Problem == SkillBuildProblem.None;
+    /// <summary>True when this answer is for an empty tree (<see cref="Progression.CheckBuild(EntityId, IReadOnlyList{SkillBuildNode}, bool)"/>
+    /// with <c>assumeReset: true</c>): <see cref="Order"/> is what to <see cref="Progression.Unlock"/> after the tree is reset, and
+    /// <see cref="PointsNeeded"/> counts from 0 against <see cref="PointsHave"/>, all the player's points. False for the
+    /// check against the player's tree as it is. Since 0.2.0-dev.33.2.</summary>
+    public bool AssumedReset { get; init; }
     string? IKilnResult.Reason => Ok ? null : Reason;
     /// <summary>The name players see for <see cref="Node"/>; never null ("" when the problem names no node).</summary>
     public string NodeDisplayName => Node == 0 ? "" : DisplayNames.SkillNode(Node).Name;
@@ -434,8 +439,11 @@ public static unsafe class Progression
     {
         public uint Size, Problem, Node, Level, Current, MaxLevel;
         public long Need, Have;
-        public uint Steps, Reserved;
+        public uint Steps, Flags;  // Flags: since 0.2.0-dev.33.2 (was Reserved); in: PlanAssumeReset; out: the flags the plan honoured
     }
+
+    /// <summary>KILN_PLAN_F_ASSUME_RESET: plan from an empty tree with the player's total points (since 0.2.0-dev.33.2).</summary>
+    internal const uint PlanAssumeReset = 1;
 
     // since 0.2.0-dev.32.11: the table's tail after lab_player (header.size says whether it is there)
     [StructLayout(LayoutKind.Sequential)]
@@ -689,8 +697,8 @@ public static unsafe class Progression
     /// <summary>The most nodes <see cref="CheckBuild"/> takes.</summary>
     public const int MaxBuildNodes = 512;
 
-    /// <summary>Test seam: answers CheckBuild's native call (build, result, order) instead of kiln.progression.</summary>
-    internal static Func<uint, NativePlanEntry[], (int Rc, NativePlanResult Result, uint[] Order)>? PlanHook;
+    /// <summary>Test seam: answers CheckBuild's native call (player, build, flags, then the result and order) instead of kiln.progression.</summary>
+    internal static Func<uint, NativePlanEntry[], uint, (int Rc, NativePlanResult Result, uint[] Order)>? PlanHook;
 
     /// <summary>Can <paramref name="player"/>'s skill tree be raised to <paramref name="build"/> with
     /// <see cref="Unlock"/> (without force), and in which order: a supported, read-only check for respec and loadout mods.
@@ -720,7 +728,45 @@ public static unsafe class Progression
     /// the skill tree does not work on this build.</exception>
     [TickThreadOnly]
     [RequiresCapability(PlayersCaps.Progression)]
-    public static SkillBuildCheck CheckBuild(EntityId player, IReadOnlyList<SkillBuildNode> build)
+    public static SkillBuildCheck CheckBuild(EntityId player, IReadOnlyList<SkillBuildNode> build) =>
+        CheckBuildCore(player, build, assumeReset: false);
+
+    /// <summary>The same check as <see cref="CheckBuild(EntityId, IReadOnlyList{SkillBuildNode})"/>, optionally against an
+    /// empty tree: with <paramref name="assumeReset"/> it answers "would this build be valid after a reset", whatever the
+    /// player has unlocked now, so a respec mod can check a loadout before it takes the Flame Altar's price or calls
+    /// <see cref="Respec"/>. Without it, exactly the check of the two-argument call. Since 0.2.0-dev.33.2.</summary>
+    /// <remarks>
+    /// <para>With <paramref name="assumeReset"/> the check starts from the tree a reset leaves: roots only, nothing else
+    /// unlocked, every point refunded. The links are still the game's own (kiln.progression runs its link check and node
+    /// setter on a copy that starts empty, then the whole-tree check on the result), and the points are <c>Unlock</c>'s
+    /// check, step by step from 0 against all the player's points: <see cref="SkillBuildCheck.PointsHave"/> is the player's
+    /// total (level and knowledge points, spent or not) and <see cref="SkillBuildCheck.PointsNeeded"/> what the whole
+    /// <see cref="SkillBuildCheck.Order"/> costs. <see cref="SkillBuildProblem.NeedsReset"/> never comes back: the reset is
+    /// assumed.</para>
+    /// <para><see cref="SkillBuildCheck.Order"/> is then the order of <see cref="Unlock"/> calls <b>after</b> the reset. It
+    /// does not reset anything and is not good for a tree that is not reset: run it only once the player's tree is empty (the
+    /// Flame Altar's reset, or <see cref="Respec"/>), and check again if the tree may have changed. A Kiln shadow node the
+    /// build raises still answers <see cref="SkillBuildProblem.ShadowNode"/>, also when the player has it now (it is refunded
+    /// by the reset). <see cref="SkillBuildCheck.AssumedReset"/> is true on the answer. Nothing is written: the player's own
+    /// tree and points are not touched.</para>
+    /// <para>A kiln-players.dll older than 0.2.0-dev.33.2 cannot plan from an empty tree: with <paramref name="assumeReset"/>
+    /// it throws <see cref="KilnUnavailableException"/> naming <c>kiln.progression</c> instead of answering for the player's
+    /// own tree.</para>
+    /// </remarks>
+    /// <param name="player">The player's entity.</param>
+    /// <param name="build">The build: each node once, with its level.</param>
+    /// <param name="assumeReset">True: check against an empty tree and the player's total points, as after a reset.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="build"/> is null.</exception>
+    /// <exception cref="ArgumentException">More than <see cref="MaxBuildNodes"/> nodes.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="KilnUnavailableException">kiln.progression, or its plan member (an older native), is not here, or
+    /// the skill tree does not work on this build; with <paramref name="assumeReset"/>, a native older than 0.2.0-dev.33.2.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(PlayersCaps.Progression)]
+    public static SkillBuildCheck CheckBuild(EntityId player, IReadOnlyList<SkillBuildNode> build, bool assumeReset) =>
+        CheckBuildCore(player, build, assumeReset);
+
+    private static SkillBuildCheck CheckBuildCore(EntityId player, IReadOnlyList<SkillBuildNode> build, bool assumeReset)
     {
         ArgumentNullException.ThrowIfNull(build);
         if (build.Count > MaxBuildNodes) throw new ArgumentException($"a build has at most {MaxBuildNodes} nodes", nameof(build));
@@ -730,10 +776,11 @@ public static unsafe class Progression
         int rc;
         NativePlanResult r;
         uint[] order;
+        var flags = assumeReset ? PlanAssumeReset : 0u;
         if (PlanHook is { } hook)
         {
             Services.RequireTickThread("Progression.CheckBuild");
-            (rc, r, order) = hook(player.Value, entries);
+            (rc, r, order) = hook(player.Value, entries, flags);
         }
         else
         {
@@ -742,16 +789,20 @@ public static unsafe class Progression
                 throw PlayersCaps.Off(PlayersCaps.Progression, "Progression.CheckBuild: this kiln-players.dll has no build check (older native)");
             Services.RequireTickThread("Progression.CheckBuild");
             order = new uint[2048];
-            r = new NativePlanResult { Size = (uint)sizeof(NativePlanResult) };
+            r = new NativePlanResult { Size = (uint)sizeof(NativePlanResult), Flags = flags };
             fixed (NativePlanEntry* pe = entries)
             fixed (uint* po = order)
                 rc = ((TableTail*)t)->Plan(player.Value, pe, (uint)entries.Length, &r, po, (uint)order.Length);
         }
-        return BuildCheck(player, rc, r, order);
+        // A native older than 0.2.0-dev.33.2 ignores the flag and clears it: it would answer for the player's own tree, which
+        // is not what was asked. A native that answered with an error code is handled by BuildCheck as always.
+        if (assumeReset && rc == Ok && (r.Flags & PlanAssumeReset) == 0)
+            throw PlayersCaps.Off(PlayersCaps.Progression, "Progression.CheckBuild: this kiln-players.dll cannot check against an empty tree (assumeReset needs 0.2.0-dev.33.2 or later)");
+        return BuildCheck(player, rc, r, order, assumeReset);
     }
 
     /// <summary>The managed answer for a native plan call.</summary>
-    internal static SkillBuildCheck BuildCheck(EntityId player, int rc, NativePlanResult r, uint[] order)
+    internal static SkillBuildCheck BuildCheck(EntityId player, int rc, NativePlanResult r, uint[] order, bool assumedReset = false)
     {
         if (rc == WrongThread) throw new InvalidOperationException("Progression.CheckBuild: call it on the tick thread");
         if (rc == Unavailable) throw PlayersCaps.Off(PlayersCaps.Progression, "Progression.CheckBuild: the skill tree does not work on this build (see Progression.Status)");
@@ -764,10 +815,13 @@ public static unsafe class Progression
         static int Clamp(long v) => (int)Math.Clamp(v, int.MinValue, int.MaxValue);
         IReadOnlyList<uint> steps = ok ? order.AsSpan(0, (int)Math.Min(r.Steps, (uint)order.Length)).ToArray() : [];
         return new SkillBuildCheck(player, problem, r.Node, (int)r.Level, (int)r.Current, (int)r.MaxLevel, Clamp(r.Need),
-            Clamp(r.Have), steps, ok ? "" : PlanReason(problem, r));
+            Clamp(r.Have), steps, ok ? "" : PlanReason(problem, r, assumedReset))
+        {
+            AssumedReset = assumedReset,
+        };
     }
 
-    private static string PlanReason(SkillBuildProblem p, NativePlanResult r)
+    private static string PlanReason(SkillBuildProblem p, NativePlanResult r, bool assumedReset = false)
     {
         var node = r.Node == 0 ? "" : $"{DisplayNames.SkillNode(r.Node).Name} (0x{r.Node:x8})";
         return p switch
@@ -785,7 +839,9 @@ public static unsafe class Progression
                 : $"the player has {node} at level {r.Current} and the build at {r.Level}: reset the skill tree first",
             SkillBuildProblem.NotConnected => r.Node == 0
                 ? "the game's own check does not accept the finished tree (not linked to a root)"
-                : $"{node} is not linked to the rest of the build or the player's tree",
+                : assumedReset
+                    ? $"{node} is not linked to a root through the rest of the build (the tree starts empty after a reset)"
+                    : $"{node} is not linked to the rest of the build or the player's tree",
             SkillBuildProblem.NotEnoughPoints => $"the build needs {r.Need} skill points; the player has {r.Have}",
             SkillBuildProblem.ListFull => $"the game's node list is full at {node}",
             _ => "unknown",

@@ -663,6 +663,9 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
     var check = Progression.CheckBuild(player, build);
     if (check.Problem == SkillBuildProblem.NeedsReset)
     {
+        // since 0.2.0-dev.33.2: is the build valid on the empty tree a reset leaves? Ask before the player pays or resets
+        var afterReset = Progression.CheckBuild(player, build, assumeReset: true);
+        if (!afterReset.Ok) return afterReset.Reason;
         if (!paid)
         {
             // simplest fair rule: let the game charge its own price at the Flame Altar, then restore for free
@@ -677,7 +680,7 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
         foreach (var s in price.Sources.Where(s => s.Take > 0))
             await Items.Take(s.Entity, price.Item, s.Take);          // a failure here: give back what was taken
         await Progression.Respec(player);                            // the free reset; the price is paid
-        check = Progression.CheckBuild(player, build);               // again, on the empty tree
+        check = Progression.CheckBuild(player, build);               // again, on the tree the reset left
     }
     if (!check.Ok) return check.Reason;
 
@@ -691,6 +694,9 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
 }
 ```
 
+- `CheckBuild(player, build, assumeReset: true)` answers "valid after a reset" without the reset, from the same game
+  rules (see [Checking a build against an empty tree](progression.md#checking-a-build-against-an-empty-tree-assumereset)):
+  no `GameTree.Simulate` and no 256-step cap. Its `Order` is for the empty tree, so the recipe checks again after the reset.
 - `CheckBuild` is read-only and answers for this step: run the order at once and stop at the first failed `Unlock`;
   loading again later finishes a partial restore without another reset (the tree is then a subset of the build).
 - Keep one busy flag per player, not one for the whole server: unlocks complete two steps apart, so a big build takes

@@ -1887,8 +1887,11 @@ KilnResult KILN_CALL t_plan(KilnEntity e, const KilnSkillPlanEntry* build, uint3
         (!order && order_capacity) || e == 0)
         return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
+    // since 0.2.0-dev.33.2: the caller's flags (that field was reserved and zero); out->flags says which this plan honoured
+    const bool assume_reset = (out->flags & KILN_PLAN_F_ASSUME_RESET) != 0;
     std::memset(out, 0, sizeof(KilnSkillPlanResult));
     out->size = size;
+    out->flags = assume_reset ? KILN_PLAN_F_ASSUME_RESET : 0;
     if (!g_skills_ok) return KILN_ERR_UNAVAILABLE;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     setup_world();
@@ -1904,13 +1907,19 @@ KilnResult KILN_CALL t_plan(KilnEntity e, const KilnSkillPlanEntry* build, uint3
         out->problem = KILN_PLAN_UNAVAILABLE;
         return KILN_OK;
     }
+    // ASSUME_RESET: the copy starts as t_simulate's does (initialised, nothing known: roots are implicit), whatever the
+    // player has now; the player's own list is never touched either way
+    if (assume_reset) {
+        std::memset(list, 0, sizeof list);
+        list[0] = 1;
+    }
     const KilnSkillsApi* shadow = shadow_api();
     std::vector<plan::Want> wants;
     wants.reserve(count);
     for (uint32_t i = 0; i < count; ++i) wants.push_back({build[i].node, build[i].level});
-    // what the player has: the list's nodes with a level, then the shadow table's
+    // what the player has: the list's nodes with a level, then the shadow table's (ASSUME_RESET: nothing, the copy is empty)
     std::vector<plan::Want> current;
-    for (size_t i = 0; i < kU_Count; ++i) {
+    for (size_t i = 0; i < kU_Count && !assume_reset; ++i) {
         uint32_t id;
         std::memcpy(&id, list + kU_Known + i * 4, 4);
         if (!id) continue;
@@ -1919,7 +1928,7 @@ KilnResult KILN_CALL t_plan(KilnEntity e, const KilnSkillPlanEntry* build, uint3
         const uint32_t level = max ? static_cast<uint32_t>(list[kU_Levels + i] >> 5) : 1;
         if (level) current.push_back({id, level});
     }
-    if (shadow) {
+    if (shadow && !assume_reset) {
         KilnSkillsShadowEntry entries[256];
         uint32_t n = 0;
         if (shadow->shadow_get(KILN_WORLD_SERVER, e, entries, 256, &n) == KILN_OK)
@@ -1927,11 +1936,12 @@ KilnResult KILN_CALL t_plan(KilnEntity e, const KilnSkillPlanEntry* build, uint3
                 if (entries[i].level) current.push_back({entries[i].node, entries[i].level});
     }
     const KilnProgression p = read(e, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, g_step.load());
-    const bool sums = (p.flags & KILN_PROG_HAS_SKILLS) && (p.flags & KILN_PROG_HAS_POINTS);
+    // the spent points: the player's now, or none after a reset (then only the player's total has to read)
+    const bool sums = (p.flags & KILN_PROG_HAS_POINTS) && (assume_reset || (p.flags & KILN_PROG_HAS_SKILLS));
+    const int64_t start = !sums ? -1 : assume_reset ? int64_t{0} : int64_t{p.points_spent};
     PlanOps ops{g_w.tree, list, ui, shadow, e};
     std::vector<uint32_t> steps;
-    const plan::Outcome o = plan::make(wants, current, sums ? int64_t{p.points_spent} : -1, sums ? int64_t{p.points_total} : -1,
-                                       ops, &steps);
+    const plan::Outcome o = plan::make(wants, current, start, sums ? int64_t{p.points_total} : -1, ops, &steps);
     out->problem = o.problem;
     out->node = o.node, out->level = o.level, out->current = o.current, out->max_level = o.max;
     out->need = o.need, out->have = o.have;
