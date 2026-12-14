@@ -4419,7 +4419,7 @@
         "role": "Ruolo",
         "roleWhat": {
           "viewer": "Vede stato, log e giocatori. Non cambia nulla.",
-          "operator": "Avvia, ferma e aggiorna il server, e cambia le sue mod, impostazioni e backup. Tutte le pagine di amministrazione.",
+          "operator": "Avvia, ferma e aggiorna il server, e cambia le sue mod, impostazioni e backup. Tutte le pagine di amministrazione. Le mod vengono eseguite come codice sul server, quindi dai questo ruolo solo a qualcuno a cui affidi il server.",
           "owner": "Tutto, anche login, token e registro di audit."
         },
         "userAdded": "Login {name} aggiunto",

@@ -4468,7 +4468,7 @@
         "role": "Rola",
         "roleWhat": {
           "viewer": "Widzi stan, logi i graczy. Niczego nie zmienia.",
-          "operator": "Uruchamia, zatrzymuje i aktualizuje serwer oraz zmienia jego mody, ustawienia i kopie. Każda strona administracyjna.",
+          "operator": "Uruchamia, zatrzymuje i aktualizuje serwer oraz zmienia jego mody, ustawienia i kopie. Każda strona administracyjna. Mody działają na serwerze jako kod, więc daj tę rolę tylko komuś, komu powierzasz serwer.",
           "owner": "Wszystko, także loginy, tokeny i dziennik audytu."
         },
         "userAdded": "Dodano login {name}",

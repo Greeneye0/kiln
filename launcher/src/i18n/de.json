@@ -3454,7 +3454,7 @@
         "role": "Rolle",
         "roleWhat": {
           "viewer": "Sieht Status, Logs und Spieler. Ändert nichts.",
-          "operator": "Startet, stoppt und aktualisiert den Server und ändert seine Mods, Einstellungen und Backups. Jede Admin-Seite.",
+          "operator": "Startet, stoppt und aktualisiert den Server und ändert seine Mods, Einstellungen und Backups. Jede Admin-Seite. Mods laufen als Code auf dem Server, gib diese Rolle also nur jemandem, dem du den Server anvertraust.",
           "owner": "Alles, auch Logins, Tokens und das Audit-Log."
         },
         "userAdded": "Login {name} hinzugefügt",

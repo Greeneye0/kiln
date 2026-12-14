@@ -3454,7 +3454,7 @@
         "role": "Rol",
         "roleWhat": {
           "viewer": "Ve el estado, los registros y los jugadores. No cambia nada.",
-          "operator": "Inicia, detiene y actualiza el servidor, y cambia sus mods, ajustes y copias. Todas las páginas de administración.",
+          "operator": "Inicia, detiene y actualiza el servidor, y cambia sus mods, ajustes y copias. Todas las páginas de administración. Los mods se ejecutan como código en el servidor, así que da este rol solo a alguien a quien le confíes el servidor.",
           "owner": "Todo, también usuarios, tokens y el registro de auditoría."
         },
         "userAdded": "Usuario {name} añadido",

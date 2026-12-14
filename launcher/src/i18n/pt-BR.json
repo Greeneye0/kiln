@@ -3454,7 +3454,7 @@
         "role": "Função",
         "roleWhat": {
           "viewer": "Vê o status, os logs e os jogadores. Não muda nada.",
-          "operator": "Inicia, para e atualiza o servidor, e muda seus mods, configurações e backups. Todas as páginas de administração.",
+          "operator": "Inicia, para e atualiza o servidor, e muda seus mods, configurações e backups. Todas as páginas de administração. Os mods rodam como código no servidor, então dê essa função só a alguém a quem você confia o servidor.",
           "owner": "Tudo, inclusive logins, tokens e o log de auditoria."
         },
         "userAdded": "Login {name} adicionado",

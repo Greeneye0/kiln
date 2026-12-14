@@ -182,6 +182,9 @@ test("the owner adds a login with a picked role and a made password, and a token
   await a.getByTestId("control-user-add").click();
   const d = page.getByRole("dialog", { name: "Add a login" });
   await d.getByTestId("control-add-name").fill("helper");
+  // an operator can add mods, and mods run as code: the role's words say so (owner 12-14)
+  await d.getByRole("radio", { name: "Operator" }).click();
+  await expect(d.getByTestId("control-role-what")).toContainText("Mods run as code on the server");
   await d.getByRole("radio", { name: "Viewer" }).click();
   await expect(d.getByTestId("control-role-what")).toContainText("Changes nothing");
   await d.getByTestId("control-generate").click();

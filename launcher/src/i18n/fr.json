@@ -3454,7 +3454,7 @@
         "role": "Rôle",
         "roleWhat": {
           "viewer": "Voit l'état, les journaux et les joueurs. Ne change rien.",
-          "operator": "Démarre, arrête et met à jour le serveur, et modifie ses mods, réglages et sauvegardes. Toutes les pages d'administration.",
+          "operator": "Démarre, arrête et met à jour le serveur, et modifie ses mods, réglages et sauvegardes. Toutes les pages d'administration. Les mods s'exécutent comme du code sur le serveur : ne donnez ce rôle qu'à quelqu'un à qui vous confiez le serveur.",
           "owner": "Tout, y compris les identifiants, les jetons et le journal d'audit."
         },
         "userAdded": "Identifiant {name} ajouté",

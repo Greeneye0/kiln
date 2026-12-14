@@ -4591,7 +4591,7 @@
         "role": "Role",
         "roleWhat": {
           "viewer": "Sees the status, logs and players. Changes nothing.",
-          "operator": "Starts, stops and updates the server, and changes its mods, settings and backups. Every admin page.",
+          "operator": "Starts, stops and updates the server, and changes its mods, settings and backups. Every admin page. Mods run as code on the server, so give this role only to someone you trust with the server.",
           "owner": "Everything, also logins, tokens and the audit log."
         },
         "userAdded": "Added the login {name}",
