@@ -6,7 +6,7 @@
 //!
 //! Skipped unless `KILN_CONTROL_LIVE` names the run's JSON file (written by those scripts, with a throwaway password).
 //! Every case prints `CASE <name>: PASS|FAIL`; a failed case does not stop the next, and the test fails at the end.
-#![cfg(feature = "control-client")]
+#![cfg(all(unix, feature = "control-client"))]
 
 use kiln_manage::admin::client::AdminClient;
 use kiln_manage::control::client::{self, Client, KapSocket, Target};
@@ -685,7 +685,7 @@ fn lab_end_to_end() {
         });
         let rlog = std::fs::read_to_string(l.path("unitLog")).unwrap_or_default();
         assert!(rlog.contains("exited 75"), "kilnctl run did not exit 75: {rlog}");
-        format!("server_restart relayed, kilnctl run exited 75 and the unit started it again (Kiln.Admin started {} -> {started1}); task {}", short(&t["result"]))
+        format!("server_restart relayed, kilnctl run exited 75 and the unit started it again (Kiln.Admin started {} -> {started1}); task {}", started0.as_deref().unwrap_or("?"), short(&t["result"]))
     });
 
     cases.case("stop-holds", || {
