@@ -118,7 +118,9 @@ public readonly record struct PlayerGearVisibility(PlayerGearSlots Known, Player
 /// <param name="Status">What became of the write.</param>
 /// <param name="Reason">Why it did not happen; null when <see cref="Ok"/>.</param>
 /// <param name="Kept">Whether all requested flags still matched at server readback after another game update.
-/// Null if a check was unavailable. This does not establish what a client rendered.</param>
+/// Null if a check was unavailable. A player's game client sends its own Hide settings with every input and the game
+/// copies them into these flags each step; since 0.2.0-dev.33.4 Kiln holds the requested slots in the server's copy of
+/// those settings, so a write lasts on a real player too. This does not establish what a client rendered.</param>
 /// <param name="SaveTracked">Whether the engine's write-tracking bit marks <c>PlayerState</c> for saves on this build; null when unknown.</param>
 /// <param name="ReplicationTracked">Whether the engine's write-tracking bit marks <c>PlayerState</c> for replication on this build; null when unknown.</param>
 /// <param name="Persisted">True when all requested slots were recorded in the current world's in-memory
@@ -330,8 +332,13 @@ public sealed partial record Player
 internal static unsafe class PlayerGearVisibilityRuntime
 {
     internal const string PersistService = "kiln.players";
+
+    // A player with a game client sends its own Hide settings with every input and the game copies them into PlayerState
+    // each step. Kiln holds the requested slots in the server's copy of those settings; without that hold a write is undone.
+    internal const string NotHeldReason =
+        "the requested gear flags no longer matched at server readback: this build cannot hold them against the player's own Hide settings, which the game copies back every step";
     private const uint FlagBitsKnown = 1u << 0, FlagSaved = 1u << 1, FlagReplicated = 1u << 2,
-        FlagChecked = 1u << 3, FlagKept = 1u << 4, FlagRead = 1u << 5;
+        FlagChecked = 1u << 3, FlagKept = 1u << 4, FlagRead = 1u << 5, FlagHeld = 1u << 6;
     private const ulong ReplayCheckEverySteps = 10;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -360,7 +367,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
         EntityId Entity, PlayerGearSlots Slots, PlayerGearSlots RequestedHidden,
         PlayerGearSlots? BeforeHidden, PlayerGearSlots? AfterHidden,
         PlayerGearVisibilityStatus Status, string? Reason,
-        bool? Kept, bool? SaveTracked, bool? ReplicationTracked);
+        bool? Kept, bool? SaveTracked, bool? ReplicationTracked, bool Held = true);
 
     internal interface IBackend
     {
@@ -493,7 +500,8 @@ internal static unsafe class PlayerGearVisibilityRuntime
                     reason,
                     checked_ ? (r->Flags & FlagKept) != 0 : null,
                     bitsKnown ? (r->Flags & FlagSaved) != 0 : null,
-                    bitsKnown ? (r->Flags & FlagReplicated) != 0 : null));
+                    bitsKnown ? (r->Flags & FlagReplicated) != 0 : null,
+                    (r->Flags & FlagHeld) != 0));
             }
             catch (Exception e)
             {
@@ -865,6 +873,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
                 reason = remaining != p.Slots ? "a newer gear request superseded one or more slots"
                     : outcome.Kept switch
                     {
+                        false when !outcome.Held => NotHeldReason,
                         false => "the requested gear flags no longer matched at server readback",
                         null => "the requested gear flags could not be confirmed",
                         true => null,

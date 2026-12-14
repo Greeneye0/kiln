@@ -57,6 +57,7 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         public bool? NextKept { get; set; } = true;
         public bool? NextSaveTracked { get; set; } = false;
         public bool? NextReplicationTracked { get; set; } = true;
+        public bool NextHeld { get; set; } = true;
         public PlayerGearVisibilityStatus? ForceStatus { get; set; }
         public string? ForceReason { get; set; }
         public int SubmitReturnCode { get; set; } = PlayerStates.Native.Ok;
@@ -108,13 +109,13 @@ public sealed class PlayerGearVisibilityTests : IDisposable
                 {
                     Finish(new PlayerGearVisibilityRuntime.RawWriteOutcome(
                         entity, slots, hidden & slots, beforeHidden, afterHidden, PlayerGearVisibilityStatus.Unchanged,
-                        null, NextKept, NextSaveTracked, NextReplicationTracked));
+                        null, NextKept, NextSaveTracked, NextReplicationTracked, NextHeld));
                     return;
                 }
                 RawMasks[entity.Value] = afterRaw;
                 Finish(new PlayerGearVisibilityRuntime.RawWriteOutcome(
                     entity, slots, hidden & slots, beforeHidden, afterHidden, PlayerGearVisibilityStatus.Written,
-                    null, NextKept, NextSaveTracked, NextReplicationTracked));
+                    null, NextKept, NextSaveTracked, NextReplicationTracked, NextHeld));
             }
             if (DeferDelivery) Deferred.Add(Deliver);
             else Deliver();
@@ -243,6 +244,41 @@ public sealed class PlayerGearVisibilityTests : IDisposable
         Assert.False(again.Changed);
         Assert.Equal(PlayerGearVisibilityStatus.Unchanged, again.Status);
         Assert.Null(again.Reason);
+    }
+
+    [Fact]
+    public async Task A_write_the_game_put_back_says_whether_Kiln_could_hold_it_against_the_players_own_settings()
+    {
+        // V-Astra, 33.1: on a hosted world HideGear on a real player was undone within a step because the game copies the
+        // player's own Hide settings back into PlayerState. Kiln now holds the slot in the server's copy of those settings
+        // (native hold); the result carries whether it did, so a failure explains itself.
+        var player = AddPlayer(1, 0x101, Guid.NewGuid(), handle: 0x40, joinedStep: 10);
+
+        // Held: Kept at readback, Ok, saved for the next world save.
+        _gear.NextKept = true;
+        _gear.NextHeld = true;
+        var held = await player.HideGear(PlayerGearSlots.Helmet);
+        Assert.True(held.Ok);
+        Assert.True(held.Kept);
+        Assert.Null(held.Reason);
+        Assert.True(held.Persisted);
+
+        // Not held on this build and the game put it back: not Ok, never persisted, and the reason names the cause.
+        _gear.NextKept = false;
+        _gear.NextHeld = false;
+        var unheld = await player.HideGear(PlayerGearSlots.Gloves);
+        Assert.False(unheld.Ok);
+        Assert.False(unheld.Kept ?? true);
+        Assert.Equal(PlayerGearVisibilityRuntime.NotHeldReason, unheld.Reason);
+        Assert.Contains("Hide settings", unheld.Reason);
+        Assert.False(unheld.Persisted);
+        Assert.StartsWith("Written: ", unheld.DisplayName);
+
+        // Held but still not kept: something else wrote the flags; the old wording, not the hold's.
+        _gear.NextHeld = true;
+        var other = await player.HideGear(PlayerGearSlots.Feet);
+        Assert.False(other.Ok);
+        Assert.Equal("the requested gear flags no longer matched at server readback", other.Reason);
     }
 
     [Fact]
