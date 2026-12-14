@@ -1,4 +1,5 @@
-//! HTTP/1.1 inside TLS 1.3 (control-port.md section 2.1). One connection: the connection limits, the TLS handshake and the first request within 10 s (hyper's header timeout also closes a
+//! HTTP/1.1 inside TLS 1.3 (control-port.md section 2.1). One connection: a named proxy's PROXY header (within 10 s),
+//! the connection limits, the TLS handshake and the first request within 10 s (hyper's header timeout also closes a
 //! connection idle that long between requests), a JSON body within 60 s, sign-in within 60 s or the connection closes
 //! (sooner when a newcomer takes its place, [`super::limits::Conns::admit`]), the channel binding (`tls-exporter`,
 //! computed once per connection), then the routes. Errors are `{ok: false, code, error}` with the code's HTTP status;
@@ -98,12 +99,23 @@ pub fn json_response(status: u16, v: &Value) -> Response<Body> {
     r
 }
 
-/// Accepts one TCP connection: limits, TLS, the exporter, then HTTP/1.1 with upgrades (the WebSocket). A connection that has not signed in within [`super::limits::LimitsConfig::unauthed_lifetime`] is
+/// Accepts one TCP connection: a named proxy's PROXY header, limits, TLS, the exporter, then HTTP/1.1 with upgrades
+/// (the WebSocket). A connection that has not signed in within [`super::limits::LimitsConfig::unauthed_lifetime`] is
 /// closed, so health requests every few seconds cannot keep a place before sign-in forever; an unsigned one also
 /// closes when a newcomer from a less busy site takes its place.
-pub(crate) async fn serve_conn(core: Arc<Core>, tcp: tokio::net::TcpStream, peer: SocketAddr) {
+pub(crate) async fn serve_conn(core: Arc<Core>, mut tcp: tokio::net::TcpStream, peer: SocketAddr) {
     let first = core.cfg.limits.first_request;
     let lifetime = core.cfg.limits.unauthed_lifetime;
+    // behind a named proxy the client's address is in the PROXY header; nobody else may send one
+    let peer = if core.cfg.proxy_from.iter().any(|c| c.contains(peer.ip())) {
+        match tokio::time::timeout(first, super::proxy::read_header(&mut tcp)).await {
+            Ok(Ok(Some(client))) => client,
+            Ok(Ok(None)) => peer,
+            _ => return,
+        }
+    } else {
+        peer
+    };
     let Some(guard) = core.conns.admit(peer.ip()) else { return };
     let acceptor = tokio_rustls::TlsAcceptor::from(core.tls.config.clone());
     let tls = tokio::select! {
