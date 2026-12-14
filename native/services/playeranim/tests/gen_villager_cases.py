@@ -99,6 +99,11 @@ def main():
     o.case("no overlay machine", vraw, q.raw())
     o.case("another skeleton", TV.Villager(skeleton=TV.G.derive("game", "skeleton", "other")).raw(), praw)
     o.case("the villager enters on an id already", TV.Villager(extra_ids=("Hit",)).raw(), praw)
+    q = TV.Player()
+    q.value_of(q.n.nid("s.tools.mine"))["debugName"] = "Mine_Gone"
+    o.case("the harvest state not found", vraw, q.raw())
+    o.case("the villager's own Sleep beside the tools' Sleep", TV.Villager(extra_ids=("Sleep",)).raw(), praw)
+    o.case("the villager enters on a harvest id already", TV.Villager(extra_ids=("MineOre",)).raw(), praw)
     w = TV.Villager()
     x = next(n for n in w.n.nodes if n["value"]["id"]["value"] == w.n.nid("lean"))
     x["value"]["id"] = {"value": TV.Player().n.nid("clip.hit.sword")}

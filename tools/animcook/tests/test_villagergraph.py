@@ -22,6 +22,7 @@ from kfc.refl import TypeDb  # noqa: E402
 TYPES = TypeDb.load(ROOT / "types" / "anim-types.json")
 GRAPH = PG.GRAPH_TYPE
 SI, FAMILY, FEMALE, LEAN, AIM = A.STATE_INPUT, 0x6287FE46, 0xD62FDAD5, 0x399D81A5, 0xE8AAD2A8
+MOVING = 0x0D5E0B74  # the game's bool from DynamicLocomotion.flags WantsToMove: MineOre's select
 SKELETON = G.derive("game", "skeleton", "player")
 ZERO = A.ZERO
 
@@ -106,7 +107,8 @@ class Villager:
 class Player:
     """A player-like graph with the shapes of the game's: SM_Main holding Hit, Block (an override layer of a select by weapon family over
     a cached block-legs machine), Stun and Die_Idle (machines), Die and the melee wrapper (an additive aim offset over SM_Melee_Attack_FullBody,
-    one state per style, each a machine; the unarmed one entered by local transitions only), entered on lists and on a BoolOrMultiple;
+    one state per style, each a machine; the unarmed one entered by local transitions only) and Use_Tools_Items (SM_Use_Tools_Items_FullBody:
+    Sleep and Mine, which holds SM_Mine_FullBody with the chop and ore states over cached machines), entered on lists and on BoolOrMultiples;
     SM_Idle_FullBody with Idle_Combat_FullBody; SM_Overlay (a rest state and a hit flinch on an overlay, an auto transition back) behind a
     cached layer; a sync pair inside the block legs and one with a node outside every copy; inputs the villager's graph does not declare."""
 
@@ -165,6 +167,34 @@ class Player:
                            global_transitions=[(st1, 0.1, n.id_equals("c.stun.a", SI, sid("StunStart"))), (st2, 0.1, n.id_equals("c.stun.b", SI, sid("Stun")))])
         dl = n.state("s.dl", "Death_Loop", n.pose("p.dl", self.by_family("dl")), "sm.dl")
         m_dl = n.machine("sm.dl", "SM_Die_Idle_Fullbody", [dl, dl], dl, parent_state=n.nid("s.dieidle"), global_transitions=[(dl, 0.3, n.id_equals("c.dl", SI, sid("DeathLoop")))])
+        # the tools: SM_Use_Tools_Items_FullBody with Sleep (entered on an id a villager may use himself) and Mine, which holds
+        # SM_Mine_FullBody: the chop loop and end, and MineOre, a select on WantsToMove over the cached tool legs and the cached
+        # mining machine, as the game's
+        m_tl = n.machine("sm.toollegs", "SM_LocomotionTools_LowerBody", [n.state("s.toollegs", "Idle", n.pose("p.toollegs", self.clip("toollegs", loop=True)),
+                                                                                 "sm.toollegs")] * 2, n.nid("s.toollegs"))
+        c_tl = n._add("Container", "container.toollegs", poseResult={"value": n.pose("p.toollegs.c", m_tl)}, debugName="LocomotionTools_LowerBody")
+        u_tl = n._add("UseCachedPose", "use.toollegs", cachedPose={"value": self.save("save.toollegs", c_tl, "LocomotionTool_LowerBody")},
+                      cachedPoseDebugName="LocomotionTool_LowerBody")
+        s_mining = n.state("s.mining", "Mine", n.pose("p.mining", self.clip("mining", loop=True, dur=1.0)), "sm.mining")
+        m_mining = n.machine("sm.mining", "SM_Mining", [s_mining], s_mining)
+        c_mining = n._add("Container", "container.mining", poseResult={"value": n.pose("p.mining.c", m_mining)}, debugName="Mining")
+        u_mining = n._add("UseCachedPose", "use.mining", cachedPose={"value": self.save("save.mining", c_mining, "Mining")}, cachedPoseDebugName="Mining")
+        moving = n._add("BoolParameter", "b.moving", parameterHash={"value": MOVING})
+        ore = n._add("SelectPoseByBool", "sel.ore", inputA={"value": u_tl}, inputB={"value": u_mining}, selectA={"value": moving}, blendTimeA=0.2,
+                     blendTimeB=0.2, syncInputs=False, keepInputValueFixed=False, blendCurve="Linear", blendProfile=ZERO)
+        mw_loop = n.state("s.mw.loop", "Mine_Wood_Loop", n.pose("p.mw.loop", self.clip("mw.loop", loop=True)), "sm.mine")
+        mw_end = n.state("s.mw.end", "Mine_Wood_End", n.pose("p.mw.end", self.clip("mw.end")), "sm.mine")
+        mw_ore = n.state("s.mw.ore", "MineOre", n.pose("p.mw.ore", ore), "sm.mine")
+        m_mine = n.machine("sm.mine", "SM_Mine_FullBody", [mw_loop, mw_end, mw_loop, mw_ore], mw_loop, parent_state=n.nid("s.tools.mine"),
+                           global_transitions=[(mw_end, 0.3, n.id_equals_any("l.mw.end", SI, [sid("MineWoodEnd")])),
+                                               (mw_loop, 0.3, n.id_equals_any("l.mw.loop", SI, [sid("MineWoodLoop")])),
+                                               (mw_ore, 0.3, n.id_equals_any("l.mw.ore", SI, [sid("MineOre")]))])
+        t_sleep = n.state("s.tools.sleep", "Sleep", n.pose("p.tools.sleep", self.clip("sleep", loop=True)), "sm.tools")
+        t_mine = n.state("s.tools.mine", "Mine", n.pose("p.tools.mine", m_mine), "sm.tools", restart=False)
+        self.mine_ids = [sid("MineOre"), sid("MineWoodLoop"), sid("MineWoodEnd")]
+        m_tools = n.machine("sm.tools", "SM_Use_Tools_Items_FullBody", [t_sleep, t_sleep, t_mine], t_sleep, parent_state=n.nid("s.tools"),
+                            global_transitions=[(t_sleep, 0.3, n.id_equals_any("l.tools.sleep", SI, [sid("Sleep")])),
+                                                (t_mine, 0.3, n.id_equals_any("l.tools.mine", SI, self.mine_ids))])
         # SM_Main
         main = {}
         main["g"] = n.state("s.grounded", "GroundedLocomotion_FullBody", n.pose("p.grounded", m_idle), "sm.main", restart=False)
@@ -174,12 +204,15 @@ class Player:
         main["die"] = n.state("s.die", "Die_FullBody", n.pose("p.die", self.by_family("die")), "sm.main", retrigger=0.1)
         main["dieidle"] = n.state("s.dieidle", "Die_Idle_Fullbody", n.pose("p.dieidle", m_dl), "sm.main", retrigger=0.0, restart=False)
         main["melee"] = n.state("s.melee", "Melee_Attack_FullBody", p_melee, "sm.main", restart=False)
+        main["tools"] = n.state("s.tools", "Use_Tools_Items", n.pose("p.tools", m_tools), "sm.main", restart=False)
         melee_any = n._add("BoolOrMultiple", "c.melee", entries=[{"value": n.id_equals_any(f"l.melee.{i}", SI, ids)} for i, ids in enumerate(all_ids)])
+        tools_any = n._add("BoolOrMultiple", "c.tools", entries=[{"value": n.id_equals_any("l.tools.0", SI, [sid("Sleep")])},
+                                                                 {"value": n.id_equals_any("l.tools.1", SI, self.mine_ids)}])
         hit_cond = entry_of_hit(n) if entry_of_hit else n.id_equals("c.hit", SI, sid("Hit"))
         gts = [(main["g"], 0.3, n.id_equals_any("l.g", SI, [sid("Idle"), sid("IdleCombat")])), (main["hit"], 0.01, hit_cond),
                (main["block"], 0.1, n.id_equals("c.block", SI, sid("Block"))), (main["stun"], 0.05, n.id_equals_any("l.stun", SI, [sid("StunStart"), sid("Stun")])),
                (main["dieidle"], 0.3, n.id_equals_any("l.dieidle", SI, [sid("DeathLoop")])), (main["melee"], 0.1, melee_any),
-               (main["die"], 0.1, n.id_equals("c.die", SI, sid("Dead")))]
+               (main["die"], 0.1, n.id_equals("c.die", SI, sid("Dead"))), (main["tools"], 0.3, tools_any)]
         t_out = n.transition("t.melee.out", main["melee"], main["g"], 0.3, n.id_equals("c.melee.out", SI, sid("Jump")))
         m_main = n.machine("sm.main", "SM_Main", [main["g"]] + list(main.values()), main["g"], global_transitions=gts, transitions=[t_out])
         # SM_Overlay behind a cached layer
@@ -198,7 +231,7 @@ class Player:
         n.machine("sm.sprint", VG.PLAYER_SPRINT_MACHINE, [s_sp, s_sp], s_sp)
         jump = self.clip("jump")
         root = n.pose("root", n.layer("lb.root", n.pose("p.main", m_main), ov_use))
-        self.value = A.graph_value(n, SKELETON, root, floats=(0x28BB2FF6, LEAN, AIM), bools=(0x845B986E, FEMALE), ids=(FAMILY, SI), used=used_of(n))
+        self.value = A.graph_value(n, SKELETON, root, floats=(0x28BB2FF6, LEAN, AIM), bools=(0x845B986E, FEMALE, MOVING), ids=(FAMILY, SI), used=used_of(n))
         self.value["hasGenderMapping"] = True
         sync = [{"node1": {"value": legs_a}, "node2": {"value": legs_b}}]
         if sync_outside:
@@ -421,7 +454,7 @@ class Rules(Base):
         self.assertTrue(all(pos[v["id"]["value"]] < main_at for v in copies))
         player_order = [n["value"]["id"]["value"] for n in self.ppristine["nodeDefinitions"]]
         self.assertEqual([v["id"]["value"] for v in copies], [x for x in player_order if x in {v["id"]["value"] for v in copies}])
-        transplanted = {self.p.n.nid(x) for x in ("s.idle.combat", "s.melee", "s.block", "s.hit", "s.stun", "s.die", "s.dieidle")}
+        transplanted = {self.p.n.nid(x) for x in ("s.idle.combat", "s.melee", "s.block", "s.hit", "s.stun", "s.die", "s.dieidle", "s.tools.mine")}
         for v in copies:
             p = theirs[v["id"]["value"]]
             if v["id"]["value"] in transplanted:
@@ -432,27 +465,32 @@ class Rules(Base):
             else:
                 self.assertEqual(v, p)
         names = {v.get("debugName") for v in copies}
-        # what is not reached stays out: the grounded state, SM_Main, the player's idle machine, the root
-        self.assertTrue({"GroundedLocomotion_FullBody", "SM_Main", "SM_Idle_FullBody", "Idle_Base_FullBody"}.isdisjoint(names))
-        self.assertTrue({"Block_Locomotion_Fullbody", "Melee_AimOffset_Additive", VG.OVERLAY, VG.MELEE_MACHINE}.issubset(names))
+        # what is not reached stays out: the grounded state, SM_Main, the player's idle machine, the root, the tools' machine and its
+        # other states
+        self.assertTrue({"GroundedLocomotion_FullBody", "SM_Main", "SM_Idle_FullBody", "Idle_Base_FullBody", "Use_Tools_Items",
+                         "SM_Use_Tools_Items_FullBody", "Sleep"}.isdisjoint(names))
+        self.assertTrue({"Block_Locomotion_Fullbody", "Melee_AimOffset_Additive", VG.OVERLAY, VG.MELEE_MACHINE, "SM_Mine_FullBody", "Mine_Wood_Loop",
+                         "Mine_Wood_End", "MineOre", "SM_Mining", "Mining", "SM_LocomotionTools_LowerBody", "LocomotionTool_LowerBody"}.issubset(names))
         self.assertNotIn(self.p.n.nid("t.melee.out"), {v["id"]["value"] for v in copies})  # SM_Main's local transitions stay
 
     def test_nested_machine_wrapper_and_list(self):
         m, rep, _ = self.merged()
         b = self.by_id(m)
         inner = b[VG.node_id("machine")]
-        sids = [self.p.n.nid(x) for x in ("s.idle.combat", "s.melee", "s.block", "s.hit", "s.stun", "s.die", "s.dieidle")]
+        sids = [self.p.n.nid(x) for x in ("s.idle.combat", "s.melee", "s.block", "s.hit", "s.stun", "s.die", "s.dieidle", "s.tools.mine")]
         self.assertEqual([x["value"] for x in inner["states"]], [sids[0]] + sids)
         self.assertEqual(inner["entryState"], {"value": sids[0]})
         self.assertEqual(inner["parentStateMachineStateId"], {"value": VG.node_id("wrapper")})
         self.assertEqual(inner["debugName"], VG.NAME)
-        self.assertEqual(inner["numGlobalTransitions"], 7)
+        self.assertEqual(inner["numGlobalTransitions"], 8)
         self.assertEqual(inner["transitions"], [])
         self.assertEqual(inner["globalTransitionNodeId"], {"value": VG.node_id("global")})
         p_idle = self.machine(self.ppristine, "SM_Idle_FullBody")
         self.assertEqual(inner["globalTransitions"][0], p_idle["globalTransitions"][1])
         p_main = self.machine(self.ppristine, "SM_Main")
         self.assertEqual(inner["globalTransitions"][1], p_main["globalTransitions"][5])  # the melee entry, as the game's
+        p_tools = self.machine(self.ppristine, "SM_Use_Tools_Items_FullBody")
+        self.assertEqual(inner["globalTransitions"][7], p_tools["globalTransitions"][1])  # Mine's entry in the tools' machine, as the game's
         layer = b[VG.node_id("layer")]
         self.assertEqual((layer["base"]["value"], layer["layer"]["value"]), (VG.node_id("machine"), self.p.n.nid("sm.ov")))
         self.assertEqual(layer["blendOptions"]["blendMode"], "Additive")
@@ -465,6 +503,7 @@ class Rules(Base):
         for i in range(5):
             want += [sid(f"st{i}.a"), sid(f"st{i}.b")]
         want += [sid("Block"), sid("Hit"), sid("StunStart"), sid("Stun"), sid("Dead"), sid("DeathLoop")]
+        want += [sid("MineOre"), sid("MineWoodLoop"), sid("MineWoodEnd")]  # the harvest swing's, in its entry's order
         self.assertEqual([x["value"] for x in lst["values"]], want)
         self.assertEqual((lst["parameterHash"]["value"], lst["ignoreForAnimationSequences"]), (SI, False))
         self.assertEqual(rep["entryIds"], len(want))
@@ -472,9 +511,9 @@ class Rules(Base):
     def test_inputs_used_ids_and_sync(self):
         m, rep, _ = self.merged()
         self.assertEqual([x["value"] for x in m["floatParameters"]["parameterIds"]], [LEAN, 0x28BB2FF6, AIM, VG.SPEED_INPUT])
-        self.assertEqual([x["value"] for x in m["boolParameters"]["parameterIds"]], [FEMALE, 0x845B986E])
+        self.assertEqual([x["value"] for x in m["boolParameters"]["parameterIds"]], [FEMALE, 0x845B986E, MOVING])
         self.assertEqual([x["value"] for x in m["idParameters"]["parameterIds"]], [SI, FAMILY])
-        self.assertEqual(rep["inputs"], {"floatParameters": 3, "uintParameters": 0, "intParameters": 0, "boolParameters": 1, "idParameters": 1})
+        self.assertEqual(rep["inputs"], {"floatParameters": 3, "uintParameters": 0, "intParameters": 0, "boolParameters": 2, "idParameters": 1})
         used = [x["value"] for x in m["usedInputIds"]["parameterIds"]]
         self.assertEqual(used, VG.used_rule([n["value"] for n in m["nodeDefinitions"]]))
         before = [x["value"] for x in self.vpristine["usedInputIds"]["parameterIds"]]
@@ -502,12 +541,38 @@ class Rules(Base):
         full = Villager(fill=A.MAX_GLOBAL - 4)
         self.off(vraw=full.raw(), word="no room for a global transition")
 
+    def test_harvest_swing_is_only_the_mine_state(self):
+        # the villager's own Sleep enters on the id the player's tools machine enters its Sleep on: only Mine goes in, so no clash
+        v = Villager(extra_ids=("Sleep",))
+        m, rep, out = self.merged(vraw=v.raw())
+        self.assertEqual(rep["states"][-1], "SM_Use_Tools_Items_FullBody/Mine")
+        ids = set(VG.entry_ids(out, TYPES))
+        self.assertTrue(set(self.p.mine_ids) <= ids)
+        self.assertIn(sid("Sleep"), ids)
+        b = self.by_id(m)
+        self.assertNotIn(self.p.n.nid("s.tools.sleep"), b)
+        self.assertNotIn(self.p.n.nid("sm.tools"), b)
+        self.assertEqual(b[self.p.n.nid("s.tools.mine")]["parentStateMachineId"], {"value": VG.node_id("machine")})
+        self.assertEqual(b[self.p.n.nid("sm.mine")]["parentStateMachineStateId"], {"value": self.p.n.nid("s.tools.mine")})
+        # the villager's Sleep still enters his own state on it
+        main = b[v.main]
+        sleep = next(g for g in main["globalTransitions"][:main["numGlobalTransitions"]] if g["toState"]["value"] == v.n.nid("s.Sleep"))
+        self.assertEqual(b[sleep["conditionNode"]["value"]]["value"], {"value": sid("Sleep")})
+
 
 class Off(Base):
     def test_missing_state(self):
         p = Player()
         p.value_of(p.n.nid("s.stun"))["debugName"] = "Stun_Gone"
         self.off(praw=p.raw(), word="SM_Main/Stun_FullBody: not found")
+
+    def test_missing_harvest_state(self):
+        p = Player()
+        p.value_of(p.n.nid("s.tools.mine"))["debugName"] = "Mine_Gone"
+        self.off(praw=p.raw(), word="SM_Use_Tools_Items_FullBody/Mine: not found")
+
+    def test_villager_already_enters_on_a_harvest_id(self):
+        self.off(vraw=Villager(extra_ids=("MineOre",)).raw(), word="already enters a state on")
 
     def test_missing_style(self):
         self.off(praw=Player(skip=("Attack_Hammer_FullBody",)).raw(), word="has no state Attack_Hammer_FullBody")
@@ -603,8 +668,10 @@ class Game(unittest.TestCase):
         out, rep = VG.merge(Path(os.environ["KILN_VILLAGER_GRAPH"]).read_bytes(), Path(os.environ["KILN_PLAYER_GRAPH"]).read_bytes(), types)
         self.assertEqual(rep["graph"], "merged", rep)
         ids = set(VG.entry_ids(out, types))
-        for x in (0x4FC657A1, 0xBBE845A5, 0x97792874, 0x9F7A0B07, 0xCA3C2E97, 0x42756D9D, 0x5D8FED2B, 0x5E840C07, 0x1490BED7, 0x1A8DBBBB, 0x28689701, VG.SPRINT_INPUT):
+        for x in (0x4FC657A1, 0xBBE845A5, 0x97792874, 0x9F7A0B07, 0xCA3C2E97, 0x42756D9D, 0x5D8FED2B, 0x5E840C07, 0x1490BED7, 0x1A8DBBBB, 0x28689701, VG.SPRINT_INPUT,
+                  0xE62F5023, 0x2003695A, 0x6390DE69):  # the harvest swing: Mine_Wood_Loop, Mine_Wood_End (the axe's chop), MineOre (the pickaxe)
             self.assertIn(x, ids, hex(x))
+        self.assertEqual(rep["states"][-1], "SM_Use_Tools_Items_FullBody/Mine")
         val = Decoder(types, max_array=1 << 26).decode(types.get(GRAPH), out)
         by = {n["value"]["id"]["value"]: n["value"] for n in val["nodeDefinitions"]}
         self.assertIn(VG.SPEED_INPUT, [x["value"] for x in val["floatParameters"]["parameterIds"]])

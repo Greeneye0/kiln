@@ -605,7 +605,8 @@ void villager_locked() {
     g_vstate.store(KILN_PA_MERGED);
     g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
     g_ventered = std::move(r.entered);
-    g_vrow_text = "the player's melee, block, hit, stun and die machines are in the villager graph (" + std::to_string(g_vreport["styles"].size()) + " styles), hash " + g_vhash;
+    g_vrow_text = "the player's melee, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
+                  std::to_string(g_vreport["styles"].size()) + " styles), hash " + g_vhash;
 }
 
 void villager_publish() {
@@ -614,7 +615,7 @@ void villager_publish() {
     const int32_t s = g_vstate.load();
     if (s == KILN_PA_MERGED) {
         const ojson& b = g_vreport["bytes"];
-        PA_I("playeranim: villager graph: %zu node(s) of the player's combat machines nested under %s (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, "
+        PA_I("playeranim: villager graph: %zu node(s) of the player's combat machines and harvest swing nested under %s (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, "
              "put %.1f), hash %s",
              g_vreport["nodesAdded"].get<size_t>(), g_vreport["machine"].get<std::string>().c_str(), g_vreport["entryIds"].get<size_t>(),
              b["before"].get<unsigned long long>(), b["after"].get<unsigned long long>(), g_vms + g_vput, g_vms, g_vput, g_vhash.c_str());
