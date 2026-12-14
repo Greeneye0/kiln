@@ -28,9 +28,11 @@ namespace Kiln;
 /// was started under a mod never keeps that mod's load context alive. Event and game-hook handlers do not start a flow of their
 /// own (their dispatch is the hottest path in Kiln): a worker started in a handler that runs outside any entry falls back to
 /// the stack. Inside another mod's entry (an event posted or a hook fired during its tick) the dispatch moves the flow to the
-/// handler's mod (<see cref="Within"/>), so that worker never names the mod whose tick it ran in. A Kiln handler of its own that
-/// runs inside a mod's entry and calls one of these APIs (the game's vibration sounds as rumble) enters <c>null</c> first, or
-/// its call would be the mod's.</para>
+/// handler's mod (<see cref="Within"/>), so that worker never names the mod whose tick it ran in. A service's own callback
+/// into a mod that sets only <see cref="ModContext.CurrentMod"/> does not move it yet: a worker started there inside another
+/// mod's entry, whose frame the JIT dropped, still names that entry's mod (rare; use <see cref="Within"/> there when it
+/// matters). A Kiln handler of its own that runs inside a mod's entry and calls one of these APIs (the game's vibration sounds
+/// as rumble) enters <c>null</c> first, or its call would be the mod's.</para>
 /// <para>A call that cannot be tied to a mod stays unattributed, as before, and is logged once per API.</para>
 /// </remarks>
 internal static class ModAttribution
