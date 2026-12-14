@@ -107,7 +107,7 @@ a game update may change. The block itself is always built, so a play never fail
 
 ### Not built: a model per play
 
-A model chosen when an effect plays (the plan's `UsePlaybackModel` and `VfxParams.WithModel`, for example the sword a creature
+A model chosen when an effect plays (the plan's `UsePlaybackModel` and a `WithModel` on `VfxParams`, for example the sword a creature
 holds now) must be resolved on every recipient from a source that the recipient's own client world can prove: a live visual
 incarnation of the same entity. No such per-recipient source is qualified (`kiln.internal.model_ref` v1 resolves a live
 reference only in the server world), and a live reference is never stored or sent. So this release has no API, no data-file
@@ -120,8 +120,8 @@ client-world incarnation ledger and a per-recipient binding at play time; the AP
 player's own character, with all of kiln.preview's rules (session and incarnation binding, `BINDING_CHANGED`, retirement).
 `Ui.CreateCharacterPreview(width, height)` is unchanged.
 
-A preview of another entity (the plan's `Ui.CreateCharacterPreview(EntityId, ...)`, `UiCharacterPreview.Subject` and
-`ui.character_preview.entity`) has no API and no capability row in this release, because the preview renderer's inputs for
+A preview of another entity (the plan's `Ui.CreateCharacterPreview(EntityId, ...)`, a `Subject` on `UiCharacterPreview`
+and `ui.character_preview.entity`) has no API and no capability row in this release, because the preview renderer's inputs for
 another character are not proved. The local preview copies the 0x840-byte
 appearance prefix that `preview/AppearancePrefix` builds from a `CharacterSetup` and a 24-slot equipment-visuals array. For
 a villager, an NPC or another player, the client-world source of its `CharacterSetup`, dyes, hidden slots and resolved
@@ -133,7 +133,7 @@ equipment, proved on a villager, an NPC and another player.
 ## Local silhouette (not built)
 
 A faint, tinted copy of the local player's animated pose that only this player sees while the body is hidden (the plan's
-`Ui.World.LocalSilhouette(Color tint) -> IDisposable` and `ui.local_silhouette`) has no API and no capability row in this
+`LocalSilhouette(Color tint) -> IDisposable` on `Ui.World` and `ui.local_silhouette`) has no API and no capability row in this
 release. `ui.self_invisible` is unchanged. The plan's design stays for when the evidence exists: leases composed in mod load
 order (newest on top within a mod), ended by disposal, mod retirement and a new client world; no lease, no extra pass; no
 write to the game's Hide, state flags, materials or dissolve, and no network message. A first implementation of those leases
