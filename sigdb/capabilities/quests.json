@@ -439,6 +439,45 @@
       "confidence": "checked",
       "note": "the roster's second page: NPC unlock functions hooked so Kiln's NPCs unlock"
     },
+    "quests.npc_summon_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 3,
+      "inputs": {},
+      "hooks": [
+        {
+          "symbol": "quests/NpcSummonListGrow",
+          "mode": "steer",
+          "at": "native/services/quests/summon_room.cpp:129"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the allocator word of a summoning-menu list that must leave its inline room of 16 entries and has none: set to Kiln's allocator (object address | 1) so the game's own grow, copy and release run",
+          "via": [
+            "quests/NpcSummonListGrow"
+          ],
+          "constants": [
+            "quests/npcsumlist.cap",
+            "quests/npcsumlist.alloc",
+            "quests/npcsumlist.room",
+            "quests/npcsumlist.room8",
+            "quests/npcsumlist.buf"
+          ],
+          "at": "native/services/quests/summon_room_core.h:141"
+        }
+      ],
+      "evidence": [
+        "native/services/quests/summon_room.cpp:129",
+        "native/services/quests/summon_room_core.h:130-142",
+        "sigdb/symbols/client.d/quests-summon-room.json:1-60"
+      ],
+      "confidence": "guess",
+      "note": "the summoning menu's lists of villagers (b335): the game gives 16 entries and no allocator; the grow function is hooked before it runs. The allocator's vtable layout (slot 1 allocate, slot 2 release) and the list header layout are read from client 27234833's code, not run on a real client"
+    },
     "survivors.assign": {
       "kind": "service-row",
       "sides": [

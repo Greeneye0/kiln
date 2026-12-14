@@ -86,6 +86,49 @@ nothing found saves or sends it. What only a run can show: the evaluator's uncha
 pairing on worker threads (lab), a save and restart (lab: knowledge is what is saved), and on a client the directory,
 summon and beds with entries 0 and 64 (guided check `17-roster-client`).
 
+## The summoning menu's lists: 16 entries, no allocator (b335, client 27234833)
+
+The Summoning Staff's screen (`NpcSummonerMenu`, a Play screen) rebuilds, on every frame it is open, **six lists of
+villagers on its stack**: three per mode (traders, assistants, and villagers: the NPCs with a workshop id of 0), each a
+`BaseDynamicArray<Entry72, 16>`: `{data +0, count +8, capacity +0x10, grow callback +0x18, allocator word +0x20, inline
+buffer +0x28}` with room for **16 entries and allocator word 0**. Entries are 72 bytes. The frame function (`0xc4ce60`)
+calls the fill function (`0xd38470`; rcx = traders, rdx = assistants, r8 = villagers, r9b = unlocked only), which walks
+the roster span (`NpcResource` stride `0x88`: workshop id `+0x1c`, assistant flag `+8`, summon tool `+0x24`; directory
+entry stride `0x928`, first dword = unlocked) and pushes one entry per NPC (`0xd85fd0`). At the 17th push the list's grow
+callback (`0xb36280`: capacity doubles from `max(capacity, 1)`) jumps to the one function that changes these lists'
+capacity, `BaseDynamicArray<T72,16>::changeCapacity(list, newCap, canFail)` at **`0xda0a60`** (four identical copies of it
+exist in the executable: `0x3043e0`, `0xda0890`, `0xda0a60`, `0x10ed430`; the six releases at the frame's end
+`0xc4f05c…0xc4f0f7` call it with capacity 0). With the allocator word's bits `&~1` equal to 0 and a capacity above 16 it
+logs `No allocator set in BaseDynamicArray` (`0xda0bea`) and **faults on purpose** (`mov dword ptr [rax], 0x2a` at
+`0xda0bff`: the ACCESS_VIOLATION; in the report the fault is logged about 2.4 s after the fatal line).
+
+The allocator word is the allocator object's address **or 1** (bit 0: may grow). The object's first qword is a vtable:
+slot 1 (`+8`) `allocate(this, size, align = 16, mode, flags)`, slot 2 (`+0x10`) `release(this, ptr, 0)`.
+
+**Why the game never meets it:** its own 35 NPCs fit (at most 17 have no workshop, at most 10 of those unlocked in
+practice). A mod's roster NPCs with a summon tool add to the villagers' list: 10 + 31 clones is 41 entries, so the 17th
+push needs room the list has no allocator for. With one clone the list holds 11 and the screen opens. What counts is the
+**category's** count (villagers with a workshop id of 0), not the roster's total (66 = 35 + 31), and about 7 clones with
+ten villagers unlocked already pass 16.
+
+Crash stack of a 31-clone report (requiredfield, Kiln 0.2.0-dev.33.2, build b975a41d = Steam client 27234833): fault
+`0xda0bff` ← `0xda0bf8` (the fatal) ← `0xd86006` (the push calling the grow callback) ← `0xd38617` (the fill function) ←
+`0xc4d545` (the frame function). Kiln built the arrays right: the list is the game's own and never Kiln's.
+
+**Kiln's fix** (`native/services/quests/summon_room.cpp`, signatures `sigdb/symbols/client.d/quests-summon-room.json`, feature
+`quests.npc_summon_room`): on a client where the boot build added roster NPCs, `quests/NpcSummonListGrow` (the
+function above) is hooked before it runs (gate function `quests.npcSummonListGrow`): a list that must leave its inline
+room (`newCap > 16`, capacity 16, allocator bits 0) gets **Kiln's allocator** (an object with the same three-slot vtable,
+`summon_room_core.h`) written into its allocator word, and the game then allocates, copies and releases it itself. No count
+is limited. The symbol is named by a capture from the six release calls (the function's own bytes match four times);
+the layout constants (capacity `+0x10`, allocator `+0x20`, inline room 16, inline buffer `+0x28`) are read from the
+function's code and agree across its copies. Host test: `native/services/quests/tests/summon_room_test.sh` (a port of
+the game's functions as disassembled: before the fix every case above 16 stops with the game's own message; after it
+1, 6, 7, 31 and 1000 clones run, three frames each, with every block released).
+
+Other client builds are not measured (no executable of them was at hand): the feature stays off there and the game
+behaves as it always did.
+
 ## How to repeat it
 
 `tools/typegen/catalog.py` finds the programs; the audit scripts of the package (outside the tree) did the reference
