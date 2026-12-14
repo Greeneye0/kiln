@@ -51,7 +51,7 @@ constexpr double kRunSpeed = 4.5;
 constexpr double kSprintSpeed = 6.75;
 constexpr double kRunSpeedMultiplier = 1.125;
 constexpr double kWalkRunInterp = 0.125;
-// villagergraph.TRANSPLANT; the last is the tools' harvest swing (Mine holds SM_Mine_FullBody: the axe's chop and the pickaxe's ore swing).
+// villagergraph.TRANSPLANT; the last is the tools' harvest swing (Mine holds SM_Mine_FullBody: the chop's states and the player's ore look, MineOre).
 constexpr const char* const kTransplant[][2] = {{"SM_Idle_FullBody", "Idle_Combat_FullBody"}, {"SM_Main", "Melee_Attack_FullBody"},
                                                 {"SM_Main", "Block_FullBody"},          {"SM_Main", "Hit_FullBody"},
                                                 {"SM_Main", "Stun_FullBody"},           {"SM_Main", "Die_FullBody"},
