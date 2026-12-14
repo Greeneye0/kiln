@@ -1,0 +1,11 @@
+{
+  "id": "wildlife-faction-probe",
+  "name": "wildlife faction read lab probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "WildlifeFactionProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "boot": true,
+  "description": "INFO lines: Creatures.Of(e).Faction, the Faction component and its template value for a Vukah, a Fae Deer and a Hophare, and for what a villager on Hold or Attack takes as his target. Server only, no player."
+}
