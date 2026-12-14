@@ -82,50 +82,43 @@ fn hand_off_with(d: &DataDirs, path: &str, mut wait: impl FnMut()) -> bool {
     }
 }
 
-/// How long a claim or a queued file stays valid. A reader that died mid-claim leaves its claim; after this long it is
-/// cleared with its file, unread.
+/// How long a queued file stays valid; older ones are dropped unread. A claim or a `.reading` file this old was left by
+/// a reader that died, and is removed.
 const STALE: std::time::Duration = std::time::Duration::from_secs(3600);
 
 fn fresh(m: &std::fs::Metadata) -> bool {
     m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < STALE)
 }
 
-/// Past [`STALE`]. A time in the future is not: a clock set back must not expire a claim someone holds.
+/// Past [`STALE`]. A time in the future is not: a clock set back must not clear a claim someone holds. A file system
+/// without modification times is: no queued file is [`fresh`] there, so nothing is ever read and a cleared claim cannot
+/// let a file be read twice, while keeping it would strand its file for good.
 fn stale(m: &std::fs::Metadata) -> bool {
-    m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= STALE)
+    m.modified().map_or(true, |t| t.elapsed().is_ok_and(|age| age >= STALE))
 }
 
-/// The right to read one queued `<id>.json` (and remove it): `<id>.claim` beside it, made with `create_new`
-/// (`O_CREAT|O_EXCL`, Windows `CREATE_NEW`), which exactly one caller can do on every system. A rename is no such claim
-/// on Windows: it moves the file a handle opened, even after another reader's rename moved it, so several renames of one
-/// name all succeed. Dropping a claim (also on a panic) releases it and leaves the file queued.
-struct Claim(Option<PathBuf>);
+/// The right to move one queued `<id>.json` off its name: `<id>.claim` beside it, made with `create_new`
+/// (`O_CREAT|O_EXCL`, Windows `CREATE_NEW`), which exactly one caller can do on every system. A rename alone is no such
+/// claim on Windows: it moves the file a handle opened, even after another reader's rename moved it, so several renames
+/// of one name all succeed. Dropping a claim (also on a panic) releases it.
+struct Claim(PathBuf);
 
 impl Claim {
     fn take(queued: &Path) -> std::io::Result<Self> {
         let marker = queued.with_extension(CLAIM);
         std::fs::OpenOptions::new().write(true).create_new(true).open(&marker)?;
-        Ok(Self(Some(marker)))
-    }
-
-    /// A reader is done: removes the queued file, then the claim. If it delivered the file and cannot remove it, the
-    /// claim stays, so nobody delivers it again, until both are cleared as [`STALE`].
-    fn finish(mut self, queued: &Path, delivered: bool) {
-        if std::fs::remove_file(queued).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) && delivered {
-            self.0 = None;
-        }
+        Ok(Self(marker))
     }
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        if let Some(marker) = self.0.take() {
-            let _ = std::fs::remove_file(marker);
-        }
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
 const CLAIM: &str = "claim";
+const READING: &str = "reading";
 
 fn claimed(queued: &Path) -> bool {
     std::fs::symlink_metadata(queued.with_extension(CLAIM)).is_ok()
@@ -141,7 +134,7 @@ fn reclaim(queued: &Path) -> bool {
 
 /// Everything queued for this launcher's window, oldest first among the inbox's files (each read once, then removed);
 /// anything stale, linked, too big or not a mod or modpack path is dropped unread. A file another reader claimed is
-/// left to it; a [`STALE`] claim (its reader died) is cleared with its file, unread.
+/// left to it; a [`STALE`] claim or `.reading` file (its reader died) is removed.
 fn take_inbox(d: &DataDirs) -> Result<Vec<String>, Error> {
     take_inbox_with(d, |_| {})
 }
@@ -156,30 +149,31 @@ fn take_inbox_with(d: &DataDirs, mut before_delivery: impl FnMut(&Path)) -> Resu
     for (_, p) in files {
         match p.extension().and_then(|s| s.to_str()) {
             Some("json") => {},
-            // A claim whose reader died (or a `.reading` file of a launcher before claims) never strands its file.
-            Some(CLAIM | "reading") => { clear_stale(&p); continue }
+            // Left by a reader that died (or a launcher from before claims): removed once stale, never piled up.
+            Some(CLAIM | READING) => { clear_stale(&p); continue }
             _ => continue,
         }
-        // Claim before reading: another window or the sender's shutdown recovery may take it too.
-        let Ok(claim) = Claim::take(&p) else { continue }; // someone else has it, or try again next round
-        let mut delivered = false;
-        if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && !m.is_symlink() && m.len() < 65536 && fresh(&m))
-            && let Ok(Some(path)) = kiln_manage::util::read_json::<String>(&p)
+        let Ok(id) = kiln_manage::util::uuid_v4() else { continue };
+        let reading = dir.join(format!("{id}.{READING}"));
+        // Claim it, move it off its queued name, let the claim go: from then on only this reader has it. Another window
+        // and this version's sender recovery take it through the claim too. A sender from before claims removes the
+        // queued name without one; on Linux and macOS exactly one of that removal and this rename succeeds.
+        if Claim::take(&p).and_then(|_claim| std::fs::rename(&p, &reading)).is_err() {
+            continue; // someone else has it, or it stays queued for a later round
+        }
+        if std::fs::symlink_metadata(&reading).is_ok_and(|m| m.is_file() && !m.is_symlink() && m.len() < 65536 && fresh(&m))
+            && let Ok(Some(path)) = kiln_manage::util::read_json::<String>(&reading)
             && accepted(&path)
-        { before_delivery(&p); out.push(path); delivered = true; }
-        claim.finish(&p, delivered);
+        { before_delivery(&p); out.push(path); }
+        let _ = std::fs::remove_file(reading); // else removed once stale
     }
     Ok(out)
 }
 
-/// Removes a [`STALE`] claim after its queued file (or a stale `.reading` file), so the file is never read again.
+/// Removes a [`STALE`] claim or `.reading` file. A claim's reader died before it moved the queued file (or right after):
+/// a file still queued was never read, and is judged as any queued file is. It is as old as its claim, so it goes unread.
 fn clear_stale(p: &Path) {
-    if !std::fs::symlink_metadata(p).is_ok_and(|m| stale(&m)) { return; }
-    let gone = p.extension().is_some_and(|s| s != CLAIM) || match std::fs::remove_file(p.with_extension("json")) {
-        Ok(()) => true,
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    };
-    if gone { let _ = std::fs::remove_file(p); }
+    if std::fs::symlink_metadata(p).is_ok_and(|m| stale(&m)) { let _ = std::fs::remove_file(p); }
 }
 
 fn take_pending(d: &DataDirs, held: &Mutex<Vec<String>>) -> Result<Vec<String>, Error> {
@@ -348,20 +342,54 @@ mod tests {
         let d = DataDirs::at(root.clone());
         std::fs::create_dir_all(inbox(&d)).unwrap();
         let path = root.join("Torch 日本語.kiln").to_str().unwrap().to_owned();
-        std::fs::write(inbox(&d).join("test.json"), serde_json::to_vec(&path).unwrap()).unwrap();
-        let mut reclaimed = false;
-        let got = take_inbox_with(&d, |queued| {
-            // The sender observed the old instance exit and tries to keep the file locally.
-            reclaimed = reclaim(queued);
-        }).unwrap();
-        assert_eq!(usize::from(reclaimed) + got.len(), 1, "sender and reader both delivered the file");
+        // The sender observed the old instance exit and tries to keep the file locally: this one through the claim, and
+        // one from before claims (an older launcher opened by the file association) by removing the queued name.
+        let senders: [(&str, fn(&Path) -> bool); 2] = [("this", reclaim), ("an older", |queued| std::fs::remove_file(queued).is_ok())];
+        for (sender, take_back) in senders {
+            std::fs::write(inbox(&d).join("test.json"), serde_json::to_vec(&path).unwrap()).unwrap();
+            let mut reclaimed = false;
+            let got = take_inbox_with(&d, |queued| reclaimed = take_back(queued)).unwrap();
+            assert_eq!(usize::from(reclaimed) + got.len(), 1, "{sender} sender and a reader both delivered the file");
+            assert_eq!(std::fs::read_dir(inbox(&d)).unwrap().count(), 0, "the inbox kept files");
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// A reader that died holding a claim strands its file only until the claim is stale: nobody reads it meanwhile, and
-    /// then both go, unread. So do an orphaned stale claim and an old launcher's stale `.reading` file.
+    /// A sender from before claims races a reader: its recovery removes the queued name without a claim. Exactly one of
+    /// them has the file, as before claims: the reader moves the file off that name before reading it, and a rename and
+    /// a removal of one name cannot both succeed on Linux or macOS. (On Windows the two race as they did before claims.)
+    #[cfg(unix)]
     #[test]
-    fn a_dead_readers_claim_expires_with_its_file_unread() {
+    fn an_older_senders_recovery_racing_a_reader_has_the_file_or_hands_it_off_once() {
+        let root = std::env::temp_dir().join(format!("kiln-mod-old-sender-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let d = DataDirs::at(root.clone());
+        std::fs::create_dir_all(inbox(&d)).unwrap();
+        let path = root.join("Torch 日本語.kiln").to_str().unwrap().to_owned();
+        for round in 0..400u64 {
+            let queued = inbox(&d).join(format!("{round}.json"));
+            std::fs::write(&queued, serde_json::to_vec(&path).unwrap()).unwrap();
+            let ready = std::sync::Barrier::new(2);
+            let (kept, delivered) = std::thread::scope(|scope| {
+                let reader = scope.spawn(|| { ready.wait(); take_inbox(&d).unwrap().len() });
+                ready.wait();
+                // Land the removal at different points of the reader's round.
+                let at = std::time::Instant::now() + std::time::Duration::from_micros(round % 100);
+                while std::time::Instant::now() < at { std::hint::spin_loop(); }
+                let kept = std::fs::remove_file(&queued).is_ok(); // the older sender keeps what it removed
+                (kept, reader.join().unwrap())
+            });
+            assert_eq!(usize::from(kept) + delivered, 1, "round {round}: kept {kept}, delivered {delivered}");
+            assert!(take_inbox(&d).unwrap().is_empty());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A reader that died holding a claim strands its file only until the claim is stale: nobody reads it meanwhile, then
+    /// the claim goes, and the file (older than its claim) goes unread. So do an orphaned stale claim and an old
+    /// launcher's stale `.reading` file.
+    #[test]
+    fn a_dead_readers_claim_expires_and_its_file_goes_unread() {
         let root = std::env::temp_dir().join(format!("kiln-mod-stale-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let d = DataDirs::at(root.clone());
@@ -381,10 +409,14 @@ mod tests {
         };
         assert_eq!(names(), ["dead.claim", "dead.json", "fresh.reading", "old.reading", "orphan.claim"]);
         let old = std::time::SystemTime::now() - STALE - std::time::Duration::from_secs(60);
-        for name in ["dead.claim", "orphan.claim", "old.reading"] {
-            std::fs::File::options().write(true).open(inbox(&d).join(name)).unwrap().set_modified(old).unwrap();
-        }
-        assert!(take_inbox(&d).unwrap().is_empty(), "a stale claim's file was read");
+        let age = |name: &str, by: u64| {
+            let f = std::fs::File::options().write(true).open(inbox(&d).join(name)).unwrap();
+            f.set_modified(old - std::time::Duration::from_secs(by)).unwrap();
+        };
+        age("dead.json", 60); // queued before its reader claimed it
+        for name in ["dead.claim", "orphan.claim", "old.reading"] { age(name, 0); }
+        // Oldest first, the file may still be claimed when its turn comes; the round after, its claim is gone too.
+        for _ in 0..2 { assert!(take_inbox(&d).unwrap().is_empty(), "a stale claim's file was read"); }
         assert_eq!(names(), ["fresh.reading"]);
         std::fs::remove_dir_all(root).unwrap();
     }
