@@ -49,6 +49,19 @@ inline bool ioring_api_name(const char* name) noexcept {
     return std::strstr(name, "IoRing") != nullptr;
 }
 
+// kiln.log's two I/O ring lines. The one at startup (assets.cpp kiln_plugin_main) can say only what is true then: whether the
+// lookup hook is in the game's GetProcAddress import slot. Whether the game is kept off the ring is decided later, once, when
+// the game makes its async IO (ioring_decide_now), and that line starts with KA_IORING_DECISION: it is the one that says what
+// this start does (0.2.0-dev.33.4; before, the startup line claimed the game was "kept off" the ring before anything was decided).
+#define KA_IORING_DECISION "assets: I/O ring decision: "
+inline std::string ioring_gate_install_line(bool installed) {
+    if (installed)
+        return "I/O ring lookup hook installed, decision pending (made when the game makes its async IO, after Kiln's boot, and logged "
+               "then as \"I/O ring decision\")";
+    return "I/O ring lookup hook NOT installed (the game's GetProcAddress import was not found): where the game has a Windows 11 I/O "
+           "ring, blobs Kiln serves read as an empty file (the game's --disable-ioring launch option avoids it)";
+}
+
 // kiln.json "assets": {"ioRing": ...}, or KILN_IORING (which wins where it is set). The value says what the game's I/O ring
 // is: "auto" (the default) on unless Kiln serves files this start; "off" always hidden (Kiln's behaviour before 0.2.0-dev.32.37);
 // "on" never hidden, so files Kiln serves for mods may not load. "0"/"1", "false"/"true" are "off"/"on".

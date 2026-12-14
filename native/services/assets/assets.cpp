@@ -1436,46 +1436,46 @@ void ioring_decide_now() {
     const char* src = setting.source.c_str();
     switch (d.why) {
         case IoRingWhy::Off:
-            LOGI("assets: \"ioRing\": \"off\" (%s): the game's async IO is kept off the Windows 11 I/O ring, so it reads Kiln's "
+            LOGI(KA_IORING_DECISION "\"ioRing\": \"off\" (%s): the game's async IO is kept off the Windows 11 I/O ring, so it reads Kiln's "
                  "container through the queue Kiln serves", src);
             break;
         case IoRingWhy::On:
             if (d.needers.empty() && d.fresh.empty())
-                LOGI("assets: \"ioRing\": \"on\" (%s): the game keeps its own file loading; nothing for Kiln to serve", src);
+                LOGI(KA_IORING_DECISION "\"ioRing\": \"on\" (%s): the game keeps its own file loading; nothing for Kiln to serve", src);
             else if (!d.needers.empty())
-                LOGW("assets: \"ioRing\": \"on\" (%s): the game keeps its own file loading, so the files Kiln serves for %s do not "
+                LOGW(KA_IORING_DECISION "\"ioRing\": \"on\" (%s): the game keeps its own file loading, so the files Kiln serves for %s do not "
                      "load (\"auto\" serves them)", src, names.c_str());
             else
-                LOGI("assets: \"ioRing\": \"on\" (%s): the game keeps its own file loading; a new or updated mod's files Kiln would "
+                LOGI(KA_IORING_DECISION "\"ioRing\": \"on\" (%s): the game keeps its own file loading; a new or updated mod's files Kiln would "
                      "serve (%s) do not load", src, fresh.c_str());
             break;
         case IoRingWhy::Server:
-            LOGI("assets: a server: its async IO reads Kiln's container through the queue Kiln serves, as always");
+            LOGI(KA_IORING_DECISION "a server: its async IO reads Kiln's container through the queue Kiln serves, as always");
             break;
         case IoRingWhy::NoRing:
-            LOGI("assets: %s: the game reads through the queue Kiln serves, so Kiln's container joins it", no_ring.c_str());
+            LOGI(KA_IORING_DECISION "%s: the game reads through the queue Kiln serves, so Kiln's container joins it", no_ring.c_str());
             break;
         case IoRingWhy::Serving:
             if (!d.needers.empty())
-                LOGI("assets: Kiln serves files for %s: the game's async IO is kept off the Windows 11 I/O ring, so it reads Kiln's "
+                LOGI(KA_IORING_DECISION "Kiln serves files for %s: the game's async IO is kept off the Windows 11 I/O ring, so it reads Kiln's "
                      "container through the queue Kiln serves (kiln.json \"assets\": {\"ioRing\": \"on\"} keeps the game's own)",
                      names.c_str());
             else
-                LOGI("assets: new or updated mod(s) this start (%s): Kiln serves their files this start as always (the game's async "
+                LOGI(KA_IORING_DECISION "new or updated mod(s) this start (%s): Kiln serves their files this start as always (the game's async "
                      "IO is kept off the Windows 11 I/O ring), and from the next start keeps the ring unless one of them registers "
                      "files for Kiln to serve", fresh.c_str());
             break;
         case IoRingWhy::Nothing:
-            LOGI("assets: nothing for Kiln to serve this start: the game keeps its own file loading (the Windows 11 I/O ring)");
+            LOGI(KA_IORING_DECISION "nothing for Kiln to serve this start: the game keeps its own file loading (the Windows 11 I/O ring)");
             break;
         case IoRingWhy::Disk:
-            LOGI("assets: \"ioRing\": \"%s\" (%s): the game keeps its Windows 11 I/O ring and reads Kiln's container from %s "
+            LOGI(KA_IORING_DECISION "\"ioRing\": \"%s\" (%s): the game keeps its Windows 11 I/O ring and reads Kiln's container from %s "
                  "(every file Kiln serves is written there and read back before the game is told about it)%s%s",
                  ioring_mode_name(setting.mode), src, g_disk_path.c_str(), d.needers.empty() ? "" : "; serving files for ",
                  d.needers.empty() ? "" : names.c_str());
             break;
         case IoRingWhy::DiskFailed:
-            LOGW("assets: \"ioRing\": \"disk\" (%s): Kiln's content file could not be used (%s), so this start decides as "
+            LOGW(KA_IORING_DECISION "\"ioRing\": \"disk\" (%s): Kiln's content file could not be used (%s), so this start decides as "
                  "\"auto\": %s", src, disk_why.c_str(),
                  d.hide ? "the game's async IO is kept off the Windows 11 I/O ring and reads Kiln's container through the queue "
                           "Kiln serves" : "nothing for Kiln to serve, the game keeps its own file loading");
@@ -1643,9 +1643,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         if (install_resource_hooks(&why)) {
             LOGI("assets: resource service hooked");
             if (install_content_hooks(&why))
-                LOGI("assets: content reader hooked; %s", ioring_gate_on()
-                         ? "the game's async IO is kept off the Windows 11 I/O ring (its lookups are not found), so it reads Kiln's container through the queue Kiln serves"
-                         : "the game's async IO could NOT be kept off the Windows 11 I/O ring: there, blobs Kiln serves read as an empty file (the game's --disable-ioring launch option avoids it)");
+                LOGI("assets: content reader hooked; %s", ioring_gate_install_line(ioring_gate_on()).c_str());
             else
                 LOGW("assets: content off: %s", why.c_str());
             if (g_client) {

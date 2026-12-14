@@ -109,6 +109,22 @@ int main() {
           "ioring.keep: with nothing to serve the ring lookups reach the import, unrefused and unlogged");
     ka::g_hidden = true;
 
+    // 0.2.0-dev.33.4 (Mel's 32.37 report): the startup line is written before any decision, so it must not say the game is "kept
+    // off" the ring; it says the hook is in and the decision is pending, and the decision's own line (KA_IORING_DECISION) says
+    // what this start does.
+    {
+        const std::string on = ka::ioring_gate_install_line(true), off = ka::ioring_gate_install_line(false);
+        check(on.find("hook installed") != std::string::npos && on.find("decision pending") != std::string::npos &&
+                  on.find("kept off") == std::string::npos && on.find("NOT") == std::string::npos,
+              "ioring.startup-line: the installed hook is reported with the decision pending, not as a game kept off the ring");
+        check(off.find("hook NOT installed") != std::string::npos && off.find("kept off") == std::string::npos &&
+                  off.find("--disable-ioring") != std::string::npos && off.find("decision pending") == std::string::npos,
+              "ioring.startup-line: a hook that is not installed is said as such");
+        check(std::string(KA_IORING_DECISION).find("I/O ring decision") != std::string::npos &&
+                  on.find("I/O ring decision") != std::string::npos,
+              "ioring.startup-line: it points at the decision line, which starts \"I/O ring decision\"");
+    }
+
     // ---- the setting: KILN_IORING wins over kiln.json "assets": {"ioRing": ...}; auto by default ----
     using ka::IoRingMode;
     check(ka::ioring_setting(nullptr, "").mode == IoRingMode::Auto && ka::ioring_setting(nullptr, "").source == "default",
