@@ -210,6 +210,94 @@ public sealed class KeyNameTests : IDisposable
         Assert.Equal(1, quote);
     }
 
+    private static UiNative.Key Key(uint vk, uint scan, KeyMods mods, bool down = true) =>
+        new() { Size = 20, Vk = vk, Scan = scan, Mods = (uint)mods, Down = down ? (byte)1 : (byte)0 };
+
+    // Windows sends Shift, Ctrl and Alt (VK_SHIFT 0x10, VK_CONTROL 0x11, VK_MENU 0x12) for both keys of a pair, in its key
+    // messages and in raw input, and GetKeyState already says Shift while Shift goes down: before 0.2.0-dev.33.4 a binding on
+    // "LeftShift" (character flight's fast key) or on "Shift" never fired (the build-flight review).
+    [Fact]
+    public void A_binding_on_a_modifier_key_by_itself_fires_on_its_side()
+    {
+        var left = 0;
+        var right = 0;
+        var any = 0;
+        var ctrl = 0;
+        var leftUp = 0;
+        var lb = Register("t.lshift", "LeftShift", () => left++);
+        lb.OnRelease = () => leftUp++;
+        Register("t.rshift", "RightShift", () => right++);
+        Register("t.shift", "Shift", () => any++);
+        Register("t.rctrl", "RightCtrl", () => ctrl++);
+        // left Shift: scan 0x2A, Shift already held as it goes down (key message); raw input may not say so yet
+        UiEngine.Key(Key(0x10, 0x2A, KeyMods.Shift));
+        Assert.True(lb.IsDown);
+        UiEngine.Key(Key(0x10, 0x2A, KeyMods.None, down: false));
+        Assert.False(lb.IsDown);
+        UiEngine.Key(Key(0x10, 0x2A, KeyMods.None));
+        UiEngine.Key(Key(0x10, 0x2A, KeyMods.None, down: false));
+        Assert.Equal((2, 0, 2, 2), (left, right, any, leftUp));
+        // right Shift: scan 0x36
+        UiEngine.Key(Key(0x10, 0x36, KeyMods.Shift));
+        UiEngine.Key(Key(0x10, 0x36, KeyMods.None, down: false));
+        Assert.Equal((2, 1, 3), (left, right, any));
+        // right Ctrl carries the E0 prefix; left Ctrl (no prefix) is not it
+        UiEngine.Key(Key(0x11, 0x1D, KeyMods.Ctrl));
+        UiEngine.Key(Key(0x11, 0x1D, KeyMods.None, down: false));
+        Assert.Equal(0, ctrl);
+        UiEngine.Key(Key(0x11, 0x11D, KeyMods.Ctrl));
+        UiEngine.Key(Key(0x11, 0x11D, KeyMods.None, down: false));
+        Assert.Equal(1, ctrl);
+        // a modifier key with another modifier held is a chord: "LeftShift" alone does not take Ctrl+Shift
+        UiEngine.Key(Key(0x10, 0x2A, KeyMods.Ctrl | KeyMods.Shift));
+        UiEngine.Key(Key(0x10, 0x2A, KeyMods.Ctrl, down: false));
+        Assert.Equal(2, left);
+    }
+
+    [Fact]
+    public void A_key_that_takes_more_modifiers_fires_with_them_held_and_the_others_still_do_not()
+    {
+        var sink = 0;
+        var plain = 0;
+        var ctrlK = 0;
+        var s = Register("t.sink", "C", () => sink++);
+        s.AnyModifiers = true;
+        Register("t.plain", "V", () => plain++);
+        Register("t.ctrlk", "Ctrl+K", () => ctrlK++);
+        // Left Shift held (character flight's fast key), then C: the sink key fires too
+        Press(0x43, 0x2E, KeyMods.Shift);
+        Assert.Equal(1, sink);
+        Press(0x43, 0x2E, KeyMods.None);
+        Assert.Equal(2, sink);
+        // an ordinary binding still wants exactly its chord
+        Press(0x56, 0x2F, KeyMods.Shift);
+        Assert.Equal(0, plain);
+        Press(0x4B, 0x25, KeyMods.Ctrl | KeyMods.Shift);
+        Assert.Equal(0, ctrlK);
+        Press(0x4B, 0x25, KeyMods.Ctrl);
+        Assert.Equal(1, ctrlK);
+    }
+
+    private static bool Press(uint vk, uint scan, KeyMods mods)
+    {
+        var consumed = UiEngine.Key(Key(vk, scan, mods));
+        UiEngine.Key(Key(vk, scan, mods, down: false));
+        return consumed;
+    }
+
+    [Theory]
+    [InlineData(0x10u, 0x2Au, 0xA0u)]
+    [InlineData(0x10u, 0x36u, 0xA1u)]
+    [InlineData(0x10u, 0u, 0xA0u)]       // no scan code: the left one
+    [InlineData(0x11u, 0x1Du, 0xA2u)]
+    [InlineData(0x11u, 0x11Du, 0xA3u)]
+    [InlineData(0x12u, 0x38u, 0xA4u)]
+    [InlineData(0x12u, 0x138u, 0xA5u)]
+    [InlineData(0xA1u, 0x36u, 0xA1u)]    // a sided code stays
+    [InlineData(0x43u, 0x2Eu, 0x43u)]    // any other key stays
+    public void A_modifier_keys_side_comes_from_its_scan_code(uint vk, uint scan, uint sided) =>
+        Assert.Equal(sided, KeyNames.Sided(vk, scan));
+
     [Fact]
     public void Letters_stay_virtual_keys_where_a_layout_moves_them()
     {

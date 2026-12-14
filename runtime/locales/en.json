@@ -2144,7 +2144,9 @@
       "toggle": "Flight on or off, controller (flight key take-off)",
       "toggle_keyboard": "Flight on or off, keyboard (flight key take-off)",
       "up": "Fly up (while the flight key has flight on)",
-      "down": "Fly down (while the flight key has flight on)"
+      "down": "Fly down (while the flight key has flight on)",
+      "sink": "Fly down with a build tool out (without one, your game's sneak key sinks)",
+      "fast": "Fly faster with a build tool out (without one, your game's sprint key does it)"
     },
     "toast": {
       "on": "Flight on: leave the ground to fly; {up} climbs, {down} sinks.",

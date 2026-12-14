@@ -86,8 +86,8 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal((4, 8, 12), (Offset(&h, &h.Flags), Offset(&h, &h.Release), Offset(&h, &h.Reserved)));
         Assert.Equal(1u, GameInputNative.HoldActionbar);
         // KILN_GAME_ACTION_* and KILN_GAME_HELD_* (Kiln.ActionKind's numbers)
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6 }, Enum.GetValues<GameAction>().Select(a => (int)a));
-        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak" }, Enum.GetNames<GameAction>());
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7 }, Enum.GetValues<GameAction>().Select(a => (int)a));
+        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint" }, Enum.GetNames<GameAction>());
         Assert.Equal((0, 1, 2), ((int)ActionKind.Melee, (int)ActionKind.Bow, (int)ActionKind.Tool));
     }
 
@@ -201,7 +201,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void Arguments_and_native_refusals()
     {
         Assert.Throws<ArgumentNullException>(() => GameInput.OnSample(null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)7, TimeSpan.FromMilliseconds(100)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)8, TimeSpan.FromMilliseconds(100)));
         FakeGameInputTable.Rc = 5;  // BUFFER_TOO_SMALL
         Assert.Contains("64 subscriptions", Assert.Throws<InvalidOperationException>(() => GameInput.OnSample((ref GameInputSample s) => { })).Message);
         FakeGameInputTable.Rc = 3;  // UNAVAILABLE (a refused install)
@@ -273,6 +273,28 @@ public sealed unsafe class GameInputTests : IDisposable
         FakeGameInputTable.Raise(0, &empty);
         Assert.Equal(new ItemId?[] { new ItemId(0xbe8b0750), null }, seen);
         Assert.Null(default(GameInputSample).HeldItem);
+    }
+
+    // 0.2.0-dev.33.4: character flight's sink and fast keys press the game's Sneak and Sprint (KILN_GAME_ACTION_SNEAK 6, _SPRINT 7)
+    [Fact]
+    public void Sneak_and_Sprint_are_actions_a_handler_can_press_and_release()
+    {
+        Assert.Equal((6, 7), ((int)GameAction.Sneak, (int)GameAction.Sprint));
+        Assert.Equal((1u << 6, 1u << 7), (GameInputNative.Bit(GameAction.Sneak), GameInputNative.Bit(GameAction.Sprint)));
+        Assert.Equal(0u, GameInputNative.Bit((GameAction)GameInputNative.ActionCount));  // the next number is no action yet
+        var held = new List<(bool, bool)>();
+        using var h = GameInput.OnSample((ref GameInputSample s) =>
+        {
+            held.Add((s.IsHeld(GameAction.Sneak), s.IsHeld(GameAction.Sprint)));
+            s.Press(GameAction.Sneak);
+            s.Press(GameAction.Sprint);
+            s.Release(GameAction.Sneak);  // the later call wins
+        });
+        var sample = FakeGameInputTable.Sample(held: 1u << 7, kind: -1, flags: 0);
+        FakeGameInputTable.Raise(0, &sample);
+        Assert.Equal([(false, true)], held);
+        Assert.Equal(1u << 7, sample.Press);
+        Assert.Equal(1u << 6, sample.Release);
     }
 
     [Fact]

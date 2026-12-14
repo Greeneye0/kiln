@@ -33,6 +33,9 @@ public enum GameAction
     /// <summary>Sneak (the game's <c>Sneak</c>): the key as held, before the game's own sneak toggle setting. Character
     /// flight sinks while it is held. Since Kiln 0.2.0-dev.32.37.</summary>
     Sneak,
+    /// <summary>Sprint (the game's <c>Sprint</c>): the key as held. Character flight is faster while it is held. Since Kiln
+    /// 0.2.0-dev.33.4.</summary>
+    Sprint,
 }
 
 /// <summary>Called for each input sample of the local player (<see cref="GameInput.OnSample"/>), on the game's main
@@ -596,7 +599,7 @@ internal static unsafe class GameInputNative
     public const int V1Size = 40;         // the table up to unsubscribe (v1)
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
-    public const int ActionCount = 7;
+    public const int ActionCount = 8;
 
     /// <summary>The bit of an action in the masks; 0 for a value outside <see cref="GameAction"/>.</summary>
     public static uint Bit(GameAction action) => (uint)action < ActionCount ? 1u << (int)action : 0u;

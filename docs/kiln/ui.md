@@ -1640,6 +1640,11 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
   virtual-key code: `Key223`. `Key3` to `Key255` parse (`Key1` and `Key2` are the left and right buttons: refused). The
   whole table is `native/services/ui/key_names.h`; Kiln.Ui uses the same one. In 0.2.0-dev.27 a key with no name was saved
   as `Key223` and lost at the next start (GitHub issue 33); such a line now loads and fires on that key again.
+- **A modifier key by itself fires** (0.2.0-dev.33.4): a binding on `Shift`, `Ctrl` or `Alt` takes either key of the pair, one
+  on `LeftShift` … `RightAlt` only that key (Windows sends the same code for both; Kiln tells them apart by the scan code).
+  The key's own modifier does not count: `LeftShift` fires although Shift is held while it goes down, and `Ctrl+LeftShift`
+  wants Ctrl too. Before, such a binding never fired. The Keys page still waits for the key a lone Ctrl, Shift or Alt goes with,
+  so a modifier by itself is a default or a keybinds.json line, and **Reset** puts it back.
 - **Punctuation names are physical keys** (0.2.0-dev.28): `Backquote`, `Minus`, `Equals`, `LeftBracket`, `RightBracket`,
   `Backslash`, `Semicolon`, `Quote`, `Comma`, `Period`, `Slash`, `IntlBackslash` (the ISO key left of Z), `IntlRo` and
   `NumpadComma` name the key at that place of a US keyboard, on every layout. `Backquote` is the key left of 1 also on a

@@ -160,6 +160,72 @@ public class FlightKeyTests
         Assert.Equal((false, false), FlightKeys.Presses(false, true, true));  // not steering: B and Y stay the game's
     }
 
+    // 0.2.0-dev.33.4: with a build tool out (the 12-12 report) the game's own sneak and sprint do not reach flight, so Kiln's own
+    // sink and fast keys press them; nothing is pressed without a build tool, on the ground, or when the rules do not fly.
+    [Fact]
+    public void WithABuildToolOutTheSinkAndFastKeysPressSneakAndSprint()
+    {
+        Assert.Equal((true, false), FlightKeys.BuildToolPresses(true, true, true, sink: true, fast: false));
+        Assert.Equal((false, true), FlightKeys.BuildToolPresses(true, true, true, sink: false, fast: true));
+        Assert.Equal((true, true), FlightKeys.BuildToolPresses(true, true, true, sink: true, fast: true));
+        Assert.Equal((false, false), FlightKeys.BuildToolPresses(true, true, true, sink: false, fast: false));
+        // no build tool: the game's own keys work, Kiln adds nothing (a key a mod or the player uses for something else stays theirs)
+        Assert.Equal((false, false), FlightKeys.BuildToolPresses(true, false, true, sink: true, fast: true));
+        // the rules do not fly this character: the keys are the game's
+        Assert.Equal((false, false), FlightKeys.BuildToolPresses(false, true, true, sink: true, fast: true));
+        // on the ground (the game says the locomotion state is not the flying one): build mode's own use of the keys stays
+        Assert.Equal((false, false), FlightKeys.BuildToolPresses(true, true, false, sink: true, fast: true));
+        // the game cannot say: the rules and the keys have asked for flight, so they count
+        Assert.Equal((true, true), FlightKeys.BuildToolPresses(true, true, null, sink: true, fast: true));
+    }
+
+    [Fact]
+    public void OnlyTheBuildToolEquipmentSlotIsABuildTool()
+    {
+        // keen::EquipmentSlotType as client 26430625's reflection has it (sigdb/types/client): BuildTool 3, read by name
+        var slots = new (string, long)[] { ("Invalid", 0), ("MeleeWeapon", 1), ("Tool", 2), ("BuildTool", 3), ("MidRangeWeapon", 4), ("RangeWeapon", 5) };
+        var build = FlightKeys.ResolveBuildToolSlot(slots);
+        Assert.Equal((byte)3, build);
+        Assert.True(FlightKeys.IsBuildTool(3, build));
+        foreach (byte slot in new byte[] { 0, 1, 2, 4, 5, 6, 255 }) Assert.False(FlightKeys.IsBuildTool(slot, build), slot.ToString());
+        Assert.False(FlightKeys.IsBuildTool(null, build));  // nothing held, or an item the catalog does not know
+        // a game update that renumbers the enum moves the slot with the name: no number is compiled in
+        var moved = FlightKeys.ResolveBuildToolSlot([("Invalid", 0), ("MeleeWeapon", 1), ("Tool", 2), ("NewSlot", 3), ("BuildTool", 4)]);
+        Assert.Equal((byte)4, moved);
+        Assert.True(FlightKeys.IsBuildTool(4, moved));
+        Assert.False(FlightKeys.IsBuildTool(3, moved));
+        // no reflection, no such name, or a number that is no slot: no build tool is recognised, so nothing is ever pressed
+        Assert.Null(FlightKeys.ResolveBuildToolSlot(null));
+        Assert.Null(FlightKeys.ResolveBuildToolSlot([("Tool", 2)]));
+        Assert.Null(FlightKeys.ResolveBuildToolSlot([("BuildTool", 300)]));
+        Assert.False(FlightKeys.IsBuildTool(3, null));
+        Assert.False(FlightKeys.IsBuildTool(null, null));
+    }
+
+    [Fact]
+    public void TheSinkAndFastKeysListenOnlyWhileTheRulesFlyTheCharacter()
+    {
+        Assert.True(FlightKeys.Flies(RulesNative.CharacterFlight));
+        Assert.True(FlightKeys.Flies(RulesNative.NoClip));
+        Assert.True(FlightKeys.Flies(All));
+        Assert.False(FlightKeys.Flies(0));
+        Assert.False(FlightKeys.Flies(RulesNative.FlightKey | RulesNative.FlightOn));  // the key bits alone are no flight
+        Assert.False(FlightKeys.Flies(RulesNative.KeepConsumables | RulesNative.FreeCrafting));
+    }
+
+    [Fact]
+    public void TheSinkAndFastDefaultsAreCreativeModesKeysAndNeverKeptFromTheGame()
+    {
+        Assert.Equal(("kiln.flight.sink", "kiln.flight.fast", "C", "LeftShift"),
+            (FlightKeys.SinkId, FlightKeys.FastId, FlightKeys.SinkDefault, FlightKeys.FastDefault));
+        Assert.True(KeyChord.TryParse(FlightKeys.SinkDefault, out var c) && !c.IsPad && c.Mods == KeyMods.None, "C");
+        Assert.True(KeyChord.TryParse(FlightKeys.FastDefault, out var shift) && !shift.IsPad, "LeftShift");
+        Assert.Equal(FlightKeys.FastDefault, shift.ToString());  // the name reads back as written (keybinds.json)
+        // distinct from every id the other flight keys use
+        Assert.Equal(6, new[] { FlightKeys.ToggleId, FlightKeys.KeyboardToggleId, FlightKeys.UpId, FlightKeys.DownId, FlightKeys.SinkId,
+            FlightKeys.FastId }.Distinct().Count());
+    }
+
     [Fact]
     public void FlightLeavingTheRulesTurnsTheKeyOff()
     {
