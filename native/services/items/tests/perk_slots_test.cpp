@@ -301,5 +301,22 @@ int main(int argc, char**) {
     CHECK(read().ids[0] == Modded);
     perks_world_reset();
     CHECK(read().mask == 0 && run(Damage, Entity, 0, Type, reg).rcx == 41);
+    // A hosted game closes its world and hosts another in the same process (a dedicated server restarts the whole process):
+    // the three links stay installed, the rows went with the world, and the next world steers at its own registry only.
+    const int links = installs, closed = reg;
+    world = 300;
+    reg = 30;
+    ++epoch;
+    ++stamp;
+    a.stamp = stamp;
+    CHECK(read().mask == 0 && run(Damage, Entity, 0, Type, closed).rcx == 41);
+    CHECK(perk_slots_write(7, &a) == KILN_OK && installs == links);
+    for (auto site : {Armor, Damage}) {
+        CHECK(run(site, Entity, 0, Type, reg).rcx == Modded && run(site, Entity, 2, Type, reg).rcx == 49);
+        CHECK(run(site, Entity, 0, Type, closed).rcx == base[0] && run(site, Entity, 0, Type, 9).rcx == base[0]);
+    }
+    CHECK(run(Equip, Entity, 0, Type, reg).rbx == Modded && run(Equip, Entity, 0, Type, closed).rbx == base[0]);
+    perks_world_reset();
+    CHECK(read().mask == 0 && run(Damage, Entity, 0, Type, reg).rcx == 41);
     std::printf("PASS %d perk checks with the production API, consumers and concurrent readers\n", checks);
 }
