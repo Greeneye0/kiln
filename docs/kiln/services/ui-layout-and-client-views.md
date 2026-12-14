@@ -61,7 +61,7 @@ Since 0.2.0-dev.33.3 they behave as follows as well:
   embedded NUL in either is drawn as U+FFFD (it would cut the ID off the C string), a trailing `#` gets a space before
   the ID (ImGui's hash reads `###` triples), and a `##` in the note is shown as `# #` (never hidden, never an ID).
 - With a note, the classic title bar reads the visible title (without its `##` part), ` · ` and the note.
-- A disposed window ignores both setters.
+- A disposed window keeps what is set, as in 0.2.0-dev.33.2; nothing is drawn for it.
 
 ## Table columns
 

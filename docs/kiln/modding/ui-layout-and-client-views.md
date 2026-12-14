@@ -37,8 +37,8 @@ Inside `UiKit.BeginBody` (a scrolling inspector body), `ui.WindowRect` measures 
 
 ## Cleanup
 
-Dispose your windows when your mod unloads (`shelf.Dispose()`), as for any window. A disposed window ignores a new `Title`
-or `TitleNote`, and its `RememberedPlacement` is null. The saved placement stays in the player's file for the next start.
+Dispose your windows when your mod unloads (`shelf.Dispose()`), as for any window. A disposed window's
+`RememberedPlacement` is null. The saved placement stays in the player's file for the next start.
 
 ## Not in this version: the joined client's views and recipe-list marks
 

@@ -249,12 +249,15 @@ public sealed unsafe class WindowRetitleTests : IDisposable
     }
 
     [Fact]
-    public void A_removed_window_ignores_a_new_title()
+    public void A_removed_window_keeps_a_new_title_as_in_33_2()
     {
+        // 0.2.0-dev.33.2 shipped the setters without a disposed check: the value is kept, nothing draws it.
         var w = Window();
         w.Dispose();
         w.Title = "Gone";
-        Assert.Equal("Perennial Crops", w.Title);
+        w.TitleNote = "late";
+        Assert.Equal("Gone", w.Title);
+        Assert.Equal("late", w.TitleNote);
     }
 
     [Theory]
@@ -278,8 +281,8 @@ public sealed unsafe class WindowRetitleTests : IDisposable
         first.TitleNote = "Late";
         first.Title = "Late";
         Assert.Null(first.RememberedPlacement);
-        Assert.Equal("Saved", first.TitleNote);
-        Assert.Equal("Chest", first.Title);
+        Assert.Equal("Late", first.TitleNote);  // kept, as 0.2.0-dev.33.2's setters keep it; a retired window is never drawn
+        Assert.Equal("Late", first.Title);
         Assert.Null(UiEngine.FindDockable("perennial", "Chest"));
         Assert.Same(second, UiEngine.FindDockable("second", "Chest"));
         second.Title = "Coffre";

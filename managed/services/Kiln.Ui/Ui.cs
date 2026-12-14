@@ -809,7 +809,6 @@ public sealed partial class UiWindow : IDisposable
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            if (Disposed) return;
             ShownTitle was, next;
             do
             {
@@ -831,7 +830,6 @@ public sealed partial class UiWindow : IDisposable
         set
         {
             if (string.IsNullOrEmpty(value)) value = null;
-            if (Disposed) return;
             ShownTitle was, next;
             do
             {
